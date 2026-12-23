@@ -13,7 +13,8 @@
 //! river solves the water up to it ([`River::resolves`]), and the one below
 //! starts under that lip: the pool the jet lands in lies on behind it,
 //! level, to the rock the water fell from, which rises through it as a bank
-//! does. The foam field adds pool outflow at the impacts, not at the reach
+//! does. Its first reach starts in the round end of its own channel, the water
+//! standing there on behind its first point. The foam field adds pool outflow at the impacts, not at the reach
 //! start.
 //!
 //! The flow map ([`FLOW_FORMAT`], [`ACROSS`] texels across and a row per
@@ -46,6 +47,8 @@ const LIP_NARROW: f32 = 0.5 / SKIRT;
 /// How far from its middle the ribbon's skirts reach, over its width.
 const SKIRT: f32 = 0.65;
 const SKIRT_DEPTH: f32 = 0.35;
+/// The rows a river's head is rounded over, behind its first point.
+const HEAD: usize = 6;
 /// Water this deep where its section ends (m) has met no bank yet: from the
 /// first on its skirt sinks less, and at the second it runs on level.
 const UNMET: [f32; 2] = [0.02, 0.06];
@@ -72,7 +75,7 @@ impl Course {
         let points = river.points();
         let falls = river.falls();
         let budget = (MAX_ROWS - 1)
-            .saturating_sub(points.len() - 1 + falls.len())
+            .saturating_sub(HEAD + points.len() - 1 + falls.len())
             .max(1);
         let budget_step = river.length() as f32 / budget as f32;
         // Each reach: its points and their stations.
@@ -114,6 +117,14 @@ impl Course {
             if station.1 == 1.0 {
                 let lip = points[station.0];
                 reach.insert(0, (Vec3::new(lip.x, foot.y, lip.z), station));
+            }
+            // The river's head: rows across a half circle its skirts reach.
+            if out.points.is_empty() {
+                let (first, station) = reach[0];
+                let back = (first - reach[1].0).with_y(0.0).normalize_or_zero();
+                let round = SKIRT * river.widths()[0];
+                let rows = (0..HEAD).map(|k| (first + back * (round * head_row(k).0), station));
+                reach.splice(0..0, rows);
             }
             let start = out.points.len();
             if start + 1 >= MAX_ROWS {
@@ -176,6 +187,13 @@ impl Course {
         };
         (self.points[hi].xz() - self.points[lo].xz()).normalize_or(Vec2::X)
     }
+}
+
+/// Row `k` of a river's head: how far behind its first point it lies and how
+/// wide it is, over the head's reach and the river's width.
+fn head_row(k: usize) -> (f32, f32) {
+    let turn = std::f32::consts::FRAC_PI_2 * k as f32 / HEAD as f32;
+    (turn.cos(), turn.sin().max(0.01))
 }
 
 /// `line` with each point at the mean of what lies within its `half` (m) of
@@ -334,7 +352,7 @@ fn a_pool_lies_level_from_under_its_lip_to_where_the_jet_lands() {
 fn straight_channel_has_no_cross_current_or_bank_drift() {
     let river = River::new(&[Vec3::ZERO, -Vec3::X * 8.0], 4.0, 2.0).unwrap();
     let map = ribbon(&river, &mut sweep(&river, Course::of(&river, &[]))).flow;
-    for row in map.as_chunks::<{ ACROSS as usize }>().0 {
+    for row in &map.as_chunks::<{ ACROSS as usize }>().0[HEAD..] {
         let velocity = |i: usize| row[i].map(og_core::half::f16_to_f32);
         assert_eq!(velocity(0)[0], 0.0);
         assert_eq!(velocity(row.len() - 1)[0], 0.0);
@@ -394,7 +412,7 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
     .unwrap();
     let mesh = ribbon(&river, &mut sweep(&river, Course::of(&river, &[])));
     let mut shoulders = 0;
-    for row in mesh.vertices.as_chunks::<{ ACROSS as usize + 2 }>().0 {
+    for row in &mesh.vertices.as_chunks::<SECTION>().0[HEAD..] {
         let v = &row[row.len() / 2];
         let x = v.position[0];
         let p = Vec2::new(x, v.position[2]);
@@ -411,6 +429,28 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
         }
     }
     assert_eq!(shoulders, 2);
+}
+
+/// Behind its first point a river fills the round end of its channel and goes
+/// under the ground there: no edge of it is cut across the open water.
+#[test]
+fn a_river_starts_in_the_round_end_of_its_channel() {
+    let river = River::new(&[Vec3::ZERO, Vec3::X * 12.0], 4.0, 1.0).unwrap();
+    let mesh = ribbon(&river, &mut sweep(&river, Course::of(&river, &[])));
+    let behind = mesh.vertices.iter().map(|v| Vec3::from(v.position));
+    let (mut open, mut under) = (0, 0);
+    for p in behind.filter(|p| p.x < -0.01) {
+        let out = p.xz().length();
+        assert!(out < SKIRT * 4.0 + 1e-3, "{p}");
+        if out < 1.9 {
+            open += 1;
+            assert!(p.y.abs() < 1e-5, "{p}");
+        } else if out > SKIRT * 4.0 - 1e-3 {
+            under += 1;
+            assert!(p.y < -0.9 * SKIRT_DEPTH, "{p}");
+        }
+    }
+    assert!(open > 20 && under >= 2 * HEAD, "{open} {under}");
 }
 
 /// A pool on a shelf, its ground falling 5 m away along one side: the ribbon
@@ -437,7 +477,7 @@ fn a_pool_beside_lower_ground_leaves_no_edge_in_the_air() {
         let made = ribbon(&river, &mut sweep);
         let rows = made.vertices.as_chunks::<SECTION>().0.iter();
         rows.flat_map(|row| [row[0], row[SECTION - 1]])
-            .filter(|v| v.position[2] > 0.0)
+            .filter(|v| v.position[2] > 0.0 && v.position[0] >= 0.0)
             .collect::<Vec<_>>()
     };
     for skirt in made(5.0) {
@@ -538,7 +578,8 @@ fn sweep(river: &River, course: Course) -> Sweep {
                         } else {
                             1.0
                         };
-                        [course.along[i], f64::from(w * lip)]
+                        let head = if i < HEAD { head_row(i).1 } else { 1.0 };
+                        [course.along[i], f64::from(w * lip * head)]
                     })
                     .collect(),
                 v: (from..to)
@@ -552,6 +593,11 @@ fn sweep(river: &River, course: Course) -> Sweep {
         let base = vertices.len();
         let (seg, t) = course.station[from];
         let segments = (seg + usize::from(t == 1.0))..course.station[to - 1].0 + 1;
+        // The section its first point has, square to the eased line and not to
+        // the channel's end: what of it lies past that reads the water there.
+        let first = from + if from == 0 { HEAD } else { 1 };
+        let [start, next] = [0, 1].map(|k| river.points()[segments.start + k].xz());
+        let onward = (next - start).normalize_or_zero();
         // Sample the actual section after the sweep has clipped its inner
         // bank. Coincident vertices at a bend must carry the same current.
         for (j, p) in mesh.positions.as_chunks::<3>().0.iter().enumerate() {
@@ -564,6 +610,8 @@ fn sweep(river: &River, course: Course) -> Sweep {
                 } else {
                     Vec2::ZERO
                 };
+            let past = (start - at).dot(onward) + 0.001;
+            let at = at + onward * if row == first { past.max(0.0) } else { 0.0 };
             let spot = (1..=ACROSS as usize)
                 .contains(&k)
                 .then(|| river.place(at, segments.clone()))
@@ -682,6 +730,30 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                 }
             }
             extend_banks(row, &sampled, &depths, &ground, lip);
+        }
+        // Behind its first point the river stands as it does there, still, to
+        // the round end of its channel, under which it goes as at its banks.
+        if from == 0 {
+            let (head, rest) = vertices[reach.base..].split_at_mut(HEAD * SECTION);
+            let across = ACROSS as usize;
+            // As deep as its first banks go, whatever ground lies there.
+            let [left, right] = [0, SECTION - 1].map(|k| rest[k].position[1]);
+            let level = rest[SECTION / 2].position[1];
+            let under = (level - 0.5 * (left + right)).max(SKIRT_DEPTH);
+            for (k, row) in head.as_chunks_mut::<SECTION>().0.iter_mut().enumerate() {
+                let out = SKIRT * head_row(k).0;
+                let sinks = under * ((out - 0.5) / (SKIRT - 0.5)).max(0.0);
+                for (v, first) in row.iter_mut().zip(&*rest) {
+                    v.position[1] = first.position[1] - sinks;
+                    v.normal = first.normal;
+                }
+                let shoals = (1.0 - (2.0 * out).powi(2)).max(0.0);
+                for j in 0..across {
+                    let depth = og_core::half::f16_to_f32(flow[HEAD * across + j][3]);
+                    flow[k * across + j] =
+                        [0.0, 0.0, 0.0, depth * shoals].map(og_core::half::f32_to_f16);
+                }
+            }
         }
         // Behind a fall's foot the pool stands as it does there, still.
         if course.station[from].1 == 1.0 {
