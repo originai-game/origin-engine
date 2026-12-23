@@ -79,7 +79,8 @@ pub struct RenderQuality {
     /// The fog (`RenderScene::fog`) and the fog volumes are drawn by the
     /// volume (`volumetric.rs`: shafts, the local lights); false lights the
     /// same medium in closed form (the sun unshadowed and the sky) and
-    /// draws no fog volumes.
+    /// draws no fog volumes. Under water false takes the shafts alone: the
+    /// local lights' glow in the water is drawn at every quality.
     pub volumetric_fog: bool,
     /// Particles fade against the scene behind them (their emitter's
     /// `soft_distance`, else half of each billboard's radius); false draws
