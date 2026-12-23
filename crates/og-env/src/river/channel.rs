@@ -561,7 +561,8 @@ impl Channel {
     /// carries on at the wet neighbours' level, under the rock that stands
     /// out of it, or meets a lower bed the front has yet to reach. Read as
     /// a surface, the rock's own height would tilt the pool against it.
-    /// None where no water is near.
+    /// A bank is a wall from the course's own level up: water standing higher
+    /// covers what of it is lower. None where no water is near.
     fn stage(&self, i: usize) -> Option<f32> {
         let cells = &self.grid.cells;
         let cell = self.water(i);
@@ -576,7 +577,12 @@ impl Channel {
                 wet += 1.0;
             }
         }
-        (wet > 0.0).then(|| (sum / wet).min(cell.bed + cell.depth))
+        let most = if self.grid.is_wall(i) {
+            f32::INFINITY
+        } else {
+            cell.bed + cell.depth
+        };
+        (wet > 0.0).then(|| (sum / wet).min(most))
     }
 
     /// What cell `i` reads as.
@@ -957,27 +963,30 @@ fn water_beside_a_dry_rock_lies_at_its_own_level() {
         white: 0.,
         flow: None,
     });
-    // A rock stands out of the right half of the channel.
-    let bed = |p: Vec3| {
-        if p.z > 0.6 && (p.x - 4.).abs() < 1. {
-            6.
-        } else {
-            4.
+    // A rock stands out of the right half of the channel, and out of the pool
+    // that stands still under the authored level, or over it and the rock.
+    for (rock, stands) in [(6., -0.3), (5.1, 0.3)] {
+        let bed = |p: Vec3| {
+            if p.z > 0.6 && (p.x - 4.).abs() < 1. {
+                rock
+            } else {
+                4.
+            }
+        };
+        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+        for cell in &mut river.channels[0].grid.cells {
+            if cell.depth > 0. {
+                cell.depth = stands - cell.bed;
+                cell.momentum = Vec2::ZERO;
+            }
         }
-    };
-    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
-    // The pool stands still, 0.3 m under the authored level.
-    for cell in &mut river.channels[0].grid.cells {
-        if cell.depth > 0. {
-            cell.depth = -0.3 - cell.bed;
-            cell.momentum = Vec2::ZERO;
-        }
-    }
-    for x in [2.8, 3.02, 4., 4.98] {
-        for z in [0.2, 0.45, 0.55, 0.62] {
-            let water = river.at(Vec2::new(x, z)).unwrap();
-            assert!((water.level - 4.7).abs() < 1e-4, "{x} {z}: {water:?}");
-            assert!(water.slope.length() < 1e-3, "{x} {z}: {water:?}");
+        for x in [2.8, 3.02, 4., 4.98] {
+            for z in [0.2, 0.45, 0.55, 0.62, 0.8] {
+                let water = river.at(Vec2::new(x, z)).unwrap();
+                let off = water.level - 5. - stands;
+                assert!(off.abs() < 1e-4, "{x} {z}: {water:?}");
+                assert!(water.slope.length() < 1e-3, "{x} {z}: {water:?}");
+            }
         }
     }
 }
