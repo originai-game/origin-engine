@@ -124,9 +124,9 @@ pub struct MorphTargets {
 /// it and its blendshape weights. Instances sharing a (mesh, material) draw
 /// in one instanced call whatever their palettes. Every pass culls each one
 /// by its posed box (`skin::skinned_box`: its joints' bind boxes moved by
-/// its palette, or a baked clip's over all its frames); with blendshape
-/// weights or deformed vertices, by its mesh's bind-pose bounding sphere
-/// scaled by `bounds_scale`.
+/// its palette, or a baked clip's over all its frames), widened by what its
+/// blendshape weights can add; with deformed vertices, by its mesh's
+/// bind-pose bounding sphere scaled by `bounds_scale`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SkinnedInstance {
     pub mesh: MeshHandle,
@@ -136,8 +136,8 @@ pub struct SkinnedInstance {
     /// Blendshape weights in target order (og-anim's `morph_weights`).
     pub morph_weights: [f32; MAX_MORPH_TARGETS],
     /// How much larger than the bind pose's bounds the pose may reach,
-    /// for an instance culled by its bind pose's sphere (blendshapes set,
-    /// deformed vertices: [`SkinnedInstance`]).
+    /// for an instance culled by its bind pose's sphere (deformed vertices:
+    /// [`SkinnedInstance`]).
     pub bounds_scale: f32,
     /// Its own hit flash and tint ([`crate::InstanceFx`]).
     pub fx: crate::InstanceFx,
@@ -208,20 +208,28 @@ pub(crate) fn joint_boxes(positions: &[[f32; 3]], skin: &SkinData) -> Vec<JointB
     boxes
 }
 
+/// How far each target moves a vertex at weight 1, at most.
+pub(crate) fn morph_reaches(targets: &MorphTargets) -> Vec<f32> {
+    let longest = |deltas: &Vec<Vec3>| deltas.iter().map(|d| d.length()).fold(0.0, f32::max);
+    targets.positions.iter().map(longest).collect()
+}
+
 /// A skinned instance's posed bounds in the world (min, max): the union
-/// of its joints' boxes moved by `palette` (a missing joint stays put),
-/// through `transform`. Linear blend skinning puts a vertex in the convex
+/// of its joints' boxes, `reach` wider each way (morphs move a vertex before
+/// its joints do), moved by `palette` (a missing joint stays put), through
+/// `transform`. Linear blend skinning puts a vertex in the convex
 /// hull of its joints' moves of it, each inside its joint's moved box, so
 /// the union holds every posed vertex. `None` without boxes.
 pub(crate) fn posed_box(
     boxes: &[JointBox],
+    reach: f32,
     palette: &[Mat4],
     transform: &Mat4,
 ) -> Option<(Vec3, Vec3)> {
     let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
     for &(j, a, b) in boxes {
         let m = *transform * palette.get(j as usize).copied().unwrap_or(Mat4::IDENTITY);
-        let (l, h) = moved_box(&m, a, b);
+        let (l, h) = moved_box(&m, a - reach, b + reach);
         lo = lo.min(l);
         hi = hi.max(h);
     }
@@ -236,7 +244,12 @@ pub(crate) fn clip_box(boxes: &[JointBox], clip: &BakedClip) -> Option<(Vec3, Ve
     let j = clip.joints as usize;
     let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
     for k in 0..clip.frame_count() {
-        let (l, h) = posed_box(boxes, &clip.frames[k * j..(k + 1) * j], &Mat4::IDENTITY)?;
+        let (l, h) = posed_box(
+            boxes,
+            0.0,
+            &clip.frames[k * j..(k + 1) * j],
+            &Mat4::IDENTITY,
+        )?;
         lo = lo.min(l);
         hi = hi.max(h);
     }
@@ -244,10 +257,10 @@ pub(crate) fn clip_box(boxes: &[JointBox], clip: &BakedClip) -> Option<(Vec3, Ve
 }
 
 /// A skinned instance's world box (min, max), which the CPU and GPU
-/// culling test: its pose's ([`posed_box`] through `palette`), or a baked
-/// instance's clip's (`clip`, [`clip_box`]) through its transform. An
-/// instance whose vertices leave its joints' boxes (blendshape weights
-/// set, deformed vertices) or whose mesh has no joint boxes takes its
+/// culling test: its pose's ([`posed_box`] through `palette`, its blendshape
+/// weights moving no vertex further than `reach`), or a baked instance's
+/// clip's (`clip`, [`clip_box`]) through its transform. An instance with
+/// deformed vertices or whose mesh has no joint boxes takes its
 /// bind pose's bounding sphere (`bind`: centre, half extent) widened by
 /// [`SkinnedInstance::bounds_scale`]; with no bounds, its origin.
 pub(crate) fn skinned_box(
@@ -256,12 +269,12 @@ pub(crate) fn skinned_box(
     joints: &[JointBox],
     palette: &[Mat4],
     clip: Option<(Vec3, Vec3)>,
-    morphing: bool,
+    reach: f32,
 ) -> (Vec3, Vec3) {
     let posed = match s.baked {
         Some(_) => clip.map(|(lo, hi)| moved_box(&s.transform, lo, hi)),
-        None if morphing || s.deformed.is_some() => None,
-        None => posed_box(joints, palette, &s.transform),
+        None if s.deformed.is_some() => None,
+        None => posed_box(joints, reach, palette, &s.transform),
     };
     posed.unwrap_or_else(|| {
         let m = s.transform;
@@ -999,4 +1012,67 @@ fn surface_births_follow_each_instances_morph_and_joint_before_world_transform()
         );
         assert!(Vec3::from_array([q[1][0], q[1][1], q[1][2]]).abs_diff_eq(Vec3::X, 1e-5));
     }
+}
+
+/// An eye bound at head height, on a head a crouch brings down and forward,
+/// with a blink half on: the box culling tests holds it where it is drawn.
+#[test]
+fn a_morphing_instances_box_follows_its_pose() {
+    let mut scene = crate::RenderScene::new();
+    let bound = [
+        Vec3::new(-0.01, 1.6, 0.1),
+        Vec3::new(0.01, 1.6, 0.1),
+        Vec3::new(0.0, 1.62, 0.1),
+    ];
+    let data = crate::MeshData {
+        vertices: bound
+            .map(|p| crate::Vertex {
+                position: p.to_array(),
+                ..Default::default()
+            })
+            .to_vec(),
+        indices: vec![0, 1, 2],
+    };
+    let skin = SkinData {
+        joints: vec![[0; 4]; 3],
+        weights: vec![[1.0, 0.0, 0.0, 0.0]; 3],
+    };
+    let boxes = joint_boxes(&bound.map(|p| p.to_array()), &skin);
+    let mesh = scene.add_skinned_mesh(data, skin);
+    let targets = MorphTargets {
+        positions: vec![
+            vec![Vec3::ZERO; 3],
+            vec![
+                Vec3::new(0.0, -0.008, 0.0),
+                Vec3::ZERO,
+                Vec3::new(0.0, 0.0, 0.03),
+            ],
+        ],
+        normals: None,
+    };
+    let reaches = morph_reaches(&targets);
+    assert_eq!(reaches, [0.0, 0.03]);
+    scene.set_morph_targets(mesh, targets);
+    let palette = vec![
+        Mat4::from_translation(Vec3::new(0.0, -0.4, 0.3))
+            * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_6),
+    ];
+    scene.objects.joint_palettes = vec![JointPalette::from(palette.clone())];
+    let material = scene.add_material(crate::Material::default());
+    let at = Mat4::from_translation(Vec3::X * 4.0);
+    let mut eye = SkinnedInstance::new(mesh, material, at, 0);
+    eye.morph_weights[1] = 0.5;
+    let centre = Vec3::new(0.0, 1.61, 0.1);
+    let half = Vec3::new(0.01, 0.01, 0.0);
+    let (lo, hi) = skinned_box(&eye, Some((centre, half)), &boxes, &palette, None, 0.015);
+    let data = scene.mesh(mesh).unwrap();
+    let drawn = world_vertex(&scene, &eye, data);
+    for p in (0..3).map(drawn) {
+        assert!(
+            p.cmpge(lo).all() && p.cmple(hi).all(),
+            "{p} outside {lo}..{hi}"
+        );
+    }
+    // As small as the eye it holds, or it would never be culled.
+    assert!((hi - lo).max_element() < 0.08, "{lo}..{hi}");
 }
