@@ -254,22 +254,19 @@ impl Renderer {
         plans.live_sky = LiveSkyPass::bind(self, &mut frames.live_sky, ());
         plans.clouds = CloudsPass::bind(self, &mut frames.clouds, scene);
         if let Some(g) = &mut self.gi_probes {
-            // A live sky slice, drifting cloud shadow or a rewritten sun
-            // cascade can change the bounce without moving a traced mesh.
-            let changing = self.capturing
-                || plans.live_sky.is_some()
+            // The sky and the shadows drawn again, as clouds drift, leaves
+            // sway and the camera changes levels of detail, only stir the
+            // light. A sun that changed and a traced mesh that moved say so
+            // themselves (gi_probes.rs `Illumination`, `GiProbes::prepare`).
+            let stirred = plans.live_sky.is_some()
                 || self.sky.cloud_shadow.is_pending()
-                || frames
-                    .cascade
-                    .plans
-                    .iter()
-                    .any(|p| *p != Default::default());
+                || (frames.cascade.plans.iter()).any(|p| *p != Default::default());
             g.relight(
                 &self.queue,
                 &frame_uniforms.uniform,
                 &cw.lights_frame.lights_gpu,
                 self.lights.baked_environment,
-                changing,
+                stirred,
             );
         }
         plans.gi_probes = GiProbesPass::bind(self, &mut frames.gi_probes, ());

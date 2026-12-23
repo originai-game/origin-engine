@@ -106,12 +106,14 @@ impl Renderer {
                 cascades: q.gi_cascades.clamp(1, crate::gi_probes::CASCADES as u32),
                 rays,
                 intensity: g.intensity,
+                capture: self.capturing,
             },
             None if !regions.is_empty() => crate::gi_probes::Trace {
                 spacing: 1.0,
                 cascades: 0,
                 rays,
                 intensity: 1.0,
+                capture: self.capturing,
             },
             None => return None,
         };

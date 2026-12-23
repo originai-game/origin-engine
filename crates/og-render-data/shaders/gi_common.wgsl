@@ -35,6 +35,9 @@
 const GI_HEADER_AT: u32 = 0u;
 // The most entries: regions (field.rs REGIONS) and cascades (CASCADES).
 const GI_ENTRIES: u32 = 12u;
+// The most slices of a frame's probe GI (gi_probes.rs MAX_SLICES): one an
+// entry and the settled probes' refresh.
+const GI_SLICES: u32 = GI_ENTRIES + 1u;
 const GI_ENTRY_ROWS: u32 = 3u;
 const GI_RECORD: u32 = 4u;
 const GI_SH_AT: u32 = 1u;

@@ -476,7 +476,7 @@ impl Renderer {
         }
         let probes = self
             .frame_gi_probes(scene)
-            .map_or(0, |(d, r)| gi_probes::capture_frames(&d, r));
+            .map_or(0, |(_, r)| gi_probes::capture_frames(r));
         let screen = screen.div_ceil(jitter) * jitter;
         if let Some(t) = self.world.terrain.get_mut() {
             t.settled = true;

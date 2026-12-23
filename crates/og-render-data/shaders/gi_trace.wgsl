@@ -1,7 +1,7 @@
 // The probe GI's trace (gi_probes.rs), after the frame group (frame.wgsl,
 // gi_common.wgsl, gi_probes.wgsl) and the light tables (clusters.rs): one
 // thread a ray, each probe of this frame's slice of a cascade casting
-// slice.w rays into the traced scene (gi_scene.rs) and writing what it
+// slice.y rays into the traced scene (gi_scene.rs) and writing what it
 // found to the ray buffer: the radiance coming back along it and how far it
 // went (negative on a back face, GI_MISS past everything). After Wicked
 // Engine's ddgi_raytraceCS.hlsl (MIT, third_party/wicked-ddgi): the sky
@@ -15,17 +15,16 @@ struct GiParams {
   grid0: vec4<f32>,
   // xyz: its probes along x, y, z; w: its first probe's vec4.
   grid1: vec4<f32>,
-  // x: the slice's period, y: its phase (the probes whose slot index is
-  // phase mod period are updated), z: probes in it, w: rays per probe.
+  // x: the probes this frame updates over every slice, y: rays per probe.
   slice: vec4<u32>,
   // x: the top level's root, y: instances, z: the bounce's scale,
   // w: how far a ray goes.
   trace: vec4<f32>,
   // x: the distance maps' range, y: the radiance's short window blend,
-  // z: the distance maps' blend, w: 1 to start every probe again.
+  // z: the distance maps' blend, w: in a capture this update's share of
+  // its mean, else 0.
   blend: vec4<f32>,
-  // x: the frame, y: the slice's first ray, z: its first estimator word,
-  // w: local lights in the frame.
+  // x: the frame, z: its first estimator word, w: local lights in the frame.
   misc: vec4<u32>,
   // x: the entry's first visibility tile (gi_blend.wgsl).
   tiles: vec4<u32>,
@@ -33,7 +32,14 @@ struct GiParams {
 
 @group(1) @binding(0) var<storage, read> gi_bvh: array<vec4<f32>>;
 @group(1) @binding(1) var<storage, read_write> gi_rays: array<vec4<f32>>;
-@group(1) @binding(2) var<uniform> gp: GiParams;
+@group(1) @binding(2) var<uniform> gi_params: array<GiParams, GI_SLICES>;
+// The probes this frame updates, slice after slice: the slot in the low 24
+// bits, the slice over them. One dispatch traces them all: a dispatch waits
+// for the last ray of the one before it.
+@group(1) @binding(3) var<storage, read> gi_slots: array<u32>;
+
+// The slice of the probe a thread traces for.
+var<private> gi_slice: u32;
 
 const GI_MISS: f32 = 1.0e9;
 // Shared TLAS + BLAS traversal stack (`TLAS_MAX_DEPTH + BLAS_MAX_DEPTH = 20 + 20 = 40`).
@@ -102,11 +108,11 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
   best.record = 0u;
   best.normal = vec3<f32>(0.0, 1.0, 0.0);
   best.visibility = vec3f(1.0);
-  if (gp.trace.y < 0.5) { return best; }
+  if (gi_params[gi_slice].trace.y < 0.5) { return best; }
   let inv = gi_safe_inverse(d);
   var stack: array<u32, GI_STACK>;
   var stack_t: array<f32, GI_STACK>;
-  let root = bitcast<u32>(gp.trace.x);
+  let root = bitcast<u32>(gi_params[gi_slice].trace.x);
   let t_root = gi_box(root, o, inv, best.t);
   var sp = 0u;
   var n = root;
@@ -244,12 +250,12 @@ fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec
     if (at.inside) {
       let open = shadow_read(cascade_rect(c), at.uv, at.depth);
       if (open >= 1.0) { return vec3f(1.0); }
-      let hit = gi_trace(q, l, gp.trace.w, true);
+      let hit = gi_trace(q, l, gi_params[gi_slice].trace.w, true);
       if (hit.record == 0u) { return vec3f(open); }
       return mix(hit.visibility, vec3f(1.0), open);
     }
   }
-  return gi_trace(q, l, gp.trace.w, true).visibility;
+  return gi_trace(q, l, gi_params[gi_slice].trace.w, true).visibility;
 }
 
 // Reflected and transmitted diffuse response, multiplied by PI. The
@@ -269,7 +275,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f,
   let albedo = paths.reflected;
   let through = paths.transmitted;
   let emissive = gi_bvh[record + 5u].rgb;
-  let bias = n * (0.002 + 0.01 * gp.grid0.w);
+  let bias = n * (0.002 + 0.01 * gi_params[gi_slice].grid0.w);
   let q = p + bias;
   // The sun, via cascade shadow lookup inside cascades or BVH shadow ray
   // outside, under the clouds' shadow (frame.wgsl cloud_shadow) and as a
@@ -289,7 +295,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f,
   // Resampled Importance Sampling (RIS) over up to 8 candidate local lights
   // weighted by unshadowed contribution, tracing at most one shadow ray for
   // the winning reservoir light (dramatically reduces multi-light probe noise).
-  let lights = gp.misc.w;
+  let lights = gi_params[gi_slice].misc.w;
   if (lights > 0u) {
     let candidates = min(lights, 8u);
     var rng = seed;
@@ -353,14 +359,14 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f,
   let env = sky_irradiance(n) * frame.params.x;
   // Artistic gain can brighten the first bounce but must not amplify
   // the previous frame recursively in a white enclosure.
-  let feedback = 0.95 / max(1.0, gp.trace.z);
+  let feedback = 0.95 / max(1.0, gi_params[gi_slice].trace.z);
   let indirect = mix(env, gi_eval(bounce, n) * feedback, bounce.w);
   var diffuse = direct / PI + albedo * indirect;
   if (pigment.w > 0.0) {
     let back = gi_gather(p, -n, d, true);
     diffuse += through * mix(sky_irradiance(-n) * frame.params.x, gi_eval(back, -n) * feedback, back.w);
   }
-  return diffuse * gp.trace.z + emissive;
+  return diffuse * gi_params[gi_slice].trace.z + emissive;
 }
 
 // 2D coherent dispatch: id.x = probe index `k`, id.y = ray direction `ray`.
@@ -368,23 +374,24 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f,
 // across 64 neighbouring probes for coherent BVH traversal and cache hits.
 @compute @workgroup_size(64, 1, 1)
 fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
-  let rays = gp.slice.w;
+  let rays = gi_params[0].slice.y;
   let k = id.x;
   let ray = id.y;
-  if (k >= gp.slice.z || ray >= rays) { return; }
-  let flat = gp.slice.y + k * gp.slice.x;
-  let counts = vec3<i32>(gp.grid1.xyz);
+  if (k >= gi_params[0].slice.x || ray >= rays) { return; }
+  gi_slice = gi_slots[k] >> 24u;
+  let flat = gi_slots[k] & 0xffffffu;
+  let counts = vec3<i32>(gi_params[gi_slice].grid1.xyz);
   let slot = vec3<i32>(i32(flat) % counts.x, (i32(flat) / counts.x) % counts.y, i32(flat) / (counts.x * counts.y));
   // The world cell the slot holds: the one of the grid's cells there.
-  let start = vec3<i32>(gp.grid0.xyz);
+  let start = vec3<i32>(gi_params[gi_slice].grid0.xyz);
   let w = start + (((slot - gi_slot(start, counts)) % counts) + counts) % counts;
-  let at = u32(gp.grid1.w) + flat * GI_RECORD;
+  let at = u32(gi_params[gi_slice].grid1.w) + flat * GI_RECORD;
   let state = probe_data.v[at];
   let fresh = abs(state.w) != gi_key(w, counts);
   let offset = select(state.xyz, vec3<f32>(0.0), fresh);
-  let o = (vec3<f32>(w) + offset) * gp.grid0.w;
-  let d = gi_ray_dir(ray, rays, gp.rotation);
-  let hit = gi_trace(o, d, gp.trace.w, false);
+  let o = (vec3<f32>(w) + offset) * gi_params[gi_slice].grid0.w;
+  let d = gi_ray_dir(ray, rays, gi_params[gi_slice].rotation);
+  let hit = gi_trace(o, d, gi_params[gi_slice].trace.w, false);
   var out = vec4<f32>(gi_sky(d), GI_MISS);
   if (hit.record != 0u) {
     let rec = hit.record;
@@ -398,10 +405,10 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
       out = vec4<f32>(0.0, 0.0, 0.0, -hit.t);
     } else {
       let linear_id = k * rays + ray;
-      let seed = pcg(linear_id ^ pcg(gp.misc.x * 9781u + gp.misc.y));
+      let seed = pcg(linear_id ^ pcg(gi_params[gi_slice].misc.x * 9781u));
       out = vec4<f32>(gi_shade(o + d * hit.t, n, d, rec, hit.color, seed), hit.t);
     }
   }
   out = vec4<f32>(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(6.0e4)), out.w);
-  gi_rays[gp.misc.y + k * rays + ray] = out;
+  gi_rays[k * rays + ray] = out;
 }

@@ -74,6 +74,10 @@ pub(crate) struct Trace {
     /// Rays a probe casts each time it is updated, 32 to 256.
     pub rays: u32,
     pub intensity: f32,
+    /// For a reference capture, whose light stands still: every cascade is
+    /// updated every frame, each update weighs in a mean of them all, and
+    /// after [`capture_frames`] the probes are left as they are.
+    pub capture: bool,
 }
 
 /// The most cascades.
@@ -99,16 +103,121 @@ const MOMENT_TEXELS: usize = crate::field_moments::MOMENTS * crate::field_moment
 const SHORT_BLEND: f32 = 0.08;
 const DEPTH_BLEND: f32 = 0.05;
 
-/// Capture startup: let the short mean, its variance (half its blend) and
-/// depth moments each retain less than 1% of their first sample, even in
-/// the slowest cascade. The adaptive long mean remains a stochastic
-/// estimate, not a guarantee of noise-free or fully converged transport.
-pub(crate) fn capture_frames(trace: &Trace, regions: &[IrradianceRegion]) -> u64 {
+/// The updates a capture's probes take. Weighted by their number they are
+/// worth three quarters as many of one weight, and the first, which light
+/// had not yet bounced into, a two-thousandth of the mean.
+const CAPTURE_UPDATES: u64 = 48;
+
+/// The frames that settle a capture's probes ([`Trace::capture`]).
+pub(crate) fn capture_frames(regions: &[IrradianceRegion]) -> u64 {
+    CAPTURE_UPDATES * u64::from(region_period(regions))
+}
+
+/// The frames after which the probes of an entry updated one frame in
+/// `period` keep less than a hundredth of what they first saw.
+fn settle_frames(period: u32) -> u64 {
     let blend = (SHORT_BLEND * 0.5).min(DEPTH_BLEND);
     let updates = (0.01_f32.ln() / (1.0 - blend).ln()).ceil() as u64;
-    let cascades = 1u64 << (trace.cascades.clamp(1, CASCADES as u32) - 1);
     // A probe's first sample lands within its entry's period of the start.
-    (1 + updates) * cascades.max(region_period(regions) as u64)
+    (1 + updates) * u64::from(period)
+}
+
+/// The updates after which a probe shows its light: its short mean holds
+/// less than a tenth of its first sample. The refresh goes on from there.
+const SHOWN: u64 = 32;
+/// The settled probes of an entry one refresh updates: one in this many.
+const REFRESH_PERIOD: u32 = 16;
+/// The frames the refresh goes on for under light that holds.
+const REFRESH_FRAMES: u64 = 2048;
+
+/// How far an entry's probes have settled.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Settling {
+    /// Frames traced since the light or the scene last changed.
+    age: u64,
+    /// The first cells its grid left, and the frame it left each: the probes
+    /// of the cells it took in since are younger than the rest.
+    left: Vec<(u64, IVec3)>,
+}
+
+impl Settling {
+    /// What `slice` of `grid` has to trace at `frame`: all of it, all but the
+    /// cells the grid has held long enough, or nothing.
+    fn due(&self, slice: Slice, grid: &Grid, frame: u64) -> Option<Slice> {
+        let window = SHOWN * u64::from(slice.period);
+        if self.age < window {
+            return Some(slice);
+        }
+        let mut young = (self.left.iter())
+            .filter(|(at, _)| frame < at + window)
+            .peekable();
+        young.peek()?;
+        let held = young.fold(
+            (grid.start, grid.start + grid.counts),
+            |(lo, hi), &(_, start)| (lo.max(start), hi.min(start + grid.counts)),
+        );
+        Some(Slice {
+            held: Some(held),
+            ..slice
+        })
+    }
+}
+
+/// Keeps of `slices` what a frame has to trace: what each entry's probes
+/// need to settle and, while any settles or the light stirs, a share of one
+/// settled entry's, which take turns. Nothing once every entry has settled
+/// under light that holds.
+fn due(
+    entries: &[Entry],
+    slices: &mut Vec<Slice>,
+    settling: &[Settling],
+    stirred: bool,
+    frame: u64,
+) {
+    let settled: Vec<Slice> = (slices.iter())
+        .filter(|s| settling[s.entry].age >= SHOWN * u64::from(s.period))
+        .copied()
+        .collect();
+    let stirred = stirred || settling.iter().any(|s| s.age < REFRESH_FRAMES);
+    *slices = (slices.iter())
+        .filter_map(|s| settling[s.entry].due(*s, &entries[s.entry].grid, frame))
+        .collect();
+    if !settled.is_empty() && (stirred || !slices.is_empty()) {
+        let turns = settled.len() as u64;
+        let s = settled[(frame % turns) as usize];
+        let period = s.period.max(REFRESH_PERIOD);
+        let phase = ((frame / turns) % u64::from(period)) as u32;
+        slices.push(Slice { period, phase, ..s });
+    }
+}
+
+/// The probes `slices` update, one slice's after another's: each its slot,
+/// its slice in the bits over 24. The GPU is handed these alone, for one
+/// dispatch over every slice.
+fn list(entries: &[Entry], slices: &[Slice]) -> Vec<u32> {
+    let mut probes = Vec::new();
+    for (k, s) in slices.iter().enumerate() {
+        let Grid { start, counts, .. } = entries[s.entry].grid;
+        let (first, _) = crate::field::slot_and_key(start, counts);
+        let held = |slot: u32| {
+            let slot = slot as i32;
+            let at = IVec3::new(
+                slot % counts.x,
+                (slot / counts.x) % counts.y,
+                slot / (counts.x * counts.y),
+            );
+            let w = start + (at - first + counts) % counts;
+            s.held
+                .is_some_and(|(from, to)| w.cmpge(from).all() && w.cmplt(to).all())
+        };
+        let slots = (s.phase..counts.element_product() as u32).step_by(s.period as usize);
+        probes.extend(
+            slots
+                .filter(|&slot| !held(slot))
+                .map(|slot| (k as u32) << 24 | slot),
+        );
+    }
+    probes
 }
 
 /// The share of their probes the live regions update a frame (one in this
@@ -118,10 +227,9 @@ fn region_period(regions: &[IrradianceRegion]) -> u32 {
     (probes as u32).div_ceil(REGION_BUDGET).next_power_of_two()
 }
 
-/// The parameters' stride: one per slice, at dynamic offsets.
-const PARAMS_STRIDE: u64 = 256;
-/// The slices a frame can hold: one per region and per cascade.
-const MAX_SLICES: usize = crate::field::REGIONS + CASCADES;
+/// The slices a frame can hold: one per region and per cascade,
+/// and the settled probes' refresh (gi_common.wgsl `GI_SLICES`).
+const MAX_SLICES: usize = crate::field::REGIONS + CASCADES + 1;
 
 /// The probes of one cascade.
 const fn probes_per_cascade() -> usize {
@@ -135,9 +243,9 @@ pub(crate) struct Slice {
     pub entry: usize,
     pub period: u32,
     pub phase: u32,
-    pub probes: u32,
-    /// The slice's first ray in the ray buffer.
-    pub first_ray: u32,
+    /// The cells from the first to before the second whose probes have
+    /// settled, and are left as they are.
+    pub held: Option<(IVec3, IVec3)>,
 }
 
 /// The live entries for `regions` and `trace`'s cascades (none: the
@@ -198,28 +306,23 @@ pub(crate) fn plan(
         probe += grid.probes();
     }
     let region_period = region_period(regions);
-    let rays = rays(trace);
     let mut slices = Vec::with_capacity(entries.len());
-    let mut first_ray = 0u32;
     for (k, e) in entries.iter().enumerate() {
-        let probes = e.grid.probes() as u32;
         // After a restart too: a probe starts from its first update's
         // rays whenever that comes, so nothing traces them all at once.
         let period = if e.region {
             region_period
+        } else if trace.capture {
+            1
         } else {
             1u32 << (k - regions.len())
         };
-        let phase = (frame % period as u64) as u32;
-        let probes = (probes - phase.min(probes)).div_ceil(period);
         slices.push(Slice {
             entry: k,
             period,
-            phase,
-            probes,
-            first_ray,
+            phase: (frame % period as u64) as u32,
+            held: None,
         });
-        first_ray += probes * rays;
     }
     (entries, slices)
 }
@@ -846,17 +949,50 @@ struct Illumination {
     scale: f32,
     sun: [f32; 4],
     color: [f32; 4],
-    anchor: [f32; 4],
-    bias: [[f32; 4]; crate::frame::CASCADES],
     origin: [f32; 4],
+    /// Without what drifts ([`crate::clouds::still`]).
     clouds: [[f32; 4]; crate::clouds::CLOUD_VEC4S],
+}
+
+impl Illumination {
+    /// Whether probes settled under `self` need only keep up with `now`: a
+    /// sun half a degree on, a light a twentieth brighter. Compared with
+    /// the light they last settled under, so a day passing starts them
+    /// again once it has gone that far.
+    fn holds(&self, now: &Self) -> bool {
+        const TURN: f32 = 0.999_962;
+        const GAIN: f32 = 0.05;
+        let v = |a: &[f32; 4]| Vec3::from_slice(a);
+        let near = |a: f32, b: f32| (a - b).abs() <= GAIN * a.abs().max(b.abs());
+        self.environment == now.environment
+            && self.origin == now.origin
+            && self.clouds == now.clouds
+            && near(self.scale, now.scale)
+            && (0..4).all(|k| near(self.color[k], now.color[k]))
+            && (self.sun == now.sun
+                || (v(&self.sun).normalize_or_zero()).dot(v(&now.sun).normalize_or_zero()) >= TURN)
+    }
 }
 
 #[derive(Clone, Default)]
 struct Convergence {
-    stable: u64,
+    /// By entry.
+    entries: Vec<Settling>,
+    /// The light at the last such change, and what this frame's is.
     light: Option<Illumination>,
+    now: Option<Illumination>,
     locals: Vec<u8>,
+    /// The camera brought other meshes among those traced this frame.
+    chosen: bool,
+}
+
+impl Convergence {
+    /// Every probe has its light to settle again.
+    fn start(&mut self) {
+        for e in &mut self.entries {
+            e.age = 0;
+        }
+    }
 }
 
 /// The probe GI's GPU side.
@@ -871,6 +1007,9 @@ pub(crate) struct GiProbes {
     params: wgpu::Buffer,
     bvh: Grown,
     rays: Grown,
+    /// The probes this frame updates ([`list`]) and how many.
+    slots: Grown,
+    traced: u32,
     estimator: Grown,
     /// The live probes' distance moments in time (gi_blend.wgsl), the
     /// blend's alone: the lit passes read them from the moments atlas.
@@ -897,9 +1036,7 @@ pub(crate) struct GiProbes {
     /// Key of the last `placed()` + BVH update:
     /// `(scene_id, kept_list, instance_count, asset_rev, over_limit, eye's cell)`.
     last_placed_key: Option<PlacedKey>,
-    params_bytes: Vec<u8>,
-    trace_bind:
-        std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::Buffer)>>,
+    trace_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::Buffer; 3]>>,
     blend_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<GiBlendBindKey>>,
     frame_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<GiFrameBindKey>>,
 }
@@ -923,6 +1060,7 @@ type GiBlendBindKey = (
     wgpu::Buffer,
     wgpu::Buffer,
     wgpu::TextureView,
+    wgpu::Buffer,
 );
 
 /// Probe records, estimator, moments (their history and atlas) and
@@ -1025,8 +1163,8 @@ impl GiProbes {
         };
         let params = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: true,
-            min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<GiParams>() as u64),
+            has_dynamic_offset: false,
+            min_binding_size: None,
         };
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gi probes frame"),
@@ -1062,6 +1200,7 @@ impl GiProbes {
                 entry(0, storage(true)),
                 entry(1, storage(false)),
                 entry(2, params),
+                entry(3, storage(true)),
             ],
         });
         let blend_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1073,6 +1212,7 @@ impl GiProbes {
                 entry(3, params),
                 entry(4, storage(false)),
                 crate::field_moments::storage_layout_entry(5),
+                entry(6, storage(true)),
             ],
         });
         let pipeline = |label: &'static str,
@@ -1120,7 +1260,7 @@ impl GiProbes {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("gi probes params"),
-                size: PARAMS_STRIDE * MAX_SLICES as u64,
+                size: (MAX_SLICES * std::mem::size_of::<GiParams>()) as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
@@ -1134,6 +1274,8 @@ impl GiProbes {
             params,
             bvh: Grown::new("gi probes scene", wgpu::BufferUsages::COPY_DST),
             rays: Grown::new("gi probes rays", wgpu::BufferUsages::empty()),
+            slots: Grown::new("gi probes slots", wgpu::BufferUsages::COPY_DST),
+            traced: 0,
             estimator: Grown::new(
                 "gi probes estimator",
                 wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
@@ -1155,7 +1297,6 @@ impl GiProbes {
             restored: None,
             standing: Standing::default(),
             last_placed_key: None,
-            params_bytes: Vec::new(),
             trace_bind: Default::default(),
             blend_bind: Default::default(),
             frame_bind: Default::default(),
@@ -1172,7 +1313,7 @@ impl GiProbes {
 
     /// Keep the estimator, visibility and rotation phase on ordinary edits.
     pub fn wake(&mut self) {
-        self.convergence.stable = 0;
+        self.convergence.start();
     }
 
     /// Mesh, terrain and texture revisions are local to one scene.
@@ -1242,6 +1383,21 @@ impl GiProbes {
                         && (prev_list == kept_inst.list
                             || (kept_inst.from != 0 && prev_list == kept_inst.from))
                         && (!prev_over || prev_cell == cell)
+                },
+            );
+        // The nearest of a scene too large to trace whole are chosen again as
+        // the camera goes: nothing in it moved.
+        let chosen = !steady_placed
+            && self.restored.is_none()
+            && cacheable
+            && stands
+            && scene.objects.dirty_instances.is_empty()
+            && self.last_placed_key.is_some_and(
+                |(prev_scene, prev_list, prev_n, prev_asset, _, prev_cell)| {
+                    (prev_scene, prev_n, prev_asset) == (resource_key.0, inst_n, resource_key.1)
+                        && (prev_list == kept_inst.list
+                            || (kept_inst.from != 0 && prev_list == kept_inst.from))
+                        && prev_cell != cell
                 },
             );
         let moved = if steady_placed {
@@ -1317,16 +1473,38 @@ impl GiProbes {
             moved
         };
         let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
-        if !kept || moved || self.entries != entries {
+        let settling = &mut self.convergence.entries;
+        if !kept || settling.len() != entries.len() {
+            settling.clear();
+            settling.resize(entries.len(), Settling::default());
+        }
+        for ((s, was), now) in settling.iter_mut().zip(&self.entries).zip(&entries) {
+            let start = was.grid.start;
+            if start != now.grid.start {
+                s.left.push((self.frame, start));
+            }
+            let moved = Grid { start, ..now.grid };
+            if (Entry {
+                grid: moved,
+                ..*now
+            }) != *was
+            {
+                s.age = 0;
+            }
+        }
+        self.convergence.chosen = chosen;
+        if moved && !chosen {
             self.wake();
         }
         let rays = rays(&trace);
         let probes: usize = entries.iter().map(|e| e.grid.probes()).sum();
         // A frame's most rays: every entry's largest slice, its first.
-        let traced: usize = (slices.iter())
-            .map(|s| entries[s.entry].grid.probes().div_ceil(s.period as usize))
-            .sum();
+        let most = |s: &Slice| entries[s.entry].grid.probes().div_ceil(s.period as usize);
+        // And one more for the refresh, never past the slice of its entry.
+        let refresh = slices.iter().map(most).max().unwrap_or(0);
+        let traced = slices.iter().map(most).sum::<usize>() + refresh;
         self.rays.fit(device, (traced * rays as usize * 16) as u64);
+        self.slots.fit(device, (traced * 4) as u64);
         self.estimator.fit(
             device,
             (probes * RADIANCE_TEXELS * ESTIMATOR_WORDS * 16) as u64,
@@ -1337,63 +1515,86 @@ impl GiProbes {
         self.slices = slices;
     }
 
-    /// All entries feed one another through gi_gather. Wait for the slowest
-    /// slice to receive the same history as a reference capture, then leave
-    /// the field bound and omit both dispatches until an input changes.
+    /// Commits the frame's slices once its light is known. An entry is
+    /// traced at its own rate until its probes have the history of a
+    /// reference capture. The entries feed one another through gi_gather,
+    /// so the settled ones follow the rest a share at a time ([`due`]), and
+    /// both dispatches are omitted once all have settled under light that
+    /// holds. `stirred`: shadows or the sky were drawn again round what
+    /// stands still, as leaves in a wind, a cascade that followed the
+    /// camera or clouds drifting do. The mean light stands or goes slowly,
+    /// so the settled probes only keep up with it.
     pub fn relight(
         &mut self,
         queue: &wgpu::Queue,
         frame: &crate::frame::FrameUniform,
         lights: &[crate::frame::LightGpu],
         environment: Option<super::environment::EnvironmentKey>,
-        changing: bool,
+        stirred: bool,
     ) {
         let Some(trace) = self.trace_desc else { return };
-        let c = &mut self.convergence;
-        if changing {
-            c.stable = 0;
-        } else {
-            let light = Illumination {
-                environment,
-                scale: frame.params[0],
-                sun: frame.light_dir,
-                color: frame.light_color,
-                anchor: frame.cascade_anchor,
-                bias: frame.cascade_bias,
-                origin: frame.origin,
-                clouds: frame.atmosphere.clouds,
-            };
-            let locals = bytemuck::cast_slice(lights);
-            if c.light.as_ref() != Some(&light) || c.locals != locals {
-                c.stable = 0;
-                c.light = Some(light);
-                c.locals.clear();
-                c.locals.extend_from_slice(locals);
-            }
-            if c.stable >= capture_frames(&trace, &self.regions) {
+        if trace.capture {
+            if self.frame < capture_frames(&self.regions) {
+                self.write_params(queue, lights.len());
+            } else {
                 self.slices.clear();
-                return;
             }
-            c.stable += 1;
+            return;
+        }
+        let c = &mut self.convergence;
+        let mut light = Illumination {
+            environment,
+            scale: frame.params[0],
+            sun: frame.light_dir,
+            color: frame.light_color,
+            origin: frame.origin,
+            clouds: frame.atmosphere.clouds,
+        };
+        crate::clouds::still(&mut light.clouds);
+        let locals = bytemuck::cast_slice(lights);
+        let moved = c.now.as_ref() != Some(&light) || c.chosen;
+        if !c.light.as_ref().is_some_and(|was| was.holds(&light)) || c.locals != locals {
+            c.start();
+            c.light = Some(light.clone());
+            c.locals.clear();
+            c.locals.extend_from_slice(locals);
+        }
+        c.now = Some(light);
+        due(
+            &self.entries,
+            &mut self.slices,
+            &c.entries,
+            moved || stirred,
+            self.frame,
+        );
+        if self.slices.is_empty() {
+            return;
+        }
+        // The slowest entry's window: what was left before it is forgotten.
+        let window = settle_frames(self.slices.iter().map(|s| s.period).max().unwrap_or(1));
+        for e in &mut c.entries {
+            e.age += 1;
+            e.left.retain(|(at, _)| self.frame < at + window);
         }
         self.write_params(queue, lights.len());
     }
 
     pub fn write_params(&mut self, queue: &wgpu::Queue, kept_lights: usize) {
-        let rays = rays(&self.trace_desc.expect("a traced frame"));
+        let trace = self.trace_desc.expect("a traced frame");
+        let rays = rays(&trace);
         let entries = &self.entries;
-        let slices = &self.slices;
+        let slots = list(entries, &self.slices);
+        self.traced = slots.len() as u32;
+        crate::traffic::write_buffer(queue, self.slots.get(), 0, bytemuck::cast_slice(&slots));
         let r = rotation(self.frame);
         let reach = entries
             .iter()
             .map(|e| e.grid.spacing * e.grid.counts.max_element() as f32)
             .fold(0.0, f32::max);
-        let bytes = &mut self.params_bytes;
-        bytes.resize(PARAMS_STRIDE as usize * slices.len(), 0);
-        for (k, s) in slices.iter().enumerate() {
+        let params = self.slices.iter().map(|s| {
             let e = &entries[s.entry];
             let tile = e.tile.expect("a live entry has tiles");
-            let p = GiParams {
+            GiParams {
                 rotation: [
                     r.x_axis.extend(0.0).to_array(),
                     r.y_axis.extend(0.0).to_array(),
@@ -1401,7 +1602,7 @@ impl GiProbes {
                 ],
                 grid0: e.grid.start.as_vec3().extend(e.grid.spacing).to_array(),
                 grid1: e.grid.counts.as_vec3().extend(e.first as f32).to_array(),
-                slice: [s.period, s.phase, s.probes, rays],
+                slice: [self.traced, rays, 0, 0],
                 trace: [
                     f32::from_bits(self.scene.root as u32),
                     self.scene.instances as f32,
@@ -1409,19 +1610,27 @@ impl GiProbes {
                     // Far enough to leave the largest entry.
                     2.0 * reach,
                 ],
-                blend: [1.5 * e.grid.spacing, SHORT_BLEND, DEPTH_BLEND, 0.0],
+                blend: [
+                    1.5 * e.grid.spacing,
+                    SHORT_BLEND,
+                    DEPTH_BLEND,
+                    if trace.capture {
+                        2.0 / ((self.frame / u64::from(s.period)) as f32 + 2.0)
+                    } else {
+                        0.0
+                    },
+                ],
                 misc: [
                     (self.frame % (1 << 24)) as u32,
-                    s.first_ray,
+                    0,
                     (tile * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
                     kept_lights.min(crate::MAX_LIGHTS) as u32,
                 ],
                 tiles: [tile as u32, 0, 0, 0],
-            };
-            let o = k * PARAMS_STRIDE as usize;
-            bytes[o..o + std::mem::size_of::<GiParams>()].copy_from_slice(bytemuck::bytes_of(&p));
-        }
-        crate::traffic::write_buffer(queue, &self.params, 0, bytes);
+            }
+        });
+        let params: Vec<GiParams> = params.collect();
+        crate::traffic::write_buffer(queue, &self.params, 0, bytemuck::cast_slice(&params));
         self.frame += 1;
     }
 
@@ -1485,17 +1694,15 @@ impl GiProbes {
                 )
             },
         );
-        let params = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-            buffer: &self.params,
-            offset: 0,
-            size: wgpu::BufferSize::new(std::mem::size_of::<GiParams>() as u64),
-        });
+        let params = self.params.as_entire_binding();
         let bvh_buf = self.bvh.get();
         let rays_buf = self.rays.get();
+        let slots = self.slots.get();
         let est_buf = self.estimator.get();
         let history_buf = self.history.get();
         let mut trace_cache = self.trace_bind.borrow_mut();
-        let trace = trace_cache.get_or_insert_with((bvh_buf.clone(), rays_buf.clone()), || {
+        let trace_key = [bvh_buf, rays_buf, slots].map(wgpu::Buffer::clone);
+        let trace = trace_cache.get_or_insert_with(trace_key, || {
             crate::volumetric::bind_at(
                 device,
                 "gi probes trace",
@@ -1504,6 +1711,7 @@ impl GiProbes {
                     (0, bvh_buf.as_entire_binding()),
                     (1, rays_buf.as_entire_binding()),
                     (2, params.clone()),
+                    (3, slots.as_entire_binding()),
                 ],
             )
         });
@@ -1515,6 +1723,7 @@ impl GiProbes {
                 est_buf.clone(),
                 history_buf.clone(),
                 moments.clone(),
+                slots.clone(),
             ),
             || {
                 crate::volumetric::bind_at(
@@ -1528,6 +1737,7 @@ impl GiProbes {
                         (3, params),
                         (4, history_buf.as_entire_binding()),
                         (5, wgpu::BindingResource::TextureView(moments)),
+                        (6, slots.as_entire_binding()),
                     ],
                 )
             },
@@ -1552,23 +1762,89 @@ impl GiProbes {
         });
         pass.set_pipeline(self.trace.wait());
         pass.set_bind_group(0, frame, &[]);
-        for (k, s) in self.slices.iter().enumerate() {
-            pass.set_bind_group(1, trace, &[(k as u64 * PARAMS_STRIDE) as u32]);
-            pass.dispatch_workgroups(s.probes.div_ceil(64), rays, 1);
-        }
+        pass.set_bind_group(1, trace, &[]);
+        pass.dispatch_workgroups(self.traced.div_ceil(64), rays, 1);
         pass.set_pipeline(self.blend.wait());
-        for (k, s) in self.slices.iter().enumerate() {
-            pass.set_bind_group(0, blend, &[(k as u64 * PARAMS_STRIDE) as u32]);
-            pass.dispatch_workgroups(s.probes, 1, 1);
-        }
+        pass.set_bind_group(0, blend, &[]);
+        pass.dispatch_workgroups(self.traced, 1, 1);
     }
 
     /// The GPU memory it holds, in bytes.
     pub fn bytes(&self) -> u64 {
         self.bvh.bytes()
             + self.rays.bytes()
+            + self.slots.bytes()
             + self.estimator.bytes()
             + self.history.bytes()
             + self.params.size()
     }
+}
+
+/// What a frame traces: everything until it has settled, then only what the
+/// camera brought in, a small share of the rest in turn while the light
+/// stirs, and nothing under light that holds.
+#[test]
+fn a_frame_traces_the_probes_that_have_their_light_to_settle() {
+    let trace = Trace {
+        spacing: 1.0,
+        cascades: 4,
+        rays: 96,
+        intensity: 1.0,
+        capture: false,
+    };
+    let mut settling = vec![Settling::default(); 4];
+    let (entries, all) = plan(&trace, &[], Vec3::ZERO, Vec3::Z, 0, 0);
+    let mut first = all.clone();
+    due(&entries, &mut first, &settling, false, 0);
+    assert_eq!(first, all);
+    for s in &mut settling {
+        s.age = REFRESH_FRAMES;
+    }
+    let mut seen = vec![vec![false; probes_per_cascade()]; 4];
+    for frame in 0..64 {
+        let (entries, all) = plan(&trace, &[], Vec3::ZERO, Vec3::Z, 0, frame);
+        let mut held = all.clone();
+        due(&entries, &mut held, &settling, false, frame);
+        assert!(held.is_empty());
+        let mut stirred = all.clone();
+        due(&entries, &mut stirred, &settling, true, frame);
+        let probes = list(&entries, &stirred);
+        assert!(probes.len() * 20 < list(&entries, &all).len());
+        for p in probes {
+            seen[stirred[p as usize >> 24].entry][p as usize & 0xff_ffff] = true;
+        }
+    }
+    assert!(seen.iter().flatten().all(|&s| s));
+    // The first cascade took a step along x at frame 10, and one back along
+    // z at 20: the cells it held through both are left alone.
+    let start = entries[0].grid.start;
+    settling[0].left = vec![(10, start - IVec3::X), (20, start + IVec3::Z)];
+    let mut slices = all.clone();
+    due(&entries, &mut slices, &settling, false, 21);
+    let counts = entries[0].grid.counts;
+    assert_eq!(
+        slices[0].held,
+        Some((start + IVec3::Z, start + counts - IVec3::X))
+    );
+    assert_eq!(slices.len(), 2);
+    // The planes it took in are all it traces of that cascade.
+    let mut taken = list(&entries, &slices);
+    taken.retain(|p| p >> 24 == 0);
+    let mut want = Vec::new();
+    for z in 0..counts.z {
+        for y in 0..counts.y {
+            for x in 0..counts.x {
+                if x == counts.x - 1 || z == 0 {
+                    let w = start + IVec3::new(x, y, z);
+                    let (slot, _) = crate::field::slot_and_key(w, counts);
+                    want.push(((slot.z * counts.y + slot.y) * counts.x + slot.x) as u32);
+                }
+            }
+        }
+    }
+    want.sort_unstable();
+    assert_eq!(taken, want);
+    let mut slices = all.clone();
+    due(&entries, &mut slices, &settling, false, 20 + SHOWN);
+    assert!(slices.is_empty());
 }

@@ -26,11 +26,15 @@ struct GiParams {
 @group(0) @binding(0) var<storage, read> gi_rays: array<vec4<f32>>;
 @group(0) @binding(1) var<storage, read_write> probes: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> estimator: array<vec4<f32>>;
-@group(0) @binding(3) var<uniform> gp: GiParams;
+@group(0) @binding(3) var<uniform> gi_params: array<GiParams, GI_SLICES>;
 // The moments in time, GI_MOMENTS² a probe by tile, and the atlas the lit
 // passes read them from (field_moments.rs).
 @group(0) @binding(4) var<storage, read_write> moments_history: array<vec2<f32>>;
 @group(0) @binding(5) var moments_out: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(6) var<storage, read> gi_slots: array<u32>;
+
+// The slice of the workgroup's probe.
+var<private> gi_slice: u32;
 
 // A thread a distance texel.
 const THREADS: u32 = 64u;
@@ -125,7 +129,8 @@ fn estimate(y_in: vec3<f32>, s_in: Estimate, short_blend: f32) -> Estimate {
   var catch_up = clamp(smoothstep(0.0, 1.0, relative * max(0.02, s.inconsistency - 0.2)), 1.0 / 256.0, 1.0);
   catch_up *= s.vbbr;
   s.vbbr = mix(s.vbbr, reduction, 0.1);
-  s.mean = mix(s.mean, y, clamp(catch_up, 0.0, 1.0));
+  let share = gi_params[gi_slice].blend.w;
+  s.mean = mix(s.mean, y, select(clamp(catch_up, 0.0, 1.0), share, share > 0.0));
   return s;
 }
 
@@ -134,7 +139,8 @@ fn estimate(y_in: vec3<f32>, s_in: Estimate, short_blend: f32) -> Estimate {
 fn blend_depth(at: u32, t: u32, moments: vec2<f32>, weight: f32, restart: bool) -> vec2<f32> {
   let old = select(moments_history[at + t], vec2<f32>(0.0), restart);
   var m = select(old, moments / max(weight, 1e-6), weight > 1e-4);
-  if (!restart) { m = mix(old, m, gp.blend.z); }
+  let share = gi_params[gi_slice].blend.w;
+  if (!restart) { m = mix(old, m, select(gi_params[gi_slice].blend.z, share, share > 0.0)); }
   moments_history[at + t] = m;
   return m;
 }
@@ -170,15 +176,16 @@ fn write_moments(tile: u32, t: u32) {
 @compute @workgroup_size(THREADS)
 fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) group: vec3<u32>) {
   let k = group.x;
-  let rays = gp.slice.w;
-  let flat = gp.slice.y + k * gp.slice.x;
-  let counts = vec3<i32>(gp.grid1.xyz);
+  gi_slice = gi_slots[k] >> 24u;
+  let rays = gi_params[gi_slice].slice.y;
+  let flat = gi_slots[k] & 0xffffffu;
+  let counts = vec3<i32>(gi_params[gi_slice].grid1.xyz);
   let slot = vec3<i32>(i32(flat) % counts.x, (i32(flat) / counts.x) % counts.y, i32(flat) / (counts.x * counts.y));
-  let start = vec3<i32>(gp.grid0.xyz);
+  let start = vec3<i32>(gi_params[gi_slice].grid0.xyz);
   let w = start + (((slot - gi_slot(start, counts)) % counts) + counts) % counts;
   let key = gi_key(w, counts);
-  let at = u32(gp.grid1.w) + flat * GI_RECORD;
-  let tile = gp.tiles.x + flat;
+  let at = u32(gi_params[gi_slice].grid1.w) + flat * GI_RECORD;
+  let tile = gi_params[gi_slice].tiles.x + flat;
   let state = probes[at];
   let fresh = abs(state.w) != key;
   // Its last update found it inside geometry (and moved it out): what it
@@ -187,10 +194,10 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   // would hold it dark for as long as the estimator takes to catch up (a
   // probe on a wall's plane would mottle the wall for a hundred frames).
   let restart = fresh || state.w == -key;
-  let range = gp.blend.x;
+  let range = gi_params[gi_slice].blend.x;
   let inv_range = 1.0 / max(range, 1e-4);
   let keep = range * KEEP;
-  let first_ray = gp.misc.y + k * rays;
+  let first_ray = k * rays;
 
   // This thread's distance texel, and its radiance texel for the first
   // 36.
@@ -214,7 +221,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
     let n = min(THREADS, rays - base);
     if (t < n) {
       let loaded = gi_rays[first_ray + base + t];
-      let dir = gi_ray_dir(base + t, rays, gp.rotation);
+      let dir = gi_ray_dir(base + t, rays, gi_params[gi_slice].rotation);
       cache[t] = loaded;
       cache_dir[t] = dir;
       if (base + t < GI_FIXED_RAYS) {
@@ -256,7 +263,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   reloc_nearest[t] = local_nearest;
 
   // Radiance: the estimator, then the harmonics.
-  let word = gp.misc.z + (flat * TEXELS + t) * WORDS;
+  let word = gi_params[gi_slice].misc.z + (flat * TEXELS + t) * WORDS;
   var s: Estimate;
   var y = vec3<f32>(0.0);
   if (t < TEXELS) {
@@ -285,7 +292,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
       s.vbbr = 1.0;
       s.inconsistency = 1.0;
     } else {
-      s = estimate(y, s, gp.blend.y);
+      s = estimate(y, s, gi_params[gi_slice].blend.y);
     }
     store_estimate(word, s);
     radiance[t] = s.mean;
@@ -334,7 +341,7 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
 
     // Relocation (Wicked's, and RTXGI's classification): reduce per-thread
     // shared-memory summaries gathered during ray loading.
-    let spacing = gp.grid0.w;
+    let spacing = gi_params[gi_slice].grid0.w;
     var push = vec3<f32>(0.0);
     var backs = 0u;
     var nearest_back = vec4<f32>(0.0, 0.0, 0.0, 3.4e38);
