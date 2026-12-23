@@ -40,7 +40,7 @@ pub(super) struct Arm {
 type Place = [i32; 2];
 const FINE: f32 = 1024.0;
 /// The longest edge a weathered wall keeps straight, in blocks.
-const GRAIN: f32 = 0.42;
+const GRAIN: f32 = 0.5;
 
 #[derive(Clone, Copy)]
 pub(super) struct Block {
@@ -127,9 +127,9 @@ impl Block {
         })
     }
 
-    /// Stands it out about `out` at least.
+    /// Stands it out about `out` at least, its beds still apart.
     pub(super) fn carried(mut self, out: f32) -> Block {
-        self.out = self.out.max(out + 0.6 * self.out);
+        self.out = self.out.max(0.8 * out + 0.9 * self.out);
         self
     }
 
@@ -332,9 +332,9 @@ fn weather(
             near.2 += 2.0;
         }
     }
-    let wave = |q: Vec3, k: u32| {
+    let wave = |q: Vec3| {
         Vec3::from_array(std::array::from_fn(|axis| {
-            perlin3(p.seed ^ (0x5a1 + 8 * k + axis as u32), q.x, q.y, q.z)
+            perlin3(p.seed ^ (0x5a1 + axis as u32), q.x, q.y, q.z)
         }))
     };
     for (v, at) in m.positions.iter_mut().enumerate() {
@@ -344,8 +344,9 @@ fn weather(
             continue;
         }
         let q = Vec3::from(*at);
-        let mut moved =
-            (0.1 * wave(q / (0.85 * size), 0) + 0.04 * wave(q / (0.33 * size), 1)) * size;
+        // Longer than the edges are, or each triangle of a face would turn a
+        // way of its own and the face look crumpled.
+        let mut moved = 0.1 * size * wave(q / (1.9 * size));
         // An arris wears back unevenly, and here and there a chip has come
         // out of it. A nook keeps what lies in it.
         let (normal, near, count) = around[place[v]];
@@ -354,7 +355,8 @@ fn weather(
                 mix64(id ^ u64::from(c.to_bits()))
             });
             let worn = unit(id, 91);
-            moved += near / count * (0.1 + 1.1 * worn * worn * worn);
+            let back = near / count * (0.1 + 1.1 * worn * worn * worn);
+            moved += back.clamp_length_max(0.14 * size);
         }
         *at = (q + moved * held).to_array();
     }
@@ -445,7 +447,15 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                 // The front of a section has fallen away between two beds.
                 let gone = unit(mix64(sid ^ bed.div_euclid(5) as u64), 7) < 0.3;
                 let panel = 0.5 * unit(id, 8);
-                let ledge = if hard > 0.0 { 0.42 * stand } else { -0.3 };
+                // Of weak beds in a row every other weathers back further, or
+                // the whole run would stand in one plane.
+                let ledge = if hard > 0.0 {
+                    0.42 * stand
+                } else if bed & 1 == 0 {
+                    -0.1
+                } else {
+                    -0.5
+                };
                 let base = if gone { 0.3 * ahead } else { ahead } + panel + ledge;
                 // A bed carries no more past the one below than it can bear.
                 let bears = 0.45 * (top - row) as f32 / FINE / p.relief;
