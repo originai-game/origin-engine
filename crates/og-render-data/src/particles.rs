@@ -612,7 +612,8 @@ pub struct ParticleEmitter {
     /// particles only.
     pub force_fields: f32,
     pub noise: ParticleNoise,
-    /// `None`: a soft round dot.
+    /// `None`: a soft round dot; on a billboard of [`crate::FxLook::Medium`]
+    /// a puff torn by turbulence, as dense on average.
     pub texture: Option<TextureHandle>,
     /// Sprite mode: draw each particle from a layer of this texture array
     /// instead of `texture` (one draw per array, whichever layers the
