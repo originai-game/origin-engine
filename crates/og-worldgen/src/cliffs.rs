@@ -653,6 +653,18 @@ fn face(
             *top = top.max(b.top());
         }
     }
+    // The hill that has come down climbs along the strike as it does behind
+    // the rock, or the ground would step where one block stands by a gap.
+    let apart = length / (n - 1) as f32;
+    for (top, e) in crest.iter_mut().zip(&ends) {
+        *top = top.max(e[1]);
+    }
+    for i in 1..n {
+        crest[i] = crest[i].min(crest[i - 1] + apart);
+    }
+    for i in (0..n - 1).rev() {
+        crest[i] = crest[i].min(crest[i + 1] + apart);
+    }
 
     // The ground: cut to the foot in front of the step, under the apron,
     // and filled to the top behind it. Where blocks have fallen from the
