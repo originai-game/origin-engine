@@ -249,13 +249,13 @@ fn ring(cols: usize, half_width: f32, datum: f32, thick: impl Fn(f32) -> f32) ->
 
 /// The curtains of a river's falls (`jets`, in the body's frame): their
 /// vertices and their triangles' indices, each wound anticlockwise seen
-/// from outside the curtain. With `brink_only` each ends at its lip, where
-/// the water is a fluid's from there on ([`super::fluid`]).
-pub(super) fn curtains(jets: &[Jet], brink_only: bool) -> (Vec<CurtainVertex>, Vec<u32>) {
+/// from outside the curtain. One paired with `true` ends at its lip, its
+/// water a fluid's from there on ([`super::fluid`]).
+pub(super) fn curtains(jets: &[(Jet, bool)]) -> (Vec<CurtainVertex>, Vec<u32>) {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    for jet in jets {
-        let rows = rows(jet, brink_only);
+    for (jet, brink_only) in jets {
+        let rows = rows(jet, *brink_only);
         let widest = rows.iter().map(|r| r.half_width).fold(0.0, f32::max);
         let cols = (2.0 * widest / COLUMN)
             .ceil()

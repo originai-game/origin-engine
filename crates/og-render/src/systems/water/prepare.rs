@@ -241,12 +241,12 @@ impl WaterRenderer {
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
         view: (Vec3, f32),
-        fluid: bool,
+        fluids: Option<&impl crate::fluid::FluidWater>,
     ) -> &[crate::particles::InternalSystem] {
         let quality = WaterQuality::preset(scene.frame.quality.water);
         self.falls_frame =
             self.falls
-                .prepare(device, queue, &scene.world.water, &quality, view, fluid);
+                .prepare(device, queue, &scene.world.water, &quality, view, fluids);
         self.waves
             .spray(scene, view.0, quality.spray, &mut self.falls_frame.spray);
         &self.falls_frame.spray

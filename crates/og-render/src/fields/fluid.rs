@@ -122,6 +122,9 @@ pub struct FluidLip {
     pub half_width: f32,
     /// The water's depth at the brink mid-stream (m).
     pub brink: f32,
+    /// The seconds its water takes to fall: from then on it is a whole
+    /// fall, lip to pool.
+    pub flight: f32,
     /// Of each strip the cumulative discharge fraction at its left edge,
     /// its depth over the mid-stream's, and how far over the emitter its
     /// middle leaves (m). The final entry is the right bank.
@@ -335,6 +338,10 @@ pub(crate) trait FluidWater {
     /// The particles of the fall `key` ([`VisualFluid::key`]) with their
     /// last contacts, in [`CONTACT_LAYOUT`], and how many there are.
     fn contacts(&self, key: u64) -> Option<(&wgpu::Buffer, u32)>;
+
+    /// Whether the water of the fall `key` has reached its pool since it
+    /// began ([`FluidLip::flight`]).
+    fn landed(&self, key: u64) -> bool;
 }
 
 // Cursor's fixed prefix (tick, births, queue length, padding), followed
