@@ -289,13 +289,13 @@ impl Renderer {
         pipelines.prepare_volumes(
             &self.device,
             &self.queue,
-            &self.lights.field,
-            at..at + room,
+            (&self.lights.field, at..at + room),
             scene
                 .lighting
                 .light
                 .direction_to_light
                 .normalize_or(glam::Vec3::Y),
+            (&scene.frame.camera, self.height as f32),
             &coats,
         );
     }

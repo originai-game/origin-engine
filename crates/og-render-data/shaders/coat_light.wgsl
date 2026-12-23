@@ -46,28 +46,33 @@ fn followed(row: u32, q: vec3<f32>) -> f32 {
   return shares(vec3<f32>(1.0 - exp(strands / -8.0), last / 64.0, 0.5 + clamp(under, -0.5, 0.5)));
 }
 
-// Four cells an invocation, which share a vec4.
+// Four cells an invocation, which share a vec4. Each instance has as many
+// invocations and as much of `lit`, for the longest side there may be.
 @compute @workgroup_size(4, 4, 4)
-fn follow_sun(@builtin(global_invocation_id) id: vec3<u32>) {
-  let row = row_of(0u);
-  let side = u32(coat_row(row, 7u).y);
-  if (4u * id.x >= side) { return; }
-  let own = row_of(id.z / side);
+fn follow_sun(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+  let most = 4u * groups.y;
+  let own = row_of(id.z / most);
+  let side = u32(coat_row(own, 7u).y);
+  let c = vec3<u32>(4u * id.x, id.y, id.z % most);
+  if (any(c >= vec3<u32>(side))) { return; }
   let lo = coat_row(own, 3u);
   let cell = lo.w * coat_row(own, 4u).y / f32(side);
-  let at = vec3<f32>(vec3<u32>(4u * id.x, id.y, id.z % side)) + 0.5;
+  let at = vec3<f32>(c) + 0.5;
   var four = vec4<f32>(0.0);
   for (var k = 0u; k < 4u; k++) { four[k] = followed(own, lo.xyz + (at + vec3<f32>(f32(k), 0.0, 0.0)) * cell); }
-  lit[(id.z * side + id.y) * side / 4u + id.x] = four;
+  lit[id.z / most * (most * most * most / 4u) + (c.z * side + c.y) * side / 4u + id.x] = four;
 }
 
 @compute @workgroup_size(4, 4, 4)
-fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
-  let side = u32(coat_row(row_of(0u), 7u).w);
-  let row = row_of(id.z / side);
+fn gather(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+  let most = 4u * groups.y;
+  let row = row_of(id.z / most);
+  let side = u32(coat_row(row, 7u).w);
+  let c = vec3<u32>(id.xy, id.z % most);
+  if (any(c >= vec3<u32>(side))) { return; }
   let lo = coat_row(row, 3u);
   let cell = lo.w * coat_row(row, 4u).y / f32(side);
-  let q = lo.xyz + (vec3<f32>(vec3<u32>(id.xy, id.z % side)) + 0.5) * cell;
+  let q = lo.xyz + (vec3<f32>(c) + 0.5) * cell;
   // The world's point the coat has there.
   let x = coat_row(row, 0u);
   let y = coat_row(row, 1u);
@@ -85,7 +90,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let way = safe_normalize(x.xyz * open.x + y.xyz * open.y + z.xyz * open.z, vec3<f32>(0.0, 1.0, 0.0));
   let s = gi_gather(p, way, way, true);
-  let i = 4u * ((id.z * side + id.y) * side + id.x);
+  let i = 4u * (id.z / most * (most * most * most) + (c.z * side + c.y) * side + c.x);
   lit[i] = s.r;
   lit[i + 1u] = s.g;
   lit[i + 2u] = s.b;
