@@ -1,7 +1,7 @@
 {
   "file": "human/model.zst",
-  "bytes": 7441957,
-  "sha256": "1d55853922fd6de0b5462775d9a27e2f4b24d0298a8b91bbccefa2e6bced5ab1",
-  "source": "google/GNM body v4_0 preview gnm_body.npz (SHA256 262c7a3ff1a3b28926b3b251324a58c465eace7a8d1950c9da28f41db3556353) and gnm_openxr_head.npz (SHA256 92b12b276fa9612c529ff58ff68847691ba31ec3551f498f8f7e32a5dc544229) and gnm_head.npz (SHA256 89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44), changed: 349 of 352 identity modes and 7 named expressions, quantised to 0.01 mm steps; the face is this project's own fit",
+  "bytes": 10092162,
+  "sha256": "649910f68ad6ca3fb542caaaccc6f69a98eff37199ce6f0bf6cb7e9090ff7184",
+  "source": "google/GNM body v4_0 preview gnm_body.npz (SHA256 262c7a3ff1a3b28926b3b251324a58c465eace7a8d1950c9da28f41db3556353) and gnm_openxr_head.npz (SHA256 92b12b276fa9612c529ff58ff68847691ba31ec3551f498f8f7e32a5dc544229) and gnm_head.npz (SHA256 89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44), changed: 349 of 352 identity modes and 7 named expressions, quantised to 0.01 mm steps; the face is this project's own fit and the skin's layers its own, from pictures it generated of a person who does not exist",
   "attribution": "GNM, Copyright Google LLC, Apache License 2.0; its tongue adapted from work by Salvador Medina, MIT License. The pack carries both texts, as does third_party/gnm"
 }

@@ -5,10 +5,10 @@
 //!
 //! Unpacked: a little-endian u32, the length of a JSON header; the header,
 //! naming each array's place, shape and type; the arrays. `delta16` is
-//! og-shape's `human::Modes`.
+//! og-shape's `human::Modes`, `layer8` its `human::Layer`.
 use crate::cook::pinned;
 use glam::DVec3;
-use og_shape::generators::human::{Groups, Model, Modes};
+use og_shape::generators::human::{Donor, Groups, Layer, Model, Modes};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -83,6 +83,18 @@ impl Pack {
 
     fn indices(&self, name: &str) -> Result<Vec<u32>, String> {
         self.read(name, "uint16", |b| u32::from(u16::from_le_bytes(b)))
+    }
+
+    fn layer(&self, name: &str) -> Result<Layer, String> {
+        let (a, bytes) = self.array(name, "layer8", 1)?;
+        let [step, zero] = a.steps[..] else {
+            return Err(format!("'{name}' has no scale"));
+        };
+        Ok(Layer {
+            bytes: bytes.to_vec(),
+            step,
+            zero,
+        })
     }
 
     fn modes(&self, name: &str) -> Result<Modes, String> {
@@ -188,6 +200,12 @@ fn read(packed: &[u8]) -> Result<Model, String> {
         shapes: p.modes("shapes")?,
         face_names: p.header.face_names.clone(),
         faces: p.modes("faces")?,
+        skin: Donor {
+            melanin: p.layer("skin_melanin")?,
+            blood: p.layer("skin_blood")?,
+            shade: p.layer("skin_shade")?,
+            relief: p.layer("skin_relief")?,
+        },
     };
     model.check()?;
     Ok(model)
