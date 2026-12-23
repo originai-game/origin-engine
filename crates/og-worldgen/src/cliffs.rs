@@ -811,17 +811,25 @@ fn face(
     crease(&mut m);
     // The samples the face takes its material from have the rock's slope.
     let cell = lattice.spacing[0].min(lattice.spacing[1]) as f32;
-    let steep = p.slope.to_radians();
+    let steep = og_core::math::sin_cos(p.slope.to_radians()).1;
+    // A sample has one slope. Where the sides of steps in the crest and the
+    // level rock between them read the same one, the larger share has it.
+    let mut shares: BTreeMap<usize, f32> = BTreeMap::new();
     for (k, t) in m.indices.as_chunks::<3>().0.iter().enumerate() {
+        let normal = face_normal(&m, t);
+        let mut side = None;
         // Past the wall, two of every four run back to the ground behind:
         // rock where the crest drops to it, the ground's own look where that
-        // lies level or a step in the crest runs into it.
+        // lies level.
         if let Some(k) = k.checked_sub(stands / 3) {
-            let n = face_normal(&m, t).normalize_or_zero();
-            let out = stations[station(m.uvs[t[0] as usize][0]).0].1;
-            let drops = n.y.abs() < og_core::math::sin_cos(steep).1;
-            if k % 4 > 1 || !drops || (n.x * out[0] + n.z * out[1]).abs() < 0.5 {
+            if k % 4 > 1 {
                 continue;
+            }
+            let n = normal.normalize_or_zero();
+            let out = stations[station(m.uvs[t[0] as usize][0]).0].1;
+            let drops = n.y < steep;
+            if !drops || (n.x * out[0] + n.z * out[1]).abs() < 0.5 {
+                side = Some(if drops { 1.0 } else { -1.0 });
             }
         }
         let [at, facing] =
@@ -837,11 +845,16 @@ fn face(
             .map(|k| at[k].distance(at[(k + 1) % 3]))
             .fold(0.0, f32::max);
         let cuts = (2.0 * longest / cell).ceil().max(1.0) as usize;
+        let share = normal.length() / ((cuts + 1) * (cuts + 2)) as f32;
         for u in 0..=cuts {
             for v in 0..=cuts - u {
-                let share = Vec3::new(u as f32, v as f32, (cuts - u - v) as f32) / cuts as f32;
-                let mix = |of: [Vec3; 3]| of[0] * share.x + of[1] * share.y + of[2] * share.z;
+                let on = Vec3::new(u as f32, v as f32, (cuts - u - v) as f32) / cuts as f32;
+                let mix = |of: [Vec3; 3]| of[0] * on.x + of[1] * on.y + of[2] * on.z;
                 let (q, n) = (mix(at), mix(facing).normalize_or_zero());
+                // What has run into the ground behind shows nothing.
+                if side.is_some() && ground(q.x, q.z).is_none_or(|g| g > q.y) {
+                    continue;
+                }
                 for read in [0.0, READ] {
                     let c =
                         (f64::from(q.x) - first[0]) / lattice.spacing[0] + read * f64::from(n.x);
@@ -853,12 +866,24 @@ fn face(
                     for (c, r) in [(0, 0), (1, 0), (0, 1), (1, 1)]
                         .map(|(a, b)| (c as usize + a, r as usize + b))
                     {
-                        if c < w && r < h && !owned[r * w + c] {
-                            walls[r * w + c] = 90.0 - p.batter;
+                        if c >= w || r >= h || owned[r * w + c] {
+                            continue;
+                        }
+                        match side {
+                            None => walls[r * w + c] = 90.0 - p.batter,
+                            Some(side) => *shares.entry(r * w + c).or_default() += side * share,
                         }
                     }
                 }
             }
+        }
+    }
+    for (i, share) in shares {
+        // Ground no face has cut shows itself.
+        let [x, z] = lattice.position(region.index(i % w, i / w));
+        let cut = natural(x as f32, z as f32).is_some_and(|was| field.data[i] < was.0 - 0.1);
+        if cut && share > 0.0 {
+            walls[i] = 90.0 - p.batter;
         }
     }
     Some(m)
