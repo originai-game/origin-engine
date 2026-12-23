@@ -5,6 +5,15 @@
 
 use std::cell::{OnceCell, RefCell};
 
+/// How many points of the frame are metered, across and down. Under a canopy
+/// a point is in the sun or stops darker by the place of one leaf: a few
+/// dozen points leave their mean a quarter of a stop of chance, which moves
+/// the whole image's brightness; these leave a few hundredths.
+const GRID: [u32; 2] = [64, 40];
+/// How many points a side of each cell they are summed by
+/// (exposure_incident_cells.wgsl).
+const CELL: u32 = 8;
+
 /// The meter's module: the frame group's text, the sun's shadow and the
 /// meter (`crate::shaders` validates it).
 pub(crate) fn source(hardware: bool, msaa: bool) -> String {
@@ -14,13 +23,24 @@ pub(crate) fn source(hardware: bool, msaa: bool) -> String {
         "@group(1) @binding(0) var meter_depth: texture_2d<f32>; fn meter_z(p: vec2<i32>) -> f32 { return textureLoad(meter_depth, p, 0).r; }"
     };
     format!(
-        "{}{}{}{}{}{depth} const HARDWARE_DEPTH: bool = {hardware};\n{}",
+        "{}{}{}{}{}{depth} const HARDWARE_DEPTH: bool = {hardware}; const GRID = vec2<f32>({}.0, {}.0);\n{}",
         crate::FRAME_WGSL,
         og_render_data::clusters::wgsl(),
         og_render_data::shader_source::LIGHTING_WGSL,
         og_render_data::shader_source::AREA_WGSL,
         og_render_data::shader_source::NO_CONTACT,
+        GRID[0],
+        GRID[1],
         wgsl!("exposure_incident.wgsl")
+    )
+}
+
+/// The module that sums the samples by cell (`crate::shaders` validates it).
+pub(crate) fn cells_source() -> String {
+    format!(
+        "{}const CELL = {CELL};\n{}",
+        super::FULLSCREEN_WGSL,
+        wgsl!("exposure_incident_cells.wgsl")
     )
 }
 
@@ -37,10 +57,12 @@ fn slot_index(hardware: bool, msaa: bool) -> usize {
     (usize::from(hardware) << 1) | usize::from(msaa)
 }
 
-/// The meter's texel and its pipeline (made on its first frame, over the
-/// renderer's frame layout).
+/// The meter's samples, their sums by cell (`view`) and its pipelines (made
+/// on its first frame, over the renderer's frame layout).
 pub(crate) struct IncidentMeter {
     pub view: wgpu::TextureView,
+    samples: wgpu::TextureView,
+    cells: OnceCell<(wgpu::RenderPipeline, wgpu::BindGroup)>,
     pipelines: [OnceCell<crate::deferred::Deferred<wgpu::RenderPipeline>>; 4],
     surfaces: [wgpu::BindGroupLayout; 2],
     groups: [RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 2]>>; 4],
@@ -48,23 +70,33 @@ pub(crate) struct IncidentMeter {
 
 impl IncidentMeter {
     pub fn new(device: &wgpu::Device) -> IncidentMeter {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("incident light"),
-            size: wgpu::Extent3d {
-                width: 8,
-                height: 5,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: super::INCIDENT_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let target = |label, [width, height]: [u32; 2], format| {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            texture.create_view(&Default::default())
+        };
         IncidentMeter {
-            view: texture.create_view(&Default::default()),
+            view: target(
+                "incident light",
+                GRID.map(|n| n / CELL),
+                super::INCIDENT_CELLS_FORMAT,
+            ),
+            samples: target("incident samples", GRID, super::INCIDENT_FORMAT),
+            cells: OnceCell::new(),
             pipelines: Default::default(),
             surfaces: [false, true].map(|msaa| {
                 device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -141,7 +173,7 @@ impl IncidentMeter {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("incident meter"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.view,
+                view: &self.samples,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -169,6 +201,53 @@ impl IncidentMeter {
         });
         pass.set_bind_group(1, group, &[]);
         pass.draw(0..3, 0..1);
+        drop(pass);
+        let (pipeline, group) = self.cells.get_or_init(|| self.cells(device));
+        super::fullscreen_pass(
+            encoder,
+            "incident cells",
+            &self.view,
+            wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            Some(pipeline),
+            group,
+        );
+    }
+
+    fn cells(&self, device: &wgpu::Device) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("incident cells"),
+            entries: &[super::layout_entry(0, super::float_texture(false))],
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("incident cells"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&self.samples),
+            }],
+        });
+        let module = crate::gpu::shader_module(
+            device,
+            wgpu::ShaderModuleDescriptor {
+                label: Some("incident cells"),
+                source: wgpu::ShaderSource::Wgsl(cells_source().into()),
+            },
+        );
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("incident cells"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = super::fullscreen_pipeline(
+            device,
+            "incident cells",
+            &module,
+            "fs_incident_cells",
+            &layout,
+            super::INCIDENT_CELLS_FORMAT,
+            None,
+        );
+        (pipeline, group)
     }
 }
 

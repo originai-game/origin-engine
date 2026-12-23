@@ -104,32 +104,23 @@ fn metered_ev(avg: f32, compensation: f32, lo: f32, hi: f32) -> f32 {
   return clamp(log2(metered_key(avg)) - avg + compensation, lo, hi);
 }
 
-// The parallel incident samples (exposure_incident.wgsl): an 18% card
+// The incident meter's samples, summed by cell
+// (exposure_incident_cells.wgsl): the log2 luminance of an 18% card
 // over the surfaces alone, a white frame including its background, and
 // the fraction of rays that see the background.
 fn incident_log(grid: texture_2d<f32>) -> vec3<f32> {
   let size = vec2<i32>(textureDimensions(grid));
-  var white = 0.0;
-  var upper = 0.0;
-  var hits = 0.0;
-  var valid = 0.0;
+  var sum = vec4<f32>(0.0);
   for (var y = 0; y < size.y; y++) {
     for (var x = 0; x < size.x; x++) {
-      let t = textureLoad(grid, vec2<i32>(x, y), 0).rg;
-      if (!finite(t.x) || !finite(t.y) || t.y < 0.0) { continue; }
-      valid += 1.0;
-      // Each card sets an exposure in stops. Their mean gives equal
-      // weight to a card one stop above and one stop below the target.
-      // The independent frame meter still measures the image itself.
-      if (t.x >= 0.0) { white += log2(max(t.x, 1e-12)); }
-      hits += f32(t.x >= 0.0);
-      upper += t.y;
+      let cell = textureLoad(grid, vec2<i32>(x, y), 0);
+      sum += vec4<f32>(select(0.0, cell.x, cell.z > 0.0), cell.yzw);
     }
   }
-  let dome = finite_or(-textureLoad(grid, vec2<i32>(0), 0).r, 1.0);
-  let mean = select(dome, exp2(white / max(hits, 1.0)), hits > 0.0);
-  let levels = log2(max(vec2<f32>(0.18 * mean, upper / max(valid, 1.0)), vec2<f32>(1e-12)));
-  return vec3<f32>(levels, (valid - hits) / max(valid, 1.0));
+  let dome = textureLoad(grid, vec2<i32>(0), 0).x;
+  let white = select(dome, sum.x / max(sum.z, 1.0), sum.z > 0.0);
+  let levels = max(vec2<f32>(white + log2(0.18), log2(max(sum.y / max(sum.w, 1.0), 1e-12))), vec2<f32>(log2(1e-12)));
+  return vec3<f32>(levels, (sum.w - sum.z) / max(sum.w, 1.0));
 }
 
 // The log2 of the luminance the eye is adapted to under the exposure

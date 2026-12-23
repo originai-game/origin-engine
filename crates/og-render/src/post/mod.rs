@@ -121,6 +121,8 @@ const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// An incident sample's linear white diffuse luminance (negative on
 /// background rays) and that ray's white or background luminance.
 const INCIDENT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
+/// A cell's sums of them (exposure_incident_cells.wgsl).
+const INCIDENT_CELLS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// Adapted exposures kept for [`PostPasses::save_exposure`] (a ring: the
 /// probe keeps 16 snapshots, a sweep one more).
 const EXPOSURE_SAVES: u32 = 64;

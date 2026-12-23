@@ -144,6 +144,10 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         "incident meter msaa",
         crate::post::incident::source(true, true),
     );
+    add(
+        "incident meter cells",
+        crate::post::incident::cells_source(),
+    );
     add("pre-exposure", crate::post::pre_exposure::source());
     add("ssr", crate::ssr::source(false));
     add("ribbon", crate::ribbon_source());

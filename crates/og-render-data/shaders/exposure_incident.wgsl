@@ -36,7 +36,7 @@ fn white_radiance(p: vec3<f32>, n: vec3<f32>, frag: vec2<f32>) -> f32 {
 fn fs_incident(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
   let size = textureDimensions(meter_depth);
   let eye = frame.view_pos.xyz;
-  let uv = frag.xy / vec2<f32>(8.0, 5.0);
+  let uv = frag.xy / GRID;
   let ndc = uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
   let ray = pixel_ray(ndc);
   let px = vec2<i32>(uv * vec2<f32>(size));
