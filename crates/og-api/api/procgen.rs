@@ -1926,6 +1926,42 @@ pub struct CliffsDesc {
     #[og::max(0.6)]
     #[og::unit(ratio)]
     pub talus: f32,
+    /// How far the rock is broken within its joints: 0 stands in whole blocks with hardly a crack, 1 in pieces down to a tenth of a block.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fracture: f32,
+    /// How far its breaks stray from its beds and joints: at 0 they run level and upright and faces lie parallel, at 1 they bend and a third of the blocks part aslant.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub disorder: f32,
+    /// The largest radius its edges have worn round to, broadly here and hardly there; at 0 they are as they broke. Above 0.1 it adds triangles along every edge.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::unit(m)]
+    pub wear: f32,
+    /// How thick the leaves within a bed are, unevenly; each has weathered back to a depth of its own.
+    #[og::default(0.42)]
+    #[og::min(0.1)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub lamina: f32,
+    /// The most one leaf steps out of the next (0: the faces are plain).
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(m)]
+    pub etch: f32,
+    /// How far a face swells and sinks, in waves as long as its blocks (0: flat).
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::unit(m)]
+    pub swell: f32,
     /// The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the layers' slope rules decide by the face's slope, and a layer without one shows where the materials stage, which reads that slope too, or paint lays it.
     pub layer: Option<u32>,
     /// The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.

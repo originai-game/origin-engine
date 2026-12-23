@@ -76,7 +76,41 @@ pub struct Cliffs {
     /// over their talus aprons.
     pub layer: Option<u32>,
     pub apron: Option<u32>,
+    pub rock: Rock,
     pub seed: u32,
+}
+
+/// What rock a cliff is of: how it breaks and how it wears. Whatever the
+/// numbers, its blocks tile the wall and nothing of it hangs loose.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rock {
+    /// How far it is broken within its joints, from whole blocks (0) to
+    /// rubble that still holds (1).
+    pub fracture: f32,
+    /// How far its breaks stray from the beds and joints: 0 square and level,
+    /// 1 bent, and a third of the blocks parted aslant.
+    pub disorder: f32,
+    /// The most an arris has worn round, as a radius (m).
+    pub wear: f32,
+    /// How thick the leaves within a bed are (m), and the most one stands out
+    /// of the next (m).
+    pub lamina: f32,
+    pub etch: f32,
+    /// How far a face swells and sinks between its joints (m).
+    pub swell: f32,
+}
+
+impl Default for Rock {
+    fn default() -> Self {
+        Self {
+            fracture: 0.5,
+            disorder: 0.5,
+            wear: 0.1,
+            lamina: 0.42,
+            etch: 0.3,
+            swell: 0.05,
+        }
+    }
 }
 
 /// One face, in the lattice's world frame (metres): positions, normals,
@@ -138,11 +172,17 @@ pub fn cliffs(
         || !((0.0..=1.0).contains(&p.hard)
             && p.joint > 0.0
             && (0.0..60.0).contains(&p.batter)
-            && (0.0..=1.0).contains(&p.talus))
+            && (0.0..=1.0).contains(&p.talus)
+            && (0.0..=1.0).contains(&p.rock.fracture)
+            && (0.0..=1.0).contains(&p.rock.disorder)
+            && ok(p.rock.wear)
+            && ok(p.rock.etch)
+            && ok(p.rock.swell)
+            && p.rock.lamina > 0.0)
         || p.layer.is_some_and(|l| l >= 16)
         || p.apron.is_some_and(|l| l >= 16)
     {
-        return Err("cliffs: needs a slope under 90, a finite height and relief, a bed, a joint and a step above 0, a batter under 60, a hard share and talus of 0 to 1 and a layer under 16".into());
+        return Err("cliffs: needs a slope under 90, a finite height and relief, a bed, a joint and a step above 0, a batter under 60, a hard share, talus, fracture and disorder of 0 to 1, a lamina above 0 and a layer under 16".into());
     }
     let region = field.region;
     let (w, h) = (region.columns(), region.rows());
@@ -806,7 +846,7 @@ fn face(
     let ground = |x: f32, z: f32| {
         crate::ground::value(lattice, field, f64::from(x), f64::from(z)).map(|a| a.height)
     };
-    let (stands, whole) = blocks::build(
+    let (stands, rest) = blocks::build(
         &mut m,
         p,
         &rock,
@@ -831,7 +871,7 @@ fn face(
             t.swap(1, 2);
         }
     }
-    crease(&mut m, &whole);
+    crease(&mut m, &rest, p.rock.wear);
     // The samples the face takes its material from have the rock's slope.
     let cell = lattice.spacing[0].min(lattice.spacing[1]) as f32;
     let steep = og_core::math::sin_cos(p.slope.to_radians()).1;
@@ -977,6 +1017,12 @@ pub fn headwall(
         batter: 0.,
         talus: 0.,
         apron: None,
+        // Blocks so small carry less of it.
+        rock: Rock {
+            etch: 0.17,
+            swell: 0.03,
+            ..Rock::default()
+        },
     };
     let columns = ((2. * reach / p.step).ceil() as usize)
         .clamp(32, MAX_STATIONS)
@@ -1235,7 +1281,7 @@ pub fn headwall(
         bed: p.bed,
         ..Default::default()
     };
-    let (stands, whole) = blocks::build(
+    let (stands, rest) = blocks::build(
         &mut m,
         &p,
         &rock,
@@ -1278,30 +1324,37 @@ pub fn headwall(
         uv[1] += a.level;
     }
     // `along` runs to the right of the flow, so the strike does too.
-    crease(&mut m, &whole);
+    crease(&mut m, &rest, p.rock.wear);
     (m, under)
 }
 
-/// Splits the shading where the rock broke, and only there: `whole` is where
-/// the wall's vertices stood on its blocks' planes. What has worn since bends
-/// a face without parting it, however few triangles it has.
-fn crease(m: &mut CliffMesh, whole: &[og_core::glam::Vec3]) {
+/// Splits the shading where the rock broke, and only there: by the planes
+/// the wall's vertices stood on. What has worn since bends a face without
+/// parting it, however few triangles it has; an arris worn round shades as one.
+fn crease(m: &mut CliffMesh, rest: &blocks::Rest, wear: f32) {
     use og_core::math::crease::{crease_cos, crease_groups};
     let tris = m.indices.as_chunks::<3>().0;
     let faces: Vec<_> = (tris.iter())
         .map(|t| {
-            let [a, b, c] = t.map(|v| whole.get(v as usize).copied());
+            let [a, b, c] = t.map(|v| rest.whole.get(v as usize).copied());
             let broke = a.zip(b).zip(c).map(|((a, b), c)| (b - a).cross(c - a));
             broke.unwrap_or_else(|| face_normal(m, t)).as_dvec3()
         })
         .collect();
-    let groups = crease_groups(
+    let mut groups = crease_groups(
         tris,
         &faces,
         &vec![[0; 3]; tris.len()],
         m.positions.len(),
-        crease_cos(0.4),
+        // A fresh break shows a turn that weathering has dulled.
+        crease_cos((0.35 + 2.5 * f64::from(wear)).min(0.6)),
     );
+    let mut first = BTreeMap::new();
+    for (group, &v) in groups.iter_mut().flatten().zip(&m.indices) {
+        if rest.round.get(v as usize) == Some(&true) {
+            *group = *first.entry(v).or_insert(*group);
+        }
+    }
     let count = groups.iter().flatten().copied().max().unwrap_or(0) as usize + 1;
     let mut positions = vec![[0.; 3]; count];
     let mut uvs = vec![[0.; 2]; count];
