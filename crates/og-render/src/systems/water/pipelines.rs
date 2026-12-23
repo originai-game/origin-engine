@@ -11,6 +11,7 @@ use super::fall::{
 };
 use crate::deferred::{AsModule, Deferred, Sampled};
 use crate::pipeline_features::{Features, Variants};
+use crate::post::reactive::MARKED;
 
 /// The surface's module: the frame group, the light tables, the lighting,
 /// the light volumes' hook, the area lights and the shared shading (the
@@ -57,9 +58,7 @@ fn surface_parts() -> String {
 }
 
 /// A surface's pipelines in the main pass, the variant for a frame's
-/// features and the full one (pipeline_features.rs), each at the frame's
-/// samples and, made [`crate::post::reactive::MARKED`], with the reactive
-/// target beside the HDR one (`fs_marked`).
+/// features and the full one (pipeline_features.rs).
 pub(crate) type Lit = Variants<Sampled<wgpu::RenderPipeline>>;
 
 /// Which of the surface's geometries a pipeline draws.
@@ -89,8 +88,9 @@ impl Geometry {
 
 /// See the module documentation.
 pub(crate) struct WaterPipelines {
-    pub clip: Lit,
-    pub mesh: Lit,
+    /// The main pass's, by [`Geometry`]: at the frame's samples, then made
+    /// [`MARKED`], with the reactive target beside the HDR one (`fs_marked`).
+    pub lit: [[Lit; 2]; 2],
     /// The prepass's (clip, mesh): one sample, the prepass's four targets,
     /// tested against its depth and writing none.
     pub prepass: [Deferred<wgpu::RenderPipeline>; 2],
@@ -122,14 +122,14 @@ impl WaterPipelines {
             bind_group_layouts: &[Some(frame_layout), Some(layout)],
             immediate_size: 0,
         });
-        let lit = |label: &'static str, geometry: Geometry| {
+        let lit = |label: &'static str, geometry: Geometry, samples: u32| {
             let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
             let declared = module.declared;
             Variants::new(declared, move |features| {
                 let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
                 let constants = features.constants(declared);
                 Sampled::anywhere(samples, move |samples| {
-                    let marked = samples & crate::post::reactive::MARKED != 0;
+                    let marked = samples & MARKED != 0;
                     crate::hdr_pipeline_with(
                         &device,
                         &constants,
@@ -251,8 +251,8 @@ impl WaterPipelines {
             )
         };
         WaterPipelines {
-            clip: lit("water", Geometry::Clip),
-            mesh: lit("water mesh", Geometry::Mesh),
+            lit: [("water", Geometry::Clip), ("water mesh", Geometry::Mesh)]
+                .map(|(label, g)| [samples, 1 | MARKED].map(|s| lit(label, g, s))),
             prepass,
             stress: stress(false),
             plunge: stress(true),
@@ -284,17 +284,15 @@ impl WaterPipelines {
         }
     }
 
-    /// The main pass's surface pipeline of `geometry`.
-    pub fn lit(&self, geometry: Geometry) -> &Lit {
-        match geometry {
-            Geometry::Clip => &self.clip,
-            Geometry::Mesh => &self.mesh,
-        }
+    /// The main pass's surface pipeline of `geometry`; `marked`: in its part
+    /// with the reactive target.
+    pub fn lit(&self, geometry: Geometry, marked: bool) -> &Lit {
+        &self.lit[geometry as usize][usize::from(marked)]
     }
 
     /// Draw at `samples` per pixel from now on.
     pub fn set_samples(&self, samples: u32) {
-        for p in self.clip.each().chain(self.mesh.each()) {
+        for p in self.lit.iter().flat_map(|[plain, _]| plain.each()) {
             p.set_samples(samples);
         }
         for p in [&self.curtain, &self.mist, &self.waterline] {

@@ -246,7 +246,12 @@ impl Renderer {
         if prep.water_visible
             && let Some(w) = self.world.water.get_mut()
         {
-            w.start(scene_water, self.frame_features, effects.prepass);
+            w.start(
+                scene_water,
+                self.frame_features,
+                effects.prepass,
+                self.marking.attached(),
+            );
             #[cfg(target_arch = "wasm32")]
             if !crate::deferred::waits() {
                 w.ahead(&self.device, &self.queue, scene);
