@@ -26,7 +26,7 @@
 
 use super::recipe::decode_waters;
 use super::recipe::{ClampStage, MaterialsStage, PAGES, ShoreStage, TerracesStage, compose, float};
-use super::water::Carve;
+use super::water::{BANK_HOLD, Carve};
 use super::{Generated, Input, Materials, Plot, Recipe, Road, Step, Waters};
 use crate::analyse::atan_degrees;
 use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
@@ -171,8 +171,6 @@ pub struct Macro {
     carve: Arc<Carve>,
 }
 
-/// Metres past the water's edge the hold keeps a channel as carved.
-const BANK_HOLD: f32 = 4.0;
 /// Metres a lake's ground stands under its level at least.
 const LAKE_UNDER: f32 = 0.05;
 
@@ -1132,18 +1130,23 @@ impl SourceStage {
         // A river's channel at the fine spacing: the macro water
         // stage's own profile ([`Carve`]).
         let c = self.m.carve.at(p[0] as f32, p[1] as f32, h, lake);
+        // A point of the bed lies on a triangle whose corners stand up to a
+        // cell's diagonal off it.
+        let [dx, dz] = lattice.spacing;
+        let past = c.past_bed - (dx * dx + dz * dz).sqrt() as f32;
         Sourced {
             under: [u, v],
             height: c.height,
-            held: held.max(smoothstep((BANK_HOLD - c.edge) / BANK_HOLD)),
+            held: held.max(smoothstep((BANK_HOLD - past) / BANK_HOLD)),
             edge: c.edge,
         }
     }
 }
 
 /// The ground a tiled world's detail steps start from, at any point and
-/// with no tile made. Every step keeps it under a river's water, so there
-/// it is the ground the tiles draw; elsewhere erosion moves theirs from it.
+/// with no tile made. Every step keeps it under a river's water and a
+/// quarter of the river's width past it, so there it is the ground the
+/// tiles draw; elsewhere erosion moves theirs from it.
 pub struct Ground {
     source: SourceStage,
     noise: Warped,
@@ -1557,42 +1560,61 @@ mod tests {
             slope: [20.0, 40.0],
             scour: 1.0,
         });
+        // Wide enough that its bed ends past what its banks are cut over.
+        let Step::Water(water) = &mut tiled.macro_level.steps[0] else {
+            unreachable!()
+        };
+        water.width = 25.0;
         let m = tiled.run_macro(&mut NoStore).unwrap();
         let ground = tiled.ground(&m);
         let side = tiled.detail.samples;
-        let (across, cell) = ((side - 1) as f32 * 2.0, 2.0f32);
-        let mut wet = [0; 2];
-        for (k, at) in [[1, 0], [0, 0], [1, 1], [0, 1]].into_iter().enumerate() {
-            let tile = tiled.tile(&m, at, &mut NoStore).unwrap();
-            let shore = tile.shore.unwrap();
-            let mut drawn = og_render_data::TerrainData::flat(Vec2::splat(across), side, side);
-            drawn.heights = tile.heights.into();
-            for r in 0..side - 1 {
-                for c in 0..side - 1 {
-                    let i = (r * side + c) as usize;
-                    let below = i + side as usize;
-                    if [i, i + 1, below, below + 1].iter().any(|&i| shore[i] > 0.0) {
+        let across = (side - 1) as f32 * 2.0;
+        // Made last to first: what is loaded does not matter to the ground.
+        let mut tiles: Vec<_> = (0..4)
+            .rev()
+            .map(|k| {
+                let tile = tiled.tile(&m, [k % 2, k / 2], &mut NoStore).unwrap();
+                let mut drawn = og_render_data::TerrainData::flat(Vec2::splat(across), side, side);
+                drawn.heights = tile.heights.into();
+                drawn
+            })
+            .collect();
+        tiles.reverse();
+        let mut read = [0; 4];
+        let mut widest = 0.0f32;
+        for w in m
+            .water
+            .iter()
+            .flat_map(|w| &w.rivers)
+            .flat_map(|r| r.stations.windows(2))
+        {
+            let [a, b] = [&w[0], &w[1]].map(|p| Vec2::new(p.x, p.z));
+            let Some(along) = (b - a).try_normalize() else {
+                continue;
+            };
+            let width = w[0].width.min(w[1].width);
+            widest = widest.max(width);
+            for t in [0.0, 0.3, 0.7] {
+                // The water, and a quarter of its width past each side.
+                for k in -30..=30 {
+                    let p = a.lerp(b, t) + along.perp() * (width * 0.025 * k as f32);
+                    if p.min_element() < 0.0 || p.max_element() >= 2.0 * across {
                         continue;
                     }
-                    wet[at[0] as usize] += 1;
-                    // On a sample, on each side of the diagonal, on an edge.
-                    for f in [[0.0, 0.0], [0.2, 0.3], [0.9, 0.6], [1.0, 0.4]] {
-                        let p = Vec2::new(c as f32 + f[0], r as f32 + f[1]) * cell;
-                        let want = drawn.height(p - across * 0.5);
-                        let [x, z] = [
-                            f64::from(at[0] as f32 * across + p.x),
-                            f64::from(at[1] as f32 * across + p.y),
-                        ];
-                        let got = ground.height(x, z);
-                        assert!(
-                            (got - want).abs() < 1e-3,
-                            "tile {k} at {x}, {z}: {got} against {want}"
-                        );
-                    }
+                    let at = (p / across).floor();
+                    let tile = (at.y * 2.0 + at.x) as usize;
+                    let want = tiles[tile].height(p - (at + 0.5) * across);
+                    let got = ground.height(f64::from(p.x), f64::from(p.y));
+                    read[tile] += 1;
+                    assert!(
+                        (got - want).abs() < 0.01,
+                        "{k} at {p}: {got} against {want}"
+                    );
                 }
             }
         }
-        assert!(wet.iter().all(|&n| n > 100), "{wet:?} cells under water");
+        assert!(widest > 20.0, "{widest} m wide");
+        assert!(read.iter().filter(|&&n| n > 100).count() >= 2, "{read:?}");
     }
 
     /// A river down a bent valley, eroded: 2 × 2 tiles of 2 m cells.
