@@ -338,7 +338,15 @@ impl River {
             for (k, c) in self.channels.iter().enumerate() {
                 let lip = c.segments.end;
                 if let Some(q) = c.discharge {
-                    eprintln!("FLOW {} {k} lip {:.0} {:.0} design {:.1} now {:.1} depth {:.2}", n, self.points[lip].x, self.points[lip].z, self.widths[lip]*self.depths[lip]*self.speeds[lip], q, self.depths[lip]);
+                    eprintln!(
+                        "FLOW {} {k} lip {:.0} {:.0} design {:.1} now {:.1} depth {:.2}",
+                        n,
+                        self.points[lip].x,
+                        self.points[lip].z,
+                        self.widths[lip] * self.depths[lip] * self.speeds[lip],
+                        q,
+                        self.depths[lip]
+                    );
                 }
             }
         }

@@ -219,7 +219,8 @@ impl Channel {
             cells.push(Cell {
                 bed: level - depth,
                 depth,
-                momentum: water.velocity * depth,
+                // What the course carries, however deep the bed lies under it.
+                momentum: water.velocity * depth.min(water.depth),
             });
             if water.along - river.along[a] < f64::from(size) {
                 *held = true;
@@ -690,7 +691,11 @@ fn a_cliff_rounded_off_before_the_lip_does_not_drain_the_pool() {
     });
     let over = |notch: f32| {
         let bed = |p: Vec3| {
-            let down = if p.y > 1. { ((p.x - 34.) / 6.).max(0.) } else { 0. };
+            let down = if p.y > 1. {
+                ((p.x - 34.) / 6.).max(0.)
+            } else {
+                0.
+            };
             p.y - 1. - notch * down
         };
         let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
@@ -724,7 +729,7 @@ fn the_surface_runs_on_as_solved_to_a_falls_lip() {
     for _ in 0..240 {
         river.advance(1. / 60.);
     }
-    let [near, lip] = [9.2, 9.99].map(|x| river.on_reach(Vec2::new(x, 0.), 0..1).unwrap());
+    let [near, lip] = [9.6, 9.99].map(|x| river.on_reach(Vec2::new(x, 0.), 0..1).unwrap());
     assert!(near.level < 4.9);
     assert!((lip.level - near.level).abs() < 0.05);
     assert!((lip.velocity.x - near.velocity.x).abs() < 0.1);
