@@ -22,7 +22,8 @@
 //! exposure would meter. A terrain that joins others is not drawn, nor what
 //! grows on it, until the tiles it first wanted have come
 //! ([`Streamer::arrive`]), one such terrain a frame. The tiles an edit changed are made in the frame
-//! that shows it ([`Streamer::edited`]).
+//! that shows it ([`Streamer::edited`]). One edited again and again while it
+//! arrives has them made in the frame too, once they are late.
 //!
 //! Fields drawn side by side shade each other: once a terrain is shown, what
 //! those beside it add to its tiles' horizons is made away from the frame
@@ -47,6 +48,8 @@ use og_render::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Weak;
 use traced::{Light, Tracing};
 
 /// New tiles handed to the renderer per frame (each is one upload of about
@@ -122,7 +125,7 @@ struct Cached {
 
 #[cfg(not(target_arch = "wasm32"))]
 enum Work {
-    Tile(Tiles),
+    Tile(Box<Tiles>),
     Beside(Box<Job>),
     Traced(Box<og_render::TracedGroundBuild>),
 }
@@ -136,14 +139,15 @@ enum Made {
 
 #[cfg(not(target_arch = "wasm32"))]
 struct Worker {
-    jobs: std::sync::mpsc::Sender<(u64, Key, Work)>,
+    /// A job is skipped once what its last part points at is dropped.
+    jobs: std::sync::mpsc::Sender<(u64, Key, Work, Weak<()>)>,
     done: std::sync::mpsc::Receiver<(u64, Key, Made)>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Worker {
     fn new() -> Worker {
-        let (jobs, rx) = std::sync::mpsc::channel::<(u64, Key, Work)>();
+        let (jobs, rx) = std::sync::mpsc::channel::<(u64, Key, Work, Weak<()>)>();
         let (tx, done) = std::sync::mpsc::channel();
         let rx = Arc::new(std::sync::Mutex::new(rx));
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
@@ -154,9 +158,12 @@ impl Worker {
                 .spawn(move || {
                     loop {
                         let job = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
-                        let Ok((id, key, work)) = job else {
+                        let Ok((id, key, work, wanted)) = job else {
                             break;
                         };
+                        if wanted.strong_count() == 0 {
+                            continue;
+                        }
                         // What it shares with a field is dropped before it is
                         // sent: an edit made next finds it the field's own.
                         let made = match work {
@@ -177,6 +184,12 @@ impl Worker {
         }
         Worker { jobs, done }
     }
+}
+
+/// Whether a job sent ([`Streamer::send`]) is the one of `id`.
+#[cfg(not(target_arch = "wasm32"))]
+fn is(sent: &Option<(u64, Arc<()>)>, id: u64) -> bool {
+    sent.as_ref().is_some_and(|s| s.0 == id)
 }
 
 /// A tile the host is inflating: its keys, then its inflated parts.
@@ -204,7 +217,7 @@ pub(crate) struct Streamer {
     /// Active native worker jobs keyed by monotonic id; stale completions
     /// from restored/removed branches carry ids no longer present here.
     #[cfg(not(target_arch = "wasm32"))]
-    native_jobs: BTreeMap<u64, Key>,
+    native_jobs: BTreeMap<u64, (Key, Arc<()>)>,
     #[cfg(not(target_arch = "wasm32"))]
     next_job: u64,
     inflating: BTreeMap<Key, Inflating>,
@@ -228,6 +241,9 @@ pub(crate) struct Streamer {
     light: Light,
     /// The terrains whose missing tiles the next update makes itself.
     edited: BTreeSet<usize>,
+    /// The terrains edited while they or the light waited for what is made
+    /// of them, and the tick of the first such edit ([`Streamer::overdue`]).
+    remade: BTreeMap<usize, u64>,
     /// The frame is a script's, not the display's: a field's tiles come by
     /// their ticks as a cooked terrain's do.
     pub by_tick: bool,
@@ -250,6 +266,11 @@ pub(crate) struct Drawn<'a> {
     pub detail: f32,
 }
 
+/// The ticks after which a scripted run has what is made of a field.
+fn field_ticks(columns: u32, rows: u32) -> u64 {
+    LATENCY_TICKS + u64::from(columns) * u64::from(rows) / FIELD_SAMPLES
+}
+
 fn tile_bytes(t: &TerrainTile) -> u64 {
     (t.heights.len() * 4
         + t.normals.len() * 4
@@ -267,7 +288,7 @@ impl Streamer {
         self.tracing.remove(&index);
         self.in_flight.retain(|k| k.0 != index);
         #[cfg(not(target_arch = "wasm32"))]
-        self.native_jobs.retain(|_, k| k.0 != index);
+        self.native_jobs.retain(|_, (k, _)| k.0 != index);
     }
 
     /// Terrain `index`'s data changed (an edit or a restore), and `held` is
@@ -295,9 +316,21 @@ impl Streamer {
                 s.by = None;
             }
         }
-        if !self.arriving(index) {
+        let arriving = self.arriving(index);
+        if !arriving {
             self.edited.insert(index);
         }
+        if arriving || self.light_waits() {
+            self.remade.entry(index).or_insert(self.frame);
+        }
+    }
+
+    /// Whether edits have kept what is waited for of `d` from being made for
+    /// twice the ticks it takes: it waits no longer, and the frame makes it.
+    fn overdue(&self, d: &Drawn) -> bool {
+        let l = d.tiles.layout();
+        let ticks = field_ticks(l.columns, l.rows);
+        (self.remade.get(&d.index)).is_some_and(|at| self.frame >= at + 2 * ticks)
     }
 
     /// Terrain `index` joins the terrains drawn: it arrives when the tiles
@@ -305,6 +338,7 @@ impl Streamer {
     pub(crate) fn arrive(&mut self, index: usize) {
         self.arriving.insert(index, None);
         self.edited.remove(&index);
+        self.remade.remove(&index);
     }
 
     /// Of the terrains that wait, only those `here` holds are drawn now:
@@ -317,6 +351,7 @@ impl Streamer {
         if here.is_empty() {
             self.light = Light::Off;
             self.tracing.clear();
+            self.remade.clear();
         }
         left
     }
@@ -337,8 +372,23 @@ impl Streamer {
         self.requested.retain(|k, _| k.0 != index);
         self.arriving.remove(&index);
         self.edited.remove(&index);
+        self.remade.remove(&index);
         self.shaded.retain(|k, _| k.0 != index);
         self.forget(index);
+    }
+
+    /// Gives a worker `work`: its id, and what to hold for as long as it is
+    /// wanted. The work itself where no worker takes it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn send(&mut self, key: Key, work: Work) -> Result<(u64, Arc<()>), Work> {
+        let id = self.next_job;
+        self.next_job = self.next_job.wrapping_add(1);
+        let wanted = Arc::new(());
+        let w = self.worker.get_or_insert_with(Worker::new);
+        match w.jobs.send((id, key, work, Arc::downgrade(&wanted))) {
+            Ok(()) => Ok((id, wanted)),
+            Err(e) => Err(e.0.2),
+        }
     }
 
     fn submit(&mut self, key: Key, tiles: &Tiles, _hooks: Option<&dyn crate::Hooks>) -> bool {
@@ -346,11 +396,8 @@ impl Streamer {
         // directly on the native worker thread or in-WASM within frame budget.
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let w = self.worker.get_or_insert_with(Worker::new);
-            let id = self.next_job;
-            self.next_job = self.next_job.wrapping_add(1);
-            if w.jobs.send((id, key, Work::Tile(tiles.clone()))).is_ok() {
-                self.native_jobs.insert(id, key);
+            if let Ok((id, wanted)) = self.send(key, Work::Tile(Box::new(tiles.clone()))) {
+                self.native_jobs.insert(id, (key, wanted));
                 self.in_flight.insert(key);
                 return true;
             }
@@ -396,19 +443,19 @@ impl Streamer {
             if let Some(w) = &self.worker {
                 let (jobs, shading) = (&mut self.native_jobs, &mut self.shading);
                 let tracing = &mut self.tracing;
-                let mut take = |jobs: &mut BTreeMap<u64, Key>, (id, key, made)| match made {
+                let mut take = |jobs: &mut BTreeMap<_, _>, (id, key, made)| match made {
                     Made::Tile(tile) => {
                         if jobs.remove(&id).is_some() {
                             ready.push((key, tile));
                         }
                     }
                     Made::Beside(horizon) => {
-                        if let Some(s) = shading.get_mut(&key).filter(|s| s.id == id) {
+                        if let Some(s) = shading.get_mut(&key).filter(|s| is(&s.sent, id)) {
                             s.done = Some(horizon);
                         }
                     }
                     Made::Traced(ground) => {
-                        if let Some(t) = tracing.get_mut(&key.0).filter(|t| t.id == id) {
+                        if let Some(t) = tracing.get_mut(&key.0).filter(|t| is(&t.sent, id)) {
                             t.done = Some(ground);
                         }
                     }
@@ -419,7 +466,7 @@ impl Streamer {
                 while let Ok(made) = w.done.try_recv() {
                     take(jobs, made);
                 }
-                while jobs.values().any(&wait) {
+                while jobs.values().any(|(k, _)| wait(k)) {
                     match w.done.recv() {
                         Ok(made) => take(jobs, made),
                         Err(_) => {
@@ -517,6 +564,10 @@ impl Streamer {
         self.collect(&cooked, hooks, |_| false, notes);
         let over = || hooks.is_some_and(|h| h.now_ms() - t0 > FINISH_MS);
         self.trace(drawn, scene, lit, settle, &over);
+        if !self.light_waits() {
+            let arriving = &self.arriving;
+            self.remade.retain(|i, _| arriving.contains_key(i));
+        }
         let mut handed = self.handed_at.1;
         let handed_before = handed;
         let mut waiting = 0u32;
@@ -533,7 +584,8 @@ impl Streamer {
                 scene.hand_terrain_tiles(d.render);
             }
             // Every tile it wants now, this frame.
-            let now = self.edited.remove(&d.index) || settle;
+            let overdue = self.arriving(d.index) && self.overdue(d);
+            let now = self.edited.remove(&d.index) || settle || overdue;
             let capacity = (d.terrain.lod.budget() / layout.slot_bytes().max(1))
                 .clamp(8, 256)
                 .min(layout.tile_count() as u64) as usize;
@@ -578,10 +630,9 @@ impl Streamer {
             }
             // What is due and not decoded yet: waited for, then decoded here.
             // On the display a field's tile is never due.
-            let samples = u64::from(layout.columns) * u64::from(layout.rows);
             let after = match (whole, self.by_tick) {
                 (false, _) => Some(LATENCY_TICKS),
-                (true, true) => Some(LATENCY_TICKS + samples / FIELD_SAMPLES),
+                (true, true) => Some(field_ticks(layout.columns, layout.rows)),
                 (true, false) => None,
             };
             let due = |k: &Key, r: &BTreeMap<Key, u64>| {
@@ -770,18 +821,10 @@ impl Streamer {
         let after = LATENCY_TICKS + job.reads() as u64 / 8;
         let due = self.shade_due.remove(&key).unwrap_or(self.frame + after);
         #[cfg(not(target_arch = "wasm32"))]
-        let id = self.next_job;
-        #[cfg(not(target_arch = "wasm32"))]
-        let job = {
-            self.next_job = self.next_job.wrapping_add(1);
-            let w = self.worker.get_or_insert_with(Worker::new);
-            match w.jobs.send((id, key, Work::Beside(Box::new(job)))) {
-                Ok(()) => None,
-                Err(e) => match e.0.2 {
-                    Work::Beside(job) => Some(job),
-                    _ => None,
-                },
-            }
+        let (sent, job) = match self.send(key, Work::Beside(Box::new(job))) {
+            Ok(sent) => (Some(sent), None),
+            Err(Work::Beside(job)) => (None, Some(job)),
+            Err(_) => (None, None),
         };
         #[cfg(target_arch = "wasm32")]
         let job = Some(Box::new(job));
@@ -790,7 +833,7 @@ impl Streamer {
             key,
             Shading {
                 #[cfg(not(target_arch = "wasm32"))]
-                id,
+                sent,
                 by,
                 due,
                 job,
@@ -867,6 +910,7 @@ impl Streamer {
         self.shading.clear();
         self.trace_due.clone_from(&c.trace_due);
         self.tracing.clear();
+        self.remade.clear();
         self.light = c.light;
         // What is decoding now was asked for on the branch left behind; its
         // job ids are no longer in `native_jobs`, so completions are ignored.
@@ -1088,6 +1132,35 @@ mod tests {
         w.lit = true;
         w.frame(3, true);
         assert!(w.traced(0) && !w.streamer.light_waits());
+    }
+
+    #[test]
+    fn a_terrain_edited_in_every_frame_holds_nothing_up() {
+        for by_tick in [false, true] {
+            let mut w = World::new(2);
+            w.streamer.by_tick = by_tick;
+            w.frame(1, true);
+            // Terrain `i` dug before each frame, until `there`.
+            let dug = |w: &mut World, i: usize, there: &dyn Fn(&World) -> bool| {
+                let handle = w.scene.world.terrains[i].terrain;
+                let mut d = w.scene.terrain(handle).unwrap().clone();
+                let at = Vec2::new(6.0 - 128.0, 5.0 - 128.0);
+                let came = (0..60).any(|_| {
+                    Arc::make_mut(&mut d.heights)[5 * 257 + 6] -= 0.1;
+                    w.scene.edit_terrain(handle, d.clone(), at - 1.0, at + 1.0);
+                    w.streamer.edited(i, w.scene.terrain_tiles(handle));
+                    w.frame(2 - usize::from(i == 0), false);
+                    std::thread::sleep(std::time::Duration::from_millis(16));
+                    there(w)
+                });
+                assert!(came, "terrain {i} still waits, by_tick {by_tick}");
+            };
+            w.lit = true;
+            dug(&mut w, 0, &|w| !w.streamer.light_waits());
+            w.streamer.arrive(1);
+            dug(&mut w, 1, &|w| !w.streamer.arriving(1));
+            assert!(w.held(1).len() > 1, "it arrives with its tiles");
+        }
     }
 
     #[test]

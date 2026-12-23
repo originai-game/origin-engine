@@ -4,11 +4,12 @@
 //! A terrain that joins others arrives with it. When the light starts among
 //! terrains already drawn, its probes wait until each of them has it. A
 //! drawn terrain that is edited loses it, and the renderer builds what it
-//! traces of it in that frame.
+//! traces of it in that frame; so it does of one whose edits kept it waited
+//! for too long.
 
-use super::{Drawn, FIELD_SAMPLES, LATENCY_TICKS, Streamer, Tiles};
+use super::{Drawn, Streamer, Tiles, field_ticks};
 #[cfg(not(target_arch = "wasm32"))]
-use super::{Made, Work, Worker};
+use super::{Made, Work, is};
 use og_render::{RenderScene, TracedGround, TracedGroundBuild};
 
 /// Whether the light traces the terrains drawn.
@@ -25,7 +26,7 @@ pub(super) enum Light {
 pub(super) struct Tracing {
     /// Its job on a worker.
     #[cfg(not(target_arch = "wasm32"))]
-    pub id: u64,
+    pub sent: Option<(u64, std::sync::Arc<()>)>,
     /// The tick a scripted run has it at.
     pub due: u64,
     /// The work itself, where no thread took it.
@@ -59,12 +60,16 @@ impl Streamer {
         if self.light == Light::Off {
             self.light = Light::Waits;
         }
-        let lacks = |scene: &RenderScene, d: &Drawn| {
-            matches!(d.tiles, Tiles::Field(_)) && scene.traced_terrain(d.render).is_none()
+        let lacks = |s: &Streamer, scene: &RenderScene, d: &Drawn| {
+            matches!(d.tiles, Tiles::Field(_))
+                && scene.traced_terrain(d.render).is_none()
+                && !s.overdue(d)
         };
         let need: Vec<&Drawn> = drawn
             .iter()
-            .filter(|d| lacks(scene, d) && (self.light == Light::Waits || self.arriving(d.index)))
+            .filter(|d| {
+                lacks(self, scene, d) && (self.light == Light::Waits || self.arriving(d.index))
+            })
             .collect();
         self.tracing
             .retain(|i, _| need.iter().any(|d| d.index == *i));
@@ -89,7 +94,7 @@ impl Streamer {
         }
         if !drawn
             .iter()
-            .any(|d| lacks(scene, d) && !self.arriving(d.index))
+            .any(|d| lacks(self, scene, d) && !self.arriving(d.index))
         {
             self.light = Light::On;
         }
@@ -97,23 +102,14 @@ impl Streamer {
 
     /// Starts terrain `index`'s, on a worker where there is one.
     fn start_tracing(&mut self, index: usize, field: og_render::TerrainData) {
-        let samples = u64::from(field.columns) * u64::from(field.rows);
         let due = (self.trace_due.remove(&index))
-            .unwrap_or(self.frame + LATENCY_TICKS + samples / FIELD_SAMPLES);
+            .unwrap_or(self.frame + field_ticks(field.columns, field.rows));
         let job = Box::new(TracedGroundBuild::new(field));
         #[cfg(not(target_arch = "wasm32"))]
-        let id = self.next_job;
-        #[cfg(not(target_arch = "wasm32"))]
-        let job = {
-            self.next_job = self.next_job.wrapping_add(1);
-            let w = self.worker.get_or_insert_with(Worker::new);
-            match w.jobs.send((id, (index, 0), Work::Traced(job))) {
-                Ok(()) => None,
-                Err(e) => match e.0.2 {
-                    Work::Traced(job) => Some(job),
-                    _ => None,
-                },
-            }
+        let (sent, job) = match self.send((index, 0), Work::Traced(job)) {
+            Ok(sent) => (Some(sent), None),
+            Err(Work::Traced(job)) => (None, Some(job)),
+            Err(_) => (None, None),
         };
         #[cfg(target_arch = "wasm32")]
         let job = Some(job);
@@ -121,7 +117,7 @@ impl Streamer {
             index,
             Tracing {
                 #[cfg(not(target_arch = "wasm32"))]
-                id,
+                sent,
                 due,
                 job,
                 done: None,
@@ -159,12 +155,12 @@ impl Streamer {
         };
         match made {
             Made::Beside(horizon) => {
-                if let Some(s) = self.shading.get_mut(&key).filter(|s| s.id == id) {
+                if let Some(s) = self.shading.get_mut(&key).filter(|s| is(&s.sent, id)) {
                     s.done = Some(horizon);
                 }
             }
             Made::Traced(ground) => {
-                if let Some(t) = self.tracing.get_mut(&key.0).filter(|t| t.id == id) {
+                if let Some(t) = self.tracing.get_mut(&key.0).filter(|t| is(&t.sent, id)) {
                     t.done = Some(ground);
                 }
             }

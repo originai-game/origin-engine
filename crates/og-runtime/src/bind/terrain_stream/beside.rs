@@ -36,7 +36,7 @@ pub(super) struct Shaded {
 pub(super) struct Shading {
     /// Its job on a worker.
     #[cfg(not(target_arch = "wasm32"))]
-    pub id: u64,
+    pub sent: Option<(u64, Arc<()>)>,
     pub by: Arc<[Near]>,
     /// The tick a scripted run shows it at.
     pub due: u64,
