@@ -173,7 +173,7 @@ fn coat_slice(r: CoatRay, i: f32) -> vec2<f32> {
 }
 
 // A cell knows the skin's place to about this much of itself.
-const COAT_UNDER: f32 = 0.1;
+const COAT_UNDER: f32 = 0.25;
 
 // What a light keeps that comes as far `under` the skin.
 fn coat_bare(under: f32) -> f32 { return 1.0 - smoothstep(-COAT_UNDER, COAT_UNDER, under); }
