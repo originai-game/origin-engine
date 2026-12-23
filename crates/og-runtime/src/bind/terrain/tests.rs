@@ -442,3 +442,172 @@ fn an_entity_that_takes_other_ground_shows_ground_in_every_frame() {
     og_terrain_destroy(world, grounds[2].data as f64).unwrap();
     assert!(seen(4), "the ground is gone while its tiles are made");
 }
+
+/// Tile `x` of the ground "valley": 17 × 17 samples a metre apart and a halo
+/// of 4, its first sample the ground's (16 x - 40, 8), its material the same
+/// one everywhere.
+fn tile(world: u32, x: i32) -> TerrainInfo {
+    let start = [16 * x - 40, 8];
+    let heights: Vec<f32> = (0..25 * 25)
+        .map(|k| {
+            let (c, r) = (start[0] + k % 25 - 4, start[1] + k / 25 - 4);
+            ((c * 7 + r * 13).rem_euclid(11) as f32) * 0.3 + c as f32 * 0.1
+        })
+        .collect();
+    let control = [200u8, 55, 0, 0].repeat(25 * 25);
+    og_terrain_create(
+        world,
+        Some(&wire(json!({
+            "size": { "x": 16, "y": 16 }, "columns": 17, "rows": 17, "halo": 4,
+            "startX": start[0], "startZ": start[1], "ground": "valley",
+            "heights": heights, "control": control, "layers": [{}, {}],
+        }))),
+    )
+    .unwrap()
+}
+
+/// Every sample, texel and cell a terrain holds, its halo's too, by its bits.
+fn bits(world: u32, t: &TerrainInfo) -> Vec<u32> {
+    let i = crate::world::assets::index_of(t.data as f64).unwrap();
+    let eng = engine(world).unwrap();
+    replay_if_restored(&eng).unwrap();
+    let rs = eng.render.borrow();
+    let d = rs.terrain.loaded[i].field.as_ref().unwrap();
+    let own = |c: u32, r: u32| d.at(i64::from(c) - 4, i64::from(r) - 4).to_bits();
+    let mut out: Vec<u32> = (0..625).map(|k| own(k % 25, k / 25)).collect();
+    let bytes = |b: &Option<Arc<[u8]>>| b.iter().flat_map(|b| b.to_vec()).collect::<Vec<_>>();
+    out.extend(
+        d.control
+            .iter()
+            .flat_map(|c| c.rgba.iter().map(|&b| u32::from(b))),
+    );
+    out.extend(bytes(&d.holes).iter().map(|&b| u32::from(b)));
+    out.extend(
+        bytes(&d.halo.as_ref().unwrap().holes)
+            .iter()
+            .map(|&b| u32::from(b)),
+    );
+    out
+}
+
+/// Edits given through tile 0 alone, all reaching over its edge with tile 1,
+/// with the world's zero moved `zero` metres along x. Answers the stamps.
+fn dig(world: u32, west: &TerrainInfo, zero: f32, edits: std::ops::Range<usize>) -> Vec<u32> {
+    // Tile 0 stands with its samples where the ground's are.
+    let origin = json!({ "x": -32.0 - zero, "y": 0, "z": 16 });
+    let geometry = |w: f32, h: f32| {
+        let desc = wire(json!({ "width": w, "height": h, "depth": 6 }));
+        crate::og_render_box_geometry(world, Some(&desc)).unwrap()
+    };
+    let mut stamps = Vec::new();
+    for k in edits {
+        let brush = |mode: &str, x: f32, z: f32, radius: f32, strength: f32| {
+            let brush = wire(json!({
+                "mode": mode, "origin": origin, "radius": radius, "strength": strength,
+                "center": { "x": x - zero, "y": 1.7, "z": z }, "layer": 1,
+            }));
+            og_terrain_edit(world, west.data as f64, Some(&brush)).unwrap();
+        };
+        let mut stamp = |mode: &str, x: f32, y: f32| {
+            let stamp = wire(json!({
+                "data": west.data, "origin": origin, "geometry": geometry(7.0, 2.0), "mode": mode,
+                "meshPosition": { "x": x - zero, "y": y, "z": 14.25 },
+            }));
+            stamps.push(og_terrain_stamp(world, Some(&stamp)).unwrap().stamp);
+        };
+        match k {
+            0 => brush("raise", -23.5, 12.25, 5.3, 1.9),
+            1 => stamp("carve", -24.25, -0.5),
+            2 => brush("smooth", -24.75, 15.0, 6.1, 0.8),
+            3 => brush("paint", -22.0, 18.5, 4.7, 0.6),
+            4 => brush("hole", -24.0, 20.5, 2.6, 1.0),
+            5 => stamp("hole", -23.0, 4.0),
+            // Over 10⁹ of the squares edits are found by, between small ones.
+            6 => brush("flatten", -30.0, 9.0, 1e6, 0.4),
+            7 => brush("flatten", -25.5, 11.0, 4.0, 0.7),
+            _ => brush("smooth", -23.25, 12.0, 5.0, 1.0),
+        }
+    }
+    stamps
+}
+
+#[test]
+fn tiles_of_one_ground_take_its_edits_in_whatever_order_they_come() {
+    // Every tile there before the first edit.
+    let world = make_engine();
+    let (west, east) = (tile(world, 0), tile(world, 1));
+    let bare = [bits(world, &west), bits(world, &east)];
+    let stamps = dig(world, &west, 0.0, 0..9);
+    let want = [bits(world, &west), bits(world, &east)];
+    assert!(bare[0] != want[0] && bare[1] != want[1]);
+    // They share the samples of their edge and all their halos hold.
+    for (c, r) in (0..9).flat_map(|c| (0..25).map(move |r| (c, r))) {
+        // The outermost take a smoothing's neighbours the tile never knew.
+        if (2..7).contains(&c) && (2..23).contains(&r) {
+            assert_eq!(want[0][r * 25 + c + 16], want[1][r * 25 + c], "{c}, {r}");
+        }
+    }
+
+    // The second created after the last edit; the world's zero elsewhere.
+    let world = make_engine();
+    let west = tile(world, 0);
+    assert_eq!(dig(world, &west, 512.0, 0..9), stamps);
+    let east = tile(world, 1);
+    assert_eq!([bits(world, &west), bits(world, &east)], want);
+
+    // Freed among them and created again; so is the first, last.
+    let world = make_engine();
+    let (west, east) = (tile(world, 0), tile(world, 1));
+    dig(world, &west, 0.0, 0..3);
+    og_terrain_destroy(world, east.data as f64).unwrap();
+    dig(world, &west, 0.0, 3..9);
+    og_terrain_destroy(world, west.data as f64).unwrap();
+    let save = og_world_snapshot(world, None).unwrap();
+    let (east, west) = (tile(world, 1), tile(world, 0));
+    assert_eq!([bits(world, &west), bits(world, &east)], want);
+
+    // A stamp taken back is taken back on both, loaded or not.
+    og_terrain_destroy(world, east.data as f64).unwrap();
+    og_terrain_unstamp(world, west.data as f64, stamps[0]).unwrap();
+    let east = tile(world, 1);
+    let without = [bits(world, &west), bits(world, &east)];
+    assert!(without[0] != want[0] && without[1] != want[1]);
+
+    // Another session restores the save into tiles it created its own way.
+    let world = make_engine();
+    flat(world);
+    let east = tile(world, 1);
+    og_world_restore(world, save, None).unwrap();
+    let west = tile(world, 0);
+    assert_eq!([bits(world, &west), bits(world, &east)], want);
+
+    // Forgotten, both stand as created, and so does one created after.
+    og_terrain_clear_edits(world, "valley".into()).unwrap();
+    assert_eq!([bits(world, &west), bits(world, &east)], bare);
+    og_terrain_destroy(world, east.data as f64).unwrap();
+    assert_eq!(bits(world, &tile(world, 1)), bare[1]);
+}
+
+#[test]
+fn a_ground_refuses_a_terrain_off_its_grid() {
+    let world = make_engine();
+    tile(world, 0);
+    let create = |start: f64, size: f32, layers: usize| {
+        og_terrain_create(
+            world,
+            Some(&wire(json!({
+                "size": { "x": size, "y": 16 }, "columns": 17, "rows": 17, "startX": start,
+                "ground": "valley", "heights": vec![0.0; 289], "layers": vec![json!({}); layers],
+            }))),
+        )
+    };
+    assert!(create(-24.0, 16.0, 2).is_ok());
+    let refused = create(-24.0, 32.0, 2).unwrap_err();
+    assert!(
+        refused.contains("ground") && refused.contains('2'),
+        "{refused}"
+    );
+    assert!(create(-24.5, 16.0, 2).unwrap_err().contains("startX"));
+    let refused = create(-24.0, 16.0, 5).unwrap_err();
+    assert!(refused.contains("2 layer(s) and this one 5"), "{refused}");
+}

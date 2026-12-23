@@ -1,109 +1,103 @@
-//! Deterministic projection of a terrain stamp, shared by the cook and
-//! runtime. Coordinates and depth are in the terrain's own metres.
+//! Deterministic projection of a terrain stamp onto a ground's grid of
+//! samples ([`super::edits`]); heights and depth are the terrain's metres.
 
-use glam::{DVec2, Vec2, Vec3};
+use super::edits::Rect;
+use glam::{DVec2, DVec3};
 
-#[derive(Clone, Copy, Debug)]
-pub struct Grid {
-    pub size: Vec2,
-    pub columns: u32,
-    pub rows: u32,
-}
+/// The most points a stamp may cover: a terrain's most samples.
+const MOST: u64 = 4097 * 4097;
 
-impl Grid {
-    pub fn of(d: &super::TerrainData) -> Grid {
-        Grid {
-            size: d.size,
-            columns: d.columns,
-            rows: d.rows,
-        }
-    }
-
-    fn cell(&self) -> Vec2 {
-        self.size
-            / Vec2::new(
-                self.columns.max(2) as f32 - 1.0,
-                self.rows.max(2) as f32 - 1.0,
-            )
-    }
-}
-
-/// The lowest triangle over each grid sample (or cell centre). Uncovered
-/// points are infinite. Barycentrics use f64, including shared edges.
-pub fn underside(grid: Grid, triangles: &[[Vec3; 3]], cells: bool) -> Option<([u32; 4], Vec<f32>)> {
-    let (cols, rows) = if cells {
-        (grid.columns.max(1) - 1, grid.rows.max(1) - 1)
-    } else {
-        (grid.columns, grid.rows)
-    };
-    if cols == 0 || rows == 0 {
-        return None;
-    }
-    let cell = grid.cell().as_dvec2();
-    let half = grid.size.as_dvec2() * 0.5;
+/// The lowest triangle over each grid sample (or cell centre), x and z in
+/// samples of the grid; of `within` alone, when given. Uncovered points are
+/// infinite. Barycentrics use f64, including shared edges.
+fn underside(
+    triangles: &[[DVec3; 3]],
+    cells: bool,
+    within: Option<Rect>,
+) -> Result<Option<(Rect, Vec<f32>)>, String> {
     let shift = if cells { 0.5 } else { 0.0 };
-    // Grid coordinates of a point in the terrain's space, and back.
-    let to_grid = |p: DVec2| (p + half) / cell - shift;
-    let to_local = |c: f64, r: f64| (DVec2::new(c, r) + shift) * cell - half;
-    let mut lowest = vec![f32::INFINITY; (cols * rows) as usize];
-    let (mut lo, mut hi) = ([u32::MAX; 2], [0u32; 2]);
-    for t in triangles {
-        let p = t.map(|v| DVec2::new(v.x as f64, v.z as f64));
+    // Per triangle, the points its box holds.
+    let held = |t: &[DVec3; 3]| {
+        let p = t.map(|v| DVec2::new(v.x, v.z) - shift);
         let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
         if area.is_nan() || area.abs() <= 1e-12 {
-            continue;
+            return None;
         }
-        let g = p.map(to_grid);
-        let min = g[0].min(g[1]).min(g[2]);
-        let max = g[0].max(g[1]).max(g[2]);
-        let c0 = min.x.ceil().max(0.0);
-        let r0 = min.y.ceil().max(0.0);
-        let c1 = max.x.floor().min(cols as f64 - 1.0);
-        let r1 = max.y.floor().min(rows as f64 - 1.0);
-        if c0 > c1 || r0 > r1 {
-            continue;
+        let (mut lo, mut hi) = (
+            p[0].min(p[1]).min(p[2]).ceil(),
+            p[0].max(p[1]).max(p[2]).floor(),
+        );
+        if let Some(r) = within {
+            let from = DVec2::new(f64::from(r.start[0]), f64::from(r.start[1]));
+            let cut = if cells { 2.0 } else { 1.0 };
+            lo = lo.max(from);
+            hi = hi.min(from + DVec2::new(f64::from(r.size[0]), f64::from(r.size[1])) - cut);
         }
+        (lo.x <= hi.x && lo.y <= hi.y).then_some((p, area, lo, hi))
+    };
+    let (mut lo, mut hi) = (DVec2::INFINITY, DVec2::NEG_INFINITY);
+    for (_, _, a, b) in triangles.iter().filter_map(held) {
+        (lo, hi) = (lo.min(a), hi.max(b));
+    }
+    if lo.x > hi.x {
+        return Ok(None);
+    }
+    let size = hi - lo + 1.0;
+    if size.x * size.y > MOST as f64 {
+        return Err(format!(
+            "the stamp's mesh lies over {} × {} of the ground's points; at most {MOST}: stamp it in parts",
+            size.x, size.y
+        ));
+    }
+    let (w, h) = (size.x as usize, size.y as usize);
+    let mut lowest = vec![f32::INFINITY; w * h];
+    // The rectangle of the points covered.
+    let (mut first, mut last) = ([usize::MAX; 2], [0usize; 2]);
+    for (t, (p, area, a, b)) in triangles.iter().filter_map(|t| Some((t, held(t)?))) {
         let eps = -1e-9 * area.abs();
-        for r in r0 as u32..=r1 as u32 {
-            for c in c0 as u32..=c1 as u32 {
-                let q = to_local(c as f64, r as f64);
+        for r in (a.y - lo.y) as usize..=(b.y - lo.y) as usize {
+            for c in (a.x - lo.x) as usize..=(b.x - lo.x) as usize {
+                let q = lo + DVec2::new(c as f64, r as f64);
                 let w0 = (p[2] - p[1]).perp_dot(q - p[1]) * area.signum();
                 let w1 = (p[0] - p[2]).perp_dot(q - p[2]) * area.signum();
                 let w2 = (p[1] - p[0]).perp_dot(q - p[0]) * area.signum();
                 if w0 < eps || w1 < eps || w2 < eps {
                     continue;
                 }
-                let y = (w0 * t[0].y as f64 + w1 * t[1].y as f64 + w2 * t[2].y as f64) / area.abs();
-                let k = (r * cols + c) as usize;
-                lowest[k] = lowest[k].min(y as f32);
-                lo = [lo[0].min(c), lo[1].min(r)];
-                hi = [hi[0].max(c), hi[1].max(r)];
+                let y = (w0 * t[0].y + w1 * t[1].y + w2 * t[2].y) / area.abs();
+                lowest[r * w + c] = lowest[r * w + c].min(y as f32);
+                first = [first[0].min(c), first[1].min(r)];
+                last = [last[0].max(c), last[1].max(r)];
             }
         }
     }
-    if lo[0] > hi[0] {
-        return None;
+    if first[0] > last[0] {
+        return Ok(None);
     }
-    let (w, h) = (hi[0] - lo[0] + 1, hi[1] - lo[1] + 1);
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for r in lo[1]..=hi[1] {
-        let row = (r * cols) as usize;
-        out.extend_from_slice(&lowest[row + lo[0] as usize..=row + hi[0] as usize]);
-    }
-    Some(([lo[0], lo[1], w, h], out))
+    let out = (first[1]..=last[1])
+        .flat_map(|r| &lowest[r * w + first[0]..=r * w + last[0]])
+        .copied()
+        .collect();
+    let rect = Rect {
+        start: [lo.x as i32 + first[0] as i32, lo.y as i32 + first[1] as i32],
+        size: [0, 1].map(|k| (last[k] - first[k] + 1) as u32),
+    };
+    Ok(Some((rect, out)))
 }
 
 /// Carve heights (`NaN`: uncovered), or covered cells as 0/1 for a hole.
 /// Only interior samples go below the underside by `depth`; the footprint
 /// edge meets the mesh itself, rather than exposing a trench beside it.
 pub fn patch(
-    grid: Grid,
-    triangles: &[[Vec3; 3]],
+    triangles: &[[DVec3; 3]],
     hole: bool,
     depth: f32,
-) -> Option<([u32; 4], Vec<f32>)> {
-    let (rect, lowest) = underside(grid, triangles, hole)?;
-    let [_, _, w, h] = rect;
+    within: Option<Rect>,
+) -> Result<Option<(Rect, Vec<f32>)>, String> {
+    let Some((rect, lowest)) = underside(triangles, hole, within)? else {
+        return Ok(None);
+    };
+    let [w, h] = rect.size;
     let covered = |c: i64, r: i64| {
         c >= 0
             && r >= 0
@@ -127,50 +121,42 @@ pub fn patch(
             }
         })
         .collect();
-    Some((rect, values))
+    Ok(Some((rect, values)))
 }
 
-/// Apply a rasterised patch to terrain data. Live edit-log replay and
-/// authored stamps use the same minimum-height and hole semantics.
-pub fn apply(
-    d: &mut super::TerrainData,
-    hole: bool,
-    rect: [u32; 4],
-    values: &[f32],
-) -> Result<u32, String> {
-    let [c0, r0, w, h] = rect;
-    let (cols, rows) = if hole { d.cells() } else { (d.columns, d.rows) };
-    if c0.checked_add(w).is_none_or(|n| n > cols)
-        || r0.checked_add(h).is_none_or(|n| n > rows)
-        || values.len() as u64 != u64::from(w) * u64::from(h)
-    {
-        return Err(format!(
-            "a terrain stamp over {w} × {h} points at ({c0}, {r0}) does not fit the terrain's {cols} × {rows}"
-        ));
-    }
-    let at = |i: usize| ((r0 + i as u32 / w) * cols + c0 + i as u32 % w) as usize;
-    let mut covered = 0;
+/// Lays a patch on terrain data and its halo; answers the field's own
+/// samples or cells it covers.
+pub(super) fn apply(d: &mut super::TerrainData, hole: bool, rect: &Rect, values: &[f32]) -> u32 {
     if hole {
-        let mut holes = d
-            .holes
-            .as_ref()
-            .map_or_else(|| vec![0u8; (cols * rows) as usize], |h| h.to_vec());
-        for (i, v) in values.iter().enumerate() {
-            if *v == 1.0 {
-                holes[at(i)] = 1;
-                covered += 1;
+        return super::edit::cut_where(d, rect, |i| values[i] == 1.0);
+    }
+    let past = i64::from(d.halo_samples());
+    let (cols, rows) = (i64::from(d.columns), i64::from(d.rows));
+    let first = [0, 1].map(|k| i64::from(rect.start[k]) - i64::from(d.start[k]));
+    let over = [(0, cols), (1, rows)]
+        .map(|(k, n)| first[k].max(-past)..(first[k] + i64::from(rect.size[k])).min(n + past));
+    let heights = std::sync::Arc::make_mut(&mut d.heights);
+    let mut halo = d
+        .halo
+        .as_mut()
+        .map(|h| std::sync::Arc::make_mut(&mut h.heights));
+    let mut covered = 0;
+    let [columns, down] = over;
+    for r in down {
+        for c in columns.clone() {
+            let v = values[((r - first[1]) * i64::from(rect.size[0]) + c - first[0]) as usize];
+            if v.is_nan() {
+                continue;
             }
-        }
-        d.holes = holes.iter().any(|b| *b != 0).then(|| holes.into());
-    } else {
-        let heights = std::sync::Arc::make_mut(&mut d.heights);
-        for (i, v) in values.iter().enumerate() {
-            if !v.is_nan() {
-                let k = at(i);
-                heights[k] = heights[k].min(*v);
+            if (0..cols).contains(&c) && (0..rows).contains(&r) {
+                let h = &mut heights[(r * cols + c) as usize];
+                *h = h.min(v);
                 covered += 1;
+            } else if let Some(halo) = &mut halo {
+                let h = &mut halo[((r + past) * (cols + 2 * past) + c + past) as usize];
+                *h = h.min(v);
             }
         }
     }
-    Ok(covered)
+    covered
 }

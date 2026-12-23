@@ -1,6 +1,7 @@
 mod sampler;
 pub use sampler::*;
 pub mod edit;
+pub mod edits;
 pub mod stamp;
 
 use crate::scene::TextureHandle;

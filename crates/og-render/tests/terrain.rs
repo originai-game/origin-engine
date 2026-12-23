@@ -1,9 +1,15 @@
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use og_render::terrain_edit::{Brush, apply};
 use og_render::{
     ControlPyramid, FieldTiles, RenderScene, Terrain, TerrainControl, TerrainData, TerrainHalo,
     TerrainView,
 };
+
+/// A point of `d`'s own space on its ground's grid.
+fn on_grid(d: &TerrainData, p: Vec2) -> glam::DVec2 {
+    let start = glam::DVec2::new(f64::from(d.start[0]), f64::from(d.start[1]));
+    start + ((p + d.size * 0.5) / d.cell()).as_dvec2()
+}
 
 #[test]
 fn an_offshore_view_keeps_a_ridge_the_next_ring_would_miss() {
@@ -122,13 +128,14 @@ fn terrains_sharing_an_edge_draw_it_alike_as_far_as_their_halo_reaches() {
                 d,
                 &Brush {
                     mode,
-                    center: at,
+                    center: on_grid(d, at.xz()),
+                    height: 0.0,
                     radius: 3.0,
                     falloff: 1.0,
                     strength: 0.75,
                     layer: 0,
-                    pages: 1,
                 },
+                1,
             );
         }
         let c = Vec2::new(x - 96.0, 28.0);
@@ -183,14 +190,14 @@ fn terrains_cut_from_one_field_blend_its_layers_as_the_whole_does() {
     let paint = |d: &mut TerrainData, x: f32, z: f32| {
         let brush = Brush {
             mode: 4,
-            center: Vec3::new(x, 0.0, z),
+            center: on_grid(d, Vec2::new(x, z)),
+            height: 0.0,
             radius: 5.0,
             falloff: 1.0,
             strength: 0.75,
             layer: 1,
-            pages: 1,
         };
-        apply(d, &brush)
+        apply(d, &brush, 1)
     };
     paint(&mut whole, 1.0, -2.0);
     for (c, r, part) in &mut parts {
@@ -222,14 +229,14 @@ fn an_edited_fields_tiles_are_those_of_the_field_it_became() {
     for (mode, x, z) in [(0, 9.0, -21.0), (4, -17.0, 6.0), (5, 20.0, 11.0)] {
         let brush = Brush {
             mode,
-            center: Vec3::new(x, 0.0, z),
+            center: on_grid(&d, Vec2::new(x, z)),
+            height: 0.0,
             radius: 4.0,
             falloff: 1.0,
             strength: 1.0,
             layer: 1,
-            pages: 1,
         };
-        apply(&mut d, &brush);
+        apply(&mut d, &brush, 1);
         let c = Vec2::new(x, z);
         tiles.edit(d.clone(), c - 4.0, c + 4.0);
     }

@@ -166,13 +166,13 @@ pub mod exports {
         og_table_row, og_table_rows,
     };
     pub use super::terrain::{
-        og_terrain_biome_at, og_terrain_bounds, og_terrain_create, og_terrain_create_instances,
-        og_terrain_destroy, og_terrain_destroy_instances, og_terrain_edit, og_terrain_layer,
-        og_terrain_load, og_terrain_nearest_road, og_terrain_nearest_site, og_terrain_plot_at,
-        og_terrain_plots, og_terrain_portals, og_terrain_roads, og_terrain_sample,
-        og_terrain_sample_grid, og_terrain_sample_points, og_terrain_set_holes,
-        og_terrain_set_layer, og_terrain_sites, og_terrain_stamp, og_terrain_unstamp,
-        og_terrain_update_instances,
+        og_terrain_biome_at, og_terrain_bounds, og_terrain_clear_edits, og_terrain_create,
+        og_terrain_create_instances, og_terrain_destroy, og_terrain_destroy_instances,
+        og_terrain_edit, og_terrain_layer, og_terrain_load, og_terrain_nearest_road,
+        og_terrain_nearest_site, og_terrain_plot_at, og_terrain_plots, og_terrain_portals,
+        og_terrain_roads, og_terrain_sample, og_terrain_sample_grid, og_terrain_sample_points,
+        og_terrain_set_holes, og_terrain_set_layer, og_terrain_sites, og_terrain_stamp,
+        og_terrain_unstamp, og_terrain_update_instances,
     };
     pub use super::timeline::{
         og_load_timeline, og_path_create, og_path_destroy, og_path_find, og_path_length,

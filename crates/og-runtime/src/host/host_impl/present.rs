@@ -683,6 +683,9 @@ macro_rules! __og_host_bindings_present {
             fn og_terrain_destroy(&self, world: u32, data: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_terrain_destroy(world, data))
             }
+            fn og_terrain_clear_edits(&self, world: u32, ground: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_clear_edits(world, ground))
+            }
             fn og_terrain_create_instances(
                 &self,
                 world: u32,
