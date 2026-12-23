@@ -817,7 +817,10 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     // Whitewater (after Ihmsen et al. 2012, "Unified spray, foam and
     // bubbles"): a particle the flow stops hard (an impact, a breaking
     // crest) or one thrown loose from the body fast (spray) turns to foam,
-    // which fades over about a second.
+    // which fades over about a second. The air is what it takes in: water
+    // at the surface, half its stencil in the air, takes all it can, and
+    // water inside the body, jostled over its bed, stays clear.
+    let exposed = saturate(1.0 - p.v.w);
     let per_ms = 1.0 / max(word(METRE_SPEED), 1e-6);
     let jolt = length(v - p.v.xyz - vec(GRAVITY) * DT) * per_ms;
     let loose = (1.0 - smoothstep(0.08, 0.2, p.v.w)) * smoothstep(1.5, 3.0, length(v) * per_ms);
@@ -826,14 +829,13 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     var pooled = p.position.w < 0.0;
     let born = abs(p.position.w) < 1.0;
     let kept = max(abs(p.position.w) - 1.0, 0.0) * word(FOAM_KEEP);
-    var foam = max(kept, max(smoothstep(0.25, 1.0, jolt), loose));
+    var foam = max(kept, max(saturate(2.0 * exposed) * smoothstep(0.25, 1.0, jolt), loose));
     if head[LIP] != 0u && !born {
         // New interface costs surface energy. Include the longitudinal
         // expansion's variance over the stencil (I/4), but not the kinetic
         // energy of coherent translation, compression or rigid rotation.
         let axis = vf_unit(v);
         let extension = max(0.0, dot(axis, (B * axis) * 4.0));
-        let exposed = saturate(1.0 - p.v.w);
         let surface_cost = 3.0 * CAPILLARY / word(DROP_RADIUS);
         let kinetic = 0.5 * (variance + 0.25 * extension * extension) * per_ms * per_ms;
         let fraction = saturate(kinetic / surface_cost);
