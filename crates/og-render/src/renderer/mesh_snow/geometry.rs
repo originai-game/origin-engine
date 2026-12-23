@@ -18,6 +18,8 @@ pub(super) const MAX_POINTS: usize = 65536;
 /// distance from it.
 const SPLIT: f32 = 0.1;
 const SPLIT_PER_METRE: f32 = 0.04;
+/// How many times as coarsely one may be split where points run short.
+const COARSEST: f32 = 3.0;
 /// How far the eye goes before a surface near it is split anew (m).
 const STRIDE: f32 = 0.5;
 /// How far it may go before that split is done: what was draped for where it
@@ -71,6 +73,8 @@ struct Draping {
     eye: Vec3,
     /// How far out from the eye it reaches for its points.
     radius: f32,
+    /// How many times as coarsely it is split for them.
+    coarse: f32,
     points: Vec<Point>,
     indices: Vec<u32>,
     /// The surface's own points, the middles of edges split and the feet of
@@ -328,6 +332,7 @@ impl Draping {
             lie,
             eye,
             radius: RADIUS,
+            coarse: 1.0,
             points: Vec::new(),
             indices: Vec::new(),
             middles: FxHashMap::default(),
@@ -343,13 +348,15 @@ impl Draping {
         Arc::ptr_eq(&own.top, &lie.top)
             && (own.origin, own.turned, own.amount) == (lie.origin, lie.turned, lie.amount)
             && self.points.len() <= lie.room
-            && (self.radius == RADIUS || own.room == lie.room)
+            && (self.coarse == 1.0 || own.room == lie.room)
             && self.eye.distance(eye) <= LAG.min(0.2 * self.radius)
     }
 
     /// Goes on for about `work`, and takes from it what that was; `true` once
-    /// done. What takes more points than there is room for reaches less far
-    /// out, and in the end nowhere.
+    /// done. What takes more points than there is room for is split more
+    /// coarsely: ending nearer, its snow would stop short beside a neighbour's.
+    /// What has too many of its own reaches less far out, and in the end
+    /// nowhere.
     fn go_on(&mut self, work: &mut usize) -> bool {
         while !self.drape(work) {
             if *work == 0 {
@@ -360,7 +367,11 @@ impl Draping {
             if self.radius <= 2.0 {
                 break;
             }
-            self.radius *= 0.75;
+            if self.coarse < COARSEST {
+                self.coarse *= 1.5;
+            } else {
+                self.radius *= 0.75;
+            }
             self.placed.fill(u32::MAX);
             self.middles.clear();
             self.feet.clear();
@@ -374,7 +385,13 @@ impl Draping {
     /// Drapes snow over the surface out to its radius from the eye; `false`
     /// where the `work` ran out (it is 0) or the room did.
     fn drape(&mut self, work: &mut usize) -> bool {
-        let Self { eye, radius, .. } = *self;
+        let Self {
+            eye,
+            radius,
+            coarse,
+            ..
+        } = *self;
+        let apart = |away: f32| (SPLIT_PER_METRE * away).max(SPLIT) * coarse;
         let Lie {
             top,
             turned,
@@ -403,8 +420,7 @@ impl Draping {
                 p.extend(amount).to_array(),
                 n.extend(radius).to_array(),
                 // Past a cap's 1, how far apart its points lie.
-                p.extend(1.0 + (SPLIT_PER_METRE * away).clamp(SPLIT, 0.9))
-                    .to_array(),
+                p.extend(1.0 + apart(away).min(0.9)).to_array(),
             ]
         };
         loop {
@@ -424,80 +440,56 @@ impl Draping {
                 // Whether an edge splits follows from the edge alone, so the
                 // faces on both its sides agree. One long for how near what
                 // it bounds may come to the eye splits.
-                let middle = [0, 1, 2].map(|k| {
+                let long = [0, 1, 2].map(|k| {
                     let (a, b) = (at[k], at[(k + 1) % 3]);
                     let along = b - a;
                     let long = along.length();
                     let t = ((eye - a).dot(along) / (long * long).max(1e-12)).clamp(0.0, 1.0);
                     let away = (eye.distance(a + along * t) - long).max(0.0);
-                    if long <= (SPLIT_PER_METRE * away).max(SPLIT) {
-                        return u32::MAX;
-                    }
-                    let (i, j) = (face[k], face[(k + 1) % 3]);
-                    *middles.entry((i.min(j), i.max(j))).or_insert_with(|| {
-                        let normal = |i: u32| Vec3::from_slice(&points[i as usize][1]);
-                        let n = (normal(i) + normal(j)).normalize_or(Vec3::Y);
-                        points.push(point((a + b) * 0.5, n));
-                        points.len() as u32 - 1
-                    })
+                    let splits = long > apart(away);
+                    if splits { long } else { 0.0 }
                 });
-                let split = |k: usize| middle[k] != u32::MAX;
-                let edge = |k: usize| rim & (1 << k) != 0;
-                let bits =
-                    |a: bool, b: bool, c: bool| u8::from(a) | u8::from(b) << 1 | u8::from(c) << 2;
-                match (0..3).filter(|&k| split(k)).count() {
-                    0 => {
-                        indices.extend(face);
-                        for k in (0..3).filter(|&k| edge(k)) {
-                            let (a, b) = (face[k], face[(k + 1) % 3]);
-                            // Tuck the skirt into its own triangle. On stacked
-                            // meshes a vertical skirt would fight the next
-                            // object's coplanar wall.
-                            let centre = (at[0] + at[1] + at[2]) / 3.0;
-                            let [c, d] = [a, b].map(|i| {
-                                *feet.entry(i).or_insert_with(|| {
-                                    let mut foot = points[i as usize];
-                                    let p = Vec3::from_slice(&foot[0]);
-                                    let inset = (centre - p).clamp_length_max(0.001);
-                                    for row in [0, 2] {
-                                        foot[row][0] += inset.x;
-                                        foot[row][2] += inset.z;
-                                        foot[row][3] = 0.0;
-                                    }
-                                    points.push(foot);
-                                    points.len() as u32 - 1
-                                })
-                            });
-                            indices.extend([a, c, d, a, d, b]);
-                        }
-                    }
-                    3 => {
-                        let [a, b, c] = face;
-                        let [ab, bc, ca] = middle;
-                        left.push(([a, ab, ca], bits(edge(0), false, edge(2))));
-                        left.push(([ab, b, bc], bits(edge(0), edge(1), false)));
-                        left.push(([ca, bc, c], bits(false, edge(1), edge(2))));
-                        left.push(([ab, bc, ca], 0));
-                    }
-                    n => {
-                        // Turned so that the first edge splits, and with two
-                        // the third does not.
-                        let turn = (0..3)
-                            .find(|&k| split(k) && (n == 1 || !split((k + 2) % 3)))
-                            .expect("a split edge");
-                        let [a, b, c] = [0, 1, 2].map(|k| face[(k + turn) % 3]);
-                        let e = |k: usize| edge((k + turn) % 3);
-                        let ab = middle[turn];
-                        if n == 1 {
-                            left.push(([a, ab, c], bits(e(0), false, e(2))));
-                            left.push(([ab, b, c], bits(e(0), e(1), false)));
-                        } else {
-                            let bc = middle[(turn + 1) % 3];
-                            left.push(([ab, b, bc], bits(e(0), e(1), false)));
-                            left.push(([a, ab, bc], bits(e(0), false, false)));
-                            left.push(([a, bc, c], bits(false, e(1), e(2))));
-                        }
-                    }
+                let edge = |k: usize| rim & (1 << (k % 3)) != 0;
+                let longest = (0..3).fold(0, |a, b| if long[b] > long[a] { b } else { a });
+                if long[longest] > 0.0 {
+                    // The longest first, and it alone: halved all at once, the
+                    // two sides of a long narrow face left ever narrower ones,
+                    // and a road took so many points that its snow ended at
+                    // the eye's feet, beside a meadow's that did not.
+                    let [a, b, c] = [0, 1, 2].map(|k| face[(k + longest) % 3]);
+                    let middle = *middles.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                        let [p, q] = [a, b].map(|i| points[i as usize]);
+                        let of = |row: usize| Vec3::from_slice(&p[row]) + Vec3::from_slice(&q[row]);
+                        points.push(point(of(0) * 0.5, of(1).normalize_or(Vec3::Y)));
+                        points.len() as u32 - 1
+                    });
+                    let [ab, bc, ca] = [0, 1, 2].map(|k| u8::from(edge(longest + k)));
+                    left.push(([a, middle, c], ab | ca << 2));
+                    left.push(([middle, b, c], ab | bc << 1));
+                    continue;
+                }
+                indices.extend(face);
+                for k in (0..3).filter(|&k| edge(k)) {
+                    let (a, b) = (face[k], face[(k + 1) % 3]);
+                    // Tuck the skirt into its own triangle. On stacked
+                    // meshes a vertical skirt would fight the next
+                    // object's coplanar wall.
+                    let centre = (at[0] + at[1] + at[2]) / 3.0;
+                    let [c, d] = [a, b].map(|i| {
+                        *feet.entry(i).or_insert_with(|| {
+                            let mut foot = points[i as usize];
+                            let p = Vec3::from_slice(&foot[0]);
+                            let inset = (centre - p).clamp_length_max(0.001);
+                            for row in [0, 2] {
+                                foot[row][0] += inset.x;
+                                foot[row][2] += inset.z;
+                                foot[row][3] = 0.0;
+                            }
+                            points.push(foot);
+                            points.len() as u32 - 1
+                        })
+                    });
+                    indices.extend([a, c, d, a, d, b]);
                 }
             }
             let Some((face, rim)) = top.faces.get(self.face) else {
@@ -587,5 +579,30 @@ mod tests {
         let mut shell = Draping::new(lie(100), eye);
         assert!(shell.go_on(&mut usize::MAX.clone()));
         assert!(shell.points.is_empty() && shell.indices.is_empty());
+    }
+
+    #[test]
+    fn a_long_road_is_draped_as_far_as_the_ground_beside_it() {
+        // Two faces 166 m long and 7 m wide, looked along from on them.
+        let [a, b] = [-142.0, 24.0].map(|z| [-3.6, 3.6].map(|x| Vec3::new(x, 0.0, z)));
+        let faces = [[a[0], b[1], a[1]], [a[0], b[0], b[1]]];
+        let reach = |room| {
+            let lie = Lie {
+                top: Arc::new(Top::weld(&faces.map(|p| (p, [Vec3::Y; 3])))),
+                turned: glam::Mat3::IDENTITY,
+                origin: Vec3::ZERO,
+                amount: 1.0,
+                room,
+            };
+            let mut shell = Draping::new(lie, Vec3::new(1.5, 1.6, 4.0));
+            assert!(shell.go_on(&mut usize::MAX.clone()));
+            assert!(shell.points.len() <= room);
+            let along = shell.points.iter().map(|p| p[0][2]);
+            along.fold(f32::INFINITY, f32::min)
+        };
+        // With little room too: it is split more coarsely.
+        for room in [MAX_POINTS / 2, MAX_POINTS / 8] {
+            assert!(reach(room) < 4.0 - 0.9 * RADIUS, "{room}: {}", reach(room));
+        }
     }
 }
