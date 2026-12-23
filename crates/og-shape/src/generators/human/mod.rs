@@ -4,7 +4,8 @@
 //!
 //! The model is data, never carried here: whoever calls reads it. A shape is
 //! the mean person plus a weighted sum of displacement modes, so any mix of
-//! controls keeps one topology, one uv layout and one set of weights.
+//! controls keeps one topology, one uv layout and one set of weights. That
+//! layout is what [`skin()`] paints over.
 
 mod contact;
 mod lashes;
@@ -14,11 +15,13 @@ mod parts;
 mod raster;
 mod shape;
 mod skeleton;
+mod skin;
 mod suit;
 
 pub use model::{Groups, Model, Modes};
 pub use parts::{Expression, Part};
 pub use skeleton::Bone;
+pub use skin::{Donor, Layer, Painted, Skin, skin};
 
 use glam::DVec3;
 
