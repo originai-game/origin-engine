@@ -13,7 +13,7 @@ use super::{CliffMesh, Cliffs, Strata, smooth, value};
 use og_core::glam::{Vec2, Vec3};
 use og_core::hash::{mix64, unit24_of64};
 use og_core::noise::perlin3;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The wall before its rock parts: where it stands at a place along the
 /// strike and a height, the level way out of it, and how much of the
@@ -385,43 +385,136 @@ pub(super) struct Rest {
     pub whole: Vec<Vec3>,
     /// Whether it lies on an arris that has worn round.
     pub round: Vec<bool>,
+    /// Which place it stands at: a face has vertices of its own at those it
+    /// shares with others.
+    place: Vec<u32>,
+}
+
+/// Numbers the places `positions` stand at.
+fn places(positions: &[[f32; 3]]) -> Vec<u32> {
+    let bits = |v: u32| positions[v as usize].map(f32::to_bits);
+    let mut order: Vec<u32> = (0..positions.len() as u32).collect();
+    order.sort_unstable_by_key(|&v| bits(v));
+    let mut place = vec![0; positions.len()];
+    let mut count = 0;
+    for (k, &v) in order.iter().enumerate() {
+        count += u32::from(k > 0 && bits(order[k - 1]) != bits(v));
+        place[v as usize] = count;
+    }
+    place
+}
+
+/// What is known of the edges between numbered places or vertices, from
+/// whichever end. An ordered map of them all is many times slower.
+struct Edges<T> {
+    /// By the lower number, the last of its edges in `all`, counted from 1.
+    last: Vec<u32>,
+    /// The higher number, the edge before, and what is known.
+    all: Vec<(u32, u32, T)>,
+}
+
+impl<T> Edges<T> {
+    fn new() -> Self {
+        Edges {
+            last: Vec::new(),
+            all: Vec::new(),
+        }
+    }
+
+    fn find(&self, [a, b]: [u32; 2]) -> Option<usize> {
+        let mut at = *self.last.get(a.min(b) as usize)?;
+        while at > 0 {
+            let edge = &self.all[at as usize - 1];
+            if edge.0 == a.max(b) {
+                return Some(at as usize - 1);
+            }
+            at = edge.1;
+        }
+        None
+    }
+
+    fn get(&self, edge: [u32; 2]) -> Option<&T> {
+        self.find(edge).map(|k| &self.all[k].2)
+    }
+
+    /// Returns what was known of it before.
+    fn insert(&mut self, edge: [u32; 2], known: T) -> Option<T> {
+        if let Some(k) = self.find(edge) {
+            return Some(std::mem::replace(&mut self.all[k].2, known));
+        }
+        let [low, high] = [edge[0].min(edge[1]), edge[0].max(edge[1])];
+        if self.last.len() <= low as usize {
+            self.last.resize(low as usize + 1, 0);
+        }
+        self.all.push((high, self.last[low as usize], known));
+        self.last[low as usize] = self.all.len() as u32;
+        None
+    }
 }
 
 /// Cuts in two every edge that `cuts` gives a share of its length for, and
-/// those again, the `open` ones alike.
+/// those again, the `open` ones alike. It is asked once of each two places,
+/// by their numbers and where they are, and told the number the place between
+/// them would have.
 fn divide(
     m: &mut CliffMesh,
-    mut cuts: impl FnMut(Vec3, Vec3) -> Option<f32>,
+    mut cuts: impl FnMut([u32; 2], [Vec3; 2], u32) -> Option<f32>,
     sheet: &impl Fn(f32, f32) -> Sheet,
     rest: &mut Rest,
     open: &mut Vec<[u32; 2]>,
 ) {
+    let mut count = rest.place.iter().max().map_or(0, |&k| k + 1);
+    // Which rock each vertex is of: cut between two of one, it is of that.
+    let mut rock: Vec<u8> = m.uvs.iter().map(|uv| sheet(uv[0], uv[1]).rock).collect();
+    // Where each is cut, and the number of the place there.
+    let mut asked: Edges<Option<(f32, u32)>> = Edges::new();
+    // A triangle none of whose edges is cut stays as it is.
+    let mut done = vec![false; m.indices.len() / 3];
     for _ in 0..8 {
-        let mut middle: BTreeMap<[u32; 2], u32> = BTreeMap::new();
+        let mut middle: Edges<u32> = Edges::new();
         let mut cut = |m: &mut CliffMesh, a: u32, b: u32| -> Option<u32> {
-            let [p, q] = [a, b].map(|v| Vec3::from(m.positions[v as usize]));
-            let of = |v: u32| sheet(m.uvs[v as usize][0], m.uvs[v as usize][1]).rock;
-            if of(a) != of(b) {
+            if let Some(&at) = middle.get([a, b]) {
+                return Some(at);
+            }
+            if rock[a as usize] != rock[b as usize] {
                 return None;
             }
+            let [p, q] = [a, b].map(|v| Vec3::from(m.positions[v as usize]));
             // The same share whichever of its ends an edge is met from.
             let turned = p.to_array().map(f32::to_bits) > q.to_array().map(f32::to_bits);
             let (p, q, a, b) = if turned { (q, p, b, a) } else { (p, q, a, b) };
-            let share = cuts(p, q)?;
-            Some(*middle.entry([a.min(b), a.max(b)]).or_insert_with(|| {
-                let [a, b] = [a, b].map(|v| v as usize);
-                let [s, t] = [a, b].map(|v| Vec2::from(m.uvs[v]));
-                m.positions.push(p.lerp(q, share).to_array());
-                m.uvs.push(s.lerp(t, share).to_array());
-                let inward = rest.inward[a].lerp(rest.inward[b], share);
-                rest.inward.push(inward.normalize_or_zero());
-                rest.whole.push(rest.whole[a].lerp(rest.whole[b], share));
-                rest.whole.len() as u32 - 1
-            }))
+            let [a, b] = [a, b].map(|v| v as usize);
+            let ends = [rest.place[a], rest.place[b]];
+            let share = if let Some(&share) = asked.get(ends) {
+                share
+            } else {
+                let share = cuts(ends, [p, q], count).map(|share| (share, count));
+                count += u32::from(share.is_some());
+                asked.insert(ends, share);
+                share
+            };
+            let (share, place) = share?;
+            let [s, t] = [a, b].map(|v| Vec2::from(m.uvs[v]));
+            m.positions.push(p.lerp(q, share).to_array());
+            m.uvs.push(s.lerp(t, share).to_array());
+            let inward = rest.inward[a].lerp(rest.inward[b], share);
+            rest.inward.push(inward.normalize_or_zero());
+            rest.whole.push(rest.whole[a].lerp(rest.whole[b], share));
+            rest.place.push(place);
+            rock.push(rock[a]);
+            let at = rest.place.len() as u32 - 1;
+            middle.insert([a as u32, b as u32], at);
+            Some(at)
         };
         let whole = std::mem::take(&mut m.indices);
         let mut indices = Vec::with_capacity(whole.len() * 2);
-        for &[a, b, c] in whole.as_chunks::<3>().0 {
+        let was_done = std::mem::take(&mut done);
+        for (&[a, b, c], was_done) in whole.as_chunks::<3>().0.iter().zip(was_done) {
+            if was_done {
+                indices.extend([a, b, c]);
+                done.push(true);
+                continue;
+            }
             let mids = [cut(m, a, b), cut(m, b, c), cut(m, c, a)];
             // Turned so that the first side is cut and the last, if any, not.
             let turn = (0..3)
@@ -442,8 +535,12 @@ fn divide(
                     }
                 }
                 [Some(x), ..] => indices.extend([a, x, c, x, b, c]),
-                _ => indices.extend([a, b, c]),
+                _ => {
+                    indices.extend([a, b, c]);
+                    done.push(true);
+                }
             }
+            done.resize(indices.len() / 3, false);
         }
         m.indices = indices;
         *open = std::mem::take(open)
@@ -454,7 +551,7 @@ fn divide(
             })
             .flatten()
             .collect();
-        if middle.is_empty() {
+        if middle.all.is_empty() {
             break;
         }
     }
@@ -472,18 +569,13 @@ fn weather(
     open: &mut Vec<[u32; 2]>,
 ) {
     let size = p.joint.min(1.6 * p.bed);
-    let long = |a: Vec3, b: Vec3| (a.distance(b) > GRAIN * size).then_some(0.5);
+    let long = |_, [a, b]: [Vec3; 2], _| (a.distance(b) > GRAIN * size).then_some(0.5);
+    rest.place = places(&m.positions);
     divide(m, long, sheet, rest, open);
-    // One vertex for each place, so that what meets is worn alike.
-    let mut places: BTreeMap<[u32; 3], usize> = BTreeMap::new();
-    let place: Vec<usize> = (m.positions.iter())
-        .map(|q| {
-            let next = places.len();
-            *places.entry(q.map(f32::to_bits)).or_insert(next)
-        })
-        .collect();
-    // The way out of the rock there, and towards the middle of what is near.
-    let mut around = vec![(Vec3::ZERO, Vec3::ZERO, 0.0f32); places.len()];
+    // By place, so that what meets is worn alike: the way out of the rock
+    // there, and towards the middle of what is near.
+    let place = &rest.place;
+    let mut around = vec![(Vec3::ZERO, Vec3::ZERO, 0.0f32); m.positions.len()];
     let rock: Vec<u8> = m.uvs.iter().map(|uv| sheet(uv[0], uv[1]).rock).collect();
     for t in m.indices.as_chunks::<3>().0 {
         if t.iter().any(|&v| rock[v as usize] != rock[t[0] as usize]) {
@@ -492,7 +584,7 @@ fn weather(
         let at = t.map(|v| Vec3::from(m.positions[v as usize]));
         let normal = (at[1] - at[0]).cross(at[2] - at[0]);
         for k in 0..3 {
-            let near = &mut around[place[t[k] as usize]];
+            let near = &mut around[place[t[k] as usize] as usize];
             near.0 += normal;
             near.1 += at[(k + 1) % 3] + at[(k + 2) % 3] - 2.0 * at[k];
             near.2 += 2.0;
@@ -518,7 +610,7 @@ fn weather(
         // An arris wears back unevenly, and here and there a chip has come
         // out of it: some of the way to what is near, or a small block would
         // be left a point. A nook keeps what lies in it.
-        let (normal, near, count) = around[place[v]];
+        let (normal, near, count) = around[place[v] as usize];
         if normal.dot(near) < 0.0 && count > 0.0 {
             let id = at.iter().fold(u64::from(p.seed), |id, c| {
                 mix64(id ^ u64::from(c.to_bits()))
@@ -578,38 +670,46 @@ fn dress(
     };
     // The radius an arris has worn round to.
     let round = |q: Vec3| rock.wear * (0.35 + 0.65 * smooth(-0.35, 0.45, noise(0x71d, q / 1.3)));
-    // The arrises, which round, by the places they run between.
-    let key = |a: Vec3, b: Vec3| {
-        let [a, b] = [a, b].map(|q| q.to_array().map(f32::to_bits));
-        if a < b { [a, b] } else { [b, a] }
-    };
-    let mut beside: BTreeMap<[[u32; 3]; 2], (Vec3, Vec3)> = BTreeMap::new();
-    let mut arrises = BTreeSet::new();
+    rest.place = places(&m.positions);
+    let mut beside: Edges<(Vec3, Vec3)> = Edges::new();
+    // The arrises, which round.
+    let mut arrises: Edges<()> = Edges::new();
     // The places on those that stand out: a nook does not wear.
-    let mut proud = BTreeSet::new();
-    let bits = |q: Vec3| q.to_array().map(f32::to_bits);
+    let mut proud = vec![false; m.positions.len()];
     for t in m.indices.as_chunks::<3>().0 {
         let at = t.map(|v| Vec3::from(m.positions[v as usize]));
         let normal = (at[1] - at[0]).cross(at[2] - at[0]).normalize_or_zero();
         for k in 0..3 {
-            let (a, b, c) = (at[k], at[(k + 1) % 3], at[(k + 2) % 3]);
-            let Some((other, off)) = beside.insert(key(a, b), (normal, c)) else {
+            let (a, c) = (at[k], at[(k + 2) % 3]);
+            let edge = [t[k], t[(k + 1) % 3]].map(|v| rest.place[v as usize]);
+            let Some((other, off)) = beside.insert(edge, (normal, c)) else {
                 continue;
             };
             if other.dot(normal) < 0.85 {
-                arrises.insert(key(a, b));
+                arrises.insert(edge, ());
                 if normal.dot(off - a) < 0.0 {
-                    proud.extend([bits(a), bits(b)]);
+                    for k in edge {
+                        proud[k as usize] = true;
+                    }
                 }
             }
         }
     }
-    let mut rounds = BTreeSet::new();
-    let cuts = |a: Vec3, b: Vec3| {
+    let mut rounds: Edges<()> = Edges::new();
+    // The layer, swell and round at each place, which many edges ask for.
+    let mut felt: Vec<Option<[f32; 3]>> = Vec::new();
+    let cuts = |edge: [u32; 2], [a, b]: [Vec3; 2], new: u32| {
+        if proud.len() <= new as usize {
+            proud.resize(new as usize + 1, false);
+        }
+        let stand_out = edge.map(|k| proud[k as usize]);
+        felt.resize(proud.len(), None);
+        let [at_a, at_b] = [(edge[0], a), (edge[1], b)]
+            .map(|(k, q)| *felt[k as usize].get_or_insert_with(|| [layer(q), swell(q), round(q)]));
         let long = a.distance(b);
         // Where it crosses the foot or the head of a step worth the name,
         // the one nearest its middle.
-        let [from, to] = [layer(a), layer(b)];
+        let [from, to] = [at_a[0], at_b[0]];
         let (low, high) = (from.min(to), from.max(to));
         let near = 0.015 / long;
         let mut best: Option<f32> = None;
@@ -634,27 +734,21 @@ fn dress(
                 }
             }
         }
-        let edge = key(a, b);
-        if arrises.contains(&edge) {
+        if arrises.get(edge).is_some() {
             let t = best.or((long > 2.0 * FACET).then_some(0.5))?;
-            let q = a.lerp(b, t);
-            arrises.extend([key(a, q), key(q, b)]);
-            if proud.contains(&bits(a)) && proud.contains(&bits(b)) {
-                proud.insert(bits(q));
+            for k in edge {
+                arrises.insert([k, new], ());
             }
+            proud[new as usize] = stand_out[0] && stand_out[1];
             return Some(t);
         }
         // A face begins where the round of its arris ends. What is rounder
         // than the least piece alone is worth the triangles.
-        if best.is_some() || rounds.contains(&edge) {
+        if best.is_some() || rounds.get(edge).is_some() {
             return best;
         }
-        let [from, to] = [a, b].map(|q| {
-            let round = if proud.contains(&bits(q)) {
-                round(q)
-            } else {
-                0.0
-            };
+        let [from, to] = [(at_a, stand_out[0]), (at_b, stand_out[1])].map(|(at, proud)| {
+            let round = if proud { at[2] } else { 0.0 };
             if round > LEAST { round / long } else { 0.0 }
         });
         // Where two of them leave no face between, they meet.
@@ -663,29 +757,24 @@ fn dress(
         } else if to > 0.0 && long > ROOM {
             Some(1.0 - to.min(0.6))
         } else {
-            let off = swell(a.midpoint(b)) - 0.5 * (swell(a) + swell(b));
+            let off = swell(a.midpoint(b)) - 0.5 * (at_a[1] + at_b[1]);
             return (long > 2.0 * FACET && off.abs() > TRUE).then_some(0.5);
         }?;
-        let q = a.lerp(b, t);
         if from > 0.0 {
-            rounds.insert(key(a, q));
+            rounds.insert([edge[0], new], ());
         }
         if to > 0.0 && (from == 0.0 || from + to >= 1.0) {
-            rounds.insert(key(q, b));
+            rounds.insert([new, edge[1]], ());
         }
         Some(t)
     };
     divide(m, cuts, sheet, rest, open);
-    let mut places: BTreeMap<[u32; 3], usize> = BTreeMap::new();
-    let place: Vec<usize> = (m.positions.iter())
-        .map(|q| {
-            let next = places.len();
-            *places.entry(q.map(f32::to_bits)).or_insert(next)
-        })
-        .collect();
-    let mut at = vec![Vec3::ZERO; places.len()];
-    let mut held = vec![1.0f32; places.len()];
-    let mut rock = vec![None; places.len()];
+    let place: Vec<usize> = rest.place.iter().map(|&k| k as usize).collect();
+    let count = place.iter().max().map_or(0, |&k| k + 1);
+    proud.resize(count, false);
+    let mut at = vec![Vec3::ZERO; count];
+    let mut held = vec![1.0f32; count];
+    let mut rock = vec![None; count];
     for (v, &k) in place.iter().enumerate() {
         let on = sheet(m.uvs[v][0], m.uvs[v][1]);
         at[k] = Vec3::from(m.positions[v]);
@@ -694,7 +783,7 @@ fn dress(
             held[k] = 0.0;
         }
     }
-    let mut edge = vec![false; places.len()];
+    let mut edge = vec![false; count];
     for &v in open.iter().flatten() {
         edge[place[v as usize]] = true;
     }
@@ -769,27 +858,28 @@ fn dress(
     let mut share = vec![1.0f32; at.len()];
     for round in 0..5 {
         let now = |k: usize| before[k].lerp(at[k], share[k]);
-        let turned: BTreeSet<usize> = (faces.iter())
-            .filter(|t| {
-                let [was, is] =
-                    [t.map(|k| before[k]), t.map(now)].map(|[a, b, c]| (b - a).cross(c - a));
-                was.dot(is) < 0.0
-            })
-            .flatten()
-            .copied()
-            .collect();
-        if turned.is_empty() {
+        let mut turned = vec![false; at.len()];
+        for t in &faces {
+            let [was, is] =
+                [t.map(|k| before[k]), t.map(now)].map(|[a, b, c]| (b - a).cross(c - a));
+            if was.dot(is) < 0.0 {
+                for &k in t {
+                    turned[k] = true;
+                }
+            }
+        }
+        if !turned.contains(&true) {
             break;
         }
-        for k in turned {
-            share[k] = if round < 3 { 0.5 * share[k] } else { 0.0 };
+        for (share, _) in share.iter_mut().zip(turned).filter(|(_, turned)| *turned) {
+            *share = if round < 3 { 0.5 * *share } else { 0.0 };
         }
     }
     for (k, at) in at.iter_mut().enumerate() {
         *at = before[k].lerp(*at, share[k]);
     }
-    rest.round = (m.positions.iter().map(|&q| Vec3::from(q)))
-        .map(|q| proud.contains(&bits(q)) && round(q) > LEAST)
+    rest.round = (m.positions.iter().zip(&place))
+        .map(|(&q, &k)| proud[k] && round(Vec3::from(q)) > LEAST)
         .collect();
     for (v, &k) in place.iter().enumerate() {
         // The steps are breaks too, and what is worn round is none.
