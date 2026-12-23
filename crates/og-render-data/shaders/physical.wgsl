@@ -134,7 +134,8 @@ fn coat_shade(s: Surface, k: Lobes, v: vec3<f32>, l: vec3<f32>, spread: f32) -> 
   var o: Shade;
   o.diffuse = coat_scatter(s.roughness, k.strand, v, l, coat_ahead.x, spread) * coat_light(coat_ahead.x);
   let hair = hair_lobes(coat_pigment(s.albedo), s.roughness, k.strand, v, l, 0.0, spread, vec3<f32>(0.0));
-  o.specular = hair.front * (coat_ahead.w * coat_lock(k.strand, v, l));
+  // Against the light a hair is seen by what comes straight through it.
+  o.specular = (hair.front + hair.through) * (coat_ahead.w * coat_lock(k.strand, v, l));
   return o;
 }
 
