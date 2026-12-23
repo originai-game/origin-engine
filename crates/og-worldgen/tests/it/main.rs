@@ -122,19 +122,27 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     // Only what runs back from the rock's lowest edge, under the pool's bed,
     // ends where the rock beside it does.
     let bed = b.level - b.depth;
-    let channel = |m: &og_worldgen::cliffs::CliffMesh| {
-        let mut points: Vec<_> = m
-            .positions
-            .iter()
-            .copied()
-            .filter(|p| p[0].abs() < a.width * 0.5 && p[1] > bed + 0.3)
-            .map(|p| p.map(f32::to_bits))
-            .collect();
-        points.sort_unstable();
-        points.dedup();
-        points
+    // An arris rounds by what lies near it, so the rock at the very edge of
+    // the channel may give by less than can be seen.
+    let channel = |m: &og_worldgen::cliffs::CliffMesh| -> Vec<og_core::glam::Vec3> {
+        use og_core::glam::Vec3;
+        (m.positions.iter())
+            .filter(|p| p[0].abs() < a.width * 0.45 && p[1] > bed + 0.3)
+            .map(|&p| Vec3::from(p))
+            .collect()
     };
-    assert_eq!(channel(&original), channel(&raised));
+    let (still, moved) = (channel(&original), channel(&raised));
+    assert!(
+        still.len() > 500,
+        "too little of the channel: {}",
+        still.len()
+    );
+    for (from, to) in [(&still, &moved), (&moved, &still)] {
+        for p in from {
+            let off = to.iter().map(|q| q.distance(*p)).fold(f32::MAX, f32::min);
+            assert!(off < 0.02, "the channel moved {off} at {p}");
+        }
+    }
     let throat: Vec<_> = raised
         .positions
         .iter()

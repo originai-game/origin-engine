@@ -13,7 +13,7 @@ use super::{CliffMesh, Cliffs, Strata, smooth, value};
 use og_core::glam::{Vec2, Vec3};
 use og_core::hash::{mix64, unit24_of64};
 use og_core::noise::perlin3;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The wall before its rock parts: where it stands at a place along the
 /// strike and a height, the level way out of it, and how much of the
@@ -41,6 +41,14 @@ type Place = [i32; 2];
 const FINE: f32 = 1024.0;
 /// The longest edge a weathered wall keeps straight, in blocks.
 const GRAIN: f32 = 0.5;
+/// The shortest piece an arris is cut to (m), and how often it is worn: how
+/// broadly it rounds.
+const FACET: f32 = 0.16;
+const ROUNDS: u32 = 3;
+/// How thick the beds within a bed are (m), and the share of one its step
+/// takes.
+const LEAF: f32 = 0.42;
+const STEP: f32 = 0.14;
 /// The deepest a block's face lies behind the wall, in [`Cliffs::relief`].
 pub(super) const DEEPEST: f32 = 1.0;
 
@@ -349,34 +357,44 @@ impl Block {
     }
 }
 
-/// Wears the whole wall out of true. No edge longer than `GRAIN` blocks is
-/// left whole, then the rock swells and sinks as it has weathered: an arris
-/// wanders, and a face has a relief of its own. The field is one of places in
-/// the world, so what meets still meets. The `open` edges are cut alike.
-fn weather(
+/// What each vertex of the wall has beside its place: the level way into the
+/// rock, and where it stood before the rock wore.
+#[derive(Default)]
+struct Rest {
+    inward: Vec<Vec3>,
+    whole: Vec<Vec3>,
+}
+
+/// Cuts in two every edge that `cuts` gives a share of its length for, and
+/// those again, the `open` ones alike.
+fn divide(
     m: &mut CliffMesh,
-    p: &Cliffs,
+    mut cuts: impl FnMut(Vec3, Vec3) -> Option<f32>,
     sheet: &impl Fn(f32, f32) -> Sheet,
-    inward: &mut Vec<Vec3>,
+    rest: &mut Rest,
     open: &mut Vec<[u32; 2]>,
 ) {
-    let size = p.joint.min(1.6 * p.bed);
-    let long = GRAIN * size * GRAIN * size;
-    // An edge at least halves each time.
     for _ in 0..8 {
         let mut middle: BTreeMap<[u32; 2], u32> = BTreeMap::new();
         let mut cut = |m: &mut CliffMesh, a: u32, b: u32| -> Option<u32> {
             let [p, q] = [a, b].map(|v| Vec3::from(m.positions[v as usize]));
             let of = |v: u32| sheet(m.uvs[v as usize][0], m.uvs[v as usize][1]).rock;
-            if p.distance_squared(q) <= long || of(a) != of(b) {
+            if of(a) != of(b) {
                 return None;
             }
+            // The same share whichever of its ends an edge is met from.
+            let turned = p.to_array().map(f32::to_bits) > q.to_array().map(f32::to_bits);
+            let (p, q, a, b) = if turned { (q, p, b, a) } else { (p, q, a, b) };
+            let share = cuts(p, q)?;
             Some(*middle.entry([a.min(b), a.max(b)]).or_insert_with(|| {
-                let [s, t] = [a, b].map(|v| Vec2::from(m.uvs[v as usize]));
-                m.positions.push(((p + q) * 0.5).to_array());
-                m.uvs.push(((s + t) * 0.5).to_array());
-                inward.push((inward[a as usize] + inward[b as usize]).normalize_or_zero());
-                inward.len() as u32 - 1
+                let [a, b] = [a, b].map(|v| v as usize);
+                let [s, t] = [a, b].map(|v| Vec2::from(m.uvs[v]));
+                m.positions.push(p.lerp(q, share).to_array());
+                m.uvs.push(s.lerp(t, share).to_array());
+                let inward = rest.inward[a].lerp(rest.inward[b], share);
+                rest.inward.push(inward.normalize_or_zero());
+                rest.whole.push(rest.whole[a].lerp(rest.whole[b], share));
+                rest.whole.len() as u32 - 1
             }))
         };
         let whole = std::mem::take(&mut m.indices);
@@ -418,6 +436,22 @@ fn weather(
             break;
         }
     }
+}
+
+/// Wears the whole wall out of true. No edge longer than `GRAIN` blocks is
+/// left whole, then the rock swells and sinks as it has weathered: an arris
+/// wanders, and a face has a relief of its own. The field is one of places in
+/// the world, so what meets still meets. The `open` edges are cut alike.
+fn weather(
+    m: &mut CliffMesh,
+    p: &Cliffs,
+    sheet: &impl Fn(f32, f32) -> Sheet,
+    rest: &mut Rest,
+    open: &mut Vec<[u32; 2]>,
+) {
+    let size = p.joint.min(1.6 * p.bed);
+    let long = |a: Vec3, b: Vec3| (a.distance(b) > GRAIN * size).then_some(0.5);
+    divide(m, long, sheet, rest, open);
     // One vertex for each place, so that what meets is worn alike.
     let mut places: BTreeMap<[u32; 3], usize> = BTreeMap::new();
     let place: Vec<usize> = (m.positions.iter())
@@ -471,6 +505,224 @@ fn weather(
             moved += back.clamp_length_max(0.14 * size);
         }
         *at = (q + moved * held).to_array();
+    }
+}
+
+/// Works the relief of weathered rock into the wall's faces: beds standing in
+/// shallow steps, and arrises rounded back, here broadly and there hardly at
+/// all. All of it is a field of places in the world, so it runs on across
+/// joints and cracks. A face is cut along its steps, so what lies between two
+/// of them stays flat.
+fn dress(
+    m: &mut CliffMesh,
+    p: &Cliffs,
+    sheet: &impl Fn(f32, f32) -> Sheet,
+    rest: &mut Rest,
+    open: &mut Vec<[u32; 2]>,
+) {
+    // Its lengths are the rock's own, whatever size it breaks to; small blocks
+    // only carry less of it.
+    let deep = (p.joint.min(1.6 * p.bed) / 1.6).min(1.0);
+    let noise = |salt: u32, q: Vec3| perlin3(p.seed ^ salt, q.x, q.y, q.z);
+    // Which of the beds within a bed a place lies in, and how far up it. They
+    // are of uneven thickness.
+    let layer = |q: Vec3| {
+        let even = q.y + 0.1 * noise(0x3e1, q / 2.7);
+        even / LEAF + 1.5 * noise(0x6d3, Vec3::new(q.x / 23.0, q.y / 1.7, q.z / 23.0))
+    };
+    // Each is worn back to a depth of its own that changes along it. Sound
+    // rock has fewer to show than shattered rock.
+    let depth = |q: Vec3, row: f32| {
+        let rough = 0.1 + 0.9 * smooth(-0.2, 0.35, noise(0x4f5, q / 3.7));
+        0.3 * deep * rough * noise(0x5b7, Vec3::new(q.x / 1.9, 7.37 * row + 0.5, q.z / 1.9))
+    };
+    let step = |q: Vec3| {
+        let layer = layer(q);
+        let (row, up) = (layer.floor(), layer - layer.floor());
+        let [on, over] = [depth(q, row), depth(q, row + 1.0)];
+        on + (over - on) * smooth(1.0 - STEP, 1.0, up)
+    };
+    let swell = |q: Vec3| deep * (0.05 * noise(0x2c9, q / 1.3) + 0.015 * noise(0x9a3, q / 0.43));
+    // The arrises, which round, by the places they run between.
+    let key = |a: Vec3, b: Vec3| {
+        let [a, b] = [a, b].map(|q| q.to_array().map(f32::to_bits));
+        if a < b { [a, b] } else { [b, a] }
+    };
+    let mut beside: BTreeMap<[[u32; 3]; 2], Vec3> = BTreeMap::new();
+    let mut arrises = BTreeSet::new();
+    for t in m.indices.as_chunks::<3>().0 {
+        let at = t.map(|v| Vec3::from(m.positions[v as usize]));
+        let normal = (at[1] - at[0]).cross(at[2] - at[0]).normalize_or_zero();
+        for k in 0..3 {
+            let edge = key(at[k], at[(k + 1) % 3]);
+            if beside
+                .insert(edge, normal)
+                .is_some_and(|n| n.dot(normal) < 0.85)
+            {
+                arrises.insert(edge);
+            }
+        }
+    }
+    let cuts = |a: Vec3, b: Vec3| {
+        let long = a.distance(b);
+        // Where it crosses the foot or the head of a step worth the name,
+        // the one nearest its middle.
+        let [from, to] = [layer(a), layer(b)];
+        let (low, high) = (from.min(to), from.max(to));
+        let near = 0.03 / long;
+        let mut best: Option<f32> = None;
+        for row in low.floor() as i32..=high.floor() as i32 {
+            for line in [row as f32 + 1.0 - STEP, row as f32 + 1.0] {
+                if line <= low || line >= high {
+                    continue;
+                }
+                // The layers bend, so the straight guess is mended.
+                let mut t = (line - from) / (to - from);
+                for _ in 0..2 {
+                    t = (t + (line - layer(a.lerp(b, t))) / (to - from)).clamp(0.0, 1.0);
+                }
+                let q = a.lerp(b, t);
+                let stands = (depth(q, row as f32) - depth(q, row as f32 + 1.0)).abs();
+                if t > near
+                    && t < 1.0 - near
+                    && stands > 0.035
+                    && best.is_none_or(|b| (t - 0.5).abs() < (b - 0.5).abs())
+                {
+                    best = Some(t);
+                }
+            }
+        }
+        let edge = key(a, b);
+        let middle = if best.is_none() && long > 2.0 * FACET && arrises.contains(&edge) {
+            Some(0.5)
+        } else {
+            best
+        };
+        if let Some(t) = middle
+            && arrises.contains(&edge)
+        {
+            let q = a.lerp(b, t);
+            arrises.extend([key(a, q), key(q, b)]);
+        }
+        middle
+    };
+    divide(m, cuts, sheet, rest, open);
+    let mut places: BTreeMap<[u32; 3], usize> = BTreeMap::new();
+    let place: Vec<usize> = (m.positions.iter())
+        .map(|q| {
+            let next = places.len();
+            *places.entry(q.map(f32::to_bits)).or_insert(next)
+        })
+        .collect();
+    let mut at = vec![Vec3::ZERO; places.len()];
+    let mut held = vec![1.0f32; places.len()];
+    let mut rock = vec![None; places.len()];
+    for (v, &k) in place.iter().enumerate() {
+        let on = sheet(m.uvs[v][0], m.uvs[v][1]);
+        at[k] = Vec3::from(m.positions[v]);
+        held[k] = held[k].min((2.0 * on.bend).min(1.0) * (2.0 * on.hold).min(1.0));
+        if *rock[k].get_or_insert(on.rock) != on.rock {
+            held[k] = 0.0;
+        }
+    }
+    let mut edge = vec![false; places.len()];
+    for &v in open.iter().flatten() {
+        edge[place[v as usize]] = true;
+    }
+    let faces: Vec<[usize; 3]> = (m.indices.as_chunks::<3>().0.iter())
+        .map(|t| t.map(|v| place[v as usize]))
+        .filter(|[a, b, c]| a != b && b != c && c != a)
+        .collect();
+    let out = |at: &[Vec3]| {
+        let mut out = vec![Vec3::ZERO; at.len()];
+        for t in &faces {
+            let [a, b, c] = t.map(|k| at[k]);
+            let normal = (b - a).cross(c - a);
+            for &k in t {
+                out[k] += normal;
+            }
+        }
+        out
+    };
+    let steps: Vec<f32> = at.iter().map(|&q| step(q)).collect();
+    let before = at.clone();
+    for _ in 0..ROUNDS {
+        let mut near = vec![(Vec3::ZERO, 0.0f32); at.len()];
+        for t in &faces {
+            for k in 0..3 {
+                let [a, b, c] = [0, 1, 2].map(|j| t[(k + j) % 3]);
+                near[a].0 += at[b] + at[c];
+                near[a].1 += 2.0;
+            }
+        }
+        // A crest's line rounds along itself.
+        for (k, near) in near.iter_mut().enumerate() {
+            if edge[k] {
+                *near = (Vec3::ZERO, 0.0);
+            }
+        }
+        for [a, b] in open.iter().map(|e| e.map(|v| place[v as usize])) {
+            if a != b {
+                near[a].0 += at[b];
+                near[a].1 += 1.0;
+                near[b].0 += at[a];
+                near[b].1 += 1.0;
+            }
+        }
+        let out = out(&at);
+        for k in 0..at.len() {
+            if held[k] <= 0.0 || near[k].1 == 0.0 {
+                continue;
+            }
+            let mut to = near[k].0 / near[k].1 - at[k];
+            if !edge[k] {
+                // Back into the rock alone: what lies flat stays as it is.
+                let level = out[k].normalize_or_zero();
+                to = level * level.dot(to).min(0.0);
+            }
+            let soft = smooth(-0.35, 0.45, noise(0x71d, at[k] / 1.3));
+            let worn = to * (0.7 * (0.12 + 0.88 * soft) * held[k]);
+            at[k] += worn.clamp_length_max(0.05 * deep);
+        }
+    }
+    // Out of the wall for all alike: along normals of their own, the two sides
+    // of a narrow ledge would cross.
+    let mut ways = vec![Vec3::ZERO; at.len()];
+    for (v, &k) in place.iter().enumerate() {
+        ways[k] -= rest.inward[v];
+    }
+    for (k, at) in at.iter_mut().enumerate() {
+        let off = steps[k] + swell(*at);
+        *at += ways[k].normalize_or_zero() * (off * held[k]);
+    }
+    // In a nook what is small would turn over; it goes only as far as it can.
+    let mut share = vec![1.0f32; at.len()];
+    for round in 0..5 {
+        let now = |k: usize| before[k].lerp(at[k], share[k]);
+        let turned: BTreeSet<usize> = (faces.iter())
+            .filter(|t| {
+                let [was, is] =
+                    [t.map(|k| before[k]), t.map(now)].map(|[a, b, c]| (b - a).cross(c - a));
+                was.dot(is) < 0.0
+            })
+            .flatten()
+            .copied()
+            .collect();
+        if turned.is_empty() {
+            break;
+        }
+        for k in turned {
+            share[k] = if round < 3 { 0.5 * share[k] } else { 0.0 };
+        }
+    }
+    for (k, at) in at.iter_mut().enumerate() {
+        *at = before[k].lerp(*at, share[k]);
+    }
+    for (v, &k) in place.iter().enumerate() {
+        // The steps are breaks too: their edges part the shading.
+        let out = -rest.inward[v];
+        rest.whole[v] += out * (steps[k] * held[k] * share[k]);
+        m.positions[v] = at[k].to_array();
     }
 }
 
@@ -749,8 +1001,9 @@ pub(super) fn settle(p: &Cliffs, blocks: &mut Vec<Block>, holds: impl Fn(&Block)
 /// Builds the wall of `blocks` on `sheet`. Its open edges, where no block
 /// stands on, run `back` to the `ground` behind (as it lies now, and as the
 /// hill lay before any face was cut; `None` past the terrain's end), so many
-/// metres and down no further than so many, and then into it. Returns how many indices make up the wall
-/// itself, before those.
+/// metres and down no further than so many, and then into it. Returns how many
+/// indices make up the wall itself, before those, and where each of its
+/// vertices stood before the rock wore, which tells an arris from a swell.
 pub(super) fn build(
     m: &mut CliffMesh,
     p: &Cliffs,
@@ -758,7 +1011,7 @@ pub(super) fn build(
     sheet: &impl Fn(f32, f32) -> Sheet,
     back: &impl Fn(f32) -> [f32; 2],
     ground: &impl Fn(Vec3) -> Option<[f32; 2]>,
-) -> usize {
+) -> (usize, Vec<Vec3>) {
     // Every corner, by the line of the partition it lies on.
     let mut upright: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
     let mut level: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
@@ -792,7 +1045,7 @@ pub(super) fn build(
     // along, and the vertex it has there; and who has each edge on its left.
     let mut corners: BTreeMap<Place, [Option<u32>; 4]> = BTreeMap::new();
     let mut edges: BTreeMap<(Place, Place), [u32; 2]> = BTreeMap::new();
-    let mut inward: Vec<Vec3> = Vec::new();
+    let mut rest = Rest::default();
     let sheet_at = |q: Vec2, loose: f32| {
         let q = dipped(p, u64::from(p.seed), q, loose);
         sheet(q.x, q.y)
@@ -961,7 +1214,8 @@ pub(super) fn build(
                 }
                 m.positions.push(on.to_array());
                 m.uvs.push(q.to_array());
-                inward.push(back);
+                rest.inward.push(back);
+                rest.whole.push(on);
             }
             let face = (0..ring.len()).filter(|&v| kept[v]).collect();
             fill(&mut m.indices, first, &at, face);
@@ -1024,15 +1278,17 @@ pub(super) fn build(
         }
         close(&mut run, m, gap.is_none());
     }
-    weather(m, p, sheet, &mut inward, &mut open);
+    weather(m, p, sheet, &mut rest, &mut open);
+    dress(m, p, sheet, &mut rest, &mut open);
+    let Rest { inward, whole } = rest;
     // Where a chip has met its neighbour a strip has no width. One that is
     // merely thin stays, or it would leave a hole.
-    let whole = std::mem::take(&mut m.indices);
+    let all = std::mem::take(&mut m.indices);
     let parts = |t: &&[u32; 3]| {
         let [a, b, c] = t.map(|v| m.positions[v as usize]);
         a != b && b != c && c != a
     };
-    m.indices = (whole.as_chunks::<3>().0.iter())
+    m.indices = (all.as_chunks::<3>().0.iter())
         .filter(parts)
         .flatten()
         .copied()
@@ -1084,5 +1340,5 @@ pub(super) fn build(
         m.indices.extend([b, a, a1, b, a1, b1]);
         m.indices.extend([b1, a1, a2, b1, a2, b2]);
     }
-    wall
+    (wall, whole)
 }

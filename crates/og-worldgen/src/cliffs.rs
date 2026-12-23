@@ -806,7 +806,7 @@ fn face(
     let ground = |x: f32, z: f32| {
         crate::ground::value(lattice, field, f64::from(x), f64::from(z)).map(|a| a.height)
     };
-    let stands = blocks::build(
+    let (stands, whole) = blocks::build(
         &mut m,
         p,
         &rock,
@@ -831,7 +831,7 @@ fn face(
             t.swap(1, 2);
         }
     }
-    crease(&mut m);
+    crease(&mut m, &whole);
     // The samples the face takes its material from have the rock's slope.
     let cell = lattice.spacing[0].min(lattice.spacing[1]) as f32;
     let steep = og_core::math::sin_cos(p.slope.to_radians()).1;
@@ -865,7 +865,11 @@ fn face(
             continue;
         }
         let longest = (0..3)
-            .map(|k| at[k].distance(at[(k + 1) % 3]))
+            .map(|k| [k, (k + 1) % 3])
+            .map(|[a, b]| {
+                // Where the shading turns, what is read lies further apart.
+                at[a].distance(at[b]) + READ as f32 * cell * facing[a].distance(facing[b])
+            })
             .fold(0.0, f32::max);
         let cuts = (2.0 * longest / cell).ceil().max(1.0) as usize;
         let share = normal.length() / ((cuts + 1) * (cuts + 2)) as f32;
@@ -1231,7 +1235,7 @@ pub fn headwall(
         bed: p.bed,
         ..Default::default()
     };
-    let stands = blocks::build(
+    let (stands, whole) = blocks::build(
         &mut m,
         &p,
         &rock,
@@ -1274,22 +1278,29 @@ pub fn headwall(
         uv[1] += a.level;
     }
     // `along` runs to the right of the flow, so the strike does too.
-    crease(&mut m);
+    crease(&mut m, &whole);
     (m, under)
 }
 
-fn crease(m: &mut CliffMesh) {
-    // Hard breaks split shading only. A smooth turn across the shoulder
-    // still shares its normal, and both sides retain the same position.
+/// Splits the shading where the rock broke, and only there: `whole` is where
+/// the wall's vertices stood on its blocks' planes. What has worn since bends
+/// a face without parting it, however few triangles it has.
+fn crease(m: &mut CliffMesh, whole: &[og_core::glam::Vec3]) {
     use og_core::math::crease::{crease_cos, crease_groups};
     let tris = m.indices.as_chunks::<3>().0;
-    let faces: Vec<_> = tris.iter().map(|t| face_normal(m, t).as_dvec3()).collect();
+    let faces: Vec<_> = (tris.iter())
+        .map(|t| {
+            let [a, b, c] = t.map(|v| whole.get(v as usize).copied());
+            let broke = a.zip(b).zip(c).map(|((a, b), c)| (b - a).cross(c - a));
+            broke.unwrap_or_else(|| face_normal(m, t)).as_dvec3()
+        })
+        .collect();
     let groups = crease_groups(
         tris,
         &faces,
         &vec![[0; 3]; tris.len()],
         m.positions.len(),
-        crease_cos(0.26),
+        crease_cos(0.4),
     );
     let count = groups.iter().flatten().copied().max().unwrap_or(0) as usize + 1;
     let mut positions = vec![[0.; 3]; count];
