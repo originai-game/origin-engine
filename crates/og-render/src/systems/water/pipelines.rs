@@ -5,7 +5,10 @@
 //! `fs_marked`) and as the depth prepass does (`fs_prepass`); a river's
 //! falls' curtains and mist; the waterline.
 
-use super::fall::{curtain::CURTAIN_LAYOUT, mist::MIST_LAYOUT};
+use super::fall::{
+    curtain::{CURTAIN_LAYOUT, PART_LAYOUT},
+    mist::MIST_LAYOUT,
+};
 use crate::deferred::{AsModule, Deferred, Sampled};
 use crate::pipeline_features::{Features, Variants};
 
@@ -257,7 +260,7 @@ impl WaterPipelines {
                 "water curtain",
                 "vs_curtain",
                 "fs_curtain",
-                &[Some(CURTAIN_LAYOUT)],
+                &[Some(CURTAIN_LAYOUT), Some(PART_LAYOUT)],
                 Some(wgpu::Face::Back),
                 wgpu::CompareFunction::Greater,
             ),
