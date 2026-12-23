@@ -13,11 +13,25 @@ pub struct FieldTiles {
     data: TerrainData,
     layout: TerrainLayout,
     parts: Arc<OnceLock<Parts>>,
+    version: FieldVersion,
+}
+
+/// Which field some tiles are of: another after every edit, the same in
+/// every clone.
+#[derive(Clone, Debug, Default)]
+pub struct FieldVersion(Arc<()>);
+
+impl PartialEq for FieldVersion {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// What a field's tiles read besides its samples.
 #[derive(Clone, Debug)]
 struct Parts {
+    /// Its levels up to one quad ([`FieldTiles::deep`]): terrains beside it
+    /// read it from as far as they see it.
     heights: HeightPyramid,
     control: Option<ControlPyramid>,
     holes: Option<HoleCounts>,
@@ -40,7 +54,25 @@ impl FieldTiles {
             data,
             layout,
             parts: Default::default(),
+            version: Default::default(),
         }
+    }
+
+    pub fn version(&self) -> &FieldVersion {
+        &self.version
+    }
+
+    /// `layout` with every level there is, to the one that is a quad.
+    pub(super) fn deep(layout: &TerrainLayout) -> TerrainLayout {
+        TerrainLayout {
+            levels: 1 + ceil_log2((layout.columns - 1).max(layout.rows - 1)),
+            ..*layout
+        }
+    }
+
+    /// Its samples, and its coarser levels for [`Self::deep`].
+    pub(super) fn ground(&self) -> (&TerrainData, &HeightPyramid) {
+        (&self.data, &self.parts().heights)
     }
 
     pub fn layout(&self) -> &TerrainLayout {
@@ -54,7 +86,7 @@ impl FieldTiles {
             let levels = 32 - (quads - 1).leading_zeros();
             let at = |x, z| d.heights[(z * d.columns + x) as usize];
             Parts {
-                heights: d.height_pyramid(layout),
+                heights: d.height_pyramid(&Self::deep(layout)),
                 control: d
                     .control
                     .as_ref()
@@ -129,13 +161,16 @@ impl FieldTiles {
             _ => false,
         };
         self.data = data;
+        self.version = Default::default();
         let (d, layout) = (&self.data, &self.layout);
         // A clone still being made beside the frame is left to its field.
         let Some(parts) = Arc::make_mut(&mut self.parts).get_mut() else {
             return;
         };
         let (a, b) = layout.samples_in(lo, hi);
-        parts.heights.update(layout, |c, r| d.at(c, r), a, b);
+        parts
+            .heights
+            .update(&Self::deep(layout), |c, r| d.at(c, r), a, b);
         if let (Some(p), Some(c)) = (&mut parts.control, &d.control) {
             p.update(layout, c, lo, hi);
         }

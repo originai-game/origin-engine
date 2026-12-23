@@ -24,10 +24,18 @@
 //! ([`Streamer::arrive`]), one such terrain a frame. The tiles an edit changed are made in the frame
 //! that shows it ([`Streamer::edited`]).
 //!
+//! Fields drawn side by side shade each other: once a terrain is shown, what
+//! those beside it add to its tiles' horizons is made away from the frame
+//! ([`beside`]) and replaces theirs as it comes; a tile that joins a terrain
+//! shown already comes with it. No terrain waits for it to arrive.
+//!
 //! Nothing here touches the world: the tick reads terrains through
 //! physics' height field and `og.terrain.sample`, never through what is
 //! resident, so streaming cannot change a tick's result.
 
+mod beside;
+
+use beside::{Around, Job, Near, Shaded, Shading};
 use og_bundle::runtime::CookedTerrain;
 use og_core::IdMap;
 use og_render::{
@@ -46,6 +54,8 @@ const LATENCY_TICKS: u64 = 4;
 const FIELD_SAMPLES: u64 = 16384;
 /// Tiles decoding at once.
 const IN_FLIGHT: usize = 8;
+/// Tiles whose terrains beside them are being read at once.
+const SHADING: usize = 8;
 /// Milliseconds a frame may spend finishing inflated tiles on the engine's
 /// thread (normals and mips), when the host inflated them.
 const FINISH_MS: f64 = 2.0;
@@ -98,20 +108,35 @@ pub(crate) struct StreamStats {
 
 #[derive(Clone)]
 struct Cached {
+    /// As its own field made it.
+    own: Arc<TerrainTile>,
+    /// As it is drawn: with the terrains beside it in its horizon.
     tile: Arc<TerrainTile>,
     used: u64,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+enum Work {
+    Tile(Tiles),
+    Beside(Box<Job>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+enum Made {
+    Tile(Result<TerrainTile, String>),
+    Beside(Arc<[u32]>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 struct Worker {
-    jobs: std::sync::mpsc::Sender<(u64, Key, Tiles)>,
-    done: std::sync::mpsc::Receiver<(u64, Key, Result<TerrainTile, String>)>,
+    jobs: std::sync::mpsc::Sender<(u64, Key, Work)>,
+    done: std::sync::mpsc::Receiver<(u64, Key, Made)>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Worker {
     fn new() -> Worker {
-        let (jobs, rx) = std::sync::mpsc::channel::<(u64, Key, Tiles)>();
+        let (jobs, rx) = std::sync::mpsc::channel::<(u64, Key, Work)>();
         let (tx, done) = std::sync::mpsc::channel();
         let rx = Arc::new(std::sync::Mutex::new(rx));
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
@@ -122,13 +147,20 @@ impl Worker {
                 .spawn(move || {
                     loop {
                         let job = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
-                        let Ok((id, key, terrain)) = job else {
+                        let Ok((id, key, work)) = job else {
                             break;
                         };
-                        let tile = terrain.tile(key.1);
-                        // An edit made next finds what they share its own.
-                        drop(terrain);
-                        if tx.send((id, key, tile)).is_err() {
+                        // What it shares with a field is dropped before it is
+                        // sent: an edit made next finds it the field's own.
+                        let made = match work {
+                            Work::Tile(terrain) => {
+                                let tile = terrain.tile(key.1);
+                                drop(terrain);
+                                Made::Tile(tile)
+                            }
+                            Work::Beside(job) => Made::Beside(job.run()),
+                        };
+                        if tx.send((id, key, made)).is_err() {
                             break;
                         }
                     }
@@ -170,6 +202,14 @@ pub(crate) struct Streamer {
     inflating: BTreeMap<Key, Inflating>,
     /// Field tiles part way made in the frames' budget, where no thread is.
     building: BTreeMap<Key, TileBuild>,
+    /// The terrains beside each one drawn.
+    around: Around,
+    /// What they gave each cached tile's horizon.
+    shaded: BTreeMap<Key, Shaded>,
+    /// What they give, being made.
+    shading: BTreeMap<Key, Shading>,
+    /// The ticks a restored checkpoint's were due at.
+    shade_due: BTreeMap<Key, u64>,
     /// The terrains not drawn yet, and the tiles each still waits for
     /// (`None`: no view asked it for any yet).
     arriving: BTreeMap<usize, Option<BTreeSet<u32>>>,
@@ -180,6 +220,9 @@ pub(crate) struct Streamer {
     pub by_tick: bool,
     #[cfg(not(target_arch = "wasm32"))]
     worker: Option<Worker>,
+    /// Tiles that came while a tile's part was waited for.
+    #[cfg(not(target_arch = "wasm32"))]
+    early: Vec<(u64, Key, Made)>,
     pub stats: StreamStats,
 }
 
@@ -207,6 +250,7 @@ impl Streamer {
         self.cache.retain(|k, _| k.0 != index);
         self.inflating.retain(|k, _| k.0 != index);
         self.building.retain(|k, _| k.0 != index);
+        self.shading.retain(|k, _| k.0 != index);
         self.in_flight.retain(|k| k.0 != index);
         #[cfg(not(target_arch = "wasm32"))]
         self.native_jobs.retain(|_, k| k.0 != index);
@@ -216,13 +260,26 @@ impl Streamer {
     /// what the scene kept of its tiles: the others are made for the frame
     /// that shows the change, unless the terrain is not drawn yet.
     pub(crate) fn edited(&mut self, index: usize, held: Option<&IdMap<u32, Arc<TerrainTile>>>) {
+        let was = self.cache.clone();
         self.forget(index);
         for (&t, tile) in held.into_iter().flat_map(|h| h.iter()) {
+            let own = was
+                .get(&(index, t))
+                .filter(|c| Arc::ptr_eq(&c.tile, tile))
+                .map_or(tile, |c| &c.own);
             let cached = Cached {
+                own: own.clone(),
                 tile: tile.clone(),
                 used: self.frame,
             };
             self.cache.insert((index, t), cached);
+        }
+        // A tile made again shows what stood beside its old ground until
+        // that is read from the new.
+        for (k, s) in &mut self.shaded {
+            if k.0 == index && !self.cache.contains_key(k) {
+                s.by = None;
+            }
         }
         if !self.arriving(index) {
             self.edited.insert(index);
@@ -261,6 +318,7 @@ impl Streamer {
         self.requested.retain(|k, _| k.0 != index);
         self.arriving.remove(&index);
         self.edited.remove(&index);
+        self.shaded.retain(|k, _| k.0 != index);
         self.forget(index);
     }
 
@@ -272,7 +330,7 @@ impl Streamer {
             let w = self.worker.get_or_insert_with(Worker::new);
             let id = self.next_job;
             self.next_job = self.next_job.wrapping_add(1);
-            if w.jobs.send((id, key, tiles.clone())).is_ok() {
+            if w.jobs.send((id, key, Work::Tile(tiles.clone()))).is_ok() {
                 self.native_jobs.insert(id, key);
                 self.in_flight.insert(key);
                 return true;
@@ -291,13 +349,13 @@ impl Streamer {
             Ok(_) if self.cache.contains_key(&key) => {}
             Ok(t) => {
                 self.stats.decoded += 1;
-                self.cache.insert(
-                    key,
-                    Cached {
-                        tile: Arc::new(t),
-                        used: self.frame,
-                    },
-                );
+                let own = Arc::new(t);
+                let tile = match self.shaded.get(&key) {
+                    Some(s) => Arc::new(own.with_beside(&s.horizon)),
+                    None => own.clone(),
+                };
+                let used = self.frame;
+                self.cache.insert(key, Cached { own, tile, used });
             }
             Err(e) => notes.push(format!("terrain tile {}: {e}", key.1)),
         }
@@ -317,23 +375,31 @@ impl Streamer {
         {
             let mut ready = Vec::new();
             if let Some(w) = &self.worker {
-                while let Ok((id, key, tile)) = w.done.try_recv() {
-                    if self.native_jobs.remove(&id).is_some() {
-                        ready.push((key, tile));
+                let (jobs, shading) = (&mut self.native_jobs, &mut self.shading);
+                let mut take = |jobs: &mut BTreeMap<u64, Key>, (id, key, made)| match made {
+                    Made::Tile(tile) => {
+                        if jobs.remove(&id).is_some() {
+                            ready.push((key, tile));
+                        }
                     }
+                    Made::Beside(horizon) => {
+                        if let Some(s) = shading.get_mut(&key).filter(|s| s.id == id) {
+                            s.done = Some(horizon);
+                        }
+                    }
+                };
+                for made in self.early.drain(..) {
+                    take(jobs, made);
                 }
-                {
-                    while self.native_jobs.values().any(&wait) {
-                        match w.done.recv() {
-                            Ok((id, key, tile)) => {
-                                if self.native_jobs.remove(&id).is_some() {
-                                    ready.push((key, tile));
-                                }
-                            }
-                            Err(_) => {
-                                self.native_jobs.clear();
-                                break;
-                            }
+                while let Ok(made) = w.done.try_recv() {
+                    take(jobs, made);
+                }
+                while jobs.values().any(&wait) {
+                    match w.done.recv() {
+                        Ok(made) => take(jobs, made),
+                        Err(_) => {
+                            jobs.clear();
+                            break;
                         }
                     }
                 }
@@ -427,9 +493,9 @@ impl Streamer {
         let mut asked: BTreeSet<Key> = BTreeSet::new();
         let mut keep: BTreeSet<Key> = BTreeSet::new();
         let mut budget_tiles = 0usize;
-        // One terrain a frame joins the others: the first frame of each also
-        // draws its part of the cover field.
-        let mut joined = false;
+        // What each terrain wants, whether all of it now, and the ticks its
+        // tiles come after.
+        let mut wants: Vec<(Vec<u32>, bool, Option<u64>)> = Vec::new();
         for d in drawn {
             let layout = d.tiles.layout();
             let whole = matches!(d.tiles, Tiles::Field(_));
@@ -505,6 +571,14 @@ impl Streamer {
                     self.store(key, d.tiles.tile(t), notes);
                 }
             }
+            wants.push((wanted, now, after));
+        }
+        self.shade(drawn, &wants, settle, t0, hooks);
+        // One terrain a frame joins the others: the first frame of each also
+        // draws its part of the cover field.
+        let mut joined = false;
+        for (d, (wanted, now, after)) in drawn.iter().zip(wants) {
+            let layout = d.tiles.layout();
             // Hand over what has arrived, parents first.
             let held = scene.terrain_tiles(d.render).cloned().unwrap_or_default();
             let mut shown: BTreeSet<u32> = BTreeSet::new();
@@ -516,6 +590,7 @@ impl Streamer {
                         let asked = self.requested.get(&key);
                         asked.is_none_or(|&at| tick >= at + n)
                     });
+                let ready = ready && (now || !self.unshaded(&key, tick));
                 let Some(c) = self.cache.get_mut(&key).filter(|_| ready) else {
                     waiting += 1;
                     continue;
@@ -528,6 +603,11 @@ impl Streamer {
                 }
                 match held.get(&t) {
                     Some(h) if Arc::ptr_eq(h, &c.tile) => {
+                        shown.insert(t);
+                    }
+                    // The ground it shows, shaded anew.
+                    Some(h) if h.ground() == c.tile.ground() => {
+                        scene.set_terrain_tile(d.render, t, Some(c.tile.clone()));
                         shown.insert(t);
                     }
                     _ if now || handed < NEW_PER_FRAME => {
@@ -573,6 +653,9 @@ impl Streamer {
                 self.cache.remove(&k);
             }
         }
+        let cache = &self.cache;
+        self.shaded.retain(|k, _| cache.contains_key(k));
+        self.shading.retain(|k, _| cache.contains_key(k));
         let ms = hooks.map_or(0.0, |h| h.now_ms()) - t0;
         self.stats = StreamStats {
             resident: drawn
@@ -589,6 +672,154 @@ impl Streamer {
         };
     }
 
+    /// Whether tile `key` waits for what stands beside its terrain, which is
+    /// shown already.
+    fn unshaded(&self, key: &Key, tick: u64) -> bool {
+        self.around.of(key.0).is_some_and(|l| !l.is_empty())
+            && !self.shaded.contains_key(key)
+            && self.around.rested(key.0, tick)
+            && !self.arriving(key.0)
+    }
+
+    /// Brings the wanted tiles' horizons to the terrains drawn beside them:
+    /// takes what has been made (all of it, for a capture) and starts what is
+    /// behind.
+    fn shade(
+        &mut self,
+        drawn: &[Drawn],
+        wants: &[(Vec<u32>, bool, Option<u64>)],
+        settle: bool,
+        t0: f64,
+        hooks: Option<&dyn crate::Hooks>,
+    ) {
+        let tick = self.frame;
+        let here: Vec<&Drawn> = drawn
+            .iter()
+            .filter(|d| settle || !self.arriving(d.index))
+            .collect();
+        self.around.update(&here, tick, settle);
+        let fields: BTreeMap<usize, FieldTiles> = here
+            .iter()
+            .filter_map(|d| match &d.tiles {
+                Tiles::Field(f) => Some((d.index, f.clone())),
+                Tiles::Cooked(_) => None,
+            })
+            .collect();
+        let over = || hooks.is_some_and(|h| h.now_ms() - t0 > FINISH_MS);
+        loop {
+            self.shaded_now(settle, &over);
+            for (d, (wanted, ..)) in drawn.iter().zip(wants) {
+                let Some(list) = self.around.of(d.index).cloned() else {
+                    continue;
+                };
+                if !settle && !self.around.rested(d.index, tick) {
+                    continue;
+                }
+                for &t in wanted {
+                    let key = (d.index, t);
+                    if !settle && self.shading.len() >= SHADING {
+                        return;
+                    }
+                    if self.cache.contains_key(&key)
+                        && !self.shading.contains_key(&key)
+                        && !beside::current(self.shaded.get(&key), &list)
+                        && let Some(job) = beside::job(key, &fields, self.shaded.get(&key), &list)
+                    {
+                        self.start(key, job, list.clone());
+                    }
+                }
+            }
+            if !settle || self.shading.is_empty() {
+                return;
+            }
+        }
+    }
+
+    /// Starts one tile's part, on a worker where there is one.
+    fn start(&mut self, key: Key, job: Job, by: Arc<[Near]>) {
+        let after = LATENCY_TICKS + job.reads() as u64 / 8;
+        let due = self.shade_due.remove(&key).unwrap_or(self.frame + after);
+        #[cfg(not(target_arch = "wasm32"))]
+        let id = self.next_job;
+        #[cfg(not(target_arch = "wasm32"))]
+        let job = {
+            self.next_job = self.next_job.wrapping_add(1);
+            let w = self.worker.get_or_insert_with(Worker::new);
+            match w.jobs.send((id, key, Work::Beside(Box::new(job)))) {
+                Ok(()) => None,
+                Err(e) => match e.0.2 {
+                    Work::Beside(job) => Some(job),
+                    Work::Tile(_) => None,
+                },
+            }
+        };
+        #[cfg(target_arch = "wasm32")]
+        let job = Some(Box::new(job));
+        let done = None;
+        self.shading.insert(
+            key,
+            Shading {
+                #[cfg(not(target_arch = "wasm32"))]
+                id,
+                by,
+                due,
+                job,
+                done,
+            },
+        );
+    }
+
+    /// Puts the parts that are made into their tiles: on the display when
+    /// they are, in a scripted run at their ticks, waited for then; all of
+    /// them, waited for, when `settle`.
+    fn shaded_now(&mut self, settle: bool, over: &impl Fn() -> bool) {
+        let (tick, by_tick) = (self.frame, self.by_tick);
+        let must = |due: u64| settle || (by_tick && tick >= due);
+        #[cfg(not(target_arch = "wasm32"))]
+        while let Some(w) = &self.worker
+            && self
+                .shading
+                .values()
+                .any(|s| s.job.is_none() && s.done.is_none() && must(s.due))
+        {
+            // Tiles made meanwhile wait for the next frame.
+            match w.done.recv() {
+                Ok((id, key, Made::Beside(horizon))) => {
+                    if let Some(s) = self.shading.get_mut(&key).filter(|s| s.id == id) {
+                        s.done = Some(horizon);
+                    }
+                }
+                Ok(other) => self.early.push(other),
+                Err(_) => break,
+            }
+        }
+        for s in self.shading.values_mut() {
+            while s.done.is_none()
+                && (must(s.due) || !over())
+                && let Some(job) = &mut s.job
+            {
+                s.done = job.step();
+            }
+        }
+        let ready: Vec<Key> = self
+            .shading
+            .iter()
+            .filter(|(_, s)| s.done.is_some() && (must(s.due) || !by_tick))
+            .map(|(k, _)| *k)
+            .collect();
+        for key in ready {
+            let made = self.shading.remove(&key);
+            let Some((by, Some(horizon))) = made.map(|s| (s.by, s.done)) else {
+                continue;
+            };
+            if let Some(c) = self.cache.get_mut(&key) {
+                c.tile = Arc::new(c.own.with_beside(&horizon));
+            }
+            let by = Some(by);
+            self.shaded.insert(key, Shaded { by, horizon });
+        }
+    }
+
     /// What decides the tiles handed from here on, for a presentation
     /// checkpoint: the cache (the decoded tiles are shared, not copied),
     /// the requests and the tick's hand-overs.
@@ -598,6 +829,9 @@ impl Streamer {
             cache: self.cache.clone(),
             requested: self.requested.clone(),
             handed_at: self.handed_at,
+            around: self.around.clone(),
+            shaded: self.shaded.clone(),
+            shade_due: self.shading.iter().map(|(k, s)| (*k, s.due)).collect(),
         }
     }
 
@@ -606,6 +840,10 @@ impl Streamer {
         self.cache.clone_from(&c.cache);
         self.requested.clone_from(&c.requested);
         self.handed_at = c.handed_at;
+        self.around.clone_from(&c.around);
+        self.shaded.clone_from(&c.shaded);
+        self.shade_due.clone_from(&c.shade_due);
+        self.shading.clear();
         // What is decoding now was asked for on the branch left behind; its
         // job ids are no longer in `native_jobs`, so completions are ignored.
         #[cfg(not(target_arch = "wasm32"))]
@@ -623,6 +861,9 @@ pub(crate) struct StreamCheckpoint {
     cache: BTreeMap<Key, Cached>,
     requested: BTreeMap<Key, u64>,
     handed_at: (u64, usize),
+    around: Around,
+    shaded: BTreeMap<Key, Shaded>,
+    shade_due: BTreeMap<Key, u64>,
 }
 
 #[cfg(test)]
@@ -671,6 +912,11 @@ mod tests {
 
         /// One frame of the first `count` terrains.
         fn frame(&mut self, count: usize, settle: bool) {
+            self.frame_of(&(0..count).collect::<Vec<_>>(), settle);
+        }
+
+        /// One frame of the terrains `which`.
+        fn frame_of(&mut self, which: &[usize], settle: bool) {
             self.scene.frame.tick += 1;
             let camera = Camera {
                 position: Vec3::new(20.0, 40.0, 10.0),
@@ -678,8 +924,9 @@ mod tests {
                 ..Default::default()
             };
             let terrains = self.scene.world.terrains.clone();
-            let drawn: Vec<Drawn> = (0..count)
-                .map(|index| {
+            let drawn: Vec<Drawn> = which
+                .iter()
+                .map(|&index| {
                     let render = terrains[index].terrain;
                     let (field, range) = self.scene.terrain_field_tiles(render).unwrap();
                     Drawn {
@@ -700,9 +947,18 @@ mod tests {
         }
 
         fn wait(&mut self, count: usize) {
+            self.wait_of(&(0..count).collect::<Vec<_>>());
+        }
+
+        fn wait_of(&mut self, which: &[usize]) {
+            // Those beside a terrain are read from the frame after it came.
+            let mut quiet = 0;
             for _ in 0..2000 {
-                self.frame(count, false);
-                if !self.streamer.any_arriving() && self.streamer.stats.waiting == 0 {
+                self.frame_of(which, false);
+                let s = &self.streamer;
+                let rests = !s.any_arriving() && s.stats.waiting == 0 && s.shading.is_empty();
+                quiet = if rests { quiet + 1 } else { 0 };
+                if quiet == 2 {
                     return;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -739,13 +995,15 @@ mod tests {
                 .map(|_| {
                     w.frame(2, false);
                     std::thread::sleep(std::time::Duration::from_millis(pause));
-                    w.held(1).len()
+                    let shade = |i| w.held(i).iter().map(|(_, t)| t.horizon.clone()).collect();
+                    [shade(0), shade(1)] as [Vec<Arc<[u32]>>; 2]
                 })
                 .collect::<Vec<_>>()
         };
         let quick = came(0);
         assert_eq!(quick, came(12));
-        assert!(quick[0] == 0 && quick[59] > 1, "{quick:?}");
+        assert!(quick[0][1].is_empty() && quick[59][1].len() > 1);
+        assert_ne!(quick[0][0], quick[59][0], "the second shades the first");
     }
 
     #[test]
@@ -812,7 +1070,74 @@ mod tests {
         assert!(w.held(2).is_empty() && !w.streamer.arriving(2));
         let own = FieldTiles::new(field(7.5), w.scene.terrain_layout(handle).unwrap());
         for (i, t) in w.held(1).iter() {
+            let own = own.tile(*i);
+            assert_eq!((&t.heights, &t.normals), (&own.heights, &own.normals));
+        }
+    }
+
+    #[test]
+    fn terrains_side_by_side_end_shaded_alike_whatever_order_they_came_in() {
+        let captured = |which: &[usize]| {
+            let mut w = World::new(3);
+            w.frame_of(which, true);
+            [0, 1, 2].map(|i| w.held(i))
+        };
+        let all = captured(&[0, 1, 2]);
+        for order in [[0, 1, 2], [2, 1, 0]] {
+            let mut w = World::new(3);
+            w.frame_of(&order[..1], true);
+            for n in [2, 3] {
+                w.streamer.arrive(order[n - 1]);
+                w.wait_of(&order[..n]);
+            }
+            assert_eq!([0, 1, 2].map(|i| w.held(i)), all);
+            // One goes: the others are as if it had never come.
+            w.wait_of(&order[..2]);
+            let left = captured(&order[..2]);
+            for &i in &order[..2] {
+                assert_eq!(w.held(i), left[i]);
+                assert_ne!(left[i], all[i]);
+            }
+            // And as before once it is back, its own tiles thrown away.
+            w.streamer.remove(order[2]);
+            w.streamer.arrive(order[2]);
+            w.wait_of(&order);
+            assert_eq!([0, 1, 2].map(|i| w.held(i)), all);
+        }
+        // Alone, a terrain is what its field makes it.
+        let w = World::new(3);
+        let (own, _) = w
+            .scene
+            .terrain_field_tiles(w.scene.world.terrains[1].terrain)
+            .unwrap();
+        for (i, t) in captured(&[1])[1].iter() {
             assert_eq!(**t, own.tile(*i));
         }
+    }
+
+    #[test]
+    fn a_hill_raised_on_one_terrain_comes_to_shade_the_next() {
+        let mut w = World::new(2);
+        w.frame(2, true);
+        let before = w.held(0);
+        let mut d = field(1.0);
+        let heights = Arc::make_mut(&mut d.heights);
+        heights[40 * 257 + 30] += 60.0;
+        let at = Vec2::new(30.0 - 128.0, 40.0 - 128.0);
+        let handle = w.scene.world.terrains[1].terrain;
+        w.scene.edit_terrain(handle, d.clone(), at - 1.0, at + 1.0);
+        w.streamer.edited(1, w.scene.terrain_tiles(handle));
+        // The first keeps what it had until the ground rests.
+        w.frame(2, false);
+        assert_eq!(w.held(0), before);
+        for _ in 0..20 {
+            w.frame(2, false);
+        }
+        w.wait(2);
+        let mut anew = World::new(2);
+        anew.scene.set_terrain(handle, d);
+        anew.frame(2, true);
+        assert_eq!(w.held(0), anew.held(0));
+        assert_ne!(w.held(0), before);
     }
 }

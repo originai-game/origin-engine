@@ -247,7 +247,7 @@ impl FarBaker {
             let from = hash_bytes(&[bytemuck::bytes_of(&[
                 look,
                 u64::from(st.tile),
-                Arc::as_ptr(&st.data) as usize as u64,
+                st.data.ground() as u64,
                 data.revision,
             ])])
             .max(1);
