@@ -197,8 +197,11 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         geometries,
         terrain,
         ids,
+        notes,
         ..
     } = rs;
+    #[cfg(feature = "publish")]
+    let _ = &notes;
     scene.world.water.clear();
     scene.sprite.water_2d.clear();
     ids.water.clear();
@@ -207,6 +210,18 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     let physics = layouts.physics.as_ref();
     let reader = Reader::World(world);
     let rows = water::rows(&reader, &layouts.water).unwrap_or_default();
+    #[cfg(not(feature = "publish"))]
+    for (e, _) in crate::present::fx::read_rows::<record::TerrainWater>(
+        world,
+        layouts.water.terrain_water.as_ref(),
+    ) {
+        if !rows.iter().any(|row| row.entity == e) {
+            notes.push(format!(
+                "og.TerrainWater on {} has no og.Water, so its terrain's rivers, lakes and sea are not there: add og.Water to the entity",
+                Entity::from_bits(e),
+            ));
+        }
+    }
     if !rows.is_empty() {
         let ctx = Ctx {
             engine,
