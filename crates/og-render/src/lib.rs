@@ -442,8 +442,9 @@ pub use systems::cover::limits::{CoverLimit, CoverRef};
 pub use targets::{RenderTargetDesc, RenderTargetHandle, TargetFormat, TargetKind, TargetTexture};
 pub use terrain::TerrainStampDraw;
 pub use terrain_tiles::{
-    ControlPyramid, FieldTiles, HeightPyramid, HoleCounts, MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES,
-    TERRAIN_TILE, TerrainLayout, TerrainTile, TerrainView, TileBuild, terrain_tiles_wanted,
+    Beside, BesideBuild, ControlPyramid, FieldTiles, FieldVersion, HeightPyramid, HoleCounts,
+    MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES, TERRAIN_TILE, TerrainLayout, TerrainTile, TerrainView,
+    TileBuild, terrain_tiles_wanted,
 };
 pub use texture::{TextureCompression, TextureDesc, TextureFormat, TextureFormats, TextureUpload};
 pub use texture_array::{TextureArrayData, TextureArrayHandle, TextureArrayInfo};

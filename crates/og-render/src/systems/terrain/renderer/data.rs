@@ -105,6 +105,31 @@ impl TerrainRenderer {
         }
     }
 
+    /// Writes one tile's horizon and hole mask into slot `slot`.
+    fn upload_horizon(queue: &wgpu::Queue, gpu: &GpuData, slot: u32, tile: &TerrainTile) {
+        // The horizon words in the rows under the heights as numbers (exact:
+        // each under 2^24), then from the next row the hole mask's words
+        // (`pack_hole_words`), each part's last row padded.
+        let hs = gpu.layout.heights_side();
+        let rows = gpu.layout.heights_rows() - hs;
+        let mut words = vec![0f32; (rows * hs) as usize];
+        for (w, v) in words.iter_mut().zip(tile.horizon.iter()) {
+            *w = *v as f32;
+        }
+        if let Some(mask) = &tile.holes {
+            let at = (gpu.layout.horizon_words().div_ceil(hs) * hs) as usize;
+            let packed = crate::terrain_tiles::pack_hole_words(mask);
+            words[at..at + packed.len()].copy_from_slice(&packed);
+        }
+        let row = u64::from(slot) * u64::from(gpu.layout.heights_rows()) + u64::from(hs);
+        crate::traffic::write_buffer(
+            queue,
+            &gpu.heights,
+            row * u64::from(hs) * 4,
+            bytemuck::cast_slice(&words),
+        );
+    }
+
     /// Writes one tile into slot `slot`.
     pub(super) fn upload_tile(queue: &wgpu::Queue, gpu: &GpuData, slot: u32, tile: &TerrainTile) {
         fn layer(texture: &wgpu::Texture, mip: u32, slot: u32) -> wgpu::TexelCopyTextureInfo<'_> {
@@ -137,25 +162,7 @@ impl TerrainRenderer {
             offset,
             bytemuck::cast_slice(&tile.heights),
         );
-        // The horizon words in the rows under the heights as numbers (exact:
-        // each under 2^24), then from the next row the hole mask's words
-        // (`pack_hole_words`), each part's last row padded.
-        let rows = gpu.layout.heights_rows() - hs;
-        let mut words = vec![0f32; (rows * hs) as usize];
-        for (w, v) in words.iter_mut().zip(tile.horizon.iter()) {
-            *w = *v as f32;
-        }
-        if let Some(mask) = &tile.holes {
-            let at = (gpu.layout.horizon_words().div_ceil(hs) * hs) as usize;
-            let packed = crate::terrain_tiles::pack_hole_words(mask);
-            words[at..at + packed.len()].copy_from_slice(&packed);
-        }
-        crate::traffic::write_buffer(
-            queue,
-            &gpu.heights,
-            offset + u64::from(hs) * u64::from(hs) * 4,
-            bytemuck::cast_slice(&words),
-        );
+        Self::upload_horizon(queue, gpu, slot, tile);
         let mut at = 0usize;
         for (mip, side) in crate::terrain_tiles::mip_sides(gpu.layout.normals_side())
             .into_iter()
@@ -203,7 +210,7 @@ impl TerrainRenderer {
         let mut fades = Vec::new();
         for (i, d) in self.datas.iter().enumerate() {
             for st in d.iter().flat_map(|d| d.slots.iter().flatten()) {
-                fades.push((i, st.tile, st.fade, Arc::as_ptr(&st.data) as usize));
+                fades.push((i, st.tile, st.fade, st.data.ground()));
             }
         }
         TerrainSave {
@@ -218,7 +225,7 @@ impl TerrainRenderer {
     pub(crate) fn restore(&mut self, saved: &TerrainSave) {
         for (i, d) in self.datas.iter_mut().enumerate() {
             for st in d.iter_mut().flat_map(|d| d.slots.iter_mut().flatten()) {
-                let data = Arc::as_ptr(&st.data) as usize;
+                let data = st.data.ground();
                 st.fade = saved
                     .fades
                     .iter()
@@ -470,6 +477,17 @@ impl TerrainRenderer {
                 target.push((tile, data));
             }
             let mut table_dirty = !gpu.drawn || gpu.last_settled != Some(self.settled);
+            // The same ground under another horizon keeps its slot and fade.
+            for (tile, data) in &target {
+                let Some(&s) = gpu.by_tile.get(tile) else {
+                    continue;
+                };
+                let held = &gpu.slots[s].as_ref().expect("held").data;
+                if !Arc::ptr_eq(held, data) && held.ground() == data.ground() {
+                    Self::upload_horizon(queue, &gpu, s as u32, data);
+                    gpu.slots[s].as_mut().expect("held").data = data.clone();
+                }
+            }
             // Evict what is not held this frame, or was replaced.
             for s in 0..gpu.slots.len() {
                 let stale = match &gpu.slots[s] {
@@ -555,14 +573,14 @@ impl TerrainRenderer {
                     break;
                 };
                 Self::upload_tile(queue, &gpu, slot as u32, data);
-                let ptr = Arc::as_ptr(data) as usize;
+                let ground = data.ground();
                 let fade = self
                     .restored
                     .as_ref()
                     .and_then(|r| {
                         r.fades
                             .iter()
-                            .find(|f| f.0 == i && f.1 == *tile && f.3 == ptr)
+                            .find(|f| f.0 == i && f.1 == *tile && f.3 == ground)
                     })
                     .map_or(fresh_fade, |f| f.2);
                 gpu.slots[slot] = Some(SlotTile {
