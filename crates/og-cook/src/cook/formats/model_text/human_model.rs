@@ -86,6 +86,7 @@ pub(super) fn paint(
         model()?,
         &Skin {
             tone: d.tone.unwrap_or(usual.tone),
+            undertone: d.undertone.unwrap_or(usual.undertone),
             flush: d.flush.unwrap_or(usual.flush),
             lips: d.lips.unwrap_or(usual.lips),
             freckles: d.freckles.unwrap_or(usual.freckles),
