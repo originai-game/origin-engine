@@ -426,13 +426,15 @@ test("the ground stays behind the rock of a fall's banks", () => {
   let rock = 0, buried = 0;
   for (const { stations: p, falls } of b.water.rivers) for (const f of falls) {
     const [a, c] = [p.subarray(8 * f, 8 * f + 8), p.subarray(8 * f + 8, 8 * f + 16)];
-    for (const { mesh: { positions: q, indices } } of b.cliffs) for (let k = 0; k < indices.length; k += 3) {
+    for (const { mesh: { positions: q, indices, uvs } } of b.cliffs) for (let k = 0; k < indices.length; k += 3) {
       const [i, j, l] = [0, 1, 2].map(n => 3 * indices[k + n]);
       const at = [0, 1, 2].map(n => (q[i+n] + q[j+n] + q[l+n]) / 3);
       const e = [0, 1, 2].map(n => q[j+n] - q[i+n]), g = [0, 1, 2].map(n => q[l+n] - q[i+n]);
       const n = [e[1]*g[2] - e[2]*g[1], e[2]*g[0] - e[0]*g[2], e[0]*g[1] - e[1]*g[0]], area = Math.hypot(...n);
       const [run, away] = [Math.hypot(c[0] - a[0], c[2] - a[2]), Math.hypot(at[0] - a[0], at[2] - a[2])];
       const across = Math.abs((at[0] - a[0]) * (c[2] - a[2]) - (at[2] - a[2]) * (c[0] - a[0])) / run;
+      // The texture of a face stands at its height; behind the crest it runs on, over rock that ends in the hill.
+      if ((uvs[2*i/3+1] + uvs[2*j/3+1] + uvs[2*l/3+1]) / 3 > at[1] + 0.3) continue;
       // Upright rock of the banks beside the fall, in the upper half of its drop.
       if (away > 4 || across < a[3] / 2 + 0.1 || Math.abs(n[1]) > 0.3 * area || at[1] < (a[1] + c[1]) / 2 || at[1] > a[1]) continue;
       rock += area;
@@ -441,7 +443,7 @@ test("the ground stays behind the rock of a fall's banks", () => {
   }
   expect(rock).toBeGreaterThan(5);
   // All but what touches the river's bed above the lip, which stays as it was cut.
-  expect(buried / rock).toBeLessThan(0.05);
+  expect(buried / rock).toBeLessThan(0.03);
 });
 
 test("bedded faces keep their layer, indexed normals and UVs separate from the heightfield", () => {
