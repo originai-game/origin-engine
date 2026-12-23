@@ -94,7 +94,8 @@ fn visual_mesh_aabb(engine_id: u32, world: &World, entity_bits: u64) -> Option<[
 }
 
 /// Computes pure objective ground-clearance, collider-vs-visual-mesh delta, and
-/// active penetrating contact facts for `params.entity`.
+/// penetrating contact facts for `params.entity`: the step's contacts, and for
+/// a static or kinematic entity where it stands in another one.
 pub(crate) fn clearance(
     engine_id: u32,
     world: &World,
@@ -136,7 +137,7 @@ pub(crate) fn clearance(
     let mut penetrating_contacts = Vec::new();
     let mut deepest_ground_penetration: Option<(f32, u64)> = None;
     if let Some(dump) = phys.dump() {
-        for c in &dump.contacts {
+        for c in dump.contacts.iter().chain(&phys.still_overlaps(e)) {
             if c.sensor || c.deepest_dist >= 0.0 {
                 continue;
             }

@@ -248,7 +248,7 @@ pub fn member_schema(method: &str) -> Option<ProbeMemberSchema> {
         #[cfg(not(feature = "publish"))]
         "clearance" => typed_params::<ClearanceParams>(
             "clearance",
-            "Measure ground clearance and contact penetration facts for an entity.",
+            "Measure ground clearance and contact penetration facts for an entity, a static one standing in another included.",
         ),
         #[cfg(not(feature = "publish"))]
         "capture_strip" => typed_params::<CaptureStripParams>(
