@@ -34,7 +34,9 @@ use crate::region::{Field, Lattice, Region};
 use crate::simulate::{Fluvial, FluvialBlocks, Thermal};
 use og_core::hash::StableHasher;
 use og_core::noise::Fbm;
+use og_render_data::TerrainData;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
+use og_render_data::terrain_edits::{Edit, Edits, Rect};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -564,13 +566,15 @@ impl Tiled {
         }
     }
 
-    /// The ground under `m`'s rivers, at any point of the world.
-    pub fn ground(&self, m: &Macro) -> Ground {
+    /// The ground under `m`'s rivers, at any point of the world, with the
+    /// `edits` made to it.
+    pub fn ground<'a>(&self, m: &Macro, edits: Option<&'a Edits>) -> Ground<'a> {
         let source = self.source(m);
         Ground {
             noise: source.warped(),
             lattice: self.lattice(),
             read: RefCell::default(),
+            edits,
             source,
         }
     }
@@ -1147,43 +1151,102 @@ impl SourceStage {
 /// with no tile made. Every step keeps it under a river's water and a
 /// quarter of the river's width past it, so there it is the ground the
 /// tiles draw; elsewhere erosion moves theirs from it.
-pub struct Ground {
+pub struct Ground<'a> {
     source: SourceStage,
     noise: Warped,
     lattice: Lattice,
+    edits: Option<&'a Edits>,
     /// The fine samples read so far: points along a river share theirs, and
     /// each costs some 10 µs. Kept as long as the ground is.
     read: RefCell<BTreeMap<[i64; 2], f32>>,
 }
 
-impl Ground {
+/// Samples along a side of the squares edited ground is read in.
+const EDITED: u32 = 16;
+
+impl Ground<'_> {
     /// Metres up at `x`, `z` metres from the world's -x, -z corner (the
     /// frame of [`Macro::water`]), on the triangles a terrain draws between
     /// its fine samples.
     pub fn height(&self, x: f64, z: f64) -> f32 {
         let [u, v] = [x / self.lattice.spacing[0], z / self.lattice.spacing[1]];
         let (c, r) = (u.floor(), v.floor());
-        let at = |i: i64, j: i64| {
-            let [i, j] = [c as i64 + i, r as i64 + j];
-            if let Some(&h) = self.read.borrow().get(&[i, j]) {
-                return h;
-            }
-            let [x, z] = self.lattice.position([i, j]);
-            let pads = self.source.m.pads.iter().filter(|p| {
-                let [lo, hi] = p.bounds;
-                (lo[0]..=hi[0]).contains(&x) && (lo[1]..=hi[1]).contains(&z)
-            });
-            let [i0, j0] = self.source.start;
-            let index = [i + i0, j + j0];
-            let h = self
-                .source
-                .at(&self.lattice, index, &self.noise, pads)
-                .height;
-            self.read.borrow_mut().insert([i, j], h);
-            h
-        };
+        let [i0, j0] = self.source.start;
+        let at = |i: i64, j: i64| self.sample([i0 + c as i64 + i, j0 + r as i64 + j]);
         let corners = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
         og_core::math::heightfield_triangle(corners, (u - c) as f32, (v - r) as f32).0
+    }
+
+    /// The height at a lattice index.
+    fn sample(&self, index: [i64; 2]) -> f32 {
+        if let Some(&h) = self.read.borrow().get(&index) {
+            return h;
+        }
+        let side = i64::from(EDITED);
+        let block = Rect {
+            start: index.map(|i| (i.div_euclid(side) * side) as i32),
+            size: [EDITED; 2],
+        };
+        let mut read = Vec::new();
+        match self.edits.filter(|e| !e.over(block).is_empty()) {
+            None => read.push((index, self.bare(index))),
+            Some(edits) => {
+                let d = self.edited(edits, block);
+                let past = i64::from(block.start[0] - d.start[0]);
+                for (i, j) in (0..side).flat_map(|j| (0..side).map(move |i| (i, j))) {
+                    let at = [i + i64::from(block.start[0]), j + i64::from(block.start[1])];
+                    read.push((at, d.at(i + past, j + past)));
+                }
+            }
+        }
+        let mut kept = self.read.borrow_mut();
+        kept.extend(read);
+        kept[&index]
+    }
+
+    /// `block` with its edits made, and around it what they read there: a
+    /// smoothing brush reads a sample's neighbours, one more for each such
+    /// brush laid over another.
+    fn edited(&self, edits: &Edits, block: Rect) -> TerrainData {
+        let grown = |n: u32| Rect {
+            start: block.start.map(|v| v - n as i32),
+            size: block.size.map(|v| v + 2 * n),
+        };
+        let smooth = |e: &&&Edit| matches!(e, Edit::Brush(b) if b.mode == 3);
+        let mut past = 0;
+        let (rect, over) = loop {
+            let rect = grown(past);
+            let over = edits.over(rect);
+            let n = over.iter().filter(smooth).count() as u32;
+            if n <= past {
+                break (rect, over);
+            }
+            past = n;
+        };
+        let [columns, rows] = rect.size;
+        let size = edits.cell * og_core::glam::UVec2::new(columns - 1, rows - 1).as_vec2();
+        let mut d = TerrainData::flat(size, columns, rows);
+        d.start = rect.start;
+        d.heights = (0..columns * rows)
+            .map(|k| [k % columns, k / columns])
+            .map(|k| self.bare([0, 1].map(|a| i64::from(rect.start[a]) + i64::from(k[a]))))
+            .collect();
+        for e in over {
+            e.apply(&mut d, 1);
+        }
+        d
+    }
+
+    /// The recipe's height at a lattice index.
+    fn bare(&self, index: [i64; 2]) -> f32 {
+        let [x, z] = self.lattice.position(self.source.local(index));
+        let pads = self.source.m.pads.iter().filter(|p| {
+            let [lo, hi] = p.bounds;
+            (lo[0]..=hi[0]).contains(&x) && (lo[1]..=hi[1]).contains(&z)
+        });
+        self.source
+            .at(&self.lattice, index, &self.noise, pads)
+            .height
     }
 }
 
@@ -1535,7 +1598,9 @@ mod tests {
 
     #[test]
     fn the_ground_under_a_river_is_the_one_its_tiles_draw() {
-        use og_core::glam::Vec2;
+        use og_core::glam::{DVec2, Vec2};
+        use og_render_data::terrain::TerrainHalo;
+        use og_render_data::terrain::edit::Brush;
         let mut tiled = river_valley();
         let fbm = Fbm {
             seed: 5,
@@ -1566,16 +1631,73 @@ mod tests {
         };
         water.width = 25.0;
         let m = tiled.run_macro(&mut NoStore).unwrap();
-        let ground = tiled.ground(&m);
         let side = tiled.detail.samples;
+        // Dug across the tiles' shared edges, in the river and beside it: a
+        // stamp, two smoothing brushes over it and one raising the ground.
+        let mid = m.water.as_ref().unwrap().rivers[0].stations.clone();
+        let cross = mid
+            .iter()
+            .min_by(|a, b| (a.x - 256.0).abs().total_cmp(&(b.x - 256.0).abs()))
+            .unwrap();
+        let on =
+            |x: f32, z: f32| DVec2::new(f64::from(x) * 0.5 - 300.0, f64::from(z) * 0.5 + 170.0);
+        let brush = |mode, dx, dz, radius, strength| {
+            Edit::Brush(Brush {
+                mode,
+                center: on(cross.x + dx, cross.z + dz),
+                height: 0.0,
+                radius,
+                falloff: 0.5,
+                strength,
+                layer: 0,
+            })
+        };
+        let at = on(cross.x, cross.z).as_ivec2();
+        let mut edits = Edits::new(Vec2::splat(2.0));
+        let stamp = Edit::Stamp {
+            hole: false,
+            rect: Rect {
+                start: [at.x - 6, at.y - 3],
+                size: [11, 8],
+            },
+            values: (0..88)
+                .map(|k| cross.level - 3.0 - (k % 7) as f32 * 0.2)
+                .collect(),
+        };
+        for (n, e) in [
+            stamp,
+            brush(3, 3.0, 1.0, 14.0, 0.9),
+            brush(0, -5.0, 6.0, 9.0, 1.5),
+            brush(3, 1.0, -4.0, 11.0, 0.7),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            edits.insert(n as u32 + 1, e);
+        }
+        let ground = tiled.ground(&m, Some(&edits));
+        let bare = tiled.ground(&m, None);
+        let mut dug = [0; 4];
         let across = (side - 1) as f32 * 2.0;
         // Made last to first: what is loaded does not matter to the ground.
         let mut tiles: Vec<_> = (0..4)
             .rev()
             .map(|k| {
-                let tile = tiled.tile(&m, [k % 2, k / 2], &mut NoStore).unwrap();
-                let mut drawn = og_render_data::TerrainData::flat(Vec2::splat(across), side, side);
-                drawn.heights = tile.heights.into();
+                let at = [k % 2, k / 2];
+                let tile = tiled.tile_with_halo(&m, at, 4, &mut NoStore).unwrap();
+                let mut drawn = TerrainData::flat(Vec2::splat(across), side, side);
+                let around = tile.region.size[0] + 8;
+                let own = |k: u32| ((k / side + 4) * around + k % side + 4) as usize;
+                drawn.start = tile.region.start.map(|v| v as i32);
+                drawn.heights = (0..side * side).map(|k| tile.heights[own(k)]).collect();
+                drawn.halo = Some(TerrainHalo {
+                    samples: 4,
+                    heights: tile.heights.into(),
+                    holes: None,
+                });
+                for e in edits.over(Rect::of(&drawn)) {
+                    e.apply(&mut drawn, 1);
+                }
                 drawn
             })
             .collect();
@@ -1606,6 +1728,8 @@ mod tests {
                     let want = tiles[tile].height(p - (at + 0.5) * across);
                     let got = ground.height(f64::from(p.x), f64::from(p.y));
                     read[tile] += 1;
+                    let was = bare.height(f64::from(p.x), f64::from(p.y));
+                    dug[tile] += u32::from((got - was).abs() > 0.1);
                     assert!(
                         (got - want).abs() < 0.01,
                         "{k} at {p}: {got} against {want}"
@@ -1613,6 +1737,7 @@ mod tests {
                 }
             }
         }
+        assert!(dug.iter().filter(|&&n| n > 20).count() >= 2, "{dug:?}");
         assert!(widest > 20.0, "{widest} m wide");
         assert!(read.iter().filter(|&&n| n > 100).count() >= 2, "{read:?}");
     }

@@ -2,80 +2,56 @@
 
 use super::*;
 
-/// Applies a brush to a terrain's data; answers the samples it touched
-/// and the rectangle of the terrain's space it can have changed.
-pub(crate) fn apply(t: &mut LoadedTerrain, b: &TerrainBrush) -> Result<(u32, Vec2, Vec2), String> {
-    // raise, lower, flatten, smooth, paint, hole, fill.
-    let mode = b.mode as usize;
+/// og.terrain.edit's brush on the grid of `t`'s ground.
+fn brush(t: &LoadedTerrain, b: &TerrainBrush) -> Result<Edit, String> {
     let m = placed(b.origin, b.quaternion, b.scale);
     let (along, up) = scales(m);
-    let world_center = b.center;
-    let center = m.inverse().transform_point3(world_center);
-    let world_radius = b.radius;
-    let world_strength = b.strength;
+    let center = m.inverse().transform_point3(b.center);
+    // raise, lower, flatten, smooth, paint, hole, fill.
+    let mode = b.mode as u32;
     // In the terrain's space: the radius across it, raise and lower up it.
-    let radius = world_radius / along;
+    let radius = b.radius / along;
     let strength = if mode <= 1 {
-        world_strength / up
+        b.strength / up
     } else {
-        world_strength
+        b.strength
     };
-    let falloff = b.falloff;
-    if !(world_radius > 0.0 && radius.is_finite() && world_strength >= 0.0 && strength.is_finite())
-    {
+    if !(b.radius > 0.0 && radius.is_finite() && b.strength >= 0.0 && strength.is_finite()) {
         return Err("TerrainBrush.radius must be positive and strength at least 0".into());
     }
     let size = t.size();
-    let c = Vec2::new(center.x, center.z);
     // The halo is ground too: a neighbour's edit beside the edge reaches it.
-    let halo = t.layout.cell() * t.layout.halo as f32;
-    let half = size * 0.5 + halo;
-    let (lo, hi) = (c - Vec2::splat(radius), c + Vec2::splat(radius));
-    if c.x + radius < -half.x
-        || c.x - radius > half.x
-        || c.y + radius < -half.y
-        || c.y - radius > half.y
+    let half = size * 0.5 + t.layout.cell() * t.layout.halo as f32;
+    if center.x + radius < -half.x
+        || center.x - radius > half.x
+        || center.z + radius < -half.y
+        || center.z - radius > half.y
+        || !center.is_finite()
     {
         return Err(format!(
-            "the brush at ({}, {}) with radius {world_radius} misses the terrain ({} × {} m of its own space around ({}, {}))",
-            world_center.x, world_center.z, size.x, size.y, m.w_axis.x, m.w_axis.z
+            "the brush at ({}, {}) with radius {} misses the terrain ({} × {} m of its own space around ({}, {}))",
+            b.center.x, b.center.z, b.radius, size.x, size.y, m.w_axis.x, m.w_axis.z
         ));
     }
-    if mode == 4 {
-        let layer = b.layer;
-        if layer as usize >= t.layers.len().max(1)
-            || layer as usize >= og_render::MAX_TERRAIN_LAYERS
-        {
-            return Err(format!(
-                "TerrainBrush.layer {layer}: the terrain has {} layer(s)",
-                t.layers.len()
-            ));
-        }
+    if mode == 4
+        && (b.layer as usize >= t.layers.len().max(1)
+            || b.layer as usize >= og_render::MAX_TERRAIN_LAYERS)
+    {
+        return Err(format!(
+            "TerrainBrush.layer {}: the terrain has {} layer(s)",
+            b.layer,
+            t.layers.len()
+        ));
     }
-    let pages = t.layers.len().div_ceil(4).max(1);
-    let d = whole_field(t)?;
-    let touched = og_render::terrain_edit::apply(
-        d,
-        &og_render::terrain_edit::Brush {
-            mode: mode as u32,
-            center,
-            radius,
-            falloff,
-            strength,
-            layer: b.layer as usize,
-            pages,
-        },
-    );
-    Ok((touched, lo, hi))
-}
-
-/// Loaded terrain `i`'s asset id, as the edit log names it.
-pub(super) fn terrain_id(t: &TerrainState, i: usize) -> String {
-    t.by_id
-        .iter()
-        .find(|(_, k)| **k == i)
-        .map(|(id, _)| id.clone())
-        .unwrap_or_default()
+    Ok(Edit::Brush(og_render::terrain_edit::Brush {
+        mode,
+        center: t.on_grid(center),
+        height: center.y,
+        radius,
+        falloff: b.falloff,
+        strength,
+        layer: b.layer as usize,
+    }))
 }
 
 /// The whole field of `t` in memory, decoded from its cook the first time:
@@ -98,105 +74,73 @@ fn whole_field(t: &mut LoadedTerrain) -> Result<&mut TerrainData, String> {
     Ok(t.field.as_mut().expect("decoded above"))
 }
 
-/// A map that cuts nothing is no map, as a terrain made without one.
-fn cutting(m: Arc<[u8]>) -> Option<Arc<[u8]>> {
-    m.iter().any(|b| *b != 0).then_some(m)
-}
-
-/// Replaces a field's hole map whole, its halo's with it; answers the
-/// field's cells that changed.
-fn set_holes(d: &mut TerrainData, holes: &Arc<[u8]>) -> Result<u32, String> {
-    let (own, around) = split_holes(holes.to_vec(), d.columns, d.rows, d.halo_samples())
-        .map_err(|e| format!("holes {e}"))?;
-    let holes = own.expect("a map was given");
-    let changed = match &d.holes {
-        Some(old) => old
-            .iter()
-            .zip(holes.iter())
-            .filter(|(a, b)| (**a != 0) != (**b != 0))
-            .count(),
-        None => holes.iter().filter(|b| **b != 0).count(),
-    };
-    d.holes = cutting(holes);
-    if let Some(h) = &mut d.halo {
-        h.holes = around.and_then(cutting);
-    }
-    Ok(changed as u32)
-}
-
-type Region = Option<(Vec2, Vec2)>;
-
-/// Replay can apply several operations before publishing the final field.
-pub(super) fn apply_op(t: &mut LoadedTerrain, op: &TerrainEditOp) -> Result<(u32, Region), String> {
-    // The points it changed and the rectangle of the terrain's space
-    // they are in (`None`: anywhere in it).
-    let (n, region) = match op {
-        TerrainEditOp::Brush(brush) => {
-            let (n, lo, hi) = apply(t, brush)?;
-            (n, Some((lo, hi)))
-        }
-        TerrainEditOp::Stamp { patch, .. } => {
-            let patch = patch.as_ref().ok_or("a stamp taken back is not applied")?;
-            let d = whole_field(t)?;
-            (patch.apply(d)?, Some(patch.region(d)))
-        }
-        TerrainEditOp::SetHoles(holes) => (set_holes(whole_field(t)?, holes)?, None),
-    };
+/// Makes `edit` on `t`'s field; answers the points of its own it covered.
+/// Replay applies several before publishing the final field.
+pub(super) fn apply_edit(t: &mut LoadedTerrain, edit: &Edit) -> Result<u32, String> {
+    let pages = t.layers.len().div_ceil(4).max(1);
+    let n = edit.apply(whole_field(t)?, pages);
     t.edited = true;
-    t.mark_dirty(region);
-    Ok((n, region))
+    let (lo, hi) = t.local(&edit.rect(t.layout.cell()));
+    t.mark_dirty(lo, hi);
+    Ok(n)
 }
 
-pub(super) fn edit_loaded(
-    eng: &Engine,
-    i: usize,
-    op: TerrainEditOp,
-) -> Result<TerrainEdit, String> {
-    let (touched, region, render, data, collision) = {
-        let mut rs = eng.render.borrow_mut();
-        let t = &mut rs.terrain.loaded[i];
-        let (n, region) = apply_op(t, &op)?;
-        t.generation = next_generation();
-        (
-            n,
-            region,
-            t.render,
-            t.field.clone().expect("edited"),
-            t.collision,
-        )
-    };
-    let id = terrain_id(&eng.render.borrow().terrain, i);
-    let stamp = op.stamp_id().unwrap_or(0);
-    let paint = matches!(&op, TerrainEditOp::Brush(brush) if brush.mode as usize == 4);
-    log_of(eng)
-        .lock()
-        .expect("the edit log")
-        .edits
-        .push((id, op));
+/// Logs `edit`, made through terrain `i`, and makes it on every loaded
+/// terrain of its ground that it touches.
+pub(super) fn edit_loaded(eng: &Engine, i: usize, edit: Edit) -> Result<TerrainEdit, String> {
+    let paint = matches!(&edit, Edit::Brush(b) if b.mode == 4);
+    let mut samples = 0;
+    let mut fields = Vec::new();
     {
         let mut rs = eng.render.borrow_mut();
-        // In place: the renderer builds again only the tiles the edit
-        // reaches.
-        match region {
-            Some((lo, hi)) => rs.scene.edit_terrain(render, data.clone(), lo, hi),
-            None => rs.scene.set_terrain(render, data.clone()),
-        };
         let RenderState { scene, terrain, .. } = &mut *rs;
-        terrain.streamer.edited(i, scene.terrain_tiles(render));
-    }
-    if collision && !paint {
-        match region {
-            // Physics rebuilds only the chunks of its colliders under it.
-            Some((lo, hi)) => edit_heightfield(eng, GEOMETRY_BASE + i as u64, &data, lo, hi)?,
-            None => set_heightfield(eng, GEOMETRY_BASE + i as u64, &data)?,
+        let ground = terrain.loaded[i].ground.clone();
+        let rect = edit.rect(terrain.loaded[i].layout.cell());
+        let touched: Vec<usize> = terrain
+            .loaded
+            .iter()
+            .filter(|(_, t)| t.ground == ground && t.rect().meets(&rect))
+            .map(|(k, _)| k)
+            .collect();
+        for k in touched {
+            let t = &mut terrain.loaded[k];
+            let n = apply_edit(t, &edit)?;
+            if k == i {
+                samples = n;
+            }
+            t.generation = next_generation();
+            let data = t.field.clone().expect("edited");
+            let (lo, hi) = t.local(&rect);
+            // In place: the renderer builds again only the tiles the edit
+            // reaches.
+            scene.edit_terrain(t.render, data.clone(), lo, hi);
+            terrain.streamer.edited(k, scene.terrain_tiles(t.render));
+            if t.collision && !paint {
+                fields.push((k, data, lo, hi));
+            }
         }
     }
-    let (lo, hi) = data.range();
+    // Physics rebuilds only the chunks of its colliders under it.
+    for (k, data, lo, hi) in fields {
+        edit_heightfield(eng, GEOMETRY_BASE + k as u64, &data, lo, hi)?;
+    }
+    let rs = eng.render.borrow();
+    let t = &rs.terrain.loaded[i];
+    let shared = log_of(eng);
+    let mut log = shared.lock().expect("the edit log");
+    log.last += 1;
+    let number = log.last;
+    let stamp = matches!(edit, Edit::Stamp { .. });
+    log.grounds
+        .entry(t.ground.clone())
+        .or_insert_with(|| Edits::new(t.layout.cell()))
+        .insert(number, edit);
+    let (lo, hi) = t.range();
     Ok(TerrainEdit {
-        samples: touched,
+        samples,
         min_height: lo,
         max_height: hi,
-        stamp,
+        stamp: if stamp { number } else { 0 },
     })
 }
 
@@ -210,7 +154,8 @@ pub fn og_terrain_edit(
         replay_if_restored(&eng)?;
         let i = index_of(&eng, data)?;
         let b = wire::decode(brush, "brush")?;
-        edit_loaded(&eng, i, TerrainEditOp::Brush(b))
+        let edit = self::brush(&eng.render.borrow().terrain.loaded[i], &b)?;
+        edit_loaded(&eng, i, edit)
     })()
 }
 
@@ -219,7 +164,18 @@ pub fn og_terrain_set_holes(world: u32, data: f64, holes: &[u8]) -> Result<Terra
     replay_if_restored(&eng)?;
     let i = index_of(&eng, data)?;
     let holes: Vec<u8> = wire::decode(Some(holes), "holes")?;
-    edit_loaded(&eng, i, TerrainEditOp::SetHoles(Arc::from(holes)))
+    let rect = {
+        let rs = eng.render.borrow();
+        let l = &rs.terrain.loaded[i].layout;
+        split_holes(holes.clone(), l.columns, l.rows, l.halo).map_err(|e| format!("holes {e}"))?;
+        let samples = rs.terrain.loaded[i].rect();
+        Rect {
+            size: samples.size.map(|n| n - 1),
+            ..samples
+        }
+    };
+    let cells = holes.into();
+    edit_loaded(&eng, i, Edit::Holes { rect, cells })
 }
 
 pub fn og_terrain_stamp(world: u32, desc: Option<&[u8]>) -> Result<TerrainEdit, String> {

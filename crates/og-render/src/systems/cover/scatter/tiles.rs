@@ -265,17 +265,20 @@ fn edit(scene: &mut RenderScene) {
             if (centre.abs() - radius).cmpgt(known).any() {
                 continue;
             }
+            let start = glam::DVec2::new(f64::from(d.start[0]), f64::from(d.start[1]));
+            let on_grid = ((centre + d.size * 0.5) / d.cell()).as_dvec2();
             apply(
                 &mut d,
                 &Brush {
                     mode,
-                    center: Vec3::new(centre.x, 0.0, centre.y),
+                    center: start + on_grid,
+                    height: 0.0,
                     radius,
                     falloff: 0.5,
                     strength: 1.0,
                     layer: 0,
-                    pages: 1,
                 },
+                1,
             );
             assert!(scene.edit_terrain(handle, d, centre - radius, centre + radius));
         }
