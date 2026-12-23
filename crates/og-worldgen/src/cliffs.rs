@@ -254,7 +254,8 @@ pub fn cliffs(
 
 /// The ground steps up behind a crest, under the rock laid over it, and its
 /// samples there count as level. Where a step stands out of the rock by more
-/// than it runs, the two it runs between keep their own slope.
+/// than it runs, the two it runs between keep their own slope; but not for
+/// the top of a tall one, whose foot lies deep under level rock.
 fn bare_steps(lattice: &Lattice, field: &Field<f32>, faces: &[CliffMesh], walls: &mut [f32]) {
     let region = field.region;
     let (w, h) = (region.columns(), region.rows());
@@ -298,7 +299,7 @@ fn bare_steps(lattice: &Lattice, field: &Field<f32>, faces: &[CliffMesh], walls:
             let mut step = |j: usize, middle: usize, run: f64| {
                 let (a, b) = (field.data[i], field.data[j]);
                 let shown = a.max(b) - over[middle].max(a.min(b));
-                if f64::from(shown) > run {
+                if f64::from(shown) > run && shown > 0.1 * (a - b).abs() {
                     bare.extend([i, j]);
                 }
             };
