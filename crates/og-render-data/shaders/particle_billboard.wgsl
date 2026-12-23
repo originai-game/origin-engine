@@ -218,6 +218,9 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   // a pixel (the dot's fall-off along it drew a short dash).
   o.local = c * profile_scale;
   o.shape_uv = vec2<f32>(c.x + 0.5, 0.5 - c.y);
+  if (emitter.info.w == 0u && align != 1u) {
+    puff_density(&o, t, p.misc.w, diameter / pixel);
+  }
   particle_effect(&o, t, p.misc.w);
   o.color = color_curve(t, p.misc.w) * emitter.color;
   if (emitter.info.w == 3u) {

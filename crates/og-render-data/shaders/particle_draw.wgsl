@@ -119,6 +119,41 @@ fn particle_tex(in: ParticleOut) -> vec4<f32> {
   return mix(a, b, in.uv_next.z);
 }
 
+// What makes an untextured puff of medium a ragged piece of turbulent air
+// and not a ball: its density varies as a turbulent flow mixes what it
+// carries, lognormally (a gradient noise's exponential), round a mean of 1
+// at every point of it, so as much medium hangs there as without. The
+// pattern is the puff's own and grows with it; its two octaves slide apart
+// as it ages, so it churns.
+// PUFF_CELLS across its diameter, PUFF_SLIDE of them further through its
+// life; PUFF_SPREAD the standard deviation of the density's logarithm, and
+// PUFF_NOISE that of the noise it is made of.
+const PUFF_CELLS: f32 = 3.0;
+const PUFF_SLIDE: f32 = 1.0;
+const PUFF_SPREAD: f32 = 0.75;
+const PUFF_NOISE: f32 = 0.3562;
+
+// Hands a puff's fragments its pattern (`fx_a`, which only a textured or
+// an effect particle uses otherwise: xy where in the noise its centre
+// lies, z how far its octaves have slid, w the spread): at life `t`, from
+// its random value, `pixels` of the target across. One with too few pixels
+// for the pattern is a plain dot.
+fn puff_density(o: ptr<function, ParticleOut>, t: f32, random: f32, pixels: f32) {
+  if (fx_kind(emitter.look) != FX_MEDIUM || emitter.sheet2.y > 0.5) { return; }
+  let a = pcg(bitcast<u32>(random) ^ emitter.info.y);
+  let at = 256.0 * vec2<f32>(hash_to_unit(a), hash_to_unit(pcg(a)));
+  (*o).fx_a = vec4<f32>(at, PUFF_SLIDE * t, PUFF_SPREAD * smoothstep(6.0, 24.0, pixels));
+}
+
+// What a puff of coverage `a` covers at `local` with its density's pattern
+// (`puff_density`): the same light path through more or less of it.
+fn puff_cover(a: f32, puff: vec4<f32>, local: vec2<f32>) -> f32 {
+  if (puff.w <= 0.0 || a <= 0.0) { return a; }
+  let p = puff.xy + local * PUFF_CELLS;
+  let n = (grad_noise2(p + vec2<f32>(puff.z, 0.0), 0u) + 0.6 * grad_noise2(2.0 * p - vec2<f32>(0.0, puff.z), 1u)) / PUFF_NOISE;
+  return 1.0 - pow(1.0 - min(a, 1.0), exp(puff.w * (n - 0.5 * puff.w)));
+}
+
 // A particle's effect inputs: its driven values at life `t`, from its
 // random value (misc.w) as bits.
 fn particle_effect(o: ptr<function, ParticleOut>, t: f32, random: f32) {
