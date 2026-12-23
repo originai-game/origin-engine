@@ -323,7 +323,9 @@ pub(crate) fn gravel(d: GroundSitesDesc, weathering: f32) -> Result<GroundMesh, 
         let start = (m.positions.len() / 3) as u32;
         let aspect = rng.range_f32(0.48, 0.94);
         let tilt = rng.range_f32(-0.36, 0.36);
-        let buried = rng.range_f32(0.08, 0.52);
+        // Its widest ring, a little over its middle, lies in the ground however
+        // it tilts, or the stone would show a gap under its raised side.
+        let buried = 0.12 + 1.16 * f32::abs(tilt) + rng.range_f32(0., 0.2);
         // Corresponding rings share their outline. Independently jittering
         // the latitude of every vertex can fold a shallow stone inside out.
         const SIDES: u32 = 8;
