@@ -1006,12 +1006,20 @@ pub(crate) struct Carve {
 
 /// What [`Carve::at`] finds at a point: the ground there and the metres
 /// to the nearest waterline (negative under the water; infinite past every
-/// channel's reach).
+/// channel's reach), and the least metres past a river's bed: its water and
+/// [`BESIDE`] of its width past each waterline (infinite past every hold).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Carved {
     pub height: f32,
     pub edge: f32,
+    pub past_bed: f32,
 }
+
+/// The share of a river's width past each waterline that is still its bed:
+/// the surface laid over it reads the ground there.
+const BESIDE: f32 = 0.25;
+/// Metres past a river's bed the detail steps' hold fades out over.
+pub(crate) const BANK_HOLD: f32 = 4.0;
 
 impl Carve {
     /// The channels of `rivers`, their levees `rise` metres over the water;
@@ -1051,6 +1059,13 @@ impl Carve {
             + 0.5 * s.points[0].width.max(s.points[1].width)
     }
 
+    /// The metres from its centreline a segment holds the ground, at most:
+    /// its bed, a cell's diagonal and the hold's fade.
+    fn held(&self, s: &Segment) -> f32 {
+        let width = s.points[0].width.max(s.points[1].width);
+        (0.5 + BESIDE) * width + std::f32::consts::SQRT_2 * self.small + BANK_HOLD
+    }
+
     fn index(&mut self) {
         if self.segments.is_empty() {
             return;
@@ -1059,7 +1074,7 @@ impl Carve {
             .segments
             .iter()
             .map(|s| {
-                let r = self.reach(s);
+                let r = self.reach(s).max(self.held(s));
                 let [a, b] = s.ends;
                 [
                     a[0].min(b[0]) - r,
@@ -1126,6 +1141,7 @@ impl Carve {
         let mut out = Carved {
             height: g,
             edge: f32::INFINITY,
+            past_bed: f32::INFINITY,
         };
         if self.segments.is_empty() {
             return out;
@@ -1177,6 +1193,7 @@ impl Carve {
             let half = 0.5 * f64::from(p.width);
             let level = f64::from(p.level);
             let off = d - half;
+            out.past_bed = out.past_bed.min(off as f32 - BESIDE * p.width);
             if off > f64::from(self.reach(&self.segments[k as usize]) - p.width * 0.5) {
                 continue;
             }
@@ -1755,5 +1772,37 @@ impl Waters {
             }
         }
         (positions, indices)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_rivers_bed_is_held_past_what_its_banks_are_cut_over() {
+        let at = |x: f32| RiverPoint {
+            x,
+            z: 0.0,
+            level: 10.0,
+            width: 40.0,
+            depth: 2.0,
+            speed: 1.0,
+            white: 0.0,
+            bank: 0.5,
+        };
+        let river = Reach {
+            stations: vec![at(0.0), at(200.0)],
+            ..Reach::default()
+        };
+        let carve = Carve::new(&[river], 0.1, 1.0);
+        // To the end of the hold: 20 m of water, 10 m beside it, its fade.
+        for side in [-1.0, 1.0] {
+            for k in 0..=34 {
+                let (d, past) = (k as f32, k as f32 - 30.0);
+                let got = carve.at(100.0, side * d, 12.0, false).past_bed;
+                assert!((got - past).abs() < 1e-3, "{d} m off: {got}, not {past}");
+            }
+        }
     }
 }

@@ -26,7 +26,7 @@
 
 use super::recipe::decode_waters;
 use super::recipe::{ClampStage, MaterialsStage, PAGES, ShoreStage, TerracesStage, compose, float};
-use super::water::Carve;
+use super::water::{BANK_HOLD, Carve};
 use super::{Generated, Input, Materials, Plot, Recipe, Road, Step, Waters};
 use crate::analyse::atan_degrees;
 use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
@@ -173,8 +173,6 @@ pub struct Macro {
     carve: Arc<Carve>,
 }
 
-/// Metres past the water's edge the hold keeps a channel as carved.
-const BANK_HOLD: f32 = 4.0;
 /// Metres a lake's ground stands under its level at least.
 const LAKE_UNDER: f32 = 0.05;
 
@@ -1136,18 +1134,23 @@ impl SourceStage {
         // A river's channel at the fine spacing: the macro water
         // stage's own profile ([`Carve`]).
         let c = self.m.carve.at(p[0] as f32, p[1] as f32, h, lake);
+        // A point of the bed lies on a triangle whose corners stand up to a
+        // cell's diagonal off it.
+        let [dx, dz] = lattice.spacing;
+        let past = c.past_bed - (dx * dx + dz * dz).sqrt() as f32;
         Sourced {
             under: [u, v],
             height: c.height,
-            held: held.max(smoothstep((BANK_HOLD - c.edge) / BANK_HOLD)),
+            held: held.max(smoothstep((BANK_HOLD - past) / BANK_HOLD)),
             edge: c.edge,
         }
     }
 }
 
 /// The ground a tiled world's detail steps start from, at any point and
-/// with no tile made. Every step keeps it under a river's water, so there
-/// it is the ground the tiles draw; elsewhere erosion moves theirs from it.
+/// with no tile made. Every step keeps it under a river's water and a
+/// quarter of the river's width past it, so there it is the ground the
+/// tiles draw; elsewhere erosion moves theirs from it.
 pub struct Ground<'a> {
     source: SourceStage,
     noise: Warped,
@@ -1622,7 +1625,7 @@ mod tests {
             slope: [20.0, 40.0],
             scour: 1.0,
         });
-        // Wide enough to dig in.
+        // Wide enough that its bed ends past what its banks are cut over.
         let Step::Water(water) = &mut tiled.macro_level.steps[0] else {
             unreachable!()
         };
@@ -1714,11 +1717,9 @@ mod tests {
             let width = w[0].width.min(w[1].width);
             widest = widest.max(width);
             for t in [0.0, 0.3, 0.7] {
-                // Under the water, as far from its edges as a point's
-                // triangle and the two smoothing brushes there read.
-                for k in -20..=20 {
-                    let off = (width * 0.5 - 7.0) * 0.05 * k as f32;
-                    let p = a.lerp(b, t) + along.perp() * off;
+                // The water, and a quarter of its width past each side.
+                for k in -30..=30 {
+                    let p = a.lerp(b, t) + along.perp() * (width * 0.025 * k as f32);
                     if p.min_element() < 0.0 || p.max_element() >= 2.0 * across {
                         continue;
                     }
