@@ -128,11 +128,12 @@ fn coat_visibility(source: ShadowLight, p: vec3<f32>, l: vec3<f32>, far: f32) ->
   return coat_ahead.z * coat_clear(p, l, far) * light_visibility(source, p + l * coat_ahead.y, l, OFF_SURFACE);
 }
 
-// What a strand of a coat gives of a light from `l`, after `coat_ahead`.
-fn coat_shade(s: Surface, k: Lobes, v: vec3<f32>, l: vec3<f32>) -> Shade {
+// What a strand of a coat gives of a light from `l`, after `coat_ahead`, whose
+// rays' lean along the strand varies by `spread`.
+fn coat_shade(s: Surface, k: Lobes, v: vec3<f32>, l: vec3<f32>, spread: f32) -> Shade {
   var o: Shade;
-  o.diffuse = coat_scatter(s.roughness, k.strand, v, l, coat_ahead.x) * coat_light(coat_ahead.x);
-  let hair = hair_lobes(coat_pigment(s.albedo), s.roughness, k.strand, v, l, 0.0, vec3<f32>(0.0));
+  o.diffuse = coat_scatter(s.roughness, k.strand, v, l, coat_ahead.x, spread) * coat_light(coat_ahead.x);
+  let hair = hair_lobes(coat_pigment(s.albedo), s.roughness, k.strand, v, l, 0.0, spread, vec3<f32>(0.0));
   o.specular = hair.front * (coat_ahead.w * coat_lock(k.strand, v, l));
   return o;
 }
@@ -264,7 +265,9 @@ fn schlick_to_f0(f: vec3<f32>, cos_theta: f32) -> vec3<f32> {
 // and the diffuse base, or hair's lobes in their place, the sheen over
 // them and the coat over all.
 fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32) -> Shade {
-  if (OG_ONLY_HAIR) { return coat_shade(s, k, v, l); }
+  // A round light's rays vary in any one way by a quarter of its radius squared.
+  let wide = 0.25 * radius * radius / max(dot(to_light, to_light), radius * radius + 1e-8);
+  if (OG_ONLY_HAIR) { return coat_shade(s, k, v, l, wide); }
   var ls = l;
   var energy = 1.0;
   if (radius > 0.0) {
@@ -316,12 +319,12 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   }
   o.diffuse = pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
   if (OG_COAT) {
-    let strand = coat_shade(s, k, v, l);
+    let strand = coat_shade(s, k, v, l, wide);
     o.diffuse = mix(o.diffuse, strand.diffuse, k.hair);
     o.specular = mix(o.specular, strand.specular, k.hair);
   } else if (k.hair > 0.0) {
     let path = hair_path(k.thickness, k.curvature, surface_closed, n, l);
-    let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, path.x, k.fibre.scatter);
+    let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, path.x, 0.0, k.fibre.scatter);
     // The hair behind a strand shades it: its light fades past the
     // mesh's terminator.
     let lit = smoothstep(-0.4, 0.4, dot(n, l));
@@ -378,15 +381,15 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   if (light.color_kind.w < -0.5) {
     // A rect light (area.wgsl) on the base lobes.
     if (OG_COAT) {
-      // On the side of the strand towards its middle.
       let away = light.position_range.xyz - p;
       let l = safe_normalize(away, n);
-      let side = safe_normalize(l - k.strand * dot(k.strand, l), l);
+      let beam = area_beam(light, p, k.strand);
+      if (all(beam.rgb <= vec3<f32>(0.0))) { return o; }
       coat_ahead = coat_along(ShadowLight(light, false), receives && light.direction_slot.w >= 0.0, p, l, length(away));
-      let a = area_shade(light, s, p, side, side, v);
+      let b = coat_shade(s, k, v, l, beam.w);
       let lit = select(1.0, coat_visibility(ShadowLight(light, false), p, l, length(away)), receives);
-      o.diffuse = a.diffuse * coat_light(coat_ahead.x) * lit;
-      o.specular = a.specular * coat_ahead.w * coat_lock(k.strand, v, l) * lit;
+      o.diffuse = b.diffuse * beam.rgb * lit;
+      o.specular = b.specular * beam.rgb * lit;
       return o;
     }
     let a = area_shade(light, s, p, n, geo, v);
