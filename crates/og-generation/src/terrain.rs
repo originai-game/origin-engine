@@ -505,10 +505,12 @@ fn generate(
     let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
     let recipe = terrain_recipe(d, heights, preserve)?;
     let store = &mut og_worldgen::graph::NoStore;
-    let (out, columns, rows) = match terrain_tiled(d, recipe.clone())? {
+    let (mut out, columns, rows) = match terrain_tiled(d, recipe.clone())? {
         Some(t) => (t.run(store, &mut |_, _| {})?, t.columns(), t.rows()),
         None => (recipe.run(store, &mut |_, _| {})?, d.columns, d.rows),
     };
+    let rock = sills(d, out.water.as_ref(), columns, &mut out.heights)?;
+    out.cliffs.extend(rock);
     Ok((out, columns, rows))
 }
 
@@ -519,8 +521,6 @@ pub fn og_procgen_basin(
 ) -> Result<wire::BasinResult, String> {
     let d = wire::decode(desc, "desc")?;
     let (mut out, columns, rows) = generate(&d, heights, preserve)?;
-    out.cliffs
-        .extend(sills(&d, out.water.as_ref(), columns, &out.heights)?);
     let cliffs = out
         .cliffs
         .drain(..)
@@ -658,12 +658,14 @@ pub fn settlement(
 /// its lip, their tops jittered about the bed from half the water's depth
 /// under it to almost its depth over it, embedded past the bed of the pool
 /// below. A fall's lip (`og_worldgen::terrain::is_fall`: half a metre or
-/// more, steeper than 45°) exposes a jointed headwall with a split crest.
+/// more, steeper than 45°) exposes a jointed headwall with a split crest, and
+/// `heights` step down behind its rock on the banks, or their ramp from one
+/// sample to the next would stand out through it.
 pub fn sills(
     d: &og_api::wire::TerrainDesc,
     waters: Option<&og_worldgen::terrain::Waters>,
     columns: u32,
-    heights: &[f32],
+    heights: &mut [f32],
 ) -> Result<Vec<og_worldgen::cliffs::CliffMesh>, String> {
     use og_core::glam::{DVec3, Mat3, Quat, Vec2, Vec3};
     let layer = d.stages.iter().find_map(|s| match s {
@@ -679,6 +681,12 @@ pub fn sills(
     let unit = |h: u64| og_core::hash::unit24_of64(og_core::hash::mix64(h));
     let sample = crate::riparian::sampler(columns, d.size);
     let mut out = Vec::new();
+    let rows = heights.len() as u32 / columns;
+    let cell = Vec2::new(
+        d.size.x / (columns - 1) as f32,
+        d.size.y / (rows - 1) as f32,
+    );
+    let mut under: Vec<(Vec3, usize, usize)> = Vec::new();
     for (r, line) in waters.rivers.iter().enumerate() {
         for (i, w) in line.stations.windows(2).enumerate() {
             let (a, b) = (&w[0], &w[1]);
@@ -688,13 +696,16 @@ pub fn sills(
             let fall = og_worldgen::terrain::is_fall(drop, run);
             if fall {
                 let salt = og_core::hash::mix64((r as u64) << 32 | i as u64);
-                out.push(og_worldgen::cliffs::headwall(
+                let (mesh, rock) = og_worldgen::cliffs::headwall(
                     a,
                     b,
                     layer,
                     d.seed ^ salt as u32,
+                    cell.max_element(),
                     |q| sample(q, heights).0,
-                ));
+                );
+                out.push(mesh);
+                under.extend(rock.into_iter().map(|q| (q, i, r)));
                 continue;
             }
             if drop < SILL_DROP || drop < SILL_SLOPE * run {
@@ -759,6 +770,30 @@ pub fn sills(
                     bed: 0.4,
                 });
             }
+        }
+    }
+    // Where the ground stands out through that rock, the highest samples it
+    // is drawn between go down to it, one after another.
+    for (q, i, r) in under {
+        let w = &waters.rivers[r].stations[i..];
+        let (a, flow) = (&w[0], Vec2::new(w[1].x - w[0].x, w[1].z - w[0].z));
+        let at = Vec2::new(q.x, q.z);
+        let [c, z] = (at / cell).to_array().map(|v| v.max(0.) as u32);
+        let (c, z) = (c.min(columns - 2), z.min(rows - 2));
+        let mut corners = [(c, z), (c + 1, z), (c, z + 1), (c + 1, z + 1)].to_vec();
+        // The bed above the lip stays the water's.
+        corners.retain(|&(c, z)| {
+            let from = Vec2::new(c as f32, z as f32) * cell - Vec2::new(a.x, a.z);
+            from.dot(flow) >= 0. || from.perp_dot(flow).abs() >= 0.5 * a.width * flow.length()
+        });
+        let index = |&(c, z): &(u32, u32)| (z * columns + c) as usize;
+        corners.sort_by(|a, b| heights[index(a)].total_cmp(&heights[index(b)]));
+        while let Some(k) = corners.pop() {
+            if sample(at, heights).0 <= q.y {
+                break;
+            }
+            let k = index(&k);
+            heights[k] = heights[k].min(q.y);
         }
     }
     Ok(out)

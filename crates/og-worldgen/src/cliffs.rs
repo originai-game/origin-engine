@@ -809,8 +809,9 @@ pub fn headwall(
     b: &crate::terrain::RiverPoint,
     layer: u32,
     seed: u32,
+    cell: f32,
     ground: impl Fn(og_core::glam::Vec2) -> f32,
-) -> CliffMesh {
+) -> (CliffMesh, Vec<Vec3>) {
     let delta = Vec2::new(b.x - a.x, b.z - a.z);
     let flow = delta.normalize_or(Vec2::X);
     let along = Vec2::new(flow.y, -flow.x);
@@ -1076,7 +1077,7 @@ pub fn headwall(
         bed: p.bed,
         ..Default::default()
     };
-    blocks::build(
+    let stands = blocks::build(
         &mut m,
         &p,
         &rock,
@@ -1090,12 +1091,33 @@ pub fn headwall(
             ((q - Vec2::new(a.x, a.z)).dot(along).abs() > core).then(|| ground(q))
         },
     );
+    // The rock of the banks, and no lower than the ground at its foot.
+    let mut under = Vec::new();
+    for t in m.indices[..stands].as_chunks::<3>().0 {
+        let at = t.map(|v| Vec3::from(m.positions[v as usize]));
+        let s = t.map(|v| m.uvs[v as usize][0]);
+        if s.iter().any(|s| s.abs() < half) {
+            continue;
+        }
+        let low = locate(s[0]).1[1];
+        let longest = (0..3)
+            .map(|k| at[k].distance(at[(k + 1) % 3]))
+            .fold(0.0, f32::max);
+        let cuts = (2.0 * longest / cell).ceil().max(1.0) as usize;
+        for u in 0..=cuts {
+            for v in 0..=cuts - u {
+                let share = Vec3::new(u as f32, v as f32, (cuts - u - v) as f32) / cuts as f32;
+                let q = at[0] * share.x + at[1] * share.y + at[2] * share.z;
+                under.push(q.with_y(q.y.max(low)));
+            }
+        }
+    }
     for uv in &mut m.uvs {
         uv[1] += a.level;
     }
     // `along` runs to the right of the flow, so the strike does too.
     crease(&mut m);
-    m
+    (m, under)
 }
 
 fn crease(m: &mut CliffMesh) {
