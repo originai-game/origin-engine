@@ -155,7 +155,7 @@ impl GroundGpu for TerrainRenderer {
             .iter()
             .map(|t| {
                 let st = d.slots[*d.by_tile.get(t)?].as_ref()?;
-                Some(Arc::as_ptr(&st.data) as usize)
+                Some(st.data.ground())
             })
             .collect()
     }

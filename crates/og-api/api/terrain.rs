@@ -69,7 +69,7 @@ pub struct Terrain {
     /// Cast the directional and local lights' shadows (it always receives them).
     #[og::default(true)]
     pub castShadows: bool,
-    /// Shade it by its own horizon, baked by the cook: past the sun's shadow cascades a valley behind a ridge falls into its shade (to the horizon), and everywhere the sky a valley's walls hide lights it less.
+    /// Shade it by its horizon: past the sun's shadow cascades a valley behind a ridge falls into its shade (to the horizon), and everywhere the sky a valley's walls hide lights it less. The terrains og.terrain.create made shade each other too, those drawn with castShadows and the same turn and scale: keep the ones whose hills should shade the view loaded, for the shade of one that is destroyed or hidden goes with it. A terrain the cook baked is shaded by its own ground alone.
     #[og::default(true)]
     pub horizonShadows: bool,
     /// Show the terrain material through gaps between resolved grass blades. The meadow tint takes over as the blades fade into the distant field.

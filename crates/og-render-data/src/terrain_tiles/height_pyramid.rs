@@ -12,6 +12,47 @@ pub struct HeightPyramid {
     levels: Vec<Level>,
 }
 
+/// A horizon's march grows its steps by 1 / this of the distance.
+pub(super) const GROWTH: f32 = 32.0;
+
+/// The distance a horizon's march reads next after `d`, on a level whose
+/// samples are `step` field cells apart.
+pub(super) fn farther(d: f32, step: f32) -> f32 {
+    (d * (1.0 + 1.0 / GROWTH)).max(d + step)
+}
+
+/// The directions a horizon is kept in, x and z.
+pub(super) fn azimuths() -> [Vec2; HORIZON_AZIMUTHS] {
+    std::array::from_fn(|a| {
+        let angle = a as f32 * std::f32::consts::TAU / HORIZON_AZIMUTHS as f32;
+        Vec2::new(angle.cos(), angle.sin())
+    })
+}
+
+/// A horizon angle's bits, from its tangent.
+pub(super) fn angle_bits(tan: f32) -> u32 {
+    let angle = tan.atan() / std::f32::consts::FRAC_PI_2;
+    let top = ((1 << HORIZON_BITS) - 1) as f32;
+    ((angle * 0.5 + 0.5) * top).round().clamp(0.0, top) as u32
+}
+
+/// Where horizon texel (`i`, `j`) of tile (`tx`, `tz`) of level `k` lies, in
+/// field cells: those past the field's edge all lie on it.
+pub(super) fn horizon_place(
+    layout: &TerrainLayout,
+    (k, tx, tz): (u32, u32, u32),
+    i: u32,
+    j: u32,
+) -> Vec2 {
+    let (t, last) = (layout.tile as f32, (layout.horizon_side() - 1) as f32);
+    let g = Vec2::new(
+        tx as f32 * t + i as f32 * t / last,
+        tz as f32 * t + j as f32 * t / last,
+    );
+    let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
+    (g * layout.step(k) as f32).min(quads)
+}
+
 /// One coarser level.
 #[derive(Clone, Debug, PartialEq)]
 struct Level {
@@ -170,7 +211,7 @@ impl HeightPyramid {
     /// Level `k`'s height under field coordinates `s` (in field cells from
     /// the -x, -z corner): bilinear between its samples (every 2^k-th and
     /// the last, whose cell may be shorter: `terrain.wgsl` `level_coord`).
-    fn height_at(
+    pub(super) fn height_at(
         &self,
         field: &impl Fn(i64, i64) -> f32,
         layout: &TerrainLayout,
@@ -229,11 +270,39 @@ impl HeightPyramid {
             .max(at(x + 1, z + 1))
     }
 
+    /// What this field gives [`Self::max_at`] of a larger one it is part of,
+    /// at `s` (outside it too): the largest of the samples around `s` that
+    /// are its own, a level past its last being one sample either side of
+    /// it. `layout` has every level down to one quad.
+    pub(super) fn max_of_part(
+        &self,
+        field: &impl Fn(i64, i64) -> f32,
+        layout: &TerrainLayout,
+        k: u32,
+        s: Vec2,
+    ) -> f32 {
+        let top = layout.levels - 1;
+        let (sx, sz) = layout.samples(k.min(top));
+        let first = (s / 2.0f32.powi(k as i32)).floor();
+        let mut most = f32::NEG_INFINITY;
+        for z in [first.y as i64, first.y as i64 + 1] {
+            for x in [first.x as i64, first.x as i64 + 1] {
+                if (0..i64::from(sx)).contains(&x) && (0..i64::from(sz)).contains(&z) {
+                    most = most.max(match k.min(top) {
+                        0 => field(x, z),
+                        k => self.levels[k as usize - 1].max(x, z),
+                    });
+                }
+            }
+        }
+        most
+    }
+
     /// A tile's horizon: at each of its `horizon_side()²` texels (every
     /// [`HORIZON_SPACING`]-th sample of its level and the last), the
-    /// highest elevation of the ground seen from that point in each of
+    /// highest elevation of the terrain's ground seen from that point in each of
     /// [`HORIZON_AZIMUTHS`] directions (k · 45° from +x towards +z), out to
-    /// the terrain's edge: a horizon map (Max, "Horizon mapping", 1988),
+    /// the terrain's edge (what stands past it: [`BesideBuild`]): a horizon map (Max, "Horizon mapping", 1988),
     /// marched at distances growing by 1/32 per step, near the texel on
     /// its level's surface, past it on the pyramid's maxima at the level
     /// that covers the gap to the next (the far-field reads of Timonen and
@@ -265,32 +334,15 @@ impl HeightPyramid {
         j: u32,
         out: &mut Vec<u32>,
     ) {
-        // The march's steps grow by 1/GROWTH of the distance.
-        const GROWTH: f32 = 32.0;
-        let (k, tx, tz) = layout.locate(index).unwrap_or((0, 0, 0));
+        let at = layout.locate(index).unwrap_or((0, 0, 0));
+        let k = at.0;
         let side = layout.horizon_side();
-        let t = layout.tile as f32;
         let step = layout.step(k) as f32;
         let cell = layout.cell();
         let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
         let reach = quads.length();
-        let dirs: [Vec2; HORIZON_AZIMUTHS] = std::array::from_fn(|a| {
-            let angle = a as f32 * std::f32::consts::TAU / HORIZON_AZIMUTHS as f32;
-            Vec2::new(angle.cos(), angle.sin())
-        });
-        let quantise = |tan: f32| {
-            let angle = tan.atan() / std::f32::consts::FRAC_PI_2;
-            let top = ((1 << HORIZON_BITS) - 1) as f32;
-            ((angle * 0.5 + 0.5) * top).round().clamp(0.0, top) as u32
-        };
-        // A texel's place on its level, then in field cells.
-        let place = |i: u32, j: u32| {
-            let g = Vec2::new(
-                tx as f32 * t + i as f32 * t / (side - 1) as f32,
-                tz as f32 * t + j as f32 * t / (side - 1) as f32,
-            );
-            (g * step).min(quads)
-        };
+        let dirs = azimuths();
+        let place = |i: u32, j: u32| horizon_place(layout, at, i, j);
         // Texels past the field's edge all lie on it: each repeats the one
         // before it.
         let row = (side * HORIZON_WORDS) as usize;
@@ -346,9 +398,9 @@ impl HeightPyramid {
                         )
                     };
                     best = best.max((h - h0) / (near * metres));
-                    d = (d * (1.0 + 1.0 / GROWTH)).max(d + step);
+                    d = farther(d, step);
                 }
-                bytes[a] = quantise(best);
+                bytes[a] = angle_bits(best);
             }
             for word in bytes.chunks(2) {
                 out.push(word.iter().rev().fold(0, |w, b| w << HORIZON_BITS | b));

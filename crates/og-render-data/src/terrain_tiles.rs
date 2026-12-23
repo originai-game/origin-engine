@@ -33,13 +33,15 @@ use crate::terrain::{TerrainControl, TerrainData};
 use glam::{Vec2, Vec3};
 use std::sync::Arc;
 
+mod beside;
 mod control_pyramid;
 mod field_tiles;
 mod height_pyramid;
 mod ring;
 
+pub use beside::{Beside, BesideBuild};
 pub use control_pyramid::ControlPyramid;
-pub use field_tiles::{FieldTiles, TileBuild};
+pub use field_tiles::{FieldTiles, FieldVersion, TileBuild};
 pub use height_pyramid::HeightPyramid;
 
 /// Quads per tile side when nothing else is asked for.
@@ -462,7 +464,8 @@ impl HoleCounts {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainTile {
     pub heights: Arc<[f32]>,
-    /// Its horizon ([`HeightPyramid::horizon`]): `horizon_words()`.
+    /// Its horizon ([`HeightPyramid::horizon`], and with what stands beside
+    /// its terrain, [`TerrainTile::with_beside`]): `horizon_words()`.
     pub horizon: Arc<[u32]>,
     /// With holes, its hole mask ([`HoleCounts::tile_mask`]): a byte per
     /// cell at each of its `heights_side()²` samples, non-zero cut.
@@ -492,6 +495,12 @@ pub fn pack_normal(m: Vec3) -> u32 {
 }
 
 impl TerrainTile {
+    /// Which ground this is: the same for a tile given another horizon
+    /// ([`TerrainTile::with_beside`]), another for every tile built.
+    pub fn ground(&self) -> usize {
+        self.heights.as_ptr() as usize
+    }
+
     /// Whether the tile's arrays have the lengths `layout` uploads: heights
     /// `heights_side()²`, normals one packed texel per texel of every mip of
     /// `normals_side()`, and a control map (when the layout has one and the
@@ -769,10 +778,11 @@ impl TerrainData {
 /// Calls `f` with every tile an edit of the field inside `lo`..`hi` (the
 /// terrain's space) changes: on every level, those whose samples, border,
 /// height filter or control texels reach into it. Their horizons are baked
-/// again with them; a tile further off keeps the horizon it had, which an
-/// edit moves by at most its height change over its distance (the horizon
-/// shades only the far field past the sun's cascades) until it is built
-/// again.
+/// again with them; a tile of the same terrain further off keeps the
+/// horizon it had, which an edit moves by at most its height change over its
+/// distance (the horizon shades only the far field past the sun's cascades)
+/// until it is built again. The terrains beside it read it again
+/// ([`Beside`]).
 pub fn edited_tiles(layout: &TerrainLayout, lo: Vec2, hi: Vec2, mut f: impl FnMut(u32)) {
     // A level-k sample's tent reads 2^k - 1 field cells out, a tile's
     // heights one sample (2^k cells) before it and two after; its control

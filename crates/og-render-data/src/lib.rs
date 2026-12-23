@@ -115,9 +115,9 @@ pub use terrain::{
 };
 pub use terrain::{edits as terrain_edits, stamp as terrain_stamp};
 pub use terrain_tiles::{
-    ControlPyramid, FieldTiles, HOLE_CELLS_PER_WORD, HeightPyramid, HoleCounts,
-    MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES, TERRAIN_TILE, TerrainLayout, TerrainTile, TileBuild,
-    pack_hole_words,
+    Beside, BesideBuild, ControlPyramid, FieldTiles, FieldVersion, HOLE_CELLS_PER_WORD,
+    HeightPyramid, HoleCounts, MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES, TERRAIN_TILE, TerrainLayout,
+    TerrainTile, TileBuild, pack_hole_words,
 };
 pub use texture::{TextureCompression, TextureDesc, TextureFormat, TextureFormats, TextureUpload};
 pub use texture_array::{TextureArrayData, TextureArrayHandle, TextureArrayInfo};
