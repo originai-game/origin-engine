@@ -161,9 +161,10 @@ fn snow_glint(pw: vec3<f32>, p_frame: vec3<f32>, n: vec3<f32>, footprint: f32) -
 // The share of the snow that reaches `p`, 0 to 1. Flakes fall slowly and the
 // air turns them: they come from a cone about the fall, so what stands over
 // a point keeps off less the higher it stands. A stone's lee fills in, and
-// under a roof the snow thins out over metres. What the map holds is taken
-// in three bands of height, each blurred about as far as it is high (whole
-// steps of the drip line's lattice, so the blur stays put on the ground).
+// the wind carries the snow in under a roof (snow_blown). What the map holds
+// is taken in three bands of height, each blurred about as far as it is high
+// (whole steps of the drip line's lattice, so the blur stays put on the
+// ground).
 // `clear` is how near above the point things count (m); `open` answers
 // beyond the near map.
 fn snow_reach(p: vec3f, geo: vec3f, clear: f32, open: f32) -> f32 {
@@ -173,8 +174,22 @@ fn snow_reach(p: vec3f, geo: vec3f, clear: f32, open: f32) -> f32 {
   let edge = frame.weather_shelter.y;
   let kept = snow_kept_off(s, edge, clear) - snow_kept_off(s, edge, SNOW_LOW)
     + snow_kept_off(s, 3.0 * edge, SNOW_LOW) - snow_kept_off(s, 3.0 * edge, SNOW_HIGH)
-    + snow_kept_off(s, 6.0 * edge, SNOW_HIGH);
+    + 1.0 - snow_blown(s, p, SNOW_HIGH);
   return mix(open, clamp(1.0 - kept, 0.0, 1.0), near);
+}
+
+// The share of the snow the wind carries to `p` in under what stands over
+// `height` metres above it: all of it as far as the eave or the foot of a wall,
+// then ever less, to none some 1.5 m in. It settles as it goes, so it thins out
+// long before it ends (deep snow hides the ground where a tenth of it lands,
+// and cut off straight it ended in a line), and further in where it gusts.
+fn snow_blown(s: ShelterAt, p: vec3f, height: f32) -> f32 {
+  let t = clamp(2.0 - 2.0 * snow_kept_off(s, 8.0 * frame.weather_shelter.y, height), 0.0, 1.0);
+  if (t <= 0.0 || t >= 1.0) { return t; }
+  let pw = p.xz + frame.origin.xz;
+  let gust = 0.65 * weather_noise(pw * 0.9 + 61.0) + 0.35 * weather_noise(pw * 3.1 + 13.0) - 0.5;
+  let u = clamp(t + 2.8 * gust * t * (1.0 - t), 0.0, 1.0);
+  return u * u * u;
 }
 
 // Where one band of height gives way to the next (m).
