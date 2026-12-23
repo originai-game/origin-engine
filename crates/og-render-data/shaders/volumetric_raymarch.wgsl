@@ -31,5 +31,6 @@ fn fs_raymarch(in: VolOut) -> @location(0) vec4<f32> {
     acc += transmittance * s * (1.0 - tr) / sigma;
     transmittance *= tr;
   }
+  if (VOL_WATER) { acc += lamps_in(uv, depth); }
   return volume_result(vec4<f32>(acc, transmittance), dir, depth);
 }

@@ -22,7 +22,9 @@
 //
 // Under water (`VOL_WATER`, volumetric.rs `Medium::Water`) the medium is the water the eye is in and the pass draws
 // the sun's own light in it (`water_in`): the light shafts. The frame's fog has already drawn the water's even light
-// and dimmed what is seen through it, so the transmittance it writes is 1.
+// and dimmed what is seen through it, so the transmittance it writes is 1. The local lights' light in the water is
+// gathered on each pixel's ray (`lamps_in`), as the surface seen from over it gathers it (water_lamps.wgsl): the glow
+// about a lamp is far narrower than a froxel.
 
 // True in the water's pipelines: each medium compiles its own, so the fog's carries none of the water's code.
 override VOL_WATER: bool = false;
@@ -241,48 +243,6 @@ fn medium_in(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, most: u32, width: f3
   return m.scatter * sun_in(p, dir) + locals_in(p, dir, frag, most, m.scatter, span, spots);
 }
 
-// Intersect a step p + t*dir with the spot's finite cone. A spot can be much
-// thinner than a depth stratum; drawing its one sample from this interval,
-// weighted by the interval's share of the step, integrates that thin support
-// instead of randomly lighting or missing the entire stratum.
-fn spot_span(light: LocalLight, p: vec3<f32>, dir: vec3<f32>, span: vec2<f32>) -> vec2<f32> {
-  let v = p - light.position_range.xyz;
-  let vd = dot(v, dir);
-  let sphere = vd * vd - dot(v, v) + light.position_range.w * light.position_range.w;
-  if (sphere <= 0.0) { return vec2<f32>(0.0); }
-  var lo = max(span.x, -vd - sqrt(sphere));
-  var hi = min(span.y, -vd + sqrt(sphere));
-  let va = dot(v, light.direction_slot.xyz);
-  let da = dot(dir, light.direction_slot.xyz);
-  // Select the forward half of the double cone before clipping its quadratic.
-  if (da > 0.0) { lo = max(lo, -va / da); }
-  else if (da < 0.0) { hi = min(hi, -va / da); }
-  else if (va <= 0.0) { return vec2<f32>(0.0); }
-  if (hi <= lo) { return vec2<f32>(0.0); }
-  let c2 = light.cone.x * light.cone.x;
-  let a = c2 - da * da;
-  let b = c2 * vd - va * da;
-  let c = c2 * dot(v, v) - va * va;
-  if (a == 0.0) {
-    if (b > 0.0) { hi = min(hi, -c / (2.0 * b)); }
-    else if (b < 0.0) { lo = max(lo, -c / (2.0 * b)); }
-    else if (c > 0.0) { return vec2<f32>(0.0); }
-  } else {
-    let discriminant = b * b - a * c;
-    if (discriminant <= 0.0) {
-      if (a > 0.0) { return vec2<f32>(0.0); }
-    } else {
-      let q = -b - select(-sqrt(discriminant), sqrt(discriminant), b >= 0.0);
-      let r0 = min(q / a, c / q);
-      let r1 = max(q / a, c / q);
-      if (a > 0.0) { lo = max(lo, r0); hi = min(hi, r1); }
-      else if (lo < r0) { hi = min(hi, r0); }
-      else { lo = max(lo, r1); }
-    }
-  }
-  return vec2<f32>(lo, hi);
-}
-
 // One local light's radiance scattered towards the eye, before the medium's tint.
 fn local_in(light: LocalLight, p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
   let to_light = light.position_range.xyz - p;
@@ -290,27 +250,12 @@ fn local_in(light: LocalLight, p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
   return local_light(light, p) * hg_phase(dot(dir, l), frame.fog_sun.x);
 }
 
-// One local light's light arriving at p from its direction (its irradiance there), through its falloff, cone or
-// panel, shadow and cookie.
+// One local light's light arriving at p from its direction (`lamp_beam`), through its shadow.
 fn local_light(light: LocalLight, p: vec3<f32>) -> vec3<f32> {
-  let kind = light.color_kind.w;
-  let to_light = light.position_range.xyz - p;
-  let d2 = max(dot(to_light, to_light), 1e-4);
-  var atten = local_falloff(light, d2);
-  let l = to_light * inverseSqrt(d2);
-  if (kind < -0.5) {
-    // A rect light as a small panel: its area, facing p.
-    let side = cross(light.direction_slot.xyz, light.cone.xyz);
-    let area = 4.0 * length(side);
-    var facing = dot(l, normalize(side));
-    if (kind < -1.5) { facing = abs(facing); }
-    atten *= area * max(facing, 0.0);
-  } else {
-    if (kind > 0.5) { atten *= spot_cone(light, l); }
-  }
-  if (atten <= 0.0) { return vec3<f32>(0.0); }
-  atten *= light_visibility(ShadowLight(light, false), p, l, INTEGRATED);
-  return light.color_kind.rgb * atten * light_cookie(light, -l);
+  let beam = lamp_beam(light, p);
+  if (max(beam.r, max(beam.g, beam.b)) <= 0.0) { return beam; }
+  let l = normalize(light.position_range.xyz - p);
+  return beam * light_visibility(ShadowLight(light, false), p, l, INTEGRATED);
 }
 
 // The cluster's lights scattered towards the eye at p (frag: its pixel),
@@ -330,7 +275,7 @@ fn locals_in(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, most: u32, scatter: 
     var weight = 1.0;
     var tint = scatter;
     if (kind > 0.5) {
-      let interval = spot_span(light, p, dir, span.xy);
+      let interval = lamp_span(light, p, dir, span.xy);
       if (interval.y <= interval.x) { continue; }
       at += dir * mix(interval.x, interval.y, span.z);
       weight = (interval.y - interval.x) / (span.y - span.x);
@@ -341,6 +286,17 @@ fn locals_in(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, most: u32, scatter: 
     sum += tint * weight * local_in(light, at, dir);
   }
   return sum;
+}
+
+// The local lights' light the water the eye is in scatters along the pixel ray through uv, `d` deep in view depth.
+fn lamps_in(uv: vec2<f32>, d: f32) -> vec3<f32> {
+  let dir = view_ray(uv);
+  let eye = frame.view_pos.xyz;
+  let level = frame.fog_height.x;
+  var path = min(d / max(dot(dir, frame.view_forward.xyz), 1e-3), 1e4);
+  if (dir.y > 0.0) { path = min(path, max(level - eye.y, 0.0) / dir.y); }
+  let jitter = ign(uv * vol.extent.zw + vec2<f32>(47.0, 17.0) * vol.grid.w);
+  return water_lamps(every_light(), underwater_medium(), eye, dir, level, path, 0.5, WATER_LAMP_TAPS, jitter);
 }
 
 struct VolOut {

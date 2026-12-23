@@ -1,9 +1,9 @@
-//! A narrow spot still lights fog between the froxel columns' centre rays.
+//! A narrow spot still lights fog between the froxel columns' centre rays, and a lamp the water about it.
 
 use glam::Vec3;
 use og_render::{
     Background, Camera, Fog, LightDesc, LightKind, Projection, RenderDesc, RenderScene,
-    VolumetricMethod, render_to_rgba,
+    VolumetricMethod, WaterBody, WaterMedium, render_to_rgba,
 };
 
 #[test]
@@ -133,5 +133,57 @@ fn a_subfroxel_spot_beam_does_not_disappear_between_columns() {
             image.pixels[at..at + 3] != dark.pixels[at..at + 3],
             "{method:?}: the eye inside a spot lost its beam"
         );
+    }
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn a_lamp_glows_in_the_water_the_eye_is_in() {
+    const SIZE: (u32, u32) = (320, 180);
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, -3.0, 0.0),
+        target: Vec3::new(0.0, -3.0, -1.0),
+        exposure: og_render::Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.lighting.light.intensity = 0.0;
+    scene.lighting.light.cast_shadows = false;
+    scene.look.post.bloom = None;
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    scene.world.water.push(WaterBody {
+        optics: WaterMedium::Coastal.optics(),
+        ..Default::default()
+    });
+    scene.lighting.lights.push(LightDesc {
+        position: Vec3::new(0.0, -3.0, -4.0),
+        range: 1.5,
+        ..Default::default()
+    });
+    for method in [VolumetricMethod::Froxel, VolumetricMethod::Raymarch] {
+        let mut draw = |intensity: f32| {
+            scene.lighting.lights[0].intensity = intensity;
+            let desc = RenderDesc {
+                width: SIZE.0,
+                height: SIZE.1,
+                volumetric: Some(method),
+                ..Default::default()
+            };
+            render_to_rgba(&desc, &scene)
+                .expect("underwater frame")
+                .pixels
+        };
+        let (dark, lit) = (draw(0.0), draw(200.0));
+        // Beside the lamp the ray passes within its range, at the frame's edge it does not.
+        let gain = |x: u32| {
+            let at = ((SIZE.1 / 2 * SIZE.0 + x) * 4) as usize;
+            i32::from(lit[at + 1]) - i32::from(dark[at + 1])
+        };
+        let (beside, edge) = (gain(SIZE.0 / 2 + 8), gain(4));
+        assert!(beside > 20, "{method:?}: {beside} beside the lamp");
+        assert!(edge.abs() <= 1, "{method:?}: {edge} past its range");
     }
 }

@@ -101,7 +101,9 @@ impl Renderer {
                 if !shafts {
                     water.shafts = 0.0;
                 }
-                shafts.then(|| crate::volumetric::Medium::Water {
+                // The local lights' glow in it is the volume's too.
+                let lamps = volume && !scene.lighting.lights.is_empty();
+                (shafts || lamps).then(|| crate::volumetric::Medium::Water {
                     clearest: water.taken().min_element(),
                 })
             }
