@@ -482,7 +482,7 @@ test("the ground stays behind the rock of a fall's banks", () => {
   };
   let rock = 0, buried = 0;
   for (const { stations: p, falls } of b.water.rivers) for (const f of falls) {
-    const [a, c] = [p.subarray(8 * f, 8 * f + 8), p.subarray(8 * f + 8, 8 * f + 16)];
+    const [a, c] = [p.subarray(9 * f, 9 * f + 9), p.subarray(9 * f + 9, 9 * f + 18)];
     for (const { mesh: { positions: q, indices, uvs } } of b.cliffs) for (let k = 0; k < indices.length; k += 3) {
       const [i, j, l] = [0, 1, 2].map(n => 3 * indices[k + n]);
       const at = [0, 1, 2].map(n => (q[i+n] + q[j+n] + q[l+n]) / 3);
