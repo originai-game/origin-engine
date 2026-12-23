@@ -275,7 +275,7 @@ fn snow_level(s: ShelterAt, level: vec2f, to: vec2f, apart: f32) -> bool {
   let ws = frame.weather_shelter;
   let at = floor(s.texel + to + 0.5);
   let uv = at / ws.z;
-  let layer = u32(ws.x - 0.5);
+  let layer = shelter_layer(0u);
   let lean = abs(level);
   // (Level ground is drawn two texels of its slope deeper, caster_depth.)
   let flat = s.depth + dot(level, at - s.texel) + 2.0 * max(lean.x, lean.y);
