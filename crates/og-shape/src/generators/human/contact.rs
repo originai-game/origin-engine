@@ -154,6 +154,32 @@ impl Face<'_> {
             .collect()
     }
 
+    /// Each edge of `faces` from both its ends, once for every face on it,
+    /// and how many leave each vertex.
+    fn web(&self, faces: &[[u32; 3]]) -> (Vec<(usize, usize)>, Vec<f64>) {
+        let mut links = Vec::with_capacity(faces.len() * 6);
+        let mut share = vec![0.0; self.at.len()];
+        for &[a, b, c] in faces {
+            for (a, b) in [(a, b), (b, c), (c, a)] {
+                links.extend([(a as usize, b as usize), (b as usize, a as usize)]);
+                share[a as usize] += 1.0;
+                share[b as usize] += 1.0;
+            }
+        }
+        (links, share)
+    }
+
+    /// Several expressions at once, each by its weight.
+    fn mixed(&self, parts: &[(usize, f64)]) -> Vec<DVec3> {
+        let mut sum = vec![DVec3::ZERO; self.at.len()];
+        for &(e, k) in parts {
+            for (s, d) in sum.iter_mut().zip(&self.expressions[e]) {
+                *s += *d * k;
+            }
+        }
+        sum
+    }
+
     fn expression(&self, name: &str) -> Option<usize> {
         self.model.shape_names.iter().position(|n| n == name)
     }
@@ -168,6 +194,7 @@ impl Face<'_> {
         self.tongue();
         self.seal();
         self.lips();
+        self.tuck();
     }
 
     fn lids(&mut self, side: &str, closing: &str) {
@@ -394,16 +421,7 @@ impl Face<'_> {
             }
         }
         let soft = self.mask(&["skin_exterior", "mouth_sock"]);
-        let mut links = Vec::new();
-        for [a, b, c] in self.faces(|i| self.is(i, soft)) {
-            for (a, b) in [(a, b), (b, c), (c, a)] {
-                links.extend([(a as usize, b as usize), (b as usize, a as usize)]);
-            }
-        }
-        let mut share = vec![0.0f64; self.at.len()];
-        for &(a, _) in &links {
-            share[a] += 1.0;
-        }
+        let (links, share) = self.web(&self.faces(|i| self.is(i, soft)));
         let upper = self.mask(&["upper_lip"]);
         for _ in 0..2 {
             let need: Vec<(usize, f64)> = pairs
@@ -436,10 +454,8 @@ impl Face<'_> {
         }
     }
 
-    /// Lips slide over the teeth: seen from the middle of the dental arch,
-    /// skin stays outside gums and teeth and the lining inside the skin.
-    fn lips(&mut self) {
-        let skin = self.mask(&["skin_exterior"]);
+    /// The view the mouth's rules share; none without teeth.
+    fn arch(&self) -> Option<Arch> {
         let teeth = self.mask(&["teeth"]);
         let level = |name: &str| {
             let m = self.mask(&[name]);
@@ -457,36 +473,30 @@ impl Face<'_> {
             .map(|&i| self.at[i].z)
             .collect();
         if depth.is_empty() {
-            return;
+            return None;
         }
         let (back, front) = depth
             .iter()
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &z| {
                 (a.min(z), b.max(z))
             });
-        let view = Arch {
+        Some(Arch {
             middle: DVec3::new(0.0, lip, back + 0.3 * (front - back)),
-        };
+        })
+    }
+
+    /// Lips slide over the teeth: seen from the middle of the dental arch,
+    /// skin stays outside gums and teeth and the lining inside the skin.
+    fn lips(&mut self) {
+        let skin = self.mask(&["skin_exterior"]);
+        let Some(view) = self.arch() else { return };
         let outside = self.faces(|i| self.is(i, skin));
         let jaws = self.mask(&["upper_teeth_and_gums", "lower_teeth_and_gums"]);
         let hard = self.faces(|i| self.is(i, jaws));
-        let near = |p: DVec3| {
-            let o = p - view.middle;
-            o.y.abs() < 0.045 && o.z > -0.01 && DVec2::new(o.x, o.z).length() < 0.075
-        };
         let zone: Vec<bool> = (0..self.at.len())
-            .map(|i| self.is(i, skin) && near(self.at[i]))
+            .map(|i| self.is(i, skin) && view.near(self.at[i]))
             .collect();
-        let mut links = Vec::with_capacity(outside.len() * 6);
-        for &[a, b, c] in &outside {
-            for (a, b) in [(a, b), (b, c), (c, a)] {
-                links.extend([(a as usize, b as usize), (b as usize, a as usize)]);
-            }
-        }
-        let mut share = vec![0.0f64; zone.len()];
-        for &(a, _) in &links {
-            share[a] += 1.0;
-        }
+        let (links, share) = self.web(&outside);
         let slide = |q: &[DVec3]| -> Vec<DVec3> {
             let front = view.outermost(q, &hard);
             let cover = view.outermost(q, &outside);
@@ -543,13 +553,11 @@ impl Face<'_> {
             }
         }
         let named = |f: &Self, parts: &[(&str, f64)]| {
-            let mut sum = vec![DVec3::ZERO; f.at.len()];
-            for (name, k) in parts {
-                if let Some(e) = f.expression(name) {
-                    add(&mut sum, &f.expressions[e], *k);
-                }
-            }
-            sum
+            let parts: Vec<(usize, f64)> = parts
+                .iter()
+                .filter_map(|&(n, k)| Some((f.expression(n)?, k)))
+                .collect();
+            f.mixed(&parts)
         };
         let smile = |f: &Self, k: f64, jaw: f64| {
             named(
@@ -599,6 +607,71 @@ impl Face<'_> {
             self.at[i] -= in_by;
         }
     }
+
+    /// What a lip hides stays behind the skin that shows: an expression made
+    /// on fuller lips brings a thin lip's inside round in front of it.
+    fn tuck(&mut self) {
+        const BEHIND: f64 = 0.0006;
+        let Some(view) = self.arch() else { return };
+        let (skin, sock) = (self.mask(&["skin_exterior"]), self.mask(&["mouth_sock"]));
+        let red = self.mask(&["upper_lip", "lower_lip"]);
+        let lips = self.every(|i| self.is(i, red));
+        let by_lips = |p: DVec3| {
+            lips.iter()
+                .any(|&i| self.at[i].distance_squared(p) < 0.006 * 0.006)
+        };
+        let whole = self.faces(|i| self.is(i, skin | sock));
+        let lean = vertex_normals(&self.at, whole.as_flattened());
+        let hidden: Vec<bool> = (0..self.at.len())
+            .map(|i| {
+                let p = self.at[i];
+                view.near(p)
+                    && (self.is(i, sock)
+                        || self.is(i, skin) && lean[i].dot(view.outwards(p)) < 0.2 && by_lips(p))
+            })
+            .collect();
+        let shown = self.faces(|i| self.is(i, skin) && !hidden[i]);
+        let find = |names: &[(&str, f64)]| -> Vec<(usize, f64)> {
+            names
+                .iter()
+                .filter_map(|&(n, k)| Some((self.expression(n)?, k)))
+                .collect()
+        };
+        // Each pose, and how many of its expressions, from the first, answer
+        // for what it brings forward.
+        let mut poses: Vec<_> = (0..self.expressions.len())
+            .map(|e| (vec![(e, 1.0)], 1))
+            .collect();
+        let smile = [
+            ("lip_corner_puller_l", 1.0),
+            ("lip_corner_puller_r", 1.0),
+            ("cheek_raiser_l", 0.6),
+            ("cheek_raiser_r", 0.6),
+            ("jaw_drop", 0.35),
+        ];
+        poses.push((find(&[("jaw_drop", 0.5)]), 1));
+        poses.push((find(&smile[..4]), 2));
+        poses.push((find(&smile), 2));
+        for _ in 0..2 {
+            for (pose, answer) in &poses {
+                let q = self.posed(&self.mixed(pose));
+                let front = view.outermost(&q, &shown);
+                let answer = &pose[..*answer];
+                let all: f64 = answer.iter().map(|(_, k)| k).sum();
+                for i in (0..q.len()).filter(|&i| hidden[i]) {
+                    let Some((m, r)) = view.radius_at(&front, q[i]) else {
+                        continue;
+                    };
+                    let ahead = r - (m - BEHIND);
+                    if ahead > 0.0 && ahead < 0.02 {
+                        for &(e, _) in answer {
+                            self.expressions[e][i] -= view.outwards(q[i]) * (ahead / all);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The mouth unrolled from the middle of the dental arch: angle across,
@@ -611,6 +684,12 @@ impl Arch {
     const SCALE: f64 = 2000.0;
     const HALF: f64 = 0.055;
     const SIDE: usize = 220;
+
+    /// Whether `p` is of the mouth and what moves with it.
+    fn near(&self, p: DVec3) -> bool {
+        let o = p - self.middle;
+        o.y.abs() < 0.045 && o.z > -0.01 && DVec2::new(o.x, o.z).length() < 0.075
+    }
 
     fn unrolled(&self, p: DVec3) -> DVec3 {
         let o = p - self.middle;
