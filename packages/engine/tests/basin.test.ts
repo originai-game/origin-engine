@@ -154,7 +154,7 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
     const x=i%columns/4, z=Math.floor(i/columns)/4, level=x<4.25?3:1;
     return Math.abs(z-4)<1.6 ? level-0.6 : level+0.3;
   });
-  // One slab climbs out of the pool, the other hangs over the jet, below the lip's level.
+  // One slab climbs out of the pool, the other comes out over the jet from within it, below the lip's level.
   const slab=(p:number[])=>({layer:0,bed:1,mesh:{positions:new Float32Array(p),normals:new Float32Array(12),
     uvs:new Float32Array(8),indices:new Uint32Array([0,1,2,2,1,3])}});
   const cliffs=[slab([6,0.45,2.6,6,1.8,5.2,10,0.45,2.6,10,1.8,5.2]),slab([4.3,2.6,2.6,4.3,2.6,5.4,5.3,1.7,2.6,5.3,1.7,5.4])];
@@ -169,10 +169,10 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
     return Array.from({length:count},(_,i)=>32*i).filter(i=>v.getUint16(i+26,true)===3)
       .map(i=>[0,4,8].map(k=>v.getFloat32(i+k,true)));
   });
-  // A river rests at its course's level, down the jet to the pool's, and climbs the rock in its
+  // A river rests at its course's level, falls to the pool's as a thrown body does, and climbs the rock in its
   // way by its velocity head, here at 1 m/s. The solved water stands lower where it runs off
   // past the rock, and no fern is placed by that.
-  const course=([x]:number[])=>3-2*Math.min(Math.max(x-4,0),1)+1/(2*9.81);
+  const course=([x]:number[])=>3-2*Math.min(Math.max(x-4,0),1)**2+1/(2*9.81);
   const dry=ferns(none);
   for(const solved of [{...none,rivers:[river]},{...none,lakes:[lake]},{...none,sea:1.2}]){
     const game=og.game({tick:60,seed:1,start(w){
