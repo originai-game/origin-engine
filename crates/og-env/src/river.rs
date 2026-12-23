@@ -22,6 +22,7 @@
 
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 mod channel;
 mod mesh;
@@ -48,7 +49,23 @@ pub struct River {
     cell: f32,
     /// Depth and discharge after hydraulic adjustment, in the frame of grid_origin.
     channels: Vec<channel::Channel>,
+    beside: Option<Arc<Beside>>,
 }
+
+/// The ground along both edges of a river's channel, where its bed is known.
+#[derive(Debug, PartialEq)]
+struct Beside {
+    /// The first of each segment's rows, a metre apart at most and one at
+    /// either end.
+    first: Vec<usize>,
+    /// Over the first point's level (m), left and right looking downstream,
+    /// at each of [`BESIDE`].
+    rows: Vec<[[f32; BESIDE.len()]; 2]>,
+}
+
+/// How far from the middle the ground beside a channel is kept, over its half
+/// width.
+const BESIDE: [f32; 3] = [1.0, 1.15, 1.3];
 
 /// One point of a river's course ([`River::stations`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,6 +181,10 @@ pub fn bank_profile(across: f32) -> f32 {
     (1.0 - across * across).max(0.0).sqrt().sqrt()
 }
 
+/// The mean over a lip's width of the water going over a metre of it, over
+/// mid-stream's: as its depth to the power 1.5, the depth as [`bank_profile`].
+const LIP_SHARE: f32 = 0.826;
+
 /// A natural channel's width over its depth mid-stream: some 10 for small
 /// rivers and streams, wider still for large lowland rivers (Leopold and
 /// Maddock 1953's hydraulic geometry; Rosgen 1994's stream types).
@@ -255,7 +276,7 @@ impl River {
         let grid_origin = kept[0].at.xz();
         let mut grid: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
         for (i, w) in kept.windows(2).enumerate() {
-            let half = Vec2::splat(w[0].width.max(w[1].width) * 0.5);
+            let half = Vec2::splat(w[0].width.max(w[1].width) * 0.5 * BESIDE[BESIDE.len() - 1]);
             let (a, b) = (w[0].at.xz(), w[1].at.xz());
             let lo = ((a.min(b) - half - grid_origin) / cell).floor().as_ivec2();
             let hi = ((a.max(b) + half - grid_origin) / cell).floor().as_ivec2();
@@ -277,9 +298,70 @@ impl River {
             grid_origin,
             cell,
             channels: Vec::new(),
+            beside: None,
         };
+        // The water known to go over a lip goes over it at the critical
+        // depth, however deep the channel behind stands: its head there is
+        // half as much again (Chow 1959, §3-3).
+        for fall in river.falls() {
+            let i = fall.point;
+            if let Some(flow) = river.flows[i].filter(|&flow| flow > 0.0) {
+                let q = flow / (LIP_SHARE * river.widths[i]);
+                let head = 1.5 * (q * q / 9.81).cbrt();
+                if head < river.depths[i] {
+                    river.depths[i] = head;
+                    river.speeds[i] = q / head;
+                }
+            }
+        }
         river.channels = channel::solve(&river, bed);
+        river.beside = bed.map(|bed| Arc::new(river.edges(bed)));
         Some(river)
+    }
+
+    fn edges(&self, bed: &dyn Fn(Vec3) -> f32) -> Beside {
+        let mut first = Vec::with_capacity(self.points.len());
+        let mut rows = Vec::new();
+        for (i, w) in self.points.windows(2).enumerate() {
+            first.push(rows.len());
+            let run = w[0].xz().distance(w[1].xz());
+            let right = (w[1].xz() - w[0].xz()).normalize().perp();
+            let steps = run.ceil().max(1.0) as usize;
+            for k in 0..=steps {
+                let t = k as f32 / steps as f32;
+                let p = w[0].lerp(w[1], t);
+                let half = 0.5 * (self.widths[i] + (self.widths[i + 1] - self.widths[i]) * t);
+                rows.push([-1.0, 1.0].map(|side| {
+                    BESIDE.map(|out| {
+                        let off = right * (side * out * half);
+                        bed(p + Vec3::new(off.x, 0.0, off.y)) - self.points[0].y
+                    })
+                }));
+            }
+        }
+        first.push(rows.len());
+        Beside { first, rows }
+    }
+
+    /// How high the ground stands at frame point `p` (xz) beside the channel
+    /// of a known reach. None over no bed.
+    pub fn ground_beside(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<f32> {
+        let beside = self.beside.as_ref()?;
+        let (i, t, d) = self.nearest(p, segments)?;
+        let (a, b) = (self.points[i].xz(), self.points[i + 1].xz());
+        let half = 0.5 * (self.widths[i] + (self.widths[i + 1] - self.widths[i]) * t);
+        let side = usize::from((b - a).perp_dot(p - a) >= 0.0);
+        let rows = &beside.rows[beside.first[i]..beside.first[i + 1]];
+        let along = t * (rows.len() - 1) as f32;
+        let row = (along as usize).min(rows.len() - 2);
+        let out = (d / half).clamp(BESIDE[0], BESIDE[BESIDE.len() - 1]);
+        let k = usize::from(out > BESIDE[1]);
+        let across = (out - BESIDE[k]) / (BESIDE[k + 1] - BESIDE[k]);
+        let [near, far] = [row, row + 1].map(|r| {
+            let line = &rows[r][side];
+            line[k] + (line[k + 1] - line[k]) * across
+        });
+        Some(self.points[0].y + near + (far - near) * (along - row as f32))
     }
 
     /// Does the placed bed match, independently of the water in it?
@@ -290,6 +372,10 @@ impl River {
             && self.speeds == other.speeds
             && self.white == other.white
             && self.flows == other.flows
+            && match (&self.beside, &other.beside) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+                (a, b) => a.is_none() && b.is_none(),
+            }
             && self.channels.len() == other.channels.len()
             && self
                 .channels
@@ -561,9 +647,9 @@ impl River {
         point
     }
 
-    fn project(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<(usize, RiverPoint)> {
-        // The nearest point of the centreline: the segment it lies on, how far
-        // along it, and its distance (ties to the earlier segment).
+    /// The nearest point of the centreline: the segment it lies on, how far
+    /// along it, and its distance (ties to the earlier segment).
+    fn nearest(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<(usize, f32, f32)> {
         let key = ((p - self.grid_origin) / self.cell).floor().as_ivec2();
         let mut best: Option<(usize, f32, f32)> = None;
         for &i in self.grid.get(&(key.x, key.y))? {
@@ -579,7 +665,11 @@ impl River {
                 best = Some((i, t, d));
             }
         }
-        let (i, t, d) = best?;
+        best
+    }
+
+    fn project(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<(usize, RiverPoint)> {
+        let (i, t, d) = self.nearest(p, segments.clone())?;
         let lerp = |v: &[f32]| v[i] + (v[i + 1] - v[i]) * t;
         let half = lerp(&self.widths) * 0.5;
         let a = self.points[i];

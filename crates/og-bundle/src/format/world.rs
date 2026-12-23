@@ -921,7 +921,7 @@ row!(
     /// metres about the terrain's centre: the river it belongs to (rivers
     /// numbered from 0, each's points in order from its source down), the
     /// water's level, width as drawn, depth mid-stream, current mid-stream
-    /// (m/s) and how white it breaks (0 to 1).
+    /// (m/s), how white it breaks (0 to 1) and the water it carries (m³/s).
     TerrainRiverRow, "og.Terrain.river" {
         river: u32,
         x: f32,
@@ -931,6 +931,7 @@ row!(
         depth: f32,
         speed: f32,
         white: f32,
+        flow: f32,
     }
 );
 
