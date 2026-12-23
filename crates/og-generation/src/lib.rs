@@ -61,8 +61,8 @@ pub use spline::{
 pub use stages::DiskStore;
 pub use surface::og_procgen_surface;
 pub use terrain::{
-    og_procgen_basin, og_procgen_heightmap, og_procgen_terrain_tile, settlement, sills,
-    terrain_recipe, terrain_tiled,
+    TerrainTiles, og_procgen_basin, og_procgen_heightmap, og_procgen_terrain_tile, settlement,
+    sills, terrain_recipe, terrain_tiled,
 };
 pub use volume::og_procgen_terrain_volume;
 

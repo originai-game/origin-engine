@@ -383,6 +383,130 @@ fn heightmap_result(
     })
 }
 
+/// The most samples a tile's halo takes on a side.
+const MAX_HALO: u32 = 4096;
+
+/// A tiled terrain made tile by tile: its recipe, and its macro level once a
+/// tile needed it.
+pub struct TerrainTiles {
+    desc: wire::TerrainDesc,
+    tiled: og_worldgen::terrain::Tiled,
+    halo: u32,
+    /// Its inputs, hashed: what its finished tiles are kept by.
+    #[cfg(not(target_arch = "wasm32"))]
+    key: u64,
+    macro_level: std::sync::OnceLock<og_worldgen::terrain::Macro>,
+}
+
+impl TerrainTiles {
+    /// The tiles of `desc`, each with `halo` samples more on every side.
+    pub fn new(
+        desc: wire::TerrainDesc,
+        heights: Option<Vec<f32>>,
+        preserve: Option<Vec<f32>>,
+        halo: u32,
+    ) -> Result<TerrainTiles, String> {
+        if halo > MAX_HALO {
+            return Err(format!("halo is {halo}: at most {MAX_HALO}"));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let key = {
+            let mut h = og_core::hash::StableHasher::new();
+            let bytes = wire::encode_value(&desc);
+            h.write_u64(bytes.len() as u64);
+            h.write(&bytes);
+            for field in [&heights, &preserve] {
+                h.write_u64(field.as_ref().map_or(u64::MAX, |f| f.len() as u64));
+                for v in field.iter().flatten() {
+                    h.write_u32(v.to_bits());
+                }
+            }
+            h.write_u32(halo);
+            h.finish()
+        };
+        let recipe = terrain_recipe(&desc, heights, preserve)?;
+        let tiled = terrain_tiled(&desc, recipe)?
+            .ok_or("desc.detail: og.procgen.terrainTile makes a tile of a tiled terrain")?;
+        Ok(TerrainTiles {
+            desc,
+            tiled,
+            halo,
+            #[cfg(not(target_arch = "wasm32"))]
+            key,
+            macro_level: std::sync::OnceLock::new(),
+        })
+    }
+
+    /// Its tiles along x and z.
+    pub fn tiles(&self) -> [u32; 2] {
+        self.tiled.detail.tiles
+    }
+
+    /// Tile `at`, made.
+    pub fn tile(&self, at: [u32; 2]) -> Result<wire::HeightmapResult, String> {
+        self.make(at, &mut og_worldgen::graph::NoStore)
+    }
+
+    /// Tile `at`, read back from `disk` when it was made before: the tile
+    /// whole, so its macro level is not needed; else made and kept there,
+    /// with the macro level's stages.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn tile_kept(
+        &self,
+        at: [u32; 2],
+        disk: &mut crate::DiskStore,
+    ) -> Result<wire::HeightmapResult, String> {
+        let mut h = og_core::hash::StableHasher::new();
+        h.write_u64(self.key);
+        h.write_u32(at[0]);
+        h.write_u32(at[1]);
+        let key = h.finish();
+        if let Some(tile) = disk.tile(key) {
+            return Ok(tile);
+        }
+        let tile = self.make(at, disk)?;
+        disk.keep_tile(key, &tile);
+        Ok(tile)
+    }
+
+    /// Tile `at`, its macro level's stages read from and kept in `store`.
+    fn make(
+        &self,
+        at: [u32; 2],
+        store: &mut dyn og_worldgen::graph::Store,
+    ) -> Result<wire::HeightmapResult, String> {
+        let m = match self.macro_level.get() {
+            Some(m) => m,
+            None => {
+                let m = self.tiled.run_macro(store)?;
+                self.macro_level.get_or_init(|| m)
+            }
+        };
+        let t = self
+            .tiled
+            .tile_with_halo(m, at, self.halo, &mut og_worldgen::graph::NoStore)?;
+        let side = t.region.size[0];
+        let (sites, plots) = self.tiled.owned(m, at);
+        let out = og_worldgen::terrain::Generated {
+            heights: t.heights,
+            control: t.control,
+            river_length: m.river_length,
+            water: m.water.clone(),
+            roads: m.roads.clone(),
+            sites,
+            plots,
+            cliffs: Vec::new(),
+            holes: None,
+            shore: None,
+            scree: None,
+            aprons: None,
+            volumes: Vec::new(),
+            volume_envelopes: Vec::new(),
+        };
+        heightmap_result(&self.desc, side, side, self.halo, out)
+    }
+}
+
 pub fn og_procgen_terrain_tile(
     desc: &[u8],
     x: u32,
@@ -391,91 +515,46 @@ pub fn og_procgen_terrain_tile(
     preserve: Option<&[u8]>,
     halo: Option<u32>,
 ) -> Result<wire::HeightmapResult, String> {
-    use og_worldgen::graph::NoStore;
     use std::cell::RefCell;
-    use std::sync::Arc;
+    use std::rc::Rc;
     thread_local! {
-        // Bounded 4-entry LRU cache of continental `Macro` worlds keyed by
-        // the exact wire inputs so generating a T x T tiled world runs
-        // hydrology/erosion/A* roads once instead of T^2 times.
-        static MACRO_CACHE: RefCell<Vec<(u64, Arc<og_worldgen::terrain::Macro>)>> =
-            const { RefCell::new(Vec::new()) };
+        // The last four tiled terrains asked for, by their exact wire
+        // inputs, so the tiles of one run its macro level once.
+        static TERRAINS: RefCell<Vec<(u64, Rc<TerrainTiles>)>> = const { RefCell::new(Vec::new()) };
     }
     let mut h = og_core::hash::StableHasher::new();
-    h.write_u64(desc.len() as u64);
-    h.write(desc);
-    match heights {
-        Some(b) => {
-            h.write(&[1]);
-            h.write_u64(b.len() as u64);
-            h.write(b);
-        }
-        None => h.write(&[0]),
+    for part in [Some(desc), heights, preserve] {
+        h.write_u64(part.map_or(u64::MAX, |b| b.len() as u64));
+        h.write(part.unwrap_or_default());
     }
-    match preserve {
-        Some(b) => {
-            h.write(&[1]);
-            h.write_u64(b.len() as u64);
-            h.write(b);
-        }
-        None => h.write(&[0]),
-    }
-    let cache_key = h.finish();
     let halo = halo.unwrap_or(0);
-    if halo > 4096 {
-        return Err(format!("halo is {halo}: at most 4096"));
-    }
-    let d: wire::TerrainDesc = wire::decode(Some(desc), "desc")?;
-    let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
-    let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
-    let recipe = terrain_recipe(&d, heights, preserve)?;
-    let tiled = terrain_tiled(&d, recipe)?
-        .ok_or("desc.detail: og.procgen.terrainTile makes a tile of a tiled terrain")?;
-    let cached = MACRO_CACHE.with(|c| {
-        let mut cache = c.borrow_mut();
-        if let Some(pos) = cache.iter().position(|(k, _)| *k == cache_key) {
-            let entry = cache.remove(pos);
-            let m = Arc::clone(&entry.1);
-            cache.push(entry);
-            Some(m)
-        } else {
-            None
-        }
+    h.write_u32(halo);
+    let key = h.finish();
+    let known = TERRAINS.with_borrow_mut(|c| {
+        let at = c.iter().position(|(k, _)| *k == key)?;
+        let entry = c.remove(at);
+        c.push(entry);
+        c.last().map(|(_, t)| t.clone())
     });
-    let m = match cached {
-        Some(m) => m,
+    let terrain = match known {
+        Some(t) => t,
         None => {
-            let m = Arc::new(tiled.run_macro(&mut NoStore)?);
-            MACRO_CACHE.with(|c| {
-                let mut cache = c.borrow_mut();
-                if cache.len() >= 4 {
-                    cache.remove(0);
+            let t = Rc::new(TerrainTiles::new(
+                wire::decode(Some(desc), "desc")?,
+                wire::decode(heights, "heights")?,
+                wire::decode(preserve, "preserve")?,
+                halo,
+            )?);
+            TERRAINS.with_borrow_mut(|c| {
+                if c.len() >= 4 {
+                    c.remove(0);
                 }
-                cache.push((cache_key, Arc::clone(&m)));
+                c.push((key, t.clone()));
             });
-            m
+            t
         }
     };
-    let t = tiled.tile_with_halo(&m, [x, z], halo, &mut NoStore)?;
-    let side = t.region.size[0];
-    let (sites, plots) = tiled.owned(&m, [x, z]);
-    let out = og_worldgen::terrain::Generated {
-        heights: t.heights,
-        control: t.control,
-        river_length: m.river_length,
-        water: m.water.clone(),
-        roads: m.roads.clone(),
-        sites,
-        plots,
-        cliffs: Vec::new(),
-        holes: None,
-        shore: None,
-        scree: None,
-        aprons: None,
-        volumes: Vec::new(),
-        volume_envelopes: Vec::new(),
-    };
-    heightmap_result(&d, side, side, halo, out)
+    terrain.tile([x, z])
 }
 
 pub fn og_procgen_heightmap(
