@@ -960,7 +960,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     if (OG_COAT) {
       coat_find(in.world_pos);
       k.fibre = hair_albedo(coat_pigment(s.albedo), k.strand, v, vec2f(0.0));
-      coat_enter(in.world_pos, s.albedo, k.fibre.front, k.strand, v);
+      coat_enter(in.world_pos, s.albedo);
     } else {
       let path = hair_path(k.thickness, k.curvature, surface_closed, n, -v);
       k.fibre = hair_albedo(s.albedo, k.strand, v, path);
@@ -1099,14 +1099,15 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     }
     if (k.hair > 0.0) {
       var fibre_light = incident * k.fibre.scatter;
+      var glint = prefiltered * k.fibre.front * specular_horizon_occlusion(r_base, geo_n);
       if (OG_COAT) {
-        fibre_light = coat_ambient(around.gi, around.occlusion.bounce, material.flags.z);
+        let coat = coat_ambient(s.albedo, s.roughness, k.fibre.front, k.strand, v, around.gi, around.occlusion.bounce, material.flags.z);
+        fibre_light = coat.light;
+        glint *= coat.glint;
       } else if (any(k.fibre.through > vec3f(0.0))) {
         let opposite = surface_probes(at, -n);
         fibre_light += k.fibre.through * surface_reflection(at, -v, s.roughness, opposite) * material.flags.z;
       }
-      var glint = prefiltered * k.fibre.front * specular_horizon_occlusion(r_base, geo_n);
-      if (OG_COAT) { glint *= coat_here.glint; }
       if (OG_ONLY_HAIR) {
         ibl_diffuse = kept * fibre_light;
         ibl_specular = glint;
