@@ -760,6 +760,11 @@ impl Stage for CliffsStage {
                 c.slope, c.height, c.step, c.relief, c.bed, c.hard, c.joint, c.batter, c.talus,
             ],
         );
+        let r = &c.rock;
+        float(
+            h,
+            &[r.fracture, r.disorder, r.wear, r.lamina, r.etch, r.swell],
+        );
         h.write_u32(c.layer.unwrap_or(u32::MAX));
         h.write_u32(c.apron.unwrap_or(u32::MAX));
         h.write_u32(c.seed);

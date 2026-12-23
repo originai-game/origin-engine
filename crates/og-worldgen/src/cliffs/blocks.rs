@@ -45,10 +45,14 @@ const GRAIN: f32 = 0.5;
 /// broadly it rounds.
 const FACET: f32 = 0.16;
 const ROUNDS: u32 = 3;
-/// How thick the beds within a bed are (m), and the share of one its step
-/// takes.
-const LEAF: f32 = 0.42;
+/// The least share of a leaf that the step to the next takes.
 const STEP: f32 = 0.14;
+/// The least radius that shows (m).
+const LEAST: f32 = 0.1;
+/// The shortest edge that has room for the round of an arris it runs from (m).
+const ROOM: f32 = 0.3;
+/// How far a swelling face may lie from its triangles (m).
+const TRUE: f32 = 0.04;
 /// The deepest a block's face lies behind the wall, in [`Cliffs::relief`].
 pub(super) const DEEPEST: f32 = 1.0;
 
@@ -85,24 +89,30 @@ fn unit(id: u64, k: u64) -> f32 {
 /// all but parallel; now and then one breaks along another set.
 const SETS: [[f32; 2]; 4] = [[0.3, 0.02], [-0.26, -0.05], [0.05, -0.34], [-0.12, 0.16]];
 
-fn lean(id: u64) -> Vec2 {
-    let pick = unit(id, 31) / 0.16;
+fn lean(p: &Cliffs, id: u64) -> Vec2 {
+    let pick = unit(id, 31) / (0.64 * p.rock.disorder * p.rock.disorder).max(1e-6);
     if pick < 1.0 {
         Vec2::from(SETS[(pick * SETS.len() as f32) as usize % SETS.len()])
             * (0.6 + 0.6 * unit(id, 32))
     } else {
-        Vec2::new(unit(id, 33) - 0.5, unit(id, 34) - 0.5) * 0.12
+        Vec2::new(unit(id, 33) - 0.5, unit(id, 34) - 0.5) * (0.24 * p.rock.disorder)
     }
 }
 
 /// Where a place of the partition lies on the wall. Joints dip and beds
 /// roll, so few blocks are square; `loose` is 0 where the wall must keep to
 /// its line.
+/// How far joints and beds bend, of what they do in rock of middling disorder.
+/// Much further and they would cross.
+fn bends(p: &Cliffs) -> f32 {
+    (2.0 * p.rock.disorder).min(0.6 + 0.8 * p.rock.disorder)
+}
+
 fn dipped(p: &Cliffs, salt: u64, q: Vec2, loose: f32) -> Vec2 {
     let (s, y) = (q.x / (2.6 * p.joint), q.y / (2.4 * p.bed));
     let joint = value(s, y, salt ^ 21) + 0.5 * value(2.3 * s, 2.1 * y, salt ^ 22);
     let bed = value(0.8 * s, 0.4 * y, salt ^ 23);
-    q + Vec2::new(0.42 * p.joint * joint, 0.45 * p.bed * bed) * loose
+    q + Vec2::new(0.42 * p.joint * joint, 0.45 * p.bed * bed) * (loose * bends(p))
 }
 
 impl Block {
@@ -166,13 +176,16 @@ impl Block {
     fn shatter(self, p: &Cliffs, salt: u64, depth: u32, deep: f32, into: &mut Vec<Block>) {
         let size = self.size();
         let [s, y] = self.middle();
+        let fracture = p.rock.fracture;
         let broken = value(s / 4.6, y / 3.4, salt ^ 3) + 0.4 * value(s / 1.3, y, salt ^ 4);
+        let broken = broken + 1.4 * (fracture - 0.5);
         // The least piece, and how readily a block this size breaks: large
         // ones have more flaws to break at.
         let least = 0.14 * p.joint.min(1.6 * p.bed);
         let large = smooth(least, 8.0 * least, size.max_element());
         let shattered = smooth(0.0, 0.55, broken);
         let chance = 0.12 * large + shattered * (0.5 + 0.4 * large);
+        let chance = chance * (2.0 * fracture).min(1.0);
         let axis = usize::from(size.y > 0.8 * size.x);
         // No block outlasts the joints it lies between. How much rock holds
         // together between two of them differs tenfold: whole panels stand in
@@ -180,8 +193,10 @@ impl Block {
         // cracked (`cracks`), so none is left blank.
         let flaws = unit(self.id, 44);
         let sound = (0.45 + 1.5 * flaws * flaws) * (1.0 - 0.8 * shattered) * p.joint * 1.6 * p.bed;
+        let sound = sound * og_core::math::pow(4.0, 1.0 - 2.0 * fracture);
         let blank = size.x * size.y > sound;
-        let whole = !blank && size.x < 1.3 * p.joint && size.y < 1.7 * p.bed;
+        let most = 1.3 + (0.5 - fracture).max(0.0);
+        let whole = !blank && size.x < most * p.joint && size.y < 1.31 * most * p.bed;
         if depth == 7 || size[axis] < 2.0 * least || (whole && unit(self.id, 40) > chance) {
             into.push(self);
             return;
@@ -210,7 +225,7 @@ impl Block {
             if blank || unit(piece.id, 42) < 0.55 {
                 let sunk = (0.1 + 0.9 * unit(piece.id, 43)) * 0.42 * piece.size().min_element();
                 piece.out = (piece.out - sunk).max(deep.min(piece.out));
-                piece.lean = lean(piece.id);
+                piece.lean = lean(p, piece.id);
             }
             piece.shatter(p, salt, depth + 1, deep, into);
         }
@@ -247,7 +262,9 @@ impl Block {
         let roll = |n: u64| unit(id, 80 + n);
         let large = smooth(0.1, 0.4, size.x * size.y / (p.joint * 1.6 * p.bed));
         let short = size.min_element();
-        if short > 0.18 * p.joint.min(1.6 * p.bed) && roll(9) < 0.25 + 0.75 * large {
+        let often = 2.0 * p.rock.fracture;
+        let cracked = (0.25 + 0.75 * large) * often.min(1.0);
+        if short > 0.18 * p.joint.min(1.6 * p.bed) && roll(9) < cracked {
             return self.cracks(p, &roll, large);
         }
         // The corners it has lost: one, and now and then the one across from
@@ -263,7 +280,7 @@ impl Block {
             }
         };
         let mut all = Vec::new();
-        if roll(0) < 0.3 * large {
+        if roll(0) < 0.3 * large * often {
             let k = (4.0 * roll(1)) as usize % 4;
             let share = [0.2 + 0.7 * roll(2), 0.2 + 0.7 * roll(3)];
             all.push(spall(k, share, roll(4)));
@@ -310,13 +327,15 @@ impl Block {
             // Never past the hill close behind.
             let back = back.min((self.out + DEEPEST * p.relief).max(0.0));
             let turn = Vec2::new(roll(n + 1) - 0.5, roll(n + 2) - 0.5) * 0.36;
+            let turn = turn * bends(p);
             Past::Parted(back, turn)
         };
         // From one of its long sides to the other, 15 to 50 degrees off square.
         let axis = usize::from(size.y > size.x);
         let wide = (self.hi[axis] - self.lo[axis]) as f32;
         let run = (0.27 + 0.9 * roll(20)) * size[1 - axis] / size[axis];
-        let run = run.min(0.6) * if roll(21) < 0.5 { 1.0 } else { -1.0 };
+        // Never square to them: a crack is told from a joint by its slant.
+        let run = (run * (0.1 + 0.9 * bends(p))).min(0.6) * if roll(21) < 0.5 { 1.0 } else { -1.0 };
         let middle = 0.5 + (0.5 - 0.12 - 0.5 * run.abs()) * (2.0 * roll(22) - 1.0);
         let end = |k: usize| {
             let mut at = [self.lo, self.hi][k];
@@ -357,12 +376,15 @@ impl Block {
     }
 }
 
-/// What each vertex of the wall has beside its place: the level way into the
-/// rock, and where it stood before the rock wore.
+/// What each vertex of the wall has beside its place.
 #[derive(Default)]
-struct Rest {
+pub(super) struct Rest {
+    /// The level way into the rock.
     inward: Vec<Vec3>,
-    whole: Vec<Vec3>,
+    /// Where it stood before the rock wore, which tells an arris from a swell.
+    pub whole: Vec<Vec3>,
+    /// Whether it lies on an arris that has worn round.
+    pub round: Vec<bool>,
 }
 
 /// Cuts in two every edge that `cuts` gives a share of its length for, and
@@ -492,6 +514,7 @@ fn weather(
         // way of its own and the face look crumpled.
         let mut moved = 0.1 * size * wave(q / (1.9 * size));
         moved += 0.05 * size * wave(q / (0.8 * size) + Vec3::splat(31.7));
+        moved *= bends(p);
         // An arris wears back unevenly, and here and there a chip has come
         // out of it: some of the way to what is near, or a small block would
         // be left a point. A nook keeps what lies in it.
@@ -502,6 +525,7 @@ fn weather(
             });
             let worn = unit(id, 91);
             let back = near / count * (0.1 + 0.5 * worn * worn * worn);
+            let back = back * (2.0 * p.rock.fracture).min(1.5);
             moved += back.clamp_length_max(0.14 * size);
         }
         *at = (q + moved * held).to_array();
@@ -520,59 +544,77 @@ fn dress(
     rest: &mut Rest,
     open: &mut Vec<[u32; 2]>,
 ) {
-    // Its lengths are the rock's own, whatever size it breaks to; small blocks
-    // only carry less of it.
-    let deep = (p.joint.min(1.6 * p.bed) / 1.6).min(1.0);
+    let rock = p.rock;
     let noise = |salt: u32, q: Vec3| perlin3(p.seed ^ salt, q.x, q.y, q.z);
-    // Which of the beds within a bed a place lies in, and how far up it. They
-    // are of uneven thickness.
+    // Which of the leaves within a bed a place lies in, and how far up it.
+    // They are of uneven thickness.
     let layer = |q: Vec3| {
         let even = q.y + 0.1 * noise(0x3e1, q / 2.7);
-        even / LEAF + 1.5 * noise(0x6d3, Vec3::new(q.x / 23.0, q.y / 1.7, q.z / 23.0))
+        let uneven = Vec3::new(q.x / 23.0, q.y / (4.0 * rock.lamina), q.z / 23.0);
+        even / rock.lamina + 1.5 * noise(0x6d3, uneven)
     };
     // Each is worn back to a depth of its own that changes along it. Sound
     // rock has fewer to show than shattered rock.
+    // What stands far out runs on for longer, or it would cross what lies
+    // just behind it.
+    let along = 1.9 * (rock.etch / 0.3).max(1.0).sqrt();
     let depth = |q: Vec3, row: f32| {
         let rough = 0.1 + 0.9 * smooth(-0.2, 0.35, noise(0x4f5, q / 3.7));
-        0.3 * deep * rough * noise(0x5b7, Vec3::new(q.x / 1.9, 7.37 * row + 0.5, q.z / 1.9))
+        rock.etch * rough * noise(0x5b7, Vec3::new(q.x / along, 7.37 * row + 0.5, q.z / along))
     };
+    // A worn step is a slope.
+    let worn = 0.7 * (rock.wear - 0.1).max(0.0);
+    let riser = STEP.max(0.05 / rock.lamina) + worn / rock.lamina;
+    let riser = riser.min(0.6);
     let step = |q: Vec3| {
         let layer = layer(q);
         let (row, up) = (layer.floor(), layer - layer.floor());
         let [on, over] = [depth(q, row), depth(q, row + 1.0)];
-        on + (over - on) * smooth(1.0 - STEP, 1.0, up)
+        on + (over - on) * smooth(1.0 - riser, 1.0, up)
     };
-    let swell = |q: Vec3| deep * (0.05 * noise(0x2c9, q / 1.3) + 0.015 * noise(0x9a3, q / 0.43));
+    let swell = |q: Vec3| {
+        let broad = noise(0x2c9, q / (0.8 * p.joint));
+        rock.swell * (broad + 0.3 * noise(0x9a3, q / (0.27 * p.joint)))
+    };
+    // The radius an arris has worn round to.
+    let round = |q: Vec3| rock.wear * (0.35 + 0.65 * smooth(-0.35, 0.45, noise(0x71d, q / 1.3)));
     // The arrises, which round, by the places they run between.
     let key = |a: Vec3, b: Vec3| {
         let [a, b] = [a, b].map(|q| q.to_array().map(f32::to_bits));
         if a < b { [a, b] } else { [b, a] }
     };
-    let mut beside: BTreeMap<[[u32; 3]; 2], Vec3> = BTreeMap::new();
+    let mut beside: BTreeMap<[[u32; 3]; 2], (Vec3, Vec3)> = BTreeMap::new();
     let mut arrises = BTreeSet::new();
+    // The places on those that stand out: a nook does not wear.
+    let mut proud = BTreeSet::new();
+    let bits = |q: Vec3| q.to_array().map(f32::to_bits);
     for t in m.indices.as_chunks::<3>().0 {
         let at = t.map(|v| Vec3::from(m.positions[v as usize]));
         let normal = (at[1] - at[0]).cross(at[2] - at[0]).normalize_or_zero();
         for k in 0..3 {
-            let edge = key(at[k], at[(k + 1) % 3]);
-            if beside
-                .insert(edge, normal)
-                .is_some_and(|n| n.dot(normal) < 0.85)
-            {
-                arrises.insert(edge);
+            let (a, b, c) = (at[k], at[(k + 1) % 3], at[(k + 2) % 3]);
+            let Some((other, off)) = beside.insert(key(a, b), (normal, c)) else {
+                continue;
+            };
+            if other.dot(normal) < 0.85 {
+                arrises.insert(key(a, b));
+                if normal.dot(off - a) < 0.0 {
+                    proud.extend([bits(a), bits(b)]);
+                }
             }
         }
     }
+    let mut rounds = BTreeSet::new();
     let cuts = |a: Vec3, b: Vec3| {
         let long = a.distance(b);
         // Where it crosses the foot or the head of a step worth the name,
         // the one nearest its middle.
         let [from, to] = [layer(a), layer(b)];
         let (low, high) = (from.min(to), from.max(to));
-        let near = 0.03 / long;
+        let near = 0.015 / long;
         let mut best: Option<f32> = None;
         for row in low.floor() as i32..=high.floor() as i32 {
-            for line in [row as f32 + 1.0 - STEP, row as f32 + 1.0] {
+            for line in [row as f32 + 1.0 - riser, row as f32 + 1.0] {
                 if line <= low || line >= high {
                     continue;
                 }
@@ -593,18 +635,45 @@ fn dress(
             }
         }
         let edge = key(a, b);
-        let middle = if best.is_none() && long > 2.0 * FACET && arrises.contains(&edge) {
-            Some(0.5)
-        } else {
-            best
-        };
-        if let Some(t) = middle
-            && arrises.contains(&edge)
-        {
+        if arrises.contains(&edge) {
+            let t = best.or((long > 2.0 * FACET).then_some(0.5))?;
             let q = a.lerp(b, t);
             arrises.extend([key(a, q), key(q, b)]);
+            if proud.contains(&bits(a)) && proud.contains(&bits(b)) {
+                proud.insert(bits(q));
+            }
+            return Some(t);
         }
-        middle
+        // A face begins where the round of its arris ends. What is rounder
+        // than the least piece alone is worth the triangles.
+        if best.is_some() || rounds.contains(&edge) {
+            return best;
+        }
+        let [from, to] = [a, b].map(|q| {
+            let round = if proud.contains(&bits(q)) {
+                round(q)
+            } else {
+                0.0
+            };
+            if round > LEAST { round / long } else { 0.0 }
+        });
+        // Where two of them leave no face between, they meet.
+        let t = if from > 0.0 && long > ROOM {
+            Some(from.min(if to > 0.0 { from / (from + to) } else { 0.6 }))
+        } else if to > 0.0 && long > ROOM {
+            Some(1.0 - to.min(0.6))
+        } else {
+            let off = swell(a.midpoint(b)) - 0.5 * (swell(a) + swell(b));
+            return (long > 2.0 * FACET && off.abs() > TRUE).then_some(0.5);
+        }?;
+        let q = a.lerp(b, t);
+        if from > 0.0 {
+            rounds.insert(key(a, q));
+        }
+        if to > 0.0 && (from == 0.0 || from + to >= 1.0) {
+            rounds.insert(key(q, b));
+        }
+        Some(t)
     };
     divide(m, cuts, sheet, rest, open);
     let mut places: BTreeMap<[u32; 3], usize> = BTreeMap::new();
@@ -680,9 +749,9 @@ fn dress(
                 let level = out[k].normalize_or_zero();
                 to = level * level.dot(to).min(0.0);
             }
-            let soft = smooth(-0.35, 0.45, noise(0x71d, at[k] / 1.3));
-            let worn = to * (0.7 * (0.12 + 0.88 * soft) * held[k]);
-            at[k] += worn.clamp_length_max(0.05 * deep);
+            // An arc's middle lies 0.41 of its radius in from the corner.
+            let most = 0.41 * round(at[k]) * held[k] / ROUNDS as f32;
+            at[k] += (0.7 * to).clamp_length_max(most);
         }
     }
     // Out of the wall for all alike: along normals of their own, the two sides
@@ -691,6 +760,7 @@ fn dress(
     for (v, &k) in place.iter().enumerate() {
         ways[k] -= rest.inward[v];
     }
+    let worn = at.clone();
     for (k, at) in at.iter_mut().enumerate() {
         let off = steps[k] + swell(*at);
         *at += ways[k].normalize_or_zero() * (off * held[k]);
@@ -718,10 +788,13 @@ fn dress(
     for (k, at) in at.iter_mut().enumerate() {
         *at = before[k].lerp(*at, share[k]);
     }
+    rest.round = (m.positions.iter().map(|&q| Vec3::from(q)))
+        .map(|q| proud.contains(&bits(q)) && round(q) > LEAST)
+        .collect();
     for (v, &k) in place.iter().enumerate() {
-        // The steps are breaks too: their edges part the shading.
-        let out = -rest.inward[v];
-        rest.whole[v] += out * (steps[k] * held[k] * share[k]);
+        // The steps are breaks too, and what is worn round is none.
+        let out = -rest.inward[v] * (steps[k] * held[k]);
+        rest.whole[v] += (worn[k] - before[k] + out) * share[k];
         m.positions[v] = at[k].to_array();
     }
 }
@@ -840,14 +913,18 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                             / count as f32) as i32
                     };
                     // Now and then one has dropped out whole.
-                    let fallen = if unit(id, 11) < 0.12 { 0.6 } else { 0.0 };
+                    let fallen = if unit(id, 11) < 0.24 * p.rock.fracture {
+                        0.6
+                    } else {
+                        0.0
+                    };
                     let deepest = -DEEPEST * p.relief;
                     let out = p.relief * (base + 0.5 * (unit(id, 12) - 0.5) - fallen);
                     let mut block = Block {
                         lo: [from, row],
                         hi: [to, top],
                         out: out.max(deepest),
-                        lean: lean(id),
+                        lean: lean(p, id),
                         id,
                         free: false,
                         slice: None,
@@ -865,7 +942,7 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                         shed.out -= p.relief * over * (0.45 + 0.55 * unit(id, 15));
                         shed.out = shed.out.max(deepest);
                         shed.id = mix64(id ^ 0x5ed);
-                        shed.lean = lean(shed.id);
+                        shed.lean = lean(p, shed.id);
                         block.lo[1] = shed.hi[1];
                         let deep = (shed.out - 0.2 * p.relief).max(deepest);
                         shed.shatter(p, salt, 0, deep, &mut blocks);
@@ -1002,8 +1079,7 @@ pub(super) fn settle(p: &Cliffs, blocks: &mut Vec<Block>, holds: impl Fn(&Block)
 /// stands on, run `back` to the `ground` behind (as it lies now, and as the
 /// hill lay before any face was cut; `None` past the terrain's end), so many
 /// metres and down no further than so many, and then into it. Returns how many
-/// indices make up the wall itself, before those, and where each of its
-/// vertices stood before the rock wore, which tells an arris from a swell.
+/// indices make up the wall itself, before those, and what its vertices have.
 pub(super) fn build(
     m: &mut CliffMesh,
     p: &Cliffs,
@@ -1011,7 +1087,7 @@ pub(super) fn build(
     sheet: &impl Fn(f32, f32) -> Sheet,
     back: &impl Fn(f32) -> [f32; 2],
     ground: &impl Fn(Vec3) -> Option<[f32; 2]>,
-) -> (usize, Vec<Vec3>) {
+) -> (usize, Rest) {
     // Every corner, by the line of the partition it lies on.
     let mut upright: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
     let mut level: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
@@ -1280,7 +1356,7 @@ pub(super) fn build(
     }
     weather(m, p, sheet, &mut rest, &mut open);
     dress(m, p, sheet, &mut rest, &mut open);
-    let Rest { inward, whole } = rest;
+    let inward = &rest.inward;
     // Where a chip has met its neighbour a strip has no width. One that is
     // merely thin stays, or it would leave a hole.
     let all = std::mem::take(&mut m.indices);
@@ -1340,5 +1416,5 @@ pub(super) fn build(
         m.indices.extend([b, a, a1, b, a1, b1]);
         m.indices.extend([b1, a1, a2, b1, a2, b2]);
     }
-    (wall, whole)
+    (wall, rest)
 }

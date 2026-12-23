@@ -317,6 +317,7 @@ fn a_bent_wall_reads_steep_ground_and_leaves_its_top_level() {
                 talus: 0.,
                 layer: None,
                 apron: None,
+                rock: Default::default(),
                 seed,
             },
         )
@@ -394,6 +395,7 @@ fn cliff_lips_stop_at_the_local_crest() {
             talus: 0.2,
             layer: None,
             apron: None,
+            rock: Default::default(),
             seed: 7,
         },
     )
@@ -444,6 +446,7 @@ fn a_cliff_grows_no_fin_where_its_ledge_steepens() {
             talus: 0.2,
             layer: None,
             apron: None,
+            rock: Default::default(),
             seed: 7,
         },
     )
@@ -498,6 +501,7 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
                 talus: 0.0,
                 layer: None,
                 apron: None,
+                rock: Default::default(),
                 seed,
             },
         )
@@ -551,6 +555,7 @@ fn a_crests_cover_ends_with_the_terrain() {
             talus: 0.0,
             layer: None,
             apron: None,
+            rock: Default::default(),
             seed: 7,
         },
     )
@@ -599,6 +604,7 @@ fn a_scarp_behind_a_crest_is_not_level() {
             talus: 0.0,
             layer: None,
             apron: None,
+            rock: Default::default(),
             seed: 7,
         },
     )
@@ -637,6 +643,108 @@ fn a_scarp_behind_a_crest_is_not_level() {
     assert_eq!(level, 0, "of {open} open steps");
 }
 
+/// What rock a cliff is of is the author's to say. Each number does what it
+/// says by itself, and the wall stays whole at the ends of its range.
+#[test]
+fn a_cliffs_rock_follows_its_numbers() {
+    use og_core::glam::Vec3;
+    use og_worldgen::cliffs::{CliffMesh, Cliffs, Rock, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [65, 81],
+        halo: 0,
+    };
+    let build = |rock: Rock| -> CliffMesh {
+        let mut field = og_worldgen::Field::from_fn(region, |c, _| {
+            20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
+        });
+        let built = cliffs(
+            &Lattice { spacing: [0.5; 2] },
+            &mut field,
+            &vec![false; region.len()],
+            &Cliffs {
+                slope: 50.0,
+                height: 4.0,
+                step: 0.5,
+                relief: 0.8,
+                bed: 1.4,
+                hard: 0.5,
+                joint: 2.0,
+                batter: 8.0,
+                talus: 0.0,
+                layer: None,
+                apron: None,
+                rock,
+                seed: 9,
+            },
+        );
+        let mut faces = built.unwrap().faces;
+        assert_eq!(faces.len(), 1);
+        let m = faces.remove(0);
+        let finite = |v: &[f32; 3]| v.iter().all(|v| v.is_finite());
+        assert!(m.positions.iter().chain(&m.normals).all(finite), "{rock:?}");
+        assert_eq!(pinholes(&m), 0, "{rock:?}");
+        m
+    };
+    // The area of the wall, and what of it lies more than a little askew of
+    // the way out of it, to either side and up or down.
+    let askew = |m: &CliffMesh| {
+        let (mut all, mut aside, mut level) = (0.0, 0.0, 0.0);
+        for t in m.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|v| Vec3::from(m.positions[v as usize]));
+            let n = 0.5 * (b - a).cross(c - a);
+            let turned = |k: f32| {
+                if k.abs() > 0.2 * n.length() {
+                    n.length()
+                } else {
+                    0.0
+                }
+            };
+            all += n.length();
+            aside += turned(n.z);
+            level += turned(n.y);
+        }
+        [aside / all, level / all]
+    };
+    // The length of its sharp edges: where two triangles share a place but
+    // not a normal.
+    let sharp = |m: &CliffMesh| {
+        let mut beside = std::collections::BTreeMap::new();
+        let mut long = 0.0;
+        for t in m.indices.as_chunks::<3>().0 {
+            for k in 0..3 {
+                let [a, b] = [t[k], t[(k + 1) % 3]].map(|v| v as usize);
+                let key = |v: usize| m.positions[v].map(f32::to_bits);
+                let ns = [a, b].map(|v| Vec3::from(m.normals[v]));
+                beside.insert((key(a), key(b)), ns);
+                if let Some(&[nb, na]) = beside.get(&(key(b), key(a)))
+                    && ns[0].dot(na).max(ns[1].dot(nb)) < 0.8
+                {
+                    long += Vec3::from(m.positions[a]).distance(m.positions[b].into());
+                }
+            }
+        }
+        long
+    };
+    let of = |set: &dyn Fn(&mut Rock)| {
+        let mut rock = Rock::default();
+        set(&mut rock);
+        build(rock)
+    };
+    let [whole, rubble] = [0.0, 1.0].map(|v| sharp(&of(&|r| r.fracture = v)));
+    assert!(rubble > 1.5 * whole, "fracture: {whole} to {rubble}");
+    let [square, bent] = [0.0, 1.0].map(|v| askew(&of(&|r| r.disorder = v))[0]);
+    assert!(bent > 1.2 * square, "disorder: {square} to {bent}");
+    let [broken, worn] = [0.0, 0.5].map(|v| sharp(&of(&|r| r.wear = v)));
+    assert!(worn < 0.7 * broken, "wear: {broken} to {worn}");
+    let [thin, thick] = [0.15, 3.0].map(|v| sharp(&of(&|r| r.lamina = v)));
+    assert!(thin > 1.2 * thick, "lamina: {thin} to {thick}");
+    let [plain, etched] = [0.0, 1.0].map(|v| askew(&of(&|r| r.etch = v))[1]);
+    assert!(etched > 1.05 * plain, "etch: {plain} to {etched}");
+    let [flat, swollen] = [0.0, 0.5].map(|v| askew(&of(&|r| r.swell = v))[0]);
+    assert!(swollen > 1.2 * flat, "swell: {flat} to {swollen}");
+}
+
 /// Nothing stands alone on a crest: whatever rises above its line is far
 /// wider than it is high. And the hill behind climbs no steeper along the
 /// crest than away from it, though blocks have fallen here and not there.
@@ -670,6 +778,7 @@ fn a_crest_carries_no_pillar_and_its_hill_no_step() {
                 talus: 0.0,
                 layer: None,
                 apron: None,
+                rock: Default::default(),
                 seed,
             },
         )
@@ -741,6 +850,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
                 talus: 0.0,
                 layer: None,
                 apron: None,
+                rock: Default::default(),
                 seed,
             },
         )
