@@ -247,3 +247,146 @@ fn an_edited_fields_tiles_are_those_of_the_field_it_became() {
     // A clone a thread still works from keeps its own field.
     assert_eq!(all(&old), before);
 }
+
+/// A `quads`-wide square of one world of 1 m samples, its first sample at
+/// (`c`, `r`), and where it stands: gentle ground with steep hills on it.
+fn part(c: i64, r: i64, quads: u32) -> (FieldTiles, glam::Mat4, (f32, f32)) {
+    let data = part_data(c, r, quads);
+    let half = quads as f32 * 0.5;
+    let at = Vec3::new(c as f32 + half, 0.0, r as f32 + half);
+    let range = data.range();
+    let layout = data.layout(32).unwrap();
+    let field = FieldTiles::new(data, layout);
+    (field, glam::Mat4::from_translation(at), range)
+}
+
+fn part_data(c: i64, r: i64, quads: u32) -> TerrainData {
+    let n = quads + 1;
+    let height = |c: i64, r: i64| {
+        let (x, z) = (c as f32, r as f32);
+        let hill = |hx: f32, hz: f32, h: f32, w: f32| {
+            let d = Vec2::new(x - hx, z - hz) / w;
+            h * (-d.length_squared()).exp()
+        };
+        1.5 * (x * 0.11).sin() * (z * 0.07).cos()
+            + hill(41.0, 70.0, 26.0, 9.0)
+            + hill(139.0, 121.0, 45.0, 17.0)
+            + hill(230.0, 33.0, 60.0, 21.0)
+    };
+    TerrainData {
+        heights: (0..i64::from(n))
+            .flat_map(|j| (0..i64::from(n)).map(move |i| (i, j)))
+            .map(|(i, j)| height(c + i, r + j))
+            .collect(),
+        ..TerrainData::flat(Vec2::splat(quads as f32), n, n)
+    }
+}
+
+fn angles(words: &[u32]) -> Vec<i32> {
+    let two = |w: &u32| [(w & 4095) as i32, (w >> 12) as i32];
+    words.iter().flat_map(two).collect()
+}
+
+/// What `others` add to tile `index` of `own`.
+fn beside(
+    own: &(FieldTiles, glam::Mat4, (f32, f32)),
+    index: u32,
+    others: &[&(FieldTiles, glam::Mat4, (f32, f32))],
+) -> Vec<u32> {
+    let mut build = own.0.begin_beside(index, None, &[]);
+    for o in others {
+        if let Some(at) = lies(own, o) {
+            own.0.add_beside(&mut build, &o.0, &at, false);
+        }
+    }
+    own.0.finish_beside(build)
+}
+
+fn lies(
+    a: &(FieldTiles, glam::Mat4, (f32, f32)),
+    b: &(FieldTiles, glam::Mat4, (f32, f32)),
+) -> Option<og_render::Beside> {
+    og_render::Beside::new((a.0.layout(), a.1, a.2), (b.0.layout(), b.1, b.2))
+}
+
+#[test]
+fn a_world_cut_into_terrains_is_shaded_as_it_is_whole() {
+    let (whole, _, _) = part(0, 0, 256);
+    let parts: Vec<_> = (0..64).map(|i| part(i % 8 * 32, i / 8 * 32, 32)).collect();
+    let (mut alike, mut alone, mut count) = (0, 0, 0);
+    for (i, own) in parts.iter().enumerate() {
+        let others: Vec<_> = parts
+            .iter()
+            .enumerate()
+            .filter_map(|(j, p)| (j != i).then_some(p))
+            .collect();
+        let tile = own.0.tile(0);
+        let shaded = tile.with_beside(&beside(own, 0, &others));
+        let there = whole.layout().index(0, i as u32 % 8, i as u32 / 8);
+        let want = angles(&whole.tile(there).horizon);
+        // Horizons under 1° are not looked for; within half a degree.
+        let near = |a: i32, b: i32| (a.max(2071) - b.max(2071)).abs() <= 11;
+        for ((s, a), w) in angles(&shaded.horizon)
+            .into_iter()
+            .zip(angles(&tile.horizon))
+            .zip(want)
+        {
+            count += 1;
+            alike += usize::from(near(s, w));
+            alone += usize::from(near(a, w));
+        }
+    }
+    assert!(alike * 100 > count * 97, "{alike} of {count}");
+    assert!(alone * 100 < count * 70, "{alone} of {count}");
+}
+
+#[test]
+fn a_terrain_that_goes_or_changes_leaves_a_horizon_no_trace() {
+    // Coarser tiles too, and a middle one that differs in size.
+    let own = part(64, 64, 64);
+    let west = part(0, 64, 64);
+    let north = part(64, 32, 32);
+    let mut east = part(128, 64, 64);
+    for index in 0..own.0.layout().tile_count() {
+        let all = beside(&own, index, &[&west, &north, &east]);
+        assert_eq!(all, beside(&own, index, &[&east, &north, &west]));
+        let gone = lies(&own, &east).unwrap();
+        let mut build = own.0.begin_beside(index, Some(&all), &[gone]);
+        for o in [&west, &north] {
+            let at = lies(&own, o).unwrap();
+            own.0.add_beside(&mut build, &o.0, &at, true);
+        }
+        let left = own.0.finish_beside(build);
+        assert_eq!(left, beside(&own, index, &[&west, &north]));
+        assert_ne!(left, all);
+        let mut build = own.0.begin_beside(index, Some(&left), &[]);
+        own.0.add_beside(&mut build, &east.0, &gone, false);
+        assert_eq!(own.0.finish_beside(build), all);
+    }
+    // Edited in place, it is read as the field it became.
+    let raise = |f: &mut TerrainData| {
+        let brush = Brush {
+            mode: 0,
+            center: on_grid(f, Vec2::new(-9.0, 14.0)),
+            height: 0.0,
+            radius: 6.0,
+            falloff: 1.0,
+            strength: 30.0,
+            layer: 0,
+        };
+        apply(f, &brush, 1);
+    };
+    let mut data = part_data(128, 64, 64);
+    raise(&mut data);
+    let at = Vec2::new(-9.0, 14.0);
+    // The tile nearest it.
+    let near = own.0.layout().index(0, 1, 1);
+    let old = beside(&own, near, &[&east]);
+    east.0.edit(data.clone(), at - 6.0, at + 6.0);
+    east.2 = data.range();
+    let edited = beside(&own, near, &[&east]);
+    let layout = data.layout(32).unwrap();
+    east.0 = FieldTiles::new(data, layout);
+    assert_eq!(edited, beside(&own, near, &[&east]));
+    assert_ne!(edited, old);
+}
