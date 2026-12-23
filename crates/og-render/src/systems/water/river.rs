@@ -683,12 +683,22 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
         for ((i, (row, spots)), beside) in (from..).zip(rows.iter_mut().zip(spots)).zip(beside) {
             let mut sampled = [false; SECTION];
             let mut ground = *beside;
+            // The water lies on over low ground that higher ground further
+            // out holds it in by.
+            for k in 1..SECTION / 2 {
+                for (k, out) in [(k, k - 1), (SECTION - 1 - k, SECTION - k)] {
+                    ground[k] = ground[k].zip(ground[out]).map(|(a, b)| a.max(b));
+                }
+            }
             let mut depths = [0.0; SECTION];
             // At a lip it runs to, it draws down onto the water that leaves.
             let lip = course.ends_at_lip(i, to);
             for (k, (vertex, spot)) in row.iter_mut().zip(spots).enumerate() {
                 let water = spot.as_ref().map(|spot| surface.at(&spot.at));
-                ground[k] = ground[k].or_else(|| water?.dry);
+                // A bank is dry from the course's own level up: what stands
+                // higher lies on over it, as where it has met none.
+                let low = water.filter(|w| w.dry.is_some_and(|bed| bed <= w.level));
+                ground[k] = ground[k].or_else(|| low?.dry);
                 if let Some((water, spot)) =
                     water.filter(|water| water.dry.is_none()).zip(spot.as_mut())
                 {
@@ -738,7 +748,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                         * (1.0 - water.across * water.across);
                     flow[i * ACROSS as usize + k - 1] =
                         [v.x, v.y, white, water.depth / depth].map(og_core::half::f32_to_f16);
-                } else if let Some(ground) = ground[k] {
+                } else if let Some(ground) = ground[k].or_else(|| water?.dry) {
                     vertex.position[1] = ground - SKIRT_DEPTH;
                 }
             }
