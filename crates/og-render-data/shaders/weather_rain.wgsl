@@ -105,12 +105,19 @@ fn rain_near(p: vec3f) -> f32 {
   return (1.0 - smoothstep(4.0, 6.0, distance(p, frame.view_pos.xyz))) * shelter_weight(p);
 }
 
+// The atlas layer of the shelter map (`layer` 0) or its outer one (1).
+// Counted in whole numbers: cut from 3.5 by `u32`, layer 3 was loaded as 3
+// but sampled as 4 on NVIDIA's Vulkan.
+fn shelter_layer(layer: u32) -> u32 {
+  return u32(frame.weather_shelter.x) - 1u + layer;
+}
+
 // Whether `depth` along the fall is open to the sky at the map's texel
 // `at`: the atlas answers comparisons alone (frame.wgsl).
 fn shelter_reached(at: vec2f, layer: u32, depth: f32) -> bool {
   let ws = frame.weather_shelter;
   let uv = (floor(at) + 0.5) / ws.z;
-  return textureSampleCompareLevel(shadow_atlas, shadow_compare, uv, u32(ws.x - 0.5) + layer, depth) > 0.5;
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, uv, shelter_layer(layer), depth) > 0.5;
 }
 
 // The depth of what lies nearest the sky there, between `from` and `to`
@@ -278,7 +285,7 @@ fn shelter_compare(s: ShelterAt, at: vec2f, layer: u32) -> f32 {
   let t = clamp(floor(at), vec2<f32>(0.0), vec2<f32>(ws.z - 1.0));
   // (At most 8 m along the fall either way: a wall's plane is no guide.)
   let plane = s.depth + clamp(dot(s.slope, t + 0.5 - s.texel), -0.01, 0.01);
-  return textureSampleCompareLevel(shadow_atlas, shadow_compare, (t + 0.5) / ws.z, u32(ws.x - 0.5) + layer, plane - ws.w);
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, (t + 0.5) / ws.z, shelter_layer(layer), plane - ws.w);
 }
 
 // How open `p` (frame coordinates) is to the rain and snow, 0 under a roof
