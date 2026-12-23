@@ -169,6 +169,9 @@ pub struct Model {
     pub face_names: Vec<String>,
     /// Each face's head vertices off the template's own.
     pub faces: Modes,
+    /// How a mean woman's head differs from the mean of both sexes, size and
+    /// place apart; a man's is its opposite.
+    pub woman: Modes,
     pub skin: Donor,
 }
 
@@ -249,6 +252,10 @@ impl Model {
                     && self.faces.whole()
                     && self.faces.steps.len() == self.face_names.len(),
                 "faces",
+            ),
+            (
+                self.woman.vertices == h && self.woman.whole() && self.woman.steps.len() == 1,
+                "sexes",
             ),
             (
                 [

@@ -111,6 +111,43 @@ fn nearest_rotation(correlation: DMat3) -> Option<DMat3> {
     (r.is_finite() && r.determinant() > 0.0).then_some(r)
 }
 
+/// How much of a head laid over the body's shows at a height: nothing below
+/// the neck, fading in above it.
+fn above_neck(y: f64, neck: f64) -> f64 {
+    let w = ((y - (neck - 0.015)) / 0.085).clamp(0.0, 1.0);
+    w * w * (3.0 - 2.0 * w)
+}
+
+/// The eyes' joints move to where the eyes are.
+fn seat_eyes(m: &Model, positions: &[DVec3], joints: &mut [DVec3]) {
+    for side in ["left_eye", "right_eye"] {
+        let mask = m.groups.mask(side) | m.groups.mask("eye_exteriors");
+        let (mut sum, mut n) = (DVec3::ZERO, 0.0);
+        for (p, b) in positions.iter().zip(&m.groups.bits) {
+            if b & mask == mask {
+                sum += *p;
+                n += 1.0;
+            }
+        }
+        if n > 0.0 {
+            joints[m.joint(side)] = sum / n;
+        }
+    }
+}
+
+/// Gives the head what sets women's and men's faces apart. The body's modes
+/// only shrink it and draw the mouth back.
+pub(super) fn sex_face(m: &Model, h: &Human, positions: &mut [DVec3], joints: &mut [DVec3]) {
+    let mut by = vec![DVec3::ZERO; m.head.len()];
+    m.woman.add(0, h.sex, &mut by);
+    let neck = joints[m.joint("neck")].y;
+    for (&at, d) in m.head.iter().zip(by) {
+        let p = &mut positions[at as usize];
+        *p += d * above_neck(p.y, neck);
+    }
+    seat_eyes(m, positions, joints);
+}
+
 /// Lays `face` over the body's head: turned and barely scaled to fit it,
 /// then faded into the neck. The eyes' joints move to its eyes. Answers how
 /// a displacement of the face turns with it.
@@ -141,23 +178,10 @@ pub(super) fn lay_face(
     let turn = turn * scale;
     let neck = joints[m.joint("neck")].y;
     for ((&at, own), f) in m.head.iter().zip(&own).zip(face) {
-        let w = ((own.y - (neck - 0.015)) / 0.085).clamp(0.0, 1.0);
-        let w = w * w * (3.0 - 2.0 * w);
+        let w = above_neck(own.y, neck);
         positions[at as usize] = *own + (turn * (*f - from) + to - *own) * w;
     }
-    for side in ["left_eye", "right_eye"] {
-        let mask = m.groups.mask(side) | m.groups.mask("eye_exteriors");
-        let (mut sum, mut n) = (DVec3::ZERO, 0.0);
-        for (p, b) in positions.iter().zip(&m.groups.bits) {
-            if b & mask == mask {
-                sum += *p;
-                n += 1.0;
-            }
-        }
-        if n > 0.0 {
-            joints[m.joint(side)] = sum / n;
-        }
-    }
+    seat_eyes(m, positions, joints);
     Ok(turn)
 }
 

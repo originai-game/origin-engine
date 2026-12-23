@@ -110,7 +110,7 @@ input!(Human {
     /// Barefoot.
     #[schemars(range(min = 1.4, max = 2.1), extend("x-og-unit" = "m"))]
     height: f64,
-    /// The build: -1 a man's, 1 a woman's, 0 between them.
+    /// The build, and the face unless `face` names one: -1 a man's, 1 a woman's, 0 between them.
     #[schemars(range(min = -1, max = 1))]
     sex: Option<f64>,
     /// -1 thin, 0 average, 1 heavy.

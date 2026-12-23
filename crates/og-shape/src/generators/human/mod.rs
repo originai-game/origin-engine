@@ -125,6 +125,8 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         for d in expressions.iter_mut().flatten() {
             *d = turn * *d;
         }
+    } else {
+        shape::sex_face(m, h, &mut positions, &mut joints);
     }
     shape::lower_shoulders(m, &mut positions, &mut joints);
     let mut face = contact::Face {

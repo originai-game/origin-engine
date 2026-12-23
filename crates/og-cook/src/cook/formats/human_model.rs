@@ -200,6 +200,7 @@ fn read(packed: &[u8]) -> Result<Model, String> {
         shapes: p.modes("shapes")?,
         face_names: p.header.face_names.clone(),
         faces: p.modes("faces")?,
+        woman: p.modes("woman")?,
         skin: Donor {
             melanin: p.layer("skin_melanin")?,
             blood: p.layer("skin_blood")?,
