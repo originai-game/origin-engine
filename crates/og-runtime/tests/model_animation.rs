@@ -1241,6 +1241,71 @@ fn particle_events_follow_tick_skin_and_morph_restore_and_fall_back_after_despaw
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// Hair on a scalp that only lies on a model goes with its skin: with its
+/// joints and its blendshapes, wherever the coat's own entity stands.
+#[test]
+fn a_scalp_follows_the_skin_it_lies_on() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("groom-skin-{}", std::process::id()));
+    turning_triangle(&root);
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed":5}))));
+    let engine = og_engine_create(game, &encode(json!({"root":root}))).unwrap();
+    let animation = og_load_animation(engine, "base/body".into()).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let spawn = |x: i32| {
+        let at = json!({"position":{"x":x,"y":0,"z":0}});
+        og_world_spawn(engine, Some(&encode(at))).unwrap() as f64
+    };
+    let (body, coat) = (spawn(5), spawn(1));
+    for (entity, component, fields) in [
+        (body, "og.Model", json!({"asset":model})),
+        (body, "og.Skeleton", json!({"asset":animation.skeleton})),
+        (
+            body,
+            "og.AnimationPlayer",
+            json!({"clip":animation.clips[0].clip,"loop":false,"fade":0}),
+        ),
+        (body, "og.Blendshapes", json!({"w0":0.5})),
+        (coat, "og.Parent", json!({"entity":body})),
+    ] {
+        og_world_insert(engine, entity, component.into(), Some(&encode(fields))).unwrap();
+    }
+    // A centimetre off the model's triangle, sharing no vertex with it.
+    let scalp = json!({"positions":[0.2,0.1,0.01, 0.6,0.1,0.01, 0.2,0.5,0.01]});
+    let style = json!({"guides":4,"strands":4,"segments":4,"length":0.1});
+    let hair = og_groom_create(engine, Some(&encode(scalp)), Some(&encode(style))).unwrap() as f64;
+    let step = |skin: Value| {
+        let input = json!({"entity":coat,"skin":skin,"gravity":{"x":0,"y":0,"z":0}});
+        og_groom_step(engine, hair, 1.0 / 60.0, Some(&encode(input)))
+    };
+    let skin = json!({"entity":body,"primitive":0});
+    let grown = og_groom_guides(engine, hair).unwrap();
+    // Not posed before the first tick: the scalp stays where it was given.
+    step(skin.clone()).unwrap();
+    assert_eq!(og_groom_guides(engine, hair).unwrap()[0], grown[0]);
+    for _ in 0..90 {
+        assert!(og_engine_advance(engine, 1).ok);
+        step(skin.clone()).unwrap();
+    }
+    // The morph lifts the model by 2 along z and the joint turns z to x; the
+    // coat's own entity stands 1 along x in the model.
+    let guides = og_groom_guides(engine, hair).unwrap();
+    for (guide, was) in guides.chunks(15).zip(grown.chunks(15)) {
+        for (axis, at) in [1.01, was[1], -was[0]].into_iter().enumerate() {
+            assert!((guide[axis] - at).abs() < 1e-3, "{guide:?} {was:?}");
+        }
+        assert!(guide[12] - guide[0] > 0.05, "{guide:?}");
+    }
+    assert!(step(json!({"entity":coat,"primitive":0})).is_err());
+    assert!(og_engine_destroy(engine));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// A skinned model in a streaming group animates while its group loads:
 /// hidden, with a note naming its group, and the world replays the
 /// same whether the group lands early, late, or after a restore taken

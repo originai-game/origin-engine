@@ -1,6 +1,6 @@
 //! Hair and fur on an animated triangle surface. og.groom.create grows a coat and gives a Geometry: put it on an og.Mesh with a double-sided material that has hair, and call og.groom.step each tick. The renderer draws the strands around the simulated guides and turns them towards the eye.
 //! A coat is for looks: it is not world state, so no snapshot carries it. Call og.groom.reset after og.WorldRestored.
-#![og::module(groom, core(create, step, GroomDesc, GroomStep))]
+#![og::module(groom, core(create, step, GroomDesc, GroomStep, GroomSkin))]
 
 /// How to grow a coat. The scalp, guide curves and all motion are in the same space, in metres. The scalp triangles face outwards.
 #[og::desc]
@@ -72,6 +72,14 @@ pub struct GroomCapsule {
     pub radius: f32,
 }
 
+/// The skin of an animated model a scalp lies on.
+pub struct GroomSkin {
+    /// The entity with the og.Model and its og.Skeleton.
+    pub entity: Entity,
+    /// Zero-based primitive in the model asset.
+    pub primitive: u32,
+}
+
 /// Inputs for one tick.
 #[og::desc]
 pub struct GroomStep {
@@ -79,6 +87,8 @@ pub struct GroomStep {
     pub entity: Option<Entity>,
     /// New scalp positions with the original indexing, in the space of the surface vertices. Omit to keep the last surface.
     pub positions: Option<Float32Array>,
+    /// Instead of positions: the engine moves the scalp with this skin, as joints and blendshapes last posed it: this tick's pose in a late system (SystemDesc.phase), the tick before's in an update system, where the hair would trail a fast head. Give the scalp to og.groom.create where it lies on the model as authored, in the model's space; it needs no vertex or joint in common with it, only to lie on it. With entity, its og.Mesh is best on a child of the model that does not move by itself. A skin not loaded or not posed yet leaves the scalp where it is. Declare read access to og.Model and og.Skeleton.
+    pub skin: Option<GroomSkin>,
     /// Acceleration, default (0, -9.81, 0).
     pub gravity: Option<Vector3>,
     /// Air velocity in metres per second, added to the world's with an entity.

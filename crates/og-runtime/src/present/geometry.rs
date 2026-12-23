@@ -69,7 +69,7 @@ pub(crate) struct GeoState {
     dynamic: BTreeSet<usize>,
     physics: BTreeSet<usize>,
     /// The coats og.groom.create made, by geometry index.
-    pub(crate) grooms: HashMap<usize, og_render::Groom>,
+    pub(crate) grooms: HashMap<usize, groom::Coat>,
     /// The coats models came with that no frame has drawn yet.
     pub(crate) ungrown: HashMap<MeshHandle, og_bundle::runtime::CookedCoat>,
     /// A BVH per mesh handle index, with the mesh revision it was built at.
@@ -113,7 +113,7 @@ impl GeoState {
     /// (og.WorldOrigin moved the world's zero): they were placed in the world
     /// as it was.
     pub(crate) fn shift(&mut self, d: glam::DVec3) {
-        self.grooms.values_mut().for_each(|g| g.shift(d));
+        self.grooms.values_mut().for_each(|c| c.groom.shift(d));
         let moved = |p: Vec3| (p.as_dvec3() + d).as_vec3();
         for (_, l) in &mut self.draws {
             if l.screen {
