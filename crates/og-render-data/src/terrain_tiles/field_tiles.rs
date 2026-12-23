@@ -40,13 +40,24 @@ struct Parts {
 }
 
 /// A place a field was edited in, as it was before.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Dug {
     /// The terrain's space.
     pub lo: Vec2,
     pub hi: Vec2,
     /// The highest its ground was there.
     pub top: f32,
+    /// The texels of the field's control map (`None`: not known, or of no map).
+    pub control: Option<Arc<[u8]>>,
+}
+
+/// Whether both are one array, or none.
+fn same(a: Option<&Arc<[u8]>>, b: Option<&Arc<[u8]>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 impl Dug {
@@ -55,7 +66,12 @@ impl Dug {
         let ((x0, z0), (x1, z1)) = layout.samples_in(lo, hi);
         let row = |z| (x0..=x1).map(move |x| data.at(x, z));
         let top = (z0..=z1).flat_map(row).fold(f32::NEG_INFINITY, f32::max);
-        Dug { lo, hi, top }
+        Dug {
+            lo,
+            hi,
+            top,
+            control: data.control.as_ref().map(|c| c.rgba.clone()),
+        }
     }
 
     /// The place round both.
@@ -64,6 +80,7 @@ impl Dug {
             lo: self.lo.min(other.lo),
             hi: self.hi.max(other.hi),
             top: self.top.max(other.top),
+            control: (self.control).filter(|c| same(Some(c), other.control.as_ref())),
         }
     }
 }
@@ -154,6 +171,7 @@ impl FieldTiles {
                 top: r
                     .top
                     .max(Dug::new(&self.data, &self.layout, r.lo, r.hi).top),
+                control: None,
             }
         };
         let dug: Vec<_> = dug.iter().map(cells).collect();
@@ -161,14 +179,22 @@ impl FieldTiles {
         (self.parts().heights).horizon_again(&self.layout, index, field, was, &dug)
     }
 
-    /// [`Self::tile`], its horizon by [`Self::horizon_again`].
-    pub fn tile_again(&self, index: u32, was: &[u32], dug: &[Dug]) -> TerrainTile {
-        let horizon = self.horizon_again(index, was, dug);
-        self.tile_of(index, horizon.unwrap_or_else(|| was.to_vec()))
+    /// [`Self::tile`], from `was`, the one this field gave before the edits
+    /// in `dug`: its horizon by [`Self::horizon_again`], its control texels
+    /// kept when none of them changed the map.
+    pub fn tile_again(&self, index: u32, was: &TerrainTile, dug: &[Dug]) -> TerrainTile {
+        let horizon = self.horizon_again(index, &was.horizon, dug);
+        let map = self.data.control.as_ref().map(|c| &c.rgba);
+        let kept = dug.iter().all(|d| same(d.control.as_ref(), map));
+        self.tile_of(
+            index,
+            horizon.unwrap_or_else(|| was.horizon.to_vec()),
+            was.control.clone().filter(|_| kept),
+        )
     }
 
-    /// Tile `index` with its `horizon`.
-    fn tile_of(&self, index: u32, horizon: Vec<u32>) -> TerrainTile {
+    /// Tile `index` with its `horizon`, and its `control` where it is known.
+    fn tile_of(&self, index: u32, horizon: Vec<u32>, control: Option<Arc<[u8]>>) -> TerrainTile {
         let (d, layout, parts) = (&self.data, &self.layout, self.parts());
         TerrainTile::build(
             layout,
@@ -176,7 +202,10 @@ impl FieldTiles {
             d.tile_heights(layout, index, &parts.heights),
             horizon,
             parts.holes.as_ref().map(|h| h.tile_mask(layout, index)),
-            parts.control.as_ref().map(|p| p.tile(layout, index)),
+            control.or_else(|| {
+                let texels = parts.control.as_ref()?.tile(layout, index);
+                Some(TerrainTile::control_mips(layout, &texels))
+            }),
         )
     }
 
@@ -209,18 +238,14 @@ impl FieldTiles {
             build.row += 1;
             return None;
         }
-        Some(self.tile_of(index, std::mem::take(&mut build.horizon)))
+        Some(self.tile_of(index, std::mem::take(&mut build.horizon), None))
     }
 
     /// Takes `data`, this field edited inside `lo`..`hi` (the terrain's
     /// space): what was made of it is made again only there. A clone taken
     /// before keeps the field it had.
     pub fn edit(&mut self, data: TerrainData, lo: Vec2, hi: Vec2) {
-        let same_holes = match (&self.data.holes, &data.holes) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
+        let same_holes = same(self.data.holes.as_ref(), data.holes.as_ref());
         self.data = data;
         self.version = Default::default();
         let (d, layout) = (&self.data, &self.layout);

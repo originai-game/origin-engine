@@ -96,7 +96,7 @@ impl Tiles {
         }
     }
 
-    /// The same tile, its horizon from the one it had before `dug`.
+    /// The same tile, from the one it was before `dug`.
     fn tile_again(&self, index: u32, dug: Option<&Edits>) -> Result<TerrainTile, String> {
         match (self, dug.and_then(|d| Some((d, d.was.get(&index)?)))) {
             (Tiles::Field(f), Some((dug, was))) => Ok(f.tile_again(index, was, &dug.within)),
@@ -141,8 +141,8 @@ struct Cached {
 #[derive(Clone, Default)]
 struct Edits {
     within: Vec<Dug>,
-    /// The horizons, before all of it, of the tiles it took away.
-    was: BTreeMap<u32, Arc<[u32]>>,
+    /// The tiles it took away, as they were before all of it.
+    was: BTreeMap<u32, Arc<TerrainTile>>,
 }
 
 /// Separate places kept of a terrain's edits; past it the one round them all.
@@ -346,7 +346,7 @@ impl Streamer {
                 dug.add(place);
                 for (k, c) in was.range((index, 0)..=(index, u32::MAX)) {
                     if c.exact && !held.contains_key(&k.1) {
-                        dug.was.insert(k.1, c.own.horizon.clone());
+                        dug.was.insert(k.1, c.own.clone());
                     }
                 }
             }

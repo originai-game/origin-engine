@@ -172,7 +172,7 @@ impl CookedTerrain {
                         self.bad(format!("tile {index}'s control texels are the wrong size"))
                     );
                 }
-                Some(c.to_vec())
+                Some(og_render_data::TerrainTile::control_mips(&self.layout, c))
             }
             (_, None) => return Err(self.bad(format!("tile {index} has no control texels"))),
         };
@@ -183,14 +183,16 @@ impl CookedTerrain {
             .iter()
             .map(|w| u32::from_le_bytes(*w))
             .collect();
-        Ok(og_render_data::TerrainTile::build(
+        let mut tile = og_render_data::TerrainTile::build(
             &self.layout,
             index,
             h,
             horizon,
             self.holes_from(heights).map(<[u8]>::to_vec),
             c,
-        ))
+        );
+        tile.error = Some(tile.errors(&self.layout, index));
+        Ok(tile)
     }
 
     fn inflate_heights_only(&self, index: u32) -> Result<Vec<u8>, LoadError> {

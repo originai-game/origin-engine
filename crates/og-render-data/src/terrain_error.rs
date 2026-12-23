@@ -21,10 +21,10 @@
 //! from its two triangles (split along the diagonal og_core's
 //! heightfield_zigzag chooses, as the clipmap draws it), up to cells of
 //! `2^EXACT` samples; coarser cells take the larger of their children's
-//! and of the finer level's vertices' distance from their triangles. A streamed terrain's come with its tiles
-//! ([`crate::TerrainTile::error`], built where the tile is, so the cook and
-//! the runtime need nothing new); a field in memory's are built once from
-//! it and again only where an edit changed it.
+//! and of the finer level's vertices' distance from their triangles. A
+//! streamed terrain's come with its tiles ([`crate::TerrainTile::error`],
+//! measured where the tile is decoded); a field in memory's are built once
+//! from it and again only where an edit changed it.
 
 use glam::{Vec2, Vec3};
 

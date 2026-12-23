@@ -477,8 +477,10 @@ pub struct TerrainTile {
     /// (`terrain_error.rs`): for each `j` from 1 while `2^j` is at most
     /// [`TerrainLayout::tile`], the largest error in each block of 8 × 8 of
     /// those cells, row by row (`ceil(tile / 2^j / 8)` blocks a side), the
-    /// tile's level's metres. Built with the tile; never uploaded.
-    pub error: Arc<[f32]>,
+    /// tile's level's metres. A cooked terrain's tiles hold theirs, read in
+    /// every frame ([`TerrainTile::errors`]); a field's tiles hold none, its
+    /// errors being the whole field's ([`FieldTiles::errors`]).
+    pub error: Option<Arc<[f32]>>,
 }
 
 /// A normal-map texel (Rgb10a2Unorm, `terrain.wgsl` `tile_maps`): the
@@ -492,6 +494,32 @@ pub fn pack_normal(m: Vec3) -> u32 {
     let n = m / m.length().max(1e-12);
     let q = |v: f32| ((v.clamp(0.0, 1.0) * 1023.0).round() as u32) & 1023;
     q(n.x * 0.5 + 0.5) | (q(n.z * 0.5 + 0.5) << 10) | (q(len) << 20)
+}
+
+/// Area-weighted 1D box weights mapping `src` samples onto `dst = src / 2`
+/// texels so odd sides (e.g. 129 normals or 33 control texels) include the
+/// shared right/bottom border instead of dropping it and creating mip seams.
+fn npot_taps(i: usize, src: usize, dst: usize) -> [(usize, f32); 3] {
+    if src == 2 * dst {
+        return [(2 * i, 0.5), (2 * i + 1, 0.5), (0, 0.0)];
+    }
+    let lo = i as f32 * src as f32 / dst as f32;
+    let hi = (i + 1) as f32 * src as f32 / dst as f32;
+    let span = (hi - lo).max(1e-6);
+    let s0 = (lo.floor() as usize).min(src - 1);
+    let mut out = [(0usize, 0.0f32); 3];
+    for (k, slot) in out.iter_mut().enumerate() {
+        let s = s0 + k;
+        if s >= src {
+            break;
+        }
+        let a = (s as f32).max(lo);
+        let b = ((s + 1) as f32).min(hi);
+        if b > a {
+            *slot = (s, (b - a) / span);
+        }
+    }
+    out
 }
 
 impl TerrainTile {
@@ -524,19 +552,79 @@ impl TerrainTile {
             && control_ok
     }
 
+    /// A tile's control texels as it holds them: each page's
+    /// (`(control + 2)²` RGBA8 in `c`) and its mips, page after page.
+    pub fn control_mips(layout: &TerrainLayout, c: &[u8]) -> Arc<[u8]> {
+        let cs = layout.control_side() as usize;
+        let mut out = Vec::with_capacity(layout.control_page_bytes() * layout.pages as usize);
+        for page in c.chunks(cs * cs * 4) {
+            out.extend_from_slice(page);
+            let mut level = page.to_vec();
+            let mut s = cs;
+            while s > 1 {
+                let d = (s / 2).max(1);
+                let mut next = vec![0u8; d * d * 4];
+                for y in 0..d {
+                    let ty = npot_taps(y, s, d);
+                    for x in 0..d {
+                        let tx = npot_taps(x, s, d);
+                        for ch in 0..4 {
+                            let mut sum = 0.0f32;
+                            for &(sy, wy) in &ty {
+                                if wy <= 0.0 {
+                                    continue;
+                                }
+                                for &(sx, wx) in &tx {
+                                    if wx > 0.0 {
+                                        sum += level[(sy * s + sx) * 4 + ch] as f32 * (wx * wy);
+                                    }
+                                }
+                            }
+                            next[(y * d + x) * 4 + ch] = sum.round().clamp(0.0, 255.0) as u8;
+                        }
+                    }
+                }
+                out.extend_from_slice(&next);
+                level = next;
+                s = d;
+            }
+        }
+        Arc::from(out)
+    }
+
+    /// Its [`TerrainTile::error`], measured from its heights where it holds
+    /// none.
+    pub fn errors(&self, layout: &TerrainLayout, index: u32) -> Arc<[f32]> {
+        if let Some(error) = &self.error {
+            return error.clone();
+        }
+        let (k, tx, tz) = layout.locate(index).unwrap_or((0, 0, 0));
+        let (sx, sz) = layout.samples(k);
+        let t = layout.tile;
+        // Of the terrain alone: its halo is not drawn.
+        let last_x = i64::from(sx) - 1 - i64::from(tx * t);
+        let last_z = i64::from(sz) - 1 - i64::from(tz * t);
+        let side = layout.heights_side() as usize;
+        let levels = 31 - t.max(2).leading_zeros();
+        let errors = crate::terrain_error::Decimation::new(t + 1, t + 1, levels, &|x, z| {
+            let (x, z) = (i64::from(x).min(last_x), i64::from(z).min(last_z));
+            self.heights[(z + 1) as usize * side + (x + 1) as usize]
+        });
+        Arc::from(errors.flat())
+    }
+
     /// A tile from its heights (`(tile + 3)²` at its level, the border
     /// clamped at the terrain's edge), horizon ([`HeightPyramid::horizon`]),
-    /// hole mask ([`HoleCounts::tile_mask`]) and control texels: builds the
-    /// normal map (central differences,
-    /// one-sided at an edge no halo is known past) and the
-    /// mips.
+    /// hole mask ([`HoleCounts::tile_mask`]) and control texels
+    /// ([`TerrainTile::control_mips`]): builds the normal map (central
+    /// differences, one-sided at an edge no halo is known past) and its mips.
     pub fn build(
         layout: &TerrainLayout,
         index: u32,
         heights: Vec<f32>,
         horizon: Vec<u32>,
         holes: Option<Vec<u8>>,
-        control: Option<Vec<u8>>,
+        control: Option<Arc<[u8]>>,
     ) -> TerrainTile {
         let (k, tx, tz) = layout.locate(index).unwrap_or((0, 0, 0));
         let side = layout.heights_side() as usize;
@@ -580,31 +668,6 @@ impl TerrainTile {
                 hi = hi.max(v);
             }
         }
-        // Area-weighted 1D box weights mapping `src` samples onto `dst = src / 2`
-        // texels so odd sides (e.g. 129 normals or 33 control texels) include the
-        // shared right/bottom border instead of dropping it and creating mip seams.
-        let npot_taps = |i: usize, src: usize, dst: usize| -> [(usize, f32); 3] {
-            if src == 2 * dst {
-                return [(2 * i, 0.5), (2 * i + 1, 0.5), (0, 0.0)];
-            }
-            let lo = i as f32 * src as f32 / dst as f32;
-            let hi = (i + 1) as f32 * src as f32 / dst as f32;
-            let span = (hi - lo).max(1e-6);
-            let s0 = (lo.floor() as usize).min(src - 1);
-            let mut out = [(0usize, 0.0f32); 3];
-            for (k, slot) in out.iter_mut().enumerate() {
-                let s = s0 + k;
-                if s >= src {
-                    break;
-                }
-                let a = (s as f32).max(lo);
-                let b = ((s + 1) as f32).min(hi);
-                if b > a {
-                    *slot = (s, (b - a) / span);
-                }
-            }
-            out
-        };
         // Each mip: the mean of the unit normals under it (not of their x
         // and z alone, whose reconstructed y flattened far slopes), kept
         // unnormalised so its length carries their spread.
@@ -639,53 +702,6 @@ impl TerrainTile {
             level = next;
             s = d;
         }
-        // Each page's texels and its mips, page after page.
-        let control = control.map(|c| {
-            let cs = layout.control_side() as usize;
-            let mut out = Vec::with_capacity(layout.control_page_bytes() * layout.pages as usize);
-            for page in c.chunks(cs * cs * 4) {
-                out.extend_from_slice(page);
-                let mut level = page.to_vec();
-                let mut s = cs;
-                while s > 1 {
-                    let d = (s / 2).max(1);
-                    let mut next = vec![0u8; d * d * 4];
-                    for y in 0..d {
-                        let ty = npot_taps(y, s, d);
-                        for x in 0..d {
-                            let tx = npot_taps(x, s, d);
-                            for ch in 0..4 {
-                                let mut sum = 0.0f32;
-                                for &(sy, wy) in &ty {
-                                    if wy <= 0.0 {
-                                        continue;
-                                    }
-                                    for &(sx, wx) in &tx {
-                                        if wx > 0.0 {
-                                            sum += level[(sy * s + sx) * 4 + ch] as f32 * (wx * wy);
-                                        }
-                                    }
-                                }
-                                next[(y * d + x) * 4 + ch] = sum.round().clamp(0.0, 255.0) as u8;
-                            }
-                        }
-                    }
-                    out.extend_from_slice(&next);
-                    level = next;
-                    s = d;
-                }
-            }
-            Arc::from(out)
-        });
-        let t = layout.tile;
-        let levels = 31 - t.max(2).leading_zeros();
-        let error = crate::terrain_error::Decimation::new(t + 1, t + 1, levels, &|x, z| {
-            // Of the terrain alone: its halo is not drawn.
-            let x = i64::from(x).min(last_x - i64::from(tx * layout.tile));
-            let z = i64::from(z).min(last_z - i64::from(tz * layout.tile));
-            h(x, z)
-        })
-        .flat();
         TerrainTile {
             heights: Arc::from(heights),
             horizon: Arc::from(horizon),
@@ -693,7 +709,7 @@ impl TerrainTile {
             normals: Arc::from(normals),
             control,
             range: (lo, hi),
-            error: Arc::from(error),
+            error: None,
         }
     }
 }
@@ -764,7 +780,7 @@ impl TerrainData {
             self.tile_heights(layout, index, pyramid),
             self.horizon(layout, index, pyramid),
             holes.map(|h| h.tile_mask(layout, index)),
-            control.map(|p| p.tile(layout, index)),
+            control.map(|p| TerrainTile::control_mips(layout, &p.tile(layout, index))),
         )
     }
 
