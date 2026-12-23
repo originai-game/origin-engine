@@ -184,7 +184,9 @@ fn snow_reach(p: vec3f, geo: vec3f, clear: f32, open: f32) -> f32 {
 // long before it ends (deep snow hides the ground where a tenth of it lands,
 // and cut off straight it ended in a line), and further in where it gusts.
 fn snow_blown(s: ShelterAt, p: vec3f, height: f32) -> f32 {
-  let t = clamp(2.0 - 2.0 * snow_kept_off(s, 8.0 * frame.weather_shelter.y, height), 0.0, 1.0);
+  // (As wide as the map's snapping allows, shelter.rs BLURS.)
+  let kept = snow_kept_off(s, 10.0 * frame.weather_shelter.y, height);
+  let t = clamp((0.8 - (kept - 0.5) * 2.0) / 0.8, 0.0, 1.0);
   if (t <= 0.0 || t >= 1.0) { return t; }
   let pw = p.xz + frame.origin.xz;
   let gust = 0.65 * weather_noise(pw * 0.9 + 61.0) + 0.35 * weather_noise(pw * 3.1 + 13.0) - 0.5;
