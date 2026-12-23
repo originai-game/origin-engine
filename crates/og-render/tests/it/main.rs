@@ -17,6 +17,8 @@ mod garment;
 mod impostor;
 #[path = "../lighting_cache.rs"]
 mod lighting_cache;
+#[path = "../mesh_snow.rs"]
+mod mesh_snow;
 #[path = "../meshlet.rs"]
 mod meshlet;
 #[cfg(not(target_arch = "wasm32"))]
