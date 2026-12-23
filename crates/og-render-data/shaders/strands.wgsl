@@ -92,6 +92,25 @@ fn outside_edge(near: vec3<f32>, far: vec3<f32>, held: bool, clearance: f32) -> 
   return o;
 }
 
+// How far a guide goes from its root by its point `j`.
+fn gone(guide_at: u32, j: u32) -> vec3<f32> { return guide(guide_at + j) - guide(guide_at); }
+
+// strands.rs `followed`.
+fn followed(guides: vec3<u32>, weights: vec3<f32>, n: u32) -> vec3<f32> {
+  let along = vec3<u32>((n + 3u) / 4u, (n + 1u) / 2u, n);
+  var o = weights;
+  for (var k = 1u; k < 3u; k++) {
+    var apart = 0.0;
+    for (var j = 0u; j < 3u; j++) {
+      let own = gone(guides.x, along[j]);
+      let other = gone(guides[k], along[j]);
+      apart = max(apart, distance(own, other) / max(max(length(own), length(other)), 1e-6));
+    }
+    o[k] *= 1.0 - smoothstep(0.8, 1.2, apart);
+  }
+  return o / max(o.x + o.y + o.z, 1e-6);
+}
+
 // The way out of the skin a strand grows from, in one number after the 1 of
 // its tangent's w (strands_density.wgsl `way_out`): folded onto an octahedron,
 // 11 bits a side.
@@ -155,7 +174,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
   let u = number(w + 3u);
   let v = number(w + 4u);
   let guides = vec3<u32>(coat[w + 5u], coat[w + 6u], coat[w + 7u]);
-  let weights = vec3<f32>(number(w + 8u), number(w + 9u), number(w + 10u));
+  let weights = followed(guides, vec3<f32>(number(w + 8u), number(w + 9u), number(w + 10u)), n);
   let cut = number(w + 11u);
   let phase = number(w + 12u);
   let flyaway = number(w + 13u);
