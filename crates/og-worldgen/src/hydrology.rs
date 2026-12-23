@@ -68,6 +68,73 @@ fn atan(x: f32) -> f32 {
     if x < 0.0 { -r } else { r }
 }
 
+/// One of [`FACETS`] on a field's cells.
+struct Facet {
+    axis: usize,
+    diagonal: usize,
+    /// Metres to the axis neighbour, and from it to the diagonal one.
+    d1: f32,
+    d2: f32,
+    /// The angle between the two.
+    alpha: f32,
+    /// Tangents of a slope's angle surely inside the facet, and the least
+    /// surely past its diagonal: [`atan`] rounds by far less than what they
+    /// leave between them, where [`Facet::way`] asks it.
+    inside: [f32; 2],
+    past: f32,
+}
+
+/// Where a facet's steepest slope points.
+enum Way {
+    Axis,
+    Diagonal,
+    Between,
+}
+
+impl Facet {
+    fn new(axis: usize, diagonal: usize, d1: f32, d2: f32) -> Facet {
+        let t = d2 / d1;
+        // Longer cells than these flatten the arctangent: always asked.
+        let sure = (0.1..=10.0).contains(&t);
+        Facet {
+            axis,
+            diagonal,
+            d1,
+            d2,
+            alpha: atan(t),
+            inside: if sure { [1e-6, t * 0.999] } else { [1.0, 0.0] },
+            past: if sure { t * 1.001 } else { f32::INFINITY },
+        }
+    }
+
+    /// The way of a slope falling `s1` along the axis and `s2` across it: by
+    /// its angle, whose arctangent is taken only where the tangent does not
+    /// already tell.
+    fn way(&self, s1: f32, s2: f32) -> Way {
+        if s1 <= 0.0 {
+            return Way::Diagonal;
+        }
+        if s2 <= 0.0 {
+            return Way::Axis;
+        }
+        let tangent = s2 / s1;
+        if tangent >= self.inside[0] && tangent <= self.inside[1] {
+            return Way::Between;
+        }
+        if tangent > self.past {
+            return Way::Diagonal;
+        }
+        let r = atan(tangent);
+        if r <= 0.0 {
+            Way::Axis
+        } else if r >= self.alpha {
+            Way::Diagonal
+        } else {
+            Way::Between
+        }
+    }
+}
+
 /// A field's drainage ([`Drainage::solve`]).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Drainage {
@@ -160,19 +227,21 @@ impl Drainage {
         self.parent.resize(n, NONE);
         self.flooded.clear();
         let mut seen = vec![false; n];
+        // The key over the index in one word, which orders as the pair does.
+        let entry = |q: usize| Reverse(u64::from(key(h[q])) << 32 | q as u64);
         let mut heap = BinaryHeap::new();
         let mut pit = VecDeque::new();
         for i in 0..n {
             if root[i] {
                 seen[i] = true;
-                heap.push(Reverse((key(h[i]), i as u32)));
+                heap.push(entry(i));
             }
         }
         loop {
             let i = match pit.pop_front() {
                 Some(i) => i,
                 None => match heap.pop() {
-                    Some(Reverse((_, i))) => i as usize,
+                    Some(Reverse(e)) => (e & u64::from(u32::MAX)) as usize,
                     None => break,
                 },
             };
@@ -193,7 +262,7 @@ impl Drainage {
                     self.level[q] = self.level[i];
                     pit.push_back(q);
                 } else {
-                    heap.push(Reverse((key(h[q]), q as u32)));
+                    heap.push(entry(q));
                 }
             }
         }
@@ -208,6 +277,14 @@ impl Drainage {
         self.share.resize(n, 1.0);
         let z = &self.level;
         let hyp = (cell[0] * cell[0] + cell[1] * cell[1]).sqrt();
+        let facets = FACETS.map(|(e1, e2, x)| {
+            let (d1, d2) = if x {
+                (cell[0], cell[1])
+            } else {
+                (cell[1], cell[0])
+            };
+            Facet::new(e1, e2, d1, d2)
+        });
         for i in 0..n {
             if root[i] {
                 continue;
@@ -219,38 +296,33 @@ impl Drainage {
                 (qc >= 0 && qr >= 0 && qc < cols as i32 && qr < rows as i32)
                     .then(|| qr as usize * cols + qc as usize)
             };
-            let mut best = (0.0f32, [NONE; 2], 1.0f32);
-            for &(e1, e2, x) in &FACETS {
-                let (Some(q1), Some(q2)) = (at(e1), at(e2)) else {
+            // The steepest, and for one that splits its water the tangent
+            // of its angle and the facet's own angle.
+            let mut best = (0.0f32, [NONE; 2], None);
+            for f in &facets {
+                let (Some(q1), Some(q2)) = (at(f.axis), at(f.diagonal)) else {
                     continue;
                 };
-                let (d1, d2) = if x {
-                    (cell[0], cell[1])
-                } else {
-                    (cell[1], cell[0])
-                };
-                let s1 = (z[i] - z[q1]) / d1;
-                let s2 = (z[q1] - z[q2]) / d2;
-                let alpha = atan(d2 / d1);
-                let r = if s1 > 0.0 { atan(s2 / s1) } else { alpha };
-                let (s, to, share) = if r <= 0.0 {
-                    (s1, [q1 as u32, NONE], 1.0)
-                } else if r >= alpha {
-                    ((z[i] - z[q2]) / hyp, [q2 as u32, NONE], 1.0)
-                } else {
-                    (
+                let s1 = (z[i] - z[q1]) / f.d1;
+                let s2 = (z[q1] - z[q2]) / f.d2;
+                let (s, to, split) = match f.way(s1, s2) {
+                    Way::Axis => (s1, [q1 as u32, NONE], None),
+                    Way::Diagonal => ((z[i] - z[q2]) / hyp, [q2 as u32, NONE], None),
+                    Way::Between => (
                         (s1 * s1 + s2 * s2).sqrt(),
                         [q1 as u32, q2 as u32],
-                        1.0 - r / alpha,
-                    )
+                        Some((s2 / s1, f.alpha)),
+                    ),
                 };
                 if s > best.0 {
-                    best = (s, to, share);
+                    best = (s, to, split);
                 }
             }
             if best.0 > 0.0 {
                 self.to[i] = best.1;
-                self.share[i] = best.2;
+                if let Some((tangent, alpha)) = best.2 {
+                    self.share[i] = 1.0 - atan(tangent) / alpha;
+                }
             } else {
                 // A flat: back the way the flood came (lakes: route_lakes).
                 self.to[i] = [self.parent[i], NONE];
