@@ -521,7 +521,7 @@ pub struct StandardMaterialDesc {
     pub anisotropyRotation: f32,
     /// The stretch's direction in red and green (-1 to 1 in the tangent frame, turned by anisotropyRotation) and its strength in blue, times anisotropy.
     pub anisotropyMap: Option<Texture>,
-    /// How much of the diffuse light spreads under the surface before it leaves (skin, wax, marble, jade, milk): the shading softens past the terminator where the surface curves, and with a thickness, light from behind comes through. 0 is none.
+    /// How much of the diffuse light spreads under the surface before it leaves (skin, wax, marble, jade, milk): the shading softens past the terminator where the surface curves, and light from behind comes through thin parts (an ear, a finger): by thickness where set, else by how thick the shadow map of a light that casts shadows shows them to be. 0 is none.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
