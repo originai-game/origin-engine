@@ -43,7 +43,7 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
         return Err("invalid riparian bed or seepage".into());
     }
     for river in &d.rivers {
-        let (s, tail) = river.stations.as_chunks::<8>();
+        let (s, tail) = river.stations.as_chunks::<9>();
         if s.len() < 2
             || !tail.is_empty()
             || s.iter().any(|p| {
@@ -51,6 +51,7 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
                     || p[3] <= 0.
                     || p[4] <= 0.
                     || p[5] < 0.
+                    || p[8] < 0.
             })
             || river.falls.iter().any(|&i| i as usize >= s.len() - 1)
         {
@@ -113,7 +114,7 @@ fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
     };
     let river = || {
         d.rivers.iter().any(|river| {
-            let stations = river.stations.as_chunks::<8>().0;
+            let stations = river.stations.as_chunks::<9>().0;
             let nearest = stations
                 .windows(2)
                 .map(|w| {
@@ -162,7 +163,7 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
     };
     let mut occupied = BTreeSet::new();
     for river in &d.rivers {
-        let s = river.stations.as_chunks::<8>().0;
+        let s = river.stations.as_chunks::<9>().0;
         let falls: BTreeSet<_> = river.falls.iter().map(|&i| i as usize).collect();
         // Visit plunge rims first, before the adjoining reach claims them.
         for i in falls
