@@ -1180,7 +1180,7 @@ pub(crate) fn field(
         }
         // A tiled world: its macro level, then each tile in parallel.
         let is_tiled = tiled.is_some();
-        let (made, columns, rows) = match tiled {
+        let (mut made, columns, rows) = match tiled {
             Some(t) => (t.run(store, stage)?, t.columns(), t.rows()),
             None => (recipe.run(store, stage)?, d.columns, d.rows),
         };
@@ -1190,7 +1190,7 @@ pub(crate) fn field(
         if made.heights.iter().any(|h| !h.is_finite()) {
             return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
         }
-        let sills = og_generation::sills(d, made.water.as_ref(), columns, &made.heights)?;
+        let sills = og_generation::sills(d, made.water.as_ref(), columns, &mut made.heights)?;
         // The materials' pages, then empty ones up to the layers'.
         let control = match made.control {
             Some(mut rgba) => {
