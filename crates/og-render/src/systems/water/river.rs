@@ -14,8 +14,8 @@
 //! starts under that lip: the pool the jet lands in lies on behind it,
 //! level, to the rock the water fell from, which rises through it as a bank
 //! does. Its first reach starts in the round end of its own channel, the water
-//! standing there on behind its first point. The foam field adds pool outflow at the impacts, not at the reach
-//! start.
+//! there standing on behind its first point. The foam field adds pool outflow
+//! at the impacts, not at the reach start.
 //!
 //! The flow map ([`FLOW_FORMAT`], [`ACROSS`] texels across and a row per
 //! point of the sampled course, read with textureLoad): rg the current in
@@ -57,12 +57,14 @@ const UNMET: [f32; 2] = [0.02, 0.06];
 /// point its place, where it lies between the river's own points (the
 /// segment and how far along it, for its width, speed, whiteness and depth),
 /// its distance along the water (a fall's step none), and the first point of
-/// each reach.
+/// each reach. Its first `head` points are the river's head ([`HEAD`], none
+/// where it starts by falling).
 struct Course {
     points: Vec<Vec3>,
     station: Vec<(usize, f32)>,
     along: Vec<f64>,
     reaches: Vec<usize>,
+    head: usize,
 }
 
 impl Course {
@@ -107,6 +109,7 @@ impl Course {
             station: Vec::new(),
             along: Vec::new(),
             reaches: Vec::new(),
+            head: 0,
         };
         for mut reach in reaches {
             if reach.len() < 2 {
@@ -119,8 +122,9 @@ impl Course {
                 reach.insert(0, (Vec3::new(lip.x, foot.y, lip.z), station));
             }
             // The river's head: rows across a half circle its skirts reach.
-            if out.points.is_empty() {
-                let (first, station) = reach[0];
+            if out.points.is_empty() && station == (0, 0.0) {
+                out.head = HEAD;
+                let first = reach[0].0;
                 let back = (first - reach[1].0).with_y(0.0).normalize_or_zero();
                 let round = SKIRT * river.widths()[0];
                 let rows = (0..HEAD).map(|k| (first + back * (round * head_row(k).0), station));
@@ -578,7 +582,7 @@ fn sweep(river: &River, course: Course) -> Sweep {
                         } else {
                             1.0
                         };
-                        let head = if i < HEAD { head_row(i).1 } else { 1.0 };
+                        let head = if i < course.head { head_row(i).1 } else { 1.0 };
                         [course.along[i], f64::from(w * lip * head)]
                     })
                     .collect(),
@@ -595,7 +599,7 @@ fn sweep(river: &River, course: Course) -> Sweep {
         let segments = (seg + usize::from(t == 1.0))..course.station[to - 1].0 + 1;
         // The section its first point has, square to the eased line and not to
         // the channel's end: what of it lies past that reads the water there.
-        let first = from + if from == 0 { HEAD } else { 1 };
+        let first = from + if from < course.head { course.head } else { 1 };
         let [start, next] = [0, 1].map(|k| river.points()[segments.start + k].xz());
         let onward = (next - start).normalize_or_zero();
         // Sample the actual section after the sweep has clipped its inner
@@ -733,7 +737,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
         }
         // Behind its first point the river stands as it does there, still, to
         // the round end of its channel, under which it goes as at its banks.
-        if from == 0 {
+        if from < course.head {
             let (head, rest) = vertices[reach.base..].split_at_mut(HEAD * SECTION);
             let across = ACROSS as usize;
             // As deep as its first banks go, whatever ground lies there.
