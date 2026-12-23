@@ -530,7 +530,7 @@ impl Tiled {
                 let (most, near) = (source / (dx * dz) as f32, 2.0 * dx.max(dz) as f32);
                 beside = Some(Arc::new(Field::from_fn(region, |c, r| {
                     let (x, z) = ((c as f64 * dx) as f32, (r as f64 * dz) as f32);
-                    let reached = carve.at(x, z, 0.0, false).edge.is_finite();
+                    let reached = carve.at(x, z, 0.0, false, 0.0).edge.is_finite();
                     let carried = g.at(c, r) >= most && shore.at(c, r) <= near;
                     if reached || carried { 1.0 } else { g.at(c, r) }
                 })));
@@ -1133,11 +1133,13 @@ impl SourceStage {
         }
         // A river's channel at the fine spacing: the macro water
         // stage's own profile ([`Carve`]).
-        let c = self.m.carve.at(p[0] as f32, p[1] as f32, h, lake);
+        let [dx, dz] = lattice.spacing;
+        let apart = (dx * dx + dz * dz).sqrt() as f32;
+        let [x, z] = [p[0] as f32, p[1] as f32];
+        let c = self.m.carve.at(x, z, h, lake, apart);
         // A point of the bed lies on a triangle whose corners stand up to a
         // cell's diagonal off it.
-        let [dx, dz] = lattice.spacing;
-        let past = c.past_bed - (dx * dx + dz * dz).sqrt() as f32;
+        let past = c.past_bed - apart;
         Sourced {
             under: [u, v],
             height: c.height,

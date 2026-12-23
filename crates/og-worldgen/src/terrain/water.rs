@@ -979,6 +979,8 @@ fn tuck(line: &mut [Vertex], level: f32, run: f32, from: bool) {
 struct Segment {
     ends: [[f32; 2]; 2],
     points: [RiverPoint; 2],
+    /// The river it is of.
+    river: usize,
 }
 
 /// The rivers' channels as one profile per sample ([`Carve::at`]), each
@@ -1026,11 +1028,12 @@ impl Carve {
     /// `small` is the water stage's spacing, the finest a bank fades over.
     pub fn new(rivers: &[Reach], rise: f32, small: f32) -> Carve {
         let mut segments = Vec::new();
-        for reach in rivers {
+        for (river, reach) in rivers.iter().enumerate() {
             for w in reach.stations.windows(2) {
                 segments.push(Segment {
                     ends: [[w[0].x, w[0].z], [w[1].x, w[1].z]],
                     points: [w[0], w[1]],
+                    river,
                 });
             }
         }
@@ -1136,8 +1139,9 @@ impl Carve {
     /// fill bank falling away at [`LEVEE_FALL`], unless the point lies
     /// under another river's water or in a lake (`lake`): the water never
     /// stands over lower ground beside it, and its edge always meets rising
-    /// ground.
-    pub fn at(&self, x: f32, z: f32, g: f32, lake: bool) -> Carved {
+    /// ground, on a lattice whose samples lie up to `apart` metres across a
+    /// cell.
+    pub fn at(&self, x: f32, z: f32, g: f32, lake: bool, apart: f32) -> Carved {
         let mut out = Carved {
             height: g,
             edge: f32::INFINITY,
@@ -1162,11 +1166,13 @@ impl Carve {
             let [a, e] = s.ends;
             let (dx, dz) = (e[0] - a[0], e[1] - a[1]);
             let l2 = dx * dx + dz * dz;
-            let t = if l2 > 0.0 {
-                (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0)
+            let along = if l2 > 0.0 {
+                ((x - a[0]) * dx + (z - a[1]) * dz) / l2
             } else {
                 0.0
             };
+            let t = along.clamp(0.0, 1.0);
+            let past = (along - t).abs() * l2.sqrt();
             let (px, pz) = (a[0] + dx * t - x, a[1] + dz * t - z);
             let d = (px * px + pz * pz).sqrt();
             let [p, q] = s.points;
@@ -1178,7 +1184,8 @@ impl Carve {
                 bank: lerp(p.bank, q.bank),
                 ..p
             };
-            (at, channel(&at, self.rise, self.small), f64::from(d))
+            let c = channel(&at, self.rise, self.small);
+            (at, c, f64::from(d), past)
         };
         // The beds of the channels whose water covers the point, and the
         // cut banks of every channel reaching it, the lowest standing.
@@ -1189,7 +1196,7 @@ impl Carve {
         let (mut bed, mut banks) = (f64::INFINITY, ground);
         let cell = f64::from(self.small);
         for &k in items {
-            let (p, c, d) = section(k);
+            let (p, c, d, _) = section(k);
             let half = 0.5 * f64::from(p.width);
             let level = f64::from(p.level);
             let off = d - half;
@@ -1213,11 +1220,24 @@ impl Carve {
         } else {
             banks
         };
-        // The levees: every channel whose levee reaches the point fills it,
-        // unless it lies under water.
+        // The levees: the water beside the point fills it, unless it lies
+        // under water, and so does the water a cell up or down the course,
+        // which the cell's triangles would otherwise leave standing over it.
+        // Raised to water farther up a steep course, or over a fall, the
+        // ground stood as a wall beside the water below.
         if out.edge > 0.0 && !lake {
+            let river = |k: u32| self.segments[k as usize].river;
+            let mut nearest = (usize::MAX, 0);
             for &k in items {
-                let (p, c, d) = section(k);
+                if river(k) != nearest.0 {
+                    let own = items.iter().copied().filter(|&o| river(o) == river(k));
+                    let of = own.min_by(|&a, &b| section(a).2.total_cmp(&section(b).2));
+                    nearest = (river(k), of.unwrap_or(k));
+                }
+                let (p, c, d, past) = section(k);
+                if past > apart && k != nearest.1 {
+                    continue;
+                }
                 let half = 0.5 * f64::from(p.width);
                 let level = f64::from(p.level);
                 let levee = c.half() - half;
@@ -1684,11 +1704,12 @@ pub(super) fn water(
 
     // The channels, one profile per sample.
     let carve = Carve::new(&rivers, p.freeboard, small);
+    let apart = dist([0.0; 2], cell);
     let mut carved = vec![0.0f32; n];
     let mut wet = vec![false; n];
     for i in 0..n {
         let [x, z] = position(i);
-        let c = carve.at(x, z, h[i], lake(i).is_some());
+        let c = carve.at(x, z, h[i], lake(i).is_some(), apart);
         carved[i] = c.height;
         wet[i] = lake(i).is_some() || c.edge <= 0.0;
     }
@@ -1800,9 +1821,47 @@ mod tests {
         for side in [-1.0, 1.0] {
             for k in 0..=34 {
                 let (d, past) = (k as f32, k as f32 - 30.0);
-                let got = carve.at(100.0, side * d, 12.0, false).past_bed;
+                let got = carve.at(100.0, side * d, 12.0, false, 1.4).past_bed;
                 assert!((got - past).abs() < 1e-3, "{d} m off: {got}, not {past}");
             }
         }
+    }
+
+    #[test]
+    fn ground_beside_a_river_is_raised_to_the_water_it_lies_beside() {
+        // Falling 1 in 4 along x, then over a fall 20 m high at x 100.
+        let at = |x: f32, level: f32| RiverPoint {
+            x,
+            level,
+            width: 12.0,
+            depth: 1.0,
+            bank: 3.0,
+            ..RiverPoint::default()
+        };
+        let level = |x: f32| 100.0 - 0.25 * x - if x > 100.0 { 20.0 } else { 0.0 };
+        let mut stations: Vec<_> = (0..=50).map(|k| at(2.0 * k as f32, 0.0)).collect();
+        stations.extend((0..50).map(|k| at(101.0 + 2.0 * k as f32, 0.0)));
+        for p in &mut stations {
+            p.level = level(p.x);
+        }
+        let reach = Reach {
+            stations,
+            ..Reach::default()
+        };
+        let carve = Carve::new(&[reach], 0.3, 8.0);
+        let at = |x: f32, off: f32| {
+            let got = carve.at(x, 6.0 + off, level(x) - 10.0, false, 2.8);
+            got.height - level(x)
+        };
+        // Over ground lying 10 m under the water, to where the levee ends: to
+        // the water beside it and a cell up the course.
+        for x in [40.0, 96.0, 104.0, 160.0] {
+            for off in [0.5, 2.0, 8.0, 15.0] {
+                let got = at(x, off);
+                assert!((0.0..=1.0).contains(&got), "{got} at {x}, {off} m off");
+            }
+        }
+        // A cell past the lip the ground still holds the water over it.
+        assert!(at(102.0, 1.0) > 20.0, "{}", at(102.0, 1.0));
     }
 }
