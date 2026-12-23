@@ -335,6 +335,7 @@ pub fn grass(g: &mut GfxScene) -> Result<(), String> {
     });
     // The wind's phase: 1.5 s in.
     scene.frame.tick = 90;
+    crate::stage::clock::blow(&mut scene);
     g.scene = scene;
     Ok(())
 }

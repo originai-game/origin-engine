@@ -246,6 +246,11 @@ fn foliage_motion_follows_shown_frames_across_restore() {
         strength: 0.5,
         ..Default::default()
     });
+    let blow = |s: &mut RenderScene| {
+        let wind = s.atmosphere.wind.unwrap();
+        s.atmosphere.wind_drift =
+            og_render::WindDrift::steady(&wind, s.frame.tick, s.frame.tick_rate);
+    };
     scene.frame.camera.position = Vec3::new(0.0, 1.0, 4.0);
     scene.frame.camera.target = Vec3::Y;
     scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
@@ -259,6 +264,7 @@ fn foliage_motion_follows_shown_frames_across_restore() {
     scene.look.custom_post.push(vectors);
     scene.frame.tick_rate = 30.0;
     scene.frame.tick = 30;
+    blow(&mut scene);
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: 128,
         height: 128,
@@ -273,6 +279,7 @@ fn foliage_motion_follows_shown_frames_across_restore() {
     draw(&mut renderer, &scene);
     scene.frame.tick += 1;
     scene.frame.interpolation = Some(0.5);
+    blow(&mut scene);
     let half = draw(&mut renderer, &scene);
     let saved = renderer.save_state();
     scene.frame.interpolation = Some(1.0);

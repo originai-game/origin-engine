@@ -114,7 +114,10 @@ impl<'a> Reader<'a> {
     }
 
     /// Where og.WorldOrigin puts the world's zero (zero without one).
-    fn zero(&self, layout: Option<&crate::host::codec::Layout>) -> Result<glam::DVec3, String> {
+    pub(crate) fn zero(
+        &self,
+        layout: Option<&crate::host::codec::Layout>,
+    ) -> Result<glam::DVec3, String> {
         use crate::host::codec::{Rec, Row};
         let Some(layout) = layout else {
             return Ok(glam::DVec3::ZERO);
@@ -493,6 +496,7 @@ const ENV_LAZY: &[&str] = &[
     "og.Terrain",
     "og.Wind",
     "og.Weather",
+    crate::bind::wind::STATE,
     "og.WindMotor",
     "og.ForceField",
     "og.Volume",

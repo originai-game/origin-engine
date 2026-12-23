@@ -255,6 +255,7 @@ impl RenderScene {
                 aurora: None,
                 surface_weather: None,
                 wind: None,
+                wind_drift: Default::default(),
                 leaves: None,
                 wind_motors: Vec::new(),
                 grass_pushers: Vec::new(),

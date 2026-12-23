@@ -54,7 +54,7 @@ pub(super) fn extract(
                 og_render::FogPatches::NONE,
             ],
         });
-    let Some(w) = read_resource::<record::Weather>(world, layouts.weather.as_ref()) else {
+    let Some(w) = read_resource::<record::Weather>(world, layouts.air.weather.as_ref()) else {
         if let Some(c) = scene.atmosphere.clouds {
             c.light_scene(scene);
         }

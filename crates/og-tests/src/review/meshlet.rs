@@ -428,6 +428,7 @@ pub fn sway(g: &mut GfxScene) -> Result<(), String> {
     });
     scene.frame.tick = 90;
     scene.frame.tick_rate = 60.0;
+    crate::stage::clock::blow(&mut scene);
     scene.frame.camera.position = Vec3::new(0.0, 2.5, 0.0);
     scene.frame.camera.target = Vec3::new(0.0, 3.4, -9.0);
     g.scene = scene;

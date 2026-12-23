@@ -406,7 +406,7 @@ pub use ribbons::{
 pub use scatter::{ScatterClearing, ScatterContext, ScatterDraw, ScatterInstances};
 pub use sprites::face_axes;
 pub use systems::cover::budget::{SMALL_COPY, VegetationBudget};
-pub use wind::{WIND_WAVELENGTH, Wind};
+pub use wind::{Wind, WindDrift};
 /// The octahedral impostors' frame layout, shared with the cook's bake.
 pub mod impostors {
     pub use crate::impostor::{
