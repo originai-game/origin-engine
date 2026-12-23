@@ -14,6 +14,24 @@ use og_core::noise::{Fbm, NoiseKind};
 use og_worldgen::sample::{self, Noise};
 use og_worldgen::{Lattice, Region};
 
+/// Triangles missing from a surface: three places joined by edges that each
+/// have a face on one side only.
+fn pinholes(m: &og_worldgen::cliffs::CliffMesh) -> usize {
+    use std::collections::{BTreeMap, BTreeSet};
+    let place = |i: u32| m.positions[i as usize].map(f32::to_bits);
+    let mut sides = BTreeMap::new();
+    for t in m.indices.as_chunks::<3>().0 {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            *sides.entry((place(a), place(b))).or_insert(0) += 1;
+            *sides.entry((place(b), place(a))).or_insert(0) -= 1;
+        }
+    }
+    let open: BTreeSet<_> = sides.iter().filter(|e| *e.1 > 0).map(|e| *e.0).collect();
+    let on = |a| open.range((a, [0; 3])..=(a, [u32::MAX; 3])).map(|e| e.1);
+    let round = |&(a, b): &([u32; 3], [u32; 3])| on(b).any(|c| open.contains(&(c, a)));
+    open.iter().filter(|e| round(e)).count() / 3
+}
+
 #[test]
 fn headwall_tracks_each_bank_without_moving_the_channel() {
     use og_worldgen::{
@@ -44,19 +62,16 @@ fn headwall_tracks_each_bank_without_moving_the_channel() {
     // A fracture may split the shading, never the physical surface.
     let mut vertices = std::collections::BTreeMap::new();
     let mut sharp = false;
-    for ((p, n), uv) in original
-        .positions
-        .iter()
-        .zip(&original.normals)
-        .zip(&original.uvs)
-    {
-        if let Some((other, normal)) = vertices.insert(uv.map(f32::to_bits), (*p, *n)) {
-            assert_eq!(*p, other);
+    for (p, n) in original.positions.iter().zip(&original.normals) {
+        if let Some(normal) = vertices.insert(p.map(f32::to_bits), *n) {
             sharp |= og_core::glam::Vec3::from(*n).dot(normal.into()) < 0.8;
         }
         assert!((og_core::glam::Vec3::from(*n).length() - 1.).abs() < 1e-5);
     }
     assert!(sharp);
+    for seed in 0..24 {
+        assert_eq!(pinholes(&build(seed, 0.)), 0, "holes in wall {seed}");
+    }
     // How far the rock reaches downstream where the plane at `x` cuts it.
     let profile = |mesh: &og_worldgen::cliffs::CliffMesh, x: f32| {
         let tris = mesh.indices.as_chunks::<3>().0.iter();
