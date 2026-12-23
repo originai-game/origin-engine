@@ -174,6 +174,7 @@ fn style_of(d: wire::GroomDesc) -> Result<GroomStyle, String> {
         stiffness: d.stiffness,
         drag: d.drag,
         separation: d.separation,
+        tied: d.tied,
     })
 }
 

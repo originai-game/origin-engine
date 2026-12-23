@@ -53,6 +53,8 @@ pub struct GroomDesc {
     pub drag: f32,
     /// Minimum separation of different guides' moving nodes. Zero disables self contact.
     pub separation: f32,
+    /// Hold the tips where the guides are groomed to end, over the scalp there: hair drawn back into a tie or a bun. Grow what hangs from the tie as a coat of its own. With clump 1 every hair ends at its guide's tip.
+    pub tied: bool,
 }
 
 /// A solid capsule. Equal endpoints give a sphere.
