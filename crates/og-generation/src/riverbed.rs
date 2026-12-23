@@ -377,8 +377,10 @@ fn skin(
         .collect();
     // A block's face is one plane however large, so it is cut finer wherever
     // moss may stand. Neighbours share each edge's middle, and an edge is cut
-    // for the wettest corner on either side: were a long dry one left whole
-    // beside a wet corner, the triangles on it would never come to an end.
+    // for the wettest corner on either side. A triangle cut anywhere is cut
+    // across its longest edge, and from there: so what is new is shorter than
+    // that was, and the cutting comes to an end on the thinnest sliver.
+    let key = |i: usize, j: usize| (i.min(j), i.max(j));
     loop {
         let mut damp: BTreeMap<(usize, usize), f32> = BTreeMap::new();
         for &([a, b, c], _) in &triangles {
@@ -388,16 +390,52 @@ fn skin(
                 *on = on.max(wettest);
             }
         }
+        // Which corner each triangle's longest edge starts from. Ties go by
+        // the edge, so neighbours agree.
+        let longest: Vec<usize> = triangles
+            .iter()
+            .map(|&(t, _)| {
+                let edge = |k: usize| {
+                    let (i, j) = (t[k], t[(k + 1) % 3]);
+                    (points[i].distance_squared(points[j]), key(i, j))
+                };
+                (1..3).fold(0, |k, l| {
+                    let ((a, i), (b, j)) = (edge(k), edge(l));
+                    if a.total_cmp(&b).then(i.cmp(&j)).is_lt() {
+                        l
+                    } else {
+                        k
+                    }
+                })
+            })
+            .collect();
+        let mut parted: BTreeSet<(usize, usize)> = damp
+            .iter()
+            .filter(|&(&(i, j), &wettest)| {
+                let length = points[i].distance(points[j]);
+                length > 0.12 && wettest > -0.2 || length > 0.25 && wettest > -0.75
+            })
+            .map(|(&edge, _)| edge)
+            .collect();
+        loop {
+            let before = parted.len();
+            for (&(t, _), &k) in triangles.iter().zip(&longest) {
+                if (0..3).any(|k| parted.contains(&key(t[k], t[(k + 1) % 3]))) {
+                    parted.insert(key(t[k], t[(k + 1) % 3]));
+                }
+            }
+            if parted.len() == before {
+                break;
+            }
+        }
         let mut mids = BTreeMap::new();
         let mut finer = Vec::with_capacity(triangles.len());
-        for &(t, n) in &triangles {
+        for (&(t, n), &long) in triangles.iter().zip(&longest) {
             let mut cut = [None; 3];
             for k in 0..3 {
                 let (i, j) = (t[k], t[(k + 1) % 3]);
-                let length = points[i].distance(points[j]);
-                let key = (i.min(j), i.max(j));
-                let wettest = damp[&key];
-                if !(length > 0.12 && wettest > -0.2 || length > 0.25 && wettest > -0.75) {
+                let key = key(i, j);
+                if !parted.contains(&key) {
                     continue;
                 }
                 if points.len() >= LIMIT {
@@ -421,37 +459,24 @@ fn skin(
                     mid
                 }));
             }
-            // Four alike where every edge is cut, so none grows thinner.
-            let turned = |k: usize| [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
-            let whole = cut.iter().position(Option::is_none);
-            match (cut, whole) {
-                ([Some(ab), Some(bc), Some(ca)], _) => {
-                    let [a, b, c] = t;
-                    finer.extend(
-                        [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]].map(|t| (t, n)),
-                    );
+            // Four alike where every edge is cut, so none grows thinner. Else
+            // from the longest edge's middle to the corner across from it, and
+            // from there to the middle of the other edge that is cut.
+            let [a, b, c] = std::array::from_fn(|k| t[(long + k) % 3]);
+            let [ab, bc, ca] = std::array::from_fn(|k| cut[(long + k) % 3]);
+            let Some(m) = ab else {
+                finer.push((t, n));
+                continue;
+            };
+            let parts = match (bc, ca) {
+                (Some(bc), Some(ca)) => {
+                    vec![[a, m, ca], [m, b, bc], [ca, bc, c], [m, bc, ca]]
                 }
-                (_, Some(k)) => {
-                    // `k` is whole; the other two follow it round.
-                    let [a, b, c] = turned(k);
-                    match (cut[(k + 1) % 3], cut[(k + 2) % 3]) {
-                        (Some(bc), Some(ca)) => {
-                            finer.push(([ca, bc, c], n));
-                            let far =
-                                points[a].distance(points[bc]) < points[b].distance(points[ca]);
-                            finer.extend(if far {
-                                [([a, b, bc], n), ([a, bc, ca], n)]
-                            } else {
-                                [([a, b, ca], n), ([b, bc, ca], n)]
-                            });
-                        }
-                        (Some(bc), None) => finer.extend([([a, b, bc], n), ([a, bc, c], n)]),
-                        (None, Some(ca)) => finer.extend([([a, b, ca], n), ([b, c, ca], n)]),
-                        (None, None) => finer.push((t, n)),
-                    }
-                }
-                _ => unreachable!(),
-            }
+                (Some(bc), None) => vec![[a, m, c], [m, b, bc], [m, bc, c]],
+                (None, Some(ca)) => vec![[a, m, ca], [m, c, ca], [m, b, c]],
+                (None, None) => vec![[a, m, c], [m, b, c]],
+            };
+            finer.extend(parts.into_iter().map(|t| (t, n)));
         }
         triangles = finer;
         if mids.is_empty() {
