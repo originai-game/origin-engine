@@ -35,6 +35,8 @@ use crate::simulate::{Fluvial, FluvialBlocks, Thermal};
 use og_core::hash::StableHasher;
 use og_core::noise::Fbm;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 /// Fractal noise added to the macro heights, in the world frame.
@@ -554,21 +556,33 @@ impl Tiled {
         })
     }
 
+    fn source(&self, m: &Macro) -> SourceStage {
+        SourceStage {
+            m: m.clone(),
+            fine: [self.columns(), self.rows()],
+            start: self.detail.start,
+            noise: self.detail.noise,
+            seed: self.macro_level.seed,
+        }
+    }
+
+    /// The ground under `m`'s rivers, at any point of the world.
+    pub fn ground(&self, m: &Macro) -> Ground {
+        let source = self.source(m);
+        Ground {
+            noise: source.warped(),
+            lattice: self.lattice(),
+            read: RefCell::default(),
+            source,
+        }
+    }
+
     /// The detail graph over `m`: the heights', control pages', shore and scree ports.
     fn graph(&self, m: &Macro) -> Result<(Graph, DetailOutputs), String> {
         let mut g = Graph::new();
         let sea = self.macro_level.sea;
         let [sx, sz] = self.extent();
-        let src = g.add(
-            SourceStage {
-                m: m.clone(),
-                fine: [self.columns(), self.rows()],
-                start: self.detail.start,
-                noise: self.detail.noise,
-                seed: self.macro_level.seed,
-            },
-            &[],
-        )?;
+        let src = g.add(self.source(m), &[])?;
         let mut h = g.port(src, "heights")?;
         let (source, hold) = (h, g.port(src, "hold")?);
         let (gathered, cutting) = (g.port(src, "gathered")?, g.port(src, "cutting")?);
@@ -1002,6 +1016,174 @@ struct SourceStage {
     seed: u32,
 }
 
+/// The source at one fine sample.
+struct Sourced {
+    /// The macro sample coordinates under it.
+    under: [f64; 2],
+    height: f32,
+    /// How much of `height` every detail step keeps (0 to 1).
+    held: f32,
+    /// Metres past the nearest river's waterline (under 0: in its water).
+    edge: f32,
+}
+
+/// The detail noise and the two that push its domain.
+type Warped = Option<(DetailNoise, Fbm, Fbm)>;
+
+impl SourceStage {
+    /// A lattice index from the world's corner, as the macro level lays things.
+    fn local(&self, [i, j]: [i64; 2]) -> [i64; 2] {
+        [i - self.start[0], j - self.start[1]]
+    }
+
+    fn warped(&self) -> Warped {
+        // One smooth Perlin octave at the noise's first wavelength: a
+        // warp's finer octaves (or a ridged one's creases) steepen its
+        // gradient past 1, where the domain folds over itself and every
+        // crease of the noise repeats as parallel ridges along the slopes
+        // (stream I, 80 m of three-octave warp at 420 m).
+        let warp = |seed: u32, f: &Fbm| Fbm {
+            seed,
+            kind: og_core::noise::NoiseKind::Perlin,
+            octaves: 1,
+            ping_pong: 0.0,
+            ..*f
+        };
+        self.noise.map(|n| {
+            (
+                n,
+                warp(n.fbm.seed ^ 0x5bd1_e995, &n.fbm),
+                warp(n.fbm.seed ^ 0x1b87_3593, &n.fbm),
+            )
+        })
+    }
+
+    /// The source at lattice index `index`; `pads` holds those that reach it.
+    fn at<'a>(
+        &self,
+        lattice: &Lattice,
+        index: [i64; 2],
+        noise: &Warped,
+        pads: impl Iterator<Item = &'a Pad>,
+    ) -> Sourced {
+        let mc = self.m.heights.region;
+        let [i, j] = self.local(index);
+        let (u, v) = (
+            ratio(i, mc.size[0], self.fine[0]),
+            ratio(j, mc.size[1], self.fine[1]),
+        );
+        let base = upsample(&self.m.heights, u, v);
+        let mut h = base;
+        let p = lattice.position([i, j]);
+        if let Some((n, wx, wz)) = noise {
+            let [x, z] = lattice.position(index);
+            let (x, z) = if n.warp > 0.0 {
+                (
+                    x + f64::from(n.warp * wx.at_world(x, z)),
+                    z + f64::from(n.warp * wz.at_world(x, z)),
+                )
+            } else {
+                (x, z)
+            };
+            let [a, b] = n.altitude;
+            let fade = if a < b {
+                n.floor + (1.0 - n.floor) * smoothstep((base - a) / (b - a))
+            } else {
+                1.0
+            };
+            h += fade * n.amplitude * n.fbm.at_world(x, z);
+        }
+        // Graded ground: a road's bed and a plot's bank keep the
+        // macro heights, a plot's pad its own height, re-levelled
+        // at the fine spacing (the macro grid would round it).
+        let mut held = 0.0f32;
+        for w in &self.m.graded {
+            held = held.max(upsample(w, u, v).clamp(0.0, 1.0));
+        }
+        h += (base - h) * held;
+        for pad in pads {
+            let d = crate::settle::outside(&pad.footprint, p);
+            if d > pad.bank {
+                continue;
+            }
+            let t = if pad.bank > 0.0 {
+                (1.0 - d / pad.bank) as f32
+            } else {
+                1.0
+            };
+            let w = smoothstep(t);
+            // Its own mask holds it at the macro heights too:
+            // the pad re-levels wherever it weighs as much.
+            if w > 0.0 && w >= held {
+                h += (pad.height - h) * w;
+                held = w;
+            }
+        }
+        // A lake's ground under its level.
+        let mut lake = false;
+        if let Some([mask, levels]) = &self.m.lakes {
+            let at = |v: f64, n: u32| (v.round() as i64).clamp(0, i64::from(n) - 1) as usize;
+            let level = levels.at(at(u, mc.size[0]), at(v, mc.size[1]));
+            if !level.is_nan() && upsample(mask, u, v) >= 0.5 {
+                h = h.min(level - LAKE_UNDER);
+                lake = true;
+            }
+        }
+        // A river's channel at the fine spacing: the macro water
+        // stage's own profile ([`Carve`]).
+        let c = self.m.carve.at(p[0] as f32, p[1] as f32, h, lake);
+        Sourced {
+            under: [u, v],
+            height: c.height,
+            held: held.max(smoothstep((BANK_HOLD - c.edge) / BANK_HOLD)),
+            edge: c.edge,
+        }
+    }
+}
+
+/// The ground a tiled world's detail steps start from, at any point and
+/// with no tile made. Every step keeps it under a river's water, so there
+/// it is the ground the tiles draw; elsewhere erosion moves theirs from it.
+pub struct Ground {
+    source: SourceStage,
+    noise: Warped,
+    lattice: Lattice,
+    /// The fine samples read so far: points along a river share theirs, and
+    /// each costs some 10 µs. Kept as long as the ground is.
+    read: RefCell<BTreeMap<[i64; 2], f32>>,
+}
+
+impl Ground {
+    /// Metres up at `x`, `z` metres from the world's -x, -z corner (the
+    /// frame of [`Macro::water`]), on the triangles a terrain draws between
+    /// its fine samples.
+    pub fn height(&self, x: f64, z: f64) -> f32 {
+        let [u, v] = [x / self.lattice.spacing[0], z / self.lattice.spacing[1]];
+        let (c, r) = (u.floor(), v.floor());
+        let at = |i: i64, j: i64| {
+            let [i, j] = [c as i64 + i, r as i64 + j];
+            if let Some(&h) = self.read.borrow().get(&[i, j]) {
+                return h;
+            }
+            let [x, z] = self.lattice.position([i, j]);
+            let pads = self.source.m.pads.iter().filter(|p| {
+                let [lo, hi] = p.bounds;
+                (lo[0]..=hi[0]).contains(&x) && (lo[1]..=hi[1]).contains(&z)
+            });
+            let [i0, j0] = self.source.start;
+            let index = [i + i0, j + j0];
+            let h = self
+                .source
+                .at(&self.lattice, index, &self.noise, pads)
+                .height;
+            self.read.borrow_mut().insert([i, j], h);
+            h
+        };
+        let corners = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+        og_core::math::heightfield_triangle(corners, (u - c) as f32, (v - r) as f32).0
+    }
+}
+
 impl Stage for SourceStage {
     fn kind(&self) -> &'static str {
         "detail.source"
@@ -1057,26 +1239,7 @@ impl Stage for SourceStage {
     }
     fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
         let r = cx.region;
-        let mc = self.m.heights.region;
-        // One smooth Perlin octave at the noise's first wavelength: a
-        // warp's finer octaves (or a ridged one's creases) steepen its
-        // gradient past 1, where the domain folds over itself and every
-        // crease of the noise repeats as parallel ridges along the slopes
-        // (stream I, 80 m of three-octave warp at 420 m).
-        let warp = |seed: u32, f: &Fbm| Fbm {
-            seed,
-            kind: og_core::noise::NoiseKind::Perlin,
-            octaves: 1,
-            ping_pong: 0.0,
-            ..*f
-        };
-        let noise = self.noise.map(|n| {
-            (
-                n,
-                warp(n.fbm.seed ^ 0x5bd1_e995, &n.fbm),
-                warp(n.fbm.seed ^ 0x1b87_3593, &n.fbm),
-            )
-        });
+        let noise = self.warped();
         let mut heights = Vec::with_capacity(r.len());
         let mut gathered = Vec::with_capacity(r.len());
         let mut cutting = Vec::with_capacity(r.len());
@@ -1084,7 +1247,7 @@ impl Stage for SourceStage {
         let mut shore = self.m.shore.as_ref().map(|_| Vec::with_capacity(r.len()));
         let mut scree = self.m.scree.as_ref().map(|_| Vec::with_capacity(r.len()));
         // Metres from the world's corner, as the macro level lays things.
-        let local = |[i, j]: [i64; 2]| [i - self.start[0], j - self.start[1]];
+        let local = |index| self.local(index);
         // The pads that reach this region (with its halo).
         let (lo, hi) = (
             cx.lattice.position(local(r.index(0, 0))),
@@ -1104,79 +1267,16 @@ impl Stage for SourceStage {
             .collect();
         for row in 0..r.rows() {
             for col in 0..r.columns() {
-                let index = r.index(col, row);
-                let [i, j] = local(index);
-                let (u, v) = (
-                    ratio(i, mc.size[0], self.fine[0]),
-                    ratio(j, mc.size[1], self.fine[1]),
-                );
-                let base = upsample(&self.m.heights, u, v);
-                let mut h = base;
-                let p = cx.lattice.position([i, j]);
-                if let Some((n, wx, wz)) = &noise {
-                    let [x, z] = cx.lattice.position(index);
-                    let (x, z) = if n.warp > 0.0 {
-                        (
-                            x + f64::from(n.warp * wx.at_world(x, z)),
-                            z + f64::from(n.warp * wz.at_world(x, z)),
-                        )
-                    } else {
-                        (x, z)
-                    };
-                    let [a, b] = n.altitude;
-                    let fade = if a < b {
-                        n.floor + (1.0 - n.floor) * smoothstep((base - a) / (b - a))
-                    } else {
-                        1.0
-                    };
-                    h += fade * n.amplitude * n.fbm.at_world(x, z);
-                }
-                // Graded ground: a road's bed and a plot's bank keep the
-                // macro heights, a plot's pad its own height, re-levelled
-                // at the fine spacing (the macro grid would round it).
-                let mut held = 0.0f32;
-                for w in &self.m.graded {
-                    held = held.max(upsample(w, u, v).clamp(0.0, 1.0));
-                }
-                h += (base - h) * held;
-                for pad in &pads {
-                    let d = crate::settle::outside(&pad.footprint, p);
-                    if d > pad.bank {
-                        continue;
-                    }
-                    let t = if pad.bank > 0.0 {
-                        (1.0 - d / pad.bank) as f32
-                    } else {
-                        1.0
-                    };
-                    let w = smoothstep(t);
-                    // Its own mask holds it at the macro heights too:
-                    // the pad re-levels wherever it weighs as much.
-                    if w > 0.0 && w >= held {
-                        h += (pad.height - h) * w;
-                        held = w;
-                    }
-                }
-                // A lake's ground under its level.
-                let mut lake = false;
-                if let Some([mask, levels]) = &self.m.lakes {
-                    let at =
-                        |v: f64, n: u32| (v.round() as i64).clamp(0, i64::from(n) - 1) as usize;
-                    let level = levels.at(at(u, mc.size[0]), at(v, mc.size[1]));
-                    if !level.is_nan() && upsample(mask, u, v) >= 0.5 {
-                        h = h.min(level - LAKE_UNDER);
-                        lake = true;
-                    }
-                }
-                // A river's channel at the fine spacing: the macro water
-                // stage's own profile ([`Carve`]).
-                let c = self.m.carve.at(p[0] as f32, p[1] as f32, h, lake);
-                h = c.height;
-                held = held.max(smoothstep((BANK_HOLD - c.edge) / BANK_HOLD));
-                heights.push(h);
+                let Sourced {
+                    under: [u, v],
+                    height,
+                    held,
+                    edge,
+                } = self.at(cx.lattice, r.index(col, row), &noise, pads.iter().copied());
+                heights.push(height);
                 hold.push(held);
                 if let (Some(macro_shore), Some(out)) = (&self.m.shore, &mut shore) {
-                    let wet = upsample(macro_shore, u, v).max(0.0).min(c.edge.max(0.0));
+                    let wet = upsample(macro_shore, u, v).max(0.0).min(edge.max(0.0));
                     out.push(wet);
                 }
                 if let (Some(macro_scree), Some(out)) = (&self.m.scree, &mut scree) {
@@ -1187,7 +1287,7 @@ impl Stage for SourceStage {
                 let all = flow(&self.m.gathered).unwrap_or(0.0);
                 gathered.push(all);
                 // Under a river's water its own; past it the ground's.
-                let own = flow(&self.m.beside).filter(|_| c.edge > 0.0);
+                let own = flow(&self.m.beside).filter(|_| edge > 0.0);
                 cutting.push(own.map_or(all, |v| v.min(all)));
             }
         }
@@ -1431,7 +1531,72 @@ mod tests {
     }
 
     #[test]
-    fn detail_erosion_cuts_no_trench_beside_a_river() {
+    fn the_ground_under_a_river_is_the_one_its_tiles_draw() {
+        use og_core::glam::Vec2;
+        let mut tiled = river_valley();
+        let fbm = Fbm {
+            seed: 5,
+            frequency: 1.0 / 40.0,
+            ..Fbm::default()
+        };
+        tiled.detail.start = [-300, 170];
+        tiled.detail.noise = Some(DetailNoise {
+            fbm,
+            amplitude: 3.0,
+            warp: 2.0,
+            altitude: [0.0; 2],
+            floor: 1.0,
+        });
+        tiled.detail.breakup = Some(DetailBreakup {
+            fbm: Fbm {
+                frequency: 0.2,
+                ..fbm
+            },
+            amplitude: 0.5,
+            soil: 0.5,
+            slope: [20.0, 40.0],
+            scour: 1.0,
+        });
+        let m = tiled.run_macro(&mut NoStore).unwrap();
+        let ground = tiled.ground(&m);
+        let side = tiled.detail.samples;
+        let (across, cell) = ((side - 1) as f32 * 2.0, 2.0f32);
+        let mut wet = [0; 2];
+        for (k, at) in [[1, 0], [0, 0], [1, 1], [0, 1]].into_iter().enumerate() {
+            let tile = tiled.tile(&m, at, &mut NoStore).unwrap();
+            let shore = tile.shore.unwrap();
+            let mut drawn = og_render_data::TerrainData::flat(Vec2::splat(across), side, side);
+            drawn.heights = tile.heights.into();
+            for r in 0..side - 1 {
+                for c in 0..side - 1 {
+                    let i = (r * side + c) as usize;
+                    let below = i + side as usize;
+                    if [i, i + 1, below, below + 1].iter().any(|&i| shore[i] > 0.0) {
+                        continue;
+                    }
+                    wet[at[0] as usize] += 1;
+                    // On a sample, on each side of the diagonal, on an edge.
+                    for f in [[0.0, 0.0], [0.2, 0.3], [0.9, 0.6], [1.0, 0.4]] {
+                        let p = Vec2::new(c as f32 + f[0], r as f32 + f[1]) * cell;
+                        let want = drawn.height(p - across * 0.5);
+                        let [x, z] = [
+                            f64::from(at[0] as f32 * across + p.x),
+                            f64::from(at[1] as f32 * across + p.y),
+                        ];
+                        let got = ground.height(x, z);
+                        assert!(
+                            (got - want).abs() < 1e-3,
+                            "tile {k} at {x}, {z}: {got} against {want}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(wet.iter().all(|&n| n > 100), "{wet:?} cells under water");
+    }
+
+    /// A river down a bent valley, eroded: 2 × 2 tiles of 2 m cells.
+    fn river_valley() -> Tiled {
         // A valley running down x, its floor bent, 8 m a macro sample.
         let (cols, rows) = (65u32, 65u32);
         let height = |i: u32| {
@@ -1459,6 +1624,12 @@ mod tests {
         tiled.macro_level.size = [512.0; 2];
         tiled.macro_level.source = Source::Heights(heights.into());
         tiled.detail.samples = 129;
+        tiled
+    }
+
+    #[test]
+    fn detail_erosion_cuts_no_trench_beside_a_river() {
+        let tiled = river_valley();
         let made = tiled.run(&mut NoStore, &mut |_, _| {}).unwrap();
         // What erosion took beside the river, and what it took further off.
         let mut bare = tiled.clone();
