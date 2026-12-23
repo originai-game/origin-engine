@@ -168,9 +168,10 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
     return Array.from({length:count},(_,i)=>32*i).filter(i=>v.getUint16(i+26,true)===3)
       .map(i=>[0,4,8].map(k=>v.getFloat32(i+k,true)));
   };
-  // A river rests at its course's level, down the jet to the pool's: the solved water stands
-  // lower where it runs off past the rock, and no fern is placed by that.
-  const course=([x]:number[])=>3-2*Math.min(Math.max(x-4,0),1);
+  // A river rests at its course's level, down the jet to the pool's, and climbs the rock in its
+  // way by its velocity head, here at 1 m/s. The solved water stands lower where it runs off
+  // past the rock, and no fern is placed by that.
+  const course=([x]:number[])=>3-2*Math.min(Math.max(x-4,0),1)+1/(2*9.81);
   const dry=ferns(none);
   for(const solved of [{...none,rivers:[river]},{...none,lakes:[lake]},{...none,sea:1.2}]){
     const game=og.game({tick:60,seed:1,start(w){
