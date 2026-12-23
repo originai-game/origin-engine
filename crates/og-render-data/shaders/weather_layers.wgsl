@@ -322,15 +322,7 @@ fn snow_falls_at(s: ShelterAt, level: vec2f, at: vec2f, along: vec2f, steep: f32
   let away = at - s.texel;
   let run = dot(away, along);
   let flat = s.depth + dot(level, away);
-  let falls = shelter_reached(at, 0u, flat);
-  let turn = select(-1.0, 1.0, falls);
-  var near = 0.0;
-  var far = steep * run;
-  for (var i = 0; i < 8; i++) {
-    let mid = 0.5 * (near + far);
-    if (shelter_reached(at, 0u, flat + turn * mid) == falls) { near = mid; } else { far = mid; }
-  }
-  return turn * 0.5 * (near + far) / run;
+  return (shelter_depth(at, 0u, flat - steep * run, flat + steep * run, 9) - flat) / run;
 }
 
 // The snow on a surface (`s_in` its material, `n_in` its shading normal,
