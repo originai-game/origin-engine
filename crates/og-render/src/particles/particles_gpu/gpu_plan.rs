@@ -186,7 +186,7 @@ fn finest_eye(scene: &RenderScene) -> Option<f32> {
 pub(super) struct GpuWork {
     /// Force fields followed by the motor lists of distinct tick snapshots.
     pub fields: Vec<[f32; 4]>,
-    pub motor_bases: HashMap<*const og_env::air::Air, u32>,
+    pub air_bases: HashMap<*const og_env::air::Air, u32>,
     pub shift_list: Vec<(u32, u32)>,
     pub clear_list: Vec<(u32, u32)>,
     pub wave_children: Vec<Vec<(u32, u32)>>,
@@ -214,16 +214,22 @@ impl GpuWork {
         }
         entry.air[..3].copy_from_slice(&air.wind.to_array());
         entry.wind = e.wind_axis(air).extend(share).to_array();
-        if air.motors.is_empty() {
+        if air.motors.is_empty() && air.gusts.amount == 0.0 {
             return;
         }
         // The scene's systems and histories own these snapshots through prepare.
-        entry.motor_base = *self
-            .motor_bases
+        entry.air_base = *self
+            .air_bases
             .entry(std::sync::Arc::as_ptr(air))
             .or_insert_with(|| {
                 let base = self.fields.len();
-                self.fields.push([0.0; 4]);
+                // How many motors, then the gusts (particles_sim.wgsl).
+                let g = air.gusts;
+                self.fields.extend([
+                    [0.0, g.amount, g.size, 0.0],
+                    g.travel,
+                    g.offset.extend(0.0).to_array(),
+                ]);
                 for m in air.motors.iter().filter(|m| m.strength.is_finite()) {
                     let kind = match m.kind {
                         MotorKind::Omni => 0.0,
@@ -236,7 +242,7 @@ impl GpuWork {
                         [m.strength, m.band_width, 0.0, 0.0],
                     ]);
                 }
-                self.fields[base][0] = ((self.fields.len() - base - 1) / 3) as f32;
+                self.fields[base][0] = ((self.fields.len() - base - 3) / 3) as f32;
                 base as u32
             });
     }
@@ -1073,24 +1079,24 @@ mod tests {
         };
         let mut entry: EmitterSimGpu = bytemuck::Zeroable::zeroed();
         work.set_air(&mut entry, &e, &air);
-        assert_eq!(entry.motor_base, 0);
+        assert_eq!(entry.air_base, 0);
         assert_eq!(entry.air, [0.0; 4]);
         assert_eq!(work.fields.len(), 1);
 
         e.wind = 1.0;
         work.set_air(&mut entry, &e, &air);
         assert_eq!(entry.wind, [0.0, 1.0, 0.0, 1.0]);
-        assert_eq!(entry.motor_base, 1);
+        assert_eq!(entry.air_base, 1);
         e.render = ParticleRender::Sprite { layer: 0 };
         e.wind = 0.5;
         work.set_air(&mut entry, &e, &air);
         assert_eq!(entry.wind, [0.0, 0.0, 1.0, 0.5]);
-        assert_eq!(entry.motor_base, 1);
-        assert_eq!(work.fields.len(), 5);
+        assert_eq!(entry.air_base, 1);
+        assert_eq!(work.fields.len(), 7);
         assert_eq!(work.fields[1][0], 1.0);
-        assert_eq!(work.fields[2], [5.0, 0.0, 0.0, 2.0]);
-        assert_eq!(work.fields[3][3], 3.0);
-        assert_eq!(work.fields[4], [-7.0, 2.0, 0.0, 0.0]);
+        assert_eq!(work.fields[4], [5.0, 0.0, 0.0, 2.0]);
+        assert_eq!(work.fields[5][3], 3.0);
+        assert_eq!(work.fields[6], [-7.0, 2.0, 0.0, 0.0]);
     }
 
     #[test]

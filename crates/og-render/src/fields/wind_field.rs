@@ -549,6 +549,10 @@ impl WindFieldSim {
                     crate::wind::WindSample::at(
                         w,
                         tick as f64 / f64::from(scene.frame.tick_rate.max(1e-3)),
+                        scene
+                            .atmosphere
+                            .wind_drift
+                            .before((scene.frame.tick - tick) as f64),
                         previous,
                     ),
                     Vec3::ZERO,

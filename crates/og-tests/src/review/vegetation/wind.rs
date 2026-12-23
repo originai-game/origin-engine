@@ -125,6 +125,7 @@ pub fn wind(g: &mut GfxScene) -> Result<(), String> {
     }
     kit::hills(scene, None);
     scene.frame.tick = TICK;
+    crate::stage::clock::blow(scene);
     let eye = ground(Vec3::new(1.0, 0.0, 21.0));
     scene.frame.camera = Camera {
         position: eye + Vec3::Y * 1.7,

@@ -208,6 +208,76 @@ fn a_particle_enters_a_vortex_then_coasts_when_it_stops() {
     }
 }
 
+/// The gusts particles are carried by on the GPU (wind_common.wgsl
+/// `gust_share`) are the ones the tick blows cloth and ropes by.
+#[test]
+#[ignore = "requires GPU"]
+fn particles_blow_in_the_ticks_own_gusts() {
+    use glam::{DVec2, Mat4, Vec2, Vec3};
+    use og_env::air::{Air, Gusts};
+    use og_render::{Burst, EmitterShape, ParticleEmitter, ParticleRender, ParticleSystem};
+
+    let direction = Vec2::new(0.8, -0.6);
+    let mut air = Air {
+        wind: 10.0 * Vec3::new(direction.x, 0.0, direction.y),
+        gusts: Gusts::new(0.7, 9.0, direction, DVec2::new(41_234.5, -777.25)),
+        ..Default::default()
+    };
+    // The zero has moved since: places keep their gusts.
+    air.shift(Vec3::new(2048.0, 0.0, -1024.0));
+    let mut scene = RenderScene::new();
+    let mut places = Vec::new();
+    for render in [
+        ParticleRender::Billboard,
+        ParticleRender::Sprite { layer: 0 },
+    ] {
+        let emitter = scene.add_emitter(ParticleEmitter {
+            render,
+            wind: 1.0,
+            shape: EmitterShape::Point,
+            bursts: vec![Burst::once(0.0, 1)],
+            rate: 0.0,
+            speed: [0.0; 2],
+            gravity: Vec3::ZERO,
+            drag: 60.0,
+            ..Default::default()
+        });
+        for k in 0..8 {
+            let at = Vec3::new(3.7 * k as f32, 1.9 * k as f32, -2.3 * k as f32);
+            places.push((render, at));
+            let place = Mat4::from_translation(at);
+            let mut sys = ParticleSystem::new(places.len() as u64, emitter, place, 7, 0);
+            sys.air = std::sync::Arc::new(air.clone());
+            scene.effects.particles.push(sys);
+        }
+    }
+    let mut renderer = Renderer::new_blocking(&small()).expect("renderer");
+    for tick in 0..=1 {
+        tick_all(&mut scene, tick);
+        renderer
+            .render_capture(&scene, &RenderTarget::Offscreen)
+            .expect("render");
+    }
+    let mut speeds = Vec::new();
+    for (i, (render, at)) in places.iter().enumerate() {
+        let axis = match render {
+            ParticleRender::Sprite { .. } => Vec3::Z,
+            _ => Vec3::Y,
+        };
+        let p = renderer.read_particles(i as u64 + 1).expect("slots")[0];
+        // From rest, a tick's drag takes a particle halfway to the air's.
+        let velocity = 2.0 * Vec3::from_slice(&p.vel_life[..3]);
+        let expected = air.wind_at(*at, axis);
+        assert!(
+            velocity.distance(expected) < 5e-3,
+            "{at}: {velocity} vs {expected}"
+        );
+        speeds.push(velocity.length());
+    }
+    let spread = |f: fn(f32, f32) -> f32| speeds.iter().copied().reduce(f).unwrap();
+    assert!(spread(f32::max) - spread(f32::min) > 3.0, "{speeds:?}");
+}
+
 /// The two simulation paths are one description (decision: the CPU path
 /// is the second implementation, for hosted systems and devices without
 /// compute): the same scene stepped 120 ticks on each leaves every system

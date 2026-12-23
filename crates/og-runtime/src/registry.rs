@@ -485,6 +485,12 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.Wind",
         enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.Wind"),
     },
+    // How far the wind has come: written as each tick starts (bind::wind),
+    // once a wind blows.
+    Lazy {
+        name: crate::bind::wind::STATE,
+        enable: |w, _| crate::bind::physics_ext::enable_env(w, crate::bind::wind::STATE),
+    },
     // Area 4 (G2, G3): the wind's motors and the cover's pushers.
     Lazy {
         name: "og.WindMotor",
@@ -873,6 +879,8 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
     stream::cells::before_tick,
     // The tiles of a generated world due by this tick are ready.
     tiles::before_tick,
+    // The gusts go on with the wind the last tick left.
+    crate::bind::wind::before_tick,
     // What each team sees this tick (og.sight), from where things stand.
     |e, w| sight::before_tick(e, w),
     // Timed attribute modifiers, smart-object claims, and attack tickets (og.play).

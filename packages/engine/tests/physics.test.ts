@@ -122,6 +122,41 @@ const Jumper = defineSystem("PhysicsJumper", { reads: [og.CharacterEvent], write
   }
 });
 
+test("a gust blows two ropes apart, and a restore carries it on where it was", () => {
+  const ropes = (gust: number) => {
+    const engine = start(og.game({ systems: [] }));
+    const { world } = engine;
+    Object.assign(must(world.resource(og.Wind)), { speed: 8, gust });
+    const [a, b] = [0, 7].map((x) => {
+      const e = must(world.spawn({ position: { x, y: 6, z: 0 } }));
+      must(world.insert(e, og.Rope, { segments: 8, length: 3 }));
+      return e;
+    });
+    // How far each rope's end hangs from under its top, downwind.
+    const lean = () => [a!, b!].map((e, i) => must(og.physics.ropePoints(world, e)).at(-1)!.x - 7 * i);
+    return { engine, world, lean };
+  };
+  const steady = ropes(0);
+  must(steady.engine.advance(200));
+  const [p, q] = steady.lean();
+  expect(p!).toBeGreaterThan(0.3);
+  expect(Math.abs(p! - q!)).toBeLessThan(1e-3);
+  const { engine, world, lean } = ropes(0.8);
+  must(engine.advance(200));
+  const gap = Math.abs(lean()[0]! - lean()[1]!);
+  expect(gap).toBeGreaterThan(0.05);
+  expect(must(world.resource(og.WindState)).x).toBeCloseTo((8 * 200) / 60, 3);
+  const snap = engine.probe.snapshot() as { id: string };
+  must(engine.advance(90));
+  const [end, at] = [engine.hash(), lean()];
+  engine.probe.restore(snap.id);
+  must(engine.advance(90));
+  expect(lean()).toEqual(at);
+  expect(engine.hash()).toBe(end);
+  steady.engine.destroy();
+  engine.destroy();
+});
+
 test("a world with every feature hashes the same twice and after a restore", () => {
   const run = (profile: "2d" | "3d") => {
     const engine = start(og.game({ resources: [Jumps], systems: [Jumper], start: profile === "2d" ? world2d : world3d }), formed(profile));

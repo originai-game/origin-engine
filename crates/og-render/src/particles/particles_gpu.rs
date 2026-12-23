@@ -727,8 +727,9 @@ pub(crate) fn sprites_source() -> String {
 /// The particle simulation's module (compute).
 pub(crate) fn sim_source() -> String {
     format!(
-        "{}{COMMON_WGSL}{COLLIDERS_WGSL}{MOTOR_WGSL}{SIM_WGSL}",
-        crate::LIBRARY_WGSL
+        "{}{COMMON_WGSL}{COLLIDERS_WGSL}{}{MOTOR_WGSL}{SIM_WGSL}",
+        crate::LIBRARY_WGSL,
+        crate::wind::WIND_COMMON_WGSL
     )
 }
 
@@ -749,7 +750,7 @@ fn air_peak(e: &ParticleEmitter, air: &og_env::air::Air) -> f32 {
         .map(|m| m.strength.abs())
         .filter(|s| s.is_finite())
         .sum::<f32>();
-    (air.wind.length() + peak) * share
+    (air.wind.length() * (1.0 + air.gusts.amount) + peak) * share
 }
 
 /// The strongest acceleration `forces` give anywhere (m/s²), for a bound.

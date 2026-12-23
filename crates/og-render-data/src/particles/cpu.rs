@@ -1384,8 +1384,9 @@ impl<'a> Carry<'a> {
             return Vec3::ZERO;
         }
         let mut velocity = self.air.wind;
-        if !self.air.motors.is_empty() {
+        if self.air.gusts.amount > 0.0 || !self.air.motors.is_empty() {
             let world = local.map_or(pos, |m| m.transform_point3(pos));
+            velocity = self.air.wind_at(world, self.axis);
             for motor in &self.air.motors {
                 velocity += motor.at(world, self.axis);
             }

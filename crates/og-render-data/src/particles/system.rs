@@ -252,12 +252,10 @@ impl ParticleHistory {
     }
 }
 
-/// Keep the sampled motor centres in the same render frame as the particles.
+/// Keep the sampled gusts and motor centres in the same render frame as the particles.
 pub fn shift_particle_air(air: &mut Arc<Air>, delta: Vec3) {
-    if !air.motors.is_empty() {
-        for motor in &mut Arc::make_mut(air).motors {
-            motor.position += delta;
-        }
+    if air.gusts.amount > 0.0 || !air.motors.is_empty() {
+        Arc::make_mut(air).shift(delta);
     }
 }
 

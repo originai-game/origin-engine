@@ -72,6 +72,9 @@ pub struct SceneAtmosphere {
     /// The wind that sways the scattered copies (`None` or strength 0:
     /// still).
     pub wind: Option<crate::Wind>,
+    /// How far the wind has carried its gusts and the fog's patches, in
+    /// still air too.
+    pub wind_drift: crate::WindDrift,
     /// The year the seasonal leaves live (og.Season; `None`: every leaf as
     /// modelled): each leaf of a species that follows it grows, turns and
     /// falls on its own day (`foliage::LeafCalendar`).

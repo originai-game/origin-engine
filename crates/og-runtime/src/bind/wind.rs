@@ -1,10 +1,13 @@
 //! og.Wind, the world's wind: read from the world in one place, og.Weather's
 //! drawn wind added to it ([`WorldWind::of`]), and what each thing that
 //! moves in the air takes from it, so vegetation, clouds, weather, the sea
-//! and the soft bodies cannot disagree about where the air goes.
+//! and the soft bodies cannot disagree about where the air goes, nor about
+//! the gust that is passing: how far the wind has come is world state
+//! (og.WindState, [`before_tick`]), so a replay, a restore and every host
+//! blow alike.
 //!
 //! The tick reads it, and the og.WindMotors pushing on it, once as it
-//! starts ([`before_tick`]): the air ropes, cloths, garments and bodies
+//! starts ([`sync_env`]): the air ropes, cloths, garments and bodies
 //! with an airDrag move through in physics, and the particle systems the
 //! tick simulates are carried by. Extraction reads them for what is drawn
 //! ([`extract`] for vegetation, [`frame_air`] for the renderer's particles).
@@ -13,12 +16,12 @@
 use crate::bind::physics_ext::Reader;
 use crate::host::codec::Layout;
 use crate::host::wire::{WindMotorKind, record};
-use glam::Vec3;
+use glam::{DVec2, DVec3, Vec2, Vec3};
 use og_ecs::World;
-use og_env::air::{Air, Motor};
+use og_env::air::{Air, Gusts, Motor};
 use std::sync::{Arc, Mutex};
 
-/// The air of one engine's world this tick, as [`before_tick`] read it:
+/// The air of one engine's world this tick, as [`sync_env`] read it:
 /// shared with the systems the tick runs.
 #[derive(Clone, Default)]
 pub(crate) struct ModuleState(Arc<Mutex<Air>>);
@@ -31,6 +34,75 @@ impl ModuleState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .into()
+    }
+}
+
+/// How far the wind has come, registered once a wind blows, so a world in
+/// still air keeps its type table and hash.
+pub(crate) const STATE: &str = "og.WindState";
+
+/// The records the world's air is read from.
+#[derive(Clone, Default)]
+pub(crate) struct AirLayouts {
+    pub wind: Option<Layout>,
+    pub weather: Option<Layout>,
+    motors: Option<Layout>,
+    state: Option<Layout>,
+    origin: Option<Layout>,
+}
+
+impl AirLayouts {
+    pub(crate) fn from(get: impl Fn(&str) -> Option<Layout>) -> AirLayouts {
+        AirLayouts {
+            wind: get("og.Wind"),
+            weather: get("og.Weather"),
+            motors: get("og.WindMotor"),
+            state: get(STATE),
+            origin: get(crate::world::origin::RESOURCE),
+        }
+    }
+
+    fn of(eng: &crate::engine::Engine) -> AirLayouts {
+        let st = eng.state.borrow();
+        AirLayouts::from(|name| st.layouts.get(name).cloned())
+    }
+
+    /// The world's wind, and how far it has come.
+    fn read(&self, r: &Reader<'_>) -> (WorldWind, record::WindState) {
+        let wind = WorldWind::of(
+            r.typed_resource::<record::Wind>(self.wind.as_ref())
+                .as_ref(),
+            r.typed_resource::<record::Weather>(self.weather.as_ref())
+                .as_ref(),
+        );
+        let state = r.typed_resource(self.state.as_ref()).unwrap_or_default();
+        (wind, state)
+    }
+}
+
+/// Carries the gusts on by this tick's wind (og.WindState): before anything
+/// reads the air, and only once a wind blows.
+pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
+    let layouts = AirLayouts::of(eng);
+    let (wind, was) = layouts.read(&Reader::World(world));
+    let step = wind.velocity.as_dvec3() * world.time_scale().seconds(&world.time());
+    let next = record::WindState {
+        x: was.x + step.x,
+        z: was.z + step.z,
+        step_x: step.x,
+        step_z: step.z,
+    };
+    if next == was || crate::engine::lazy::ensure(eng, world, STATE).is_err() {
+        return;
+    }
+    let (Some(layout), Ok(id)) = (layouts.state, world.id_by_name(STATE)) else {
+        return;
+    };
+    let value = serde_json::json!({
+        "x": next.x, "z": next.z, "stepX": next.step_x, "stepZ": next.step_z,
+    });
+    if let Ok(bytes) = layout.encode(None, Some(&value)) {
+        let _ = world.insert_resource_bytes(id, &bytes);
     }
 }
 
@@ -71,17 +143,15 @@ impl WorldWind {
         }
     }
 
-    /// The world's wind as the world holds it ([`WorldWind::of`]).
-    pub(crate) fn read(
-        world: &World,
-        wind: Option<&Layout>,
-        weather: Option<&Layout>,
-    ) -> WorldWind {
-        let r = Reader::World(world);
-        WorldWind::of(
-            r.typed_resource::<record::Wind>(wind).as_ref(),
-            r.typed_resource::<record::Weather>(weather).as_ref(),
-        )
+    /// Its gusts at places from the world's zero, which og.WorldOrigin put
+    /// at `zero`.
+    fn gusts(self, state: &record::WindState, zero: DVec3) -> Gusts {
+        if self.gust <= 0.0 || self.velocity == Vec3::ZERO {
+            return Gusts::default();
+        }
+        let direction = Vec2::new(self.velocity.x, self.velocity.z).normalize_or_zero();
+        let drift = DVec2::new(state.x - zero.x, state.z - zero.z);
+        Gusts::new(self.gust, self.gust_size, direction, drift)
     }
 
     /// What vegetation sways in: `None` in still air.
@@ -131,22 +201,11 @@ pub(crate) fn sync_env(
     physics: Option<&og_physics::PhysicsSystem>,
     r: &crate::bind::physics_ext::Reader<'_>,
 ) {
-    let (wind, weather, motors) = {
-        let st = eng.state.borrow();
-        (
-            st.layouts.get("og.Wind").cloned(),
-            st.layouts.get("og.Weather").cloned(),
-            st.layouts.get("og.WindMotor").cloned(),
-        )
-    };
-    let wind_vel = WorldWind::of(
-        r.typed_resource::<record::Wind>(wind.as_ref()).as_ref(),
-        r.typed_resource::<record::Weather>(weather.as_ref())
-            .as_ref(),
-    )
-    .velocity;
+    let layouts = AirLayouts::of(eng);
+    let (wind, state) = layouts.read(r);
+    let zero = r.zero(layouts.origin.as_ref()).unwrap_or_default();
     let motors = r
-        .typed_rows::<record::WindMotor>(motors.as_ref())
+        .typed_rows::<record::WindMotor>(layouts.motors.as_ref())
         .unwrap_or_default()
         .into_iter()
         .filter(|(_, v)| v.strength != 0.0 && v.radius > 0.0)
@@ -156,7 +215,8 @@ pub(crate) fn sync_env(
         })
         .collect();
     let air = Air {
-        wind: wind_vel,
+        wind: wind.velocity,
+        gusts: wind.gusts(&state, zero),
         motors,
         ..Default::default()
     };
@@ -172,18 +232,18 @@ pub(crate) fn sync_env(
     *kept = air;
 }
 
-/// The air a frame draws: og.Wind with og.Weather's, and every og.WindMotor where the frame's
-/// hierarchy places its entity, in entity order.
+/// The air a frame draws: og.Wind with og.Weather's, how far it has come, and
+/// every og.WindMotor where the frame's hierarchy places its entity, in entity
+/// order.
 pub(crate) fn frame_air(
     world: &World,
-    wind: Option<&Layout>,
-    weather: Option<&Layout>,
-    motors: Option<&Layout>,
+    layouts: &AirLayouts,
     h: &mut crate::present::extract::Hierarchy,
-) -> (WorldWind, Air) {
-    let world_wind = WorldWind::read(world, wind, weather);
-    let motors = Reader::World(world)
-        .typed_rows::<record::WindMotor>(motors)
+) -> (WorldWind, og_render::WindDrift, Air) {
+    let r = Reader::World(world);
+    let (wind, state) = layouts.read(&r);
+    let motors = r
+        .typed_rows::<record::WindMotor>(layouts.motors.as_ref())
         .unwrap_or_default()
         .into_iter()
         .filter(|(_, v)| v.strength != 0.0 && v.radius > 0.0)
@@ -197,12 +257,18 @@ pub(crate) fn frame_air(
             )
         })
         .collect();
+    let zero = crate::world::origin::zero(world, layouts.origin.as_ref());
     let air = Air {
-        wind: world_wind.velocity,
+        wind: wind.velocity,
+        gusts: wind.gusts(&state, zero),
         motors,
         ..Default::default()
     };
-    (world_wind, air)
+    let drift = og_render::WindDrift {
+        at: DVec2::new(state.x, state.z),
+        step: DVec2::new(state.step_x, state.step_z),
+    };
+    (wind, drift, air)
 }
 
 /// og.Wind and the og.WindMotors into `scene`: what vegetation sways in.
@@ -210,17 +276,16 @@ pub(crate) fn frame_air(
 pub(crate) fn extract(
     world: &World,
     scene: &mut og_render::RenderScene,
-    wind: Option<&Layout>,
-    weather: Option<&Layout>,
-    motors: Option<&Layout>,
+    layouts: &AirLayouts,
     h: &mut crate::present::extract::Hierarchy,
 ) -> WorldWind {
     // og.Wind: what vegetation sways in here; the clouds, the weather and
     // the visual cloths below add their own to it. og.WindMotor: local
     // pushes on the simulated wind field, placed by their entities
     // (wind_field.rs keeps the nearest).
-    let (world_wind, air) = frame_air(world, wind, weather, motors, h);
-    scene.atmosphere.wind = world_wind.vegetation();
+    let (wind, drift, air) = frame_air(world, layouts, h);
+    scene.atmosphere.wind = wind.vegetation();
+    scene.atmosphere.wind_drift = drift;
     scene.atmosphere.wind_motors = air.motors;
-    world_wind
+    wind
 }
