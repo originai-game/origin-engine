@@ -103,10 +103,13 @@ fn mesh_color(in: ParticleOut, front: bool) -> vec4<f32> {
   return particle_hue(c);
 }
 
-// `c` at its coverage after the soft and near fades: what is left to
-// show, or the fragment is discarded, as one the pass leaves out is.
+// `c` at its coverage after the soft and near fades, a puff's torn by its
+// turbulence (`puff_cover`): what is left to show, or the fragment is
+// discarded, as one the pass leaves out is.
 fn particle_covered(in: ParticleOut, c: vec4<f32>, depth_tested: bool) -> vec4<f32> {
-  let a = c.a * particle_soft(in, depth_tested) * particle_near(in);
+  var cover = c.a;
+  if (!effect_on() && emitter.sheet2.y <= 0.5) { cover = puff_cover(cover, in.fx_a, in.local); }
+  let a = cover * particle_soft(in, depth_tested) * particle_near(in);
   if (a <= 0.0 || oit_left_out) { discard; }
   return vec4<f32>(c.rgb, a);
 }
@@ -132,6 +135,8 @@ fn puff_chord(in: ParticleOut) -> f32 {
 fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: bool) -> FxOut {
   // A depth intersection or near fade hides the puff; it does not
   // change its density or turn it into a forward-scattering rim.
+  // Nor does its turbulence: the light reaches a clump through the whole
+  // puff round it, and taken clump by clump they stood out as dark spots.
   let source = board_color(in, front);
   let c = particle_covered(in, source, depth_tested);
   let kind = fx_kind(emitter.look);

@@ -630,7 +630,9 @@ pub enum FxLookInput {
     },
     /// A medium lit by the scene (smoke, dust, steam, spray): its colour is
     /// the albedo, its coverage hides what lies behind; it scatters the sun
-    /// forwards by `phase` (Henyey-Greenstein's g, default 0.55).
+    /// forwards by `phase` (Henyey-Greenstein's g, default 0.55). Without
+    /// a texture each camera-facing puff is torn by turbulence that grows
+    /// and churns with it, as dense on average as a soft round dot.
     Medium {
         #[schemars(range(min = -0.99, max = 0.99))]
         phase: Option<f32>,
