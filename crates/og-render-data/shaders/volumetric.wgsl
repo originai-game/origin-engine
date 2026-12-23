@@ -222,7 +222,8 @@ fn water_least(m: WaterLight) -> f32 {
 fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
   let l = media_light_dir();
   let depth = frame.fog_height.x - p.y;
-  if (depth <= 0.0 || l.y <= 0.0) { return vec3<f32>(0.0); }
+  let share = underwater_shafts();
+  if (depth <= 0.0 || l.y <= 0.0 || share <= 0.0) { return vec3<f32>(0.0); }
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, l, INTEGRATED); }
   let sun = water_bent(l);
@@ -231,7 +232,7 @@ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
   let seen = distance(p, frame.view_pos.xyz);
   let arrives = exp(-m.taken * (depth / sun.y) - (m.taken - least) * seen);
   let phase = water_phase_after(m, dot(dir, sun), vec3<f32>(depth / sun.y + seen));
-  let once = m.scattering / least * arrives * phase * (water_entering(l.y, sun.y) * underwater_shafts());
+  let once = m.scattering / least * arrives * phase * (water_entering(l.y, sun.y) * share);
   return once * frame.light_color.rgb * (shadow * max(1.0 + water_focus(p, width), 0.0));
 }
 
