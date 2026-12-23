@@ -516,6 +516,7 @@ fn a_rivers_banks_are_wet_by_its_reaches_and_not_down_its_falls() {
         form: WaterForm::River(super::body::RiverForm {
             course: Arc::new(course),
             mist: 0.0,
+            fluids: Vec::new(),
         }),
         ..WaterBody::default()
     };
@@ -554,7 +555,11 @@ fn a_rivers_banks_are_wet_down_its_whole_course() {
     let course = Arc::new(og_env::river::River::new(&points, 5.0, 1.5).unwrap());
     let on_course: Vec<Vec3> = course.points().to_vec();
     let body = WaterBody {
-        form: WaterForm::River(super::body::RiverForm { course, mist: 0.0 }),
+        form: WaterForm::River(super::body::RiverForm {
+            course,
+            mist: 0.0,
+            fluids: Vec::new(),
+        }),
         ..WaterBody::default()
     };
     for eye in [

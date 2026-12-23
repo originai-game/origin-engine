@@ -153,6 +153,22 @@ pub struct RiverForm {
     pub course: Arc<og_env::river::River>,
     /// How much mist and spray its falls throw (0: none).
     pub mist: f32,
+    /// Its falls whose water in the air is a fluid of the scene's
+    /// ([`crate::FallFluids`]). The rest are the renderer's meshes.
+    pub fluids: Vec<FallFluid>,
+}
+
+/// A fall of a river that is a fluid, or becoming one or ceasing to be: the
+/// water that left its lip while it was a mesh falls as one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FallFluid {
+    /// Its [`og_env::river::Fall::point`].
+    pub point: usize,
+    /// Its fluid's [`crate::VisualFluid::key`].
+    pub key: u64,
+    /// The mesh's part of it: the water that left the lip between so many
+    /// and so many seconds ago. From 0, the lip is the mesh's.
+    pub mesh: [f32; 2],
 }
 
 /// A height field over a square of `size` metres centred on the body's
