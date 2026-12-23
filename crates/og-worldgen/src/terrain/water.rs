@@ -59,6 +59,10 @@ use og_timeline::{Path, PathDesc, PathKind};
 use crate::hydrology::{Drainage, NONE};
 use crate::spline;
 
+/// The mean current of a river that fills its channel at its source (m/s):
+/// with the channel's size there, the water its ground gives it.
+const CURRENT: f32 = 1.0;
+
 /// The water stage's numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Water {
@@ -125,6 +129,10 @@ pub struct RiverPoint {
     /// Its cut banks, right and left looking downstream with z to the right
     /// of x.
     pub banks: [Bank; 2],
+    /// The water it carries (m³/s): at `source` what fills its channel, a
+    /// parabola's two thirds of width by depth, and from there on as the
+    /// ground draining to it, stepping up where a tributary joins.
+    pub flow: f32,
 }
 
 impl RiverPoint {
@@ -151,9 +159,6 @@ pub struct Bank {
 pub struct Reach {
     /// Its centreline from its source down.
     pub stations: Vec<RiverPoint>,
-    /// The water it carries at its mouth (m³/s): its current there over its
-    /// channel's area, a parabola's two thirds of width by depth.
-    pub discharge: f32,
     /// Its waterline's width and its depth at its mouth (m).
     pub width: f32,
     pub depth: f32,
@@ -166,7 +171,6 @@ impl Reach {
     pub fn new(stations: Vec<RiverPoint>, from: Option<u32>) -> Reach {
         let mouth = stations.last().copied().unwrap_or_default();
         Reach {
-            discharge: mouth.speed * (2.0 / 3.0) * mouth.width * mouth.depth,
             width: mouth.width,
             depth: mouth.depth,
             stations,
@@ -468,6 +472,7 @@ struct Vertex {
     depth: f32,
     level: f32,
     banks: [Bank; 2],
+    flow: f32,
     /// A fall's lip or foot.
     fall: bool,
 }
@@ -482,6 +487,8 @@ impl Vertex {
             depth: l(a.depth, b.depth),
             level: l(a.level, b.level),
             banks: Bank::lerp(a.banks, b.banks, t),
+            // A tributary's water comes all at once, where it joins.
+            flow: if t < 1.0 { a.flow } else { b.flow },
             fall: false,
         }
     }
@@ -527,6 +534,7 @@ fn stations(at: &[[f32; 2]], areas: &[f32], step: f32, p: &Water) -> Vec<Vertex>
             half: (0.5 * (p.width * ratio.sqrt()).min(p.max_width)).max(0.75 * step),
             // ratio^0.4 = (ratio²)^(1/5).
             depth: (p.depth * root(ratio * ratio, 5)).min(p.max_depth),
+            flow: CURRENT * (2.0 / 3.0) * p.width * p.depth * (areas[j] / p.source),
             ..Default::default()
         }
     };
@@ -1876,6 +1884,7 @@ pub(super) fn water(
                     // past Froude 1).
                     white: ((froude - 0.9) / 0.4).clamp(0.0, 1.0),
                     banks: v.banks,
+                    flow: v.flow,
                 }
             })
             .collect();
@@ -1994,6 +2003,7 @@ mod tests {
                 run: 0.5,
                 rise: 0.7,
             }; 2],
+            flow: 0.0,
         };
         let river = Reach {
             stations: vec![at(0.0), at(200.0)],

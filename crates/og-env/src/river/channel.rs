@@ -4,7 +4,7 @@
 
 use super::mesh::{ACROSS, Mesh};
 use super::shallow::{Bed, Cell, Grid, Transfer};
-use super::{River, RiverPoint};
+use super::{River, RiverPoint, bank_profile};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::ops::Range;
 use std::sync::Arc;
@@ -92,6 +92,17 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
                 let strip = (0.5 * (across + 1.0) * strips as f32) as usize;
                 (j, strip.min(strips - 1))
             }));
+        // It goes over the lip as high as the course has the bed there. Ground
+        // sampled too coarsely for the edge of a cliff starts down it before
+        // the lip, and the whole pool would run out through the notch.
+        let datum = river.points[upper.segments.start].y;
+        for &(j, across) in &upper.outlet {
+            let bed = river.points[lip].y - river.depths[lip] * bank_profile(across);
+            let cell = &mut upper.grid.cells[j];
+            let level = cell.bed + cell.depth;
+            cell.bed = cell.bed.max(bed - datum);
+            cell.depth = (level - cell.bed).max(0.0);
+        }
         lower.grid.set_fluid(lower.inlet.iter().map(|&(j, _)| j));
         lower.initial_depth = gather(&mut lower.grid, &lower.mesh, &lower.initial_depth);
         upper.flight_time = (2.0 * (river.points[lip].y - river.points[lip + 1].y) / 9.81).sqrt();
@@ -180,7 +191,12 @@ impl Channel {
         let mut walls = Vec::new();
         let mut held = vec![false; mesh.len()];
         let mut within = Vec::new();
+        let mut back = Vec::new();
         let mut speed = 0.0_f32;
+        // Where the water it carries is known, a river begins with that much,
+        // not with a pool that never empties.
+        let known = river.flows[a..=b].iter().all(Option::is_some);
+        let source = a == 0 && known;
         for (i, held) in held.iter_mut().enumerate() {
             let size = mesh.size(i);
             let part = mesh.part(i, &open);
@@ -201,6 +217,7 @@ impl Channel {
                 gain: 0.0,
             });
             within.push(at);
+            back.push((river.along[b] - water.along) as f32);
             if depth == 0.0 {
                 walls.push(i);
                 cells.push(Cell {
@@ -212,9 +229,10 @@ impl Channel {
             cells.push(Cell {
                 bed: level - depth,
                 depth,
-                momentum: water.velocity * depth,
+                // What the course carries, however deep the bed lies under it.
+                momentum: water.velocity * depth.min(water.depth),
             });
-            if water.along - river.along[a] < f64::from(size) {
+            if !source && water.along - river.along[a] < f64::from(size) {
                 *held = true;
                 if resolved {
                     inlet.push((i, depth));
@@ -226,6 +244,45 @@ impl Channel {
                 }
             }
             speed = speed.max(water.velocity.length() + (9.81 * depth).sqrt());
+        }
+        // It begins no deeper than the bed downstream holds it up: ground cut
+        // far under a chute would else start full to the chute's own level and
+        // pour out of it.
+        let bin = |back: f32| (back / ends) as usize;
+        let mut held_up = vec![f32::INFINITY; bin((river.along[b] - river.along[a]) as f32) + 1];
+        for (i, cell) in cells.iter().enumerate().filter(|(_, c)| c.depth > 0.0) {
+            let lowest = &mut held_up[bin(back[i])];
+            *lowest = lowest.min(cell.bed);
+        }
+        let mut top = points[b - a].y - points[0].y;
+        if b + 1 < river.points.len() {
+            top -= river.depths[b];
+        }
+        for bed in &mut held_up {
+            if bed.is_finite() {
+                top = top.max(*bed);
+            }
+            *bed = top;
+        }
+        // A chute runs shallower than its channel is deep, by how much less it
+        // carries than would fill it, a parabola's two thirds of width by
+        // depth: as that to the power 3/5 (Manning's for a wide channel).
+        let runs_at = |i: usize| {
+            let full = river.widths[i] * river.depths[i] * river.speeds[i] * (2.0 / 3.0);
+            let filled = river.flows[i].map_or(1.0, |flow| flow / full);
+            river.depths[i]
+                * if filled < 1.0 {
+                    og_core::math::pow(filled, 0.6)
+                } else {
+                    1.0
+                }
+        };
+        for (i, cell) in cells.iter_mut().enumerate() {
+            let most = (held_up[bin(back[i])] + runs_at(within[i]) - cell.bed).max(0.0);
+            if cell.depth > most {
+                cell.momentum *= most / cell.depth;
+                cell.depth = most;
+            }
         }
         // Stretches about as long as the river is wide, each with cells.
         let mut stretch = Vec::with_capacity(b - a);
@@ -242,7 +299,7 @@ impl Channel {
         let area = |i: usize| beds[i].area;
         // Where the water it carries is known, it is that water at the
         // course's level, however fast it has to run.
-        if river.flows[a..=b].iter().all(Option::is_some) {
+        if known {
             let flow = |i: usize| river.flows[i].unwrap_or(0.0);
             let mut carried = vec![[0.0f32; 2]; count];
             for i in a..b {
@@ -272,6 +329,8 @@ impl Channel {
         }
         if a > 0 {
             rises[0][0] += gained(a - 1);
+        } else if source {
+            rises[0][0] += river.flows[a].unwrap_or(0.0);
         }
         let runs = |i: usize| cells[i].depth > 0.0 && !held[i];
         for i in (0..cells.len()).filter(|&i| runs(i)) {
@@ -445,7 +504,7 @@ impl Channel {
         }
         let mut wet = 0.0;
         let mut sum = Cell::default();
-        for j in self.mesh.beside(i, 4) {
+        for j in self.mesh.beside(i, 8) {
             if self.grid.accepts_impulse(j) {
                 let c = self.grid.cells[j];
                 wet += 1.0;
@@ -668,6 +727,79 @@ fn a_blocked_half_lip_only_exports_from_the_open_bank() {
     assert!(rock.dry.unwrap() > 6.9 && rock.level <= 5.);
 }
 
+/// Ground sampled every few metres rounds the edge of a cliff off: the bed
+/// starts down it before the lip. The pool still leaves over the lip.
+#[test]
+fn a_cliff_rounded_off_before_the_lip_does_not_drain_the_pool() {
+    use super::Station;
+    let stations = [(0., 9.), (40., 9.), (46., 0.), (70., 0.)].map(|(x, y)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 12.,
+        depth: 1.,
+        speed: 2.,
+        white: 0.,
+        flow: None,
+    });
+    let over = |notch: f32| {
+        let bed = |p: Vec3| {
+            let down = if p.y > 1. {
+                ((p.x - 34.) / 6.).max(0.)
+            } else {
+                0.
+            };
+            p.y - 1. - notch * down
+        };
+        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+        (0..600)
+            .map(|_| {
+                river.advance(1. / 60.);
+                river.outflow(1).unwrap().0
+            })
+            .fold(0., f32::max)
+    };
+    let (sharp, rounded) = (over(0.), over(8.));
+    assert!(rounded < 1.25 * sharp, "{rounded} over {sharp}");
+}
+
+/// Each fall carries what the course brings it, a tributary's water joining
+/// between the two, over ground cut metres under the course's own bed.
+#[test]
+fn a_fall_carries_the_water_its_course_brings() {
+    use super::Station;
+    let stations = [
+        (0., 14., 3.),
+        (60., 14., 3.),
+        (63., 8., 3.),
+        (90., 8., 3.),
+        (91., 8., 7.),
+        (120., 8., 7.),
+        (123., 2., 7.),
+        (180., 2., 7.),
+    ]
+    .map(|(x, y, flow)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 8.,
+        depth: 1.,
+        speed: 1.5,
+        white: 0.,
+        flow: Some(flow),
+    });
+    let bed = |p: Vec3| p.y - if p.x > 95. && p.x < 112. { 5. } else { 1. };
+    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    let mut most = [0f32; 2];
+    for _ in 0..7200 {
+        river.advance(1. / 60.);
+        for (most, lip) in most.iter_mut().zip([1, 5]) {
+            *most = most.max(river.outflow(lip).unwrap().0);
+        }
+    }
+    for (most, (lip, flow)) in most.into_iter().zip([(1, 3.), (5, 7.)]) {
+        let now = river.outflow(lip).unwrap().0;
+        assert!((now / flow - 1.).abs() < 0.1, "{now} of {flow}");
+        assert!(most < 2.5 * flow, "{most} of {flow}");
+    }
+}
+
 #[test]
 fn the_surface_runs_on_as_solved_to_a_falls_lip() {
     use super::Station;
@@ -687,7 +819,7 @@ fn the_surface_runs_on_as_solved_to_a_falls_lip() {
     for _ in 0..240 {
         river.advance(1. / 60.);
     }
-    let [near, lip] = [9.2, 9.99].map(|x| river.on_reach(Vec2::new(x, 0.), 0..1).unwrap());
+    let [near, lip] = [9.6, 9.99].map(|x| river.on_reach(Vec2::new(x, 0.), 0..1).unwrap());
     assert!(near.level < 4.9);
     assert!((lip.level - near.level).abs() < 0.05);
     assert!((lip.velocity.x - near.velocity.x).abs() < 0.1);

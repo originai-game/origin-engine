@@ -423,8 +423,14 @@ impl Grid {
                 };
                 if let Kind::Outfall(strip) = self.kinds[outfall] {
                     let n = n * if face.along_y { Vec2::Y } else { Vec2::X };
-                    self.escaped[usize::from(strip)] +=
-                        out.drain(self.cells[from], n, &mut changes[from], face.length, sub_dt);
+                    self.escaped[usize::from(strip)] += out.drain(
+                        self.cells[from],
+                        self.cells[outfall].bed,
+                        n,
+                        &mut changes[from],
+                        face.length,
+                        (sub_dt, g),
+                    );
                 }
             }
         }
@@ -636,13 +642,34 @@ fn gentler(a: f32, b: f32) -> f32 {
 }
 
 impl Transfer {
-    // One-way, zero-gradient outlet. Pressure cancels the interior static
-    // pressure as in across(). Debit exactly the advective flux we hand on.
-    fn drain(&mut self, cell: Cell, n: Vec2, change: &mut Change, length: f32, dt: f32) -> f32 {
-        let q = cell.momentum.dot(n).max(0.0);
-        let momentum = q * cell.velocity();
+    // A free overfall: nothing downstream holds the water back, so what comes
+    // slower than its own waves goes over critical, at two thirds of its head
+    // over the lip (Chow 1959, §3-3), which stands at `bed`. What comes
+    // faster leaves as it is. Omit the cell's own static pressure as in
+    // across().
+    fn drain(
+        &mut self,
+        cell: Cell,
+        bed: f32,
+        n: Vec2,
+        change: &mut Change,
+        length: f32,
+        (dt, g): (f32, f32),
+    ) -> f32 {
+        let velocity = cell.velocity();
+        let out = velocity.dot(n);
+        let over = (cell.depth + (cell.bed - bed).min(0.0)).max(0.0);
+        let (mut q, mut leaving, mut pull) = (over * out, out, 0.0);
+        if g > 0.0 && out < (g * over).sqrt() {
+            let down = out.max(0.0);
+            let depth = (2.0 * over + down * down / g) / 3.0;
+            leaving = (g * depth).sqrt();
+            q = depth * leaving;
+            pull = 0.5 * g * (over * over - depth * depth);
+        }
+        let momentum = q * (velocity + n * (leaving - out));
         change.depth -= length * q;
-        change.momentum -= length * momentum;
+        change.momentum += length * (n * pull - momentum);
         let area_time = length * dt;
         self.volume += q * area_time;
         self.momentum += momentum * area_time;
@@ -867,14 +894,20 @@ mod tests {
     }
 
     #[test]
-    fn outfalls_export_only_outward_flow_and_carry_tangential_momentum() {
+    fn outfalls_are_free_overfalls_and_carry_tangential_momentum() {
+        // A wave runs 2.71 m/s in it: 4 m/s leaves as it comes. Water at rest
+        // leaves at two thirds of its depth over the lip.
         for (index, n) in [(1, -Vec2::Y), (3, -Vec2::X), (5, Vec2::X), (7, Vec2::Y)] {
-            for speed in [-2.0, 2.0] {
+            for (speed, lip, q, leaving) in [
+                (4.0, 0.0, 3.0, 4.0),
+                (0.0, 0.0, 0.5 * 4.905f32.sqrt(), 4.905f32.sqrt()),
+                (0.0, 0.3, 0.3 * 2.943f32.sqrt(), 2.943f32.sqrt()),
+                (0.0, 0.8, 0.0, 0.0),
+            ] {
                 let mut grid = lattice(3, 3, 2.0);
-                let velocity = n * speed + n.perp() * 0.5;
                 grid.cells.fill(Cell {
                     depth: 0.75,
-                    momentum: velocity * 0.75,
+                    momentum: (n * speed + n.perp() * 0.5) * 0.75,
                     bed: 0.0,
                 });
                 for i in 0..9 {
@@ -884,10 +917,16 @@ mod tests {
                 }
                 grid.escaped.resize(1, 0.0);
                 grid.set_outfalls([(index, 0)]);
-                let (out, _) = grid.step(0.01, 9.81);
-                let volume = if speed > 0.0 { 0.03 } else { 0.0 };
-                assert!((out.volume - volume).abs() < 1e-6);
-                assert!((out.momentum - velocity * volume).length() < 1e-6);
+                grid.cells[index].bed = lip;
+                let (out, _) = grid.step(0.001, 9.81);
+                let volume = q * 2.0 * 0.001;
+                assert!(
+                    (out.volume - volume).abs() < 1e-6,
+                    "{} {volume}",
+                    out.volume
+                );
+                let momentum = (n * leaving + n.perp() * 0.5) * volume;
+                assert!((out.momentum - momentum).length() < 1e-6);
                 assert!((4.0 * grid.cells[4].depth + volume - 3.0).abs() < 1e-6);
             }
         }

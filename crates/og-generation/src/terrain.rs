@@ -658,11 +658,11 @@ pub fn og_procgen_basin(
                             p.speed,
                             p.white,
                             p.bank(),
+                            p.flow,
                         ]
                     })
                     .collect(),
                 falls,
-                discharge: r.discharge,
                 lake: r.from,
             }
         })

@@ -42,7 +42,7 @@ test("a cooked and a runtime channel agree at the same world-space river samples
       const reach = basin.water.rivers.find(r => r.falls.length)!;
       const s = reach.stations;
       const water = [];
-      for (let i=0; i<s.length; i+=8) {
+      for (let i=0; i<s.length; i+=9) {
         const p = must(og.physics.water(w, {x:s[i]-64, y:s[i+1]-0.05, z:s[i+2]-32}));
         water.push(p && [p.height, p.velocity]);
       }
@@ -66,8 +66,8 @@ test("a cooked and a runtime channel agree at the same world-space river samples
 
 test("flow sorts the bar, a plunge clears the pool and wet rock carries attached cover", () => {
   const bed = { columns: 3, size: {x:12, y:8}, heights: new Float32Array(6), seed: 84, cliffs: [] };
-  const river = (speed: number) => ({stations:new Float32Array([1,0.2,4,3,0.2,speed,0,1, 8,0.2,4,3,0.2,speed,0,1]),
-    falls:new Uint32Array(), discharge:1, lake:null});
+  const river = (speed: number) => ({stations:new Float32Array([1,0.2,4,3,0.2,speed,0,1,1, 8,0.2,4,3,0.2,speed,0,1,1]),
+    falls:new Uint32Array(), lake:null});
   const read = ({instances,count}: {instances:Uint8Array;count:number}) => Array.from({length:count}, (_, i) => {
     const v = new DataView(instances.buffer, instances.byteOffset+32*i,32);
     return {kind:v.getUint16(26,true), x:v.getFloat32(0,true), y:v.getFloat32(4,true), z:v.getFloat32(8,true)};
@@ -98,8 +98,8 @@ test("flow sorts the bar, a plunge clears the pool and wet rock carries attached
 test("physical bars grade the toe, displace water and intercept rays without duplicate cover", () => {
   const columns=49, rows=33, size={x:12,y:8};
   const heights=Float32Array.from({length:columns*rows},(_,i)=>Math.abs(Math.floor(i/columns)-16)>6 ? 0.8 : 0);
-  const river={stations:Float32Array.from({length:21*8},(_,i)=>[1+Math.floor(i/8)*0.5,0.16,4,3,0.16,4,0,1][i%8]),
-    falls:new Uint32Array(), discharge:1, lake:null};
+  const river={stations:Float32Array.from({length:21*9},(_,i)=>[1+Math.floor(i/9)*0.5,0.16,4,3,0.16,4,0,1,1][i%9]),
+    falls:new Uint32Array(), lake:null};
   const desc={columns,size,heights,rivers:[river],cliffs:[],seed:84};
   const bed=must(og.procgen.riverbed(desc));
   expect(bed.boulders.length).toBeGreaterThan(0);
@@ -148,8 +148,8 @@ test("physical bars grade the toe, displace water and intercept rays without dup
 test("ferns on rock that dips into a river, a lake or the sea all root above its solved water",()=>{
   const size={x:12,y:8}, columns=49, rows=33;
   // The fall at x=4 lands in a pool two metres lower.
-  const stations=[[0,3],[2,3],[4,3],[5,1],[8,1],[12,1]].flatMap(([x,level])=>[x,level,4,3,0.6,1,0,1]);
-  const river={stations:new Float32Array(stations),falls:new Uint32Array([2]),discharge:1,lake:null};
+  const stations=[[0,3],[2,3],[4,3],[5,1],[8,1],[12,1]].flatMap(([x,level])=>[x,level,4,3,0.6,1,0,1,1]);
+  const river={stations:new Float32Array(stations),falls:new Uint32Array([2]),lake:null};
   const heights=Float32Array.from({length:columns*rows},(_,i)=>{
     const x=i%columns/4, z=Math.floor(i/columns)/4, level=x<4.25?3:1;
     return Math.abs(z-4)<1.6 ? level-0.6 : level+0.3;
@@ -205,8 +205,8 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
 test("river gravel reserves fern kinds and sorts thin, mostly small fragments by flow",()=>{
   const bed={columns:2,size:{x:10,y:6},heights:new Float32Array(4),seed:14,cliffs:[],gravelVariants:7};
   const sample=(speed:number)=>{
-    const river={stations:new Float32Array([0,0.1,3,3,0.1,speed,0,1,10,0.1,3,3,0.1,speed,0,1]),
-      falls:new Uint32Array(),discharge:1,lake:null};
+    const river={stations:new Float32Array([0,0.1,3,3,0.1,speed,0,1,1,10,0.1,3,3,0.1,speed,0,1,1]),
+      falls:new Uint32Array(),lake:null};
     const {gravel,placement}=must(og.procgen.riverbed({...bed,rivers:[river]}));
     expect(gravel.length).toBe(7);
     for(const m of gravel){
@@ -250,8 +250,8 @@ test("river gravel reserves fern kinds and sorts thin, mostly small fragments by
 
 test("the same gravel dries progressively above a falling waterline",()=>{
   const sample=(level:number)=>{
-    const river={stations:new Float32Array([0,level,2,2,0.2,1,0,1,6,level,2,2,0.2,1,0,1]),
-      falls:new Uint32Array(),discharge:1,lake:null};
+    const river={stations:new Float32Array([0,level,2,2,0.2,1,0,1,1,6,level,2,2,0.2,1,0,1,1]),
+      falls:new Uint32Array(),lake:null};
     const {placement}=must(og.procgen.riverbed({columns:2,size:{x:6,y:4},heights:new Float32Array(4),seed:33,cliffs:[],rivers:[river]}));
     const data=new DataView(placement.instances.buffer,placement.instances.byteOffset,placement.instances.byteLength);
     return Array.from({length:placement.count},(_,i)=>data.getUint32(i*32+28,true));
@@ -266,8 +266,8 @@ test("the same gravel dries progressively above a falling waterline",()=>{
 });
 
 test("denser gravel leaves the physical bed and boulders in place",()=>{
-  const river={stations:new Float32Array([0,0.1,3,3,0.1,1,0,1,10,0.1,3,3,0.1,1,0,1]),
-    falls:new Uint32Array(),discharge:1,lake:null};
+  const river={stations:new Float32Array([0,0.1,3,3,0.1,1,0,1,1,10,0.1,3,3,0.1,1,0,1,1]),
+    falls:new Uint32Array(),lake:null};
   const bed={columns:2,size:{x:10,y:6},heights:new Float32Array(4),seed:14,cliffs:[],rivers:[river]};
   const coarse=must(og.procgen.riverbed(bed));
   const fine=must(og.procgen.riverbed({...bed,gravelSpacing:0.032}));
@@ -353,11 +353,17 @@ test("a basin keeps cut ground, channel stations, fall landings and shores in th
   expect(b.water.rivers.some(r => r.falls.length > 0)).toBe(true);
   for (const r of b.water.rivers) {
     const p = r.stations;
-    expect(p.length % 8).toBe(0);
+    expect(p.length % 9).toBe(0);
     expect(p.every(Number.isFinite)).toBe(true);
+    const flows = Array.from(p).filter((_, i) => i % 9 === 8);
+    expect(flows).toEqual([...flows].sort((a, b) => a - b));
+    // A full channel at 1 m/s where 480 m2 drain to it, and no more than all the ground gives.
+    const source = 1.8 * 0.5 * 2 / 3;
+    expect(flows[0]).toBeGreaterThanOrEqual(source * 0.999);
+    expect(flows.at(-1)!).toBeLessThanOrEqual(source * size.x * size.y / 480);
     for (const index of r.falls) {
-      const i = index * 8;
-      expect(p[i+1] - p[i+9]).toBeGreaterThanOrEqual(Math.hypot(p[i] - p[i+8], p[i+2] - p[i+10]) - 0.0001);
+      const i = index * 9;
+      expect(p[i+1] - p[i+10]).toBeGreaterThanOrEqual(Math.hypot(p[i] - p[i+9], p[i+2] - p[i+11]) - 0.0001);
     }
   }
 });
