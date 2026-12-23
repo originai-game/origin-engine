@@ -326,8 +326,11 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                 // A bed carries no more past the one below than it can bear.
                 let bears = 0.45 * (top - row) as f32 / FINE / p.relief;
                 let base = base.min(under + bears.min(0.7));
+                let over = base - under;
                 under = base;
+                // Rock that hangs breaks at every joint.
                 let long = p.joint * (0.55 + 1.1 * unit(bid, 9));
+                let long = if over > 0.15 { 0.45 * long } else { long };
                 let count = (((hi - lo) as f32 / FINE / long).round() as i32).max(1);
                 let mut from = lo;
                 for i in 0..count {
@@ -341,14 +344,31 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                     // Now and then one has dropped out whole.
                     let fallen = if unit(id, 11) < 0.12 { 0.6 } else { 0.0 };
                     let out = p.relief * (base + 0.5 * (unit(id, 12) - 0.5) - fallen);
-                    Block {
+                    let mut block = Block {
                         lo: [from, row],
                         hi: [to, top],
                         out,
                         lean: lean(id),
                         id,
+                    };
+                    // What hangs over the bed below has come away whole or
+                    // shed its underside, each block to a height of its own,
+                    // so no eave runs straight on past a joint.
+                    let hangs = if over > 0.15 { unit(id, 13) } else { 1.0 };
+                    if hangs < 0.4 {
+                        block.out -= p.relief * over;
+                    } else if hangs < 0.85 {
+                        let mut shed = block;
+                        let up = 0.25 + 0.5 * unit(id, 14);
+                        shed.hi[1] = row + ((top - row) as f32 * up) as i32;
+                        shed.out -= p.relief * over * (0.45 + 0.55 * unit(id, 15));
+                        shed.id = mix64(id ^ 0x5ed);
+                        shed.lean = lean(shed.id);
+                        block.lo[1] = shed.hi[1];
+                        shed.shatter(p, salt, 0, shed.out - 0.2 * p.relief, &mut blocks);
                     }
-                    .shatter(p, salt, 0, out - 0.45 * p.relief, &mut blocks);
+                    let deep = block.out - 0.45 * p.relief;
+                    block.shatter(p, salt, 0, deep, &mut blocks);
                     from = to;
                 }
                 row = top;
