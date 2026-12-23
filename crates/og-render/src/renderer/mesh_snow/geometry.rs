@@ -48,6 +48,10 @@ pub(super) struct Shell {
     /// How much nearer than [`RADIUS`] beds end, there being points for no
     /// more (m).
     short: f32,
+    /// Where in the world the eye last was, and whether what lies round it has
+    /// yet to settle since it came there at once.
+    stood: Option<Vec3>,
+    arrived: bool,
     /// The surfaces draped lately, by the instance that carries them.
     draped: FxHashMap<usize, Draped>,
     /// How much draping this frame has left to do.
@@ -130,121 +134,144 @@ impl Shell {
             .retain(|_, d| std::mem::replace(&mut d.used, false));
         let objects = &scene.objects;
         let history = objects.previous_transforms.len() == objects.instances.len();
+        let world = eye + scene.frame.origin;
+        let stood = self.stood.replace(world);
+        self.arrived |= stood.is_none_or(|was| was.distance(world) > LAG);
         let mut wanted = Vec::new();
-        let mut room = DRAPED;
-        let mut lain = Vec::new();
-        let beds_to = RADIUS - self.short;
-        // One prefix for the shadow draws; a non-caster still receives snow.
-        for cast in [true, false] {
-            // Reserve the supporting surfaces before detailed props. The
-            // latter use their full-resolution topology, independent of LOD.
-            let mut candidates = Vec::new();
-            for (k, instance) in objects.instances.iter().enumerate() {
-                if instance.cast_shadows != cast
-                    || !instance.receive_shadows
-                    || instance.fx.reveal < 1.0
-                    || instance.fx.sightlines != 0
-                    || instance.sway != 0.0
-                    || objects.instance_layers.get(k).copied().unwrap_or(1)
-                        & scene.frame.camera_layers
-                        == 0
-                    || scene.mesh_simulated(instance.mesh.index())
-                    || scene.mesh_foliage(instance.mesh).is_some()
-                    || scene.material_shader(instance.material).is_some()
-                {
+        // The supporting surfaces come before detailed props. The latter use
+        // their full-resolution topology, independent of LOD.
+        let mut candidates = Vec::new();
+        for (k, instance) in objects.instances.iter().enumerate() {
+            if !instance.receive_shadows
+                || instance.fx.reveal < 1.0
+                || instance.fx.sightlines != 0
+                || instance.sway != 0.0
+                || objects.instance_layers.get(k).copied().unwrap_or(1) & scene.frame.camera_layers
+                    == 0
+                || scene.mesh_simulated(instance.mesh.index())
+                || scene.mesh_foliage(instance.mesh).is_some()
+                || scene.material_shader(instance.material).is_some()
+            {
+                continue;
+            }
+            let Some(m) = scene.standard_material(instance.material) else {
+                continue;
+            };
+            if m.unlit != 0
+                || m.is_transparent()
+                || m.transmission > 0.0
+                || m.alphaTest > 0.0
+                || m.wireframe != 0
+                || m.weathering <= 0.0
+                || m.side != 0
+            {
+                continue;
+            }
+            let model = instance.transform;
+            let mut distance = 0.0;
+            let mut snow = None;
+            if let Some((centre, half)) = meshes.get(instance.mesh.index()).and_then(|m| m.bounds) {
+                let centre = model.transform_point3(centre);
+                let span = glam::Mat3::from_mat4(model).abs() * half;
+                distance = eye
+                    .clamp(centre - span, centre + span)
+                    .distance_squared(eye);
+                if distance >= RADIUS * RADIUS {
                     continue;
                 }
-                let Some(m) = scene.standard_material(instance.material) else {
-                    continue;
-                };
-                if m.unlit != 0
-                    || m.is_transparent()
-                    || m.transmission > 0.0
-                    || m.alphaTest > 0.0
-                    || m.wireframe != 0
-                    || m.weathering <= 0.0
-                    || m.side != 0
-                {
-                    continue;
-                }
-                let model = instance.transform;
-                let mut distance = 0.0;
-                let mut snow = None;
-                if let Some((centre, half)) =
-                    meshes.get(instance.mesh.index()).and_then(|m| m.bounds)
-                {
-                    let centre = model.transform_point3(centre);
-                    let span = glam::Mat3::from_mat4(model).abs() * half;
-                    distance = eye
-                        .clamp(centre - span, centre + span)
-                        .distance_squared(eye);
-                    if distance >= RADIUS * RADIUS {
-                        continue;
-                    }
-                    if let Some(mesh) = scene.mesh(instance.mesh) {
-                        let revision = scene.mesh_revisions()[instance.mesh.index()];
-                        let clustered = scene.meshlet_drawable(instance.mesh, instance.material);
-                        let lying = Lying {
-                            instance: k,
-                            mesh: (instance.mesh.index(), revision),
-                            data: mesh,
-                            turn: glam::Mat3::from_mat4(model),
-                            span: 2.0 * span,
-                            distance,
-                            dense: clustered,
-                            flat: m.flatShading != 0,
-                        };
-                        snow = self.beds.under(lying, &mut wanted);
-                    }
-                }
-                if let Some(snow) = snow {
-                    candidates.push((distance, k, m, snow));
+                if let Some(mesh) = scene.mesh(instance.mesh) {
+                    let revision = scene.mesh_revisions()[instance.mesh.index()];
+                    let clustered = scene.meshlet_drawable(instance.mesh, instance.material);
+                    let lying = Lying {
+                        instance: k,
+                        mesh: (instance.mesh.index(), revision),
+                        data: mesh,
+                        turn: glam::Mat3::from_mat4(model),
+                        span: 2.0 * span,
+                        distance,
+                        dense: clustered,
+                        flat: m.flatShading != 0,
+                    };
+                    snow = self.beds.under(lying, &mut wanted);
                 }
             }
-            candidates.sort_by(|a, b| {
-                let bed = |snow: &Carried| matches!(snow.lies, Lies::InBed(..));
-                (bed(&a.3).cmp(&bed(&b.3))).then_with(|| a.0.total_cmp(&b.0))
-            });
-            for (distance, k, m, snow) in candidates {
-                let model = objects.instances[k].transform;
-                let before = if history {
-                    objects.previous_transforms[k]
-                } else {
-                    model
-                };
-                let prev = before * model.inverse();
-                let Carried { lies, turned, left } = snow;
-                let amount = m.weathering.clamp(0.0, 1.0);
-                let origin = model.w_axis.truncate();
-                match lies {
-                    Lies::InBed(bed, low) => {
-                        // (It thins away over the last fifth, as a draped surface does.)
-                        let fade = (5.0 * (1.0 - distance.sqrt() / beds_to)).clamp(0.0, 1.0);
-                        lain.push((distance.sqrt(), bed.points.len()));
-                        if fade * left > 0.0 {
-                            self.lay(&bed, (origin, turned, low), prev, amount, fade * left);
-                        }
-                    }
-                    Lies::OnTop(_) if left <= 0.0 => {}
-                    Lies::OnTop(top) => {
+            if let Some(snow) = snow {
+                candidates.push((distance.sqrt(), k, m, snow));
+            }
+        }
+        // One prefix for the shadow draws; a non-caster still receives snow.
+        candidates.sort_by(|a, b| {
+            let bed = |snow: &Carried| matches!(snow.lies, Lies::InBed(..));
+            let still = |k: usize| !objects.instances[k].cast_shadows;
+            let first = (still(a.1), bed(&a.3)).cmp(&(still(b.1), bed(&b.3)));
+            first.then_with(|| a.0.total_cmp(&b.0))
+        });
+        let mut room = DRAPED;
+        let mut lain = Vec::new();
+        for (distance, k, m, snow) in &candidates {
+            match &snow.lies {
+                Lies::InBed(bed, _) => lain.push((*distance, bed.points.len())),
+                Lies::OnTop(_) if snow.left <= 0.0 => {}
+                Lies::OnTop(top) => {
+                    let origin = objects.instances[*k].transform.w_axis.truncate();
+                    let lie = Lie {
+                        top: top.clone(),
+                        turned: snow.turned,
+                        origin,
+                        amount: m.weathering.clamp(0.0, 1.0) * snow.left,
                         // A single landscape must leave room for nearby props:
                         // one that asks for more is draped less far out.
-                        let place = (origin, turned);
-                        let before = self.points.len();
-                        let most = room.min(DRAPED / 2);
-                        self.cover(k, &top, place, prev, eye, amount * left, most);
-                        room -= self.points.len() - before;
-                    }
-                }
-                if cast {
-                    self.casting = self.indices.len() as u32;
+                        room: room.min(DRAPED / 2),
+                    };
+                    room -= self.drape(*k, lie, eye);
                 }
             }
         }
-        let short = RADIUS - reach_of(&mut lain, MAX_POINTS - SPARE - (DRAPED - room));
-        self.beds.waiting |= short < self.short;
-        self.short += (short - self.short).clamp(-BEDS_SPREAD, BEDS_SPREAD);
+        let settles = !wanted.is_empty() || self.beds.settles();
+        self.end_beds(&mut lain, MAX_POINTS - (DRAPED - room));
+        self.arrived &= settles;
+        let beds_to = RADIUS - self.short;
+        for (distance, k, m, snow) in candidates {
+            let model = objects.instances[k].transform;
+            let before = if history {
+                objects.previous_transforms[k]
+            } else {
+                model
+            };
+            let prev = before * model.inverse();
+            let Carried { lies, turned, left } = snow;
+            match lies {
+                Lies::InBed(bed, low) => {
+                    // (It thins away over the last fifth, as a draped surface does.)
+                    let fade = (5.0 * (1.0 - distance / beds_to)).clamp(0.0, 1.0);
+                    if fade * left > 0.0 {
+                        let place = (model.w_axis.truncate(), turned, low);
+                        let amount = m.weathering.clamp(0.0, 1.0);
+                        self.lay(&bed, place, prev, amount, fade * left);
+                    }
+                }
+                Lies::OnTop(_) if left <= 0.0 => {}
+                Lies::OnTop(_) => self.cover(k, prev),
+            }
+            if objects.instances[k].cast_shadows {
+                self.casting = self.indices.len() as u32;
+            }
+        }
         self.beds.settle(wanted);
+    }
+
+    /// How far out beds lie, each its distance and its points, with `room` for
+    /// so many: a little further or less far each frame, and at once where the
+    /// eye has just arrived. Never as far as one there are no points for.
+    fn end_beds(&mut self, beds: &mut [(f32, usize)], room: usize) {
+        let ends = RADIUS - reach_of(beds, room - SPARE);
+        if self.arrived || (ends - self.short).abs() <= BEDS_SPREAD {
+            self.short = ends;
+        } else {
+            self.short += BEDS_SPREAD.copysign(ends - self.short);
+            self.short = self.short.max(RADIUS - reach_of(beds, room));
+        }
+        self.beds.waiting |= self.short != ends;
     }
 
     /// Lays `bed` on the object it settled on.
@@ -272,27 +299,10 @@ impl Shell {
         self.indices.extend(bed.indices.iter().map(|i| first + i));
     }
 
-    /// Lays the surface of instance `k` on it, draped anew where it or the
-    /// eye has moved.
-    #[allow(clippy::too_many_arguments)]
-    fn cover(
-        &mut self,
-        k: usize,
-        top: &Arc<Top>,
-        (origin, turned): (Vec3, glam::Mat3),
-        prev: glam::Mat4,
-        view: Vec3,
-        amount: f32,
-        room: usize,
-    ) {
+    /// Drapes the surface of instance `k`, anew where it or the eye has moved,
+    /// and says how many points that has.
+    fn drape(&mut self, k: usize, lie: Lie, view: Vec3) -> usize {
         let eye = stand(view, k);
-        let lie = Lie {
-            top: top.clone(),
-            turned,
-            origin,
-            amount,
-            room,
-        };
         let d = match self.draped.entry(k) {
             Entry::Occupied(d) if d.get().whole.serves(&lie, eye) => d.into_mut(),
             mut d => {
@@ -339,12 +349,19 @@ impl Shell {
         let reach = (d.reach + SPREAD).min(d.whole.radius - gone);
         d.reach = reach;
         self.beds.waiting |= reach < d.whole.radius;
-        let d = &d.whole;
+        d.whole.points.len()
+    }
+
+    /// Lays what instance `k` was draped with on it.
+    fn cover(&mut self, k: usize, prev: glam::Mat4) {
+        let Draped {
+            whole: d, reach, ..
+        } = &self.draped[&k];
         let first = self.points.len() as u32;
         self.points.extend_from_slice(&d.points);
-        if reach < d.radius {
+        if *reach < d.radius {
             for p in &mut self.points[first as usize..] {
-                p[1][3] = reach;
+                p[1][3] = *reach;
             }
         }
         if prev != glam::Mat4::IDENTITY {

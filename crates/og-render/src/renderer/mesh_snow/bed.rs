@@ -228,6 +228,11 @@ impl Beds {
         carried
     }
 
+    /// Whether some snow is on its way to rest.
+    pub fn settles(&self) -> bool {
+        self.settling.is_some()
+    }
+
     /// Goes on settling: what is under way, then what is `wanted`, from the
     /// nearest out. A frame does a little of it, or more where much waits.
     pub fn settle(&mut self, mut wanted: Vec<Lying>) {
