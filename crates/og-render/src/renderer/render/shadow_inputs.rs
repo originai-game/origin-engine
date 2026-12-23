@@ -201,13 +201,15 @@ impl Renderer {
         // The weather occlusion map (weather.rs `shelter_view`), in its
         // layer of the shadow atlas (`fit_shadow_atlas` gave it one): drawn
         // again only when what it was drawn from changes.
+        let last = self.shadows.shelter_centre;
         let shelter = scene
             .atmosphere
             .surface_weather
             .as_ref()
             .filter(|_| self.shadows.atlas.shelter)
             .and_then(|w| {
-                let view_proj = weather::shelter_view(w, camera.position, scene.frame.origin)?;
+                let (view_proj, centre) =
+                    weather::shelter_view(w, camera.position, scene.frame.origin, last)?;
                 // Cull once against the union; keep the near map's meshlet detail.
                 let frustum = Frustum::from_view_proj(weather::outer_shelter(view_proj));
                 // Placement, streaming and wind move crowns outside the
@@ -218,13 +220,11 @@ impl Renderer {
                     .iter()
                     .any(|s| scene.mesh_foliage(s.mesh).is_some_and(|f| f.leaves));
                 let key = map_key(view_proj, &frustum) ^ u64::from(crowns);
-                Some((
-                    view_proj,
-                    frustum,
-                    key,
-                    crowns || self.shadows.shelter_key != Some(key),
-                ))
+                let redraw = crowns || self.shadows.shelter_key != Some(key);
+                Some((centre, (view_proj, frustum, key, redraw)))
             });
+        let (centre, shelter) = shelter.unzip();
+        self.shadows.shelter_centre = centre;
         let shelter_redraw = shelter.as_ref().is_some_and(|s| s.3);
         // The grounded ground's height map (ground_heights.rs
         // `ground_view`), while the sky pass reads it: drawn again only
