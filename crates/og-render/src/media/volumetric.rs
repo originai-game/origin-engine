@@ -254,7 +254,7 @@ pub(crate) enum Medium {
     /// (`water::Underwater::taken`). The frame's fog draws the water's even
     /// light and dims what is seen through it; the volume adds the sun's own
     /// share of that light as far as it reaches, lit through the waves and
-    /// the sun's shadows.
+    /// the sun's shadows, and the local lights'.
     Water { clearest: f32 },
 }
 
@@ -1071,12 +1071,13 @@ fn texture_ty(dim: wgpu::TextureViewDimension, filterable: bool) -> wgpu::Bindin
 /// else the raymarch's).
 pub(crate) fn source(froxel: bool) -> String {
     format!(
-        "{}{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}",
         crate::FRAME_WGSL,
         crate::clusters::wgsl(),
         crate::LIGHTING_WGSL,
         crate::AREA_WGSL,
         og_render_data::shader_source::NO_CONTACT,
+        wgsl!("water_lamps.wgsl"),
         wgsl!("volumetric.wgsl"),
         if froxel {
             wgsl!("volumetric_froxel.wgsl").to_string()

@@ -24,6 +24,9 @@ fn vs_waterline(@builtin(vertex_index) vi: u32) -> LineOut {
 // The meniscus's width (px).
 const MENISCUS: f32 = 2.0;
 
+// The samples of each local light: many and in one place, since no history averages what is drawn this late.
+const LINE_LAMP_TAPS: u32 = 8u;
+
 // The surface's height (world y) at frame point q as the vertices draw it: over the clipmap the rest point whose
 // displaced point lies over q (found as og_env::ocean::Ocean::surface finds it, at the finest level's spacing) with
 // og.WaterSurface's heights and the disturbance over it; over a mesh (a river, a lake's outline) its level at the eye
@@ -56,9 +59,12 @@ fn fs_waterline(in: LineOut) -> @location(0) vec4<f32> {
   let b = water.body.scattering.rgb;
   let c = max(water.body.absorption.rgb + b, vec3<f32>(1e-5));
   let path = water_path(FogRay(frame.view_pos.xyz, dir, dist), level, b, c, 0.0, 0.0);
+  let eye = vec3<f32>(frame.view_pos.x, min(frame.view_pos.y, level), frame.view_pos.z);
+  let wet = select(dist, min(dist, (level - eye.y) / max(dir.y, 1e-6)), dir.y > 0.0);
+  let lamps = water_lamps(every_light(), water_medium(), eye, dir, level, wet, 0.5, LINE_LAMP_TAPS, 0.5);
   let fog = (1.0 - luma(path.through)) * under;
   // The meniscus: a dark band along the line, the water's own colour seen edge on through the lens of it.
   let colour = water_path(FogRay(frame.view_pos.xyz, vec3<f32>(dir.x, 0.0, dir.z), 1e5), level, b, c, 0.0, 0.0).light;
   let band = (1.0 - smoothstep(0.5 * MENISCUS, MENISCUS, abs(px))) * 0.85;
-  return vec4<f32>(exposed(mix(path.light * under, colour * 0.25, band)), mix(fog, 1.0, band));
+  return vec4<f32>(exposed(mix((path.light + lamps) * under, colour * 0.25, band)), mix(fog, 1.0, band));
 }
