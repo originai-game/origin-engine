@@ -172,11 +172,18 @@ impl WaterRenderer {
     }
 
     /// Starts compiling the pipelines `bodies` draw with on worker threads
-    /// (deferred.rs). `features`: the frame's (pipeline_features.rs).
-    pub(crate) fn start(&self, bodies: &[WaterBody], features: Features, prepass: bool) {
+    /// (deferred.rs). `features`: the frame's (pipeline_features.rs);
+    /// `marked`: its main pass draws them with the reactive target.
+    pub(crate) fn start(
+        &self,
+        bodies: &[WaterBody],
+        features: Features,
+        prepass: bool,
+        marked: bool,
+    ) {
         use crate::deferred::Start;
         let start = |geometry| {
-            self.pipelines.lit(geometry).start(features);
+            self.pipelines.lit(geometry, marked).start(features);
             if prepass {
                 self.pipelines.prepass[geometry as usize].start();
             }
@@ -205,8 +212,8 @@ impl WaterRenderer {
     pub(crate) fn warm(&self) -> bool {
         let p = &self.pipelines;
         crate::deferred::warm_one(&[
-            p.clip.full(),
-            p.mesh.full(),
+            p.lit(Geometry::Clip, false).full(),
+            p.lit(Geometry::Mesh, false).full(),
             &p.prepass[Geometry::Clip as usize],
             &p.prepass[Geometry::Mesh as usize],
             &p.curtain,
