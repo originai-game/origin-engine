@@ -611,6 +611,15 @@ pub fn serial<R: Send>(site: Site, f: impl FnOnce() -> R + Send) -> R {
     })
 }
 
+/// Runs `f` with its parallel work on a pool beside the lanes', a quarter
+/// of the cores (4 at most): work that takes seconds and that no tick or
+/// frame needs yet, so theirs never queues behind it. The caller is the
+/// thread that waits for it. Native: the web has one pool.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn background<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    imp::background(f)
+}
+
 pub fn threads() -> u32 {
     if !switched_on() {
         return 1;
@@ -740,7 +749,32 @@ mod imp {
         }
     }
 
+    thread_local! {
+        static BACKGROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pub fn background<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+        static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+        let pool = POOL.get_or_init(|| {
+            let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+            rayon::ThreadPoolBuilder::new()
+                .num_threads((cores / 4).clamp(1, 4))
+                .thread_name(|i| format!("og-back-{i}"))
+                .start_handler(|_| BACKGROUND.with(|b| b.set(true)))
+                .build()
+                .ok()
+        });
+        match pool {
+            Some(p) => p.install(f),
+            None => f(),
+        }
+    }
+
     fn pooled<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+        // Work begun in the background stays on its pool.
+        if BACKGROUND.with(std::cell::Cell::get) {
+            return f();
+        }
         match &pool_of().0 {
             Some(p) => p.install(f),
             None => f(),
