@@ -85,14 +85,7 @@ pub fn terrain_recipe(
                     talus: c.talus,
                     layer: c.layer,
                     apron: c.apron,
-                    rock: og_worldgen::cliffs::Rock {
-                        fracture: c.fracture,
-                        disorder: c.disorder,
-                        wear: c.wear,
-                        lamina: c.lamina,
-                        etch: c.etch,
-                        swell: c.swell,
-                    },
+                    rock: rock(c),
                     seed: d.seed,
                 },
                 c.mask.as_ref().map(crate::edit::edit_mask),
@@ -743,6 +736,19 @@ pub fn settlement(
         roads: out.roads.iter().map(terrain_road).collect(),
     }
 }
+
+/// What a cliffs stage says of its rock.
+fn rock(c: &wire::CliffsDesc) -> og_worldgen::cliffs::Rock {
+    og_worldgen::cliffs::Rock {
+        fracture: c.fracture,
+        disorder: c.disorder,
+        wear: c.wear,
+        lamina: c.lamina,
+        etch: c.etch,
+        swell: c.swell,
+    }
+}
+
 /// The bedrock under a generated terrain's rivers' steps and falls, for
 /// its water stage's `rock` layer: one line of keystones across each drop
 /// of the course (in the lattice's frame, as the cliffs' faces).
@@ -757,7 +763,8 @@ pub fn settlement(
 /// below. A fall's lip (`og_worldgen::terrain::is_fall`: half a metre or
 /// more, steeper than 45°) exposes a jointed headwall with a split crest, and
 /// `heights` step down behind its rock on the banks, or their ramp from one
-/// sample to the next would stand out through it.
+/// sample to the next would stand out through it. The headwall is of the rock
+/// of the first cliffs stage whose mask holds its lip by half.
 pub fn sills(
     d: &og_api::wire::TerrainDesc,
     waters: Option<&og_worldgen::terrain::Waters>,
@@ -783,6 +790,35 @@ pub fn sills(
         d.size.x / (columns - 1) as f32,
         d.size.y / (rows - 1) as f32,
     );
+    let lattice = og_worldgen::Lattice {
+        spacing: cell.to_array().map(f64::from),
+    };
+    let ground = og_worldgen::Field {
+        region: og_worldgen::Region {
+            start: [0, 0],
+            size: [columns, rows],
+            halo: 0,
+        },
+        data: heights.to_vec(),
+    };
+    let middle = [d.size.x, d.size.y].map(|v| 0.5 * f64::from(v));
+    let rocks: Vec<_> = (d.stages.iter())
+        .filter_map(|s| match s {
+            wire::TerrainStage::Cliffs(c) => Some(c),
+            _ => None,
+        })
+        .map(|c| {
+            let mask = c.mask.as_ref().map(crate::edit::edit_mask);
+            (rock(c), mask.map(|m| m.over(&lattice, middle, &ground)))
+        })
+        .collect();
+    let rock_at = |q: Vec2| {
+        let at = (q / cell).round().max(Vec2::ZERO).as_uvec2();
+        let [c, r] = [at.x.min(columns - 1), at.y.min(rows - 1)].map(|v| v as usize);
+        (rocks.iter())
+            .find(|(_, mask)| mask.as_ref().is_none_or(|m| m.at(c, r) >= 0.5))
+            .map_or_else(Default::default, |of| of.0)
+    };
     let mut under: Vec<(Vec3, usize, usize)> = Vec::new();
     for (r, line) in waters.rivers.iter().enumerate() {
         for (i, w) in line.stations.windows(2).enumerate() {
@@ -797,6 +833,7 @@ pub fn sills(
                     a,
                     b,
                     layer,
+                    rock_at(Vec2::new(a.x, a.z)),
                     d.seed ^ salt as u32,
                     cell.max_element(),
                     |q| sample(q, heights).0,
@@ -901,3 +938,80 @@ pub fn sills(
 /// 1.5 times its height, `og_worldgen`'s `step_pools`).
 const SILL_DROP: f32 = 0.1;
 const SILL_SLOPE: f32 = 0.25;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_worldgen::terrain::{Bank, Reach, RiverPoint, Waters};
+
+    /// A fall's wall is of the rock of the first cliffs stage whose mask holds
+    /// its lip, and of the default rock without one.
+    #[test]
+    fn a_falls_wall_is_of_the_rock_its_cliffs_stage_describes() {
+        // A river that falls 5 m at x = 14 of 24, in a terrain 0.5 m a sample.
+        let columns = 49;
+        let heights: Vec<f32> = (0..columns * columns)
+            .map(|i| if i % columns > 28 { 0.0 } else { 6.0 })
+            .collect();
+        let above = RiverPoint {
+            x: 14.0,
+            z: 12.0,
+            level: 5.0,
+            width: 2.0,
+            depth: 0.5,
+            banks: [Bank {
+                run: 3.0,
+                rise: 1.0,
+            }; 2],
+            ..Default::default()
+        };
+        let below = RiverPoint {
+            x: 16.0,
+            level: 0.0,
+            ..above
+        };
+        let waters = Waters {
+            rivers: vec![Reach {
+                stations: vec![above, below],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let wall = |stages: Vec<wire::CliffsDesc>| {
+            let water = wire::TerrainWaterDesc {
+                rock: Some(3),
+                ..Default::default()
+            };
+            let d = wire::TerrainDesc {
+                size: Vec2::splat(24.0),
+                stages: std::iter::once(wire::TerrainStage::Water(water))
+                    .chain(stages.into_iter().map(wire::TerrainStage::Cliffs))
+                    .collect(),
+                ..Default::default()
+            };
+            sills(&d, Some(&waters), columns, &mut heights.clone()).unwrap()
+        };
+        let etched = |etch: f32, x: Option<f32>| wire::CliffsDesc {
+            etch,
+            // Within 3 m of a place on the river, from the terrain's middle.
+            mask: x.map(|x| wire::EditMaskDesc {
+                areas: vec![wire::EditShape {
+                    centre: Vec2::new(x, 0.0),
+                    radius: 3.0,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let plain = wall(vec![]);
+        let deep = wall(vec![etched(0.8, None)]);
+        assert_eq!(plain.len(), 1);
+        assert!(plain != deep, "the author's number does not reach the wall");
+        assert!(wall(vec![etched(0.3, None)]) == plain);
+        // The lip lies 2 m from the middle, so a mask 9 m off leaves it out.
+        assert!(wall(vec![etched(0.0, Some(-9.0)), etched(0.8, None)]) == deep);
+        assert!(wall(vec![etched(0.0, Some(-9.0))]) == plain);
+        assert!(wall(vec![etched(0.8, Some(2.0)), etched(0.0, None)]) == deep);
+    }
+}

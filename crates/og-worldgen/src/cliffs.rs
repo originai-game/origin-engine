@@ -1045,11 +1045,13 @@ fn normals(m: &mut CliffMesh) {
 /// The eroded headwall behind a waterfall. The wings follow the banks
 /// downstream; the centre retreats under the jet. A resistant spur runs
 /// back across the lip into the channel. It parts a wide, shallow river; a
-/// narrow, deep one runs over it in one sheet.
+/// narrow, deep one runs over it in one sheet. It is of `rock`, whose leaves
+/// and swells are shallower in blocks as small as its own.
 pub fn headwall(
     a: &crate::terrain::RiverPoint,
     b: &crate::terrain::RiverPoint,
     layer: u32,
+    rock: Rock,
     seed: u32,
     cell: f32,
     ground: impl Fn(og_core::glam::Vec2) -> f32,
@@ -1079,11 +1081,10 @@ pub fn headwall(
         batter: 0.,
         talus: 0.,
         apron: None,
-        // Blocks so small carry less of it.
         rock: Rock {
-            etch: 0.17,
-            swell: 0.03,
-            ..Rock::default()
+            etch: 0.57 * rock.etch,
+            swell: 0.57 * rock.swell,
+            ..rock
         },
     };
     let columns = ((2. * reach / p.step).ceil() as usize)
