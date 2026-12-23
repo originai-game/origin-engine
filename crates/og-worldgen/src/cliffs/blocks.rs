@@ -385,6 +385,11 @@ pub(super) struct Rest {
     pub whole: Vec<Vec3>,
     /// Whether it lies on an arris that has worn round.
     pub round: Vec<bool>,
+    /// The edges where no block stands on.
+    pub open: Vec<[u32; 2]>,
+    /// How many of the mesh's indices make up the wall itself, before what
+    /// covers its crest.
+    pub wall: usize,
     /// Which place it stands at: a face has vertices of its own at those it
     /// shares with others.
     place: Vec<u32>,
@@ -1165,19 +1170,13 @@ pub(super) fn settle(p: &Cliffs, blocks: &mut Vec<Block>, holds: impl Fn(&Block)
     }
 }
 
-/// Builds the wall of `blocks` on `sheet`. Its open edges, where no block
-/// stands on, run `back` to the `ground` behind (as it lies now, and as the
-/// hill lay before any face was cut; `None` past the terrain's end), so many
-/// metres and down no further than so many, and then into it. Returns how many
-/// indices make up the wall itself, before those, and what its vertices have.
+/// Builds the wall of `blocks` on `sheet`. Returns what its vertices have.
 pub(super) fn build(
     m: &mut CliffMesh,
     p: &Cliffs,
     blocks: &[Block],
     sheet: &impl Fn(f32, f32) -> Sheet,
-    back: &impl Fn(f32) -> [f32; 2],
-    ground: &impl Fn(Vec3) -> Option<[f32; 2]>,
-) -> (usize, Rest) {
+) -> Rest {
     // Every corner, by the line of the partition it lies on.
     let mut upright: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
     let mut level: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
@@ -1446,7 +1445,6 @@ pub(super) fn build(
     }
     weather(m, p, sheet, &mut rest, &mut open);
     dress(m, p, sheet, &mut rest, &mut open);
-    let inward = &rest.inward;
     // Where a chip has met its neighbour a strip has no width. One that is
     // merely thin stays, or it would leave a hole.
     let all = std::mem::take(&mut m.indices);
@@ -1459,9 +1457,23 @@ pub(super) fn build(
         .flatten()
         .copied()
         .collect();
-    let wall = m.indices.len();
+    rest.open = open;
+    rest.wall = m.indices.len();
+    rest
+}
+
+/// Runs a wall's open edges `back` to the `ground` behind (as it lies now,
+/// and as the hill lay before any face was cut; `None` past the terrain's
+/// end), so many metres and down no further than so many, and then into it.
+pub(super) fn cover(
+    m: &mut CliffMesh,
+    rest: &Rest,
+    back: &impl Fn(f32) -> [f32; 2],
+    ground: &impl Fn(Vec3) -> Option<[f32; 2]>,
+) {
+    let inward = &rest.inward;
     let mut behind: BTreeMap<u32, [u32; 2]> = BTreeMap::new();
-    for [a, b] in open {
+    for &[a, b] in &rest.open {
         let [[a1, a2], [b1, b2]] = [a, b].map(|v| {
             *behind.entry(v).or_insert_with(|| {
                 let at = Vec3::from(m.positions[v as usize]);
@@ -1493,6 +1505,9 @@ pub(super) fn build(
                         break;
                     }
                 }
+                if ground(at + inward[v as usize] * (run + past)).is_none() {
+                    past = 0.0;
+                }
                 let first = m.positions.len() as u32;
                 let end = (on + 0.03).min(at.y).max(at.y - most);
                 for (run, y) in [(run, end), (run + past, end - 1.2)] {
@@ -1506,5 +1521,4 @@ pub(super) fn build(
         m.indices.extend([b, a, a1, b, a1, b1]);
         m.indices.extend([b1, a1, a2, b1, a2, b2]);
     }
-    (wall, rest)
 }
