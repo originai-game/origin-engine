@@ -242,8 +242,42 @@ fn a_gait_gallops_on_all_four_feet() {
     for turns in [0.0, 0.7] {
         gallops(&defs, [neck, head], turns);
     }
-    gallops_downstairs(&defs);
+    // Down stairs at a gallop, and up them at a trot.
+    let down = |at: Vec3| (-0.15 * (at.z / 0.3).floor().max(0.0), Vec3::Y);
+    let up = |at: Vec3| (0.1 * (at.z / 0.3).floor().max(0.0), Vec3::Y);
+    takes_stairs(&defs, down, 6.0);
+    takes_stairs(&defs, up, 2.6);
     stands_on_a_slope(&defs);
+    leans_as_its_slope_lies(&defs);
+}
+
+/// Runs a creature of `defs` in a bend over a slope: it knows how that lies
+/// ahead of it and beside it.
+fn leans_as_its_slope_lies(defs: &[support::NodeDef]) {
+    const RISE: f32 = 0.2;
+    let slope = |at: Vec3| (RISE * at.z, Vec3::new(0.0, 1.0, -RISE).normalize());
+    let feet = [("hind.L", 5), ("hind.R", 8), ("hand.L", 11), ("hand.R", 14)];
+    let (mut world, _, walker, _) = gaited_as(support::skeleton_from_model(defs, 1.0), feet, slope);
+    let mut yaw = 0.0;
+    for tick in 0..240 {
+        let mut at = world.get::<Transform>(walker).unwrap();
+        yaw += 0.7 / 60.0;
+        at.quaternion = og_core::math::quat_from_axis_angle(Vec3::Y, yaw);
+        at.position += at.quaternion * Vec3::Z * (6.0 / 60.0);
+        at.position.y = slope(at.position).0;
+        world.insert(walker, at).unwrap();
+        world.step().unwrap();
+        if tick < 60 {
+            continue;
+        }
+        let lean = world.get::<Gait>(walker).unwrap().lean;
+        let lies = |axis: Vec3| (at.quaternion * axis).z * RISE;
+        let off = [lean.x - lies(Vec3::Z), lean.z - lies(Vec3::X)];
+        assert!(
+            off.iter().all(|o| o.abs() < 0.05),
+            "tick {tick}: it leans {off:?} radians off its slope"
+        );
+    }
 }
 
 /// Sets a creature of `defs` down on a slope: it stands there and does not rise
@@ -267,18 +301,18 @@ fn stands_on_a_slope(defs: &[support::NodeDef]) {
     assert!(moved < 0.001, "the hips moved {moved} m");
 }
 
-/// Gallops a creature of `defs` down stairs 0.15 high and 0.3 deep: its feet
-/// stay out of them and its joints do not shake.
-fn gallops_downstairs(defs: &[support::NodeDef]) {
-    let stairs = |at: Vec3| (-0.15 * (at.z / 0.3).floor().max(0.0), Vec3::Y);
+/// Runs a creature of `defs` over `stairs`: its feet stay out of them and on
+/// them for their time, and its joints do not shake.
+fn takes_stairs(defs: &[support::NodeDef], stairs: fn(Vec3) -> (f32, Vec3), speed: f32) {
     let feet = [("hind.L", 5), ("hind.R", 8), ("hand.L", 11), ("hand.R", 14)];
     let (mut world, anim, walker, feet) =
         gaited_as(support::skeleton_from_model(defs, 1.0), feet, stairs);
     let mut poses: Vec<Vec<Quat>> = Vec::new();
     let mut deepest = 0.0f32;
+    let mut stood = [0; 4];
     for tick in 0..420 {
         let mut at = world.get::<Transform>(walker).unwrap();
-        at.position.z += 6.0 / 60.0;
+        at.position.z += speed / 60.0;
         at.position.y = stairs(at.position).0;
         world.insert(walker, at).unwrap();
         world.step().unwrap();
@@ -286,7 +320,8 @@ fn gallops_downstairs(defs: &[support::NodeDef]) {
             continue;
         }
         let nodes = anim.output(walker).unwrap().nodes;
-        for (_, node) in feet {
+        for (k, (leg, node)) in feet.into_iter().enumerate() {
+            stood[k] += i32::from(world.get::<GaitLeg>(leg).unwrap().planted);
             let sole = at.position + nodes[node].transform_point3(Vec3::NEG_Y * 0.05);
             deepest = deepest.max(stairs(sole).0 - sole.y);
         }
@@ -312,6 +347,14 @@ fn gallops_downstairs(defs: &[support::NodeDef]) {
     let shaken: usize = (0..12).map(shakes).sum();
     assert!(deepest < 0.01, "a foot is {deepest} m in a stair");
     assert!(shaken < 4, "joints shook {shaken} times");
+    let (share, stand) = (
+        stood.map(|n| n as f32 / 360.0),
+        world.get::<Gait>(walker).unwrap().stand,
+    );
+    assert!(
+        share.iter().all(|&s| s > 0.8 * stand),
+        "at {speed} m/s feet stood {share:?} of {stand}"
+    );
 }
 
 /// Gallops a creature of `defs`, turning `turns` radians a second.
