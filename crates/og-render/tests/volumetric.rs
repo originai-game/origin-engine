@@ -163,7 +163,14 @@ fn a_lamp_glows_in_the_water_the_eye_is_in() {
         range: 1.5,
         ..Default::default()
     });
-    for method in [VolumetricMethod::Froxel, VolumetricMethod::Raymarch] {
+    // The glow stays where the quality draws no volumetric fog: the surface seen from over it keeps its own.
+    for (method, fog) in [
+        (VolumetricMethod::Froxel, true),
+        (VolumetricMethod::Raymarch, true),
+        (VolumetricMethod::Froxel, false),
+        (VolumetricMethod::Raymarch, false),
+    ] {
+        scene.frame.quality.volumetric_fog = fog;
         let mut draw = |intensity: f32| {
             scene.lighting.lights[0].intensity = intensity;
             let desc = RenderDesc {
@@ -183,7 +190,13 @@ fn a_lamp_glows_in_the_water_the_eye_is_in() {
             i32::from(lit[at + 1]) - i32::from(dark[at + 1])
         };
         let (beside, edge) = (gain(SIZE.0 / 2 + 8), gain(4));
-        assert!(beside > 20, "{method:?}: {beside} beside the lamp");
-        assert!(edge.abs() <= 1, "{method:?}: {edge} past its range");
+        assert!(
+            beside > 20,
+            "{method:?}, fog {fog}: {beside} beside the lamp"
+        );
+        assert!(
+            edge.abs() <= 1,
+            "{method:?}, fog {fog}: {edge} past its range"
+        );
     }
 }
