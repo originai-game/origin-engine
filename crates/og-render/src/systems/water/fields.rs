@@ -35,22 +35,26 @@ impl WaterRenderer {
                 self.shores.push((f.clone(), view));
             }
         }
-        let courses: Vec<&Arc<og_env::river::River>> = bodies
+        // Each river's course, and the lips its own surface runs to.
+        let courses: Vec<(&Arc<og_env::river::River>, Vec<usize>)> = bodies
             .iter()
-            .filter_map(|b| match &b.form {
-                WaterForm::River(r) => Some(&r.course),
+            .enumerate()
+            .filter_map(|(i, b)| match &b.form {
+                WaterForm::River(r) => {
+                    let bare = self.falls_frame.bare(i).iter().copied();
+                    Some((&r.course, bare.filter(|&p| r.course.resolves(p)).collect()))
+                }
                 _ => None,
             })
             .collect();
-        let fluid = self.falls_frame.fluid;
         self.rivers
-            .retain(|m| m.fluid == fluid && courses.iter().any(|c| m.fits(c)));
-        for c in courses {
+            .retain(|m| courses.iter().any(|(c, lips)| m.lips == *lips && m.fits(c)));
+        for (c, lips) in courses {
             if let Some(mesh) = self.rivers.iter_mut().find(|m| m.fits(c)) {
                 mesh.refresh(queue, c);
             } else {
                 self.rivers
-                    .push(RiverMesh::new(device, queue, c.clone(), fluid));
+                    .push(RiverMesh::new(device, queue, c.clone(), lips));
             }
         }
     }

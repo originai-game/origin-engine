@@ -17,6 +17,7 @@
 use super::jet::Jet;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec3, Vec3Swizzles};
+use std::ops::Range;
 
 /// One vertex of a curtain (`CurtainIn` in water_curtain.wgsl).
 #[repr(C)]
@@ -98,9 +99,8 @@ fn frame(forward: Vec3, heading: Vec3) -> (Vec3, Vec3) {
     (out, forward.cross(out).normalize_or(Vec3::X))
 }
 
-/// The rows over the brink and down the flight; with `brink_only`, over
-/// the brink to the lip.
-fn rows(jet: &Jet, brink_only: bool) -> Vec<Row> {
+/// The rows over the brink and down the flight.
+fn rows(jet: &Jet) -> Vec<Row> {
     let fall = &jet.fall;
     let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
     let (lip_mid, launch) = jet.at(0.0);
@@ -157,10 +157,9 @@ fn rows(jet: &Jet, brink_only: bool) -> Vec<Row> {
         l
     };
     let n = (length / ROW).ceil().clamp(ROWS[0] as f32, ROWS[1] as f32) as usize;
-    let last = if brink_only { 0 } else { n };
     let mut along = 0.0;
     let mut prev = lip_mid;
-    for r in 0..=last {
+    for r in 0..=n {
         let s = end * r as f32 / n as f32;
         let (mid, forward) = jet.at(s);
         along += prev.distance(mid);
@@ -247,15 +246,49 @@ fn ring(cols: usize, half_width: f32, datum: f32, thick: impl Fn(f32) -> f32) ->
     ring
 }
 
+/// One fall's rows in the curtains' indices.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Sheet {
+    /// Its [`og_env::river::Fall::point`].
+    pub point: usize,
+    /// Its first index, and how many lie between two of its rows.
+    first: u32,
+    strip: u32,
+    /// The seconds since each row's water left the lip.
+    seconds: Vec<f32>,
+}
+
+impl Sheet {
+    /// The indices of the water that left the lip between `mesh` seconds
+    /// ago, over the brink too if that reaches the lip or it is told to.
+    pub fn of(&self, mesh: [f32; 2], brink: bool) -> [Range<u32>; 2] {
+        let strips = |from: usize, to: usize| {
+            self.first + from as u32 * self.strip..self.first + to.max(from) as u32 * self.strip
+        };
+        let brink = if brink || mesh[0] <= 0.0 {
+            BRINK_ROWS
+        } else {
+            0
+        };
+        // The strips that hold any of it: its ends lie within one.
+        let falling = &self.seconds[BRINK_ROWS..];
+        let from = falling.partition_point(|&s| s <= mesh[0]).max(1) - 1;
+        let to = falling
+            .partition_point(|&s| s < mesh[1])
+            .min(falling.len() - 1);
+        [strips(0, brink), strips(BRINK_ROWS + from, BRINK_ROWS + to)]
+    }
+}
+
 /// The curtains of a river's falls (`jets`, in the body's frame): their
-/// vertices and their triangles' indices, each wound anticlockwise seen
-/// from outside the curtain. With `brink_only` each ends at its lip, where
-/// the water is a fluid's from there on ([`super::fluid`]).
-pub(super) fn curtains(jets: &[Jet], brink_only: bool) -> (Vec<CurtainVertex>, Vec<u32>) {
+/// vertices, their triangles' indices, each wound anticlockwise seen from
+/// outside the curtain, and where each fall's lie.
+pub(super) fn curtains(jets: &[Jet]) -> (Vec<CurtainVertex>, Vec<u32>, Vec<Sheet>) {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
+    let mut sheets = Vec::with_capacity(jets.len());
     for jet in jets {
-        let rows = rows(jet, brink_only);
+        let rows = rows(jet);
         let widest = rows.iter().map(|r| r.half_width).fold(0.0, f32::max);
         let cols = (2.0 * widest / COLUMN)
             .ceil()
@@ -291,6 +324,12 @@ pub(super) fn curtains(jets: &[Jet], brink_only: bool) -> (Vec<CurtainVertex>, V
                 });
             }
         }
+        sheets.push(Sheet {
+            point: jet.fall.point,
+            first: indices.len() as u32,
+            strip: 6 * stride,
+            seconds: rows.iter().map(|r| r.seconds).collect(),
+        });
         for r in 0..rows.len() as u32 - 1 {
             for i in 0..stride {
                 let a = base + r * stride + i;
@@ -300,5 +339,5 @@ pub(super) fn curtains(jets: &[Jet], brink_only: bool) -> (Vec<CurtainVertex>, V
             }
         }
     }
-    (vertices, indices)
+    (vertices, indices, sheets)
 }
