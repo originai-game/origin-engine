@@ -4,14 +4,15 @@
 //! partition of its face, height by strike, into blocks: panels between
 //! joints that run through the beds, beds across each panel, blocks along a
 //! bed, and, where the wall is shattered, pieces of pieces, each smaller and
-//! sunk deeper than the one it broke from. A block's face is one plane. The
-//! strips between neighbours are the ledges, undersides and joint sides, and
-//! every edge is straight because the mesh runs along it. No row or column
-//! of a grid crosses a face, so a sound wall costs few triangles.
+//! sunk deeper than the one it broke from. A block's face breaks as one plane.
+//! The strips between neighbours are the ledges, undersides and joint sides.
+//! No row or column of a grid crosses a face, so a sound wall costs few
+//! triangles; its long edges are then cut and the whole worn out of true.
 
 use super::{CliffMesh, Cliffs, Strata, smooth, value};
 use og_core::glam::{Vec2, Vec3};
 use og_core::hash::{mix64, unit24_of64};
+use og_core::noise::perlin3;
 use std::collections::BTreeMap;
 
 /// The wall before its rock parts: where it stands at a place along the
@@ -23,6 +24,8 @@ pub(super) struct Sheet {
     pub hold: f32,
     /// How far its joints and beds may bend (0 to 1).
     pub bend: f32,
+    /// Which rock it is of: none wears by what stands beside it in another.
+    pub rock: u8,
 }
 
 /// A stretch of wall whose blocks are counted from `from` towards `to`.
@@ -36,6 +39,8 @@ pub(super) struct Arm {
 /// Places in the partition, in 1/1024 m: neighbours share them exactly.
 type Place = [i32; 2];
 const FINE: f32 = 1024.0;
+/// The longest edge a weathered wall keeps straight, in blocks.
+const GRAIN: f32 = 0.42;
 
 #[derive(Clone, Copy)]
 pub(super) struct Block {
@@ -52,20 +57,18 @@ fn unit(id: u64, k: u64) -> f32 {
     unit24_of64(mix64(id ^ mix64(k)))
 }
 
-/// The slopes of a block's face: one of the few planes the rock is cut by,
-/// so faces along a wall repeat each other's bearing.
-const SETS: [[f32; 2]; 6] = [
-    [0.0, 0.0],
-    [0.04, -0.06],
-    [0.34, 0.02],
-    [-0.27, -0.05],
-    [0.06, -0.38],
-    [-0.12, 0.16],
-];
+/// The slopes of a block's face. Most part along the wall's own joints and lie
+/// all but parallel; now and then one breaks along another set.
+const SETS: [[f32; 2]; 4] = [[0.3, 0.02], [-0.26, -0.05], [0.05, -0.34], [-0.12, 0.16]];
 
 fn lean(id: u64) -> Vec2 {
-    Vec2::from(SETS[(unit(id, 31) * SETS.len() as f32) as usize % SETS.len()])
-        * (0.6 + 0.6 * unit(id, 32))
+    let pick = unit(id, 31) / 0.16;
+    if pick < 1.0 {
+        Vec2::from(SETS[(pick * SETS.len() as f32) as usize % SETS.len()])
+            * (0.6 + 0.6 * unit(id, 32))
+    } else {
+        Vec2::new(unit(id, 33) - 0.5, unit(id, 34) - 0.5) * 0.12
+    }
 }
 
 /// Where a place of the partition lies on the wall. Joints dip and beds
@@ -219,12 +222,12 @@ impl Block {
             }
         };
         let mut all = [None, None, None, None];
-        if roll(0) < 0.9 * large {
+        if roll(0) < 0.3 * large {
             let k = (4.0 * roll(1)) as usize % 4;
             let share = [0.2 + 0.7 * roll(2), 0.2 + 0.7 * roll(3)];
             all[k] = Some(spall(k, share, roll(4)));
             // Short of the first along the strike, so the two never cross.
-            if roll(5) < 0.4 * large && share[0] < 0.7 {
+            if roll(5) < 0.25 && share[0] < 0.7 {
                 let across = [
                     (1.0 - share[0]) * (0.5 + 0.45 * roll(6)),
                     0.2 + 0.7 * roll(7),
@@ -233,6 +236,127 @@ impl Block {
             }
         }
         all
+    }
+}
+
+/// Wears the whole wall out of true. No edge longer than `GRAIN` blocks is
+/// left whole, then the rock swells and sinks as it has weathered: an arris
+/// wanders, and a face has a relief of its own. The field is one of places in
+/// the world, so what meets still meets. The `open` edges are cut alike.
+fn weather(
+    m: &mut CliffMesh,
+    p: &Cliffs,
+    sheet: &impl Fn(f32, f32) -> Sheet,
+    inward: &mut Vec<Vec3>,
+    open: &mut Vec<[u32; 2]>,
+) {
+    let size = p.joint.min(1.6 * p.bed);
+    let long = GRAIN * size * GRAIN * size;
+    // An edge at least halves each time.
+    for _ in 0..8 {
+        let mut middle: BTreeMap<[u32; 2], u32> = BTreeMap::new();
+        let mut cut = |m: &mut CliffMesh, a: u32, b: u32| -> Option<u32> {
+            let [p, q] = [a, b].map(|v| Vec3::from(m.positions[v as usize]));
+            let of = |v: u32| sheet(m.uvs[v as usize][0], m.uvs[v as usize][1]).rock;
+            if p.distance_squared(q) <= long || of(a) != of(b) {
+                return None;
+            }
+            Some(*middle.entry([a.min(b), a.max(b)]).or_insert_with(|| {
+                let [s, t] = [a, b].map(|v| Vec2::from(m.uvs[v as usize]));
+                m.positions.push(((p + q) * 0.5).to_array());
+                m.uvs.push(((s + t) * 0.5).to_array());
+                inward.push((inward[a as usize] + inward[b as usize]).normalize_or_zero());
+                inward.len() as u32 - 1
+            }))
+        };
+        let whole = std::mem::take(&mut m.indices);
+        let mut indices = Vec::with_capacity(whole.len() * 2);
+        for &[a, b, c] in whole.as_chunks::<3>().0 {
+            let mids = [cut(m, a, b), cut(m, b, c), cut(m, c, a)];
+            // Turned so that the first side is cut and the last, if any, not.
+            let turn = (0..3)
+                .find(|&k| mids[k].is_some() && mids[(k + 2) % 3].is_none())
+                .unwrap_or(0);
+            let [a, b, c] = std::array::from_fn(|k| [a, b, c][(k + turn) % 3]);
+            match std::array::from_fn(|k| mids[(k + turn) % 3]) {
+                [Some(x), Some(y), Some(z)] => {
+                    indices.extend([a, x, z, x, b, y, z, y, c, x, y, z]);
+                }
+                [Some(x), Some(y), _] => {
+                    let at = |v: u32| Vec3::from(m.positions[v as usize]);
+                    indices.extend([x, b, y]);
+                    if at(a).distance_squared(at(y)) < at(x).distance_squared(at(c)) {
+                        indices.extend([a, x, y, a, y, c]);
+                    } else {
+                        indices.extend([a, x, c, x, y, c]);
+                    }
+                }
+                [Some(x), ..] => indices.extend([a, x, c, x, b, c]),
+                _ => indices.extend([a, b, c]),
+            }
+        }
+        m.indices = indices;
+        *open = std::mem::take(open)
+            .into_iter()
+            .flat_map(|[a, b]| match cut(m, a, b) {
+                Some(x) => [Some([a, x]), Some([x, b])],
+                None => [Some([a, b]), None],
+            })
+            .flatten()
+            .collect();
+        if middle.is_empty() {
+            break;
+        }
+    }
+    // One vertex for each place, so that what meets is worn alike.
+    let mut places: BTreeMap<[u32; 3], usize> = BTreeMap::new();
+    let place: Vec<usize> = (m.positions.iter())
+        .map(|q| {
+            let next = places.len();
+            *places.entry(q.map(f32::to_bits)).or_insert(next)
+        })
+        .collect();
+    // The way out of the rock there, and towards the middle of what is near.
+    let mut around = vec![(Vec3::ZERO, Vec3::ZERO, 0.0f32); places.len()];
+    let rock: Vec<u8> = m.uvs.iter().map(|uv| sheet(uv[0], uv[1]).rock).collect();
+    for t in m.indices.as_chunks::<3>().0 {
+        if t.iter().any(|&v| rock[v as usize] != rock[t[0] as usize]) {
+            continue;
+        }
+        let at = t.map(|v| Vec3::from(m.positions[v as usize]));
+        let normal = (at[1] - at[0]).cross(at[2] - at[0]);
+        for k in 0..3 {
+            let near = &mut around[place[t[k] as usize]];
+            near.0 += normal;
+            near.1 += at[(k + 1) % 3] + at[(k + 2) % 3] - 2.0 * at[k];
+            near.2 += 2.0;
+        }
+    }
+    let wave = |q: Vec3, k: u32| {
+        Vec3::from_array(std::array::from_fn(|axis| {
+            perlin3(p.seed ^ (0x5a1 + 8 * k + axis as u32), q.x, q.y, q.z)
+        }))
+    };
+    for (v, at) in m.positions.iter_mut().enumerate() {
+        let on = sheet(m.uvs[v][0], m.uvs[v][1]);
+        let held = (2.0 * on.bend).min(1.0) * (2.0 * on.hold).min(1.0);
+        if held <= 0.0 {
+            continue;
+        }
+        let q = Vec3::from(*at);
+        let mut moved =
+            (0.1 * wave(q / (0.85 * size), 0) + 0.04 * wave(q / (0.33 * size), 1)) * size;
+        // An arris wears back unevenly, and here and there a chip has come
+        // out of it. A nook keeps what lies in it.
+        let (normal, near, count) = around[place[v]];
+        if normal.dot(near) < 0.0 && count > 0.0 {
+            let id = at.iter().fold(u64::from(p.seed), |id, c| {
+                mix64(id ^ u64::from(c.to_bits()))
+            });
+            let worn = unit(id, 91);
+            moved += near / count * (0.1 + 1.1 * worn * worn * worn);
+        }
+        *at = (q + moved * held).to_array();
     }
 }
 
@@ -633,6 +757,7 @@ pub(super) fn build(
         .flatten()
         .copied()
         .collect();
+    weather(m, p, sheet, &mut inward, &mut open);
     let wall = m.indices.len();
     let mut behind: BTreeMap<u32, [u32; 2]> = BTreeMap::new();
     for [a, b] in open {

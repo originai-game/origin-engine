@@ -691,6 +691,7 @@ fn face(
             out: Vec3::new(out.x, 0.0, out.y).normalize_or_zero(),
             hold: weight[i] + (weight[i + 1] - weight[i]) * t,
             bend: weight[i] + (weight[i + 1] - weight[i]) * t,
+            rock: 0,
         }
     };
     let arm = blocks::Arm {
@@ -1039,6 +1040,7 @@ pub fn headwall(
                     1.
                 },
             hold,
+            rock: u8::from(s.abs() > half),
         }
     };
     // The channel's own rock, then each bank's, counted away from the water.
@@ -1167,7 +1169,7 @@ fn crease(m: &mut CliffMesh) {
         &faces,
         &vec![[0; 3]; tris.len()],
         m.positions.len(),
-        crease_cos(0.35),
+        crease_cos(0.26),
     );
     let count = groups.iter().flatten().copied().max().unwrap_or(0) as usize + 1;
     let mut positions = vec![[0.; 3]; count];
