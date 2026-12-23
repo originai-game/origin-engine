@@ -49,6 +49,20 @@ pub struct Material {
     pub clearcoat: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
     pub clearcoat_roughness: Option<f64>,
+    /// How far light scatters under the surface before it leaves, as skin,
+    /// wax and gums do: StandardMaterial.subsurface.
+    #[schemars(range(min = 0, max = 1))]
+    pub subsurface: Option<f64>,
+    /// The scattering distance of red, green and blue.
+    #[schemars(inner(range(min = 0)), extend("x-og-unit" = "m"))]
+    pub subsurface_radius: Option<[f64; 3]>,
+    /// An eye: the iris's radius in uv round the middle of the map. The map
+    /// within it is seen through a cornea of `ior`.
+    #[schemars(range(min = 0, max = 0.5))]
+    pub iris_radius: Option<f64>,
+    /// How deep the iris lies under the cornea, in iris radii.
+    #[schemars(range(min = 0))]
+    pub iris_depth: Option<f64>,
     /// Diffuse transmission through thin leaves; enables both faces.
     #[schemars(range(min = 0, max = 1))]
     pub translucency: Option<f64>,
