@@ -66,7 +66,7 @@ pub(crate) struct Underwater {
 impl Underwater {
     /// Makes `air`'s fog this water (media.wgsl `water_path`):
     /// fog_color its scattering per metre (w 2), fog_distance x its
-    /// extinction as the eye sees it (for the volume and the flare), fog_height x the surface's height,
+    /// extinction as the eye sees it (for the flare), fog_height x the surface's height,
     /// fog_sun its extinction per metre (rgb) and the share of the sun's
     /// light the volume draws as shafts (w).
     pub(crate) fn fog(&self, air: &mut crate::media::atmosphere::AtmosphereGpu) {
@@ -74,6 +74,12 @@ impl Underwater {
         air.fog_distance = [self.seen, 0.0, 0.0, 1.0];
         air.fog_height = [self.surface, 0.0, 0.0, 0.0];
         air.fog_sun = self.extinction.extend(self.shafts).to_array();
+    }
+
+    /// What it takes of light a metre, less what it scatters nearly along
+    /// its way (water_light.wgsl `WaterLight::taken`; 1/m, rgb).
+    pub(crate) fn taken(&self) -> Vec3 {
+        (self.extinction - (1.0 - WATER_TURNED) * self.scattering).max(Vec3::splat(1e-4))
     }
 
     /// The view under `body` from `eye` (the frame's coordinates), its
@@ -89,6 +95,10 @@ impl Underwater {
         }
     }
 }
+
+/// The share of what water scatters that is truly turned (water_light.wgsl
+/// `WATER_TURNED`).
+const WATER_TURNED: f32 = 1.0 - 0.8 * 0.9;
 
 /// The diffuse attenuation of daylight in water over its beam attenuation:
 /// natural water's is its absorption and backscatter, between a third and
