@@ -174,10 +174,10 @@ const env = (name: string, fallback: number) => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const isUrl = (base: string) => /^https?:\/\//.test(base);
 
-/** An HTTP answer that is not a success, as its error: 404 not_found; 408, 429 and 5xx retryable network; the rest network. */
-function httpError(url: string, r: Response): LauncherError {
+/** An HTTP answer that is not a success, as its error: a `missing` status (404 unless given) not_found; 408, 429 and 5xx retryable network; the rest network. */
+function httpError(url: string, r: Response, missing: readonly number[] = [404]): LauncherError {
   const why = `${url}: ${r.status} ${r.statusText}`;
-  if (r.status === 404) return new LauncherError(why, "not_found");
+  if (missing.includes(r.status)) return new LauncherError(why, "not_found");
   return new LauncherError(why, "network", r.status === 408 || r.status === 429 || r.status >= 500);
 }
 
@@ -235,7 +235,7 @@ async function fetchIdle(url: string, init: RequestInit = {}): Promise<{ respons
   return { response, body, done: () => clearTimeout(timer) };
 }
 
-async function fetchBytes(c: Config, path: string, report: Report = silent): Promise<Uint8Array> {
+async function fetchBytes(c: Config, path: string, report: Report = silent, missing?: readonly number[]): Promise<Uint8Array> {
   const base = c.downloads;
   if (!isUrl(base)) {
     const file = join(base.replace(/^file:\/\//, ""), path);
@@ -246,7 +246,7 @@ async function fetchBytes(c: Config, path: string, report: Report = silent): Pro
     const url = `${base}/${path}`;
     const { response, body, done } = await fetchIdle(url);
     try {
-      if (!response.ok) throw httpError(url, response);
+      if (!response.ok) throw httpError(url, response, missing);
       const parts: Uint8Array[] = [];
       for await (const chunk of body) parts.push(chunk);
       return new Uint8Array(Buffer.concat(parts));
@@ -401,7 +401,12 @@ async function archiveSource(c: Config, v: string, name: string, report: Report)
   const revision = v.split("+")[1];
   if (revision) {
     const source = { ...c, downloads: c.builds || BUILDS };
-    const build = JSON.parse(new TextDecoder().decode(await fetchBytes(source, `${revision}/build.json`, report)));
+    // The builds bucket grants reads but not listing, so a build.json never published answers 403, not 404.
+    const pointer = await fetchBytes(source, `${revision}/build.json`, report, [403, 404]).catch((e) => {
+      if (e instanceof LauncherError && e.code === "not_found") fail(`development build ${v} is not published (${e.message})`, "not_found");
+      throw e;
+    });
+    const build = JSON.parse(new TextDecoder().decode(pointer));
     const target = build?.targets?.[c.target];
     const path = `${revision}/${c.target}.tar.gz`;
     if (build?.version !== v || build.revision !== revision || !target) fail(`development build ${v} has no ${c.target} archive`, "not_found");

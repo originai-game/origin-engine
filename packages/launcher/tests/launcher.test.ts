@@ -91,13 +91,13 @@ const unix = process.platform !== "win32";
  */
 function served(ch: ReturnType<typeof channel>) {
   const ranges: (string | null)[] = [];
-  const plan = { fail: 0, cut: 0, status: 503 };
+  const plan = { fail: 0, cut: 0, status: 503, missing: 404 };
   const server = Bun.serve({
     port: 0,
     fetch(req) {
       const path = decodeURIComponent(new URL(req.url).pathname).slice(1);
       const file = join(ch.dir, path);
-      if (!existsSync(file) || !statSync(file).isFile()) return new Response("no", { status: 404 });
+      if (!existsSync(file) || !statSync(file).isFile()) return new Response("no", { status: plan.missing });
       const bytes = readFileSync(file);
       if (!path.endsWith(".tar.gz")) return new Response(bytes);
       ranges.push(req.headers.get("range"));
@@ -299,6 +299,13 @@ describe.if(unix)("install events", () => {
       http.plan.status = 502;
       expect(await error(["engine", "install", "3.3.1", "--json"], { ORIGIN_ENGINE_RETRIES: "3" })).toMatchObject({ event: "error", code: "network", retryable: true });
       expect(await error(["engine", "install", "not-a-version", "--json"])).toMatchObject({ event: "error", code: "usage", retryable: false });
+      // The builds bucket answers 403 for a key that does not exist: an unpublished development build is not_found,
+      // while a release channel's 403 stays a network error.
+      http.plan.missing = 403;
+      const builds = { ORIGIN_ENGINE_BUILDS: http.url };
+      expect(await error(["engine", "install", `3.3.1+${"e".repeat(40)}`, "--json"], builds)).toMatchObject({ event: "error", code: "not_found", retryable: false });
+      expect(await error(["engine", "install", "9.9.9", "--json"])).toMatchObject({ event: "error", code: "network", retryable: false });
+      http.plan.missing = 404;
       expect(installed(ch.c)).toEqual([]);
     } finally {
       http.stop();
