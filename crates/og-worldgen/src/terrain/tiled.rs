@@ -1333,14 +1333,20 @@ impl Stage for SourceStage {
                     && p.bounds[0][1] <= hi[1]
             })
             .collect();
-        for row in 0..r.rows() {
-            for col in 0..r.columns() {
-                let Sourced {
-                    under: [u, v],
-                    height,
-                    held,
-                    edge,
-                } = self.at(cx.lattice, r.index(col, row), &noise, pads.iter().copied());
+        let lines: Vec<usize> = (0..r.rows()).collect();
+        let sourced = og_lanes::map(og_lanes::Site::Worldgen, &lines, 8, |&row| {
+            (0..r.columns())
+                .map(|col| self.at(cx.lattice, r.index(col, row), &noise, pads.iter().copied()))
+                .collect::<Vec<_>>()
+        });
+        for line in sourced {
+            for Sourced {
+                under: [u, v],
+                height,
+                held,
+                edge,
+            } in line
+            {
                 heights.push(height);
                 hold.push(held);
                 if let (Some(macro_shore), Some(out)) = (&self.m.shore, &mut shore) {
