@@ -4,7 +4,7 @@ use crate::{place::pack, riparian};
 use og_api::wire::{
     BasinCliff, GroundMesh, GroundSitesDesc, RiparianDesc, RiverbedResult, SplineMesh,
 };
-use og_core::glam::{Quat, Vec2, Vec3, Vec3Swizzles};
+use og_core::glam::{Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use og_core::noise::perlin3;
 use og_shape::generators::{Rock, rock};
 use og_worldgen::place::Placed;
@@ -361,6 +361,74 @@ pub(super) fn surface(src: &SplineMesh) -> Surface {
     }
 }
 
+/// How the rock lies about a place, whatever blocks it is of: damp crosses a
+/// joint, so moss must not end along one. Read off a grid laid over the faces.
+struct Lie {
+    cells: BTreeMap<[i32; 3], (Vec4, Vec3)>,
+}
+
+impl Lie {
+    /// The grid's pitch (m): each place reads what lies within twice this.
+    const PITCH: f32 = 0.3;
+
+    fn near(p: Vec3) -> impl Iterator<Item = ([i32; 3], f32)> {
+        let q = p / Lie::PITCH;
+        let (at, on) = (q.floor(), q - q.floor());
+        (0..8).map(move |k| {
+            let far = Vec3::new((k & 1) as f32, (k >> 1 & 1) as f32, (k >> 2) as f32);
+            let share = (1. - on) + far * (2. * on - 1.);
+            ((at + far).as_ivec3().to_array(), share.element_product())
+        })
+    }
+
+    fn new(points: &[Vec3], triangles: &[([usize; 3], Vec3)], damp: impl Fn(Vec3) -> bool) -> Lie {
+        let mut cells: BTreeMap<[i32; 3], (Vec4, Vec3)> = BTreeMap::new();
+        for &(t, n) in triangles {
+            let [a, b, c] = t.map(|i| points[i]);
+            if ![a, b, c, (a + b + c) / 3.].into_iter().any(&damp) {
+                continue;
+            }
+            let area = (b - a).cross(c - a).length() * 0.5;
+            let longest = a.distance(b).max(b.distance(c)).max(c.distance(a));
+            let cuts = (longest / (0.5 * Lie::PITCH)).ceil().max(1.) as u32;
+            let part = area / (cuts * cuts) as f32;
+            for u in 0..cuts {
+                for v in 0..cuts - u {
+                    // The middles of the parts that point up, then down.
+                    for third in [1. / 3., 2. / 3.] {
+                        let on = (Vec2::new(u as f32, v as f32) + third) / cuts as f32;
+                        if on.x + on.y > 1. {
+                            continue;
+                        }
+                        let p = a + (b - a) * on.x + (c - a) * on.y;
+                        for (cell, share) in Lie::near(p) {
+                            let sum = cells.entry(cell).or_default();
+                            sum.0 += n.extend(1.) * (part * share);
+                            sum.1 += p * (part * share);
+                        }
+                    }
+                }
+            }
+        }
+        Lie { cells }
+    }
+
+    /// The way the rock about `p` faces, and how hollow it lies there (-1 to
+    /// 1): how far in front of `p` the rest stands.
+    fn at(&self, p: Vec3) -> Option<(Vec3, f32)> {
+        let (mut facing, mut middle) = (Vec4::ZERO, Vec3::ZERO);
+        for (cell, share) in Lie::near(p) {
+            if let Some(sum) = self.cells.get(&cell) {
+                facing += sum.0 * share;
+                middle += sum.1 * share;
+            }
+        }
+        let n = facing.truncate().try_normalize()?;
+        let ahead = (middle / facing.w - p).dot(n);
+        Some((n, (ahead / Lie::PITCH).clamp(-1., 1.)))
+    }
+}
+
 // Interpolate the growth boundary over the welded surface.
 // Box projection may split UVs again, but not the position or normal.
 fn skin(
@@ -401,6 +469,17 @@ fn skin(
             folds.insert(key, ((n + m).normalize_or(n), hollow));
         }
     }
+    let lie = Lie::new(&points, &triangles, |p| growth(p, Vec3::Y, 1.) > -1.);
+    // A seam still draws more moss than the face beside it, but by a share of
+    // what the rock about them does.
+    let growth = |p: Vec3, n: Vec3, hollow: f32| match lie.at(p) {
+        Some((wide, sheltered)) => growth(
+            p,
+            wide.lerp(n, 0.1).normalize_or(n),
+            sheltered + 0.3 * (hollow - sheltered),
+        ),
+        None => growth(p, n, hollow),
+    };
     let mut values: Vec<_> = (0..points.len())
         .map(|i| growth(points[i], normals[i], hollows[i]))
         .collect();
