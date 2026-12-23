@@ -102,7 +102,7 @@ impl Renderer {
                     water.shafts = 0.0;
                 }
                 shafts.then(|| crate::volumetric::Medium::Water {
-                    clearest: water.extinction.min_element(),
+                    clearest: water.taken().min_element(),
                 })
             }
             // The scene's fog, or with none the medium its fog volumes are
