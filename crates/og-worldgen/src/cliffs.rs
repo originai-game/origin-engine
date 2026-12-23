@@ -623,8 +623,41 @@ fn face(
     let mid = |i: usize| 0.5 * (ends[i][1] + ends[i][3]);
     let wall = |i: usize, y: f32| (mid(i) - y) * lean;
 
+    let station = |s: f32| {
+        let at = (s / length * (n - 1) as f32).clamp(0.0, (n - 1) as f32);
+        let i = (at as usize).min(n - 2);
+        (i, at - i as f32)
+    };
+    // Its crest is where its topmost whole blocks end.
+    let lowest = (0..n).map(|i| ends[i][1]).fold(f32::MAX, f32::min) - 1.0;
+    let highest = (0..n).map(|i| ends[i][3]).fold(f32::MIN, f32::max) + p.bed;
+    let arm = blocks::Arm {
+        from: 0.0,
+        to: length,
+        salt: 0,
+    };
+    let mut rock: Vec<_> = blocks::part(p, salt, &[arm], [lowest, highest])
+        .into_iter()
+        .filter(|b| {
+            let [s, y] = b.middle();
+            let (i, t) = station(s);
+            y < ends[i][3] + (ends[i + 1][3] - ends[i][3]) * t
+        })
+        .collect();
+    blocks::settle(p, &mut rock, |_| false);
+    let mut crest = vec![f32::MIN; n];
+    for b in &rock {
+        for s in b.across(0.5 * length / (n - 1) as f32) {
+            let (i, t) = station(s);
+            let top = &mut crest[i + usize::from(t > 0.5)];
+            *top = top.max(b.top());
+        }
+    }
+
     // The ground: cut to the foot in front of the step, under the apron,
-    // and filled to the top behind it. The step lies `back` behind the
+    // and filled to the top behind it. Where blocks have fallen from the
+    // crest the hill has come down after them: it climbs back at 45 degrees
+    // from the rock that is left. The step lies `back` behind the
     // traced line, so the lattice's ramp across it (a cell either way, on
     // a diagonal) stays behind the rock.
     let region = field.region;
@@ -639,7 +672,7 @@ fn face(
         let [df, lo, dt, hi] = ends[i];
         let apron = p.talus * (hi - lo);
         let front = df.max(wall(i, lo) + apron / repose) + cell;
-        let behind = dt.min(-setback(i)) - 2.0 * cell;
+        let behind = dt.min(-setback(i)) - 2.0 * cell - (hi - crest[i]).clamp(0.0, 2.0 * p.bed);
         (apron, front, behind)
     };
     let (mut min, mut max, mut margin) = ([f32::MAX; 2], [f32::MIN; 2], 0.0f32);
@@ -687,7 +720,7 @@ fn face(
                 aprons[i] = aprons[i].max(weight[k] * share);
                 now.min(lo + (apron - (d - wall(k, lo)).max(0.0) * repose).max(0.0))
             } else if d <= -back && d >= behind {
-                now.max(hi)
+                now.max(hi).min(crest[k].max(lo) - back - d)
             } else {
                 continue;
             };
@@ -721,8 +754,6 @@ fn face(
     };
     // The wall the rock stands on: each station's column up the scarp,
     // eased back to the ground at the ends.
-    let lowest = (0..n).map(|i| ends[i][1]).fold(f32::MAX, f32::min) - 1.0;
-    let highest = (0..n).map(|i| ends[i][3]).fold(f32::MIN, f32::max) + p.bed;
     let rows = (((highest - lowest) / ROW).ceil() as usize + 1).clamp(2, MAX_ROWS);
     let tread = (highest - lowest) / (rows - 1) as f32;
     let mut columns = Vec::with_capacity(n * rows);
@@ -740,11 +771,6 @@ fn face(
             columns.push(eased.lerp(stands, weight[i]));
         }
     }
-    let station = |s: f32| {
-        let at = (s / length * (n - 1) as f32).clamp(0.0, (n - 1) as f32);
-        let i = (at as usize).min(n - 2);
-        (i, at - i as f32)
-    };
     let sheet = |s: f32, y: f32| {
         let (i, t) = station(s);
         let v = ((y - lowest) / tread).clamp(0.0, (rows - 1) as f32);
@@ -760,21 +786,6 @@ fn face(
             rock: 0,
         }
     };
-    let arm = blocks::Arm {
-        from: 0.0,
-        to: length,
-        salt: 0,
-    };
-    // Its crest is where its topmost whole blocks end.
-    let mut rock: Vec<_> = blocks::part(p, salt, &[arm], [lowest, highest])
-        .into_iter()
-        .filter(|b| {
-            let [s, y] = b.middle();
-            let (i, t) = station(s);
-            y < ends[i][3] + (ends[i + 1][3] - ends[i][3]) * t
-        })
-        .collect();
-    blocks::settle(p, &mut rock);
     let mut m = CliffMesh {
         layer: p.layer,
         bed: p.bed,
@@ -1197,7 +1208,9 @@ pub fn headwall(
         }
     }
     let mut rock = standing;
-    blocks::settle(&p, &mut rock);
+    // The channel's rock lies under the water, cut to its sill, and holds up
+    // the first of each bank's.
+    blocks::settle(&p, &mut rock, |b| b.middle()[0].abs() < half + p.joint);
     let mut m = CliffMesh {
         layer: p.layer,
         bed: p.bed,
