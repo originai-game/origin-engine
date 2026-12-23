@@ -579,6 +579,7 @@ mod tests {
             drag: 5.0,
             separation: 0.0,
             hang: None,
+            tied: false,
         }
     }
 
