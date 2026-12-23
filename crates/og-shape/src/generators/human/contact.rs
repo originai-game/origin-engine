@@ -166,6 +166,7 @@ impl Face<'_> {
         self.lids("left_eye", "eyes_closed_l");
         self.lids("right_eye", "eyes_closed_r");
         self.tongue();
+        self.seal();
         self.lips();
     }
 
@@ -366,6 +367,75 @@ impl Face<'_> {
         }
     }
 
+    /// Lips that touch in the model touch in everyone: mixed proportions
+    /// part them by up to a millimetre or two, and teeth show at rest. Each
+    /// lip comes half the way, and the skin round it follows.
+    fn seal(&mut self) {
+        const TOUCHING: f64 = 0.001;
+        const FOLLOWS: f64 = 0.92;
+        let whole = |i: usize| self.model.template[self.model.head[i] as usize];
+        let lips = ["upper_lip", "lower_lip"].map(|name| {
+            let lip = self.mask(&[name]);
+            self.every(|i| self.is(i, lip))
+        });
+        let mut pairs = Vec::new();
+        for (own, other) in [(&lips[0], &lips[1]), (&lips[1], &lips[0])] {
+            for &i in own {
+                let far = |j: usize| whole(i).distance_squared(whole(j));
+                let near = other
+                    .iter()
+                    .copied()
+                    .min_by(|&a, &b| far(a).total_cmp(&far(b)));
+                if let Some(j) = near.filter(|&j| far(j) < TOUCHING * TOUCHING) {
+                    // Upwards to the other lip, beyond what the model has.
+                    let has = whole(j).y - whole(i).y;
+                    pairs.push((i, j, has));
+                }
+            }
+        }
+        let soft = self.mask(&["skin_exterior", "mouth_sock"]);
+        let mut links = Vec::new();
+        for [a, b, c] in self.faces(|i| self.is(i, soft)) {
+            for (a, b) in [(a, b), (b, c), (c, a)] {
+                links.extend([(a as usize, b as usize), (b as usize, a as usize)]);
+            }
+        }
+        let mut share = vec![0.0f64; self.at.len()];
+        for &(a, _) in &links {
+            share[a] += 1.0;
+        }
+        let upper = self.mask(&["upper_lip"]);
+        for _ in 0..2 {
+            let need: Vec<(usize, f64)> = pairs
+                .iter()
+                .map(|&(i, j, has)| {
+                    let beyond = self.at[j].y - self.at[i].y - has;
+                    let parted = if self.is(i, upper) { -beyond } else { beyond };
+                    (i, if parted > 0.0 { beyond / 2.0 } else { 0.0 })
+                })
+                .collect();
+            let mut rise = vec![0.0f64; self.at.len()];
+            for _ in 0..24 {
+                for &(i, n) in &need {
+                    rise[i] = n;
+                }
+                let mut sum = vec![0.0; rise.len()];
+                for &(a, b) in &links {
+                    sum[a] += rise[b];
+                }
+                for ((r, sum), share) in rise.iter_mut().zip(sum).zip(&share) {
+                    *r = FOLLOWS * sum / share.max(1.0);
+                }
+            }
+            for &(i, n) in &need {
+                rise[i] = n;
+            }
+            for (p, r) in self.at.iter_mut().zip(rise) {
+                p.y += r;
+            }
+        }
+    }
+
     /// Lips slide over the teeth: seen from the middle of the dental arch,
     /// skin stays outside gums and teeth and the lining inside the skin.
     fn lips(&mut self) {
@@ -419,27 +489,38 @@ impl Face<'_> {
         }
         let slide = |q: &[DVec3]| -> Vec<DVec3> {
             let front = view.outermost(q, &hard);
+            let cover = view.outermost(q, &outside);
             let need: Vec<f64> = (0..q.len())
                 .map(|i| {
                     if !zone[i] {
                         return 0.0;
                     }
                     view.radius_at(&front, q[i])
-                        .map(|(m, r)| m + 0.0016 - r)
+                        .map(|(m, r)| {
+                            // What a lip rolls in goes with the skin over it,
+                            // or it comes out through that.
+                            let over = view.radius_at(&cover, q[i]).map_or(r, |(o, _)| o.max(r));
+                            m + 0.0016 - over
+                        })
                         .filter(|n| (0.0..=0.02).contains(n))
                         .unwrap_or(0.0)
                 })
                 .collect();
-            // What is pushed takes the skin round it along.
+            // What is pushed takes the skin round it along, and falls off no
+            // faster than half the way it crosses, or the skin folds.
             let mut push = need.clone();
             for _ in 0..10 {
                 let mut sum = vec![0.0; push.len()];
+                let mut least = need.clone();
                 for &(a, b) in &links {
                     sum[a] += push[b];
+                    if push[b] > 0.0 {
+                        least[a] = least[a].max(push[b] - 0.5 * q[a].distance(q[b]));
+                    }
                 }
                 for i in 0..push.len() {
                     push[i] = if zone[i] {
-                        need[i].max(0.92 * sum[i] / share[i].max(1.0))
+                        least[i].max(0.92 * sum[i] / share[i].max(1.0))
                     } else {
                         0.0
                     };
