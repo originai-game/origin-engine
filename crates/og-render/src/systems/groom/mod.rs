@@ -7,6 +7,7 @@
 
 mod density;
 mod grow;
+mod skin;
 mod solve;
 pub(crate) mod strands;
 

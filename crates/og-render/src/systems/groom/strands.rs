@@ -8,7 +8,7 @@ use super::grow::{Root, perpendicular};
 use super::solve::outside_edge;
 use crate::mesh::history::History;
 use crate::{Deferred, MeshData, Vertex};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use og_core::capsule::Capsule;
 use og_core::half::f32_to_f16;
 use std::cell::Cell;
@@ -154,18 +154,26 @@ impl StrandCoat {
 }
 
 /// The mesh the scene keeps for a coat: its guides', its single hairs' and
-/// its scalp's points, with no triangles. Bounds and measurements read it.
+/// its scalp's points, with no triangles. Bounds and measurements read it. A
+/// guide's points have what they lie over as their normal and first uv
+/// ([`Groom::over`]).
+///
+/// [`Groom::over`]: crate::Groom::over
 pub(crate) fn points(groom: &crate::Groom) -> MeshData {
+    let point = |p: &Vec3| Vertex {
+        position: p.to_array(),
+        ..Default::default()
+    };
+    let guides = groom.guides().iter().zip(groom.over());
     MeshData {
-        vertices: groom
-            .guides()
-            .iter()
-            .chain(groom.loose())
-            .chain(groom.surface())
-            .map(|p| Vertex {
-                position: p.to_array(),
-                ..Default::default()
+        vertices: guides
+            .map(|(p, (out, off))| Vertex {
+                normal: out.to_array(),
+                uv: [off, 0.0],
+                ..point(p)
             })
+            .chain(groom.loose().iter().map(point))
+            .chain(groom.surface().iter().map(point))
             .collect(),
         indices: Vec::new(),
     }
@@ -230,7 +238,37 @@ fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
         rows.push(c.a.extend(c.radius_a).to_array());
         rows.push(c.b.extend(c.radius_b).to_array());
     }
+    rows.extend(over(coat, mesh).map(|o| o.to_array()));
     rows
+}
+
+/// What each of the guides' points lies over.
+fn over(coat: &StrandCoat, mesh: &MeshData) -> impl Iterator<Item = Vec4> {
+    (mesh.vertices[..coat.guide_points() / 2].iter()).map(|v| Vec3::from(v.normal).extend(v.uv[0]))
+}
+
+/// How far out of the skin a strand's point `at` must go to lie on it, from what
+/// the points of the guides it follows by `shares` lie over. A strand grows
+/// beside its guides, where a head or a limb is turned from under them: going
+/// their way from its own root alone it would sink in. The skin between two
+/// points is taken for an arc, which leaves both at the same angle.
+fn lifted(at: Vec3, shares: [f32; 3], guides: [Vec3; 3], over: [Vec4; 3]) -> Vec3 {
+    let out: Vec3 = (0..3).map(|k| over[k].truncate() * shares[k]).sum();
+    // Less the fewer of them are near the skin, or where they lie on two
+    // sides of an ear.
+    let sure = (4.0 * out.length() - 1.0).min(1.0);
+    if sure <= 0.0 {
+        return Vec3::ZERO;
+    }
+    let out = out.normalize();
+    let (mut deep, mut near) = (0.0, 0.0);
+    for k in (0..3).filter(|&k| over[k].truncate() != Vec3::ZERO) {
+        let own = over[k].truncate();
+        let skin = guides[k] - own * over[k].w;
+        deep += shares[k] * 0.5 * (skin - at).dot(own + out);
+        near += shares[k];
+    }
+    out * (sure * deep.max(0.0) / near)
 }
 
 /// strands.wgsl `gathers`.
@@ -264,6 +302,7 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
     let points: Vec<Vec3> = mesh.vertices.iter().map(|v| v.position.into()).collect();
     let (curves, surface) = points.split_at(coat.guide_points());
     let (guides, single) = curves.split_at(curves.len() / 2);
+    let over: Vec<_> = over(coat, mesh).collect();
     let n = coat.segments as usize;
     let mut vertices = Vec::with_capacity(coat.vertices() as usize);
     let mut line = vec![Vec3::ZERO; n + 1];
@@ -288,11 +327,18 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
             let t = j as f32 / n as f32;
             let gather = clump * t;
             let mut at = root + offset * gather;
+            let shares =
+                [0, 1, 2].map(|k| weights[k] * (1.0 - gather) + if k == 0 { gather } else { 0.0 });
             for k in 0..3 {
-                let share = weights[k] * (1.0 - gather) + if k == 0 { gather } else { 0.0 };
                 let along = guides[first[k] + j].lerp(single[first[k] + j], loose);
-                at += (along - guides[first[k]]) * (share * h.cut);
+                at += (along - guides[first[k]]) * (shares[k] * h.cut);
             }
+            at += lifted(
+                at,
+                shares,
+                first.map(|g| guides[g + j]),
+                first.map(|g| over[g + j]),
+            );
             // Carry the flyaway around the local shaft instead of
             // scattering in world XZ. Its curl follows the moving surface.
             if let Some(axis) = (at - shaft).try_normalize() {
@@ -441,7 +487,8 @@ impl StrandPipelines {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             },
         );
-        let rows = 2 + mesh.vertices.len() + 2 * draw.obstacles().len();
+        let guides = draw.coat.guide_points() / 2;
+        let rows = 2 + mesh.vertices.len() + 2 * draw.obstacles().len() + guides;
         let (pose, group) = self.pose(device, &words, output, rows);
         StrandMesh {
             coat: draw.coat.clone(),
@@ -790,6 +837,42 @@ mod tests {
         tips.sort_by(f32::total_cmp);
         let gap = tips.windows(2).map(|t| t[1] - t[0]).fold(0.0, f32::max);
         assert!(gap < 0.02, "{gap} between two hairs");
+    }
+
+    /// Long hair covers the head it falls over from its roots on: a strand
+    /// lies on the skin beside its guides, which is turned from theirs.
+    #[test]
+    fn no_strand_sinks_into_the_head_between_its_guides() {
+        const RADIUS: f32 = 0.09;
+        let scalp = crate::systems::groom::skin::tests::dome(RADIUS, 48, 12);
+        let long = GroomStyle {
+            length: 0.3,
+            ..style(220, 2000, 16)
+        };
+        let mut groom = Groom::new(&scalp, &long).unwrap();
+        for _ in 0..180 {
+            let fall = GroomForces {
+                frame: None,
+                gravity: Vec3::NEG_Y * 9.81,
+                air: Default::default(),
+                capsules: vec![],
+            };
+            groom.step(1.0 / 60.0, None, fall).unwrap();
+        }
+        let mesh = draw(&groom, Vec3::Z);
+        let points = (0..mesh.vertices.len())
+            .step_by(2)
+            .map(|v| middle(&mesh, v));
+        let mut off: Vec<_> = (points.filter(|p| p.y > 0.01))
+            .map(|p| p.length() - RADIUS)
+            .collect();
+        off.sort_by(f32::total_cmp);
+        // But for a few where it parts, at the very crown.
+        let few = off[off.len() / 500];
+        assert!(few > -0.001, "{few} under the skin");
+        // And it lies there, not over it.
+        let most = off[off.len() * 9 / 10];
+        assert!(most < 0.004, "{most} off");
     }
 
     /// A finger pushed into a lock parts its strands between their points too:
