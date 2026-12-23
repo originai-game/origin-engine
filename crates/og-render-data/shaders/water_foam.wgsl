@@ -90,6 +90,8 @@ const FOAM_FRESH_AGE: f32 = 1.5;
 // The micro-structure carried along a river's current: two phases this many seconds long (a whole share of the
 // water's clock's fold), crossfaded (Vlachos 2010).
 const FOAM_FLOW_PERIOD: f32 = 2.0;
+// The currents (m/s) from which on it is carried, and by which wholly.
+const FOAM_CARRIED: vec2<f32> = vec2<f32>(0.01, 0.4);
 // The relief's height over the clumps' unit (m), and how opaque the film's web is at most.
 const FOAM_RELIEF: f32 = 0.1;
 const FOAM_LACE_OPACITY: f32 = 0.6;
@@ -196,16 +198,20 @@ fn foam_lod(tile: f32, footprint: f32) -> f32 {
 }
 
 // The micro-structure's layer `layer` at `uv` (in its tiles, `tile` metres long), carried along a river's `flow` (m/s)
-// by two phases of a flow map; one tap where nothing flows.
+// by two phases of a flow map; one tap where nothing flows. The phases read other places of the tile, so the one
+// gives way to the two over FOAM_CARRIED, not at a line across the water where the current sets in.
 fn foam_micro(layer: u32, uv: vec2<f32>, tile: f32, flow: vec2<f32>, footprint: f32) -> vec4<f32> {
   let lod = foam_lod(tile, footprint);
-  if (dot(flow, flow) < 1e-4) { return textureSampleLevel(water_foam, water_repeat, uv, layer, lod); }
+  let carried = smoothstep(FOAM_CARRIED.x, FOAM_CARRIED.y, length(flow));
+  var still = vec4<f32>(0.0);
+  if (carried < 1.0) { still = textureSampleLevel(water_foam, water_repeat, uv, layer, lod); }
+  if (carried <= 0.0) { return still; }
   let phase = fract(water.waves.clock.x / FOAM_FLOW_PERIOD);
   let w = 1.0 - abs(2.0 * phase - 1.0);
   let shift = flow * (FOAM_FLOW_PERIOD / tile);
   let a = textureSampleLevel(water_foam, water_repeat, uv - shift * phase, layer, lod);
   let b = textureSampleLevel(water_foam, water_repeat, uv - shift * fract(phase + 0.5) + vec2<f32>(0.5), layer, lod);
-  return a * w + b * (1.0 - w);
+  return mix(still, a * w + b * (1.0 - w), carried);
 }
 
 // Wave breaking on seas and lakes: relief and slope in the frame's axes.
