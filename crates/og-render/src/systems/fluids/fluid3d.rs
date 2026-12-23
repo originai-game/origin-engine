@@ -252,6 +252,8 @@ pub(crate) struct Fluid3dRenderer {
     scratch: Vec<Instance>,
     /// This frame's visual fluids (`prepare`), after the CPU particles.
     pub(crate) visual: Vec<VisualSlot>,
+    /// How many more the device had no room for.
+    left_out: u32,
     /// Its targets for the cameras outside the frame graph, by their
     /// square size ([`Fluid3dRenderer::keep_faces`]).
     faces: Vec<(u32, Fluid3dTargets)>,
@@ -558,6 +560,7 @@ impl Fluid3dRenderer {
             capacity: 1024,
             scratch: Vec::new(),
             visual: Vec::new(),
+            left_out: 0,
             faces: Vec::new(),
             main_groups_cache: None,
         }
@@ -626,6 +629,13 @@ impl Fluid3dRenderer {
             .find(|f| !f.particles.is_empty() || f.visual.is_some())?;
         let mut count = self.scratch.len() as u64;
         self.visual.clear();
+        // The most instances one of the device's buffers holds.
+        let limits = device.limits();
+        let most = limits
+            .max_buffer_size
+            .min(limits.max_storage_buffer_binding_size)
+            / std::mem::size_of::<Instance>() as u64;
+        let mut left_out = 0;
         for (fluid, radius, color, density) in visual {
             let n = crate::fluid::Grid::of(&fluid, 1.0 / 60.0).n;
             let spray = if fluid.lip.is_some() {
@@ -633,6 +643,11 @@ impl Fluid3dRenderer {
             } else {
                 0
             };
+            // One too many is not drawn, rather than losing the device.
+            if count + u64::from(n + spray) > most {
+                left_out += 1;
+                continue;
+            }
             self.visual.push(VisualSlot {
                 fluid,
                 first: count as u32,
@@ -642,11 +657,17 @@ impl Fluid3dRenderer {
             });
             count += u64::from(n + spray);
         }
+        if left_out > self.left_out {
+            log::warn!(
+                "og-render: {left_out} of the frame's simulated fluids are not drawn: their particles pass the {most} this device holds in a buffer; lower og.Fluid3D.maxCount"
+            );
+        }
+        self.left_out = left_out;
         if count == 0 {
             return None;
         }
         if count > self.capacity {
-            self.capacity = count.next_power_of_two();
+            self.capacity = count.next_power_of_two().min(most.max(count));
             self.instances = instance_buffer(device, self.capacity);
         }
         if !self.scratch.is_empty() {
