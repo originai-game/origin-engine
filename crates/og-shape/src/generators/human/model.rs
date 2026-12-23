@@ -176,7 +176,10 @@ impl Model {
                 .copied()
                 .collect();
             if !missing.is_empty() {
-                return Err(format!("the human model has no {kind} {}", missing.join(", ")));
+                return Err(format!(
+                    "the human model has no {kind} {}",
+                    missing.join(", ")
+                ));
             }
         }
         for (kind, groups) in [("vertex", &self.groups), ("head vertex", &self.head_groups)] {
