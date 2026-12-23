@@ -254,9 +254,11 @@ fn encode(
         w.u32(steps.len() as u32);
         for (&e, s) in steps {
             w.u64(e);
-            for v in [s.wish, s.land, s.normal, s.along] {
+            for v in [s.wish, s.land, s.normal, s.along, s.foot] {
                 w.vec3(v);
             }
+            w.f32(s.lack);
+            w.f32(s.gap);
             for v in s.ground {
                 w.f32(v);
             }
@@ -568,13 +570,16 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                 }
             }
             SECTION_STEPS => {
-                for _ in 0..r.count(56 + 4 * (gait::PROBES + 1))? {
+                for _ in 0..r.count(76 + 4 * (gait::PROBES + 1))? {
                     let e = r.u64()?;
                     let mut step = StepState {
                         wish: r.vec3()?,
                         land: r.vec3()?,
                         normal: r.vec3()?,
                         along: r.vec3()?,
+                        foot: r.vec3()?,
+                        lack: r.f32()?,
+                        gap: r.f32()?,
                         ground: [0.0; gait::PROBES + 1],
                     };
                     for v in &mut step.ground {
@@ -820,6 +825,8 @@ impl StateBlock for AnimState {
                     .field("land", Field::of(&s.land.to_array()))
                     .field("normal", Field::of(&s.normal.to_array()))
                     .field("along", Field::of(&s.along.to_array()))
+                    .field("lack", Field::of(&s.lack))
+                    .field("gap", Field::of(&s.gap))
                     .field("ground", Field::of(&&s.ground[..])),
             );
         }
