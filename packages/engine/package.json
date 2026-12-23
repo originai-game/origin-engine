@@ -91,6 +91,7 @@
     "extensions",
     "!extensions/*/preview",
     "motion.json",
+    "human.json",
     "changelog.json"
   ],
   "engines": {

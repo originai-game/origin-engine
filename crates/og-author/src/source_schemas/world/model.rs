@@ -102,7 +102,39 @@ pub enum ItemInput {
     Plant(Box<plant::Plant>),
     /// og.procgen.creature's body plan, grown, skinned and bound to its skeleton: og.load.animation reads its joints by their bone names.
     Creature(Box<Desc<og_api::wire::CreatureDesc, CreatureLook>>),
+    /// A person shaped from measurements, with a face, a close-fitting suit, a skeleton on the humanoid bone names (og.load.animation, og.anim.retarget) and expressions for og.Blendshapes.
+    Human(Human),
 }
+
+input!(Human {
+    /// Barefoot.
+    #[schemars(range(min = 1.4, max = 2.1), extend("x-og-unit" = "m"))]
+    height: f64,
+    /// The build: -1 a man's, 1 a woman's, 0 between them.
+    #[schemars(range(min = -1, max = 1))]
+    sex: Option<f64>,
+    /// -1 thin, 0 average, 1 heavy.
+    #[schemars(range(min = -1, max = 1))]
+    weight: Option<f64>,
+    /// What a tape reads, met as closely as a body of this build can.
+    girths: Option<Girths>,
+    /// A face the engine's model names, laid over the build's own head. Absent, the head is as average as the build. A wrong name lists them.
+    face: Option<String>,
+    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue and lashes on the head, suit and hands on the body. Skin, teeth, gums and tongue share one uv layout, an eye's map has its pupil in the middle, and the others take colours alone.
+    #[serde(default)]
+    materials: BTreeMap<String, String>,
+});
+
+input!(Girths {
+    #[schemars(range(min = 0.6, max = 1.6), extend("x-og-unit" = "m"))]
+    bust: f64,
+    #[schemars(range(min = 0.5, max = 1.6), extend("x-og-unit" = "m"))]
+    waist: f64,
+    #[schemars(range(min = 0.6, max = 1.7), extend("x-og-unit" = "m"))]
+    hip: f64,
+    #[schemars(range(min = 0.3, max = 1), extend("x-og-unit" = "m"))]
+    thigh: f64,
+});
 
 input!(CreatureLook {
     /// The body's material, declared above it.
