@@ -410,6 +410,34 @@ test("a basin keeps cut ground, channel stations, fall landings and shores in th
   }
 });
 
+test("the ground stays behind the rock of a fall's banks", () => {
+  const b = must(og.procgen.basin({ columns, rows, size, stages: [{ kind: "water", source: 480, minLength: 4, width: 1.8, rock: 3 }] }, heights));
+  const cell = [size.x / (columns - 1), size.y / (rows - 1)], h = b.terrain.heights;
+  const ground = (x: number, z: number) => {
+    const [u, v] = [x / cell[0], z / cell[1]], [c, r] = [Math.floor(u), Math.floor(v)], i = r * columns + c, [s, t] = [u - c, v - r];
+    return (h[i] * (1 - s) + h[i+1] * s) * (1 - t) + (h[i+columns] * (1 - s) + h[i+columns+1] * s) * t;
+  };
+  let rock = 0, buried = 0;
+  for (const { stations: p, falls } of b.water.rivers) for (const f of falls) {
+    const [a, c] = [p.subarray(8 * f, 8 * f + 8), p.subarray(8 * f + 8, 8 * f + 16)];
+    for (const { mesh: { positions: q, indices } } of b.cliffs) for (let k = 0; k < indices.length; k += 3) {
+      const [i, j, l] = [0, 1, 2].map(n => 3 * indices[k + n]);
+      const at = [0, 1, 2].map(n => (q[i+n] + q[j+n] + q[l+n]) / 3);
+      const e = [0, 1, 2].map(n => q[j+n] - q[i+n]), g = [0, 1, 2].map(n => q[l+n] - q[i+n]);
+      const n = [e[1]*g[2] - e[2]*g[1], e[2]*g[0] - e[0]*g[2], e[0]*g[1] - e[1]*g[0]], area = Math.hypot(...n);
+      const [run, away] = [Math.hypot(c[0] - a[0], c[2] - a[2]), Math.hypot(at[0] - a[0], at[2] - a[2])];
+      const across = Math.abs((at[0] - a[0]) * (c[2] - a[2]) - (at[2] - a[2]) * (c[0] - a[0])) / run;
+      // Upright rock of the banks beside the fall, in the upper half of its drop.
+      if (away > 4 || across < a[3] / 2 + 0.1 || Math.abs(n[1]) > 0.3 * area || at[1] < (a[1] + c[1]) / 2 || at[1] > a[1]) continue;
+      rock += area;
+      if (ground(at[0] + 0.02 * n[0] / area, at[2] + 0.02 * n[2] / area) > at[1]) buried += area;
+    }
+  }
+  expect(rock).toBeGreaterThan(5);
+  // All but what touches the river's bed above the lip, which stays as it was cut.
+  expect(buried / rock).toBeLessThan(0.05);
+});
+
 test("bedded faces keep their layer, indexed normals and UVs separate from the heightfield", () => {
   const b = must(og.procgen.basin({ columns, rows, size, stages: [
     { kind: "thermal", iterations: 2, strata: { thickness: 1.6, dip: 9 } },
