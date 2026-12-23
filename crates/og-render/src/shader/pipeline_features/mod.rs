@@ -297,7 +297,6 @@ pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
         "  let near = t.lens.y;\n\
            let far = t.lens.z;\n\
            let z_recv = (near * far) / max(far - a.depth * (far - near), 1e-6);\n\
-           let turn = shadow_turn(a.uv / shadow_texel());\n\
            let search = clamp(size * max(z_recv - near, 0.0) / max(z_recv * texel, 1e-6), 2.0, LOCAL_MAX_PENUMBRA);\n\
            let blockers = shadow_blocker_search(r, a.uv, a.depth, search, turn);\n\
            if (blockers.y <= 0.0) { return 1.0; }\n\

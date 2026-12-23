@@ -66,7 +66,10 @@ fn tile_project(t: ShadowTile, q: vec3<f32>) -> TileAt {
 // middle of their band. `edge`: whether a point
 // outside the tile's square is lit (a spot's cone, a rect light's view)
 // or clamped to it (a cube face, which shares its edge with the next).
-fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec3<f32>, wide: bool, edge: bool) -> f32 {
+// The filter's disc turns by the screen's pixel: a close surface is many
+// pixels to a texel, where a turn read off the atlas runs on smoothly and
+// draws its contours. Off the visible surface only the atlas is left.
+fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec3<f32>, receiver: ShadowReceiver, edge: bool) -> f32 {
   if (t.rect.z <= 0.0) { return 1.0; }
   let to_light = source - p;
   let dist = length(to_light);
@@ -78,7 +81,8 @@ fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec
   let a = tile_project(t, q + l * texel);
   if (!a.front || (edge && !a.inside)) { return 1.0; }
   let r = tile_rect(t);
-  if (!wide) { return shadow_read(r, a.uv, a.depth); }
+  if (!receiver.wide) { return shadow_read(r, a.uv, a.depth); }
+  let turn = shadow_turn(select(a.uv / shadow_texel(), receiver.pixel, receiver.pixel.x >= 0.0));
   let kind = OG_SHADOW_FILTER;
   if (kind == SHADOW_LAYERED && size > 0.0) {
 //#if !SHADOW_PCSS
@@ -92,7 +96,7 @@ fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec
     let middles = LOCAL_BAND_MIDDLES * dist;
     let spread = size * middles / max(vec4<f32>(dist) - middles, vec4<f32>(1e-3));
     let radius = clamp(spread / texel, vec4<f32>(1.0), vec4<f32>(LOCAL_MAX_PENUMBRA));
-    return shadow_layered(r, a.uv, refs, radius, 4u, shadow_turn(a.uv / shadow_texel()));
+    return shadow_layered(r, a.uv, refs, radius, 4u, turn);
 //#else
 //#hook shadow_local_pcss
 //#endif
@@ -131,5 +135,5 @@ fn light_visibility(source: ShadowLight, p: vec3f, n: vec3f, receiver: ShadowRec
       tile += 1u;
     }
   }
-  return contact * tile_shadow(shadow_tile(tile), light.position_range.xyz, size, p, n, receiver.wide, !point);
+  return contact * tile_shadow(shadow_tile(tile), light.position_range.xyz, size, p, n, receiver, !point);
 }
