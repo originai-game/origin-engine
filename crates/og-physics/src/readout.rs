@@ -288,6 +288,13 @@ impl PhysicsSystem {
         (|| with_sim!(self.shared, |s| Some(s.dump_colliders())))().unwrap_or_default()
     }
 
+    /// Where `entity`'s static or kinematic colliders reach into other static
+    /// or kinematic ones, which no step reports as contacts: two buildings
+    /// that stand in each other. `a` is `entity`. Empty before the first step.
+    pub fn still_overlaps(&self, entity: Entity) -> Vec<PhysicsContactDump> {
+        (|| with_sim!(self.shared, |s| Some(s.still_overlaps(entity))))().unwrap_or_default()
+    }
+
     /// The physics overlay's segments with their RGBA colours: collider
     /// shapes, joints and contacts as the last step left them (rapier's
     /// debug render). For drawing only; `None` before the first step.

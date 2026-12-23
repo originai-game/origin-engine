@@ -24,5 +24,7 @@ mod saves;
 mod sleep;
 #[path = "../soft_volume.rs"]
 mod soft_volume;
+#[path = "../still_overlaps.rs"]
+mod still_overlaps;
 #[path = "../support/mod.rs"]
 mod support;

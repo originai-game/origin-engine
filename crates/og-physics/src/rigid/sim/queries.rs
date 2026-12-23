@@ -1,3 +1,4 @@
+use super::super::contact;
 use super::*;
 
 fn hook_ignores(hooks: &IdMap<u64, ContactHook>, a: u64, b: u64) -> bool {
@@ -667,6 +668,61 @@ impl Sim {
             fact.index = i as u32;
             out.push(fact);
         }
+        out
+    }
+
+    /// Where the solid static or kinematic colliders of `entity` reach into
+    /// another entity's, the deepest contact of each pair of colliders. The
+    /// step makes no contact between two bodies that forces do not move, so
+    /// [`crate::PhysicsSystem::dump`] has none of these. Colliders whose
+    /// groups do not touch are left out.
+    pub(crate) fn still_overlaps(&self, entity: Entity) -> Vec<crate::PhysicsContactDump> {
+        let still = |c: &rp::Collider| {
+            c.parent()
+                .and_then(|h| self.world.bodies.get(h))
+                .is_none_or(|b| b.is_fixed() || b.is_kinematic())
+        };
+        let filter = QueryFilter {
+            mask: 0,
+            include_sensors: false,
+            exclude: Some(entity),
+            kind_flags: QUERY_FIXED | QUERY_KINEMATIC,
+        };
+        let mut out = Vec::new();
+        for (_, c) in self.world.colliders.iter() {
+            if entity_of(c) != entity || !c.is_enabled() || c.is_sensor() || !still(c) {
+                continue;
+            }
+            self.with(&filter, |p| {
+                for (_, o) in p.intersect_aabb_conservative(c.compute_aabb()) {
+                    if !still(o)
+                        || body_of(o) == body_of(c)
+                        || !c.collision_groups().test(o.collision_groups())
+                    {
+                        continue;
+                    }
+                    if let Ok(Some(hit)) =
+                        contact(c.position(), c.shape(), o.position(), o.shape(), 0.0)
+                        && hit.dist < 0.0
+                    {
+                        out.push(crate::PhysicsContactDump {
+                            a: entity.to_bits(),
+                            b: entity_of(o).to_bits(),
+                            sensor: false,
+                            manifolds: 1,
+                            points: 1,
+                            deepest_dist: hit.dist,
+                            point: unv(hit.point1),
+                            normal: unv(hit.normal1),
+                        });
+                    }
+                }
+            });
+        }
+        out.sort_by(|x, y| {
+            x.b.cmp(&y.b)
+                .then(x.deepest_dist.total_cmp(&y.deepest_dist))
+        });
         out
     }
 }
