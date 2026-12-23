@@ -494,6 +494,47 @@ fn a_pool_beside_lower_ground_leaves_no_edge_in_the_air() {
     }
 }
 
+/// Water that lies on over a bank's low ground, past the section it is solved
+/// in, runs level into the ground that rises beyond: no straight edge of it is
+/// cut across the open, there or round the river's head.
+#[test]
+fn water_over_a_low_bank_ends_where_the_ground_rises_through_it() {
+    use og_env::river::Station;
+    let stations =
+        [[0., 0.], [0., 2.], [0.1, 2.4], [0.25, 2.8], [0.25, 6.]].map(|[x, z]| Station {
+            at: Vec3::new(x, 0., z),
+            width: 2.3,
+            depth: 0.5,
+            speed: 0.2,
+            white: 0.,
+            flow: None,
+        });
+    let bed = |p: Vec3| match (p.x - 0.125).abs().max(-p.z) {
+        out if out < 1.3 => -0.5,
+        _ => 0.4,
+    };
+    let river = River::over_bed(&stations, Some(&bed)).unwrap();
+    let mut sweep = sweep(&river, Course::of(&river, &[]));
+    let made = ribbon(&river, &mut sweep);
+    let mut carried = 0;
+    for (row, spots) in made
+        .vertices
+        .as_chunks::<SECTION>()
+        .0
+        .iter()
+        .zip(sweep.spots.as_chunks::<SECTION>().0)
+    {
+        for (rim, last) in [(0, 1), (SECTION - 1, SECTION - 2)] {
+            let [rim, inner] = [rim, last].map(|k| Vec3::from(row[k].position));
+            if bed(inner) < inner.y - 0.1 && bed(rim) > inner.y {
+                carried += usize::from(spots[last].is_none());
+                assert!(rim.y > inner.y - 0.05, "{rim} {inner}");
+            }
+        }
+    }
+    assert!(carried > 2 * HEAD, "{carried}");
+}
+
 /// The river's deepest mid-stream depth (m), what the flow map's a is over.
 fn deepest(river: &River) -> f32 {
     river
@@ -680,6 +721,8 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
         let spots = spots[reach.base..end].as_chunks_mut::<SECTION>().0;
         let rows = vertices[reach.base..end].as_chunks_mut::<SECTION>().0;
         let beside = beside[reach.base..end].as_chunks::<SECTION>().0;
+        // How far its first section has met each bank.
+        let mut first = [1.0; 2];
         for ((i, (row, spots)), beside) in (from..).zip(rows.iter_mut().zip(spots)).zip(beside) {
             let mut sampled = [false; SECTION];
             let mut ground = *beside;
@@ -690,7 +733,8 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                     ground[k] = ground[k].zip(ground[out]).map(|(a, b)| a.max(b));
                 }
             }
-            let mut depths = [0.0; SECTION];
+            // What lies under the ribbon there, dry or wet.
+            let mut bed = *beside;
             // At a lip it runs to, it draws down onto the water that leaves.
             let lip = course.ends_at_lip(i, to);
             for (k, (vertex, spot)) in row.iter_mut().zip(spots).enumerate() {
@@ -699,11 +743,11 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                 // higher lies on over it, as where it has met none.
                 let low = water.filter(|w| w.dry.is_some_and(|bed| bed <= w.level));
                 ground[k] = ground[k].or_else(|| low?.dry);
+                bed[k] = bed[k].or_else(|| Some(water?.dry.unwrap_or(water?.level - water?.depth)));
                 if let Some((water, spot)) =
                     water.filter(|water| water.dry.is_none()).zip(spot.as_mut())
                 {
                     sampled[k] = true;
-                    depths[k] = water.depth;
                     vertex.position[1] = if lip {
                         super::fall::brink_level(&water)
                     } else {
@@ -752,16 +796,17 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                     vertex.position[1] = ground - SKIRT_DEPTH;
                 }
             }
-            extend_banks(row, &sampled, &depths, &ground, lip);
+            extend_banks(row, &sampled, &bed, &ground, lip);
+            if i == course.head {
+                first = [1, SECTION - 2].map(|k| meets(row[k].position[1], bed[k]));
+            }
         }
         // Behind its first point the river stands as high as in the deepest of
-        // the water there, still, to the round end of its channel, under which
-        // it goes as at its banks.
+        // the water there, still, to the round end of its channel, where it
+        // ends as at its first banks and over the ground that lies there.
         if from < course.head {
             let (head, rest) = vertices[reach.base..].split_at_mut(HEAD * SECTION);
             let across = ACROSS as usize;
-            // As deep as its first banks go, whatever ground lies there.
-            let [left, right] = [0, SECTION - 1].map(|k| rest[k].position[1]);
             let middle = (0..across)
                 .max_by(|&a, &b| {
                     let [a, b] =
@@ -770,12 +815,14 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
                 })
                 .map_or(SECTION / 2, |j| j + 1);
             let level = rest[middle].position[1];
-            let under = (level - 0.5 * (left + right)).max(SKIRT_DEPTH);
-            let first = course.points[from + HEAD].xz();
+            let start = course.points[from + HEAD].xz();
             let width = course.at(river.widths(), from);
             for (k, row) in head.as_chunks_mut::<SECTION>().0.iter_mut().enumerate() {
-                for v in row {
-                    let out = Vec3::from(v.position).xz().distance(first) / width;
+                let rim = [(0, first[0]), (SECTION - 1, first[1])]
+                    .map(|(j, met)| sinks(level, beside[k][j], met).0);
+                for (j, v) in row.iter_mut().enumerate() {
+                    let out = Vec3::from(v.position).xz().distance(start) / width;
+                    let under = rim[0] + (rim[1] - rim[0]) * j as f32 / (SECTION - 1) as f32;
                     v.position[1] = level - under * ((out - 0.5) / (SKIRT - 0.5)).max(0.0);
                     v.normal = [0.0, 1.0, 0.0];
                 }
@@ -805,18 +852,37 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
     Ribbon { vertices, flow }
 }
 
+/// How far water at `level` has met the bank by where its section ends, over
+/// the `bed` there: 1 where it has none left, 0 where it still stands deep.
+fn meets(level: f32, bed: Option<f32>) -> f32 {
+    let depth = bed.map_or(0.0, |bed| level - bed);
+    1.0 - ((depth - UNMET[0]) / (UNMET[1] - UNMET[0])).clamp(0.0, 1.0)
+}
+
+/// How far below water at `level` the ribbon goes over the `ground` beside
+/// it, a skirt's depth of it by the share `met` of the bank, and how much of
+/// that is down to lower ground (0..1). Ground a hair under the water's level
+/// is where it ends: the ribbon meets it there. It goes a skirt under what
+/// lies a skirt lower.
+fn sinks(level: f32, ground: Option<f32>, met: f32) -> (f32, f32) {
+    let lower = ground.map_or(0.0, |ground| (level - ground).max(0.0));
+    let falls = (lower / SKIRT_DEPTH).min(1.0);
+    (lower * falls + SKIRT_DEPTH * falls.max(met), falls)
+}
+
 // The sweep can extend past the hydraulic section on a bend, and past the
 // water where the bed stands out of it. Carry the nearest solved level on,
 // into the rock that rises there and to the skirt, instead of climbing back
 // to the authored level. Where the ground falls away below it, as to a lower
 // reach beside a pool, the ribbon goes under that, and at a `lip`, whose rock
-// ends in the open, under both. Where the water still stands deep at the end of its
-// section it runs on level, until the ground there rises through it.
+// ends in the open, under both. Where the water still stands deep over the
+// `bed` at the end of its section, solved there or carried on over a low
+// bank, it runs on level, until the ground there rises through it.
 // Keep the current zero outside the section and never bridge a dry row.
 fn extend_banks(
     row: &mut [Vertex],
     sampled: &[bool],
-    depths: &[f32],
+    bed: &[Option<f32>],
     ground: &[Option<f32>],
     lip: bool,
 ) {
@@ -829,23 +895,18 @@ fn extend_banks(
             return;
         };
         let level = row[edge].position[1];
-        let lower = ground[k].map_or(0.0, |ground| (level - ground).max(0.0));
-        // Ground a hair under the water's level is where it ends: the ribbon
-        // meets it there. It goes a skirt under what lies a skirt lower.
-        let falls = (lower / SKIRT_DEPTH).min(1.0);
-        let sinks = if lip {
-            1.0
-        } else if k != 0 && k != last {
-            0.0
-        } else if edge.abs_diff(k) == 1 {
-            1.0 - ((depths[edge] - UNMET[0]) / (UNMET[1] - UNMET[0])).clamp(0.0, 1.0)
-        } else {
-            1.0
+        let met = match k {
+            _ if lip => 1.0,
+            0 => meets(level, bed[1]),
+            k if k == last => meets(level, bed[last - 1]),
+            _ => 0.0,
         };
-        row[k].position[1] = level - lower * falls - SKIRT_DEPTH * falls.max(sinks);
+        let (under, falls) = sinks(level, ground[k], met);
+        row[k].position[1] = level - under;
         // Down to lower ground it faces the way it goes, not up.
         let [a, b] = [edge, k].map(|k| Vec3::from(row[k].position));
         let out = (b - a).with_y(0.0);
+        let lower = ground[k].map_or(0.0, |ground| (level - ground).max(0.0));
         let slope = out * (falls * (lower + SKIRT_DEPTH) / out.length_squared().max(1e-6));
         let normal = Vec3::from(row[edge].normal);
         row[k].normal = (normal + slope * normal.y).normalize().to_array();
