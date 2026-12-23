@@ -8,6 +8,7 @@ use super::settle::{Bed, FULL};
 use super::top::Top;
 use super::*;
 use rustc_hash::FxHashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 pub(super) type Point = [[f32; 4]; 3];
@@ -19,6 +20,13 @@ const SPLIT: f32 = 0.1;
 const SPLIT_PER_METRE: f32 = 0.04;
 /// How far the eye goes before a surface near it is split anew (m).
 const STRIDE: f32 = 0.5;
+/// How far it may go before that split is done: what was draped for where it
+/// stood serves until then, and thins out this far within its rim.
+const LAG: f32 = 4.0 * STRIDE;
+/// How much draping a frame does for an eye that walks, some 2 ms of it: a
+/// face looked at is 1, and one split or laid is `LAID`.
+const WORK: usize = 150_000;
+const LAID: usize = 12;
 
 #[derive(Default)]
 pub(super) struct Shell {
@@ -28,22 +36,46 @@ pub(super) struct Shell {
     pub beds: Beds,
     /// The surfaces draped lately, by the instance that carries them.
     draped: FxHashMap<usize, Draped>,
+    /// How much draping this frame has left to do.
+    work: usize,
 }
 
 /// A surface as it was draped, kept while the object and the eye stay.
 struct Draped {
+    whole: Draping,
+    /// The same for where the eye has gone since, on its way.
+    next: Option<Draping>,
+    /// Whether this frame drew it.
+    used: bool,
+}
+
+/// What a surface is draped for.
+#[derive(Clone)]
+struct Lie {
     top: Arc<Top>,
     turned: glam::Mat3,
     origin: Vec3,
-    eye: Vec3,
     amount: f32,
-    /// The points it could take, and how far out it reached for them.
+    /// The points it may take.
     room: usize,
+}
+
+/// Snow being draped over a surface.
+struct Draping {
+    lie: Lie,
+    eye: Vec3,
+    /// How far out from the eye it reaches for its points.
     radius: f32,
     points: Vec<Point>,
     indices: Vec<u32>,
-    /// Whether this frame drew it.
-    used: bool,
+    /// The surface's own points, the middles of edges split and the feet of
+    /// skirts, by where they are among `points`.
+    placed: Vec<u32>,
+    middles: FxHashMap<(u32, u32), u32>,
+    feet: FxHashMap<u32, u32>,
+    /// The next of the surface's faces, and what is left of the one before.
+    face: usize,
+    left: Vec<([u32; 3], u8)>,
 }
 
 /// Where the eye stands for how finely instance `k` is split: the middle of
@@ -60,6 +92,7 @@ impl Shell {
         self.points.clear();
         self.indices.clear();
         self.casting = 0;
+        self.work = WORK;
         self.beds.turn();
         self.draped
             .retain(|_, d| std::mem::replace(&mut d.used, false));
@@ -211,34 +244,54 @@ impl Shell {
         amount: f32,
         room: usize,
     ) {
-        let kept = self.draped.get(&k).is_some_and(|d| {
-            Arc::ptr_eq(&d.top, top)
-                && (d.origin, d.turned, d.eye, d.amount) == (origin, turned, eye, amount)
-                && d.points.len() <= room
-                && (d.radius == RADIUS || d.room == room)
-        });
-        if !kept {
-            let mut d = self.draped.remove(&k).unwrap_or_else(|| Draped {
-                top: top.clone(),
-                turned,
-                origin,
-                eye,
-                amount,
-                room,
-                radius: RADIUS,
-                points: Vec::new(),
-                indices: Vec::new(),
-                used: true,
-            });
-            (d.top, d.origin, d.turned, d.eye) = (top.clone(), origin, turned, eye);
-            (d.amount, d.room, d.radius) = (amount, room, RADIUS);
-            while !d.drape() && d.radius > 2.0 {
-                d.radius *= 0.75;
+        let lie = Lie {
+            top: top.clone(),
+            turned,
+            origin,
+            amount,
+            room,
+        };
+        let d = match self.draped.entry(k) {
+            Entry::Occupied(d) if d.get().whole.serves(&lie, eye) => d.into_mut(),
+            mut d => {
+                // An eye that outran the draping waits for the rest of it.
+                let next = match &mut d {
+                    Entry::Occupied(d) => d.get_mut().next.take(),
+                    Entry::Vacant(_) => None,
+                };
+                let next = next.filter(|next| next.serves(&lie, eye));
+                let mut whole = next.unwrap_or_else(|| Draping::new(lie.clone(), eye));
+                whole.go_on(&mut usize::MAX.clone());
+                d.insert_entry(Draped {
+                    whole,
+                    next: None,
+                    used: true,
+                })
+                .into_mut()
             }
-            self.draped.insert(k, d);
-        }
-        let d = self.draped.get_mut(&k).expect("draped above");
+        };
         d.used = true;
+        let behind = d.whole.eye.distance(eye);
+        if behind == 0.0 {
+            d.next = None;
+        } else {
+            // The further behind, the more a frame does.
+            let hurry = (2.0 * behind / LAG).ceil().max(1.0) as usize;
+            let mut work = self.work * hurry;
+            let next = d.next.get_or_insert_with(|| Draping::new(lie.clone(), eye));
+            if next.go_on(&mut work) {
+                // (There may be less room by now than it was begun with.)
+                let next = d.next.take().filter(|next| next.serves(&lie, eye));
+                d.whole = next.unwrap_or_else(|| {
+                    let mut whole = Draping::new(lie, eye);
+                    whole.go_on(&mut usize::MAX.clone());
+                    whole
+                });
+            }
+            self.beds.waiting |= d.whole.eye != eye;
+            self.work = work / hurry;
+        }
+        let d = &d.whole;
         let first = self.points.len() as u32;
         self.points.extend_from_slice(&d.points);
         if prev != glam::Mat4::IDENTITY {
@@ -251,25 +304,82 @@ impl Shell {
     }
 }
 
-impl Draped {
-    /// Drapes snow over the surface out to its radius from the eye; `false`,
-    /// and nothing draped, where that takes more points than there is room.
-    fn drape(&mut self) -> bool {
-        self.points.clear();
-        self.indices.clear();
-        let Draped {
+impl Draping {
+    fn new(lie: Lie, eye: Vec3) -> Self {
+        Self {
+            placed: vec![u32::MAX; lie.top.points.len()],
+            lie,
+            eye,
+            radius: RADIUS,
+            points: Vec::new(),
+            indices: Vec::new(),
+            middles: FxHashMap::default(),
+            feet: FxHashMap::default(),
+            face: 0,
+            left: Vec::new(),
+        }
+    }
+
+    /// Whether it can be drawn for `lie`, seen from `eye`.
+    fn serves(&self, lie: &Lie, eye: Vec3) -> bool {
+        let own = &self.lie;
+        Arc::ptr_eq(&own.top, &lie.top)
+            && (own.origin, own.turned, own.amount) == (lie.origin, lie.turned, lie.amount)
+            && self.points.len() <= lie.room
+            && (self.radius == RADIUS || own.room == lie.room)
+            && self.eye.distance(eye) <= self.lag()
+    }
+
+    /// [`LAG`], less for one that reaches less far.
+    fn lag(&self) -> f32 {
+        LAG.min(0.2 * self.radius)
+    }
+
+    /// Goes on for about `work`, and takes from it what that was; `true` once
+    /// done. What takes more points than there is room for reaches less far
+    /// out, and in the end nowhere.
+    fn go_on(&mut self, work: &mut usize) -> bool {
+        while !self.drape(work) {
+            if *work == 0 {
+                return false;
+            }
+            self.points.clear();
+            self.indices.clear();
+            if self.radius <= 2.0 {
+                break;
+            }
+            self.radius *= 0.75;
+            self.placed.fill(u32::MAX);
+            self.middles.clear();
+            self.feet.clear();
+            self.left.clear();
+            self.face = 0;
+        }
+        (self.placed, self.middles, self.feet) = Default::default();
+        true
+    }
+
+    /// Drapes snow over the surface out to its radius from the eye; `false`
+    /// where the `work` ran out (it is 0) or the room did.
+    fn drape(&mut self, work: &mut usize) -> bool {
+        let Self { eye, radius, .. } = *self;
+        let lag = self.lag();
+        let Lie {
+            top,
             turned,
             origin,
-            eye,
             amount,
             room,
-            radius,
+        } = self.lie.clone();
+        let Self {
+            points,
+            indices,
+            placed,
+            middles,
+            feet,
+            left,
             ..
-        } = *self;
-        let top = self.top.clone();
-        let mut placed = vec![u32::MAX; top.points.len()];
-        let mut middles = FxHashMap::<(u32, u32), u32>::default();
-        let mut feet = FxHashMap::<u32, u32>::default();
+        } = self;
         let near = |corners: &[Vec3]| {
             let lo = corners.iter().copied().fold(Vec3::INFINITY, Vec3::min);
             let hi = corners.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
@@ -280,35 +390,23 @@ impl Draped {
             let away = p.distance(eye);
             [
                 p.extend(amount).to_array(),
-                n.extend(radius).to_array(),
+                n.extend(radius - lag).to_array(),
                 // Past a cap's 1, how far apart its points lie.
                 p.extend(1.0 + (SPLIT_PER_METRE * away).clamp(SPLIT, 0.9))
                     .to_array(),
             ]
         };
-        let mut left = Vec::new();
-        for (face, rim) in &top.faces {
-            if !near(&face.map(|i| origin + turned * top.points[i as usize].0)) {
-                continue;
-            }
-            let corners = face.map(|i| {
-                let at = &mut placed[i as usize];
-                if *at == u32::MAX {
-                    let (p, n) = top.points[i as usize];
-                    *at = self.points.len() as u32;
-                    let n = (turned * n).normalize_or(Vec3::Y);
-                    self.points.push(point(origin + turned * p, n));
-                }
-                *at
-            });
-            left.push((corners, *rim));
+        loop {
             while let Some((face, rim)) = left.pop() {
-                if self.points.len() + 6 > room || self.indices.len() + 21 > room * 6 {
-                    self.points.clear();
-                    self.indices.clear();
+                if *work == 0 {
+                    left.push((face, rim));
                     return false;
                 }
-                let at = face.map(|i| Vec3::from_slice(&self.points[i as usize][0]));
+                if points.len() + 6 > room || indices.len() + 21 > room * 6 {
+                    return false;
+                }
+                *work = work.saturating_sub(LAID);
+                let at = face.map(|i| Vec3::from_slice(&points[i as usize][0]));
                 if !near(&at) {
                     continue;
                 }
@@ -326,10 +424,10 @@ impl Draped {
                     }
                     let (i, j) = (face[k], face[(k + 1) % 3]);
                     *middles.entry((i.min(j), i.max(j))).or_insert_with(|| {
-                        let normal = |i: u32| Vec3::from_slice(&self.points[i as usize][1]);
+                        let normal = |i: u32| Vec3::from_slice(&points[i as usize][1]);
                         let n = (normal(i) + normal(j)).normalize_or(Vec3::Y);
-                        self.points.push(point((a + b) * 0.5, n));
-                        self.points.len() as u32 - 1
+                        points.push(point((a + b) * 0.5, n));
+                        points.len() as u32 - 1
                     })
                 });
                 let split = |k: usize| middle[k] != u32::MAX;
@@ -338,7 +436,7 @@ impl Draped {
                     |a: bool, b: bool, c: bool| u8::from(a) | u8::from(b) << 1 | u8::from(c) << 2;
                 match (0..3).filter(|&k| split(k)).count() {
                     0 => {
-                        self.indices.extend(face);
+                        indices.extend(face);
                         for k in (0..3).filter(|&k| edge(k)) {
                             let (a, b) = (face[k], face[(k + 1) % 3]);
                             // Tuck the skirt into its own triangle. On stacked
@@ -347,7 +445,7 @@ impl Draped {
                             let centre = (at[0] + at[1] + at[2]) / 3.0;
                             let [c, d] = [a, b].map(|i| {
                                 *feet.entry(i).or_insert_with(|| {
-                                    let mut foot = self.points[i as usize];
+                                    let mut foot = points[i as usize];
                                     let p = Vec3::from_slice(&foot[0]);
                                     let inset = (centre - p).clamp_length_max(0.001);
                                     for row in [0, 2] {
@@ -355,11 +453,11 @@ impl Draped {
                                         foot[row][2] += inset.z;
                                         foot[row][3] = 0.0;
                                     }
-                                    self.points.push(foot);
-                                    self.points.len() as u32 - 1
+                                    points.push(foot);
+                                    points.len() as u32 - 1
                                 })
                             });
-                            self.indices.extend([a, c, d, a, d, b]);
+                            indices.extend([a, c, d, a, d, b]);
                         }
                     }
                     3 => {
@@ -391,8 +489,29 @@ impl Draped {
                     }
                 }
             }
+            let Some((face, rim)) = top.faces.get(self.face) else {
+                return true;
+            };
+            if *work == 0 {
+                return false;
+            }
+            *work -= 1;
+            self.face += 1;
+            if !near(&face.map(|i| origin + turned * top.points[i as usize].0)) {
+                continue;
+            }
+            let corners = face.map(|i| {
+                let at = &mut placed[i as usize];
+                if *at == u32::MAX {
+                    let (p, n) = top.points[i as usize];
+                    *at = points.len() as u32;
+                    let n = (turned * n).normalize_or(Vec3::Y);
+                    points.push(point(origin + turned * p, n));
+                }
+                *at
+            });
+            left.push((corners, *rim));
         }
-        true
     }
 }
 
@@ -410,24 +529,28 @@ mod tests {
             Vec3::new(12.0, 0.0, -10.0),
             Vec3::new(-8.0, -0.3, 11.0),
         ];
-        let top = Top::weld(&[
+        let top = Arc::new(Top::weld(&[
             ([p[0], p[1], p[2]], [Vec3::Y; 3]),
             ([p[1], p[0], p[3]], [Vec3::Y; 3]),
-        ]);
+        ]));
         let eye = Vec3::new(-7.0, 1.5, -7.5);
-        let mut shell = Draped {
-            top: Arc::new(top),
+        let lie = |room| Lie {
+            top: top.clone(),
             turned: glam::Mat3::IDENTITY,
             origin: Vec3::ZERO,
-            eye,
             amount: 1.0,
-            room: MAX_POINTS,
-            radius: 60.0,
-            points: Vec::new(),
-            indices: Vec::new(),
-            used: true,
+            room,
         };
-        assert!(shell.drape());
+        let mut shell = Draping::new(lie(MAX_POINTS), eye);
+        assert!(shell.go_on(&mut usize::MAX.clone()));
+        // A part at a time it comes out the same.
+        let mut parts = Draping::new(lie(MAX_POINTS), eye);
+        let mut frames = 1;
+        while !parts.go_on(&mut 1000) {
+            frames += 1;
+        }
+        assert!(frames > 5, "{frames}");
+        assert!(parts.points == shell.points && parts.indices == shell.indices);
         let mut edges = std::collections::BTreeMap::new();
         for &[a, b, c] in shell.indices.as_chunks::<3>().0 {
             for (i, j) in [(a, b), (b, c), (c, a)] {
@@ -450,8 +573,8 @@ mod tests {
             }
         }
         // Too little room draws nothing.
-        shell.room = 100;
-        assert!(!shell.drape());
+        let mut shell = Draping::new(lie(100), eye);
+        assert!(shell.go_on(&mut usize::MAX.clone()));
         assert!(shell.points.is_empty() && shell.indices.is_empty());
     }
 }
