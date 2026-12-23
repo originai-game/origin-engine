@@ -95,9 +95,8 @@ struct Frame {
   shores: array<vec4<f32>, 8>,
   // The rivers' banks the water wets (water/shore.rs river_shores), three rows a reach of a course: [3i] xy where it
   // starts (xz), zw where it ends; [3i + 1] xy the water's level at its start and its end, z half its width (0: none),
-  // w how far past the water's edge its bank is wet (m); [3i + 2] x how high above the water its bank is damp (m), y how
-  // high the water's film glosses it (m), z the water's depth (m), w how far from the eye the nearest reach left out is
-  // (m; 0: none is).
+  // w how high its middle runs up what stands in it (m); [3i + 2] x the water's depth (m), y 1 where it ends at a
+  // fall's lip, w how far from the eye the nearest reach left out is (m; 0: none is).
   river_shores: array<vec4<f32>, 48>,
   shadow: vec4<f32>,          // x: the tangent of the sun's angular radius (0: a point), z: how much of the sun's shadow the cover scattered away (0: none), w: 1 + the drawn frame of 16 under TAA (0: not temporal)
   // Stylisation (stylise.rs): the retro-3D vertex path and the material style.

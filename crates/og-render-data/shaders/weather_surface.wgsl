@@ -88,6 +88,12 @@ fn shore_coastal(xz: vec2<f32>, area: vec4<f32>) -> f32 {
 const SHORE_SOAK: f32 = 0.7;
 // How far past a river's edge its bank is wet (m): the water it throws and what the bank draws up reach no farther.
 const SHORE_BANK: f32 = 1.5;
+// How high above a river its bank is damp and how high its film glosses it, where the stream has slowed to nothing (m):
+// what a still water laps, and over the damp of it what the bank draws up through its pores.
+const SHORE_BANK_DAMP: f32 = 0.07;
+const SHORE_BANK_FILM: f32 = 0.015;
+// How far down the wall under a lip the water seeps from its bed (m).
+const SHORE_SEEP: f32 = 0.5;
 
 // How far off its mean height a shore's wet line lies at `p` (-0.5..0.5).
 fn shore_ragged(p: vec3<f32>) -> f32 {
@@ -141,20 +147,24 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   // The current slackens to the banks, and what it runs up with it.
   let slack = max(1.0 - (at.x * at.x) / (water.z * water.z), 0.0);
   let head = water.w * slack * slack;
-  let film = wet.y + head;
-  let damp = wet.x + 2.0 * head;
+  let film = SHORE_BANK_FILM + head;
+  let damp = SHORE_BANK_DAMP + 2.0 * head;
   // The bank's wet thins out from the water's edge to its reach, and up from the water to the driest it draws it.
-  // Down the wall its lip stands on it thins out from the bed on, over as much again.
-  let bed = wet.z + damp;
-  let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z)) * (1.0 - smoothstep(bed, 2.0 * bed, -at.y));
+  let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z));
+  // Under the water its bed is wet. A lip is where the bed ends: past it stands the wall the water falls clear of.
+  let ends = frame.river_shores[row];
+  let run = ends.zw - ends.xy;
+  let past = dot(p.xz - ends.zw, run) / max(length(run), 1e-6);
+  let bed = damp + wet.x * (1.0 - wet.y * smoothstep(-0.5, 0.0, past));
   // Most of a view is no bank: only one, as high as `uneven` at its least still wets, takes the noise.
-  if (near <= 0.0 || at.y > 2.4 * max(damp, film)) { return o; }
+  if (near <= 0.0 || at.y > 2.4 * max(damp, film) || -at.y > bed + 2.4 * SHORE_SEEP) { return o; }
   // (Finer than a pixel sees, the frayed line is its mean.)
   let q = p + frame.origin.xyz;
   let frayed = (weather_fbm(q.xz * 2.8 + 19.0) - 0.5) * (1.0 - smoothstep(0.03, 0.1, footprint));
   let uneven = shore_ragged(p) * 0.6 + frayed * 1.4 + (cavity - 0.5) * 0.8;
-  o.x = max(o.x, SHORE_SOAK * near * (1.0 - smoothstep(0.15 * damp, damp, at.y + uneven * damp)));
-  o.y = max(o.y, near * (1.0 - smoothstep(0.0, film, at.y + uneven * film)));
+  let seeps = near * (1.0 - smoothstep(0.0, SHORE_SEEP, -at.y - bed + uneven * SHORE_SEEP));
+  o.x = max(o.x, SHORE_SOAK * seeps * (1.0 - smoothstep(0.15 * damp, damp, at.y + uneven * damp)));
+  o.y = max(o.y, seeps * (1.0 - smoothstep(0.0, film, at.y + uneven * film)));
   return o;
 }
 
