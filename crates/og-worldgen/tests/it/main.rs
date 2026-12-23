@@ -305,6 +305,7 @@ fn a_bent_wall_reads_steep_ground_and_leaves_its_top_level() {
             &Lattice { spacing: [0.25; 2] },
             &mut field,
             &vec![false; region.len()],
+            Default::default(),
             &Cliffs {
                 slope: 50.,
                 height: 3.,
@@ -383,6 +384,7 @@ fn cliff_lips_stop_at_the_local_crest() {
         &Lattice { spacing: [1.0; 2] },
         &mut field,
         &vec![false; region.len()],
+        Default::default(),
         &Cliffs {
             slope: 54.0,
             height: 6.0,
@@ -434,6 +436,7 @@ fn a_cliff_grows_no_fin_where_its_ledge_steepens() {
         },
         &mut field,
         &vec![false; region.len()],
+        Default::default(),
         &Cliffs {
             slope: 50.0,
             height: 4.0,
@@ -489,6 +492,7 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
             },
             &mut field,
             &vec![false; region.len()],
+            Default::default(),
             &Cliffs {
                 slope: 50.0,
                 height: 4.0,
@@ -543,6 +547,7 @@ fn a_crests_cover_ends_with_the_terrain() {
         },
         &mut field,
         &vec![false; region.len()],
+        Default::default(),
         &Cliffs {
             slope: 50.0,
             height: 4.0,
@@ -592,6 +597,7 @@ fn a_scarp_behind_a_crest_is_not_level() {
         },
         &mut field,
         &vec![false; region.len()],
+        Default::default(),
         &Cliffs {
             slope: 55.0,
             height: 4.0,
@@ -662,6 +668,7 @@ fn a_cliffs_rock_follows_its_numbers() {
             &Lattice { spacing: [0.5; 2] },
             &mut field,
             &vec![false; region.len()],
+            Default::default(),
             &Cliffs {
                 slope: 50.0,
                 height: 4.0,
@@ -745,6 +752,99 @@ fn a_cliffs_rock_follows_its_numbers() {
     assert!(swollen > 1.2 * flat, "swell: {flat} to {swollen}");
 }
 
+/// Stages one after another give a terrain several rocks. Each cliff goes
+/// whole to one of them, the first that asks, so there are as many as one
+/// stage would make, and of one rock they are the same to the bit.
+#[test]
+fn cliffs_stages_share_out_the_cliffs_whole() {
+    use og_worldgen::cliffs::{Cliffs, Rock};
+    use og_worldgen::edit::{Area, Mask, Shape};
+    use og_worldgen::graph::NoStore;
+    use og_worldgen::terrain::{Generated, Recipe, Source, Step};
+    let (columns, rows) = (81usize, 97usize);
+    // Two scarps end to end with a gentle slope between them, and a third
+    // behind that runs on past both.
+    let heights: Vec<f32> = (0..columns * rows)
+        .map(|i| {
+            let (x, z) = ((i % columns) as f32 * 0.5, (i / columns) as f32 * 0.5);
+            let gentle = 1.0 - (((z - 24.0).abs() - 3.0) / 3.0).clamp(0.0, 1.0);
+            let near = 8.0 * ((x - 8.0) / (3.0 + 12.0 * gentle)).clamp(0.0, 1.0);
+            near + 9.0 * ((x - 26.0) / 3.0).clamp(0.0, 1.0)
+        })
+        .collect();
+    let rock = |fracture: f32| Cliffs {
+        slope: 50.0,
+        height: 4.0,
+        step: 0.5,
+        relief: 0.8,
+        bed: 1.4,
+        hard: 0.5,
+        joint: 2.0,
+        batter: 8.0,
+        talus: 0.1,
+        layer: None,
+        apron: None,
+        rock: Rock {
+            fracture,
+            ..Rock::default()
+        },
+        seed: 9,
+    };
+    let run = |steps: Vec<Step>| -> Generated {
+        Recipe {
+            columns: columns as u32,
+            rows: rows as u32,
+            size: [40.0, 48.0],
+            seed: 9,
+            sea: None,
+            source: Source::Heights(heights.clone().into()),
+            control: None,
+            holes: None,
+            steps,
+        }
+        .run(&mut NoStore, &mut |_, _| {})
+        .unwrap()
+    };
+    // The half of the terrain towards -z, a little more than half of it so
+    // that the long scarp is its own, or all but that.
+    let half = |invert: bool| Mask {
+        areas: vec![Area {
+            shape: Shape::Polygon {
+                points: vec![[-21.0, -25.0], [21.0, -25.0], [21.0, 2.0], [-21.0, 2.0]],
+            },
+            falloff: 0.0,
+        }],
+        invert,
+        ..Mask::default()
+    };
+    let sorted = |g: &Generated| {
+        let mut faces = g.cliffs.clone();
+        faces.sort_by(|a, b| a.positions[0].partial_cmp(&b.positions[0]).unwrap());
+        faces
+    };
+    let one = run(vec![Step::Cliffs(rock(0.5), None)]);
+    assert_eq!(one.cliffs.len(), 3);
+    let two = run(vec![
+        Step::Cliffs(rock(0.5), Some(half(false))),
+        Step::Cliffs(rock(0.5), Some(half(true))),
+    ]);
+    assert!(sorted(&two) == sorted(&one), "{} cliffs", two.cliffs.len());
+    assert!(two.heights == one.heights, "the ground differs");
+    // Of two rocks each is what its own stage alone makes, and where both ask
+    // for one the first has it.
+    let [sound, rubble] = [0.0, 1.0].map(|f| sorted(&run(vec![Step::Cliffs(rock(f), None)])));
+    let mixed = sorted(&run(vec![
+        Step::Cliffs(rock(0.0), Some(half(false))),
+        Step::Cliffs(rock(1.0), None),
+    ]));
+    assert_eq!(mixed.len(), 3);
+    let of = |k: usize| (mixed[k] == sound[k], mixed[k] == rubble[k]);
+    let mut kinds = [of(0), of(1), of(2)];
+    kinds.sort_unstable();
+    assert_eq!(kinds, [(false, true), (true, false), (true, false)]);
+    assert!(mixed.iter().all(|face| pinholes(face) == 0));
+}
+
 /// Nothing stands alone on a crest: whatever rises above its line is far
 /// wider than it is high. And the hill behind climbs no steeper along the
 /// crest than away from it, though blocks have fallen here and not there.
@@ -766,6 +866,7 @@ fn a_crest_carries_no_pillar_and_its_hill_no_step() {
             &Lattice { spacing: [0.5; 2] },
             &mut field,
             &vec![false; region.len()],
+            Default::default(),
             &Cliffs {
                 slope: 50.0,
                 height: 4.0,
@@ -838,6 +939,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
             &Lattice { spacing: [0.5; 2] },
             &mut field,
             &vec![false; region.len()],
+            Default::default(),
             &Cliffs {
                 slope: 50.0,
                 height: 4.0,

@@ -104,7 +104,7 @@ impl Recipe {
                         | Step::Roads(_)
                         | Step::Plots { .. }
                         | Step::Streets(_)
-                        | Step::Cliffs(_)
+                        | Step::Cliffs(..)
                 );
             if watered && ground {
                 return Err(format!(
@@ -121,7 +121,7 @@ impl Recipe {
             let phase = match step {
                 Step::Water(_) => Some(1),
                 Step::Roads(_) | Step::Plots { .. } | Step::Streets(_) => Some(2),
-                Step::Cliffs(_) | Step::Volumes(_) => Some(3),
+                Step::Cliffs(..) | Step::Volumes(_) => Some(3),
                 Step::Materials(_) | Step::Edit(_) => None,
                 _ => Some(0),
             };
@@ -138,7 +138,10 @@ impl Recipe {
                 reached = p;
             }
             match step {
-                Step::Cliffs(c) => {
+                Step::Cliffs(c, mask) => {
+                    if let Some(m) = mask {
+                        m.check().map_err(|e| format!("stages[{i}]: {e}"))?;
+                    }
                     for (k, v, lo, hi) in [
                         ("slope", c.slope, 10.0, 89.0),
                         ("height", c.height, 0.0, 1e6),

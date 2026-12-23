@@ -21,31 +21,39 @@ pub fn edit_shape(s: &wire::EditShape, offset: [f64; 2]) -> og_worldgen::edit::S
     }
 }
 
+/// An EditMaskDesc as og-worldgen's mask (checked by the recipe).
+pub fn edit_mask(m: &wire::EditMaskDesc) -> og_worldgen::edit::Mask {
+    use og_worldgen::edit::{Area, Mask};
+    use og_worldgen::place::Band;
+    Mask {
+        areas: (m.areas.iter())
+            .map(|s| Area {
+                shape: edit_shape(s, [0.0, 0.0]),
+                falloff: f64::from(m.falloff),
+            })
+            .collect(),
+        invert: m.invert,
+        height: Band {
+            min: m.min_height,
+            max: m.max_height,
+            fade: m.height_fade,
+        },
+        slope: Band {
+            min: m.min_slope,
+            max: m.max_slope,
+            fade: m.slope_fade,
+        },
+    }
+}
+
 /// A TerrainEditDesc as og-worldgen's edit layer (checked by the recipe).
 pub fn edit_layer(d: &wire::TerrainEditDesc) -> og_worldgen::edit::EditLayer {
-    use og_worldgen::edit::{Area, Blend, EditLayer, Mask, Op, Side, Stamp};
-    use og_worldgen::place::Band;
+    use og_worldgen::edit::{Area, Blend, EditLayer, Op, Side, Stamp};
     let area = |s: &wire::EditShape, falloff: f32| Area {
         shape: edit_shape(s, [0.0, 0.0]),
         falloff: f64::from(falloff),
     };
-    let mask = match &d.mask {
-        None => Mask::default(),
-        Some(m) => Mask {
-            areas: m.areas.iter().map(|s| area(s, m.falloff)).collect(),
-            invert: m.invert,
-            height: Band {
-                min: m.min_height,
-                max: m.max_height,
-                fade: m.height_fade,
-            },
-            slope: Band {
-                min: m.min_slope,
-                max: m.max_slope,
-                fade: m.slope_fade,
-            },
-        },
-    };
+    let mask = d.mask.as_ref().map(edit_mask).unwrap_or_default();
     let ops = d
         .edits
         .iter()

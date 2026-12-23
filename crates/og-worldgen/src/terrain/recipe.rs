@@ -123,8 +123,9 @@ pub enum Step {
     Streets(crate::road::Streets),
     /// The cliffs of the ground as it stands cut into scarps, each a
     /// stepped ground under a bedded rock face ([`crate::cliffs`]). After
-    /// the corridors, before the materials.
-    Cliffs(crate::cliffs::Cliffs),
+    /// the corridors, before the materials. With a mask, those that lie in it;
+    /// one an earlier step has taken stays that step's.
+    Cliffs(crate::cliffs::Cliffs, Option<crate::edit::Mask>),
     /// Signed-distance 3D volumes (caves, tunnels, arches, overhangs) carved
     /// into or added onto the ground ([`crate::volume::Volumes`]). Points are
     /// terrain-centred metres; cuts terrain holes and extracts watertight meshes.
@@ -148,7 +149,7 @@ impl Step {
             Step::Materials(_) => "materials",
             Step::Edit(_) => "edit",
             Step::Streets(_) => "streets",
-            Step::Cliffs(_) => "cliffs",
+            Step::Cliffs(..) => "cliffs",
             Step::Volumes(_) => "volumes",
         }
     }
@@ -729,6 +730,12 @@ impl Stage for UnionStage {
 /// and the corridors' weight when steps before it made them.
 struct CliffsStage {
     cliffs: crate::cliffs::Cliffs,
+    mask: Option<crate::edit::Mask>,
+    /// The lattice position of the mask's origin.
+    origin: [f64; 2],
+    /// Whether it follows another: it reads the ground that one found and the
+    /// samples taken so far.
+    follows: bool,
     water: bool,
     corridor: bool,
 }
@@ -738,15 +745,26 @@ impl Stage for CliffsStage {
         "cliffs"
     }
     fn reads(&self) -> &'static [&'static str] {
-        match (self.water, self.corridor) {
-            (true, true) => &["heights", "shore", "weight"],
-            (true, false) => &["heights", "shore"],
-            (false, true) => &["heights", "weight"],
-            (false, false) => &["heights"],
+        match (self.follows, self.water, self.corridor) {
+            (false, true, true) => &["heights", "shore", "weight"],
+            (false, true, false) => &["heights", "shore"],
+            (false, false, true) => &["heights", "weight"],
+            (false, false, false) => &["heights"],
+            (true, true, true) => &["heights", "heights", "weight", "shore", "weight"],
+            (true, true, false) => &["heights", "heights", "weight", "shore"],
+            (true, false, true) => &["heights", "heights", "weight", "weight"],
+            (true, false, false) => &["heights", "heights", "weight"],
         }
     }
     fn writes(&self) -> &'static [&'static str] {
-        &["heights", "vertices", "triangles", "apron", "wall"]
+        &[
+            "heights",
+            "vertices",
+            "triangles",
+            "apron",
+            "wall",
+            "weight",
+        ]
     }
     fn reach(&self) -> Reach {
         Reach::Global
@@ -768,13 +786,30 @@ impl Stage for CliffsStage {
         h.write_u32(c.layer.unwrap_or(u32::MAX));
         h.write_u32(c.apron.unwrap_or(u32::MAX));
         h.write_u32(c.seed);
+        h.write_u32(u32::from(self.follows));
+        if let Some(mask) = &self.mask {
+            mask.feed(h);
+            h.write_u64(self.origin[0].to_bits());
+            h.write_u64(self.origin[1].to_bits());
+        }
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let mut field = i[0].f32()?.clone();
         // Faces in the lattice's frame, sample 0 at 0 (as the rivers are).
         let origin = cx.lattice.position(cx.region.index(0, 0));
         let mut owned = vec![false; field.data.len()];
-        let mut k = 1;
+        let (before, taken) = if self.follows {
+            (i[1].f32()?, Some(&i[2].f32()?.data))
+        } else {
+            (i[0].f32()?, None)
+        };
+        let mask = (self.mask.as_ref()).map(|m| m.over(cx.lattice, self.origin, before));
+        let share = crate::cliffs::Share {
+            before: Some(before),
+            taken: taken.map(Vec::as_slice),
+            mask: mask.as_ref().map(|m| m.data.as_slice()),
+        };
+        let mut k = if self.follows { 3 } else { 1 };
         if self.water {
             for (o, d) in owned.iter_mut().zip(&i[k].f32()?.data) {
                 *o |= *d < crate::cliffs::WATER_CLEAR;
@@ -786,7 +821,7 @@ impl Stage for CliffsStage {
                 *o |= *w > 0.0;
             }
         }
-        let built = crate::cliffs::cliffs(cx.lattice, &mut field, &owned, &self.cliffs)?;
+        let built = crate::cliffs::cliffs(cx.lattice, &mut field, &owned, share, &self.cliffs)?;
         let faces = &built.faces;
         let (mut vertices, mut triangles) = (Vec::new(), Vec::new());
         for (k, m) in faces.iter().enumerate() {
@@ -820,6 +855,7 @@ impl Stage for CliffsStage {
                 data: built.aprons,
             }),
             heights(cx, built.walls),
+            heights(cx, built.taken),
         ])
     }
 }
