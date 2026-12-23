@@ -332,16 +332,17 @@ struct Span {
 }
 
 /// The blocks along one axis of a region whose haloed grid starts at
-/// lattice index `a` and has `len` samples.
-fn spans(a: i64, len: usize) -> Vec<Span> {
+/// lattice index `a` and has `len` samples, those that weigh on a sample
+/// past its outer `margin`.
+fn spans(a: i64, len: usize, margin: i64) -> Vec<Span> {
     let (s, o) = (BLOCK, BLEND);
     let b = a + len as i64 - 1;
     let mut out = Vec::new();
     for k in (a - o).div_euclid(s) - 1..=(b + o).div_euclid(s) + 1 {
         let (lo, hi) = (k * s - o, (k + 1) * s + o);
         let (first, last) = (lo.max(a), hi.min(b));
-        // A block with no sample strictly inside its extent weighs nothing.
-        if first.max(lo + 1) <= last.min(hi - 1) && last > first {
+        // A block weighs only on the samples strictly inside its extent.
+        if (a + margin).max(lo + 1) <= (b - margin).min(hi - 1) && last > first {
             out.push(Span {
                 origin: lo,
                 first: (first - a) as usize,
@@ -362,7 +363,8 @@ fn weight(span: &Span, x: i64) -> f32 {
     up * (1.0 - down)
 }
 
-/// Fluvial erosion of `height` on the lattice's blocks, each sample's
+/// Fluvial erosion of `height` over `within`, whose own region reaches
+/// [`FluvialBlocks::reach`] past it, on the lattice's blocks, each sample's
 /// drainage area `area` (m²) given ([`FluvialBlocks`]), the part of it
 /// `cutting` its own ground, and how firmly `hold` keeps it as it is (0 not
 /// at all, 1 fixed).
@@ -371,13 +373,14 @@ pub fn fluvial_blocks(
     area: &Field<f32>,
     cutting: &Field<f32>,
     hold: &Field<f32>,
+    within: Region,
     lattice: &Lattice,
     p: &Fluvial,
 ) -> (Erosion, Field<f32>) {
-    let region = height.region;
-    let (cols, rows) = (region.columns(), region.rows());
-    let [a, b] = region.index(0, 0);
-    let (xs, zs) = (spans(a, cols), spans(b, rows));
+    let (cols, rows) = (height.region.columns(), height.region.rows());
+    let [a, b] = height.region.index(0, 0);
+    let margin = FluvialBlocks::reach() as usize;
+    let (xs, zs) = (spans(a, cols, margin as i64), spans(b, rows, margin as i64));
     let blocks: Vec<(Span, Span)> = zs
         .iter()
         .flat_map(|&z| xs.iter().map(move |&x| (x, z)))
@@ -400,26 +403,28 @@ pub fn fluvial_blocks(
         solve(block(height), w, h, at, p, Some(&given))
     });
     let zero = || Field {
-        region,
-        data: vec![0.0f32; region.len()],
+        region: within,
+        data: vec![0.0f32; within.len()],
     };
+    let across = within.columns();
     let (mut out, mut flow, mut wear, mut sediment) = (zero(), zero(), zero(), zero());
     for ((x, z), s) in blocks.iter().zip(&solved) {
         let w = x.last - x.first + 1;
         let wx: Vec<f32> = (x.first..=x.last)
             .map(|c| weight(x, a + c as i64))
             .collect();
-        for r in z.first..=z.last {
+        for r in z.first.max(margin)..=z.last.min(rows - 1 - margin) {
             let wz = weight(z, b + r as i64);
             if wz == 0.0 {
                 continue;
             }
             for (k, c) in (x.first..=x.last).enumerate() {
                 let wt = wx[k] * wz;
-                if wt == 0.0 {
+                if wt == 0.0 || c < margin || c >= cols - margin {
                     continue;
                 }
-                let (i, j) = (r * cols + c, (r - z.first) * w + k);
+                let i = (r - margin) * across + c - margin;
+                let j = (r - z.first) * w + k;
                 out.data[i] += wt * s.height[j];
                 flow.data[i] += wt * s.area[j];
                 wear.data[i] += wt * s.wear[j];
@@ -774,11 +779,16 @@ impl Stage for FluvialBlocks {
         };
         let (height, hold) = (inputs[0].f32()?, inputs[3].f32()?);
         let (area, cutting) = (area(1)?, area(2)?);
-        let (e, flow) = fluvial_blocks(height, &area, &cutting, hold, cx.lattice, &self.fluvial);
-        let r = Self::reach();
-        Ok([e.height, e.wear, e.sediment, flow]
-            .map(|f| crop(f, cx.region, r))
-            .into())
+        let (e, flow) = fluvial_blocks(
+            height,
+            &area,
+            &cutting,
+            hold,
+            cx.region,
+            cx.lattice,
+            &self.fluvial,
+        );
+        Ok([e.height, e.wear, e.sediment, flow].map(Layer::F32).into())
     }
 }
 
