@@ -24,6 +24,10 @@ const REST_SHARE: f32 = 0.02;
 /// mass a metre (m⁴/s²), E r² / 4 ρ of 4 GPa and 1300 kg/m³.
 const HAIR: f32 = 1.23e-3;
 
+/// How much of what presses a hair on a contact holds it from sliding there:
+/// the friction of hair on skin.
+const FRICTION: f32 = 0.3;
+
 /// A coat: its guides, simulated by [`Groom::step`], and the strands
 /// around them ([`Groom::coat`]).
 #[derive(Clone, Debug)]
@@ -514,6 +518,27 @@ fn clear(
     edge: bool,
     clearance: f32,
 ) {
+    let free = *to;
+    part(o, from, to, held, edge, clearance);
+    // What pushes an end out holds it from sliding over the contact.
+    for k in usize::from(held)..2 {
+        let push = to[k] - free[k];
+        let pressed = push.length();
+        if pressed <= 0.0 {
+            continue;
+        }
+        let at = o.end.surface(to[k], clearance).2;
+        let carried = (o.end.a - o.start.a).lerp(o.end.b - o.start.b, at);
+        let slip = (to[k] - from[k] - carried).reject_from_normalized(push / pressed);
+        let slid = slip.length();
+        if slid > 0.0 {
+            to[k] -= slip * (FRICTION * pressed / slid).min(1.0);
+        }
+    }
+}
+
+/// [`clear`] without friction.
+fn part(o: &Obstacle, from: [Vec3; 2], to: &mut [Vec3; 2], held: bool, edge: bool, clearance: f32) {
     let travel = (to[0].distance_squared(from[0])).max(to[1].distance_squared(from[1]));
     let fast = o.travel + travel.sqrt() > o.radius;
     let swept = if fast {
@@ -713,7 +738,11 @@ mod tests {
             indices: vec![0, 1, 2],
             colors: vec![],
         };
-        let style = GroomStyle {
+        Groom::new(&scalp, &style(length, segments, stiffness, drag)).unwrap()
+    }
+
+    fn style(length: f32, segments: u32, stiffness: f32, drag: f32) -> GroomStyle {
+        GroomStyle {
             seed: 1,
             guides: 1,
             strands: 1,
@@ -732,8 +761,7 @@ mod tests {
             stiffness,
             drag,
             separation: 0.0,
-        };
-        Groom::new(&scalp, &style).unwrap()
+        }
     }
 
     fn forces(frame: Option<DMat4>, capsules: Vec<Capsule>) -> GroomForces {
@@ -841,6 +869,42 @@ mod tests {
         }
         assert!(sag(0.3, 1.0, 8, 60.0, 1.0) < 1e-3);
         assert!(sag(0.006, 0.0, 8, 60.0, 1.0) > 0.99);
+    }
+
+    /// Hair pressed on a contact stays where it lies until something pulls
+    /// along the contact harder than friction holds, then slides.
+    #[test]
+    fn a_hair_slides_off_a_contact_only_past_its_friction() {
+        // A broad drum along x under a hair that lies along it.
+        let drum = Capsule {
+            a: Vec3::new(-1.0, 0.0, -2.0),
+            b: Vec3::new(1.0, 0.0, -2.0),
+            radius_a: 1.9999,
+            radius_b: 1.9999,
+        };
+        let slid = |pull: f32| {
+            let scalp = Scalp {
+                positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+                indices: vec![0, 1, 2],
+                colors: vec![],
+            };
+            let mut groom = Groom::new(
+                &scalp,
+                &GroomStyle {
+                    edges: vec![Vec3::X * 0.02; 8],
+                    ..style(0.16, 8, 0.0, 5.0)
+                },
+            )
+            .unwrap();
+            for _ in 0..240 {
+                let mut f = forces(None, vec![drum]);
+                f.gravity = Vec3::new(0.0, -pull, -1.0) * 9.81;
+                groom.step(1.0 / 60.0, None, f).unwrap();
+            }
+            -groom.guides()[8].y
+        };
+        assert!(slid(0.2) < 0.01, "{}", slid(0.2));
+        assert!(slid(0.6) > 0.08, "{}", slid(0.6));
     }
 
     /// A lock on a head that starts to move stays behind, and one on a head
