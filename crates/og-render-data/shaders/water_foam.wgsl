@@ -243,7 +243,7 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   // Its bubbles burst as it ages: a sheet a few seconds old covers some half of what it laid.
   let cover = clamp(s.cover, 0.0, 1.0) * mix(1.0, 0.55, smoothstep(1.0, 6.0, s.age));
   let lace = clamp(s.lace, 0.0, 1.2);
-  if (max(cover, lace) < 1e-3) { return FoamLook(0.0, 0.0, 0.0, vec2<f32>(0.0)); }
+  if (max(cover, lace) <= 0.0) { return FoamLook(0.0, 0.0, 0.0, vec2<f32>(0.0)); }
   let layer = u32(water.foam.head.y);
   let tiles = water.foam.tiles;
   let fresh = exp(-max(s.age, 0.0) / FOAM_FRESH_AGE);
@@ -265,9 +265,10 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
 
   // The mass: where the relief stands over the cover's cut, softer the older, opened by its bubbles as they burst.
   // Even the densest foam keeps its hollows (a cover of 1 cuts at the relief's lowest sixth), and inside the mass
-  // it is denser on the relief's crowns than over its hollows, where the water shows through.
-  let cut = 1.0 - 0.85 * cover;
+  // it is denser on the relief's crowns than over its hollows, where the water shows through. The last of it draws in
+  // onto the crowns: none is left where the cover ends, and no edge shows there.
   let soft = 0.15 + 0.15 * (1.0 - fresh);
+  let cut = 1.0 - 0.85 * cover + soft * (1.0 - smoothstep(0.0, 0.2, cover));
   let density = mix(0.55, 1.0, smoothstep(cut, cut + 0.4, relief));
   var mass = smoothstep(cut - soft, cut + soft, relief) * mix(1.0, m.a, 0.7 * (1.0 - fresh));
   mass *= mix(density, 1.0, 0.4 * fresh);
@@ -276,11 +277,11 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   // The film the mass leaves: a web of cell walls, broken up as it thins, gathered along the windrows' streaks.
   let film = clamp(lace - 0.8 * cover, 0.0, 1.0);
   var web = 0.0;
-  if (film > 1e-3) {
+  if (film > 0.0) {
     let n = foam_micro(layer + 1u, p / tiles.y + water.foam.micro.zw, tiles.y, flow, footprint);
     let walls = max(n.r, 0.6 * n.g);
     let whole = smoothstep(0.35, 0.65, n.b + 0.6 * film - 0.2);
-    web = smoothstep(1.0 - film - 0.1, 1.0 - film + 0.15, walls) * whole;
+    web = smoothstep(1.0 - 1.1 * film, 1.15 - film, walls) * whole;
     web *= mix(1.0, 1.6 * smoothstep(0.35, 0.75, relief), drawn);
     web = mix(web, film * 0.45, spans_web) * FOAM_LACE_OPACITY;
   }
