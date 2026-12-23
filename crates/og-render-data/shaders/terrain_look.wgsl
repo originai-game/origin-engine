@@ -240,17 +240,16 @@ fn shading_pick(p: vec3<f32>, rule: Rule, under: f32) -> LayerPick {
 }
 
 // The layers at world point `p` whose geometric normal is `n_geo` (the
-// terrain's, or a stamp's) under the layer rule `rule`, their maps laid
+// terrain's, or a stamp's) that `pick` gives there, their maps laid
 // as `lay` says, its drawn face's normal `face` and its lift over the
 // field (`sample_layer`). `dx`, `dy`: the pixel's change of `p`, which the
 // layers' reads take scaled by the frame's texture_grad_scale
 // (frame.wgsl), as a mesh's maps do.
-fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, rule: Rule, lay: Lay, face: vec3<f32>, lift: f32, dx: vec3<f32>, dy: vec3<f32>) -> TerrainLook {
+fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, pick: LayerPick, lay: Lay, face: vec3<f32>, lift: f32, dx: vec3<f32>, dy: vec3<f32>) -> TerrainLook {
   let dpx = dx * texture_grad_scale();
   let dpy = dy * texture_grad_scale();
   let footprint = max(length(dx), length(dy));
   let mat = macro_at(p + frame.origin.xyz, n_geo);
-  let pick = shading_pick(p, rule, lay.under);
   // The picked layers' colours and normals.
   var samples: array<LayerSample, 4>;
   var heights_of = vec4<f32>(1.0);
@@ -282,8 +281,7 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, rule: Rule, lay: Lay, face: vec3
 
 // Estimate the reflection mask from layer constants at neutral relief.
 // Only the lit pass reads the full colour and height maps.
-fn terrain_roughness(p: vec3<f32>, rule: Rule, under: f32) -> vec2<f32> {
-  let pick = shading_pick(p, rule, under);
+fn terrain_roughness(pick: LayerPick) -> vec2<f32> {
   let w = blend_weights(pick, vec4<f32>(0.5));
   return vec2<f32>(blended_roughness(pick, w), 0.5);
 }

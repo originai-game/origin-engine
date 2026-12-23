@@ -38,11 +38,11 @@ fn vs_stamp(v: StampIn) -> StampOut {
   return o;
 }
 
-// The ground under a stamp's fragment: the layer rule its blend takes
-// (the ground's and the face's own, `Rule`), the normal it is shaded and
+// The ground under a stamp's fragment: the layers it shows (the ground's
+// and the face's own, blended), the normal it is shaded and
 // weathered by, and the blend's share.
 struct StampGround {
-  rule: Rule,
+  pick: LayerPick,
   // The face's normal turned towards the ground's within the band, as far
   // as the face already lies along the ground: a level foot meets the
   // ground without a seam, a wall keeps its own facing (turned up, the
@@ -53,9 +53,23 @@ struct StampGround {
   // cave's): surface-only layers do not show there (`Lay.under`).
   under: f32,
   local: vec3<f32>,
-  // The ground's point it reads (the terrain's space).
-  reads: vec3<f32>,
+  // The resident tile of the ground's point it reads.
+  reads: Resident,
 };
+
+// What `shading_pick` gives a stamp that names its layer (`own`) past its
+// blend: that layer, or the first where its rules shut it out. It needs
+// neither the ground's maps nor the other layers.
+fn own_pick(own: u32, p: vec3<f32>, n: vec3<f32>, under: f32) -> LayerPick {
+  let slope = terrain.layers[own].slope;
+  let alt = terrain.layers[own].altitude;
+  let surface = (u32(terrain.layers[own].mapping.w) & 8u) != 0u;
+  let w = band(rule_angle(n), slope.x, slope.y, slope.z)
+    * band(p.y - terrain.origin.y, alt.x, alt.y, alt.z)
+    * select(1.0, 1.0 - under, surface);
+  let shown = w > select(1e-4, 1e-3, terrain.params.x > 0.0);
+  return LayerPick(vec4<u32>(select(0u, own, shown), 1u, 2u, 3u), vec4<f32>(1.0, 0.0, 0.0, 0.0), 1u, true);
+}
 
 // The ground it meets is read a cell and a half outwards along the mesh's
 // normal across the terrain: under a wall's foot the field is carved
@@ -67,9 +81,9 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   let n_local = (stamp.to_terrain * vec4<f32>(n_mesh, 0.0)).xyz;
   let out = n_local.xz / max(length(n_local), 1e-6) * 1.5 * terrain_cell();
   let s = (local.xz + out - terrain_min()) / terrain_cell();
-  let m = terrain_maps_from(resident_from(0u, s), s, dpdxFine(s), dpdyFine(s), true);
-  let above = (local.y - m.height) * stamp.params.y;
-  let n_ground = normalize(terrain.normal * m.normal);
+  let ds = array<vec2<f32>, 2>(dpdxFine(s), dpdyFine(s));
+  let first = resident_from(0u, s);
+  let above = (local.y - terrain_height_from(first, s)) * stamp.params.y;
   var o: StampGround;
   // Wholly the ground within a third of the band from the ground's
   // surface, so its foot is the ground it meets; then the mesh's own look
@@ -81,8 +95,21 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   // metres), so the ground climbs the mesh unevenly instead of standing
   // round it as a level skirt.
   let reach = stamp.params.x;
-  let top = reach * (0.75 + 0.5 * value_noise(local.xz * (1.0 / 1.6) + vec2<f32>(31.7, 7.3)));
-  o.ground = select(0.0, 1.0 - smoothstep(top / 3.0, top, abs(above)), reach > 0.0);
+  if (abs(above) < 1.25 * reach) {
+    let top = reach * (0.75 + 0.5 * value_noise(local.xz * (1.0 / 1.6) + vec2<f32>(31.7, 7.3)));
+    o.ground = 1.0 - smoothstep(top / 3.0, top, abs(above));
+  }
+  o.under = select(0.0, 1.0 - o.ground, above < 0.0);
+  o.local = local;
+  o.reads = first;
+  let own = i32(stamp.params.z) - 1;
+  if (o.ground <= 0.0 && own >= 0) {
+    o.normal = n_mesh;
+    o.pick = own_pick(u32(own), p, n_mesh, o.under);
+    return o;
+  }
+  let m = terrain_maps_from(first, s, ds[0], ds[1], false);
+  let n_ground = normalize(terrain.normal * m.normal);
   let along = smoothstep(0.5, 0.9, dot(n_mesh, n_ground));
   o.normal = normalize(mix(n_mesh, n_ground, o.ground * along));
   // Past the band: the stamp's own layer alone where it names one (a
@@ -90,7 +117,6 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   // its normal and the paint give: a layer with a slope rule is open, one
   // without goes only where it is painted. Where that leaves nothing, all
   // are open. Within the band the ground's rule, its weights blended in.
-  let own = i32(stamp.params.z) - 1;
   var past = m.control;
   var open: array<vec4<f32>, 4>;
   let angle = rule_angle(n_mesh);
@@ -106,10 +132,7 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
     shown += past[i / 4u][i % 4u] * band(angle, slope.x, slope.y, slope.z);
   }
   if (own < 0 && shown < 1e-3) { past = open; }
-  o.rule = Rule(n_mesh, past, n_ground, m.control, o.ground);
-  o.under = select(0.0, 1.0 - o.ground, above < 0.0);
-  o.local = local;
-  o.reads = vec3<f32>(local.x + out.x, local.y, local.z + out.y);
+  o.pick = shading_pick(p, Rule(n_mesh, past, n_ground, m.control, o.ground), o.under);
   return o;
 }
 
@@ -180,7 +203,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
   let g = stamp_ground(p, normalize(in.normal));
-  var look = terrain_look(p, g.normal, g.rule, stamp_lay(in.normal, g.under), g.normal, 0.0, dpx, dpy);
+  var look = terrain_look(p, g.normal, g.pick, stamp_lay(in.normal, g.under), g.normal, 0.0, dpx, dpy);
   look.albedo *= stamp_strata(g.local, 1.0 - g.ground);
   // What grows on the ground stands only at the very foot: it fades out
   // over the blend's lower part, the ground's own layers on above it.
@@ -195,13 +218,13 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
     cover.blades = foot.blades * lush;
     cover.slope = foot.slope * lush;
   }
-  return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, g.local);
+  return terrain_shade(in.clip.xy, p, g.reads, g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, g.local);
 }
 
 @fragment
 fn fs_stamp_prepass(in: StampOut) -> PrepassTargets {
   let p = in.world;
   let g = stamp_ground(p, normalize(in.normal));
-  let roughness = terrain_roughness(p, g.rule, g.under);
+  let roughness = terrain_roughness(g.pick);
   return terrain_prepass_out(in.clip.xy, p, g.normal, g.normal, roughness, in.cur_clip, in.prev_clip);
 }
