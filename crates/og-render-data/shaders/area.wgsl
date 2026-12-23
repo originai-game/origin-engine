@@ -194,6 +194,30 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   return o;
 }
 
+// A rect light as one beam for a strand at `p`, which light reaches from all
+// round: its radiance times the solid angle it fills (Van Oosterom and
+// Strackee, 1983) and, last, how far its rays' lean along `strand` varies.
+fn area_beam(light: LocalLight, p: vec3<f32>, strand: vec3<f32>) -> vec4<f32> {
+  if (!OG_AREA) { return vec4<f32>(0.0); }
+  let hw = light.direction_slot.xyz;
+  let hh = light.cone.xyz;
+  let away = light.position_range.xyz - p;
+  let d2 = max(dot(away, away), 1e-4);
+  let window = range_window(light, d2);
+  if (window <= 0.0 || (light.color_kind.w > -1.5 && dot(away, cross(hw, hh)) <= 0.0)) { return vec4<f32>(0.0); }
+  let a = normalize(away - hw - hh);
+  let b = normalize(away + hw - hh);
+  let c = normalize(away + hw + hh);
+  let d = normalize(away - hw + hh);
+  let across = dot(a, c);
+  let angle = 2.0 * (atan2(abs(dot(a, cross(b, c))), 1.0 + dot(a, b) + dot(b, c) + across)
+    + atan2(abs(dot(a, cross(c, d))), 1.0 + dot(c, d) + dot(d, a) + across));
+  // Evenly from every point of it, each past the way to its middle.
+  let past = strand - away * (dot(strand, away) / d2);
+  let lean = vec2<f32>(dot(past, hw), dot(past, hh));
+  return vec4<f32>(light.color_kind.rgb * (window * angle), dot(lean, lean) / (3.0 * d2));
+}
+
 // A cookie's colour at `uv` of its layer `layer` (frame.wgsl light_cookies).
 fn cookie_sample(layer: u32, uv: vec2<f32>) -> vec3<f32> {
   return textureSampleLevel(light_cookies, ibl_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), layer, 0.0).rgb;
