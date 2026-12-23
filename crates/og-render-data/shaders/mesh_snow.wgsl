@@ -22,7 +22,8 @@ fn snow_drift(pw: vec3f) -> f32 {
 // nothing stands where the surface's own dusting (weather_layers.wgsl) does
 // not already hide it whole, so a shell only ever ends on snow.
 fn snow_over(pw: vec3f, up: f32, fall: f32, reach: f32) -> f32 {
-  let t = clamp((snow_lying(pw, up, fall, reach) - deposit_needed(pw, 0.0) - 1.6 * DEPOSIT_SOFT) / 0.35, -1.0, 1.0);
+  let need = snow_needed(pw, 0.0, snow_hiding(reach));
+  let t = clamp((snow_lying(pw, up, fall, reach) - need.x - 1.6 * need.y) / 0.35, -1.0, 1.0);
   return t * (2.0 - max(t, 0.0));
 }
 
