@@ -384,14 +384,15 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
 }
 
 /// Builds the wall of `blocks` on `sheet`. Its open edges, where no block
-/// stands on, run `back` metres to the `ground` behind and then into it. Returns how
-/// many indices make up the wall itself, before those.
+/// stands on, run `back` to the `ground` behind, so many metres and down no
+/// further than so many, and then into it. Returns how many indices make up
+/// the wall itself, before those.
 pub(super) fn build(
     m: &mut CliffMesh,
     p: &Cliffs,
     blocks: &[Block],
     sheet: &impl Fn(f32, f32) -> Sheet,
-    back: &impl Fn(f32) -> f32,
+    back: &impl Fn(f32) -> [f32; 2],
     ground: &impl Fn(Vec3) -> Option<f32>,
 ) -> usize {
     // Every corner, by the line of the partition it lies on.
@@ -605,12 +606,12 @@ pub(super) fn build(
             *behind.entry(v).or_insert_with(|| {
                 let at = Vec3::from(m.positions[v as usize]);
                 let [s, y] = m.uvs[v as usize];
-                let run = back(s);
+                let [run, most] = back(s);
                 let first = m.positions.len() as u32;
-                for (run, drop) in [(run, 0.0), (run + 1.0, 1.2)] {
+                // Down to the hill where it lies lower than the crest.
+                for (run, drop, least) in [(run, 0.0, at.y - most), (run + 1.0, 1.2, f32::MIN)] {
                     let mut q = at + inward[v as usize] * run;
-                    // Down to the hill where it lies lower than the crest.
-                    q.y = q.y.min(ground(q).map_or(q.y, |g| g + 0.03)) - drop;
+                    q.y = q.y.min(ground(q).map_or(q.y, |g| g + 0.03)).max(least) - drop;
                     m.positions.push(q.to_array());
                     m.uvs.push([s, y + run + drop]);
                 }
