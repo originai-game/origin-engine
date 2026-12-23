@@ -16,15 +16,9 @@ override OG_COAT: bool = false;
 // pipeline, cost it time even where it has none of them.
 override OG_ONLY_HAIR: bool = false;
 
-struct Coat {
-  ways: mat4x3<f32>,      // four ways the light around it comes from to the eye
-  lit: mat4x3<f32>,       // what the strand gives back of the light along each
-  glint: f32,             // how much of that light meets it before any other
-  on: vec3<f32>,          // what each scatters on, past its highlights
-};
-
-// The fragment's, for every light on it.
-var<private> coat_here: Coat;
+// What the fragment's strand scatters on past its highlights, for every light
+// on it.
+var<private> coat_beam: vec3<f32>;
 // Between it and the light being shaded (`coat_along`).
 var<private> coat_ahead: vec4<f32>;
 // The rows of the coats whose box holds the fragment: its own, and what
@@ -78,13 +72,17 @@ fn coat_missed(count: f32) -> f32 {
   return 1.0 / (half * half);
 }
 
+// The strands before a point that a light's map shows `open` to it, of the
+// `count` its grid tells for all the points around: those the light meets have
+// none, so what hides the others, all but `missed` of them, is that much thicker.
+fn coat_before(count: f32, missed: f32, open: f32) -> f32 { return count * (1.0 - open) / max(1.0 - missed, 0.01); }
+
 // The light of `source` (towards `l`, `far` away) on its way to `p`: the
 // strands it crosses, how far from `p` it enters the hair (m), how much of it
 // the skin on its way leaves (the shadow map cannot tell skin from hair, and is
 // read past both), and how much of it meets no strand. The grid holds how many
 // strands there are but not where: a light's shadow map (`mapped`) knows which
-// points the light meets first, and strands count for the share of it that
-// something hides.
+// points the light meets first (`coat_before`).
 fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far: f32) -> vec4<f32> {
   var o = vec4<f32>(0.0, 0.0, -1.0, 1.0);
   // Its map misses what is within a texel and a half of `p` (`tile_shadow`),
@@ -114,10 +112,11 @@ fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far
       if (i > r.here) { o.z = max(o.z, slice.y); }
     }
   }
+  let missed_all = coat_missed(o.x);
   if (mapped) {
     o.w *= coat_missed(near);
-    o.x *= 1.0 - o.w;
-  } else { o.w = coat_missed(o.x); }
+    o.x = coat_before(o.x, missed_all, o.w);
+  } else { o.w = missed_all; }
   return vec4<f32>(o.xy, coat_bare(o.z), o.w);
 }
 
@@ -148,7 +147,8 @@ fn coat_sun(mapped: bool, p: vec3<f32>, l: vec3<f32>) -> vec4<f32> {
     o.y = max(o.y, (64.0 * way.y + 1.0) * metres);
     o.z = min(o.z, coat_bare(way.z - 0.5));
   }
-  if (mapped) { o.x *= 1.0 - o.w; } else { o.w = coat_missed(o.x); }
+  let missed_all = coat_missed(o.x);
+  if (mapped) { o.x = coat_before(o.x, missed_all, o.w); } else { o.w = missed_all; }
   return o;
 }
 
@@ -204,15 +204,19 @@ fn coat_absorbs(color: vec3<f32>) -> vec3<f32> {
 // Fitted to light traced through the real hairs of heads and pelts, of seven
 // colours.
 const COAT_BEAM: vec2<f32> = vec2<f32>(6.27, 0.564);
-const COAT_AROUND: vec2<f32> = vec2<f32>(6.424, 0.765);
+const COAT_AROUND: vec2<f32> = vec2<f32>(6.433, 0.771);
 
 fn coat_on(absorbed: vec3<f32>, rate: vec2<f32>) -> vec3<f32> { return exp(-rate.x * pow(absorbed, vec3<f32>(rate.y))); }
 
+// Before every light on a strand of `color`, after coat_find.
+fn coat_enter(color: vec3<f32>) { coat_beam = 2.4 * coat_on(coat_absorbs(color), COAT_BEAM); }
+
 // What is left of a light that crossed `count` strands, with what they
-// scattered on: half of what each stops goes on, whatever its colour. `count` is
-// a mean: the rays to a point meet more strands or fewer (`coat_missed`), and
-// those that meet few carry most of the light.
-fn coat_light(count: f32) -> f32 { return coat_missed(0.5 * count); }
+// scattered on, whatever their colour: more than meets none of them where they
+// are few, hardly more where they are many. `count` is a mean: the rays to a
+// point meet more strands or fewer, and those that meet few carry most of the
+// light. Fitted to the light and the strands before each point of a traced pelt.
+fn coat_light(count: f32) -> f32 { return pow(1.0 + 0.2 * count, -3.2); }
 
 // What the hairs of a strand (`root`), a lock of them, leave of a light from
 // `l` for those of them seen from `v`: less the further round it the light
@@ -234,21 +238,26 @@ fn coat_lock(root: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
 // rays vary in their lean along the strand.
 fn coat_scatter(roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, count: f32, spread: f32) -> vec3<f32> {
   let own = 2.482 * roughness * roughness;
-  let apart = 0.545 * dot(root, l) * coat_here.on;
+  let apart = 0.545 * dot(root, l) * coat_beam;
   let square = max(own * own * (1.0 + count) + spread + apart * apart * count, vec3<f32>(1e-8));
   let lean = dot(root, l + v);
   // A Gaussian, one over all ways however wide.
-  return coat_here.on * exp(-0.5 * lean * lean / square) * sqrt((1.0 / square + 0.5 * PI) / (2.0 * PI)) / (2.0 * PI);
+  return coat_beam * exp(-0.5 * lean * lean / square) * sqrt((1.0 / square + 0.5 * PI) / (2.0 * PI)) / (2.0 * PI);
 }
 
-// Finds what the strand at `p` gives the eye of the light around it, after
-// coat_find. A hair sends light on leaning along it as it came, so what the eye
-// sees of it came from a cone round the hair: hanging hair shows the horizon,
-// hair that lies towards the eye the sky behind it. Four ways round that cone,
-// two on the eye's side of the hair and two past it, stand for all of it.
-fn coat_enter(p: vec3<f32>, color: vec3<f32>, front: vec3<f32>, root: vec3<f32>, v: vec3<f32>) {
-  let absorbed = coat_absorbs(color);
-  coat_here.on = 2.052 * coat_on(absorbed, COAT_BEAM);
+// The light around a strand, as it gives it to the eye.
+struct CoatAround {
+  light: vec3<f32>,
+  glint: f32,             // how much of it meets the strand before any other
+};
+
+// The light `gi`, the sky and what the screen shows round it (`bounce`) give the
+// strand at `p`, after coat_find. A hair sends light on leaning along it as it
+// came, so what the eye sees of it came from a cone round the hair: hanging hair
+// shows the horizon, hair that lies towards the eye the sky behind it. Four ways
+// round that cone, two on the eye's side of the hair and two past it, stand for
+// all of it. Found after the lights, as they would hold all this over their loops.
+fn coat_ambient(p: vec3<f32>, color: vec3<f32>, roughness: f32, front: vec3<f32>, root: vec3<f32>, v: vec3<f32>, gi: GiSample, bounce: vec3<f32>, intensity: f32) -> CoatAround {
   // By itself where no coat is laid out round it.
   var o = Around(vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(1.0), vec4<f32>(1.0));
   var axes = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
@@ -264,43 +273,44 @@ fn coat_enter(p: vec3<f32>, color: vec3<f32>, front: vec3<f32>, root: vec3<f32>,
   }
   let up = 1.0 / max(o.up, vec3<f32>(1e-3));
   let down = 1.0 / max(o.down, vec3<f32>(1e-3));
-  let lean = dot(root, v);
+  // The wider its rough surface spreads the light, the less the middle of all
+  // that reaches the eye leans: fur that points at the eye is lit from around
+  // it, not by the skin behind it alone.
+  let own = 2.482 * roughness * roughness;
+  let along = dot(root, v);
+  let lean = along / (1.0 + own * own);
   // Halfway between the eye's side of the hair and either side of it.
-  let facing = safe_normalize(v - lean * root, vec3<f32>(0.0)) * sqrt(max(0.5 - 0.5 * lean * lean, 0.0));
+  let facing = safe_normalize(v - along * root, vec3<f32>(0.0)) * sqrt(max(0.5 - 0.5 * lean * lean, 0.0));
   let beside = cross(root, facing);
   // Of an even light, a quarter from each way: past the highlights, what comes
   // back to the eye's side has the hair's colour; what comes through, mostly what
   // other strands scattered on.
   let kept = 0.25 * (1.0 - front);
-  let back = kept * 1.54 * color;
-  let through = kept * (0.14 * color + 1.3 * coat_on(absorbed, COAT_AROUND) * (1.0 - clamp(color, vec3<f32>(0.0), vec3<f32>(1.0))));
-  coat_here.glint = 0.0;
+  let back = kept * 1.145 * color;
+  let through = kept * (0.587 * color + 1.245 * coat_on(coat_absorbs(color), COAT_AROUND) * (1.0 - clamp(color, vec3<f32>(0.0), vec3<f32>(1.0))));
+  var given = CoatAround(vec3<f32>(0.0), 0.0);
+  // What the strands before the skin pass on where it hides the way past the
+  // hair: they are lit from the eye's side, the first two ways.
+  var from_skin: array<vec3<f32>, 2>;
   for (var k = 0u; k < 4u; k++) {
-    let near = k < 2u;
-    let l = select(-facing, facing, near) + select(-beside, beside, k % 2u == 0u) - lean * root;
+    // Those past the hair first.
+    let near = k >= 2u;
+    let side = k % 2u;
+    let l = select(-facing, facing, near) + select(-beside, beside, side == 0u) - lean * root;
     let way = l * axes;
     // The hair's edge is taken for the plane through where the axes leave it.
     let count = 1.0 / max(dot(abs(way), select(down, up, way > vec3<f32>(0.0))), 1e-6);
     let s = clamp(0.5 + 0.5 * sqrt(3.0) * way, vec3<f32>(0.0), vec3<f32>(1.0));
     let t = 1.0 - s;
     let open = dot(mix(o.even, o.odd, s.x), vec4<f32>(t.y, s.y, t.y, s.y) * vec4<f32>(t.zz, s.zz));
-    coat_here.ways[k] = l;
-    let given = select(through, back, near);
-    coat_here.lit[k] = open * given;
-    // Where skin hides a way, the strands before the skin pass on what they
-    // are lit by, which comes from the eye's side.
-    coat_here.lit[k % 2u] += (1.0 - open) * (1.0 - exp(-0.093 * count)) * given;
-    if (near) { coat_here.glint += 0.5 * open * exp(-count); }
-  }
-}
-
-// The light `gi` and the sky have around a strand, as it gives it to the eye.
-fn coat_ambient(gi: GiSample, bounce: vec3<f32>, intensity: f32) -> vec3<f32> {
-  var given = vec3<f32>(0.0);
-  for (var k = 0u; k < 4u; k++) {
-    let way = coat_here.ways[k];
-    let light = ambient_irradiance(gi_reflected_sky(sky_from(way) * frame.params.x, 1.0, way, gi), way);
-    given += diffuse_sum(light, vec3<f32>(0.0), bounce, intensity) * coat_here.lit[k];
+    let hidden = (1.0 - open) * (1.0 - exp(-0.059 * count));
+    var lit = open * through;
+    if (near) {
+      lit = (open + hidden) * back + from_skin[side];
+      given.glint += 0.5 * open * exp(-count);
+    } else { from_skin[side] = hidden * through; }
+    let light = ambient_irradiance(gi_reflected_sky(sky_from(l) * frame.params.x, 1.0, l, gi), l);
+    given.light += diffuse_sum(light, vec3<f32>(0.0), bounce, intensity) * lit;
   }
   return given;
 }
