@@ -199,10 +199,10 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             g.pass(key, PassKind::Raster, &[], fields);
         }
         FramePass::Fluid3d => {
-            g.pass(
+            let mut b = g.pass(
                 key,
                 PassKind::Raster,
-                &[GraphTarget::LinDepth],
+                &[GraphTarget::LinDepth, GraphTarget::Cascades],
                 &[
                     GraphTarget::FluidDepth,
                     GraphTarget::FluidZbuf,
@@ -210,8 +210,12 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     GraphTarget::FluidWhite,
                     GraphTarget::FluidBlur,
                     GraphTarget::FluidSmooth,
+                    GraphTarget::FluidWithin,
                 ],
             );
+            if has(FramePass::CloudShadow) {
+                b.read_buf(GraphBuffer::CloudShadow, BufferAccess::StorageRead);
+            }
         }
         FramePass::Probes => {
             let mut b = g.pass(
@@ -415,6 +419,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if has(FramePass::Fluid3d) {
                 reads.extend([
                     GraphTarget::FluidSmooth,
+                    GraphTarget::FluidWithin,
                     GraphTarget::FluidThick,
                     GraphTarget::FluidWhite,
                 ]);

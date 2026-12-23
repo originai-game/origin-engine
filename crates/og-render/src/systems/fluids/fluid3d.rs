@@ -18,7 +18,9 @@
 //!    threads they fall in is drawn as the white water's face, tested in
 //!    depth as the spheres are, into `fluid.blur` once the smoothing is
 //!    done with it;
-//! 5. the composite, in the main pass after the scene is copied (as for
+//! 5. the light within the white water, taken over a third of a metre of it,
+//!    is found once for each two by two pixels (`fluid.within`);
+//! 6. the composite, in the main pass after the scene is copied (as for
 //!    water), rebuilds normals from the smoothed depth, refracts and
 //!    absorbs the scene behind by the thickness (read through a Gaussian
 //!    over a particle's radius, as the depth is smoothed), scatters the sun, the
@@ -34,7 +36,7 @@
 //! All the frame's fluids share the surface: they merge where they meet,
 //! each particle carrying its own colour and density; the look (how much
 //! it reflects, refracts and scatters, how much it is smoothed) is the first fluid's.
-//! Marching cubes was not built: the screen-space surface costs ten
+//! Marching cubes was not built: the screen-space surface costs eleven
 //! passes over the pixels the fluid covers whatever the particle count,
 //! where a polygonised surface needs a density grid and a mesh rebuilt
 //! every frame.
@@ -105,6 +107,7 @@ pub(crate) struct Fluid3dViews<'a> {
     pub white: &'a wgpu::TextureView,
     pub blur: &'a wgpu::TextureView,
     pub smooth: &'a wgpu::TextureView,
+    pub within: &'a wgpu::TextureView,
 }
 
 /// The frame's targets for the fluid (`None` without them).
@@ -124,6 +127,7 @@ pub(crate) fn views<'a>(
         white: graph.try_view(GraphTarget::FluidWhite)?,
         blur: graph.try_view(GraphTarget::FluidBlur)?,
         smooth: graph.try_view(GraphTarget::FluidSmooth)?,
+        within: graph.try_view(GraphTarget::FluidWithin)?,
     })
 }
 
@@ -142,12 +146,13 @@ pub(crate) struct Fluid3dTargets {
     white: wgpu::TextureView,
     blur: wgpu::TextureView,
     smooth: wgpu::TextureView,
+    within: wgpu::TextureView,
     slots: std::sync::Mutex<Vec<FaceSlot>>,
 }
 
 impl Fluid3dTargets {
     pub fn new(device: &wgpu::Device, size: u32) -> Fluid3dTargets {
-        let make = |label, format, usage| {
+        let make = |label, size: u32, format, usage| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some(label),
@@ -170,12 +175,18 @@ impl Fluid3dTargets {
         let both = attach | wgpu::TextureUsages::TEXTURE_BINDING;
         let lindepth = crate::post::LINDEPTH_FORMAT;
         Fluid3dTargets {
-            depth: make("fluid 3d depth (face)", lindepth, both),
-            zbuf: make("fluid 3d zbuf (face)", crate::DEPTH_FORMAT, attach),
-            thick: make("fluid 3d thickness (face)", crate::HDR_FORMAT, both),
-            white: make("fluid 3d white (face)", crate::HDR_FORMAT, both),
-            blur: make("fluid 3d blur (face)", lindepth, both),
-            smooth: make("fluid 3d smooth (face)", lindepth, both),
+            depth: make("fluid 3d depth (face)", size, lindepth, both),
+            zbuf: make("fluid 3d zbuf (face)", size, crate::DEPTH_FORMAT, attach),
+            thick: make("fluid 3d thickness (face)", size, crate::HDR_FORMAT, both),
+            white: make("fluid 3d white (face)", size, crate::HDR_FORMAT, both),
+            blur: make("fluid 3d blur (face)", size, lindepth, both),
+            smooth: make("fluid 3d smooth (face)", size, lindepth, both),
+            within: make(
+                "fluid 3d within (face)",
+                size.div_ceil(2),
+                crate::HDR_FORMAT,
+                both,
+            ),
             slots: std::sync::Mutex::new(Vec::new()),
         }
     }
@@ -196,6 +207,7 @@ impl Fluid3dTargets {
             white: &self.white,
             blur: &self.blur,
             smooth: &self.smooth,
+            within: &self.within,
         }
     }
 }
@@ -212,6 +224,7 @@ pub(crate) struct Fluid3dFrame {
     instances: u32,
     spheres: wgpu::BindGroup,
     blur: [wgpu::BindGroup; 5],
+    within: wgpu::BindGroup,
     composite: wgpu::BindGroup,
 }
 
@@ -220,6 +233,7 @@ struct FluidBindKey {
     depth: wgpu::TextureView,
     blur: wgpu::TextureView,
     smooth: wgpu::TextureView,
+    within: wgpu::TextureView,
     thick: wgpu::TextureView,
     white: wgpu::TextureView,
     scene_color: wgpu::TextureView,
@@ -230,18 +244,21 @@ struct FluidBindKey {
 struct Fluid3dGroups {
     spheres: wgpu::BindGroup,
     blur: [wgpu::BindGroup; 5],
+    within: wgpu::BindGroup,
     composite: wgpu::BindGroup,
 }
 
 pub(crate) struct Fluid3dRenderer {
     sphere_layout: wgpu::BindGroupLayout,
     blur_layout: wgpu::BindGroupLayout,
+    within_layout: wgpu::BindGroupLayout,
     composite_layout: wgpu::BindGroupLayout,
     depth: Deferred<wgpu::RenderPipeline>,
     thick: Deferred<wgpu::RenderPipeline>,
     white: Deferred<wgpu::RenderPipeline>,
     front: Deferred<wgpu::RenderPipeline>,
     blur: Deferred<wgpu::RenderPipeline>,
+    within: Deferred<wgpu::RenderPipeline>,
     composite: crate::deferred::Sampled<wgpu::RenderPipeline>,
     veil: crate::deferred::Sampled<wgpu::RenderPipeline>,
     sampler: wgpu::Sampler,
@@ -343,6 +360,7 @@ impl Fluid3dRenderer {
             &self.white,
             &self.front,
             &self.blur,
+            &self.within,
             &self.composite,
             &self.veil,
         ]) || (marked && crate::deferred::warm_one(&[self.composite.extra(), self.veil.extra()]))
@@ -361,6 +379,12 @@ impl Fluid3dRenderer {
             label: Some("fluid 3d spheres"),
             entries: &[uniform_entry(0), texture_entry(5, false)],
         });
+        let sampler = wgpu::BindGroupLayoutEntry {
+            binding: 4,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        };
         let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fluid 3d composite"),
             entries: &[
@@ -368,12 +392,18 @@ impl Fluid3dRenderer {
                 texture_entry(1, false),
                 texture_entry(2, true),
                 texture_entry(3, true),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+                sampler,
+                texture_entry(5, false),
+                texture_entry(6, true),
+                texture_entry(7, false),
+                texture_entry(8, false),
+            ],
+        });
+        let within_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fluid 3d within"),
+            entries: &[
+                uniform_entry(0),
+                sampler,
                 texture_entry(5, false),
                 texture_entry(6, true),
                 texture_entry(7, false),
@@ -394,6 +424,11 @@ impl Fluid3dRenderer {
         let composite_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fluid 3d composite"),
             bind_group_layouts: &[Some(frame_layout), Some(&composite_layout)],
+            immediate_size: 0,
+        });
+        let within_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("fluid 3d within"),
+            bind_group_layouts: &[Some(frame_layout), Some(&within_layout)],
             immediate_size: 0,
         });
         let blur_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -497,6 +532,15 @@ impl Fluid3dRenderer {
             crate::post::LINDEPTH_FORMAT,
             None,
         );
+        let within = crate::post::deferred_fullscreen(
+            device,
+            "fluid 3d within",
+            &module,
+            "fs_within",
+            &within_pl,
+            crate::HDR_FORMAT,
+            None,
+        );
         let composite = |fs: &'static str, depth_write| {
             crate::deferred_hdr(
                 device,
@@ -509,7 +553,7 @@ impl Fluid3dRenderer {
                     label: "fluid 3d composite",
                     layout,
                     module,
-                    vs: "vs_full",
+                    vs: "vs",
                     fs,
                     buffers: &[],
                     cull: None,
@@ -543,12 +587,14 @@ impl Fluid3dRenderer {
         Fluid3dRenderer {
             sphere_layout,
             blur_layout,
+            within_layout,
             composite_layout,
             depth,
             thick,
             white,
             front,
             blur,
+            within,
             composite: composite("fs_composite", true),
             veil: composite("fs_veil", false),
             sampler,
@@ -689,6 +735,7 @@ impl Fluid3dRenderer {
             depth: views.depth.clone(),
             blur: views.blur.clone(),
             smooth: views.smooth.clone(),
+            within: views.within.clone(),
             thick: views.thick.clone(),
             white: views.white.clone(),
             scene_color: views.scene_color.clone(),
@@ -706,6 +753,7 @@ impl Fluid3dRenderer {
                 Fluid3dGroups {
                     spheres: built.spheres.clone(),
                     blur: built.blur.clone(),
+                    within: built.within.clone(),
                     composite: built.composite.clone(),
                 },
             ));
@@ -716,6 +764,7 @@ impl Fluid3dRenderer {
             instances: count as u32,
             spheres: cached.spheres.clone(),
             blur: cached.blur.clone(),
+            within: cached.within.clone(),
             composite: cached.composite.clone(),
         })
     }
@@ -794,6 +843,7 @@ impl Fluid3dRenderer {
             depth: views.depth.clone(),
             blur: views.blur.clone(),
             smooth: views.smooth.clone(),
+            within: views.within.clone(),
             thick: views.thick.clone(),
             white: views.white.clone(),
             scene_color: views.scene_color.clone(),
@@ -807,6 +857,7 @@ impl Fluid3dRenderer {
                 Fluid3dGroups {
                     spheres: built.spheres.clone(),
                     blur: built.blur.clone(),
+                    within: built.within.clone(),
                     composite: built.composite.clone(),
                 },
             ));
@@ -817,6 +868,7 @@ impl Fluid3dRenderer {
             instances: main.instances,
             spheres: cached.spheres.clone(),
             blur: cached.blur.clone(),
+            within: cached.within.clone(),
             composite: cached.composite.clone(),
         })
     }
@@ -869,18 +921,31 @@ impl Fluid3dRenderer {
                 // The white water's face, drawn into the smoothing's
                 // scratch once the smoothing is done with it (encode).
                 (7, tex(views.blur)),
+                (8, tex(views.within)),
+            ],
+        );
+        let within = group(
+            device,
+            &self.within_layout,
+            &[
+                (0, uniform.as_entire_binding()),
+                (4, wgpu::BindingResource::Sampler(&self.sampler)),
+                (5, tex(views.scene_depth)),
+                (6, tex(views.white)),
+                (7, tex(views.blur)),
             ],
         );
         Fluid3dFrame {
             instances,
             spheres,
             blur,
+            within,
             composite,
         }
     }
 
     /// Records the depth, thickness, white water and smoothing passes, then
-    /// the white water's face. Returns the draw calls.
+    /// the white water's face and the light within it. Returns the draw calls.
     pub(crate) fn encode(
         &self,
         encoder: &mut crate::Encoder,
@@ -889,12 +954,13 @@ impl Fluid3dRenderer {
         views: &Fluid3dViews,
     ) -> u32 {
         // Skipped whole while a pipeline is not ready (gpu/deferred.rs).
-        let (Some(depth), Some(thick), Some(white), Some(front), Some(blur)) = (
+        let (Some(depth), Some(thick), Some(white), Some(front), Some(blur), Some(within)) = (
             self.depth.get(),
             self.thick.get(),
             self.white.get(),
             self.front.get(),
             self.blur.get(),
+            self.within.get(),
         ) else {
             return 0;
         };
@@ -1011,7 +1077,21 @@ impl Fluid3dRenderer {
             pass.set_vertex_buffer(0, self.instances.slice(..));
             pass.draw(0..6, 0..frame.instances);
         }
-        10
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fluid 3d within"),
+                color_attachments: &[attachment(views.within, wgpu::Color::TRANSPARENT)],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(within);
+            pass.set_bind_group(0, frame_group, &[]);
+            pass.set_bind_group(1, &frame.within, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        11
     }
 
     /// Draws the surface into the main pass (group 0: the frame). Returns
