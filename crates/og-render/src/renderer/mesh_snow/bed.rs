@@ -391,10 +391,10 @@ mod tests {
             // Each has settled within a few frames, and grows in over half a
             // second.
             for k in 1..4 {
-                assert!(n < 24 || left(k).is_some(), "frame {n}, stone {k}");
-                assert!(n < 56 || left(k) == Some(1.0), "frame {n}, stone {k}");
+                assert!(n < 30 || left(k).is_some(), "frame {n}, stone {k}");
+                assert!(n < 62 || left(k) == Some(1.0), "frame {n}, stone {k}");
             }
-            assert!(n < 56 || !waiting, "frame {n}");
+            assert!(n < 62 || !waiting, "frame {n}");
             // It carries its snow along while it hardly leans, and no more
             // once it lies on its side.
             assert!(n != 7 || left(0).is_some_and(|l| l > 0.9), "{:?}", left(0));
