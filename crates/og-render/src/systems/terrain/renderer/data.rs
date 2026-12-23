@@ -390,6 +390,8 @@ impl TerrainRenderer {
             let keep = self.datas[i]
                 .take()
                 .filter(|g| g.layout == layout && g.capacity == capacity);
+            // The tiles held whose ground is another now.
+            let mut remade = std::collections::HashSet::new();
             let mut gpu = match keep {
                 Some(mut g) if g.revision == revisions[i] => {
                     g.streamed = streamed;
@@ -399,8 +401,7 @@ impl TerrainRenderer {
                     if matches!(source, TerrainSource::Data(..))
                         && let Some(edits) = scene.terrain_edits_since(i, g.revision) =>
                 {
-                    // Edited in place: only the tiles the edits reach are
-                    // stale.
+                    // Edited in place: only the tiles the edits reach.
                     g.revision = revisions[i];
                     let half = layout.size * 0.5;
                     for (lo, hi) in edits {
@@ -408,19 +409,16 @@ impl TerrainRenderer {
                             g.ring_current = false;
                         }
                         crate::terrain_tiles::edited_tiles(&layout, lo, hi, |t| {
-                            if let Some(s) = g.by_tile.remove(&t) {
-                                g.slots[s] = None;
-                            }
+                            remade.insert(t);
                         });
                     }
                     g.streamed = streamed;
                     g
                 }
                 Some(mut g) => {
-                    // Replaced: every slot is stale.
+                    // Replaced: every one.
                     g.revision = revisions[i];
-                    g.slots.iter_mut().for_each(|s| *s = None);
-                    g.by_tile.clear();
+                    remade.extend(g.by_tile.keys());
                     g.ring_current = false;
                     g.streamed = streamed;
                     g
@@ -466,7 +464,7 @@ impl TerrainRenderer {
                         None => continue,
                     },
                     (TerrainSource::Data(_, _, Ok(field), _), None) => {
-                        match gpu.by_tile.get(&tile) {
+                        match gpu.by_tile.get(&tile).filter(|_| !remade.contains(&tile)) {
                             Some(&s) => gpu.slots[s].as_ref().expect("held").data.clone(),
                             None => Arc::new(field.tile(tile)),
                         }
@@ -477,18 +475,26 @@ impl TerrainRenderer {
                 target.push((tile, data));
             }
             let mut table_dirty = !gpu.drawn || gpu.last_settled != Some(self.settled);
-            // The same ground under another horizon keeps its slot and fade.
+            // A tile made again keeps its slot and its fade: drawn coarser for
+            // a while, the ground of an edit would seem to shade itself.
             for (tile, data) in &target {
                 let Some(&s) = gpu.by_tile.get(tile) else {
                     continue;
                 };
                 let held = &gpu.slots[s].as_ref().expect("held").data;
-                if !Arc::ptr_eq(held, data) && held.ground() == data.ground() {
-                    Self::upload_horizon(queue, &gpu, s as u32, data);
-                    gpu.slots[s].as_mut().expect("held").data = data.clone();
+                if Arc::ptr_eq(held, data) {
+                    continue;
                 }
+                if held.ground() == data.ground() {
+                    Self::upload_horizon(queue, &gpu, s as u32, data);
+                } else {
+                    Self::upload_tile(queue, &gpu, s as u32, data);
+                    gpu.table_rev = gpu.table_rev.wrapping_add(1);
+                    self.uploads += 1;
+                }
+                gpu.slots[s].as_mut().expect("held").data = data.clone();
             }
-            // Evict what is not held this frame, or was replaced.
+            // Evict what is not held this frame.
             for s in 0..gpu.slots.len() {
                 let stale = match &gpu.slots[s] {
                     Some(st) => !target

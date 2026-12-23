@@ -188,6 +188,22 @@ fn a_terrain_tile_fades_in_without_drawing_the_shadows_every_frame() {
     }
     let back: usize = (0..90).map(|_| drawn(&mut scene)).sum();
     assert!((1..=3 * cascades).contains(&back), "{back} for {cascades}");
+    // A dig draws its ground in its own frame, not over the frames after as a
+    // tile that comes does.
+    let mut dug = field(0.0);
+    let mut heights = dug.heights.to_vec();
+    heights[128 * 257 + 100] -= 5.0;
+    dug.heights = heights.into();
+    let at = glam::Vec2::new(-28.0, 0.0);
+    assert!(scene.edit_terrain(ground, dug, at - 1.0, at + 1.0));
+    let (tiles, _) = scene.terrain_field_tiles(ground).expect("field");
+    let held = scene.terrain_tiles(ground).expect("handed").clone();
+    for i in (0..layout.tile_count()).filter(|i| !held.contains_key(i)) {
+        scene.set_terrain_tile(ground, i, Some(std::sync::Arc::new(tiles.tile(i))));
+    }
+    assert!(drawn(&mut scene) >= 1);
+    let after: usize = (0..60).map(|_| drawn(&mut scene)).sum();
+    assert_eq!(after, 0, "the dig is drawn again after its frame");
     // Another ground is not another level, which one layer a frame catches up
     // with.
     scene.set_terrain(ground, field(1.0));
