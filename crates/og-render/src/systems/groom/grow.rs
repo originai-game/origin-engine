@@ -41,6 +41,7 @@ pub struct GroomStyle {
     pub drag: f32,
     pub separation: f32,
     pub hang: Option<Vec3>,
+    pub tied: bool,
 }
 
 /// A point fixed on a triangle: its corners and the weights of the last two.
@@ -292,7 +293,7 @@ impl Groom {
             guide_edges(scalp, style, &root, g, &mut random, &mut edges);
         }
         let coat = weave(scalp, style, &roots, &sampler, &mut random);
-        Groom::at_rest(coat, roots, edges, scalp.positions.clone(), style)
+        Groom::at_rest(coat, roots, edges, scalp, style)
     }
 }
 
@@ -386,6 +387,7 @@ fn weave(
             reach = reach.max(anchors[*g as usize].0.distance(at));
         }
         let shade = (0.6 + random.next() * 0.65) as f32;
+        let cut = (0.88 + random.next() * 0.12) as f32;
         let pigment = if scalp.colors.is_empty() {
             Vec3::ONE
         } else {
@@ -395,7 +397,8 @@ fn weave(
             root,
             guides: links.map(|l| l.0),
             weights: links.map(|l| l.1),
-            cut: (0.88 + random.next() * 0.12) as f32,
+            // Tied hair reaches its tie.
+            cut: if style.tied { 1.0 } else { cut },
             phase: (random.next() * TAU) as f32,
             flyaway: if shade < 0.66 { 8.0 } else { 1.8 },
             loose: 0.0,
