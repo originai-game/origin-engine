@@ -85,6 +85,9 @@ impl Recipe {
         let mut volumes = Vec::new();
         // Every roads and streets step's weight so far, as one.
         let mut corridor: Option<Port> = None;
+        // The ground the latest cliffs step left, the one it found its cliffs
+        // on and the samples taken so far.
+        let mut cut: Option<[Port; 3]> = None;
         // The latest roads step's blocked field, lines and sites.
         let mut laid: Option<[Port; 3]> = None;
         // The latest thermal step's scree.
@@ -188,16 +191,27 @@ impl Recipe {
                     volumes.push(vol_mesh);
                     continue;
                 }
-                Step::Cliffs(c) => {
+                Step::Cliffs(c, mask) => {
                     let mut inputs = vec![heights];
+                    let before = cut.filter(|c| c[0] == heights);
+                    inputs.extend(before.iter().flat_map(|c| &c[1..]));
                     inputs.extend(shore);
                     inputs.extend(corridor);
                     let stage = CliffsStage {
                         cliffs: *c,
+                        mask: mask.clone(),
+                        origin: [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5],
+                        follows: before.is_some(),
                         water: shore.is_some(),
                         corridor: corridor.is_some(),
                     };
                     let at = g.add(stage, &inputs)?;
+                    let mut taken = Port { node: at, slot: 5 };
+                    if let Some([_, _, already]) = before {
+                        taken = union(&mut g, Some(already), taken)?;
+                    }
+                    let found = before.map_or(heights, |c| c[1]);
+                    cut = Some([g.port(at, "heights")?, found, taken]);
                     cliffs.push((
                         [g.port(at, "vertices")?, g.port(at, "triangles")?],
                         c.layer,

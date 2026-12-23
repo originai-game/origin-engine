@@ -241,6 +241,67 @@ impl Default for Mask {
     }
 }
 
+impl Mask {
+    /// How far each sample of `ground` lies in it, its authored frame's origin
+    /// at `origin` in the lattice's world frame.
+    pub fn over(&self, lattice: &Lattice, origin: [f64; 2], ground: &Field<f32>) -> Field<f32> {
+        let slope = (self.slope.min > 0.0 || self.slope.max < 90.0)
+            .then(|| crate::analyse::slope(lattice, ground));
+        Field::from_fn(ground.region, |c, r| {
+            let [x, z] = position(lattice, ground.region, origin, c, r, 0.0);
+            let mut w = if self.areas.is_empty() {
+                1.0
+            } else {
+                self.areas
+                    .iter()
+                    .map(|a| a.weight(x, z))
+                    .fold(0.0f32, f32::max)
+            };
+            if self.invert {
+                w = 1.0 - w;
+            }
+            w *= self.height.at(ground.at(c, r));
+            if let Some(s) = &slope {
+                w *= self.slope.at(s.at(c, r));
+            }
+            w
+        })
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        let band = |name: &str, b: &Band| {
+            if b.min.is_finite()
+                && b.max.is_finite()
+                && b.min <= b.max
+                && b.fade.is_finite()
+                && b.fade >= 0.0
+            {
+                Ok(())
+            } else {
+                Err(format!(
+                    "mask {name}: needs an ascending finite range and a fade of 0 or more"
+                ))
+            }
+        };
+        for (i, a) in self.areas.iter().enumerate() {
+            a.check().map_err(|e| format!("mask.areas[{i}]: {e}"))?;
+        }
+        band("height", &self.height)?;
+        band("slope", &self.slope)
+    }
+
+    pub fn feed(&self, h: &mut StableHasher) {
+        h.write_u32(self.areas.len() as u32);
+        self.areas.iter().for_each(|a| a.feed(h));
+        h.write_u32(u32::from(self.invert));
+        for b in [&self.height, &self.slope] {
+            for v in [b.min, b.max, b.fade] {
+                h.write_u32(v.to_bits());
+            }
+        }
+    }
+}
+
 /// Which way a flatten moves the ground.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Side {
@@ -386,25 +447,7 @@ impl EditLayer {
                 Err(format!("{name} must be in 0..1, got {v}"))
             }
         }
-        fn band(name: &str, b: &Band) -> Result<(), String> {
-            if b.min.is_finite()
-                && b.max.is_finite()
-                && b.min <= b.max
-                && b.fade.is_finite()
-                && b.fade >= 0.0
-            {
-                Ok(())
-            } else {
-                Err(format!(
-                    "mask {name}: needs an ascending finite range and a fade of 0 or more"
-                ))
-            }
-        }
-        for (i, a) in self.mask.areas.iter().enumerate() {
-            a.check().map_err(|e| format!("mask.areas[{i}]: {e}"))?;
-        }
-        band("height", &self.mask.height)?;
-        band("slope", &self.mask.slope)?;
+        self.mask.check()?;
         for (i, op) in self.ops.iter().enumerate() {
             let at = |e: String| format!("edits[{i}] ({}): {e}", op.kind());
             match op {
@@ -483,17 +526,7 @@ impl EditLayer {
     /// Every number that changes what it does.
     pub fn feed(&self, h: &mut StableHasher) {
         let f = |h: &mut StableHasher, v: f32| h.write_u32(v.to_bits());
-        let band = |h: &mut StableHasher, b: &Band| {
-            f(h, b.min);
-            f(h, b.max);
-            f(h, b.fade);
-        };
-        let m = &self.mask;
-        h.write_u32(m.areas.len() as u32);
-        m.areas.iter().for_each(|a| a.feed(h));
-        h.write_u32(u32::from(m.invert));
-        band(h, &m.height);
-        band(h, &m.slope);
+        self.mask.feed(h);
         h.write_u32(self.ops.len() as u32);
         for op in &self.ops {
             h.write_str(op.kind());
@@ -614,28 +647,7 @@ pub fn apply(
     let first = region.index(0, 0);
     let [sx, sz] = lattice.spacing;
     // The mask over the samples the layer receives.
-    let slope = (layer.mask.slope.min > 0.0 || layer.mask.slope.max < 90.0)
-        .then(|| crate::analyse::slope(lattice, &surface.heights));
-    let mask = Field::from_fn(region, |c, r| {
-        let m = &layer.mask;
-        let [x, z] = position(lattice, region, origin, c, r, 0.0);
-        let mut w = if m.areas.is_empty() {
-            1.0
-        } else {
-            m.areas
-                .iter()
-                .map(|a| a.weight(x, z))
-                .fold(0.0f32, f32::max)
-        };
-        if m.invert {
-            w = 1.0 - w;
-        }
-        w *= m.height.at(surface.heights.at(c, r));
-        if let Some(s) = &slope {
-            w *= m.slope.at(s.at(c, r));
-        }
-        w
-    });
+    let mask = layer.mask.over(lattice, origin, &surface.heights);
     // The samples within an authored box, and their weights.
     let samples = |b: [f64; 4]| {
         (
