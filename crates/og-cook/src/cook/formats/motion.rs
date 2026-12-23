@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::CookError;
-use crate::cook::pinned::{self, Pin};
+use crate::cook::pinned;
 use og_bundle::runtime::ManifestFile;
 use og_core::hash::hash_bytes;
 
@@ -48,29 +48,7 @@ pub(crate) fn uses_motion(root: &Path) -> bool {
 
 /// Where the weights are, or why none were found.
 pub(crate) fn model_path() -> Result<PathBuf, String> {
-    let mut tried = Vec::new();
-    if let Some(pkg) = std::env::var_os("OG_ENGINE_PACKAGE") {
-        tried.push(PathBuf::from(pkg));
-    }
-    // The og of an npm install sits in @origingame/engine-<platform>/, a
-    // sibling of @origingame/engine; a checkout's og under target/ or
-    // packages/engine/native/.
-    if let Ok(exe) = std::env::current_exe() {
-        for a in exe.ancestors().skip(1) {
-            tried.push(a.join("engine"));
-            tried.push(a.join("packages/engine"));
-        }
-    }
-    tried.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/engine"));
-    let package = tried
-        .into_iter()
-        .find(|p| p.join("motion.json").is_file())
-        .ok_or("the engine has no motion.json pin; reinstall the engine")?;
-    let text = std::fs::read(package.join("motion.json")).map_err(|e| e.to_string())?;
-    let pin: Pin = serde_json::from_slice(&text).map_err(|e| format!("motion.json: {e}"))?;
-    if !pin.valid() {
-        return Err("motion.json: invalid SHA256 or byte length".into());
-    }
+    let (package, pin) = pinned::of_engine("motion.json")?;
     if let Some(path) = std::env::var_os("OG_MOTION_MODEL").filter(|p| !p.is_empty()) {
         let path = PathBuf::from(path);
         pin.verify(&path)?;
