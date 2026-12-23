@@ -32,10 +32,21 @@ fn snow_lying(pw: vec3f, up: f32, fall: f32, reach: f32) -> f32 {
   return snow_settled(fall, up, 0.0, snow_drift(pw)) * (0.75 + 0.6 * fall) * snow_hiding(reach);
 }
 
-// The share of the fall that lands at `p`. A bed clears the object's own
-// bumps, which its grid smooths.
+// The share of the fall that lies at `p`. A bed clears the object's own
+// bumps, which its grid smooths. A draped surface runs on under what stands
+// on it, and there the wind carries the snow in: all of its depth lies up to
+// the foot of a stone or a post, however far it leans out over its foot, and
+// none from about a metre in under a roof. Thinned from the edge of what
+// stands over it, as the dusting is, the snow sank away round every stone
+// and left it hanging over the ground.
 fn snow_landing(p: vec3f, n: vec3f, bed: bool) -> f32 {
-  return snow_reach(p, n, select(0.005, 0.035, bed), weather_open(p, n));
+  let open = weather_open(p, n);
+  if (bed) { return snow_reach(p, n, 0.035, open); }
+  let near = shelter_weight(p);
+  let s = shelter_plane(p, n);
+  if (!s.inside || near <= 0.0) { return open; }
+  let kept = snow_kept_off(s, 6.0 * frame.weather_shelter.y, 0.005);
+  return mix(open, clamp(2.0 * (1.0 - kept), 0.0, 1.0), near);
 }
 
 @compute @workgroup_size(64)
