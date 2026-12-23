@@ -105,12 +105,13 @@ impl TerrainSource {
                     };
                     let step = layout.step(k);
                     let fine = |g: u32, n: u32| (g as u64 * step as u64).min(n as u64 - 1) as u32;
+                    let errors = tile.errors(layout, index);
                     let mut at = 0usize;
                     for (j, b) in Decimation::tile_shape(t) {
                         let span = ERROR_BLOCK << j;
                         for bz in 0..b {
                             for bx in 0..b {
-                                let error = tile.error.get(at).copied().unwrap_or(0.0);
+                                let error = errors[at];
                                 at += 1;
                                 let (x0, z0) = (tx * t + bx * span, tz * t + bz * span);
                                 let (x1, z1) =

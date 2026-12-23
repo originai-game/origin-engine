@@ -249,13 +249,19 @@ fn an_edited_fields_tiles_are_those_of_the_field_it_became() {
 }
 
 #[test]
-fn a_dug_fields_horizons_are_those_of_the_field_it_became() {
+fn a_dug_fields_tiles_made_again_are_those_of_the_field_it_became() {
     let quads = 128;
     // Where four tiles meet and at the terrain's edge, dug and heaped, each
     // beside another place in the same frame.
     for at in [Vec2::ZERO, Vec2::new(-64.0, 19.0)] {
         for by in [-4.0, 25.0] {
             let mut d = ground(0, 0, quads, 7);
+            let side = quads + 1;
+            d.control = Some(TerrainControl {
+                width: side,
+                height: side,
+                rgba: (0..side * side * 4).map(|i| (i * 31 % 251) as u8).collect(),
+            });
             let layout = d.layout(32).unwrap();
             let mut tiles = FieldTiles::new(d.clone(), layout);
             let before: Vec<_> = (0..layout.tile_count()).map(|i| tiles.tile(i)).collect();
@@ -273,16 +279,41 @@ fn a_dug_fields_horizons_are_those_of_the_field_it_became() {
                     tiles.edit(d.clone(), dug.lo, dug.hi);
                     dug
                 });
-            let anew = FieldTiles::new(d, layout);
+            let anew = FieldTiles::new(d.clone(), layout);
             let mut seen = 0;
             for (i, was) in (0..).zip(&before) {
                 let now = anew.tile(i);
-                assert_eq!(tiles.tile_again(i, &was.horizon, &dug), now, "tile {i}");
+                assert_eq!(tiles.tile_again(i, was, &dug), now, "tile {i}");
                 let moved = tiles.horizon_again(i, &was.horizon, &dug);
                 assert_eq!(moved.is_some(), was.horizon != now.horizon);
                 seen += usize::from(was.heights == now.heights && moved.is_some());
             }
             assert!(seen > 0, "no tile further off sees it");
+            // Painted in the same frame, before it was dug or after.
+            let at = Vec2::new(-20.0, 9.0);
+            let painted = Dug::new(&d, &layout, at - 4.0, at + 4.0);
+            let brush = Brush {
+                mode: 4,
+                center: on_grid(&d, at),
+                height: 0.0,
+                radius: 4.0,
+                falloff: 1.0,
+                strength: 1.0,
+                layer: 1,
+            };
+            apply(&mut d, &brush, 1);
+            tiles.edit(d.clone(), painted.lo, painted.hi);
+            let after = Dug::new(&d, &layout, at, at);
+            let [first, second] = dug;
+            let anew = FieldTiles::new(d, layout);
+            for dug in [
+                vec![first.clone(), second.clone(), painted.clone()],
+                vec![first.and(second).and(painted).and(after)],
+            ] {
+                for (i, was) in (0..).zip(&before) {
+                    assert_eq!(tiles.tile_again(i, was, &dug), anew.tile(i), "tile {i}");
+                }
+            }
         }
     }
 }
