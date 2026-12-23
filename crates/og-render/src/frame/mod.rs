@@ -163,6 +163,9 @@ pub(crate) struct FrameUniform {
     /// camera's own copy takes the frame's from the GPU
     /// (`post::pre_exposure`), which alone knows the adapted exposure.
     pub exposure: [f32; 4],
+    /// The puffs' optical depth towards the sun (particles/puff_depth.rs
+    /// `Fit::rows`, frame.wgsl `puff_depth`; zero: none cast this frame).
+    pub puffs: [[f32; 4]; 4],
 }
 
 /// [`FrameUniform::exposure`] of a view that keeps its radiance as it is.

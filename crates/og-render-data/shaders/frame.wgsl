@@ -148,6 +148,9 @@ struct Frame {
   // multiplied by where it is written there, y its inverse, z the inverse of the frame before's, w unused. All 1 in
   // the views that keep their radiance as it is (the probes' faces, the live sky's, the other cameras').
   exposure: vec4<f32>,
+  // Where the puffs' optical depth towards the sun lies (particles/puff_depth.rs `Fit`): a point's place on the map
+  // (rows 0 and 1) and its share of the box's depth (row 2), [3].x 1 when a puff casts.
+  puffs: array<vec4<f32>, 4>,
 };
 
 // The shelter map snaps by an eighth of its side. Even on the diagonal
@@ -253,8 +256,8 @@ fn params_moved(stamp: u32) -> bool {
 // sixteen texture slots.
 @group(0) @binding(11) var ssr_tex: texture_storage_2d<rgba16float, read>;
 // The clouds' shadow (clouds/shadow.rs, cloud_shadow_bake.wgsl): how much of the sun's beam each layer lets through
-// (the array's layers: low, middle, high), over one period of the cloud field. A storage texture as the reflections
-// are, read by `cloud_through`.
+// (the array's layers: low, middle, high), over one period of the cloud field; past them the puffs' optical depth
+// (`puff_depth`). A storage texture as the reflections are.
 @group(0) @binding(12) var cloud_shadow_map: texture_storage_2d_array<r32float, read>;
 // The local lights' cookies (area.rs `Cookies`): a spot's square, a point
 // light's six cube faces, a layer each, read with the IBL sampler.
@@ -513,6 +516,60 @@ fn cloud_shadow(p: vec3<f32>) -> f32 {
     through *= mix(1.0, cloud_through(l, world + drift + row.xy * max(base - y, 0.0)), under);
   }
   return 1.0 - row.w * (1.0 - through);
+}
+
+// The puffs' map (particles/puff_depth.rs, puff_pack.wgsl): its side in texels, the first of its layers and the planes
+// a texel holds.
+const PUFF_SIDE: i32 = 256;
+const PUFF_LAYER: u32 = 3u;
+const PUFF_PLANES: f32 = 8.0;
+
+// Pair `k` of a texel's values, each in its quarter of a layer.
+fn puff_pair(at: vec2<i32>, k: u32) -> vec2<f32> {
+  let quarter = vec2<i32>(i32(k & 1u), i32((k >> 1u) & 1u)) * PUFF_SIDE;
+  return unpack2x16float(bitcast<u32>(textureLoad(cloud_shadow_map, at + quarter, PUFF_LAYER + (k >> 2u)).r));
+}
+
+// The puffs' optical depth over one texel down to the depth `d`: between the planes on either side of it, none before
+// the first puff, all of it behind the last.
+fn puff_column(at: vec2<i32>, d: f32) -> f32 {
+  let span = puff_pair(at, 0u);
+  if (span.y <= 0.0 || d <= span.x) { return 0.0; }
+  let x = min((d - span.x) / max(span.y - span.x, 1e-5), 1.0) * PUFF_PLANES;
+  let i = min(u32(x), 7u);
+  let past = puff_pair(at, 1u + (i >> 1u));
+  if ((i & 1u) == 1u) { return mix(past.x, past.y, x - f32(i)); }
+  var before = 0.0;
+  if (i > 0u) { before = puff_pair(at, i >> 1u).y; }
+  return mix(before, past.x, x - f32(i));
+}
+
+// The optical depth of the puffs (smoke, dust, steam, spray) between `p` and the sun, less the light they scatter
+// straight on. Asked before anything is read: a frame whose puffs cast nothing pays the question alone.
+fn puff_depth(p: vec3<f32>) -> f32 {
+  if (frame.puffs[3].x < 0.5) { return 0.0; }
+  let q = vec4<f32>(p, 1.0);
+  let uv = vec2<f32>(dot(frame.puffs[0], q), dot(frame.puffs[1], q));
+  let d = dot(frame.puffs[2], q);
+  let edge = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
+  if (edge <= 0.0 || d <= 0.0) { return 0.0; }
+  let texel = uv * f32(PUFF_SIDE) - 0.5;
+  let cell = floor(texel);
+  let f = texel - cell;
+  let last = vec2<i32>(PUFF_SIDE - 1);
+  let a = clamp(vec2<i32>(cell), vec2<i32>(0), last);
+  let b = min(a + 1, last);
+  let depth = mix(
+    mix(puff_column(a, d), puff_column(vec2<i32>(b.x, a.y), d), f.x),
+    mix(puff_column(vec2<i32>(a.x, b.y), d), puff_column(b, d), f.x),
+    f.y);
+  // A map cut round the eye ends softly.
+  return depth * smoothstep(0.0, 0.03, edge);
+}
+
+// How much of the sun's beam the puffs let through to `p`.
+fn puff_shadow(p: vec3<f32>) -> f32 {
+  return exp(-puff_depth(p));
 }
 
 fn sun_radiance_at(p: vec3<f32>) -> vec3<f32> {

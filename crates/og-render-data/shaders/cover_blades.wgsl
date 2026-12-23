@@ -362,7 +362,7 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
       // cascade.
       var through = grass_transmittance(p);
       if (cascade_index(p) >= grass.rows.w) { through *= canopy; }
-      transmitted = cloud_shadow(p) * through;
+      transmitted = cloud_shadow(p) * puff_shadow(p) * through;
       shadow = transmitted;
     }
     if (!backlit) {

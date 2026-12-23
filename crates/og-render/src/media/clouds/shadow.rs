@@ -44,6 +44,9 @@ const RUN: f32 = 6.0;
 
 /// The layers' shadows: the low, the middle and the high.
 const SHADOWS: u32 = 3;
+// The puffs' layers follow: frame.wgsl PUFF_LAYER, a quarter layer of
+// PUFF_SIDE texels a side for each pair of values.
+const _: () = assert!(SHADOWS == 3 && SIDE == 2 * crate::particles::puff_depth::SIDE);
 /// The volumetric layers' Beer shadow maps (two layers each) and skies.
 const LIGHTS: u32 = 6;
 /// The longest step of a bake's ray, of the scale (250 m at the default):
@@ -80,6 +83,9 @@ pub(crate) struct CloudShadow {
     pub light: wgpu::TextureView,
     /// The layers' bounds.
     pub bounds: CloudBounds,
+    /// Whether `view` is the full map, with the puffs' layers after the
+    /// clouds' (particles/puff_depth.rs), and not a texel of nothing.
+    full: bool,
     pass: Option<BakePass>,
     /// How `view` comes to the newest bake.
     follow: Follow,
@@ -282,6 +288,7 @@ impl CloudShadow {
             view: texture(device, 1, SHADOWS, FORMAT),
             light: texture(device, 1, LIGHTS, LIGHT_FORMAT),
             bounds: CloudBounds::placeholder(device),
+            full: false,
             pass: None,
             follow: Follow::default(),
             baked: None,
@@ -292,7 +299,20 @@ impl CloudShadow {
         }
     }
 
-    /// Whether the full map exists (the frame groups must be made again the
+    /// Makes the full map for what casts into it (the clouds, or the puffs
+    /// without any): true the first time, when the frame groups must be made
+    /// again.
+    pub(crate) fn hold(&mut self, device: &wgpu::Device) -> bool {
+        if self.full {
+            return false;
+        }
+        let layers = SHADOWS + crate::particles::puff_depth::LAYERS;
+        self.view = texture(device, SIDE, layers, FORMAT);
+        self.full = true;
+        true
+    }
+
+    /// Whether the clouds' maps exist (the frame groups must be made again the
     /// frame it does).
     pub(crate) fn made(&self) -> bool {
         self.pass.is_some()
@@ -336,7 +356,7 @@ impl CloudShadow {
         };
         let bake = Bake::of(clouds, seconds, run, quality);
         if self.pass.is_none() {
-            self.view = texture(device, SIDE, SHADOWS, FORMAT);
+            self.hold(device);
             self.light = texture(device, SIDE, LIGHTS, LIGHT_FORMAT);
             self.bounds = CloudBounds::new(device, queue);
             self.pass = Some(BakePass::new(device, frame, &self.view));

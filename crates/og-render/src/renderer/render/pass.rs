@@ -186,6 +186,7 @@ passes! {
     ground_heights: pass_shadows::GroundHeightsPass => FramePass::GroundHeights,
     local_face: pass_shadows::LocalFacePass => FramePass::LocalFace(_),
     particles: pass_particles::ParticlesPass => FramePass::Particles,
+    puff_depth: pass_puff_depth::PuffDepthPass => FramePass::PuffDepth,
     light_2d: pass_light_2d::Light2dPass => FramePass::Light2d,
     metaballs: pass_metaballs::MetaballsPass => FramePass::Metaballs,
     fluid_3d: pass_fluid_3d::Fluid3dPass => FramePass::Fluid3d,

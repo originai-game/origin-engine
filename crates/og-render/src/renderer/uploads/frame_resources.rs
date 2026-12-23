@@ -220,6 +220,14 @@ impl Renderer {
                 capture.restart();
             }
         }
+        // The puffs' optical depth towards the sun lies in the same map
+        // (particles/puff_depth.rs), with clouds or without.
+        if self.runs(FramePass::PuffDepth)
+            && crate::particles::puff_depth::wanted(scene)
+            && self.sky.cloud_shadow.hold(&self.device)
+        {
+            self.lights.environment = None;
+        }
         // The clouds' shadow on the world (clouds/shadow.rs): planned every
         // frame, baked when the layer or the sun moved it; the first frame
         // with one makes its map, and the frame groups again. Baked by
