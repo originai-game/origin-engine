@@ -168,6 +168,9 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
     return Array.from({length:count},(_,i)=>32*i).filter(i=>v.getUint16(i+26,true)===3)
       .map(i=>[0,4,8].map(k=>v.getFloat32(i+k,true)));
   };
+  // A river rests at its course's level, down the jet to the pool's: the solved water stands
+  // lower where it runs off past the rock, and no fern is placed by that.
+  const course=([x]:number[])=>3-2*Math.min(Math.max(x-4,0),1);
   const dry=ferns(none);
   for(const solved of [{...none,rivers:[river]},{...none,lakes:[lake]},{...none,sea:1.2}]){
     const game=og.game({tick:60,seed:1,start(w){
@@ -181,7 +184,8 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
     }});
     const engine=must(createEngine(game as unknown as GameToken));
     try {
-      must(engine.advance(2));
+      // Ten seconds, for the pool to have filled and stand still.
+      must(engine.advance(600));
       const wet=([x,y,z]:number[])=>{
         const water=must(og.physics.water(engine.world,{x:x-6,y,z:z-4}));
         return water!==null && water.height>y;
@@ -190,7 +194,8 @@ test("ferns on rock that dips into a river, a lake or the sea all root above its
       expect(dry.filter(wet).length).toBeGreaterThan(5);
       expect(kept.filter(wet)).toEqual([]);
       // Drowned sites are dropped where they stand; no other fern moves.
-      expect(dry.filter(p=>!wet(p))).toEqual(kept);
+      const under=(p:number[])=>solved.rivers.length ? p[1]!<course(p) : wet(p);
+      expect(dry.filter(p=>!under(p))).toEqual(kept);
       if(solved.rivers.length)expect(kept.some(([x,y])=>x>4 && x<5 && y<3)).toBe(true);
       if(solved.lakes.length)expect(kept.some(([x,y])=>x>6 && y<lake.level)).toBe(true);
     } finally { engine.destroy(); }
