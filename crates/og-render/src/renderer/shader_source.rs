@@ -40,6 +40,11 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         mesh_snow::source(),
         Caps::COMPUTE | Caps::MRT,
     ));
+    out.push(ShaderSource::with_caps(
+        "mesh snow (pcss)",
+        crate::pipeline_features::Features::NONE.compose_lit(mesh_snow::source(), true),
+        Caps::COMPUTE | Caps::MRT | Caps::VERTEX_STORAGE,
+    ));
     out.push(ShaderSource::plain(
         "mesh snow shadow",
         mesh_snow::shadow_source(),
