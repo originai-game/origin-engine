@@ -13,7 +13,8 @@
 //!   curtain is only its brink, and not that where the river solves it
 //!   ([`River::resolves`]). Water falls as what it left the lip as: a
 //!   curtain that becomes a fluid falls away ahead of it, and one that
-//!   takes a fluid's place comes down behind it;
+//!   takes a fluid's place comes down behind it, each breaking up
+//!   among the fluid's water;
 //! - its **mist** ([`mist`], `water_mist.wgsl`): soft clouds of droplets
 //!   over its pool, on every quality;
 //! - its **drops and spray** ([`spray`]): emitters of the engine's particle
@@ -44,14 +45,15 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// The falls of one body this frame ([`Falls::draw`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FallDraw {
     /// The body's index in the frame's bodies.
     pub body: usize,
     /// Its course in [`Falls`]'s keeping.
     slot: usize,
-    /// The indices of its curtains to draw.
-    curtains: Vec<Range<u32>>,
+    /// The indices of its curtains to draw, and which of the course's parts
+    /// each draws ([`Curtains::parts`]).
+    curtains: Vec<(Range<u32>, u32)>,
 }
 
 /// What a frame's falls draw and add: the bodies' curtains and mist, the
@@ -80,6 +82,18 @@ fn dry(course: &River, lip: usize) -> bool {
     out.is_some_and(|(flow, strips)| flow <= 0.0 || strips.iter().all(|v| *v <= 0.0))
 }
 
+/// Every curtain of a course.
+#[derive(Clone)]
+struct Curtains {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// Which of its water each draws ([`curtain::PART_LAYOUT`]): all of it,
+    /// then a part a fall.
+    parts: wgpu::Buffer,
+    /// Where each fall's lies in the indices.
+    sheets: Arc<[curtain::Sheet]>,
+}
+
 /// One course's falls as made for a body.
 struct Course {
     course: Arc<River>,
@@ -88,8 +102,7 @@ struct Course {
     mist: f32,
     spray: f32,
     left: Vec<usize>,
-    /// Every fall's curtain: their vertices and indices, and where each lies.
-    curtain: Option<(wgpu::Buffer, wgpu::Buffer, Arc<[curtain::Sheet]>)>,
+    curtain: Option<Curtains>,
     /// Its mist in the body's frame, and the buffer the frame's sorted
     /// copy is written to.
     blobs: Vec<mist::MistBlob>,
@@ -132,20 +145,23 @@ impl Course {
         };
         let curtain = before.and_then(|c| c.curtain.clone()).or_else(|| {
             let (vertices, indices, sheets) = curtain::curtains(&jets);
-            (!indices.is_empty()).then(|| {
-                (
-                    buffer(
-                        "water curtain",
-                        bytemuck::cast_slice(&vertices),
-                        wgpu::BufferUsages::VERTEX,
-                    ),
-                    buffer(
-                        "water curtain",
-                        bytemuck::cast_slice(&indices),
-                        wgpu::BufferUsages::INDEX,
-                    ),
-                    sheets.into(),
-                )
+            (!indices.is_empty()).then(|| Curtains {
+                vertices: buffer(
+                    "water curtain",
+                    bytemuck::cast_slice(&vertices),
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                indices: buffer(
+                    "water curtain",
+                    bytemuck::cast_slice(&indices),
+                    wgpu::BufferUsages::INDEX,
+                ),
+                parts: buffer(
+                    "water curtain parts",
+                    bytemuck::cast_slice(&vec![curtain::WHOLE; 1 + sheets.len()]),
+                    wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                ),
+                sheets: sheets.into(),
             })
         });
         // Simulated falls generate spray, mist and pressure from contacts.
@@ -271,18 +287,39 @@ impl Falls {
                 self.courses.len() - 1
             });
             self.courses[slot].used = true;
-            let mut curtains: Vec<Range<u32>> = Vec::new();
-            if let Some((_, _, sheets)) = &self.courses[slot].curtain {
-                for (sheet, (_, mesh)) in sheets.iter().zip(&falls) {
+            let mut curtains: Vec<(Range<u32>, u32)> = Vec::new();
+            if let Some(made) = &self.courses[slot].curtain {
+                let mut parts = vec![curtain::WHOLE];
+                for (k, (sheet, (_, mesh))) in made.sheets.iter().zip(&falls).enumerate() {
+                    // A fall whose lip the curtain hangs from has no end there.
+                    let part = mesh.map_or(curtain::WHOLE, |[from, to]| {
+                        let hangs = from <= 0.0;
+                        [
+                            if hangs { curtain::WHOLE[0] } else { from },
+                            to.min(curtain::WHOLE[1]),
+                        ]
+                    });
+                    parts.push(part);
                     let Some(mesh) = mesh else { continue };
+                    let instance = if part == curtain::WHOLE {
+                        0
+                    } else {
+                        1 + k as u32
+                    };
                     // The river's own surface runs to a lip it is solved to.
                     let brink = !river.course.resolves(sheet.point);
                     for part in sheet.of(*mesh, brink).into_iter().filter(|p| !p.is_empty()) {
                         match curtains.last_mut() {
-                            Some(last) if last.end == part.start => last.end = part.end,
-                            _ => curtains.push(part),
+                            Some((last, of)) if last.end == part.start && *of == instance => {
+                                last.end = part.end;
+                            }
+                            _ => curtains.push((part, instance)),
                         }
                     }
+                }
+                if curtains.iter().any(|(_, of)| *of > 0) {
+                    let parts = bytemuck::cast_slice(&parts);
+                    crate::traffic::write_buffer(queue, &made.parts, 0, parts);
                 }
             }
             slots.push((i, slot, curtains));
@@ -346,14 +383,15 @@ impl Falls {
         let mut calls = 0;
         for d in frame.draws.iter().filter(|d| d.body == body) {
             let c = &self.courses[d.slot];
-            if let Some((vertices, indices, _)) = &c.curtain
+            if let Some(made) = &c.curtain
                 && !d.curtains.is_empty()
             {
                 pass.set_pipeline(curtain);
-                pass.set_vertex_buffer(0, vertices.slice(..));
-                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-                for part in &d.curtains {
-                    pass.draw_indexed(part.clone(), 0, 0..1);
+                pass.set_vertex_buffer(0, made.vertices.slice(..));
+                pass.set_vertex_buffer(1, made.parts.slice(..));
+                pass.set_index_buffer(made.indices.slice(..), wgpu::IndexFormat::Uint32);
+                for (part, of) in &d.curtains {
+                    pass.draw_indexed(part.clone(), 0, *of..*of + 1);
                     calls += 1;
                 }
             }

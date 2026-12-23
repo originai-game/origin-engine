@@ -38,6 +38,8 @@ struct CurtainIn {
   @location(4) jet: vec4<f32>,
   // x the fall's own number (0 to 1), y its pool level (m)
   @location(5) fall: vec2<f32>,
+  // which of the fall's water it draws: what left the lip from x to y seconds ago (a fluid's before and after)
+  @location(6) part: vec2<f32>,
 };
 
 struct CurtainOut {
@@ -49,7 +51,11 @@ struct CurtainOut {
   @location(3) sheet: vec4<f32>,
   @location(4) jet: vec4<f32>,
   @location(5) fall: vec2<f32>,
+  @location(6) part: vec2<f32>,
 };
+
+// The seconds of its water a curtain breaks up over where a fluid's begins or ends (curtain.rs PART).
+const CURTAIN_PART: f32 = 0.35;
 
 // The seconds since the water at a point left the lip, as the noise reads it (the water's clock less its flight).
 fn curtain_left(sheet: vec4<f32>) -> f32 {
@@ -98,6 +104,7 @@ fn vs_curtain(in: CurtainIn) -> CurtainOut {
   o.sheet = in.sheet;
   o.jet = in.jet;
   o.fall = vec2f(seed, local.y - in.fall.y);
+  o.part = in.part;
   return o;
 }
 
@@ -148,7 +155,12 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   // glassy brink; once it takes air the turbulence tears one of a few centimetres, sooner between its streaks, so
   // the edge of a thread frays as the jet's sides do.
   let film = smoothstep(0.0, 1.0, thick / (0.004 + 0.05 * air * (1.2 - streak)));
-  let cover = sheet_cover * side * film * above_pool;
+  // Where a fluid's water follows it or runs ahead of it, it breaks up among that water along the same turbulence.
+  let since = in.sheet.z - in.part.x + CURTAIN_PART;
+  let until = in.part.y + min(in.part.y, CURTAIN_PART) - in.sheet.z;
+  let whole = clamp(min(since, until) / CURTAIN_PART, 0.0, 1.0);
+  let parted = smoothstep(0.0, 0.3, 1.3 * whole - (0.5 - 0.35 * clamp(core, -1.4, 1.4)));
+  let cover = sheet_cover * side * film * above_pool * parted;
   if (cover < 0.003) { discard; }
 
   let p = in.world;

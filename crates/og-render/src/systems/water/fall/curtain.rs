@@ -51,6 +51,22 @@ pub(crate) const CURTAIN_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::Verte
     ],
 };
 
+/// Which of a fall's water a curtain draws (`CurtainIn::part`): what left the
+/// lip between so many and so many seconds ago, an instance a fall.
+pub(crate) const PART_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<[f32; 2]>() as u64,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &wgpu::vertex_attr_array![6 => Float32x2],
+};
+
+/// All of it: longer ago, and longer to come, than any water falls.
+pub(super) const WHOLE: [f32; 2] = [-1e6, 1e6];
+
+/// The seconds of its water a curtain breaks up over where a fluid's begins
+/// or ends, CURTAIN_PART in water_curtain.wgsl: the first of a fluid falls
+/// some 0.15 s behind the last of its curtain.
+const PART: f32 = 0.35;
+
 /// The rows down the flight: one every this many metres of it, within
 /// [`ROWS`], evenly in time (so closest over the brink, where it bends).
 const ROW: f32 = 0.25;
@@ -260,7 +276,7 @@ pub(super) struct Sheet {
 
 impl Sheet {
     /// The indices of the water that left the lip between `mesh` seconds
-    /// ago, over the brink too if that reaches the lip or it is told to.
+    /// ago, and of what it breaks up into, over the brink too if that reaches the lip or it is told to.
     pub fn of(&self, mesh: [f32; 2], brink: bool) -> [Range<u32>; 2] {
         let strips = |from: usize, to: usize| {
             self.first + from as u32 * self.strip..self.first + to.max(from) as u32 * self.strip
@@ -272,9 +288,9 @@ impl Sheet {
         };
         // The strips that hold any of it: its ends lie within one.
         let falling = &self.seconds[BRINK_ROWS..];
-        let from = falling.partition_point(|&s| s <= mesh[0]).max(1) - 1;
+        let from = falling.partition_point(|&s| s <= mesh[0] - PART).max(1) - 1;
         let to = falling
-            .partition_point(|&s| s < mesh[1])
+            .partition_point(|&s| s < mesh[1] + PART)
             .min(falling.len() - 1);
         [strips(0, brink), strips(BRINK_ROWS + from, BRINK_ROWS + to)]
     }
