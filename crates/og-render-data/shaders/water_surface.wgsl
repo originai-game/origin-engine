@@ -438,6 +438,15 @@ fn through_open_end(in: WaterOut) -> bool {
   return water_is(FORM_RIVER) && water.body.clock.w < 0.5 && dot(lie, toward_eye(in.world)) < 0.0;
 }
 
+// How far of `path` metres a view ray down from a river's surface at `uv` runs in its water, `steep` the sine it goes
+// down at. What it meets far under the deepest of the river is no bed of it: the ray left by the open end of a reach over
+// a fall, and ran no further in water than to the bed of its section.
+fn river_run(path: f32, steep: f32, uv: vec2<f32>) -> f32 {
+  if (path * steep < 1.5 * water.waves.clock.z) { return path; }
+  let depth = max(river_at(uv).w, river_at(vec2<f32>(0.5, uv.y)).w);
+  return min(path, depth / max(steep, 0.05));
+}
+
 fn water_shade(in: WaterOut) -> WaterShade {
   if (frame.light_color.w > 0.5) { return WaterShade(debug_unsupported(in.clip.xy).rgb, vec2<f32>(0.0)); }
   let p = in.world;
@@ -495,7 +504,8 @@ fn water_shade(in: WaterOut) -> WaterShade {
     ruv = uv;
     under_at = under_here;
   }
-  let path = select(max(under_at - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05), 1e4, is_sky_depth(under_at));
+  var path = select(max(under_at - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05), 1e4, is_sky_depth(under_at));
+  if (water_is(FORM_RIVER)) { path = river_run(path, dot(v, lie), in.uv); }
   let o = water_optics(px, p, v, l, path, ws.crest, frame.light_color.rgb, sun, sky_e);
   var body = refracted_color(ruv, path, water_roughness(cov), pw.footprint) * o.through + o.light;
   if (water.body.look.w > 0.0 && luma(o.blurred) > 0.002) {
