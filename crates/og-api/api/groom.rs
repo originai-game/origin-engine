@@ -105,14 +105,14 @@ pub struct GroomStep {
 pub fn create(
     /// The world whose renderer owns the coat.
     world: World,
-    /// Rest surface: its positions, indices and colors.
+    /// Rest surface: its positions, indices and colors. The coat lies on all of it and hangs free past its edge: for long hair give the whole head, with a density of zero where none grows.
     scalp: BufferGeometryDesc,
     /// Growth parameters.
     desc: GroomDesc,
 ) -> Result<Geometry> {
 }
 
-/// Advance the guides with pinned roots, length and shape constraints, drag and contact. A refusal changes nothing.
+/// Advance the guides with pinned roots, length and shape constraints, drag and contact. The coat lies on its own scalp; capsules are for what lies past the scalp, e.g. a neck, shoulders or a hand. A refusal changes nothing.
 #[og::returns("Refused for a geometry og.groom.create did not make, or inputs that are not finite.")]
 pub fn step(
     /// The world whose renderer owns the coat.
