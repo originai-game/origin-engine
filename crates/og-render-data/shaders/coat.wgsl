@@ -17,9 +17,9 @@ override OG_COAT: bool = false;
 override OG_ONLY_HAIR: bool = false;
 
 struct Coat {
-  lit: vec3<f32>,         // what the strand gives back of an even light around
+  ways: mat4x3<f32>,      // four ways the light around it comes from to the eye
+  lit: mat4x3<f32>,       // what the strand gives back of the light along each
   glint: f32,             // how much of that light meets it before any other
-  way: vec3<f32>,         // where most of it comes from; shorter the more even
   on: vec3<f32>,          // what each scatters on, past its highlights
 };
 
@@ -200,11 +200,11 @@ fn coat_absorbs(color: vec3<f32>) -> vec3<f32> {
 
 // What a strand scatters on of the light it stops, by a power of what its hairs
 // absorb: of light from one way (`BEAM`), which other strands send back to a lit
-// one, and from all around (`AROUND`), which loses by the hairs it crosses as
-// well. Fitted to light traced through the real hairs of heads and pelts, of
-// seven colours.
+// one, and from all around (`AROUND`), which comes from its far side to the eye.
+// Fitted to light traced through the real hairs of heads and pelts, of seven
+// colours.
 const COAT_BEAM: vec2<f32> = vec2<f32>(6.27, 0.564);
-const COAT_AROUND: vec3<f32> = vec3<f32>(4.5, 0.92, 4.0);
+const COAT_AROUND: vec2<f32> = vec2<f32>(6.424, 0.765);
 
 fn coat_on(absorbed: vec3<f32>, rate: vec2<f32>) -> vec3<f32> { return exp(-rate.x * pow(absorbed, vec3<f32>(rate.y))); }
 
@@ -241,14 +241,11 @@ fn coat_scatter(roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, cou
   return coat_here.on * exp(-0.5 * lean * lean / square) * sqrt((1.0 / square + 0.5 * PI) / (2.0 * PI)) / (2.0 * PI);
 }
 
-// `v` along the first four eighths, sqrt(3) times.
-fn along_eighths(v: vec3<f32>) -> vec4<f32> {
-  return vec4<f32>(-v.x, v.x, -v.x, v.x) + vec4<f32>(-v.yy, v.yy) - v.z;
-}
-
-// What the strand at `p` is given by the light around it, after coat_find: an
-// even light, by eighths on its coat's axes. The hair's edge is taken for the
-// plane through where the three axes of an eighth leave the hair.
+// Finds what the strand at `p` gives the eye of the light around it, after
+// coat_find. A hair sends light on leaning along it as it came, so what the eye
+// sees of it came from a cone round the hair: hanging hair shows the horizon,
+// hair that lies towards the eye the sky behind it. Four ways round that cone,
+// two on the eye's side of the hair and two past it, stand for all of it.
 fn coat_enter(p: vec3<f32>, color: vec3<f32>, front: vec3<f32>, root: vec3<f32>, v: vec3<f32>) {
   let absorbed = coat_absorbs(color);
   coat_here.on = 2.052 * coat_on(absorbed, COAT_BEAM);
@@ -265,46 +262,47 @@ fn coat_enter(p: vec3<f32>, color: vec3<f32>, front: vec3<f32>, root: vec3<f32>,
       o = Around(o.up + more.up, o.down + more.down, o.even * more.even, o.odd * more.odd);
     }
   }
-  let strand = root * axes;
-  let eye = v * axes;
-  let around = 1.0 - exp(-COAT_AROUND.z * coat_hairs * absorbed);
-  // Four of the eighths (`eighth` 0 to 3) and, turned over, their opposites (7
-  // to 4): how far each leans along the strand, and comes round it from the
-  // side the eye sees.
-  let leans = along_eighths(strand / sqrt(3.0));
-  let lean_v = dot(strand, eye);
-  let size = sqrt(max((1.0 - lean_v * lean_v) * (1.0 - leans * leans), vec4<f32>(0.0)));
-  let turn = (along_eighths(eye / sqrt(3.0)) - lean_v * leans) / max(size, vec4<f32>(1e-6)) * smoothstep(vec4<f32>(0.0), vec4<f32>(HAIR_TILT), size);
-  // `hair_scatter` of each, an eighth of all ways or PI / 2 of them.
-  let evenly = 0.5 * 0.752 * (0.67 * 0.25 + 0.33 * (1.0 - abs(leans)));
-  let around_it = 0.5 * 0.752 * 0.67 * 0.25 * turn;
   let up = 1.0 / max(o.up, vec3<f32>(1e-3));
   let down = 1.0 / max(o.down, vec3<f32>(1e-3));
-  let count = sqrt(3.0) / (vec4<f32>(down.x, up.x, down.x, up.x) + vec4<f32>(down.yy, up.yy) + down.z);
-  let count_over = sqrt(3.0) / (vec4<f32>(up.x, down.x, up.x, down.x) + vec4<f32>(up.yy, down.yy) + up.z);
-  let open = vec4<f32>(o.even.x, o.odd.x, o.even.y, o.odd.y);
-  let open_over = vec4<f32>(o.odd.w, o.even.w, o.odd.z, o.even.z);
-  // How much of what is scattered on towards the eye comes from the far side
-  // of each axis: the eighths' shares, their products, come to one.
-  let past = smoothstep(vec3<f32>(-1.0), vec3<f32>(1.0), -eye);
-  let near = 1.0 - past;
-  let share = vec4<f32>(near.x, past.x, near.x, past.x) * vec4<f32>(near.yy, past.yy) * near.z;
-  let share_over = vec4<f32>(past.x, near.x, past.x, near.x) * vec4<f32>(past.yy, near.yy) * past.z;
-  let back = color * (1.0 - front);
-  // What it neither reflects nor gives back in the coat's colour.
-  let on = coat_on(absorbed, COAT_AROUND.xy) * (1.0 - front) * (1.0 - clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)));
-  var apart = vec4<f32>(0.0);
-  for (var c = 0u; c < 3u; c++) {
-    let given = exp(-count * around[c]) * open * (back[c] * (evenly + around_it) + on[c] * share);
-    let given_over = exp(-count_over * around[c]) * open_over * (back[c] * (evenly - around_it) + on[c] * share_over);
-    coat_here.lit[c] = dot(given + given_over, vec4<f32>(1.0));
-    apart += given - given_over;
+  let lean = dot(root, v);
+  // Halfway between the eye's side of the hair and either side of it.
+  let facing = safe_normalize(v - lean * root, vec3<f32>(0.0)) * sqrt(max(0.5 - 0.5 * lean * lean, 0.0));
+  let beside = cross(root, facing);
+  // Of an even light, a quarter from each way: past the highlights, what comes
+  // back to the eye's side has the hair's colour; what comes through, mostly what
+  // other strands scattered on.
+  let kept = 0.25 * (1.0 - front);
+  let back = kept * 1.54 * color;
+  let through = kept * (0.14 * color + 1.3 * coat_on(absorbed, COAT_AROUND) * (1.0 - clamp(color, vec3<f32>(0.0), vec3<f32>(1.0))));
+  coat_here.glint = 0.0;
+  for (var k = 0u; k < 4u; k++) {
+    let near = k < 2u;
+    let l = select(-facing, facing, near) + select(-beside, beside, k % 2u == 0u) - lean * root;
+    let way = l * axes;
+    // The hair's edge is taken for the plane through where the axes leave it.
+    let count = 1.0 / max(dot(abs(way), select(down, up, way > vec3<f32>(0.0))), 1e-6);
+    let s = clamp(0.5 + 0.5 * sqrt(3.0) * way, vec3<f32>(0.0), vec3<f32>(1.0));
+    let t = 1.0 - s;
+    let open = dot(mix(o.even, o.odd, s.x), vec4<f32>(t.y, s.y, t.y, s.y) * vec4<f32>(t.zz, s.zz));
+    coat_here.ways[k] = l;
+    let given = select(through, back, near);
+    coat_here.lit[k] = open * given;
+    // Where skin hides a way, the strands before the skin pass on what they
+    // are lit by, which comes from the eye's side.
+    coat_here.lit[k % 2u] += (1.0 - open) * (1.0 - exp(-0.093 * count)) * given;
+    if (near) { coat_here.glint += 0.5 * open * exp(-count); }
   }
-  coat_here.glint = 0.125 * (dot(exp(-count), open) + dot(exp(-count_over), open_over));
-  // The irradiance along this is the mean of the eighths' radiance, each by
-  // what it gives, of light that varies with the cosine.
-  let way = vec3<f32>(dot(apart, vec4<f32>(-1.0, 1.0, -1.0, 1.0)), dot(apart, vec4<f32>(-1.0, -1.0, 1.0, 1.0)), -dot(apart, vec4<f32>(1.0)));
-  coat_here.way = axes * way * (1.5 / sqrt(3.0) / max(dot(coat_here.lit, vec3<f32>(1.0)), 1e-6));
+}
+
+// The light `gi` and the sky have around a strand, as it gives it to the eye.
+fn coat_ambient(gi: GiSample, bounce: vec3<f32>, intensity: f32) -> vec3<f32> {
+  var given = vec3<f32>(0.0);
+  for (var k = 0u; k < 4u; k++) {
+    let way = coat_here.ways[k];
+    let light = ambient_irradiance(gi_reflected_sky(sky_from(way) * frame.params.x, 1.0, way, gi), way);
+    given += diffuse_sum(light, vec3<f32>(0.0), bounce, intensity) * coat_here.lit[k];
+  }
+  return given;
 }
 
 // The irradiance field's light round `p` in a coat: its gather, made for the
