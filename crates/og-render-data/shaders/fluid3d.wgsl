@@ -31,6 +31,7 @@ struct FluidUniform {
 @group(1) @binding(5) var scene_depth: texture_2d<f32>;   // the prepass's view depth
 @group(1) @binding(6) var fluid_white: texture_2d<f32>;   // r: the white water's optical depth, g: the same times its view depth (WHITE_DEPTH), b: the same times how much it is falling water, a: the same times its evenly spread share (SphereOut.sheet)
 @group(1) @binding(7) var fluid_front: texture_2d<f32>;   // r: the view depth of the white water's face (FAR_DEPTH: none)
+@group(1) @binding(8) var fluid_within: texture_2d<f32>;  // at half the size, the light within the white water (within): rg white_middle, b the sun's share, a 1 (0: no white water)
 
 // The white water: the share of a particle the air has broken into drops is no surface but a volume of them, a
 // Gaussian of optical depth about the particle (its drops' cross-section over the space it is spread through), added
@@ -403,7 +404,7 @@ fn face_at(px: vec2<i32>) -> f32 {
 struct FullOut { @builtin(position) pos: vec4<f32> };
 
 @vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> FullOut {
+fn vs(@builtin(vertex_index) i: u32) -> FullOut {
   var o: FullOut;
   o.pos = fullscreen_clip(i);
   return o;
@@ -507,6 +508,83 @@ fn thickness_at(pos: vec2<f32>, d: f32) -> vec4<f32> {
   return sum / wsum;
 }
 
+// Broken water receives sunlight throughout the column: how much of it reaches the white water `radius` about
+// `p`, across the line of sight and along it. Filter each sample: with one tap a shadow's edge drew as twelve
+// steps, and turning the samples per pixel as grain, which falling water outruns the temporal resolve's averaging of.
+fn sun_within(p: vec3f, v: vec3f, radius: f32) -> f32 {
+  let l = safe_normalize(frame.light_dir.xyz, vec3f(0.0, 1.0, 0.0));
+  let basis = orthonormal_basis(v);
+  var visibility = 0.0;
+  for (var j = 0; j < 12; j++) {
+    let t = (f32(j) + 0.5) / 12.0;
+    let a = f32(j) * 2.399963;
+    let radial = (basis[0] * cos(a) + basis[1] * sin(a)) * sqrt(t * (1.0 - t));
+    let sample_p = p + radius * (radial + v * (1.0 - 2.0 * t));
+    visibility += light_visibility(SUN_LIGHT, sample_p, l, OFF_SURFACE) / 12.0;
+  }
+  return visibility;
+}
+
+// The light within the white water at `pos` (pixels) with its face or its mean at view depth `d`: xy white_middle, z
+// how much of the sun reaches it (sun_within), 1 without a shadowed sun.
+fn within(pos: vec2f, d: f32) -> vec3f {
+  let middle = white_middle(pos, d, px_per_m_at(d));
+  var sun = 1.0;
+  if (frame.light_dir.w > 0.5) {
+    let p = frame.view_pos.xyz + from_eye(pos, middle.x);
+    sun = sun_within(p, toward_eye(p), white_sheet_at(pos).x * min(WHITE_DEEP, 2.0 * fluid.look.w + middle.y));
+  }
+  return vec3f(middle, sun);
+}
+
+fn px_per_m_at(d: f32) -> f32 { return select(fluid.right.w / d, fluid.right.w, fluid.look.y > 0.5); }
+
+// What a pixel shows of the white water: xy white_at, z the view depth it is lit and tested at, w 1 where that is a
+// thread's face. None where z is 0.
+fn white_seen(px: vec2i) -> vec4f {
+  let white = white_at(vec2f(px) + 0.5, 1.0);
+  let face = face_at(px);
+  let faced = face < NONE;
+  let d = select(max(white.y, 0.05), face, faced);
+  let seen = white.x >= 2e-3 && d > 0.0 && d < textureLoad(scene_depth, px, 0).r;
+  return vec4f(white, select(0.0, d, seen), f32(faced));
+}
+
+// `within` for each two by two pixels, at the first of them with white water: it is taken over up to a third of a
+// metre of the volume, and hardly differs between them.
+@fragment
+fn fs_within(in: FullOut) -> @location(0) vec4f {
+  let corner = 2 * vec2i(in.pos.xy);
+  let last = vec2i(fluid.screen.xy) - 1;
+  var px = corner;
+  var d = 0.0;
+  for (var k = 0; k < 4 && d <= 0.0; k++) {
+    px = min(corner + vec2i(k & 1, k >> 1), last);
+    d = white_seen(px).z;
+  }
+  if (d <= 0.0) { return vec4f(0.0); }
+  return vec4f(within(vec2f(px) + 0.5, d), 1.0);
+}
+
+// `within` at the pixel at `pos`, from the four of fs_within's about it that lie in the same water: its mean depth
+// is `mean`. At the edge of a sheet before another there may be none, and it is found there.
+fn within_at(pos: vec2f, d: f32, mean: f32) -> vec3f {
+  let at = 0.5 * pos - 0.5;
+  let base = floor(at);
+  let f = at - base;
+  let last = vec2i(textureDimensions(fluid_within)) - 1;
+  var sum = vec4f(0.0);
+  for (var k = 0; k < 4; k++) {
+    let step = vec2f(f32(k & 1), f32(k >> 1));
+    let there = textureLoad(fluid_within, clamp(vec2i(base + step), vec2i(0), last), 0);
+    let near = max(0.5 * WHITE_DEEP, 0.02 * mean) + min(there.y, WHITE_DEEP);
+    let share = mix(1.0 - f, f, step);
+    sum += vec4f(there.xyz, 1.0) * select(0.0, share.x * share.y, there.a > 0.5 && abs(there.x - mean) < near);
+  }
+  if (sum.w < 0.05) { return within(pos, d); }
+  return sum.xyz / sum.w;
+}
+
 // A thread in the way of the light passes what one clump does. Stop at a local source or at the edge of
 // the view: clamping a ray outside it to the last pixel made that thread shadow the whole edge.
 fn thread_visibility(p: vec3f, l: vec3f, distance_to_light: f32) -> f32 {
@@ -529,8 +607,8 @@ const CLUMP_PASSES = 1.0 / (1.0 + 0.75 * WHITE_CLUMP * (1.0 - WHITE_G));
 // The same two-stream response for every source: reflected light wraps around the threads and transmitted
 // light peaks looking into the source. The opaque scene's contact mask does not belong to these drops. `tufts`: how
 // much of it stands as tufts of its own that shade each other (thread_visibility, from the thread's `face`), 0 for
-// none.
-fn white_direct(p: vec3f, face: vec3f, n: vec3f, v: vec3f, frag: vec2f, tufts: f32, back: f32, through: f32, radius: f32) -> vec3f {
+// none; `sun`: how much of the sun reaches into it (within), less than 0 to be found at `p`.
+fn white_direct(p: vec3f, face: vec3f, n: vec3f, v: vec3f, frag: vec2f, tufts: f32, back: f32, through: f32, sun: f32) -> vec3f {
   let lights = frame_lights(frag, p);
   var result = vec3f(0.0);
   // Sun first, then the lights of the drops' own cluster, not the clear surface's.
@@ -560,21 +638,8 @@ fn white_direct(p: vec3f, face: vec3f, n: vec3f, v: vec3f, frag: vec2f, tufts: f
       }
     }
     var visibility = 1.0;
-    if (source.sun && frame.light_dir.w > 0.5 && radius > 0.0) {
-      // Broken water receives sunlight throughout the column. Integrate
-      // across the line of sight and the surrounding scattering volume.
-      // Filter each sample: with one tap a shadow's edge drew as twelve
-      // steps, and turning the samples per pixel as grain, which falling
-      // water outruns the temporal resolve's averaging of.
-      let basis = orthonormal_basis(v);
-      visibility = 0.0;
-      for (var j = 0; j < 12; j++) {
-        let t = (f32(j) + 0.5) / 12.0;
-        let a = f32(j) * 2.399963;
-        let radial = (basis[0] * cos(a) + basis[1] * sin(a)) * sqrt(t * (1.0 - t));
-        let sample_p = p + radius * (radial + v * (1.0 - 2.0 * t));
-        visibility += light_visibility(source, sample_p, l, OFF_SURFACE) / 12.0;
-      }
+    if (source.sun && frame.light_dir.w > 0.5 && sun >= 0.0) {
+      visibility = sun;
     } else if (!source.sun || frame.light_dir.w > 0.5) {
       visibility = light_visibility(source, p, n, OFF_SURFACE);
     }
@@ -631,11 +696,10 @@ fn composite_fluid(in: FullOut, veil_only: bool) -> CompositeOut {
   // Recheck the smoothed surface against the scene: a nearer thread may win the hardware depth test for both.
   let scene = textureLoad(scene_depth, px, 0).r;
   let surfaced = edge > 0.0 && d < NONE && d < scene;
-  let white = white_at(in.pos.xy, 1.0);
-  let face = face_at(px);
-  let faced = face < NONE;
-  let d_w = select(max(white.y, 0.05), face, faced);
-  let spray = white.x >= 2e-3 && d_w > 0.0 && d_w < scene;
+  let seen = white_seen(px);
+  let d_w = seen.z;
+  let faced = seen.w > 0.5;
+  let spray = d_w > 0.0;
   if ((!surfaced && !spray) || veil_only != (!surfaced && !faced)) { discard; }
 
   // Premultiplied, nearest first. The copied scene holds no white water, so the surface is given what stands
@@ -646,7 +710,7 @@ fn composite_fluid(in: FullOut, veil_only: bool) -> CompositeOut {
   var nearest = d;
   let in_front = !surfaced || d_w < d;
   if (spray) {
-    let veil = white_color(in, white, d_w, faced);
+    let veil = white_color(in, seen.xy, d_w, faced);
     // Loose drops stand about their mean depth: the surface hides those behind it, and a clear bead among them no
     // more than that. A thread's face is before it or behind.
     var ahead = 1.0;
@@ -780,8 +844,7 @@ fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   // by its own depth where both sides of the pixel hold some. Falling water is one sheet many particles deep: its
   // face is taken over a wider support, so it turns as the sheet does and not as each particle's own share of
   // the optical depth, which showed in the light from around it as patches of sky and of the ground's bounce.
-  var px_per_m = fluid.right.w;
-  if (fluid.look.y < 0.5) { px_per_m /= d_w; }
+  let px_per_m = px_per_m_at(d_w);
   let sheet = white_sheet_at(in.pos.xy);
   let falling = sheet.x;
   let span = clamp(px_per_m * fluid.look.w, 1.0, 12.0) * mix(1.0, 1.6, falling);
@@ -789,8 +852,8 @@ fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   let wx1 = white_at(in.pos.xy + vec2<f32>(span, 0.0), d_w);
   let wy0 = white_at(in.pos.xy - vec2<f32>(0.0, span), d_w);
   let wy1 = white_at(in.pos.xy + vec2<f32>(0.0, span), d_w);
-  let middle = white_middle(in.pos.xy, d_w, px_per_m);
-  let p_w = frame.view_pos.xyz + from_eye(in.pos.xy, middle.x);
+  let lit = within_at(in.pos.xy, d_w, white.y);
+  let p_w = frame.view_pos.xyz + from_eye(in.pos.xy, lit.x);
   let stand = 2.0 * fluid.look.w;
   let opaque = vec4<f32>(1.0) - exp(-vec4<f32>(wx0.x, wx1.x, wy0.x, wy1.x) / WHITE_CLUMP);
   let per_m = px_per_m / (2.0 * span);
@@ -815,9 +878,8 @@ fn white_color(in: FullOut, white: vec2f, d_w: f32, faced: bool) -> vec4f {
   let passed_w = 1.0 / (1.0 + 0.75 * tau_w * (1.0 - WHITE_G));
   let back_w = cover_w * (1.0 - passed_w);
   let through_w = cover_w * max(passed_w - exp(-tau_w), 0.0);
-  let radius = falling * min(WHITE_DEEP, 2.0 * fluid.look.w + middle.y);
   let face_w = frame.view_pos.xyz + from_eye(in.pos.xy, d_w);
-  let direct_w = white_direct(p_w, face_w, n_w, v_w, in.pos.xy, tufts_w, back_w, through_w, radius);
+  let direct_w = white_direct(p_w, face_w, n_w, v_w, in.pos.xy, tufts_w, back_w, through_w, select(-1.0, lit.z, falling > 0.0));
   let gi_w = gi_sample_at(p_w, n_w);
   let around_w = surface_irradiance(ShadeAt(p_w, n_w, n_w, v_w, in.pos.xy, false, false, false), n_w, gi_w);
   let white_light = WHITE_ALBEDO * (direct_w + around_w * cover_w);
