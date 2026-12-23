@@ -213,6 +213,39 @@ fn a_headwall_is_bedded_to_the_top_of_a_high_bank() {
 }
 
 #[test]
+fn a_headwalls_crest_hangs_no_curtain_where_the_hill_falls_away() {
+    use og_core::glam::Vec3;
+    use og_worldgen::{
+        cliffs::headwall,
+        terrain::{Bank, RiverPoint},
+    };
+    let a = RiverPoint {
+        width: 2.,
+        banks: [Bank { run: 3., rise: 1. }; 2],
+        depth: 0.5,
+        level: 5.,
+        ..Default::default()
+    };
+    let b = RiverPoint {
+        z: 2.,
+        level: 0.,
+        ..a
+    };
+    // A rib of a hill, whose far side is as low as the pool.
+    for seed in 0..8 {
+        let (wall, _) = headwall(&a, &b, 0, seed, 0.25, |q| {
+            if (-3.2..0.).contains(&q.y) { 8. } else { 0. }
+        });
+        for t in wall.indices.as_chunks::<3>().0 {
+            let y = t.map(|i| Vec3::from(wall.positions[i as usize]).y);
+            let falls = y.iter().fold(f32::MIN, |a, &b| a.max(b))
+                - y.iter().fold(f32::MAX, |a, &b| a.min(b));
+            assert!(falls < 2.5, "a triangle falls {falls} m, seed {seed}");
+        }
+    }
+}
+
+#[test]
 fn a_bent_wall_reads_steep_ground_and_leaves_its_top_level() {
     use og_core::glam::Vec3;
     use og_worldgen::cliffs::{Cliffs, cliffs};
