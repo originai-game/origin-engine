@@ -4,7 +4,7 @@
 //! and is kept while the object is drawn. One that turns carries it along
 //! ([`Beds::under`]).
 
-use super::settle::{Bed, Settling};
+use super::settle::{Bed, FULL, Settling};
 use super::top::Top;
 use super::*;
 use glam::Mat3;
@@ -196,7 +196,8 @@ impl Beds {
         }
         let small = SIZES.contains(&it.span.x.max(it.span.z));
         let faces = it.data.indices.len() / 3;
-        let beds = small && (it.dense || uneven(faces_of(it.data, turn)));
+        let beds =
+            small && (it.dense || uneven(faces_of(it.data, turn), turn.determinant().signum()));
         if beds || (self.joined > 0 && self.joined + faces > JOINED) {
             self.waiting = true;
             if beds && self.settling.as_ref().is_none_or(|u| u.key != key) {
@@ -297,15 +298,23 @@ fn faces_of(data: &MeshData, turn: Mat3) -> impl Iterator<Item = [Vec3; 3]> {
     faces.filter_map(move |&[a, b, c]| Some([at(a)?, at(b)?, at(c)?]))
 }
 
-/// Whether the top is chipped or curved: its upward faces meet at more
-/// bends than a box's, a table's or a gable's do.
-fn uneven(faces: impl Iterator<Item = [Vec3; 3]>) -> bool {
+/// Whether the top is chipped or curved, its upward faces meeting at more
+/// bends than a box's, a table's or a gable's do; or has level faces a step
+/// apart that one bed of snow buries, as a tray's rim and floor are. `sign`
+/// is -1 where the mesh is mirrored, which turns its faces over.
+fn uneven(faces: impl Iterator<Item = [Vec3; 3]>, sign: f32) -> bool {
     let place = |p: Vec3| (p * 2048.0).round().to_array().map(|v| v as i32);
     let mut edges = FxHashMap::default();
     let mut bends = 0;
+    let mut levels = Vec::new();
     for [a, b, c] in faces {
         let n = (b - a).cross(c - a).normalize_or_zero();
-        // (Either winding: a mirrored mesh turns its faces over.)
+        // (To the millimetre: a top's faces are few heights.)
+        let level = (a.y * 1000.0).round() as i32;
+        if n.y * sign > 0.99 && !levels.contains(&level) {
+            levels.push(level);
+        }
+        // (Either winding.)
         if n.y.abs() < 0.15 {
             continue;
         }
@@ -324,7 +333,9 @@ fn uneven(faces: impl Iterator<Item = [Vec3; 3]>) -> bool {
             return true;
         }
     }
-    false
+    levels.sort_unstable();
+    let step = |pair: &[i32]| (5..(FULL * 1000.0) as i32).contains(&(pair[1] - pair[0]));
+    levels.windows(2).any(step)
 }
 
 #[cfg(test)]
