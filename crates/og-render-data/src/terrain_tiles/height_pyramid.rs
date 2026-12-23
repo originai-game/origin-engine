@@ -21,13 +21,22 @@ pub(super) fn farther(d: f32, step: f32) -> f32 {
     (d * (1.0 + 1.0 / GROWTH)).max(d + step)
 }
 
-/// The directions a horizon is kept in, x and z.
-pub(super) fn azimuths() -> [Vec2; HORIZON_AZIMUTHS] {
-    std::array::from_fn(|a| {
-        let angle = a as f32 * std::f32::consts::TAU / HORIZON_AZIMUTHS as f32;
-        Vec2::new(angle.cos(), angle.sin())
-    })
-}
+/// The directions a horizon is kept in, x and z (k · 45° from +x towards
+/// +z), written out: along an axis the other coordinate is exactly 0, where
+/// a cosine's rounding would read the next row of samples.
+pub(super) const AZIMUTHS: [Vec2; HORIZON_AZIMUTHS] = {
+    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    [
+        Vec2::new(1.0, 0.0),
+        Vec2::new(D, D),
+        Vec2::new(0.0, 1.0),
+        Vec2::new(-D, D),
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(-D, -D),
+        Vec2::new(0.0, -1.0),
+        Vec2::new(D, -D),
+    ]
+};
 
 /// A horizon angle's bits, from its tangent.
 pub(super) fn angle_bits(tan: f32) -> u32 {
@@ -341,7 +350,6 @@ impl HeightPyramid {
         let cell = layout.cell();
         let quads = Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
         let reach = quads.length();
-        let dirs = azimuths();
         let place = |i: u32, j: u32| horizon_place(layout, at, i, j);
         // Texels past the field's edge all lie on it: each repeats the one
         // before it.
@@ -358,7 +366,7 @@ impl HeightPyramid {
             }
             let h0 = self.height_at(&field, layout, k, s);
             let mut bytes = [0u32; HORIZON_AZIMUTHS];
-            for (a, dir) in dirs.iter().enumerate() {
+            for (a, dir) in AZIMUTHS.iter().enumerate() {
                 let metres = (*dir * cell).length();
                 let mut best = f32::NEG_INFINITY;
                 let mut d = step;

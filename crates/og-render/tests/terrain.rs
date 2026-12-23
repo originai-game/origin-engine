@@ -287,6 +287,88 @@ fn angles(words: &[u32]) -> Vec<i32> {
     words.iter().flat_map(two).collect()
 }
 
+/// The angles (degrees) texel by texel of the horizons of `d`'s four finest
+/// tiles, marched as `HeightPyramid::horizon` does but in f64 throughout.
+fn exact_horizons(d: &TerrainData) -> Vec<f64> {
+    const D: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    const DIRS: [(f64, f64); 8] = [
+        (1.0, 0.0),
+        (D, D),
+        (0.0, 1.0),
+        (-D, D),
+        (-1.0, 0.0),
+        (-D, -D),
+        (0.0, -1.0),
+        (D, -D),
+    ];
+    let h = |x: i64, z: i64| f64::from(d.at(x.clamp(0, 256), z.clamp(0, 256)));
+    let ground = |x: f64, z: f64| {
+        let (i, j) = (x.floor(), z.floor());
+        let (f, g) = (x - i, z - j);
+        let (i, j) = (i as i64, j as i64);
+        let a = h(i, j) * (1.0 - f) + h(i + 1, j) * f;
+        let b = h(i, j + 1) * (1.0 - f) + h(i + 1, j + 1) * f;
+        a * (1.0 - g) + b * g
+    };
+    let highest = |lo: (i64, i64), hi: (i64, i64)| {
+        (lo.1..=hi.1)
+            .flat_map(|z| (lo.0..=hi.0).map(move |x| (x, z)))
+            .map(|(x, z)| h(x, z))
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    let mut out = Vec::new();
+    for i in 0..4 * 33 * 33 {
+        let (tile, j, i) = (i / 1089, i / 33 % 33, i % 33);
+        let x = f64::from(tile % 2 * 128 + i * 4);
+        let z = f64::from(tile / 2 * 128 + j * 4);
+        for (dx, dz) in DIRS {
+            let (mut best, mut s) = (f64::NEG_INFINITY, 1.0);
+            while s <= 256.0 * 2f64.sqrt() {
+                let (u, v) = (x + dx * s, z + dz * s);
+                if u < 0.0 || v < 0.0 || u > 256.0 || v > 256.0 {
+                    break;
+                }
+                let (c, r) = (u.floor() as i64, v.floor() as i64);
+                let (top, near) = if s <= 32.0 {
+                    (ground(u, v), s)
+                } else if s <= 64.0 {
+                    (highest((c, r), (c + 1, r + 1)), s - 2.0)
+                } else {
+                    // Every second sample's maximum over those beside it.
+                    let (c, r) = (c.div_euclid(2) * 2, r.div_euclid(2) * 2);
+                    (highest((c - 1, r - 1), (c + 3, r + 3)), s - 4.0)
+                };
+                best = best.max((top - ground(x, z)) / near);
+                s = (s * (1.0 + 1.0 / 32.0)).max(s + 1.0);
+            }
+            out.push(best.atan().to_degrees());
+        }
+    }
+    out
+}
+
+#[test]
+fn a_lone_terrain_is_shaded_as_exact_directions_shade_it() {
+    for relief in [1.0, 4.0] {
+        let mut d = part_data(0, 0, 256);
+        d.heights = d.heights.iter().map(|h| h * relief).collect();
+        let layout = d.layout(128).unwrap();
+        let exact = exact_horizons(&d);
+        let field = FieldTiles::new(d, layout);
+        let made: Vec<f64> = (0..4)
+            .flat_map(|t| angles(&field.tile(layout.index(0, t % 2, t / 2)).horizon))
+            .map(|a| f64::from(a) / 4095.0 * 180.0 - 90.0)
+            .collect();
+        assert_eq!(made.len(), exact.len());
+        for sun in [5.0, 9.0, 15.0] {
+            let other = |(a, b): &(&f64, &f64)| (**a > sun) != (**b > sun);
+            let wrong = made.iter().zip(&exact).filter(other).count();
+            let share = wrong as f64 / made.len() as f64;
+            assert!(share < 0.001, "relief {relief}, sun {sun}: {share}");
+        }
+    }
+}
+
 /// What `others` add to tile `index` of `own`.
 fn beside(
     own: &(FieldTiles, glam::Mat4, (f32, f32)),
