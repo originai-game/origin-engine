@@ -705,7 +705,8 @@ fn face(
         &|s| {
             let (i, t) = station(s);
             let hold = weight[i] + (weight[i + 1] - weight[i]) * t;
-            0.4 + hold * (setback(i).max(setback(i + 1)) + 0.6 + 2.0 * p.relief)
+            let run = 0.4 + hold * (setback(i).max(setback(i + 1)) + 0.6 + 2.0 * p.relief);
+            [run, f32::MAX]
         },
         &|q| ground(q.x, q.z),
     );
@@ -1083,7 +1084,10 @@ pub fn headwall(
         &rock,
         &sheet,
         &|s| {
-            if s.abs() < half { 0.5 } else { 1.6 }
+            // So short a way back clears the rock set back below the crest
+            // only where it stays shallow.
+            let run = if s.abs() < half { 0.5 } else { 1.6 };
+            [run, 0.4 * run]
         },
         &|q| {
             // The bed over the lip is the water's.
