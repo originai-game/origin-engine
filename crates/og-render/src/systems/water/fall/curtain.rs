@@ -16,7 +16,7 @@
 
 use super::jet::Jet;
 use bytemuck::{Pod, Zeroable};
-use glam::{Vec3, Vec3Swizzles};
+use glam::Vec3;
 use std::ops::Range;
 
 /// One vertex of a curtain (`CurtainIn` in water_curtain.wgsl).
@@ -102,7 +102,7 @@ fn frame(forward: Vec3, heading: Vec3) -> (Vec3, Vec3) {
 /// The rows over the brink and down the flight.
 fn rows(jet: &Jet) -> Vec<Row> {
     let fall = &jet.fall;
-    let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
+    let heading = jet.toward();
     let (lip_mid, launch) = jet.at(0.0);
     let flat = Vec3::new(launch.x, 0.0, launch.z).normalize_or(heading);
     let mut out = Vec::new();
