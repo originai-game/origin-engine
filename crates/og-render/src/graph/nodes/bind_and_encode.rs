@@ -403,7 +403,7 @@ impl Renderer {
                 self,
                 &mut frames.viewport_views,
                 ViewportViewsPlan {
-                    tonemap: scene.look.post.tonemap,
+                    tonemap: (scene.look.post.tonemap, scene.look.post.agx),
                     hdr_curve: ug.hdr_curve,
                     view_plans: &prep.view_plans,
                     viewport_format: ug.viewport_format,

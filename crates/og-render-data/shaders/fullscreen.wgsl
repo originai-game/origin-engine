@@ -71,7 +71,7 @@ const CANDELAS_PER_UNIT: f32 = 28571.0;
 // adapts to (in cd/m², CANDELAS_PER_UNIT).
 // - Photopic, from PHOTOPIC (30 cd/m², a lit room's walls) up, the eye
 //   adapts whole: one key, 0.15, which brings a clear noon's colonnade to
-//   +0.8 EV under the AgX curve (middle grey at 0.124), so a noon, an
+//   +0.8 EV under the AgX curve (middle grey at 0.125), so a noon, an
 //   overcast day and a lit interior are exposed alike and what tells them
 //   apart is the light the meter takes in (exposure.wgsl: mostly the light
 //   at the eye, so a white world stays white).

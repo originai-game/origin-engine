@@ -17,8 +17,9 @@ struct Post {
   vignette: vec4<f32>,  // rgb: vignette colour, w: chromatic aberration at the corners (uv units, 0 off)
   grain: vec4<f32>,     // x: grain intensity (0 off), y: its size in pixels, z: its seed (0..1), w: the sharpening's strength (0 off)
   flash: vec4<f32>,     // rgb: flash colour, w: amount (0 off)
-  hdr: vec4<f32>,       // the HDR curves (post/display.rs `curve`): x headroom (0 SDR), y ACES and z AgX input scales
+  hdr: vec4<f32>,       // the HDR curves (post/display.rs `curve`): x headroom (0 SDR), y ACES's input scale
   flare: vec4<f32>,     // the lens flare (lens_flare.wgsl): x intensity (0 off), y 1 with the starburst, z its turn with the camera
+  agx: vec4<f32>,       // AgX's look (post/display.rs `agx`): x contrast, y saturation, z input scale
 };
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
@@ -70,7 +71,7 @@ fn tonemapped(uv: vec2<f32>) -> vec3<f32> {
   // shows only over tone-mapped pixels, outlining every mesh in front.
   if (post.bloom.z > 0.0) {
     let glow = max(finite_half3(textureSampleLevel(bloom_tex, linear_sampler, uv, 0.0).rgb), vec3<f32>(0.0)) * post.bloom.z;
-    if (post.hdr.x > 0.0) { raw += tone_curve_hdr(glow, post.mode.x, post.hdr); } else { raw += tone_curve(glow, post.mode.x); }
+    if (post.hdr.x > 0.0) { raw += tone_curve_hdr(glow, post.mode.x, post.hdr, post.agx); } else { raw += tone_curve(glow, post.mode.x, post.agx); }
   }
   let top = max(post.hdr.x, 1.0);
   return mix(clamp(raw, vec3<f32>(0.0), vec3<f32>(top)), curved, clamp(finite_or(lit.a, 1.0), 0.0, 1.0));
@@ -131,8 +132,8 @@ fn curve(uv: vec2<f32>) -> vec3<f32> {
     let halo = clamp(max(f.a, 0.0) / max(dot(frgb, LUMA), 1e-6), 0.0, 1.0);
     c += frgb * (post.flare.x * mix(1.0, starburst(uv), halo));
   }
-  if (post.hdr.x > 0.0) { return tone_curve_hdr(c, post.mode.x, post.hdr); }
-  return tone_curve(c, post.mode.x);
+  if (post.hdr.x > 0.0) { return tone_curve_hdr(c, post.mode.x, post.hdr, post.agx); }
+  return tone_curve(c, post.mode.x, post.agx);
 }
 
 fn grain_hash(p: vec2<u32>, seed: u32) -> f32 {

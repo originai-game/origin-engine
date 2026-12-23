@@ -19,6 +19,8 @@ export default file.look({
     bloomThreshold: 0.6,
     bloomIntensity: 1.2,
     toneMapping: "agx",
+    agxContrast: 1.35,
+    agxSaturation: 1.4,
   },
   Environment: {
     intensity: 0.09,

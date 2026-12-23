@@ -11,7 +11,7 @@ fn aces(raw: vec3<f32>) -> vec3<f32> {
 }
 
 // AgX: the fit Blender 4, Filament and three.js's AgXToneMapping use, with
-// Blender's Punchy look (`agx_punchy`). Linear sRGB in and out; the curve
+// the frame's look on it (`agx_look`). Linear sRGB in and out; the curve
 // works in an inset Rec.2020 log space from -12.47 to +4.03 EV around
 // middle grey.
 fn agx_contrast(x: vec3<f32>) -> vec3<f32> {
@@ -20,20 +20,20 @@ fn agx_contrast(x: vec3<f32>) -> vec3<f32> {
   return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
 }
 
-// Blender's AgX Punchy look on the curve's output (an ASC CDL of power 1.35
-// and saturation 1.4, before the outset): the base look's contrast and
-// colour are those of a log image, flat and grey on lit scenes; this gives
-// them a film's contrast and colour while highlights still go to white
-// without the hue skews of ACES. Middle grey comes out at 0.124 (0.213 in
-// the base look; ACES's 0.267), which the meter's key is calibrated to
+// The look on the curve's output (an ASC CDL of power `look.x` and
+// saturation `look.y`, before the outset): AgX alone (1, 1) has the
+// contrast and colour of a log image; Blender's Punchy is 1.35, 1.4. The
+// input is scaled by `look.z` (post/display.rs `agx`), so middle grey comes
+// out at 0.125 whatever the contrast: the meter's key is calibrated to it
 // (fullscreen.wgsl `metered_key`).
-fn agx_punchy(c: vec3<f32>) -> vec3<f32> {
-  let p = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.35));
+fn agx_look(c: vec3<f32>, look: vec4<f32>) -> vec3<f32> {
+  let p = pow(max(c, vec3<f32>(0.0)), vec3<f32>(look.x));
   let l = luma(p);
-  return l + 1.4 * (p - l);
+  return l + look.y * (p - l);
 }
 
-fn agx_ev(raw: vec3<f32>, max_ev: f32) -> vec3<f32> {
+fn agx(exposed: vec3<f32>, look: vec4<f32>, max_ev: f32) -> vec3<f32> {
+  let raw = exposed * look.z;
   let x = clamp(finite_pos3(raw), vec3<f32>(-FP16_MAX), vec3<f32>(FP16_MAX));
   let srgb_to_2020 = mat3x3<f32>(
     vec3<f32>(0.6274, 0.0691, 0.0164),
@@ -54,15 +54,11 @@ fn agx_ev(raw: vec3<f32>, max_ev: f32) -> vec3<f32> {
   let min_ev = -12.47393;
   var c = inset * (srgb_to_2020 * x);
   c = clamp((log2(max(c, vec3<f32>(1e-10))) - min_ev) / (max_ev - min_ev), vec3<f32>(0.0), vec3<f32>(1.0));
-  c = outset * agx_punchy(agx_contrast(c));
+  c = outset * agx_look(agx_contrast(c), look);
   c = pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
   // Keep negative sRGB channels for wide-gamut Display P3 (display_transfer.wgsl);
   // SDR outputs clamp to 0..1 in fullscreen.wgsl `to_output`.
   return min(rec2020_to_srgb * c, vec3<f32>(1.0));
-}
-
-fn agx(x: vec3<f32>) -> vec3<f32> {
-  return agx_ev(x, 4.026069);
 }
 
 // Khronos PBR Neutral, as three.js's NeutralToneMapping: linear sRGB in
@@ -86,10 +82,10 @@ fn neutral(raw: vec3<f32>) -> vec3<f32> {
 }
 
 // The curve `curve` picks (Tonemap: 0 ACES, 1 none, 2 AgX, 3 Khronos PBR
-// Neutral) applied to `c`.
-fn tone_curve(c: vec3<f32>, curve: f32) -> vec3<f32> {
+// Neutral) applied to `c`; `look` is AgX's (`agx_look`).
+fn tone_curve(c: vec3<f32>, curve: f32, look: vec4<f32>) -> vec3<f32> {
   if (curve > 2.5) { return neutral(c); }
-  if (curve > 1.5) { return agx(c); }
+  if (curve > 1.5) { return agx(c, look, 4.026069); }
   if (curve > 0.5) { return clamp(finite_pos3(c), vec3<f32>(0.0), vec3<f32>(1.0)); }
   return aces(c);
 }
@@ -114,13 +110,13 @@ fn neutral_hdr(raw: vec3<f32>, top: f32) -> vec3<f32> {
 
 // `tone_curve` for an extended-range output (post/display.rs `curve`):
 // hdr.x the headroom over SDR white the curves end at; ACES and AgX scaled
-// by hdr.y and hdr.z so middle grey lands where SDR puts it, with AgX's
+// by hdr.y and look.z so middle grey lands where SDR puts it, with AgX's
 // log highlight ceiling expanded by log2(headroom).
-fn tone_curve_hdr(c: vec3<f32>, curve: f32, hdr: vec4<f32>) -> vec3<f32> {
+fn tone_curve_hdr(c: vec3<f32>, curve: f32, hdr: vec4<f32>, look: vec4<f32>) -> vec3<f32> {
   if (curve > 2.5) { return neutral_hdr(c, hdr.x); }
   if (curve > 1.5) {
     let max_ev = 4.026069 + log2(max(hdr.x, 1.0));
-    return agx_ev(c * hdr.z, max_ev) * hdr.x;
+    return agx(c, look, max_ev) * hdr.x;
   }
   if (curve > 0.5) { return clamp(finite_pos3(c), vec3<f32>(0.0), vec3<f32>(hdr.x)); }
   return aces(c * hdr.y) * hdr.x;

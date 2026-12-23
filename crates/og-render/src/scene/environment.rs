@@ -608,11 +608,10 @@ pub enum Tonemap {
     /// sprite and text colours come out exactly as authored (the 2D choice).
     None,
     /// AgX (Troy Sobotka's; the polynomial fit and Rec.2020 inset and outset
-    /// that Blender 4, Filament and three.js `AgXToneMapping` use) with
-    /// Blender's Punchy look (tonemap.wgsl `agx_punchy`): a film's contrast
-    /// and colour, highlights that desaturate towards white instead of
-    /// skewing hue, and saturated lights that keep their hue further up
-    /// than under ACES. The default.
+    /// that Blender 4, Filament and three.js `AgXToneMapping` use) with the
+    /// look of [`PostEffects::agx`]: highlights that desaturate towards
+    /// white instead of skewing hue, and saturated lights that keep their
+    /// hue further up than under ACES. The default.
     #[default]
     Agx,
     /// Khronos PBR Neutral (three.js `NeutralToneMapping`): colours whose
@@ -622,6 +621,29 @@ pub enum Tonemap {
     /// to white. For product shots and saturated stylised colour, where
     /// ACES's contrast and hue shifts are unwanted.
     Neutral,
+}
+
+/// The look on the AgX curve (tonemap.wgsl `agx_look`), applied in its log
+/// space, so highlights still go to white. Middle grey stays where it is at
+/// any contrast. 1 and 1 are AgX alone, as flat and grey as a log image;
+/// 1.35 and 1.4 are Blender's Punchy.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AgxLook {
+    /// The power on the curve's output, 0.5 to 2.
+    pub contrast: f32,
+    /// The chroma's scale around the luminance, 0 (grey) to 2.
+    pub saturation: f32,
+}
+
+impl Default for AgxLook {
+    /// Mid-tones as saturated as the light they show: a skin or a leaf
+    /// keeps the chroma it has in the scene.
+    fn default() -> Self {
+        AgxLook {
+            contrast: 1.15,
+            saturation: 1.15,
+        }
+    }
 }
 
 /// Bloom: light above a threshold bleeds into its surroundings.
@@ -658,6 +680,8 @@ pub struct PostEffects {
     /// `None` turns bloom off (no passes run).
     pub bloom: Option<Bloom>,
     pub tonemap: Tonemap,
+    /// The look under [`Tonemap::Agx`].
+    pub agx: AgxLook,
     /// Screen-space ambient occlusion (GTAO / SSAO).
     pub ao: Option<AmbientOcclusion>,
     /// Outlines for every opaque surface (materials can set their own).
@@ -704,6 +728,7 @@ impl Default for PostEffects {
         PostEffects {
             bloom: Some(Bloom::default()),
             tonemap: Tonemap::default(),
+            agx: AgxLook::default(),
             ao: Some(AmbientOcclusion::default()),
             outline: None,
             depth_of_field: None,

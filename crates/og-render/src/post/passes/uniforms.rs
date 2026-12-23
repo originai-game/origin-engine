@@ -150,6 +150,7 @@ impl PostPasses {
             flare: flare.map_or([0.0; 4], |(f, turn)| {
                 [f.intensity.max(0.0), f.starburst as u32 as f32, turn, 0.0]
             }),
+            agx: super::super::display::agx(post.agx, hdr),
         };
         crate::traffic::write_buffer(queue, &self.post_buffer, 0, bytemuck::bytes_of(&uniform));
     }

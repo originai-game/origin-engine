@@ -250,6 +250,8 @@ fn foliage_motion_follows_shown_frames_across_restore() {
     scene.frame.camera.target = Vec3::Y;
     scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
     scene.look.post.bloom = None;
+    // The post marks what moves in red, read back as it was written.
+    scene.look.post.tonemap = og_render::Tonemap::None;
     let vectors = scene.add_post(og_render::PostShader {
         name: "foliage motion".into(), params: vec![],
         code: "fn post(f: PostInput, p: Params) -> vec4f { let v = textureLoad(gbuffer_tex, texel_of(f.uv), 0).zw; return vec4f(select(0.0, 1.0, length(v) > 0.00001), 0.0, 0.0, 1.0); }".into(),

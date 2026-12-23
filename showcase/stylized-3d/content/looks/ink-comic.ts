@@ -40,6 +40,8 @@ export default file.look({
   RenderSettings: {
     sky: true,
     toneMapping: "agx",
+    agxContrast: 1.35,
+    agxSaturation: 1.4,
     autoExposure: true,
     bloom: false,
   },

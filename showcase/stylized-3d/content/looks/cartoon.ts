@@ -22,6 +22,8 @@ export default file.look({
     bloom: true,
     bloomIntensity: 0.2,
     toneMapping: "agx",
+    agxContrast: 1.35,
+    agxSaturation: 1.4,
     autoExposure: true,
   },
   PostEffects: {

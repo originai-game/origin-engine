@@ -129,7 +129,7 @@ pub(super) struct FinishedFrame<'f> {
 
 /// A frame's viewport views (split-screen, views.rs).
 pub(super) struct ViewportViewsPlan<'f> {
-    pub tonemap: crate::Tonemap,
+    pub tonemap: (crate::Tonemap, crate::AgxLook),
     pub hdr_curve: [f32; 4],
     pub view_plans: &'f [views::ViewPlan],
     pub viewport_format: wgpu::TextureFormat,

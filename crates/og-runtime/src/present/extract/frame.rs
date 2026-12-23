@@ -287,6 +287,10 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
     } else {
         og_render::Tonemap::None
     };
+    scene.look.post.agx = og_render::AgxLook {
+        contrast: s.agx_contrast.clamp(0.5, 2.0),
+        saturation: s.agx_saturation.clamp(0.0, 2.0),
+    };
     scene.look.post.exposure_meter = og_render::ExposureMeter {
         low: s.auto_exposure_low,
         high: s.auto_exposure_high,

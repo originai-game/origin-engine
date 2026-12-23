@@ -8,6 +8,7 @@ struct Resolve {
   rect: vec4<f32>,    // xy: the rect's origin in destination pixels
   depth: vec4<f32>,   // x: near, y: far, z: 1 orthographic, w: source width
   hdr: vec4<f32>,     // display mapper (viewport only)
+  agx: vec4<f32>,     // AgX's look (tonemap.wgsl `agx_look`)
 };
 @group(0) @binding(1) var<uniform> r: Resolve;
 

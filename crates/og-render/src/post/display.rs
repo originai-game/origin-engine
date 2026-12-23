@@ -82,62 +82,65 @@ pub(crate) fn headroom(desc: &RenderDesc, space: Space, display: Option<f32>) ->
 }
 
 /// The tone curves' HDR settings (`Post.hdr`, tonemap.wgsl's
-/// `tone_curve_hdr`) for `headroom`: x the headroom, y and z the input
-/// scales that keep ACES's and AgX's middle grey where SDR puts it while
-/// their shoulders end at the headroom instead of SDR white. Zero (the SDR
-/// curves) at standard range.
+/// `tone_curve_hdr`) for `headroom`: x the headroom, y the input scale that
+/// keeps ACES's middle grey where SDR puts it while its shoulder ends at
+/// the headroom instead of SDR white. Zero (the SDR curves) at standard
+/// range.
 pub(crate) fn curve(space: Space, headroom: f32) -> [f32; 4] {
     if !space.is_hdr() {
         return [0.0; 4];
     }
-    let scale = |f: fn(f32) -> f32| {
-        // f(0.18 k) * headroom = f(0.18): bisect k, f rises monotonically.
-        let target = f(GREY) / headroom;
-        let (mut lo, mut hi) = (0.0f32, 1.0f32);
-        for _ in 0..40 {
-            let mid = 0.5 * (lo + hi);
-            if f(GREY * mid) < target {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        0.5 * (lo + hi)
-    };
-    let scale_agx = |headroom: f32| {
-        let target = agx_ev(GREY, 4.026069) / headroom;
-        let max_ev = 4.026069 + headroom.max(1.0).log2();
-        let (mut lo, mut hi) = (0.0f32, 4.0f32);
-        for _ in 0..40 {
-            let mid = 0.5 * (lo + hi);
-            if agx_ev(GREY * mid, max_ev) < target {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        0.5 * (lo + hi)
-    };
-    [headroom, scale(aces), scale_agx(headroom), 0.0]
+    let scale = grey_scale(aces, aces(GREY) / headroom);
+    [headroom, scale, 0.0, 0.0]
+}
+
+/// AgX's look as its curve reads it (tonemap.wgsl `agx_look`) under `hdr`
+/// ([`curve`]): x the contrast, y the saturation, z the input scale that
+/// brings middle grey out at [`AGX_GREY`] whatever the contrast and the
+/// headroom.
+pub(crate) fn agx(look: crate::AgxLook, hdr: [f32; 4]) -> [f32; 4] {
+    let headroom = hdr[0].max(1.0);
+    let max_ev = 4.026069 + headroom.log2();
+    let grey = |x| agx_grey(x, look.contrast, max_ev);
+    let scale = grey_scale(grey, AGX_GREY / headroom);
+    [look.contrast, look.saturation, scale, 0.0]
 }
 
 const GREY: f32 = 0.18;
+
+/// What middle grey comes out at under AgX, in linear light: the meter's
+/// key (fullscreen.wgsl `metered_key`) is calibrated to it.
+const AGX_GREY: f32 = 0.1252;
+
+/// The input scale `k` with `f(GREY * k) = target`, bisected: `f` rises.
+fn grey_scale(f: impl Fn(f32) -> f32, target: f32) -> f32 {
+    let (mut lo, mut hi) = (0.0f32, 4.0f32);
+    for _ in 0..40 {
+        let mid = 0.5 * (lo + hi);
+        if f(GREY * mid) < target {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
 
 /// tonemap.wgsl's `aces` on a grey.
 fn aces(x: f32) -> f32 {
     ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
 }
 
-/// tonemap.wgsl's `agx` on a grey with highlight ceiling `max_ev` (its
-/// Punchy look's saturation leaves a grey as it is; its power does not).
-fn agx_ev(x: f32, max_ev: f32) -> f32 {
+/// tonemap.wgsl's `agx` on a grey with highlight ceiling `max_ev` (the
+/// look's saturation leaves a grey as it is; its contrast does not).
+fn agx_grey(x: f32, contrast: f32, max_ev: f32) -> f32 {
     let min_ev = -12.47393f32;
     let c = ((x.max(1e-10).log2() - min_ev) / (max_ev - min_ev)).clamp(0.0, 1.0);
     let (x2, x4) = (c * c, c * c * c * c);
     let curve =
         15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + 0.4298 * x2 + 0.1191 * c
             - 0.00232;
-    curve.max(0.0).powf(1.35).powf(2.2).clamp(0.0, 1.0)
+    curve.max(0.0).powf(contrast).powf(2.2).clamp(0.0, 1.0)
 }
 
 fn paper_white(desc: &RenderDesc) -> f32 {

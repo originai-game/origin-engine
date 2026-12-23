@@ -150,6 +150,8 @@ struct PostUniform {
     /// The lens flare (`flare.rs`): x its intensity (0: off), y 1 with the
     /// starburst, z the starburst's turn with the camera.
     flare: [f32; 4],
+    /// AgX's look ([`display::agx`]).
+    agx: [f32; 4],
 }
 
 /// `struct Adapt` in exposure.wgsl.

@@ -23,6 +23,8 @@ export default file.look({
     bloomThreshold: 1.05,
     bloomIntensity: 0.35,
     toneMapping: "agx",
+    agxContrast: 1.35,
+    agxSaturation: 1.4,
     autoExposure: true,
     adaptSpeedUp: 1,
     adaptSpeedDown: 3,

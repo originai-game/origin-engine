@@ -12,6 +12,8 @@ export default file.look({
   },
   RenderSettings: {
     toneMapping: "agx",
+    agxContrast: 1.35,
+    agxSaturation: 1.4,
     autoExposure: true,
     adaptSpeedUp: 1,
     adaptSpeedDown: 3,

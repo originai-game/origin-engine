@@ -4,7 +4,11 @@
 //! the same frames in two runs and after a renderer state restore, and it
 //! settles on the metered exposure.
 
-use og_render::{Exposure, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage};
+use glam::Vec3;
+use og_render::{
+    AgxLook, Background, Exposure, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage,
+    Tonemap,
+};
 use og_tests::contract::exposure::dim_light;
 use og_tests::registry;
 
@@ -69,6 +73,54 @@ fn renderer() -> Renderer {
     r.render_capture(&scene(1.0), &RenderTarget::Offscreen)
         .expect("capture");
     r
+}
+
+/// A game may set AgX's contrast without exposing its frames again: middle
+/// grey keeps its brightness while what lies either side moves apart, and
+/// saturation leaves every grey alone.
+#[test]
+#[ignore = "requires GPU"]
+fn agx_contrast_turns_round_middle_grey() {
+    let mut r = renderer();
+    // Nothing but the background, exposed at 0 EV.
+    let mut s = scene(1.0);
+    s.flat();
+    s.look.post.tonemap = Tonemap::Agx;
+    s.frame.camera.target = s.frame.camera.position + Vec3::new(0.0, 10.0, 1.0);
+    let mut shown = |colour: Vec3, contrast: f32, saturation: f32| {
+        s.look.post.agx = AgxLook {
+            contrast,
+            saturation,
+        };
+        s.lighting.environment.background = Background::Color(colour);
+        r.render_capture(&s, &RenderTarget::Offscreen)
+            .expect("capture");
+        let img = r.read_offscreen().expect("the frame");
+        let at = (img.height / 2 * img.width + img.width / 2) as usize * 4;
+        [0, 1, 2].map(|c| i32::from(img.pixels[at + c]))
+    };
+    // 0.1252 in linear light is 99 of 255 in sRGB.
+    for contrast in [0.5, 1.0, 1.35, 2.0] {
+        for saturation in [0.0, 1.0, 2.0] {
+            let grey = shown(Vec3::splat(0.18), contrast, saturation);
+            assert!(
+                grey.iter().all(|c| (c - 99).abs() <= 2),
+                "middle grey at {contrast}, {saturation}: {grey:?}"
+            );
+        }
+    }
+    let mut range = |contrast| {
+        shown(Vec3::splat(0.72), contrast, 1.0)[1] - shown(Vec3::splat(0.045), contrast, 1.0)[1]
+    };
+    let (soft, hard) = (range(0.8), range(1.6));
+    assert!(hard > soft + 20, "two stops either side: {soft}, {hard}");
+    let red = Vec3::new(0.3, 0.1, 0.08);
+    let chroma = |c: [i32; 3]| c.iter().max().unwrap() - c.iter().min().unwrap();
+    let [none, some, more] = [0.0, 1.0, 1.4].map(|s| chroma(shown(red, 1.15, s)));
+    assert!(
+        none <= 2 && none < some && some < more,
+        "{none} {some} {more}"
+    );
 }
 
 #[test]

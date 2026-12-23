@@ -287,7 +287,7 @@ impl Renderer {
             depth,
         } = p.dest
         {
-            let tonemap = post_fx.tonemap;
+            let tonemap = (post_fx.tonemap, post_fx.agx);
             let (device, queue) = (&self.device, &self.queue);
             let view = &self.rw.cache.textures[color].view;
             self.views.resolve(

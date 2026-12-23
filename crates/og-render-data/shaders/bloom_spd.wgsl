@@ -17,6 +17,7 @@ struct Post {
   flash: vec4<f32>,
   hdr: vec4<f32>,
   flare: vec4<f32>,
+  agx: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: Post;

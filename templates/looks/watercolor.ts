@@ -8,6 +8,8 @@ export default file.look({
   mood: "soft",
   RenderSettings: {
     toneMapping: "agx",
+    agxContrast: 1.35,
+    agxSaturation: 1.4,
     autoExposure: true,
     bloom: true,
     bloomThreshold: 1.25,

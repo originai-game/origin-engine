@@ -810,7 +810,7 @@ pub struct SpotLight {
 pub enum ToneMapping {
     /// ACES (the fitted filmic curve), as three.js ACESFilmicToneMapping.
     aces,
-    /// AgX (Blender 4's and three.js AgXToneMapping's fit) with Blender's Punchy look, the default: a film's contrast and colour, and bright saturated lights go to white instead of skewing hue, keeping their hue further up than under ACES. Middle grey is darker than under ACES; auto exposure's key is set for it.
+    /// AgX (Blender 4's and three.js AgXToneMapping's fit), the default: bright saturated lights go to white instead of skewing hue, keeping their hue further up than under ACES. RenderSettings.agxContrast and agxSaturation set its look. Middle grey is darker than under ACES; auto exposure's key is set for it.
     agx,
     /// No curve: the exposed linear colour is clamped to 0..1, so 2D colours come out exactly as authored at exposure 1 (the same as toneMapped false).
     none,
@@ -969,6 +969,20 @@ pub struct RenderSettings {
     /// Which curve tone maps the frame while toneMapped is true: agx (the default), aces, neutral or none. A 2D project initially uses none; an orthographic camera in a 3D project still uses agx.
     #[og::default(agx)]
     pub toneMapping: ToneMapping,
+    /// The contrast of the agx curve, 0.5 to 2: higher deepens shadows and lifts highlights, lower flattens both. Middle grey keeps its brightness, so exposure needs no change with it. 1 is AgX alone, flat as a log image; 1.35 with agxSaturation 1.4 is Blender's Punchy, for a graphic or stylised look. The other curves ignore it.
+    #[og::default(1.15)]
+    #[og::min(0.5)]
+    #[og::max(2)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub agxContrast: f32,
+    /// The saturation of the agx curve, 0 (grey) to 2: applied inside the curve, so bright colours still go to white. The default keeps skin and leaves about as colourful as they are lit; 1 is AgX alone, paler. PostEffects.saturation grades the finished image instead, under any curve. The other curves ignore it.
+    #[og::default(1.15)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub agxSaturation: f32,
     /// A multiplier on every camera's Camera.exposure, as three.js renderer.toneMappingExposure is one for the whole frame: a look's brightness without touching the cameras; 1 leaves them as they are.
     #[og::default(1)]
     #[og::min(0)]

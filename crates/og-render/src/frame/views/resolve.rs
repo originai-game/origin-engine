@@ -34,6 +34,8 @@ pub(crate) struct ResolveUniform {
     pub depth: [f32; 4],
     /// Display mapping for viewport destinations only; texture views retain radiance.
     pub hdr: [f32; 4],
+    /// AgX's look (post/display.rs `agx`).
+    pub agx: [f32; 4],
 }
 
 /// The resolve's entry point for a destination.
@@ -124,7 +126,7 @@ impl Views {
         queue: &wgpu::Queue,
         encoder: &mut crate::Encoder,
         plan: &ViewPlan,
-        tonemap: crate::Tonemap,
+        (tonemap, look): (crate::Tonemap, crate::AgxLook),
         hdr: [f32; 4],
         dest: &wgpu::TextureView,
         format: wgpu::TextureFormat,
@@ -141,6 +143,7 @@ impl Views {
             Dest::Viewport(r) => r,
             Dest::Texture { .. } => [0, 0, plan.size.0, plan.size.1],
         };
+        let hdr = if viewport { hdr } else { [0.0; 4] };
         let u = ResolveUniform {
             params: [
                 plan.ev.exp2(),
@@ -161,7 +164,8 @@ impl Views {
                 plan.frame.orthographic as u32 as f32,
                 plan.size.0 as f32,
             ],
-            hdr: if viewport { hdr } else { [0.0; 4] },
+            hdr,
+            agx: crate::post::display::agx(look, hdr),
         };
         crate::traffic::write_buffer(queue, &slot.resolve_buffer, 0, bytemuck::bytes_of(&u));
         let pipeline = &self.pipelines[&(format, entry)];
