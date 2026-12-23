@@ -25,7 +25,7 @@ pub(super) fn from_basin(
     let mut water = og_bundle::runtime::TerrainWater::default();
     let local = |p| og_bundle::runtime::terrain_local(size.to_array(), p);
     for (river, r) in w.rivers.into_iter().enumerate() {
-        let (points, tail) = r.stations.as_chunks::<8>();
+        let (points, tail) = r.stations.as_chunks::<9>();
         if !tail.is_empty()
             || points.len() < 2
             || points.iter().any(|p| {
@@ -34,6 +34,7 @@ pub(super) fn from_basin(
                     || p[4] <= 0.0
                     || p[5] < 0.0
                     || !(0.0..=1.0).contains(&p[6])
+                    || p[8] < 0.0
             })
         {
             return Err(format!("invalid desc.water.rivers[{river}] stations"));
@@ -41,7 +42,7 @@ pub(super) fn from_basin(
         water.rivers.push(
             points
                 .iter()
-                .map(|&[x, level, z, width, depth, speed, white, _]| {
+                .map(|&[x, level, z, width, depth, speed, white, _, flow]| {
                     let [x, level, z] = local([x, level, z]);
                     og_bundle::format::TerrainRiverRow {
                         river: river as u32,
@@ -52,6 +53,7 @@ pub(super) fn from_basin(
                         depth,
                         speed,
                         white,
+                        flow,
                     }
                 })
                 .collect(),
@@ -165,7 +167,8 @@ pub(crate) fn waters_of(
     if !has_rivers && !has_lakes && sea_level.is_none() {
         return None;
     }
-    // Widths scale with the terrain across, depths with it upright.
+    // Widths scale with the terrain across, depths with it upright, and the
+    // water carried with both.
     let across = (scale.x.abs() + scale.z.abs()) * 0.5;
     let rivers = water
         .map(|w| {
@@ -181,7 +184,7 @@ pub(crate) fn waters_of(
                             speed: p.speed,
                             white: p.white,
                             depth: p.depth * scale.y.abs(),
-                            flow: None,
+                            flow: Some(p.flow * across * scale.y.abs()),
                         })
                         .collect();
                     let deepest =
