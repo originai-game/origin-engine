@@ -984,7 +984,8 @@ pub fn headwall(
         let bank = turn(x);
         let rib = 1. - smooth(0.12, 0.46, (x - spur).abs() / half);
         let lip = a.level
-            + a.depth * (-0.97 + 1.08 * rib + 0.84 * rim(x) + 0.13 * value(x * 2., 0., salt));
+            + a.depth
+                * (-0.97 + 1.08 * rib + 0.84 * rim(x) + 0.13 * value((x + core) * 2., 0., salt));
         // Hard caps leave shelves across the approach rather than one
         // inclined plane from the stream bed to the rim.
         let cap = 0.62 * bank + 0.38 * smooth(0.35, 0.57, bank);
@@ -1028,8 +1029,14 @@ pub fn headwall(
         blocks::Sheet {
             at: Vec3::new(origin.x, y, origin.y),
             out: Vec3::new(out.x, 0., out.y),
-            // No joint crosses from a bank into the channel.
-            bend: ((s.abs() - half).abs() / (0.65 * p.joint)).min(1.),
+            // No joint crosses from a bank into the channel, and none carries
+            // the sill's line along with it: the water has that where it is.
+            bend: ((s.abs() - half).abs() / (0.65 * p.joint)).min(1.)
+                * if x.abs() < half {
+                    smooth(0.02, 0.6, below)
+                } else {
+                    1.
+                },
             hold,
         }
     };
