@@ -67,12 +67,13 @@ fn shadow_tent(r: ShadowRect, uv: vec2<f32>, ref_depth: f32) -> f32 {
   return a * wa.x * wa.y + b * wb.x * wa.y + c * wa.x * wb.y + d * wb.x * wb.y;
 }
 
-// A turn in [0, 2π) for a filter's disc at `texel` (a position in atlas
-// texels): interleaved gradient noise (Jimenez, "Next Generation Post
-// Processing in Call of Duty: Advanced Warfare", SIGGRAPH 2014), so
-// neighbouring pixels turn their discs apart, and under TAA
-// (frame.shadow.w: 1 + the drawn frame of 16) every drawn frame again, so
-// the history averages the taps into the disc they sample.
+// A turn in [0, 2π) for a filter's disc at `texel` (the screen's pixel, or
+// a position in atlas texels where a texel is about a pixel): interleaved
+// gradient noise (Jimenez, "Next Generation Post Processing in Call of
+// Duty: Advanced Warfare", SIGGRAPH 2014), so neighbouring pixels turn
+// their discs apart, and under TAA (frame.shadow.w: 1 + the drawn frame of
+// 16) every drawn frame again, so the history averages the taps into the
+// disc they sample.
 fn shadow_turn(texel: vec2<f32>) -> f32 {
   let k = max(frame.shadow.w - 1.0, 0.0);
   return 2.0 * PI * ign(texel + k * IGN_FRAME_SHIFT);
