@@ -134,6 +134,21 @@ fn placed(
     }
 }
 
+/// Whether og.GlobalIllumination, or a live region, traces this frame's
+/// scene: as the game set it, under the player's own quality where they
+/// chose one. Automatic quality may leave it out for a while; what it traces
+/// is kept ready.
+fn lit(rs: &RenderState) -> bool {
+    let quality = (rs.display.settings.quality).map(og_render::RenderQuality::preset);
+    let quality = quality.as_ref().unwrap_or(&rs.scene.frame.quality);
+    quality.global_illumination
+        && (rs.scene.look.post.gi.is_some() || !rs.scene.lighting.live_regions.is_empty())
+        && (rs.backend.as_ref().and_then(|b| b.info())).is_some_and(|i| {
+            i.caps.contains(og_render::Caps::COMPUTE)
+                && !i.without.contains(og_render::LitFeatures::GI)
+        })
+}
+
 /// og.Terrain components into `rs.scene.terrains`: each terrain placed by
 /// its entity's world transform with its layers; og.GroundCover components
 /// into the scene's covers by their form; then the streamed terrains' tiles.
@@ -149,6 +164,7 @@ fn placed(
 pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Vec<(u64, u32)> {
     rs.scene.world.terrains.clear();
     rs.ids.terrains.clear();
+    rs.scene.frame.probes_wait = false;
     let layout = rs.draw.terrain.clone();
     let mut settle = std::mem::take(&mut rs.terrain.settle) || rs.terrain.resident;
     let budget = rs.terrain.budget;
@@ -479,6 +495,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         let details: Vec<f32> = (0..terrains.len())
             .map(|k| rs.scene.scatter_detail(k))
             .collect();
+        let lit = lit(rs);
         let st = &mut rs.terrain;
         let drawn: Vec<crate::bind::terrain_stream::Drawn> = streamed
             .iter()
@@ -506,10 +523,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             &drawn,
             &mut rs.scene,
             view,
+            lit,
             settle,
             hooks.as_deref(),
             &mut rs.notes,
         );
+        rs.scene.frame.probes_wait = st.streamer.light_waits();
         for &(i, k) in &streamed {
             rs.scene.world.terrains[k].visible &=
                 !st.streamer.arriving(i) && !stands.contains_key(&k);

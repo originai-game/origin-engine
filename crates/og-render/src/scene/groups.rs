@@ -510,6 +510,9 @@ pub struct SceneFrame {
     /// instead of adapting from one that drew less of it, so the first
     /// whole frame starts from its own light, as a capture does.
     pub loading: bool,
+    /// og.GlobalIllumination's probes do not start yet: the ground they
+    /// trace is being made ([`RenderScene::trace_terrain`]).
+    pub probes_wait: bool,
     /// Optional view supplying the physical shutter's motion history.
     /// Kept separate from TAA's displayed-frame projection history.
     pub motion_camera: Option<Camera>,

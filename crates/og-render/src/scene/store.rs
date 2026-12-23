@@ -132,6 +132,7 @@ impl RenderScene {
                 camera: Camera::default(),
                 camera_cut: false,
                 loading: false,
+                probes_wait: false,
                 motion_camera: None,
                 camera_layers: 1,
                 sightlines: [[0.0; 4]; 3],
@@ -209,6 +210,7 @@ impl RenderScene {
             terrain_data: Vec::new(),
             terrain_revisions: Vec::new(),
             terrain_edits: Vec::new(),
+            terrain_traced: Vec::new(),
             effects: SceneEffects {
                 particles: Vec::new(),
                 particle_surfaces: Default::default(),

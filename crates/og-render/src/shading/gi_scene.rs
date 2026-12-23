@@ -7,7 +7,8 @@
 //!   once per mesh revision: its triangles in its own space (a mesh past
 //!   [`MAX_BLAS_TRIANGLES`] is simplified by vertex clustering first; a
 //!   terrain's heights at no more than [`TERRAIN_SAMPLES`] a side), under a
-//!   binned surface-area-heuristic BVH.
+//!   binned surface-area-heuristic BVH. A terrain that joins a world being
+//!   played brings its levels, made away from the frame ([`TracedGround`]).
 //! - The top level is built every frame over the instances (each its
 //!   world-to-local transform, its level's root, and its material's albedo,
 //!   leaf transmission and emission).
@@ -33,6 +34,7 @@
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// The most triangles a bottom level keeps; a larger mesh is simplified.
 pub(crate) const MAX_BLAS_TRIANGLES: usize = 8192;
@@ -106,46 +108,117 @@ struct Bvh {
     order: Vec<u32>,
 }
 
-/// Builds a binned-SAH hierarchy (Wald, "On fast construction of SAH-based
-/// bounding volume hierarchies", 2007) over items with these bounds, with
-/// at most `leaf` items a leaf where the tree is not too deep.
+/// Builds a hierarchy over items with these bounds, with at most `leaf`
+/// items a leaf where the tree is not too deep.
 fn build(boxes: &[Aabb], leaf: usize, max_depth: usize) -> Bvh {
-    let mut bvh = Bvh {
-        nodes: Vec::with_capacity(2 * boxes.len().max(1)),
-        order: (0..boxes.len() as u32).collect(),
-    };
-    let centres: Vec<Vec3> = boxes.iter().map(Aabb::centre).collect();
-    bvh.nodes.push(Node {
-        bounds: Aabb::EMPTY,
-        link: 0,
-        count: 0,
-    });
-    split(
-        &mut bvh,
-        boxes,
-        &centres,
-        0,
-        0,
-        boxes.len(),
-        0,
-        leaf,
-        max_depth,
-    );
-    bvh
+    let mut build = Build::new(boxes, leaf, max_depth);
+    while build.step(boxes) {}
+    build.bvh
 }
 
-#[allow(clippy::too_many_arguments)]
-fn split(
-    bvh: &mut Bvh,
-    boxes: &[Aabb],
-    centres: &[Vec3],
+/// A part of the items, `start..end` of the tree's order, whose node is
+/// still to be made.
+#[derive(Clone, Copy, Debug)]
+struct Part {
     node: usize,
     start: usize,
     end: usize,
     depth: usize,
+}
+
+/// A binned-SAH hierarchy (Wald, "On fast construction of SAH-based
+/// bounding volume hierarchies", 2007) part way built, a node a step.
+#[derive(Clone, Debug)]
+struct Build {
+    bvh: Bvh,
+    centres: Vec<Vec3>,
     leaf: usize,
     max_depth: usize,
-) {
+    /// The parts left, the next one last: a node's left side whole before
+    /// its right.
+    left: Vec<Part>,
+}
+
+impl Build {
+    fn new(boxes: &[Aabb], leaf: usize, max_depth: usize) -> Build {
+        let mut nodes = Vec::with_capacity(2 * boxes.len().max(1));
+        nodes.push(Node {
+            bounds: Aabb::EMPTY,
+            link: 0,
+            count: 0,
+        });
+        Build {
+            bvh: Bvh {
+                nodes,
+                order: (0..boxes.len() as u32).collect(),
+            },
+            centres: boxes.iter().map(Aabb::centre).collect(),
+            leaf,
+            max_depth,
+            left: vec![Part {
+                node: 0,
+                start: 0,
+                end: boxes.len(),
+                depth: 0,
+            }],
+        }
+    }
+
+    /// Makes the next node of the hierarchy over `boxes`, those it was begun
+    /// with; whether there was one.
+    fn step(&mut self, boxes: &[Aabb]) -> bool {
+        let Some(part) = self.left.pop() else {
+            return false;
+        };
+        let Part {
+            node,
+            start,
+            end,
+            depth,
+        } = part;
+        if let Some(mid) = split(
+            &mut self.bvh,
+            boxes,
+            &self.centres,
+            part,
+            self.leaf,
+            self.max_depth,
+        ) {
+            let left = self.bvh.nodes[node].link as usize;
+            let depth = depth + 1;
+            self.left.push(Part {
+                node: left + 1,
+                start: mid,
+                end,
+                depth,
+            });
+            self.left.push(Part {
+                node: left,
+                start,
+                end: mid,
+                depth,
+            });
+        }
+        true
+    }
+}
+
+/// Makes `part`'s node: a leaf, or one with two children still to be made,
+/// whose items part at the answer.
+fn split(
+    bvh: &mut Bvh,
+    boxes: &[Aabb],
+    centres: &[Vec3],
+    part: Part,
+    leaf: usize,
+    max_depth: usize,
+) -> Option<usize> {
+    let Part {
+        node,
+        start,
+        end,
+        depth,
+    } = part;
     let mut bounds = Aabb::EMPTY;
     let mut spread = Aabb::EMPTY;
     for &i in &bvh.order[start..end] {
@@ -163,7 +236,7 @@ fn split(
     };
     if count <= leaf || depth >= max_depth || extent.max_element() <= 0.0 {
         make_leaf(bvh);
-        return;
+        return None;
     }
     // Guarantee leaves reach `<= leaf` within `max_depth` even on adversarial
     // geometric-outlier distributions by switching to a balanced median split
@@ -252,28 +325,7 @@ fn split(
         link: left as u32,
         count: 0,
     };
-    split(
-        bvh,
-        boxes,
-        centres,
-        left,
-        start,
-        mid,
-        depth + 1,
-        leaf,
-        max_depth,
-    );
-    split(
-        bvh,
-        boxes,
-        centres,
-        left + 1,
-        mid,
-        end,
-        depth + 1,
-        leaf,
-        max_depth,
-    );
+    Some(mid)
 }
 
 /// Appends `bvh`'s nodes as they stand at vec4 `at` of the buffer, a leaf
@@ -294,13 +346,21 @@ fn pack_nodes(bvh: &Bvh, at: usize, items: usize, stride: usize, out: &mut Vec<[
 /// A bottom level before it is placed: its tree and its triangles in the
 /// tree's order.
 #[derive(Clone, Debug)]
-struct Level {
+pub(crate) struct Level {
     bvh: Bvh,
     triangles: Vec<[Vec4; 3]>,
 }
 
-impl Level {
-    fn new(triangles: Vec<[Vec4; 3]>) -> Level {
+/// A [`Level`] part way built.
+#[derive(Clone, Debug)]
+struct LevelBuild {
+    triangles: Vec<[Vec4; 3]>,
+    boxes: Vec<Aabb>,
+    build: Build,
+}
+
+impl LevelBuild {
+    fn new(triangles: Vec<[Vec4; 3]>) -> LevelBuild {
         let boxes: Vec<Aabb> = triangles
             .iter()
             .map(|t| {
@@ -309,9 +369,35 @@ impl Level {
                 b
             })
             .collect();
-        let bvh = build(&boxes, LEAF_TRIANGLES, BLAS_MAX_DEPTH);
-        let triangles = bvh.order.iter().map(|&i| triangles[i as usize]).collect();
-        Level { bvh, triangles }
+        let build = Build::new(&boxes, LEAF_TRIANGLES, BLAS_MAX_DEPTH);
+        LevelBuild {
+            triangles,
+            boxes,
+            build,
+        }
+    }
+
+    /// Builds the next part; the level after the last.
+    fn step(&mut self) -> Option<Level> {
+        if self.build.step(&self.boxes) {
+            return None;
+        }
+        let bvh = std::mem::take(&mut self.build.bvh);
+        let triangles = (bvh.order.iter())
+            .map(|&i| self.triangles[i as usize])
+            .collect();
+        Some(Level { bvh, triangles })
+    }
+}
+
+impl Level {
+    pub fn new(triangles: Vec<[Vec4; 3]>) -> Level {
+        let mut build = LevelBuild::new(triangles);
+        loop {
+            if let Some(level) = build.step() {
+                return level;
+            }
+        }
     }
 
     fn words(&self) -> usize {
@@ -444,6 +530,73 @@ pub(crate) fn terrain_triangles(t: &crate::TerrainData, samples: u32) -> Vec<[Ve
     out
 }
 
+/// The samples a side tried after `samples` where the scene does not fit
+/// ([`GiScene::fit`]); none after the least.
+fn coarser(samples: u32) -> Option<u32> {
+    (samples > LEAST_TERRAIN_SAMPLES).then_some(samples / 2 + 1)
+}
+
+/// A field in memory as og.GlobalIllumination traces it, made on any thread
+/// ([`TracedGroundBuild`]) and handed to the scene
+/// ([`crate::RenderScene::trace_terrain`]): its bottom level at every number
+/// of samples the scene may take it at, so none is built in a frame, not
+/// even in the one where the device's buffer first holds only coarser ones.
+#[derive(Clone, Debug)]
+pub struct TracedGround(Vec<(u32, Arc<Level>)>);
+
+impl TracedGround {
+    pub(crate) fn level(&self, samples: u32) -> Option<&Arc<Level>> {
+        self.0.iter().find(|l| l.0 == samples).map(|l| &l.1)
+    }
+}
+
+/// A [`TracedGround`] part way made.
+#[derive(Clone, Debug)]
+pub struct TracedGroundBuild {
+    field: crate::TerrainData,
+    /// The samples of the level being built.
+    samples: u32,
+    level: Option<LevelBuild>,
+    made: Vec<(u32, Arc<Level>)>,
+}
+
+impl TracedGroundBuild {
+    pub fn new(field: crate::TerrainData) -> TracedGroundBuild {
+        TracedGroundBuild {
+            field,
+            samples: TERRAIN_SAMPLES,
+            level: None,
+            made: Vec::new(),
+        }
+    }
+
+    /// Makes the next part; the whole after the last.
+    pub fn step(&mut self) -> Option<TracedGround> {
+        let Some(build) = &mut self.level else {
+            let triangles = terrain_triangles(&self.field, self.samples);
+            self.level = Some(LevelBuild::new(triangles));
+            return None;
+        };
+        let level = build.step()?;
+        self.level = None;
+        self.made.push((self.samples, Arc::new(level)));
+        match coarser(self.samples) {
+            Some(samples) => self.samples = samples,
+            None => return Some(TracedGround(std::mem::take(&mut self.made))),
+        }
+        None
+    }
+
+    /// Makes all that is left.
+    pub fn finish(mut self) -> TracedGround {
+        loop {
+            if let Some(ground) = self.step() {
+                return ground;
+            }
+        }
+    }
+}
+
 /// What a bottom level is built from, and the revision it was built at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum Source {
@@ -504,7 +657,7 @@ const COMPACT_ABOVE: usize = 4096;
 /// slot, and the buffer's words.
 #[derive(Default)]
 pub(crate) struct GiScene {
-    levels: HashMap<Source, Level>,
+    levels: HashMap<Source, Arc<Level>>,
     /// The vec4 each source [`Self::fit`] weighed takes.
     sizes: HashMap<Source, usize>,
     /// The most vec4 the buffer holds, once [`Self::fit`] was told.
@@ -621,12 +774,12 @@ impl GiScene {
         self.static_dirty = true;
     }
 
-    /// The vec4 `s` takes, built if it was never weighed.
-    fn size(&mut self, s: Source, triangles: &impl Fn(Source) -> Vec<[Vec4; 3]>) -> usize {
+    /// The vec4 `s` takes, its level asked for if it was never weighed.
+    fn size(&mut self, s: Source, level: &impl Fn(Source) -> Arc<Level>) -> usize {
         if let Some(&words) = self.sizes.get(&s) {
             return words;
         }
-        let level = Level::new(triangles(s));
+        let level = level(s);
         let words = level.words();
         self.levels.entry(s).or_insert(level);
         self.sizes.insert(s, words);
@@ -643,7 +796,7 @@ impl GiScene {
         placed: &mut Vec<Placed>,
         limit: usize,
         eye: Vec3,
-        triangles: &impl Fn(Source) -> Vec<[Vec4; 3]>,
+        level: &impl Fn(Source) -> Arc<Level>,
     ) -> bool {
         self.limit = Some(limit);
         let all = sources(placed);
@@ -652,16 +805,14 @@ impl GiScene {
         let terrain = all.iter().any(|s| matches!(s, Source::Terrain(..)));
         let mut samples = TERRAIN_SAMPLES;
         let fits = loop {
-            let levels: usize = (all.iter())
-                .map(|s| self.size(s.at(samples), triangles))
-                .sum();
+            let levels: usize = (all.iter()).map(|s| self.size(s.at(samples), level)).sum();
             if levels + TOP_STRIDE * placed.len().max(1) <= limit {
                 break true;
             }
-            if !terrain || samples <= LEAST_TERRAIN_SAMPLES {
-                break false;
+            match coarser(samples).filter(|_| terrain) {
+                Some(next) => samples = next,
+                None => break false,
             }
-            samples = samples / 2 + 1;
         };
         if fits && samples == TERRAIN_SAMPLES {
             return false;
@@ -701,16 +852,12 @@ impl GiScene {
         !fits
     }
 
-    /// Builds what `placed` needs that is not built yet (`triangles` makes a
-    /// source's triangles) into a slot of its own, frees the slots of the
+    /// Puts what `placed` needs that is not here yet (`level` answers a
+    /// source's bottom level) into a slot of its own, frees the slots of the
     /// sources no instance draws any more (a mesh revised is another
     /// source: its old level's slot is freed first, so a level of the same
     /// size takes it back), and packs the top level after the last slot.
-    pub fn update(
-        &mut self,
-        placed: &[Placed],
-        mut triangles: impl FnMut(Source) -> Vec<[Vec4; 3]>,
-    ) {
+    pub fn update(&mut self, placed: &[Placed], level: impl Fn(Source) -> Arc<Level>) {
         if !self.words.is_empty() && self.last_placed == placed {
             return;
         }
@@ -733,7 +880,7 @@ impl GiScene {
             if self.slots.contains_key(s) {
                 continue;
             }
-            let level = (self.levels.remove(s)).unwrap_or_else(|| Level::new(triangles(*s)));
+            let level = self.levels.remove(s).unwrap_or_else(|| level(*s));
             let slot = self.allocate(level.words());
             let span = slot.offset..slot.offset + slot.len;
             if self.words.len() < span.end {
@@ -927,12 +1074,12 @@ mod tests {
         }
     }
 
-    /// Triangles by mesh index: mesh `i` has `8 × (i + 1)` of them.
-    fn triangles(s: Source) -> Vec<[Vec4; 3]> {
+    /// Levels by mesh index: mesh `i` has `8 × (i + 1)` triangles.
+    fn triangles(s: Source) -> Arc<Level> {
         let Source::Mesh(i, rev) = s else {
             unreachable!()
         };
-        strip(8 * (i + 1), rev)
+        Level::new(strip(8 * (i + 1), rev)).into()
     }
 
     /// The buffer as the renderer leaves it once written.
@@ -954,7 +1101,7 @@ mod tests {
                 return triangles(s);
             };
             let data = crate::TerrainData::flat(Vec2::splat(128.0), 129, 129);
-            terrain_triangles(&data, samples)
+            Arc::new(Level::new(terrain_triangles(&data, samples)))
         };
         let world = |n: usize| -> Vec<Placed> {
             (0..n)
@@ -986,7 +1133,7 @@ mod tests {
         );
 
         // Room for less than all at the coarsest: those nearest the eye.
-        let least = Level::new(ground(Source::Terrain(0, 0, LEAST_TERRAIN_SAMPLES))).words();
+        let least = ground(Source::Terrain(0, 0, LEAST_TERRAIN_SAMPLES)).words();
         let eye = Vec3::X * 128.0 * 3.0;
         let (near, left_out) = traced(&mut scene, 4, 2 * (least + TOP_STRIDE), eye);
         assert!(left_out);
@@ -995,6 +1142,70 @@ mod tests {
 
         // And whole again where there is room.
         assert_eq!(traced(&mut scene, 4, usize::MAX, eye), (world(4), false));
+    }
+
+    /// The whole buffer over terrains as `level` answers them, at each
+    /// buffer size that takes them coarser.
+    fn buffers(
+        fields: &[crate::TerrainData],
+        level: impl Fn(Source) -> Arc<Level>,
+    ) -> Vec<Vec<[u32; 4]>> {
+        let world: Vec<Placed> = (0..fields.len())
+            .map(|i| Placed {
+                transform: Mat4::from_translation(Vec3::X * 128.0 * i as f32),
+                ..place(Source::Terrain(i, 0, TERRAIN_SAMPLES))
+            })
+            .collect();
+        let mut scene = GiScene::default();
+        let mut limit = usize::MAX;
+        let mut out = Vec::new();
+        for _ in 0..4 {
+            let mut placed = world.clone();
+            assert!(!scene.fit(&mut placed, limit, Vec3::ZERO, &level));
+            scene.update(&placed, &level);
+            out.push(scene.words.iter().map(|w| w.map(f32::to_bits)).collect());
+            limit = scene.words.len() / 2;
+        }
+        out
+    }
+
+    #[test]
+    fn ground_made_beside_the_frame_fills_the_buffer_as_the_frame_would() {
+        let fields: Vec<crate::TerrainData> = (0..3)
+            .map(|k| {
+                // The last has fewer samples one way, and holes.
+                let (cols, rows) = if k == 2 { (200, 150) } else { (257, 257) };
+                let mut d = crate::TerrainData::flat(Vec2::splat(128.0), cols, rows);
+                for (i, h) in Arc::make_mut(&mut d.heights).iter_mut().enumerate() {
+                    let (x, z) = ((i as u32 % cols) as f32, (i as u32 / cols) as f32);
+                    *h = 9.0 * og_core::math::sin(x * 0.07 + k as f32)
+                        + 5.0 * og_core::math::cos(z * 0.11 * (1.0 + 0.01 * x));
+                }
+                if k == 2 {
+                    let quads = (cols - 1) * (rows - 1);
+                    d.holes = Some((0..quads).map(|i| u8::from(i % 97 < 9)).collect());
+                }
+                d
+            })
+            .collect();
+        let made: Vec<TracedGround> = (fields.iter())
+            .map(|f| TracedGroundBuild::new(f.clone()).finish())
+            .collect();
+        let at = |s| match s {
+            Source::Terrain(i, _, samples) => (i, samples),
+            Source::Mesh(..) => unreachable!(),
+        };
+        let beside = buffers(&fields, |s| {
+            let (i, samples) = at(s);
+            made[i].level(samples).expect("every level").clone()
+        });
+        let in_frame = buffers(&fields, |s| {
+            let (i, samples) = at(s);
+            Level::new(terrain_triangles(&fields[i], samples)).into()
+        });
+        assert!(beside == in_frame);
+        // Each smaller buffer took them coarser.
+        assert!(beside.windows(2).all(|w| w[1].len() < w[0].len()));
     }
 
     #[test]

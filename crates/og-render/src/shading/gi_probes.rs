@@ -37,7 +37,7 @@
 //! alone.
 
 use crate::field::{Entry, Grid, IrradianceRegion, RECORD};
-use crate::gi_scene::{GiScene, Placed, Source};
+use crate::gi_scene::{GiScene, Level, Placed, Source};
 use crate::gpu::copy::GpuCopy;
 use glam::{IVec3, Mat3, Vec3};
 
@@ -703,13 +703,21 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert_eq!(first.albedo, Vec3::new(0.5, 1.0, 0.25));
     assert_eq!(first.foliage, 0.75);
     gi.update(&[first], |_| {
-        crate::gi_scene::mesh_triangles(scene.mesh(mesh).unwrap(), 1)
+        Level::new(crate::gi_scene::mesh_triangles(
+            scene.mesh(mesh).unwrap(),
+            1,
+        ))
+        .into()
     });
     assert_eq!(gi.words[2][3], 0x5ab480 as f32);
     assert!(scene.set_mesh(mesh, leaf(0.25)));
     let revised = traced(&scene, &mut gi)[0];
     gi.update(&[revised], |_| {
-        crate::gi_scene::mesh_triangles(scene.mesh(mesh).unwrap(), 1)
+        Level::new(crate::gi_scene::mesh_triangles(
+            scene.mesh(mesh).unwrap(),
+            1,
+        ))
+        .into()
     });
     assert_eq!(gi.words[2][3], 0x5a8080 as f32);
 
@@ -1426,8 +1434,18 @@ impl GiProbes {
                     .map(|t| crate::gi_scene::terrain_triangles(t, samples))
                     .unwrap_or_default(),
             };
+            // A terrain's as it was handed over; else built here.
+            let level = |s| {
+                let handed = match s {
+                    Source::Terrain(i, _, samples) => scene
+                        .traced_terrain(crate::TerrainHandle(i as u32))
+                        .and_then(|ground| ground.level(samples)),
+                    Source::Mesh(..) => None,
+                };
+                handed.map_or_else(|| Level::new(triangles(s)).into(), Clone::clone)
+            };
             let limit = (storage_limit(device) / 16) as usize;
-            let left_out = self.scene.fit(&mut placed, limit, cell, &triangles);
+            let left_out = self.scene.fit(&mut placed, limit, cell, &level);
             if left_out && !self.warned {
                 self.warned = true;
                 log::warn!(
@@ -1437,7 +1455,7 @@ impl GiProbes {
                 );
             }
             let over_limit = over_limit || left_out || self.standing.near.is_some();
-            self.scene.update(&placed, triangles);
+            self.scene.update(&placed, level);
             let words = &self.scene.words;
             // A new buffer, or the bottom levels laid out again: all of it.
             // Else the slots written since, and the top level after them.

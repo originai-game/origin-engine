@@ -29,11 +29,15 @@
 //! ([`beside`]) and replaces theirs as it comes; a tile that joins a terrain
 //! shown already comes with it. No terrain waits for it to arrive.
 //!
+//! Under og.GlobalIllumination one that arrives also waits for what the light
+//! traces it as ([`traced`]), made beside its tiles.
+//!
 //! Nothing here touches the world: the tick reads terrains through
 //! physics' height field and `og.terrain.sample`, never through what is
 //! resident, so streaming cannot change a tick's result.
 
 mod beside;
+mod traced;
 
 use beside::{Around, Job, Near, Shaded, Shading};
 use og_bundle::runtime::CookedTerrain;
@@ -43,6 +47,7 @@ use og_render::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use traced::{Light, Tracing};
 
 /// New tiles handed to the renderer per frame (each is one upload of about
 /// 160 KiB with its mips): what keeps a fast camera from a hitch.
@@ -119,12 +124,14 @@ struct Cached {
 enum Work {
     Tile(Tiles),
     Beside(Box<Job>),
+    Traced(Box<og_render::TracedGroundBuild>),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 enum Made {
     Tile(Result<TerrainTile, String>),
     Beside(Arc<[u32]>),
+    Traced(og_render::TracedGround),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -159,6 +166,7 @@ impl Worker {
                                 Made::Tile(tile)
                             }
                             Work::Beside(job) => Made::Beside(job.run()),
+                            Work::Traced(job) => Made::Traced(job.finish()),
                         };
                         if tx.send((id, key, made)).is_err() {
                             break;
@@ -213,6 +221,11 @@ pub(crate) struct Streamer {
     /// The terrains not drawn yet, and the tiles each still waits for
     /// (`None`: no view asked it for any yet).
     arriving: BTreeMap<usize, Option<BTreeSet<u32>>>,
+    /// What the light traces terrains as, being made, by terrain.
+    tracing: BTreeMap<usize, Tracing>,
+    /// The ticks a restored checkpoint's were due at.
+    trace_due: BTreeMap<usize, u64>,
+    light: Light,
     /// The terrains whose missing tiles the next update makes itself.
     edited: BTreeSet<usize>,
     /// The frame is a script's, not the display's: a field's tiles come by
@@ -251,6 +264,7 @@ impl Streamer {
         self.inflating.retain(|k, _| k.0 != index);
         self.building.retain(|k, _| k.0 != index);
         self.shading.retain(|k, _| k.0 != index);
+        self.tracing.remove(&index);
         self.in_flight.retain(|k| k.0 != index);
         #[cfg(not(target_arch = "wasm32"))]
         self.native_jobs.retain(|_, k| k.0 != index);
@@ -307,9 +321,9 @@ impl Streamer {
         self.arriving.contains_key(&index)
     }
 
-    /// Whether any terrain does.
+    /// Whether any terrain does, or the light waits for those drawn.
     pub(crate) fn any_arriving(&self) -> bool {
-        !self.arriving.is_empty()
+        !self.arriving.is_empty() || self.light_waits()
     }
 
     /// Forgets a freed terrain whole: its tiles, its requests, and the
@@ -376,6 +390,7 @@ impl Streamer {
             let mut ready = Vec::new();
             if let Some(w) = &self.worker {
                 let (jobs, shading) = (&mut self.native_jobs, &mut self.shading);
+                let tracing = &mut self.tracing;
                 let mut take = |jobs: &mut BTreeMap<u64, Key>, (id, key, made)| match made {
                     Made::Tile(tile) => {
                         if jobs.remove(&id).is_some() {
@@ -385,6 +400,11 @@ impl Streamer {
                     Made::Beside(horizon) => {
                         if let Some(s) = shading.get_mut(&key).filter(|s| s.id == id) {
                             s.done = Some(horizon);
+                        }
+                    }
+                    Made::Traced(ground) => {
+                        if let Some(t) = tracing.get_mut(&key.0).filter(|t| t.id == id) {
+                            t.done = Some(ground);
                         }
                     }
                 };
@@ -465,12 +485,15 @@ impl Streamer {
 
     /// One frame: what the views want of each streamed terrain, decoded or
     /// requested, and handed to the renderer (all at once and without a
-    /// fade when `settle`).
+    /// fade when `settle`); and what the light traces them as, when it does
+    /// (`lit`).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn update(
         &mut self,
         drawn: &[Drawn],
         scene: &mut RenderScene,
         view: TerrainView,
+        lit: bool,
         settle: bool,
         hooks: Option<&dyn crate::Hooks>,
         notes: &mut Vec<String>,
@@ -487,6 +510,8 @@ impl Streamer {
                 Tiles::Field(_) => None,
             }));
         self.collect(&cooked, hooks, |_| false, notes);
+        let over = || hooks.is_some_and(|h| h.now_ms() - t0 > FINISH_MS);
+        self.trace(drawn, scene, lit, settle, &over);
         let mut handed = self.handed_at.1;
         let handed_before = handed;
         let mut waiting = 0u32;
@@ -529,7 +554,6 @@ impl Streamer {
                     self.store(key, d.tiles.tile(t), notes);
                 } else if self.in_flight.len() < IN_FLIGHT && !self.submit(key, &d.tiles, hooks) {
                     // No thread to make it on: here, within the budget.
-                    let over = || hooks.is_some_and(|h| h.now_ms() - t0 > FINISH_MS);
                     match &d.tiles {
                         Tiles::Cooked(_) if !over() => self.store(key, d.tiles.tile(t), notes),
                         Tiles::Cooked(_) => {}
@@ -624,10 +648,11 @@ impl Streamer {
                     scene.set_terrain_tile(d.render, *t, None);
                 }
             }
+            let traced = !self.tracing.contains_key(&d.index);
             if let Some(first) = self.arriving.get_mut(&d.index) {
                 let first = first.get_or_insert_with(|| wanted.iter().copied().collect());
                 first.retain(|t| wanted.contains(t) && !shown.contains(t));
-                if first.is_empty() && (settle || !joined) {
+                if first.is_empty() && traced && (settle || !joined) {
                     self.arriving.remove(&d.index);
                     joined = true;
                 }
@@ -749,7 +774,7 @@ impl Streamer {
                 Ok(()) => None,
                 Err(e) => match e.0.2 {
                     Work::Beside(job) => Some(job),
-                    Work::Tile(_) => None,
+                    _ => None,
                 },
             }
         };
@@ -776,23 +801,12 @@ impl Streamer {
         let (tick, by_tick) = (self.frame, self.by_tick);
         let must = |due: u64| settle || (by_tick && tick >= due);
         #[cfg(not(target_arch = "wasm32"))]
-        while let Some(w) = &self.worker
-            && self
-                .shading
-                .values()
-                .any(|s| s.job.is_none() && s.done.is_none() && must(s.due))
-        {
-            // Tiles made meanwhile wait for the next frame.
-            match w.done.recv() {
-                Ok((id, key, Made::Beside(horizon))) => {
-                    if let Some(s) = self.shading.get_mut(&key).filter(|s| s.id == id) {
-                        s.done = Some(horizon);
-                    }
-                }
-                Ok(other) => self.early.push(other),
-                Err(_) => break,
-            }
-        }
+        while self
+            .shading
+            .values()
+            .any(|s| s.job.is_none() && s.done.is_none() && must(s.due))
+            && self.receive()
+        {}
         for s in self.shading.values_mut() {
             while s.done.is_none()
                 && (must(s.due) || !over())
@@ -832,6 +846,8 @@ impl Streamer {
             around: self.around.clone(),
             shaded: self.shaded.clone(),
             shade_due: self.shading.iter().map(|(k, s)| (*k, s.due)).collect(),
+            trace_due: self.tracing.iter().map(|(k, t)| (*k, t.due)).collect(),
+            light: self.light,
         }
     }
 
@@ -844,6 +860,9 @@ impl Streamer {
         self.shaded.clone_from(&c.shaded);
         self.shade_due.clone_from(&c.shade_due);
         self.shading.clear();
+        self.trace_due.clone_from(&c.trace_due);
+        self.tracing.clear();
+        self.light = c.light;
         // What is decoding now was asked for on the branch left behind; its
         // job ids are no longer in `native_jobs`, so completions are ignored.
         #[cfg(not(target_arch = "wasm32"))]
@@ -864,6 +883,8 @@ pub(crate) struct StreamCheckpoint {
     around: Around,
     shaded: BTreeMap<Key, Shaded>,
     shade_due: BTreeMap<Key, u64>,
+    trace_due: BTreeMap<usize, u64>,
+    light: Light,
 }
 
 #[cfg(test)]
@@ -886,6 +907,7 @@ mod tests {
     struct World {
         scene: RenderScene,
         streamer: Streamer,
+        lit: bool,
     }
 
     impl World {
@@ -902,12 +924,19 @@ mod tests {
             World {
                 scene,
                 streamer: Streamer::default(),
+                lit: false,
             }
         }
 
         fn held(&self, i: usize) -> IdMap<u32, Arc<TerrainTile>> {
             let h = self.scene.world.terrains[i].terrain;
             self.scene.terrain_tiles(h).cloned().unwrap_or_default()
+        }
+
+        /// Whether terrain `i` has what the light traces it as.
+        fn traced(&self, i: usize) -> bool {
+            let h = self.scene.world.terrains[i].terrain;
+            self.scene.traced_terrain(h).is_some()
         }
 
         /// One frame of the first `count` terrains.
@@ -942,7 +971,7 @@ mod tests {
             let view = TerrainView::of(&camera, 720);
             let mut notes = Vec::new();
             let (streamer, scene) = (&mut self.streamer, &mut self.scene);
-            streamer.update(&drawn, scene, view, settle, None, &mut notes);
+            streamer.update(&drawn, scene, view, self.lit, settle, None, &mut notes);
             assert!(notes.is_empty(), "{notes:?}");
         }
 
@@ -1004,6 +1033,56 @@ mod tests {
         assert_eq!(quick, came(12));
         assert!(quick[0][1].is_empty() && quick[59][1].len() > 1);
         assert_ne!(quick[0][0], quick[59][0], "the second shades the first");
+    }
+
+    #[test]
+    fn a_field_that_joins_others_brings_what_the_light_traces_it_as() {
+        // By the clock and by the ticks, whatever the workers take.
+        let joined = |by_tick: bool, pause: u64| {
+            let mut w = World::new(2);
+            (w.lit, w.streamer.by_tick) = (true, by_tick);
+            w.frame(1, true);
+            assert!(w.traced(0) && !w.streamer.light_waits());
+            w.streamer.arrive(1);
+            for frame in 0..2000 {
+                w.frame(2, false);
+                assert!(!w.streamer.light_waits(), "the light stays on");
+                if !w.streamer.arriving(1) {
+                    assert!(w.traced(1), "drawn before it was made");
+                    return frame;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(pause));
+            }
+            panic!("it never came");
+        };
+        joined(false, 1);
+        assert_eq!(joined(true, 0), joined(true, 12));
+    }
+
+    #[test]
+    fn a_light_that_starts_waits_for_the_terrains_drawn() {
+        let mut w = World::new(3);
+        w.frame(2, true);
+        assert!(!w.traced(0) && !w.traced(1), "made for no light");
+        w.lit = true;
+        w.frame(2, false);
+        assert!(w.streamer.light_waits() && w.streamer.any_arriving());
+        // One more that comes meanwhile does not hold it up.
+        w.streamer.arrive(2);
+        w.wait(3);
+        assert!([0, 1, 2].iter().all(|&i| w.traced(i)));
+        // An edit under the light is the renderer's to build: it goes on.
+        let handle = w.scene.world.terrains[0].terrain;
+        w.scene.set_terrain(handle, field(3.0));
+        w.streamer.edited(0, None);
+        w.frame(3, false);
+        assert!(!w.traced(0) && !w.streamer.light_waits());
+        // Off and on again it is made; a capture waits for it.
+        w.lit = false;
+        w.frame(3, false);
+        w.lit = true;
+        w.frame(3, true);
+        assert!(w.traced(0) && !w.streamer.light_waits());
     }
 
     #[test]

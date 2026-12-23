@@ -85,7 +85,8 @@ impl Renderer {
     /// What the probe GI traces this frame on this renderer: its cascades
     /// (the quality's count and rays; none, with live regions alone) and
     /// the live regions; none when it has neither, or the quality's GI
-    /// switch, a device without compute or a renderer without GI says so.
+    /// switch, a device without compute, a renderer without GI or a frame
+    /// whose probes wait says so.
     pub(in crate::renderer) fn frame_gi_probes<'s>(
         &self,
         scene: &'s RenderScene,
@@ -93,6 +94,7 @@ impl Renderer {
         let q = &scene.frame.quality;
         if !self.runs(FramePass::GiProbes)
             || !q.global_illumination
+            || scene.frame.probes_wait
             || self.info.without.contains(LitFeatures::GI)
         {
             return None;
