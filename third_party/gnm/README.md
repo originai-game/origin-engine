@@ -18,4 +18,7 @@ made the first (gpt-image-2.6-sunburst, the generator's default), that picture
 alone the views round her, and gemini-nano-banana-3 their enlargements. GNM's
 own predictors and head model, which Google learned from scans of people, are
 the only other face data in the fit.
+The skin's layers, `skin_melanin`, `skin_blood`, `skin_shade` and
+`skin_relief`, are this project's own too: taken from the same pictures laid
+over the head, with her tone, brows, hair and moles removed.
 `crates/og-cook/src/cook/formats/human_model.rs` describes the pack's layout.

@@ -1,4 +1,5 @@
 //! The learned model as plain arrays, and the sums that read it.
+use super::skin::Donor;
 use glam::DVec3;
 
 /// Displacement modes kept as they are stored: per mode and axis, the
@@ -95,7 +96,7 @@ const GROUPS: [&str; 8] = [
     "right_eye",
     "eye_exteriors",
 ];
-const HEAD_GROUPS: [&str; 14] = [
+const HEAD_GROUPS: [&str; 22] = [
     "skin",
     "skin_exterior",
     "left_eye",
@@ -110,6 +111,14 @@ const HEAD_GROUPS: [&str; 14] = [
     "mouth_sock",
     "upper_lip",
     "lower_lip",
+    "ears",
+    "hockey_mask",
+    "nose_region",
+    "forehead_region",
+    "left_zygomatic_region",
+    "right_zygomatic_region",
+    "left_infraorbital_region",
+    "right_infraorbital_region",
 ];
 const EXPRESSIONS: [&str; 7] = [
     "eyes_closed_l",
@@ -158,6 +167,7 @@ pub struct Model {
     pub face_names: Vec<String>,
     /// Each face's head vertices off the template's own.
     pub faces: Modes,
+    pub skin: Donor,
 }
 
 impl Model {
@@ -237,6 +247,17 @@ impl Model {
                     && self.faces.whole()
                     && self.faces.steps.len() == self.face_names.len(),
                 "faces",
+            ),
+            (
+                [
+                    &self.skin.melanin,
+                    &self.skin.blood,
+                    &self.skin.shade,
+                    &self.skin.relief,
+                ]
+                .iter()
+                .all(|l| l.side().is_some()),
+                "skin",
             ),
         ] {
             if !ok {
