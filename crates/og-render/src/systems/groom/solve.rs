@@ -9,6 +9,7 @@ use super::grow::{GroomStyle, Root};
 use super::strands::StrandCoat;
 use glam::{DMat4, DVec3, IVec3, Vec3};
 use og_core::capsule::Capsule;
+use og_env::air::Air;
 use std::sync::Arc;
 
 /// Constraint sweeps a substep; the last one only restores lengths.
@@ -57,7 +58,8 @@ pub struct Groom {
 pub struct GroomForces {
     pub frame: Option<DMat4>,
     pub gravity: Vec3,
-    pub wind: Vec3,
+    /// The air it moves through, asked at each guide's root.
+    pub air: Air,
     pub capsules: Vec<Capsule>,
 }
 
@@ -212,10 +214,10 @@ impl Groom {
         let GroomForces {
             frame,
             mut gravity,
-            mut wind,
+            air,
             mut capsules,
         } = forces;
-        if !(dt > 0.0 && dt <= 0.1) || !gravity.is_finite() || !wind.is_finite() {
+        if !(dt > 0.0 && dt <= 0.1) || !gravity.is_finite() || !air.wind.is_finite() {
             return Err("dt must lie in (0, 0.1], gravity and wind be finite".into());
         }
         if capsules.iter().any(|c| {
@@ -236,7 +238,7 @@ impl Groom {
             size = scale;
             let vector = |v: Vec3| inverse.transform_vector3(v.as_dvec3()).as_vec3();
             let point = |p: Vec3| inverse.transform_point3(p.as_dvec3()).as_vec3();
-            (gravity, wind) = (vector(gravity), vector(wind));
+            gravity = vector(gravity);
             for c in &mut capsules {
                 *c = Capsule {
                     a: point(c.a),
@@ -261,7 +263,7 @@ impl Groom {
         let steps = (dt * 120.0).ceil();
         let h = dt / steps;
         let damping = 1.0 / (1.0 + self.drag * h);
-        let push = (gravity + wind * self.drag) * (h * h * damping);
+        let push = self.pushes(gravity, &air, h * h * damping);
         for tick in 0..steps as u32 {
             let keep = damping
                 * if self.last_dt > 0.0 {
@@ -271,7 +273,7 @@ impl Groom {
                 };
             self.last_dt = h;
             let obstacles = self.obstacles(&before, tick as f32 / steps, (tick + 1) as f32 / steps);
-            self.advance(keep, push, 1.0 / (steps - tick as f32));
+            self.advance(keep, &push, 1.0 / (steps - tick as f32));
             // A rod's sag grows with the fourth power of its length.
             self.bend(size.powi(4) / (h * h));
             if let Some(s) = &mut self.separation {
@@ -295,17 +297,34 @@ impl Groom {
         Ok(())
     }
 
-    /// One Verlet step; the roots go `share` of the way to the scalp.
-    fn advance(&mut self, keep: f32, push: Vec3, share: f32) {
+    /// What a substep adds to the way of each guide's nodes, in the scalp's
+    /// space: `gravity` and the air at its root, `share` of each.
+    fn pushes(&self, gravity: Vec3, air: &Air, share: f32) -> Vec<Vec3> {
+        let world = self.frame.map(|f| (f, f.inverse()));
+        let blown = |root: &Root| {
+            let at = root.position(&self.surface);
+            let Some((frame, inverse)) = world else {
+                return air.at(at);
+            };
+            let u = air.at(frame.transform_point3(at.as_dvec3()).as_vec3());
+            inverse.transform_vector3(u.as_dvec3()).as_vec3()
+        };
+        let push = |root| (gravity + blown(root) * self.drag) * share;
+        self.roots.iter().map(push).collect()
+    }
+
+    /// One Verlet step, each guide's nodes going its `push` further; the roots
+    /// go `share` of the way to the scalp.
+    fn advance(&mut self, keep: f32, push: &[Vec3], share: f32) {
         let stride = self.coat.segments as usize + 1;
         let guides = self.guides.chunks_exact_mut(stride);
         let previous = self.previous.chunks_exact_mut(stride);
-        for ((guide, before), root) in guides.zip(previous).zip(&self.roots) {
+        for (((guide, before), root), push) in guides.zip(previous).zip(&self.roots).zip(push) {
             before[0] = guide[0];
             guide[0] = guide[0].lerp(root.position(&self.surface), share);
             for (p, q) in guide.iter_mut().zip(before).skip(1) {
                 let now = *p;
-                *p = now + (now - *q) * keep + push;
+                *p = now + (now - *q) * keep + *push;
                 *q = now;
             }
         }
@@ -664,7 +683,7 @@ mod tests {
         GroomForces {
             frame,
             gravity: Vec3::new(0.0, -9.81, 0.0),
-            wind: Vec3::ZERO,
+            air: Air::default(),
             capsules,
         }
     }
@@ -819,7 +838,7 @@ mod tests {
             groom
         };
         let changes: [&dyn Fn(&mut GroomForces); 3] = [
-            &|f| f.wind = Vec3::X * 0.5,
+            &|f| f.air.wind = Vec3::X * 0.5,
             &|f| f.capsules = vec![finger(0.0, -0.3)],
             &|f| f.frame = Some(DMat4::from_rotation_z(0.1)),
         ];
@@ -848,7 +867,7 @@ mod tests {
             for _ in 0..240 {
                 let mut f = forces(Some(frame), vec![ball]);
                 f.gravity *= scale;
-                f.wind = Vec3::X * 0.5 * scale;
+                f.air.wind = Vec3::X * 0.5 * scale;
                 groom.step(1.0 / 60.0, None, f).unwrap();
             }
             frame

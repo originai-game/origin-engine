@@ -124,10 +124,17 @@ pub fn og_groom_step(
         .entity
         .map(|e| crate::og_transform_matrix_world(world, e as f64))
         .transpose()?;
+    // An entity's coat is in the world's air; one in the space of its scalp
+    // has only the wind it is given.
+    let mut air = match frame {
+        Some(_) => engine(world)?.modules.air.particle_air().as_ref().clone(),
+        None => og_env::air::Air::default(),
+    };
+    air.wind += d.wind.unwrap_or(Vec3::ZERO);
     let forces = GroomForces {
         frame: frame.map(|m| m.as_dmat4()),
         gravity: d.gravity.unwrap_or(Vec3::new(0.0, -9.81, 0.0)),
-        wind: d.wind.unwrap_or(Vec3::ZERO),
+        air,
         capsules: d
             .capsules
             .iter()

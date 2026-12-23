@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { og, type BufferGeometryDesc, type GroomDesc, type GroomStep, type World } from "@origingame/engine";
+import { og, type BufferGeometryDesc, type Entity, type GroomDesc, type GroomStep, type World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
 
@@ -108,6 +108,32 @@ test("a coat on an entity hangs in the world and swings as the entity moves", ()
   expect(Math.abs(tip()[0]!)).toBeLessThan(1e-4);
   must(world.despawn(entity));
   expect(og.groom.step(world, g.coat, 1 / 60, { entity }).ok).toBe(false);
+});
+
+test("a coat on an entity blows in the world's wind, one in its scalp's space only in its own", () => {
+  const made = createEngine(og.game({ systems: [] }) as unknown as GameToken);
+  const own = must(made);
+  const w = own.world;
+  Object.assign(must(w.resource(og.Wind)), { direction: { x: 0, y: 0, z: 1 }, speed: 2 });
+  // Blows the second lock alone, across the wind.
+  const fan = must(w.spawn({ position: { x: 5, y: 0, z: 0 }, quaternion: og.transform.fromAxisAngle({ x: 0, y: 1, z: 0 }, -Math.PI / 2) }));
+  must(w.insert(fan, og.WindMotor, { kind: "directional", radius: 2, strength: 4 }));
+  must(own.advance(1));
+  const surface = { positions: new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 0, 5, 0, 0, 5, 0, 1, 6, 0, 0]) };
+  const desc = { guides: 2, strands: 2, segments: 4, stiffness: 0, roots: new Float32Array([0, 0, 0, 1, 0, 0]), comb: { x: 0, y: -1, z: 0 } };
+  const tips = (entity?: Entity) => {
+    const coat = must(og.groom.create(w, surface, desc));
+    for (let i = 0; i < 60; i++) must(og.groom.step(w, coat, 1 / 60, entity === undefined ? {} : { entity }));
+    const g = must(og.groom.guides(w, coat));
+    return [12, 27].map((k) => ({ x: g[k]! - g[k - 12]!, z: g[k + 2]! - g[k - 10]! }));
+  };
+  const [plain, blown] = tips(must(w.spawn()));
+  expect(plain!.z).toBeGreaterThan(0.05);
+  expect(Math.abs(plain!.x)).toBeLessThan(1e-3);
+  expect(blown!.z).toBeGreaterThan(0.03);
+  expect(blown!.x).toBeGreaterThan(0.05);
+  for (const tip of tips()) expect(Math.hypot(tip.x, tip.z)).toBeLessThan(1e-3);
+  own.destroy();
 });
 
 test("a long lock settles in still air", () => {
