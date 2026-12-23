@@ -76,7 +76,8 @@ fn water_path(ray: FogRay, level: f32, b: vec3<f32>, c: vec3<f32>, shafts: f32, 
     let r = water_within(m, depth, ray.dir.y, d, sun.y);
     var once = r.once;
     if (shafts > 0.0) { once -= shafts * water_within(m, depth, ray.dir.y, min(d, drawn), sun.y).once; }
-    light += (once * hg_water(dot(ray.dir, sun)) + r.more) * water_entering(l.y, sun.y) * frame.light_color.rgb;
+    let phase = water_phase_after(m, dot(ray.dir, sun), water_way(m, depth, ray.dir.y, d, sun.y));
+    light += (once * phase + r.more) * water_entering(l.y, sun.y) * frame.light_color.rgb;
   }
   return MediaPath(light, exp(-c * d - m.taken * (max(depth - ray.dir.y * d, 0.0) / WATER_SKY_COS)));
 }

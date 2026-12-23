@@ -403,7 +403,7 @@ fn refracted_color(ruv: vec2<f32>, path: f32, rough: f32, footprint: f32) -> vec
 }
 
 // The roughness of a surface that spreads what is seen through it as wide as light scattered nearly along its way in
-// the water is spread (hg_water's forward lobe: half of it within 6 degrees, over a quarter of the facets' tilt).
+// the water is spread (water_phase's forward lobe: half of it within 6 degrees, over a quarter of the facets' tilt).
 const WATER_BLUR: f32 = 0.45;
 
 // The facets' roughness the slopes a pixel does not hold give (the reflections' lobe).
