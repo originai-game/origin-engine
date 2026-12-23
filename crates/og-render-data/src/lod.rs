@@ -7,7 +7,7 @@ pub const LOD_PIXEL_ERROR: f32 = 1.0;
 /// and drawn larger): the level covers what the full mesh covers, so it
 /// reads as the same crown until a piece's growth spans this many pixels.
 /// The cook divides such a level's error by it.
-pub const LOD_THINNED_PIXELS: f32 = 4.0;
+pub const LOD_THINNED_PIXELS: f32 = 8.0;
 
 /// How far past its threshold (a fraction of it) the projected error must
 /// go before the level changes.
