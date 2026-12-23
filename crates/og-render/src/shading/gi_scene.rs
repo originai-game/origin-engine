@@ -5,7 +5,9 @@
 //!
 //! - Each mesh and terrain an instance draws is one bottom level, built
 //!   once per mesh revision: its triangles in its own space (a mesh past
-//!   [`MAX_BLAS_TRIANGLES`] is simplified by vertex clustering first; a
+//!   [`MAX_BLAS_TRIANGLES`] is simplified by vertex clustering first, onto
+//!   cells [`CELL`] or more wide in the world, so what it costs to trace goes by
+//!   its size and not by how it was cut into meshes; a
 //!   terrain's heights at no more than [`TERRAIN_SAMPLES`] a side), under a
 //!   binned surface-area-heuristic BVH. A terrain that joins a world being
 //!   played brings its levels, made away from the frame ([`TracedGround`]).
@@ -32,12 +34,19 @@
 //!   `(emission, 0)`.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 /// The most triangles a bottom level keeps; a larger mesh is simplified.
 pub(crate) const MAX_BLAS_TRIANGLES: usize = 8192;
+/// The least side of the cells a mesh past that is simplified onto, in metres
+/// of the world as its largest copy stands there (and under twice that): a
+/// quarter of the finest probes' usual spacing.
+const CELL: f32 = 0.25;
+/// The fewest cells along such a mesh's longest side (a small lamp keeps its
+/// shape), and the most.
+const CELLS: [f32; 2] = [8.0, 64.0];
 /// A terrain's samples a side in its bottom level, at most.
 pub(crate) const TERRAIN_SAMPLES: u32 = 129;
 /// And at least, where the scene would not fit the device's buffer
@@ -428,10 +437,17 @@ fn corner(position: Vec3, color: Vec3) -> Vec4 {
     position.extend((r | g << 8 | b << 16) as f32)
 }
 
-/// A mesh's triangles, simplified by vertex clustering (Rossignac and
-/// Borrel 1993) onto the coarsest grid that keeps at most `max` of them
-/// when it has more; degenerate ones dropped.
-pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize) -> Vec<[Vec4; 3]> {
+/// The side of a mesh's cells, in its own units, at [`Source::Mesh`]'s
+/// detail.
+pub(crate) fn mesh_cell(detail: i32) -> f32 {
+    CELL * (-detail as f32).exp2()
+}
+
+/// A mesh's triangles; of one with more than `max`, those left by vertex
+/// clustering (Rossignac and Borrel 1993) onto cells `cell` wide, as many as
+/// [`CELLS`] allows, or wider ones until at most `max` are left. Degenerate
+/// ones are dropped, and of those that fall together all but one.
+pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize, cell: f32) -> Vec<[Vec4; 3]> {
     let vertices = &mesh.vertices;
     let tri = |t: &[u32; 3]| -> Option<[Vec4; 3]> {
         let [a, b, c] = t.map(|i| {
@@ -449,7 +465,7 @@ pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize) -> Vec<[Vec4; 3
     let mut bounds = Aabb::EMPTY;
     vertices.iter().for_each(|v| bounds.grow(v.position.into()));
     let size = (bounds.max - bounds.min).max(Vec3::splat(1e-6));
-    let mut cells = 64.0f32;
+    let mut cells = (size.max_element() / cell).clamp(CELLS[0], CELLS[1]);
     let mut keys = Vec::with_capacity(vertices.len());
     loop {
         let cell = size.max_element() / cells;
@@ -465,7 +481,15 @@ pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize) -> Vec<[Vec4; 3
             .filter(valid)
             .map(|t| t.map(|i| keys[i as usize]))
             .filter(|[a, b, c]| a != b && b != c && a != c);
-        if cells <= 2.0 || surviving.clone().nth(max).is_none() {
+        let mut seen = HashSet::new();
+        let mut distinct = surviving.filter(|t| {
+            let mut corners = t.map(|key| key.to_array());
+            corners.sort_unstable();
+            seen.insert(corners)
+        });
+        let mut kept: Vec<_> = distinct.by_ref().take(max + 1).collect();
+        if cells <= 2.0 || kept.len() <= max {
+            kept.extend(distinct);
             let mut sums = HashMap::new();
             for (&key, v) in keys.iter().zip(vertices) {
                 let (p, color, n) = sums.entry(key).or_insert((Vec3::ZERO, Vec3::ZERO, 0u32));
@@ -473,7 +497,8 @@ pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize) -> Vec<[Vec4; 3
                 *color += Vec3::from_slice(&v.color);
                 *n += 1;
             }
-            return surviving
+            return kept
+                .into_iter()
                 .map(|t| {
                     t.map(|key| {
                         let (s, color, n) = sums[&key];
@@ -600,7 +625,9 @@ impl TracedGroundBuild {
 /// What a bottom level is built from, and the revision it was built at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum Source {
-    Mesh(usize, u64),
+    /// And how finely one that is simplified is ([`mesh_cell`]): the last power
+    /// of two up to the largest scale it is drawn at, 0 for any other.
+    Mesh(usize, u64, i32),
     /// And its samples a side, at most.
     Terrain(usize, u64, u32),
 }
@@ -611,6 +638,32 @@ impl Source {
         match self {
             Source::Terrain(i, revision, _) => Source::Terrain(i, revision, samples),
             mesh => mesh,
+        }
+    }
+}
+
+/// Gives each mesh of `placed` that is simplified the detail its largest copy
+/// needs: one bottom level serves them all.
+pub(crate) fn set_details(placed: &mut [Placed], simplified: impl Fn(usize) -> bool) {
+    let mut details: HashMap<usize, Option<i32>> = HashMap::new();
+    for p in placed.iter() {
+        if let Source::Mesh(i, ..) = p.source {
+            let detail = details
+                .entry(i)
+                .or_insert_with(|| simplified(i).then_some(i32::MIN));
+            if let Some(detail) = detail {
+                let m = p.transform;
+                let scale = [m.x_axis, m.y_axis, m.z_axis]
+                    .map(|v| v.truncate().length())
+                    .into_iter()
+                    .fold(0.0, f32::max);
+                *detail = (*detail).max(scale.log2().floor().clamp(-20.0, 20.0) as i32);
+            }
+        }
+    }
+    for p in placed {
+        if let Source::Mesh(i, _, detail) = &mut p.source {
+            *detail = details[i].unwrap_or(0);
         }
     }
 }
@@ -1039,12 +1092,55 @@ mod tests {
             indices: vec![0, 1, 2, 0, 3, 2],
         };
         assert_eq!(
-            mesh_triangles(&mesh, 2)[0].map(|p| p.w as u32),
+            mesh_triangles(&mesh, 2, 1.0)[0].map(|p| p.w as u32),
             [255, 65280, 16711680]
         );
-        let coarse = mesh_triangles(&mesh, 1);
+        let coarse = mesh_triangles(&mesh, 1, 1.0);
         assert_eq!(coarse.len(), 1);
         assert_eq!(coarse[0].map(|p| p.w as u32), [0xb400b4, 65280, 16711680]);
+    }
+
+    /// What a large mesh costs to trace goes by its size in the world: not by
+    /// how it is cut up, nor by the units it is modelled in.
+    #[test]
+    fn a_large_mesh_is_simplified_to_its_size_in_the_world() {
+        // A level sheet `size` across, of `n` by `n` quads.
+        let sheet = |size: Vec2, n: u32| crate::MeshData {
+            vertices: (0..=n)
+                .flat_map(|r| (0..=n).map(move |c| Vec2::new(c as f32, r as f32) / n as f32))
+                .map(|p| crate::Vertex {
+                    position: [p.x * size.x, 0.0, p.y * size.y],
+                    ..Default::default()
+                })
+                .collect(),
+            indices: (0..n * n)
+                .flat_map(|q| {
+                    let a = q / n * (n + 1) + q % n;
+                    [a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2]
+                })
+                .collect(),
+        };
+        let left = |mesh: &crate::MeshData, scale: f32| {
+            let mut placed = [Placed {
+                transform: Mat4::from_scale(Vec3::splat(scale)),
+                ..place(Source::Mesh(0, 0, 0))
+            }];
+            set_details(&mut placed, |_| true);
+            let Source::Mesh(_, _, detail) = placed[0].source else {
+                unreachable!()
+            };
+            mesh_triangles(mesh, MAX_BLAS_TRIANGLES, mesh_cell(detail)).len()
+        };
+        let whole = left(&sheet(Vec2::splat(8.0), 200), 1.0);
+        let quarter = left(&sheet(Vec2::splat(4.0), 100), 1.0);
+        assert!((1500..2600).contains(&whole), "{whole}");
+        assert!(
+            (4 * quarter).abs_diff(whole) < whole / 5,
+            "{quarter}, {whole}"
+        );
+        assert_eq!(left(&sheet(Vec2::splat(1.0), 200), 8.0), whole);
+        // One smaller than a cell keeps its shape.
+        assert!(left(&sheet(Vec2::splat(0.2), 100), 1.0) >= 100);
     }
 
     /// `n` triangles side by side, `rev` telling one revision's from another's.
@@ -1076,7 +1172,7 @@ mod tests {
 
     /// Levels by mesh index: mesh `i` has `8 × (i + 1)` triangles.
     fn triangles(s: Source) -> Arc<Level> {
-        let Source::Mesh(i, rev) = s else {
+        let Source::Mesh(i, rev, _) = s else {
             unreachable!()
         };
         Level::new(strip(8 * (i + 1), rev)).into()
@@ -1210,7 +1306,11 @@ mod tests {
 
     #[test]
     fn a_revised_source_writes_its_slot_alone_and_moves_no_other() {
-        let (a, b, c) = (Source::Mesh(0, 1), Source::Mesh(1, 1), Source::Mesh(2, 1));
+        let (a, b, c) = (
+            Source::Mesh(0, 1, 0),
+            Source::Mesh(1, 1, 0),
+            Source::Mesh(2, 1, 0),
+        );
         let mut scene = GiScene::default();
         scene.update(&[place(a), place(b), place(c)], triangles);
         // Each level stands where the next starts, the top level after them.
@@ -1223,7 +1323,7 @@ mod tests {
         let (at_a, at_b, at_c) = (span(&scene, a), span(&scene, b), span(&scene, c));
 
         // The middle mesh revised: as many triangles, elsewhere.
-        let b2 = Source::Mesh(1, 2);
+        let b2 = Source::Mesh(1, 2, 0);
         scene.update(&[place(a), place(b2), place(c)], triangles);
         assert_eq!(span(&scene, a), at_a);
         assert_eq!(span(&scene, c), at_c);
@@ -1241,16 +1341,19 @@ mod tests {
 
     #[test]
     fn sources_that_come_and_go_take_the_freed_slots_and_the_buffer_does_not_grow() {
-        let (a, c) = (Source::Mesh(0, 1), Source::Mesh(2, 1));
+        let (a, c) = (Source::Mesh(0, 1, 0), Source::Mesh(2, 1, 0));
         let mut scene = GiScene::default();
-        scene.update(&[place(a), place(Source::Mesh(1, 0)), place(c)], triangles);
+        scene.update(
+            &[place(a), place(Source::Mesh(1, 0, 0)), place(c)],
+            triangles,
+        );
         let (end, at_c) = (scene.static_len, span(&scene, c));
         for rev in 1..200 {
             // The middle mesh gone for a frame, then back revised.
             scene.update(&[place(a), place(c)], triangles);
             assert_eq!(scene.static_len, end);
             scene.update(
-                &[place(a), place(Source::Mesh(1, rev)), place(c)],
+                &[place(a), place(Source::Mesh(1, rev, 0)), place(c)],
                 triangles,
             );
             assert_eq!(scene.static_len, end);
@@ -1261,8 +1364,11 @@ mod tests {
         // A smaller level takes the start of the freed span and leaves the
         // rest free; the last level gone gives the end of the buffer back.
         scene.update(&[place(a), place(c)], triangles);
-        scene.update(&[place(a), place(Source::Mesh(0, 9)), place(c)], triangles);
-        let small = span(&scene, Source::Mesh(0, 9));
+        scene.update(
+            &[place(a), place(Source::Mesh(0, 9, 0)), place(c)],
+            triangles,
+        );
+        let small = span(&scene, Source::Mesh(0, 9, 0));
         assert_eq!(small.start, span(&scene, a).end);
         assert_eq!(scene.free_list, vec![(small.end, at_c.start - small.end)]);
         scene.update(&[place(a)], triangles);
@@ -1273,7 +1379,7 @@ mod tests {
     #[test]
     fn a_buffer_more_than_half_free_is_laid_out_again_whole() {
         // Twenty meshes of 8 to 160 triangles: over COMPACT_ABOVE vec4.
-        let all: Vec<Placed> = (0..20).map(|i| place(Source::Mesh(i, 1))).collect();
+        let all: Vec<Placed> = (0..20).map(|i| place(Source::Mesh(i, 1, 0))).collect();
         let mut scene = GiScene::default();
         scene.update(&all, triangles);
         assert!(scene.static_len > COMPACT_ABOVE);

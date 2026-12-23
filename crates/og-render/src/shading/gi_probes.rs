@@ -418,6 +418,12 @@ fn keep_nearest(out: &mut Vec<Placed>, eye: Vec3) -> bool {
     true
 }
 
+/// Whether the GI traces less than the whole of mesh `i`.
+fn simplified(scene: &crate::RenderScene, i: usize) -> bool {
+    (scene.mesh_handle(i).and_then(|h| scene.mesh(h)))
+        .is_some_and(|m| m.indices.len() / 3 > crate::gi_scene::MAX_BLAS_TRIANGLES)
+}
+
 /// What the GI traces of mesh `handle` in `material`, at the identity:
 /// nothing of a surface light passes through.
 fn surface(
@@ -441,7 +447,7 @@ fn surface(
         return None;
     }
     scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
-    let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()));
+    let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()), 0);
     let albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
     let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
     Some(Placed {
@@ -479,6 +485,7 @@ fn placed(
             });
         }
     }
+    crate::gi_scene::set_details(&mut out, |i| simplified(scene, i));
     out.extend_from_slice(standing);
     let over_limit = keep_nearest(&mut out, eye);
     (out, over_limit)
@@ -610,7 +617,7 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
             (sum / under.len() as f32).clamp(Vec3::ZERO, Vec3::ONE)
         };
         out.push(Placed {
-            source: Source::Mesh(st.mesh.index(), scene.mesh_revision(st.mesh.index())),
+            source: Source::Mesh(st.mesh.index(), scene.mesh_revision(st.mesh.index()), 0),
             transform: st.transform,
             albedo,
             foliage: 0.0,
@@ -618,6 +625,7 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
             two_sided: false,
         });
     }
+    crate::gi_scene::set_details(&mut out, |i| simplified(scene, i));
     out
 }
 
@@ -706,6 +714,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
         Level::new(crate::gi_scene::mesh_triangles(
             scene.mesh(mesh).unwrap(),
             1,
+            1.0,
         ))
         .into()
     });
@@ -716,6 +725,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
         Level::new(crate::gi_scene::mesh_triangles(
             scene.mesh(mesh).unwrap(),
             1,
+            1.0,
         ))
         .into()
     });
@@ -804,7 +814,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     };
     drawn(&mut scene, &[(far, card, 1.)]);
     let tree = traced(&scene, &mut gi);
-    assert_eq!(tree[0].source, Source::Mesh(near.index(), 0));
+    assert_eq!(tree[0].source, Source::Mesh(near.index(), 0, 0));
     // From its first frame, where the level going out still draws whole.
     for shown in [0., 0.25] {
         drawn(&mut scene, &[(near, bark, shown), (far, card, 1. - shown)]);
@@ -1418,11 +1428,15 @@ impl GiProbes {
             let near = self.standing.near(cell);
             let (mut placed, over_limit) = placed(scene, &mut self.scene, near, cell);
             let triangles = |s| match s {
-                Source::Mesh(i, _) => scene
+                Source::Mesh(i, _, detail) => scene
                     .mesh_handle(i)
                     .and_then(|h| scene.mesh(h))
                     .map(|m| {
-                        crate::gi_scene::mesh_triangles(m, crate::gi_scene::MAX_BLAS_TRIANGLES)
+                        crate::gi_scene::mesh_triangles(
+                            m,
+                            crate::gi_scene::MAX_BLAS_TRIANGLES,
+                            crate::gi_scene::mesh_cell(detail),
+                        )
                     })
                     .unwrap_or_default(),
                 Source::Terrain(i, _, samples) => scene
