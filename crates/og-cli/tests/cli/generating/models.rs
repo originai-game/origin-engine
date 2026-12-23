@@ -459,3 +459,73 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
         assert!(!out.status.success(), "accepted {invalid}: {}", text(&out));
     }
 }
+
+#[test]
+fn a_human_cooks_to_measure_and_says_so_without_its_model() {
+    use og_anim::cooked::BundleAnim;
+
+    let root = TempDir::new("og-human");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'human',id:'human',entry:'src/main.ts'});").unwrap();
+    let write = |name: &str, desc: &str| {
+        let text = format!(
+            "import {{file}} from '@origingame/engine/author'; export default file.model({{kind:'geometry',desc:{{conform:'off',items:[{{name:'person',input:{{kind:'human',desc:{desc}}}}}]}}}});"
+        );
+        std::fs::write(root.join(format!("content/{name}.ts")), text).unwrap();
+    };
+    let cook = || {
+        let mut command = og();
+        command.args(["cook", ".", "--json"]).current_dir(&root);
+        command
+    };
+    write("tall", "{height:1.95,sex:-1,weight:1}");
+    // Nothing is cooked in the person's place where the model cannot be had.
+    let out = cook()
+        .env("ORIGIN_ENGINE_CACHE", root.join("empty"))
+        .env("OG_ASSETS_MODE", "offline")
+        .env_remove("OG_ASSETS_MIRROR")
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("human model"), "{}", text(&out));
+
+    write("short", "{height:1.5,sex:1,weight:-1,face:'mei'}");
+    let out = cook().output().unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    for (id, height) in [("base/tall", 1.95), ("base/short", 1.5)] {
+        let model = bundle.load_model(id).unwrap();
+        assert!(model.min.y.abs() < 0.002, "{id} stands at {}", model.min.y);
+        assert!(
+            (model.max.y - height).abs() < 0.01,
+            "{id} is {} tall",
+            model.max.y
+        );
+        let body = bundle.load_animation(id).unwrap();
+        let bones = og_anim::HumanoidMap::detect(&body.skeleton);
+        for (bone, node) in og_anim::HUMAN_BONES.iter().zip(bones.nodes) {
+            let optional = matches!(*bone, "jaw");
+            assert!(optional || node != u32::MAX, "{id} has no {bone}");
+        }
+        // Each surface of the head takes every expression.
+        assert!(body.morphs.len() >= 6);
+        for m in &body.morphs {
+            assert_eq!(m.names, body.morphs[0].names);
+        }
+        for name in ["eyes_closed_l", "eyes_closed_r", "jaw_drop"] {
+            assert!(body.morphs[0].names.iter().any(|n| n == name), "no {name}");
+        }
+    }
+
+    write("short", "{height:1.5,face:'nobody'}");
+    let out = cook().output().unwrap();
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains("'nobody'; there are mei"),
+        "{}",
+        text(&out)
+    );
+}

@@ -13,7 +13,7 @@ pub(crate) struct Prepared {
 impl Prepared {
     pub fn new(
         input: Box<input::GeometryModel>,
-        hash: Vec<u8>,
+        mut hash: Vec<u8>,
         read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
     ) -> Result<Self, String> {
         let mut paths = Vec::new();
@@ -29,6 +29,13 @@ impl Prepared {
             if let input::ItemInput::Material(m) = &item.input {
                 surface(m);
             }
+        }
+        if input
+            .items
+            .iter()
+            .any(|i| matches!(i.input, input::ItemInput::Human(_)))
+        {
+            hash.extend(crate::cook::formats::human_model::digest()?.bytes());
         }
         if let Some(f) = &input.fracture {
             for m in [&f.interior, &f.mortar].into_iter().flatten() {
