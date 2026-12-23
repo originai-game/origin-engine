@@ -297,6 +297,11 @@ test("denser gravel leaves the physical bed and boulders in place",()=>{
   expect(fine.heights).toEqual(coarse.heights);
   expect(fine.boulders.length).toBeGreaterThan(0);
   expect(fine.boulders).toEqual(coarse.boulders);
+  // Each lies past its widest in the bed, which is level here.
+  for(const {mesh} of fine.boulders){
+    const y=mesh.positions.filter((_,i)=>i%3===1);
+    expect(Math.min(...y)+Math.max(...y)).toBeLessThan(0);
+  }
   expect(og.procgen.riparian({...bed,gravelSpacing:0}).ok).toBe(false);
 });
 
