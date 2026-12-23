@@ -178,6 +178,8 @@ pub use og_draw::kurbo;
 pub use og_draw::paint;
 use particles::particles_gpu;
 pub use pipeline_cache::set_pipeline_cache_dir;
+#[cfg(not(target_arch = "wasm32"))]
+pub use pipeline_cache::user_cache_dir;
 pub use pipeline_features::LitFeatures;
 pub use systems::ui;
 pub use ui::{

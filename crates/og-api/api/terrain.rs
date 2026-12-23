@@ -542,6 +542,95 @@ pub struct TerrainCreateDesc {
     pub castShadows: bool,
 }
 
+/// Tile address measured from the world's negative corner.
+pub struct TileAddress {
+    /// Column.
+    pub x: u32,
+    /// Row.
+    pub z: u32,
+}
+
+/// One tile ready to mount.
+pub struct ResidentTile {
+    /// Tile column.
+    pub x: u32,
+    /// Tile row.
+    pub z: u32,
+    /// Output of og.procgen.terrainTile at this address.
+    pub data: HeightmapResult,
+}
+
+/// Changes to the resident set og.terrain.streamTiles was given. Only the world owns residency.
+pub struct TerrainChanges {
+    /// Tiles ready to mount, nearest first.
+    pub loaded: List<ResidentTile>,
+    /// Tiles to unmount and free.
+    pub released: List<TileAddress>,
+    /// Tiles missing in the square that are not in `loaded`: still being made, or over the budget.
+    pub pending: u32,
+}
+
+/// A tiled world's tiles, made beside the game as og.terrain.streamTiles asks for them.
+#[og::handle]
+pub struct TerrainStream;
+
+/// A tiled world to stream.
+#[og::desc]
+pub struct TerrainStreamDesc {
+    /// The world's recipe, with `detail`.
+    pub terrain: TerrainDesc,
+    /// The macro source when terrain.noise is absent, as terrainTile's.
+    pub heights: Option<Float32Array>,
+    /// The preserve stage's weights, as terrainTile's.
+    pub preserve: Option<Float32Array>,
+    /// Every tile's halo, as terrainTile's.
+    #[og::max(4096)]
+    pub halo: u32,
+    /// How far tiles are kept about the centre, in tiles, with any prefetch margin. A hill's far shade goes with its tile: og.Terrain.horizonShadows says how far to keep one.
+    #[og::default(1)]
+    #[og::max(63)]
+    pub radius: u32,
+    /// Ticks from the first streamTiles that misses a tile to the tick it is ready, whether it is made or read from the disk: give it the time a tile usually takes, and a radius that asks for tiles that long ahead. A scripted run (og test, og render) and an og.net session wait for a tile that takes longer; on the display it is ready when it is made, at a tick og.load.completions records.
+    #[og::default(30)]
+    #[og::max(36000)]
+    #[og::unit(ticks)]
+    pub delayTicks: u32,
+    /// Bytes of tiles kept in memory once they are mounted or left behind. 0 keeps none.
+    #[og::unit(bytes)]
+    pub cacheBytes: u32,
+}
+
+/// Stream a tiled world: og.terrain.streamTiles then answers the tiles to mount about a point. Tiles are made on threads of their own and kept on the disk (natively, up to 1 GiB in the user's cache directory, by the recipe and the engine's build; OG_TERRAIN_CACHE names another directory, `off` keeps none), so a tile made once is read back in milliseconds; the cache holds no edit, and deleting it only costs the time to make its tiles again. On the web each tile is made as a tick starts. The same desc answers the same stream.
+#[og::aliases("terrain streaming, open world, load terrain chunks, background terrain generation")]
+#[og::returns("Refused for anything og.procgen.terrainTile refuses.")]
+pub fn stream(
+    /// The world the tiles are for.
+    world: World,
+    /// The recipe, how far and how long ahead.
+    desc: TerrainStreamDesc,
+) -> Result<TerrainStream> {
+}
+
+/// The tiles to mount and unmount about tile (x, z). Asks for every missing tile in the square and answers those that are ready; call it again each tick with the tiles then mounted until `pending` is 0 (og.loading.idle is false while a tile asked for is not ready). What was asked for is world state: decide (x, z) from the simulation (a player's Transform), never from the camera or the frame time.
+#[og::returns(
+    "Refused for a tile outside the world, one listed twice, a budget of 0, or a tile that could not be made (its reason)."
+)]
+pub fn streamTiles(
+    /// The stream's world.
+    world: World,
+    /// The stream.
+    stream: TerrainStream,
+    /// The tiles mounted now, from the world (a restored save's too).
+    resident: List<TileAddress>,
+    /// Centre column.
+    x: u32,
+    /// Centre row.
+    z: u32,
+    /// The most tiles to answer, at least one.
+    budget: u32,
+) -> Result<TerrainChanges> {
+}
+
 /// Load a cooked TS file.terrain output by canonical module/content ID and its layers' textures (kept resident while it is loaded), and register its height field with physics under TerrainInfo.geometry. Loading the same ID again answers the same terrain. A runtime bundle's terrain is freed with the bundle (og.load.release). A terrain in a streaming group (a scene's `streams`) loads once the group is resident and stays loaded after it unloads.
 #[og::returns(
     "Refused for a path that is not a cooked terrain, one whose streaming group is not resident yet, or a layer texture that does not load."

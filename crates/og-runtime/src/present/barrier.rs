@@ -54,7 +54,7 @@ pub(crate) fn settle(eng: &Engine) -> bool {
 /// Whether a stage, or what feeds one, still has work: textures being
 /// prepared, a model still fading in (or held for its pipelines),
 /// a terrain not drawn before its tiles are made, pipelines compiling, a stream group loading or preparing, a tick held
-/// for a cell's files, a remote call, or the host's own (its page).
+/// for a cell's files, a tile of a generated world asked for and not ready, a remote call, or the host's own (its page).
 pub(crate) fn busy(eng: &Engine) -> bool {
     let now = crate::present::reveal::tick(eng);
     let drawing = {
@@ -74,7 +74,10 @@ pub(crate) fn busy(eng: &Engine) -> bool {
         let a = eng.assets.borrow();
         a.stream.preparing() || a.stream.holding()
     };
-    drawing || streaming || crate::engine::hooks().is_some_and(|h| !h.loading_idle(eng.id))
+    drawing
+        || streaming
+        || crate::world::tiles::busy(eng)
+        || crate::engine::hooks().is_some_and(|h| !h.loading_idle(eng.id))
 }
 
 /// Whether og.motion has work: an entity holds an og.MotionAgent, the

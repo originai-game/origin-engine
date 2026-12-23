@@ -196,22 +196,23 @@ mod native {
 
     static DIR: Mutex<CacheDir> = Mutex::new(CacheDir::Default);
 
-    fn default_dir() -> Option<PathBuf> {
+    /// The user's directory for what the engine caches as `name`.
+    pub fn user_cache_dir(name: &str) -> Option<PathBuf> {
         if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME")
             && !xdg.is_empty()
         {
-            return Some(PathBuf::from(xdg).join("origin-engine").join("pipelines"));
+            return Some(PathBuf::from(xdg).join("origin-engine").join(name));
         }
         if let Some(local) = std::env::var_os("LOCALAPPDATA")
             && !local.is_empty()
         {
-            return Some(PathBuf::from(local).join("origin-engine").join("pipelines"));
+            return Some(PathBuf::from(local).join("origin-engine").join(name));
         }
         std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| {
             PathBuf::from(h)
                 .join(".cache")
                 .join("origin-engine")
-                .join("pipelines")
+                .join(name)
         })
     }
 
@@ -222,7 +223,7 @@ mod native {
 
     pub fn dir() -> Option<PathBuf> {
         match &*DIR.lock().unwrap_or_else(|e| e.into_inner()) {
-            CacheDir::Default => default_dir(),
+            CacheDir::Default => user_cache_dir("pipelines"),
             CacheDir::Explicit(d) => d.clone(),
         }
     }

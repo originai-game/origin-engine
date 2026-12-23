@@ -585,6 +585,25 @@ macro_rules! __og_host_bindings_present {
         }
 
         impl $crate::host_impl::api::TerrainApi for $host {
+            fn og_terrain_stream(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_stream(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_terrain_stream_tiles(
+                &self,
+                world: u32,
+                stream: f64,
+                resident: Self::Bytes,
+                x: u32,
+                z: u32,
+                budget: u32,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_stream_tiles(
+                    world, stream, &resident, x, z, budget,
+                ))
+            }
             fn og_terrain_load(&self, world: u32, path: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_terrain_load(world, path))
             }
