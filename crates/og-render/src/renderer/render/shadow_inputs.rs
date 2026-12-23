@@ -100,7 +100,7 @@ impl Renderer {
                     self.shadows.shadow_hashes.full_rebuilt(),
                 )
             };
-            let hashes = self.shadows.shadow_hashes.hashes();
+            let hashes = &self.shadows.shadow_hashes;
             // A batch drawing debris that may still move is redrawn each
             // frame: the GPU moves it where the CPU cannot see.
             let debris_moving = crate::debris::moving(scene);
@@ -134,6 +134,7 @@ impl Renderer {
                 hashes_rev,
                 debris_moving,
             );
+            self.shadows.shadow_cache.at_once = self.capturing;
             let split = self.shadows.shadow_cache.split(
                 split_key,
                 sorted_revisions.update,
@@ -142,7 +143,7 @@ impl Renderer {
                 scene.objects.instances.len(),
                 &info,
                 &submission[..sorted as usize],
-                hashes,
+                (hashes.hashes(), hashes.surfaces()),
                 spheres,
             );
             (split, info)

@@ -85,12 +85,16 @@ impl TerrainRenderer {
                 st.strata,
             );
             if st.cast_shadows && terrain.cast_shadows {
-                let key = super::prepare::hash_bytes(&[
+                let hash = super::prepare::hash_bytes(&[
                     bytemuck::bytes_of(&[draws[k].content, index as u64, revision]),
                     bytemuck::bytes_of(&gpu),
                     bytemuck::bytes_of(&center.extend(radius).to_array()),
                 ]);
-                draws[k].shadow_parts.push((key, center, radius));
+                draws[k].shadow_parts.push(crate::shadow_cache::Part {
+                    hash,
+                    surface: hash,
+                    sphere: (center, radius),
+                });
             }
             placed.push((
                 k,

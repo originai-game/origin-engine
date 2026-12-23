@@ -197,7 +197,10 @@ impl ScatterRenderer {
     /// sphere): static casters the shadow cache keeps, a chunk that comes
     /// or goes invalidating the layers it reaches
     /// (`ShadowCache::terrain`).
-    pub(crate) fn still_shadow_parts(&self, all: &ScatterBatches) -> Vec<(u64, Vec3, f32)> {
+    pub(crate) fn still_shadow_parts(
+        &self,
+        all: &ScatterBatches,
+    ) -> Vec<crate::shadow_cache::Part> {
         use std::hash::{Hash, Hasher};
         let mut out = Vec::new();
         for b in all
@@ -211,7 +214,12 @@ impl ScatterRenderer {
                 };
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 (k, b.cascades, b.at.to_array().map(f32::to_bits)).hash(&mut h);
-                out.push((h.finish(), c.center + b.at, c.radius));
+                let hash = h.finish();
+                out.push(crate::shadow_cache::Part {
+                    hash,
+                    surface: hash,
+                    sphere: (c.center + b.at, c.radius),
+                });
             }
         }
         out

@@ -221,7 +221,7 @@ impl Renderer {
             &self.device,
             self.volumetric.froxel_info().map(|(v, _, _)| v),
         );
-        let mut parts: Vec<(u64, Vec3, f32)> = world_frame
+        let mut parts: Vec<crate::shadow_cache::Part> = world_frame
             .terrain_draws
             .iter()
             .flat_map(|d| d.shadow_parts.iter().copied())

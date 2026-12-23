@@ -12,9 +12,16 @@
 //! (Unreal's per-primitive invalidation), and a layer whose view changed
 //! (its light, its cascade's fit) draws everything at once as before.
 //! Terrains are static casters by part (each clipmap level and stamp,
-//! [`ShadowCache::terrain`]): an edit, a streamed page, lying snow or a
-//! level that moved with the camera invalidates the layers the part
-//! reaches.
+//! [`ShadowCache::terrain`]): an edit, a streamed page or lying snow
+//! invalidates the layers the part reaches.
+//!
+//! A caster that only turned to another level of detail, and a terrain's
+//! levels that slid along with the camera, are the same surface drawn more
+//! or less finely: a layer they reach falls *behind*, and is drawn again
+//! once none has turned for [`QUIET_FRAMES`] frames, after [`BEHIND_FRAMES`]
+//! at the latest, one layer a frame. A cascade seldom waits as long: its view
+//! moves once the camera has walked a sixteenth of what it shades, and until
+//! then the error a level was picked for has hardly grown.
 //!
 //! An instance is known by what its shadow is drawn from, wherever the
 //! submission has it: a level of detail that came or went shifts every
@@ -50,6 +57,10 @@ use crate::frame::Frustum;
 /// invalidating its layers twice a cycle.
 pub(crate) const QUIET_FRAMES: u8 = 8;
 
+/// The most frames a layer goes on showing its casters at levels of detail
+/// they have turned from, while others keep turning.
+const BEHIND_FRAMES: u64 = 30;
+
 /// How many texels of a layer one static triangle is worth: a layer under
 /// an overlay is kept only when drawing its static casters again costs
 /// more than putting the kept layer back, one fullscreen draw
@@ -61,15 +72,28 @@ pub(crate) const KEEP_TEXELS_PER_TRIANGLE: u64 = 64;
 /// needs an overlay; past it every layer takes one.
 pub(crate) const MAX_TESTED_DYNAMIC: usize = 256;
 
+/// Something the layers hold the shadow of: what that is drawn from,
+/// hashed, the surface it shows (the same at every level of detail) and
+/// its world sphere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Part {
+    pub hash: u64,
+    pub surface: u64,
+    pub sphere: (Vec3, f32),
+}
+
 /// One submitted instance as last seen.
 #[derive(Clone, Copy, Debug, Default)]
 struct Tracked {
-    /// What its shadow is drawn from ([`instance_hash`]).
+    /// What its shadow is drawn from ([`instance_hash`]), and the same at
+    /// its finest level of detail ([`InstanceHashes::surfaces`]).
     hash: u64,
-    /// Frames it has been the same, up to [`QUIET_FRAMES`].
+    surface: u64,
+    /// Frames its surface has been the same, up to [`QUIET_FRAMES`].
     quiet: u8,
-    /// Its sphere while it is among the cached (static) casters.
-    cached: Option<(Vec3, f32)>,
+    /// What the layers hold of it while it is among the cached (static)
+    /// casters.
+    cached: Option<Part>,
     /// Its mesh's triangles: what drawing its shadow again costs.
     triangles: u32,
     /// Drawn at least once (`hash` holds something).
@@ -93,6 +117,9 @@ struct Layer {
     /// ([`KEEP_TEXELS_PER_TRIANGLE`]), while its view and they hold;
     /// `None`: not counted since.
     worth: Option<bool>,
+    /// The first and the last frame a caster it holds turned to another
+    /// level of detail, since it was drawn.
+    behind: Option<(u64, u64)>,
 }
 
 /// What a frame does for one shadow layer, in order: draw its static
@@ -226,9 +253,21 @@ pub(crate) struct ShadowCache {
     /// were and where they are): a layer they reach draws its static
     /// casters again.
     dirty: Vec<(Vec3, f32)>,
+    /// Those that only turned to another level of detail.
+    turned: Vec<(Vec3, f32)>,
+    /// What left the cached casters this frame and what joined them, until
+    /// they are told apart ([`ShadowCache::sort_changes`]).
+    gone: Vec<Part>,
+    come: Vec<Part>,
     /// Those of the terrains' parts and the still covers' chunks
     /// ([`ShadowCache::terrain`]): only a layer that draws them takes them.
     parts_dirty: Vec<(Vec3, f32)>,
+    parts_turned: Vec<(Vec3, f32)>,
+    /// Whether every layer catches up in this frame: a capture shows what
+    /// is drawn now.
+    pub at_once: bool,
+    /// The last frame a layer caught up in.
+    caught_up: u64,
     /// Whether the frame's split draws any static caster.
     any_static: bool,
     /// A frame was planned and not submitted ([`ShadowCache::submitted`]):
@@ -239,7 +278,7 @@ pub(crate) struct ShadowCache {
     settled: Option<Settled>,
     /// The terrains' shadow parts as last seen ([`ShadowCache::terrain`]),
     /// sorted by their hash.
-    terrain: Vec<(u64, Vec3, f32)>,
+    terrain: Vec<Part>,
     /// Last `(scene_id, structure_rev)` the incremental tracker was built at.
     last_structure: Option<(u64, u64)>,
     /// Last `sorted_revisions.update` seen by `split` (guards against skipped frames).
@@ -453,34 +492,53 @@ pub(crate) fn view_key(view_proj: &[[f32; 4]; 4], light: [f32; 4], origin: Vec3,
     )
 }
 
-fn same_sphere(a: Option<(Vec3, f32)>, b: Option<(Vec3, f32)>) -> bool {
-    let bits =
-        |s: Option<(Vec3, f32)>| s.map(|(c, r)| (c.to_array().map(f32::to_bits), r.to_bits()));
+fn same_part(a: Option<Part>, b: Option<Part>) -> bool {
+    let bits = |p: Option<Part>| {
+        p.map(|p| {
+            (
+                p.hash,
+                p.sphere.0.to_array().map(f32::to_bits),
+                p.sphere.1.to_bits(),
+            )
+        })
+    };
     bits(a) == bits(b)
 }
 
 impl Tracked {
-    /// Another frame, its shadow drawn from `hash`. One not seen before, or
-    /// that casts from now or no longer, stands still until it moves.
-    fn see(&mut self, hash: u64) {
+    /// Another frame, its shadow drawn from `hash` and showing `surface`. One
+    /// not seen before, or that casts from now or no longer, stands still
+    /// until it moves; one that turns to another level does not move.
+    fn see(&mut self, hash: u64, surface: u64) {
         self.quiet = if !self.seen || self.hash == NO_SHADOW || hash == NO_SHADOW {
             QUIET_FRAMES
-        } else if self.hash != hash {
+        } else if self.surface != surface {
             0
         } else {
             self.quiet.saturating_add(1).min(QUIET_FRAMES)
         };
         self.hash = hash;
+        self.surface = surface;
         self.seen = true;
     }
 
     /// Its place among the cached casters: `sphere` while its batch is one
-    /// of them (`kept`) and it casts. Where it was and is go to `dirty`.
-    fn keep(&mut self, kept: bool, sphere: (Vec3, f32), dirty: &mut Vec<(Vec3, f32)>) {
-        let now = (kept && self.hash != NO_SHADOW).then_some(sphere);
-        if !same_sphere(now, self.cached) {
-            dirty.extend(self.cached);
-            dirty.extend(now);
+    /// of them (`kept`) and it casts. What it was goes to `gone`, what it is
+    /// to `come`.
+    fn keep(
+        &mut self,
+        kept: bool,
+        sphere: (Vec3, f32),
+        (gone, come): (&mut Vec<Part>, &mut Vec<Part>),
+    ) {
+        let now = (kept && self.hash != NO_SHADOW).then_some(Part {
+            hash: self.hash,
+            surface: self.surface,
+            sphere,
+        });
+        if !same_part(now, self.cached) {
+            gone.extend(self.cached);
+            come.extend(now);
             self.cached = now;
         }
     }
@@ -495,8 +553,9 @@ impl ShadowCache {
 
     /// Starts a frame: tracks each sorted instance (`submission[k]` its
     /// index in the scene's `submitted` instances, `hashes[k]` what its
-    /// shadow is drawn from, `spheres[k]` its world sphere) and splits the
-    /// batches into static and dynamic.
+    /// shadow is drawn from, `surfaces[k]` the same at its finest level,
+    /// `spheres[k]` its world sphere) and splits the batches into static and
+    /// dynamic.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn split(
         &mut self,
@@ -507,12 +566,14 @@ impl ShadowCache {
         submitted: usize,
         batches: &[BatchInfo],
         submission: &[u32],
-        hashes: &[u64],
+        (hashes, surfaces): (&[u64], &[u64]),
         spheres: &[(Vec3, f32)],
     ) -> Split {
         self.frame += 1;
         self.dirty.clear();
+        self.turned.clear();
         self.parts_dirty.clear();
+        self.parts_turned.clear();
         if std::mem::replace(&mut self.pending, true) {
             self.layers.clear();
         }
@@ -580,7 +641,7 @@ impl ShadowCache {
                 let i = submission[k] as usize;
                 let t = &mut self.instances[i];
                 let was_dyn = t.quiet < QUIET_FRAMES;
-                t.see(hashes[k]);
+                t.see(hashes[k], surfaces[k]);
                 t.triangles = batch.triangles;
                 let is_dyn = t.quiet < QUIET_FRAMES;
                 if was_dyn != is_dyn {
@@ -596,7 +657,7 @@ impl ShadowCache {
                 if is_dyn {
                     self.unquiet_scratch.push(k_u32);
                 } else if !self.last_split.dynamic[bi] && batch.cast {
-                    t.keep(true, spheres[k], &mut self.dirty);
+                    t.keep(true, spheres[k], (&mut self.gone, &mut self.come));
                 }
             }
             let mut any_flipped = false;
@@ -609,7 +670,8 @@ impl ShadowCache {
                     let slots = batch.first as usize..(batch.first + batch.count) as usize;
                     for k in slots {
                         let t = &mut self.instances[submission[k] as usize];
-                        t.keep(batch.cast && !now_dyn, spheres[k], &mut self.dirty);
+                        let to = (&mut self.gone, &mut self.come);
+                        t.keep(batch.cast && !now_dyn, spheres[k], to);
                     }
                 }
             }
@@ -658,6 +720,7 @@ impl ShadowCache {
                 }
             }
             self.last_split.moving = moving;
+            self.sort_changes();
             std::mem::swap(&mut self.unquiet, &mut self.unquiet_scratch);
             self.any_static = self.last_split.any_static;
             self.last_update_serial = Some(update_serial);
@@ -671,7 +734,7 @@ impl ShadowCache {
             }
             return self.last_split.clone();
         }
-        self.follow(submitted, submission, hashes);
+        self.follow(submitted, submission, hashes, surfaces);
         self.unquiet.clear();
         for (k, &i) in submission.iter().enumerate() {
             if i != u32::MAX && self.instances[i as usize].quiet < QUIET_FRAMES {
@@ -700,7 +763,8 @@ impl ShadowCache {
                 let t = &mut self.instances[submission[k] as usize];
                 t.triangles = b.triangles;
                 let inst_dynamic = b.always_dynamic || t.quiet < QUIET_FRAMES;
-                t.keep(b.cast && !dynamic, spheres[k], &mut self.dirty);
+                let to = (&mut self.gone, &mut self.come);
+                t.keep(b.cast && !dynamic, spheres[k], to);
                 // Only truly moving instances enter `split.moving`, so one
                 // moving rigid body in a 500-instance batch does not overflow
                 // `MAX_TESTED_DYNAMIC` or force dynamic overlays in unrelated
@@ -713,6 +777,7 @@ impl ShadowCache {
                 }
             }
         }
+        self.sort_changes();
         self.any_static = split.any_static;
         self.last_structure = Some(structure_key);
         self.last_update_serial = Some(update_serial);
@@ -732,80 +797,134 @@ impl ShadowCache {
 
     /// Brings the tracked instances to this submission. One whose shadow is
     /// drawn from the same as last frame is the same one, at whatever index;
-    /// of the rest, one where another such stood has moved from there. The
+    /// of the rest, one that shows the same surface has turned to another
+    /// level, and one where another such stood has moved from there. The
     /// cached shadows of those gone, or not drawn this frame, go with them.
-    fn follow(&mut self, submitted: usize, submission: &[u32], hashes: &[u64]) {
+    fn follow(&mut self, submitted: usize, submission: &[u32], hashes: &[u64], surfaces: &[u64]) {
         let mut old = std::mem::replace(&mut self.instances, vec![Tracked::default(); submitted]);
         // Most are where they were. The others, by hash then index.
-        let mut new: Vec<(u64, u32)> = Vec::new();
-        for (&i, &hash) in submission.iter().zip(hashes) {
+        let mut new: Vec<([u64; 2], u32)> = Vec::new();
+        for ((&i, &hash), &surface) in submission.iter().zip(hashes).zip(surfaces) {
             if i == u32::MAX {
                 continue;
             }
             match old.get_mut(i as usize) {
                 Some(t) if t.seen && t.hash == hash => {
                     self.instances[i as usize] = std::mem::take(t);
-                    self.instances[i as usize].see(hash);
+                    self.instances[i as usize].see(hash, surface);
                 }
-                _ => new.push((hash, i)),
+                _ => new.push(([hash, surface], i)),
             }
         }
-        if !new.is_empty() {
-            new.sort_unstable();
+        // By what the shadow is drawn from, then by the surface alone.
+        for by in 0..2 {
+            if new.is_empty() {
+                break;
+            }
+            new.sort_unstable_by_key(|n| (n.0[by], n.1));
             let mut left: Vec<(u64, u32)> = (0u32..)
                 .zip(&old)
                 .filter(|(_, t)| t.seen)
-                .map(|(i, t)| (t.hash, i))
+                .map(|(i, t)| ([t.hash, t.surface][by], i))
                 .collect();
             left.sort_unstable();
             let mut at = 0;
-            new.retain(|&(hash, i)| {
-                while left.get(at).is_some_and(|l| l.0 < hash) {
+            new.retain(|&(name, i)| {
+                while left.get(at).is_some_and(|l| l.0 < name[by]) {
                     at += 1;
                 }
-                let Some(&(_, from)) = left.get(at).filter(|l| l.0 == hash) else {
+                let Some(&(_, from)) = left.get(at).filter(|l| l.0 == name[by]) else {
                     return true;
                 };
                 at += 1;
                 self.instances[i as usize] = std::mem::take(&mut old[from as usize]);
-                self.instances[i as usize].see(hash);
+                self.instances[i as usize].see(name[0], name[1]);
                 false
             });
-            for (hash, i) in new {
+        }
+        if !new.is_empty() {
+            for ([hash, surface], i) in new {
                 let t = &mut self.instances[i as usize];
                 *t = old
                     .get_mut(i as usize)
                     .map(std::mem::take)
                     .unwrap_or_default();
-                t.see(hash);
+                t.see(hash, surface);
             }
         }
-        self.dirty.extend(old.iter().filter_map(|t| t.cached));
+        self.gone.extend(old.iter().filter_map(|t| t.cached));
     }
 
-    /// Brings the terrains' shadow parts to this frame's (each what its
-    /// shadow is drawn from, hashed, and its world sphere): a part that
-    /// changed, came or went invalidates the layers its old or new sphere
-    /// reaches. Between [`ShadowCache::split`] and the frame's plans.
-    pub(crate) fn terrain(&mut self, mut parts: Vec<(u64, Vec3, f32)>) {
-        parts.sort_unstable_by_key(|p| p.0);
+    /// Tells the casters that turned to another level of detail, one level
+    /// gone and another of the same surface come, from those that changed.
+    fn sort_changes(&mut self) {
+        let (gone, come) = (&mut self.gone, &mut self.come);
+        gone.sort_by_key(|p| p.surface);
+        come.sort_by_key(|p| p.surface);
         let (mut a, mut b) = (0, 0);
-        let (old, new) = (&self.terrain, &parts);
-        while a < old.len() || b < new.len() {
-            match (old.get(a), new.get(b)) {
-                (Some(o), Some(n)) if o.0 == n.0 => {
-                    a += 1;
-                    b += 1;
+        while a < gone.len() || b < come.len() {
+            match (gone.get(a), come.get(b)) {
+                (Some(g), Some(c)) if g.surface == c.surface => {
+                    let to = if g.hash == c.hash {
+                        &mut self.dirty
+                    } else {
+                        &mut self.turned
+                    };
+                    to.extend([g.sphere, c.sphere]);
+                    (a, b) = (a + 1, b + 1);
                 }
-                (Some(o), n) if n.is_none_or(|n| o.0 < n.0) => {
-                    self.parts_dirty.push((o.1, o.2));
+                (Some(g), c) if c.is_none_or(|c| g.surface < c.surface) => {
+                    self.dirty.push(g.sphere);
                     a += 1;
                 }
-                (_, Some(n)) => {
-                    self.parts_dirty.push((n.1, n.2));
+                (_, Some(c)) => {
+                    self.dirty.push(c.sphere);
                     b += 1;
                 }
                 (_, None) => unreachable!("one list is left"),
+            }
+        }
+        gone.clear();
+        come.clear();
+    }
+
+    /// Brings the terrains' shadow parts to this frame's: a part that
+    /// changed, came or went invalidates the layers its old or new sphere
+    /// reaches, and leaves them behind where its surface was drawn before
+    /// and still is. Between [`ShadowCache::split`] and the frame's plans.
+    pub(crate) fn terrain(&mut self, mut parts: Vec<Part>) {
+        parts.sort_unstable_by_key(|p| p.hash);
+        let (mut a, mut b) = (0, 0);
+        let (old, new) = (&self.terrain, &parts);
+        let mut changed: Vec<&Part> = Vec::new();
+        while a < old.len() || b < new.len() {
+            match (old.get(a), new.get(b)) {
+                (Some(o), Some(n)) if o.hash == n.hash => {
+                    a += 1;
+                    b += 1;
+                }
+                (Some(o), n) if n.is_none_or(|n| o.hash < n.hash) => {
+                    changed.push(o);
+                    a += 1;
+                }
+                (_, Some(n)) => {
+                    changed.push(n);
+                    b += 1;
+                }
+                (_, None) => unreachable!("one list is left"),
+            }
+        }
+        if !changed.is_empty() {
+            let surfaces = |parts: &[Part]| -> std::collections::HashSet<u64> {
+                parts.iter().map(|p| p.surface).collect()
+            };
+            let (was, is) = (surfaces(old), surfaces(new));
+            for p in changed {
+                if was.contains(&p.surface) && is.contains(&p.surface) {
+                    self.parts_turned.push(p.sphere);
+                } else {
+                    self.parts_dirty.push(p.sphere);
+                }
             }
         }
         self.terrain = parts;
@@ -888,9 +1007,25 @@ impl ShadowCache {
         let holds = same_key || s.still;
         s.still = same_key;
         let reached = |&(c, r): &(Vec3, f32)| frustum.intersects_sphere(c, r);
+        if self.turned.iter().any(reached) || (parts && self.parts_turned.iter().any(reached)) {
+            s.behind = Some((s.behind.map_or(frame, |b| b.0), frame));
+        }
+        // One layer a frame, so that they do not all draw in the same one.
+        let catches_up = s.behind.is_some_and(|(first, last)| {
+            self.at_once
+                || (self.caught_up != frame
+                    && (frame - last >= u64::from(QUIET_FRAMES) || frame - first >= BEHIND_FRAMES))
+        });
         let clean = same_key
+            && !catches_up
             && !self.dirty.iter().any(reached)
             && !(parts && self.parts_dirty.iter().any(reached));
+        if !clean {
+            s.behind = None;
+            if same_key && catches_up {
+                self.caught_up = frame;
+            }
+        }
         // A sliced cascade keeps its live composite between turns. Do not
         // defer the first overlay, a changed view, or a static invalidation.
         if defer_overlay && overlay && clean && !s.live_pure {
@@ -958,7 +1093,7 @@ fn worth_keeping(
         return true;
     }
     instances.iter().any(|t| {
-        if let Some((c, r)) = t.cached
+        if let Some((c, r)) = t.cached.map(|p| p.sphere)
             && frustum.intersects_sphere(c, r)
         {
             triangles += u64::from(t.triangles);
@@ -1020,7 +1155,7 @@ mod tests {
                 4,
                 batches,
                 submission,
-                hashes,
+                (hashes, hashes),
                 spheres,
             );
             inc.submitted();
@@ -1041,7 +1176,7 @@ mod tests {
                 4,
                 batches,
                 submission,
-                hashes,
+                (hashes, hashes),
                 spheres,
             );
             full.submitted();
@@ -1144,9 +1279,9 @@ mod tests {
 
     /// A level that joins and leaves the submission ahead of others, as a
     /// cross-fade's does, moves none of them; the pair's shadow changes
-    /// hands once.
+    /// hands once, and that leaves the layers behind.
     #[test]
-    fn a_cross_fade_moves_nothing_and_redraws_once() {
+    fn a_cross_fade_moves_nothing_and_turns_once() {
         // The casters by name: a rock, a tree's two levels, a stone.
         let (rock, near, far, stone) = (10u64, 20, 21, 30);
         let sphere = |x: f32| (Vec3::new(x, 0.0, 0.0), 1.0);
@@ -1165,6 +1300,10 @@ mod tests {
                 .collect();
             let submission: Vec<u32> = (0..drawn.len() as u32).collect();
             let hashes: Vec<u64> = drawn.iter().map(|d| d.0).collect();
+            // The tree's surface is its near level's.
+            let surfaces: Vec<u64> = (hashes.iter())
+                .map(|&h| if h == far { near } else { h })
+                .collect();
             let spheres: Vec<_> = drawn.iter().map(|d| sphere(d.1)).collect();
             let split = cache.split(
                 (1, serial, serial, 1, 1, serial, false),
@@ -1174,13 +1313,14 @@ mod tests {
                 drawn.len(),
                 &batches,
                 &submission,
-                &hashes,
+                (&hashes, &surfaces),
                 &spheres,
             );
             cache.submitted();
-            (split.dynamic.contains(&true), cache.dirty.clone())
+            let changed = (cache.dirty.clone(), cache.turned.clone());
+            (split.dynamic.contains(&true), changed)
         };
-        let still = (false, Vec::new());
+        let still = (false, (vec![], vec![]));
         frame(&[(rock, 0.0), (near, 5.0), (stone, 9.0)]);
         // The far level comes in ahead of all, casting nothing yet.
         let pair = |a, b| [(b, 5.0), (rock, 0.0), (a, 5.0), (stone, 9.0)];
@@ -1188,11 +1328,68 @@ mod tests {
         assert_eq!(frame(&pair(near, NO_SHADOW)), still);
         // The middle: the one stops, the other starts.
         let hands = frame(&pair(NO_SHADOW, far));
-        assert_eq!(hands, (false, vec![sphere(5.0); 2]));
+        assert_eq!(hands, (false, (vec![], vec![sphere(5.0); 2])));
         assert_eq!(frame(&pair(NO_SHADOW, far)), still);
         // The near level goes.
         assert_eq!(frame(&[(far, 5.0), (rock, 0.0), (stone, 9.0)]), still);
+        // Nor does a level that turns at once, wherever it was.
+        let at_once = frame(&[(rock, 0.0), (near, 5.0), (stone, 9.0)]);
+        assert_eq!(at_once, hands);
         // What does move is dynamic.
-        assert!(frame(&[(far, 5.0), (11, 1.0), (stone, 9.0)]).0);
+        assert!(frame(&[(11, 1.0), (near, 5.0), (stone, 9.0)]).0);
+    }
+
+    /// The levels of a terrain that slide along with the camera are drawn
+    /// again once they rest or after a while, one layer a frame; an edit, a
+    /// view that moved and a capture do not wait.
+    #[test]
+    fn levels_that_slide_leave_a_layer_behind_for_a_while() {
+        let everything = Frustum(Vec::new());
+        let mut cache = ShadowCache::default();
+        let mut serial = 0;
+        // Which of two layers a frame draws.
+        let mut frame = |ground: u64, slid: u64, view: u64, at_once: bool| {
+            serial += 1;
+            cache.at_once = at_once;
+            let key = (1, 1, 1, 1, 1, 1, false);
+            cache.split(key, serial, false, None, 0, &[], &[], (&[], &[]), &[]);
+            let level = |k: u64| Part {
+                hash: hash_words([
+                    ground as u32,
+                    k as u32,
+                    if k == 0 { slid as u32 } else { 0 },
+                ]),
+                surface: ground,
+                sphere: (Vec3::ZERO, 1.0),
+            };
+            cache.terrain(vec![level(0), level(1)]);
+            let drawn = [0, 1].map(|slot| {
+                let plan = cache.plan(slot, view, &everything, false, false, true, 1, 0);
+                plan.draw_static
+            });
+            cache.submitted();
+            drawn
+        };
+        assert_eq!(frame(7, 0, 1, false), [true; 2]);
+        // It slides on every frame: each layer once in `BEHIND_FRAMES`.
+        let mut count = [0; 2];
+        for slid in 1..=3 * BEHIND_FRAMES {
+            let drawn = frame(7, slid, 1, false);
+            assert_ne!(drawn, [true; 2], "both in frame {slid}");
+            count = [0, 1].map(|i| count[i] + u64::from(drawn[i]));
+        }
+        assert!(count.iter().all(|n| (2..=3).contains(n)), "{count:?}");
+        // It comes to rest: once more each, and then never.
+        assert_eq!(frame(7, 999, 1, true), [true; 2]);
+        let rest: Vec<_> = (0..40).map(|_| frame(7, 1000, 1, false)).collect();
+        let last = rest.iter().rposition(|d| d[0] || d[1]).unwrap();
+        assert_eq!(last, usize::from(QUIET_FRAMES) + 1);
+        assert!(rest.iter().all(|d| *d != [true; 2]));
+        // A view that moved, a capture and an edit are drawn there and then.
+        assert_eq!(frame(7, 1001, 2, false), [true; 2]);
+        assert_eq!(frame(7, 1002, 2, false), [false; 2]);
+        assert_eq!(frame(7, 1002, 2, true), [true; 2]);
+        assert_eq!(frame(8, 1002, 2, false), [true; 2]);
+        assert_eq!(frame(8, 1002, 2, false), [false; 2]);
     }
 }

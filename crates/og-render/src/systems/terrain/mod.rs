@@ -258,7 +258,7 @@ pub(crate) struct TerrainDraw {
     /// casts): (a hash of the terrain's content and the part's layout, its
     /// world sphere). A part whose hash changed reaches the static shadow
     /// cache's layers as a moved caster (`shadow_cache.rs`).
-    pub shadow_parts: Vec<(u64, Vec3, f32)>,
+    pub shadow_parts: Vec<crate::shadow_cache::Part>,
     /// Its content's hash: heights, edits, streamed pages, layers, snow,
     /// flood and transform.
     pub content: u64,

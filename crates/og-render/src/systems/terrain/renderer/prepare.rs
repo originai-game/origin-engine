@@ -614,11 +614,15 @@ impl TerrainRenderer {
                     .zip(&layouts)
                     .map(|(l, &layout)| {
                         let sphere = l.center.extend(l.radius).to_array();
-                        let key = hash_bytes(&[
+                        let hash = hash_bytes(&[
                             bytemuck::bytes_of(&[content, layout]),
                             bytemuck::bytes_of(&sphere),
                         ]);
-                        (key, l.center, l.radius)
+                        crate::shadow_cache::Part {
+                            hash,
+                            surface: content,
+                            sphere: (l.center, l.radius),
+                        }
                     })
                     .collect()
             } else {
