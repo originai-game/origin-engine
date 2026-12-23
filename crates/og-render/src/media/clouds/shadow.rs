@@ -189,13 +189,14 @@ impl Follow {
 }
 
 /// How far the clouds' envelopes moved from `from` to `to`, 1 as far as the
-/// bounds' margin holds (cloud_shadow_bake.wgsl CLOUD_BOUNDS_MARGIN, less
-/// the clouds' life): 50 m up or down, 0.06 of the cover or of a form.
+/// bounds' margins hold (cloud_shadow_bake.wgsl CLOUD_BOUNDS_UNDER and OVER,
+/// less the clouds' life): 50 m of the base, 150 m of the tops, 0.06 of the
+/// cover or of a form.
 fn moved(from: &[CloudLayer; 2], to: &[CloudLayer; 2]) -> f32 {
     let layer = |a: &CloudLayer, b: &CloudLayer| match (a.drawn(), b.drawn()) {
         (false, false) => 0.0,
         (true, true) => ((a.base - b.base).abs() / 50.0)
-            .max((a.base + a.height() - b.base - b.height()).abs() / 50.0)
+            .max((a.base + a.height() - b.base - b.height()).abs() / 150.0)
             .max((a.coverage - b.coverage).abs() / 0.06)
             .max((a.second() - b.second()).abs() / 0.06)
             .max(if b.second() < 1.0 {
