@@ -12,7 +12,8 @@ use super::{HDR_FORMAT, deferred_fullscreen, float_texture, fullscreen_source, l
 use crate::deferred::Deferred;
 use glam::Vec3;
 
-const DROPS: u64 = 192;
+/// As many as a heavy rain keeps on the glass.
+const DROPS: u64 = 1024;
 /// `Drop` in the shaders.
 const DROP_BYTES: u64 = 32;
 
