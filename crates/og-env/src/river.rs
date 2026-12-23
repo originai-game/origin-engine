@@ -17,8 +17,8 @@
 //! and at least [`FALL_DROP`], the water leaves the first as a jet and
 //! lands at the second ([`Fall`]): the worldgen's water stage lays every
 //! fall as one such step, lip to where its jet lands. A fall's heading is
-//! the course's direction leaving the point it lands at, so the jet falls
-//! the way the channel below it runs.
+//! the course's direction leaving the point it lands at: the way the channel
+//! below it runs, and its mist and spray are carried.
 
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
@@ -100,8 +100,8 @@ pub struct Fall {
     /// lands (the pool's level).
     pub lip: Vec3,
     pub foot: Vec3,
-    /// Which way the jet leaves the lip and the channel below runs (unit
-    /// xz): the course's direction leaving the foot.
+    /// Which way the channel below runs (unit xz): the course's direction
+    /// leaving the foot.
     pub heading: Vec2,
     /// The water's width and depth at the lip (m) and its speed there (m/s).
     pub width: f32,
