@@ -1017,7 +1017,7 @@ pub struct RenderSettings {
     /// The sun's shadow past shadowDistance: the static meshes within about a kilometre of the camera cast into a square half the shadow atlas's side (1024 texels at the default shadowMapScale), drawn again only when the camera crosses a seventy-metre cell or a static mesh in it changes; the terrain shades itself there by its horizon. Medium and high draw it, low does not. Changing it remakes the atlas next frame.
     #[og::default(true)]
     pub farShadows: bool,
-    /// og.Fog and og.FogVolume are drawn by the volume, with light shafts and the local lights in them, and so is the sun's light under an og.Water (its shafts, where it has caustics); false lights og.Fog in closed form (the sun unshadowed and the sky), draws no og.FogVolume and the water's light even.
+    /// og.Fog and og.FogVolume are drawn by the volume, with light shafts and the local lights in them, and so is the sun's light under an og.Water (its shafts, where it has caustics); false lights og.Fog in closed form (the sun unshadowed and the sky), draws no og.FogVolume and the water's light even. The glow of the local lights in the water is drawn either way.
     #[og::default(true)]
     pub volumetricFog: bool,
     /// Spread live sky capture and filtering over 13 rendered frames instead of completing each frame. Low sets true; medium, high and the default keep false so terrain ambient and reflections follow the current sky. Slicing lowers peak GPU cost but retains older lighting during fast sky changes.
