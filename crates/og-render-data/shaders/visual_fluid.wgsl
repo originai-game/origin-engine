@@ -148,7 +148,9 @@ fn accumulate(at: u32, f: f32) {
     let add = bitcast<u32>(delta);
     let old = bitcast<u32>(atomicAdd(&cells[at * 2u], delta));
     let carry = select(0, 1, old + add < old);
-    atomicAdd(&cells[at * 2u + 1u], select(0, -1, delta < 0) + carry);
+    // Most sums never leave the low word: its atomics are what P2G costs.
+    let high = carry - select(0, 1, delta < 0);
+    if high != 0 { atomicAdd(&cells[at * 2u + 1u], high); }
 }
 
 fn grid_value(at: u32) -> f32 {
