@@ -326,6 +326,11 @@ mod tests {
                 for (a, b) in [(a.low, b.low), (a.middle, b.middle)] {
                     let step = (a.coverage - b.coverage).abs().max((a.mix - b.mix).abs());
                     let sunk = (a.base - b.base).abs();
+                    let climbed = (a.height() - b.height()).abs();
+                    assert!(
+                        climbed < 50.0,
+                        "{from:?} to {to:?}, tick {i}: tops {climbed} m apart"
+                    );
                     // (A storm's towers take the first place at once, from none.)
                     let handed = a.mix > 0.9 && b.mix < 0.1;
                     assert!(
