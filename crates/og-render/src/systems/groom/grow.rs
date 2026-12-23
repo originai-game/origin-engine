@@ -315,12 +315,15 @@ fn guide_edges(
         edges.extend_from_slice(own);
         return;
     }
+    // It leaves the skin upright and has bent into its lay after this share:
+    // hair, however long, within a centimetre and a half.
+    let rise = (0.015 / length).min(1.0 / 3.0);
     let (curl, turns) = (f64::from(style.curl), f64::from(style.turns));
     for j in 0..segments {
         let t = (j as f64 + 0.5) / segments as f64;
         let (s, c) = og_core::math::double::sin_cos(TAU * (t * turns + phase));
         let wave = (side * c + other * s) * (curl * TAU * turns / length);
-        let direction = fz.lerp(lay, (t * 3.0).min(1.0)) + wave;
+        let direction = fz.lerp(lay, (t / rise).min(1.0)) + wave;
         let edge = direction.try_normalize().unwrap_or(lay) * step;
         edges.push(DVec3::new(edge.dot(fx), edge.dot(fy), edge.dot(fz)).as_vec3());
     }
