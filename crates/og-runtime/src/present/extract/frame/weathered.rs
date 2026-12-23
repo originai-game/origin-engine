@@ -2,6 +2,7 @@
 //! it, or of one under it, shows what lies on it in place of the weather's.
 use super::*;
 use crate::host::wire::record;
+use crate::present::geometry::Coat;
 
 /// The frame's records, and whose each is.
 pub(super) fn name(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
@@ -39,11 +40,11 @@ pub(super) fn of(named: &IdMap<u64, u16>, h: &Hierarchy, e: u64) -> u16 {
 /// The coats of hair of what carries it (og.groom) take its water, each hair
 /// by where it grows: they hang and gather by it from their next step on.
 fn soak(rs: &mut RenderState, h: &Hierarchy, keys: &[(u64, u32)]) {
-    let dry = |g: &og_render::Groom| g.water().iter().all(|w| *w == 0.0);
+    let dry = |c: &Coat| c.groom.water().iter().all(|w| *w == 0.0);
     if rs.worn_named.is_empty() && rs.geo.grooms.values().all(dry) {
         return;
     }
-    for (index, groom) in &mut rs.geo.grooms {
+    for (index, coat) in &mut rs.geo.grooms {
         let mesh = rs.geometries[*index];
         let objects = &rs.scene.objects;
         let mut drawn = objects.instances.iter().zip(keys);
@@ -59,8 +60,8 @@ fn soak(rs: &mut RenderState, h: &Hierarchy, keys: &[(u64, u32)]) {
             let under = (w.line - at.transform_point3(root).y) / 0.09 + 0.5;
             w.rain.max(w.dipped * under.clamp(0.0, 1.0))
         };
-        if groom.soak(wet) {
-            rs.scene.set_strands(mesh, groom);
+        if coat.groom.soak(wet) {
+            rs.scene.set_strands(mesh, &coat.groom);
         }
     }
 }
