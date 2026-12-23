@@ -53,7 +53,7 @@ pub(crate) fn settle(eng: &Engine) -> bool {
 
 /// Whether a stage, or what feeds one, still has work: textures being
 /// prepared, a model still fading in (or held for its pipelines),
-/// a terrain not drawn before its tiles are made, pipelines compiling, a stream group loading or preparing, a tick held
+/// a terrain not drawn before its tiles are made, snow near the eye still settling, pipelines compiling, a stream group loading or preparing, a tick held
 /// for a cell's files, a tile of a generated world asked for and not ready, a remote call, or the host's own (its page).
 pub(crate) fn busy(eng: &Engine) -> bool {
     let now = crate::present::reveal::tick(eng);
@@ -63,7 +63,8 @@ pub(crate) fn busy(eng: &Engine) -> bool {
             || rs
                 .backend
                 .as_ref()
-                .is_some_and(|b| b.frame_stats().placement_pending)
+                .map(|b| b.frame_stats())
+                .is_some_and(|s| s.placement_pending || s.snow_pending)
             || rs.terrain.streamer.any_arriving()
             || rs.reveal.active(now)
             || rs.compile
