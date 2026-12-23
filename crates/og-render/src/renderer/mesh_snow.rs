@@ -68,7 +68,10 @@ impl Pipelines {
         let module = crate::shader(
             device,
             "mesh snow",
-            r.info.without.features().compose_lit(source(), true),
+            r.info
+                .without
+                .features()
+                .compose_lit(source(), r.info.tier == Tier::Full),
         );
         let fill = crate::traffic::create_compute_pipeline(
             device,
