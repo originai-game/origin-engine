@@ -108,6 +108,10 @@ const PASSES: f32 = 0.65;
 const SWINGS: f32 = 0.6;
 /// Seconds of its travel a foot stands short of a riser. Tuned.
 const LIFTS: f32 = 0.02;
+/// How far a joint of a lifting leg may open again in a tick (radians): a
+/// deer turning on stairs swings its foot into the riser with none, and more
+/// lets a leg shake. Tuned.
+const OPENS: f32 = 0.08;
 /// A joint without an og.JointLimit bends this far (radians), a leg's first
 /// either way: one of two bones folds its knee past a right angle to step.
 const FREE: f32 = 2.0;
@@ -919,7 +923,8 @@ fn walk(
     let toes =
         |l: &Leg| (2.0 * (l.sole - l.rig.ankle).with_y(0.0).length() * size).max(0.05 * length);
     // Where a foot put down about `at` stands: back from anything too steep
-    // for its toes or heel to lie on, such as the next stair.
+    // for its toes or heel to lie on, such as the next stair, or from an edge
+    // it would hang over.
     let stand = |l: &Leg, at: Vec3| -> Result<(Vec3, Vec3)> {
         let long = toes(l);
         let side = left * 0.5;
@@ -933,20 +938,25 @@ fn walk(
             (side - flat, long),
             (-side - flat, long),
         ] {
-            let blocked = |far: f32| -> Result<bool> {
-                Ok(ground(at + corner * far)?.0.y - level.0.y > toes(l))
-            };
-            if blocked(long)? {
-                let (mut clear, mut wall) = (0.0, long);
-                for _ in 0..5 {
-                    let half = 0.5 * (clear + wall);
-                    if blocked(half)? {
-                        wall = half;
-                    } else {
-                        clear = half;
-                    }
+            let rises =
+                |far: f32| -> Result<f32> { Ok(ground(at + corner * far)?.0.y - level.0.y) };
+            let there = rises(long)?;
+            if there.abs() <= toes(l) {
+                continue;
+            }
+            let (mut clear, mut edge) = (0.0, long);
+            for _ in 0..5 {
+                let half = 0.5 * (clear + edge);
+                if rises(half)? * there.signum() > toes(l) {
+                    edge = half;
+                } else {
+                    clear = half;
                 }
-                back -= corner * (long - clear);
+            }
+            // Over an edge down it needs but half of its toes or heel to stand.
+            let need = if there > 0.0 { long } else { 0.5 * toes(l) };
+            if clear < need {
+                back -= corner * (need - clear);
                 walls += 1.0;
             }
         }
@@ -958,10 +968,11 @@ fn walk(
     // Where a leg's foot would stand `ahead` seconds on: under its hip, and on
     // a slope halfway from there to where the ground faces the hip, so the
     // lower feet are not left out of reach.
-    let up = (gait.lean, gait.turn);
-    let uphill = Vec3::new(sin(up.0.z), 0.0, sin(up.0.x)) * 0.5 * model_length;
+    let turns = gait.turn;
+    let shift = |lean: Vec3| Vec3::new(sin(lean.z), 0.0, sin(lean.x)) * 0.5 * model_length;
+    let uphill = std::cell::Cell::new(shift(gait.lean));
     let place = |l: &Leg, ahead: f32| {
-        let turned = quat_from_axis_angle(Vec3::Y, up.1 * ahead);
+        let turned = quat_from_axis_angle(Vec3::Y, turns * ahead);
         // The chord of the arc it goes on along.
         let half = 0.5 * veer * ahead;
         let short = if half.abs() < 1e-3 {
@@ -970,33 +981,45 @@ fn walk(
             sin(half) / half
         };
         let goes = quat_from_axis_angle(Vec3::Y, half) * velocity * (short * ahead);
-        origin + goes + turned * frame.transform_vector3(l.sole + uphill)
+        origin + goes + turned * frame.transform_vector3(l.sole + uphill.get())
     };
 
     // The ground the body stands over: its height and slopes. A galloping one
     // looks as far ahead as it settles late, to be up a rise with its feet.
     let run = gallop(&gait);
     let settle = mix(SETTLE, FOLLOWS * (length / GRAVITY).sqrt(), run);
-    let mut under = Vec::with_capacity(legs.len());
-    for l in legs.iter() {
-        under.push(ground(place(l, run * settle))?.0);
-    }
     let n = legs.len() as f32;
-    let middle = under.iter().sum::<Vec3>() / n;
-    let slope = |axis: Vec3| {
-        let (mut rise, mut run) = (0.0, 0.0);
-        for u in &under {
-            let along = (*u - middle).dot(axis);
-            rise += along * (u.y - middle.y);
-            run += along * along;
+    let lies = || -> Result<Vec3> {
+        let mut under = Vec::with_capacity(legs.len());
+        for l in legs.iter() {
+            under.push(ground(place(l, run * settle))?.0);
         }
-        if run > 1e-8 { rise / run } else { 0.0 }
+        let middle = under.iter().sum::<Vec3>() / n;
+        let slope = |axis: Vec3| {
+            let (mut rise, mut run) = (0.0, 0.0);
+            for u in &under {
+                let along = (*u - middle).dot(axis);
+                rise += along * (u.y - middle.y);
+                run += along * along;
+            }
+            if run > 1e-8 { rise / run } else { 0.0 }
+        };
+        Ok(Vec3::new(
+            atan2(slope(flat), 1.0),
+            (middle.y - origin.y) / size,
+            atan2(slope(left), 1.0),
+        ))
     };
-    let lean = Vec3::new(
-        atan2(slope(flat), 1.0),
-        (middle.y - origin.y) / size,
-        atan2(slope(left), 1.0),
-    );
+    let mut lean = lies()?;
+    if start {
+        // Its feet stand uphill by the slope they find there, so it sets them
+        // down where that has settled, or it would rise off them at once.
+        for _ in 0..3 {
+            uphill.set(shift(lean));
+            lean = lies()?;
+        }
+    }
+    let uphill = uphill.get();
     let climb = velocity.dot(flat) * rises(gait.lean.x) + velocity.dot(left) * rises(gait.lean.z);
     if start {
         gait.lean = lean;
@@ -1344,6 +1367,11 @@ fn pose(
     let slow = (length * size / GRAVITY).sqrt() * (1.0 + run);
     let prompt = ask > gait.sink.max(0.0) || ask < gait.sink.min(0.0);
     let pull = if prompt { mix(GIVES, 2.0, run) } else { 2.0 } / slow;
+    // Where it starts it is there at once: eased there, it would come down
+    // while it stands.
+    if last_pose.is_none() {
+        gait.sink = ask;
+    }
     gait.sink = ask + ease(gait.sink - ask, &mut gait.sinks, pull, w.step);
     let rise = Vec3::Y * (rise - gait.sink);
     let root = {
@@ -1504,6 +1532,7 @@ fn plant(
         let up = sin(PI * l.state.swing);
         up * up
     };
+    let lifts = !l.state.planted && l.state.swing < 0.5;
     let rest = |node: u32| w.asset.nodes[node as usize].rest;
     let down = (l.sole - l.rig.hip).normalize_or(-Vec3::Y);
     let joint = |node: u32| {
@@ -1621,6 +1650,12 @@ fn plant(
                 if !l.state.planted {
                     b.hold(most);
                 }
+                // As its leg lifts it folds, and hardly opens again.
+                if k > 0 && lifts && fold[k] < 0.0 {
+                    b.high[0] = b.high[0].min((b.bend + OPENS).max(b.low[0]));
+                } else if k > 0 && lifts {
+                    b.low[0] = b.low[0].max((b.bend - OPENS).min(b.high[0]));
+                }
                 if swings && fold[k] < 0.0 {
                     b.high[0] = b.high[0].min(straight.max(b.bend));
                 } else if swings {
@@ -1664,24 +1699,60 @@ fn plant(
         None => at,
     };
     let close = if l.state.planted { CLOSE } else { NEAR };
-    let mut off = bend(bench, &mut bends, base, &paw, goal, length, close);
-    if off.length() > 0.004 * length {
-        // Out of reach it lags behind: in the air on its way, rather than
-        // reaching on beside it, and else over the ground, not in it.
-        let near = goal - off;
-        let near = if l.state.planted {
-            near + normal * off.dot(normal).max(0.0)
-        } else {
-            beside(near, off)
-        };
-        let mut left = bend(bench, &mut bends, base, &paw, near, length, close);
-        // One that comes out below its way aims as much above it.
-        if !l.state.planted && left.y > 0.001 * length {
-            let above = near + Vec3::Y * (2.0 * left.y);
-            left = near - above + bend(bench, &mut bends, base, &paw, above, length, close);
+    let aim = if l.state.planted {
+        goal
+    } else if let (true, Some(p)) = (lifts, last_pose) {
+        // A foot that lifts stands still at first while the body goes on: its
+        // leg folds, and does not stretch out after it again.
+        let mut at = base;
+        for b in &bends {
+            at = Trs::new(
+                at.transform_point(b.at),
+                unit(at.rotation * b.local),
+                at.scale,
+            );
         }
-        off = goal - near + left;
+        let turned = unit(at.rotation * p[last as usize].rotation);
+        let sole = at.transform_point(paw.at) + turned * (paw.sole * base.scale);
+        hip + (goal - hip).clamp_length_max(sole.distance(hip))
+    } else {
+        // One that comes down stretches no farther than it stands, or it could
+        // not give way as the body drops onto it.
+        let ankle = l.rig.ankle - l.sole;
+        hip + (goal + ankle - hip).clamp_length_max(l.rig.whole) - ankle
+    };
+    // Out of reach it lags behind: in the air on its way, rather than reaching
+    // on beside it, and else over the ground, not in it.
+    let lags = |near: Vec3| {
+        let off = goal - near;
+        if l.state.planted {
+            return near + normal * off.dot(normal).max(0.0);
+        }
+        let way = beside(near, off);
+        if lifts {
+            return way;
+        }
+        // Coming down it hangs over its place as low as its leg reaches, the
+        // more the steeper its leg stands, or a stair's edge on its way would
+        // fold the leg just before it lands.
+        let (away, long) = ((goal - hip).with_y(0.0), near.distance_squared(hip));
+        let high = (long - away.length_squared()).max(0.0);
+        let over = goal.with_y((hip.y - high.sqrt()).max(goal.y));
+        way.lerp(over, high / long.max(1e-9))
+    };
+    let far = |a: Vec3, b: Vec3| a.distance(b) > 0.004 * length;
+    let mut near = if far(goal, aim) { lags(aim) } else { aim };
+    let mut left = bend(bench, &mut bends, base, &paw, near, length, close);
+    if far(near - left, near) {
+        near = lags(near - left);
+        left = bend(bench, &mut bends, base, &paw, near, length, close);
     }
+    // One that comes out below its way aims as much above it.
+    if !l.state.planted && left.y > 0.001 * length {
+        let above = near + Vec3::Y * (2.0 * left.y);
+        left = near - above + bend(bench, &mut bends, base, &paw, above, length, close);
+    }
+    let off = goal - near + left;
     let mut above = base.rotation;
     let mut turns: Vec<Quat> = Vec::with_capacity(l.rig.chain.len());
     for b in &bends {

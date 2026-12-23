@@ -242,6 +242,76 @@ fn a_gait_gallops_on_all_four_feet() {
     for turns in [0.0, 0.7] {
         gallops(&defs, [neck, head], turns);
     }
+    gallops_downstairs(&defs);
+    stands_on_a_slope(&defs);
+}
+
+/// Sets a creature of `defs` down on a slope: it stands there and does not rise
+/// off its feet.
+fn stands_on_a_slope(defs: &[support::NodeDef]) {
+    let slope = |at: Vec3| (0.2 * at.z, Vec3::new(0.0, 1.0, -0.2).normalize());
+    let feet = [("hind.L", 5), ("hind.R", 8), ("hand.L", 11), ("hand.R", 14)];
+    let (mut world, anim, walker, feet) =
+        gaited_as(support::skeleton_from_model(defs, 1.0), feet, slope);
+    let mut hips = [f32::MAX, f32::MIN];
+    for tick in 0..60 {
+        world.step().unwrap();
+        for (k, (leg, _)) in feet.into_iter().enumerate() {
+            let leg = world.get::<GaitLeg>(leg).unwrap();
+            assert!(leg.planted, "tick {tick}: foot {k} left the ground");
+        }
+        let high = anim.output(walker).unwrap().nodes[1].w_axis.y;
+        hips = [hips[0].min(high), hips[1].max(high)];
+    }
+    let moved = hips[1] - hips[0];
+    assert!(moved < 0.001, "the hips moved {moved} m");
+}
+
+/// Gallops a creature of `defs` down stairs 0.15 high and 0.3 deep: its feet
+/// stay out of them and its joints do not shake.
+fn gallops_downstairs(defs: &[support::NodeDef]) {
+    let stairs = |at: Vec3| (-0.15 * (at.z / 0.3).floor().max(0.0), Vec3::Y);
+    let feet = [("hind.L", 5), ("hind.R", 8), ("hand.L", 11), ("hand.R", 14)];
+    let (mut world, anim, walker, feet) =
+        gaited_as(support::skeleton_from_model(defs, 1.0), feet, stairs);
+    let mut poses: Vec<Vec<Quat>> = Vec::new();
+    let mut deepest = 0.0f32;
+    for tick in 0..420 {
+        let mut at = world.get::<Transform>(walker).unwrap();
+        at.position.z += 6.0 / 60.0;
+        at.position.y = stairs(at.position).0;
+        world.insert(walker, at).unwrap();
+        world.step().unwrap();
+        if tick < 60 {
+            continue;
+        }
+        let nodes = anim.output(walker).unwrap().nodes;
+        for (_, node) in feet {
+            let sole = at.position + nodes[node].transform_point3(Vec3::NEG_Y * 0.05);
+            deepest = deepest.max(stairs(sole).0 - sole.y);
+        }
+        let turn = |n: usize| nodes[n].to_scale_rotation_translation().1;
+        let parent = |n: usize| defs[n].1 as usize;
+        poses.push(
+            (3..15)
+                .map(|n| turn(parent(n)).conjugate() * turn(n))
+                .collect(),
+        );
+    }
+    // A joint shakes when it turns one way, back and on again in three ticks.
+    let shakes = |joint: usize| {
+        let bent = |i: usize| {
+            let by = poses[i][joint].conjugate() * poses[i + 1][joint];
+            2.0 * og_core::math::atan2(by.x * by.w.signum(), by.w.abs()).to_degrees()
+        };
+        (0..poses.len() - 3)
+            .map(|i| [bent(i), bent(i + 1), bent(i + 2)])
+            .filter(|b| b.iter().all(|x| x.abs() > 8.0) && b[0] * b[1] < 0.0 && b[1] * b[2] < 0.0)
+            .count()
+    };
+    let shaken: usize = (0..12).map(shakes).sum();
+    assert!(deepest < 0.01, "a foot is {deepest} m in a stair");
+    assert!(shaken < 4, "joints shook {shaken} times");
 }
 
 /// Gallops a creature of `defs`, turning `turns` radians a second.
