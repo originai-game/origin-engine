@@ -164,6 +164,34 @@ impl Pin {
     }
 }
 
+/// The pin the engine package keeps in its file `name`, and that package.
+pub(crate) fn of_engine(name: &str) -> Result<(PathBuf, Pin), String> {
+    let mut tried = Vec::new();
+    if let Some(pkg) = std::env::var_os("OG_ENGINE_PACKAGE") {
+        tried.push(PathBuf::from(pkg));
+    }
+    // The og of an npm install sits in @origingame/engine-<platform>/, a
+    // sibling of @origingame/engine; a checkout's og under target/ or
+    // packages/engine/native/.
+    if let Ok(exe) = std::env::current_exe() {
+        for a in exe.ancestors().skip(1) {
+            tried.push(a.join("engine"));
+            tried.push(a.join("packages/engine"));
+        }
+    }
+    tried.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/engine"));
+    let package = tried
+        .into_iter()
+        .find(|p| p.join(name).is_file())
+        .ok_or_else(|| format!("the engine has no {name} pin; reinstall the engine"))?;
+    let text = std::fs::read(package.join(name)).map_err(|e| e.to_string())?;
+    let pin: Pin = serde_json::from_slice(&text).map_err(|e| format!("{name}: {e}"))?;
+    if !pin.valid() {
+        return Err(format!("{name}: invalid SHA256 or byte length"));
+    }
+    Ok((package, pin))
+}
+
 /// The shared engine cache.
 pub(crate) fn cache() -> Result<PathBuf, String> {
     std::env::var_os("ORIGIN_ENGINE_CACHE")
