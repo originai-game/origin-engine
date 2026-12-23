@@ -198,12 +198,8 @@ fn seam5_rpcs_wait_until_capture_strip_and_33_op_run() {
     assert_eq!(waited["tick"], json!(5));
     assert_eq!(waited["ticksAdvanced"], json!(5));
 
-    // A corrupt readback must not turn into a successful blank review sheet.
+    // A strip waits for each of its frames to be read back.
     let params = json!({ "everyTicks": 2, "count": 4, "cols": 2 });
-    assert_eq!(
-        h.call("capture_strip", params.clone())["error"]["code"],
-        -32603
-    );
     h.probe
         .set_capture(Box::new(crate::support::ReadbackCapture::default()));
     for tick in [5, 7, 9, 11] {

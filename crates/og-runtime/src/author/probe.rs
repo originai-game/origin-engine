@@ -19,7 +19,7 @@ use crate::engine::{Engine, call, engine, extract_layouts, hooks, invalidate};
 use crate::present::extract::RenderCell;
 use og_api::host::{DISPATCH_COMMAND, DISPATCH_FACTS};
 use og_ecs::{Entity, World};
-use og_probe::{Capture, Frame, Probe};
+use og_probe::{Capture, Probe, Rgba};
 #[cfg(not(feature = "publish"))]
 use og_probe::{Rebuilt, Reloader};
 use serde_json::{Value, json};
@@ -168,13 +168,13 @@ impl Capture for RuntimeCapture {
         Some(crate::present::presentation::hash(&rs))
     }
 
-    fn frame(&mut self) -> Option<og_probe::RawFrame> {
+    fn frame(&mut self) -> Option<Rgba> {
         let mut rs = self.render.try_borrow_mut().ok()?;
         let image = rs.backend.as_mut()?.read_frame()?;
-        Some(og_probe::RawFrame {
+        Some(Rgba {
             width: image.width,
             height: image.height,
-            rgba: image.pixels,
+            pixels: image.pixels,
         })
     }
     fn teleported(&mut self, world: &World, entity: Entity) {
@@ -268,7 +268,7 @@ impl Capture for RuntimeCapture {
         view: &og_probe::Viewpoint,
         width: u32,
         height: u32,
-    ) -> Option<Frame> {
+    ) -> Option<Rgba> {
         shoot(self.engine, world, Some(view), width, height)
     }
 
@@ -277,7 +277,7 @@ impl Capture for RuntimeCapture {
         rs.backend.as_ref()?.capture_error()
     }
 
-    fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Frame> {
+    fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Rgba> {
         shoot(self.engine, world, None, width, height)
     }
 
@@ -288,7 +288,7 @@ impl Capture for RuntimeCapture {
         width: u32,
         height: u32,
         debug_view: og_probe::DebugView,
-    ) -> Option<Frame> {
+    ) -> Option<Rgba> {
         shoot_debug(self.engine, world, None, width, height, debug_view)
     }
 }
@@ -320,7 +320,7 @@ fn shoot(
     view: Option<&og_probe::Viewpoint>,
     width: u32,
     height: u32,
-) -> Option<Frame> {
+) -> Option<Rgba> {
     let eng = engine(id).ok()?;
     og_lanes::with_context(&eng.lane_ctx, || {
         og_lanes::with_enabled(eng.lanes.get(), || {
@@ -337,7 +337,7 @@ fn shoot_debug(
     width: u32,
     height: u32,
     debug_view: og_probe::DebugView,
-) -> Option<Frame> {
+) -> Option<Rgba> {
     let eng = engine(id).ok()?;
     og_lanes::with_context(&eng.lane_ctx, || {
         og_lanes::with_enabled(eng.lanes.get(), || {
@@ -353,7 +353,7 @@ fn shoot_here(
     width: u32,
     height: u32,
     debug_view_override: Option<og_probe::DebugView>,
-) -> Option<Frame> {
+) -> Option<Rgba> {
     let lost = eng.render.borrow_mut().backend.as_mut()?.recover();
     if !matches!(lost, Ok(false)) {
         return None;
@@ -448,10 +448,10 @@ fn shoot_here(
     crate::world::assets::release_uploaded_textures(eng, rs);
     // The probe's work, not the game's: the tick's step time leaves it out.
     rs.capture_ms += now_ms() - t0;
-    image.map(|image| Frame {
+    image.map(|image| Rgba {
         width: image.width,
         height: image.height,
-        png: og_render::png(&image),
+        pixels: image.pixels,
     })
 }
 

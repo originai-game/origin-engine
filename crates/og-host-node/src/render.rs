@@ -23,7 +23,7 @@ pub fn og_node_render_frame(env: &Env, engine: u32) -> napi::Result<BufferSlice<
     let bytes = wire::encode_result(og_runtime::render_frame(engine).map(|f| NativeRenderFrame {
         width: f.width,
         height: f.height,
-        rgba: f.rgba,
+        rgba: f.pixels,
     }));
     // JS owns the copy and Rust frees the readback before returning. An
     // external Buffer defers freeing its Vec to a napi finalizer; Bun queues

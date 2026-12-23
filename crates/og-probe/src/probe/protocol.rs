@@ -632,7 +632,7 @@ impl Probe {
             frames.push(json!({
                 "value": value,
                 "tick": world.time().tick,
-                "png": base64::encode(&frame.png),
+                "png": base64::encode(&frame.png()),
             }));
         }
         Ok(Some(json!({ "frames": frames })))
@@ -674,7 +674,7 @@ impl Probe {
                     job.frames.push(json!({
                         "value": value,
                         "tick": world.time().tick,
-                        "png": base64::encode(&frame.png),
+                        "png": base64::encode(&frame.png()),
                     }));
                     job.waiting = None;
                 }

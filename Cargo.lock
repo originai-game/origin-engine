@@ -3577,6 +3577,7 @@ version = "0.1.1"
 dependencies = [
  "bytemuck",
  "crc32fast",
+ "fdeflate",
  "glam 0.34.1",
  "jsonschema",
  "og-core-derive",
@@ -3870,7 +3871,6 @@ version = "0.1.1"
 dependencies = [
  "ash",
  "bytemuck",
- "fdeflate",
  "glam 0.34.1",
  "gltf",
  "js-sys",

@@ -1004,12 +1004,7 @@ pub unsafe extern "C" fn og_c_window_capture(path: *const c_char) -> bool {
     let Ok(frame) = og_runtime::render_frame(ENGINE.get()) else {
         return false;
     };
-    let image = og_render::RgbaImage {
-        width: frame.width,
-        height: frame.height,
-        pixels: frame.rgba,
-    };
-    std::fs::write(path, og_render::png(&image)).is_ok()
+    std::fs::write(path, frame.png()).is_ok()
 }
 
 /// Puts the window fullscreen (borderless, on its monitor) or takes it out,

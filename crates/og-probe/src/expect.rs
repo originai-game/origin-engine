@@ -22,7 +22,7 @@
 //! the renderer's timings (`triangles`, `render`, `passes`).
 
 use crate::command::{Output, Payload};
-use crate::frame::{Rgba, decode_png, encode_png};
+use crate::frame::{Rgba, decode_png};
 use crate::hooks::find_by_text;
 use crate::probe::Probe;
 use og_ecs::World;
@@ -617,7 +617,7 @@ impl Probe {
                 },
             };
             let (width, height) = (c.frame.width, c.frame.height);
-            let frame = png(format!("{stem}.png"), width, height, encode_png(&c.frame));
+            let frame = png(format!("{stem}.png"), width, height, c.frame.png());
             self.out.emit(at, frame);
             if let Some((width, height, bytes)) = c.reference {
                 self.out.emit(
@@ -1056,14 +1056,7 @@ impl crate::probe::state::Host {
             };
             return None;
         };
-        match decode_png(&frame.png) {
-            Ok(img) => Some(img),
-            Err(e) => {
-                r.status = Status::Fail;
-                r.reason = format!("the frame does not decode: {e}");
-                None
-            }
-        }
+        Some(frame)
     }
 
     /// Frame pixels per CSS pixel.

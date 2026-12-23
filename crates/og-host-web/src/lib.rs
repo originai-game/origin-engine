@@ -488,7 +488,7 @@ pub fn og_web_covered(on: bool) {
 #[wasm_bindgen]
 pub fn og_web_render_frame(engine: u32) -> Vec<u8> {
     og_runtime::render_frame(engine)
-        .map(|f| f.rgba)
+        .map(|f| f.pixels)
         .unwrap_or_default()
 }
 

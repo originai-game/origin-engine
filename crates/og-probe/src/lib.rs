@@ -51,10 +51,10 @@ pub use command::{
     ParseError, Payload,
 };
 pub use expect::{ExpectResult, Status};
+pub use frame::Rgba;
 pub use hooks::{
-    Capture, DrawReason, Drawn, Frame, Pick, PrefabEdit, RawFrame, Rebuilt, Reloader, SceneAuthor,
-    SceneView, Seen, SeenView, SemanticNode, Shown, ShownJoint, StaticUi, UiElement, UiTree,
-    Viewpoint, pick_ui,
+    Capture, DrawReason, Drawn, Pick, PrefabEdit, Rebuilt, Reloader, SceneAuthor, SceneView, Seen,
+    SeenView, SemanticNode, Shown, ShownJoint, StaticUi, UiElement, UiTree, Viewpoint, pick_ui,
 };
 pub use input::{InjectedInput, InputSink};
 pub use names::Names;

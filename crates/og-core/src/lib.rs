@@ -55,6 +55,7 @@ pub mod idmap;
 pub mod marching_tets;
 pub mod math;
 pub mod noise;
+pub mod png;
 pub mod pod;
 pub mod procgen;
 pub mod reflect;

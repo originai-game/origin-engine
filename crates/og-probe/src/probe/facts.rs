@@ -333,9 +333,7 @@ impl Probe {
                 }
                 return Ok(None);
             };
-            let rgba = crate::frame::decode_png(&frame.png)
-                .map_err(|e| Error::new(ErrorKind::Invalid, format!("capture_strip: {e}")))?;
-            frames.push((world.time().tick, rgba));
+            frames.push((world.time().tick, frame));
             if frames.len() == count as usize {
                 break;
             }

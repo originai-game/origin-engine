@@ -7,7 +7,7 @@ use crate::engine::engine;
 
 /// The last frame drawn as RGBA8 rows; refused without a renderer, before
 /// the first frame, or inside a system.
-pub fn render_frame(id: u32) -> Result<og_probe::RawFrame, String> {
+pub fn render_frame(id: u32) -> Result<og_probe::Rgba, String> {
     let eng = engine(id)?;
     if eng.stepping.get() {
         return Err("render_frame was called from inside a system".into());

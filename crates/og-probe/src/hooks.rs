@@ -3,17 +3,9 @@
 //! of a hot reload ([`Reloader`], the host). Each is optional: without one,
 //! the members that need it refuse exactly as the current probe contract says.
 
+use crate::frame::Rgba;
 use og_ecs::{Entity, World};
 use serde_json::{Map, Value, json};
-
-/// A frame read back from the renderer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frame {
-    pub width: u32,
-    pub height: u32,
-    /// The PNG file bytes.
-    pub png: Vec<u8>,
-}
 
 /// What a screen point resolved to.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,10 +32,10 @@ pub trait Capture {
     fn tier(&self) -> &str;
     /// The render target's size in pixels.
     fn target_size(&self) -> (u32, u32);
-    /// Render the world at its current tick offscreen and read it back as a
-    /// PNG of `width`×`height` (0×0 is the render target's size). `None`
+    /// Render the world at its current tick offscreen and read it back as
+    /// pixels, `width`×`height` (0×0 is the render target's size). `None`
     /// when no frame can be produced.
-    fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Frame>;
+    fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Rgba>;
     /// Render the world at its current tick with a temporary [`og_render_data::DebugView`]
     /// override (dev builds only). Defaults to [`Capture::capture`].
     #[cfg(not(feature = "publish"))]
@@ -53,7 +45,7 @@ pub trait Capture {
         width: u32,
         height: u32,
         debug_view: og_render_data::DebugView,
-    ) -> Option<Frame> {
+    ) -> Option<Rgba> {
         let _ = debug_view;
         self.capture(world, width, height)
     }
@@ -109,7 +101,7 @@ pub trait Capture {
         view: &Viewpoint,
         width: u32,
         height: u32,
-    ) -> Option<Frame> {
+    ) -> Option<Rgba> {
         let _ = (world, view, width, height);
         None
     }
@@ -133,7 +125,7 @@ pub trait Capture {
     /// frame drawn last has landed: the first call there turns the keeping
     /// of presented frames on, so the reader asks again before the next
     /// frame, as a deferred `capture` is asked again.
-    fn frame(&mut self) -> Option<RawFrame> {
+    fn frame(&mut self) -> Option<Rgba> {
         None
     }
     /// `teleport` moved `entity`: a renderer that draws between ticks
@@ -160,14 +152,6 @@ pub struct Viewpoint {
     pub far: Option<f32>,
     /// Exclude screen-space layers from this capture only.
     pub hide_ui: bool,
-}
-
-/// A frame as RGBA8 rows, top row first ([`Capture::frame`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RawFrame {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
 }
 
 /// One entity a frame shows, as the renderer's entity-id pass saw it

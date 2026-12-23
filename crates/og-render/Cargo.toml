@@ -43,9 +43,6 @@ glam = { workspace = true }
 bytemuck = { workspace = true }
 wide = "1.7"
 log = { workspace = true }
-# The capture's PNG (capture.rs `png`): image-rs's deflate for filtered
-# image rows.
-fdeflate = "0.3.7"
 # `png_best` (capture.rs), the references' encoder: zlib's level 9.
 miniz_oxide = "0.9"
 gltf = { workspace = true, optional = true }

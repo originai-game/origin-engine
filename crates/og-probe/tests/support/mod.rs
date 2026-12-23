@@ -7,7 +7,7 @@ use og_core::glam::{Quat, Vec3};
 use og_core::{Reflect, Rng};
 use og_ecs::{QueryDesc, SystemDesc, World, WorldDesc};
 use og_input::Input;
-use og_probe::{Capture, Frame, InputSink, Pick, Probe, StaticUi, UiElement};
+use og_probe::{Capture, InputSink, Pick, Probe, Rgba, StaticUi, UiElement};
 
 struct TestInputSink(og_input::InputLayer);
 
@@ -111,7 +111,7 @@ pub fn ui() -> StaticUi {
     ])
 }
 
-/// A capture that renders nothing real: the "PNG" names the size, the tick
+/// A capture that renders nothing real: the pixels spell the size, the tick
 /// and the player's x, so frames differ exactly when the world does.
 pub struct FakeCapture;
 
@@ -122,7 +122,7 @@ impl Capture for FakeCapture {
     fn target_size(&self) -> (u32, u32) {
         (64, 36)
     }
-    fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Frame> {
+    fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Rgba> {
         let (width, height) = if width == 0 {
             (64, 36)
         } else {
@@ -138,10 +138,13 @@ impl Capture for FakeCapture {
             })
             .map(|p| p.x)
             .sum();
-        Some(Frame {
+        let mut pixels =
+            format!("{width}x{height} tick={} x={x:.4}", world.time().tick).into_bytes();
+        pixels.resize((width * height * 4) as usize, 0);
+        Some(Rgba {
             width,
             height,
-            png: format!("{width}x{height} tick={} x={x:.4}", world.time().tick).into_bytes(),
+            pixels,
         })
     }
     fn pick(&mut self, world: &World, x: f32, y: f32) -> Option<Pick> {
@@ -162,7 +165,7 @@ impl Capture for FakeCapture {
 /// the world as it is then and answers `None`; the next call at that size
 /// answers that frame.
 #[derive(Default)]
-pub struct ReadbackCapture(Vec<((u32, u32), Frame)>);
+pub struct ReadbackCapture(Vec<((u32, u32), Rgba)>);
 
 impl Capture for ReadbackCapture {
     fn tier(&self) -> &str {
@@ -171,12 +174,11 @@ impl Capture for ReadbackCapture {
     fn target_size(&self) -> (u32, u32) {
         (64, 36)
     }
-    fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Frame> {
+    fn capture(&mut self, world: &World, width: u32, height: u32) -> Option<Rgba> {
         if let Some(i) = self.0.iter().position(|(size, _)| *size == (width, height)) {
             return Some(self.0.remove(i).1);
         }
-        let mut frame = FakeCapture.capture(world, width, height)?;
-        frame.png = og_probe::frame::Rgba::filled(frame.width, frame.height, [0, 0, 0, 255]).png();
+        let frame = FakeCapture.capture(world, width, height)?;
         self.0.push(((width, height), frame));
         None
     }

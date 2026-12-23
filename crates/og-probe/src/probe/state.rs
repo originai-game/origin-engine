@@ -1,7 +1,7 @@
 //! [`Probe`]'s states: its fields grouped by the subject that owns them.
 
 use super::*;
-use crate::hooks::RawFrame;
+use crate::frame::Rgba;
 
 /// What the host gave the probe: its input sink, renderer, UI and files,
 /// and the hooks its members answer through.
@@ -611,23 +611,10 @@ impl Host {
     pub(super) fn frame_json(
         &self,
         world: &World,
-        frame: crate::Frame,
+        image: Rgba,
         fit: u32,
         region: Option<[f32; 4]>,
     ) -> Option<Value> {
-        // The rendered size answers as is: no decode, no encode.
-        if region.is_none() && crate::frame::Rgba::fit_scale(frame.width, frame.height, fit) >= 1.0
-        {
-            return Some(json!({
-                "tick": world.time().tick,
-                "width": frame.width,
-                "height": frame.height,
-                "scale": self.surface_scale(world, frame.width),
-                "region": Value::Null,
-                "png": base64::encode(&frame.png),
-            }));
-        }
-        let image = crate::frame::decode_png(&frame.png).ok()?;
         let mut scale = self.surface_scale(world, image.width);
         let image = match region {
             Some([x, y, w, h]) => {
@@ -740,7 +727,7 @@ impl Host {
     }
 
     /// [`Probe::frame_rgba`].
-    pub(super) fn frame_rgba(&mut self) -> Option<RawFrame> {
+    pub(super) fn frame_rgba(&mut self) -> Option<Rgba> {
         self.capture.as_mut()?.frame()
     }
 }

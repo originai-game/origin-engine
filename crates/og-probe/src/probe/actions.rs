@@ -1095,7 +1095,7 @@ pub(super) fn emit_shot(
     tick: u64,
     path: Option<String>,
     pass: &str,
-    frame: crate::hooks::Frame,
+    frame: crate::frame::Rgba,
     state: state::ShotState,
 ) {
     let capture = host.capture.as_ref();
@@ -1109,7 +1109,7 @@ pub(super) fn emit_shot(
             payload: Payload::Png {
                 width,
                 height,
-                bytes: frame.png,
+                bytes: frame.png(),
             },
         },
     );

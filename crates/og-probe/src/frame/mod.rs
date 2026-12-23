@@ -11,8 +11,8 @@ pub mod flip;
 /// otherwise.
 pub const MODEL_LONG_SIDE: u32 = 1280;
 
-/// A decoded RGBA8 image, rows top to bottom.
-#[derive(Clone, Debug, PartialEq)]
+/// An RGBA8 image, rows top to bottom.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rgba {
     pub width: u32,
     pub height: u32,
@@ -239,9 +239,9 @@ impl Rgba {
         at - x - s
     }
 
-    /// The PNG of the image: RGB when every pixel is opaque, else RGBA.
+    /// The PNG of the image ([`og_core::png::encode`]).
     pub fn png(&self) -> Vec<u8> {
-        encode_png(self)
+        og_core::png::encode(self.width, self.height, &self.pixels)
     }
 }
 
@@ -420,53 +420,4 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     } else {
         c
     }
-}
-
-/// The PNG of `image`: RGB when every pixel is opaque, else RGBA; each row
-/// with the Paeth filter (the best of the five for rendered frames, which
-/// keeps writing one pass), deflated at level 6.
-pub fn encode_png(image: &Rgba) -> Vec<u8> {
-    let opaque = image.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
-    let channels = if opaque { 3 } else { 4 };
-    let stride = image.width as usize * channels;
-    let mut raw = Vec::with_capacity((stride + 1) * image.height as usize);
-    let mut prev = vec![0u8; stride];
-    let mut cur = vec![0u8; stride];
-    for y in 0..image.height as usize {
-        for x in 0..image.width as usize {
-            let i = (y * image.width as usize + x) * 4;
-            cur[x * channels..x * channels + channels]
-                .copy_from_slice(&image.pixels[i..i + channels]);
-        }
-        raw.push(4);
-        for x in 0..stride {
-            let a = if x >= channels { cur[x - channels] } else { 0 };
-            let c = if x >= channels { prev[x - channels] } else { 0 };
-            raw.push(cur[x].wrapping_sub(paeth(a, prev[x], c)));
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    let mut out = Vec::new();
-    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
-    let mut ihdr = [0u8; 13];
-    ihdr[..4].copy_from_slice(&image.width.to_be_bytes());
-    ihdr[4..8].copy_from_slice(&image.height.to_be_bytes());
-    ihdr[8..].copy_from_slice(&[8, if opaque { 2 } else { 6 }, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
-    chunk(
-        &mut out,
-        b"IDAT",
-        &miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6),
-    );
-    chunk(&mut out, b"IEND", &[]);
-    out
-}
-
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    let at = out.len();
-    out.extend_from_slice(kind);
-    out.extend_from_slice(data);
-    let crc = og_core::crc32::crc32(&out[at..]);
-    out.extend_from_slice(&crc.to_be_bytes());
 }

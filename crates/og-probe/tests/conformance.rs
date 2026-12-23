@@ -447,8 +447,10 @@ fn every_member_answers_the_current_contract() {
         ),
         (Some(tick), Some(64), Some(36))
     );
-    let png = String::from_utf8(base64_decode(frame["png"].as_str().unwrap())).unwrap();
-    assert!(png.starts_with(&format!("64x36 tick={tick} ")), "{png}");
+    let png = base64_decode(frame["png"].as_str().unwrap());
+    let shown = og_probe::frame::decode_png(&png).unwrap();
+    let wanted = format!("64x36 tick={tick} ");
+    assert!(shown.pixels.starts_with(wanted.as_bytes()), "{shown:?}");
     let frame = t.ok("capture", json!({"width": 32, "height": 18}));
     assert_eq!(
         (frame["width"].as_u64(), frame["height"].as_u64()),

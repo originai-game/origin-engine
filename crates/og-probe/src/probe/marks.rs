@@ -4,7 +4,7 @@
 //! scene line that made it (IDL `probe.MarkedCapture`).
 
 use super::Probe;
-use crate::frame::{PixelRect, decode_png, draw_mark};
+use crate::frame::{PixelRect, draw_mark};
 use crate::hooks::UiElement;
 use og_core::base64;
 use og_ecs::World;
@@ -45,9 +45,8 @@ impl Probe {
             .capture
             .as_mut()?
             .capture(world, desc.width, desc.height)?;
-        let image = decode_png(&frame.png).ok()?;
-        let css_scale = self.host.surface_scale(world, image.width);
-        let mut image = image.fit(desc.fit);
+        let css_scale = self.host.surface_scale(world, frame.width);
+        let mut image = frame.fit(desc.fit);
         let scale = css_scale * image.width as f32 / frame.width.max(1) as f32;
 
         let mut candidates = Vec::new();
