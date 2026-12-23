@@ -38,10 +38,11 @@ const ARMED: u64 = u32::MAX as u64;
 pub(crate) type SurfaceCache = std::cell::RefCell<Option<Box<BTreeMap<usize, Surface>>>>;
 
 /// Bind geometry owned by the model asset. Only primitives actually sampled
-/// by a gameplay emitter build a triangle table. No pose survives a tick here.
+/// by a gameplay emitter or that hair grows on build a triangle table. No pose survives a tick here.
 pub(crate) struct Surface {
     nodes: Vec<usize>,
     positions: Vec<Vec3>,
+    pub triangles: Vec<[u32; 3]>,
     samples: MeshSamples,
 }
 
@@ -81,6 +82,7 @@ impl Surface {
         Ok(Self {
             nodes,
             samples: MeshSamples::new(&geometry),
+            triangles: geometry.indices.as_chunks::<3>().0.to_vec(),
             positions: geometry
                 .vertices
                 .iter()
@@ -368,71 +370,99 @@ impl Places<'_> {
         }
         let index = crate::world::assets::index_of(model.uint(asset)? as f64)?;
         let eng = crate::engine::engine(self.r.engine).ok()?;
-        let assets = eng.assets.borrow();
-        let entry = assets.entries.get(index)?;
-        let crate::world::assets::Payload::Gltf { surfaces, .. } = &entry.payload else {
-            return None;
-        };
-        entry.bundle?;
-        let state = eng.state.borrow();
-        let data = state.anim_assets.deformation.get(&entry.path)?;
         let skeleton = ctx.try_get::<og_anim::Skeleton>(source).ok()??;
-        let anim = state.anim.as_ref()?;
-        let mut pose = anim.output(source)?;
-        let skin = data.streams.iter().find(|s| s.primitive == part);
-        let morph = data.morphs.iter().find(|m| m.primitive == part);
-        let mesh = skin.map(|s| s.mesh).or_else(|| morph.map(|m| m.mesh))?;
-        let mut surfaces = surfaces.borrow_mut();
-        let surface = match surfaces.get_or_insert_default().entry(part) {
-            std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
-            std::collections::btree_map::Entry::Vacant(slot) => {
-                match Surface::load(&assets, entry, part) {
-                    Ok(surface) => slot.insert(surface),
-                    // A missing target falls back, but a failed read of a loaded
-                    // asset must not silently change the simulation.
-                    Err(error) => return Some(Err(invalid(error))),
-                }
-            }
-        };
-        // ParticleSurface names a primitive, not a node. As on the GPU,
-        // sample its first visible skinned instance, not a rigid copy.
-        let node = surface.nodes.iter().copied().find(|&n| {
-            pose.drawn.get(n) == Some(&true)
-                && (skin.is_none() || data.node_skins.get(n).is_some_and(|&s| s != og_anim::NONE))
-        })?;
-        if skin.is_some() && data.node_skins[node] != pose.skin {
-            let asset = anim.skeleton(skeleton.asset)?;
-            super::anim::select_skin(&mut pose, &asset, data.node_skins[node]);
-        }
-        let count = surface.positions.len();
-        if skin.is_some_and(|s| {
-            s.joints.len() != count || s.weights.len() != count || pose.palette.is_empty()
-        }) {
-            return None;
-        }
-        let targets = morph.map_or(&[][..], |m| m.positions.as_slice());
-        let weights = pose.weights_for(mesh as u32);
-        let mut local = emitter.inverse() * self.world(ctx, source);
-        if skin.is_none() {
-            local *= *pose.nodes.get(node)?;
-        }
-        if !local.is_finite() {
-            return None;
-        }
-        points.resize(MESH_SAMPLE_POINTS * 2, [0.0; 4]);
-        surface.samples.write(points, |k| {
-            let p = og_render::posed_position(
-                surface.positions[k],
-                k,
-                targets,
-                &weights,
-                &pose.palette,
-                skin.map(|s| (&s.joints[k], &s.weights[k])),
-            );
-            local.transform_point3(p)
-        });
-        Some(Ok(()))
+        let place = emitter.inverse() * self.world(ctx, source);
+        let posed = posed(
+            &eng,
+            source,
+            (index, skeleton.asset),
+            (part, false),
+            place,
+            |surface, at| {
+                points.resize(MESH_SAMPLE_POINTS * 2, [0.0; 4]);
+                surface.samples.write(points, at);
+            },
+        );
+        posed.map(|r| r.map_err(invalid))
     }
+}
+
+/// Hands `take` primitive `part` of the model asset at `index` and where each
+/// of its vertices is as `source`'s skeleton is posed this tick, or `at_rest`,
+/// through `place` from the model's space. `None` where it is hidden, not
+/// loaded or not posed yet.
+pub(crate) fn posed<R>(
+    eng: &crate::engine::Engine,
+    source: Entity,
+    (index, skeleton): (usize, u64),
+    (part, at_rest): (usize, bool),
+    mut place: Mat4,
+    take: impl FnOnce(&Surface, &dyn Fn(usize) -> Vec3) -> R,
+) -> Option<Result<R, String>> {
+    let assets = eng.assets.borrow();
+    let entry = assets.entries.get(index)?;
+    let crate::world::assets::Payload::Gltf { surfaces, .. } = &entry.payload else {
+        return None;
+    };
+    entry.bundle?;
+    let state = eng.state.borrow();
+    let data = state.anim_assets.deformation.get(&entry.path)?;
+    let anim = state.anim.as_ref()?;
+    let mut pose = anim.output(source)?;
+    let skin = data.streams.iter().find(|s| s.primitive == part);
+    let morph = data.morphs.iter().find(|m| m.primitive == part);
+    let mesh = skin.map(|s| s.mesh).or_else(|| morph.map(|m| m.mesh))?;
+    let mut surfaces = surfaces.borrow_mut();
+    let surface = match surfaces.get_or_insert_default().entry(part) {
+        std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            match Surface::load(&assets, entry, part) {
+                Ok(surface) => slot.insert(surface),
+                // A missing target falls back, but a failed read of a loaded
+                // asset must not silently change the simulation.
+                Err(error) => return Some(Err(error)),
+            }
+        }
+    };
+    // A primitive is named, not a node. As on the GPU, sample its first
+    // visible skinned instance, not a rigid copy.
+    let node = surface.nodes.iter().copied().find(|&n| {
+        pose.drawn.get(n) == Some(&true)
+            && (skin.is_none() || data.node_skins.get(n).is_some_and(|&s| s != og_anim::NONE))
+    })?;
+    if at_rest {
+        let asset = anim.skeleton(skeleton)?;
+        pose.nodes = asset.model_matrices(&asset.rest_pose());
+        asset.palette_from_model(*data.node_skins.get(node)?, &pose.nodes, &mut pose.palette);
+    } else if skin.is_some() && data.node_skins[node] != pose.skin {
+        let asset = anim.skeleton(skeleton)?;
+        super::anim::select_skin(&mut pose, &asset, data.node_skins[node]);
+    }
+    let count = surface.positions.len();
+    if skin.is_some_and(|s| {
+        s.joints.len() != count || s.weights.len() != count || pose.palette.is_empty()
+    }) {
+        return None;
+    }
+    let targets = morph.map_or(&[][..], |m| m.positions.as_slice());
+    let weights = pose.weights_for(mesh as u32);
+    if skin.is_none() {
+        place *= *pose.nodes.get(node)?;
+    }
+    if !place.is_finite() {
+        return None;
+    }
+    let at = |k: usize| {
+        place.transform_point3(og_render::posed_position(
+            surface.positions[k],
+            k,
+            if at_rest { &[] } else { targets },
+            &weights,
+            &pose.palette,
+            skin.map(|s| (&s.joints[k], &s.weights[k])),
+        ))
+    };
+    Some(Ok(take(surface, &at)))
 }
 
 /// The solid, nonzero-layer boxes, spheres, capsules and cylinders of
