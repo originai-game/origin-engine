@@ -10,10 +10,9 @@
 //! plane free overfall*, J. Hydraul. Eng. 109, 1983). A torrent whose depth
 //! is already under that leaves at its own depth.
 //!
-//! **The flight.** The jet falls freely from the lip, `y = −g t² / 2`; its
-//! plan is a quadratic from the lip to the point it lands, its tangent
-//! there the fall's heading, so it lands running the way the channel below
-//! it runs. Continuity thins it as it speeds up (`h = q / v`, `q` the
+//! **The flight.** The jet falls freely from the lip, `y = −g t² / 2`; it
+//! flies straight from the lip to the point it lands ([`Jet::toward`]),
+//! whichever way the channel below runs on. Continuity thins it as it speeds up (`h = q / v`, `q` the
 //! discharge per metre of width, `v` its speed from the brink's), and the
 //! air it takes spreads it: a falling jet's outer edge opens at some 3 to 4
 //! per cent of its fall at the turbulence of natural streams (Ervine &
@@ -29,7 +28,7 @@
 //! length (the glassy brink), all of it by the break-up length. Past it the
 //! sheet is strands and drops ([`Jet::torn`]), drops alone by twice it.
 
-use glam::{Vec2, Vec3, Vec3Swizzles};
+use glam::{Vec3, Vec3Swizzles};
 use og_env::river::{Fall, RiverPoint, bank_profile};
 
 pub(super) const G: f32 = 9.81;
@@ -115,6 +114,15 @@ impl Jet {
         self.fall.drop().max(0.0)
     }
 
+    /// Which way it flies (unit, level): the channel's below where it falls
+    /// plumb.
+    pub(super) fn toward(&self) -> Vec3 {
+        let f = &self.fall;
+        let run = (f.foot - f.lip).with_y(0.0);
+        run.try_normalize()
+            .unwrap_or_else(|| f.heading.extend(0.0).xzy().normalize_or(Vec3::X))
+    }
+
     /// Its speed leaving the brink (m/s).
     pub(super) fn launch(&self) -> f32 {
         self.q / self.brink
@@ -138,17 +146,12 @@ impl Jet {
     /// the course's landing point at 1.
     pub(super) fn at(&self, s: f32) -> (Vec3, Vec3) {
         let f = &self.fall;
-        let (a, c) = (f.lip.xz(), f.foot.xz());
-        let run = a.distance(c);
-        // The control point half a run back from the landing along the
-        // heading: the plan's tangent there is the heading.
-        let b = c - f.heading * (0.5 * run);
-        let plan = a * (1.0 - s) * (1.0 - s) + b * 2.0 * s * (1.0 - s) + c * s * s;
-        let dplan: Vec2 = (b - a) * 2.0 * (1.0 - s) + (c - b) * 2.0 * s;
+        let run = f.foot.xz() - f.lip.xz();
+        let plan = f.lip.xz() + run * s;
         let sink = self.depth - 0.5 * self.brink;
         let y = f.lip.y - self.drop() * s * s - sink * (1.0 - s).max(0.0);
         let dy = -2.0 * self.drop() * s + if s < 1.0 { sink } else { 0.0 };
-        let v = Vec3::new(dplan.x, dy, dplan.y);
+        let v = Vec3::new(run.x, dy, run.y);
         let forward = v.try_normalize().unwrap_or(Vec3::NEG_Y);
         (Vec3::new(plan.x, y, plan.y), forward)
     }
