@@ -4,11 +4,11 @@
 //! and is kept while the object is drawn. One that turns carries it along
 //! ([`Beds::under`]).
 
-use super::settle::{Bed, settle};
+use super::settle::{Bed, Settling};
 use super::top::Top;
 use super::*;
 use glam::Mat3;
-use std::collections::HashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 
 /// The objects small enough for a grid to resolve their snow (m).
@@ -24,22 +24,69 @@ const REST: u32 = 8;
 /// its lean) for a leaning object to hold it all, and for none.
 const HOLDS: f32 = 0.985;
 const SHEDS: f32 = 0.82;
-/// How much of its snow comes back a frame to an object that shed it.
-const REGROWN: f32 = 1.0 / 30.0;
+/// How much of its snow comes to an object a frame, once it has settled and
+/// where it was shed.
+const GROWN: f32 = 1.0 / 30.0;
+
+/// How much settling a frame does (settle.rs), some 3 ms of it; and in how
+/// many frames it is through with all that waits, where that asks for more.
+const WORK: usize = 300_000;
+const SOON: usize = 240;
 
 /// How the objects drawn lately carry their snow.
 #[derive(Default)]
 pub(super) struct Beds {
-    kept: HashMap<Key, Kept>,
+    kept: FxHashMap<Key, Kept>,
     /// What each instance was last frame, and is in this one.
-    before: HashMap<usize, Key>,
-    now: HashMap<usize, Key>,
-    /// Whether this frame has settled one.
-    settled: bool,
+    before: FxHashMap<usize, Key>,
+    now: FxHashMap<usize, Key>,
+    /// The one whose snow is settling, and how much of that a frame does.
+    settling: Option<Underway>,
+    pace: usize,
     /// The faces this frame has joined.
     joined: usize,
     /// Whether an object at rest has yet to carry all the snow it will.
     pub waiting: bool,
+}
+
+/// Snow on its way to rest.
+struct Underway {
+    snow: Settling,
+    /// The turn it settles at.
+    at: Mat3,
+    /// The object, as it lies now: one that turns takes its snow along.
+    key: Key,
+    turn: Mat3,
+}
+
+/// An object snow may lie on.
+#[derive(Clone, Copy)]
+pub(super) struct Lying<'a> {
+    pub instance: usize,
+    /// Its mesh, and that mesh's revision.
+    pub mesh: (usize, u64),
+    pub data: &'a MeshData,
+    pub turn: Mat3,
+    /// How far across its box is, and how far from the eye (squared).
+    pub span: Vec3,
+    pub distance: f32,
+    /// A mesh of too many faces to drape.
+    pub dense: bool,
+    /// Shaded by facet.
+    pub flat: bool,
+}
+
+impl Lying<'_> {
+    fn key(&self) -> Key {
+        let turn = self.turn.to_cols_array().map(f32::to_bits);
+        (self.mesh.0, self.mesh.1, turn, self.flat)
+    }
+}
+
+/// How much of the snow that settled at `at` an object under `turn` holds.
+fn holds(turn: Mat3, at: Mat3) -> f32 {
+    let up = (turn * at.inverse() * Vec3::Y).normalize_or_zero().y;
+    ((up - SHEDS) / (HOLDS - SHEDS)).clamp(0.0, 1.0)
 }
 
 /// The snow of an object at one turn.
@@ -92,7 +139,6 @@ impl Kept {
 impl Beds {
     /// A new frame: drops the beds the last one did not use.
     pub fn turn(&mut self) {
-        self.settled = false;
         self.joined = 0;
         self.waiting = false;
         self.before = std::mem::take(&mut self.now);
@@ -100,51 +146,46 @@ impl Beds {
             .retain(|_, k| std::mem::replace(&mut k.used, false));
     }
 
-    /// How instance `k`, a mesh under `turn`, its box `span` across, carries
-    /// its snow; `None` for one whose snow a later frame settles.
-    /// `dense`: a mesh of too many faces to drape; `flat`: shaded by facet.
+    /// How an object carries its snow; `None` for one whose snow is yet to
+    /// settle. What is to settle is added to `wanted`, for [`Self::settle`].
     ///
-    /// Settling one takes milliseconds, so a frame settles one, and an
-    /// object that turns settles once: it carries that snow as it turns,
+    /// An object that turns settles once: it carries that snow as it turns,
     /// sheds it as it leans, and settles anew when it has come to rest.
-    /// (Settled at every turn, one rolling stone took every frame's.)
-    #[allow(clippy::too_many_arguments)]
-    pub fn under(
-        &mut self,
-        k: usize,
-        (mesh, revision): (usize, u64),
-        data: &MeshData,
-        turn: Mat3,
-        span: Vec3,
-        dense: bool,
-        flat: bool,
-    ) -> Option<Carried> {
+    /// (Settled at every turn, one rolling stone kept all others waiting.)
+    pub fn under<'a>(&mut self, it: Lying<'a>, wanted: &mut Vec<Lying<'a>>) -> Option<Carried> {
+        let turn = it.turn;
         if turn.determinant() == 0.0 {
             return None;
         }
-        let key = (mesh, revision, turn.to_cols_array().map(f32::to_bits), flat);
-        self.now.insert(k, key);
-        if !self.kept.contains_key(&key)
-            && let Some(was) = self.before.get(&k)
-            && (was.0, was.1, was.3) == (mesh, revision, flat)
-            && let Some(kept) = self.kept.get(was)
+        let key = it.key();
+        self.now.insert(it.instance, key);
+        if let Some(was) = self.before.get(&it.instance)
+            && *was != key
+            && (was.0, was.1, was.3) == (key.0, key.1, key.3)
         {
-            let up = (turn * kept.at.inverse() * Vec3::Y).normalize_or_zero().y;
-            let holds = ((up - SHEDS) / (HOLDS - SHEDS)).clamp(0.0, 1.0);
-            let kept = Kept {
-                left: kept.left.min(holds),
-                still: 0,
-                used: true,
-                ..kept.clone()
-            };
-            self.kept.insert(key, kept);
+            if let Some(underway) = &mut self.settling
+                && underway.key == *was
+            {
+                (underway.key, underway.turn) = (key, turn);
+            }
+            if !self.kept.contains_key(&key)
+                && let Some(kept) = self.kept.get(was)
+            {
+                let kept = Kept {
+                    left: kept.left.min(holds(turn, kept.at)),
+                    still: 0,
+                    used: true,
+                    ..kept.clone()
+                };
+                self.kept.insert(key, kept);
+            }
         }
         let mut left = 1.0;
         if let Some(kept) = self.kept.get_mut(&key) {
             if !std::mem::replace(&mut kept.used, true) {
                 kept.still += 1;
                 if kept.at == turn {
-                    kept.left = (kept.left + REGROWN).min(1.0);
+                    kept.left = (kept.left + GROWN).min(1.0);
                 }
             }
             self.waiting |= kept.still > 0 && (kept.at != turn || kept.left < 1.0);
@@ -153,57 +194,116 @@ impl Beds {
             }
             left = kept.left;
         }
-        let faces = data.indices.len() / 3;
-        if self.settled || (self.joined > 0 && self.joined + faces > JOINED) {
+        let small = SIZES.contains(&it.span.x.max(it.span.z));
+        let faces = it.data.indices.len() / 3;
+        let beds = small && (it.dense || uneven(faces_of(it.data, turn)));
+        if beds || (self.joined > 0 && self.joined + faces > JOINED) {
             self.waiting = true;
+            if beds && self.settling.as_ref().is_none_or(|u| u.key != key) {
+                wanted.push(it);
+            }
             return self.kept.get(&key).map(|kept| kept.carried(turn));
         }
-        let mut lies = None;
-        if SIZES.contains(&span.x.max(span.z)) {
-            let faces = self::faces(data, turn);
-            if dense || uneven(&faces) {
-                self.settled = true;
-                lies = settle(&faces).map(|(bed, low)| Lies::InBed(Arc::new(bed), low));
-            }
-        }
-        let lies = lies.unwrap_or_else(|| {
-            self.joined += faces;
-            // (Its snow is only the material's.)
-            let top = if dense {
-                Top::weld(&[])
-            } else {
-                Top::of(data, turn, flat)
-            };
-            Lies::OnTop(Arc::new(top))
-        });
+        self.joined += faces;
+        // (A dense one's snow is only the material's.)
+        let top = if it.dense {
+            Top::weld(&[])
+        } else {
+            Top::of(it.data, turn, it.flat)
+        };
+        Some(self.keep(key, turn, Lies::OnTop(Arc::new(top)), turn, left))
+    }
+
+    fn keep(&mut self, key: Key, turn: Mat3, lies: Lies, at: Mat3, left: f32) -> Carried {
         let kept = Kept {
             lies,
-            at: turn,
+            at,
             left,
             still: 0,
             used: true,
         };
         let carried = kept.carried(turn);
         self.kept.insert(key, kept);
-        Some(carried)
+        carried
+    }
+
+    /// Goes on settling: what is under way, then what is `wanted`, from the
+    /// nearest out. A frame does a little of it, or more where much waits.
+    pub fn settle(&mut self, mut wanted: Vec<Lying>) {
+        if let Some(underway) = &self.settling
+            && !self.now.values().any(|key| *key == underway.key)
+        {
+            self.settling = None;
+        }
+        if wanted.is_empty() && self.settling.is_none() {
+            self.pace = WORK;
+            return;
+        }
+        wanted.sort_by(|a, b| {
+            let near = a.distance.total_cmp(&b.distance);
+            near.then(a.instance.cmp(&b.instance))
+        });
+        let mut keys = FxHashSet::default();
+        wanted.retain(|it| keys.insert(it.key()));
+        let toll = |it: &Lying| Settling::toll(it.span, it.data.indices.len() / 3);
+        let waits: usize = wanted.iter().map(toll).sum();
+        self.pace = self.pace.max(WORK).max(waits / SOON);
+        let mut work = self.pace;
+        let mut wanted = wanted.into_iter();
+        while work > 0 {
+            let Some(mut underway) = self.settling.take() else {
+                let Some(it) = wanted.next() else {
+                    break;
+                };
+                let (key, turn) = (it.key(), it.turn);
+                match Settling::new(faces_of(it.data, turn).collect(), &mut work) {
+                    Some(snow) => {
+                        self.settling = Some(Underway {
+                            snow,
+                            at: turn,
+                            key,
+                            turn,
+                        });
+                    }
+                    // (No face of it is seen from above.)
+                    None => {
+                        let none = Lies::OnTop(Arc::new(Top::weld(&[])));
+                        self.keep(key, turn, none, turn, 1.0);
+                    }
+                }
+                continue;
+            };
+            let Some((bed, low)) = underway.snow.go_on(&mut work) else {
+                self.settling = Some(underway);
+                break;
+            };
+            let Underway { at, key, turn, .. } = underway;
+            // It grows in from what lay there, or from none: seen near by it
+            // would else stand there all at once.
+            let left = match self.kept.get(&key) {
+                Some(kept) => kept.left,
+                None if at == turn => 0.0,
+                None => 1.0,
+            };
+            let left = left.min(holds(turn, at));
+            self.keep(key, turn, Lies::InBed(Arc::new(bed), low), at, left);
+        }
     }
 }
 
-fn faces(data: &MeshData, turn: Mat3) -> Vec<[Vec3; 3]> {
-    let at = |i: u32| Some(turn * Vec3::from(data.vertices.get(i as usize)?.position));
+fn faces_of(data: &MeshData, turn: Mat3) -> impl Iterator<Item = [Vec3; 3]> {
+    let at = move |i: u32| Some(turn * Vec3::from(data.vertices.get(i as usize)?.position));
     let faces = data.indices.as_chunks::<3>().0.iter();
-    faces
-        .filter_map(|&[a, b, c]| Some([at(a)?, at(b)?, at(c)?]))
-        .collect()
+    faces.filter_map(move |&[a, b, c]| Some([at(a)?, at(b)?, at(c)?]))
 }
 
 /// Whether the top is chipped or curved: its upward faces meet at more
 /// bends than a box's, a table's or a gable's do.
-fn uneven(faces: &[[Vec3; 3]]) -> bool {
+fn uneven(faces: impl Iterator<Item = [Vec3; 3]>) -> bool {
     let place = |p: Vec3| (p * 2048.0).round().to_array().map(|v| v as i32);
-    let mut edges = HashMap::new();
+    let mut edges = FxHashMap::default();
     let mut bends = 0;
-    for &[a, b, c] in faces {
+    for [a, b, c] in faces {
         let n = (b - a).cross(c - a).normalize_or_zero();
         // (Either winding: a mirrored mesh turns its faces over.)
         if n.y.abs() < 0.15 {
@@ -220,8 +320,11 @@ fn uneven(faces: &[[Vec3; 3]]) -> bool {
                 }
             }
         }
+        if bends >= 8 {
+            return true;
+        }
     }
-    bends >= 8
+    false
 }
 
 #[cfg(test)]
@@ -257,33 +360,45 @@ mod tests {
         // The first stone rolls; the others lie still, each its own way round.
         let mut frame = |roll: f32| {
             beds.turn();
+            let mut wanted = Vec::new();
             let snow: Vec<_> = (0..4)
                 .map(|k| {
                     let turn = match k {
                         0 => Mat3::from_rotation_x(roll),
                         _ => Mat3::from_rotation_y(k as f32),
                     };
-                    beds.under(k, (0, 1), &stone, turn, Vec3::ONE, false, false)
+                    let stone = Lying {
+                        instance: k,
+                        mesh: (0, 1),
+                        data: &stone,
+                        turn,
+                        span: Vec3::ONE,
+                        distance: k as f32,
+                        dense: false,
+                        flat: false,
+                    };
+                    beds.under(stone, &mut wanted)
                 })
                 .collect();
+            beds.settle(wanted);
             (snow, beds.waiting)
         };
         let mut roll = 0.0;
-        for n in 0..60 {
-            roll = 0.03 * n as f32;
+        for n in 0..90 {
+            roll = 0.02 * n as f32;
             let (snow, waiting) = frame(roll);
-            if n >= 4 {
-                assert!(!waiting, "frame {n}");
-                for (k, snow) in snow.iter().enumerate() {
-                    let left = snow.as_ref().expect("snow").left;
-                    assert!(k == 0 || left == 1.0, "frame {n}, stone {k}: {left}");
-                }
+            let left = |k: usize| snow[k].as_ref().map(|snow| snow.left);
+            // Each has settled within a few frames, and grows in over half a
+            // second.
+            for k in 1..4 {
+                assert!(n < 24 || left(k).is_some(), "frame {n}, stone {k}");
+                assert!(n < 56 || left(k) == Some(1.0), "frame {n}, stone {k}");
             }
+            assert!(n < 56 || !waiting, "frame {n}");
             // It carries its snow along while it hardly leans, and no more
             // once it lies on its side.
-            let first = snow[0].as_ref().expect("snow");
-            assert!(n > 3 || first.left > 0.99, "frame {n}: {}", first.left);
-            assert!(n < 30 || first.left == 0.0, "frame {n}: {}", first.left);
+            assert!(n != 7 || left(0).is_some_and(|l| l > 0.9), "{:?}", left(0));
+            assert!(n < 45 || left(0) == Some(0.0), "frame {n}: {:?}", left(0));
         }
         // At rest it is waited for, until it carries what settles there.
         let mut frames = 0;
