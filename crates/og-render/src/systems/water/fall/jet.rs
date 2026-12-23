@@ -33,7 +33,7 @@ use og_env::river::{Fall, RiverPoint, bank_profile};
 
 pub(super) const G: f32 = 9.81;
 /// How far a falling jet's faces open per metre fallen, either side.
-const SPREAD: f32 = 0.035;
+pub(super) const SPREAD: f32 = 0.035;
 /// The share of the break-up length a jet falls glassy, before its surface
 /// disturbances break through and it takes air: a natural stream's
 /// turbulence (some 5 to 8 % of its speed) breaks it within a few per cent

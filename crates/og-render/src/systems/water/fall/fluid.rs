@@ -12,7 +12,7 @@
 //! lies in the river's own channel ([`channel`]), a solid of the fluid's
 //! like any collider of the scene.
 
-use super::jet::Jet;
+use super::jet::{Jet, SPREAD};
 use crate::fluid::{FluidLip, Grid, LIP_THREADS, MAX_PARTICLES};
 use crate::systems::water::body::{FallFluid, WaterBody, WaterForm};
 use crate::{Fluid3d, SceneCollider, VisualFluid};
@@ -376,6 +376,7 @@ fn shape(jet: &Jet, course: &River, gravity: Vec3) -> Option<Shape> {
     }
     let (centre, size) = (0.5 * (lo + hi), hi - lo);
     let capacity = jet.q * fall.width;
+    let [onset, over] = jet.air_lengths(1.0);
     let mut fluid = VisualFluid {
         key: jet.hash,
         count: 0,
@@ -398,6 +399,7 @@ fn shape(jet: &Jet, course: &River, gravity: Vec3) -> Option<Shape> {
             across,
             half_width: 0.5 * fall.width,
             brink: jet.brink,
+            air: [onset, over, 2.0 * SPREAD / jet.q.max(1e-3)],
             threads: [[0.0; 3]; LIP_THREADS + 1],
         }),
         open: true,

@@ -122,6 +122,11 @@ pub struct FluidLip {
     pub half_width: f32,
     /// The water's depth at the brink mid-stream (m).
     pub brink: f32,
+    /// The air its water takes as it falls: the metres it falls before it
+    /// takes any, those over which its aerated layers then thicken, and how
+    /// far they spread it a metre fallen, over its discharge per metre of
+    /// width (s/m²).
+    pub air: [f32; 3],
     /// Of each strip the cumulative discharge fraction at its left edge,
     /// its depth over the mid-stream's, and how far over the emitter its
     /// middle leaves (m). The final entry is the right bank.

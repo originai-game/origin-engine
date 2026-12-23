@@ -116,7 +116,9 @@ const LIP: u32 = 63u;
 const LIP_ACROSS: u32 = 64u;
 const LIP_HALF: u32 = 67u;
 const LIP_BRINK: u32 = 68u;
-const LIP_TABLE: u32 = 69u;
+// The air its water takes (FluidLip::air).
+const LIP_AIR: u32 = 69u;
+const LIP_TABLE: u32 = 72u;
 const LIP_THREADS: u32 = 64u;
 const ALIVE: u32 = LIP_TABLE + 3u * (LIP_THREADS + 1u);
 // A frame's emission quotas follow its alive counts (header supplies offset).
@@ -124,6 +126,11 @@ const QUOTAS: u32 = 59u;
 // The optical cross-section of a particle's water as drops (m^2), and an instance's size in vec4s.
 const WHITE: u32 = 60u;
 const INSTANCE: u32 = 61u;
+// What a metre of aerated water scatters (1/m): the curtain's (water_curtain.wgsl CURTAIN_BUBBLES), which the fluid's
+// water carries on from its lip.
+const BUBBLES: f32 = 160.0;
+// The share of a parcel drawn as white water at least where it is aerated: its bubbles lie on its clear core.
+const AERATED: f32 = 0.05;
 
 const DT: f32 = 0.2;
 // The fastest a particle moves, cells a time unit: under a cell a step,
@@ -1225,7 +1232,21 @@ fn draw(@builtin(global_invocation_id) id: vec3<u32>) {
     // What the air has torn is fine drops, what the thread has pinched off
     // is of the thread's size, however far along either is.
     let torn = mix(clump, word(WHITE), air / max(foam, 1e-6));
-    instances[out + 2u] = vec4f(select(0.0, foam, p.position.w != 0.0), torn, reach * inverseSqrt(stretch), reach * stretch);
+    // A jet is as white as the curtain is at the same fall of the same water: its faces' aerated layers thicken from
+    // the brink and the air spreads them (jet.rs), so what a parcel's water scatters grows until it is all drops.
+    var white = foam;
+    var drops = foam * torn;
+    if jet {
+        let fallen = max(vec(EMIT_AT).y - to_world(p.position.xyz).y, 0.0);
+        let speed = length(p.v.xyz) / max(word(METRE_SPEED), 1e-6);
+        let layer = max(fallen - word(LIP_AIR), 0.0) / word(LIP_AIR + 1u);
+        let spread = 1.0 + word(LIP_AIR + 2u) * fallen * speed;
+        let volume = word(WHITE) * word(DROP_RADIUS) / 1.5;
+        let aerated = 1.0 - exp(-layer * layer);
+        white = max(foam, AERATED * aerated);
+        drops = max(drops, aerated * min(BUBBLES * spread * volume, word(WHITE)));
+    }
+    instances[out + 2u] = vec4f(select(0.0, white, p.position.w != 0.0), drops / max(white, 1e-6), reach * inverseSqrt(stretch), reach * stretch);
     // The pressure grid overlaps the river. The ribbon owns the liquid
     // surface and transported foam; only ejecta above it are extra water.
     // Less than a cell up is the surface's own waves: a parcel lifted by one
