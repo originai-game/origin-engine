@@ -36,7 +36,7 @@ fn snow_lying(pw: vec3f, up: f32, fall: f32, reach: f32) -> f32 {
 // bumps, which its grid smooths. A draped surface runs on under what stands
 // on it, and there the wind carries the snow in: all of its depth lies up to
 // the foot of a stone or a post, however far it leans out over its foot, and
-// none from about a metre in under a roof. Thinned from the edge of what
+// ever less in under a roof (snow_blown). Thinned from the edge of what
 // stands over it, as the dusting is, the snow sank away round every stone
 // and left it hanging over the ground.
 fn snow_landing(p: vec3f, n: vec3f, bed: bool) -> f32 {
@@ -45,9 +45,11 @@ fn snow_landing(p: vec3f, n: vec3f, bed: bool) -> f32 {
   let near = shelter_weight(p);
   let s = shelter_plane(p, n);
   if (!s.inside || near <= 0.0) { return open; }
-  let kept = snow_kept_off(s, 6.0 * frame.weather_shelter.y, 0.005);
-  return mix(open, clamp(2.0 * (1.0 - kept), 0.0, 1.0), near);
+  return mix(open, snow_blown(s, p, max(snow_deep(), 0.005)), near);
 }
+
+// How deep the snow lies in the open (m).
+fn snow_deep() -> f32 { return min(frame.weather_depth.x, 0.1); }
 
 @compute @workgroup_size(64)
 fn accumulate(@builtin(global_invocation_id) id: vec3u) {
@@ -95,7 +97,7 @@ fn accumulate(@builtin(global_invocation_id) id: vec3u) {
     let left = (base.geo.w - distance(p, frame.view_pos.xyz)) / max(0.2 * base.geo.w, 0.1);
     let share = select(clamp(left, 0.0, 1.0), abs(base.geo.w), bed);
     if (bed && base.geo.w < 0.0) { over = -abs(over); }
-    let height = min(frame.weather_depth.x, 0.1) * share * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
+    let height = snow_deep() * share * select(smoothstep(0.12, 0.85, n.y), 1.0, bed);
     rise = height * over * select(1.0, reach, over > 0.0);
     if (over > 0.0) { normal = normalize(n - slope * height + vec3f(around.y, 0.0, around.z) * 0.9); }
   }
