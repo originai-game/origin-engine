@@ -629,6 +629,79 @@ fn a_scarp_behind_a_crest_is_not_level() {
     assert_eq!(level, 0, "of {open} open steps");
 }
 
+/// Nothing stands alone on a crest: whatever rises above its line is far
+/// wider than it is high. And the hill behind climbs no steeper along the
+/// crest than away from it, though blocks have fallen here and not there.
+#[test]
+fn a_crest_carries_no_pillar_and_its_hill_no_step() {
+    use og_core::glam::Vec3;
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [65, 121],
+        halo: 0,
+    };
+    let (mut slimmest, mut steepest) = (f32::MAX, 0.0f32);
+    for seed in 0..12 {
+        let mut field = og_worldgen::Field::from_fn(region, |c, _| {
+            20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
+        });
+        let built = cliffs(
+            &Lattice { spacing: [0.5; 2] },
+            &mut field,
+            &vec![false; region.len()],
+            &Cliffs {
+                slope: 50.0,
+                height: 4.0,
+                step: 0.5,
+                relief: 0.8,
+                bed: 1.1,
+                hard: 0.5,
+                joint: 1.6,
+                batter: 8.0,
+                talus: 0.0,
+                layer: None,
+                apron: None,
+                seed,
+            },
+        )
+        .unwrap();
+        // The wall's outline against the sky, every 0.1 m along it.
+        let mut sky = vec![f32::MIN; 601];
+        for face in &built.faces {
+            for t in face.indices.as_chunks::<3>().0 {
+                let q = t.map(|v| Vec3::from(face.positions[v as usize]));
+                for (a, b) in [(q[0], q[1]), (q[1], q[2]), (q[2], q[0])] {
+                    let cuts = (a.distance(b) / 0.05).ceil().max(1.0);
+                    for k in 0..=cuts as usize {
+                        let on = a.lerp(b, k as f32 / cuts);
+                        let top = &mut sky[(on.z * 10.0).round().clamp(0.0, 600.0) as usize];
+                        *top = top.max(on.y);
+                    }
+                }
+            }
+        }
+        for at in 60..=540 {
+            for down in [0.6, 0.9, 1.2] {
+                let low = |k: &usize| sky[*k] < sky[at] - down;
+                let from = (0..at).rev().find(low);
+                let to = (at..sky.len()).find(low);
+                if let (Some(from), Some(to)) = (from, to) {
+                    slimmest = slimmest.min((to - from) as f32 * 0.1 / down);
+                }
+            }
+        }
+        for r in 12..108 {
+            for c in 20..27 {
+                let [a, b] = [r, r + 1].map(|r| field.data[r * 65 + c]);
+                steepest = steepest.max((a - b).abs() / 0.5);
+            }
+        }
+    }
+    assert!(slimmest > 2.5, "{slimmest} times as wide as it is high");
+    assert!(steepest < 1.2, "the hill climbs {steepest} along its crest");
+}
+
 /// A crest a little lower than the ground behind it is level all the same.
 #[test]
 fn a_crest_below_the_ground_behind_stays_level() {

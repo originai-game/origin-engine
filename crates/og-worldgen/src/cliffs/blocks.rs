@@ -705,9 +705,9 @@ pub(super) fn settle(p: &Cliffs, blocks: &mut Vec<Block>, holds: impl Fn(&Block)
                 // It overhangs what bears it, or tops a pillar.
                 met(b, 0) < 0.75
                     || (first && bare(0).max(bare(1)) > 0.7 * b.size().x)
-                    || (1..=6).any(|k| {
-                        let down = 0.3 * k as f32 * p.joint;
-                        wide(b, down) < 1.3 * down
+                    || (1..=18).any(|k| {
+                        let down = 0.1 * k as f32 * p.joint;
+                        wide(b, down) < 4.0 * down
                     })
             })
             .collect();
