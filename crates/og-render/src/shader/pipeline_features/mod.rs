@@ -242,9 +242,17 @@ impl Features {
 
 /// `Tier::Full`-only PCSS blocker-search + variable-penumbra PCF hooks
 /// (`ShaderDefines::SHADOW_PCSS`, `shadow_filter.wgsl`, `shadow_sun.wgsl`,
-/// `shadow_local.wgsl`). Never enabled under `Tier::Compat` where `textureLoad`
-/// on `texture_depth` is forbidden.
+/// `shadow_local.wgsl`), and the shelter map's depth loaded instead of
+/// searched for (`weather_rain.wgsl` `shelter_depth`). Never enabled under
+/// `Tier::Compat` where `textureLoad` on `texture_depth` is forbidden.
 pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
+    (
+        "shelter_depth_load",
+        "  let side = i32(frame.weather_shelter.z);\n\
+           let cell = clamp(vec2<i32>(floor(at)), vec2<i32>(0), vec2<i32>(side - 1));\n\
+           let stored = textureLoad(shadow_atlas, cell, shelter_layer(layer), 0);\n\
+           return clamp(stored, from_depth, to_depth);",
+    ),
     (
         "shadow_pcss_impl",
         "fn shadow_depth_at(r: ShadowRect, uv: vec2<f32>) -> f32 {\n\
