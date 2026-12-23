@@ -49,6 +49,8 @@ mod ui_paint;
 mod ui_text;
 #[path = "../volumetric.rs"]
 mod volumetric;
+#[path = "../warm.rs"]
+mod warm;
 #[path = "../water_light.rs"]
 mod water_light;
 #[path = "../wgsl_rules.rs"]
