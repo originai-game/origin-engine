@@ -823,6 +823,7 @@ impl Water {
                     depth: p.depth,
                     speed: p.speed,
                     white: p.white,
+                    flow: p.flow,
                 });
             }
         }
