@@ -1,9 +1,10 @@
 //! What is small and uneven (a rock, a scanned prop) carries a bed its snow
-//! settled into (bed.rs). Everything else is draped: its upward faces, welded
+//! settled into (bed.rs, settle.rs). Everything else is draped: its upward faces, welded
 //! into one surface (top.rs), are split as finely as the eye is near, and
 //! carry a skirt down where that surface ends.
 
-use super::bed::{Bed, Beds, Carried, FULL, Lies};
+use super::bed::{Beds, Carried, Lies};
+use super::settle::{Bed, FULL};
 use super::top::Top;
 use super::*;
 use rustc_hash::FxHashMap;
