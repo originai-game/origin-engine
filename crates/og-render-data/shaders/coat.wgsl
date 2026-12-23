@@ -74,6 +74,21 @@ fn coat_past() -> f32 {
   return coat_hairs / HAIRS_PER_METRE * coat_row(coat_rows[0], 4u).z;
 }
 
+// How much of a light gets past every one of `count` strands on its way, a mean:
+// fewer where hair lies in locks than where it lies evenly. Fitted to the real
+// hairs of a head and a pelt.
+fn coat_missed(count: f32) -> f32 {
+  let half = 1.0 + 0.5 * count;
+  return 1.0 / (half * half);
+}
+
+// How much of what a slice holds lies before `u` slices past its middle, its
+// strands shared with the slices beside it.
+fn coat_share(u: f32) -> f32 {
+  let c = clamp(u, -1.0, 1.0);
+  return 0.5 + c - 0.5 * c * abs(c);
+}
+
 // The light of `source` (towards `l`, `far` away) on its way to `p`: the
 // strands it crosses, how far from `p` it enters the hair (m), how much of it
 // the skin on its way leaves (the shadow map cannot tell skin from hair, and is
@@ -83,25 +98,41 @@ fn coat_past() -> f32 {
 // something hides.
 fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far: f32) -> vec4<f32> {
   var o = vec4<f32>(0.0, 0.0, -1.0, 1.0);
-  if (mapped) { o.w = light_visibility(source, p + l * coat_past(), l, INTEGRATED); }
+  // Its map misses what is within a texel and a half of `p` (`tile_shadow`),
+  // which is as thick as the hair where the light shines wide: those strands
+  // are counted.
+  var missed = 0.0;
+  var near = 0.0;
+  if (mapped) {
+    o.w = light_visibility(source, p + l * coat_past(), l, INTEGRATED);
+    missed = coat_past() + 1.5 * shadow_tile(u32(source.light.direction_slot.w)).lens.x * far;
+  }
   for (var k = 0u; k < coat_count; k++) {
     let r = coat_ray(coat_rows[k], p, l, far);
-    // Half a cell on: a cell cannot tell which of its strands are ahead.
-    let start = r.start + 0.5;
-    let first = floor(start + 0.5);
+    // The grid blurs a strand over a cell and a half: nearer, it cannot tell
+    // those ahead from `p`'s own, and would lay more or fewer before the hair's
+    // face by where in a cell that lies.
+    let first = floor(r.start + 1.0);
+    let clear = max(r.start - r.here, 1.5);
+    let end = r.end - r.here;
+    let past = min(missed / r.metres, end);
     for (var j = 0u; j < r.side; j++) {
       let i = first + f32(j);
-      let from_here = max(i - 0.5, start) - r.here;
-      let share = min(i + 0.5, r.end) - r.here - from_here;
-      if (share <= 0.0 || coat_spent(o.x) || o.z >= COAT_UNDER) { break; }
+      let ahead = i - r.here;
+      if (ahead >= end + 1.0 || coat_spent(o.x) || o.z >= COAT_UNDER) { break; }
       let slice = coat_slice(r, i);
-      if (slice.x > 0.02) { o.y = max(o.y, (from_here + share) * r.metres); }
-      o.x += slice.x * share;
+      if (slice.x > 0.02) { o.y = max(o.y, min(ahead + 0.5, end) * r.metres); }
+      let before = coat_share(clear - ahead);
+      o.x += slice.x * max(coat_share(end - ahead) - before, 0.0);
+      near += slice.x * max(coat_share(past - ahead) - before, 0.0);
       // The slice nearest `p` may lie behind it.
       if (i > r.here) { o.z = max(o.z, slice.y); }
     }
   }
-  if (mapped) { o.x *= 1.0 - o.w; } else { o.w = exp(-o.x); }
+  if (mapped) {
+    o.w *= coat_missed(near);
+    o.x *= 1.0 - o.w;
+  } else { o.w = coat_missed(o.x); }
   return vec4<f32>(o.xy, coat_bare(o.z), o.w);
 }
 
@@ -132,7 +163,7 @@ fn coat_sun(mapped: bool, p: vec3<f32>, l: vec3<f32>) -> vec4<f32> {
     o.y = max(o.y, (64.0 * way.y + 1.0) * metres);
     o.z = min(o.z, coat_bare(way.z - 0.5));
   }
-  if (mapped) { o.x *= 1.0 - o.w; } else { o.w = exp(-o.x); }
+  if (mapped) { o.x *= 1.0 - o.w; } else { o.w = coat_missed(o.x); }
   return o;
 }
 
@@ -213,11 +244,13 @@ fn coat_lock(root: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> f32 {
 // crossed `count` others, past the highlights off its surface. Light leaves a
 // hair leaning along it as it came, and hairs that lie side by side keep it so
 // from one to the next, only spread wider: a sun that shines down hanging hair
-// is not seen from beside it.
-fn coat_scatter(roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, count: f32) -> vec3<f32> {
-  let width = 2.05 * roughness * roughness * sqrt(1.0 + count);
+// is not seen from beside it. `spread` is how far the light's own rays vary in
+// their lean along the strand.
+fn coat_scatter(roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, count: f32, spread: f32) -> vec3<f32> {
+  let own = 2.05 * roughness * roughness;
+  let square = max(own * own * (1.0 + count) + spread, 1e-8);
   // One over all ways, however wide.
-  let cone = hair_gauss(width, dot(root, l + v)) * sqrt(1.0 + 0.5 * PI * width * width) / (2.0 * PI);
+  let cone = hair_gauss(0.0, square, dot(root, l + v)) * sqrt(1.0 + 0.5 * PI * square) / (2.0 * PI);
   return coat_here.on * cone;
 }
 
