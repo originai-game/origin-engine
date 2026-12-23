@@ -99,9 +99,9 @@ pub(super) fn sampler(columns: u32, size: Vec2) -> impl Fn(Vec2, &[f32]) -> (f32
 }
 
 /// Is `p` under the sea, a lake or a river? A river's level is that of the
-/// nearest point of the course, falls included, as `og_env::river::River`
-/// answers physics, and what its flow climbs where rock stops it: its velocity
-/// head, `v² / 2g`.
+/// nearest point of the course, as `og_env::river::River` answers physics, and
+/// what its flow climbs where rock stops it: its velocity head, `v² / 2g`. A
+/// fall drops from its lip to its foot as a thrown body does.
 fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
     let sea = d.sea.is_some_and(|level| p.y < level);
     let lake = || {
@@ -123,7 +123,8 @@ fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
             let stations = river.stations.as_chunks::<9>().0;
             let nearest = stations
                 .windows(2)
-                .map(|w| {
+                .zip(0..)
+                .map(|(w, i)| {
                     let (a, b) = (w[0], w[1]);
                     let start = Vec2::new(a[0], a[2]);
                     let delta = Vec2::new(b[0], b[2]) - start;
@@ -131,7 +132,9 @@ fn submerged(d: &RiparianDesc, p: Vec3) -> bool {
                         .clamp(0., 1.);
                     let lerp = |k: usize| a[k] + t * (b[k] - a[k]);
                     let distance = p.xz().distance(start + t * delta);
-                    (distance, 0.5 * lerp(3), lerp(1) + lerp(5) * lerp(5) / 19.62)
+                    let down = if river.falls.contains(&i) { t * t } else { t };
+                    let level = a[1] + down * (b[1] - a[1]);
+                    (distance, 0.5 * lerp(3), level + lerp(5) * lerp(5) / 19.62)
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             nearest.is_some_and(|(distance, half, level)| distance <= half && p.y < level)
