@@ -338,13 +338,16 @@ fn a_halo_shades_the_edge_and_is_edited_and_saved_with_the_terrain() {
 
 /// The terrains each frame shows, and those its cover grows on.
 type Shown = Rc<std::cell::RefCell<(Vec<og_render::TerrainHandle>, Vec<og_render::TerrainHandle>)>>;
-struct Watch(Shown);
+struct Watch(Shown, Option<og_render::RenderInfo>);
 impl crate::RenderBackend for Watch {
     fn tier(&self) -> String {
         "none".into()
     }
     fn size(&self) -> (u32, u32) {
         (320, 180)
+    }
+    fn info(&self) -> Option<og_render::RenderInfo> {
+        self.1.clone()
     }
     fn render(&mut self, scene: &og_render::RenderScene) -> Result<(), String> {
         let t = &scene.world.terrains;
@@ -371,7 +374,7 @@ impl crate::RenderBackend for Watch {
 fn an_entity_that_takes_other_ground_shows_ground_in_every_frame() {
     let world = make_engine();
     let shown = Shown::default();
-    crate::set_render_backend(world, Some(Box::new(Watch(shown.clone())))).unwrap();
+    crate::set_render_backend(world, Some(Box::new(Watch(shown.clone(), None)))).unwrap();
     let mut grounds: Vec<TerrainInfo> = (0..4).map(|_| flat(world)).collect();
     // Large enough that no thread has it made by the next frame.
     let large = json!({
@@ -441,6 +444,81 @@ fn an_entity_that_takes_other_ground_shows_ground_in_every_frame() {
     assert!(seen(2) && !shown.borrow().0.contains(&handles[4]));
     og_terrain_destroy(world, grounds[2].data as f64).unwrap();
     assert!(seen(4), "the ground is gone while its tiles are made");
+}
+
+/// A device that og.GlobalIllumination runs on.
+fn lit_device() -> og_render::RenderInfo {
+    use og_render::{TextureFormat::Rgba8, wgpu};
+    og_render::RenderInfo {
+        adapter: "none".into(),
+        backend: wgpu::Backend::Noop,
+        device_type: wgpu::DeviceType::Other,
+        hdr_supported: false,
+        hdr: false,
+        wide_gamut: false,
+        antialias: og_render::Antialias::Fxaa,
+        msaa_samples: 1,
+        shadow_map_size: 1024,
+        shadow_cascades: 1,
+        shadowed_lights: 1,
+        texture_formats: og_render::TextureFormats {
+            color: Rgba8,
+            color_opaque: Rgba8,
+            normal: Rgba8,
+            data: Rgba8,
+            single: Rgba8,
+            supported: vec![Rgba8],
+        },
+        pipeline_cache: false,
+        max_texture_size: 8192,
+        volumetric: og_render::VolumetricMethod::Raymarch,
+        volumetric_lights: 1,
+        sprite_anisotropy: 1,
+        planar_reflections: 1,
+        without: og_render::LitFeatures::default(),
+        transparency: og_render::Transparency::Weighted,
+        gpu_crowds: false,
+        visual_simulation: true,
+        indirect_per_draw: false,
+        caps: og_render::Caps::COMPUTE,
+        adapter_features: wgpu::Features::empty(),
+        tier: og_render::Tier::Full,
+        reflection_probes: 1,
+    }
+}
+
+#[test]
+fn loading_ends_when_every_terrain_goes_while_the_light_waits_for_them() {
+    // Its entity alone goes, or its data with it.
+    for freed in [false, true] {
+        let world = make_engine();
+        let watch = Watch(Shown::default(), Some(lit_device()));
+        crate::set_render_backend(world, Some(Box::new(watch))).unwrap();
+        let light = |enabled: bool| {
+            let gi = json!({ "enabled": enabled, "intensity": 1, "spacing": 1, "allowed": true });
+            crate::og_engine_write_resource(world, "og.GlobalIllumination".into(), &wire(gi))
+                .unwrap();
+        };
+        let idle = || {
+            tick(world);
+            assert!(crate::og_engine_frame(world, 0.0).ok);
+            crate::og_loading_idle(world)
+        };
+        light(false);
+        let t = flat(world);
+        let bare = wire(json!({ "bare": true }));
+        let ground = og_world_spawn(world, Some(&bare)).unwrap() as f64;
+        let of = wire(json!({ "data": t.data }));
+        og_world_insert(world, ground, "og.Terrain".into(), Some(&of)).unwrap();
+        assert!(idle(), "the ground is drawn");
+        light(true);
+        assert!(!idle(), "the light waits for the ground");
+        og_world_despawn(world, ground).unwrap();
+        if freed {
+            og_terrain_destroy(world, t.data as f64).unwrap();
+        }
+        assert!(idle(), "nothing is left to wait for");
+    }
 }
 
 /// Tile `x` of the ground "valley": 17 × 17 samples a metre apart and a halo

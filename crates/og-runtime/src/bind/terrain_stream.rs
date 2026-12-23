@@ -308,11 +308,16 @@ impl Streamer {
     }
 
     /// Of the terrains that wait, only those `here` holds are drawn now:
-    /// answers the others, which arrive anew when they are drawn again.
+    /// answers the others, which arrive anew when they are drawn again. With
+    /// none here the light waits for nothing: it starts anew with the next.
     pub(crate) fn leave(&mut self, here: &BTreeSet<usize>) -> Vec<usize> {
         let gone = |i: &&usize| !here.contains(i);
         let left: Vec<usize> = self.arriving.keys().filter(gone).copied().collect();
         self.arriving.retain(|i, _| here.contains(i));
+        if here.is_empty() {
+            self.light = Light::Off;
+            self.tracing.clear();
+        }
         left
     }
 
