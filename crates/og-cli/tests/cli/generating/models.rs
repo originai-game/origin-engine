@@ -460,22 +460,30 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     }
 }
 
-#[test]
-fn a_human_cooks_to_measure_and_says_so_without_its_model() {
-    use og_anim::cooked::BundleAnim;
-
-    let root = TempDir::new("og-human");
+/// A project whose models are each one human.
+fn human_project(prefix: &str) -> TempDir {
+    let root = TempDir::new(prefix);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join("content")).unwrap();
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
     std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
     std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'human',id:'human',entry:'src/main.ts'});").unwrap();
-    let write = |name: &str, desc: &str| {
-        let text = format!(
-            "import {{file}} from '@origingame/engine/author'; export default file.model({{kind:'geometry',desc:{{conform:'off',items:[{{name:'flesh',input:{{kind:'material',desc:{{subsurface:0.6}}}}}},{{name:'person',input:{{kind:'human',desc:{desc}}}}}]}}}});"
-        );
-        std::fs::write(root.join(format!("content/{name}.ts")), text).unwrap();
-    };
+    root
+}
+
+fn write_human(root: &TempDir, name: &str, desc: &str) {
+    let text = format!(
+        "import {{file}} from '@origingame/engine/author'; export default file.model({{kind:'geometry',desc:{{conform:'off',items:[...['flesh','cloth','enamel'].map(name=>({{name,input:{{kind:'material',desc:{{subsurface:0.6}}}}}})),{{name:'person',input:{{kind:'human',desc:{desc}}}}}]}}}});"
+    );
+    std::fs::write(root.join(format!("content/{name}.ts")), text).unwrap();
+}
+
+#[test]
+fn a_human_cooks_to_measure_and_says_so_without_its_model() {
+    use og_anim::cooked::BundleAnim;
+
+    let root = human_project("og-human");
+    let write = |name: &str, desc: &str| write_human(&root, name, desc);
     let cook = || {
         let mut command = og();
         command.args(["cook", ".", "--json"]).current_dir(&root);
@@ -545,4 +553,78 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         "{}",
         text(&out)
     );
+}
+
+#[test]
+fn a_seed_changes_a_humans_face_alone_and_its_lips_stay_shut() {
+    use glam::Vec3;
+
+    let root = human_project("og-human-faces");
+    let who = "height:1.68,sex:1,weight:0.5,skin:{texels:256},materials:{skin:'flesh',suit:'cloth',teeth:'enamel'}";
+    for (name, own) in [
+        ("plain", String::new()),
+        ("other", ",features:{seed:5}".into()),
+        ("first", ",face:'mei',features:{seed:108}".into()),
+        ("second", ",face:'mei',features:{seed:109}".into()),
+    ] {
+        write_human(&root, name, &format!("{{{who}{own}}}"));
+    }
+    let out = og()
+        .args(["cook", ".", "--json"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    let surface = |id: &str, material: &str| {
+        let model = bundle.load_model(&format!("base/{id}")).unwrap();
+        let of =
+            |p: &&og_cook::runtime::CookedPrimitive| model.materials[p.material].name == material;
+        let p = model.primitives.iter().find(of).expect(material);
+        let at: Vec<Vec3> = p.vertices.iter().map(|v| v.position.into()).collect();
+        let lod = &p.lods[0];
+        let faces = p.indices[lod.first..][..lod.count].to_vec();
+        (at, faces)
+    };
+    // The farthest a vertex of `a`, of every seventh, is from all of `b`.
+    let apart = |a: &[Vec3], b: &[Vec3]| {
+        a.iter()
+            .step_by(7)
+            .map(|p| b.iter().map(|q| p.distance(*q)).fold(f32::MAX, f32::min))
+            .fold(0.0, f32::max)
+    };
+    for (a, b) in [("plain", "other"), ("first", "second")] {
+        let part = |id, material| surface(id, material).0;
+        // The neckline is cut anew over each neck; the body is what it leaves.
+        let body = |id| -> Vec<Vec3> {
+            let mut at = part(id, "cloth");
+            at.retain(|p| p.y < 1.3);
+            at.extend(part(id, "person-hands"));
+            at
+        };
+        let off = apart(&body(a), &body(b));
+        assert!(off < 0.0005, "{b}'s body is {off} off {a}'s");
+        let off = apart(&part(a, "person-skin"), &part(b, "person-skin"));
+        assert!(off > 0.002, "{b}'s face is {a}'s");
+    }
+    // Seen from in front, skin covers every tooth.
+    let (skin, faces) = surface("first", "person-skin");
+    let teeth = surface("first", "enamel").0;
+    let front = teeth.iter().map(|p| p.z).fold(f32::MIN, f32::max);
+    let covered = |p: Vec3| {
+        faces.as_chunks::<3>().0.iter().any(|t| {
+            let [a, b, c] = t.map(|i| skin[i as usize]);
+            let side = |a: Vec3, b: Vec3| (a - p).truncate().perp_dot((b - p).truncate());
+            let (u, v, w) = (side(b, c), side(c, a), side(a, b));
+            let all = u + v + w;
+            all.abs() > 1e-12
+                && [u, v, w].iter().all(|s| s / all >= -1e-3)
+                && (u * a.z + v * b.z + w * c.z) / all > p.z
+        })
+    };
+    let bare = teeth
+        .iter()
+        .filter(|p| p.z > front - 0.012 && !covered(**p))
+        .count();
+    assert_eq!(bare, 0, "teeth show between closed lips");
 }
