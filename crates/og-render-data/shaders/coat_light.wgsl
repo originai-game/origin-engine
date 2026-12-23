@@ -40,8 +40,9 @@ fn followed(row: u32, q: vec3<f32>) -> f32 {
     let slice = coat_slice(r, i);
     strands += slice.x * (b - a - 0.5 * max(min(b, 1.0) - max(a, 0.0), 0.0));
     if (slice.x > 0.02) { last = b; }
-    // The slice nearest the cell may lie behind it.
-    if (i > r.here) { under = max(under, slice.y); }
+    // Not the cell's own slice: its middle, where the way starts, is a whole
+    // number of slices on but for rounding, which would let some rows in.
+    if (i > r.here + 0.25) { under = max(under, slice.y); }
   }
   return shares(vec3<f32>(1.0 - exp(strands / -8.0), last / 64.0, 0.5 + clamp(under, -0.5, 0.5)));
 }
