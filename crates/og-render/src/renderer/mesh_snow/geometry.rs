@@ -13,10 +13,14 @@ use std::sync::Arc;
 
 pub(super) type Point = [[f32; 4]; 3];
 const RADIUS: f32 = 24.0;
-pub(super) const MAX_POINTS: usize = 98304;
+pub(super) const MAX_POINTS: usize = 131_072;
 /// The most of them surfaces are draped with. The rest is for beds alone:
 /// given what a wide ground left, they came and went as the eye walked.
 const DRAPED: usize = 65536;
+/// What is kept free of them, for beds that thin out as others come near.
+const SPARE: usize = MAX_POINTS / 8;
+/// How far a frame moves the distance beds are laid out to (m).
+const BEDS_SPREAD: f32 = 0.05;
 /// How finely a draped surface is split (m): at the eye, and a metre of
 /// distance from it.
 const SPLIT: f32 = 0.1;
@@ -41,6 +45,9 @@ pub(super) struct Shell {
     pub indices: Vec<u32>,
     pub casting: u32,
     pub beds: Beds,
+    /// How much nearer than [`RADIUS`] beds end, there being points for no
+    /// more (m).
+    short: f32,
     /// The surfaces draped lately, by the instance that carries them.
     draped: FxHashMap<usize, Draped>,
     /// How much draping this frame has left to do.
@@ -99,6 +106,19 @@ fn stand(eye: Vec3, k: usize) -> Vec3 {
     ((eye - off) / STRIDE).round() * STRIDE + off
 }
 
+/// How far out beds, each its distance and its points, can lie with `room`
+/// for so many: to the nearest that finds none, which is as thin as nothing
+/// there.
+fn reach_of(beds: &mut [(f32, usize)], room: usize) -> f32 {
+    beds.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut taken = 0;
+    let full = beds.iter().find(|(_, points)| {
+        taken += points;
+        taken > room
+    });
+    full.map_or(RADIUS, |bed| bed.0.clamp(1.0, RADIUS))
+}
+
 impl Shell {
     pub fn build(&mut self, scene: &RenderScene, eye: Vec3, meshes: &[GpuMesh]) {
         self.points.clear();
@@ -112,6 +132,8 @@ impl Shell {
         let history = objects.previous_transforms.len() == objects.instances.len();
         let mut wanted = Vec::new();
         let mut room = DRAPED;
+        let mut lain = Vec::new();
+        let beds_to = RADIUS - self.short;
         // One prefix for the shadow draws; a non-caster still receives snow.
         for cast in [true, false] {
             // Reserve the supporting surfaces before detailed props. The
@@ -197,7 +219,8 @@ impl Shell {
                 match lies {
                     Lies::InBed(bed, low) => {
                         // (It thins away over the last fifth, as a draped surface does.)
-                        let fade = (5.0 * (1.0 - distance.sqrt() / RADIUS)).clamp(0.0, 1.0);
+                        let fade = (5.0 * (1.0 - distance.sqrt() / beds_to)).clamp(0.0, 1.0);
+                        lain.push((distance.sqrt(), bed.points.len()));
                         if fade * left > 0.0 {
                             self.lay(&bed, (origin, turned, low), prev, amount, fade * left);
                         }
@@ -218,6 +241,9 @@ impl Shell {
                 }
             }
         }
+        let short = RADIUS - reach_of(&mut lain, MAX_POINTS - SPARE - (DRAPED - room));
+        self.beds.waiting |= short < self.short;
+        self.short += (short - self.short).clamp(-BEDS_SPREAD, BEDS_SPREAD);
         self.beds.settle(wanted);
     }
 
@@ -610,5 +636,13 @@ mod tests {
         for room in [DRAPED / 2, DRAPED / 8] {
             assert!(reach(room) < 4.0 - 0.9 * RADIUS, "{room}: {}", reach(room));
         }
+    }
+
+    #[test]
+    fn beds_past_what_there_are_points_for_thin_out_from_the_furthest() {
+        let mut beds = vec![(9.0, 500), (2.0, 400), (5.0, 300)];
+        assert_eq!(reach_of(&mut beds, 1200), RADIUS);
+        assert_eq!(reach_of(&mut beds, 1199), 9.0);
+        assert_eq!(reach_of(&mut beds, 699), 5.0);
     }
 }
