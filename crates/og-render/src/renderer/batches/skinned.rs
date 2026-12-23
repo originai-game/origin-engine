@@ -234,10 +234,11 @@ impl Renderer {
                         skin::clip_box(joints, &scene.objects.baked_clips[b.clip as usize])
                     })
             });
-            let morphing = targets > 0
-                && s.morph_weights[..targets as usize]
-                    .iter()
-                    .any(|&w| w != 0.0);
+            let reach = self.rw.cache.morph_reaches[mesh]
+                .iter()
+                .zip(&s.morph_weights)
+                .map(|(r, w)| r * w.abs())
+                .sum();
             boxes.push(skin::skinned_box(
                 s,
                 self.rw.cache.meshes[mesh].bounds,
@@ -247,7 +248,7 @@ impl Renderer {
                     None => &scene.objects.joint_palettes[s.palette as usize].matrices,
                 },
                 clip,
-                morphing,
+                reach,
             ));
             origins.push(i as u32);
             if let Some(b) = s.baked {

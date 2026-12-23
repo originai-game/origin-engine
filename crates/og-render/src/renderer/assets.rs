@@ -297,6 +297,7 @@ impl Renderer {
                 self.rw.cache.strands.push(None);
                 self.rw.cache.skins.push(None);
                 self.rw.cache.joint_boxes.push(Vec::new());
+                self.rw.cache.morph_reaches.push(Vec::new());
             }
         }
 
@@ -1710,8 +1711,9 @@ fn skin_source(
 
 impl Renderer {
     /// Uploads mesh `index`'s joints and weights ([`skin_source`]; its old
-    /// buffer is dropped) and its joint boxes. Whether the morph storage's
-    /// layout moved: the mesh has blendshape targets, or had some.
+    /// buffer is dropped), its joint boxes and its morphs' reaches. Whether the
+    /// morph storage's layout moved: the mesh has blendshape targets, or had
+    /// some.
     fn set_skin(&mut self, scene: &RenderScene, index: usize, source: Option<&SkinData>) -> bool {
         self.rw.cache.skins[index] = source.map(|skin| {
             let data: Vec<skin::SkinVertex> = skin
@@ -1744,6 +1746,10 @@ impl Renderer {
                     .collect();
                 skin::joint_boxes(&positions, k)
             })
+            .unwrap_or_default();
+        self.rw.cache.morph_reaches[index] = scene.morphs()[index]
+            .as_ref()
+            .map(skin::morph_reaches)
             .unwrap_or_default();
         scene.morphs()[index].is_some()
             || self

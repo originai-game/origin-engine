@@ -215,6 +215,8 @@ pub(crate) struct SceneCache {
     /// Each skinned mesh's joint boxes (`skin::joint_boxes`): its posed
     /// bounds, which pick its instances' reflection probes. By mesh.
     pub(crate) joint_boxes: Vec<Vec<skin::JointBox>>,
+    /// Each morphed mesh's reach per target (`skin::morph_reaches`), by mesh.
+    pub(crate) morph_reaches: Vec<Vec<f32>>,
     /// Per mesh: (first delta, targets) in the GPU morph storage, laid out
     /// again (`assets::morph_layout`) whenever a mesh's targets come or go.
     pub(crate) morph_ranges: Vec<(u32, u32)>,
