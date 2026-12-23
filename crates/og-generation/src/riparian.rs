@@ -77,6 +77,10 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     Ok(d)
 }
 
+/// How deep the middle of a river boulder lies under the ground, as a share of
+/// its thickness.
+const BEDDED: f32 = 0.14;
+
 pub(super) fn sampler(columns: u32, size: Vec2) -> impl Fn(Vec2, &[f32]) -> (f32, Vec3) {
     let n = columns as usize;
     move |p: Vec2, field: &[f32]| {
@@ -280,7 +284,24 @@ pub(super) fn sites(d: &RiparianDesc, cushions: bool) -> Result<Vec<Placed>, Str
                             } else {
                                 rng.range_f32(0.38, 0.79)
                             };
-                        let at = Vec3::new(p.x, y, p.y) + normal * (thick * 0.09);
+                        // A boulder has settled past its widest, or a gap
+                        // would show all round its foot; none lies where the
+                        // ground under its rim falls away from it.
+                        let stands = if kind == 1 { -BEDDED } else { 0.09 };
+                        let at = Vec3::new(p.x, y, p.y) + normal * (thick * stands);
+                        let hangs = |off: Vec2| {
+                            let (x, z) = (off.x * width, off.y * width);
+                            let rim = at.y - (x * normal.x + z * normal.z) / normal.y;
+                            rim - sample((p + off * width).clamp(Vec2::ZERO, d.size), h).0
+                                > 0.5 * thick
+                        };
+                        if kind == 1
+                            && [Vec2::X, Vec2::Y]
+                                .iter()
+                                .any(|&v| hangs(v * 0.4) || hangs(v * -0.4))
+                        {
+                            continue;
+                        }
                         let variant = (key % u64::from(d.gravel_variants)) as u16;
                         let wetness = if kind == 0 && !cushions {
                             let freeboard = 0.59 * normal.y * thick - depth;
