@@ -1,15 +1,42 @@
 //! Controls to a body: the mode weights they ask for, the face laid over the
 //! head and the arms' rest.
 use super::measure;
-use super::model::{BODY, SKELETON};
+use super::model::{BODY, FACE, SKELETON};
 use super::{Human, Model};
 use glam::{DMat3, DMat4, DVec3, DVec4};
-use og_core::math::double::sin_cos;
+use og_core::math::double::{ln, sin_cos};
+use og_core::rng::Rng;
 
 /// How closely a girth is met against how far the build may stray, metres.
 const GIRTH_TOLERANCE: f64 = 0.02;
 /// No body mode leaves this many deviations: past it nobody was measured.
 const REACH: f64 = 3.0;
+/// Nor does a drawn one of the face pass this many.
+const DRAWN: f64 = 2.5;
+
+/// The weight of each mode of the face, as people's fall.
+fn features(h: &Human) -> [f64; FACE] {
+    let Some(f) = h.features else {
+        return [0.0; FACE];
+    };
+    let mut r = Rng::new(f.seed).fork("features");
+    core::array::from_fn(|_| {
+        let far = (-2.0 * ln(1.0 - r.next_f64())).sqrt();
+        let (_, c) = sin_cos(core::f64::consts::TAU * r.next_f64());
+        (far * c).clamp(-DRAWN, DRAWN) * f.strength
+    })
+}
+
+/// Moves a named face's vertices by the features `h` asks for.
+pub(super) fn move_features(m: &Model, h: &Human, face: &mut [DVec3]) {
+    let mut moved = vec![DVec3::ZERO; m.template.len()];
+    for (i, w) in features(h).into_iter().enumerate() {
+        m.modes.add(SKELETON + BODY + i, w, &mut moved);
+    }
+    for (p, &i) in face.iter_mut().zip(&m.head) {
+        *p += moved[i as usize];
+    }
+}
 
 /// The mode weights of `h`. Height moves the skeleton along the proportions
 /// that go with it. Sex and weight set the build, and girths pull it, each
@@ -20,6 +47,10 @@ pub(super) fn coefficients(m: &Model, h: &Human) -> Vec<f64> {
     build[0] = 1.6 * h.weight - 0.25 * h.sex;
     build[1] = 1.5 * h.sex;
     c.extend_from_slice(&build);
+    // A named face takes them itself, before it is laid.
+    if h.face.is_none() {
+        c.extend_from_slice(&features(h));
+    }
     stretch(m, h.height, &mut c);
     let Some(want) = h.girths else { return c };
     let want = DVec4::new(want.bust, want.waist, want.hip, want.thigh);
