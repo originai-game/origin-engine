@@ -24,7 +24,7 @@ use crate::{
     ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleCollision, ParticleEmitter,
     ParticleNoise, SimulationSpace,
 };
-use glam::{Mat4, Vec3, Vec3Swizzles};
+use glam::{Mat4, Vec3};
 
 /// The ids the falls' systems take: this tag over the fall's hash, clear
 /// of entity ids and of the weather's.
@@ -71,7 +71,7 @@ fn drops(jet: &Jet, share: f32) -> Option<(ParticleEmitter, Mat4)> {
     let s = (fallen / drop).sqrt();
     let (at, forward) = jet.at(s);
     let speed = jet.speed(s * jet.time).max(0.3);
-    let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
+    let heading = jet.toward();
     let across = Vec3::Y
         .cross(forward)
         .try_normalize()

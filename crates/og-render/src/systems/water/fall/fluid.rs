@@ -351,7 +351,7 @@ fn shape(jet: &Jet, course: &River, gravity: Vec3) -> Option<Shape> {
     if drop <= 0.0 || fall.width <= 0.0 {
         return None;
     }
-    let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
+    let heading = jet.toward();
     let across = heading.cross(Vec3::Y).normalize_or(Vec3::Z);
     let lip = jet.at(0.0).0;
     let launch = jet.launch();
