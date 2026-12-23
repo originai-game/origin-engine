@@ -53,6 +53,8 @@ pub(super) struct Block {
     out: f32,
     lean: Vec2,
     id: u64,
+    /// Nothing much lies on it: it is of the wall's crest.
+    free: bool,
 }
 
 fn unit(id: u64, k: u64) -> f32 {
@@ -141,16 +143,20 @@ impl Block {
     fn shatter(self, p: &Cliffs, salt: u64, depth: u32, deep: f32, into: &mut Vec<Block>) {
         let size = self.size();
         let [s, y] = self.middle();
-        let broken = value(s / 2.9, y / 2.3, salt ^ 3) + 0.5 * value(s / 1.1, y, salt ^ 4);
+        let broken = value(s / 4.6, y / 3.4, salt ^ 3) + 0.4 * value(s / 1.3, y, salt ^ 4);
         // The least piece, and how readily a block this size breaks: large
         // ones have more flaws to break at.
         let least = 0.14 * p.joint.min(1.6 * p.bed);
         let large = smooth(least, 8.0 * least, size.max_element());
-        let chance = 0.45 * large + smooth(-0.2, 0.45, broken) * (0.5 + 0.4 * large);
+        let shattered = smooth(0.0, 0.55, broken);
+        let chance = 0.12 * large + shattered * (0.5 + 0.4 * large);
         let axis = usize::from(size.y > 0.8 * size.x);
-        // No block outlasts the joints it lies between, and no face is left
-        // blank over more than half the rock between two of them.
-        let sound = (0.22 + 0.3 * unit(self.id, 44)) * p.joint * 1.6 * p.bed;
+        // No block outlasts the joints it lies between. How much rock holds
+        // together between two of them differs tenfold: whole panels stand in
+        // sound rock, crumbs where it is shattered. What stays large is
+        // cracked (`cracks`), so none is left blank.
+        let flaws = unit(self.id, 44);
+        let sound = (0.45 + 1.5 * flaws * flaws) * (1.0 - 0.8 * shattered) * p.joint * 1.6 * p.bed;
         let blank = size.x * size.y > sound;
         let whole = !blank && size.x < 1.3 * p.joint && size.y < 1.7 * p.bed;
         if depth == 7 || size[axis] < 2.0 * least || (whole && unit(self.id, 40) > chance) {
@@ -188,54 +194,137 @@ impl Block {
     }
 }
 
-/// A corner of a block's face that has spalled: the line it broke along, from
-/// one side of the face to the next, and how steeply the rock falls away
-/// past it.
-struct Spall {
+/// A line a block's face has broken along, from one side of it to another.
+struct Break {
     line: [Place; 2],
-    slope: f32,
+    /// What lies past it, counterclockwise from its first end to its second.
+    past: Past,
+}
+
+enum Past {
+    /// A corner that has spalled: the rock falls away from the line this
+    /// steeply.
+    Falls(f32),
+    /// Rock that has parted from the rest along a crack: how far behind it
+    /// stands at the line's middle (m), and its own slope.
+    Parted(f32, Vec2),
 }
 
 impl Block {
-    /// The corners its face has lost, counted along the strike and then up:
-    /// one, and now and then the one across from it. Four would round it.
-    /// The larger the face, the fewer have kept theirs.
-    fn spalls(&self, p: &Cliffs) -> [Option<Spall>; 4] {
+    /// Where its face has broken. The lines never cross, and each runs from
+    /// side to side.
+    fn breaks(&self, p: &Cliffs) -> Vec<Break> {
         let size = self.size();
+        // Pieces of one block break each in its own way.
+        let id = mix64(self.id ^ self.lo[0] as u64);
+        let roll = |n: u64| unit(id, 80 + n);
         let large = smooth(0.1, 0.4, size.x * size.y / (p.joint * 1.6 * p.bed));
-        let roll = |n: u64| unit(self.id, 80 + n);
+        let short = size.min_element();
+        if short > 0.18 * p.joint.min(1.6 * p.bed) && roll(9) < 0.25 + 0.75 * large {
+            return self.cracks(p, &roll, large);
+        }
+        // The corners it has lost: one, and now and then the one across from
+        // it. Four would round it. The larger the face, the fewer have kept
+        // theirs.
         let spall = |k: usize, share: [f32; 2], steep: f32| {
-            let corner = [
-                [self.lo[0], self.hi[0]][k & 1],
-                [self.lo[1], self.hi[1]][k >> 1],
-            ];
-            let along = |axis: usize| {
-                let other = self.lo[axis] + self.hi[axis] - corner[axis];
-                let mut at = corner;
-                at[axis] += ((other - corner[axis]) as f32 * share[axis]) as i32;
-                at
-            };
             // How far the corner itself lies from the line.
             let legs = size * Vec2::from(share);
             let far = legs.x * legs.y / legs.length();
-            Spall {
-                line: [along(0), along(1)],
-                slope: (0.3 + 0.6 * steep).min(0.4 * size.min_element() / far),
+            Break {
+                line: self.corner(k, share),
+                past: Past::Falls((0.3 + 0.6 * steep).min(0.4 * short / far)),
             }
         };
-        let mut all = [None, None, None, None];
+        let mut all = Vec::new();
         if roll(0) < 0.3 * large {
             let k = (4.0 * roll(1)) as usize % 4;
             let share = [0.2 + 0.7 * roll(2), 0.2 + 0.7 * roll(3)];
-            all[k] = Some(spall(k, share, roll(4)));
+            all.push(spall(k, share, roll(4)));
             // Short of the first along the strike, so the two never cross.
             if roll(5) < 0.25 && share[0] < 0.7 {
                 let across = [
                     (1.0 - share[0]) * (0.5 + 0.45 * roll(6)),
                     0.2 + 0.7 * roll(7),
                 ];
-                all[3 - k] = Some(spall(3 - k, across, roll(8)));
+                all.push(spall(3 - k, across, roll(8)));
             }
+        }
+        all
+    }
+
+    /// The line across its corner `k` (counted along the strike and then up),
+    /// `share` of each side from it.
+    fn corner(&self, k: usize, share: [f32; 2]) -> [Place; 2] {
+        let at = [
+            [self.lo[0], self.hi[0]][k & 1],
+            [self.lo[1], self.hi[1]][k >> 1],
+        ];
+        let along = |axis: usize| {
+            let other = self.lo[axis] + self.hi[axis] - at[axis];
+            let mut end = at;
+            end[axis] += ((other - at[axis]) as f32 * share[axis]) as i32;
+            end
+        };
+        // Counterclockwise round the corner.
+        if k == 1 || k == 2 {
+            [along(0), along(1)]
+        } else {
+            [along(1), along(0)]
+        }
+    }
+
+    /// The cracks through its face: one aslant across it, and in a large
+    /// one a second that takes a corner off what is left.
+    fn cracks(&self, p: &Cliffs, roll: &impl Fn(u64) -> f32, large: f32) -> Vec<Break> {
+        let size = self.size();
+        let short = size.min_element().min(p.bed);
+        let parted = |n: u64| {
+            let back = (0.05 + 0.24 * roll(n)) * short;
+            // Never past the hill close behind.
+            let back = back.min((self.out + DEEPEST * p.relief).max(0.0));
+            let turn = Vec2::new(roll(n + 1) - 0.5, roll(n + 2) - 0.5) * 0.36;
+            Past::Parted(back, turn)
+        };
+        // From one of its long sides to the other, 15 to 50 degrees off square.
+        let axis = usize::from(size.y > size.x);
+        let wide = (self.hi[axis] - self.lo[axis]) as f32;
+        let run = (0.27 + 0.9 * roll(20)) * size[1 - axis] / size[axis];
+        let run = run.min(0.6) * if roll(21) < 0.5 { 1.0 } else { -1.0 };
+        let middle = 0.5 + (0.5 - 0.12 - 0.5 * run.abs()) * (2.0 * roll(22) - 1.0);
+        let end = |k: usize| {
+            let mut at = [self.lo, self.hi][k];
+            let share = middle + run * (k as f32 - 0.5);
+            at[axis] = self.lo[axis] + (wide * share) as i32;
+            at
+        };
+        // Either side of it may be the one that has moved.
+        let turned = roll(23) < 0.5;
+        let line = if turned {
+            [end(1), end(0)]
+        } else {
+            [end(0), end(1)]
+        };
+        let mut all = vec![Break {
+            line,
+            past: parted(24),
+        }];
+        if roll(27) < 0.75 * large {
+            // The corner with the most rock between it and the first.
+            let [low, high] = [middle - 0.5 * run, middle + 0.5 * run];
+            let rest = [low, 1.0 - low, high, 1.0 - high];
+            let far = (0..4).fold(0, |a, b| if rest[b] > rest[a] { b } else { a });
+            let mut share = [0.0; 2];
+            share[axis] = rest[far] * (0.45 + 0.4 * roll(28));
+            share[1 - axis] = 0.3 + 0.55 * roll(29);
+            let (along, up) = if axis == 0 {
+                (far & 1, far >> 1)
+            } else {
+                (far >> 1, far & 1)
+            };
+            all.push(Break {
+                line: self.corner(along + 2 * up, share),
+                past: parted(30),
+            });
         }
         all
     }
@@ -349,6 +438,7 @@ fn weather(
         // Longer than the edges are, or each triangle of a face would turn a
         // way of its own and the face look crumpled.
         let mut moved = 0.1 * size * wave(q / (1.9 * size));
+        moved += 0.05 * size * wave(q / (0.8 * size) + Vec3::splat(31.7));
         // An arris wears back unevenly, and here and there a chip has come
         // out of it: some of the way to what is near, or a small block would
         // be left a point. A nook keeps what lies in it.
@@ -436,11 +526,11 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                 let bid = mix64(id ^ (bed as u64).rotate_left(17));
                 let top = fine(bottom + thick + throw).min(roof);
                 // A thin bed goes with the next; so do some of a massive panel's.
-                let whole = unit(mix64(id ^ bed.div_euclid(3) as u64), 6) < 0.3;
+                let whole = unit(mix64(id ^ bed.div_euclid(3) as u64), 6) < 0.45;
                 let last = top == roof;
                 if !last
                     && ((top - row) < fine(0.22 * p.bed)
-                        || (whole && bed.rem_euclid(3) != 2 && (top - row) < fine(0.8 * p.bed)))
+                        || (whole && bed.rem_euclid(3) != 2 && (top - row) < fine(1.5 * p.bed)))
                 {
                     continue;
                 }
@@ -488,6 +578,7 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                         out: out.max(deepest),
                         lean: lean(id),
                         id,
+                        free: false,
                     };
                     // What hangs over the bed below has come away whole or
                     // shed its underside, each block to a height of its own,
@@ -523,31 +614,110 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
     blocks
 }
 
-/// Lets the blocks of the crest down onto the rock below: with little or
-/// nothing above to hold it, one that hung out past it has long fallen.
-pub(super) fn settle(p: &Cliffs, blocks: &mut [Block]) {
-    let mut under: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
-    let mut over: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
-    for (i, b) in blocks.iter().enumerate() {
-        under.entry(b.hi[1]).or_default().push(i);
-        over.entry(b.lo[1]).or_default().push(i);
+/// Clears the crest of what could not stay on it and lets the rest down onto
+/// the rock below: with little or nothing above to hold it, a block that hung
+/// out past what bears it, or stood up there alone, has long fallen. What
+/// `holds` stays wherever it stands.
+pub(super) fn settle(p: &Cliffs, blocks: &mut Vec<Block>, holds: impl Fn(&Block) -> bool) {
+    let shared = |a: &Block, b: &Block, axis: usize| {
+        (a.hi[axis].min(b.hi[axis]) - a.lo[axis].max(b.lo[axis])).max(0)
+    };
+    // Which blocks end, and which begin, at each line of the partition.
+    let lines = |blocks: &[Block], axis: usize| {
+        let mut ends: BTreeMap<i32, [Vec<usize>; 2]> = BTreeMap::new();
+        for (i, b) in blocks.iter().enumerate() {
+            ends.entry(b.hi[axis]).or_default()[0].push(i);
+            ends.entry(b.lo[axis]).or_default()[1].push(i);
+        }
+        ends
+    };
+    // One that falls bares those it lay on. What stood tall with nothing
+    // beside it on one hand went first; the one it leaned on has borne that.
+    let mut first = true;
+    loop {
+        let beds = lines(blocks, 1);
+        // The share of `b`'s top (1) or foot (0) that lies against others.
+        let met = |b: &Block, k: usize| {
+            let line = [b.lo, b.hi][k][1];
+            let near = beds.get(&line).into_iter().flat_map(|l| &l[k]);
+            let sum: i32 = near.map(|&i| shared(b, &blocks[i], 0)).sum();
+            sum as f32 / (b.hi[0] - b.lo[0]) as f32
+        };
+        let crest = |b: &Block| met(b, 1) <= 0.6;
+        // The highest rock over each stretch between two joints.
+        let joints: Vec<i32> = lines(blocks, 0).into_keys().collect();
+        let mut sky = vec![i32::MIN; joints.len()];
+        for b in blocks.iter() {
+            let on = joints.partition_point(|&s| s < b.lo[0]);
+            for (top, _) in (sky[on..].iter_mut().zip(&joints[on..])).take_while(|v| *v.1 < b.hi[0])
+            {
+                *top = (*top).max(b.hi[1]);
+            }
+        }
+        // How wide the crest under `b` is, so far down from its top.
+        let wide = |b: &Block, down: f32| {
+            let level = b.hi[1] - (down * FINE) as i32;
+            let on = joints.partition_point(|&s| s < b.lo[0]);
+            let from = (0..on).rev().find(|&i| sky[i] < level).map(|i| i + 1);
+            let to = (on..joints.len()).find(|&i| sky[i] < level);
+            match (from, to) {
+                (Some(from), Some(to)) => (joints[to] - joints[from]) as f32 / FINE,
+                // It runs on to the wall's end.
+                _ => f32::MAX,
+            }
+        };
+        let falls: Vec<bool> = (blocks.iter())
+            .map(|b| {
+                if holds(b)
+                    || !crest(b)
+                    || !beds[&b.lo[1]][0]
+                        .iter()
+                        .any(|&i| shared(b, &blocks[i], 0) > 0)
+                {
+                    return false;
+                }
+                let bare = |k: usize| {
+                    let on = joints.partition_point(|&s| s < [b.lo, b.hi][k][0]);
+                    let beside = (on + k).checked_sub(1).and_then(|i| sky.get(i));
+                    let top = beside.map_or(b.hi[1], |&top| top.max(b.lo[1]));
+                    (b.hi[1] - top) as f32 / FINE
+                };
+                // It overhangs what bears it, or tops a pillar.
+                met(b, 0) < 0.75
+                    || (first && bare(0).max(bare(1)) > 0.7 * b.size().x)
+                    || (1..=6).any(|k| {
+                        let down = 0.3 * k as f32 * p.joint;
+                        wide(b, down) < 1.3 * down
+                    })
+            })
+            .collect();
+        if !falls.contains(&true) {
+            let free: Vec<bool> = blocks.iter().map(|b| !holds(b) && crest(b)).collect();
+            for (b, free) in blocks.iter_mut().zip(free) {
+                b.free = free;
+            }
+            break;
+        }
+        first = false;
+        let mut fell = falls.into_iter();
+        blocks.retain(|_| !fell.next().unwrap_or(false));
     }
-    let shared = |a: &Block, b: &Block| (a.hi[0].min(b.hi[0]) - a.lo[0].max(b.lo[0])).max(0);
+    let beds = lines(blocks, 1);
     let mut order: Vec<usize> = (0..blocks.len()).collect();
     order.sort_by_key(|&i| (blocks[i].lo[1], i));
     for i in order {
         let b = blocks[i];
-        let near = |of: &BTreeMap<i32, Vec<usize>>, y: i32| {
-            let on = of.get(&y).into_iter().flatten();
-            on.map(|&k| (shared(&b, &blocks[k]), blocks[k].out))
+        let near = |y: i32, k: usize| {
+            let on = beds.get(&y).into_iter().flat_map(|l| &l[k]);
+            on.map(|&k| (shared(&b, &blocks[k], 0), blocks[k].out))
                 .filter(|v| v.0 > 0)
                 .collect::<Vec<_>>()
         };
-        let load: i32 = near(&over, b.hi[1]).iter().map(|v| v.0).sum();
+        let load: i32 = near(b.hi[1], 1).iter().map(|v| v.0).sum();
         if load as f32 > 0.6 * (b.hi[0] - b.lo[0]) as f32 {
             continue;
         }
-        let rest = near(&under, b.lo[1]).iter().map(|v| v.1).reduce(f32::min);
+        let rest = near(b.lo[1], 0).iter().map(|v| v.1).reduce(f32::min);
         if let Some(rest) = rest {
             let b = &mut blocks[i];
             b.out = b.out.min(rest + 0.05 * p.relief);
@@ -579,10 +749,12 @@ pub(super) fn build(
                 level.entry(y).or_default().push(s);
             }
         }
-        for Spall { line, .. } in b.spalls(p).into_iter().flatten() {
-            let [[s, y], [side, height]] = line;
-            level.entry(y).or_default().push(s);
-            upright.entry(side).or_default().push(height);
+        for [s, y] in b.breaks(p).into_iter().flat_map(|b| b.line) {
+            if y == b.lo[1] || y == b.hi[1] {
+                level.entry(y).or_default().push(s);
+            } else {
+                upright.entry(s).or_default().push(y);
+            }
         }
     }
     for line in upright.values_mut().chain(level.values_mut()) {
@@ -632,7 +804,9 @@ pub(super) fn build(
         let corner = |k: u64| -> (Vec3, Vec2, Sheet) {
             let chip = |n: u64| {
                 let wear = 0.02 + 0.07 * unit(b.id, 50 + n);
-                let off = if unit(b.id, 60 + k) < 0.16 {
+                // The top of a crest's block would be left a tooth.
+                let tooth = b.free && k & 2 != 0 && n & 1 == 0;
+                let off = if !tooth && unit(b.id, 60 + k) < 0.16 {
                     0.12 + 0.2 * unit(b.id, 70 + n)
                 } else {
                     0.0
@@ -652,7 +826,14 @@ pub(super) fn build(
                 },
             );
             let loose = sheet(q.x, q.y).bend;
-            let on = sheet_at(q, loose);
+            let mut on = sheet_at(q, loose);
+            if b.free && k & 2 != 0 {
+                // Nothing stands beside it up there, so it is as wide at the
+                // top as at its foot.
+                let foot = Vec2::new(q.x, y0 as f32 / FINE);
+                let at = |q: Vec2| dipped(p, u64::from(p.seed), q, loose);
+                on = sheet(at(foot).x, at(q).y);
+            }
             let out = b.out + b.lean.dot(q - Vec2::new(ms, my));
             (on.at + on.out * (out * on.hold), q, on)
         };
@@ -669,56 +850,107 @@ pub(super) fn build(
                 c.0 += c.2.out * off.clamp(-0.3 * short, 0.3 * short);
             }
         }
-        let first = m.positions.len() as u32;
-        // Each spalled corner is a plane of its own; the rest is the face.
-        let mut sunk = vec![0.0f32; round.len()];
-        let mut kept = vec![true; round.len()];
-        for (k, spall) in b.spalls(p).into_iter().enumerate() {
-            let Some(Spall { line, slope }) = spall else {
-                continue;
-            };
-            let [i, j] = line.map(|q| round.iter().position(|&r| r == q).unwrap_or(0));
-            // Counterclockwise round the corner.
-            let (from, to) = if k == 1 || k == 2 { (i, j) } else { (j, i) };
-            let n = round.len();
-            let ring: Vec<usize> = (0..=(to + n - from) % n).map(|k| (from + k) % n).collect();
-            let [a, c] = [round[from], round[to]].map(|q| Vec2::new(q[0] as f32, q[1] as f32));
-            let along = (c - a).normalize_or_zero();
-            for &v in &ring[1..ring.len() - 1] {
-                let q = Vec2::new(round[v][0] as f32, round[v][1] as f32);
-                sunk[v] = slope * along.perp_dot(q - a).abs() / FINE;
-                kept[v] = false;
+        // The face, and what has parted from it: each goes round by places
+        // of `round`, and lies so far behind the block's own plane there.
+        let place = |q: Place| round.iter().position(|&r| r == q).unwrap_or(0);
+        let n = round.len();
+        let past = |line: [Place; 2]| {
+            let [from, to] = line.map(place);
+            (0..=(to + n - from) % n).map(move |k| (from + k) % n)
+        };
+        let flat = |v: usize| Vec2::new(round[v][0] as f32, round[v][1] as f32) / FINE;
+        let mut pieces: Vec<(Vec<usize>, [f32; 3])> = vec![((0..n).collect(), [0.0; 3])];
+        let mut spalled = Vec::new();
+        let mut cracked = Vec::new();
+        for Break { line, past: how } in b.breaks(p) {
+            let ring: Vec<usize> = past(line).collect();
+            let inside = |v: &usize| ring[1..ring.len() - 1].contains(v);
+            match how {
+                Past::Falls(slope) => spalled.push((ring, slope)),
+                Past::Parted(back, turn) => {
+                    // Off the piece that has all of the line's far side.
+                    let Some(of) = pieces
+                        .iter()
+                        .position(|(all, _)| ring.iter().all(|v| all.contains(v)))
+                    else {
+                        continue;
+                    };
+                    cracked.extend([ring[0], ring[ring.len() - 1]]);
+                    let middle = (flat(ring[0]) + flat(ring[ring.len() - 1])) * 0.5;
+                    pieces[of].0.retain(|v| !inside(v));
+                    pieces.push((ring, [back - turn.dot(middle), turn.x, turn.y]));
+                }
             }
-            fill(&mut m.indices, first, &round, ring);
         }
-        for (at, sunk) in round.iter().zip(sunk) {
-            let u = (at[0] - s0) as f32 / (s1 - s0) as f32;
-            let v = (at[1] - y0) as f32 / (y1 - y0) as f32;
-            let mix = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| a.lerp(b, u).lerp(c.lerp(d, u), v);
-            let q = four[0]
-                .1
-                .lerp(four[1].1, u)
-                .lerp(four[2].1.lerp(four[3].1, u), v);
-            let back = -mix(four[0].2.out, four[1].2.out, four[2].2.out, four[3].2.out);
-            let on = mix(four[0].0, four[1].0, four[2].0, four[3].0) + back * sunk;
-            m.positions.push(on.to_array());
-            m.uvs.push(q.to_array());
-            inward.push(back);
-        }
-        let face = (0..round.len()).filter(|&v| kept[v]).collect();
-        fill(&mut m.indices, first, &round, face);
-        for (k, &here) in round.iter().enumerate() {
-            let next = (k + 1) % round.len();
-            edges.insert((here, round[next]), [first + k as u32, first + next as u32]);
-            let quarters = corners.entry(here).or_default();
-            for (q, [up, along]) in [[true, true], [true, false], [false, false], [false, true]]
-                .into_iter()
-                .enumerate()
-            {
-                let inside_s = if along { here[0] < s1 } else { here[0] > s0 };
-                let inside_y = if up { here[1] < y1 } else { here[1] > y0 };
-                if inside_s && inside_y {
-                    quarters[q] = Some(first + k as u32);
+        for (n, (ring, [back, along, up])) in pieces.into_iter().enumerate() {
+            let first = m.positions.len() as u32;
+            let mut behind: Vec<f32> = (ring.iter())
+                .map(|&v| (back + Vec2::new(along, up).dot(flat(v))).max(-0.02 * short))
+                .collect();
+            let mut kept = vec![true; ring.len()];
+            let on = |v: usize| ring.iter().position(|&r| r == v).unwrap_or(0);
+            let at: Vec<Place> = ring.iter().map(|&v| round[v]).collect();
+            // Each spalled corner is a plane of its own; the rest is the face.
+            for (corner, slope) in &spalled {
+                let [a, c] = [corner[0], corner[corner.len() - 1]].map(flat);
+                let line = (c - a).normalize_or_zero();
+                for &v in &corner[1..corner.len() - 1] {
+                    behind[on(v)] = slope * line.perp_dot(flat(v) - a).abs();
+                    kept[on(v)] = false;
+                }
+                let corner = corner.iter().map(|&v| on(v)).collect();
+                fill(&mut m.indices, first, &at, corner);
+            }
+            for (k, behind) in behind.into_iter().enumerate() {
+                let mut q = Vec2::new(at[k][0] as f32, at[k][1] as f32);
+                if cracked.contains(&ring[k]) {
+                    // Worn back from the crack along the side it ends on.
+                    let sides = [(k + 1) % at.len(), (k + at.len() - 1) % at.len()];
+                    let side = sides
+                        .map(|k| at[k])
+                        .into_iter()
+                        .find(|to| to[0] == at[k][0] || to[1] == at[k][1]);
+                    if let Some(to) = side {
+                        let along = Vec2::new(to[0] as f32, to[1] as f32) - q;
+                        let worn = (0.02 * short * FINE).max(6.0) * (1.0 + 0.7 * n as f32);
+                        q += along.clamp_length_max(worn.min(0.4 * along.length()));
+                    }
+                }
+                let u = (q.x - s0 as f32) / (s1 - s0) as f32;
+                let v = (q.y - y0 as f32) / (y1 - y0) as f32;
+                let mix = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| a.lerp(b, u).lerp(c.lerp(d, u), v);
+                let q = four[0]
+                    .1
+                    .lerp(four[1].1, u)
+                    .lerp(four[2].1.lerp(four[3].1, u), v);
+                let back = -mix(four[0].2.out, four[1].2.out, four[2].2.out, four[3].2.out);
+                let hold = four.iter().map(|c| c.2.hold).sum::<f32>() * 0.25;
+                let on = mix(four[0].0, four[1].0, four[2].0, four[3].0) + back * behind * hold;
+                m.positions.push(on.to_array());
+                m.uvs.push(q.to_array());
+                inward.push(back);
+            }
+            let face = (0..ring.len()).filter(|&v| kept[v]).collect();
+            fill(&mut m.indices, first, &at, face);
+            for (k, &here) in at.iter().enumerate() {
+                let (next, last) = ((k + 1) % at.len(), (k + at.len() - 1) % at.len());
+                edges.insert((here, at[next]), [first + k as u32, first + next as u32]);
+                let quarters = corners.entry(here).or_default();
+                for (q, [up, along]) in [[true, true], [true, false], [false, false], [false, true]]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let inside_s = if along { here[0] < s1 } else { here[0] > s0 };
+                    let inside_y = if up { here[1] < y1 } else { here[1] > y0 };
+                    // Where a crack ends each piece has the quarter on its own
+                    // side of it.
+                    let mine = [at[next], at[last]].iter().any(|&to| {
+                        (to[1] == here[1] && (to[0] > here[0]) == along)
+                            || (to[0] == here[0] && (to[1] > here[1]) == up)
+                    });
+                    if inside_s && inside_y && mine {
+                        quarters[q] = Some(first + k as u32);
+                    }
                 }
             }
         }
