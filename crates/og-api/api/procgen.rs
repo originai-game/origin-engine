@@ -2309,7 +2309,7 @@ pub trait TerrainStream {
 pub fn terrainStream(
     /// World recipe including detail.
     desc: TerrainDesc,
-    /// Radius in tiles, including any prefetch margin, 0..63.
+    /// Radius in tiles, including any prefetch margin, 0..63. A hill's far shade goes with its tile: og.Terrain.horizonShadows says how far to keep one.
     radius: u32,
     /// Byte limit for memoized height, control and hole buffers. Zero disables caching.
     cacheBytes: u32,
