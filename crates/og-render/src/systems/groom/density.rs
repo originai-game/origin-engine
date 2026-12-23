@@ -18,8 +18,10 @@
 //! draws, and the less the device binds at once, the coarser all their grids
 //! ([`Sides`]). Where even the coarsest do not fit, the coats that look
 //! largest keep theirs ([`keep_largest`]) and the rest are lit as if no hair
-//! were round them. A grid's cell grows in steps with the coat, so hair that
-//! moves does not shimmer.
+//! were round them. A grid is no finer than the screen shows ([`shown`]), so
+//! hair far off costs little to move: it leaves the rest of its room unused. A
+//! grid's cell grows in steps with the coat, so hair that moves does not
+//! shimmer.
 
 use super::strands::{StrandMesh, StrandPipelines};
 use crate::field::Field;
@@ -68,6 +70,19 @@ pub(crate) struct CoatAt<'a> {
     pub bounds: (Vec3, Vec3),
     /// Where the scene draws it, once or more.
     pub transforms: Vec<Mat4>,
+}
+
+impl CoatAt<'_> {
+    /// How many pixels of a view `height` tall it covers across, where it
+    /// looks largest.
+    fn covers(&self, camera: &crate::Camera, height: f32) -> f32 {
+        let across = |m: &Mat4| {
+            let (centre, half) = boxed(self.bounds, *m);
+            let per_unit = crate::lod::pixels_per_unit(camera, centre, half.length(), height);
+            2.0 * half.max_element() * per_unit
+        };
+        self.transforms.iter().map(across).fold(0.0, f32::max)
+    }
 }
 
 /// The sides in cells of what is kept for `coats` coats drawn `instances`
@@ -125,6 +140,31 @@ impl Sides {
     fn gathered(self) -> usize {
         4 * self.light.pow(3)
     }
+}
+
+/// The least pixels a cell of a coat's grid covers across, unless it is of the
+/// coarsest.
+const CELL_PIXELS: f32 = 3.0;
+
+/// The side of the grid of a coat that covers `pixels` across, `most` at most;
+/// it `held` one before, which it keeps until it looks a fifth smaller.
+fn shown(most: usize, pixels: f32, held: Option<usize>) -> usize {
+    let mut side = most;
+    while side > Sides::LEAST.coat {
+        let keep = if held == Some(side) { 0.8 } else { 1.0 };
+        if pixels >= keep * CELL_PIXELS * side as f32 {
+            break;
+        }
+        side /= 2;
+    }
+    side
+}
+
+/// Of how many strands one is counted into a grid of `side`, for all of them:
+/// each cell holds so many more of a coarse one. They lie on the skin in no
+/// order.
+fn counted(hairs: usize, side: usize) -> usize {
+    (64 / side).pow(2).min(hairs / 2000).max(1)
 }
 
 /// The vec4 a grid takes: one a cell for the strands crossed from it, those it
@@ -314,7 +354,7 @@ pub(super) struct Density {
     /// The strands counted, the three axes summed, the skin found and what it
     /// hides.
     passes: [Deferred<wgpu::ComputePipeline>; 6],
-    /// The cells of the grid being filled, and its side.
+    /// The cells of the grid being filled, and the side it has room for.
     scratch: Option<(usize, wgpu::Buffer)>,
     /// The number of each share, for `shelter` to be told which.
     shares: wgpu::Buffer,
@@ -669,14 +709,15 @@ impl StrandPipelines {
 
     /// Writes the table of `coats` at the start of `room`, the vec4 of `field`
     /// kept for them, and what [`Self::encode_volumes`] fills their grids
-    /// from and lights them by, under the sun `toward`.
+    /// from and lights them by, under the sun `toward`, for `camera`'s view
+    /// `height` pixels tall.
     pub(crate) fn prepare_volumes(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        field: &Field,
-        room: std::ops::Range<usize>,
+        (field, room): (&Field, std::ops::Range<usize>),
         toward: Vec3,
+        (camera, height): (&crate::Camera, f32),
         coats: &[CoatAt],
     ) {
         let d = &mut self.density;
@@ -694,23 +735,40 @@ impl StrandPipelines {
         let grids = at + table_size;
         let count = [coats.len(), instances];
         let sides = Sides::fitting(count, room.saturating_sub(table_size));
-        let side = sides.coat;
-        let lit = grids + coats.len() * records(side);
+        let lit = grids + coats.len() * records(sides.coat);
         let mut placed = Vec::with_capacity(instances);
         let mut contacts = Vec::with_capacity(2 * capsules);
         let mut kept = std::mem::take(&mut d.coats);
         let held: Vec<_> = (kept.iter())
             .map(|l| (l.slot, l.rows[1][3], l.rows[0]))
             .collect();
-        if d.laid.0 != field.remade() {
+        let made = |label, size: usize| {
+            let descriptor = wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            };
+            traffic::create_buffer(device, &descriptor)
+        };
+        let fits = d.scratch.as_ref().is_some_and(|s| s.0 == sides.coat);
+        if !fits {
+            let size = sides.coat.pow(3) * 32 + told_bytes(sides.coat);
+            d.scratch = Some((sides.coat, made("strands crossings", size)));
+        }
+        if !fits || d.laid.0 != field.remade() {
             kept.clear();
         }
         for (k, coat) in coats.iter().enumerate() {
             let was = held.iter().find(|h| h.0 == coat.slot);
+            let held = was.map(|h| h.1 as usize);
+            let side = shown(sides.coat, coat.covers(camera, height), held);
             let fits = was.filter(|h| h.1 == side as f32);
             let fits = fits.map(|h| (Vec3::from_slice(&h.2), h.2[3]));
             let (corner, cell) = grid(coat.bounds, side, fits);
-            let first = (grids + k * records(side)) as f32;
+            let first = (grids + k * records(sides.coat)) as f32;
             let own = (contacts.len(), coat.capsules.len());
             for c in coat.capsules {
                 contacts.push(c.a.extend(c.radius_a).to_array());
@@ -726,13 +784,14 @@ impl StrandPipelines {
                     contacts: own,
                     lit: [
                         (lit + i * sides.sunlight()) as f32,
-                        sides.sun as f32,
+                        sides.sun.min(side) as f32,
                         (lit + instances * sides.sunlight() + i * sides.gathered()) as f32,
-                        sides.light as f32,
+                        if side < 32 { 4.0 } else { sides.light as f32 },
                     ],
                 });
             }
-            let hairs = coat.mesh.coat.hairs.len() as u32;
+            let hairs = coat.mesh.coat.hairs.len();
+            let of = counted(hairs, side);
             let segments = coat.mesh.coat.segments as f32;
             let rows = vec![
                 corner.extend(cell).to_array(),
@@ -741,7 +800,7 @@ impl StrandPipelines {
                     coat.mesh.coat.skin,
                     (at + FIRST_CONTACT + own.0) as f32,
                     own.1 as f32,
-                    0.0,
+                    of as f32,
                 ],
             ];
             let output = &coat.mesh.output;
@@ -760,21 +819,6 @@ impl StrandPipelines {
                     usage: wgpu::BufferUsages::STORAGE,
                 },
             );
-            let made = |label, size: usize| {
-                let descriptor = wgpu::BufferDescriptor {
-                    label: Some(label),
-                    size: size as u64,
-                    usage: wgpu::BufferUsages::STORAGE
-                        | wgpu::BufferUsages::COPY_DST
-                        | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                };
-                traffic::create_buffer(device, &descriptor)
-            };
-            if d.scratch.as_ref().is_none_or(|c| c.0 != side) {
-                let size = side.pow(3) * 32 + told_bytes(side);
-                d.scratch = Some((side, made("strands crossings", size)));
-            }
             let crossings = &d.scratch.as_ref().expect("made above").1;
             let skins = made("strands skin", 16 + 4 * side.pow(3) + told_bytes(side));
             let entries: Vec<_> = (0..)
@@ -794,7 +838,7 @@ impl StrandPipelines {
                 rows,
                 output: output.clone(),
                 group,
-                groups: hairs.div_ceil(64),
+                groups: hairs.div_ceil(64 * of) as u32,
                 filled: Cell::new(0),
                 skins,
                 new: was.is_none(),
@@ -826,8 +870,9 @@ impl StrandPipelines {
     ) {
         let d = &self.density;
         for laid in &d.coats {
-            let (side, crossings) = d.scratch.as_ref().expect("made with the coat's group");
-            let groups = *side as u32 / 8;
+            let (_, crossings) = d.scratch.as_ref().expect("made with the coat's group");
+            let side = laid.rows[1][3] as usize;
+            let groups = side as u32 / 8;
             let run = |encoder: &mut crate::Encoder, passes: &[(usize, [u32; 3])]| {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("strands density"),
@@ -844,7 +889,8 @@ impl StrandPipelines {
             let mut shares = 1;
             if was != pose {
                 d.light.moved.set(true);
-                encoder.clear_buffer(crossings, 0, None);
+                let (cells, told) = (side.pow(3), told_bytes(side));
+                encoder.clear_buffer(crossings, 0, Some((cells * 32 + told) as u64));
                 let sweep = [groups, groups, 1];
                 run(
                     encoder,
@@ -856,7 +902,6 @@ impl StrandPipelines {
                         (4, [groups; 3]),
                     ],
                 );
-                let (cells, told) = (side.pow(3), told_bytes(*side));
                 let at = [cells * 32, 16 + 4 * cells].map(|b| b as u64);
                 encoder.copy_buffer_to_buffer(crossings, at[0], &laid.skins, at[1], told as u64);
                 laid.due.set(groups);
@@ -883,6 +928,26 @@ impl StrandPipelines {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A coat that moves away and back changes its grid once each way, not each
+    /// frame it stays near the distance where it does.
+    #[test]
+    fn a_grid_is_as_fine_as_the_screen_shows() {
+        let mut held = None;
+        let mut sides = Vec::new();
+        for k in 0..400 {
+            let away = 1.0 + 0.05 * (200 - i32::abs(k - 200)) as f32;
+            let trembles = if k % 2 == 0 { 1.03 } else { 0.97 };
+            let side = shown(64, 700.0 / away * trembles, held);
+            if held != Some(side) {
+                sides.push(side);
+            }
+            held = Some(side);
+        }
+        assert_eq!(sides, [64, 32, 16, 32, 64]);
+        assert_eq!(shown(16, 1e9, Some(64)), 16);
+        assert_eq!(shown(64, 0.0, None), Sides::LEAST.coat);
+    }
 
     #[test]
     fn a_grid_holds_the_whole_coat() {

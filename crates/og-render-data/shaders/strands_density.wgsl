@@ -18,7 +18,8 @@ const COUNTS: u32 = 8u;
 
 // The grid's corner and its cell (m); its first record, the strands, their
 // segments and the grid's side in cells; the skin a strand stands for (m²),
-// its contacts' first row in `field` and how many it has.
+// its contacts' first row in `field`, how many it has, and of how many strands
+// one is counted for all.
 @group(0) @binding(0) var<storage, read> coat: array<vec4<f32>>;
 @group(0) @binding(1) var<storage, read> vertices: array<Vertex>;
 // Per cell, the crossings of a ray along x, y and z, then those of the skin,
@@ -81,7 +82,8 @@ fn way_out(code: u32) -> vec3<f32> {
 
 @compute @workgroup_size(64)
 fn deposit(@builtin(global_invocation_id) id: vec3<u32>) {
-  let hair = id.x + id.y * 65535u * 64u;
+  let every = coat[2].w;
+  let hair = (id.x + id.y * 65535u * 64u) * u32(every);
   if (hair >= u32(coat[1].y)) { return; }
   let segments = u32(coat[1].z);
   let row = hair * 2u * (segments + 1u);
@@ -90,7 +92,7 @@ fn deposit(@builtin(global_invocation_id) id: vec3<u32>) {
   var right = vertices[row + 1u].pn.xyz;
   let out = way_out(u32(vertices[row].tangent.w) - 1u);
   let root = 0.5 * (left + right);
-  spread(root, out * (coat[2].x / (cell * cell)), 3u);
+  spread(root, out * (every * coat[2].x / (cell * cell)), 3u);
   sink(root, out);
   for (var j = 1u; j <= segments; j++) {
     let l = vertices[row + 2u * j].pn.xyz;
@@ -103,9 +105,10 @@ fn deposit(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = length(b - a);
     if (size <= 1e-7) { continue; }
     let along = (b - a) / size;
-    let steps = clamp(u32(ceil(2.0 * size / cell)), 1u, 32u);
+    // A cell apart, each shared among eight, they fill the line evenly.
+    let steps = clamp(u32(ceil(size / cell)), 1u, 32u);
     // The strand's shadow along each axis over a cell's face.
-    let crossed = sqrt(max(vec3<f32>(1.0) - along * along, vec3<f32>(0.0))) * (size / f32(steps) * width / (cell * cell));
+    let crossed = sqrt(max(vec3<f32>(1.0) - along * along, vec3<f32>(0.0))) * (every * size / f32(steps) * width / (cell * cell));
     for (var s = 0u; s < steps; s++) {
       spread(mix(a, b, (f32(s) + 0.5) / f32(steps)), crossed, 0u);
     }
