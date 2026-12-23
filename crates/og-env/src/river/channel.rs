@@ -3,7 +3,7 @@
 //! column. Physics advances the grid; drawing reads a tick snapshot.
 
 use super::mesh::{ACROSS, Mesh};
-use super::shallow::{Bed, Cell, Grid, Transfer};
+use super::shallow::{Bed, Cell, Face, Grid, Transfer};
 use super::{River, RiverPoint, bank_profile};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::ops::Range;
@@ -127,6 +127,24 @@ fn gather(grid: &mut Grid, mesh: &Mesh, depth: &[f32]) -> Arc<[f32]> {
             if area > 0.0 { volume / area } else { depth[i] }
         })
         .collect()
+}
+
+/// For each of `count` cells one that stands for all the water it is joined to
+/// through `faces`.
+fn bodies(count: usize, faces: &[Face]) -> Vec<usize> {
+    fn root(of: &mut [usize], mut i: usize) -> usize {
+        while of[i] != i {
+            of[i] = of[of[i]];
+            i = of[i];
+        }
+        i
+    }
+    let mut of: Vec<usize> = (0..count).collect();
+    for face in faces {
+        let [a, b] = [face.low, face.high].map(|i| root(&mut of, i as usize));
+        of[a.max(b)] = a.min(b);
+    }
+    (0..count).map(|i| root(&mut of, i)).collect()
 }
 
 impl Channel {
@@ -332,7 +350,22 @@ impl Channel {
         } else if source {
             rises[0][0] += river.flows[a].unwrap_or(0.0);
         }
-        let runs = |i: usize| cells[i].depth > 0.0 && !held[i];
+        // Not in a hollow the ground cuts off from the river: what rose there
+        // would have no way out.
+        let faces = mesh.faces(&open);
+        let body = bodies(cells.len(), &faces);
+        let mut areas = vec![0.0f32; cells.len()];
+        for (i, &body) in body.iter().enumerate() {
+            areas[body] += area(i);
+        }
+        let mut widest = vec![0.0f32; count];
+        for (i, &body) in body.iter().enumerate() {
+            let widest = &mut widest[stretch[within[i] - a]];
+            *widest = widest.max(areas[body]);
+        }
+        let runs = |i: usize| {
+            cells[i].depth > 0.0 && !held[i] && areas[body[i]] == widest[stretch[within[i] - a]]
+        };
         for i in (0..cells.len()).filter(|&i| runs(i)) {
             rises[stretch[within[i] - a]][1] += area(i);
         }
@@ -357,7 +390,7 @@ impl Channel {
         for (bed, gain) in beds.iter_mut().zip(gains) {
             bed.gain = gain;
         }
-        let mut grid = Grid::new(beds, mesh.faces(&open));
+        let mut grid = Grid::new(beds, faces);
         grid.cells = cells;
         grid.set_walls(walls);
         grid.set_reservoirs((0..held.len()).filter(|&i| held[i]));
@@ -1065,5 +1098,37 @@ fn a_river_stands_at_its_level_whichever_way_it_runs() {
             assert!(off.abs() < 0.05, "{way}: {tenths:?}");
             assert!((flow / tenths[0][1] - 1.).abs() < 0.06, "{way}: {tenths:?}");
         }
+    }
+}
+
+/// Beside the river the ground dips under its level again, behind a ridge that
+/// stands out of it: that hollow gets none of what the river is given.
+#[test]
+fn water_does_not_rise_in_a_hollow_cut_off_from_the_river() {
+    use super::Station;
+    let stations = [0.0, 12.0, 24.0].map(|x| Station {
+        at: Vec3::new(x, -0.02 * x, 0.),
+        width: 8.,
+        depth: 1.,
+        speed: 1.5,
+        white: 0.,
+        flow: Some(4. + 0.1 * x),
+    });
+    let bed = |p: Vec3| {
+        let ground = match p.z {
+            z if z < 2. => -1.,
+            z if z < 2.8 => 1.,
+            _ => -0.6,
+        };
+        ground - 0.02 * p.x
+    };
+    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    for _ in 0..1800 {
+        river.advance(1. / 60.);
+    }
+    for x in [2., 9., 20.] {
+        let [stream, hollow] = [0., 3.4].map(|z| river.at(Vec2::new(x, z)).unwrap());
+        assert!(stream.velocity.x > 0.1, "{x}: {stream:?}");
+        assert!(hollow.level < 0.1 - 0.02 * x, "{x}: {hollow:?}");
     }
 }
