@@ -552,8 +552,8 @@ struct WaterStage {
     water: Water,
 }
 
-const RIVER_COLUMNS: [&str; 10] = [
-    "river", "from", "x", "z", "level", "width", "depth", "speed", "white", "bank",
+const RIVER_COLUMNS: [&str; 11] = [
+    "river", "from", "x", "z", "level", "width", "depth", "speed", "white", "bank", "flow",
 ];
 /// A lake without an outlet has NaN for its outlet's x and z.
 const LAKE_COLUMNS: [&str; 5] = ["level", "area", "depth", "outlet_x", "outlet_z"];
@@ -593,6 +593,7 @@ pub(super) fn decode_waters(
             speed: f(row[7]),
             white: f(row[8]),
             bank: f(row[9]),
+            flow: f(row[10]),
         });
     }
     Ok(Waters {
@@ -630,6 +631,7 @@ impl Stage for WaterStage {
         option(h, self.sea);
         let Water {
             source,
+            runoff,
             width,
             max_width,
             depth,
@@ -644,7 +646,7 @@ impl Stage for WaterStage {
         float(
             h,
             &[
-                source, width, max_width, depth, max_depth, bank, freeboard, roughness, min_length,
+                source, runoff, width, max_width, depth, max_depth, bank, freeboard, roughness, min_length,
                 lake_depth, lake_area,
             ],
         );
@@ -660,7 +662,7 @@ impl Stage for WaterStage {
                 rivers.push(reach.from.unwrap_or(u32::MAX));
                 rivers.extend(
                     [
-                        p.x, p.z, p.level, p.width, p.depth, p.speed, p.white, p.bank,
+                        p.x, p.z, p.level, p.width, p.depth, p.speed, p.white, p.bank, p.flow,
                     ]
                     .map(f32::to_bits),
                 );

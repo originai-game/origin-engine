@@ -1069,6 +1069,11 @@ pub struct TerrainWaterDesc {
     #[og::max(1000000000000)]
     #[og::unit(m2)]
     pub source: f32,
+    /// The water each square kilometre of ground gives its rivers (m3/s). A river carries what the ground draining to it gives, stepping up where a tributary joins; ground past the terrain's edge gives none. A real landscape gives about 0.02 on average: the default is a storm's, so a map a kilometre or two across has rivers that fill their channels.
+    #[og::default(30)]
+    #[og::min(0.001)]
+    #[og::max(1000000)]
+    pub runoff: f32,
     /// A river's width at its source; it widens as the square root of the ground draining to it (Leopold & Maddock 1953).
     #[og::default(2.5)]
     #[og::min(0.001)]
@@ -2434,12 +2439,10 @@ pub struct BasinCliff {
 
 /// A connected channel in downstream order, from the terrain's negative x,z corner.
 pub struct BasinRiver {
-    /// Repeated x, water elevation, z, width, depth, speed, whitewater fraction and bank run (metres, seconds).
+    /// Repeated x, water elevation, z, width, depth, speed, whitewater fraction, bank run and flow (metres, seconds). The flow is the water carried in cubic metres per second; the last station's is the outflow at the mouth.
     pub stations: Float32Array,
     /// Station indices of waterfall lips on unscaled terrain. The next station is the landing. Nonuniform scaling can change which drops qualify.
     pub falls: Uint32Array,
-    /// Outflow at the mouth in cubic metres per second.
-    pub discharge: f32,
     /// Index of the source lake, if any.
     pub lake: Option<u32>,
 }

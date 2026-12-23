@@ -153,11 +153,19 @@ impl Channel {
             .iter()
             .copied()
             .fold(f32::INFINITY, f32::min);
+        let ends = river.widths[a].max(river.widths[b]) / ACROSS;
+        let falls = b + 1 < river.points.len();
         // The bed's height and the water's depth over it, None beyond the
-        // channel's edge.
+        // channel's edge. A fall leaves over a sill as high as the course has
+        // the bed there: ground sampled too coarsely for the edge of a cliff
+        // starts down it before the lip, and the whole pool would run out
+        // through the notch.
         let column = |p: Vec2| {
             let (i, water) = river.project(p, segments.clone())?;
-            let ground = bed.map(|height| height(Vec3::new(p.x, water.level, p.y)));
+            let mut ground = bed.map(|height| height(Vec3::new(p.x, water.level, p.y)));
+            if falls && river.along[b] - water.along < f64::from(2.0 * ends) {
+                ground = ground.map(|ground| ground.max(water.level - water.depth));
+            }
             let depth = ground.map_or(water.depth, |ground| (water.level - ground).max(0.0));
             Some((i, water, ground, depth))
         };
@@ -170,7 +178,6 @@ impl Channel {
             let (_, water, _, depth) = column(p + river.grid_origin)?;
             (depth > 0.0).then_some(water.level - depth - points[0].y)
         };
-        let ends = river.widths[a].max(river.widths[b]) / ACROSS;
         let resolved = river.along[b] - river.along[a] > 3.0 * f64::from(ends);
         let mut cells = Vec::with_capacity(mesh.len());
         let mut beds = Vec::with_capacity(mesh.len());
@@ -666,6 +673,36 @@ fn a_blocked_half_lip_only_exports_from_the_open_bank() {
     // The rock's top, not the course's level: the water ends inside it.
     let rock = river.on_reach(Vec2::new(9.99, 1.5), 0..1).unwrap();
     assert!(rock.dry.unwrap() > 6.9 && rock.level <= 5.);
+}
+
+/// Ground sampled every few metres rounds the edge of a cliff off: the bed
+/// starts down it before the lip. The pool still leaves over the lip.
+#[test]
+fn a_cliff_rounded_off_before_the_lip_does_not_drain_the_pool() {
+    use super::Station;
+    let stations = [(0., 9.), (40., 9.), (46., 0.), (70., 0.)].map(|(x, y)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 12.,
+        depth: 1.,
+        speed: 2.,
+        white: 0.,
+        flow: None,
+    });
+    let over = |notch: f32| {
+        let bed = |p: Vec3| {
+            let down = if p.y > 1. { ((p.x - 34.) / 6.).max(0.) } else { 0. };
+            p.y - 1. - notch * down
+        };
+        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+        (0..600)
+            .map(|_| {
+                river.advance(1. / 60.);
+                river.outflow(1).unwrap().0
+            })
+            .fold(0., f32::max)
+    };
+    let (sharp, rounded) = (over(0.), over(8.));
+    assert!(rounded < 1.25 * sharp, "{rounded} over {sharp}");
 }
 
 #[test]
