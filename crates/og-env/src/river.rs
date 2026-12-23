@@ -320,6 +320,7 @@ impl River {
     }
 
     fn edges(&self, bed: &dyn Fn(Vec3) -> f32) -> Beside {
+        let lips: Vec<usize> = self.falls().iter().map(|f| f.point).collect();
         let mut first = Vec::with_capacity(self.points.len());
         let mut rows = Vec::new();
         for (i, w) in self.points.windows(2).enumerate() {
@@ -331,10 +332,19 @@ impl River {
                 let t = k as f32 / steps as f32;
                 let p = w[0].lerp(w[1], t);
                 let half = 0.5 * (self.widths[i] + (self.widths[i + 1] - self.widths[i]) * t);
+                // Ground sampled too coarsely for the edge of a cliff starts
+                // down it before the lip (channel.rs). As steep as a fall to
+                // there, it is the wall under the lip, not ground beside.
+                let lip = lips.get(lips.partition_point(|&lip| lip <= i));
+                let left = lip.map_or(f32::INFINITY, |&lip| {
+                    (self.along[lip] - self.along[i]) as f32 - t * run
+                });
                 rows.push([-1.0, 1.0].map(|side| {
                     BESIDE.map(|out| {
                         let off = right * (side * out * half);
-                        bed(p + Vec3::new(off.x, 0.0, off.y)) - self.points[0].y
+                        let ground = bed(p + Vec3::new(off.x, 0.0, off.y));
+                        let wall = p.y - ground > left.max(FALL_DROP);
+                        (if wall { p.y } else { ground }) - self.points[0].y
                     })
                 }));
             }

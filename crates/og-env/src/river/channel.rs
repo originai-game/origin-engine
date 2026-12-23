@@ -728,7 +728,8 @@ fn a_blocked_half_lip_only_exports_from_the_open_bank() {
 }
 
 /// Ground sampled every few metres rounds the edge of a cliff off: the bed
-/// starts down it before the lip. The pool still leaves over the lip.
+/// starts down it before the lip. The pool still leaves over the lip, and what
+/// stands beside it there is its bank, not the wall.
 #[test]
 fn a_cliff_rounded_off_before_the_lip_does_not_drain_the_pool() {
     use super::Station;
@@ -750,15 +751,19 @@ fn a_cliff_rounded_off_before_the_lip_does_not_drain_the_pool() {
             p.y - 1. - notch * down
         };
         let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
-        (0..600)
+        let most = (0..600)
             .map(|_| {
                 river.advance(1. / 60.);
                 river.outflow(1).unwrap().0
             })
-            .fold(0., f32::max)
+            .fold(0., f32::max);
+        let beside = [36., 39.5].map(|x| river.ground_beside(Vec2::new(x, 7.), 0..1).unwrap());
+        (most, beside)
     };
-    let (sharp, rounded) = (over(0.), over(8.));
+    let ((sharp, _), (rounded, [above, lip])) = (over(0.), over(8.));
     assert!(rounded < 1.25 * sharp, "{rounded} over {sharp}");
+    // Lower ground beside it farther off than it is low is ground.
+    assert!((above - 5.33).abs() < 0.1 && lip == 9., "{above} {lip}");
 }
 
 /// Each fall carries what the course brings it, a tributary's water joining
