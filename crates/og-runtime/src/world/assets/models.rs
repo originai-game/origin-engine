@@ -548,7 +548,7 @@ pub(crate) fn insert_model(
                         .unwrap_or_default()
                 })
                 .collect();
-            // The sphere about each part where its node places it.
+            // The box about each part where its node places it.
             let model_sphere = (
                 (model.min + model.max) * 0.5,
                 ((model.max - model.min) * 0.5).length().max(1e-3),
@@ -556,13 +556,14 @@ pub(crate) fn insert_model(
             let places = model_parts
                 .iter()
                 .map(|&(mesh, _, local)| {
-                    let s = local.to_scale_rotation_translation().0.abs().max_element();
-                    prim_of(mesh).map_or(model_sphere, |p| {
+                    prim_of(mesh).map_or([model.min, model.max], |p| {
                         let (lo, hi) = (model.primitives[p].min, model.primitives[p].max);
-                        (
-                            local.transform_point3((lo + hi) * 0.5),
-                            ((hi - lo) * 0.5).length() * s,
-                        )
+                        let at = local.transform_point3((lo + hi) * 0.5);
+                        let half = (hi - lo) * 0.5;
+                        let reach = local.x_axis.truncate().abs() * half.x
+                            + local.y_axis.truncate().abs() * half.y
+                            + local.z_axis.truncate().abs() * half.z;
+                        [at - reach, at + reach]
                     })
                 })
                 .collect();

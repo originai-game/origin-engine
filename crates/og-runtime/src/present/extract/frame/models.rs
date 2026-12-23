@@ -393,6 +393,7 @@ pub(super) fn models(
                             view_height,
                         );
                         let mine = last_parts.get(&e);
+                        let eye = m.inverse().transform_point3(camera.position);
                         for k in 0..l.parts.len() {
                             let own = l.part_errors(k);
                             if own.len() < 2 {
@@ -400,11 +401,11 @@ pub(super) fn models(
                                 continue;
                             }
                             let before = mine.and_then(|p| p.get(k)).map(|&x| x as usize);
-                            let per_unit = l.places.get(k).map_or(per_unit, |&(at, radius)| {
+                            let per_unit = l.places.get(k).map_or(per_unit, |&[lo, hi]| {
                                 og_render::lod::pixels_per_unit(
                                     camera,
-                                    m.transform_point3(at),
-                                    radius * scale,
+                                    m.transform_point3(eye.clamp(lo, hi)),
+                                    0.0,
                                     view_height,
                                 )
                                 .clamp(far, per_unit)

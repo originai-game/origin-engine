@@ -640,17 +640,19 @@ fn a_part_draws_its_own_level_seen_from_where_it_stands() {
     // pixels at d metres: from 200 m every panel draws its coarse level.
     let far = frame(20., 200.);
     assert_eq!(far.len(), 3);
-    // Beside the first panel, inside the model's sphere: 3.9 pixels on
+    // Beside the first panel, inside the model's sphere: 3 pixels on
     // that panel, a quarter of one on the far one, which keeps its level.
     let near = frame(0., 3.);
     assert_eq!(near.len(), 3);
     assert_ne!(near[0], far[0], "the near panel kept its coarse level");
     assert_eq!(near[1], far[1], "the far panel left its coarse level");
     assert_ne!(near[2], far[2], "the near panel kept its coarse level");
-    // 11.1 m from the two at the origin (their sphere is sqrt(0.5) m):
-    // 0.81 pixels on the first, which turns to its coarse level, and 0.89
-    // on the third, within the hysteresis of a pixel, which waits.
-    let between = frame(0., 11.8);
+    // 11.1 m from the two at the origin, which are flat, so that is how far
+    // the nearest of their boxes lies too: 0.81 pixels on the first, which
+    // turns to its coarse level, and 0.89 on the third, within the hysteresis
+    // of a pixel, which waits. The sphere about them is 0.7 m nearer: from
+    // there the first would wait as well.
+    let between = frame(0., 11.1);
     assert_eq!(between[0], far[0], "the first panel waited for the third");
     assert_eq!(between.last(), near.last(), "the third panel turned early");
     assert!(og_engine_destroy(engine));

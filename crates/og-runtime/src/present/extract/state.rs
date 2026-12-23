@@ -38,8 +38,8 @@ pub(crate) type ScatterLods = [Option<(MeshHandle, f32)>; 2];
 
 /// A model's levels of detail (`og-render`'s `lod.rs` picks them, each
 /// part its own where it stands, `frame/models.rs`): per part, the meshes
-/// of its coarser levels with their errors, and the spheres about the
-/// model and about each part in the model's space.
+/// of its coarser levels with their errors, the sphere about the model and
+/// the box about each part in the model's space.
 #[derive(Clone, Debug)]
 pub(crate) struct ModelLods {
     /// Per part, its coarser levels' meshes with their errors in the
@@ -49,10 +49,11 @@ pub(crate) struct ModelLods {
     pub materials: Vec<Vec<Option<MaterialHandle>>>,
     pub center: Vec3,
     pub radius: f32,
-    /// Per part, the sphere about it in the model's space: a part draws
-    /// the level seen from its own distance, so the far blocks of a crown
-    /// the camera stands under are not held at the nearest's.
-    pub places: Vec<(Vec3, f32)>,
+    /// Per part, the least and greatest corner of the box about it in the
+    /// model's space: a part draws the level seen from its box's nearest
+    /// point, so the far blocks of a crown the camera stands under are not
+    /// held at the nearest's. A sphere about a block reaches metres past it.
+    pub places: Vec<[Vec3; 2]>,
     /// Raw primitive meshes paired with their placed, model-space scatter
     /// mesh and that mesh's coarser levels with their errors, placed alike:
     /// og.GroundCover's, so 3D only.
@@ -73,7 +74,7 @@ impl ModelLods {
         parts: Vec<Vec<(MeshHandle, f32)>>,
         materials: Vec<Vec<Option<MaterialHandle>>>,
         (center, radius): (Vec3, f32),
-        places: Vec<(Vec3, f32)>,
+        places: Vec<[Vec3; 2]>,
         scatter_meshes: Vec<(MeshHandle, MeshHandle, ScatterLods)>,
         impostor: Option<(og_render::Impostor, f32)>,
     ) -> Self {
