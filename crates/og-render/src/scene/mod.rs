@@ -146,7 +146,7 @@ pub struct RenderScene {
     terrain_edits: Vec<Vec<(u64, glam::Vec2, glam::Vec2)>>,
     /// Per terrain: what og.GlobalIllumination traces its field as, where it
     /// was handed over ([`RenderScene::trace_terrain`]).
-    terrain_traced: Vec<Option<crate::TracedGround>>,
+    terrain_traced: Vec<Option<(u64, crate::TracedGround)>>,
     /// The frame's clock and view: its tick and rate, interpolation, the camera
     /// (its cut and layers), the viewport views, the world origin, the debug
     /// view, the quality, the camera shake and the CSS height.

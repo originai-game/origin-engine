@@ -409,6 +409,30 @@ impl Level {
         }
     }
 
+    /// It over `triangles`, each in the place of the one it was built from in
+    /// the same order: the same tree, its boxes drawn round them.
+    fn refit(&self, triangles: &[[Vec4; 3]]) -> Level {
+        let mut bvh = self.bvh.clone();
+        let triangles: Vec<[Vec4; 3]> =
+            (bvh.order.iter()).map(|&i| triangles[i as usize]).collect();
+        // Children stand after their parent.
+        for i in (0..bvh.nodes.len()).rev() {
+            let Node { link, count, .. } = bvh.nodes[i];
+            let (link, count) = (link as usize, count as usize);
+            let mut bounds = Aabb::EMPTY;
+            if count > 0 {
+                for p in triangles[link..link + count].iter().flatten() {
+                    bounds.grow(p.truncate());
+                }
+            } else if link > i {
+                bounds.union(&bvh.nodes[link].bounds);
+                bounds.union(&bvh.nodes[link + 1].bounds);
+            }
+            bvh.nodes[i].bounds = bounds;
+        }
+        Level { bvh, triangles }
+    }
+
     fn words(&self) -> usize {
         2 * self.bvh.nodes.len() + 3 * self.triangles.len()
     }
@@ -572,6 +596,21 @@ pub struct TracedGround(Vec<(u32, Arc<Level>)>);
 impl TracedGround {
     pub(crate) fn level(&self, samples: u32) -> Option<&Arc<Level>> {
         self.0.iter().find(|l| l.0 == samples).map(|l| &l.1)
+    }
+
+    /// Makes it that of `field`, the one it was made from after an edit in
+    /// place: the trees stay and their boxes move with the ground, a small
+    /// part of what building them takes. A level whose holes are more or
+    /// fewer is built again.
+    pub(crate) fn follow(&mut self, field: &crate::TerrainData) {
+        for (samples, level) in &mut self.0 {
+            let triangles = terrain_triangles(field, *samples);
+            *level = Arc::new(if triangles.len() == level.triangles.len() {
+                level.refit(&triangles)
+            } else {
+                Level::new(triangles)
+            });
+        }
     }
 }
 
@@ -1302,6 +1341,121 @@ mod tests {
         assert!(beside == in_frame);
         // Each smaller buffer took them coarser.
         assert!(beside.windows(2).all(|w| w[1].len() < w[0].len()));
+    }
+
+    /// How far a ray goes in `level` as gi_trace.wgsl walks it (`None`: past
+    /// it).
+    fn trace(level: &Level, o: Vec3, d: Vec3) -> Option<f32> {
+        let enters = |n: usize, best: f32| {
+            let b = level.bvh.nodes[n].bounds;
+            let (a, b) = ((b.min - o) / d, (b.max - o) / d);
+            let from = a.min(b).max_element().max(0.0);
+            (from <= a.max(b).min_element().min(best)).then_some(from)
+        };
+        let mut best = f32::INFINITY;
+        let mut left: Vec<(usize, f32)> = enters(0, best).map(|t| (0, t)).into_iter().collect();
+        while let Some((n, from)) = left.pop() {
+            if from > best {
+                continue;
+            }
+            let Node { link, count, .. } = level.bvh.nodes[n];
+            let (link, count) = (link as usize, count as usize);
+            if count == 0 {
+                let mut on: Vec<(usize, f32)> = [link, link + 1]
+                    .into_iter()
+                    .filter_map(|n| Some((n, enters(n, best)?)))
+                    .collect();
+                // The nearer is walked next.
+                on.sort_by(|a, b| b.1.total_cmp(&a.1));
+                left.extend(on);
+                continue;
+            }
+            for t in &level.triangles[link..link + count] {
+                let [v0, v1, v2] = t.map(|p| p.truncate());
+                let (e1, e2, s) = (v1 - v0, v2 - v0, o - v0);
+                let p = d.cross(e2);
+                let inv = 1.0 / e1.dot(p);
+                let q = s.cross(e1);
+                let (u, v, far) = (s.dot(p) * inv, d.dot(q) * inv, e2.dot(q) * inv);
+                if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 0.0 {
+                    best = best.min(far);
+                }
+            }
+        }
+        best.is_finite().then_some(best)
+    }
+
+    /// Rays from over and under `field`, in every direction.
+    fn rays(field: &crate::TerrainData) -> impl Iterator<Item = (Vec3, Vec3)> {
+        let size = field.size;
+        (0..20_000u32).map(move |i| {
+            let along = |k: f32| (i as f32 * k + 0.37).fract();
+            let turn = along(0.754_877_7) * std::f32::consts::TAU;
+            let up = 2.0 * along(0.569_840_3) - 1.0;
+            let flat = (1.0 - up * up).sqrt();
+            let d = Vec3::new(
+                flat * og_core::math::cos(turn),
+                up,
+                flat * og_core::math::sin(turn),
+            );
+            let o = Vec3::new(
+                size.x * (along(0.819_172_5) - 0.5),
+                60.0 * along(0.671_043_6) - 30.0,
+                size.y * (along(0.549_700_5) - 0.5),
+            );
+            (o, d)
+        })
+    }
+
+    /// 256 m of hills, 1 m samples.
+    fn hills() -> crate::TerrainData {
+        let mut d = crate::TerrainData::flat(Vec2::splat(256.0), 257, 257);
+        for (i, h) in Arc::make_mut(&mut d.heights).iter_mut().enumerate() {
+            let (x, z) = ((i % 257) as f32, (i / 257) as f32);
+            *h = 9.0 * og_core::math::sin(x * 0.05) + 5.0 * og_core::math::cos(z * 0.08);
+        }
+        d
+    }
+
+    /// Raises `d` by `by` at sample `at`, less and less out to `radius`.
+    fn heap(d: &mut crate::TerrainData, at: Vec2, radius: f32, by: f32) {
+        let cols = d.columns;
+        for (i, h) in Arc::make_mut(&mut d.heights).iter_mut().enumerate() {
+            let p = Vec2::new((i as u32 % cols) as f32, (i as u32 / cols) as f32);
+            let q = p.distance(at) / radius;
+            if q < 1.0 {
+                *h += by * (1.0 - q * q);
+            }
+        }
+    }
+
+    #[test]
+    fn ground_that_followed_edits_is_hit_where_ground_made_anew_is() {
+        let mut field = hills();
+        let mut followed = TracedGroundBuild::new(field.clone()).finish();
+        let hits = |ground: &TracedGround, field: &crate::TerrainData| -> Vec<Option<f32>> {
+            (ground.0.iter())
+                .flat_map(|(_, level)| rays(field).map(|(o, d)| trace(level, o, d)))
+                .collect()
+        };
+        let before = hits(&followed, &field);
+        // Dug, heaped, cut open and closed again: each after the last.
+        for step in 0..4 {
+            match step {
+                0 => heap(&mut field, Vec2::new(100.0, 90.0), 30.0, -20.0),
+                1 => heap(&mut field, Vec2::new(170.0, 200.0), 12.0, 15.0),
+                2 => {
+                    let holes = (0..256 * 256)
+                        .map(|i| u8::from((90..110).contains(&(i % 256)) && i / 256 < 95));
+                    field.holes = Some(holes.collect());
+                }
+                _ => field.holes = Some(vec![0; 256 * 256].into()),
+            }
+            followed.follow(&field);
+            let anew = hits(&TracedGroundBuild::new(field.clone()).finish(), &field);
+            assert!(hits(&followed, &field) == anew, "after edit {step}");
+            assert!(before != anew);
+        }
     }
 
     #[test]
