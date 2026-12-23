@@ -89,6 +89,11 @@ const SHORE_SOAK: f32 = 0.7;
 // How far past a river's edge its bank is wet (m): the water it throws and what the bank draws up reach no farther.
 const SHORE_BANK: f32 = 1.5;
 
+// How far off its mean height a shore's wet line lies at `p` (-0.5..0.5).
+fn shore_ragged(p: vec3<f32>) -> f32 {
+  return weather_fbm((p.xz + frame.origin.xz) * 0.35) - 0.5;
+}
+
 // How wet the water's shores leave `p` (frame coordinates; water/shore.rs shores): x how soaked (0..SHORE_SOAK), y how
 // much of the swash's film glosses it (0..1). Each shore wets what stands above its rest level by less than its wet
 // height, raggedly, the film the lower part; the seabed sea's by its mask's local share (none inland of its water),
@@ -97,8 +102,6 @@ const SHORE_BANK: f32 = 1.5;
 // the hollows between its stones are wet, and hold the film, above where their crests are dry.
 fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   var o = vec2<f32>(0.0);
-  let q = p + frame.origin.xyz;
-  let ragged = weather_fbm(q.xz * 0.35) - 0.5;
   for (var i = 0u; i < 4u; i++) {
     let e = frame.shores[2u * i];
     if (e.w <= 0.0) { break; }
@@ -108,7 +111,7 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
     if (e.w < 1.5) { share = shore_coastal(p.xz, a); }
     let top = e.y * share;
     if (top <= 0.0) { continue; }
-    let h = p.y - e.x + ragged * 0.6 * top;
+    let h = p.y - e.x + shore_ragged(p) * 0.6 * top;
     o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * top, top, h)));
     let film = e.z * share;
     o.y = max(o.y, 1.0 - smoothstep(0.6 * film, film, h));
@@ -119,10 +122,7 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let reach_far = frame.river_shores[2].w;
   var held = 1.0;
   if (reach_far > 0.0) { held = 1.0 - smoothstep(0.6 * reach_far, 0.9 * reach_far, distance(p, frame.view_pos.xyz)); }
-  if (frame.river_shores[1].z <= 0.0) { return o; }
-  // (Finer than a pixel sees, the frayed line is its mean.)
-  let frayed = (weather_fbm(q.xz * 2.8 + 19.0) - 0.5) * (1.0 - smoothstep(0.03, 0.1, footprint));
-  let uneven = ragged * 0.6 + frayed * 1.4 + (cavity - 0.5) * 0.8;
+  if (frame.river_shores[1].z <= 0.0 || held <= 0.0) { return o; }
   // The one nearest wets it alone: past a reach's ends its neighbour's water stands, higher or lower.
   var nearest = 1e12;
   var at = vec2<f32>(0.0);
@@ -143,9 +143,14 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let head = water.w * slack * slack;
   let film = wet.y + head;
   let damp = wet.x + 2.0 * head;
-  if (at.y < -(wet.z + damp)) { return o; }
   // The bank's wet thins out from the water's edge to its reach, and up from the water to the driest it draws it.
   let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z));
+  // Most of a view is no bank: only one, as high as `uneven` at its least still wets, takes the noise.
+  if (near <= 0.0 || at.y < -(wet.z + damp) || at.y > 2.4 * max(damp, film)) { return o; }
+  // (Finer than a pixel sees, the frayed line is its mean.)
+  let q = p + frame.origin.xyz;
+  let frayed = (weather_fbm(q.xz * 2.8 + 19.0) - 0.5) * (1.0 - smoothstep(0.03, 0.1, footprint));
+  let uneven = shore_ragged(p) * 0.6 + frayed * 1.4 + (cavity - 0.5) * 0.8;
   o.x = max(o.x, SHORE_SOAK * near * (1.0 - smoothstep(0.15 * damp, damp, at.y + uneven * damp)));
   o.y = max(o.y, near * (1.0 - smoothstep(0.0, film, at.y + uneven * film)));
   return o;
