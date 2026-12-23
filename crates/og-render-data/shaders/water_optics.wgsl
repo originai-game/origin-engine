@@ -53,28 +53,28 @@ fn crest_way(c: Crest, start: vec3<f32>, to: vec3<f32>) -> f32 {
   return select(-1.0, -2.0 * under / below, below > 1e-5 && under < 0.0);
 }
 
-// The share of the light along the view ray the shadow at the surface stands for, and where the rest of it is asked
-// for, each point standing for as much of it as the next.
-const WATER_SHALLOWS: f32 = 0.25;
+// How many points along the view ray the sun's shadow is asked for at, each standing for as much of the light as the
+// next.
 const WATER_SHADES: u32 = 2u;
 
 // The share of the sun's light that reaches the view ray `p` + `down` s in the water over its first `path` metres,
 // weighed by what of each colour comes back from there (`rate` per metre): x of what is scattered once. A shadow lies
-// in the water along the sun's way down, so it is asked for where the light enters.
-fn water_sunlit(p: vec3<f32>, down: vec3<f32>, sun: vec3<f32>, rate: vec3<f32>, path: f32, at_surface: f32) -> vec3<f32> {
+// in the water along the sun's way down, so it is asked for where the light enters: at a depth within each point's
+// share that `jitter` (0..1) picks, for at set ones the shadow's edge would be drawn once for each, in steps.
+fn water_sunlit(
+  p: vec3<f32>, down: vec3<f32>, sun: vec3<f32>, rate: vec3<f32>, path: f32, at_surface: f32, jitter: f32,
+) -> vec3<f32> {
   let seen = luma(rate);
   let filled = 1.0 - exp(-seen * path);
   let slide = down.xz - sun.xz * (down.y / sun.y);
   // Water its light does not run a hand's breadth through sideways is lit as its surface is.
   if (min(path, 1.0 / seen) * length(slide) < 0.1) { return vec3<f32>(at_surface); }
-  let share = (1.0 - WATER_SHALLOWS) / f32(WATER_SHADES);
-  let near = -log(1.0 - 0.5 * WATER_SHALLOWS * filled) / seen;
-  var all = WATER_SHALLOWS * exp(-(rate - seen) * near);
-  var lit = all * at_surface;
+  var all = vec3<f32>(0.0);
+  var lit = vec3<f32>(0.0);
   for (var i = 0u; i < WATER_SHADES; i++) {
-    let s = -log(1.0 - (WATER_SHALLOWS + (f32(i) + 0.5) * share) * filled) / seen;
+    let s = -log(1.0 - (f32(i) + jitter) / f32(WATER_SHADES) * filled) / seen;
     let q = p + vec3<f32>(slide.x, 0.0, slide.y) * s;
-    let w = share * exp(-(rate - seen) * s);
+    let w = exp(-(rate - seen) * s);
     lit += w * light_visibility(SUN_LIGHT, q, vec3<f32>(0.0, 1.0, 0.0), OFF_SURFACE);
     all += w;
   }
@@ -107,7 +107,7 @@ fn crest_scatter(m: WaterLight, c: Crest, down: vec3<f32>, l: vec3<f32>, path: f
 }
 
 // Each pixel's place in the samples' strata, another every frame under TAA.
-fn water_lamp_jitter(px: vec2<f32>) -> f32 {
+fn water_jitter(px: vec2<f32>) -> f32 {
   return shadow_turn(px) / (2.0 * PI);
 }
 
@@ -132,7 +132,7 @@ fn water_optics(
     let r = water_return(m, rise, sun.y, path);
     let rate = m.taken * (1.0 + rise / sun.y);
     let enters = water_entering(l.y, sun.y);
-    let reached = water_sunlit(p, down, sun, rate, path, lit);
+    let reached = water_sunlit(p, down, sun, rate, path, lit, water_jitter(px));
     var once = r.once * (water_phase(m, dot(down, sun)) * enters) * reached;
     // The crest over the rest level.
     if (crest.height > 0.02) {
@@ -147,7 +147,7 @@ fn water_optics(
     }
     o.light += (max(once, vec3<f32>(0.0)) + r.more * enters * reached) * sun_e;
   }
-  o.light = (o.light + water_lamps(frame_lights(px, p), m, p, down, p.y, path, rise, WATER_LAMP_TAPS, water_lamp_jitter(px))) * WATER_LEAVING;
+  o.light = (o.light + water_lamps(frame_lights(px, p), m, p, down, p.y, path, rise, WATER_LAMP_TAPS, water_jitter(px))) * WATER_LEAVING;
   return o;
 }
 
