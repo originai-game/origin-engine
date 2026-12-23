@@ -63,6 +63,8 @@ use crate::spline;
 pub struct Water {
     /// Square metres of ground draining to a sample before a river starts there.
     pub source: f32,
+    /// The water a square kilometre of ground gives its rivers (m³/s).
+    pub runoff: f32,
     /// A river's width at its source (m); it widens as `√` of its catchment.
     pub width: f32,
     /// The widest a river grows (m).
@@ -90,6 +92,7 @@ impl Default for Water {
     fn default() -> Self {
         Water {
             source: 20_000.0,
+            runoff: 30.0,
             width: 2.5,
             max_width: 40.0,
             depth: 0.5,
@@ -123,6 +126,10 @@ pub struct RiverPoint {
     pub white: f32,
     /// How far past the waterline its banks are cut (m).
     pub bank: f32,
+    /// The water it carries (m³/s): what the ground draining to it gives,
+    /// stepping up where a tributary joins. Ground past the terrain's edge
+    /// gives none.
+    pub flow: f32,
 }
 
 /// One river from its source (or a lake's outlet) to its mouth: a corridor
@@ -132,9 +139,6 @@ pub struct RiverPoint {
 pub struct Reach {
     /// Its centreline from its source down.
     pub stations: Vec<RiverPoint>,
-    /// The water it carries at its mouth (m³/s): its current there over its
-    /// channel's area, a parabola's two thirds of width by depth.
-    pub discharge: f32,
     /// Its waterline's width and its depth at its mouth (m).
     pub width: f32,
     pub depth: f32,
@@ -147,7 +151,6 @@ impl Reach {
     pub fn new(stations: Vec<RiverPoint>, from: Option<u32>) -> Reach {
         let mouth = stations.last().copied().unwrap_or_default();
         Reach {
-            discharge: mouth.speed * (2.0 / 3.0) * mouth.width * mouth.depth,
             width: mouth.width,
             depth: mouth.depth,
             stations,
@@ -439,6 +442,7 @@ struct Vertex {
     /// The ground's highest point across the river (m), for the bank.
     top: f32,
     bank: f32,
+    flow: f32,
     /// A fall's lip or foot.
     fall: bool,
 }
@@ -454,6 +458,8 @@ impl Vertex {
             level: l(a.level, b.level),
             top: l(a.top, b.top),
             bank: l(a.bank, b.bank),
+            // A tributary's water comes all at once, where it joins.
+            flow: if t < 1.0 { a.flow } else { b.flow },
             fall: false,
         }
     }
@@ -499,6 +505,7 @@ fn stations(at: &[[f32; 2]], areas: &[f32], step: f32, p: &Water) -> Vec<Vertex>
             half: (0.5 * (p.width * ratio.sqrt()).min(p.max_width)).max(0.75 * step),
             // ratio^0.4 = (ratio²)^(1/5).
             depth: (p.depth * root(ratio * ratio, 5)).min(p.max_depth),
+            flow: areas[j] * 1e-6 * p.runoff,
             ..Default::default()
         }
     };
@@ -1659,6 +1666,7 @@ pub(super) fn water(
                     // past Froude 1).
                     white: ((froude - 0.9) / 0.4).clamp(0.0, 1.0),
                     bank: v.bank,
+                    flow: v.flow,
                 }
             })
             .collect();

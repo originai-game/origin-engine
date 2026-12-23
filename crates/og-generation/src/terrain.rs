@@ -60,6 +60,7 @@ pub fn terrain_recipe(
             wire::TerrainStage::Shore(s) => Step::Shore { width: s.width },
             wire::TerrainStage::Water(w) => Step::Water(Water {
                 source: w.source,
+                runoff: w.runoff,
                 width: w.width,
                 max_width: w.max_width,
                 depth: w.depth,
@@ -571,12 +572,11 @@ pub fn og_procgen_basin(
                     .into_iter()
                     .flat_map(|p| {
                         [
-                            p.x, p.level, p.z, p.width, p.depth, p.speed, p.white, p.bank,
+                            p.x, p.level, p.z, p.width, p.depth, p.speed, p.white, p.bank, p.flow,
                         ]
                     })
                     .collect(),
                 falls,
-                discharge: r.discharge,
                 lake: r.from,
             }
         })

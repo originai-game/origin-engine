@@ -164,6 +164,10 @@ pub fn bank_profile(across: f32) -> f32 {
     (1.0 - across * across).max(0.0).sqrt().sqrt()
 }
 
+/// The mean over a lip's width of the water going over a metre of it, over
+/// mid-stream's: as its depth to the power 1.5, the depth as [`bank_profile`].
+const LIP_SHARE: f32 = 0.826;
+
 /// A natural channel's width over its depth mid-stream: some 10 for small
 /// rivers and streams, wider still for large lowland rivers (Leopold and
 /// Maddock 1953's hydraulic geometry; Rosgen 1994's stream types).
@@ -278,6 +282,20 @@ impl River {
             cell,
             channels: Vec::new(),
         };
+        // The water known to go over a lip goes over it at the critical
+        // depth, however deep the channel behind stands: its head there is
+        // half as much again (Chow 1959, §3-3).
+        for fall in river.falls() {
+            let i = fall.point;
+            if let Some(flow) = river.flows[i].filter(|&flow| flow > 0.0) {
+                let q = flow / (LIP_SHARE * river.widths[i]);
+                let head = 1.5 * (q * q / 9.81).cbrt();
+                if head < river.depths[i] {
+                    river.depths[i] = head;
+                    river.speeds[i] = q / head;
+                }
+            }
+        }
         river.channels = channel::solve(&river, bed);
         Some(river)
     }
@@ -311,6 +329,18 @@ impl River {
         let mut incoming = shallow::Transfer::default();
         for channel in &mut self.channels {
             incoming = channel.advance(dt, incoming);
+        }
+        if std::env::var_os("WF_FLOW").is_some() {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static N: AtomicU64 = AtomicU64::new(0);
+            let n = N.fetch_add(1, Ordering::Relaxed);
+            let _ = n;
+            for (k, c) in self.channels.iter().enumerate() {
+                let lip = c.segments.end;
+                if let Some(q) = c.discharge {
+                    eprintln!("FLOW {} {k} lip {:.0} {:.0} design {:.1} now {:.1} depth {:.2}", n, self.points[lip].x, self.points[lip].z, self.widths[lip]*self.depths[lip]*self.speeds[lip], q, self.depths[lip]);
+                }
+            }
         }
     }
 
