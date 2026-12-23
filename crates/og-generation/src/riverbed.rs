@@ -16,7 +16,10 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
     let mut d = riparian::validated(desc)?;
     let inundation = grade(&mut d)?;
     let mut sites = riparian::sites(&d, false)?;
-    let boulders = deposit(&mut sites, d.seed)?;
+    let boulders = {
+        let sample = riparian::sampler(d.columns, d.size);
+        deposit(&mut sites, d.seed, |p| sample(p, &d.heights).0)?
+    };
     let mut moss = SplineMesh::default();
     let mut moss_colors = Vec::new();
     if let Some(wet) = &d.seepage {
@@ -181,7 +184,14 @@ fn grade(d: &mut RiparianDesc) -> Result<Vec<f32>, String> {
     Ok(flood)
 }
 
-fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String> {
+/// Turns the sites of boulders into the rocks themselves, each sunk until no
+/// part of its underside stands over the `ground`. One that would have to sink
+/// out of sight for that lies on no bed and is left out.
+fn deposit(
+    sites: &mut Vec<Placed>,
+    seed: u32,
+    ground: impl Fn(Vec2) -> f32,
+) -> Result<Vec<BasinCliff>, String> {
     let mut occupied: BTreeMap<[i32; 3], Vec<(Vec3, f32)>> = BTreeMap::new();
     let mut rocks = Vec::new();
     let mut blanks = BTreeMap::new();
@@ -206,10 +216,6 @@ fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String
         if overlap {
             continue;
         }
-        occupied
-            .entry([x, y, z])
-            .or_default()
-            .push((centre, radius));
         let variant = og_core::hash::hash_words(p.map(|v| u64::from(v.to_bits()))) as u32 % 16;
         let blank = match blanks.entry(variant) {
             std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
@@ -262,6 +268,29 @@ fn deposit(sites: &mut Vec<Placed>, seed: u32) -> Result<Vec<BasinCliff>, String
         }
         mesh.uvs
             .extend(blank.uvs.iter().flatten().map(|u| u * scale.x));
+        let vertices = mesh.positions.as_chunks_mut::<3>().0;
+        // Its sides may bulge; what faces down is what a gap shows under.
+        let under = |n: &[f32; 3]| n[1] < -0.2;
+        let gap = (vertices.iter().zip(mesh.normals.as_chunks::<3>().0))
+            .filter(|(_, n)| under(n))
+            .map(|(&[x, y, z], _)| y - ground(Vec2::new(x, z)))
+            .fold(0., f32::max);
+        for p in &mut *vertices {
+            p[1] -= gap;
+        }
+        let shown = (vertices.iter())
+            .map(|&[x, y, z]| y - ground(Vec2::new(x, z)))
+            .fold(f32::MIN, f32::max);
+        let [low, high] = (vertices.iter()).fold([f32::MAX, f32::MIN], |[low, high], p| {
+            [low.min(p[1]), high.max(p[1])]
+        });
+        if shown < 0.25 * (high - low) {
+            continue;
+        }
+        occupied
+            .entry([x, y, z])
+            .or_default()
+            .push((centre, radius));
         rocks.push(BasinCliff {
             layer: Some(0),
             bed: 0.,

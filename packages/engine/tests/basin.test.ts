@@ -305,6 +305,26 @@ test("denser gravel leaves the physical bed and boulders in place",()=>{
   expect(og.procgen.riparian({...bed,gravelSpacing:0}).ok).toBe(false);
 });
 
+test("no river boulder shows a gap under it on a rough slope",()=>{
+  const columns=41,cell=0.25;
+  const heights=Float32Array.from({length:columns*25},(_,i)=>{
+    const x=i%columns,z=Math.floor(i/columns);
+    return -0.12*x*cell+0.22*Math.abs(z-12)*cell+0.09*Math.sin(x*1.9)*Math.cos(z*1.3);
+  });
+  const river={stations:new Float32Array([0,0.15,3,2.4,0.2,1,0,1,1, 10,-1.05,3,2.4,0.2,1,0,1,1]),falls:new Uint32Array(),lake:null};
+  const bed=must(og.procgen.riverbed({columns,size:{x:10,y:6},heights,seed:14,cliffs:[],rivers:[river]}));
+  expect(bed.boulders.length).toBeGreaterThan(10);
+  // The highest corner of a cell bounds its ground from above.
+  const over=(x:number,z:number)=>{
+    const i=Math.min(Math.max(Math.floor(z/cell),0),23)*columns+Math.min(Math.max(Math.floor(x/cell),0),columns-2);
+    return Math.max(bed.heights[i]!,bed.heights[i+1]!,bed.heights[i+columns]!,bed.heights[i+columns+1]!);
+  };
+  for(const {mesh} of bed.boulders){
+    const {positions:p,normals:n}=mesh;
+    for(let i=0;i<p.length;i+=3)if(n[i+1]!<-0.2)expect(p[i+1]!).toBeLessThan(over(p[i]!,p[i+2]!)+0.001);
+  }
+});
+
 test("moss shares a clipped edge across split UV vertices and vanishes on dry stone",()=>{
   // A narrow seam: both wet corners lie in the same drainage streak.
   const mesh={positions:new Float32Array([0,0,0,0,0,0.02,1,0,0, 1,0,0,0,0,0.02,1,0,0.02]),
