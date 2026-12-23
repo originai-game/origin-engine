@@ -79,7 +79,8 @@ impl Underwater {
     /// What it takes of light a metre, less what it scatters nearly along
     /// its way (water_light.wgsl `WaterLight::taken`; 1/m, rgb).
     pub(crate) fn taken(&self) -> Vec3 {
-        (self.extinction - (1.0 - WATER_TURNED) * self.scattering).max(Vec3::splat(1e-4))
+        let own = self.scattering.min(WATER_MOLECULES);
+        (self.extinction - WATER_FORWARD * (self.scattering - own)).max(Vec3::splat(1e-4))
     }
 
     /// The view under `body` from `eye` (the frame's coordinates), its
@@ -96,9 +97,10 @@ impl Underwater {
     }
 }
 
-/// The share of what water scatters that is truly turned (water_light.wgsl
-/// `WATER_TURNED`).
-const WATER_TURNED: f32 = 1.0 - 0.8 * 0.9;
+/// What water itself scatters per metre, and the mean cosine of what is
+/// scattered by what it carries (water_light.wgsl's own).
+const WATER_MOLECULES: Vec3 = Vec3::new(0.0014, 0.0019, 0.0045);
+const WATER_FORWARD: f32 = 0.9;
 
 /// The diffuse attenuation of daylight in water over its beam attenuation:
 /// natural water's is its absorption and backscatter, between a third and

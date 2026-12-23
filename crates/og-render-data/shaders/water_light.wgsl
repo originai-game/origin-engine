@@ -9,46 +9,66 @@
 // 1950, as Hapke fits it, 1981). The surface sends back about half of what comes up to it from under, which is
 // scattered again.
 //
-// Against a path trace of a flat body, of six kinds of water, 0.4 m to endlessly deep, under a high and a low sun, the
-// light that leaves is right to about 11%, and what an eye in it sees to about 25%; but where much is scattered and
-// little absorbed (glacial melt), light comes down some metres of it spread wider than here, and looking up at it this
-// is up to 2.3 times as bright.
+// Against a path trace of a flat body, of six kinds of water, 1.5 m to endlessly deep, under a high and a low sun, the
+// light that leaves is right to about a sixth (at the most a third), and what an eye in it sees to about a quarter;
+// looking up at the light through metres of water that scatters much, to within 1.8 times.
 
 // Water's index of refraction, and its reflectance straight down (((n - 1) / (n + 1))², 0.02).
 const WATER_IOR: f32 = 1.333;
 const WATER_F0: f32 = 0.02;
 
-// Water's phase function: a Henyey–Greenstein lobe of g 0.9 (particles scatter forward; Mobley, ch. 3) mixed with a
-// fifth of an even share for the water's own molecular scattering.
-fn hg_water(cos_t: f32) -> f32 {
-  return mix(hg_phase(cos_t, 0.9), 0.25 / PI, 0.2);
-}
-
-// The share of what it scatters that is truly turned: 1 less the phase function's mean cosine.
-const WATER_TURNED: f32 = 1.0 - 0.8 * 0.9;
+// What water itself scatters per metre at the presets' colours, whatever it carries (Smith and Baker 1981): its
+// molecules send light every way alike. What it carries sends it on by a Henyey–Greenstein lobe of this g, which turns
+// back 2.3% of it (Petzold measured 1.8% in turbid water, 1972).
+const WATER_MOLECULES: vec3<f32> = vec3<f32>(0.0014, 0.0019, 0.0045);
+const WATER_FORWARD: f32 = 0.9;
 // What the surface sends back down of the diffuse light under it (Fresnel's, over the hemisphere at 1.333).
 const WATER_INNER: f32 = 0.477;
 // The sky's light in the water: the share of it the surface lets in, the mean cosine of the cone it is bent into
-// (48.6 degrees about the vertical) and the phase function's mean from that cone back up.
+// (48.6 degrees about the vertical) and the forward lobe's mean from that cone back up.
 const WATER_SKY_IN: f32 = 0.934;
 const WATER_SKY_COS: f32 = 0.86;
-const WATER_SKY_PHASE: f32 = 0.0187;
+const WATER_SKY_PHASE: f32 = 0.0035;
+const WATER_SKY_SPREAD: f32 = 0.12;
 // Radiance is spread as it leaves the water, by the index squared.
 const WATER_LEAVING: f32 = 1.0 / (WATER_IOR * WATER_IOR);
 
-// scattering: per metre. taken: what a beam loses per metre, less what is scattered nearly along it. turned: the share of
+// scattering: per metre. even: the share of it that is the water's own. taken: what a beam loses per metre, less what is scattered nearly along it. turned: the share of
 // that which is scattered. held: √(1 - turned).
 struct WaterLight {
   scattering: vec3<f32>,
+  even: vec3<f32>,
   taken: vec3<f32>,
   turned: vec3<f32>,
   held: vec3<f32>,
 };
 
 fn water_light(absorption: vec3<f32>, scattering: vec3<f32>) -> WaterLight {
-  let taken = max(absorption + WATER_TURNED * scattering, vec3<f32>(1e-5));
-  let turned = min(WATER_TURNED * scattering / taken, vec3<f32>(0.9999));
-  return WaterLight(scattering, taken, turned, sqrt(1.0 - turned));
+  let own = min(scattering, WATER_MOLECULES);
+  // 1 less each phase function's mean cosine.
+  let turns = mix(scattering, own, WATER_FORWARD);
+  let taken = max(absorption + turns, vec3<f32>(1e-5));
+  let turned = min(turns / taken, vec3<f32>(0.9999));
+  return WaterLight(scattering, own / max(scattering, vec3<f32>(1e-9)), taken, turned, sqrt(1.0 - turned));
+}
+
+// Its phase function.
+fn water_phase(m: WaterLight, cos_t: f32) -> vec3<f32> {
+  return mix(vec3<f32>(hg_phase(cos_t, WATER_FORWARD)), vec3<f32>(0.25 / PI), m.even);
+}
+
+// How many times what it carries has turned light, on the mean of its way, that crosses `way` metres of it.
+fn water_turns(m: WaterLight, way: vec3<f32>) -> vec3<f32> {
+  return max(0.5 * m.scattering * (1.0 - m.even) * way, vec3<f32>(1.0));
+}
+
+// The same of light that has crossed `way` metres in the water: turned n times, a lobe of g is one of gⁿ, and the glow
+// about its source is no brighter than that.
+fn water_phase_after(m: WaterLight, cos_t: f32, way: vec3<f32>) -> vec3<f32> {
+  let n = water_turns(m, way);
+  let g = pow(vec3<f32>(WATER_FORWARD), n);
+  let spread = vec3<f32>(hg_phase(cos_t, g.r), hg_phase(cos_t, g.g), hg_phase(cos_t, g.b));
+  return mix(min(vec3<f32>(hg_phase(cos_t, WATER_FORWARD)), spread / n), vec3<f32>(0.25 / PI), m.even);
 }
 
 fn chandrasekhar_h(mu: f32, held: vec3<f32>) -> vec3<f32> {
@@ -76,7 +96,7 @@ fn water_return(m: WaterLight, up: f32, down: f32, path: f32) -> WaterReturn {
 // The same of the sky's light, `up` as above, per unit of its irradiance over π.
 fn water_sky_return(m: WaterLight, up: f32, path: f32) -> vec3<f32> {
   let r = water_return(m, up, WATER_SKY_COS, path);
-  return (r.once * WATER_SKY_PHASE + r.more) * (PI * WATER_SKY_IN / WATER_SKY_COS);
+  return (r.once * mix(vec3<f32>(WATER_SKY_PHASE), vec3<f32>(0.25 / PI), m.even) + r.more) * (PI * WATER_SKY_IN / WATER_SKY_COS);
 }
 
 // The same inside a level body, for an eye `depth` metres under its surface whose view rises by `rise` a metre (down
@@ -95,12 +115,19 @@ fn water_within(m: WaterLight, depth: f32, rise: f32, path: f32, down: f32) -> W
   return WaterReturn(m.scattering * once, more);
 }
 
+// How far the light has come through the water, `down` its cosine, that such a view sees scattered.
+fn water_way(m: WaterLight, depth: f32, rise: f32, path: f32, down: f32) -> vec3<f32> {
+  return depth / down + min(vec3<f32>((1.0 - rise / down) * path), 1.0 / m.taken);
+}
+
 // The same of the sky's light, per unit of its irradiance over π. The phase function's lobe averaged over the sky's cone
-// is level within it and falls off outside (fitted to the integral).
+// is level within it and falls off outside, and lower the more often the light has been turned (fitted to the path
+// trace).
 fn water_sky_within(m: WaterLight, depth: f32, rise: f32, path: f32) -> vec3<f32> {
   let r = water_within(m, depth, rise, path, WATER_SKY_COS);
   let off = pow(max(0.8 - rise, 0.0), 1.65) / 0.0063;
-  let phase = mix(inverseSqrt(off * off + 5.4), 0.25 / PI, 0.2);
+  let turns = water_turns(m, water_way(m, depth, rise, path, WATER_SKY_COS));
+  let phase = mix(min(vec3<f32>(inverseSqrt(off * off + 5.4)), WATER_SKY_SPREAD / turns), vec3<f32>(0.25 / PI), m.even);
   return (r.once * phase + r.more) * (PI * WATER_SKY_IN / WATER_SKY_COS);
 }
 
@@ -115,8 +142,10 @@ fn water_entering(out: f32, within: f32) -> f32 {
   return (1.0 - WATER_F0) * (1.0 - pow(1.0 - clamp(out, 0.0, 1.0), 5.0)) * out / within;
 }
 
-// The light a thin body with air about it scatters to the eye: it takes `lost` of what crosses it, of which it scatters
-// `share`. `cos_sun` is from the sun's light to the eye, `around` the mean radiance about it.
-fn water_glow(share: vec3<f32>, lost: vec3<f32>, cos_sun: f32, sun_e: vec3<f32>, around: vec3<f32>) -> vec3<f32> {
-  return share * lost * (sun_e * hg_water(cos_sun) + around);
+// The light a thin body with air about it, that takes out `ext` and scatters `scattering` per metre, scatters to the
+// eye: it takes `lost` of what crosses it. `cos_sun` is from the sun's light to the eye, `around` the mean radiance
+// about it.
+fn water_glow(ext: vec3<f32>, scattering: vec3<f32>, lost: vec3<f32>, cos_sun: f32, sun_e: vec3<f32>, around: vec3<f32>) -> vec3<f32> {
+  let m = water_light(ext - scattering, scattering);
+  return scattering / ext * lost * (sun_e * water_phase(m, cos_sun) + around);
 }
