@@ -243,6 +243,8 @@ struct Sweep {
     /// Where each vertex reads the water: None on the skirts and off the
     /// channel.
     spots: Vec<Option<Spot>>,
+    /// The ground under those off the channel, where it is known.
+    ground: Vec<Option<f32>>,
     reaches: Vec<Reach>,
 }
 
@@ -411,6 +413,35 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
     assert_eq!(shoulders, 2);
 }
 
+/// A pool on a shelf, its ground falling 5 m away along one side: the ribbon
+/// goes down to it there, and leaves no slab over the open.
+#[test]
+fn a_pool_beside_lower_ground_leaves_no_edge_in_the_air() {
+    use og_env::river::Station;
+    let stations = [0.0, 40.0].map(|x| Station {
+        at: Vec3::new(x, 10.0, 0.0),
+        width: 8.0,
+        depth: 1.0,
+        speed: 0.5,
+        white: 0.0,
+        flow: None,
+    });
+    let bed = |p: Vec3| match p.z {
+        z if z > 4.5 => 5.0,
+        z if z < -4.0 => 11.0,
+        _ => 9.0,
+    };
+    let river = River::over_bed(&stations, Some(&bed)).unwrap();
+    let mut sweep = sweep(&river, Course::of(&river, false));
+    let made = ribbon(&river, &mut sweep);
+    for row in made.vertices.as_chunks::<SECTION>().0 {
+        for skirt in [row[0], row[SECTION - 1]] {
+            let [x, y, z] = skirt.position;
+            assert!(y < bed(Vec3::new(x, 10.0, z)), "{:?}", skirt.position);
+        }
+    }
+}
+
 /// The river's deepest mid-stream depth (m), what the flow map's a is over.
 fn deepest(river: &River) -> f32 {
     river
@@ -444,6 +475,7 @@ fn sweep(river: &River, course: Course) -> Sweep {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
     let mut spots = Vec::new();
+    let mut ground = Vec::new();
     let mut reaches = Vec::new();
     let u: Vec<_> = std::iter::once(0.5 - SKIRT)
         .chain((0..ACROSS).map(|k| k as f32 / (ACROSS - 1) as f32))
@@ -524,13 +556,16 @@ fn sweep(river: &River, course: Course) -> Sweep {
                 } else {
                     Vec2::ZERO
                 };
-            spots.push(
-                (1..=ACROSS as usize)
-                    .contains(&k)
-                    .then(|| river.place(at, segments.clone()))
-                    .flatten()
-                    .map(|at| Spot { at, beside: None }),
-            );
+            let spot = (1..=ACROSS as usize)
+                .contains(&k)
+                .then(|| river.place(at, segments.clone()))
+                .flatten()
+                .map(|at| Spot { at, beside: None });
+            ground.push(match spot {
+                Some(_) => None,
+                None => river.ground_beside(at, segments.clone()),
+            });
+            spots.push(spot);
             vertices.push(vertex(
                 p,
                 Vec3::from_slice(&mesh.normals[3 * j..]),
@@ -549,6 +584,7 @@ fn sweep(river: &River, course: Course) -> Sweep {
         vertices,
         indices,
         spots,
+        ground,
         reaches,
     }
 }
@@ -560,6 +596,7 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
         course,
         vertices,
         spots,
+        ground: beside,
         reaches,
         ..
     } = sweep;
@@ -577,15 +614,16 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
         } = reach.rows;
         let spots = spots[reach.base..end].as_chunks_mut::<SECTION>().0;
         let rows = vertices[reach.base..end].as_chunks_mut::<SECTION>().0;
-        for (i, (row, spots)) in (from..).zip(rows.iter_mut().zip(spots)) {
+        let beside = beside[reach.base..end].as_chunks::<SECTION>().0;
+        for ((i, (row, spots)), beside) in (from..).zip(rows.iter_mut().zip(spots)).zip(beside) {
             let mut sampled = [false; SECTION];
-            let mut ground = [None; SECTION];
+            let mut ground = *beside;
             let mut depths = [0.0; SECTION];
             // At a lip it runs to, it draws down onto the water that leaves.
             let lip = course.ends_at_lip(i, to);
             for (k, (vertex, spot)) in row.iter_mut().zip(spots).enumerate() {
                 let water = spot.as_ref().map(|spot| surface.at(&spot.at));
-                ground[k] = water.and_then(|water| water.dry);
+                ground[k] = ground[k].or_else(|| water?.dry);
                 if let Some((water, spot)) =
                     water.filter(|water| water.dry.is_none()).zip(spot.as_mut())
                 {
@@ -657,9 +695,9 @@ fn ribbon(river: &River, sweep: &mut Sweep) -> Ribbon {
 // The sweep can extend past the hydraulic section on a bend, and past the
 // water where the bed stands out of it. Carry the nearest solved level on,
 // into the rock that rises there and to the skirt, instead of climbing back
-// to the authored level. Where the ground (known on the dry section) falls
-// away below it the ribbon goes under that, and at a `lip`, whose rock ends
-// in the open, under both. Where the water still stands deep at the end of its
+// to the authored level. Where the ground falls away below it, as to a lower
+// reach beside a pool, the ribbon goes under that, and at a `lip`, whose rock
+// ends in the open, under both. Where the water still stands deep at the end of its
 // section it runs on level, until the ground there rises through it.
 // Keep the current zero outside the section and never bridge a dry row.
 fn extend_banks(
