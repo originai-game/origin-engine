@@ -23,6 +23,8 @@ mod riparian;
 mod riverbed;
 mod rock;
 mod spline;
+#[cfg(not(target_arch = "wasm32"))]
+mod stages;
 mod surface;
 mod terrain;
 mod volume;
@@ -55,6 +57,8 @@ pub use spline::{
     corridor_section, og_procgen_spline_along, og_procgen_spline_conform, og_procgen_spline_ribbon,
     spline_along,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use stages::DiskStore;
 pub use surface::og_procgen_surface;
 pub use terrain::{
     og_procgen_basin, og_procgen_heightmap, og_procgen_terrain_tile, settlement, sills,

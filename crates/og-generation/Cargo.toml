@@ -17,3 +17,7 @@ og-render-data = { path = "../og-render-data" }
 og-shape = { path = "../og-shape", default-features = false }
 og-timeline = { path = "../og-timeline" }
 og-worldgen = { path = "../og-worldgen" }
+
+# Finished terrain stages on disk (stages.rs); the web has no disk.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+og-blob = { path = "../og-blob" }

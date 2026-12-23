@@ -12,24 +12,23 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-/// The stage store's directory under the project.
-pub(crate) const STAGE_DIR: &str = ".og/cook/terrain-stages";
 const TYPE_HASH: u64 = 0x5465_7272_5374_6167; // "TerrStag"
 
 /// Forks share the directory and the set of stages used.
 #[derive(Clone)]
-pub(crate) struct DiskStore {
+pub struct DiskStore {
     dir: PathBuf,
     stamp: u64,
     used: Arc<Mutex<BTreeSet<u64>>>,
 }
 
 impl DiskStore {
-    /// A terrain's store: one directory per terrain.
-    pub(crate) fn new(dir: PathBuf) -> DiskStore {
+    /// The stages kept in `dir` by the code `stamp` names: a stage another
+    /// wrote is run again.
+    pub fn new(dir: PathBuf, stamp: u64) -> DiskStore {
         DiskStore {
             dir,
-            stamp: crate::format::identities(&[crate::format::Area::Terrain]),
+            stamp,
             used: Default::default(),
         }
     }
@@ -39,7 +38,7 @@ impl DiskStore {
     }
 
     /// Deletes the stages no evaluation since [`DiskStore::new`] used.
-    pub(crate) fn prune(&self) {
+    pub fn prune(&self) {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return;
         };
