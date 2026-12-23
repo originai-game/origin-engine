@@ -27,9 +27,9 @@ pub(super) const PIECES_MIN: usize = 256;
 /// The most triangles of an aggregate that turn levels together: what a
 /// block draws finer than its far side needs, at the worst. Every block
 /// is a mesh of its own to draw, batch and trace (the probe GI keeps a
-/// bottom level per mesh), so a crown of millions is a few blocks, not
-/// dozens.
-pub(super) const BLOCK_TRIANGLES: usize = 1 << 19;
+/// bottom level per mesh, as fine as its size in the world), so a block is
+/// a bough or two and not a twig.
+pub(super) const BLOCK_TRIANGLES: usize = 1 << 17;
 
 /// The largest stride of a piece: its kept pieces draw 32 times as large.
 const STRIDE_MAX: u32 = 1024;
