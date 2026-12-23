@@ -34,6 +34,14 @@ pub struct Girths {
     pub thigh: f64,
 }
 
+/// What sets one face apart from another of its build.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Features {
+    pub seed: u32,
+    /// 1 differs as much as people do.
+    pub strength: f64,
+}
+
 /// Who to shape.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Human {
@@ -48,6 +56,8 @@ pub struct Human {
     /// One of the model's named faces, laid over the body's own head; without
     /// it the head is as average as its build.
     pub face: Option<String>,
+    /// Moves the head, or the named face, off its own look.
+    pub features: Option<Features>,
 }
 
 /// A person in the model's rest pose, standing on y = 0.
@@ -92,6 +102,9 @@ impl Human {
             within("girths.hip", g.hip, 0.6, 1.7)?;
             within("girths.thigh", g.thigh, 0.3, 1.0)?;
         }
+        if let Some(f) = &self.features {
+            within("features.strength", f.strength, 0.0, 1.5)?;
+        }
         Ok(())
     }
 }
@@ -106,7 +119,9 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
     let girths = measure::girths(m, &positions, &joints);
     let mut expressions = m.expressions();
     if let Some(face) = &h.face {
-        let turn = shape::lay_face(m, &m.face(face)?, &mut positions, &mut joints)?;
+        let mut own = m.face(face)?;
+        shape::move_features(m, h, &mut own);
+        let turn = shape::lay_face(m, &own, &mut positions, &mut joints)?;
         for d in expressions.iter_mut().flatten() {
             *d = turn * *d;
         }

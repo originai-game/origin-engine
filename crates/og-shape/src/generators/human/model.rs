@@ -133,6 +133,8 @@ const EXPRESSIONS: [&str; 7] = [
 /// Skeleton modes, then body modes, lead the identity.
 pub(super) const SKELETON: usize = 61;
 pub(super) const BODY: usize = 100;
+/// Then modes of the face alone, which leave the body where it is.
+pub(super) const FACE: usize = 100;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Model {
@@ -205,7 +207,7 @@ impl Model {
         let modes = self.modes.steps.len();
         let under = |t: &[[u32; 3]], n: usize| t.iter().flatten().all(|&i| (i as usize) < n);
         for (ok, name) in [
-            (modes >= SKELETON + BODY, "modes"),
+            (modes >= SKELETON + BODY + FACE, "modes"),
             (self.modes.vertices == v && self.modes.whole(), "modes"),
             (self.joint_parents.len() == j, "joint parents"),
             (
