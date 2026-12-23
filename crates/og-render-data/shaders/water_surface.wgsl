@@ -43,8 +43,8 @@ struct BodyBlock {
   // prepass), z: unused, w: the mips of
   // scene_color past its first the refraction blurs by (0: none).
   look: vec4<f32>,
-  // x: how agitated it is (0 still .. 1 a gale's sea or a torrent: the contact foam's band), y: its waves'
-  // significant height (m), z: a river's fastest current (m/s), w: unused.
+  // x: how agitated it is (0 still .. 1 a gale's sea: the contact foam's band; a river's is told by its current, and
+  // 0 here), y: its waves' significant height (m), z: a river's fastest current (m/s), w: unused.
   agitation: vec4<f32>,
   // x: the water's clock (s, folded: uniform.rs clock), y: the frame's step (s), z: over a mesh, the surface's level at
   // the eye (world y; the waterline's), w: 1 with the eye under it.
@@ -422,6 +422,9 @@ struct WaterShade {
 // The share of the foam's coverage it marks: half (its pattern drifts slowly against the surface).
 const FOAM_REACTIVE: f32 = 0.5;
 
+// The current of a river as agitated as a gale's sea (m/s).
+const RIVER_TORRENT: f32 = 4.0;
+
 // How high a mesh's water laps what stands in it (m), `speed` its current there: a still water's meniscus and lap and a
 // share of the stream's velocity head, the film it leaves on its bank (shore.rs bank_film).
 fn lap_height(speed: f32) -> f32 {
@@ -534,7 +537,11 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let depth_under = straight * max(-dot(refract(-v, lie, 1.0 / WATER_IOR), lie), 0.05);
   // The band's foam grows with the square of the agitation (the energy its waves or current bring to the edge): a
   // gale's sea breaks white against a rock, a brisk river laps a thin broken line, a pond none.
-  let agitation = water.body.agitation.x;
+  // A river's is its current's there, at the bank as fast as in midstream: a slow pool of a torrent laps as a pond.
+  var agitation = water.body.agitation.x;
+  if (water_is(FORM_RIVER)) {
+    agitation = clamp(max(length(flow), length(river_at(vec2<f32>(0.5, in.uv.y)).xy)) / RIVER_TORRENT, 0.0, 1.0);
+  }
   let band = 0.03 + 0.5 * agitation;
   // Contact breaks in patches. A thin film at the bank cannot support a
   // solid white ribbon, even where the foam field carries old froth in.
