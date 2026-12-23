@@ -631,11 +631,10 @@ fn face(
     let (w, h) = (region.columns(), region.rows());
     let [sx, sz] = lattice.spacing;
     let cell = sx.max(sz) as f32;
-    // How far the lip may break back, past a soft bed: a block fallen out.
-    let broken = p.relief;
     // The lip leans into the hillside; on fine lattices its setback can
-    // exceed the cell diagonal. Leave room for the recessed beds as well.
-    let setback = |i: usize| 1.5 * cell + p.relief + broken - wall(i, ends[i][3]);
+    // exceed the cell diagonal. Leave room for the deepest blocks as well.
+    let deepest = blocks::DEEPEST * p.relief;
+    let setback = |i: usize| 1.5 * cell + deepest - wall(i, ends[i][3]);
     let reach_of = |i: usize| {
         let [df, lo, dt, hi] = ends[i];
         let apron = p.talus * (hi - lo);
@@ -792,7 +791,7 @@ fn face(
         &|s| {
             let (i, t) = station(s);
             let hold = weight[i] + (weight[i + 1] - weight[i]) * t;
-            let run = 0.4 + hold * (setback(i).max(setback(i + 1)) + 0.6 + 2.0 * p.relief);
+            let run = 0.4 + hold * (setback(i).max(setback(i + 1)) + 0.6 + deepest);
             [run, f32::MAX]
         },
         &|q| Some([ground(q.x, q.z)?, natural(q.x, q.z)?.0]),
@@ -1218,7 +1217,8 @@ pub fn headwall(
         &|q| {
             // The bed over the lip is the water's.
             let q = Vec2::new(q.x, q.z);
-            ((q - Vec2::new(a.x, a.z)).dot(along).abs() > core).then(|| [ground(q); 2])
+            let bank = (q - Vec2::new(a.x, a.z)).dot(along).abs() > core;
+            Some([if bank { ground(q) } else { f32::MIN }; 2])
         },
     );
     // The rock of the banks, and no lower than the ground at its foot.

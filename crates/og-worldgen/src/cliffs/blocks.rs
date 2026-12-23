@@ -41,6 +41,8 @@ type Place = [i32; 2];
 const FINE: f32 = 1024.0;
 /// The longest edge a weathered wall keeps straight, in blocks.
 const GRAIN: f32 = 0.5;
+/// The deepest a block's face lies behind the wall, in [`Cliffs::relief`].
+pub(super) const DEEPEST: f32 = 1.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct Block {
@@ -478,11 +480,12 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                     };
                     // Now and then one has dropped out whole.
                     let fallen = if unit(id, 11) < 0.12 { 0.6 } else { 0.0 };
+                    let deepest = -DEEPEST * p.relief;
                     let out = p.relief * (base + 0.5 * (unit(id, 12) - 0.5) - fallen);
                     let mut block = Block {
                         lo: [from, row],
                         hi: [to, top],
-                        out,
+                        out: out.max(deepest),
                         lean: lean(id),
                         id,
                     };
@@ -491,18 +494,20 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                     // so no eave runs straight on past a joint.
                     let hangs = if over > 0.15 { unit(id, 13) } else { 1.0 };
                     if hangs < 0.4 {
-                        block.out -= p.relief * over;
+                        block.out = (block.out - p.relief * over).max(deepest);
                     } else if hangs < 0.85 {
                         let mut shed = block;
                         let up = 0.25 + 0.5 * unit(id, 14);
                         shed.hi[1] = row + ((top - row) as f32 * up) as i32;
                         shed.out -= p.relief * over * (0.45 + 0.55 * unit(id, 15));
+                        shed.out = shed.out.max(deepest);
                         shed.id = mix64(id ^ 0x5ed);
                         shed.lean = lean(shed.id);
                         block.lo[1] = shed.hi[1];
-                        shed.shatter(p, salt, 0, shed.out - 0.2 * p.relief, &mut blocks);
+                        let deep = (shed.out - 0.2 * p.relief).max(deepest);
+                        shed.shatter(p, salt, 0, deep, &mut blocks);
                     }
-                    let deep = block.out - 0.45 * p.relief;
+                    let deep = (block.out - 0.45 * p.relief).max(deepest);
                     block.shatter(p, salt, 0, deep, &mut blocks);
                     from = to;
                 }
@@ -553,8 +558,8 @@ pub(super) fn settle(p: &Cliffs, blocks: &mut [Block]) {
 
 /// Builds the wall of `blocks` on `sheet`. Its open edges, where no block
 /// stands on, run `back` to the `ground` behind (as it lies now, and as the
-/// hill lay before any face was cut), so many metres and down no further than
-/// so many, and then into it. Returns how many indices make up the wall
+/// hill lay before any face was cut; `None` past the terrain's end), so many
+/// metres and down no further than so many, and then into it. Returns how many indices make up the wall
 /// itself, before those.
 pub(super) fn build(
     m: &mut CliffMesh,
@@ -780,11 +785,15 @@ pub(super) fn build(
                 // Over the hill as it was, to where the ground still lies so
                 // or the hill begins to fall away: a face on its far side may
                 // have cut the ground between the two.
-                let (mut run, mut on, mut high) = (far, at.y, f32::MIN);
+                let (mut run, mut on, mut high, mut past) = (far, at.y, f32::MIN, 1.0);
                 for k in 0..=(far / 0.2) as u32 {
                     let step = (0.4 + 0.2 * k as f32).min(far);
                     let Some([now, was]) = ground(at + inward[v as usize] * step) else {
-                        (run, on) = (far, at.y);
+                        // Nothing lies past the end of the terrain.
+                        if high == f32::MIN {
+                            run = 0.0;
+                        }
+                        past = 0.0;
                         break;
                     };
                     let hill = now.max(was).min(at.y);
@@ -792,13 +801,16 @@ pub(super) fn build(
                         (run, on, high) = (step, hill, hill);
                     }
                     if now > hill - 0.1 {
-                        (run, on) = (step, hill);
+                        // Not down the far side of a narrow ridge.
+                        if high - hill <= 1.5 * (step - run) {
+                            (run, on) = (step, hill);
+                        }
                         break;
                     }
                 }
                 let first = m.positions.len() as u32;
                 let end = (on + 0.03).min(at.y).max(at.y - most);
-                for (run, y) in [(run, end), (run + 1.0, end - 1.2)] {
+                for (run, y) in [(run, end), (run + past, end - 1.2)] {
                     let q = at + inward[v as usize] * run;
                     m.positions.push(q.with_y(y).to_array());
                     m.uvs.push([s, uv + run + at.y - y]);
