@@ -135,6 +135,8 @@ pub(crate) struct AtmoState {
     cloth_material: Option<MaterialHandle>,
     softs: IdMap<u64, MeshHandle>,
     soft_material: Option<MaterialHandle>,
+    /// Which of the rivers' falls are fluids.
+    falls: og_render::FallFluids,
     /// `og.load.shader` handles by load index, and loads by path.
     pub shaders: Vec<og_render::ShaderHandle>,
     pub shader_paths: BTreeMap<String, usize>,

@@ -252,10 +252,14 @@ mod tests {
             form: WaterForm::River(RiverForm {
                 course: Arc::new(River::new(&points, 5.0, 2.0).unwrap()),
                 mist: 1.0,
+                fluids: Vec::new(),
             }),
             ..WaterBody::default()
         };
-        let f = crate::fall_fluids(&body, -Vec3::Y * 9.81).remove(0);
+        let mut choice = crate::FallFluids::default();
+        let f = choice
+            .draw(&mut [body], -Vec3::Y * 9.81, Vec3::ZERO, (0, 60.0))
+            .remove(0);
         let mut slot = crate::fluid3d::VisualSlot {
             fluid: f.visual.unwrap(),
             first: 0,
