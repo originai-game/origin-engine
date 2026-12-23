@@ -472,7 +472,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
     std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'human',id:'human',entry:'src/main.ts'});").unwrap();
     let write = |name: &str, desc: &str| {
         let text = format!(
-            "import {{file}} from '@origingame/engine/author'; export default file.model({{kind:'geometry',desc:{{conform:'off',items:[{{name:'person',input:{{kind:'human',desc:{desc}}}}}]}}}});"
+            "import {{file}} from '@origingame/engine/author'; export default file.model({{kind:'geometry',desc:{{conform:'off',items:[{{name:'flesh',input:{{kind:'material',desc:{{subsurface:0.6}}}}}},{{name:'person',input:{{kind:'human',desc:{desc}}}}}]}}}});"
         );
         std::fs::write(root.join(format!("content/{name}.ts")), text).unwrap();
     };
@@ -481,7 +481,10 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         command.args(["cook", ".", "--json"]).current_dir(&root);
         command
     };
-    write("tall", "{height:1.95,sex:-1,weight:1}");
+    write(
+        "tall",
+        "{height:1.95,sex:-1,weight:1,skin:{tone:0.9,texels:256},materials:{skin:'flesh'}}",
+    );
     // Nothing is cooked in the person's place where the model cannot be had.
     let out = cook()
         .env("ORIGIN_ENGINE_CACHE", root.join("empty"))
@@ -492,12 +495,23 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
     assert!(!out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("human model"), "{}", text(&out));
 
-    write("short", "{height:1.5,sex:1,weight:-1,face:'mei'}");
+    write(
+        "short",
+        "{height:1.5,sex:1,weight:-1,face:'mei',skin:{tone:0.1,texels:256},materials:{skin:'flesh'}}",
+    );
     let out = cook().output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
     let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    let mut hands = Vec::new();
     for (id, height) in [("base/tall", 1.95), ("base/short", 1.5)] {
         let model = bundle.load_model(id).unwrap();
+        // The face takes the painted maps; the hands, without uvs, its colour.
+        let named = |name: &str| model.materials.iter().find(|m| m.name == name).unwrap();
+        let face = named("person-skin");
+        assert!(face.base_color_texture.is_some() && face.normal_texture.is_some());
+        assert!(face.metallic_roughness_texture.is_some());
+        assert!(named("person-hands").base_color_texture.is_none());
+        hands.push(named("person-hands").base_color);
         assert!(model.min.y.abs() < 0.002, "{id} stands at {}", model.min.y);
         assert!(
             (model.max.y - height).abs() < 0.01,
@@ -519,6 +533,9 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
             assert!(body.morphs[0].names.iter().any(|n| n == name), "no {name}");
         }
     }
+
+    let (deep, pale) = (hands[0], hands[1]);
+    assert!((0..3).all(|i| 2.0 * deep[i] < pale[i]), "{hands:?}");
 
     write("short", "{height:1.5,face:'nobody'}");
     let out = cook().output().unwrap();
