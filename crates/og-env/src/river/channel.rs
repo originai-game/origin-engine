@@ -189,7 +189,12 @@ impl Channel {
         let mut walls = Vec::new();
         let mut held = vec![false; mesh.len()];
         let mut within = Vec::new();
+        let mut back = Vec::new();
         let mut speed = 0.0_f32;
+        // Where the water it carries is known, a river begins with that much,
+        // not with a pool that never empties.
+        let known = river.flows[a..=b].iter().all(Option::is_some);
+        let source = a == 0 && known;
         for (i, held) in held.iter_mut().enumerate() {
             let size = mesh.size(i);
             let part = mesh.part(i, &open);
@@ -210,6 +215,7 @@ impl Channel {
                 gain: 0.0,
             });
             within.push(at);
+            back.push((river.along[b] - water.along) as f32);
             if depth == 0.0 {
                 walls.push(i);
                 cells.push(Cell {
@@ -224,7 +230,7 @@ impl Channel {
                 // What the course carries, however deep the bed lies under it.
                 momentum: water.velocity * depth.min(water.depth),
             });
-            if water.along - river.along[a] < f64::from(size) {
+            if !source && water.along - river.along[a] < f64::from(size) {
                 *held = true;
                 if resolved {
                     inlet.push((i, depth));
@@ -236,6 +242,32 @@ impl Channel {
                 }
             }
             speed = speed.max(water.velocity.length() + (9.81 * depth).sqrt());
+        }
+        // It begins no deeper than the bed downstream holds it up: ground cut
+        // far under a chute would else start full to the chute's own level and
+        // pour out of it.
+        let bin = |back: f32| (back / ends) as usize;
+        let mut held_up = vec![f32::INFINITY; bin((river.along[b] - river.along[a]) as f32) + 1];
+        for (i, cell) in cells.iter().enumerate().filter(|(_, c)| c.depth > 0.0) {
+            let lowest = &mut held_up[bin(back[i])];
+            *lowest = lowest.min(cell.bed);
+        }
+        let mut top = points[b - a].y - points[0].y;
+        if b + 1 < river.points.len() {
+            top -= river.depths[b];
+        }
+        for bed in &mut held_up {
+            if bed.is_finite() {
+                top = top.max(*bed);
+            }
+            *bed = top;
+        }
+        for (i, cell) in cells.iter_mut().enumerate() {
+            let most = (held_up[bin(back[i])] + river.depths[within[i]] - cell.bed).max(0.0);
+            if cell.depth > most {
+                cell.momentum *= most / cell.depth;
+                cell.depth = most;
+            }
         }
         // Stretches about as long as the river is wide, each with cells.
         let mut stretch = Vec::with_capacity(b - a);
@@ -252,7 +284,7 @@ impl Channel {
         let area = |i: usize| beds[i].area;
         // Where the water it carries is known, it is that water at the
         // course's level, however fast it has to run.
-        if river.flows[a..=b].iter().all(Option::is_some) {
+        if known {
             let flow = |i: usize| river.flows[i].unwrap_or(0.0);
             let mut carried = vec![[0.0f32; 2]; count];
             for i in a..b {
@@ -282,6 +314,8 @@ impl Channel {
         }
         if a > 0 {
             rises[0][0] += gained(a - 1);
+        } else if source {
+            rises[0][0] += river.flows[a].unwrap_or(0.0);
         }
         let runs = |i: usize| cells[i].depth > 0.0 && !held[i];
         for i in (0..cells.len()).filter(|&i| runs(i)) {
