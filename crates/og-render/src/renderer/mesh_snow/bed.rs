@@ -380,18 +380,53 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
     let across = (wide - 1) * PARTS + 1;
     let part = step / PARTS as f32;
     let fine = upper_surface(faces, low, part, across, (deep - 1) * PARTS + 1);
+    let steep = |rise: f32| ((rise - REPOSE) / (CLIFF - REPOSE)).clamp(0.0, 1.0);
+    // The surface of the snow that came to rest, over the finer grid.
+    let laid: Vec<f32> = (0..fine.len())
+        .map(|i| {
+            let [(x, s), (z, t)] = [i % across, i / across].map(|c| {
+                let cell = c / PARTS;
+                (cell, (c - cell * PARTS) as f32 / PARTS as f32)
+            });
+            let snow = |x: usize, z: usize| snow.get(z * wide + x).copied().unwrap_or(0.0);
+            let row = |z: usize| snow(x, z) * (1.0 - s) + snow(x + 1, z) * s;
+            fine[i] + row(z) * (1.0 - t) + row(z + 1) * t
+        })
+        .collect();
+    // How far it is too steep for snow at a point of the finer grid, over
+    // `reach` of its cells either way: the object's own surface, but where the
+    // snow has buried it.
+    let too_steep = |i: usize, reach: usize| {
+        let lean = |at: &[f32]| {
+            let slope = |by: usize| {
+                let beside = |j: Option<usize>| {
+                    let h = j.and_then(|j| at.get(j)).filter(|h| h.is_finite());
+                    h.map_or((at[i], 0.0), |&h| (h, 1.0))
+                };
+                let (a, m) = beside(i.checked_sub(by * reach));
+                let (b, n) = beside(Some(i + by * reach));
+                (b - a) / (part * reach as f32 * f32::max(m + n, 1.0))
+            };
+            Vec2::new(slope(1), slope(across)).length()
+        };
+        if fine[i].is_finite() {
+            steep(lean(&fine).min(lean(&laid)))
+        } else {
+            1.0
+        }
+    };
+    let side: Vec<f32> = (0..fine.len()).map(|i| too_steep(i, 1)).collect();
     // It rounds off towards the rim over the last cells before it and ends
-    // there, where half of what lies round a point is gone. The rim is looked
-    // for between the grid's points and the depth goes on below 0 past it, so
-    // the edge is an even line and not the cells the rim is cut into. What
-    // falls away beside it is gone by degrees, from as steep as snow stands to
-    // a cliff: a face near a cliff's slope broke up into the cells that passed
-    // for one. What climbs away as steeply neither holds snow nor lets it go.
+    // there, where half of what lies round a point is gone: too steep itself,
+    // or below something that is. The rim is looked for between the grid's
+    // points and the depth goes on below 0 past it, so the edge is an even line
+    // and not the cells the rim is cut into. What climbs steeply beside level
+    // ground is a wall, which neither holds snow nor lets it go.
     // `held`: of the point `i` at `height`, 1 well inside to -1 well past it.
     let held = |i: usize, height: f32| {
         let (mut held, mut whole) = (0.0, 0.0);
-        let steep = |rise: f32| ((rise - REPOSE) / (CLIFF - REPOSE)).clamp(0.0, 1.0);
         let at = [i % wide, i / wide].map(|c| (c * PARTS) as isize);
+        let level = 1.0 - too_steep(at[1] as usize * across + at[0] as usize, PARTS / 2);
         // (Half a cell apart, out to two and a half.)
         for dz in -5..=5_isize {
             for dx in -5..=5_isize {
@@ -399,12 +434,16 @@ fn settle(faces: &[[Vec3; 3]]) -> Option<(Bed, Vec3)> {
                 let x = at[0] + dx * PARTS as isize / 2;
                 let z = at[1] + dz * PARTS as isize / 2;
                 let within = (0..across as isize).contains(&x) && z >= 0;
-                let under = within.then(|| fine.get(z as usize * across + x as usize));
-                let under = under.flatten().unwrap_or(&f32::NEG_INFINITY);
-                let far = (dx.abs().max(dz.abs()) as f32 * 0.5).max(1.0);
+                let there = within.then(|| z as usize * across + x as usize);
+                let there = there.filter(|&there| there < fine.len());
+                let (under, side) =
+                    there.map_or((f32::NEG_INFINITY, 1.0), |there| (fine[there], side[there]));
+                let far = dx.abs().max(dz.abs()).max(1) as f32 * 0.5;
                 let falls = (height - under) / (step * far);
-                whole += share * (1.0 - steep(-falls));
-                held += share * (1.0 - steep(falls)) * (1.0 - steep(-falls));
+                let on = (1.0 - side) * (1.0 - steep(falls)) * (1.0 - steep(-falls) * level);
+                let wall = level * (-falls / REPOSE).clamp(0.0, 1.0);
+                held += share * on;
+                whole += share * (on + (1.0 - on) * (1.0 - wall));
             }
         }
         if whole <= 0.0 {
@@ -872,7 +911,7 @@ mod tests {
             // (A cell is 16 mm.)
             for n in 0..200 {
                 let z = 0.2 + 0.003 * n as f32;
-                let [on, off] = [0.99, 1.03].map(|x| over(&bed, p(x, 1., z) - low, f32::INFINITY));
+                let [on, off] = [0.99, 1.016].map(|x| over(&bed, p(x, 1., z) - low, f32::INFINITY));
                 assert!(
                     on > 0.0 && off <= 0.0,
                     "{run}, {z}: {on} on the rim, {off} past it"
