@@ -92,7 +92,7 @@ fn grade(d: &mut RiparianDesc) -> Result<Vec<f32>, String> {
     let mut visits = 0;
     for river in &d.rivers {
         let falls: BTreeSet<_> = river.falls.iter().copied().collect();
-        for (j, pair) in river.stations.as_chunks::<8>().0.windows(2).enumerate() {
+        for (j, pair) in river.stations.as_chunks::<9>().0.windows(2).enumerate() {
             let (a, b) = (pair[0], pair[1]);
             let end = Vec2::new(b[0], b[2]);
             let pool = falls.contains(&(j as u32));

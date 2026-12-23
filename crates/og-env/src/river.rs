@@ -181,6 +181,10 @@ pub fn bank_profile(across: f32) -> f32 {
     (1.0 - across * across).max(0.0).sqrt().sqrt()
 }
 
+/// The mean over a lip's width of the water going over a metre of it, over
+/// mid-stream's: as its depth to the power 1.5, the depth as [`bank_profile`].
+const LIP_SHARE: f32 = 0.826;
+
 /// A natural channel's width over its depth mid-stream: some 10 for small
 /// rivers and streams, wider still for large lowland rivers (Leopold and
 /// Maddock 1953's hydraulic geometry; Rosgen 1994's stream types).
@@ -296,6 +300,20 @@ impl River {
             channels: Vec::new(),
             beside: None,
         };
+        // The water known to go over a lip goes over it at the critical
+        // depth, however deep the channel behind stands: its head there is
+        // half as much again (Chow 1959, §3-3).
+        for fall in river.falls() {
+            let i = fall.point;
+            if let Some(flow) = river.flows[i].filter(|&flow| flow > 0.0) {
+                let q = flow / (LIP_SHARE * river.widths[i]);
+                let head = 1.5 * og_core::math::pow(q * q / 9.81, 1.0 / 3.0);
+                if head < river.depths[i] {
+                    river.depths[i] = head;
+                    river.speeds[i] = q / head;
+                }
+            }
+        }
         river.channels = channel::solve(&river, bed);
         river.beside = bed.map(|bed| Arc::new(river.edges(bed)));
         Some(river)
