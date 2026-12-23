@@ -850,8 +850,9 @@ pub struct FrameStats {
     pub grass_draws: u32,
     /// The placement budget left resident cover for a later frame.
     pub placement_pending: bool,
-    /// An object at rest near the eye has yet to carry all the snow it will:
-    /// a frame settles one. (One that keeps turning is not waited for.)
+    /// The snow near the eye is not yet all it will be: an object at rest has
+    /// some to settle or to grow, or a surface is draped for where the eye
+    /// was. (An object that keeps turning is not waited for.)
     pub snow_pending: bool,
     /// Bytes of instance transforms (and, with object motion, their previous
     /// transforms) written to the GPU this frame: only the 4 KiB blocks a
