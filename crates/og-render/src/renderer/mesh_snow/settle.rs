@@ -390,7 +390,8 @@ impl Settling {
     /// itself, or below something that is. The rim is looked for between the
     /// grid's points and the depth goes on below 0 past it, so the edge is an
     /// even line and not the cells the rim is cut into. What climbs steeply
-    /// beside level ground is a wall, which neither holds snow nor lets it go.
+    /// beside level ground is a wall, which neither holds snow nor lets it go;
+    /// a step the snow below has filled to its top is no rim.
     fn held(&self, i: usize, height: f32) -> f32 {
         let across = self.across();
         let (mut held, mut whole) = (0.0, 0.0);
@@ -400,19 +401,20 @@ impl Settling {
         for dz in -5..=5_isize {
             let row = at[1] + dz * PARTS as isize / 2;
             let row = usize::try_from(row).map_or(self.fine.len(), |row| row * across);
-            let [fine, side] =
-                [&self.fine, &self.side].map(|of| of.get(row..row + across).unwrap_or(&[]));
+            let [fine, laid, side] = [&self.fine, &self.laid, &self.side]
+                .map(|of| of.get(row..row + across).unwrap_or(&[]));
             for dx in -5..=5_isize {
                 let share = ((6 - dx.abs()) * (6 - dz.abs())) as f32;
                 let x = (at[0] + dx * PARTS as isize / 2) as usize;
-                let (under, side) = match (fine.get(x), side.get(x)) {
-                    (Some(&under), Some(&side)) => (under, side),
-                    _ => (f32::NEG_INFINITY, 1.0),
+                let (under, laid, side) = match (fine.get(x), laid.get(x), side.get(x)) {
+                    (Some(&under), Some(&laid), Some(&side)) => (under, laid, side),
+                    _ => (f32::NEG_INFINITY, f32::NEG_INFINITY, 1.0),
                 };
                 let far = dx.abs().max(dz.abs()).max(1) as f32 * 0.5;
-                let falls = (height - under) / (self.step * far);
-                let on = (1.0 - side) * (1.0 - steep(falls)) * (1.0 - steep(-falls) * level);
-                let wall = level * (-falls / REPOSE).clamp(0.0, 1.0);
+                let [falls, climbs] =
+                    [height - laid, under - height].map(|h| h / (self.step * far));
+                let on = (1.0 - side) * (1.0 - steep(falls)) * (1.0 - steep(climbs) * level);
+                let wall = level * (climbs / REPOSE).clamp(0.0, 1.0);
                 held += share * on;
                 whole += share * (on + (1.0 - on) * (1.0 - wall));
             }
@@ -486,8 +488,16 @@ impl Settling {
                 snow[i] = falls(&was, inside[i], &beside);
             }
         }
-        let ridges = ridges(&self.fine, ground, self.step, self.wide, self.deep);
         let mut raised = ground.clone();
+        buried(
+            &self.fine,
+            ground,
+            &mut raised,
+            &mut snow,
+            self.step,
+            self.wide,
+        );
+        let ridges = ridges(&self.fine, &raised, self.step, self.wide, self.deep);
         for &i in order {
             raised[i] += ridges[i] * (snow[i] / (0.1 * FULL)).clamp(0.0, 1.0);
         }
@@ -495,6 +505,43 @@ impl Settling {
         let near = |i: usize, j: usize, rise: f32| self.near(i, j, rise);
         let past = |j: usize, height: f32, feet: &[usize]| falls(&snow, self.held(j, height), feet);
         surface(&raised, &snow, self.step, self.wide, &sheer, near, past)
+    }
+}
+
+/// Where the snow joins the two sides of a step too steep for its ground to,
+/// it lies on the step's top a cell further, with its surface where it was:
+/// between a point on either side the step's own rim came up through the snow
+/// in a row of dark teeth, once that lay less deep.
+fn buried(
+    fine: &[f32],
+    ground: &[f32],
+    raised: &mut [f32],
+    snow: &mut [f32],
+    step: f32,
+    wide: usize,
+) {
+    let across = (wide - 1) * PARTS + 1;
+    let was = snow.to_vec();
+    let span = |h: [f32; 4]| {
+        let most = h.into_iter().fold(f32::NEG_INFINITY, f32::max);
+        most - h.into_iter().fold(f32::INFINITY, f32::min)
+    };
+    for at in 0..ground.len() - wide - 1 {
+        let round = [at, at + 1, at + wide, at + wide + 1];
+        let far = CLIFF * step * std::f32::consts::SQRT_2;
+        if round.iter().any(|&i| was[i] <= 0.0)
+            || span(round.map(|i| ground[i])) < far
+            || span(round.map(|i| ground[i] + was[i])) >= far
+        {
+            continue;
+        }
+        let corner = (at / wide * across + at % wide) * PARTS;
+        let parts = (0..=PARTS).flat_map(|v| (0..=PARTS).map(move |u| corner + v * across + u));
+        let top = parts.map(|i| fine[i]).fold(f32::NEG_INFINITY, f32::max);
+        for i in round {
+            raised[i] = raised[i].max(top);
+            snow[i] = (ground[i] + was[i] - raised[i]).max(0.1 * FULL).min(was[i]);
+        }
     }
 }
 
@@ -765,6 +812,41 @@ mod tests {
             }
         }
         assert!(checked > 1000, "{checked}");
+    }
+
+    #[test]
+    fn a_step_the_snow_has_filled_stays_under_it() {
+        // Two levels, the upper on the left, turned against the grid.
+        let turn = Mat3::from_rotation_y(0.3);
+        let p = |x: f32, y: f32, z: f32| turn * Vec3::new(x, y, z);
+        let flat = |from: f32, to: f32, y: f32| {
+            [
+                [p(from, y, 0.), p(from, y, 1.), p(to, y, 1.)],
+                [p(from, y, 0.), p(to, y, 1.), p(to, y, 0.)],
+            ]
+        };
+        let (bed, low) = settle(&[flat(0., 0.6, 0.07), flat(0.6, 1.2, 0.)].concat()).unwrap();
+        for n in 0..200 {
+            let at = p(0.599, 0.0, 0.2 + 0.003 * n as f32) - low;
+            // The highest of the snow's surface there, when it is all laid and
+            // when a fifth of it is.
+            for laid in [1.0, 0.2] {
+                let faces = bed.indices.as_chunks::<3>().0.iter();
+                let tops = faces.filter_map(|face| {
+                    let [a, b, c] = face.map(|i| {
+                        let (at, _, depth) = bed.points[i as usize];
+                        at + Vec3::Y * laid * depth.max(0.0)
+                    });
+                    let [u, v, q] = [b - a, c - a, at - a].map(|p| p.xz());
+                    let s = q.perp_dot(v) / u.perp_dot(v);
+                    let t = u.perp_dot(q) / u.perp_dot(v);
+                    let inside = s >= -1e-3 && t >= -1e-3 && s + t <= 1.001;
+                    inside.then_some(a.y + s * (b.y - a.y) + t * (c.y - a.y))
+                });
+                let top = tops.fold(f32::NEG_INFINITY, f32::max) + low.y;
+                assert!(top > 0.07, "{at}: {top} at {laid}");
+            }
+        }
     }
 
     #[test]
