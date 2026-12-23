@@ -2,6 +2,9 @@
 // runs in one's reach, what of its light arrives at a point, and what water scatters of it along the ray. A part of
 // the water's surface (water_optics.wgsl: a view into the water from over it) and of the volumetric pass
 // (volumetric.wgsl: the eye in the water), so a lamp's glow is one from either side of the surface.
+//
+// Known limits: the underside of the surface does not mirror a lamp's glow, so in thick water the glow ends at the
+// surface; and against a path trace the glow of a far lamp is dim about 20 degrees off it, down to 0.4 of the light.
 
 // What of `span` along the ray p + t*dir lies in a light's range and, of a spot, in its cone (y <= x: none). A spot
 // can be much thinner than a step of the ray: samples are drawn from this interval, weighted by its share, instead of
@@ -73,6 +76,23 @@ fn every_light() -> vec2<u32> {
   return vec2<u32>(NO_CLUSTER, u32(frame.params.z));
 }
 
+// Whether the light of a lamp `over` metres over the surface can reach the ray p + s*dir, `deep` metres under it at p, on
+// s in [0, end]. The lamp lights a disc of the surface; seen from in the water it stands higher by the index, and what
+// comes in at the disc's edge runs on away from under it: at a depth z it lights a disc wider by 1 + z / (index * over).
+fn lamp_enters(light: LocalLight, over: f32, p: vec3<f32>, deep: f32, dir: vec3<f32>, end: f32) -> bool {
+  let stands = WATER_IOR * over;
+  let disc = light.position_range.w * light.position_range.w - over * over;
+  let to = p.xz - light.position_range.xz;
+  let wide = stands + deep;
+  // (stands * |to + s*dir|)² - disc * (wide - s*dir.y)², under 0 where the ray is in the light.
+  let square = stands * stands;
+  let a = square * dot(dir.xz, dir.xz) - disc * dir.y * dir.y;
+  let b = square * dot(to, dir.xz) + disc * wide * dir.y;
+  let c = square * dot(to, to) - disc * wide * wide;
+  if (c < 0.0 || (a * end + 2.0 * b) * end + c < 0.0) { return true; }
+  return a > 0.0 && b < 0.0 && -b < a * end && b * b > a * c;
+}
+
 // The samples of each light, where a history averages their jitter.
 const WATER_LAMP_TAPS: u32 = 3u;
 
@@ -98,6 +118,7 @@ fn water_lamps(
     // Seen from in the water, a light over it stands higher by the index.
     let over = lamp.y - level;
     if (over >= light.position_range.w) { continue; }
+    if (over > 0.0 && !lamp_enters(light, over, p, max(level - p.y, 0.0), dir, min(path, reach))) { continue; }
     let stands = vec3<f32>(lamp.x, level + select(over, over * WATER_IOR, over > 0.0), lamp.z);
     let to = stands - p;
     let near = dot(to, dir);

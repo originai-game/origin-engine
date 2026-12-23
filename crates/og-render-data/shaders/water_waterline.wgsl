@@ -59,9 +59,12 @@ fn fs_waterline(in: LineOut) -> @location(0) vec4<f32> {
   let b = water.body.scattering.rgb;
   let c = max(water.body.absorption.rgb + b, vec3<f32>(1e-5));
   let path = water_path(FogRay(frame.view_pos.xyz, dir, dist), level, b, c, 0.0, 0.0);
-  let eye = vec3<f32>(frame.view_pos.x, min(frame.view_pos.y, level), frame.view_pos.z);
-  let wet = select(dist, min(dist, (level - eye.y) / max(dir.y, 1e-6)), dir.y > 0.0);
-  let lamps = water_lamps(every_light(), water_medium(), eye, dir, level, wet, 0.5, LINE_LAMP_TAPS, 0.5);
+  var lamps = vec3<f32>(0.0);
+  if (under > 0.0) {
+    let eye = vec3<f32>(frame.view_pos.x, min(frame.view_pos.y, level), frame.view_pos.z);
+    let wet = select(dist, min(dist, (level - eye.y) / max(dir.y, 1e-6)), dir.y > 0.0);
+    lamps = water_lamps(every_light(), water_medium(), eye, dir, level, wet, 0.5, LINE_LAMP_TAPS, 0.5);
+  }
   let fog = (1.0 - luma(path.through)) * under;
   // The meniscus: a dark band along the line, the water's own colour seen edge on through the lens of it.
   let colour = water_path(FogRay(frame.view_pos.xyz, vec3<f32>(dir.x, 0.0, dir.z), 1e5), level, b, c, 0.0, 0.0).light;
