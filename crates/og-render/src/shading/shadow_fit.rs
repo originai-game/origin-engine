@@ -121,7 +121,7 @@ fn origin_rest(step: f32, rotation: Mat4, origin: Vec3) -> Vec3 {
 /// The cell centre nearest `p_ls` on the grid of `cell` through the
 /// world's zero, across the light and along it: at most half a cell from
 /// `p_ls` on each axis.
-fn snap_cell(p_ls: Vec3, cell: f32, rotation: Mat4, origin: Vec3) -> Vec3 {
+pub(crate) fn snap_cell(p_ls: Vec3, cell: f32, rotation: Mat4, origin: Vec3) -> Vec3 {
     let rest = origin_rest(cell, rotation, origin);
     ((p_ls + rest) / cell + 0.5).floor() * cell - rest
 }

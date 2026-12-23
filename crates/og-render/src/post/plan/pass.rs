@@ -159,6 +159,9 @@ pub enum FramePass {
     ProbeLight,
     /// The particle simulation (compute).
     Particles,
+    /// The puffs drawn from the sun, for the light they take from each
+    /// other and from what they shade (particles/puff_depth.rs).
+    PuffDepth,
     /// The 2D light map.
     Light2d,
     /// The 2D fluids' metaball field.
@@ -456,6 +459,7 @@ impl FramePass {
             FramePass::Contact => "contact".into(),
             FramePass::ProbeLight => "probe-light".into(),
             FramePass::Particles => "particles".into(),
+            FramePass::PuffDepth => "puff-depth".into(),
             FramePass::Light2d => "lights-2d".into(),
             FramePass::Metaballs => "metaballs".into(),
             FramePass::Fluid3d => "fluid-3d".into(),

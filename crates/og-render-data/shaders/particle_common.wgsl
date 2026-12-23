@@ -4,7 +4,7 @@
 struct ParticleView {
   view_proj: mat4x4<f32>,  // unjittered (collision)
   cam_pos: vec4<f32>,      // w: 1 orthographic
-  cam_forward: vec4<f32>,
+  cam_forward: vec4<f32>,  // w: the depth of the box the sun's view holds (puff_depth.rs; 0: a camera's)
   cam_right: vec4<f32>,    // w: how near the glass stands that the pass draws behind (m of view depth), else 0
   cam_up: vec4<f32>,
   screen: vec4<f32>,       // w, h, 1/w, 1/h

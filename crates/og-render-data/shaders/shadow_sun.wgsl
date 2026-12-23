@@ -173,10 +173,16 @@ fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f3
   return mix(shadow, beyond, out);
 }
 
-// Also used directly in sun-only modules, which have no local-light tables.
-fn sun_visibility(p: vec3f, geo: vec3f, wide: bool) -> f32 {
+// How much of the sun reaches p past the casters and the clouds, the puffs
+// left out: for the puffs themselves (fx_light.wgsl `medium_light`).
+fn sun_past_casters(p: vec3f, geo: vec3f, wide: bool) -> f32 {
   let cosine = clamp(abs(dot(geo, frame.light_dir.xyz)), 0.0, 1.0);
   return cloud_shadow(p) * cascade_occlusion(p, geo, cosine, wide);
+}
+
+// Also used directly in sun-only modules, which have no local-light tables.
+fn sun_visibility(p: vec3f, geo: vec3f, wide: bool) -> f32 {
+  return puff_shadow(p) * sun_past_casters(p, geo, wide);
 }
 
 // How much of the sun at `p` (no surface: a point in a medium, a blade)

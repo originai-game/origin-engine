@@ -63,6 +63,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Prepass
             | FramePass::WaterPrepass
             | FramePass::Particles
+            | FramePass::PuffDepth
             | FramePass::Light2d
             | FramePass::Metaballs
             | FramePass::Fluid3d

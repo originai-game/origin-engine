@@ -18,6 +18,8 @@ pub(super) struct WriteFrameUniformsInputs<'a> {
     pub scene_water: &'a [crate::WaterBody],
     pub lights_gpu: &'a [frame::LightGpu],
     pub cascades: &'a [Cascade],
+    /// Where the puffs' depth towards the sun lies (pass_puff_depth.rs).
+    pub puffs: [[f32; 4]; 4],
     /// The point the cascades are nested round (`shadow_fit.rs`).
     pub cascade_anchor: Vec3,
     /// The sun's far static view past them (pass_far_shadow.rs).
@@ -72,6 +74,7 @@ impl Renderer {
             ssr,
             volumetric_froxels,
             aerial_volume,
+            puffs,
         }: WriteFrameUniformsInputs<'_>,
     ) -> WriteFrameUniformsOutputs {
         // The dither's turn (common.wgsl `dither_cut`): the frames drawn
@@ -232,6 +235,7 @@ impl Renderer {
                 _ => [0.0; 4],
             },
             exposure: frame::UNEXPOSED,
+            puffs,
         };
         if let Some(water) = &underwater {
             water.fog(&mut uniform.atmosphere);

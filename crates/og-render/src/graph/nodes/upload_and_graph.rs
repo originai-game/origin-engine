@@ -124,6 +124,15 @@ impl Renderer {
             }
             water
         });
+        frames.puff_depth = PuffDepthPass::plan(
+            self,
+            PuffDepthInputs {
+                scene,
+                particles: &fx.particle_frame,
+                to_light: cw.to_light,
+                shadows: !frames.cascade.cascades.is_empty(),
+            },
+        );
         let frame_uniforms = self.write_frame_uniforms(WriteFrameUniformsInputs {
             scene,
             camera: &prep.camera,
@@ -148,6 +157,7 @@ impl Renderer {
             ssr: fx.effects.ssr.as_ref(),
             volumetric_froxels: plans.volumetric.is_some(),
             aerial_volume: plans.aerial.is_some(),
+            puffs: frames.puff_depth.rows(),
         });
         // An offscreen draw goes to SDR readback even when the display
         // composes in float. Roll highlights off before grading, not by
@@ -328,6 +338,7 @@ impl Renderer {
             live_sky: plans.live_sky.is_some(),
             gi_probes: plans.gi_probes.is_some(),
             particles: fx.particle_frame.any_gpu,
+            puff_depth: frames.puff_depth.fit.is_some(),
             light_2d: plans.light_2d.is_some(),
             metaballs: plans.metaballs.is_some(),
             froxels: plans.volumetric.is_some(),
