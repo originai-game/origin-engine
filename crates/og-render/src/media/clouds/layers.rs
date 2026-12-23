@@ -259,13 +259,19 @@ impl Clouds {
         // The first towers grow in over a fifth of it.
         let grown = (share / 0.2).min(1.0);
         let low = &mut self.low;
+        let height = low.height();
         if low.mix_form != *towers {
             low.form = low.form.turned(&low.mix_form, 2.0 * low.second() - 0.5);
             low.mix_form = *towers;
             low.mix = 0.0;
         }
         low.mix = low.mix.max(grown * (0.25 + 0.5 * share));
-        low.thickness = low.thickness.max(towers.lift + towers.height);
+        // They rise out of the layer as the storm builds: its top climbs from
+        // where its clouds stand to theirs. (At full height from the first,
+        // the middle layer, which stands over them, was gone from the deck to
+        // over them in a frame, and the light on the deck with it.)
+        let top = low.thickness.max(towers.lift + towers.height);
+        low.thickness = height + (top - height) * share;
         low.coverage = low.coverage.max(grown * (0.35 + 0.3 * share));
     }
 }
