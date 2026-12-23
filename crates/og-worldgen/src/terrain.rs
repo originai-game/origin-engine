@@ -21,7 +21,7 @@ pub use crate::road::Roads;
 mod tiled;
 pub use constraints::Channel;
 pub use recipe::{Gullies, Outputs, Recipe, Source, Step};
-pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Macro, Tile, Tiled};
+pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Ground, Macro, Tile, Tiled};
 pub use water::{Lake, Reach, RiverPoint, Water, Waters, is_fall};
 
 /// Extracted 3D surface mesh produced by a [`Step::Volumes`] stage (caves,
