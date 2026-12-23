@@ -547,6 +547,48 @@ fn a_scarp_behind_a_crest_is_not_level() {
     assert_eq!(level, 0, "of {open} open steps");
 }
 
+/// A crest a little lower than the ground behind it is level all the same.
+#[test]
+fn a_crest_below_the_ground_behind_stays_level() {
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [65, 33],
+        halo: 0,
+    };
+    for seed in 0..48 {
+        let mut field = og_worldgen::Field::from_fn(region, |c, _| {
+            20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
+        });
+        let built = cliffs(
+            &Lattice { spacing: [0.5; 2] },
+            &mut field,
+            &vec![false; region.len()],
+            &Cliffs {
+                slope: 50.0,
+                height: 4.0,
+                step: 0.5,
+                relief: 0.5,
+                bed: 0.8,
+                hard: 0.5,
+                joint: 1.2,
+                batter: 8.0,
+                talus: 0.0,
+                layer: None,
+                apron: None,
+                seed,
+            },
+        )
+        .unwrap();
+        for r in 10..=22 {
+            for c in 25..=26 {
+                let slope = built.walls[r * region.columns() + c];
+                assert_eq!(slope, 0.0, "column {c}, row {r}, seed {seed}");
+            }
+        }
+    }
+}
+
 /// Perlin fbm at a 1.8 km wavelength in metres, on a lattice whose
 /// spacing is not a power of two, far from the origin.
 fn setup() -> (Lattice, Noise, Region) {
