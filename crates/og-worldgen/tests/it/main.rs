@@ -826,11 +826,11 @@ fn a_crest_below_the_ground_behind_stays_level() {
     use og_worldgen::cliffs::{Cliffs, cliffs};
     let region = Region {
         start: [0, 0],
-        size: [65, 33],
+        size: [65, 65],
         halo: 0,
     };
     let mut level = 0;
-    for seed in 0..48 {
+    for seed in 0..32 {
         let mut field = og_worldgen::Field::from_fn(region, |c, _| {
             20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
         });
@@ -865,7 +865,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
         };
         let at = |c: usize, r: usize| Vec2::new(c as f32, r as f32) * 0.5;
         let near = |q: Vec2, c: usize, r: usize| (q - at(c, r)).abs().max_element() < 0.5;
-        let cells = || (10..=22).flat_map(|r| (26..=28).map(move |c| (c, r)));
+        let cells = || (10..=54).flat_map(|r| (26..=28).map(move |c| (c, r)));
         let mut read = std::collections::BTreeSet::new();
         let mut tops = std::collections::BTreeMap::new();
         for face in &built.faces {
