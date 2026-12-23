@@ -159,9 +159,9 @@ struct MediumAt {
 // The distance contribution uses interval overlap, not a jittered point test.
 // `dense`: the scene's fog there against its mean (`patches_along`).
 fn vol_medium(p: vec3<f32>, dir: vec3<f32>, span: vec3<f32>, dense: f32) -> MediumAt {
-  // The water's, below its surface: its extinction as the eye sees it (frame.fog_distance.x).
+  // The water's, below its surface (`water_in`).
   if (VOL_WATER) {
-    let sigma = select(0.0, max(frame.fog_distance.x, 1e-5), p.y < frame.fog_height.x);
+    let sigma = select(0.0, water_least(underwater_medium()), p.y < frame.fog_height.x);
     return MediumAt(vec3<f32>(sigma), sigma);
   }
   let y = frame.view_pos.y;
@@ -196,13 +196,23 @@ fn sun_in(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
   return media_sun(p, dir, shadow);
 }
 
+// The water the eye is in, and what the colour it lets through farthest loses a metre.
+fn underwater_medium() -> WaterLight {
+  let b = frame.fog_color.rgb;
+  return water_light(max(frame.fog_sun.rgb - b, vec3<f32>(0.0)), b);
+}
+
+fn water_least(m: WaterLight) -> f32 {
+  return min(m.taken.r, min(m.taken.g, m.taken.b));
+}
+
 // The sun's light in the water at p scattered towards the eye (dir: the view ray), as a sample `width` metres
 // across holds it, per unit of the extinction the volume takes: the share of the sun's light still in its beam
 // (media.wgsl `underwater_shafts`), scattered once on to the view ray as the water's path has it (`water_path`),
 // times what the waves make of the sun at p (caustics.wgsl `water_focus`, the light field that draws the caustics on
 // the bed) and the sun's shadow there (water scatters forwards: brighter looking up the light). The volume takes one
-// extinction, frame.fog_distance.x, over the way to the eye; what each colour takes otherwise is made up here. Summed along a view ray that is the light shafts:
-// parallel beams along the refracted sun, each under the patch of surface that focuses it, cut where something
+// extinction, that of the clearest colour, over the way to the eye; what each colour takes over that is taken here.
+// Summed along a view ray that is the light shafts: parallel beams along the refracted sun, each under the patch of surface that focuses it, cut where something
 // shadows them, converging on the sun's place in Snell's window only as perspective makes parallel lines converge.
 // (Light scattered once in a medium lit through a refracting surface: Nishita and Nakamae, "Method of displaying
 // optical effects within water using accumulation buffer", SIGGRAPH 1994; Iwasaki, Dobashi and Nishita, "An
@@ -214,11 +224,10 @@ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, l, INTEGRATED); }
   let sun = water_bent(l);
-  let b = frame.fog_color.rgb;
-  let m = water_light(max(frame.fog_sun.rgb - b, vec3<f32>(0.0)), b);
-  let seen = max(frame.fog_distance.x, 1e-5);
-  let arrives = exp(-m.taken * (depth / sun.y) + (seen - m.taken) * distance(p, frame.view_pos.xyz));
-  let once = b / seen * arrives * (hg_water(dot(dir, sun)) * water_entering(l.y, sun.y) * underwater_shafts());
+  let m = underwater_medium();
+  let least = water_least(m);
+  let arrives = exp(-m.taken * (depth / sun.y) - (m.taken - least) * distance(p, frame.view_pos.xyz));
+  let once = m.scattering / least * arrives * (hg_water(dot(dir, sun)) * water_entering(l.y, sun.y) * underwater_shafts());
   return once * frame.light_color.rgb * (shadow * max(1.0 + water_focus(p, width), 0.0));
 }
 

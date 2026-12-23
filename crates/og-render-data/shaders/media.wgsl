@@ -62,9 +62,9 @@ fn underwater_shafts() -> f32 {
 }
 
 // The view in water whose surface lies at `level`, which scatters `b` and takes out `c` per metre (water_light.wgsl),
-// less the share `shafts` of what it scatters of the sun's light once. The near-plane waterline and a submerged eye
-// evaluate the same integral. What is seen through it is dimmed by the water over it too.
-fn water_path(ray: FogRay, level: f32, b: vec3<f32>, c: vec3<f32>, shafts: f32) -> MediaPath {
+// less the share `shafts` of what it scatters of the sun's light once over its first `drawn` metres, which the volume
+// draws. The near-plane waterline and a submerged eye evaluate the same integral. What is seen through it is dimmed by the water over it too.
+fn water_path(ray: FogRay, level: f32, b: vec3<f32>, c: vec3<f32>, shafts: f32, drawn: f32) -> MediaPath {
   let m = water_light(c - b, b);
   let depth = max(level - ray.origin.y, 0.0);
   var d = ray.d;
@@ -74,7 +74,9 @@ fn water_path(ray: FogRay, level: f32, b: vec3<f32>, c: vec3<f32>, shafts: f32) 
   if (l.y > 0.0) {
     let sun = water_bent(l);
     let r = water_within(m, depth, ray.dir.y, d, sun.y);
-    light += (r.once * (hg_water(dot(ray.dir, sun)) * (1.0 - shafts)) + r.more) * water_entering(l.y, sun.y) * frame.light_color.rgb;
+    var once = r.once;
+    if (shafts > 0.0) { once -= shafts * water_within(m, depth, ray.dir.y, min(d, drawn), sun.y).once; }
+    light += (once * hg_water(dot(ray.dir, sun)) + r.more) * water_entering(l.y, sun.y) * frame.light_color.rgb;
   }
   return MediaPath(light, exp(-c * d - m.taken * (max(depth - ray.dir.y * d, 0.0) / WATER_SKY_COS)));
 }
@@ -109,7 +111,7 @@ fn scattered_at(ray: FogRay, start: f32, before: f32, tau: f32) -> f32 {
 // independent application of the sky weight. No reciprocal elevation.
 fn media_between(ray: FogRay, start: f32, share: f32, air: vec4<f32>) -> MediaPath {
   if (frame.fog_color.w > 1.5) {
-    return water_path(ray, frame.fog_height.x, frame.fog_color.rgb, max(frame.fog_sun.rgb, vec3<f32>(1e-5)), underwater_shafts());
+    return water_path(ray, frame.fog_height.x, frame.fog_color.rgb, max(frame.fog_sun.rgb, vec3<f32>(1e-5)), underwater_shafts(), volume_end(ray.dir));
   }
   var m = MediaPath(air.rgb, vec3<f32>(air.a));
   if (frame.fog_color.w < 0.5 || ray.d <= start || share <= 0.0) { return m; }

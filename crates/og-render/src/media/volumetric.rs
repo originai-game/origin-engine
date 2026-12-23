@@ -250,10 +250,11 @@ pub(crate) enum Medium {
     /// volumes' medium), lit out to `reach` metres of view depth.
     Fog { reach: f32 },
     /// The water the eye is under (the frame's fog: `water::Underwater`),
-    /// `clearest` the extinction per metre of the colour it lets through
-    /// farthest. The frame's fog draws the water's even light and dims
-    /// what is seen through it; the volume adds the sun's own share of
-    /// that light, lit through the waves and the sun's shadows.
+    /// `clearest` what the colour it lets through farthest loses a metre
+    /// (`water::Underwater::taken`). The frame's fog draws the water's even
+    /// light and dims what is seen through it; the volume adds the sun's own
+    /// share of that light as far as it reaches, lit through the waves and
+    /// the sun's shadows.
     Water { clearest: f32 },
 }
 
