@@ -60,7 +60,6 @@ pub fn terrain_recipe(
             wire::TerrainStage::Shore(s) => Step::Shore { width: s.width },
             wire::TerrainStage::Water(w) => Step::Water(Water {
                 source: w.source,
-                runoff: w.runoff,
                 width: w.width,
                 max_width: w.max_width,
                 depth: w.depth,

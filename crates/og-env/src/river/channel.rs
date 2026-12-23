@@ -746,6 +746,45 @@ fn a_cliff_rounded_off_before_the_lip_does_not_drain_the_pool() {
     assert!(rounded < 1.25 * sharp, "{rounded} over {sharp}");
 }
 
+/// Each fall carries what the course brings it, a tributary's water joining
+/// between the two, over ground cut metres under the course's own bed.
+#[test]
+fn a_fall_carries_the_water_its_course_brings() {
+    use super::Station;
+    let stations = [
+        (0., 14., 3.),
+        (60., 14., 3.),
+        (63., 8., 3.),
+        (90., 8., 3.),
+        (91., 8., 7.),
+        (120., 8., 7.),
+        (123., 2., 7.),
+        (180., 2., 7.),
+    ]
+    .map(|(x, y, flow)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 8.,
+        depth: 1.,
+        speed: 1.5,
+        white: 0.,
+        flow: Some(flow),
+    });
+    let bed = |p: Vec3| p.y - if p.x > 95. && p.x < 112. { 5. } else { 1. };
+    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    let mut most = [0f32; 2];
+    for _ in 0..7200 {
+        river.advance(1. / 60.);
+        for (most, lip) in most.iter_mut().zip([1, 5]) {
+            *most = most.max(river.outflow(lip).unwrap().0);
+        }
+    }
+    for (most, (lip, flow)) in most.into_iter().zip([(1, 3.), (5, 7.)]) {
+        let now = river.outflow(lip).unwrap().0;
+        assert!((now / flow - 1.).abs() < 0.1, "{now} of {flow}");
+        assert!(most < 2.5 * flow, "{most} of {flow}");
+    }
+}
+
 #[test]
 fn the_surface_runs_on_as_solved_to_a_falls_lip() {
     use super::Station;

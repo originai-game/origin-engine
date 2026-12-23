@@ -330,26 +330,6 @@ impl River {
         for channel in &mut self.channels {
             incoming = channel.advance(dt, incoming);
         }
-        if std::env::var_os("WF_FLOW").is_some() {
-            use std::sync::atomic::{AtomicU64, Ordering};
-            static N: AtomicU64 = AtomicU64::new(0);
-            let n = N.fetch_add(1, Ordering::Relaxed);
-            let _ = n;
-            for (k, c) in self.channels.iter().enumerate() {
-                let lip = c.segments.end;
-                if let Some(q) = c.discharge {
-                    eprintln!(
-                        "FLOW {} {k} lip {:.0} {:.0} design {:.1} now {:.1} depth {:.2}",
-                        n,
-                        self.points[lip].x,
-                        self.points[lip].z,
-                        self.widths[lip] * self.depths[lip] * self.speeds[lip],
-                        q,
-                        self.depths[lip]
-                    );
-                }
-            }
-        }
     }
 
     /// Discharge measured across the lip during the latest physics step

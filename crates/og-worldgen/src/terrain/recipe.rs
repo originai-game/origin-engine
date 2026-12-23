@@ -631,7 +631,6 @@ impl Stage for WaterStage {
         option(h, self.sea);
         let Water {
             source,
-            runoff,
             width,
             max_width,
             depth,
@@ -646,7 +645,7 @@ impl Stage for WaterStage {
         float(
             h,
             &[
-                source, runoff, width, max_width, depth, max_depth, bank, freeboard, roughness, min_length,
+                source, width, max_width, depth, max_depth, bank, freeboard, roughness, min_length,
                 lake_depth, lake_area,
             ],
         );
