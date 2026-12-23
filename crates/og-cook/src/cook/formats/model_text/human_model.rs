@@ -1,11 +1,12 @@
 //! A `file.model` human as glTF: og-shape shapes and dresses the person, and
 //! this writes the head's surfaces, with their expressions as morph targets,
 //! and the body's as two meshes on one skin.
+use super::plant_model::{Embedded, Slot, png};
 use super::skinned::bind;
 use super::*;
 use crate::cook::formats::human_model::model;
 use crate::cook::source_schemas::world::model as input;
-use og_shape::generators::human::{Girths, Grown, Human, Part, human};
+use og_shape::generators::human::{Girths, Grown, Human, Part, Skin, human, skin};
 
 pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
     let who = Human {
@@ -23,24 +24,119 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
     human(model()?, &who).map_err(|e| format!("human '{name}': {e}"))
 }
 
-/// Its meshes, each part with the material the item names for it.
+/// The material index of each part the item names one for.
+pub(super) fn look(
+    name: &str,
+    d: &input::Human,
+    grown: &Grown,
+    materials: &BTreeMap<String, usize>,
+) -> Result<BTreeMap<String, usize>, String> {
+    d.materials
+        .iter()
+        .map(|(part, m)| {
+            if !grown.parts.iter().any(|p| p.name == part) {
+                let known: Vec<&str> = grown.parts.iter().map(|p| p.name).collect();
+                return Err(format!(
+                    "human '{name}' has no part '{part}'; it has {}",
+                    known.join(", ")
+                ));
+            }
+            let i = materials
+                .get(m)
+                .ok_or_else(|| format!("'{m}' is not a material defined above human '{name}'"))?;
+            Ok((part.clone(), *i))
+        })
+        .collect()
+}
+
+/// Paints the person's own skin onto a copy of the skin's material, and
+/// gives the hands its plain colour where they have no material of their own.
+pub(super) fn paint(
+    name: &str,
+    d: &input::Skin,
+    look: &mut BTreeMap<String, usize>,
+    materials: &mut Vec<serde_json::Value>,
+    embedded: &mut Vec<Embedded>,
+    bin: &mut Bin,
+) -> Result<(), String> {
+    let Some(&from) = look.get("skin") else {
+        return Err(format!(
+            "human '{name}' paints its skin but names no material for it"
+        ));
+    };
+    let mut own = materials[from].clone();
+    let textured = |m: &serde_json::Value| {
+        let pbr = &m["pbrMetallicRoughness"];
+        [
+            &pbr["baseColorTexture"],
+            &pbr["metallicRoughnessTexture"],
+            &m["normalTexture"],
+            &m["occlusionTexture"],
+        ]
+        .iter()
+        .any(|t| !t.is_null())
+    };
+    if textured(&own) {
+        return Err(format!(
+            "human '{name}' paints its skin; its material carries no maps of its own"
+        ));
+    }
+    let usual = Skin::default();
+    let painted = skin(
+        model()?,
+        &Skin {
+            tone: d.tone.unwrap_or(usual.tone),
+            flush: d.flush.unwrap_or(usual.flush),
+            lips: d.lips.unwrap_or(usual.lips),
+            freckles: d.freckles.unwrap_or(usual.freckles),
+            moles: d.moles.unwrap_or(usual.moles),
+            age: d.age.unwrap_or(usual.age),
+            hair: d.hair.unwrap_or(usual.hair),
+            brows: d.brows.unwrap_or(usual.brows),
+            scalp: d.scalp.unwrap_or(usual.scalp),
+            beard: d.beard.unwrap_or(usual.beard),
+            seed: d.seed.unwrap_or(usual.seed),
+            texels: d.texels.unwrap_or(usual.texels),
+        },
+    )
+    .map_err(|e| format!("human '{name}': {e}"))?;
+    if look.get("hands").is_none_or(|h| *h == from) {
+        let mut hands = own.clone();
+        hands["name"] = format!("{name}-hands").into();
+        let factor = &mut hands["pbrMetallicRoughness"]["baseColorFactor"];
+        for (i, c) in painted.flat.iter().enumerate() {
+            factor[i] = (factor[i].as_f64().unwrap_or(1.0) * c).into();
+        }
+        materials.push(hands);
+        look.insert("hands".into(), materials.len() - 1);
+    }
+    // The painted map is the roughness itself.
+    own["name"] = format!("{name}-skin").into();
+    own["pbrMetallicRoughness"]["roughnessFactor"] = 1.into();
+    materials.push(own);
+    let material = materials.len() - 1;
+    look.insert("skin".into(), material);
+    for (slot, rgba, what) in [
+        (Slot::Colour, &painted.colour, "skin colour"),
+        (Slot::Normal, &painted.normal, "skin normal"),
+        (Slot::Finish, &painted.finish, "skin finish"),
+    ] {
+        embedded.push(Embedded {
+            view: png(bin, rgba, painted.side, what)?,
+            material,
+            slot,
+        });
+    }
+    Ok(())
+}
+
+/// Its meshes, each part with its material in `look`.
 pub(super) fn meshes(
     name: &str,
     grown: &Grown,
-    look: &BTreeMap<String, String>,
-    materials: &BTreeMap<String, usize>,
+    look: &BTreeMap<String, usize>,
     bin: &mut Bin,
 ) -> Result<Vec<serde_json::Value>, String> {
-    if let Some(part) = look
-        .keys()
-        .find(|k| !grown.parts.iter().any(|p| p.name == **k))
-    {
-        let known: Vec<&str> = grown.parts.iter().map(|p| p.name).collect();
-        return Err(format!(
-            "human '{name}' has no part '{part}'; it has {}",
-            known.join(", ")
-        ));
-    }
     let shapes = &model()?.shape_names;
     let (head, body): (Vec<&Part>, Vec<&Part>) =
         grown.parts.iter().partition(|p| !p.expressions.is_empty());
@@ -48,12 +144,7 @@ pub(super) fn meshes(
     for (label, parts) in [("head", head), ("body", body)] {
         let mut primitives = Vec::with_capacity(parts.len());
         for p in &parts {
-            let material = look.get(p.name).map_or(Ok(usize::MAX), |m| {
-                materials
-                    .get(m)
-                    .copied()
-                    .ok_or_else(|| format!("'{m}' is not a material defined above human '{name}'"))
-            })?;
+            let material = look.get(p.name).copied().unwrap_or(usize::MAX);
             let mut primitive = write_primitive(bin, &p.mesh, material, None);
             bind(bin, &mut primitive, &p.joints, &p.weights);
             if !p.expressions.is_empty() {

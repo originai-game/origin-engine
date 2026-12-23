@@ -13,7 +13,16 @@ use og_shape::generators::{Canopy, LeafKind, LeafShape, PlantMesh, plant};
 pub(super) struct Embedded {
     pub view: usize,
     pub material: usize,
-    pub normal: bool,
+    pub slot: Slot,
+}
+
+/// What a painted texture tells the material.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Slot {
+    Colour,
+    Normal,
+    /// Occlusion, roughness and metalness.
+    Finish,
 }
 
 /// What the plant writes into the model being built.
@@ -26,7 +35,7 @@ pub(super) struct Out<'a> {
     pub embedded: &'a mut Vec<Embedded>,
 }
 
-fn png(bin: &mut Bin, rgba: &[u8], side: u32, what: &str) -> Result<usize, String> {
+pub(super) fn png(bin: &mut Bin, rgba: &[u8], side: u32, what: &str) -> Result<usize, String> {
     use image::ImageEncoder;
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)
@@ -75,12 +84,12 @@ pub(super) fn cook(
             out.embedded.push(Embedded {
                 view: png(out.bin, &colour, side, "bark")?,
                 material: m,
-                normal: false,
+                slot: Slot::Colour,
             });
             out.embedded.push(Embedded {
                 view: png(out.bin, &normal, side, "bark normal")?,
                 material: m,
-                normal: true,
+                slot: Slot::Normal,
             });
             m
         }
@@ -142,7 +151,7 @@ pub(super) fn cook(
                     "leaf card",
                 )?,
                 material: at,
-                normal: false,
+                slot: Slot::Colour,
             });
             Ok(at)
         };
@@ -177,7 +186,7 @@ pub(super) fn cook(
                     "needle",
                 )?,
                 material: m,
-                normal: false,
+                slot: Slot::Colour,
             });
             (Some(m), None)
         }

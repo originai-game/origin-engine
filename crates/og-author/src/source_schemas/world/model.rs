@@ -103,7 +103,7 @@ pub enum ItemInput {
     /// og.procgen.creature's body plan, grown, skinned and bound to its skeleton: og.load.animation reads its joints by their bone names.
     Creature(Box<Desc<og_api::wire::CreatureDesc, CreatureLook>>),
     /// A person shaped from measurements, with a face, a close-fitting suit, a skeleton on the humanoid bone names (og.load.animation, og.anim.retarget) and expressions for og.Blendshapes.
-    Human(Human),
+    Human(Box<Human>),
 }
 
 input!(Human {
@@ -120,9 +120,49 @@ input!(Human {
     girths: Option<Girths>,
     /// A face the engine's model names, laid over the build's own head. Absent, the head is as average as the build. A wrong name lists them.
     face: Option<String>,
+    /// Skin painted for this person alone, over `materials.skin`, which carries no maps. Hands without a material of their own take its colour.
+    skin: Option<Skin>,
     /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue and lashes on the head, suit and hands on the body. Skin, teeth, gums and tongue share one uv layout, an eye's map has its pupil in the middle, and the others take colours alone.
     #[serde(default)]
     materials: BTreeMap<String, String>,
+});
+
+input!(Skin {
+    /// 0 the palest, 1 the deepest. Default 0.2.
+    #[schemars(range(min = 0, max = 1))]
+    tone: Option<f64>,
+    /// How red the cheeks, nose and ears are. Default 0.35.
+    #[schemars(range(min = 0, max = 1))]
+    flush: Option<f64>,
+    /// How red the lips are. Default 0.3.
+    #[schemars(range(min = 0, max = 1))]
+    lips: Option<f64>,
+    /// Default 0.
+    #[schemars(range(min = 0, max = 1))]
+    freckles: Option<f64>,
+    /// How many. Default 2.
+    #[schemars(range(min = 0, max = 40))]
+    moles: Option<u32>,
+    /// 0 young, 1 old: lines, spots and an uneven tone, not the shape. Default 0.2.
+    #[schemars(range(min = 0, max = 1))]
+    age: Option<f64>,
+    /// The linear colour of brows, stubble and clipped hair: a groom's own, so roots do not show. Default a near black.
+    #[schemars(inner(range(min = 0, max = 1)))]
+    hair: Option<[f64; 3]>,
+    /// How full the brows are; 1 is ordinary, 0 none. Default 1.
+    #[schemars(range(min = 0, max = 2))]
+    brows: Option<f64>,
+    /// How dense the clipped hair on the scalp is, 0 bald. Default 0.8.
+    #[schemars(range(min = 0, max = 1))]
+    scalp: Option<f64>,
+    /// Stubble. Default 0.
+    #[schemars(range(min = 0, max = 1))]
+    beard: Option<f64>,
+    /// Another seed places every mark and hair anew. Default 1.
+    seed: Option<u32>,
+    /// The maps' side: 256 to 4096 by doubling; 4096 for a close-up. Default 2048.
+    #[schemars(range(min = 256, max = 4096))]
+    texels: Option<u32>,
 });
 
 input!(Girths {
