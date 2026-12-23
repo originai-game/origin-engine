@@ -5,7 +5,7 @@
 //! found alone and the order they come in does not matter. It is kept apart
 //! from the tile's own horizon, which an edit makes again without it.
 
-use super::height_pyramid::{GROWTH, angle_bits, azimuths, farther, horizon_place};
+use super::height_pyramid::{AZIMUTHS, GROWTH, angle_bits, farther, horizon_place};
 use super::*;
 use glam::Mat4;
 
@@ -105,13 +105,6 @@ pub struct BesideBuild {
     slopes: Vec<f32>,
 }
 
-/// The azimuths, those along an axis exactly so: on a small field a cosine
-/// that is not quite 0 reads the next column, where a large one's
-/// coordinates round it away.
-fn straight() -> [Vec2; HORIZON_AZIMUTHS] {
-    azimuths().map(|d| Vec2::select(d.abs().cmplt(Vec2::splat(1e-6)), Vec2::ZERO, d))
-}
-
 fn unpack(words: &[u32]) -> Vec<u32> {
     let mask = (1 << HORIZON_BITS) - 1;
     let two = |w: &u32| [w & mask, w >> HORIZON_BITS & mask];
@@ -156,7 +149,7 @@ impl FieldTiles {
             let far = b.far(quads);
             for t in 0..texels {
                 let s = horizon_place(layout, at, t as u32 % side, t as u32 / side);
-                for (a, dir) in straight().iter().enumerate() {
+                for (a, dir) in AZIMUTHS.iter().enumerate() {
                     if b.crossed(s, *dir, far).is_some() {
                         build.again[t] |= 1 << a;
                         build.angles[t * HORIZON_AZIMUTHS + a] = 0;
@@ -196,7 +189,6 @@ impl FieldTiles {
         while reads[reads.len() - 1] <= far {
             reads.push(farther(reads[reads.len() - 1], step));
         }
-        let dirs = straight();
         for j in 0..side {
             if j > 0 && horizon_place(layout, at, 0, j).y == horizon_place(layout, at, 0, j - 1).y {
                 break;
@@ -211,7 +203,7 @@ impl FieldTiles {
                     continue;
                 }
                 let h0 = heights.height_at(&field, &own, k, s);
-                for (a, dir) in dirs.iter().enumerate() {
+                for (a, dir) in AZIMUTHS.iter().enumerate() {
                     if stays && build.again[t] >> a & 1 == 0 {
                         continue;
                     }
