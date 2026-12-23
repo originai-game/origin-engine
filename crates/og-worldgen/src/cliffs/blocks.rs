@@ -348,14 +348,15 @@ fn weather(
         // way of its own and the face look crumpled.
         let mut moved = 0.1 * size * wave(q / (1.9 * size));
         // An arris wears back unevenly, and here and there a chip has come
-        // out of it. A nook keeps what lies in it.
+        // out of it: some of the way to what is near, or a small block would
+        // be left a point. A nook keeps what lies in it.
         let (normal, near, count) = around[place[v]];
         if normal.dot(near) < 0.0 && count > 0.0 {
             let id = at.iter().fold(u64::from(p.seed), |id, c| {
                 mix64(id ^ u64::from(c.to_bits()))
             });
             let worn = unit(id, 91);
-            let back = near / count * (0.1 + 1.1 * worn * worn * worn);
+            let back = near / count * (0.1 + 0.5 * worn * worn * worn);
             moved += back.clamp_length_max(0.14 * size);
         }
         *at = (q + moved * held).to_array();
