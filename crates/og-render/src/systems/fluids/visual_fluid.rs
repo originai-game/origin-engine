@@ -490,8 +490,6 @@ pub(crate) struct VisualFluids {
     sims: HashMap<u64, Sim>,
     jobs: Vec<Job>,
     origin: Vec3,
-    /// The seconds a tick is.
-    tick_dt: f32,
 }
 
 /// Whether two fluids spawn the same: a change starts it again.
@@ -570,7 +568,6 @@ impl VisualFluids {
             sims: HashMap::new(),
             jobs: Vec::new(),
             origin: Vec3::ZERO,
-            tick_dt: 0.0,
         }
     }
 
@@ -620,7 +617,6 @@ impl VisualFluids {
         } else {
             1.0 / 60.0
         };
-        self.tick_dt = tick_dt;
         let grids: Vec<Grid> = slots.iter().map(|s| Grid::of(&s.fluid, tick_dt)).collect();
         let mut plans = Vec::with_capacity(slots.len());
         let mut any_steps = false;
@@ -815,13 +811,6 @@ impl FluidWater for VisualFluids {
         let sim = self.sims.get(&key)?;
         sim.shape.lip.as_ref()?;
         Some((&sim.particles, sim.grid.n))
-    }
-
-    fn landed(&self, key: u64) -> bool {
-        self.sims.get(&key).is_some_and(|sim| {
-            let lip = sim.shape.lip.as_ref();
-            lip.is_some_and(|l| sim.emission.ticks as f32 * self.tick_dt >= l.flight)
-        })
     }
 }
 

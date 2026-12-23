@@ -4,7 +4,7 @@
 
 use super::mesh::{ACROSS, Mesh};
 use super::shallow::{Bed, Cell, Grid, Transfer};
-use super::{River, RiverPoint};
+use super::{River, RiverPoint, bank_profile};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::ops::Range;
 use std::sync::Arc;
@@ -92,6 +92,15 @@ pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Cha
                 let strip = (0.5 * (across + 1.0) * strips as f32) as usize;
                 (j, strip.min(strips - 1))
             }));
+        // It goes over the lip as high as the course has the bed there. Ground
+        // sampled too coarsely for the edge of a cliff starts down it before
+        // the lip, and the whole pool would run out through the notch.
+        let datum = river.points[upper.segments.start].y;
+        for &(j, across) in &upper.outlet {
+            let bed = river.points[lip].y - river.depths[lip] * bank_profile(across);
+            let cell = &mut upper.grid.cells[j];
+            cell.bed = cell.bed.max(bed - datum);
+        }
         lower.grid.set_fluid(lower.inlet.iter().map(|&(j, _)| j));
         lower.initial_depth = gather(&mut lower.grid, &lower.mesh, &lower.initial_depth);
         upper.flight_time = (2.0 * (river.points[lip].y - river.points[lip + 1].y) / 9.81).sqrt();
@@ -153,19 +162,11 @@ impl Channel {
             .iter()
             .copied()
             .fold(f32::INFINITY, f32::min);
-        let ends = river.widths[a].max(river.widths[b]) / ACROSS;
-        let falls = b + 1 < river.points.len();
         // The bed's height and the water's depth over it, None beyond the
-        // channel's edge. A fall leaves over a sill as high as the course has
-        // the bed there: ground sampled too coarsely for the edge of a cliff
-        // starts down it before the lip, and the whole pool would run out
-        // through the notch.
+        // channel's edge.
         let column = |p: Vec2| {
             let (i, water) = river.project(p, segments.clone())?;
-            let mut ground = bed.map(|height| height(Vec3::new(p.x, water.level, p.y)));
-            if falls && river.along[b] - water.along < f64::from(2.0 * ends) {
-                ground = ground.map(|ground| ground.max(water.level - water.depth));
-            }
+            let ground = bed.map(|height| height(Vec3::new(p.x, water.level, p.y)));
             let depth = ground.map_or(water.depth, |ground| (water.level - ground).max(0.0));
             Some((i, water, ground, depth))
         };
@@ -178,6 +179,7 @@ impl Channel {
             let (_, water, _, depth) = column(p + river.grid_origin)?;
             (depth > 0.0).then_some(water.level - depth - points[0].y)
         };
+        let ends = river.widths[a].max(river.widths[b]) / ACROSS;
         let resolved = river.along[b] - river.along[a] > 3.0 * f64::from(ends);
         let mut cells = Vec::with_capacity(mesh.len());
         let mut beds = Vec::with_capacity(mesh.len());
