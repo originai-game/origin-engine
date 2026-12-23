@@ -1577,7 +1577,9 @@ impl CookedModel {
             .zip(&added)
             .filter(|x| *x.1)
         {
-            if let Some(c) = p.take_mesh_clusters() {
+            if clusters_drawn(scene, materials.get(p.material))
+                && let Some(c) = p.take_mesh_clusters()
+            {
                 scene.set_mesh_clusters(m, Some(c));
             }
         }
@@ -1720,7 +1722,9 @@ impl CookedModel {
             .zip(&added)
             .filter(|x| *x.1)
         {
-            if let Some(c) = p.mesh_clusters() {
+            if clusters_drawn(scene, materials.get(p.material))
+                && let Some(c) = p.mesh_clusters()
+            {
                 scene.set_mesh_clusters(m, Some(c));
             }
         }
@@ -1842,6 +1846,14 @@ impl GeometryCache {
     pub fn unique_mesh_count(&self) -> usize {
         self.meshes.len()
     }
+}
+
+/// Whether a primitive of `material` is given its clusters: those of one the
+/// meshlet path never draws would only take room in its pools from the rest.
+fn clusters_drawn(scene: &impl SceneResources, material: Option<&MaterialHandle>) -> bool {
+    material
+        .and_then(|&m| scene.standard_material(m))
+        .is_none_or(StandardMaterial::draws_clusters)
 }
 
 #[cfg(test)]

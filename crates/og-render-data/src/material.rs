@@ -773,6 +773,15 @@ impl StandardMaterial {
         (self.mapArray != 0 || self.normalMapArray != 0) && !self.is_physical()
     }
 
+    /// Whether the meshlet path draws it: opaque, with no lobe beyond the
+    /// standard ones, texture array or wireframe.
+    pub fn draws_clusters(&self) -> bool {
+        !self.is_transparent()
+            && !self.is_physical()
+            && !self.draws_array_maps()
+            && self.wireframe != 1
+    }
+
     /// The base colour's and the normal map's texture arrays.
     pub fn array_maps(&self) -> [Option<crate::TextureArrayHandle>; 2] {
         [self.mapArray, self.normalMapArray].map(crate::TextureArrayHandle::from_slot)

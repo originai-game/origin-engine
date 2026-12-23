@@ -385,11 +385,7 @@ impl RenderScene {
             && self.contains_material(material)
             && {
                 let i = material.index();
-                let m = &self.materials[i];
-                !m.is_transparent()
-                    && !m.is_physical()
-                    && !m.draws_array_maps()
-                    && m.wireframe != 1
+                self.materials[i].draws_clusters()
                     && self.material_shaders.get(i).is_none_or(Option::is_none)
             }
     }
