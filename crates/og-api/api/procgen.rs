@@ -2369,12 +2369,10 @@ pub struct BasinCliff {
 
 /// A connected channel in downstream order, from the terrain's negative x,z corner.
 pub struct BasinRiver {
-    /// Repeated x, water elevation, z, width, depth, speed, whitewater fraction and bank run (metres, seconds).
+    /// Repeated x, water elevation, z, width, depth, speed, whitewater fraction, bank run and flow (metres, seconds). The flow is the water carried, in cubic metres per second: at `source` what fills the channel's `width` and `depth` at 1 m/s, and in proportion to the ground draining to it from there on. The last station's is the outflow at the mouth.
     pub stations: Float32Array,
     /// Station indices of waterfall lips on unscaled terrain. The next station is the landing. Nonuniform scaling can change which drops qualify.
     pub falls: Uint32Array,
-    /// Outflow at the mouth in cubic metres per second.
-    pub discharge: f32,
     /// Index of the source lake, if any.
     pub lake: Option<u32>,
 }
