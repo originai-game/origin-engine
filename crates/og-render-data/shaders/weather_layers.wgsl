@@ -35,10 +35,16 @@ fn no_deposit(s_in: Surface, n_in: vec3<f32>) -> Deposit {
 // so the flecks never alias into speckle or streaks far off; level open
 // ground holds it deep enough to hide every one.
 fn deposit_cover(lying: f32, pw: vec3<f32>, footprint: f32) -> vec2<f32> {
-  let needed = deposit_needed(pw, footprint);
+  return deposit_hides(lying, vec2<f32>(deposit_needed(pw, footprint), DEPOSIT_SOFT), footprint);
+}
+
+// That, where a depth of `need`.x hides half of the point and its edge spreads
+// `need`.y either side.
+fn deposit_hides(lying: f32, need: vec2<f32>, footprint: f32) -> vec2<f32> {
+  let needed = need.x;
   // Filtering can spread a threshold only within the depth range: an empty pixel stays bare and a full
   // one stays covered even kilometres away. An unbounded filter converges to half cover for both.
-  let soft = min(DEPOSIT_SOFT + 2.0 * footprint, min(needed, 1.0 - needed));
+  let soft = min(need.y + 2.0 * footprint, min(needed, 1.0 - needed));
   return vec2<f32>(smoothstep(needed - soft, needed + soft, lying), smoothstep(0.45, 1.0, lying));
 }
 
@@ -203,6 +209,15 @@ fn snow_hiding(reach: f32) -> f32 {
   return t * (2.0 - t);
 }
 
+// How deep the snow must lie to hide half of the point, and how far its edge
+// spreads, where it keeps the share `hiding` of its cover (snow_hiding). Where
+// few flakes land they lie scattered, not in clumps: the clumps' own edges cut
+// the drip line of a roof into teeth.
+fn snow_needed(pw: vec3f, footprint: f32, hiding: f32) -> vec2f {
+  let thin = 1.0 - hiding;
+  return vec2f(mix(deposit_needed(pw, footprint), 0.5, thin), DEPOSIT_SOFT + 0.4 * thin);
+}
+
 // The macroscopic mask, shared by the snow shell and the grain shading.
 fn snow_settled(fall: f32, up: f32, low: f32, drift: f32) -> f32 {
   // Steep facets shed loose snow even in a deep fall. A wider transition
@@ -345,7 +360,8 @@ fn snow_layer(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>
   // cut through what the threshold left.
   var reach = open;
   if (solid) { reach = mix(open, snow_reach(p_frame, geo, 0.005, open), smoothstep(0.3, 0.6, up)); }
-  let hides = deposit_cover(local_depth * snow_hiding(reach), pw, footprint);
+  let hiding = snow_hiding(reach);
+  let hides = deposit_hides(local_depth * hiding, snow_needed(pw, footprint, hiding), footprint);
   // The threshold for a grain to hide the ground must not sharpen the
   // shelter map's fade back into a line across a long roof.
   o.cover = hides.x;
