@@ -210,7 +210,15 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   // between, so the terminator fades over the bake's footprint instead of
   // following its bilinear facets; and the sky its horizon hides.
   var sky = 1.0;
-  if (terrain.params.w > 0.5) {
+  // How far past the cascades the fragment lies: short of them a stamp's own
+  // face takes nothing from the ground's horizon.
+  var far = 1.0;
+  let cascades = u32(frame.light_dir.w);
+  if (cascades > 0u) {
+    let last = frame.cascade_bias[cascades - 1u].z;
+    far = smoothstep(0.9 * last, last, cascade_distance(p));
+  }
+  if (terrain.params.w > 0.5 && (ground > 0.0 || far > 0.0)) {
     let h = terrain_horizon_from(reads);
     if (h.ok) {
       // World to the terrain's space: the inverse of its linear part, the
@@ -221,12 +229,6 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
       let edge = horizon_towards(h, phi);
       let width = max(0.013, 0.5 * horizon_spread(h, phi));
       let sun = smoothstep(edge - width, edge + width, elevation);
-      var far = 1.0;
-      let count = u32(frame.light_dir.w);
-      if (count > 0u) {
-        let last = frame.cascade_bias[count - 1u].z;
-        far = smoothstep(0.9 * last, last, cascade_distance(p));
-      }
       shadow *= mix(1.0, sun, far);
       sky = mix(1.0, horizon_occlusion(h), ground);
     }
