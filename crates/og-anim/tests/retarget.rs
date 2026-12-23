@@ -212,6 +212,46 @@ fn wider_bind_stance_preserves_the_source_knee_plane() {
 }
 
 #[test]
+fn a_collarbone_keeps_its_own_slope_and_takes_the_sources_swing() {
+    let source = crate::support::tall();
+    let mut target = source.clone();
+    let (shoulder, arm) = (6, 7);
+    assert_eq!(target.nodes[arm].name, "mixamorig:LeftArm");
+    // The target's inner joint sits lower: its collarbone climbs to the arm.
+    let along = target.nodes[arm].rest.translation;
+    target.nodes[arm].rest.translation = quat_from_axis_angle(Vec3::Z, 0.4) * along;
+    let rest = source.nodes[shoulder].rest.rotation;
+    let swung = |by: f32| {
+        clip(
+            "shrug",
+            1.,
+            &[],
+            vec![(
+                shoulder as u32,
+                "mixamorig:LeftShoulder",
+                ChannelPath::Rotation,
+                4,
+                Box::new(move |_| {
+                    (quat_from_axis_angle(Vec3::Z, by) * rest)
+                        .to_array()
+                        .to_vec()
+                }),
+            )],
+        )
+    };
+    let map = HumanoidMap::detect(&source);
+    let slope = |by: f32| {
+        let options = RetargetOptions::default();
+        let out = retarget(&source, &map, &target, &map, &swung(by), &options).unwrap();
+        let pose = at(&target, &out.clip, 0.5);
+        let d = pose[arm].translation - pose[shoulder].translation;
+        og_core::math::atan2(d.y, d.x)
+    };
+    assert!((slope(0.) - 0.4).abs() < 1e-3, "{}", slope(0.));
+    assert!((slope(0.2) - 0.6).abs() < 1e-3, "{}", slope(0.2));
+}
+
+#[test]
 fn airborne_foot_preserves_flexion_without_pulling_down_the_support_hip() {
     let source = skeleton();
     let mut target = source.clone();
