@@ -571,7 +571,14 @@ pub fn og_procgen_basin(
                     .into_iter()
                     .flat_map(|p| {
                         [
-                            p.x, p.level, p.z, p.width, p.depth, p.speed, p.white, p.bank,
+                            p.x,
+                            p.level,
+                            p.z,
+                            p.width,
+                            p.depth,
+                            p.speed,
+                            p.white,
+                            p.bank(),
                         ]
                     })
                     .collect(),

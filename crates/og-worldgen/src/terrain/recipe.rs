@@ -552,8 +552,9 @@ struct WaterStage {
     water: Water,
 }
 
-const RIVER_COLUMNS: [&str; 10] = [
-    "river", "from", "x", "z", "level", "width", "depth", "speed", "white", "bank",
+const RIVER_COLUMNS: [&str; 13] = [
+    "river", "from", "x", "z", "level", "width", "depth", "speed", "white", "run_0", "rise_0",
+    "run_1", "rise_1",
 ];
 /// A lake without an outlet has NaN for its outlet's x and z.
 const LAKE_COLUMNS: [&str; 5] = ["level", "area", "depth", "outlet_x", "outlet_z"];
@@ -592,7 +593,10 @@ pub(super) fn decode_waters(
             depth: f(row[6]),
             speed: f(row[7]),
             white: f(row[8]),
-            bank: f(row[9]),
+            banks: [9, 11].map(|k| water::Bank {
+                run: f(row[k]),
+                rise: f(row[k + 1]),
+            }),
         });
     }
     Ok(Waters {
@@ -658,9 +662,11 @@ impl Stage for WaterStage {
             for p in &reach.stations {
                 rivers.push(k as u32);
                 rivers.push(reach.from.unwrap_or(u32::MAX));
+                let [a, b] = p.banks;
                 rivers.extend(
                     [
-                        p.x, p.z, p.level, p.width, p.depth, p.speed, p.white, p.bank,
+                        p.x, p.z, p.level, p.width, p.depth, p.speed, p.white, a.run, a.rise,
+                        b.run, b.rise,
                     ]
                     .map(f32::to_bits),
                 );

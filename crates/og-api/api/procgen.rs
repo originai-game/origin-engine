@@ -1093,7 +1093,7 @@ pub struct TerrainWaterDesc {
     #[og::max(1000)]
     #[og::unit(m)]
     pub maxDepth: f32,
-    /// The bank's run from the water's edge up to the ground at a river's source, growing with its width; a river cut deep gets a longer bank, never steeper than about 35 degrees.
+    /// The bank's run from the water's edge up to the ground at a river's source, growing with its width; a river cut deep has its banks cut back until they meet the ground, about 35 degrees steep through gentle ground and up to about 62 through ground that stands steep itself. The wall a fall comes down stays behind it.
     #[og::default(3)]
     #[og::min(0)]
     #[og::max(10000)]

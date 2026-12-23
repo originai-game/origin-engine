@@ -42,8 +42,9 @@
 //!
 //! **Channels.** One profile per sample ([`Carve`]), shared by the water
 //! stage and a tiled terrain's fine re-carve: a bowl bed meeting the
-//! waterline at the river's width, banks cut no steeper than about 35° up
-//! to their reach, and within a levee's width of the waterline the ground
+//! waterline at the river's width, each bank cut back until it meets the
+//! ground, at about 35° through gentle ground and up to about 62° through
+//! ground that stands steep itself, and within a levee's width of the waterline the ground
 //! raised to the water's level and up to `freeboard` over it where it lay
 //! lower: the water never hangs over lower ground, and its edge always
 //! meets rising ground. Under a fall's jet the bed runs straight from the
@@ -121,8 +122,26 @@ pub struct RiverPoint {
     pub speed: f32,
     /// How white the water breaks (0 to 1): its Froude number past 1.
     pub white: f32,
-    /// How far past the waterline its banks are cut (m).
-    pub bank: f32,
+    /// Its cut banks, right and left looking downstream with z to the right
+    /// of x.
+    pub banks: [Bank; 2],
+}
+
+impl RiverPoint {
+    /// How far past the waterline its banks are cut (m): the longer one's
+    /// run.
+    pub fn bank(&self) -> f32 {
+        self.banks[0].run.max(self.banks[1].run)
+    }
+}
+
+/// A river's cut bank on one side.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bank {
+    /// Metres from the waterline to where it meets the ground.
+    pub run: f32,
+    /// Its rise per metre.
+    pub rise: f32,
 }
 
 /// One river from its source (or a lake's outlet) to its mouth: a corridor
@@ -160,20 +179,27 @@ impl Reach {
     /// `bed` parts from its depth mid-stream to the waterline (the
     /// parabola `depth·(1 − u²)` at u = 0, 0.6 and 1), then a `bank` part
     /// a levee wide rising up to `rise` over the water, so the water never
-    /// stands over lower ground beside it; past that the bank is cut no
-    /// steeper than [`BANK_RUN`] out to the station's bank reach, and
-    /// filled where the ground falls away. `small` is the stage's spacing,
+    /// stands over lower ground beside it; past that the bank is cut as the
+    /// station's longer one, and filled where the ground falls away. `small` is the stage's spacing,
     /// the narrowest a levee is.
     pub fn section(&self, j: usize, rise: f32, small: f32) -> crate::corridor::Section {
         channel(&self.stations[j], rise, small)
     }
 }
 
+/// How far past the waterline a channel `half` wide each way keeps the
+/// ground up to its water (m).
+fn levee(half: f32, small: f32) -> f32 {
+    (2.0 * small).max(0.5 * half)
+}
+
 /// The channel section under `p` ([`Reach::section`]).
 fn channel(p: &RiverPoint, rise: f32, small: f32) -> crate::corridor::Section {
     use crate::corridor::{On, Part, Section, Under};
     let half = (0.5 * p.width).max(1e-3);
-    let levee = (2.0 * small).max(0.5 * half);
+    let levee = levee(half, small);
+    let [a, b] = p.banks;
+    let bank = if a.run > b.run { a } else { b };
     let part = |name: &str, width: f32, top: [f32; 2]| Part {
         name: name.into(),
         width,
@@ -189,9 +215,9 @@ fn channel(p: &RiverPoint, rise: f32, small: f32) -> crate::corridor::Section {
         ],
         clearance: 0.0,
         under: Under::Shaped,
-        cut: 1.0 / BANK_RUN,
+        cut: bank.rise,
         fill: LEVEE_FALL,
-        reach: (p.bank - levee).max(0.0),
+        reach: (bank.run - levee).max(0.0),
         round: small,
         lower: true,
         raise: true,
@@ -243,9 +269,14 @@ const UNDER: f32 = 0.03;
 const TUCK: f32 = 1.5;
 /// Gravity (m/s²).
 const G: f32 = 9.81;
-/// The bank's steepest run per metre the river cut below the ground:
-/// 1.4 m per metre is about 35°, a soil bank's angle of repose.
+/// The run per metre of rise of a bank cut through gentle ground: 1.4 m per
+/// metre is about 35°, a soil bank's angle of repose.
 pub(crate) const BANK_RUN: f32 = 1.4;
+/// The rise per metre of a bank cut through rock (about 62°), and the rise
+/// of the ground itself from which it is all rock (55°): soil lies on
+/// nothing so steep.
+const ROCK_RISE: f32 = 1.9;
+const ROCK_GROUND: f32 = 1.43;
 /// The fall per metre of the ground a channel's levee is filled out to
 /// where the ground beside it lies lower: 2 m per metre (about 63°), a
 /// natural levee's steep outer face, so the fill stays near the water.
@@ -436,9 +467,7 @@ struct Vertex {
     half: f32,
     depth: f32,
     level: f32,
-    /// The ground's highest point across the river (m), for the bank.
-    top: f32,
-    bank: f32,
+    banks: [Bank; 2],
     /// A fall's lip or foot.
     fall: bool,
 }
@@ -452,8 +481,7 @@ impl Vertex {
             half: l(a.half, b.half),
             depth: l(a.depth, b.depth),
             level: l(a.level, b.level),
-            top: l(a.top, b.top),
-            bank: l(a.bank, b.bank),
+            banks: Bank::lerp(a.banks, b.banks, t),
             fall: false,
         }
     }
@@ -974,13 +1002,147 @@ fn tuck(line: &mut [Vertex], level: f32, run: f32, from: bool) {
     }
 }
 
+impl Bank {
+    fn lerp(a: [Bank; 2], b: [Bank; 2], t: f32) -> [Bank; 2] {
+        [0, 1].map(|k| Bank {
+            run: a[k].run + (b[k].run - a[k].run) * t,
+            rise: a[k].rise + (b[k].rise - a[k].rise) * t,
+        })
+    }
+
+    /// Metres past the waterline it lets go of the ground by: past its run,
+    /// where it met it, over a sample's width and more the longer it is.
+    fn end(&self, small: f32) -> f32 {
+        self.run + self.fade(small)
+    }
+
+    fn fade(&self, small: f32) -> f32 {
+        (2.0 * small).max(0.35 * self.run)
+    }
+}
+
+/// Sets the banks of a river's `line`: each side cut back until it meets the
+/// `ground`, no shorter than `least` answers for its vertex. Its rise is the
+/// mean of what the ground it goes through stands at, soil's or rock's; both
+/// are evened along the course between one fall and the next, so a bank
+/// neither flutes nor carries over a fall.
+fn cut_banks(
+    line: &mut [Vertex],
+    small: f32,
+    ground: impl Fn(f32, f32) -> f32,
+    least: impl Fn(&Vertex) -> f32,
+) {
+    let m = line.len();
+    let soil = 1.0 / BANK_RUN;
+    // The metres to where a bank meets the ground and its height there,
+    // `rise` its rise given the steepest the ground has risen till there.
+    let meet = |line: &[Vertex], j: usize, side: f32, rise: &dyn Fn(f32) -> f32| {
+        let (v, t) = (line[j], tangent(line, j));
+        let at = |o: f32| {
+            let o = side * (v.half + o);
+            ground(v.at[0] - t[1] * o, v.at[1] + t[0] * o)
+        };
+        let (mut out, mut top, mut before) = (0.0, v.level, at(0.0));
+        let mut steepest = f32::MIN;
+        // Past the lattice the ground is level, so every bank meets it.
+        loop {
+            // The first step is the rounded toe's, half as high.
+            let step = if out == 0.0 { 0.5 * small } else { small };
+            out += small;
+            let g = at(out);
+            // Behind a rock face the bank is still in the rock.
+            steepest = steepest.max(g - before);
+            top += step * rise(steepest / small);
+            if g <= top {
+                return (out, top - v.level);
+            }
+            before = g;
+        }
+    };
+    let falls: Vec<bool> = line
+        .windows(2)
+        .map(|w| is_fall(w[0].level - w[1].level, dist(w[0].at, w[1].at)))
+        .collect();
+    // The vertices within two samples of each along the course, no fall
+    // between.
+    let near: Vec<std::ops::Range<usize>> = (0..m)
+        .map(|j| {
+            let close = |i: usize| (line[i].along - line[j].along).abs() <= 2.0 * small;
+            let a = (0..j).rev().take_while(|&i| close(i) && !falls[i]).last();
+            let b = (j + 1..m).take_while(|&i| close(i) && !falls[i - 1]).last();
+            a.unwrap_or(j)..b.unwrap_or(j) + 1
+        })
+        .collect();
+    for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let natural = |ground: f32| {
+            let rock = smoothstep((ground - soil) / (ROCK_GROUND - soil));
+            soil + (ROCK_RISE - soil) * rock
+        };
+        let rises: Vec<f32> = (0..m)
+            .map(|j| {
+                let (run, up) = meet(line, j, side, &natural);
+                up / (run - 0.5 * small)
+            })
+            .collect();
+        let rises: Vec<f32> = near
+            .iter()
+            .map(|r| rises[r.clone()].iter().sum::<f32>() / r.len() as f32)
+            .collect();
+        let runs: Vec<f32> = (0..m)
+            .map(|j| meet(line, j, side, &|_| rises[j]).0.max(least(&line[j])))
+            .collect();
+        for (j, r) in near.iter().enumerate() {
+            line[j].banks[k] = Bank {
+                run: runs[r.clone()].iter().copied().fold(0.0, f32::max),
+                rise: rises[j],
+            };
+        }
+    }
+}
+
 /// One segment of a river's channel, between two of its points.
 #[derive(Clone, Copy, Debug)]
 struct Segment {
     ends: [[f32; 2]; 2],
     points: [RiverPoint; 2],
-    /// The river it is of.
+    /// The river it is of, and its stretch between two falls (a fall is one
+    /// of its own), counted over all of them.
     river: usize,
+    stretch: usize,
+    /// The metres from its centreline within which it can be the nearest
+    /// one to ground a bank of its river is cut over.
+    near: f32,
+}
+
+impl Segment {
+    /// How far down it the nearest point to `(x, z)` lies (0 to 1), the
+    /// metres to it, and those `(x, z)` lies past its end along it.
+    fn nearest(&self, x: f32, z: f32) -> (f32, f32, f32) {
+        let [a, e] = self.ends;
+        let (dx, dz) = (e[0] - a[0], e[1] - a[1]);
+        let l2 = dx * dx + dz * dz;
+        let along = if l2 > 0.0 {
+            ((x - a[0]) * dx + (z - a[1]) * dz) / l2
+        } else {
+            0.0
+        };
+        let t = along.clamp(0.0, 1.0);
+        let (px, pz) = (a[0] + dx * t - x, a[1] + dz * t - z);
+        (t, (px * px + pz * pz).sqrt(), (along - t).abs() * l2.sqrt())
+    }
+
+    /// Its channel `t` of the way down it.
+    fn at(&self, t: f32) -> RiverPoint {
+        let [p, q] = self.points;
+        let lerp = |u: f32, v: f32| u + (v - u) * t;
+        RiverPoint {
+            level: lerp(p.level, q.level),
+            width: lerp(p.width, q.width),
+            depth: lerp(p.depth, q.depth),
+            banks: Bank::lerp(p.banks, q.banks, t),
+            ..p
+        }
+    }
 }
 
 /// The rivers' channels as one profile per sample ([`Carve::at`]), each
@@ -1027,14 +1189,37 @@ impl Carve {
     /// The channels of `rivers`, their levees `rise` metres over the water;
     /// `small` is the water stage's spacing, the finest a bank fades over.
     pub fn new(rivers: &[Reach], rise: f32, small: f32) -> Carve {
-        let mut segments = Vec::new();
+        let mut segments: Vec<Segment> = Vec::new();
+        let mut stretch = 0;
         for (river, reach) in rivers.iter().enumerate() {
+            stretch += 1;
+            let first = segments.len();
             for w in reach.stations.windows(2) {
+                let ends = [[w[0].x, w[0].z], [w[1].x, w[1].z]];
+                let fall = is_fall(w[0].level - w[1].level, dist(ends[0], ends[1]));
+                stretch += usize::from(fall);
+                let reach = |p: &RiverPoint| {
+                    0.5 * p.width + p.banks[0].end(small).max(p.banks[1].end(small))
+                };
                 segments.push(Segment {
-                    ends: [[w[0].x, w[0].z], [w[1].x, w[1].z]],
+                    ends,
                     points: [w[0], w[1]],
                     river,
+                    stretch,
+                    near: reach(&w[0]).max(reach(&w[1])),
                 });
+                stretch += usize::from(fall);
+            }
+            // Ground a bank reaches may lie nearer to a segment twice as far
+            // off, which has to be found there.
+            let own: Vec<f32> = segments[first..].iter().map(|s| s.near).collect();
+            for (k, reach) in own.iter().enumerate() {
+                let from = segments[first + k].ends[0];
+                for s in &mut segments[first..] {
+                    if dist(s.ends[0], from) <= 2.0 * *reach {
+                        s.near = s.near.max(*reach);
+                    }
+                }
             }
         }
         let mut c = Carve {
@@ -1048,18 +1233,11 @@ impl Carve {
         c
     }
 
-    /// The metres past its waterline a segment reaches, at most: its
-    /// section's levee, banks and their fade.
+    /// The metres from its centreline a segment reaches, at most: its levees
+    /// and their fill, or its banks and their fade.
     fn reach(&self, s: &Segment) -> f32 {
-        s.points
-            .iter()
-            .map(|p| {
-                let c = channel(p, self.rise, self.small);
-                let out = c.half() - 0.5 * f64::from(p.width);
-                (out + f64::from(c.reach) + c.fade(f64::from(self.small))) as f32
-            })
-            .fold(0.0, f32::max)
-            + 0.5 * s.points[0].width.max(s.points[1].width)
+        let half = 0.5 * s.points[0].width.max(s.points[1].width);
+        s.near.max(half + 2.0 * levee(half, self.small))
     }
 
     /// The metres from its centreline a segment holds the ground, at most:
@@ -1131,10 +1309,11 @@ impl Carve {
     /// The ground `g` at lattice metres `(x, z)` graded by every channel
     /// reaching it, each by its reach's section there. Under a river's
     /// water its bed is the section's shaped bed, from its depth
-    /// mid-stream up to the waterline; past the waterline the section's cut
-    /// bank rises no steeper than [`BANK_RUN`] up to the bank's reach,
-    /// fading out past it, so ground above that is cut and nothing else
-    /// lowered. Within the levee part, ground lower than the levee (the
+    /// mid-stream up to the waterline; past the waterline the side's [`Bank`]
+    /// rises to where it meets the ground, fading out past it, so ground
+    /// above that is cut and nothing else lowered. A river cuts the ground
+    /// beside the stretch it lies nearest to alone: the wall a fall comes
+    /// down stands behind it. Within the levee part, ground lower than the levee (the
     /// water's level and up to `rise` over it) is filled up to it, its
     /// fill bank falling away at [`LEVEE_FALL`], unless the point lies
     /// under another river's water or in a lake (`lake`): the water never
@@ -1159,34 +1338,23 @@ impl Carve {
         }
         let b = bz as usize * self.size[0] + bx as usize;
         let items = &self.items[self.start[b] as usize..self.start[b + 1] as usize];
-        // Each channel's section at the point, from its segment's nearest
-        // point, and the distance across the ground to its centreline.
-        let section = |k: u32| {
-            let s = &self.segments[k as usize];
-            let [a, e] = s.ends;
-            let (dx, dz) = (e[0] - a[0], e[1] - a[1]);
-            let l2 = dx * dx + dz * dz;
-            let along = if l2 > 0.0 {
-                ((x - a[0]) * dx + (z - a[1]) * dz) / l2
-            } else {
-                0.0
-            };
-            let t = along.clamp(0.0, 1.0);
-            let past = (along - t).abs() * l2.sqrt();
-            let (px, pz) = (a[0] + dx * t - x, a[1] + dz * t - z);
-            let d = (px * px + pz * pz).sqrt();
-            let [p, q] = s.points;
-            let lerp = |u: f32, v: f32| u + (v - u) * t;
-            let at = RiverPoint {
-                level: lerp(p.level, q.level),
-                width: lerp(p.width, q.width),
-                depth: lerp(p.depth, q.depth),
-                bank: lerp(p.bank, q.bank),
-                ..p
-            };
-            let c = channel(&at, self.rise, self.small);
-            (at, c, f64::from(d), past)
+        // Each channel at its segment's nearest point to this one.
+        let near = |k: &u32| {
+            let s = &self.segments[*k as usize];
+            let (t, d, past) = s.nearest(x, z);
+            (s, t, d, past)
         };
+        // The waterline nearest the point: other rivers leave its ground a
+        // rock's slope to stand on.
+        let mut nearest = (f32::INFINITY, usize::MAX, 0.0);
+        for (s, t, d, _) in items.iter().map(near) {
+            let off = d - 0.5 * (s.points[0].width + (s.points[1].width - s.points[0].width) * t);
+            if off < nearest.0 {
+                let level = s.points[0].level + (s.points[1].level - s.points[0].level) * t;
+                nearest = (off, s.river, level);
+            }
+        }
+        let stand = f64::from(nearest.2 - ROCK_RISE * nearest.0.max(0.0));
         // The beds of the channels whose water covers the point, and the
         // cut banks of every channel reaching it, the lowest standing.
         // Under a river's water only a bed shapes the ground: a fall's pool
@@ -1194,26 +1362,42 @@ impl Carve {
         // the lip pool's bed, the water above it standing over a pit.
         let ground = f64::from(g);
         let (mut bed, mut banks) = (f64::INFINITY, ground);
-        let cell = f64::from(self.small);
-        for &k in items {
-            let (p, c, d, _) = section(k);
-            let half = 0.5 * f64::from(p.width);
-            let level = f64::from(p.level);
-            let off = d - half;
-            out.past_bed = out.past_bed.min(off as f32 - BESIDE * p.width);
-            if off > f64::from(self.reach(&self.segments[k as usize]) - p.width * 0.5) {
-                continue;
+        // The rounding every channel's section grades by.
+        let grade = channel(&RiverPoint::default(), self.rise, self.small);
+        let same =
+            |a: &u32, b: &u32| self.segments[*a as usize].river == self.segments[*b as usize].river;
+        for river in items.chunk_by(same) {
+            let closest = river.iter().map(near).min_by(|a, b| a.2.total_cmp(&b.2));
+            let stretch = closest.map(|(s, ..)| s.stretch);
+            for (s, t, d, _) in river.iter().map(near) {
+                let p = s.at(t);
+                let off = d - 0.5 * p.width;
+                out.past_bed = out.past_bed.min(off - BESIDE * p.width);
+                if off <= 0.0 {
+                    let c = channel(&p, self.rise, self.small);
+                    bed = bed.min(c.bed(f64::from(p.level), f64::from(d)));
+                    out.edge = out.edge.min(off);
+                    continue;
+                }
+                let [a, e] = s.ends;
+                let left = (e[0] - a[0]) * (z - a[1]) - (e[1] - a[1]) * (x - a[0]);
+                let bank = p.banks[usize::from(left > 0.0)];
+                if off > bank.end(self.small) {
+                    continue;
+                }
+                out.edge = out.edge.min(off);
+                if Some(s.stretch) != stretch {
+                    continue;
+                }
+                let level = f64::from(p.level);
+                let keep = smoothstep((bank.end(self.small) - off) / bank.fade(self.small));
+                let hi = level + grade.cone(f64::from(off), f64::from(bank.rise));
+                let mut cut = hi + (ground - hi).max(0.0) * (1.0 - f64::from(keep));
+                if s.river != nearest.1 {
+                    cut = cut.max(stand);
+                }
+                banks = banks.min(grade.meet(ground, cut, f64::NEG_INFINITY, level));
             }
-            if off <= 0.0 {
-                bed = bed.min(c.bed(level, d));
-            } else {
-                let reach = c.half() - half + f64::from(c.reach);
-                let keep = smoothstep(((reach - off) / c.fade(cell)) as f32) as f64;
-                let hi = level + c.cone(off, f64::from(c.cut));
-                let cut = hi + (ground - hi).max(0.0) * (1.0 - keep);
-                banks = banks.min(c.meet(ground, cut, f64::NEG_INFINITY, level));
-            }
-            out.edge = out.edge.min(off as f32);
         }
         let mut v = if bed.is_finite() {
             ground.min(bed)
@@ -1226,30 +1410,29 @@ impl Carve {
         // Raised to water farther up a steep course, or over a fall, the
         // ground stood as a wall beside the water below.
         if out.edge > 0.0 && !lake {
-            let river = |k: u32| self.segments[k as usize].river;
-            let mut nearest = (usize::MAX, 0);
-            for &k in items {
-                if river(k) != nearest.0 {
-                    let own = items.iter().copied().filter(|&o| river(o) == river(k));
-                    let of = own.min_by(|&a, &b| section(a).2.total_cmp(&section(b).2));
-                    nearest = (river(k), of.unwrap_or(k));
+            for river in items.chunk_by(same) {
+                let closest =
+                    (river.iter().map(near)).fold(f32::INFINITY, |c, (_, _, d, _)| c.min(d));
+                for (s, t, d, past) in river.iter().map(near) {
+                    if past > apart && d > closest {
+                        continue;
+                    }
+                    let p = s.at(t);
+                    let half = 0.5 * f64::from(p.width);
+                    let level = f64::from(p.level);
+                    let levee = f64::from(levee(0.5 * p.width, self.small));
+                    let d = f64::from(d);
+                    let off = d - half;
+                    if off <= 0.0 || off >= 2.0 * levee {
+                        continue;
+                    }
+                    let c = channel(&p, self.rise, self.small);
+                    let top = c.bed(level, d.min(c.half()));
+                    let lo = top - c.cone((off - levee).max(0.0), f64::from(c.fill));
+                    let keep = 1.0 - smoothstep(((off - levee) / levee) as f32) as f64;
+                    let filled = c.meet(v, f64::INFINITY, lo, top);
+                    v += (filled - v) * keep;
                 }
-                let (p, c, d, past) = section(k);
-                if past > apart && k != nearest.1 {
-                    continue;
-                }
-                let half = 0.5 * f64::from(p.width);
-                let level = f64::from(p.level);
-                let levee = c.half() - half;
-                let off = d - half;
-                if off <= 0.0 || off >= 2.0 * levee {
-                    continue;
-                }
-                let top = c.bed(level, d.min(c.half()));
-                let lo = top - c.cone((off - levee).max(0.0), f64::from(c.fill));
-                let keep = 1.0 - smoothstep(((off - levee) / levee) as f32) as f64;
-                let filled = c.meet(v, f64::INFINITY, lo, top);
-                v += (filled - v) * keep;
             }
         }
         out.height = v as f32;
@@ -1541,15 +1724,13 @@ pub(super) fn water(
             let v = line[j];
             let reach = v.half + small;
             let steps = (reach / small).ceil() as i32 + 1;
-            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+            let mut lo = f32::MAX;
             for s in -steps..=steps {
                 let o = reach * s as f32 / steps as f32;
                 let g = ground(v.at[0] - t[1] * o, v.at[1] + t[0] * o);
                 lo = lo.min(g);
-                hi = hi.max(g);
             }
             line[j].level = lo - p.freeboard;
-            line[j].top = hi;
         }
         let floor = match routes[k].end {
             End::Sea => sea,
@@ -1656,17 +1837,9 @@ pub(super) fn water(
         {
             tuck(line, level, TUCK, false);
         }
-        // A bank reaches its grown run, more where the river cut deeper,
-        // except at a fall's lip and foot: there the cliff beside the water
-        // stands as it is, not cut back to a bank.
-        for v in line.iter_mut() {
-            let grown = p.bank * (v.half * 2.0 / p.width).max(0.5);
-            v.bank = if v.fall {
-                grown
-            } else {
-                grown.max(BANK_RUN * (v.top - v.level)).min(60.0)
-            };
-        }
+        cut_banks(line, small, ground, |v| {
+            p.bank * (v.half * 2.0 / p.width).max(0.5)
+        });
     }
 
     // Each river's points: its waterline, its current by Manning over the
@@ -1695,7 +1868,7 @@ pub(super) fn water(
                     // Supercritical flow breaks white (a hydraulic jump
                     // past Froude 1).
                     white: ((froude - 0.9) / 0.4).clamp(0.0, 1.0),
-                    bank: v.bank,
+                    banks: v.banks,
                 }
             })
             .collect();
@@ -1810,7 +1983,10 @@ mod tests {
             depth: 2.0,
             speed: 1.0,
             white: 0.0,
-            bank: 0.5,
+            banks: [Bank {
+                run: 0.5,
+                rise: 0.7,
+            }; 2],
         };
         let river = Reach {
             stations: vec![at(0.0), at(200.0)],
@@ -1835,7 +2011,6 @@ mod tests {
             level,
             width: 12.0,
             depth: 1.0,
-            bank: 3.0,
             ..RiverPoint::default()
         };
         let level = |x: f32| 100.0 - 0.25 * x - if x > 100.0 { 20.0 } else { 0.0 };
@@ -1863,5 +2038,63 @@ mod tests {
         }
         // A cell past the lip the ground still holds the water over it.
         assert!(at(102.0, 1.0) > 20.0, "{}", at(102.0, 1.0));
+    }
+
+    #[test]
+    fn banks_run_until_they_meet_the_ground_and_leave_a_falls_wall() {
+        // Along x at z 0, 6 m wide, falling from 100 m to 70 m at x 100.
+        let vertex = |x: f32, level: f32| Vertex {
+            at: [x, 0.0],
+            along: x,
+            half: 3.0,
+            depth: 1.0,
+            level,
+            ..Vertex::default()
+        };
+        let mut line: Vec<Vertex> = (0..50).map(|k| vertex(2.0 * k as f32, 100.0)).collect();
+        line.extend((0..80).map(|k| vertex(101.0 + 2.0 * k as f32, 70.0)));
+        // Level ground on one side; on the other rock climbing 3 in 1.
+        let ground = |_: f32, z: f32| match z {
+            z if z < 0.0 => 120.0,
+            z => (100.0 + 3.0 * z).min(150.0),
+        };
+        cut_banks(&mut line, 2.0, ground, |_| 3.0);
+        let stations = line
+            .iter()
+            .map(|v| RiverPoint {
+                x: v.at[0],
+                level: v.level,
+                width: 6.0,
+                depth: 1.0,
+                banks: v.banks,
+                ..RiverPoint::default()
+            })
+            .collect();
+        let reach = Reach {
+            stations,
+            ..Reach::default()
+        };
+        let carve = Carve::new(&[reach], 0.3, 2.0);
+        let at = |x: f32, off: f32| {
+            let z = off + 3.0 * off.signum();
+            carve.at(x, z, ground(x, z), false, 1.4).height
+        };
+        // 20 m and 50 m deep, soil lies at 35° all the way up.
+        for (x, level, top) in [(50.0, 100.0, 27), (180.0, 70.0, 69)] {
+            for o in 6..top {
+                let rise = at(x, -(o as f32) - 1.0) - at(x, -(o as f32));
+                assert!((0.6..0.73).contains(&rise), "{rise} at {x}, {o} m off");
+            }
+            assert!(at(x, -6.0) < level + 6.0);
+        }
+        assert_eq!(at(50.0, -45.0), 120.0);
+        // Rock stands steeper, though never sheer.
+        let rock = (at(180.0, 20.0) - at(180.0, 10.0)) / 10.0;
+        assert!((1.5..=1.91).contains(&rock), "{rock}");
+        // The pool's bank stops at the wall the water comes down.
+        for off in [-12.0, -4.0, 4.0, 12.0] {
+            assert!(at(98.0, off) > 100.0, "{off} m off: {}", at(98.0, off));
+            assert!(at(103.0, off) < 95.0, "{off} m off: {}", at(103.0, off));
+        }
     }
 }
