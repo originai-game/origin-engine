@@ -699,7 +699,7 @@ fn face(
         salt: 0,
     };
     // Its crest is where its topmost whole blocks end.
-    let rock: Vec<_> = blocks::part(p, salt, &[arm], [lowest, highest])
+    let mut rock: Vec<_> = blocks::part(p, salt, &[arm], [lowest, highest])
         .into_iter()
         .filter(|b| {
             let [s, y] = b.middle();
@@ -707,6 +707,7 @@ fn face(
             y < ends[i][3] + (ends[i + 1][3] - ends[i][3]) * t
         })
         .collect();
+    blocks::settle(p, &mut rock);
     let mut m = CliffMesh {
         layer: p.layer,
         bed: p.bed,
@@ -726,7 +727,7 @@ fn face(
             let run = 0.4 + hold * (setback(i).max(setback(i + 1)) + 0.6 + 2.0 * p.relief);
             [run, f32::MAX]
         },
-        &|q| ground(q.x, q.z),
+        &|q| Some([ground(q.x, q.z)?, natural(q.x, q.z)?.0]),
     );
     let mut facing = 0.0;
     for t in m.indices[..stands].as_chunks::<3>().0 {
@@ -1102,7 +1103,8 @@ pub fn headwall(
             });
         }
     }
-    let rock = standing;
+    let mut rock = standing;
+    blocks::settle(&p, &mut rock);
     let mut m = CliffMesh {
         layer: p.layer,
         bed: p.bed,
@@ -1122,7 +1124,7 @@ pub fn headwall(
         &|q| {
             // The bed over the lip is the water's.
             let q = Vec2::new(q.x, q.z);
-            ((q - Vec2::new(a.x, a.z)).dot(along).abs() > core).then(|| ground(q))
+            ((q - Vec2::new(a.x, a.z)).dot(along).abs() > core).then(|| [ground(q); 2])
         },
     );
     // The rock of the banks, and no lower than the ground at its foot.
