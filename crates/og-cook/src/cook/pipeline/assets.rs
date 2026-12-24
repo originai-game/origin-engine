@@ -1,5 +1,6 @@
 //! Cook-only metadata and reference graph. Never part of a shipped bundle.
 use super::{CookError, Source, audio, each};
+use crate::cook::source_schemas::world::import::Provenance;
 use crate::runtime::{Bundle, Manifest, ManifestOutput, asset_id};
 use og_blob::{Blob, BlobWriter, Expect};
 use og_core::bytes::{ByteReader, ByteWriter};
@@ -13,7 +14,7 @@ mod refs;
 pub const SIDECAR: &str = ".og/cook/assets.ogb";
 pub const PUBLISH_MANIFEST: &str = ".og/cook/publish-manifest.ogb";
 
-const ASSETS_TYPE_HASH: u64 = 0x5061_7373_6574_7331; // "Passets1"
+const ASSETS_TYPE_HASH: u64 = 0x5061_7373_6574_7332; // "Passets2"
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Asset {
@@ -26,6 +27,8 @@ pub struct Asset {
     pub hash: String,
     pub perceptual: Option<u64>,
     pub refs: BTreeSet<String>,
+    /// The licence and origin its import declares.
+    pub provenance: Option<Provenance>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -94,7 +97,7 @@ impl Index {
                 Ok(out)
             };
             let roots = read_set(&mut r)?;
-            let n_assets = r.count(34)?;
+            let n_assets = r.count(35)?;
             let mut assets = Vec::with_capacity(n_assets);
             for _ in 0..n_assets {
                 let id = r.string()?;
@@ -106,6 +109,14 @@ impl Index {
                 let group = if r.bool()? { Some(r.string()?) } else { None };
                 let perceptual = if r.bool()? { Some(r.u64()?) } else { None };
                 let refs = read_set(&mut r)?;
+                let provenance = if r.bool()? {
+                    Some(Provenance {
+                        licence: r.string()?,
+                        source: r.string()?,
+                    })
+                } else {
+                    None
+                };
                 assets.push(Asset {
                     id,
                     source,
@@ -116,6 +127,7 @@ impl Index {
                     hash,
                     perceptual,
                     refs,
+                    provenance,
                 });
             }
             let n_users = r.count(8)?;
@@ -173,6 +185,11 @@ impl Index {
                 w.u64(p);
             }
             write_set(&mut w, &a.refs);
+            w.bool(a.provenance.is_some());
+            if let Some(p) = &a.provenance {
+                w.str(&p.licence);
+                w.str(&p.source);
+            }
         }
         w.length(self.users.len());
         for (source, refs) in &self.users {
@@ -607,6 +624,9 @@ pub(crate) fn build(
                 hash,
                 perceptual,
                 refs: retained.remove(output.id.as_str()).expect("indexed output"),
+                provenance: by_rel
+                    .get(source.source.as_str())
+                    .and_then(|s| s.settings.provenance().cloned()),
             });
         }
     }

@@ -475,6 +475,7 @@ pub(crate) fn expand(sources: &mut Vec<super::Source>) {
                         normal: None,
                         sway: None,
                         conform: None,
+                        provenance: None,
                     });
                     extra.push(Source {
                         path: root.join(&file),

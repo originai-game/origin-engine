@@ -2514,6 +2514,7 @@ mod tests {
             hash: "first".into(),
             perceptual: None,
             refs: Default::default(),
+            provenance: None,
         };
         let mut index = Index {
             assets: vec![asset("hit"), asset("sparks"), asset("smoke")],

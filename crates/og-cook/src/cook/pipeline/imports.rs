@@ -117,6 +117,17 @@ impl Settings {
         })
     }
 
+    /// The licence and origin the declaration states for its file.
+    pub fn provenance(&self) -> Option<&import::Provenance> {
+        match self.input.as_deref()? {
+            ImportInput::Model(d) => d.provenance.as_ref(),
+            ImportInput::Texture(d) => d.provenance.as_ref(),
+            ImportInput::Sound(d) => d.provenance.as_ref(),
+            ImportInput::Font(d) => d.provenance.as_ref(),
+            ImportInput::Tilemap(d) => d.provenance.as_ref(),
+        }
+    }
+
     pub fn kind(&self) -> crate::cook::Kind {
         use crate::cook::{audio, font, model, texture, tilemap};
         match self.input.as_deref().expect("import input") {

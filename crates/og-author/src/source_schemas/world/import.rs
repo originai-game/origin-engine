@@ -6,7 +6,7 @@ use super::{
     model::{Conform, process::Process},
 };
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::OnceLock};
 
 macro_rules! input {
@@ -44,6 +44,20 @@ pub enum ImportInput {
     Tilemap(Tilemap),
 }
 
+/// Where an outside file came from and what it may be used under. It stays with
+/// the declaration, so replacing a generated source by a file records both.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Provenance {
+    /// Its licence: an SPDX identifier ("CC0-1.0") or the licence's name.
+    #[schemars(length(min = 1))]
+    pub licence: String,
+    /// Where it was taken from: a URL, or the author and title.
+    #[schemars(length(min = 1))]
+    pub source: String,
+}
+
 input!(Model {
     /// GLB/glTF/OBJ/FBX/VOX input. External buffers and images are discovered by
     /// the importer and must enter the closed input/dependency graph as well.
@@ -74,6 +88,8 @@ input!(Model {
     #[serde(default)]
     vox_clips: Vec<VoxClip>,
     conform: Option<Conform>,
+    /// Licence and origin of the file; `og inspect assets` lists them for everything cooked from it.
+    provenance: Option<Provenance>,
 });
 
 #[derive(Deserialize, JsonSchema)]
@@ -113,6 +129,8 @@ input!(Texture {
     normal: Option<Normal>,
     sway: Option<Sway>,
     conform: Option<TextureConform>,
+    /// Licence and origin of the file; `og inspect assets` lists them for everything cooked from it.
+    provenance: Option<Provenance>,
 });
 vocabulary!(TextureUsage { Color => "color", Normal => "normal", Linear => "linear", Single => "single", Pixel => "pixel" });
 
@@ -165,6 +183,8 @@ input!(Sound {
     /// Rounded to whole kb/s; absent selects the mono/stereo codec default.
     #[schemars(range(min = 16, max = 256), extend("x-og-unit" = "kb/s"))]
     bitrate: Option<f32>,
+    /// Licence and origin of the file; `og inspect assets` lists them for everything cooked from it.
+    provenance: Option<Provenance>,
 });
 vocabulary!(Codec { Qoa => "qoa", Opus => "opus" });
 input!(Font {
@@ -176,6 +196,8 @@ input!(Font {
     /// Omitted: outline font. Pixel grid changes only this font's raster mode.
     #[schemars(range(min = 4, max = 64), extend("x-og-unit" = "px/em"))]
     pixel: Option<u32>,
+    /// Licence and origin of the file; `og inspect assets` lists them for everything cooked from it.
+    provenance: Option<Provenance>,
 });
 input!(Tilemap {
     /// Explicit Tiled/LDtk exchange text; never an engine author DSL.
@@ -196,6 +218,8 @@ input!(Tilemap {
     #[serde(default)]
     #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
     textures: BTreeMap<String, ContentRef>,
+    /// Licence and origin of the file; `og inspect assets` lists them for everything cooked from it.
+    provenance: Option<Provenance>,
 });
 
 impl ImportInput {
