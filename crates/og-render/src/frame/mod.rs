@@ -137,11 +137,17 @@ pub(crate) struct FrameUniform {
     /// Main camera's integrated 3D volumetric froxel volume params:
     /// x: max distance (0: inactive), y: slice count, z: 1/width, w: 1/height.
     pub vol_froxel: [f32; 4],
-    /// The seabed sea's wet shore over its seabed (64 × 64 4-bit texels,
-    /// `water::shore_wet_mask`): the share of the shore's wet height each
-    /// reaches, none inland of the sea-connected water (basins below sea
+    /// The seabed sea's beaches over its seabed (64 × 64 8-bit texels,
+    /// `water::shore_mask`): the square root of the slope the swash runs up
+    /// at each, none inland of the sea-connected water (basins below sea
     /// level stay dry).
-    pub shore_mask: [[u32; 4]; 128],
+    pub shore_mask: [[u32; 4]; 256],
+    /// How much of the swash still rises at each (64 × 64 4-bit texels: all
+    /// of it on the beach, fading seaward).
+    pub shore_swash: [[u32; 4]; 128],
+    /// Its shore trains (`water::shore_trains`): x their wavenumber
+    /// (rad/m), y amplitude (m), z phase now (rad).
+    pub shore_trains: [f32; 4],
     /// The material maps' level of detail (frame.wgsl `texture_grad_scale`,
     /// `texture_lod_bias`): x the scale on their sampling gradients, y its
     /// log2, z the colour sample count, w unused. xy are 1 and

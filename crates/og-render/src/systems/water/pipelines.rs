@@ -38,6 +38,7 @@ pub(crate) fn surface_source(off: Features, pcss: bool) -> String {
 /// The water's own parts, after the shared shading.
 fn surface_parts() -> String {
     [
+        wgsl!("water_swash.wgsl"),
         wgsl!("water_waves.wgsl"),
         wgsl!("water_clipmap.wgsl"),
         wgsl!("water_white.wgsl"),

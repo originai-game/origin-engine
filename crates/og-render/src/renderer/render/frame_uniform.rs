@@ -87,6 +87,7 @@ impl Renderer {
                 &water::WaterQuality::preset(scene.frame.quality.water),
             )
         });
+        let (shore_mask, shore_swash) = water::shore_mask(scene_water);
         // Uniforms.
         let mut uniform = frame::FrameUniform {
             view_proj: cam.jittered_view_proj.to_cols_array_2d(),
@@ -222,7 +223,9 @@ impl Renderer {
             } else {
                 [0.0; 4]
             },
-            shore_mask: water::shore_wet_mask(scene_water),
+            shore_mask,
+            shore_swash,
+            shore_trains: water::shore_trains(scene_water, water::seconds(scene)),
             texture_lod: [1.0, 0.0, self.samples as f32, 0.0],
             aerial: crate::aerial::frame_row(crate::aerial::wanted(scene), &scene.frame.quality),
             vol_light: match self.volumetric.light_reach() {
