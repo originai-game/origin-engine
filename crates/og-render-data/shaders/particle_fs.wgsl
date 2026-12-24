@@ -5,32 +5,47 @@
 // a fragment is known before its light: one that shows nothing ends
 // there.
 
-// The scene's view depth behind a fragment minus its own, through its soft
-// distance (ParticleOut's depth.z). Without one: 1 in a pass that tests
-// the depth itself (`depth_tested`), else 0 behind the scene and 1 before
-// it (the half-resolution pass, which has no depth attachment). A pass
-// without a depth prepass binds a 1x1 far plane: nothing fades.
-fn particle_soft(in: ParticleOut, depth_tested: bool) -> f32 {
-  var soft = in.depth.z;
-  if (emitter.render.z == 0.0 && depth_tested) { return 1.0; }
+// The scene's view depth behind a fragment, over what this pass draws. A
+// pass without a depth prepass binds a 1x1 far plane: nothing hides.
+fn particle_scene(in: ParticleOut) -> f32 {
   let at = min(vec2<i32>(in.clip.xy), vec2<i32>(textureDimensions(scene_depth)) - vec2<i32>(1));
-  let scene = textureLoad(scene_depth, at, 0).r;
-  // A grazing surface crosses many metres of view depth in a narrow
-  // strip of a puff. Measure the fade across the camera-facing plane too,
-  // so successive billboards don't print their intersections on the floor.
-  if (fx_kind(emitter.look) == FX_MEDIUM && particle_align() == 0u) {
-    let gradient = vec2<f32>(dpdxFine(scene), dpdyFine(scene));
-    // Facing is in diameters and constant on trails and meshes.
-    let pixel = length(dpdxFine(in.facing)) * (2.0 * in.depth.y);
-    // A depth discontinuity is not a slope. Never extend the fade
-    // beyond the puff's radius, or shorten a larger authored distance.
-    if (pixel > 0.0) {
-      let width = soft * length(vec3<f32>(gradient, pixel)) / pixel;
-      soft = max(soft, min(in.depth.y, width));
-    }
-  }
+  return textureLoad(scene_depth, at, 0).r;
+}
+
+// How much of a particle shows before the scene: a puff's `puff_share`, else
+// the depth between them through its soft distance (ParticleOut's depth.z).
+// Without one: 1 in
+// a pass that tests the depth itself (`depth_tested`), else 0 behind the
+// scene and 1 before it (the half-resolution pass, which has no depth
+// attachment).
+fn particle_soft(in: ParticleOut, depth_tested: bool) -> f32 {
+  let soft = in.depth.z;
+  if (soft < 0.0) { return puff_share(in, view.cam_up.w > 0.0 || !depth_tested); }
+  if (emitter.render.z == 0.0 && depth_tested) { return 1.0; }
+  let scene = particle_scene(in);
   if (soft <= 0.0) { return select(0.0, 1.0, depth_tested || scene >= in.depth.x); }
   return clamp((scene - in.depth.x) / soft, 0.0, 1.0);
+}
+
+// The share of a puff's medium that stands before the scene: the light's
+// way through its ball, thickest in the middle, as far as the surface that
+// cuts it. So the ground takes a puff that sinks into it gradually, over
+// the whole ball at a grazing eye, where the billboard's plane alone met
+// it in a line. The depth its emitter fades by is the least the ball has.
+// A pass that tests the plane's depth (not `whole`) has the back half alone.
+fn puff_share(in: ParticleOut, whole: bool) -> f32 {
+  let deep = max(puff_chord(in), -in.depth.z);
+  let past = (particle_scene(in) - in.depth.x) / deep;
+  let x = clamp(select(2.0 * past, past + 0.5, whole), 0.0, 1.0);
+  return x * x * (3.0 - 2.0 * x);
+}
+
+// Where a fragment stands among the blended ones: a puff at its middle,
+// whose quad is tested against the depth from its ball's front.
+fn particle_place(in: ParticleOut) -> vec4<f32> {
+  if (in.depth.z >= 0.0 || view.cam_up.w == 0.0) { return in.clip; }
+  let middle = frame.view_proj * vec4<f32>(in.world, 1.0);
+  return vec4<f32>(in.clip.xy, middle.z / middle.w, in.clip.w);
 }
 
 // How much of a particle shows as the eye comes to it: none nearer than
@@ -107,9 +122,13 @@ fn mesh_color(in: ParticleOut, front: bool) -> vec4<f32> {
 // turbulence (`puff_cover`): what is left to show, or the fragment is
 // discarded, as one the pass leaves out is.
 fn particle_covered(in: ParticleOut, c: vec4<f32>, depth_tested: bool) -> vec4<f32> {
+  let shown = particle_soft(in, depth_tested);
   var cover = c.a;
-  if (!effect_on() && emitter.sheet2.y <= 0.5) { cover = puff_cover(cover, in.fx_a, in.local); }
-  let a = cover * particle_soft(in, depth_tested) * particle_near(in);
+  // (What the scene hides whole needs no turbulence.)
+  if (shown > 0.0 && !oit_left_out && !effect_on() && emitter.sheet2.y <= 0.5) { cover = puff_cover(cover, in.fx_a, in.local); }
+  // A share of a ball's medium takes that share of its optical depth.
+  if (in.depth.z < 0.0) { cover = 1.0 - pow(max(1.0 - cover, 1e-4), shown); } else { cover *= shown; }
+  let a = cover * particle_near(in);
   if (a <= 0.0 || oit_left_out) { discard; }
   return vec4<f32>(c.rgb, a);
 }
@@ -130,6 +149,19 @@ fn puff_chord(in: ParticleOut) -> f32 {
   return 2.0 * in.depth.y * sqrt(1.0 - q * q) * f32(in.facing.x != 0.0 || in.facing.y != 0.0);
 }
 
+// Where a fragment's medium takes its light, and how much depth of it there
+// is (w): the middle of what stands before the scene. A puff's own middle
+// lies under the ground it sinks into, in the ground's shadow.
+fn puff_lit(in: ParticleOut) -> vec4<f32> {
+  let chord = puff_chord(in);
+  if (in.depth.z >= 0.0) { return vec4<f32>(in.world, chord); }
+  let scene = particle_scene(in);
+  let seen = clamp(scene - in.depth.x + 0.5 * chord, 0.0, chord);
+  let nearer = max(0.5 * (chord - seen), in.depth.x - scene);
+  let v = toward_eye(in.world);
+  return vec4<f32>(in.world - v * (nearer / dot(v, view.cam_forward.xyz)), seen);
+}
+
 // A billboard's or trail's fragment as its look draws it, lit at pixel
 // `light_frag` (`depth_tested`: as `particle_soft`).
 fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: bool) -> FxOut {
@@ -142,7 +174,8 @@ fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: b
   let kind = fx_kind(emitter.look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_MEDIUM) {
-    let light = medium_light(in.world, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.facing), puff_chord(in), in.depth.y, u32(emitter.render.w));
+    let lit = puff_lit(in);
+    let light = medium_light(lit.xyz, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.facing), lit.w, in.depth.y, u32(emitter.render.w));
     o = fx_covering(c.rgb * light, c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
@@ -210,27 +243,29 @@ fn fs_half(in: ParticleOut, @builtin(front_facing) front: bool) -> @location(0) 
 @fragment
 fn fs_oit(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
   let o = board_fx(in, in.clip.xy, true, front);
-  return oit_weighted_fx(o.over, o.emit, in.clip.z);
+  return oit_weighted_fx(o.over, o.emit, particle_place(in).z);
 }
 
 @fragment
 fn fs_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32, @builtin(front_facing) front: bool) -> OitOutput {
-  oit_leave_out(in.clip);
+  let place = particle_place(in);
+  oit_leave_out(place);
   let o = board_fx(in, in.clip.xy, true, front);
-  oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
-  return oit_weighted_fx(o.over, o.emit, in.clip.z);
+  oit_store_fx(place, o.over, o.emit, mask, in.oit_key);
+  return oit_weighted_fx(o.over, o.emit, place.z);
 }
 
 @fragment
 fn fs_oit_front(in: ParticleOut, @builtin(front_facing) front: bool) -> OitOutput {
-  oit_leave_out(in.clip);
+  let place = particle_place(in);
+  oit_leave_out(place);
   let o = board_fx(in, in.clip.xy, true, front);
-  return oit_hybrid_fx(o.over, o.emit, in.clip);
+  return oit_hybrid_fx(o.over, o.emit, place);
 }
 
 @fragment
 fn fs_oit_mark(in: ParticleOut, @builtin(front_facing) front: bool) {
-  oit_front_mark(in.clip, cover_of(particle_covered(in, board_color(in, front), true)));
+  oit_front_mark(particle_place(in), cover_of(particle_covered(in, board_color(in, front), true)));
 }
 
 @fragment

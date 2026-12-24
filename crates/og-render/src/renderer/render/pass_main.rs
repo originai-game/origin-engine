@@ -774,6 +774,8 @@ impl Renderer {
                     drop(glass_pass);
                     a.part(encoder, oit::GlassPart::Behind);
                     a.stand_behind(&self.queue, encoder, &self.particles.gpu.view_buffer, near);
+                } else if a.glass() && ctx.glass_reach().is_some() {
+                    a.part(encoder, oit::GlassPart::Before);
                 } else {
                     a.clear(encoder);
                 }
