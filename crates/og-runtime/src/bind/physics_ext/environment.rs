@@ -656,3 +656,35 @@ pub fn og_physics_water(
             }))
     })()
 }
+
+/// `og.physics.breakingWater`: the power every og.Water loses near the point
+/// as it breaks, and the middle of where it does.
+pub fn og_physics_breaking_water(
+    world: u32,
+    point: &[u8],
+    radius: f64,
+) -> Result<Option<crate::wire::BreakingWater>, String> {
+    (|| {
+        let eng = engine(world)?;
+        let point: Vec3 = wire::decode(Some(point), "point")?;
+        if !point.is_finite() {
+            return Err("point is not finite".to_string());
+        }
+        let radius = radius as f32;
+        if !(radius.is_finite() && radius > 0.0) {
+            return Err(format!("radius is {radius}; it must be above 0"));
+        }
+        let r = Reader::of(&eng, world)?;
+        let seconds = r.time().elapsed();
+        let mut lost = og_env::Breaking::default();
+        for body in waters_cached(&eng, &r)?.iter() {
+            let more = body.breaking(point, radius, seconds);
+            lost.power += more.power;
+            lost.moment += more.moment;
+        }
+        Ok((lost.power > 0.0).then(|| crate::wire::BreakingWater {
+            power: lost.power,
+            point: point + lost.moment / lost.power,
+        }))
+    })()
+}
