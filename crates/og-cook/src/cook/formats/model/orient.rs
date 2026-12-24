@@ -258,20 +258,14 @@ pub fn normalize(
         return Err(format!("model height must be > 0, got {h}"));
     }
 
-    let gltf = gltf::Gltf::from_slice(bytes)
-        .map_err(|e| format!("glTF: {e} (normalizing model pivot/height)"))?;
-    let mut buffers: Vec<Vec<u8>> = Vec::new();
-    for buf in gltf.buffers() {
-        match buf.source() {
-            gltf::buffer::Source::Bin => {
-                buffers.push(gltf.blob.clone().unwrap_or_default());
-            }
-            gltf::buffer::Source::Uri(uri) => {
-                buffers
-                    .push(og_interop::gltf::read::fetch(uri, resolve).map_err(|e| e.to_string())?);
-            }
-        }
-    }
+    // The bounds of what the load draws: its extensions taken, its
+    // compressed and quantised positions decoded, its nodes numbered alike.
+    let named = |e: String| format!("{e} (normalizing model pivot/height)");
+    let super::plain::Plain { json, buffers, .. } =
+        super::plain::plain_with(bytes, resolve).map_err(named)?;
+    let root: gltf::json::Root =
+        serde::Deserialize::deserialize(&json).map_err(|e| named(format!("glTF: {e}")))?;
+    let gltf = gltf::Document::from_json(root).map_err(|e| named(format!("glTF: {e}")))?;
 
     // Precompute every node's world matrix so skinned meshes can evaluate
     // bind-pose joint matrices (`node_world[joint] * IBM`). Per glTF 2.0
@@ -604,6 +598,37 @@ mod tests {
             }
         }
         (mn, mx)
+    }
+
+    /// A file that requires extensions the load takes has a pivot and height too, read from
+    /// its positions as they draw: here shorts, the box's own metres.
+    #[test]
+    fn normalize_reads_what_a_required_extension_stores() {
+        let shorts: [[i16; 4]; 4] = [[2, 5, -1, 0], [3, 5, 1, 0], [2, 7, 1, 0], [3, 7, -1, 0]];
+        let bin: Vec<u8> = shorts
+            .iter()
+            .flatten()
+            .flat_map(|c| c.to_le_bytes())
+            .collect();
+        let file = json!({
+            "asset":{"version":"2.0"}, "scene":0, "scenes":[{"nodes":[0]}], "nodes":[{"mesh":0}],
+            "extensionsUsed":["KHR_mesh_quantization","KHR_texture_transform"],
+            "extensionsRequired":["KHR_mesh_quantization","KHR_texture_transform"],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"mode":5}]}],
+            "buffers":[{"byteLength":32}],
+            "bufferViews":[{"buffer":0,"byteLength":32,"byteStride":8}],
+            "accessors":[{"bufferView":0,"componentType":5122,"count":4,"type":"VEC3","min":[2,5,-1],"max":[3,7,1]}]
+        });
+        let glb = pack_glb_chunks(&file, Some(bin), true).unwrap();
+        let out = normalize(&glb, Some(&ModelPivot::Bottom), Some(4.0), &|u| {
+            Err(u.into())
+        })
+        .unwrap();
+        let (text, _) = super::super::plain::chunks(&out).unwrap();
+        let doc: Value = serde_json::from_slice(text).unwrap();
+        assert_eq!(doc["nodes"][1]["scale"], json!([2.0, 2.0, 2.0]));
+        assert_eq!(doc["nodes"][1]["translation"], json!([-5.0, -10.0, 0.0]));
+        assert_eq!(doc["extensionsRequired"], file["extensionsRequired"]);
     }
 
     #[test]
