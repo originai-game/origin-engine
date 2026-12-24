@@ -1,11 +1,12 @@
 import { og } from "@origingame/engine";
 import { Image, Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { BossBar, IconMeter, InputGlyph, Progress, SafeFrame, TouchPause, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { BossBar, IconMeter, InputGlyph, Opening, Plate, Progress, SafeFrame, TouchPause, VirtualJoystick } from "@origingame/engine/ui/controls";
 import { Guardian, STATE } from "./arena.ts";
 import { Embers } from "./pickups.ts";
+import { pixel } from "./skin.ts";
 
 /**
- * The runner's HUD in crisp pixel panels: its portrait, hearts (its og.Health)
+ * The runner's HUD: its lantern with the portrait, its hearts (its og.Health)
  * and dash charge (its dash og.Ability), the embers gathered, the guardian,
  * the use prompt while it focuses the lever, and the touch stick and buttons.
  */
@@ -18,70 +19,75 @@ export function PlatformerHud() {
   const embers = useResource(Embers);
   const touch = useRead((world) => og.input.device(world) === "touch");
   const viewport = useViewport();
+  const px = () => pixel(viewport());
+  const narrow = () => viewport().width < 580;
   const dashReady = () => (dash()?.charges ?? 1) > 0;
   const charge = () => dashReady() ? 1 : (dash()?.rechargedTicks ?? 0) / Math.max(1, dash()?.rechargeTicks ?? 1);
+  const button = (id: string, action: string, picture: string) => (
+    <VirtualJoystick id={id} action={action} kind="button" label={t(`cavern.hint.${action}`)} class={`size-[${46 * px()}px]`}>
+      <Image hidden src={`base/ui/skin/${picture}`} class="object-contain" style={{ width: `${20 * px()}px`, height: `${20 * px()}px` }} />
+    </VirtualJoystick>
+  );
 
   return (
     <SafeFrame class="pointer-events-none pixelated">
       <View class="absolute inset-0">
-        <View class="absolute top-3 start-3 flex-row items-center gap-x-2 bg-[#140e22]/90 p-1.5">
-          <View class="size-10 bg-[#221938] border-2 border-t-[#ffe29a] border-l-[#ffe29a] border-b-[#8a4d16] border-r-[#8a4d16] overflow-hidden flex-none">
-            <Image src="base/ui/hero-portrait" class="w-full h-full object-cover pixelated" />
-          </View>
+        <Plate part="vitals" width={120 * px()} class="absolute top-0 start-2">
+          <Opening name="portrait"><Image hidden src="base/ui/skin/portrait" class="size-full object-cover" /></Opening>
+          <Opening name="hearts" class="place-items-center">
+            <IconMeter icon="base/ui/skin/heart" size={11 * px()} label={t("cavern.health")} value={health()?.value ?? 0} max={health()?.max ?? 0} />
+          </Opening>
+          <Opening name="dash">
+            <Progress label={dashReady() ? t("cavern.dash.ready") : t("cavern.dash.cooling")} segments={8} value={charge()} max={1} part={dashReady() ? "dash" : "dash-spent"} />
+          </Opening>
+        </Plate>
 
-          <View class="flex-col items-start gap-y-0.5">
-            <IconMeter icon="base/ui/icon-heart" label={t("cavern.health")} value={health()?.value ?? 0} max={health()?.max ?? 0} />
-            <View class="flex-row items-center gap-x-1">
-              <Image src="base/ui/icon-dash" class="size-4 object-contain pixelated" />
-              <Text class={`text-sm uppercase ${dashReady() ? "text-[#86efac]" : "text-[#d2c8e8]"}`}>
-                {dashReady() ? t("cavern.dash.ready") : t("cavern.dash.cooling")}
-              </Text>
-            </View>
-            <Progress class="w-28" size="sm" segments={8} value={charge()} max={1} part={dashReady() ? "dash-ready" : "dash"} />
-          </View>
-        </View>
-
-        {/* Top-end: Ember Shard Counter */}
-        <View cue="pop" cueKey={embers()?.taken ?? 0} label={t("cavern.shards")} class="absolute top-3 end-3 flex-row items-center gap-x-1 bg-[#140e22]/85 px-1.5 py-1">
-          <Image src="base/ui/icon-shard" class="w-6 h-6 object-contain pixelated" />
-          <Text class="text-base font-bold text-[#ffd26a] tabular-nums">{`${embers()?.taken ?? 0} / ${embers()?.total ?? 0}`}</Text>
-        </View>
+        <Plate part="embers" width={64 * px()} class="absolute top-0 end-2" cue="pop" cueKey={embers()?.taken ?? 0} label={t("cavern.shards")}>
+          <Opening name="shard" class="place-items-center"><Image hidden src="base/ui/icon-shard" class="size-full object-contain" /></Opening>
+          <Opening name="count" class="place-items-center">
+            <Text part="ember-count">{`${embers()?.taken ?? 0}/${embers()?.total ?? 0}`}</Text>
+          </Opening>
+        </Plate>
 
         <Show when={guardian()?.state === STATE.idle || guardian()?.state === STATE.slam}>
           <BossBar
-            class={`absolute self-center w-52 max-w-[80%] ${viewport().width < 580 ? "bottom-2" : "top-3"}`}
+            part="guardian"
+            class={`absolute self-center ${narrow() ? "top-28" : viewport().width < 900 ? "top-0 translate-x-9" : "top-0"}`}
+            width={156 * px()}
             name={t("cavern.guardian")}
             phase={guardian()?.state === STATE.slam ? t("cavern.slam") : t("cavern.idle")}
             value={boss()?.value ?? 0}
             max={boss()?.max}
             segments={boss()?.max}
             trail
-            healthPart="guardian"
+            healthPart="lava"
           />
         </Show>
 
         <Show when={!touch() && (focus()?.focus ?? 0) !== 0}>
-          <View class="absolute bottom-20 self-center flex-row items-center gap-x-1.5 bg-[#140e22]/95 border-2 border-[#ffe29a] corner-pixel rounded-xs px-2.5 py-1">
+          <View part="sign" class="absolute bottom-16 self-center flex-row items-center">
             <InputGlyph action="use" size="sm" part="cap" />
-            <Text class="text-[11px] uppercase tracking-wider text-[#ffd26a]">{t("cavern.hint.lever")}</Text>
+            <Text part="sign-word">{t("cavern.hint.lever")}</Text>
           </View>
         </Show>
       </View>
 
       {/* Keep the three moves in place when the lever comes into reach. */}
       <Show when={touch()}>
-        <TouchPause class="absolute top-14 end-3" label={t("shell.pause")} />
+        <TouchPause class={`absolute end-2 top-16 size-[${28 * px()}px]`} label={t("shell.pause")} />
         <Show when={(focus()?.focus ?? 0) !== 0}>
-          <VirtualJoystick id="touch-use" action="use" kind="button" size="sm" label={t("cavern.hint.lever")}
-            class={viewport().width < 800 ? "absolute bottom-44 self-center" : "absolute bottom-16 self-center"} part="lever" />
+          <VirtualJoystick id="touch-use" action="use" kind="button" label={t("cavern.hint.lever")}
+            class={`size-[${46 * px()}px] absolute self-center ${narrow() ? "bottom-72" : viewport().width < 800 ? "bottom-44" : "bottom-16"}`} part="lever">
+            <Image hidden src="base/ui/skin/act-use" class="object-contain" style={{ width: `${20 * px()}px`, height: `${20 * px()}px` }} />
+          </VirtualJoystick>
         </Show>
-        <View class="absolute bottom-6 start-6 pointer-events-auto">
-          <VirtualJoystick id="stick" action="move" size="md" floating label={t("cavern.hint.run")} />
+        <View class="absolute bottom-4 start-6 pointer-events-auto">
+          <VirtualJoystick id="stick" action="move" floating label={t("cavern.hint.run")} class={`size-[${60 * px()}px]`} />
         </View>
-        <View class="absolute bottom-16 end-6 flex-row gap-x-3 pointer-events-auto">
-          <VirtualJoystick id="touch-slash" action="attack" kind="button" size="sm" label={t("cavern.hint.attack")} />
-          <VirtualJoystick id="touch-dash" action="dash" kind="button" size="sm" label={t("cavern.hint.dash")} />
-          <VirtualJoystick id="touch-jump" action="jump" kind="button" size="sm" label={t("cavern.hint.jump")} />
+        <View class={`absolute end-4 flex-row gap-x-2 pointer-events-auto ${narrow() ? "bottom-40" : "bottom-6"}`}>
+          {button("touch-slash", "attack", "act-slash")}
+          {button("touch-dash", "dash", "act-dash")}
+          {button("touch-jump", "jump", "act-jump")}
         </View>
       </Show>
     </SafeFrame>

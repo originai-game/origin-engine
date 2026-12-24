@@ -82,9 +82,9 @@ test("the runner runs, jumps in coyote time and from a buffered press, dashes, a
       "8.9:touch:1:down:100,600",
       "8.95:touch:1:up:100,600",
       "9.1:touch:1:down:stick",
-      "9.15:touch:1:move:150,632",
+      "9.15:touch:1:move:200,614",
       "9.7:get:hero.og.Transform:after-touch.json",
-      "9.7:touch:1:up:150,632",
+      "9.7:touch:1:up:200,614",
       "9.8:quit",
     ].join(";"),
   });
@@ -94,9 +94,9 @@ test("the runner runs, jumps in coyote time and from a buffered press, dashes, a
   expect(x("after-touch.json"), "the touch stick runs the runner right").toBeGreaterThan(x("after-pad.json") + 1);
   run.frame("meadow.png", () => {
     const { width, height } = run.png("meadow.png");
-    const ui = run.json<{ elements: Array<{ text: string; x: number; y: number; width: number; clipped: boolean }> }>("meadow-ui.json");
-    const top = ui.elements.filter((e) => !e.clipped && e.y >= 0 && e.y < height / 8);
-    expect(top.some((e) => /^(Dash Ready|Recharging)$/.test(e.text) && e.x >= 0 && e.x < width / 4), "dash status at top left").toBe(true);
-    expect(top.some((e) => /^[1-9]\d* \/ \d+$/.test(e.text) && e.x > width * 0.75 && e.x + e.width <= width), "collected shards at top right").toBe(true);
+    const ui = run.json<{ elements: Array<{ opening?: string; text: string; x: number; y: number; width: number; clipped: boolean }> }>("meadow-ui.json");
+    const top = ui.elements.filter((e) => !e.clipped && e.y >= 0 && e.y < height / 6);
+    expect(top.some((e) => e.opening === "dash" && e.x >= 0 && e.x < width / 4), "dash status at top left").toBe(true);
+    expect(top.some((e) => /^[1-9]\d*\/\d+$/.test(e.text) && e.x > width * 0.75 && e.x + e.width <= width), "collected shards at top right").toBe(true);
   });
 });

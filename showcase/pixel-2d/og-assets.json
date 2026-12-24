@@ -273,24 +273,6 @@
       "licence": "CC0-1.0"
     },
     {
-      "path": "assets/ui/hero-portrait.png",
-      "sha256": "8469c667c3f9b6fc75a7dbe8df3429e65bf64f9d9929cb0df33143daa7a76724",
-      "size": 11047,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/ui/icon-dash.png",
-      "sha256": "656f5a39a28e8a4550bb4057c28f673b753fdad32f305c9eb18ea4ca4339f1dc",
-      "size": 2022,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/ui/icon-heart.png",
-      "sha256": "31037393aa3255e53ed8bc64ae61eacf118921db940dc1dc2e17ac7ffcf39fb5",
-      "size": 1896,
-      "visibility": "public"
-    },
-    {
       "path": "assets/ui/icon-shard.png",
       "sha256": "508065c9453593b9cca2b68800780e28249d4eab58f666469e8868e6cf99428e",
       "size": 1306,
@@ -300,6 +282,126 @@
       "path": "assets/ui/key-art.png",
       "sha256": "0ef92bcbb243afef20fec15024a9b9e8352d44be8d3537d98feecd54047f2e7d",
       "size": 561663,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/act-dash.png",
+      "sha256": "20e48bea54d17efb34657e10615b54505cc01e7de7172c9ad1a453e3238f073b",
+      "size": 476101,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/act-jump.png",
+      "sha256": "892e56f12778b8d4db6c1c44e6dd0c58af361ea53f544b62e3743e12c90ea182",
+      "size": 485626,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/act-slash.png",
+      "sha256": "0dfd930be4124512efe916ca20929ff95ce38aae37120d4ff810bdeecf5dfc58",
+      "size": 361917,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/act-use.png",
+      "sha256": "c1d302bc28d5dabb510df4178ba743ae543929ea603d8dc09c11e3fbeff14c1b",
+      "size": 305548,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/boss.png",
+      "sha256": "297e3679134852f26144563aa96bd993b0815a090908183758c2c61d7ec8a630",
+      "size": 828170,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/button.png",
+      "sha256": "7ccca509c2ebb548b40447025e8c118ecb5442aa5e1911965a2dead326f46bf0",
+      "size": 984039,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/embers.png",
+      "sha256": "d843ae6f36159c1c4756f56d925141d1d1b81fca39bdfec79a51e8e6d9423245",
+      "size": 536164,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/heart-empty.png",
+      "sha256": "919d55f0420898299ff050efa1df475e351ecee0133ec62a028ce811f762a74b",
+      "size": 309564,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/heart.png",
+      "sha256": "188cde6de8e99be0d9a46e241c36a983699190e988e3ba2b9632be710f250656",
+      "size": 472343,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/keycap.png",
+      "sha256": "f5c474ba327f4a623ad08f6a2c1a491917e92df6c7571781801d7bc1746032a9",
+      "size": 442715,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/knob.png",
+      "sha256": "6baa8963be7e4d4076d9795a96e00add4874c62611a58f26de4b31a86ca280c3",
+      "size": 818265,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/lava.png",
+      "sha256": "b724f68f27cff92b62298836e159e40ae408ed905e238a727d20e09702513883",
+      "size": 240733,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/order-lit.png",
+      "sha256": "0f98b61c7b4077699f400c05d50b9603eb37831af5c0ed896d2b6657bb17d393",
+      "size": 733478,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/order.png",
+      "sha256": "21a593e4b828104de5b7daedb9c4bf1c366f3672bb9c01a236099319a0205cc5",
+      "size": 739153,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/pause.png",
+      "sha256": "c75dd926b78217f4f2bb0617f3bcb718805618678097a7ba70f872bac37eb537",
+      "size": 1406248,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/plate.png",
+      "sha256": "029b0b117f681fb42e4e17bb274a38d7047e43e0193db999baae9cad0fce250d",
+      "size": 867581,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/portrait.png",
+      "sha256": "9d5e82fecb22836e4bc53d0b0ff596062526c365055e01096a7631bf74b59839",
+      "size": 1038425,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/sign.png",
+      "sha256": "5de8357df5c05bcba3d4f6d0723bda872e04d139030ef6b0cd293486658facc1",
+      "size": 705195,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/stick.png",
+      "sha256": "f9f9783799ea5386cdb76c6df4c5e0001350c77999f36346d295088596d72882",
+      "size": 1005129,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/vitals.png",
+      "sha256": "e54ecaacc0eb3daeca7b74379bb7b4cb797906fbbe55057ee28a12ecdb967206",
+      "size": 470156,
       "visibility": "public"
     },
     {

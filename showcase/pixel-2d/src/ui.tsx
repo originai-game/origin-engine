@@ -1,8 +1,8 @@
 import { og, type World } from "@origingame/engine";
-import { Image, Show, Text, View, createSignal, mount, setSkin, t } from "@origingame/engine/ui";
-import { Confirm, KeyHints, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Image, Show, Text, View, createEffect, createSignal, mount, setSkin, t, useViewport } from "@origingame/engine/ui";
+import { Confirm, KeyHints, MenuEntry, MenuList, Opening, Plate, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { PlatformerHud } from "./hud.tsx";
-import { SKIN } from "./skin.ts";
+import { pixel, skin } from "./skin.ts";
 import "../content/strings/game.en.ts";
 
 /** The screens: the title, play, and the pause menu that holds the world on Escape or the gamepad's Start. */
@@ -30,7 +30,7 @@ export function startUi(world: World) {
 
 /** The HUD and the menus; quitting to the menu restarts the cavern. */
 export function mountUi(world: World, restart: (world: World) => void) {
-  setSkin(world, SKIN);
+  setSkin(world, skin(pixel(og.ui.viewport(world))));
   const play = () => screens.request(world, "go", "playing");
 
   mount(
@@ -51,6 +51,9 @@ export function mountUi(world: World, restart: (world: World) => void) {
     world,
     () => {
       const quitting = createSignal(false);
+      const viewport = useViewport();
+      const px = () => pixel(viewport());
+      createEffect(() => setSkin(world, skin(px())));
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none pixelated" focusGroup="wrap" focusMemory label="Emberwood Cavern">
           <Screen
@@ -65,10 +68,10 @@ export function mountUi(world: World, restart: (world: World) => void) {
             )}
           >
             <View class="flex-col items-start">
-              <Text role="heading" level={1} class="text-5xl leading-tight tracking-wider uppercase text-[#fff5df] text-shadow-lift">{t("cavern.title")}</Text>
-              <Text class="text-3xl tracking-widest uppercase text-[#ffd26a] text-shadow-lift">{t("cavern.subtitle")}</Text>
+              <Text role="heading" level={1} part="title">{t("cavern.title")}</Text>
+              <Text part="subtitle">{t("cavern.subtitle")}</Text>
             </View>
-            <MenuList class="w-48" part="title-entry">
+            <MenuList class={`w-[${94 * px()}px]`}>
               <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={play} />
             </MenuList>
           </Screen>
@@ -76,21 +79,25 @@ export function mountUi(world: World, restart: (world: World) => void) {
           <Screen
             stack={screens}
             name="paused"
-            class="items-start justify-center ps-[6%]"
+            class="items-start justify-start"
             onBack={play}
-            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-[#0d0916]/95 via-[#0d0916]/70 to-[#0d0916]/20" />}
+            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-[#0d0916]/80 via-[#0d0916]/55 to-[#0d0916]/30" />}
           >
-            <View class="flex-col items-start gap-y-5 w-pane-xs max-w-full">
-              <Text role="heading" level={1} class="text-3xl tracking-widest uppercase text-[#fff5df] text-shadow-lift">
-                {t("shell.paused")}
-              </Text>
-              <MenuList wrap label={t("shell.paused")} class="w-full">
-                <MenuEntry id="resume" label={t("shell.resume")} autofocus onPress={play} />
-                <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} danger minor onPress={() => quitting.set(true)} />
-              </MenuList>
-              <KeyHints keyPart="hint-cap"
-                hints={["jump", "dash", "attack"].map((action) => ({ action, label: t(`cavern.hint.${action}`) }))} />
-            </View>
+            <Plate part="pause" width={125 * px()} class="absolute top-0 start-[6%]">
+              <Opening name="title" class="place-items-center">
+                <Text role="heading" level={1} part="pause-title">{t("shell.paused")}</Text>
+              </Opening>
+              <Opening name="glass">
+                <View part="glass" class="items-center justify-center">
+                  <MenuList wrap label={t("shell.paused")} class="items-stretch" style={{ width: `${92 * px()}px`, gap: `${4 * px()}px` }}>
+                    <MenuEntry id="resume" label={t("shell.resume")} autofocus onPress={play} />
+                    <MenuEntry id="quit" label={t("shell.mainMenu")} danger minor onPress={() => quitting.set(true)} />
+                  </MenuList>
+                </View>
+              </Opening>
+            </Plate>
+            <KeyHints keyPart="cap" class="absolute bottom-6 end-[6%]"
+              hints={["jump", "dash", "attack"].map((action) => ({ action, label: t(`cavern.hint.${action}`) }))} />
             <Confirm id="leave" open={quitting()} danger question={t("shell.quitToMenu")} detail={t("shell.quitToMenu.about")}
               confirmLabel={t("shell.quitToMenu.confirm")} cancelLabel={t("shell.cancel")}
               onCancel={() => quitting.set(false)} onConfirm={() => { quitting.set(false); restart(world); }} />
