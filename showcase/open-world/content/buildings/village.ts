@@ -59,7 +59,7 @@ const furnish = [
 ];
 const interior = (rooms: number[], stairRoom: number) => ({
   rooms, partition: 0.12, door: 2, loops: 0.25,
-  stairs: { room: stairRoom, width: 0.95, riser: 0.2, tread: 0.25 },
+  stairs: { room: stairRoom, width: 0.95, riser: 0.2, tread: 0.25, spiral: null },
   furnish,
 });
 // The openings' kinds (0 to 2) place nothing; the furniture stands and
