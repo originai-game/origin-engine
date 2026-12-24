@@ -104,6 +104,13 @@ fn shore_ragged(p: vec3<f32>) -> f32 {
   return weather_fbm((p.xz + frame.origin.xz) * 0.35) - 0.5;
 }
 
+// How much of what lies `h` over a water's rest level is ever bared to hold a film `film` high: down to where its swash
+// runs back to. Ground under the water has no film: water lies on water.
+fn shore_bared(h: f32, film: f32) -> f32 {
+  let deep = max(film, 1e-4);
+  return smoothstep(-0.5 * deep, -0.25 * deep, h);
+}
+
 // How wet the water's shores leave `p` (frame coordinates; water/shore.rs shores): x how soaked (0..SHORE_SOAK), y how
 // much of the swash's film glosses it (0..1). Each shore wets what stands above its rest level by less than its wet
 // height, raggedly, the film the lower part; the seabed sea's by its mask's local share (none inland of its water),
@@ -129,7 +136,7 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
     // Only the ground the ragged line can cross takes its noise: under the water is wet, well over it dry.
     if (h >= 1.3 * top) { continue; }
     if (h <= 0.0) {
-      o = vec2<f32>(max(o.x, SHORE_SOAK), 1.0);
+      o = vec2<f32>(max(o.x, SHORE_SOAK), max(o.y, shore_bared(h, film)));
       continue;
     }
     let uneven = shore_ragged(p) * 0.6;
@@ -172,7 +179,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let ends = frame.river_shores[row];
   let run = ends.zw - ends.xy;
   let past = dot(p.xz - ends.zw, run) / max(length(run), 1e-6);
-  let bed = damp + wet.x * (1.0 - wet.y * smoothstep(-0.5, 0.0, past));
+  let on_bed = 1.0 - wet.y * smoothstep(-0.5, 0.0, past);
+  let bed = damp + wet.x * on_bed;
   // Most of a view is no bank: only one, as high as `uneven` at its least still wets, takes the noise.
   if (near <= 0.0 || at.y > 2.4 * max(damp, film) || -at.y > bed + 2.4 * SHORE_SEEP) { return o; }
   // (Finer than a pixel sees, the frayed line is its mean.)
@@ -183,7 +191,7 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let soaked = 0.15 * draws + (1.0 - SHORE_DRYING) * wet.z;
   let top = at.y + uneven * (draws + SHORE_DRYING * wet.z);
   o.x = max(o.x, SHORE_SOAK * seeps * (1.0 - smoothstep(soaked, damp, top)));
-  o.y = max(o.y, seeps * (1.0 - smoothstep(0.0, film, at.y + uneven * film)));
+  o.y = max(o.y, seeps * (1.0 - smoothstep(0.0, film, at.y + uneven * film)) * mix(1.0, shore_bared(at.y, film), on_bed));
   return o;
 }
 
@@ -423,9 +431,13 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.s.roughness = mix(o.s.roughness, mix(0.32, 0.7, grain), exposed);
   }
   // The swash's film left on a shore as the water draws back: a sheet of water over the soaked sand, nearly as smooth
-  // as the water, mirroring the sky.
+  // as the water, mirroring the sky. As it thins it draws down into the relief's hollows, where it lies level: ground
+  // half under it is part film and part stone, not all of it half as rough, which lit a white line along the shore
+  // (every stone's sunny side in a broad highlight).
   if (beach.y > 0.0) {
-    o.s.roughness = mix(o.s.roughness, 0.06, beach.y * (1.0 - snow));
+    let sheet = smoothstep(0.0, 0.2, 1.2 * beach.y - cavity) * (1.0 - snow);
+    o.s.roughness = mix(o.s.roughness, 0.06, sheet);
+    o.n = normalize(mix(o.n, geo, sheet * (1.0 - smoothstep(0.3, 0.7, cavity))));
   }
 
   // One wave across the film and its puddles. The depth of the water
