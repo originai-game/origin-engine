@@ -4210,6 +4210,21 @@ pub struct MachineMesh {
     pub angle: f64,
 }
 
+/// The channel a rack slides in, fixed to a plate beside it.
+#[og::desc]
+pub struct MachineGuide {
+    /// The plate that carries it.
+    pub plate: u32,
+    /// How thick its floor and its two sides are.
+    #[og::default(0.004)]
+    #[og::unit(m)]
+    pub wall: f64,
+    /// How long it is, its middle where the rack touches the gear.
+    #[og::default(0.06)]
+    #[og::unit(m)]
+    pub length: f64,
+}
+
 /// A straight rack that a gear slides, cut to its teeth and as wide. It has the teeth its travel needs.
 #[og::desc]
 pub struct MachineRack {
@@ -4231,6 +4246,8 @@ pub struct MachineRack {
     #[og::default(0.01)]
     #[og::unit(m)]
     pub back: f64,
+    /// What it slides in, `fit` clear of it; absent, nothing holds it.
+    pub guide: Option<MachineGuide>,
 }
 
 /// A ball bearing round a shaft, seated in the plate it stands in.
@@ -4305,7 +4322,7 @@ pub struct MachineDesc {
     pub backlash: f64,
 }
 
-/// One label's triangles: shaft or gear on a rotor; rack on a slider; plate, ring, ball or bolt on the frame.
+/// One label's triangles: shaft or gear on a rotor; rack on a slider; plate, ring, ball, bolt or guide on the frame.
 pub struct MachinePart {
     /// The label.
     pub label: String,
@@ -4356,7 +4373,7 @@ pub struct MachineResult {
 /// Put gears, racks, shafts, bearings, plates and bolts together from one set of sizes: meshing gears set their shafts' distance, their teeth's turn and the speed ratio. Turn each rotor and slide each slider by shaft 0's angle times its speed and the teeth stay meshed.
 #[og::aliases("gearbox, gear train, rack and pinion, linear actuator, transmission, bearing, axle, shaft, bolt hole, fastener, mechanical assembly")]
 #[og::returns(
-    "Refused, naming the parts, for gears of unlike module or pressure angle, side by side or too far apart to mesh; gears that lock or whose teeth do not close round a loop; a shaft with no place; parts that overlap or reach past their shaft; a rack that slides nowhere or runs into another part in its travel; a hole that breaks out of its plate or into another; a gear og.procgen.gear refuses, or an index naming nothing."
+    "Refused, naming the parts, for gears of unlike module or pressure angle, side by side or too far apart to mesh; gears that lock or whose teeth do not close round a loop; a shaft with no place; parts that overlap or reach past their shaft; a rack that slides nowhere or runs into another part in its travel; a guide in another part's way or off its plate; a hole that breaks out of its plate or into another; a gear og.procgen.gear refuses, or an index naming nothing."
 )]
 pub fn machine(
     /// The shafts and what stands on them.

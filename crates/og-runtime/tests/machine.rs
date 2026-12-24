@@ -150,6 +150,63 @@ fn rack(gear: u32, angle: f64, min: f64, max: f64) -> wire::MachineRack {
         min,
         max,
         back: 0.01,
+        guide: None,
+    }
+}
+
+/// A gear on a plate behind it and a rack below in a guide.
+fn guided() -> MachineDesc {
+    let mut d = train(&[24], 0.0);
+    d.fit = 0.0005;
+    d.racks = vec![rack(0, -90.0, -0.05, 0.05)];
+    d.racks[0].guide = Some(wire::MachineGuide {
+        plate: 0,
+        wall: 0.004,
+        length: 0.06,
+    });
+    d.plates = vec![wire::MachinePlate {
+        at: 0.02,
+        thickness: 0.01,
+        outline: [(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)]
+            .map(|(x, y)| Vec2::new(x, y))
+            .to_vec(),
+    }];
+    d
+}
+
+#[test]
+fn a_guide_holds_its_rack_on_a_plate_and_leaves_it_room() {
+    // The plate behind the gear, then before it.
+    for (plate, face) in [(0.02, 0.025), (0.08, 0.075)] {
+        let mut d = guided();
+        d.plates[0].at = plate;
+        let m = build(&d).unwrap();
+        let guide = m.frame.iter().find(|p| p.label == "guide").unwrap();
+        let of = |p: &wire::MachinePart, k: usize| {
+            (p.mesh.positions.as_chunks::<3>().0.iter())
+                .map(|q| q[k])
+                .fold([f32::MAX, f32::MIN], |[a, b], x| [a.min(x), b.max(x)])
+        };
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+        let ([x0, x1], [y0, y1], [z0, z1]) = (of(guide, 0), of(guide, 1), of(guide, 2));
+        assert!(near(x0, -0.03) && near(x1, 0.03), "{x0} {x1}");
+        // It reaches the plate, and past the rack on its other side.
+        let ends = if plate < 0.05 { [z0, z1] } else { [z1, z0] };
+        let free = if plate < 0.05 { 0.0645 } else { 0.0355 };
+        assert!(near(ends[0], face) && near(ends[1], free), "{ends:?}");
+        // Its floor lies under the rack, its sides end below the teeth.
+        let bar = of(&m.sliders[0].parts[0], 1);
+        let low = bar[0] + m.sliders[0].position.y;
+        assert!(near(y0, low - 0.0045) && near(y1, low + 0.01), "{y0} {y1}");
+        // Closed, and facing out: its volume is its section's.
+        let p = guide.mesh.positions.as_chunks::<3>().0;
+        let v = |i: u32| og_core::glam::Vec3::from_array(p[i as usize]).as_dvec3();
+        let volume: f64 = (guide.mesh.indices.as_chunks::<3>().0.iter())
+            .map(|t| v(t[0]).dot(v(t[1]).cross(v(t[2]))) / 6.0)
+            .sum();
+        // A floor 39.5 mm by 4 and two sides 4 by 10.5.
+        let want = 0.06 * (0.0395 * 0.004 + 2.0 * 0.004 * 0.0105);
+        assert!((volume / want - 1.0).abs() < 1e-3, "{volume}, not {want}");
     }
 }
 
@@ -263,7 +320,7 @@ fn a_hole_is_as_wide_as_what_goes_through_it() {
 #[test]
 fn what_cannot_be_built_is_refused_by_name() {
     type Break = fn(&mut MachineDesc);
-    let cases: [(&str, Break); 14] = [
+    let cases: [(&str, Break); 18] = [
         ("gears 0 and 1 do not mesh: their modules", |d| {
             d.gears[1].module = 0.005
         }),
@@ -320,7 +377,33 @@ fn what_cannot_be_built_is_refused_by_name() {
             d.gears.push(gear(2, 24, 0.05));
             d.racks = vec![rack(2, 0.0, 0.0, 0.1)];
         }),
-        ("racks 0 and 1 run into each other", |d| {
+        ("rack 0's guide is on plate 1 of 1", |d| {
+            *d = guided();
+            d.racks[0].guide.as_mut().unwrap().plate = 1;
+        }),
+        ("rack 0's guide reaches past plate 0's edge", |d| {
+            *d = guided();
+            d.racks[0].guide.as_mut().unwrap().length = 0.21;
+        }),
+        // Beside the rack where it stands and wherever it slides.
+        ("rack 0's guide and shaft 1 overlap", |d| {
+            *d = guided();
+            d.shafts.push(wire::MachineShaft {
+                from: 0.03,
+                to: 0.036,
+                at: Some(Vec2::new(0.0, -0.065)),
+                ..shaft()
+            });
+        }),
+        ("runs through plate 1", |d| {
+            *d = guided();
+            d.plates.push(wire::MachinePlate {
+                at: 0.03,
+                thickness: 0.004,
+                ..d.plates[0].clone()
+            });
+        }),
+        ("rack 0 and rack 1 run into each other", |d| {
             d.meshes[0].angle = 45.0;
             d.racks = vec![rack(0, 180.0, 0.0, 0.15), rack(0, 270.0, 0.0, 0.15)];
         }),

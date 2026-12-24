@@ -308,12 +308,12 @@ if (which === "startup") {
   const machine = must(og.procgen.machine({
     shafts: [{}, {}, {}], fit: 0.0002, backlash: 0.0001,
     gears: [{ shaft: 0, teeth: 20 }, { shaft: 1, teeth: 47 }, { shaft: 2, teeth: 31 }],
-    meshes: [{ a: 0, b: 1, angle: 37 }, { a: 1, b: 2, angle: -20 }], racks: [{ gear: 2, angle: 25, min: -0.05 }],
+    meshes: [{ a: 0, b: 1, angle: 37 }, { a: 1, b: 2, angle: -20 }], racks: [{ gear: 2, angle: 25, min: -0.05, guide: { plate: 0, length: 0.03 } }],
     bearings: [{ shaft: 1, at: 0.01 }],
     plates: [{ at: 0.01, outline: [{ x: -0.2, y: -0.2 }, { x: 0.4, y: -0.2 }, { x: 0.4, y: 0.3 }, { x: -0.2, y: 0.3 }] }],
     bolts: [{ at: { x: -0.15, y: 0.1 }, plates: [0] }],
   }));
-  if (machine.rotors.length !== 3 || machine.sliders.length !== 1 || machine.frame.length !== 4) throw new Error("the machine pin must turn three shafts and slide a rack in a plate, rings, balls and a bolt");
+  if (machine.rotors.length !== 3 || machine.sliders.length !== 1 || machine.frame.length !== 5) throw new Error("the machine pin must turn three shafts and slide a rack in a plate, rings, balls, a bolt and a guide");
   const machineBytes = [
     ...f32s(machine.rotors.flatMap((r) => [r.position.x, r.position.y, r.speed])),
     ...f32s(machine.sliders.flatMap((s) => [s.position.x, s.position.y, s.axis.x, s.axis.y, s.speed, s.min, s.max])),
