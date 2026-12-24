@@ -39,7 +39,7 @@ test.skipIf(gpuUnavailable || missingTools)("runPlaytest records only the reques
   play("0.1:record:start:clip.mp4:160x90:30;0.2:screenshot:still.png;0.3:record:stop;0.3:quit", (out, status, text) => {
     expect(status, text).toBe(0);
     const { files, hashes } = JSON.parse(text);
-    expect(files.sort()).toEqual(["clip.mp4", "still.png"]);
+    expect(files.sort()).toEqual(["clip.mp4", "still.png", "still.shot.json"]);
     expect(hashes).toHaveLength(2);
     expect(hashes[1]).toBe(hashes[0]);
     for (const file of files) expect(existsSync(join(out, "run-1", ".run-2", file))).toBe(false);
