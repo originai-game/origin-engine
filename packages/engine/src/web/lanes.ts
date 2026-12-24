@@ -3,8 +3,12 @@
 // service worker (shell/sw.ts), which precaches the variant this rule will
 // pick, so the two never disagree.
 
-/** The most Workers lanes take beside the engine Worker. */
-export const LANES_MAX_THREADS = 8;
+/**
+ * The most Workers lanes take beside the engine Worker. In Chrome on an M4 Pro
+ * six step physics slower than four below about 4,000 awake bodies and only 6%
+ * faster at 8,000; animation and whole frames gain nothing from more than four.
+ */
+export const LANES_MAX_THREADS = 4;
 
 /**
  * Lanes or not, decided at boot: the lanes variant needs shared memory
