@@ -114,6 +114,11 @@ pub struct Joint {
     pub motor_model: u32,
     /// Use reduced-coordinate multibody articulation solver when supported by the joined bodies.
     pub multibody: bool,
+    /// The og.Joint entity this hinge or slider moves with; 0 moves by itself.
+    pub follow: u64,
+    /// This joint's radians or metres for each of `follow`'s.
+    #[reflect(default = 1)]
+    pub ratio: f32,
 }
 
 impl Default for Joint {
@@ -145,6 +150,8 @@ impl Default for Joint {
             lock_axes: 0,
             motor_model: MOTOR_MODEL_ACCELERATION,
             multibody: false,
+            follow: 0,
+            ratio: 1.0,
         }
     }
 }

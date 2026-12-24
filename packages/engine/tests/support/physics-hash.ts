@@ -1,6 +1,7 @@
 // One host per process: a physics scene (a static floor, a ramp, 64 boxes and
 // spheres dropped from Rng-chosen poses, a kinematic paddle moved by a
-// system, a sensor counting entries and what is inside it) advanced --ticks fixed steps on the host
+// system, a sensor counting entries and what is inside it, three wheels in gear
+// whose drive breaks at tick 300) advanced --ticks fixed steps on the host
 // named by --host. Prints JSON { host, tick, hash, ... } for hosts.test.ts.
 //
 //   bun tests/support/physics-hash.ts --host node|web|lanes [--ticks 600] [--profile 3d|2d]
@@ -71,6 +72,16 @@ const Paddle = defineSystem("PhPaddleMove", { reads: [PaddleTag], writes: [og.Ve
   }
 });
 
+/** The driving wheel's joint breaks at tick 300; what followed it turns on by itself. */
+const DriveTag = defineComponent("PhDrive", { at: u32() });
+const LetGo = defineSystem("PhLetGo", { reads: [DriveTag], writes: [og.Joint] }, (q, time) => {
+  for (const a of q.archetypes()) {
+    const at = a.column(DriveTag).at;
+    const broken = a.column(og.Joint).broken;
+    for (let i = 0; i < a.count; i++) if (time.tick === at[i]) broken[i] = 1;
+  }
+});
+
 /** Counts the events physics sent last tick, read inside a system, and adds up the sensor's contents every tick. */
 const Count = defineSystem("PhCount", { reads: [og.SensorEntered, og.CollisionStarted, og.Contact, og.SurfaceContact], writes: [Tally] }, (_q, _t, world) => {
   const t = world.resource(Tally);
@@ -105,6 +116,23 @@ function scene(world: World): void {
   const sensor = world.spawn({ name: "sensor", position: { x: 3, y: 0.5, z: 0 } });
   if (!sensor.ok) throw new Error(sensor.reason);
   world.insert(sensor.value, og.Collider, { shape: "box", size: { x: 2, y: 1, z: 6 }, sensor: true });
+  const part = (name: string, x: number, kind: "fixed" | "dynamic") => {
+    const e = world.spawn({ name, position: { x, y: 30, z: 0 } });
+    if (!e.ok) throw new Error(e.reason);
+    world.insert(e.value, og.RigidBody, { kind });
+    world.insert(e.value, og.Collider, { shape: "box", size: { x: 1, y: 1, z: 0.2 } });
+    return e.value;
+  };
+  const frame = part("frame", 0, "fixed");
+  let last = frame;
+  for (const [i, name] of ["drive", "idler", "wheel"].entries()) {
+    const x = 2 * i - 5;
+    const e = part(name, x, "dynamic");
+    const hinge = { kind: "revolute", other: frame, otherAnchor: { x, y: 0, z: 0 }, axis: { x: 0, y: 0, z: 1 }, multibody: true } as const;
+    world.insert(e, og.Joint, i === 0 ? { ...hinge, motor: "velocity", motorTarget: 2 } : { ...hinge, follow: last, ratio: -0.7 });
+    if (i === 0) world.insert(e, DriveTag, { at: 300 });
+    last = e;
+  }
   const tally = world.resource(Tally);
   if (!tally.ok) throw new Error(tally.reason);
   tally.value.sensor = sensor.value;
@@ -123,7 +151,7 @@ function scene(world: World): void {
   }
 }
 
-const game = og.game({ tick: 60, seed: 11, resources: [Tally], systems: [Paddle, Count], start: scene }) as unknown as GameToken;
+const game = og.game({ tick: 60, seed: 11, resources: [Tally], systems: [Paddle, LetGo, Count], start: scene }) as unknown as GameToken;
 const created = createEngine(game, profile === "2d" ? { project: { profile: "2d" } } : {});
 if (!created.ok) {
   // The refusal itself is the answer when the module lacks the profile.
@@ -147,6 +175,10 @@ const dump = publish ? { hash: "", entities: 0 } : (engine.probe.dump({ what: "w
 const snapshot = argv.includes("--snapshot") ? engine.world.snapshot() : null;
 if (snapshot && !snapshot.ok) throw new Error(snapshot.reason);
 const body = engine.world.get(engine.world.find("body-63")!, og.Transform);
+const wheels = ["drive", "idler", "wheel"].map((name) => {
+  const j = engine.world.get(engine.world.find(name)!, og.Joint);
+  return j.ok ? { value: j.value.value, broken: j.value.broken } : null;
+});
 const tally = engine.world.resource(Tally);
 console.log(
   JSON.stringify({
@@ -156,6 +188,7 @@ console.log(
     hash: dump.hash,
     hashAtLoad,
     entities: dump.entities,
+    wheels,
     body63: body.ok ? body.value.position : null,
     tally: tally.ok ? { entered: tally.value.entered, started: tally.value.started, contacts: tally.value.contacts, inside: tally.value.inside } : null,
     advanceMs: +ms.toFixed(2),

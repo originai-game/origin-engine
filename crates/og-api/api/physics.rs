@@ -628,6 +628,11 @@ pub struct Joint {
     pub lockAxes: u32,
     /// How motor stiffness and damping are interpreted: acceleration (mass-independent) or force.
     pub motorModel: JointMotorModel,
-    /// Use reduced-coordinate multibody articulation solver (prevents stretching on high-mass-ratio chains/mechs).
+    /// Use reduced-coordinate multibody articulation solver (prevents stretching on high-mass-ratio chains/mechs). No load breaks such a joint (`breakForce`, `breakTorque`); writing `broken` does.
     pub multibody: bool,
+    /// The og.Joint entity this hinge or slider moves with, as gears, a rack, a belt or a screw do: its turn or slide stays `ratio` times that one's, counted from where the two stood, and a load, limit or motor on either acts on both. Both are `multibody` and share one `other`, or hang from bodies that `multibody` joints join; make that a body (a fixed frame), as all joints to the world are solved as one. Once the followed joint breaks or goes, this one moves freely; 0 moves by itself. Bound the driving motor with `motorMaxForce`: an unbounded one shakes a train that is stuck. A stuck train's og.Velocity keeps a small remainder, so tell it by `value`, which stays.
+    pub follow: Entity,
+    /// This joint's radians or metres for each of `follow`'s, below 0 the other way. A new ratio holds from where the two then stand.
+    #[og::default(1)]
+    pub ratio: f32,
 }

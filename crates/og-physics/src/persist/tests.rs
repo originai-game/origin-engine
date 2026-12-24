@@ -106,24 +106,64 @@ fn arc_rollback_frame_reproduces_bit_exact_world_hash() {
                 Collider::sphere(0.5),
             ))
             .unwrap();
+        // Two wheels in gear on a frame, the driving one let go in the
+        // ticks played twice.
+        let mut part = |x: f32, body, joint| {
+            let at = Transform::at(Vec3::new(x, 9.0, 0.0));
+            let shape = Collider::cuboid(Vec3::new(1.0, 1.0, 0.2));
+            let e = world.spawn((at, body, shape)).unwrap();
+            if let Some(joint) = joint {
+                world.insert(e, joint).unwrap();
+            }
+            e.to_bits()
+        };
+        let frame = part(0.0, RigidBody::fixed(), None);
+        let on = |x: f32| Joint {
+            kind: JOINT_REVOLUTE,
+            other: frame,
+            other_anchor: Vec3::X * x,
+            axis: Vec3::Z,
+            motor: MOTOR_VELOCITY,
+            motor_target: 2.0,
+            multibody: true,
+            ..Joint::default()
+        };
+        let drive = part(-3.0, RigidBody::dynamic(), Some(on(-3.0)));
+        let follows = Joint {
+            motor: 0,
+            follow: drive,
+            ratio: -0.5,
+            ..on(3.0)
+        };
+        part(3.0, RigidBody::dynamic(), Some(follows));
         for _ in 0..10 {
             world.step().unwrap();
         }
+        let go_on = |world: &mut World| {
+            for tick in 0..20 {
+                if tick == 10 {
+                    let drive = Entity::from_bits(drive);
+                    let joint = world.get::<Joint>(drive).unwrap();
+                    let broken = Joint {
+                        broken: true,
+                        ..joint
+                    };
+                    world.insert(drive, broken).unwrap();
+                }
+                world.step().unwrap();
+            }
+        };
 
         let mut block = PhysicsState(physics.shared.clone());
         let snap_ecs = world.snapshot();
         let rb_frame = block.capture_rollback().expect("rollback frame");
 
-        for _ in 0..20 {
-            world.step().unwrap();
-        }
+        go_on(&mut world);
         let expected_hash = world.world_hash();
 
         world.restore(&snap_ecs).unwrap();
         assert!(block.restore_rollback(rb_frame.as_ref()));
-        for _ in 0..20 {
-            world.step().unwrap();
-        }
+        go_on(&mut world);
         assert_eq!(
             world.world_hash(),
             expected_hash,

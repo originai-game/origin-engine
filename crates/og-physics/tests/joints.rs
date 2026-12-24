@@ -124,3 +124,290 @@ fn a_heap_of_chains_restored_at_any_tick_goes_on_as_it_would_have() {
         );
     }
 }
+
+/// A machine's frame in the air, a wheel on it, and a second wheel and a rack
+/// that follow that one.
+struct Train {
+    w: og_ecs::World,
+    p: PhysicsSystem,
+    frame: og_ecs::Entity,
+    drive: og_ecs::Entity,
+    wheel: og_ecs::Entity,
+    rack: og_ecs::Entity,
+}
+
+fn train(frame: RigidBody, motor: Joint) -> Train {
+    let settings = Physics {
+        gravity: Vec3::ZERO,
+        ..Physics::default()
+    };
+    let (mut w, p) = world(settings, 3);
+    let part = |w: &mut og_ecs::World, x: f32, mass: f32, body: RigidBody| {
+        let shape = Collider {
+            sensor: true,
+            ..Collider::cuboid(Vec3::new(1.0, 1.0, 0.2))
+        };
+        let body = RigidBody {
+            mass,
+            can_sleep: false,
+            ..body
+        };
+        w.spawn((Transform::at(Vec3::X * x), body, shape)).unwrap()
+    };
+    let frame = part(&mut w, 0.0, 10.0, frame);
+    let drive = part(&mut w, -3.0, 1.0, RigidBody::dynamic());
+    let wheel = part(&mut w, 0.0, 8.0, RigidBody::dynamic());
+    let rack = part(&mut w, 3.0, 2.0, RigidBody::dynamic());
+    let on = |x: f32, joint: Joint| Joint {
+        other: frame.to_bits(),
+        other_anchor: Vec3::X * x,
+        axis: Vec3::Z,
+        multibody: true,
+        ..joint
+    };
+    let hinge = Joint::new(JOINT_REVOLUTE, 0);
+    w.insert(
+        drive,
+        on(
+            -3.0,
+            Joint {
+                kind: JOINT_REVOLUTE,
+                ..motor
+            },
+        ),
+    )
+    .unwrap();
+    let follow = drive.to_bits();
+    w.insert(
+        wheel,
+        on(
+            0.0,
+            Joint {
+                follow,
+                ratio: -0.4,
+                ..hinge
+            },
+        ),
+    )
+    .unwrap();
+    let mut slide = on(
+        3.0,
+        Joint {
+            kind: JOINT_PRISMATIC,
+            follow,
+            ratio: 0.25,
+            ..hinge
+        },
+    );
+    slide.axis = Vec3::Y;
+    w.insert(rack, slide).unwrap();
+    Train {
+        w,
+        p,
+        frame,
+        drive,
+        wheel,
+        rack,
+    }
+}
+
+#[test]
+fn a_joint_moves_by_its_ratio_with_the_one_it_follows() {
+    let motor = Joint {
+        motor: MOTOR_VELOCITY,
+        motor_target: 2.0,
+        motor_stiffness: 200.0,
+        ..Joint::default()
+    };
+    let mut t = train(RigidBody::fixed(), motor);
+    run(&mut t.w, 60);
+    let at = |t: &Train, e| t.w.get::<Joint>(e).unwrap().value;
+    let turned = at(&t, t.drive);
+    assert!(turned > 1.5, "{turned}");
+    assert!((at(&t, t.wheel) + 0.4 * turned).abs() < 1e-3);
+    assert!((at(&t, t.rack) - 0.25 * turned).abs() < 1e-3);
+
+    // The rack's limit stops the whole train, motor and all.
+    let mut rack = t.w.get::<Joint>(t.rack).unwrap();
+    (rack.limits, rack.min, rack.max) = (true, 0.0, 0.6);
+    t.w.insert(t.rack, rack).unwrap();
+    run(&mut t.w, 120);
+    let (slid, turned) = (at(&t, t.rack), at(&t, t.drive));
+    assert!(
+        (slid - 0.6).abs() < 0.02 && (turned - 2.4).abs() < 0.08,
+        "{slid} {turned}"
+    );
+
+    // Let go, the wheel stops turning with the drive; geared anew, from there.
+    let mut wheel = t.w.get::<Joint>(t.wheel).unwrap();
+    let before = wheel.value;
+    wheel.ratio = 3.0;
+    t.w.insert(t.wheel, wheel).unwrap();
+    run(&mut t.w, 1);
+    assert!((at(&t, t.wheel) - before).abs() < 0.02);
+}
+
+#[test]
+fn a_followed_joint_carries_what_follows_it() {
+    // Seen from the drive, the wheel weighs its inertia times 0.4 squared
+    // and the rack its mass times 0.25 squared. A 1 m square of mass m has
+    // an inertia of m / 6.
+    let carried = 1.0 / 6.0 + 0.4 * 0.4 * 8.0 / 6.0 + 0.25 * 0.25 * 2.0;
+    let mut t = train(RigidBody::fixed(), Joint::default());
+    let mut push = |ticks| {
+        for _ in 0..ticks {
+            t.p.apply_torque(t.drive, Vec3::Z).unwrap();
+            run(&mut t.w, 1);
+        }
+        t.w.get::<Velocity>(t.drive).unwrap().angular.z
+    };
+    let first = push(1);
+    let gained = push(6) - first;
+    let want = 0.1 / carried;
+    assert!((gained / want - 1.0).abs() < 0.01, "{gained}, not {want}");
+}
+
+#[test]
+fn a_train_turns_its_free_frame_the_other_way() {
+    let motor = Joint {
+        motor: MOTOR_VELOCITY,
+        motor_target: 2.0,
+        motor_stiffness: 200.0,
+        ..Joint::default()
+    };
+    let mut t = train(RigidBody::dynamic(), motor);
+    run(&mut t.w, 30);
+    // Nothing outside pushes: the turning of all four adds up to none.
+    let (mut sum, mut most) = (0.0f32, 0.0f32);
+    for (e, mass) in [
+        (t.frame, 10.0),
+        (t.drive, 1.0),
+        (t.wheel, 8.0),
+        (t.rack, 2.0),
+    ] {
+        let v = t.w.get::<Velocity>(e).unwrap();
+        let at = t.w.get::<Transform>(e).unwrap().position;
+        let l = mass / 6.0 * v.angular.z + mass * at.cross(v.linear).z;
+        sum += l;
+        most = most.max(l.abs());
+    }
+    assert!(most > 0.1 && sum.abs() < 0.03 * most, "{sum} of {most}");
+    let v = |e| t.w.get::<Velocity>(e).unwrap().angular.z;
+    let base = v(t.frame);
+    assert!((v(t.wheel) - base + 0.4 * (v(t.drive) - base)).abs() < 1e-3);
+}
+
+#[test]
+fn a_train_goes_on_from_a_snapshot_as_it_would_have() {
+    let motor = Joint {
+        motor: MOTOR_VELOCITY,
+        motor_target: 2.0,
+        motor_stiffness: 200.0,
+        ..Joint::default()
+    };
+    let build = || train(RigidBody::fixed(), motor);
+    let let_go = |t: &mut Train| {
+        let drive = t.w.get::<Joint>(t.drive).unwrap();
+        let broken = Joint {
+            broken: true,
+            ..drive
+        };
+        t.w.insert(t.drive, broken).unwrap();
+    };
+    let mut t = build();
+    run(&mut t.w, 20);
+    let whole = t.w.snapshot();
+    run(&mut t.w, 20);
+    let_go(&mut t);
+    run(&mut t.w, 20);
+    let apart = t.w.snapshot();
+    run(&mut t.w, 20);
+    for (snap, before) in [(whole, true), (apart, false)] {
+        let mut again = build();
+        again.w.restore(&snap).unwrap();
+        if before {
+            run(&mut again.w, 20);
+            let_go(&mut again);
+            run(&mut again.w, 20);
+        }
+        run(&mut again.w, 20);
+        assert_eq!(again.w.world_hash(), t.w.world_hash());
+    }
+}
+
+#[test]
+fn what_followed_a_broken_joint_moves_freely() {
+    let motor = Joint {
+        motor: MOTOR_VELOCITY,
+        motor_target: 2.0,
+        motor_stiffness: 200.0,
+        ..Joint::default()
+    };
+    let mut t = train(RigidBody::fixed(), motor);
+    run(&mut t.w, 60);
+    let drive = t.w.get::<Joint>(t.drive).unwrap();
+    let broken = Joint {
+        broken: true,
+        ..drive
+    };
+    t.w.insert(t.drive, broken).unwrap();
+    let speeds = |t: &Train| {
+        [
+            t.w.get::<Velocity>(t.wheel).unwrap().angular.z,
+            t.w.get::<Velocity>(t.rack).unwrap().linear.y,
+        ]
+    };
+    // They coast, and a push on one no longer moves the other.
+    let [wheel, rack] = speeds(&t);
+    for _ in 0..12 {
+        t.p.apply_torque(t.wheel, Vec3::Z).unwrap();
+        run(&mut t.w, 1);
+    }
+    let [turned, slid] = speeds(&t);
+    assert!(turned > wheel + 0.1, "{wheel} to {turned}");
+    assert!((slid - rack).abs() < 1e-3, "{rack} to {slid}");
+}
+
+#[test]
+fn a_joint_that_cannot_follow_says_why() {
+    type Break = fn(&mut Train);
+    let cases: [(&str, Break); 4] = [
+        ("the joint it follows is not `multibody`", |t| {
+            let j = t.w.get::<Joint>(t.drive).unwrap();
+            t.w.insert(
+                t.drive,
+                Joint {
+                    multibody: false,
+                    ..j
+                },
+            )
+            .unwrap();
+        }),
+        ("it is not a hinge or a slider", |t| {
+            let j = t.w.get::<Joint>(t.wheel).unwrap();
+            t.w.insert(
+                t.wheel,
+                Joint {
+                    kind: JOINT_BALL,
+                    ..j
+                },
+            )
+            .unwrap();
+        }),
+        ("no multibody joints join", |t| {
+            let j = t.w.get::<Joint>(t.wheel).unwrap();
+            t.w.insert(t.wheel, Joint { other: 0, ..j }).unwrap();
+        }),
+        ("a loop: entity e1v1 follows e2v1 follows e1v1", |t| {
+            let j = t.w.get::<Joint>(t.drive).unwrap();
+            let follow = t.wheel.to_bits();
+            t.w.insert(t.drive, Joint { follow, ..j }).unwrap();
+        }),
+    ];
+    for (want, spoil) in cases {
+        let mut t = train(RigidBody::fixed(), Joint::default());
+        spoil(&mut t);
+        let got = t.w.step().err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(got.contains(want), "{want:?}, not {got:?}");
+    }
+}
