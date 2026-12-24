@@ -19,7 +19,8 @@
 // two phases of a flow map (Vlachos 2010) and stretched along it; a rapid adds its standing waves and boils.
 //
 // Reads only `water.waves`, `water_waves` (the field), `water_repeat` (a repeating linear sampler) and `shore_at`
-// (the seabed, from the module that includes this), so the compute passes that need the waves include it too.
+// (the seabed, from the module that includes this), after water_swash.wgsl, so the compute passes that need the waves
+// include it too.
 
 // og_env::ocean::DETAIL_HEIGHT: the most the field moves the drawn surface up or down (m).
 const DETAIL_HEIGHT: f32 = 0.25;
@@ -156,32 +157,11 @@ fn shoal_keep(k: f32, sh: Shoal) -> f32 {
 fn wave_row(i: u32) -> vec4<f32> { return water.waves.waves[2u * i]; }
 fn wave_lean(i: u32) -> vec4<f32> { return water.waves.waves[2u * i + 1u]; }
 
-// The swash's level over its run-up at the trains' `phase` at the waterline (og_env::shore::ShoreTrains::swash): from
-// a fifth under the rest level up to the run-up in the third of a period after the bore arrives, back in the rest.
-fn swash_level(phase: f32) -> f32 {
-  let age = fract((0.5 * PI - phase) / (2.0 * PI));
-  let up = age < 0.35;
-  let x = select((age - 0.35) / 0.65, age / 0.35, up);
-  let e = x * x * x * (x * (6.0 * x - 15.0) + 10.0);
-  return select(1.0 - 1.2 * e, -0.2 + 1.2 * e, up);
-}
-
-// Where the trains' crests wander along the shore at `at` (m from the seabed grid's first sample): the phase they run
-// ahead by and the factor their groups swell their height by (og_env::shore::ShoreTrains::wander).
-fn train_wander(at: vec2<f32>) -> vec2<f32> {
-  let s1 = sin(0.031 * at.x + 0.018 * at.y + 1.3);
-  let s2 = sin(-0.022 * at.x + 0.047 * at.y + 4.1);
-  let s3 = sin(0.052 * at.x - 0.013 * at.y + 2.2);
-  return vec2<f32>(0.7 * s1 + 0.5 * s2, 1.0 + 0.3 * s3);
-}
-
-// Hunt's run-up over the beach, fading seaward over the inner surf zone: as deep as the beach is there, whatever
-// rocks and hollows lie on it, so the water passes them at one level.
+// The swash's run-up over the beach at `sp`, fading seaward over the inner surf zone: as deep as the beach is there,
+// whatever rocks and hollows lie on it, so the water passes them at one level.
 fn run_up(sp: ShoreSample, h0: f32) -> f32 {
   if (h0 <= 0.0) { return 0.0; }
-  let length0 = 2.0 * PI / max(water.waves.trains.x, 1e-6);
-  let xi = min(sp.slope / sqrt(h0 / length0), 2.3);
-  return xi * h0 * (1.0 - smoothstep(0.0, h0, sp.slope * sp.distance));
+  return swash_run_up(sp.slope, h0, water.waves.trains.x) * (1.0 - smoothstep(0.0, h0, sp.slope * sp.distance));
 }
 
 fn swash_at(p: vec2<f32>, phase: f32) -> f32 {

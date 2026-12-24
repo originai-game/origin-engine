@@ -64,7 +64,7 @@ pub(crate) use extent::{bounds, seconds, surface};
 pub(crate) use prepare::{Face, WaterFrame, WaterRenderer};
 pub(crate) use quality::WaterQuality;
 pub(crate) use reflection::{asks_planar, mirrored_camera, oblique, planar_auto};
-pub(crate) use shore::{river_shores, shore_wet_mask, shores};
+pub(crate) use shore::{river_shores, shore_mask, shore_trains, shores};
 pub(crate) use two_d::water_2d_strips;
 pub(crate) use under_depth::UnderDepth;
 pub(crate) use underwater::{Underwater, underwater, waterline};

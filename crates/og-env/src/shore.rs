@@ -363,7 +363,7 @@ impl ShoreTrains {
     /// (rad; a few tenths of a radian a wavelength across, so the crests
     /// bend gently) and the factor their height swells and fades by in
     /// groups some 120 m along the shore. Two and one fixed sines: the same
-    /// on every host and in the renderer (water_waves.wgsl `train_wander`).
+    /// on every host and in the renderer (water_swash.wgsl `train_wander`).
     pub fn wander(&self, at: Vec2) -> (f32, f32) {
         let (s1, _) = og_core::math::sin_cos(0.031 * at.x + 0.018 * at.y + 1.3);
         let (s2, _) = og_core::math::sin_cos(-0.022 * at.x + 0.047 * at.y + 4.1);

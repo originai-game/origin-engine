@@ -973,6 +973,7 @@ impl Probes {
                     key.atmosphere.time = [0.; 4];
                     key.drawn[0] = 0;
                     key.drawn[3] = 0;
+                    key.shore_trains[2] = 0.;
                     let hash = |v: &FrameUniform| {
                         crate::shadow_cache::hash_words(
                             bytemuck::cast_slice::<_, u32>(std::slice::from_ref(v))

@@ -119,7 +119,11 @@ pub(crate) fn caustics(bodies: &[WaterBody], origin: Vec3, eye: Vec3, grid: bool
 
 /// The grid's pass: the Hessian of the followed body's drawn surface, from
 /// its wave field and its block (`shaders/water_caustics.wgsl`).
-const CAUSTICS_WGSL: &str = wgsl_library!("water_waves.wgsl", "water_caustics.wgsl");
+const CAUSTICS_WGSL: &str = wgsl_library!(
+    "water_swash.wgsl",
+    "water_waves.wgsl",
+    "water_caustics.wgsl"
+);
 
 /// The caustics' own modules for [`crate::shader_sources`].
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {

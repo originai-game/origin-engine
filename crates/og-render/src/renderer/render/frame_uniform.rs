@@ -222,7 +222,8 @@ impl Renderer {
             } else {
                 [0.0; 4]
             },
-            shore_mask: water::shore_wet_mask(scene_water),
+            shore_mask: water::shore_mask(scene_water),
+            shore_trains: water::shore_trains(scene_water, water::seconds(scene)),
             texture_lod: [1.0, 0.0, self.samples as f32, 0.0],
             aerial: crate::aerial::frame_row(crate::aerial::wanted(scene), &scene.frame.quality),
             vol_light: match self.volumetric.light_reach() {

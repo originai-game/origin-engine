@@ -8,7 +8,11 @@ use super::block::WavesGpu;
 use crate::systems::water::body::{WaterBody, WaterForm};
 use std::ops::Range;
 
-pub(super) const FILL_WGSL: &str = wgsl_library!("water_waves.wgsl", "water_clip_fill.wgsl");
+pub(super) const FILL_WGSL: &str = wgsl_library!(
+    "water_swash.wgsl",
+    "water_waves.wgsl",
+    "water_clip_fill.wgsl"
+);
 
 /// `FillBlock` in water_clip_fill.wgsl.
 #[repr(C)]

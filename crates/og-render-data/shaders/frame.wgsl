@@ -130,9 +130,12 @@ struct Frame {
   view_rays: array<vec4<f32>, 3>,
   // Main camera's integrated 3D volumetric froxel volume: x max distance (0: inactive), y slices, z 1/width, w 1/height.
   vol_froxel: vec4<f32>,
-  // The seabed sea's wet shore (64x64 4-bit texels over its seabed, water/shore.rs shore_wet_mask): the share of its
-  // wet height each reaches (0 inland of the sea-connected water).
-  shore_mask: array<vec4<u32>, 128>,
+  // The seabed sea's beaches (64x64 16-bit texels over its seabed, water/shore.rs shore_mask): the low byte the square
+  // root of the slope its swash runs up at each (0 inland of the sea-connected water), the high byte how much of the
+  // swash rises there (all of it on the beach, fading seaward and where two shores meet).
+  shore_mask: array<vec4<u32>, 512>,
+  // Its shore trains (water/shore.rs shore_trains): x their wavenumber (rad/m), y amplitude (m), z phase now (rad).
+  shore_trains: vec4<f32>,
   // The material maps' level of detail (texture_grad_scale below): x the scale on their sampling gradients, y its
   // log2; 1 and 0 but in the main camera's own copy under a temporal upscale. z the colour sample count.
   texture_lod: vec4<f32>,
