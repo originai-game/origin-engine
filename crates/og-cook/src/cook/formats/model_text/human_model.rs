@@ -1,12 +1,16 @@
 //! A `file.model` human as glTF: og-shape shapes and dresses the person, and
 //! this writes the head's surfaces, with their expressions as morph targets,
-//! and the body's as two meshes on one skin.
+//! the body's, with the shapes its joints bend it by, and the hands' as
+//! meshes on one skin.
 use super::plant_model::{Embedded, Slot, png};
 use super::skinned::bind;
 use super::*;
+use crate::cook::formats::anim::pose_shapes::{Follow, Joint, PoseShapes};
 use crate::cook::formats::human_model::model;
 use crate::cook::source_schemas::world::model as input;
-use og_shape::generators::human::{Features, Girths, Grown, Human, Part, Skin, brows, human, skin};
+use og_shape::generators::human::{
+    COLLARBONE, Features, Girths, Grown, Human, Part, Samples, Skin, brows, human, skin,
+};
 
 pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
     let who = Human {
@@ -155,6 +159,45 @@ pub(super) fn paint(
     Ok(())
 }
 
+/// Adds the person's table of what follows and shapes its pose: its bones are
+/// the nodes from `node` on, its meshes those from `mesh` on.
+pub(super) fn pose_table(grown: &Grown, node: usize, mesh: usize, to: &mut PoseShapes) {
+    let bones = &grown.bones;
+    for b in &grown.bends {
+        let (way, angles, directions) = match &b.samples {
+            Samples::Angles { axis, at } => {
+                (*axis, at.iter().map(|a| *a as f32).collect(), Vec::new())
+            }
+            Samples::Directions { rest, at } => {
+                let at = at.iter().map(|d| d.as_vec3().normalize().to_array());
+                (*rest, Vec::new(), at.collect())
+            }
+        };
+        let way = way.as_vec3().normalize().to_array();
+        let arm = bones[b.bone].name.strip_suffix("Arm");
+        if let Some(collar) = bones[b.bone].parent
+            && arm.is_some_and(|side| side == "Left" || side == "Right")
+        {
+            to.follows.push(Follow {
+                node: node + collar,
+                source: node + b.bone,
+                share: COLLARBONE,
+                rest: way,
+                up: [0.0, 1.0, 0.0],
+            });
+        }
+        to.joints.push(Joint {
+            node: node + b.bone,
+            // The body's mesh follows the head's.
+            mesh: mesh as u32 + 1,
+            first: b.first as u32,
+            way,
+            angles,
+            directions,
+        });
+    }
+}
+
 /// Its meshes, each part with its material in `look`.
 pub(super) fn meshes(
     name: &str,
@@ -162,11 +205,17 @@ pub(super) fn meshes(
     look: &BTreeMap<String, usize>,
     bin: &mut Bin,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let shapes = &grown.expressions;
-    let (head, body): (Vec<&Part>, Vec<&Part>) =
-        grown.parts.iter().partition(|p| !p.expressions.is_empty());
+    // A mesh's surfaces share its morph targets.
+    let (mut head, mut body, mut hands): (Vec<&Part>, Vec<&Part>, Vec<&Part>) = Default::default();
+    for p in &grown.parts {
+        match p.name {
+            "suit" => body.push(p),
+            "hands" => hands.push(p),
+            _ => head.push(p),
+        }
+    }
     let mut out = Vec::new();
-    for (label, parts) in [("head", head), ("body", body)] {
+    for (label, parts) in [("head", head), ("body", body), ("hands", hands)] {
         let mut primitives = Vec::with_capacity(parts.len());
         for p in &parts {
             let material = look.get(p.name).copied().unwrap_or(usize::MAX);
@@ -191,9 +240,13 @@ pub(super) fn meshes(
             "name": format!("{name}-{label}"),
             "primitives": primitives
         });
-        if parts.iter().any(|p| !p.expressions.is_empty()) {
-            mesh["weights"] = vec![0.0; shapes.len()].into();
-            mesh["extras"] = serde_json::json!({ "targetNames": shapes });
+        let shapes = parts.first().map_or(0, |p| p.expressions.len());
+        if shapes > 0 {
+            mesh["weights"] = vec![0.0; shapes].into();
+        }
+        // Bends go unnamed: the pose alone weighs them.
+        if label == "head" {
+            mesh["extras"] = serde_json::json!({ "targetNames": grown.expressions });
         }
         out.push(mesh);
     }

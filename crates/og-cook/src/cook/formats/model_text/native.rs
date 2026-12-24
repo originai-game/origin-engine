@@ -2,6 +2,7 @@
 use super::plant_model::Slot;
 use super::skinned::Rest;
 use super::*;
+use crate::cook::formats::anim::pose_shapes::{self, PoseShapes};
 use crate::cook::formats::geometry;
 use crate::cook::source_schemas::world::model as input;
 
@@ -24,6 +25,7 @@ pub(crate) fn build(
     let mut drawn = 0;
     let mut planted = false;
     let mut skins = Vec::new();
+    let mut poses = PoseShapes::default();
     // The textures the plant paints, set once the authored images are
     // counted.
     let mut embedded = Vec::new();
@@ -233,6 +235,7 @@ pub(crate) fn build(
                         &mut bin,
                     )?;
                 }
+                super::human_model::pose_table(&grown, first, meshes.len(), &mut poses);
                 for mesh in super::human_model::meshes(name, &grown, &look, &mut bin)? {
                     let mut n = serde_json::json!({ "name": mesh["name"] });
                     n["mesh"] = meshes.len().into();
@@ -294,6 +297,10 @@ pub(crate) fn build(
         json["images"] = imgs;
         json["textures"] = texs;
         json["samplers"] = serde_json::json!([{"wrapS":10497,"wrapT":10497}]);
+    }
+    if !poses.joints.is_empty() {
+        json["extensions"][pose_shapes::EXTENSION] =
+            serde_json::to_value(&poses).map_err(|e| e.to_string())?;
     }
     let used = extensions_used(&json);
     if !used.is_empty() {
