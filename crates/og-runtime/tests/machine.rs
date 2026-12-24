@@ -47,14 +47,18 @@ fn train(teeth: &[u32], angle: f64) -> MachineDesc {
     }
 }
 
-/// The outline of rotor `i`'s gears, from the sides of their mesh.
+/// The outline of rotor `i`'s gears.
 fn outline(m: &MachineResult, i: usize) -> Vec<[DVec2; 2]> {
-    let g = &m.rotors[i]
-        .parts
-        .iter()
-        .find(|p| p.label == "gear")
-        .unwrap()
-        .mesh;
+    let parts = &m.rotors[i].parts;
+    let gears = parts.iter().find(|p| p.label == "gear").unwrap();
+    // Not the bore, 1 cm in radius.
+    (sides(&gears.mesh).into_iter())
+        .filter(|[a, _]| a.length() > 0.02)
+        .collect()
+}
+
+/// The outline of a solid along z, from its mesh's sides.
+fn sides(g: &wire::SplineMesh) -> Vec<[DVec2; 2]> {
     let p = g.positions.as_chunks::<3>().0;
     let mut out = Vec::new();
     for t in g.indices.as_chunks::<3>().0 {
@@ -64,10 +68,7 @@ fn outline(m: &MachineResult, i: usize) -> Vec<[DVec2; 2]> {
         let on: Vec<DVec2> = (v.iter().filter(|q| q[2] - low < 1e-6))
             .map(|q| DVec2::new(q[0].into(), q[1].into()))
             .collect();
-        // Not the bore, 1 cm in radius.
-        if let [a, b] = on[..]
-            && a.length() > 0.02
-        {
+        if let [a, b] = on[..] {
             out.push([a, b]);
         }
     }
@@ -142,6 +143,71 @@ fn meshed_gears_touch_and_never_cross_as_they_turn() {
     }
 }
 
+fn rack(gear: u32, angle: f64, min: f64, max: f64) -> wire::MachineRack {
+    wire::MachineRack {
+        gear,
+        angle,
+        min,
+        max,
+        back: 0.01,
+    }
+}
+
+#[test]
+fn a_rack_touches_its_gear_and_never_crosses_it_from_end_to_end() {
+    for (teeth, on, angle, [min, max], pressure, backlash) in [
+        (&[24][..], 0, 0.0, [0.0, 0.15], 20.0, 0.0),
+        (&[18], 0, 133.0, [-0.07, 0.02], 25.0, 0.0003),
+        // Driven the other way round, the gear stands turned.
+        (&[20, 33], 1, 60.0, [-0.11, 0.31], 20.0, 0.0),
+    ] {
+        let mut d = train(teeth, 37.0);
+        d.backlash = backlash;
+        d.gears.iter_mut().for_each(|g| g.pressure = pressure);
+        d.racks = vec![rack(on, angle, min, max)];
+        let m = build(&d).unwrap();
+        let s = &m.sliders[0];
+        let r = &m.rotors[on as usize];
+        assert!((s.min - min).abs() < 1e-12 && (s.max - max).abs() < 1e-12);
+        let pitch = 0.002 * f64::from(teeth[on as usize]);
+        assert!((s.speed - pitch * r.speed).abs() < 1e-9, "{}", s.speed);
+        let (gear, bar) = (outline(&m, on as usize), sides(&s.parts[0].mesh));
+        for k in 0..=40 {
+            let slid = min + (max - min) * f64::from(k) / 40.0;
+            let turn = DVec2::from_angle(slid / s.speed * r.speed);
+            let from = (s.position - r.position).truncate().as_dvec2()
+                + s.axis.truncate().as_dvec2() * slid;
+            let points = |o: &[[DVec2; 2]]| -> Vec<DVec2> {
+                o.iter().flat_map(|[p, q]| [*p, p.midpoint(*q)]).collect()
+            };
+            let on_bar = (points(&gear).into_iter()).map(|p| outside(&bar, turn.rotate(p) - from));
+            let on_gear =
+                (points(&bar).into_iter()).map(|p| outside(&gear, turn.conjugate_rotate(p + from)));
+            let g = on_bar.chain(on_gear).fold(f64::MAX, f64::min);
+            assert!(
+                g > -1.5e-5 && g < 2e-5 + backlash,
+                "{teeth:?} slid {slid}: {g}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_machine_stops_where_its_first_rack_ends() {
+    // 48 teeth turn half as fast as 24 and the other way; both racks slide
+    // as fast, to different ends.
+    let mut d = train(&[24, 48], 0.0);
+    d.racks = vec![rack(0, 180.0, -0.01, 0.2), rack(1, 0.0, -0.05, 0.03)];
+    let m = build(&d).unwrap();
+    let ends: Vec<[f64; 2]> = m.sliders.iter().map(|s| [s.min, s.max]).collect();
+    let want = [[-0.01, 0.05], [-0.05, 0.01]];
+    let apart = |a: &[f64; 2], b: &[f64; 2]| (a[0] - b[0]).abs().max((a[1] - b[1]).abs());
+    assert!(
+        ends.iter().zip(&want).all(|(a, b)| apart(a, b) < 1e-9),
+        "{ends:?}"
+    );
+}
+
 #[test]
 fn a_train_turns_by_its_teeth_and_places_its_shafts() {
     // 20 drives 60 on a second shaft, whose 18 drives 54: a ninth.
@@ -197,7 +263,7 @@ fn a_hole_is_as_wide_as_what_goes_through_it() {
 #[test]
 fn what_cannot_be_built_is_refused_by_name() {
     type Break = fn(&mut MachineDesc);
-    let cases: [(&str, Break); 9] = [
+    let cases: [(&str, Break); 14] = [
         ("gears 0 and 1 do not mesh: their modules", |d| {
             d.gears[1].module = 0.005
         }),
@@ -237,7 +303,34 @@ fn what_cannot_be_built_is_refused_by_name() {
                     .to_vec(),
             })
         }),
+        ("rack 0 slides from 0 or less", |d| {
+            d.racks = vec![rack(0, 180.0, 0.01, 0.1)]
+        }),
+        ("rack 0 and shaft 2 overlap", |d| {
+            d.racks = vec![rack(0, 180.0, 0.0, 0.1)];
+            post(d, -0.065, 0.0);
+        }),
+        // It slides down on the gear's left as shaft 0 turns.
+        ("rack 0 runs into shaft 2 on its way to 0.1000 m", |d| {
+            d.racks = vec![rack(0, 180.0, 0.0, 0.1)];
+            post(d, -0.065, -0.1);
+        }),
+        ("rack 0 is on gear 2, whose shaft 2", |d| {
+            post(d, 0.0, 0.5);
+            d.gears.push(gear(2, 24, 0.05));
+            d.racks = vec![rack(2, 0.0, 0.0, 0.1)];
+        }),
+        ("racks 0 and 1 run into each other", |d| {
+            d.meshes[0].angle = 45.0;
+            d.racks = vec![rack(0, 180.0, 0.0, 0.15), rack(0, 270.0, 0.0, 0.15)];
+        }),
     ];
+    fn post(d: &mut MachineDesc, x: f32, y: f32) {
+        d.shafts.push(wire::MachineShaft {
+            at: Some(Vec2::new(x, y)),
+            ..shaft()
+        });
+    }
     assert!(build(&train(&[24, 40], 0.0)).is_ok());
     for (want, spoil) in cases {
         let mut d = train(&[24, 40], 0.0);
