@@ -20,7 +20,7 @@
 //! chunk's frames decode exactly as the same frames of the whole file.
 
 use crate::decode::Decoding;
-use crate::live_synth::{LiveSynth, LiveSynthDesc, SynthVoice};
+use crate::live_synth::{LiveSynth, SynthVoice};
 use crate::{opus, qoa};
 use og_core::IdMap;
 use og_core::{Error, ErrorKind, Handle, Pool, Result};
@@ -1244,6 +1244,13 @@ impl SoundBank {
         bank.pool.get(Handle::from_bits(handle)).ok().cloned()
     }
 
+    /// The layers a voice of `handle` takes: 0 but for a live synth.
+    pub fn synth_layers(&self, handle: u64) -> usize {
+        self.get(handle)
+            .and_then(|s| s.live_synth().map(|synth| synth.layers.len()))
+            .unwrap_or(0)
+    }
+
     /// (sample rate, frames) of a handle: what the tick side needs.
     pub fn info(&self, handle: u64) -> Option<(u32, u64)> {
         self.get(handle).map(|s| {
@@ -1274,22 +1281,15 @@ impl SoundBank {
     /// Adds a live synth ([`crate::live_synth`]): a mono sound with no end
     /// that each voice makes as it plays. Its rate is nominal: a voice runs
     /// at its mixer's.
-    pub fn insert_synth(&self, id: &str, desc: &LiveSynthDesc) -> u64 {
+    pub fn insert_synth(&self, id: &str, synth: LiveSynth) -> u64 {
         self.put(SoundData {
             id: id.to_string(),
             sample_rate: crate::synth::RATE,
             channels: 1,
             frames: u64::MAX / 2,
-            storage: Storage::Synth(Arc::new(LiveSynth::new(desc))),
+            storage: Storage::Synth(Arc::new(synth)),
             cache: None,
         })
-    }
-
-    /// Turns knob `param` of the live synth `handle`; false when `handle`
-    /// is no live synth or it has no such knob.
-    pub fn set_synth(&self, handle: u64, param: usize, value: f32) -> bool {
-        self.get(handle)
-            .is_some_and(|s| s.live_synth().is_some_and(|synth| synth.set(param, value)))
     }
 
     /// Creates a live lock-free `rtrb` PCM stream sound (1 or 2 channels, interleaved f32).
@@ -1482,7 +1482,7 @@ pub(crate) struct Reader {
     /// a non-blocking request onto the RT decode producer.
     rt_mode: bool,
     /// This voice of a live synth (`Storage::Synth`).
-    synth: SynthVoice,
+    pub(crate) synth: SynthVoice,
     /// Wait-free `rtrb` consumer owned directly by this voice for `Storage::Stream`.
     stream_cons: Option<rtrb::Consumer<f32>>,
     stream_prev: (f32, f32),
@@ -1513,7 +1513,7 @@ impl Reader {
             held: [None, None],
             hot: (0, 0, 0),
             rt_mode,
-            synth: SynthVoice::new(0),
+            synth: SynthVoice::default(),
             stream_cons,
             stream_prev: (0.0, 0.0),
             stream_next: (0.0, 0.0),
@@ -1530,21 +1530,6 @@ impl Reader {
     #[inline]
     pub(crate) fn is_synth(&self) -> bool {
         matches!(self.data.storage, Storage::Synth(_))
-    }
-
-    /// Starts this voice's noise from `seed`, so two voices of one live
-    /// synth do not play the same noise.
-    pub(crate) fn seed_synth(&mut self, seed: u32) {
-        self.synth = SynthVoice::new(seed);
-    }
-
-    /// The next frames of a live synth at `sample_rate` and `pitch` (no
-    /// allocation, no lock: its knobs are atomics).
-    #[inline]
-    pub(crate) fn render_synth(&mut self, sample_rate: f32, pitch: f32, out: &mut [(f32, f32)]) {
-        if let Storage::Synth(synth) = &self.data.storage {
-            self.synth.render(synth, sample_rate, pitch, out);
-        }
     }
 
     #[inline]

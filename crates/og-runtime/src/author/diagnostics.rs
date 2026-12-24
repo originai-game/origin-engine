@@ -322,6 +322,7 @@ pub(crate) fn dump_audio(engine_id: u32, world: &World) -> Result<Value, String>
                 "durationSec": duration.map(|d| (d * 1e4).round() / 1e4),
                 "streamed": streamed,
                 "virtual": p.is_virtual,
+                "synthLayers": link.as_ref().map_or(0, |l| l.bank().synth_layers(p.sound)),
                 "lowpass": round4(p.lowpass),
                 "flags": p.flags,
             }));

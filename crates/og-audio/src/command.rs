@@ -5,14 +5,14 @@
 //!
 //! | offset | type | field | meaning |
 //! |---:|---|---|---|
-//! | 0 | u8 | `op` | 1 play, 2 stop, 3 params, 4 bus, 5 stop-all, 6 fx, 7 cue, 8 hrtf |
+//! | 0 | u8 | `op` | 1 play, 2 stop, 3 params, 4 bus, 5 stop-all, 6 fx, 7 cue, 8 hrtf, 9 synth |
 //! | 1 | u8 | `flags` | bit 0 loop, bit 1 spatial |
 //! | 2 | u8 | `bus` | 0 master, 1 music, 2 sfx, 3 ui, 4..15 user buses (the bus a voice plays on, or a `bus` or `fx` op sets) |
 //! | 3 | u8 | reserved | 0 |
 //! | 4 | u32 | `voice` | the voice id (0 for `bus`, `stop-all`; the parameter for `fx`, [`fx`]) |
 //! | 8 | u64 | `tick` | the tick whose start the command takes effect at |
-//! | 16 | u64 | `sound` | the sound handle (`play`) |
-//! | 24 | f32 | `gain` | voice gain, the bus gain for `bus`, the value for `fx`; `hrtf`: the direction's x (right) |
+//! | 16 | u64 | `sound` | the sound handle (`play`); `synth`: the layer times 256 plus the knob ([`crate::live_synth::knob`]) |
+//! | 24 | f32 | `gain` | voice gain, the bus gain for `bus`, the value for `fx`, `synth`; `hrtf`: the direction's x (right) |
 //! | 28 | f32 | `pitch` | playback rate; `hrtf`: y (up) |
 //! | 32 | f32 | `pan` | -1 left .. 1 right; `hrtf`: z (behind) |
 //! | 36 | u32 | `loop_start` | loop start, frames of the sound |
@@ -47,6 +47,10 @@ pub enum Op {
     /// listener uses the HRTF, after the voice's `play` or `params` in the
     /// same tick, when the direction changed.
     Hrtf = 8,
+    /// Turns a knob of the live synth `voice` plays: to `gain`, in a straight
+    /// line across the tick. The knob `LFO_PHASE` puts that layer's LFO at
+    /// `position`. A voice that has not sounded yet takes both at once.
+    Synth = 9,
 }
 
 /// The effect parameters an `fx` command sets (its `voice` field).
@@ -116,6 +120,7 @@ impl Op {
             6 => Op::Fx,
             7 => Op::Cue,
             8 => Op::Hrtf,
+            9 => Op::Synth,
             _ => return None,
         })
     }
