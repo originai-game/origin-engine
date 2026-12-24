@@ -442,14 +442,8 @@ impl PhysicsSystem {
     /// The entities whose og.WaterSurface or og.WaterLine has stepped, in
     /// entity order: the waters [`Self::water_at`] is given the places of.
     pub fn water_fields(&self) -> Vec<u64> {
-        let fields = (|| -> Option<Vec<u64>> {
-            with_sim!(self.shared, |s| Some(
-                s.surfaces.keys().chain(s.lines.keys()).copied().collect()
-            ))
-        })();
-        og_core::sort::set(fields.unwrap_or_default())
-            .into_iter()
-            .collect()
+        let fields = (|| with_sim!(self.shared, |s| Some(s.water_fields())))();
+        fields.unwrap_or_default()
     }
 
     /// The water at world `point` at `seconds` of the world's clock
