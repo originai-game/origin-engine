@@ -34,6 +34,8 @@ pub use build::*;
 mod debug_draw;
 mod frame;
 mod groom;
+#[cfg(test)]
+mod hair_tests;
 mod levels;
 mod lines;
 mod raycast;
@@ -68,6 +70,8 @@ pub(crate) struct GeoState {
     physics: BTreeSet<usize>,
     /// The coats og.groom.create made, by geometry index.
     pub(crate) grooms: HashMap<usize, og_render::Groom>,
+    /// The coats models came with that no frame has drawn yet.
+    pub(crate) ungrown: HashMap<MeshHandle, og_bundle::runtime::CookedCoat>,
     /// A BVH per mesh handle index, with the mesh revision it was built at.
     bvh: HashMap<usize, (u64, Rc<Bvh>)>,
     /// The bounds per mesh handle index (the debug view), by revision.

@@ -114,7 +114,11 @@ impl RowIn {
                 [f.flash.to_bits(), r.bias.to_bits(), r.sway.to_bits()],
                 c(f.flash_color),
                 c(f.tint),
-                (f.outline, r.look.cast, r.look.receive, f.reveal.to_bits()),
+                (
+                    f.outline,
+                    (r.look.cast, r.look.receive, r.look.hair),
+                    f.reveal.to_bits(),
+                ),
             )
         };
         let m = |r: &RowIn| r.matrix.to_cols_array().map(f32::to_bits);

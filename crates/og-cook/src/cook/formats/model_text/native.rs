@@ -4,6 +4,7 @@ use super::skinned::Rest;
 use super::*;
 use crate::cook::formats::anim::pose_shapes::{self, PoseShapes};
 use crate::cook::formats::geometry;
+use crate::cook::formats::model::coats::{self, Coats};
 use crate::cook::source_schemas::world::model as input;
 
 pub(crate) fn build(
@@ -26,6 +27,7 @@ pub(crate) fn build(
     let mut planted = false;
     let mut skins = Vec::new();
     let mut poses = PoseShapes::default();
+    let mut hair = (Coats::default(), Vec::<f32>::new());
     // The textures the plant paints, set once the authored images are
     // counted.
     let mut embedded = Vec::new();
@@ -224,18 +226,25 @@ pub(crate) fn build(
                 add_skeleton(&rest, &mut nodes, &mut children, &mut roots);
                 skins.push(super::skinned::skin(name, &rest, first, &mut bin));
                 let mut look = super::human_model::look(name, h, &grown, &material_index)?;
-                if let Some(skin) = &h.skin {
-                    super::human_model::paint(
-                        name,
-                        &grown,
-                        skin,
-                        &mut look,
-                        &mut materials,
-                        &mut embedded,
-                        &mut bin,
-                    )?;
-                }
+                super::human_model::paint(
+                    name,
+                    &grown,
+                    h,
+                    &mut look,
+                    &mut materials,
+                    &mut embedded,
+                    &mut bin,
+                )?;
                 super::human_model::thin(name, &mut look, &mut materials);
+                super::human_model::coats(
+                    name,
+                    h,
+                    &grown,
+                    first,
+                    &look,
+                    &mut materials,
+                    &mut hair,
+                )?;
                 let mut worn = Vec::with_capacity(h.wear.len());
                 for (d, w) in h.wear.iter().zip(&grown.worn) {
                     let known = &material_index;
@@ -309,6 +318,17 @@ pub(crate) fn build(
     if !poses.joints.is_empty() {
         json["extensions"][pose_shapes::EXTENSION] =
             serde_json::to_value(&poses).map_err(|e| e.to_string())?;
+    }
+    if let (mut table, data) = hair
+        && !table.coats.is_empty()
+    {
+        table.data = bin.add(
+            bytemuck::cast_slice(&data),
+            None,
+            serde_json::json!({ "componentType": 5126, "count": data.len(), "type": "SCALAR" }),
+        );
+        json["extensions"][coats::EXTENSION] =
+            serde_json::to_value(&table).map_err(|e| e.to_string())?;
     }
     let used = extensions_used(&json);
     if !used.is_empty() {

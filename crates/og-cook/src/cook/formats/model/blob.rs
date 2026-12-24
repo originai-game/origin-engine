@@ -742,6 +742,7 @@ pub fn cook(
             lights.len()
         ));
     }
+    let (coats, coat_data) = super::coats::read(src, &new_index)?;
     // KHR_materials_variants.
     let variants: Vec<VariantRow> = super::ext::variants(&src.json)
         .iter()
@@ -944,6 +945,10 @@ pub fn cook(
     }
     if let Some(shape) = &shape {
         w.table("shape", std::slice::from_ref(shape), row_hash::<ShapeRow>());
+    }
+    if !coats.is_empty() {
+        w.table("coats", &coats, row_hash::<CoatRow>())
+            .table("coat_data", &coat_data, 0);
     }
     if !foliage_rows.is_empty() {
         w.table("foliage_rows", &foliage_rows, row_hash::<FoliageRow>())

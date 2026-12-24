@@ -233,6 +233,7 @@ impl RenderScene {
             coat: groom.coat().clone(),
             capsules: groom.capsules().to_vec(),
             water: groom.water().to_vec(),
+            rests: groom.rests(),
         });
         true
     }

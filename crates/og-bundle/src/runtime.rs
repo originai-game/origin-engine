@@ -15,6 +15,7 @@ use crate::format::{self, *};
 use crate::{ktx2, meshopt_codec, qoa};
 use glam::{Mat4, Quat, Vec3};
 use og_blob::{Blob, BlobError, Expect};
+use og_core::capsule::Capsule;
 use og_render_data::{
     AlphaMode, ColorSpace, Material, MaterialHandle, MeshData, MeshHandle, Mips,
     PhysicalExtensions, SceneResources, StandardMaterial, TextureData, TextureDesc, TextureFormat,

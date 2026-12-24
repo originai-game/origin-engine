@@ -23,11 +23,12 @@ pub(super) fn bvh_of(
 /// the scene now holds at `mesh`), so no raycast builds one; a primitive
 /// cooked with `raycast false` keeps the lazy build.
 /// Drops what was cached for a mesh (its raycast BVH, its bounds, its
-/// coarser levels): a released uncooked model's meshes (og.load.release)
-/// and a destroyed geometry's.
+/// coarser levels) and the coat it has yet to grow: a released uncooked
+/// model's meshes (og.load.release) and a destroyed geometry's.
 pub(crate) fn forget_mesh(rs: &mut RenderState, mesh: MeshHandle) {
     rs.geo.bvh.remove(&mesh.index());
     rs.geo.bounds.remove(&mesh.index());
+    rs.geo.ungrown.remove(&mesh);
     super::levels::drop_levels(rs, mesh);
 }
 
