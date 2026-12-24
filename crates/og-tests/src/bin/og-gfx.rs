@@ -427,6 +427,11 @@ fn run(
         Err(_) => {}
         Ok(other) => return Err(format!("OG_GFX_QUALITY={other}: low, medium or high")),
     }
+    // Temporary: what traces the meshes' own triangles left out.
+    if std::env::var_os("OG_TMP_NO_GI").is_some() {
+        built.scene.frame.quality.global_illumination = false;
+        built.scene.frame.quality.ssgi = false;
+    }
     if let Ok(size) = std::env::var("OG_GFX_SIZE") {
         let parsed = size
             .split_once('x')
