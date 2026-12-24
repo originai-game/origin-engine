@@ -503,6 +503,8 @@ pub enum BuildingFurnishAt {
     corner,
     /// In the open, square to the room's longest wall and `clear` from every wall, nearest the room's middle first.
     middle,
+    /// Hung from the ceiling, its satellites too: `count` of them evenly along the room's longest wall and midway across it, each only where it keeps `clear`.
+    ceiling,
 }
 
 /// One piece of a furnishing group: its kinds by weight and its `width` × `depth` footprint on the floor (`depth` along the way it faces).
@@ -519,11 +521,19 @@ pub struct BuildingFurniture {
     #[og::min(0.001)]
     #[og::unit(m)]
     pub depth: f64,
-    /// Its height: it stands under a window only if no taller than the sill.
+    /// Its height: it stands under a window only if no taller than the sill. 0: nothing to walk round, as a rug.
     #[og::default(1)]
     #[og::min(0)]
     #[og::unit(m)]
     pub height: f64,
+    /// How far its foot hangs over the floor, or in a `ceiling` group its top under the ceiling. From the inner doors' height over the floor up it is in nobody's way; pieces may share a footprint one over the other.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub up: f64,
+    /// Metres before it kept free of other groups, doorways and stairs, as its doors and drawers open there, and to which one can walk from the room's doors; 0 needs none. Fronts may share their room, and its own group may stand in it (a desk's chair).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub front: f64,
 }
 
 /// Which side of a group's main piece a satellite stands at.
@@ -563,7 +573,7 @@ pub struct BuildingSatellite {
     pub gap: f64,
 }
 
-/// A group of pieces a room takes, placed whole or not at all: a main piece `at` a wall, a corner or the middle, with its satellites round it (a table and its chairs, a bed and its side tables). Every piece keeps clear of each door's swing and the 0.85 m before it, a 0.8 m way between the room's doors and stair landings, and the stairs; stays `clear` metres from doorways, the stairs and earlier groups; and stands under a window only below its sill. Seeded candidates (in the open, nearest the middle first) are tried and the first that fits is taken, up to `count` per room.
+/// A group of pieces a room takes, placed whole or not at all: a main piece `at` a wall, a corner or the middle, with its satellites round it (a table and its chairs, a bed and its side tables). Every piece keeps clear of each door's swing and the 0.85 m before it, a 0.8 m way between the room's doors and stair landings, and the stairs; stays `clear` metres from doorways, the stairs and earlier groups; stands under a window only below its sill; and leaves a way on foot between the room's doors and to every front. Seeded candidates (in the open, nearest the middle first) are tried and the first that fits is taken, up to `count` per room; BuildingResult.unplaced lists what found no place.
 pub struct BuildingFurnish {
     /// The roles of the rooms it furnishes; empty: every room.
     pub roles: List<BuildingRole>,
@@ -671,7 +681,7 @@ pub struct BuildingShape {
 pub struct BuildingPiece {
     /// Its kind.
     pub kind: u32,
-    /// The opening's bottom middle, the corner's foot, or a furnishing piece's footprint's middle on its floor.
+    /// The opening's bottom middle, the corner's foot, or a furnishing piece's footprint's middle at its foot (at its top where it hangs from the ceiling).
     pub position: Vector3,
     /// Radians about +y turning the piece's +z out of its wall (a furnishing's: into its room).
     pub yaw: f64,
@@ -736,6 +746,38 @@ pub struct BuildingLeaf {
     pub mesh: SplineMesh,
 }
 
+/// What keeps a furnishing group from a place, in the order it is looked for.
+pub enum BuildingUnfit {
+    /// The room is too small or too low.
+    size,
+    /// A window whose sill is lower than the piece's top.
+    window,
+    /// A doorway, or the way between two.
+    door,
+    /// The stairs or their landings.
+    stairs,
+    /// Another group, or what it keeps free before it.
+    group,
+    /// No room for its own `front`.
+    front,
+    /// It would shut off a door or another's front.
+    way,
+}
+
+/// The groups of a furnishing rule that found no place in a room.
+pub struct BuildingUnplaced {
+    /// The rule, its index in BuildingInterior.furnish.
+    pub rule: u32,
+    /// The room's storey, from 0.
+    pub storey: u32,
+    /// The room, as BuildingRoom.room.
+    pub room: u32,
+    /// How many fewer than the rule's `count` stand there.
+    pub groups: u32,
+    /// What kept them from the place that came nearest to fitting.
+    pub why: BuildingUnfit,
+}
+
 /// What og.procgen.building made.
 pub struct BuildingResult {
     /// One mesh per label, in label order.
@@ -746,6 +788,8 @@ pub struct BuildingResult {
     pub walkable: BuildingShape,
     /// The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings (each group's main piece, then its satellites).
     pub pieces: List<BuildingPiece>,
+    /// The furnishing groups that found no place; empty when every rule stands its `count` in every room it furnishes.
+    pub unplaced: List<BuildingUnplaced>,
     /// Every storey's rooms.
     pub rooms: List<BuildingRoom>,
     /// Outer doors and the doors between rooms, each with its leaf; every room reaches every other on its storey.

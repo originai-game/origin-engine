@@ -547,6 +547,19 @@ impl<'a> Raiser<'a> {
     }
 }
 
+/// The furnishing groups `made` has no place for, as a warning.
+pub(super) fn unplaced(whose: &str, made: &b::Built) -> Option<String> {
+    let each: Vec<String> = (made.unplaced.iter())
+        .map(|u| {
+            format!(
+                "{} of furnishing rule {} in room {} of storey {}: {}",
+                u.groups, u.rule, u.room, u.storey, u.why
+            )
+        })
+        .collect();
+    (!each.is_empty()).then(|| format!("{whose} has no place for {}", each.join("; ")))
+}
+
 /// What one buildings asset expands to: its scene and its models by
 /// asset id.
 struct Made {
@@ -614,6 +627,7 @@ fn make(
                 continue;
             }
         };
+        warnings.extend(unplaced(&whose, &made));
         let mid = desc.footprint.iter().copied().sum::<DVec2>() / desc.footprint.len() as f64;
         let (entity, _) = raiser.entity(
             &desc,
