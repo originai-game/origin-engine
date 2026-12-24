@@ -1305,17 +1305,15 @@ pub struct Wind {
     pub gustSize: f32,
 }
 
-/// How far the wind has carried the air since the world began, along x and z: where its gusts are (og.Wind.gust), for cloth, ropes, bodies, vegetation and drifting fog alike. World state, so replays, restores and every host blow alike. Registered the first tick a wind blows: a world in still air keeps its type table and hash.
+/// How far the wind has carried the air since the world began, along x and z: where its gusts are (og.Wind.gust), for cloth, ropes, bodies, vegetation and drifting fog alike. World state, so replays, restores and every host blow alike. Write 0 to x and z to blow its gusts from the start again, as og.resetWorld does. Registered the first tick a wind blows: a world in still air keeps its type table and hash.
 #[og::resource]
 #[og::split(render3d)]
 pub struct WindState {
     /// How far along x.
     #[og::unit(m)]
-    #[og::readonly]
     pub x: f64,
     /// How far along z.
     #[og::unit(m)]
-    #[og::readonly]
     pub z: f64,
     /// How much of x came in the last tick.
     #[og::unit(m)]

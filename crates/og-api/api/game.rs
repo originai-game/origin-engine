@@ -642,7 +642,7 @@ pub fn saveRecords(
 ) -> Result<List<SaveRecord>> {
 }
 
-/// Between ticks, despawn every entity, restore the listed game resources to their field defaults, rewind og.Rng to its seed, forget this world's named checkpoints and release og.runAssets creations in reverse order. Keeps the tick, time scale, session and platform saves. The game calls its start again when ready.
+/// Between ticks, despawn every entity, restore the listed game resources to their field defaults, rewind og.Rng to its seed and the wind's gusts to their start (og.WindState), forget this world's named checkpoints and release og.runAssets creations in reverse order. Keeps the tick, time scale, session and platform saves. The game calls its start again when ready.
 #[og::aliases("restart game, play again, reset world")]
 #[og::host(false)]
 #[og::returns(

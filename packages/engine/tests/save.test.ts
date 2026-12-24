@@ -138,6 +138,33 @@ test("resetWorld validates before despawning, keeps the tick and replays the see
   }
 });
 
+test("resetWorld blows the wind's gusts from their start again, and leaves still air alone", () => {
+  const engine = start();
+  try {
+    const w = engine.world;
+    engine.advance(12);
+    const value = <T>(r: { ok: true; value: T } | { ok: false; reason: string }) => {
+      if (!r.ok) throw new Error(r.reason);
+      return r.value;
+    };
+    const still = engine.hash();
+    value(w.resource(og.WindState));
+    expect(engine.hash()).toBe(still);
+    Object.assign(value(w.resource(og.Wind)), { speed: 6, direction: { x: 0.6, y: 0, z: 0.8 } });
+    engine.advance(1);
+    const { x, z } = value(w.resource(og.WindState));
+    expect(x).toBeCloseTo(0.06, 6);
+    expect(z).toBeCloseTo(0.08, 6);
+    engine.advance(30);
+    expect(og.resetWorld(w, [SvRun]).ok).toBeTrue();
+    engine.advance(1);
+    expect(value(w.resource(og.WindState)).x).toBe(x);
+    expect(value(w.resource(og.WindState)).z).toBe(z);
+  } finally {
+    engine.destroy();
+  }
+});
+
 test("resetWorld releases only this run's assets and checkpoints, even if their users are gone", () => {
   const a = start(), b = start();
   const make = (world: World) => {

@@ -81,6 +81,8 @@ export function resetWorld(world: Api.World, resources: readonly Api.AnyResource
   }
   const rng = world.resource(BUILTINS.Rng as typeof Api.og.Rng);
   if (!rng.ok) return rng;
+  const wind = world.resource(BUILTINS.WindState as typeof Api.og.WindState);
+  if (!wind.ok) return wind;
   const query = world.query();
   if (!query.ok) return query;
   // The first despawn invalidates every query view and may also remove descendants.
@@ -93,6 +95,9 @@ export function resetWorld(world: Api.World, resources: readonly Api.AnyResource
   }
   for (const { fields, value } of resets) for (const [name, spec] of Object.entries(fields)) value[name] = spec.default;
   rng.value.reset();
+  // Unwritten in a world no wind has blown in: a write would register it.
+  if (wind.value.x !== 0) wind.value.x = 0;
+  if (wind.value.z !== 0) wind.value.z = 0;
   // Checkpoints may name the assets we are about to destroy. Release in
   // reverse creation order, retaining anything not yet freed for a retry.
   checkpoints.delete(owner);
