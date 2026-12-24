@@ -24,6 +24,9 @@ fn surfaced(depth: f32) -> f32 {
 /// at the most, a boulder cascade's (Manning's 0.018 and 0.32 s/m^⅓).
 const DRAG: [f32; 2] = [0.003, 1.0];
 
+/// A change where a reach ends too small to wake it (m and m²/s).
+const STAGE: f32 = 1e-4;
+
 /// The stretches either side that a stretch's drag is found together with.
 const SHARED: usize = 4;
 
@@ -508,6 +511,31 @@ impl Channel {
             false
         });
         landed
+    }
+
+    /// Hold the water at its end at `level` over the reach's datum, running as
+    /// what comes to it does.
+    pub(super) fn end_at(&mut self, level: f32) {
+        for &(i, _) in &self.outlet {
+            let (mut velocity, mut wet) = (Vec2::ZERO, 0.0);
+            for j in self.mesh.beside(i, 4) {
+                let j = self.grid.owner(j);
+                if self.grid.accepts_impulse(j) {
+                    velocity += self.grid.cells[j].velocity();
+                    wet += 1.0;
+                }
+            }
+            let cell = &mut self.grid.cells[i];
+            let depth = (level - cell.bed).max(0.0);
+            let momentum = velocity * (depth / f32::max(wet, 1.0));
+            if (depth - cell.depth).abs() > STAGE
+                || (momentum - cell.momentum).abs().max_element() > STAGE
+            {
+                cell.depth = depth;
+                cell.momentum = momentum;
+                self.still = None;
+            }
+        }
     }
 
     pub(super) fn resolution(&self, p: Vec2) -> Option<f32> {
@@ -1375,4 +1403,48 @@ fn a_long_reach_is_coarser_only_where_its_bed_is_plain() {
         assert_eq!(cell(x, z, above.clone()), width / 16., "{x} {z}");
     }
     assert_eq!(cell(400., 0., above), width / 4.);
+}
+
+/// A tributary's mouth stands as the river it joins does, also where that is
+/// dammed far over its course.
+#[test]
+fn a_tributary_meets_the_river_it_joins_at_its_level() {
+    use super::Station;
+    let course = |points: &[(f32, f32, f32)], width: f32| -> Vec<Station> {
+        (points.iter())
+            .map(|&(x, y, z)| Station {
+                at: Vec3::new(x, y, z),
+                width,
+                depth: 1.,
+                speed: 1.,
+                white: 0.,
+                flow: None,
+            })
+            .collect()
+    };
+    let dammed = |p: Vec3| {
+        if (p.x - 30.).abs() < 1. { 0.1 } else { -1. }
+    };
+    let mut main =
+        River::over_bed(&course(&[(0., 0., 0.), (40., 0., 0.)], 8.), Some(&dammed)).unwrap();
+    let side = course(&[(20., 0.02, 30.), (20., -0.03, 0.)], 4.);
+    let mut side = River::over_bed(&side, Some(&|_| -1.)).unwrap();
+    for _ in 0..1800 {
+        let level = side.joins(&main).unwrap();
+        main.advance(1. / 60.);
+        side.end_at(level);
+        side.advance(1. / 60.);
+    }
+    for z in [0.5, 1.5, 2.5, 3.5] {
+        let p = Vec2::new(20., z);
+        let [water, joined] = [&main, &side].map(|river| river.at(p).unwrap().level);
+        assert!(water > 0.2, "{water}");
+        assert!(
+            (joined + 0.03 - water).abs() < 0.03,
+            "{z}: {joined} {water}"
+        );
+    }
+    // One that passes well over it does not join it.
+    let over = course(&[(20., 6., 30.), (20., 6., 0.)], 4.);
+    assert!(River::stations(&over).unwrap().joins(&main).is_none());
 }
