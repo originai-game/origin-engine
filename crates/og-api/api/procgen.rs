@@ -2001,28 +2001,28 @@ pub enum TerrainDetailStage {
     materials(MaterialsDesc),
 }
 
-/// A terrain larger than one field, as two levels. The TerrainDesc's columns × rows are then the macro map over the whole size: its source and stages run once over the world, so erosion, drainage and rivers organise the continent. The world is cut into tilesX × tilesZ tiles of samples × samples fine samples, neighbours sharing their edge samples; each tile reads the macro map under it (bicubic), adds the detail noise and runs the detail stages. The terrain then has tilesX × (samples - 1) + 1 columns (at most 16385), and neighbouring tiles agree at their edges bit for bit.
+/// A terrain larger than one field, as two levels. The TerrainDesc's columns × rows are then the macro map over the whole size: its source and stages run once over the world, so erosion, drainage and rivers organise the continent. The world is cut into tilesX × tilesZ tiles of samples × samples fine samples, neighbours sharing their edge samples; each tile reads the macro map under it (bicubic), adds the detail noise and runs the detail stages. The terrain then has tilesX × (samples - 1) + 1 columns (at most 16385 as one field, from a file.terrain or og.procgen.heightmap; a world whose tiles are made one by one, by og.terrain.stream or og.procgen.terrainTile, may have more, up to 4,000,000 samples and metres from its zero), and neighbouring tiles agree at their edges bit for bit.
 #[og::desc]
 pub struct TerrainDetailDesc {
     /// Tiles along x.
     #[og::default(1)]
     #[og::min(1)]
-    #[og::max(64)]
+    #[og::max(4096)]
     pub tilesX: u32,
     /// Tiles along z.
     #[og::default(1)]
     #[og::min(1)]
-    #[og::max(64)]
+    #[og::max(4096)]
     pub tilesZ: u32,
     /// Fine samples along each side of a tile, its edges shared with its neighbours.
     #[og::default(513)]
     #[og::min(17)]
     #[og::max(4097)]
     pub samples: u32,
-    /// The lattice column of the world's first fine sample, a whole number: where the detail noise, the breakups, the strata and detail erosion's blocks stand along x, startX × the fine spacing metres from noise's zero. A world grown by n tiles on its -x side keeps them on the ground they were on with startX lower by n × (samples - 1). The source, moisture's noise and the macro stages stay relative to the whole world's extent.
-    pub startX: f64,
-    /// The lattice row of the world's first fine sample, as startX along z.
-    pub startZ: f64,
+    /// The column of the world's -x tile; the world is the tiles firstX to firstX + tilesX - 1, and may lie on both sides of zero (-tilesX / 2: about its middle). A tile's address is its place: tile x's first sample stands at column x × (samples - 1), x × (samples - 1) × spacing metres from the world's zero, the corner of tile 0. The detail noise, the breakups, the strata and detail erosion's blocks stand from that zero, so a world grown on its -x side by a lower firstX keeps them on the ground they were on. The source, moisture's noise and the macro stages stay relative to the whole world's extent.
+    pub firstX: i32,
+    /// The row of the world's -z tile, as firstX along z.
+    pub firstZ: i32,
     /// Noise added to the macro heights; absent, none.
     pub noise: Option<TerrainDetailNoiseDesc>,
     /// The detail steps, in order.
@@ -2149,7 +2149,7 @@ pub struct HeightmapResult {
 
 /// What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. Terrain-local metres: x and z about the terrain's centre (its entity's origin, the og.Terrain's frame), y the height as the terrain draws it; the terrain's entity's og.Transform places them in the world.
 pub struct TerrainSettlement {
-    /// The terrain's extent along x and z, centred on its entity.
+    /// The terrain's extent along x and z, centred on its entity (og.procgen.terrainTile: the whole world's, and its positions metres from the world's zero).
     #[og::unit(m)]
     pub size: Vector2,
     /// The terrain's sea level, when it has one.
@@ -2232,9 +2232,9 @@ pub fn heightmap(
 ) -> Result<HeightmapResult> {
 }
 
-/// Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's -x, -z corner; neighbouring tiles share their edge samples bit for bit. Give og.terrain.create startX and startZ `detail.startX + x * (samples - 1)` and `detail.startZ + z * (samples - 1)`, so what grows on the tiles is one world's. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are world-centred.
+/// Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's zero; neighbouring tiles share their edge samples bit for bit. Give og.terrain.create startX and startZ `x * (samples - 1)` and `z * (samples - 1)`, so what grows on the tiles is one world's. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are metres from the world's zero, as the tiles' are.
 ///
-/// A world's tiles agree only within one desc: the macro level is normalised and eroded over the whole extent, so adding tiles to it later moves the ground already made (detail.startX and startZ keep the noises in place, not the macro level). Fix the world's bounds before anyone builds in it, or make every tile again after growing it.
+/// A world's tiles agree only within one desc: the macro level is normalised and eroded over the whole extent, so adding tiles to it later moves the ground already made (detail.firstX and firstZ keep the noises in place, not the macro level). Fix the world's bounds before anyone builds in it, or make every tile again after growing it.
 #[og::aliases(
     "terrain tile, tiled terrain, large world, world tiles, chunked terrain, generate terrain chunk, terrain streaming"
 )]
@@ -2244,10 +2244,10 @@ pub fn heightmap(
 pub fn terrainTile(
     /// Size, source, stages and the detail level.
     desc: TerrainDesc,
-    /// The tile's column, 0 to detail.tilesX - 1.
-    x: u32,
-    /// The tile's row, 0 to detail.tilesZ - 1.
-    z: u32,
+    /// The tile's column, detail.firstX to detail.firstX + tilesX - 1.
+    x: i32,
+    /// The tile's row, detail.firstZ to detail.firstZ + tilesZ - 1.
+    z: i32,
     /// The macro source when desc.noise is absent: row-major metres (columns × rows), used as they are.
     #[og::optional]
     heights: Option<Float32Array>,

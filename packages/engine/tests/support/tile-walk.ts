@@ -1,4 +1,4 @@
-// A walk over a small tiled world, its tiles mounted as entities as
+// A walk over a small tiled world about its zero, its tiles mounted as entities as
 // og.terrain.streamTiles answers them (terrain-stream.test.ts). Run as
 // `bun tile-walk.ts <ticks>` it prints the world's hash after each tick.
 import { og, defineResource, defineSystem, u32 } from "@origingame/engine";
@@ -10,7 +10,7 @@ import type { GameToken } from "../../src/runtime.ts";
 loadNativeHost();
 
 export const terrain = { columns: 17, rows: 17, size: { x: 64, y: 48 }, noise: { minHeight: -5, maxHeight: 8 },
-  stages: [{ kind: "erosion", iterations: 20 }], detail: { tilesX: 4, tilesZ: 3, samples: 33 } } as const;
+  stages: [{ kind: "erosion", iterations: 20 }], detail: { tilesX: 4, tilesZ: 3, firstX: -1, firstZ: -1, samples: 33 } } as const;
 export const desc = { terrain, halo: 3, radius: 1, delayTicks: 4 } satisfies TerrainStreamDesc;
 
 export function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
@@ -25,8 +25,8 @@ const TileMount = defineSystem("TileMount", { writes: [TileWalk, og.Transform] }
   const walk = must(world.resource(TileWalk));
   walk.at++;
   const resident: TileAddress[] = [];
-  for (let z = 0; z < 3; z++) for (let x = 0; x < 4; x++) if (world.find(`tile-${x},${z}`) !== null) resident.push({ x, z });
-  const got = must(og.terrain.streamTiles(world, must(og.terrain.stream(world, desc)), resident, [{ x: Math.min(3, Math.floor(walk.at / 12)), z: 1 }], 2));
+  for (let z = -1; z < 2; z++) for (let x = -1; x < 3; x++) if (world.find(`tile-${x},${z}`) !== null) resident.push({ x, z });
+  const got = must(og.terrain.streamTiles(world, must(og.terrain.stream(world, desc)), resident, [{ x: Math.min(2, Math.floor(walk.at / 12) - 1), z: 0 }], 2));
   for (const t of got.loaded) must(world.spawn({ name: `tile-${t.x},${t.z}`, position: { x: t.x, y: t.data.minHeight, z: t.z } }));
   for (const t of got.released) world.despawn(world.find(`tile-${t.x},${t.z}`)!);
 });

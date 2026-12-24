@@ -42,8 +42,8 @@ use std::sync::{Arc, Mutex};
 /// The block's name in snapshots.
 pub(crate) const BLOCK: &str = "og.tiles";
 
-/// A tile: its stream's desc, hashed, then its column and row.
-type Key = (u64, u32, u32);
+/// A tile: its stream's desc, hashed, then its address.
+type Key = (u64, i32, i32);
 type Made = std::result::Result<Arc<wire::HeightmapResult>, String>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,8 +99,8 @@ fn encode(asks: &Asks) -> Vec<u8> {
     w.length(asks.tiles.len());
     for (&(stream, x, z), a) in &asks.tiles {
         w.u64(stream);
-        w.u32(x);
-        w.u32(z);
+        w.i32(x);
+        w.i32(z);
         w.u32(a.request);
         w.u64(a.due);
         w.u8(a.state as u8);
@@ -115,7 +115,7 @@ fn decode(bytes: &[u8]) -> Result<Asks> {
         ..Asks::default()
     };
     for _ in 0..r.u32()? {
-        let key = (r.u64()?, r.u32()?, r.u32()?);
+        let key = (r.u64()?, r.i32()?, r.i32()?);
         let (request, due) = (r.u32()?, r.u64()?);
         let state = match r.u8()? {
             0 => State::Asked,
@@ -167,7 +167,8 @@ impl og_ecs::StateBlock for Block {
         Ok(BlockForm::Global)
     }
 
-    /// A tile's address counts from its world's corner, not from zero.
+    /// A tile's address is its place on its ground's grid of samples, which
+    /// the origin does not move.
     fn shift(&mut self, _shift: &og_ecs::Shift) {}
 }
 
@@ -583,15 +584,17 @@ pub fn og_terrain_stream_tiles(
             })?;
         (s.key, s.source.clone(), s.radius, s.delay)
     };
-    let [across, down] = source.tiles();
+    let ([west, north], [across, down]) = source.tiles();
+    // Its last tiles; `TerrainTiles::new` checked they are whole numbers.
+    let (east, south) = (west + (across - 1) as i32, north + (down - 1) as i32);
     if budget == 0 {
         return Err("budget is 0: at least one tile".into());
     }
     let mut live = BTreeSet::new();
     for t in resident.iter().chain(&centres) {
-        if t.x >= across || t.z >= down {
+        if !(west..=east).contains(&t.x) || !(north..=south).contains(&t.z) {
             return Err(format!(
-                "tile [{}, {}] is outside the world's {across} x {down} tiles",
+                "tile [{}, {}] is outside the world's [{west}, {north}] to [{east}, {south}]",
                 t.x, t.z
             ));
         }
@@ -610,10 +613,11 @@ pub fn og_terrain_stream_tiles(
         })
         .collect();
     // Each missing tile with its squared distance to the nearest centre.
-    let mut far: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    let mut far: BTreeMap<(i32, i32), u32> = BTreeMap::new();
     for c in &centres {
-        for j in c.z.saturating_sub(radius)..=(c.z + radius).min(down - 1) {
-            for i in c.x.saturating_sub(radius)..=(c.x + radius).min(across - 1) {
+        let reach = radius as i32;
+        for j in (c.z - reach).max(north)..=(c.z + reach).min(south) {
+            for i in (c.x - reach).max(west)..=(c.x + reach).min(east) {
                 if !live.contains(&(i, j)) {
                     let d = i.abs_diff(c.x).pow(2) + j.abs_diff(c.z).pow(2);
                     let least = far.entry((i, j)).or_insert(d);
@@ -622,7 +626,7 @@ pub fn og_terrain_stream_tiles(
             }
         }
     }
-    let mut missing: Vec<(u32, u32)> = far.keys().copied().collect();
+    let mut missing: Vec<(i32, i32)> = far.keys().copied().collect();
     // Nearest first, then by row and column.
     missing.sort_by_key(|t| (far[t], t.1, t.0));
     let asks = lock(&state.asks).clone();
@@ -653,7 +657,7 @@ pub fn og_terrain_stream_tiles(
     let nearest: Vec<Key> = missing.iter().map(|&(i, j)| (stream, i, j)).collect();
     state.maker.borrow().order(&nearest);
     // A tile mounted or out of every square is no longer asked for.
-    let wanted: BTreeSet<(u32, u32)> = missing.iter().copied().collect();
+    let wanted: BTreeSet<(i32, i32)> = missing.iter().copied().collect();
     let gone: Vec<Key> = asks
         .tiles
         .keys()
