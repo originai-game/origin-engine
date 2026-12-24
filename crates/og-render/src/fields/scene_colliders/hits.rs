@@ -243,3 +243,22 @@ fn debris_does_not_go_through_solid_ground() {
     }
     assert!(through.is_empty(), "{through:#?}");
 }
+
+#[test]
+#[ignore]
+fn debris_cost() {
+    let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
+    let mut gpu = Device(renderer, DebrisLayer::default());
+    for (name, ground) in grounds() {
+        for (what, speed, ticks) in [("falling", 6.0, 40u64), ("all", 6.0, 200)] {
+            let mut best = f32::MAX;
+            for _ in 0..6 {
+                gpu.0.wait_idle().unwrap();
+                let began = std::time::Instant::now();
+                gpu.debris(&ground, speed, ticks);
+                best = best.min(began.elapsed().as_secs_f32() * 1e3 / ticks as f32);
+            }
+            println!("COST {name:11} {what:8} {best:.3} ms a tick");
+        }
+    }
+}
