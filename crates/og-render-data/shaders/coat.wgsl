@@ -233,7 +233,7 @@ fn coat_absorbs(color: vec3<f32>) -> vec3<f32> {
 // Fitted to light traced through the real hairs of heads and pelts, of seven
 // colours.
 const COAT_BEAM: vec2<f32> = vec2<f32>(6.27, 0.564);
-const COAT_AROUND: vec2<f32> = vec2<f32>(6.433, 0.771);
+const COAT_AROUND: vec2<f32> = vec2<f32>(5.265, 0.462);
 
 fn coat_on(absorbed: vec3<f32>, rate: vec2<f32>) -> vec3<f32> { return exp(-rate.x * pow(absorbed, vec3<f32>(rate.y))); }
 
@@ -295,9 +295,16 @@ fn coat_scatter(roughness: f32, root: vec3<f32>, v: vec3<f32>, l: vec3<f32>, cou
 
 // The light around a strand, as it gives it to the eye.
 struct CoatAround {
-  light: vec3<f32>,
-  glint: f32,             // how much of it meets the strand before any other
+  light: vec3<f32>,       // past the surface of its hairs
+  glint: vec3<f32>,       // off it
 };
+
+// How much of a light from all round a hair its surface sends to the eye from
+// the hair's far side, where it grazes: `hair_albedo`'s R over |sin(phi/2)| past
+// the root of a half, for an eye whose way makes a sine of `c` with the hair.
+fn coat_grazed(c: f32) -> f32 {
+  return 0.2929 + c * (-0.6803 + c * (0.7381 + c * (-0.4245 + c * (0.1267 - c * 0.0155))));
+}
 
 // The light `gi`, the sky and what the screen shows round it (`bounce`) give the
 // strand, after coat_enter. A hair sends light on leaning along it as it
@@ -319,12 +326,18 @@ fn coat_ambient(color: vec3<f32>, roughness: f32, front: vec3<f32>, root: vec3<f
   let facing = safe_normalize(v - along * root, vec3<f32>(0.0)) * sqrt(max(0.5 - 0.5 * lean * lean, 0.0));
   let beside = cross(root, facing);
   // Of an even light, a quarter from each way: past the highlights, what comes
-  // back to the eye's side has the hair's colour; what comes through, mostly what
-  // other strands scattered on.
+  // back to the eye's side has the hair's colour; what comes through, what other
+  // strands scattered on.
   let kept = 0.25 * (1.0 - front);
-  let back = kept * 1.145 * color;
-  let through = kept * (0.587 * color + 1.245 * coat_on(coat_absorbs(color), COAT_AROUND) * (1.0 - clamp(color, vec3<f32>(0.0), vec3<f32>(1.0))));
-  var given = CoatAround(vec3<f32>(0.0), 0.0);
+  let back = kept * 1.2 * color;
+  let through = kept * 2.855 * coat_on(coat_absorbs(color), COAT_AROUND) * (1.0 - clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)));
+  // Each side of the hair's surface reflects its own light: what grazes a pelt
+  // from behind it met the skin. The strand's other hairs hide the light from
+  // either side as they do a lamp's (`coat_lock`, at an eighth of a turn).
+  let grazed = coat_grazed(length(cross(root, v)));
+  let glint_past = 0.5 * grazed / (1.0 + 0.2847 * coat_hairs);
+  let glint_near = 0.5 * (front - grazed) / (1.0 + 0.0753 * coat_hairs);
+  var given = CoatAround(vec3<f32>(0.0), vec3<f32>(0.0));
   // What the strands before the skin pass on where it hides the way past the
   // hair: they are lit from the eye's side, the first two ways.
   var from_skin: array<vec3<f32>, 2>;
@@ -339,14 +352,14 @@ fn coat_ambient(color: vec3<f32>, roughness: f32, front: vec3<f32>, root: vec3<f
     let s = clamp(0.5 + 0.5 * sqrt(3.0) * way, vec3<f32>(0.0), vec3<f32>(1.0));
     let t = 1.0 - s;
     let open = dot(mix(o.even, o.odd, s.x), vec4<f32>(t.y, s.y, t.y, s.y) * vec4<f32>(t.zz, s.zz));
-    let hidden = (1.0 - open) * (1.0 - exp(-0.059 * count));
+    let hidden = (1.0 - open) * (1.0 - exp(-0.091 * count));
     var lit = open * through;
     if (near) {
       lit = (open + hidden) * back + from_skin[side];
-      given.glint += 0.5 * open * exp(-count);
     } else { from_skin[side] = hidden * through; }
     let light = ambient_irradiance(gi_reflected_sky(sky_from(l) * frame.params.x, 1.0, l, gi), l);
     given.light += diffuse_sum(light, vec3<f32>(0.0), bounce, intensity) * lit;
+    given.glint += light * open * exp(-count) * select(vec3<f32>(glint_past), glint_near, near);
   }
   return given;
 }
