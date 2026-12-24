@@ -57,6 +57,7 @@ fn own_skin(d: &input::Skin) -> Skin {
         hair: d.hair.unwrap_or(usual.hair),
         brows: d.brows.unwrap_or(usual.brows),
         scalp: d.scalp.unwrap_or(usual.scalp),
+        hairline: usual.hairline,
         beard: d.beard.unwrap_or(usual.beard),
         seed: d.seed.unwrap_or(usual.seed),
         texels: d.texels.unwrap_or(usual.texels),

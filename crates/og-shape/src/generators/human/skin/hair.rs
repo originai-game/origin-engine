@@ -15,8 +15,29 @@ pub(super) struct Hair {
     pub strands: f32,
 }
 
-/// Half the hairline over the uv layout, from the middle of the forehead
-/// round the ear to the nape: across from the middle, and down.
+/// Where hair grows on a head: its line moved from an ordinary one's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hairline {
+    /// At the forehead, 1 a finger and a half up and -1 as far down.
+    pub height: f64,
+    /// How far it draws back at the temples, 0..1.
+    pub temples: f64,
+    /// At the nape, as `height`.
+    pub nape: f64,
+}
+
+impl Default for Hairline {
+    fn default() -> Self {
+        Self {
+            height: 0.0,
+            temples: 0.2,
+            nape: 0.0,
+        }
+    }
+}
+
+/// Half an ordinary hairline over the uv layout, from the middle of the
+/// forehead round the ear to the nape: across from the middle, and down.
 const HAIRLINE: [(f64, f64); 23] = [
     (0.0, 0.214),
     (0.04, 0.213),
@@ -35,10 +56,10 @@ const HAIRLINE: [(f64, f64); 23] = [
     (0.30, 0.303),
     (0.345, 0.315),
     (0.372, 0.37),
-    (0.385, 0.45),
-    (0.41, 0.53),
-    (0.5, 0.55),
-    (0.6, 0.55),
+    (0.388, 0.42),
+    (0.42, 0.45),
+    (0.5, 0.458),
+    (0.6, 0.458),
     (0.6, -0.1),
     (0.0, -0.1),
 ];
@@ -59,7 +80,13 @@ pub(super) fn hair(s: &Skin, zones: &Zones, side: usize, rng: &Rng) -> Hair {
     let light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
     let depth = 1.0 - (2.2 * light).min(0.75) as f32;
     if s.scalp > 0.0 {
-        scalp(&mut cover, s.scalp, depth, rng.fork("scalp"));
+        scalp(
+            &mut cover,
+            &s.hairline.grown(),
+            s.scalp,
+            depth,
+            rng.fork("scalp"),
+        );
     }
     if s.beard > 0.0 {
         beard(&mut cover, s.beard, depth, zones, rng.fork("beard"));
@@ -88,23 +115,45 @@ fn wash(cover: &mut Plane, tint: impl Fn(DVec2) -> f32) {
     });
 }
 
-/// How far inside the hairline each point is: a half on the line, softened.
-fn grown() -> Plane {
-    const SIDE: usize = 512;
-    let mut out = Plane::new(SIDE);
-    out.near(&[DVec2::ZERO, DVec2::ONE], 0.0, |p, v| {
-        let x = (p.x - 0.5).abs();
-        // Crossings of a ray to the right.
-        let mut inside = false;
-        for (i, a) in HAIRLINE.iter().enumerate() {
-            let b = HAIRLINE[(i + 1) % HAIRLINE.len()];
-            if (a.1 > p.y) != (b.1 > p.y) && x < a.0 + (b.0 - a.0) * (p.y - a.1) / (b.1 - a.1) {
-                inside = !inside;
+impl Hairline {
+    /// How far inside it a point of the layout is: a half on the line,
+    /// softened.
+    pub(in super::super) fn at(&self, uvs: &[[f32; 2]]) -> Vec<f32> {
+        let grown = self.grown();
+        let of = |[u, v]: &[f32; 2]| grown.linear((*u).into(), (*v).into());
+        uvs.iter().map(of).collect()
+    }
+
+    fn grown(&self) -> Plane {
+        const SIDE: usize = 512;
+        let line = HAIRLINE.map(|(x, y)| {
+            if y < 0.0 {
+                return (x, y);
             }
-        }
-        *v = f32::from(inside);
-    });
-    out.blur(0.012)
+            let within = |from: f64, to: f64| f64::from(ramp(from as f32, to as f32, x as f32));
+            let front = 1.0 - within(0.12, 0.23);
+            let temple = within(0.05, 0.13) * (1.0 - within(0.17, 0.23));
+            let nape = within(0.345, 0.40);
+            let up = 0.032 * self.height * front
+                + 0.09 * (self.temples - 0.2) * temple
+                + 0.05 * self.nape * nape;
+            (x, y - up)
+        });
+        let mut out = Plane::new(SIDE);
+        out.near(&[DVec2::ZERO, DVec2::ONE], 0.0, |p, v| {
+            let x = (p.x - 0.5).abs();
+            // Crossings of a ray to the right.
+            let mut inside = false;
+            for (i, a) in line.iter().enumerate() {
+                let b = line[(i + 1) % line.len()];
+                if (a.1 > p.y) != (b.1 > p.y) && x < a.0 + (b.0 - a.0) * (p.y - a.1) / (b.1 - a.1) {
+                    inside = !inside;
+                }
+            }
+            *v = f32::from(inside);
+        });
+        out.blur(0.012)
+    }
 }
 
 /// `v` turned by `angle`.
@@ -113,8 +162,7 @@ fn turned(v: DVec2, angle: f64) -> DVec2 {
     DVec2::new(x, y).rotate(v)
 }
 
-fn scalp(cover: &mut Plane, dense: f64, depth: f32, mut r: Rng) {
-    let grown = grown();
+fn scalp(cover: &mut Plane, grown: &Plane, dense: f64, depth: f32, mut r: Rng) {
     let at = |p: DVec2| grown.linear(p.x, p.y);
     let edge = r.next_u32();
     // Uneven along the line alone: no one thins in patches.
