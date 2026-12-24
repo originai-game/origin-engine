@@ -1534,6 +1534,31 @@ pub struct PlotsDesc {
     pub foundation: Option<u32>,
 }
 
+/// Where roads reach a landmark: a gate, a door, a pier's head.
+#[og::desc]
+pub struct LandmarkEntranceDesc {
+    /// On its footprint's outline, terrain-local x and z: a road ends here, at the ground's height.
+    #[og::unit(m)]
+    pub position: Vector2,
+    /// Out of the landmark, x and z, of any length but 0: the road's last stretch runs straight against it until its section has cleared the footprint.
+    pub facing: Vector2,
+}
+
+/// Ground a game keeps for what it builds itself, a castle or a temple: routed roads go round it with their whole section, bridges included, and come in at its entrances; sites and plots stand off it; and the roads stage leaves the ground inside it as it found it. The landmark stays the game's own entities, so generating the terrain again never touches it.
+#[og::desc]
+pub struct LandmarkDesc {
+    /// Its outline, terrain-local x and z, three or more points either way round; it may be concave.
+    #[og::unit(m)]
+    pub footprint: List<Vector2>,
+    /// Metres round the outline kept clear of roads' sections, sites and plots; the ground eases into a road's banks across it.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub clearance: f32,
+    /// Where roads reach it, each joined with the stage's points; none leaves it only gone round.
+    pub entrances: List<LandmarkEntranceDesc>,
+}
+
 /// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. A road laid onto an earlier road's bed (a junction) takes that road's height there and eases back to its own grade over `smooth`, so roads meet at one level on the ground they graded. Rivers come from the drainage of the ground the roads are laid on, the sea from the terrain's sea level.
 #[og::desc]
 pub struct RoadsDesc {
@@ -1545,6 +1570,8 @@ pub struct RoadsDesc {
     /// Roads given as the points their spline passes through, terrain-local x and z. They follow the ground's grade, smoothed; `cost.grade` holds only the routed roads.
     #[og::unit(m)]
     pub paths: List<List<Vector2>>,
+    /// Ground kept for the game's own buildings. A road in `paths` runs where it is given, over one too.
+    pub landmarks: List<LandmarkDesc>,
     /// What routing costs.
     pub cost: RoadCostDesc,
     /// Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree).

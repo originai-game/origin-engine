@@ -23,6 +23,9 @@
 //!   `reuse` times as much, so later roads join earlier ones as trunks and
 //!   cross a river on the bridge already there.
 //!
+//! Roads keep off the ground of a [`Landmark`] and come in at its entrances:
+//! from each the road runs straight out until its section is clear.
+//!
 //! [`network`] joins points by Kruskal's spanning tree over their pairs,
 //! shortest first, skipping pairs no road reaches, plus the shortest
 //! further pairs that route (`loops`); each
@@ -34,6 +37,7 @@
 //! Integer state order breaks every tie and costs are f64 sums in a fixed
 //! order, so the same inputs give the same roads on every host.
 
+use crate::landmark::{Entrance, Landmark};
 use crate::region::{Field, Lattice};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -102,6 +106,8 @@ pub struct Terrain<'a> {
     pub height: &'a Field<f32>,
     /// Each sample's water class ([`DRY`], [`FORD`], [`DEEP`]); none: dry.
     pub water: Option<&'a Field<u8>>,
+    /// Ground no road crosses.
+    pub landmarks: &'a [Landmark],
 }
 
 /// How a stretch of road crosses the ground.
@@ -119,8 +125,8 @@ pub struct Road {
     pub points: Vec<[f64; 3]>,
     pub bridges: Vec<[usize; 2]>,
     pub fords: Vec<[usize; 2]>,
-    /// The network's points it runs between (an end that joins another road
-    /// is that road's: `u32::MAX`).
+    /// The network's points, then its landmarks' entrances, it runs between
+    /// (an end that joins another road is that road's: `u32::MAX`).
     pub ends: [u32; 2],
 }
 
@@ -158,10 +164,22 @@ struct Grid<'a> {
     /// nearest wet sample, so a move that cannot reach water skips its walk.
     heights: Vec<f32>,
     dry: Vec<u32>,
+    /// Metres either side of its line a road takes, and each node's metres
+    /// to the nearest ground a landmark denies a line (none: no landmarks).
+    half: f64,
+    room: Vec<f64>,
+}
+
+/// How a road comes to an entrance: from its door straight out to where it
+/// is clear of the landmark, then to a router node.
+struct Approach {
+    points: Vec<[f64; 3]>,
+    node: usize,
 }
 
 impl<'a> Grid<'a> {
-    fn new(t: Terrain<'a>, step: u32) -> Grid<'a> {
+    /// `half`: metres either side of its line a road takes.
+    fn new(t: Terrain<'a>, step: u32, half: f64) -> Grid<'a> {
         let step = step as usize;
         let r = t.height.region;
         let size = [(r.columns() - 1) / step + 1, (r.rows() - 1) / step + 1];
@@ -202,13 +220,38 @@ impl<'a> Grid<'a> {
                 dry.push(near[rr * cols + c]);
             }
         }
-        Grid {
+        let mut g = Grid {
             t,
             step,
             size,
             heights,
             dry,
+            half,
+            room: Vec::new(),
+        };
+        if !t.landmarks.is_empty() {
+            g.room = (0..size[0] * size[1])
+                .map(|n| g.room(g.position(n), g.position(n)))
+                .collect();
         }
+        g
+    }
+
+    /// Metres between the ground the landmarks deny a line and the segment
+    /// `a`–`b`; below 0 it crosses some.
+    fn room(&self, a: [f64; 2], b: [f64; 2]) -> f64 {
+        let room = |m: &Landmark| m.along(a, b) - f64::from(m.clearance) - self.half;
+        self.t
+            .landmarks
+            .iter()
+            .map(room)
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Whether a road may run straight between two nodes `len` metres apart.
+    fn open(&self, a: usize, b: usize, len: f64) -> bool {
+        self.room.get(a).is_none_or(|&r| r >= len)
+            || self.room(self.position(a), self.position(b)) >= 0.0
     }
 
     fn sample(&self, node: usize) -> (usize, usize) {
@@ -236,6 +279,91 @@ impl<'a> Grid<'a> {
         let c = c.clamp(0.0, (self.size[0] - 1) as f64) as usize;
         let r = r.clamp(0.0, (self.size[1] - 1) as f64) as usize;
         r * self.size[0] + c
+    }
+
+    /// The nodes within `rings` of `node`, itself first.
+    fn round(&self, node: usize, rings: i32) -> impl Iterator<Item = usize> + '_ {
+        (0..=rings).flat_map(move |k| {
+            (-k..=k)
+                .flat_map(move |z| (-k..=k).map(move |x| (x, z)))
+                .filter(move |(x, z)| x.abs().max(z.abs()) == k)
+                .filter_map(move |d| self.neighbour(node, d, 1))
+        })
+    }
+
+    /// The node nearest `at` that a road may pass.
+    fn place(&self, at: [f64; 2]) -> Result<usize, String> {
+        let node = self.nearest(at[0], at[1]);
+        if self.room(at, at) + self.half < 0.0 {
+            return Err("lies on a landmark or in its clearance: join it by an entrance".into());
+        }
+        self.round(node, NEAR)
+            .filter(|&n| self.open(n, n, 0.0))
+            .min_by(|&a, &b| {
+                distance(self.position(a), at).total_cmp(&distance(self.position(b), at))
+            })
+            .ok_or_else(|| "has no room for a road between the landmarks round it".into())
+    }
+
+    /// How a road under `grade` comes to entrance `e` of landmark `mark`.
+    fn approach(&self, mark: usize, e: &Entrance, grade: f64) -> Result<Approach, String> {
+        let m = &self.t.landmarks[mark];
+        let refuse = |why: &str| Err(why.to_string());
+        let len = distance(e.facing, [0.0; 2]);
+        let out = [e.facing[0] / len, e.facing[1] / len];
+        let to = |d: f64| [e.at[0] + out[0] * d, e.at[1] + out[1] * d];
+        // Out until its section clears the footprint, never back into it.
+        let need = f64::from(m.clearance) + self.half;
+        let mut run = 0.0;
+        while m.distance(to(run)) < need {
+            run += OUT;
+            if m.distance(to(run)) == 0.0 {
+                return refuse("faces into its footprint");
+            }
+            if run > 1e4 {
+                return refuse("never leaves its footprint");
+            }
+        }
+        let clear = to(run);
+        if self.room(clear, clear) < 0.0 {
+            return refuse("faces another landmark");
+        }
+        let ground = |p: [f64; 2]| {
+            crate::ground::value(self.t.lattice, self.t.height, p[0], p[1])
+                .map(|g| f64::from(g.height))
+        };
+        let (Some(door), Some(foot)) = (ground(e.at), ground(clear)) else {
+            return refuse("faces off the terrain");
+        };
+        let from = self.nearest(clear[0], clear[1]);
+        let node = self
+            .round(from, NEAR)
+            .filter_map(|n| {
+                let p = self.position(n);
+                let (dx, dz) = (p[0] - clear[0], p[1] - clear[1]);
+                let far = distance(p, clear);
+                let ahead = dx * out[0] + dz * out[1] >= far * 0.5;
+                let rise = (f64::from(self.height(n)) - door).abs();
+                (ahead
+                    && rise <= grade * (run + far)
+                    && self.wet(n, n) == DRY
+                    && self.wet(from, n) == DRY
+                    && self.room(clear, p) >= 0.0)
+                    .then_some((far, n))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, node)) = node else {
+            return refuse("has no dry ground before it a road reaches under the grade");
+        };
+        let mid = to(run * 0.5);
+        Ok(Approach {
+            points: vec![
+                [e.at[0], door, e.at[1]],
+                [mid[0], (door + foot) * 0.5, mid[1]],
+                [clear[0], foot, clear[1]],
+            ],
+            node,
+        })
     }
 
     fn water(&self, c: usize, r: usize) -> u8 {
@@ -266,6 +394,11 @@ impl<'a> Grid<'a> {
             .then(|| qr as usize * self.size[0] + qc as usize)
     }
 }
+
+/// Router nodes round a place in which a road finds the one it starts from.
+const NEAR: i32 = 6;
+/// Metres an approach grows by until it is clear.
+const OUT: f64 = 0.25;
 
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])).sqrt()
@@ -385,13 +518,12 @@ impl SearchScratch {
     }
 }
 
-/// The cheapest path between two nodes, or `None` when the grade and the
-/// water leave none.
+/// The cheapest path between two nodes, or `None` when the grade, the water
+/// and the landmarks leave none.
 fn search(
     g: &Grid,
     c: &Cost,
-    from: usize,
-    to: usize,
+    [from, to]: [usize; 2],
     road: &Built,
     scratch: &mut SearchScratch,
 ) -> Option<Path> {
@@ -422,8 +554,8 @@ fn search(
     let mut best = None;
     while let Some(Reverse((k, s))) = scratch.open.pop() {
         let s = s as usize;
-        let (node, heading) = (s / headings, s % headings);
         let here = scratch.cost[s];
+        let (node, heading) = (s / headings, s % headings);
         // A stale entry: the state was reached cheaper since.
         if k != key(here + h(node)) {
             continue;
@@ -462,7 +594,7 @@ fn search(
                     }
                     let Some((p, l)) = landed else { continue };
                     let rise = (f64::from(g.height(p)) - y).abs() / l;
-                    if rise > grade {
+                    if rise > grade || !g.open(node, p, l) {
                         continue;
                     }
                     // A bridge already laid is road to cross again, so
@@ -486,7 +618,7 @@ fn search(
                     continue;
                 }
                 let rise = (f64::from(g.height(q)) - y).abs() / len;
-                if rise > grade {
+                if rise > grade || !g.open(node, q, len) {
                     continue;
                 }
                 let per = 1.0 + f64::from(c.slope) * (rise / grade) * (rise / grade);
@@ -557,17 +689,19 @@ fn relax(
 /// world points with ground heights and the crossings of each move.
 pub fn route(t: Terrain, c: &Cost, from: [f64; 2], to: [f64; 2]) -> Result<Road, String> {
     c.check()?;
-    let g = Grid::new(t, c.step);
+    let g = Grid::new(t, c.step, 0.0);
     let road = Built::new(g.size[0] * g.size[1]);
-    let (a, b) = (g.nearest(from[0], from[1]), g.nearest(to[0], to[1]));
+    let ends = [g.place(from), g.place(to)];
+    let [a, b] = ends.map(|e| e.map_err(|e| format!("an end {e}")));
+    let ends = [a?, b?];
     let mut scratch = SearchScratch::new(&g, c, 0.0);
-    let p = search(&g, c, a, b, &road, &mut scratch).ok_or_else(|| no_route(from, to))?;
+    let p = search(&g, c, ends, &road, &mut scratch).ok_or_else(|| no_route(from, to))?;
     Ok(road_of(&g, &p.nodes, &p.moves, [0, 1], 0.0))
 }
 
 fn no_route(from: [f64; 2], to: [f64; 2]) -> String {
     format!(
-        "no road from ({:.1}, {:.1}) to ({:.1}, {:.1}) keeps under the grade and across the water (raise grade or bridge)",
+        "no road from ({:.1}, {:.1}) to ({:.1}, {:.1}) keeps under the grade, across the water and off the landmarks (raise grade or bridge)",
         from[0], from[1], to[0], to[1]
     )
 }
@@ -620,7 +754,9 @@ fn road_of(g: &Grid, nodes: &[usize], moves: &[Crossing], ends: [u32; 2], tolera
                 worst = (d, i);
             }
         }
-        if worst.0 > tolerance && worst.1 > a {
+        // Nor may a straight stretch cut a corner of a landmark's ground.
+        let cuts = || g.room([pa[0], pa[2]], [pb[0], pb[2]]) < 0.0;
+        if worst.1 > a && (worst.0 > tolerance || cuts()) {
             keep[worst.1] = true;
             stack.push((a, worst.1));
             stack.push((worst.1, b));
@@ -683,14 +819,32 @@ fn route_network(
     if points.iter().flatten().any(|v| !v.is_finite()) {
         return Err("a road network's points must be finite".into());
     }
-    let g = Grid::new(t, n.cost.step);
-    let nodes: Vec<usize> = points.iter().map(|p| g.nearest(p[0], p[1])).collect();
+    let g = Grid::new(t, n.cost.step, width * 0.5);
+    let mut nodes = points
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| g.place(p).map_err(|e| format!("points[{i}] {e}")))
+        .collect::<Result<Vec<usize>, String>>()?;
+    // Each entrance is a place too, after the points.
+    let given = points.len();
+    let mut points = points.to_vec();
+    let mut approaches = Vec::new();
+    for (k, m) in t.landmarks.iter().enumerate() {
+        for (i, e) in m.entrances.iter().enumerate() {
+            let a = g
+                .approach(k, e, f64::from(n.cost.grade))
+                .map_err(|e| format!("landmarks[{k}].entrances[{i}] {e}"))?;
+            nodes.push(a.node);
+            points.push(e.at);
+            approaches.push(a);
+        }
+    }
     let mut road = Built::new(g.size[0] * g.size[1]);
     let mut roads = vec![];
     // Kruskal over the pairs shortest first: a pair is routed when it joins
     // two parts of the network, skipped when no road reaches; then the
     // shortest further pairs that route, `loops` of the tree's edges.
-    let pairs = pairs(points);
+    let pairs = pairs(&points);
     let mut part: Vec<usize> = (0..points.len()).collect();
     fn find(part: &mut [usize], mut i: usize) -> usize {
         while part[i] != i {
@@ -704,7 +858,7 @@ fn route_network(
         if nodes[a] == nodes[b] {
             return true;
         }
-        let Some(p) = search(&g, &n.cost, nodes[a], nodes[b], road, &mut scratch) else {
+        let Some(p) = search(&g, &n.cost, [nodes[a], nodes[b]], road, &mut scratch) else {
             return false;
         };
         // The stretches off the roads already laid, each from (or to) the
@@ -751,7 +905,7 @@ fn route_network(
     }
     if let Some(i) = (1..points.len()).find(|&i| find(&mut part, i) != find(&mut part, 0)) {
         return Err(format!(
-            "no road reaches ({:.1}, {:.1}) from the others under the grade and across the water (raise grade or bridge)",
+            "no road reaches ({:.1}, {:.1}) from the others under the grade, across the water and off the landmarks (raise grade or bridge)",
             points[i][0], points[i][1]
         ));
     }
@@ -764,8 +918,83 @@ fn route_network(
             extra -= 1;
         }
     }
+    // The first road at an entrance's node runs on to its door; where all
+    // that came to it ran along others, it has a road of its own.
+    if !roads.is_empty() {
+        for (k, a) in approaches.iter().enumerate() {
+            let place = (given + k) as u32;
+            let node = g.position(a.node);
+            let node = [node[0], f64::from(g.height(a.node)), node[1]];
+            if let Some(r) = roads.iter_mut().find(|r| r.ends[0] == place) {
+                let by = a.points.len();
+                for i in r.bridges.iter_mut().chain(&mut r.fords).flatten() {
+                    *i += by;
+                }
+                r.points.splice(0..0, a.points.iter().copied());
+            } else if let Some(r) = roads.iter_mut().find(|r| r.ends[1] == place) {
+                r.points.extend(a.points.iter().rev());
+            } else {
+                roads.push(Road {
+                    points: a.points.iter().copied().chain([node]).collect(),
+                    bridges: vec![],
+                    fords: vec![],
+                    ends: [place, u32::MAX],
+                });
+            }
+        }
+        for r in &mut roads {
+            clear(&g, r)?;
+        }
+    }
     Ok(roads)
 }
+
+/// Puts points on `road`'s straight stretches until the spline through them
+/// keeps the room its router kept: a spline swings out past its bends.
+fn clear(g: &Grid, road: &mut Road) -> Result<(), String> {
+    if g.t.landmarks.is_empty() {
+        return Ok(());
+    }
+    let flat = |p: [f64; 3]| [p[0], p[2]];
+    for _ in 0..8 {
+        let curve = curve(road, PathKind::CatmullRom)?;
+        let length = f64::from(curve.length());
+        let at = |d: f64| {
+            let p = curve.sample_distance(d as f32).position;
+            [f64::from(p.x), f64::from(p.z)]
+        };
+        let along = distances(&curve, &road.points);
+        let tight: Vec<usize> = (0..road.points.len() - 1)
+            .filter(|&i| {
+                let (a, b) = (flat(road.points[i]), flat(road.points[i + 1]));
+                // What the straight stretch keeps, an approach's none.
+                let keep = g.room(a, b).min(0.0) - CLOSE;
+                let n = ((along[i + 1] - along[i]) / CLOSE).ceil().max(1.0) as usize;
+                (0..=n).any(|k| {
+                    let d = along[i] + (along[i + 1] - along[i]) * k as f64 / n as f64;
+                    let p = at(d.min(length));
+                    g.room(p, p) < keep
+                })
+            })
+            .collect();
+        if tight.is_empty() {
+            return Ok(());
+        }
+        for &i in tight.iter().rev() {
+            let (a, b) = (road.points[i], road.points[i + 1]);
+            road.points
+                .insert(i + 1, [0, 1, 2].map(|k| (a[k] + b[k]) * 0.5));
+            for r in road.bridges.iter_mut().chain(&mut road.fords) {
+                r[0] += usize::from(r[0] > i);
+                r[1] += usize::from(r[1] > i);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Metres a road's spline may stray into the room it keeps.
+const CLOSE: f64 = 0.25;
 
 /// Every pair of points, shortest first (ties by index).
 fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
@@ -781,7 +1010,7 @@ fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
 
 // ── the terrain stage's kernel ───────────────────────────────────────────
 
-use crate::corridor::{Grader, Laid, Section};
+use crate::corridor::{Grader, Laid, Section, curve, distances};
 use crate::spline::{Height, Profile};
 use og_timeline::PathKind;
 
@@ -795,6 +1024,9 @@ pub struct Roads {
     pub sites: Option<crate::settle::Sites>,
     /// Roads given as points (world x and z) their spline passes through.
     pub paths: Vec<Vec<[f64; 2]>>,
+    /// Ground the game keeps, its entrances joined with the points: routed
+    /// roads, sites and plots stand off it and nothing grades it.
+    pub landmarks: Vec<Landmark>,
     pub network: Network,
     /// Gathered flow (samples) at which a river is water a road fords, and
     /// past which it must be bridged (0: never).
@@ -818,7 +1050,7 @@ pub struct Done {
     /// and shoulders (infinite elsewhere and under bridges): what a road's
     /// parts paint by.
     pub distance: Field<f32>,
-    /// Where a road or water lies.
+    /// Where a road, water or a landmark lies.
     pub blocked: Field<bool>,
     /// The sites it chose.
     pub sites: Vec<crate::settle::Site>,
@@ -831,6 +1063,10 @@ impl Roads {
             s.check()?;
         }
         self.section.check()?;
+        for (k, m) in self.landmarks.iter().enumerate() {
+            m.check()
+                .map_err(|e| format!("roads.landmarks[{k}]: {e}"))?;
+        }
         for (key, v) in [
             ("ford", self.ford_at),
             ("deep", self.deep_at),
@@ -914,7 +1150,12 @@ impl Roads {
                     region: w.region,
                     data: w.data.iter().map(|&v| v != DRY).collect(),
                 });
-                crate::settle::sites(lattice, height, wet.as_ref(), s)?
+                let half = self.section.half();
+                let open = |p: [f64; 2]| {
+                    let room = |m: &Landmark| m.distance(p) >= f64::from(m.clearance) + half;
+                    self.landmarks.iter().all(room)
+                };
+                crate::settle::sites(lattice, height, wet.as_ref(), s, &open)?
             }
             None => Vec::new(),
         };
@@ -925,6 +1166,7 @@ impl Roads {
                 lattice,
                 height,
                 water: water.as_ref(),
+                landmarks: &self.landmarks,
             };
             route_network(t, &self.network, &points, 2.0 * self.section.half())?
         };
@@ -934,6 +1176,10 @@ impl Roads {
         // The router's roads come first, then the given ones.
         let planned = routed.len();
         routed.extend(self.paths.iter().map(|p| given(lattice, height, p)));
+        let held = (!self.landmarks.is_empty()).then(|| {
+            let held = crate::landmark::held(lattice, height.region, &self.landmarks);
+            (held, height.data.clone())
+        });
         let mut grader = Grader::new(lattice, height.region);
         let mut laid = Vec::with_capacity(routed.len());
         for (k, road) in routed.iter().enumerate() {
@@ -953,10 +1199,27 @@ impl Roads {
         let Grader {
             weight, distance, ..
         } = grader;
+        // The landmarks' ground as it was, easing into the banks beside it
+        // and giving way only to a road's bed outside it.
+        if let Some((held, before)) = &held {
+            for (i, h) in height.data.iter_mut().enumerate() {
+                let k = held.data[i];
+                let k = if k < 1.0 {
+                    k * (1.0 - weight.data[i])
+                } else {
+                    k
+                };
+                *h += (before[i] - *h) * k;
+            }
+        }
         let blocked = Field {
             region: height.region,
             data: (0..height.data.len())
-                .map(|i| weight.data[i] > 0.0 || water.as_ref().is_some_and(|w| w.data[i] != DRY))
+                .map(|i| {
+                    weight.data[i] > 0.0
+                        || water.as_ref().is_some_and(|w| w.data[i] != DRY)
+                        || held.as_ref().is_some_and(|(k, _)| k.data[i] > 0.0)
+                })
                 .collect(),
         };
         Ok(Done {

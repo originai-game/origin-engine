@@ -2,8 +2,10 @@
 //! from above with its first edge the frontage on its road, a levelled
 //! pad flat, and the same plots bit for bit from the same recipe.
 
+use og_core::math::double::hypot;
 use og_worldgen::corridor::{On, Part, Section, Under};
 use og_worldgen::graph::NoStore;
+use og_worldgen::landmark::{Entrance, Landmark};
 use og_worldgen::place::Band;
 use og_worldgen::road::{Cost, Network, Roads};
 use og_worldgen::settle::{Plots, Sites};
@@ -23,6 +25,7 @@ fn hillside_roads() -> Roads {
             water: band(-1e10, 1e10, 0.0),
         }),
         paths: vec![],
+        landmarks: vec![],
         network: Network {
             cost: Cost {
                 step: 2,
@@ -168,6 +171,222 @@ fn plots_front_their_road() {
             p.high - p.low < 1e-3 && p.slope < 0.1,
             "unlevelled pad {p:?}"
         );
+    }
+}
+
+/// Metres from `p` to the outline `q`, 0 inside it (even-odd), told apart
+/// from the generator's own test of it.
+fn off(q: &[[f64; 2]], p: [f64; 2]) -> f64 {
+    let mut within = false;
+    let mut least = f64::MAX;
+    for i in 0..q.len() {
+        let (a, b) = (q[i], q[(i + 1) % q.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+        {
+            within = !within;
+        }
+        for k in 0..=200 {
+            let t = f64::from(k) / 200.0;
+            let (x, z) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+            least = least.min(hypot(x - p[0], z - p[1]));
+        }
+    }
+    if within { 0.0 } else { least }
+}
+
+/// A landmark between two places: the roads go round it with their whole
+/// section and come straight in at its door, on the ground there; its own
+/// ground stays as it was, and no site or plot takes it. The same where it
+/// is smaller than the samples' spacing.
+#[test]
+fn roads_go_round_a_landmark_and_in_at_its_door() {
+    // An L about the middle with its door in the notch, facing away from
+    // both places; and a hut that falls between the samples.
+    let hall = vec![
+        [-30.0, -30.0],
+        [30.0, -30.0],
+        [30.0, 0.0],
+        [0.0, 0.0],
+        [0.0, 30.0],
+        [-30.0, 30.0],
+    ];
+    let hut = vec![[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];
+    for (samples, size, outline, clearance, at, facing) in [
+        (161u32, 320.0f32, hall, 0.3f32, [0.0, 15.0], [3.0f64, 0.0]),
+        (61, 960.0, hut, 3.0, [0.0, 5.0], [0.0, 1.0]),
+    ] {
+        let far = f64::from(size) * 0.4;
+        let mut roads = hillside_roads();
+        roads.points = vec![[-far, -far], [far, far]];
+        roads.network.cost.step = 1;
+        roads.network.simplify = 4.0;
+        let (half, keep) = (roads.section.half(), f64::from(clearance));
+        roads.landmarks = vec![Landmark {
+            footprint: outline.clone(),
+            clearance,
+            entrances: vec![Entrance { at, facing }],
+        }];
+        let plots = Plots {
+            seed: 2,
+            radius: 400.0,
+            width: [8.0, 12.0],
+            depth: [10.0, 14.0],
+            setback: 5.0,
+            gap: 1.0,
+            slope: 40.0,
+            level: true,
+            bank: 8.0,
+        };
+        let recipe = |steps| Recipe {
+            columns: samples,
+            rows: samples,
+            size: [size; 2],
+            seed: 9,
+            sea: None,
+            control: None,
+            holes: None,
+            source: Source::Noise(NoiseSource {
+                height: [0.0, 30.0],
+                octaves: 4,
+                frequency: 2.0,
+                lacunarity: 2.0,
+                gain: 0.5,
+                warp: 0.0,
+                mask: Mask::None,
+            }),
+            steps,
+        };
+        let run = |steps| recipe(steps).run(&mut NoStore, &mut |_, _| {}).unwrap();
+        let bare = run(vec![]);
+        let made = run(vec![Step::Roads(roads), Step::Plots { plots, layer: None }]);
+
+        let mut doors = 0;
+        for road in &made.roads {
+            let ends = [road.stations[0], *road.stations.last().unwrap()];
+            let door = ends
+                .iter()
+                .find(|s| (f64::from(s[0]) - at[0]).abs() + (f64::from(s[2]) - at[1]).abs() < 0.05);
+            doors += usize::from(door.is_some());
+            for s in &road.stations {
+                let p = [f64::from(s[0]), f64::from(s[2])];
+                let len = (facing[0] * facing[0] + facing[1] * facing[1]).sqrt();
+                let (dx, dz) = (p[0] - at[0], p[1] - at[1]);
+                let ahead = (dx * facing[0] + dz * facing[1]) / len;
+                let aside = (dx * facing[1] - dz * facing[0]).abs() / len;
+                // On its way in, straight before the door.
+                if door.is_some() && ahead >= -0.05 && ahead < half + keep + 0.5 && aside < 0.3 {
+                    continue;
+                }
+                assert!(
+                    off(&outline, p) >= half,
+                    "a road {:.2} m off the landmark at {p:?}, its section {half} m",
+                    off(&outline, p)
+                );
+            }
+            // A climb a walker meets: no steeper than asked, but for what
+            // two beds easing into one add.
+            for w in road.stations.windows(2) {
+                let run = f64::from(w[1][3] - w[0][3]).max(1e-6);
+                let rise = f64::from((w[1][1] - w[0][1]).abs());
+                assert!(
+                    rise / run < 0.24,
+                    "a rise of {:.2} at {:?}",
+                    rise / run,
+                    w[0]
+                );
+            }
+        }
+        assert_eq!(doors, 1, "roads at the door");
+
+        let cell = f64::from(size) / f64::from(samples - 1);
+        for (i, (a, b)) in made.heights.iter().zip(&bare.heights).enumerate() {
+            let (c, r) = (i as u32 % samples, i as u32 / samples);
+            let p = [c, r].map(|v| f64::from(v) * cell - f64::from(size) * 0.5);
+            if off(&outline, p) == 0.0 {
+                assert_eq!(a, b, "the landmark's ground moved at {p:?}");
+            }
+        }
+        for s in &made.sites {
+            assert!(off(&outline, [s[0].into(), s[1].into()]) >= keep);
+        }
+        assert!(!made.plots.is_empty());
+        for p in &made.plots {
+            let q = p.footprint.map(|q| q.map(f64::from));
+            for u in 0..=10 {
+                for v in 0..=10 {
+                    let (u, v) = (f64::from(u) / 10.0, f64::from(v) / 10.0);
+                    let at = [0, 1].map(|k| {
+                        (q[0][k] * (1.0 - u) + q[1][k] * u) * (1.0 - v)
+                            + (q[3][k] * (1.0 - u) + q[2][k] * u) * v
+                    });
+                    assert!(
+                        off(&outline, at) > keep - 0.1,
+                        "a plot on the landmark's ground"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Turned any way and off the samples, a landmark with no clearance keeps
+/// the whole section off: neither the straight stretches a road is
+/// simplified to nor the curve through them cut its corners.
+#[test]
+fn a_roads_curve_keeps_off_a_landmarks_corners() {
+    use og_worldgen::{Field, Lattice, Region};
+    for (seed, simplify) in [(142, 1.0), (112, 4.0), (47, 12.0), (132, 4.0)] {
+        let mut h: u32 = seed;
+        let mut unit = || {
+            h = h.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(h >> 8) / f64::from(1u32 << 24)
+        };
+
+        let mut roads = hillside_roads();
+        roads.sites = None;
+        roads.network.cost.step = 1;
+        roads.network.simplify = simplify;
+        roads.points = vec![[20.0, 20.0], [300.0, 290.0]];
+        let half = roads.section.half();
+        // A direction by its half-angle tangent: no platform sine.
+        let t = unit() * 4.0 - 2.0;
+        let (c, s) = ((1.0 - t * t) / (1.0 + t * t), 2.0 * t / (1.0 + t * t));
+        let (w, d) = (10.0 + unit() * 50.0, 10.0 + unit() * 50.0);
+        let mid = [130.0 + unit() * 60.0, 130.0 + unit() * 60.0];
+        let to = |x: f64, z: f64| [mid[0] + x * c - z * s, mid[1] + x * s + z * c];
+        let q = vec![to(-w, -d), to(w, -d), to(w, d), to(-w, d)];
+        roads.landmarks = vec![Landmark {
+            footprint: q.clone(),
+            clearance: 0.0,
+            entrances: vec![],
+        }];
+        let [a, b, e] = [unit(), unit(), unit()];
+        let hill = |x: f64, z: f64| {
+            let bump = |x: f64, z: f64| 900.0 / (90.0 + x * x / 20.0 + z * z / 20.0);
+            bump(x - 320.0 * a, z - 320.0 * b) - bump(x - 320.0 * b, z - 320.0 * e)
+        };
+        let mut field = Field {
+            region: Region {
+                start: [0, 0],
+                size: [161, 161],
+                halo: 0,
+            },
+            data: (0..161 * 161)
+                .map(|i| hill(f64::from(i % 161) * 2.0, f64::from(i / 161) * 2.0) as f32)
+                .collect(),
+        };
+        let done = roads
+            .run(&Lattice { spacing: [2.0; 2] }, &mut field, None, None)
+            .unwrap();
+        for s in done.roads.iter().flat_map(|r| &r.line.stations) {
+            let gap = off(&q, [s.at[0], s.at[2]]);
+            assert!(
+                gap > half - 0.3,
+                "seed {seed}, simplify {simplify}: {gap:.2} m off at {:?}",
+                s.at
+            );
+        }
     }
 }
 

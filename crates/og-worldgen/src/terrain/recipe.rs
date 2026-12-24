@@ -1344,6 +1344,7 @@ impl Stage for RoadsStage {
             points,
             sites,
             paths,
+            landmarks,
             network,
             ford_at,
             deep_at,
@@ -1365,6 +1366,10 @@ impl Stage for RoadsStage {
                 h.write_u64(p[0].to_bits());
                 h.write_u64(p[1].to_bits());
             }
+        }
+        h.write_u64(landmarks.len() as u64);
+        for m in landmarks {
+            m.params(h);
         }
         let crate::road::Network {
             cost,
@@ -1548,6 +1553,8 @@ impl Stage for PartStage {
 /// [`crate::settle::plots`] along the latest roads stage's roads: global.
 struct PlotsStage {
     plots: crate::settle::Plots,
+    /// The latest roads stage's.
+    landmarks: Vec<crate::landmark::Landmark>,
     half: [f64; 2],
 }
 
@@ -1578,6 +1585,10 @@ impl Stage for PlotsStage {
                 radius, width[0], width[1], depth[0], depth[1], setback, gap, slope, bank,
             ],
         );
+        h.write_u64(self.landmarks.len() as u64);
+        for m in &self.landmarks {
+            m.params(h);
+        }
         h.write_u64(self.half[0].to_bits());
         h.write_u64(self.half[1].to_bits());
     }
@@ -1613,6 +1624,7 @@ impl Stage for PlotsStage {
             &blocked,
             &lines,
             &sites,
+            &self.landmarks,
             &self.plots,
         )?;
         Ok(vec![
