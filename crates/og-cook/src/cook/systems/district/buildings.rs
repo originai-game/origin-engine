@@ -98,8 +98,42 @@ fn setback(q: &[DVec2], [front, side, back]: [f64; 3]) -> Result<Vec<DVec2>, Str
     Ok(out)
 }
 
+/// `outline` (metres along the frontage of plot `q` from its middle, and in
+/// from it) where it stands on `q`: turned, never mirrored. Err: some of it
+/// lies outside `within`, the plot (convex) or what a setback leaves of it.
+fn stand(q: &[DVec2], within: &[DVec2], outline: &[DVec2]) -> Result<Vec<DVec2>, String> {
+    let turn = |p: &[DVec2]| {
+        let n = p.len();
+        (0..n)
+            .map(|i| p[i].perp_dot(p[(i + 1) % n]))
+            .sum::<f64>()
+            .signum()
+    };
+    let along = (q[1] - q[0]).normalize_or_zero() * turn(q);
+    let front = (q[0] + q[1]) / 2.0;
+    let out: Vec<DVec2> = outline
+        .iter()
+        .map(|p| front + along * p.x + along.perp() * p.y)
+        .collect();
+    let (n, side) = (within.len(), turn(within));
+    let past = out
+        .iter()
+        .flat_map(|p| {
+            (0..n).map(|i| {
+                let e = (within[(i + 1) % n] - within[i]).normalize_or_zero();
+                -side * e.perp_dot(*p - within[i])
+            })
+        })
+        .fold(0.0, f64::max);
+    if past > 1e-6 {
+        return Err(format!("its footprint reaches {past:.2} m past the plot"));
+    }
+    Ok(out)
+}
+
 /// A rule: which plots (or lots) it takes and the building it puts on
-/// one, its footprint, plot, ground and seed left to the plot.
+/// one, its plot, ground and seed left to the plot, and its footprint too
+/// unless it has its own.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Rule {
     pub weight: f64,
@@ -135,8 +169,8 @@ impl Rule {
 /// The building that stands on plot `q` (its first edge its frontage) of
 /// `slope`°: among the rules (each with its index) that take it, the one
 /// `draw` picks by weight first, then the others in their order; the
-/// first whose building fits (its setback leaves a footprint and it
-/// builds on the `ground` under that footprint) stands, seeded `seed`.
+/// first whose building fits (its setback leaves a footprint, its own lies
+/// inside that, and it builds on the `ground` under it) stands, seeded `seed`.
 /// Err: no rule's fits, with why each rule's building would not build
 /// there (empty: none got that far).
 pub(crate) fn raise(
@@ -167,7 +201,7 @@ pub(crate) fn raise(
         .unwrap_or(accepted.len() - 1);
     let mut why = Vec::new();
     for (i, rule) in (0..accepted.len()).map(|k| accepted[(first + k) % accepted.len()]) {
-        let footprint = match rule.setback {
+        let mut footprint = match rule.setback {
             Some(sb) => match setback(q, sb) {
                 Ok(f) => f,
                 Err(_) => continue,
@@ -175,6 +209,15 @@ pub(crate) fn raise(
             None => q.to_vec(),
         };
         let mut desc = rule.building.clone();
+        if !desc.footprint.is_empty() {
+            footprint = match stand(q, &footprint, &desc.footprint) {
+                Ok(f) => f,
+                Err(e) => {
+                    why.push(format!("rule {i}'s building: {e}"));
+                    continue;
+                }
+            };
+        }
         desc.ground = Some(ground(&footprint));
         desc.footprint = footprint;
         desc.plot = q.to_vec();

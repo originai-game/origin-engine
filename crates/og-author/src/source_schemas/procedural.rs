@@ -414,9 +414,12 @@ input! {
         /// Metres the footprint stands in from the plot's front, sides and back.
         #[schemars(extend("x-og-unit" = "m"))]
         setback: Option<[f64; 3]>,
-        /// The building: og.procgen.building's BuildingDesc. Its
-        /// footprint, plot and ground are the plot's (left out here) and
-        /// its seed is drawn per plot.
+        /// The building: og.procgen.building's BuildingDesc. Its plot and
+        /// ground are the plot's (left out here) and its seed is drawn per
+        /// plot. Its footprint left out is the plot, less `setback`; one of
+        /// its own (a round tower's ring, an L) stands on the plot turned to
+        /// face its road, x metres along the frontage from its middle and y
+        /// metres in from it, and the rule takes no plot it does not fit in.
         building: Desc<wire::BuildingDesc>,
     }
 }
