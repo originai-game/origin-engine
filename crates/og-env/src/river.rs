@@ -24,6 +24,8 @@ use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::water::Breaking;
+
 mod channel;
 mod mesh;
 mod shallow;
@@ -464,6 +466,34 @@ impl River {
     pub fn soaked(&self, i: usize) -> f32 {
         let soaked = self.soaked.get(i);
         soaked.map_or(0.0, |s| (s - self.stands_at(i)).max(0.0))
+    }
+
+    /// Add to `lost` the power its water loses within `radius` of `at`: to the
+    /// bed of each solved reach, and over each fall, where it lands.
+    pub(crate) fn breaking(&self, at: Vec3, radius: f32, lost: &mut Breaking) {
+        let near = |lo: Vec2, hi: Vec2| at.xz().distance(at.xz().clamp(lo, hi)) < radius;
+        let (lo, hi) = self.bounds_xz();
+        if !near(lo, hi) {
+            return;
+        }
+        for channel in &self.channels {
+            let datum = self.points[channel.segments.start].y;
+            for (i, cell) in channel.grid.cells.iter().enumerate() {
+                let middle = channel.grid.middle(i) + self.grid_origin;
+                if cell.depth > 0.0 && middle.distance_squared(at.xz()) < radius * radius {
+                    let off = Vec3::new(middle.x, datum + cell.bed + cell.depth, middle.y) - at;
+                    lost.add(Breaking::DENSITY * channel.grid.lost(i), off, radius);
+                }
+            }
+        }
+        for fall in self.falls() {
+            if fall.foot.distance_squared(at) < radius * radius {
+                let flow = self.outflow(fall.point).map(|(flow, _)| flow);
+                let flow = flow.unwrap_or_else(|| fall.discharge()).max(0.0);
+                let power = Breaking::DENSITY * 9.81 * flow * fall.drop();
+                lost.add(power, fall.foot - at, radius);
+            }
+        }
     }
 
     /// How high this river's end stands where it runs into `other`: as far

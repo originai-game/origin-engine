@@ -22,7 +22,7 @@ use og_physics::{PhysicsSystem, RagdollBone, RagdollRig};
 mod environment;
 mod ragdoll;
 pub(crate) use environment::{Reader, enable_env, schedule_env};
-pub use environment::{og_physics_water, og_physics_water_height};
+pub use environment::{og_physics_breaking_water, og_physics_water, og_physics_water_height};
 pub(crate) use ragdoll::{
     KeptRig, blend_ragdoll, draw_ragdolls, schedule_ragdoll_targets, simulated_nodes,
 };
