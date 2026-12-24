@@ -14,6 +14,7 @@ fn masonry() -> Masonry {
         recess: 0.018,
         ease: 0.012,
         rough: 0.012,
+        relief: 0.008,
         chip: 0.15,
         chip_size: 0.06,
         tone: 0.2,
@@ -81,6 +82,24 @@ fn hit(m: &Mesh, p: Vec3, d: Vec3) -> Option<f32> {
     best
 }
 
+/// The part of `m` that crosses height `y`.
+fn band(m: &Mesh, y: f32) -> Mesh {
+    let mut out = m.clone();
+    out.indices = m
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|t| {
+            let h = t.map(|i| m.positions[i as usize][1]);
+            h.iter().any(|v| *v >= y) && h.iter().any(|v| *v <= y)
+        })
+        .flatten()
+        .copied()
+        .collect();
+    out
+}
+
 const GATE: Cut = Cut {
     s: [2.1, 3.6],
     y: [0.0, 2.6],
@@ -143,39 +162,49 @@ fn a_body_meets_the_wall_where_it_is_drawn() {
     let broken =
         [[0.0, 4.6], [2.0, 4.2], [4.0, 3.4], [5.0, 1.6], [6.0, 2.2]].map(DVec2::from_array);
     // A face stands in by its roughness, a joint by its mortar's recess.
-    let slack = (m.rough + m.recess + 0.001) as f32;
+    let slack = (m.rough + m.relief + m.recess + 0.001) as f32;
     for (thick, breaks) in [(0.4, &[][..]), (1.1, &[][..]), (1.1, &broken[..])] {
         let l = wall(&square(6.0), thick, 5.0, &[GATE], breaks, 9);
         let (mut worst, mut seen, mut apart) = (0.0f32, 0, 0);
         // From before the wall, and from inside the ring at its back.
-        for (j, k, inside) in
-            (0..100).flat_map(|j| (0..120).flat_map(move |k| [(j, k, false), (j, k, true)]))
-        {
-            {
+        for j in 0..100 {
+            let y = 0.017 + 4.97 * j as f32 / 100.0;
+            let shown = [&l.stones, &l.breaks, &l.core].map(|m| band(m, y));
+            let body = band(&l.collision, y);
+            for (k, inside) in (0..120).flat_map(|k| [(k, false), (k, true)]) {
                 let side = if inside { thick as f32 + 0.02 } else { 0.0 };
                 let from = Vec3::new(
                     side + 0.013 + (5.97 - 2.0 * side) * k as f32 / 120.0,
-                    0.017 + 4.97 * j as f32 / 100.0,
+                    y,
                     if inside { -1.0 - thick as f32 } else { 1.0 },
                 );
                 let way = if inside { Vec3::Z } else { Vec3::NEG_Z };
-                let drawn = [&l.stones, &l.breaks, &l.core]
-                    .into_iter()
+                let drawn = shown
+                    .iter()
                     .filter_map(|m| hit(m, from, way))
                     .min_by(f32::total_cmp);
-                let solid = hit(&l.collision, from, way);
+                let solid = hit(&body, from, way);
                 seen += 1;
-                match (drawn, solid) {
-                    (Some(a), Some(b)) if a < 1.0 + thick as f32 + 0.5 && b < 2.5 => {
-                        worst = worst.max((a - b).abs());
-                        apart += usize::from((a - b).abs() > slack);
-                    }
-                    (Some(a), Some(b)) if a > 2.5 && b > 2.5 => {}
-                    (None, None) => {}
-                    // A loose stone's outline over the break it lies on.
-                    (Some(a), _) if below(&l.collision, from + way * (a + 0.01), &m) => {}
-                    _ => apart += 1,
+                let gap = match (drawn, solid) {
+                    (Some(a), Some(b)) if a > 2.5 && b > 2.5 => 0.0,
+                    (Some(a), Some(b)) => (a - b).abs(),
+                    (None, None) => 0.0,
+                    _ => f32::INFINITY,
+                };
+                if gap <= slack {
+                    worst = worst.max(gap);
+                    continue;
                 }
+                // Over a break a body meets the loose stones' mean height:
+                // a stone stands over it, a gap between two lies under it.
+                let at = |t: f32| from + way * (t + 0.01);
+                let loose = drawn.is_some_and(|a| below(&l.collision, at(a), &m))
+                    || solid.is_some_and(|b| {
+                        [&l.stones, &l.breaks, &l.core]
+                            .into_iter()
+                            .any(|d| below(d, at(b), &m))
+                    });
+                apart += usize::from(breaks.is_empty() || !loose);
             }
         }
         // What is left are the outlines of chips, of the arch's facets and
@@ -266,6 +295,7 @@ fn a_foot_on_a_break_stands_where_it_is_drawn() {
         [[0.0, 4.6], [2.0, 4.2], [4.0, 3.4], [5.0, 1.6], [6.0, 2.2]].map(DVec2::from_array);
     let l = wall(&square(6.0), 1.1, 5.0, &[GATE], &broken, 9);
     let (mut high, mut low) = (0.0f32, 0.0f32);
+    let (mut sum, mut seen) = (0.0, 0);
     for j in 0..40 {
         for k in 0..200 {
             let from = Vec3::new(
@@ -286,13 +316,23 @@ fn a_foot_on_a_break_stands_where_it_is_drawn() {
                 continue;
             };
             high = high.max(solid - drawn);
+            if (solid - drawn).abs() < 0.1 {
+                sum += f64::from(solid - drawn);
+                seen += 1;
+            }
             // Down a joint or past a worn corner is no foothold.
             if drawn - solid < 0.1 {
                 low = low.max(drawn - solid);
             }
         }
     }
-    // Loose stones over the course's top; its joints and mortar under it.
-    assert!(high <= (RUBBLE * m.course) as f32 + 0.001, "{high} m over");
-    assert!(low <= (m.recess + m.chip_size) as f32, "{low} m under");
+    // Loose stones over their mean height; the gaps between them, joints
+    // and mortar under it. On the whole a foot stands where it is drawn.
+    let mean = sum / f64::from(seen);
+    assert!(mean.abs() < 0.015, "{mean} m off on the mean");
+    assert!(high <= (RUBBLE * m.course) as f32, "{high} m over");
+    assert!(
+        low <= (m.recess + m.relief + m.chip_size) as f32,
+        "{low} m under"
+    );
 }

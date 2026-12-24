@@ -51,6 +51,8 @@ pub struct Masonry {
     pub ease: f64,
     /// The most a stone's face stands in from the wall's.
     pub rough: f64,
+    /// How deep a stone's faces dip and its edges waver; 0 leaves them flat.
+    pub relief: f64,
     /// The chance a stone's corner has broken off, and the most it lost.
     pub chip: f64,
     pub chip_size: f64,
@@ -85,6 +87,7 @@ impl Masonry {
             ("recess", self.recess),
             ("ease", self.ease),
             ("rough", self.rough),
+            ("relief", self.relief),
             ("chipSize", self.chip_size),
         ] {
             if !(0.0..=0.4 * small).contains(&v) {
@@ -1026,8 +1029,11 @@ pub fn lay(
         }
         at + (inner[end] - at) * (-d / thickness)
     };
+    let mut pads = Vec::new();
     if !f.broken.is_empty() {
-        blocks.extend(rubble(&standing, levels, m, round, &mitre, seed));
+        let loose = rubble(&standing, levels, m, round, &mitre, seed);
+        blocks.extend(loose.0);
+        pads = loose.1;
     }
     let mut out = Laid::default();
     let corner = |end: usize| {
@@ -1130,6 +1136,11 @@ pub fn lay(
                 tint(&mut out, b.seed, m);
             }
         }
+    }
+
+    for (q, d) in &pads {
+        let (a, b) = (q[0].x, q[1].x);
+        stone::prism(&mut out.collision, q, *d, &plain.bends(a, b), &solid_place);
     }
 
     // The core and the collision: each stretch once, over as many courses
@@ -1585,7 +1596,9 @@ fn inset(q: &[DVec2], by: f64, under: bool) -> Vec<DVec2> {
 
 /// The rubble a break lays bare between the leaves, on every stretch with
 /// nothing over it: loose stones no higher over it than [`RUBBLE`] of a
-/// course (drawn alone: a body stands on the course).
+/// course, and for a body the slabs (outline and depths) of their mean
+/// height.
+#[allow(clippy::type_complexity)]
 fn rubble(
     standing: &[Vec<Span>],
     levels: &[f64],
@@ -1593,79 +1606,116 @@ fn rubble(
     round: Option<f64>,
     mitre: &dyn Fn(usize, f64) -> f64,
     seed: u64,
-) -> Vec<Block> {
+) -> (Vec<Block>, Vec<(Vec<DVec2>, [f64; 2])>) {
     let mut out = Vec::new();
+    let mut pads = Vec::new();
+    let shifts: &[f64] = if round.is_some() {
+        &[-1.0, 0.0, 1.0]
+    } else {
+        &[0.0]
+    };
     for (row, spans) in standing.iter().enumerate() {
         let top = levels[row + 1];
         for (si, s) in spans.iter().enumerate() {
-            let over: Vec<[f64; 2]> = standing.get(row + 1).map_or(Vec::new(), |r| {
-                r.iter()
-                    .filter(|t| t.d[0] < s.d[1] && t.d[1] > s.d[0])
-                    .map(|t| [t.lo[0].min(t.lo[1]), t.hi[0].max(t.hi[1])])
-                    .collect()
-            });
-            let (a, b) = (s.lo[1], s.hi[1]);
-            let size = 0.45 * m.course;
             // Rows of them across the depth between the two leaves' stones.
+            let whole = s.d[1] >= 0.0 && s.d[0] > -2.0 * m.bed;
             let (d0, d1) = (
-                s.d[0]
-                    + if s.d[1] >= 0.0 && s.d[0] > -2.0 * m.bed {
-                        0.0
-                    } else {
-                        0.6 * m.bed
-                    },
+                s.d[0] + if whole { 0.0 } else { 0.6 * m.bed },
                 s.d[1] - if s.d[1] >= 0.0 { 0.8 * m.bed } else { 0.0 },
             );
+            let size = 0.45 * m.course;
             let rows = ((d1 - d0) / (0.8 * size)).floor().max(0.0) as usize;
-            let n = ((b - a) / (0.7 * size)).floor().max(0.0) as usize;
-            for k in 0..n * rows {
-                let (i, j) = (k / rows, k % rows);
-                let h = mix64(seed ^ (row as u64) << 40 ^ (si as u64) << 28 ^ k as u64);
-                let draw = |q: u64| unit(mix64(h ^ q));
-                let at = a + (i as f64 + 0.2 + 0.6 * draw(1)) * (b - a) / n as f64;
-                // Many small ones to a large one.
-                let r = size * (0.3 + 0.65 * draw(2) * draw(2));
-                let mid = d0 + (j as f64 + 0.3 + 0.4 * draw(5)) * (d1 - d0) / rows as f64;
-                let deep = r * (0.7 + 0.5 * draw(6));
-                let d = [(mid - deep).max(s.d[0]), (mid + deep).min(s.d[1])];
-                if draw(3) < 0.12
-                    || at - r < mitre(0, d[0]).max(mitre(0, d[1]))
-                    || at + r > mitre(1, d[0]).min(mitre(1, d[1]))
-                    || at - r < a
-                    || at + r > b
-                    || covered(&over, at - r, at + r, round) > 1e-6
-                {
+            if rows == 0 {
+                continue;
+            }
+            // What lies open of its top, clear of the corners' mitres and of
+            // a tip along an arc's back.
+            let tip = |e: usize, at: [f64; 2]| {
+                let out = if e == 0 { at[0] > at[1] } else { at[1] > at[0] };
+                if s.ends[e] == End::Back && out {
+                    at[0]
+                } else {
+                    at[1]
+                }
+            };
+            let mut open = vec![[
+                tip(0, s.lo).max(mitre(0, d0)).max(mitre(0, d1)),
+                tip(1, s.hi).min(mitre(1, d0)).min(mitre(1, d1)),
+            ]];
+            for t in standing.get(row + 1).into_iter().flatten() {
+                if t.d[0] >= s.d[1] || t.d[1] <= s.d[0] {
                     continue;
                 }
-                let high = (RUBBLE * m.course * (0.35 + 0.65 * draw(4))).min(1.3 * r);
-                let points: Vec<DVec2> = (0..7)
-                    .map(|p| {
-                        let t = (f64::from(p) + 0.7 * draw(10 + p as u64)) / 7.0;
-                        let (sn, cs) = double::sin_cos(double::TAU * t);
-                        DVec2::new(at + r * cs, top + high * sn)
-                    })
-                    .collect();
-                let q = clip(&points, DVec2::new(0.0, top - 0.3 * high), DVec2::Y);
-                let q = tidy(q, 3.0 * m.ease);
-                if q.len() < 4 || area(&q) <= 0.0 {
-                    continue;
+                for k in shifts {
+                    let by = k * round.unwrap_or(0.0);
+                    let over = [t.lo[0].min(t.lo[1]) + by, t.hi[0].max(t.hi[1]) + by];
+                    open = open
+                        .into_iter()
+                        .flat_map(|o| [[o[0], o[1].min(over[0])], [o[0].max(over[1]), o[1]]])
+                        .filter(|o| o[1] - o[0] > 1e-6)
+                        .collect();
                 }
-                out.push(Block {
-                    outline: q,
-                    d,
-                    shown: [true; 2],
-                    ends: [End::Joint; 2],
-                    torn: true,
-                    seed: h,
-                });
+            }
+            for (oi, [a, b]) in open.into_iter().enumerate() {
+                let n = ((b - a) / (0.7 * size)).floor().max(0.0) as usize;
+                let (mut heaped, mut covered) = (0.0, 0.0);
+                for k in 0..n * rows {
+                    let (i, j) = (k / rows, k % rows);
+                    let h = mix64(
+                        seed ^ (row as u64) << 40
+                            ^ (si as u64) << 28
+                            ^ (oi as u64) << 20
+                            ^ k as u64,
+                    );
+                    let draw = |q: u64| unit(mix64(h ^ q));
+                    let at = a + (i as f64 + 0.2 + 0.6 * draw(1)) * (b - a) / n as f64;
+                    // Many small ones to a large one.
+                    let r = size * (0.3 + 0.75 * draw(2) * draw(2));
+                    let mid = d0 + (j as f64 + 0.3 + 0.4 * draw(5)) * (d1 - d0) / rows as f64;
+                    let deep = r * (0.7 + 0.5 * draw(6));
+                    let d = [(mid - deep).max(s.d[0]), (mid + deep).min(s.d[1])];
+                    if draw(3) < 0.08 || at - r < a || at + r > b {
+                        continue;
+                    }
+                    let high = (RUBBLE * m.course * (0.35 + 0.65 * draw(4))).min(1.3 * r);
+                    let points: Vec<DVec2> = (0..7)
+                        .map(|p| {
+                            let t = (f64::from(p) + 0.7 * draw(10 + p as u64)) / 7.0;
+                            let (sn, cs) = double::sin_cos(double::TAU * t);
+                            DVec2::new(at + r * cs, top + high * sn)
+                        })
+                        .collect();
+                    let over = area(&clip(&points, DVec2::new(0.0, top), DVec2::Y));
+                    let q = clip(&points, DVec2::new(0.0, top - 0.3 * high), DVec2::Y);
+                    let q = tidy(q, 3.0 * m.ease);
+                    if q.len() < 4 || area(&q) <= 0.0 {
+                        continue;
+                    }
+                    heaped += over * (d[1] - d[0]);
+                    covered += 2.0 * r * (d[1] - d[0]);
+                    out.push(Block {
+                        outline: q,
+                        d,
+                        shown: [true; 2],
+                        ends: [End::Joint; 2],
+                        torn: true,
+                        seed: h,
+                    });
+                }
+                // A foot stands on the stones, not in the gaps between.
+                let mean = heaped / covered;
+                if covered > 0.3 * (b - a) * (d1 - d0) {
+                    let q = [[a, top], [b, top], [b, top + mean], [a, top + mean]];
+                    pads.push((q.map(DVec2::from_array).to_vec(), [d0, d1]));
+                }
             }
         }
     }
-    out
+    (out, pads)
 }
 
 /// The most a loose stone on a break stands over it, of a course.
-pub const RUBBLE: f64 = 0.4;
+pub const RUBBLE: f64 = 0.3;
 
 #[cfg(test)]
 mod tests;

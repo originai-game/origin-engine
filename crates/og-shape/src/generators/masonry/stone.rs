@@ -242,7 +242,8 @@ pub(super) fn stone(
     let inside = middle.extend((b.d[0] + b.d[1]) / 2.0);
     // No worn edge or chip meets another across the stone.
     let small = (hi - lo).min_element().min(b.d[1] - b.d[0]);
-    let ease = m.ease.min(0.12 * small);
+    // One stone is worn more than the next.
+    let ease = (m.ease * (0.5 + 1.4 * draw(0x21) * draw(0x21))).min(0.12 * small);
 
     // Its planes: the sides', then each end's, a shown one dressed a little
     // out of true.
@@ -402,9 +403,52 @@ pub(super) fn stone(
     for i in 1..n {
         starts[i] = starts[i - 1] + q[i - 1].distance(q[i]);
     }
-    let at = |p: DVec3| place(p.truncate(), p.z);
-    let mut on = bends.to_vec();
-    on.sort_by(f64::total_cmp);
+    // Its faces dip and its edges waver, only ever into the stone, by one
+    // function of the place, so facets that share an edge still do.
+    let half = ((hi - lo) / 2.0).max(DVec2::splat(1e-6));
+    let centre = (hi + lo) / 2.0;
+    let fade = (0.5 * (b.d[1] - b.d[0])).min(0.5 * m.course);
+    let relief = m.relief.min(0.1 * small);
+    let dip = |p: DVec3| -> DVec3 {
+        if relief <= 0.0 {
+            return p;
+        }
+        let wave = |k: u64| noise(b.seed ^ k, p / (0.45 * m.course));
+        let from = (p.truncate() - centre) / half;
+        let mut z = p.z;
+        for front in [false, true] {
+            if b.shown[usize::from(front)] {
+                let far = (p.z - b.d[usize::from(front)]).abs();
+                let share = (1.0 - far / fade).max(0.0);
+                let way = if front { -1.0 } else { 1.0 };
+                z += way * relief * share * wave(0x51 + u64::from(front));
+            }
+        }
+        DVec3::new(
+            p.x - from.x * relief * wave(0x53),
+            p.y - from.y * relief * wave(0x54),
+            z,
+        )
+    };
+    let at = |p: DVec3| {
+        let p = dip(p);
+        place(p.truncate(), p.z)
+    };
+    // The planes that part its facets: the wall's bends, and a grid fine
+    // enough for its relief. Facets that share an edge are cut alike.
+    let mut on: Vec<(DVec3, f64)> = bends.iter().map(|s| (DVec3::X, *s)).collect();
+    if relief > 0.0 {
+        let (low, high) = (lo.extend(b.d[0]), hi.extend(b.d[1]));
+        for (axis, step) in [
+            (DVec3::X, 0.27 * m.course),
+            (DVec3::Y, 0.27 * m.course),
+            (DVec3::Z, 0.5 * m.course),
+        ] {
+            let (a, z) = (low.dot(axis), high.dot(axis));
+            let n = ((z - a) / step).round().clamp(1.0, 64.0) as usize;
+            on.extend((1..n).map(|k| (axis, a + (z - a) * k as f64 / n as f64)));
+        }
+    }
     for f in &solid {
         if let Kind::End(front) = f.kind
             && !b.shown[usize::from(front)]
@@ -430,24 +474,25 @@ pub(super) fn stone(
         } else {
             &mut *whole
         };
-        // The wall bends between its pieces.
-        let mut rest = f.points.clone();
-        let mut parts = Vec::with_capacity(on.len() + 1);
-        for s in &on {
-            let bend = Plane {
-                p: DVec3::X * *s,
-                n: DVec3::X,
+        let mut parts = vec![f.points.clone()];
+        for &(axis, d) in &on {
+            let under = Plane {
+                p: axis * d,
+                n: axis,
             };
-            if !rest.iter().any(|p| bend.over(*p) > SAME) {
-                break;
-            }
-            let over = Plane { n: -bend.n, ..bend };
-            if rest.iter().any(|p| bend.over(*p) < -SAME) {
-                parts.push(behind(&rest, &bend).0);
-                rest = behind(&rest, &over).0;
-            }
+            let over = Plane { n: -axis, ..under };
+            parts = parts
+                .into_iter()
+                .flat_map(|q| {
+                    let side = |s: f64| q.iter().any(|p| s * under.over(*p) > SAME);
+                    if side(1.0) && side(-1.0) {
+                        vec![behind(&q, &under).0, behind(&q, &over).0]
+                    } else {
+                        vec![q]
+                    }
+                })
+                .collect();
         }
-        parts.push(rest);
         for part in parts.iter().filter(|p| p.len() >= 3) {
             let mid = part.iter().sum::<DVec3>() / part.len() as f64;
             let flat = bent(f.n, mid, mid, &at);
@@ -460,7 +505,9 @@ pub(super) fn stone(
                             .rev()
                             .find(|&&k| planes[k].over(p).abs() < 10.0 * SAME)
                             .map_or(flat, |&k| bent(planes[k].n, p, mid, &at)),
-                        _ => flat,
+                        // A break is faceted.
+                        Kind::Broken => flat,
+                        _ => bent(f.n, p, mid, &at),
                     };
                     vertex(mesh, at(p), nn, tex(p))
                 })
@@ -489,4 +536,21 @@ fn bent(n: DVec3, p: DVec3, towards: DVec3, at: &dyn Fn(DVec3) -> DVec3) -> DVec
         (at(p + t * STEP * sign) - here) * sign
     };
     along(u).cross(along(v)).normalize_or_zero()
+}
+
+/// Smooth noise, 0 to 1, over cells one across.
+fn noise(seed: u64, p: DVec3) -> f64 {
+    let cell = p.floor();
+    let t = p - cell;
+    let t = t * t * (DVec3::splat(3.0) - 2.0 * t);
+    let [x, y, z] = cell.to_array().map(|v| v as i64 as u64);
+    let corner = |i: u64, j: u64, k: u64| {
+        let h = mix64(seed ^ x.wrapping_add(i).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let h = mix64(h ^ y.wrapping_add(j));
+        unit(mix64(h ^ z.wrapping_add(k)))
+    };
+    let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
+    let row = |j, k| mix(corner(0, j, k), corner(1, j, k), t.x);
+    let side = |k| mix(row(0, k), row(1, k), t.y);
+    mix(side(0), side(1), t.z)
 }
