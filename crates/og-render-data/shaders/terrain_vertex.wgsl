@@ -254,11 +254,15 @@ fn terrain_relief(c: vec2<f32>, h: f32, step: f32, fade: f32, maps: TerrainMaps)
   return out;
 }
 
-// How far a point (grid units, unclamped) has morphed: 0 inside the
-// band, 1 at its outer edge and past it, 0 always for the coarsest level.
+// How far a point (grid units) has morphed: 0 inside the band, 1 at its
+// outer edge and past it, 0 always for the coarsest level. Taken where the
+// point is drawn: corners past the terrain's edge clamp onto one point of
+// it, and sliding along it by different amounts they would stand the cells
+// between them up as a wall.
 fn morph_alpha(c: vec2<f32>) -> f32 {
   if (level.grid.z <= 0.0) { return 0.0; }
-  let d = max(abs(c.x - level.camera.x), abs(c.y - level.camera.y)) / level.center.z;
+  let away = abs(grid_clamp(c) - level.camera.xy);
+  let d = max(away.x, away.y) / level.center.z;
   return clamp((d - level.grid.y) / level.grid.z, 0.0, 1.0);
 }
 

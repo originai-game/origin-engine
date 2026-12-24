@@ -87,7 +87,8 @@ pub(crate) struct RingRanges {
     /// corner between its two even neighbours: drawn with a level that
     /// morphs, they close the T-junctions where its odd corners meet the
     /// coarser level's edges (Losasso & Hoppe 2004's degenerate triangles).
-    pub skirt: std::ops::Range<u32>,
+    /// The sides one after another: -x, +x, -z, +z.
+    pub skirt: [std::ops::Range<u32>; 4],
 }
 
 /// Cell `(x, z)`'s four triangles in a level of `n` quads a side
@@ -106,16 +107,16 @@ pub(crate) fn cell_fan(n: u32, x: u32, z: u32) -> [u32; 12] {
     [a, b, centre, b, c, centre, c, d, centre, d, a, centre]
 }
 
-/// The skirt of a level of `n` quads a side ([`RingRanges::skirt`]).
+/// The skirt of a level of `n` quads a side ([`RingRanges::skirt`]), each
+/// side as long as the others.
 pub(crate) fn skirt_indices(n: u32) -> Vec<u32> {
     let corner = |x: u32, z: u32| z * (n + 1) + x;
-    let mut idx = Vec::with_capacity(2 * n as usize * 3);
-    for i in (0..n).step_by(2) {
-        idx.extend([corner(i, 0), corner(i + 1, 0), corner(i + 2, 0)]);
-        idx.extend([corner(n, i), corner(n, i + 1), corner(n, i + 2)]);
-        idx.extend([corner(i + 2, n), corner(i + 1, n), corner(i, n)]);
-        idx.extend([corner(0, i + 2), corner(0, i + 1), corner(0, i)]);
-    }
+    let odd = || (0..n).step_by(2);
+    let mut idx = Vec::with_capacity(6 * n as usize);
+    idx.extend(odd().flat_map(|i| [corner(0, i + 2), corner(0, i + 1), corner(0, i)]));
+    idx.extend(odd().flat_map(|i| [corner(n, i), corner(n, i + 1), corner(n, i + 2)]));
+    idx.extend(odd().flat_map(|i| [corner(i, 0), corner(i + 1, 0), corner(i + 2, 0)]));
+    idx.extend(odd().flat_map(|i| [corner(i + 2, n), corner(i + 1, n), corner(i, n)]));
     idx
 }
 
@@ -138,8 +139,35 @@ impl RingRanges {
                 all: s(&v.all),
                 blocks: v.blocks.map(|b| s(&b)),
             }),
-            skirt: s(&self.skirt),
+            skirt: self.skirt.clone().map(|r| s(&r)),
         }
+    }
+
+    /// What `level`, of `n` quads a side, draws of its skirt over a terrain
+    /// `extent` grid units wide: the sides on it, neighbours in the buffer
+    /// as one range. A side past the terrain meets no coarser level; its
+    /// corners are clamped onto the terrain's edge and, wherever that bends,
+    /// its triangles would stand there as a wall.
+    pub(crate) fn skirt_of(
+        &self,
+        level: &TerrainLevel,
+        n: u32,
+        extent: Vec2,
+    ) -> Vec<std::ops::Range<u32>> {
+        let half = n as f64 * 0.5 * level.step;
+        let mut out: Vec<std::ops::Range<u32>> = Vec::new();
+        for (side, r) in self.skirt.iter().enumerate() {
+            let (axis, sign) = (side / 2, [-1.0, 1.0][side % 2]);
+            let at = level.center[axis] + sign * half;
+            if !level.morph || at < 0.0 || at > f64::from(extent[axis]) {
+                continue;
+            }
+            match out.last_mut() {
+                Some(last) if last.end == r.start => last.end = r.end,
+                _ => out.push(r.clone()),
+            }
+        }
+        out
     }
 }
 
@@ -174,9 +202,10 @@ pub(crate) fn ring_indices(n: u32) -> (Vec<u32>, RingRanges) {
     }
     let start = idx.len() as u32;
     idx.extend(skirt_indices(n));
+    let side = (idx.len() as u32 - start) / 4;
     let ranges = RingRanges {
         variants: ranges.try_into().expect("five ranges"),
-        skirt: start..idx.len() as u32,
+        skirt: [0, 1, 2, 3].map(|k| start + k * side..start + (k + 1) * side),
     };
     (idx, ranges)
 }
@@ -211,7 +240,7 @@ pub(crate) fn level_vertices(
         if width <= 0.0 {
             return 0.0;
         }
-        let d = (c - clipmap.camera).abs().max_element() / s;
+        let d = (clamp(c) - clipmap.camera).abs().max_element() / s;
         ((d - level.morph_start) / width).clamp(0.0, 1.0)
     };
     let zigzag = |h: [f32; 4]| (h[0] - h[3]).abs() > (h[1] - h[2]).abs();
@@ -324,22 +353,36 @@ fn cells_off_the_terrain_stand_no_wall_on_its_edge() {
         unit: 1.0,
         camera,
         ring: 16,
-        morph_width: 1.0,
+        morph_width: 3.0,
         levels: levels(camera, layout.size, 16, 100.0),
     };
     // Every other sample of the edge stands up, as a pit's rim bends it.
     let bent = |p: Vec2| Some((p.y % 2.0) * 3.0);
+    let (indices, ranges) = ring_indices(16);
     let mut on_edge = 0;
-    for level in &clip.levels {
-        let mesh = level_vertices(&clip, level, layout, false, &bent).unwrap();
-        for (x, z) in (0..16).flat_map(|z| (0..16).map(move |x| (x, z))) {
-            for t in cell_fan(16, x, z).chunks(3) {
-                let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh[i as usize]);
-                if a.x == b.x && b.x == c.x {
-                    on_edge += u32::from(a.z != b.z);
-                    let area = (b - a).cross(c - a).length() * 0.5;
-                    assert!(area < 1e-4, "{a} {b} {c}: a wall of {area} m²");
-                }
+    // The band where corners slide onto the coarser level's, and before it.
+    let bands = [0.0, 3.0].iter().flat_map(|start| {
+        clip.levels.iter().map(|l| TerrainLevel {
+            morph_start: *start,
+            ..l.clone()
+        })
+    });
+    for level in bands {
+        let mesh = level_vertices(&clip, &level, layout, false, &bent).unwrap();
+        // The cells past the edge, and what is drawn of the skirt.
+        let past = |x: &u32| level.center[0] + (f64::from(*x) - 7.0) * level.step <= 0.0;
+        let cells = (0..16).flat_map(|z| (0..16).map(move |x| (x, z)));
+        let cells = cells.filter(|(x, _)| past(x));
+        let skirt = ranges.skirt_of(&level, 16, layout.size);
+        let skirt = skirt.iter().map(|r| r.start as usize..r.end as usize);
+        let mut drawn: Vec<u32> = cells.flat_map(|(x, z)| cell_fan(16, x, z)).collect();
+        drawn.extend(skirt.flat_map(|r| &indices[r]));
+        for t in drawn.chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh[i as usize]);
+            if a.x == b.x && b.x == c.x {
+                on_edge += u32::from(a.z != b.z);
+                let area = (b - a).cross(c - a).length() * 0.5;
+                assert!(area < 1e-4, "{a} {b} {c}: a wall of {area} m²");
             }
         }
     }
