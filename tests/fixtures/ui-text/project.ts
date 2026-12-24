@@ -5,6 +5,7 @@ export default defineProject({
   "id": "ui-text",
   "entry": "src/main.ts",
   "create": {
-    "form": "2d"
+    "form": "2d",
+    "lang": ["en", "zh-CN", "ar"]
   }
 });
