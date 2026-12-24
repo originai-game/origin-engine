@@ -58,6 +58,8 @@ pub struct GroomDesc {
     pub drag: f32,
     /// Minimum separation of different guides' moving nodes. Zero disables self contact.
     pub separation: f32,
+    /// The gravity the groomed shape was combed under, in the space of the surface vertices, usually (0, -9.81, 0): with the head upright the hair then hangs close to that shape, the closer the stiffer it is, and it falls freely as the head tips over. Omit for the shape the hair would have without weight: it sags out of it.
+    pub hang: Option<Vector3>,
 }
 
 /// A solid capsule. Equal endpoints give a sphere.

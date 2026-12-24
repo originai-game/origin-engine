@@ -34,6 +34,12 @@ pub struct Groom {
     /// Rest edges in their guide's root frame, and as the scalp turns them.
     edges: Vec<Vec3>,
     rest: Vec<Vec3>,
+    /// The gravity it was groomed under, in the scalp's space.
+    hang: Vec3,
+    /// How far past its groomed shape each edge springs to so that `hang`
+    /// leaves it there, in its guide's root frame and as the scalp turns it.
+    lifts: Vec<Vec3>,
+    lift: Vec<Vec3>,
     lengths: Vec<f32>,
     surface: Vec<Vec3>,
     guides: Vec<Vec3>,
@@ -85,11 +91,15 @@ impl Groom {
     ) -> Result<Groom, String> {
         let nodes = roots.len() * (coat.segments as usize + 1);
         let lengths: Vec<_> = edges.iter().map(|e| e.length()).collect();
+        let give: Vec<_> = (lengths.chunks_exact(coat.segments as usize))
+            .flat_map(|guide| give(guide, style.stiffness))
+            .collect();
         let mut groom = Groom {
             rest: edges.clone(),
-            give: (lengths.chunks_exact(coat.segments as usize))
-                .flat_map(|guide| give(guide, style.stiffness))
-                .collect(),
+            hang: style.hang.unwrap_or(Vec3::ZERO),
+            lifts: vec![Vec3::ZERO; edges.len()],
+            lift: vec![Vec3::ZERO; edges.len()],
+            give,
             lengths,
             guides: vec![Vec3::ZERO; nodes],
             previous: vec![Vec3::ZERO; nodes],
@@ -107,7 +117,26 @@ impl Groom {
             still: 0,
         };
         groom.reset(None)?;
+        groom.hold();
         Ok(groom)
+    }
+
+    /// Finds what holds the groomed shape up: the weight past each edge no
+    /// longer turns it. What pulls along a hanging edge is left, which swings
+    /// it back. Hair that does not resist bending cannot be held.
+    fn hold(&mut self) {
+        let segments = self.coat.segments as usize;
+        for (i, e) in self.rest.iter().enumerate() {
+            if self.hang == Vec3::ZERO || !self.give[i].is_finite() {
+                continue;
+            }
+            let along = e.normalize_or_zero();
+            let turns = self.hang - along * along.dot(self.hang).max(0.0);
+            let lift = -turns * (self.give[i] * (segments - i % segments) as f32);
+            let frame = self.roots[i / segments].frame(&self.surface);
+            self.lift[i] = lift;
+            self.lifts[i] = frame.map(|axis| axis.dot(lift)).into();
+        }
     }
 
     pub fn coat(&self) -> &Arc<StrandCoat> {
@@ -143,9 +172,10 @@ impl Groom {
         }
         self.surface.copy_from_slice(surface);
         let segments = self.coat.segments as usize;
-        for (i, (rest, e)) in self.rest.iter_mut().zip(&self.edges).enumerate() {
-            let [x, y, z] = frames[i / segments];
-            *rest = x * e.x + y * e.y + z * e.z;
+        for (i, [x, y, z]) in (0..self.edges.len()).map(|i| (i, frames[i / segments])) {
+            let turned = |e: Vec3| x * e.x + y * e.y + z * e.z;
+            self.rest[i] = turned(self.edges[i]);
+            self.lift[i] = turned(self.lifts[i]);
         }
         Ok(())
     }
@@ -264,6 +294,10 @@ impl Groom {
         let h = dt / steps;
         let damping = 1.0 / (1.0 + self.drag * h);
         let push = self.pushes(gravity, &air, h * h * damping);
+        // It holds against as much of the gravity it was groomed under as there
+        // is now: none on a head lying on its side.
+        let like = gravity.dot(self.hang).max(0.0) / self.hang.length_squared().max(1e-12);
+        let held = like * size.powi(4) * damping;
         for tick in 0..steps as u32 {
             let keep = damping
                 * if self.last_dt > 0.0 {
@@ -275,7 +309,7 @@ impl Groom {
             let obstacles = self.obstacles(&before, tick as f32 / steps, (tick + 1) as f32 / steps);
             self.advance(keep, &push, 1.0 / (steps - tick as f32));
             // A rod's sag grows with the fourth power of its length.
-            self.bend(size.powi(4) / (h * h));
+            self.bend(size.powi(4) / (h * h), held);
             if let Some(s) = &mut self.separation {
                 s.gather(&self.guides);
             }
@@ -332,17 +366,20 @@ impl Groom {
 
     /// Springs every guide back towards its groomed shape, all of its nodes at
     /// once: the implicit step of a chain whose edges give way by `give`,
-    /// `rate` of it in this step. Solved from the tip to the root and back.
-    fn bend(&mut self, rate: f32) {
+    /// `rate` of it in this step, and held up by `held` of its lift. Solved from
+    /// the tip to the root and back.
+    fn bend(&mut self, rate: f32, held: f32) {
         let segments = self.coat.segments as usize;
         let mut chain = vec![(0.0, Vec3::ZERO); segments];
         let guides = self.guides.chunks_exact_mut(segments + 1);
-        let rest = self.rest.chunks_exact(segments);
-        for ((guide, rest), give) in guides.zip(rest).zip(self.give.chunks_exact(segments)) {
-            // From here on nodes are ways from where the groomed shape has them.
+        let rest = (self.rest.chunks_exact(segments)).zip(self.lift.chunks_exact(segments));
+        for ((guide, (rest, lift)), give) in guides.zip(rest).zip(self.give.chunks_exact(segments))
+        {
+            let edges = || rest.iter().zip(lift).map(|(e, l)| *e + *l * held);
+            // From here on nodes are ways from where the held shape has them.
             let mut at = guide[0];
-            for (p, e) in guide[1..].iter_mut().zip(rest) {
-                at += *e;
+            for (p, e) in guide[1..].iter_mut().zip(edges()) {
+                at += e;
                 *p -= at;
             }
             // What an edge carries: how many nodes past it follow it, and
@@ -355,8 +392,8 @@ impl Groom {
                 (mass, way) = (mass * held, way * held);
             }
             let (mut at, mut from) = (guide[0], Vec3::ZERO);
-            for ((p, e), (held, free)) in guide[1..].iter_mut().zip(rest).zip(&chain) {
-                at += *e;
+            for ((p, e), (held, free)) in guide[1..].iter_mut().zip(edges()).zip(&chain) {
+                at += e;
                 from = *free + from * *held;
                 *p = at + from;
             }
@@ -677,6 +714,7 @@ mod tests {
             stiffness,
             drag,
             separation: 0.0,
+            hang: None,
         };
         Groom::new(&scalp, &style).unwrap()
     }
