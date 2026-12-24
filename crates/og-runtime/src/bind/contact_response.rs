@@ -105,26 +105,38 @@ fn run(ctx: &mut SystemContext<'_>, engine_id: u32) -> og_core::Result<()> {
         let touch = Touch {
             kind: c.kind,
             tags: [c.surface_tag, c.other_surface_tag],
+            water_depth: c.water_depth,
             impulse: c.impulse,
             approach: c.approach,
             slip: c.slip.length(),
         };
         for (i, share) in answers(&before, &touch) {
             let r = &mut responses[i];
+            // What answers for the water stands on it, not on the bed.
+            let (point, normal) = if r.water_depth > 0.0 {
+                (c.point + Vec3::Y * c.water_depth, Vec3::Y)
+            } else {
+                (c.point, c.normal)
+            };
             r.answered = r.answered.wrapping_add(1);
             plays[i].push(EventPlay {
-                at: Some(c.point),
+                at: Some(point),
                 volume: between(r.volume, share),
                 pitch: between(r.playback_rate, share).max(0.0625),
             });
             if r.vfx != 0 {
-                effect(ctx, r, c, (share, n))?;
+                let on = SurfaceContact {
+                    point,
+                    normal,
+                    ..*c
+                };
+                effect(ctx, r, &on, (share, n))?;
                 r.effects = r.effects.wrapping_add(1);
             }
             let loudness = between(r.loudness, share);
             if loudness > 0.0 {
                 // A world without agents has nobody to hear it.
-                let _ = crate::bind::ai::noise(engine_id, c.point, loudness, c.entity, 0);
+                let _ = crate::bind::ai::noise(engine_id, point, loudness, c.entity, 0);
             }
         }
     }
