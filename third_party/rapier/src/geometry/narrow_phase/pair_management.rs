@@ -242,6 +242,11 @@ impl NarrowPhase {
                     let deformed_only = (co.changes
                         & !(ColliderChanges::IN_MODIFIED_SET | ColliderChanges::DEFORMED))
                         .is_empty();
+                    // og (PATCHED.md): a collider that only moved cannot disturb
+                    // a body the solver keeps it off.
+                    let only_moved = (co.changes
+                        & !(ColliderChanges::IN_MODIFIED_SET | ColliderChanges::POSITION))
+                        .is_empty();
                     if let Some(islands) = islands.as_deref_mut().filter(|_| !deformed_only) {
                         if let Some(co_parent) = &co.parent {
                             islands.wake_up(bodies, co_parent.handle, true);
@@ -252,9 +257,15 @@ impl NarrowPhase {
                             .interactions_with(gid.contact_graph_index)
                         {
                             let other_handle = if *handle == inter.0 { inter.1 } else { inter.0 };
-                            let other_parent = colliders
-                                .get(other_handle)
-                                .and_then(|co| co.parent.as_ref());
+                            let other = colliders.get(other_handle);
+                            if only_moved
+                                && other.is_some_and(|other| {
+                                    !co.flags.solver_groups.test(other.flags.solver_groups)
+                                })
+                            {
+                                continue;
+                            }
+                            let other_parent = other.and_then(|co| co.parent.as_ref());
 
                             if let Some(other_parent) = other_parent {
                                 islands.wake_up(bodies, other_parent.handle, true);

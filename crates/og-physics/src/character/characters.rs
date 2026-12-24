@@ -10,6 +10,7 @@ use super::*;
 /// it runs at 4 and at 3.9 at 6.
 const FALLS: f32 = 0.55;
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn characters(
     scene: &Scene,
     settings: &Physics,
@@ -17,6 +18,7 @@ pub(crate) fn characters(
     shared: &crate::Shared,
     sim: &mut Sim,
     handles: &Handles<'_>,
+    loads: &mut super::super::sim::Loads,
     out: &mut StepOut,
 ) -> Result<()> {
     for (k, b) in scene.bodies.iter().enumerate() {
@@ -288,6 +290,7 @@ pub(crate) fn characters(
                 c.push_strength,
                 g,
                 dt,
+                loads,
                 &mut out.controller_impulses,
             );
         }

@@ -1,6 +1,6 @@
 //! What pushes on bodies from outside rapier's solver, tick after tick:
-//! water, wind, force fields and what ropes, cloth, soft bodies and fluids
-//! answered with.
+//! water, wind, force fields, the weight of a character standing on one,
+//! and what ropes, cloth, soft bodies and fluids answered with.
 //!
 //! An awake body takes them as forces. A sleeping one rests under them: it
 //! keeps the load of its first tick asleep in rapier's own force and torque,
@@ -111,6 +111,24 @@ impl Loads {
             rb.add_torque(angvel(torque), true);
             self.forced.push(h);
         }
+    }
+
+    /// Rests `force` at `point` on body `h` for the whole tick if it sleeps;
+    /// false when it is awake.
+    pub(crate) fn rest_on(
+        &mut self,
+        bodies: &rp::RigidBodySet,
+        h: rp::RigidBodyHandle,
+        force: Vec3,
+        point: Vec3,
+    ) -> bool {
+        let rb = &bodies[h];
+        let asleep = dozing(rb);
+        if asleep {
+            let torque = (point - unv(rb.center_of_mass())).cross(force);
+            self.steady.push((h, force, torque));
+        }
+        asleep
     }
 
     /// Once the substep's loads are all in: a sleeping body whose load is no

@@ -84,13 +84,21 @@ fn aux_key(h: rp::RigidBodyHandle) -> u64 {
 }
 
 /// A body that keeps what it touches awake: an awake dynamic body, or a
-/// kinematic one moving this tick.
-fn active(rb: &rp::RigidBody) -> bool {
+/// kinematic one moving this tick that the solver lets push. A character is
+/// none: its colliders are out of the solver, and what it does to a body
+/// comes as an impulse, which wakes, or as its weight ([`Loads`]).
+fn active(w: &rp::PhysicsWorld, rb: &rp::RigidBody) -> bool {
     if rb.is_sleeping() {
         return false;
     }
+    let pushes = |h: &rp::ColliderHandle| {
+        let groups = w.colliders.get(*h).map(|c| c.solver_groups());
+        groups.is_some_and(|g| g.memberships != rp::Group::empty())
+    };
     rb.is_dynamic()
-        || (rb.is_kinematic() && (rb.is_moving() || rb.next_position() != rb.position()))
+        || (rb.is_kinematic()
+            && (rb.is_moving() || rb.next_position() != rb.position())
+            && rb.colliders().iter().any(pushes))
 }
 
 /// The bodies of every solid pair in the contact graph and of every joint.
@@ -158,7 +166,7 @@ pub(super) fn wake_touching(w: &mut rp::PhysicsWorld) {
     let mut queued = vec![false; n];
     let mut queue = std::collections::VecDeque::new();
     for (h, rb) in w.bodies.iter() {
-        if active(rb) {
+        if active(w, rb) {
             let i = index(h);
             queued[i] = true;
             queue.push_back(h);
@@ -360,8 +368,8 @@ pub(super) fn decide(
                 let (x, y) = (find(&mut root, index(a)), find(&mut root, index(b)));
                 root[x.max(y)] = x.min(y);
             }
-            (true, false) if active(rb) => spoiled.push(index(a)),
-            (false, true) if active(ra) => spoiled.push(index(b)),
+            (true, false) if active(w, rb) => spoiled.push(index(a)),
+            (false, true) if active(w, ra) => spoiled.push(index(b)),
             _ => {}
         }
     }

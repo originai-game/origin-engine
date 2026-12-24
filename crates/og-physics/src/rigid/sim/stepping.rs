@@ -602,8 +602,9 @@ fn step_here(
         let p = &sim.world.integration_parameters;
         p.dt / p.num_solver_iterations.max(1) as f32
     };
-    let mut controller_paths =
-        pre_step_controllers(scene, settings, dt, shared, sim, &handles, &mut out)?;
+    let mut controller_paths = pre_step_controllers(
+        scene, settings, dt, shared, sim, &handles, &mut loads, &mut out,
+    )?;
     apply_controller_local_frames(
         scene,
         sim,
@@ -849,6 +850,7 @@ pub(crate) fn controller_teleported(sim: &Sim, b: &Body) -> bool {
 
 /// The pre-step controller phase: sync has finished; every controller sees
 /// the current broad phase and publishes its pose before the next one moves.
+#[allow(clippy::too_many_arguments)]
 fn pre_step_controllers(
     scene: &Scene,
     settings: &Physics,
@@ -856,6 +858,7 @@ fn pre_step_controllers(
     shared: &Shared,
     sim: &mut Sim,
     handles: &Handles<'_>,
+    loads: &mut Loads,
     out: &mut StepOut,
 ) -> Result<Vec<ControllerPath>> {
     let has_controllers = scene.bodies.iter().any(|b| b.control.is_some());
@@ -877,8 +880,8 @@ fn pre_step_controllers(
             (h, *sim.world.bodies[h].position())
         })
         .collect();
-    ext::characters(scene, settings, dt, shared, sim, handles, out)?;
-    super::platformers(scene, settings, dt, shared, sim, handles, out)?;
+    ext::characters(scene, settings, dt, shared, sim, handles, loads, out)?;
+    super::platformers(scene, settings, dt, shared, sim, handles, loads, out)?;
     Ok(starts
         .into_iter()
         .map(|(h, start)| (h, start, *sim.world.bodies[h].position()))

@@ -35,6 +35,7 @@ pub(crate) fn push(
     strength: f32,
     gravity: Vec3,
     dt: f32,
+    loads: &mut super::super::sim::Loads,
     forced: &mut Vec<u64>,
 ) {
     if mass <= 0.0 || strength <= 0.0 {
@@ -84,6 +85,9 @@ pub(crate) fn push(
         && w.bodies[parent].is_dynamic()
     {
         forced.push(w.bodies[parent].user_data as u64);
-        w.bodies[parent].apply_impulse_at_point(v(flat(gravity * mass * dt)), v(g.point), true);
+        if !loads.rest_on(&w.bodies, parent, flat(gravity * mass), g.point) {
+            let impulse = v(flat(gravity * mass * dt));
+            w.bodies[parent].apply_impulse_at_point(impulse, v(g.point), true);
+        }
     }
 }

@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Four changes, each marked `og (PATCHED.md)` in place, the first three under
+Five changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -30,6 +30,11 @@ multibody hangs from it.
   holds the sleeper as a wall, out of its contacts, yet moved it by gravity:
   unpatched, a box put to sleep on a still kinematic plate sinks into it,
   2 cm in 5 ticks.
+- `src/geometry/narrow_phase/pair_management.rs`: a collider that only moved
+  no longer wakes the bodies it has a contact pair with when the two solver
+  groups keep the solver off that pair. Our characters are such colliders,
+  moved by hand each tick; unpatched, a character standing still within the
+  prediction distance of a box, or on it, wakes it on every tick.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all four.
+has all five.
