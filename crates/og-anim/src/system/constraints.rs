@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// A gait's thresholds are ground speeds. Between them neither source
+/// clip's lowest sample need coincide with the blended footfall.
+fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<(f32, bool)> {
+    let graph = w.graph.as_ref()?;
+    let base = w.state.graph.layers.first()?;
+    let states = &asset.layers[0].states;
+    let state = [base.state, base.prev]
+        .into_iter()
+        .find_map(|i| states.get(i as usize).filter(|s| s.gait))?;
+    let Motion::Blend1D { param, children } = &asset.nodes[state.motion].motion else {
+        return None;
+    };
+    let speed = graph.param(*param).max(0.);
+    let idle = matches!(children.as_slice(), [(0., _), (walk, _), ..] if speed < *walk);
+    Some((speed, idle))
+}
+
 /// Prepared Pass-1 state for one `og.FootLock`, before shared pelvis lowering
 /// and Pass-2 leg IK solve.
 pub(super) struct PreparedFootLock {
@@ -162,16 +179,74 @@ pub(super) fn prepare_foot_lock(
         };
         tracked && contact[i] && travel[i] <= dt * fl.max_plant_speed * margin
     };
-    let pivot = match old {
+    let mut pivot = match old {
         Lock::Held(_, i) if support(i) || fl.always_ground => Some(i),
         _ if support(1) && (!support(0) || travel[1] < travel[0]) => Some(1),
         _ if support(0) || fl.always_ground => Some(0),
         _ => None,
     };
+    let graph = w
+        .graph
+        .as_ref()
+        .filter(|g| g.weight > 0. && tracked && !fl.always_ground && total > 0.)
+        .and_then(|g| sh.graphs.get(&g.asset));
+    let gait = graph.and_then(|asset| gait_speed(w, asset));
+    let hip = scratch.model[leg[0] as usize].translation;
+    let knee = scratch.model[leg[1] as usize].translation;
+    let mut settled = false;
+    if let Some((speed, idle)) = gait {
+        let length = frame.transform_vector3(hip - knee).length()
+            + frame
+                .transform_vector3(knee - foot_model.translation)
+                .length();
+        // Lengths scale with the leg; velocities with pendulum speed.
+        // Measure clearance in the animation's floor plane. The ray below
+        // projects that plane onto the actual step, slope or moving body.
+        let scale = (9.81 * length).sqrt();
+        let landing = 0.01 * length;
+        let release = 0.025 * length;
+        let height = points.map(|p| p.y - frame.w_axis.y);
+        let low = usize::from(height[1] < height[0]);
+        let lift = height[low] > release
+            || points[low].y - previous[low].y > dt * (0.15 * scale + 0.1 * speed).min(0.6);
+        if let Lock::Releasing(delta, t) = old
+            && t < fl.release
+            && delta.length() * (1. - t / fl.release) > dt * fl.max_plant_speed
+        {
+            // Replanting at the raw sample would skip the remaining fade.
+            pivot = None;
+        } else if let Lock::Held(_, i) = old
+            && !lift
+        {
+            // A blend can drag even a stationary shoe across the ground.
+            // Once planted, horizontal speed alone cannot break support.
+            pivot = Some(if height[i] <= height[low] + release {
+                i
+            } else {
+                low
+            });
+        } else if pivot.is_none()
+            && !lift
+            && !matches!(old, Lock::Releasing(..))
+            && w.stance.iter().filter(|s| s.2 > 0.).count() > 1
+        {
+            let strike = height[0] <= 0. && height[1] <= landing && points[0].y <= previous[0].y;
+            let settling = idle && height[low] <= landing;
+            if (strike || settling)
+                && travel[low] <= dt * (fl.max_plant_speed + 0.25 * speed + 0.1 * scale)
+            {
+                pivot = Some(low);
+                // Braking first becomes observable after the blend has
+                // moved the foot. Keep its last low footprint in that case.
+                settled = settling && (previous[low].y - frame.w_axis.y).abs() < landing;
+            }
+        }
+    }
     // Roll onto the other point from the last corrected footprint. Taking
     // the new anchor from the raw clip here would reintroduce its drift.
     let ray_at = match (old, pivot) {
         (Lock::Held(at, i), Some(j)) => at + (previous[j] - previous[i]),
+        (_, Some(j)) if settled => previous[j],
         (_, Some(j)) => points[j],
         (_, None) => points[0],
     };
@@ -204,6 +279,16 @@ pub(super) fn prepare_foot_lock(
     if changed && matches!((old, pivot), (Lock::Held(..), Some(_))) {
         ground = cast(ray_at)?;
     }
+    if gait.is_some()
+        && fl.max_distance > 0.
+        && let Some(i) = pivot
+        && matches!(old, Lock::Held(..))
+        && !changed
+        && ground.map_or(ray_at, |h| h.point).distance(points[i]) > fl.max_distance
+    {
+        pivot = None;
+        ground = cast(points[0])?;
+    }
     let ground = ground.filter(|h| {
         h.normal.y > 1e-4
             && (fl.max_distance <= 0.
@@ -212,7 +297,7 @@ pub(super) fn prepare_foot_lock(
     let at = ground.map_or(ray_at, |hit| hit.point);
     // Release the previous correction, not a fixed world position. The
     // animated swing and root displacement continue from the first tick.
-    let lock = match (old, pivot) {
+    let mut lock = match (old, pivot) {
         _ if fl.weight <= 0.
             || (fl.ground_reach > 0. && sh.environment.is_some() && ground.is_none()) =>
         {
@@ -286,12 +371,15 @@ pub(super) fn prepare_foot_lock(
         target = Some(goal);
     }
     let pelvis = w.asset.nodes[leg[0] as usize].parent;
+    // Keep checking reach in the graph's idle state: a foot resting on a
+    // lower stair may still be out of reach after the last fade settles.
+    let check_reach = matches!(lock, Lock::Held(..))
+        && (gait.is_some() || graph.is_some_and(|g| g.layers[0].states.iter().any(|s| s.gait)));
+    let can_drop = fl.pelvis_drop > 0. && pelvis != NONE;
     let pelvis_drop = match target {
-        Some(tgt) if fl.pelvis_drop > 0.0 && pelvis != NONE => {
+        Some(tgt) if can_drop || check_reach => {
             // A tangential correction also costs reach. Intersect the hip's
             // world-down line with the leg's reach sphere in model space.
-            let hip = scratch.model[leg[0] as usize].translation;
-            let knee = scratch.model[leg[1] as usize].translation;
             let reach = hip.distance(knee) + knee.distance(foot_model.translation);
             let inverse = frame.inverse();
             let down = inverse.transform_vector3(-Vec3::Y);
@@ -301,7 +389,22 @@ pub(super) fn prepare_foot_lock(
                 .max(0.)
                 .sqrt();
             let needed = (along - available) / down.length().max(1e-6);
-            (animated.y - tgt.y).max(needed).clamp(0.0, fl.pelvis_drop) * fl.weight.clamp(0.0, 1.0)
+            let drop = if can_drop {
+                (animated.y - tgt.y).max(needed).clamp(0.0, fl.pelvis_drop)
+                    * fl.weight.clamp(0.0, 1.0)
+            } else {
+                0.
+            };
+            // A clamped IK solution cannot keep the promised pivot.
+            if check_reach && (to - down * drop).length() > reach + 1e-5 {
+                lock = if fl.release > 0. {
+                    Lock::Releasing(tgt - animated, 0.)
+                } else {
+                    target = ground.map(|_| animated.with_y(tgt.y.max(animated.y)));
+                    Lock::Free
+                };
+            }
+            drop
         }
         _ => 0.0,
     };
