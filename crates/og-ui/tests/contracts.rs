@@ -509,6 +509,8 @@ fn a_skin_layer_recolours_the_classes_that_name_its_roles() {
     for (colors, on_light) in [
         (r##"{"accent":"#3ce6d8"}"##, false),
         (r##"{"accent":"#2036c8"}"##, false),
+        // A middling accent: its ink has to give up more of its colour.
+        (r##"{"accent":"#c2410c"}"##, false),
         (r##"{"accent":"#ffc21a","layer-1":"#fff6e0"}"##, true),
     ] {
         let pack = Pack::new(&[
