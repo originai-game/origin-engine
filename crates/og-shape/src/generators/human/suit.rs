@@ -12,6 +12,8 @@ pub(super) const LIFT: f64 = 0.0022;
 const HEM: f64 = 0.0012;
 /// Skin this far under the neckline is never seen.
 const TUCK: f64 = 0.012;
+/// How far up from a limb's hem the cloth bends as the skin under it.
+const HOLD: f64 = 0.06;
 
 pub(super) struct Suit {
     pub positions: Vec<DVec3>,
@@ -27,6 +29,9 @@ pub(super) struct Suit {
     /// The vertices of every edge. The last of the suit's are their copies
     /// in this order, once as the turned edge's outer side, once its inner.
     rim: Vec<usize>,
+    /// The vertices by a limb's hem: the skin's vertex each slid towards,
+    /// how far, and how much of the skin's own bend it takes.
+    held: Vec<(usize, usize, f64, f64)>,
 }
 
 fn edges(t: &[u32; 3]) -> [(u32, u32); 3] {
@@ -247,6 +252,14 @@ pub(super) fn suit(m: &Model, s: &Shaped, cut: Cut) -> Suit {
         faces,
         neckline: Vec::new(),
         rim: Vec::new(),
+        held: (0..v.len())
+            .filter(|&i| limbs[i].is_finite() && (0.0..HOLD).contains(&signed[i]))
+            .map(|i| {
+                let (to, t) = slid.get(&(i as u32)).copied().unwrap_or((i as u32, 0.0));
+                let w = 1.0 - signed[i] / HOLD;
+                (i, to as usize, t, w * w * (3.0 - 2.0 * w))
+            })
+            .collect(),
     };
     suit.hem(&signed, &on_skin, &out);
     let round_neck = |i: &&usize| limbs[**i].is_infinite();
@@ -278,6 +291,19 @@ pub(super) fn heaviest(sum: &BTreeMap<u16, f64>) -> ([u16; 4], [f32; 4]) {
 }
 
 impl Suit {
+    /// Bends the hems of the limbs with the skin, whose same shape is
+    /// `skin`: made over cloth that ends there, the shape would open them.
+    pub fn hold(&self, shape: &mut Shape, skin: &Shape) {
+        for &(i, to, t, w) in &self.held {
+            for (own, under) in [
+                (&mut shape.positions, &skin.positions),
+                (&mut shape.normals, &skin.normals),
+            ] {
+                own[i] = own[i].lerp(under[i].lerp(under[to], t), w);
+            }
+        }
+    }
+
     /// Moves the turned edges as the cloth's own: no face joins the two, so
     /// a shape made over the faces would part them.
     pub fn carry(&self, shape: &mut Shape) {
