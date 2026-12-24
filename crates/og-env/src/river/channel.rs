@@ -550,6 +550,13 @@ impl Channel {
         among
     }
 
+    /// Calls `each` with the cells that may hold water within `radius` of `p`,
+    /// from the course's grid origin.
+    pub(super) fn near(&self, p: Vec2, radius: f32, each: &mut dyn FnMut(usize)) {
+        self.mesh
+            .near(p, radius, &mut |cells| cells.for_each(&mut *each));
+    }
+
     pub(super) fn apply_impulse(&mut self, p: Vec2, impulse: Vec2) {
         // The transpose of sampling, renormalised over wet, mobile cells.
         // Grid momentum is per unit area and density, not velocity.

@@ -478,13 +478,14 @@ impl River {
         }
         for channel in &self.channels {
             let datum = self.points[channel.segments.start].y;
-            for (i, cell) in channel.grid.cells.iter().enumerate() {
+            channel.near(at.xz() - self.grid_origin, radius, &mut |i| {
+                let cell = channel.grid.cells[i];
                 let middle = channel.grid.middle(i) + self.grid_origin;
                 if cell.depth > 0.0 && middle.distance_squared(at.xz()) < radius * radius {
                     let off = Vec3::new(middle.x, datum + cell.bed + cell.depth, middle.y) - at;
                     lost.add(Breaking::DENSITY * channel.grid.lost(i), off, radius);
                 }
-            }
+            });
         }
         for fall in self.falls() {
             if fall.foot.distance_squared(at) < radius * radius {

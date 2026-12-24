@@ -495,6 +495,58 @@ impl Mesh {
         self.find(at.x as i64, at.y as i64)
     }
 
+    /// Calls `each` with runs of cells, in order, that hold every one within
+    /// `radius` of `p` or beside one that is.
+    pub fn near(&self, p: Vec2, radius: f32, each: &mut dyn FnMut(Range<usize>)) {
+        let Some(&last) = self.codes.last() else {
+            return;
+        };
+        let radius = radius + self.spacing * (1u32 << self.coarsest) as f32;
+        let reach = (p - self.first) / self.spacing;
+        let mut level = self.coarsest;
+        while last >> (2 * u32::from(level)) > 0 {
+            level += 1;
+        }
+        self.near_in(
+            0,
+            level,
+            0..self.codes.len(),
+            &(reach, radius / self.spacing),
+            each,
+        );
+    }
+
+    /// [`Mesh::near`] among `cells`, those of the square of `level` at `start`
+    /// along the curve.
+    fn near_in(
+        &self,
+        start: u64,
+        level: u8,
+        cells: Range<usize>,
+        within: &(Vec2, f32),
+        each: &mut dyn FnMut(Range<usize>),
+    ) {
+        let (p, radius) = *within;
+        let low = corner(start).as_vec2();
+        let high = low + Vec2::splat((1u64 << level) as f32);
+        if cells.is_empty() || p.distance_squared(p.clamp(low, high)) > radius * radius {
+            return;
+        }
+        let far = (p - low).abs().max((p - high).abs());
+        if cells.len() <= 16 || level == 0 || far.length_squared() <= radius * radius {
+            each(cells);
+            return;
+        }
+        let quarter = 1u64 << (2 * (level - 1));
+        let mut from = cells.start;
+        for k in 1..=4 {
+            let end = start + k * quarter;
+            let to = from + self.codes[from..cells.end].partition_point(|&c| c < end);
+            self.near_in(end - quarter, level - 1, from..to, within, each);
+            from = to;
+        }
+    }
+
     /// The cells `i`'s own width from it across its four edges and, with 8
     /// `sides`, its corners.
     pub fn beside(&self, i: usize, sides: usize) -> impl Iterator<Item = usize> + '_ {

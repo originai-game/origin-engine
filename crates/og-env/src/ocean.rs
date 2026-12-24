@@ -43,8 +43,8 @@
 
 mod spectrum;
 
-use crate::shore::smoothstep;
 pub use crate::shore::{BREAKING, Shore, ShorePoint, ShoreTrains};
+use crate::shore::{GREEN_MAX, GROUP_MAX, smoothstep};
 use og_core::math::{self, DVec2, Vec2, Vec3};
 pub use spectrum::{SeaComponent, SeaSource, SeaSpectrum};
 
@@ -130,6 +130,47 @@ fn fixed(i: u32, c: u32) -> f32 {
         i.wrapping_mul(0x9e37_79b9) ^ c.wrapping_mul(0x85eb_ca6b) ^ 0x0cea_0001,
     );
     (h >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+}
+
+/// The shore trains at a point of the seabed, among open waves of a given
+/// variance there.
+struct Surf {
+    /// [`ShoreTrains::wander`]'s phase and group.
+    wander: f32,
+    group: f32,
+    /// What the breaking height leaves of the waves (1: all).
+    cap: f32,
+    /// The trains' own, capped (m).
+    amplitude: f32,
+    /// How hard they break (0..1).
+    breaking: f32,
+}
+
+impl Surf {
+    fn at(sp: &ShorePoint, trains: &ShoreTrains, var: f32) -> Surf {
+        let depth = sp.depth.max(0.0);
+        let (wander, group) = trains.wander(sp.at);
+        let amplitude = trains.amplitude
+            * trains.rise(depth)
+            * trains.growth(depth)
+            * group
+            * sp.coherence
+            * sp.inside;
+        let height = (16.0 * var + 4.0 * amplitude * amplitude).sqrt();
+        let limit = BREAKING * depth;
+        let cap = if height > limit {
+            1.0 + (limit / height - 1.0) * sp.inside
+        } else {
+            1.0
+        };
+        Surf {
+            wander,
+            group,
+            cap,
+            amplitude: amplitude * cap,
+            breaking: smoothstep(0.9, 1.0, height / limit.max(1e-6)) * sp.inside,
+        }
+    }
 }
 
 impl Ocean {
@@ -222,31 +263,20 @@ impl Ocean {
         };
         let depth = sp.depth.max(0.0);
         let mut out = Shoaling::OPEN;
-        let mut var = 0.0;
-        for (f, w) in out.open.iter_mut().zip(&self.waves) {
-            *f = 1.0 + (tanh(w.k * depth) - 1.0) * sp.inside;
-            var += (w.amplitude * *f) * (w.amplitude * *f) * 0.5;
-        }
-        let (wander, group) = trains.wander(sp.at);
-        let a_s = trains.amplitude
-            * trains.rise(depth)
-            * trains.growth(depth)
-            * group
-            * sp.coherence
-            * sp.inside;
-        let height = (16.0 * var + 4.0 * a_s * a_s).sqrt();
-        let limit = BREAKING * depth;
-        let cap = if height > limit {
-            1.0 + (limit / height - 1.0) * sp.inside
-        } else {
-            1.0
-        };
+        let var = self.shoaled(depth, sp.inside, &mut out.open);
+        let Surf {
+            wander,
+            group,
+            cap,
+            amplitude,
+            breaking,
+        } = Surf::at(&sp, trains, var);
         let mut open_steep = 0.0;
         for (f, w) in out.open.iter_mut().zip(&self.waves) {
             *f *= cap;
             open_steep += w.k * w.lean * *f;
         }
-        out.amplitude = a_s * cap;
+        out.amplitude = amplitude;
         if out.amplitude > 0.0 {
             let k = trains.k;
             // Gerstner's steepness for the whole sweep: what the open sea
@@ -270,7 +300,7 @@ impl Ocean {
             // Their crests are the lines of equal distance to the waterline,
             // travelling inshore (down the distance).
             out.phase = trains_phase + wander - k * sp.distance;
-            out.breaking = smoothstep(0.9, 1.0, height / limit.max(1e-6)) * sp.inside;
+            out.breaking = breaking;
         }
         let height = 2.0 * trains.amplitude * group * sp.coherence * sp.inside;
         if height > 0.0 {
@@ -282,6 +312,98 @@ impl Ocean {
             out.swash_accel = reach * accel;
         }
         out
+    }
+
+    /// How much of each wave the bed leaves at `depth`, `inside` its grid,
+    /// and the variance of them all (m²).
+    fn shoaled(&self, depth: f32, inside: f32, open: &mut [f32; OCEAN_WAVES]) -> f32 {
+        let mut var = 0.0;
+        for (f, w) in open.iter_mut().zip(&self.waves) {
+            *f = 1.0 + (tanh(w.k * depth) - 1.0) * inside;
+            var += (w.amplitude * *f) * (w.amplitude * *f) * 0.5;
+        }
+        var
+    }
+
+    /// Calls `each` with every sample of `shore` within `radius` of `at`,
+    /// every one or every few (they stay where they are as the point moves),
+    /// where `trains` break: the sample, its area (m²), their amplitude there,
+    /// how hard they break and their phase over their phase at the shore.
+    pub(crate) fn surf(
+        &self,
+        shore: &Shore,
+        trains: &ShoreTrains,
+        at: Vec2,
+        radius: f32,
+        mut each: impl FnMut(Vec2, ShorePoint, f32, f32, f32, f32),
+    ) {
+        const DEPTHS: usize = 16;
+        let step = (radius / (64.0 * shore.cell)).ceil().max(1.0);
+        let across = step * shore.cell;
+        let last = Vec2::new((shore.columns - 1) as f32, (shore.rows - 1) as f32) / step;
+        let from = ((at - shore.origin - radius) / across)
+            .ceil()
+            .max(Vec2::ZERO);
+        let to = ((at - shore.origin + radius) / across)
+            .floor()
+            .min(last.floor());
+        if from.cmpgt(to).any() {
+            return;
+        }
+        let mut open = [0.0; OCEAN_WAVES];
+        // The deepest any of them break: none does in deeper water.
+        let mut deepest = {
+            let highest = trains.amplitude * GROUP_MAX * GREEN_MAX;
+            let all = self.shoaled(f32::MAX, 1.0, &mut open);
+            (16.0 * all + 4.0 * highest * highest).sqrt() / (0.9 * BREAKING)
+        };
+        let mut breaks = 0.0;
+        for _ in 0..8 {
+            let depth = 0.5 * (breaks + deepest);
+            let highest = trains.amplitude * GROUP_MAX * trains.rise(depth) * trains.growth(depth);
+            let all = self.shoaled(depth, 1.0, &mut open);
+            if (16.0 * all + 4.0 * highest * highest).sqrt() > 0.9 * BREAKING * depth {
+                breaks = depth;
+            } else {
+                deepest = depth;
+            }
+        }
+        // The open sea's share is the depth's alone: its deviation, which goes
+        // as the depth in the shallows, at depths spread evenly.
+        let deviations: [f32; DEPTHS + 1] = std::array::from_fn(|i| {
+            let depth = deepest * i as f32 / DEPTHS as f32;
+            self.shoaled(depth, 1.0, &mut open).sqrt()
+        });
+        for z in from.y as i64..=to.y as i64 {
+            for x in from.x as i64..=to.x as i64 {
+                let (column, row) = (x as usize * step as usize, z as usize * step as usize);
+                let depth = shore.texels[row * shore.columns as usize + column].x;
+                if depth <= 0.0 || depth >= deepest {
+                    continue;
+                }
+                let p = shore.origin + Vec2::new(x as f32, z as f32) * across;
+                if p.distance_squared(at) >= radius * radius {
+                    continue;
+                }
+                let Some(sp) = shore.sample(p) else {
+                    continue;
+                };
+                let var = if sp.inside < 1.0 {
+                    self.shoaled(depth, sp.inside, &mut open)
+                } else {
+                    let along = depth / deepest * DEPTHS as f32;
+                    let i = (along as usize).min(DEPTHS - 1);
+                    let near = deviations[i];
+                    let deviation = near + (deviations[i + 1] - near) * (along - i as f32);
+                    deviation * deviation
+                };
+                let surf = Surf::at(&sp, trains, var);
+                if surf.breaking > 0.0 && surf.amplitude > 0.0 {
+                    let phase = surf.wander - trains.k * sp.distance;
+                    each(p, sp, across * across, surf.amplitude, surf.breaking, phase);
+                }
+            }
+        }
     }
 
     /// The shore trains' phase (φ - ω t) mod 2π at `seconds`, in f64.

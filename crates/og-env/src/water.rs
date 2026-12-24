@@ -73,39 +73,31 @@ impl WaterShape {
                 shore: Some((shore, trains)),
                 ..
             } if trains.amplitude > 0.0 => {
-                let phase = Ocean::train_phase(trains, seconds);
-                // The seabed's own samples, every one or every few: they stay
-                // where they are as the point moves.
-                let step = (radius / (12.0 * shore.cell)).ceil().max(1.0);
-                let across = step * shore.cell;
-                let from = (at.xz() - shore.origin - radius) / across;
-                let to = (at.xz() - shore.origin + radius) / across;
-                for z in from.y.ceil() as i32..=to.y.floor() as i32 {
-                    for x in from.x.ceil() as i32..=to.x.floor() as i32 {
-                        let p = shore.origin + Vec2::new(x as f32, z as f32) * across;
-                        let Some(bed) = shore.sample(p).filter(|bed| bed.depth > 0.0) else {
-                            continue;
-                        };
+                let now = Ocean::train_phase(trains, seconds);
+                let often = trains.omega / std::f32::consts::TAU;
+                ocean.surf(
+                    shore,
+                    trains,
+                    at.xz(),
+                    radius,
+                    |p, bed, area, amplitude, breaking, phase| {
                         if Self::in_extent(*extent, position, p.x.into(), p.y.into()).is_none() {
-                            continue;
+                            return;
                         }
-                        let depth = bed.depth;
-                        let wave = ocean.shoaling(Some(bed), trains, phase);
                         // A bore's: ρ g f H³ / 4d over each metre of the bed
                         // (Battjes and Janssen 1978), lost where its front is.
-                        let height = 2.0 * wave.amplitude;
-                        let often = trains.omega / std::f32::consts::TAU;
+                        let height = 2.0 * amplitude;
                         let mean = 0.25
                             * Breaking::DENSITY
                             * GRAVITY
                             * often
-                            * wave.breaking
-                            * (height * height * height / depth);
-                        let front = 1.0 + og_core::math::sin_cos(wave.phase).0;
+                            * breaking
+                            * (height * height * height / bed.depth);
+                        let front = 1.0 + og_core::math::sin_cos(now + phase).0;
                         let off = Vec3::new(p.x, position.y, p.y) - at;
-                        lost.add(mean * across * across * front * front / 1.5, off, radius);
-                    }
-                }
+                        lost.add(mean * area * front * front / 1.5, off, radius);
+                    },
+                );
             }
             _ => {}
         }
@@ -311,4 +303,9 @@ fn a_fall_and_the_surf_are_heard_by_the_power_they_lose() {
         near.iter().copied().fold(0.0, f32::max),
     );
     assert!(least > 0.0 && most > 2.0 * least, "{least} {most}");
+    // Heard from farther off there is more of it, however coarsely it is read:
+    // the band it breaks in is a few metres wide.
+    let mean = |radius: f32| surf(radius).iter().sum::<f32>();
+    let heard = [8.0, 16.0, 32.0, 60.0].map(mean);
+    assert!(heard.is_sorted(), "{heard:?}");
 }
