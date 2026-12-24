@@ -215,8 +215,10 @@ fn foam_taps(layer: u32, uv: vec2<f32>, tile: f32, flow: vec2<f32>, shares: vec3
   if (shares.x >= 1.0) { return t; }
   let phase = fract(water.waves.clock.x / FOAM_FLOW_PERIOD);
   let shift = flow * (FOAM_FLOW_PERIOD / tile);
-  t.a = textureSampleLevel(water_foam, water_repeat, uv - shift * phase, layer, lod);
-  t.b = textureSampleLevel(water_foam, water_repeat, uv - shift * fract(phase + 0.5) + vec2<f32>(0.5), layer, lod);
+  // From half a period behind to half a period ahead: a current that shears draws the tile out the further it is
+  // carried, so each phase lies undrawn where it is the whole of the foam and is drawn out most where it is none.
+  t.a = textureSampleLevel(water_foam, water_repeat, uv - shift * (phase - 0.5), layer, lod);
+  t.b = textureSampleLevel(water_foam, water_repeat, uv - shift * (fract(phase + 0.5) - 0.5) + vec2<f32>(0.5), layer, lod);
   return t;
 }
 
