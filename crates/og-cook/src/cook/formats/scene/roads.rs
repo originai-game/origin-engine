@@ -30,6 +30,8 @@ struct Laid {
     half: [f64; 2],
     /// The roads in the lattice's frame.
     pavement: Pavement,
+    /// How each lays its bridges in stone.
+    stone: Vec<Option<wire::StoneBridgeDesc>>,
 }
 
 impl Laid {
@@ -57,9 +59,12 @@ impl Laid {
             half,
             pavement: Pavement::new(
                 (settled.roads.iter())
-                    .filter_map(|r| line(r, half))
-                    .collect(),
+                    .map(|r| line(r, half))
+                    .collect::<Result<_, _>>()?,
             ),
+            stone: (settled.roads.iter())
+                .map(|r| r.stone_bridge.clone())
+                .collect(),
         })
     }
 
@@ -69,8 +74,8 @@ impl Laid {
 }
 
 /// A laid road as a line through its stations, moved by `half` onto the
-/// lattice, with its bridges and section; `None` under two stations.
-fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Option<Road> {
+/// lattice, with its bridges and section.
+fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Result<Road, String> {
     let n = r.stations.len().min(r.distances.len());
     let stations: Vec<[f64; 4]> = (r.stations[..n].iter().zip(&r.distances))
         .map(|(s, &d)| {
@@ -87,11 +92,13 @@ fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Option<Road> {
         .iter()
         .map(|b| [f64::from(b.x.min(b.y)), f64::from(b.x.max(b.y))])
         .collect();
-    Road::new(
-        &stations,
-        bridges,
-        og_generation::corridor_section(&r.section),
-    )
+    let section = og_generation::corridor_section(&r.section);
+    let mut road = Road::new(&stations, bridges, section)
+        .ok_or("scatter roads: a road has two stations or more")?;
+    if let Some(d) = &r.stone_bridge {
+        road.works = Some(og_generation::stone_works(d, &road)?);
+    }
+    Ok(road)
 }
 
 /// The copies `roads.along` lays along every road, about the terrain's
@@ -219,6 +226,43 @@ pub(super) fn surface(
             collision
                 .indices
                 .extend(swept.indices.iter().map(|i| base + i));
+        }
+        let Some(d) = &laid.stone[i] else {
+            continue;
+        };
+        if !road.bridges.is_empty() && material("stone")?.is_none() {
+            return Err(
+                "scatter roads.parts.stone: the roads' bridges are laid in stone; name its material"
+                    .into(),
+            );
+        }
+        for &bridge in &road.bridges {
+            let made = og_generation::stone_bridge(d, road, bridge, laid.ground(), laid.half)
+                .map_err(|e| format!("scatter roads: road {i}'s bridge: {e}"))?;
+            for (part, mut stones) in [
+                ("stone", made.stones),
+                ("break", made.breaks),
+                ("mortar", made.core),
+            ] {
+                let (Some(m), Some([across, along])) = (material(part)?, tile(part)) else {
+                    continue;
+                };
+                for uv in &mut stones.uvs {
+                    *uv = [uv[0] / across, uv[1] / along];
+                }
+                stones.colors.resize(stones.positions.len(), [1.0; 4]);
+                let mesh = acc.entry(m.name.clone()).or_default();
+                let first = mesh.positions.len() as u32;
+                mesh.positions.extend(stones.positions);
+                mesh.normals.extend(stones.normals);
+                mesh.uvs.extend(stones.uvs);
+                mesh.colors.extend(stones.colors);
+                mesh.indices
+                    .extend(stones.indices.iter().map(|i| first + i));
+            }
+            let base = collision.positions.len() as u32;
+            collision.positions.extend(made.collision.positions);
+            (collision.indices).extend(made.collision.indices.iter().map(|i| base + i));
         }
     }
     acc.retain(|_, m| !m.indices.is_empty());

@@ -6,6 +6,7 @@
 
 mod arch;
 mod bark;
+mod bridge;
 mod building;
 mod coat;
 mod creature;
@@ -31,6 +32,7 @@ mod volume;
 
 pub use arch::og_procgen_arch;
 pub use bark::og_procgen_bark_relief;
+pub use bridge::{stone_bridge, stone_works};
 pub use building::{building_of, og_procgen_building, og_procgen_modular};
 pub use coat::og_procgen_coat;
 pub use creature::{creature_plan, og_procgen_creature};

@@ -419,7 +419,7 @@ pub struct TerrainTiles {
     #[cfg(not(target_arch = "wasm32"))]
     key: u64,
     macro_level: std::sync::OnceLock<og_worldgen::terrain::Macro>,
-    paved: std::sync::OnceLock<(Pavement, Vec<Stretch>)>,
+    paved: std::sync::OnceLock<Result<(Pavement, Vec<Stretch>), String>>,
 }
 
 impl TerrainTiles {
@@ -507,14 +507,15 @@ impl TerrainTiles {
                 self.macro_level.get_or_init(|| m)
             }
         };
-        let (pavement, stretches) = self.paved.get_or_init(|| self.pave(m));
+        let (pavement, stretches) =
+            (self.paved.get_or_init(|| self.pave(m)).as_ref()).map_err(Clone::clone)?;
         let mine: Vec<&Stretch> = stretches.iter().filter(|s| s.tiles.contains(&at)).collect();
-        // A road's edge that reaches past the tile lies on its neighbour's
-        // ground: made with the tile's, and left out of its answer.
+        // A road's edge and a stone bridge reach past the tile, onto its
+        // neighbours' ground: made with the tile's, and left out of its answer.
         let lattice = self.tiled.lattice();
         let own = self.tiled.region(at);
         let mut halo = self.halo;
-        for s in mine.iter().filter(|s| !s.bridge) {
+        for s in (mine.iter()).filter(|s| !s.bridge || pavement.roads()[s.road].works.is_some()) {
             let [low, high] = pavement.footing(s);
             for k in 0..2 {
                 let last = own.start[k] + i64::from(own.size[k] - 1);
@@ -531,7 +532,10 @@ impl TerrainTiles {
             data: std::mem::take(&mut t.heights),
         };
         let stretches = (mine.iter())
-            .map(|s| self.stretch(pavement, s, Ground::new(&lattice, &ground)))
+            .map(|s| {
+                let stone = stone(&self.desc, &m.roads[s.road]);
+                self.stretch(pavement, s, Ground::new(&lattice, &ground), stone)
+            })
             .collect::<Result<Vec<_>, String>>()?;
         t.heights = ground.data;
         if halo > self.halo {
@@ -581,24 +585,29 @@ impl TerrainTiles {
 
 impl TerrainTiles {
     /// The macro level's roads, from the world's zero, and their stretches.
-    fn pave(&self, m: &og_worldgen::terrain::Macro) -> (Pavement, Vec<Stretch>) {
+    fn pave(&self, m: &og_worldgen::terrain::Macro) -> Result<(Pavement, Vec<Stretch>), String> {
         let [x, z] = self.tiled.middle();
         let roads = (m.roads.iter())
-            .filter_map(|r| {
+            .map(|r| {
                 let stations: Vec<_> = (r.stations.iter())
                     .map(|s| [s[0] + x, s[1], s[2] + z, s[3]].map(f64::from))
                     .collect();
                 let bridges = r.bridges.iter().map(|b| b.map(f64::from)).collect();
-                Road::new(&stations, bridges, r.section.clone())
+                let mut road = Road::new(&stations, bridges, r.section.clone())
+                    .ok_or("a road has two stations or more")?;
+                if let Some(d) = stone(&self.desc, r) {
+                    road.works = Some(crate::stone_works(d, &road)?);
+                }
+                Ok(road)
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         let pavement = Pavement::new(roads);
         let stretches = pavement.stretches(&Tiles {
             side: self.side(),
             first: self.tiled.detail.first,
             count: self.tiled.detail.tiles,
         });
-        (pavement, stretches)
+        Ok((pavement, stretches))
     }
 
     /// Metres a tile's side along x and z.
@@ -607,12 +616,13 @@ impl TerrainTiles {
         self.tiled.lattice().spacing.map(|v| v * cells)
     }
 
-    /// `s` swept over `ground`, a mesh a part.
+    /// `s` swept over `ground`, a mesh a part, a bridge's stonework under it.
     fn stretch(
         &self,
         pavement: &Pavement,
         s: &Stretch,
         ground: Ground,
+        stone: Option<&wire::StoneBridgeDesc>,
     ) -> Result<wire::RoadStretch, String> {
         let side = self.side();
         let [x, z] = [0, 1].map(|k| (f64::from(s.tiles[0][k]) * side[k]) as f32);
@@ -628,6 +638,7 @@ impl TerrainTiles {
                     parts.push(wire::RoadPart {
                         name,
                         mesh: Default::default(),
+                        colors: None,
                     });
                     parts.len() - 1
                 });
@@ -645,6 +656,32 @@ impl TerrainTiles {
             let first = (collision.positions.len() / 3) as u32;
             collision.positions.extend(&mesh.positions);
             (collision.indices).extend(mesh.indices.iter().map(|i| first + i));
+        }
+        if let Some(d) = stone.filter(|_| s.bridge) {
+            let origin = [x, z].map(f64::from);
+            let laid = crate::stone_bridge(d, &pavement.roads()[s.road], s.range, ground, origin)?;
+            let first = (collision.positions.len() / 3) as u32;
+            (collision.positions).extend(laid.collision.positions.iter().flatten());
+            (collision.indices).extend(laid.collision.indices.iter().map(|i| first + i));
+            for (name, m) in [
+                ("stone", laid.stones),
+                ("break", laid.breaks),
+                ("mortar", laid.core),
+            ] {
+                if m.indices.is_empty() {
+                    continue;
+                }
+                parts.push(wire::RoadPart {
+                    name: name.into(),
+                    colors: (!m.colors.is_empty()).then(|| m.colors.into_flattened()),
+                    mesh: wire::SplineMesh {
+                        positions: m.positions.into_flattened(),
+                        normals: m.normals.into_flattened(),
+                        uvs: m.uvs.into_flattened(),
+                        indices: m.indices,
+                    },
+                });
+            }
         }
         Ok(wire::RoadStretch {
             road: s.road as u32,
@@ -847,8 +884,19 @@ pub fn og_procgen_basin(
     })
 }
 
+/// How the roads stage that laid `r` lays its bridges in stone.
+fn stone<'a>(
+    d: &'a wire::TerrainDesc,
+    r: &og_worldgen::terrain::Road,
+) -> Option<&'a wire::StoneBridgeDesc> {
+    match d.stages.get(r.step) {
+        Some(wire::TerrainStage::Roads(r)) => r.stone_bridge.as_ref(),
+        _ => None,
+    }
+}
+
 /// A laid road on the wire.
-fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
+fn terrain_road(d: &wire::TerrainDesc, r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
     let range = |v: &[[f32; 2]]| v.iter().map(|&[a, b]| Vec2::new(a, b)).collect();
     wire::TerrainRoad {
         stations: r
@@ -860,6 +908,7 @@ fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
         bridges: range(&r.bridges),
         fords: range(&r.fords),
         section: corridor_wire(&r.section),
+        stone_bridge: stone(d, r).cloned(),
     }
 }
 
@@ -893,7 +942,7 @@ pub fn settlement(
             })
             .collect(),
         plots: out.plots.iter().map(terrain_plot).collect(),
-        roads: out.roads.iter().map(terrain_road).collect(),
+        roads: out.roads.iter().map(|r| terrain_road(d, r)).collect(),
     }
 }
 
