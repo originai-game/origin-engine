@@ -372,6 +372,7 @@ impl WorldRenderers {
             scatter,
             grass,
             cover_field,
+            ground_made: false,
             metaballs,
             wind_field,
             trample,

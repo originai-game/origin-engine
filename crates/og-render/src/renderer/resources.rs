@@ -925,6 +925,8 @@ pub(crate) struct WorldRenderers {
     /// What covers the ground around the camera (cover/field.rs), which
     /// the terrain, the blades and the far canopy read.
     pub(crate) cover_field: crate::systems::cover::field::CoverField,
+    /// [`crate::FrameStats::ground_made`] of the frame.
+    pub(crate) ground_made: bool,
     pub(crate) metaballs: metaballs::MetaballRenderer,
     /// The vegetation's simulated wind field (`wind_field.rs`).
     pub(crate) wind_field: wind_field::WindFieldSim,

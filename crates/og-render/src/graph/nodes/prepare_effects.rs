@@ -191,9 +191,7 @@ impl Renderer {
                     .chain(prep.probe_faces.iter().flatten().map(|f| f.view_proj));
                 stamp_views.extend(secondary_views.map(Frustum::from_view_proj));
             }
-            let terrain_depth =
-                post::shares_prepass_depth(self.info.caps.contains(Caps::MRT), self.samples);
-            t.start_passes(scene, effects.prepass || terrain_depth, &stamp_views);
+            t.start_passes(scene, effects.prepass || self.terrain_depth(), &stamp_views);
         }
         {
             use crate::deferred::Start;

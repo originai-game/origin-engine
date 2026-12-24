@@ -376,6 +376,7 @@ impl RenderBackend for CanvasBackend {
         }
         if self.warming_surface {
             let (pending, snow) = (self.stats.placement_pending, self.stats.snow_pending);
+            let ground_made = self.stats.ground_made;
             self.warming_surface =
                 self.renderer.history().0 == previous || og_render::frame_skipped() != 0 || pending;
             if self.drawn != 0 && self.losses == 0 {
@@ -383,6 +384,7 @@ impl RenderBackend for CanvasBackend {
                 // The overlay has its own stats, but idle tracks the world underneath.
                 self.stats.placement_pending = pending;
                 self.stats.snow_pending = snow;
+                self.stats.ground_made = ground_made;
             }
             return Ok(());
         }

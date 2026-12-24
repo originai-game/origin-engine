@@ -130,6 +130,7 @@ impl Renderer {
             || self.warm_full_lit()
             || (r.terrain && self.world.terrain.get().is_some_and(|t| t.warm()))
             || (r.scatter && self.world.scatter.get().is_some_and(|s| s.warm()))
+            || (r.terrain && r.scatter && self.warm_cover_field())
             || (world && self.warm_plain_lit())
             || self.warm_loaded_materials()
             || self.warm_loaded_oit()
@@ -181,6 +182,15 @@ impl Renderer {
             || (r.metaballs && self.world.metaballs.warm())
             || (r.fluids && self.world.fluid3d.get().is_some_and(|f| f.warm(marked)))
             || (r.lines && self.lines.warm())
+    }
+
+    /// The cover field's pipelines: a frame draws without the field until
+    /// they are made. True when this call asked for them.
+    fn warm_cover_field(&mut self) -> bool {
+        use crate::ground::GroundGpu;
+        (self.world.terrain.get())
+            .and_then(GroundGpu::group_layout)
+            .is_some_and(|layout| self.world.cover_field.start(&self.device, layout))
     }
 
     /// Whether a played frame's main pass carries the reactive target (TAA

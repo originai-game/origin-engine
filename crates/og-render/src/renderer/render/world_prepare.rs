@@ -57,6 +57,7 @@ impl Renderer {
         self.prepare_mesh_snow(scene, camera.position);
         // The cover field's size before the terrains bind it.
         self.world.cover_field.resize(&self.device, scene);
+        self.world.ground_made = self.start_ground(scene, prepass);
         let textures = &self.rw.cache.textures;
         let revisions = &self.rw.cache.texture_revisions;
         let terrain_draws = match self.world.terrain.get_mut() {
@@ -193,6 +194,55 @@ impl GroundGpu for NoGround {
 }
 
 impl Renderer {
+    /// Asks for the pipelines of the scene's terrains and of what grows on
+    /// them, from the frame a terrain joins the scene: they compile while its
+    /// tiles are made (it is not visible until then), so it is drawn whole at
+    /// once. True once they are made ([`crate::FrameStats::ground_made`]).
+    fn start_ground(&mut self, scene: &RenderScene, prepass: bool) -> bool {
+        if scene.world.terrains.is_empty() {
+            return false;
+        }
+        let depth = prepass || self.terrain_depth();
+        let Some(terrain) = self.world.terrain.get_mut() else {
+            return true;
+        };
+        terrain.features = self.frame_features;
+        terrain.start_passes(scene, depth, &[]);
+        let ground = !terrain.compiling(scene);
+        self.start_cover(scene, prepass);
+        ground
+            && !self.world.cover_field.compiling()
+            && !(self.world.scatter.get()).is_some_and(|s| s.placement_compiling())
+            && !(self.world.grass.get()).is_some_and(|g| g.compiling(prepass))
+    }
+
+    /// Whether terrains lay their depth in the prepass whatever else does.
+    pub(crate) fn terrain_depth(&self) -> bool {
+        crate::post::shares_prepass_depth(self.info.caps.contains(crate::Caps::MRT), self.samples)
+    }
+
+    /// Asks for the pipelines of what grows on the scene's terrains.
+    pub(super) fn start_cover(&mut self, scene: &RenderScene, prepass: bool) {
+        use crate::ground::GroundGpu;
+        if scene.world.terrains.is_empty() {
+            return;
+        }
+        let Some(layout) = self.world.terrain.get().and_then(GroundGpu::group_layout) else {
+            return;
+        };
+        self.world.cover_field.start(&self.device, layout);
+        if let Some(scatter) = self.world.scatter.get_mut() {
+            scatter.start_placement(&self.device, scene, layout);
+        }
+        if let Some(grass) = self.world.grass.get_mut()
+            && (scene.world.grass.iter())
+                .any(|g| g.grass.usable() && g.terrain < scene.world.terrains.len())
+        {
+            grass.start_fill(&self.device, layout);
+            grass.start_draw(&self.device, prepass);
+        }
+    }
+
     /// Makes the 3D world's renderers this frame draws with ([`OnDemand`]):
     /// the terrain with a terrain, the scattered copies with a scatter, a
     /// model impostor or a crowd's cards (`cards`), the grass with a grass

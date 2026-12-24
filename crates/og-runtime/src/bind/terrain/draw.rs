@@ -237,7 +237,11 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     for i in st.streamer.leave(&streamed.iter().map(|s| s.0).collect()) {
         st.drawn.remove(&i);
     }
-    let shown = |st: &TerrainState, i| st.drawn.contains(&i) && !st.streamer.arriving(i);
+    // A capture's frame waits for its pipelines, and so does the first.
+    st.streamer.compiling = !settle
+        && rs.display.kind.displayed()
+        && (rs.backend.as_ref()).is_some_and(|b| b.frame_stats().ground_made == Some(false));
+    let shown = |st: &TerrainState, i| st.drawn.contains(&i) && st.streamer.made(i);
     settle |= !streamed.is_empty() && !streamed.iter().any(|&(i, _)| shown(st, i));
     for &(i, k) in &streamed {
         if settle && !shown(st, i) {
