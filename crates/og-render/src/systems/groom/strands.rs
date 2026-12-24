@@ -203,6 +203,12 @@ fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
     rows
 }
 
+/// strands.wgsl `gathers`.
+fn gathers(clump: f32, weights: [f32; 3]) -> f32 {
+    let own = ((weights[0] - weights[1]) / (weights[0] + weights[1])).max(1e-6);
+    clump * own / (1.0 - clump * (1.0 - own))
+}
+
 /// strands.wgsl on the CPU, for a device without compute: it counts no strands
 /// (density.rs), so they darken towards their roots instead.
 pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData {
@@ -220,11 +226,12 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
         let (s, c) = og_core::math::sin_cos(h.phase);
         let (sin_turn, cos_turn) = og_core::math::sin_cos((1.5 + h.phase) / n as f32);
         let mut radial = fx * s + fy * c;
+        let clump = gathers(coat.clump, h.weights);
         let mut shaft = root;
         line[0] = root;
         for j in 1..=n {
             let t = j as f32 / n as f32;
-            let gather = coat.clump * t;
+            let gather = clump * t;
             let mut at = root + offset * gather;
             for k in 0..3 {
                 let share = h.weights[k] * (1.0 - gather) + if k == 0 { gather } else { 0.0 };
@@ -627,6 +634,51 @@ mod tests {
         let mesh = draw(&Groom::new(&scalp, &ear).unwrap(), Vec3::new(1.0, 0.0, 2.0));
         for v in (4..mesh.vertices.len()).step_by(6) {
             assert!(middle(&mesh, v).z > 0.1);
+        }
+    }
+
+    /// Strands whose roots are neighbours stay neighbours at their tips, also
+    /// where one follows another guide than the next: a coat parts nowhere. A
+    /// clump of 1 still brings every tip to its guide's.
+    #[test]
+    fn a_coat_gathers_into_locks_without_parting_between_them() {
+        let scalp = Scalp {
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+            indices: vec![0, 1, 2],
+            colors: vec![],
+        };
+        let tips = |clump| {
+            let coat = GroomStyle {
+                clump,
+                roots: vec![Vec3::new(0.0, 0.2, 0.2), Vec3::new(0.0, 0.6, 0.2)],
+                ..style(2, 4000, 4)
+            };
+            let mesh = draw(
+                &Groom::new(&scalp, &coat).unwrap(),
+                Vec3::new(0.3, 0.3, 5.0),
+            );
+            let mut tips: Vec<[f32; 2]> = (0..mesh.vertices.len())
+                .step_by(10)
+                .map(|v| [middle(&mesh, v), middle(&mesh, v + 8)])
+                .filter(|[root, _]| (root.y - 0.2).abs() < 0.05 && (0.2..0.6).contains(&root.x))
+                .map(|[root, tip]| [root.x, tip.x])
+                .collect();
+            tips.sort_by(|a, b| a[1].total_cmp(&b[1]));
+            tips
+        };
+        let locks = tips(0.45);
+        let widest = |t: &[[f32; 2]]| t.windows(2).fold(0f32, |w, p| w.max(p[1][1] - p[0][1]));
+        assert!(locks.len() > 200);
+        assert!(widest(&locks) < 0.03, "a gap of {}", widest(&locks));
+        // Gathered all the same: a strand near a guide ends nearer to it.
+        assert!(
+            locks
+                .iter()
+                .any(|[root, tip]| *root > 0.27 && *root < 0.3 && *tip < root - 0.02)
+        );
+        for [root, tip] in tips(1.0) {
+            let guide = if root < 0.4 { 0.2 } else { 0.6 };
+            assert!((tip - guide).abs() < 0.02, "{root} ends at {tip}");
         }
     }
 
