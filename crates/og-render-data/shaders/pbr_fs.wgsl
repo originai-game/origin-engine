@@ -671,7 +671,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
       flat_sum += ambient_irradiance(ambient_light_from(d, around.gi), d);
     }
     let flat_irradiance = 0.5 * flat_sum;
-    let flat_diffuse = flat_irradiance * s.albedo * around.occlusion.ambient;
+    let flat_diffuse = flat_irradiance * s.albedo * open_to(around.occlusion.ambient, s.albedo);
     // A metal takes the flat ambient as a matte surface in f0 times its
     // reflection's bands (toon_metal_bands), not the reflection's colour:
     // the ambient's colour and brightness, the metal's hue.

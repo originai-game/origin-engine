@@ -59,6 +59,7 @@ struct ScreenOcclusion {
   bounce: vec3<f32>,
 };
 fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion { return ScreenOcclusion(1.0, 1.0, vec3<f32>(0.0)); }
+fn open_to(open: f32, albedo: vec3<f32>) -> vec3<f32> { return vec3<f32>(open); }
 struct ScreenProbes {
   r: vec4<f32>,
   g: vec4<f32>,
