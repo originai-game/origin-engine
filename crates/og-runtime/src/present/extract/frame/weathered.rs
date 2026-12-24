@@ -12,13 +12,18 @@ pub(super) fn name(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     let mut rows = read_rows::<record::Weathered>(world, rs.draw.weathered.as_ref());
     rows.truncate(usize::from(u16::MAX));
     for (e, w) in rows {
-        let line = h.world_of(e).w_axis.y + w.line;
+        let y = h.world_of(e).w_axis.y;
         let worn = &mut rs.scene.objects.worn;
-        worn.push(og_render::Worn::new(
-            [w.rain, w.dipped, line],
-            w.snow,
-            w.dust,
-        ));
+        worn.push(og_render::Worn {
+            rain: w.rain,
+            dipped: w.dipped,
+            line: y + w.line,
+            mud_line: y + w.mud_line,
+            snow: w.snow,
+            dust: w.dust,
+            mud: w.mud,
+            mud_wet: w.mud_wet,
+        });
         rs.worn_named.insert(e, worn.len() as u16);
     }
 }

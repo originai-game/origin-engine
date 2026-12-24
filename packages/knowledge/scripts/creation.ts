@@ -286,7 +286,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       HERO,
       { need: "Land, what grows on it, water and sky", use: ["terrain", "file:terrain", "cover", "water", "atmosphere"] },
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
-      { need: "Characters and vehicles the weather wets, snows on and dusts", use: ["og.Weathered", "og.Weather"] },
+      { need: "Characters and vehicles the weather wets, snows on and dusts, and wet ground muddies", use: ["og.Weathered", "og.Weather"] },
       BODIES, USE, ITEMS, TALK, MINDS, SAVES, FEEL,
     ],
     ui: ["SafeFrame", "HudRail", "QuestTracker", "Compass", "Minimap", "Prompt", "Progress", "WorldAnchor", "Toaster", "KeyHints", "MenuPage", "Confirm"],

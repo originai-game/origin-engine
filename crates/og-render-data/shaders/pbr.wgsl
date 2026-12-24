@@ -172,18 +172,21 @@ fn signed_as(hand: f32, x: f32) -> f32 {
 // height `y`: in `look`'s high bytes, where the record's number was, how wet
 // the rain left it (from 1: 0 has no record) and how wet the water; in the
 // size of `hand`, the tangent's w, of which all else reads the sign, how high
-// it lies over the water's line (m, from 1024); and in `moves`, over whether
-// it moves, its `metre_step`, its snow and its dust. No varying is wider
-// for it.
+// it lies over the water's line (m, from 1024); in `moves`, over whether
+// it moves, its `metre_step`, its snow, its dust and its mud; and in `look.x`,
+// where a plant's sway was, how far the mud's line is under the water's (in
+// 32nds of a metre from 128) and over it how wet the mud is. No varying is
+// wider for it.
 fn worn_vertex(look: vec4<u32>, y: f32, hand: f32, moves: bool, step: u32) -> WornVertex {
   let k = look_worn(look);
   if (!OG_WORN || k == 0u) { return WornVertex(look, hand, u32(moves)); }
   let wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
   let lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
   var o: WornVertex;
-  o.look = vec4<u32>(look.xy, (look.zw & vec2<u32>(0xffffffu)) | vec2<u32>(u32(saturate(wet.x) * 254.0 + 1.5) << 24u, u32(saturate(wet.y) * 255.0 + 0.5) << 24u));
+  let mud = (u32(clamp((wet.z - wet.w) * 32.0 + 128.5, 0.0, 255.0)) << 16u) | (u32(lies.w * 127.0 + 0.5) << 25u);
+  o.look = vec4<u32>((look.x & 0x100ffffu) | mud, look.y, (look.zw & vec2<u32>(0xffffffu)) | vec2<u32>(u32(saturate(wet.x) * 254.0 + 1.5) << 24u, u32(saturate(wet.y) * 255.0 + 0.5) << 24u));
   o.hand = signed_as(hand, clamp(y - wet.z, -1000.0, 1000.0) + 1024.0);
-  o.moves = u32(moves) | (step << 1u) | (u32(lies.x * 255.0 + 0.5) << 8u) | (u32(lies.y * 255.0 + 0.5) << 16u);
+  o.moves = u32(moves) | (step << 1u) | (u32(lies.x * 255.0 + 0.5) << 8u) | (u32(lies.y * 255.0 + 0.5) << 16u) | (u32(lies.z * 255.0 + 0.5) << 24u);
   return o;
 }
 
@@ -193,12 +196,14 @@ fn wear_own(look: vec4<u32>, hand: f32, moves: u32, local: vec3<f32>) {
   let rain = look.z >> 24u;
   if (!OG_WORN || rain == 0u) { return; }
   let lies = vec2<f32>(vec2<u32>(moves >> 8u, moves >> 16u) & vec2<u32>(255u)) / 255.0;
-  weather_carry(f32(rain - 1u) / 254.0, f32(look.w >> 24u) / 255.0, abs(hand) - 1024.0, lies, local * step_metres((moves >> 1u) & 127u));
+  let above = abs(hand) - 1024.0;
+  let mud = weather_mud(f32(moves >> 24u) / 255.0, above + (f32((look.x >> 16u) & 255u) - 128.0) / 32.0);
+  weather_carry(f32(rain - 1u) / 254.0, f32(look.w >> 24u) / 255.0, above, lies, vec2<f32>(mud, f32(look.x >> 25u) / 127.0), local * step_metres((moves >> 1u) & 127u));
 }
 
 // The same in the prepass, for its gloss and normal: in the size of the
-// tangent's w how wet the vertex is, a half and twice its `metre_step` over
-// it (at most 1 without a record), and in the bits `outline_object` leaves free (9 to 15, 28 to 31)
+// tangent's w how wet the vertex is, or below 0 how muddy, two and four times
+// its `metre_step` over it (at most 1 without a record), and in the bits `outline_object` leaves free (9 to 15, 28 to 31)
 // its snow and dust.
 fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
   var p = p_in;
@@ -206,7 +211,9 @@ fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
   if (!OG_WORN || k == 0u) { return p; }
   let wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
   let lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
-  p.tangent.w = signed_as(p.tangent.w, f32(step) * 2.0 + 0.5 + saturate(max(wet.x, wet.y * f32(p.world_pos.y < wet.z))));
+  let damp = saturate(max(wet.x, wet.y * f32(p.world_pos.y < wet.z)));
+  let mud = weather_mud(lies.z, p.world_pos.y - wet.w);
+  p.tangent.w = signed_as(p.tangent.w, f32(step) * 4.0 + 2.0 + damp * (1.0 - mud) - mud);
   p.object |= (u32(lies.x * 127.0 + 0.5) << 9u) | (u32(lies.y * 15.0 + 0.5) << 28u);
   return p;
 }
@@ -214,9 +221,10 @@ fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
 fn wear_prepass(hand: f32, object: u32, local: vec3<f32>) {
   let w = abs(hand);
   if (!OG_WORN || w < 2.0) { return; }
-  let step = floor(w * 0.5);
+  let step = floor(w * 0.25);
+  let gloss = w - 4.0 * step - 2.0;
   let lies = vec2<f32>(f32((object >> 9u) & 127u) / 127.0, f32(object >> 28u) / 15.0);
-  weather_wear(saturate(w - 2.0 * step - 0.5), lies, local * step_metres(u32(step)));
+  weather_wear(max(gloss, 0.0), lies, vec2<f32>(max(-gloss, 0.0), 0.0), local * step_metres(u32(step)));
 }
 
 // The instance's outline group, 1 to 255, or 0 for none (its id then comes

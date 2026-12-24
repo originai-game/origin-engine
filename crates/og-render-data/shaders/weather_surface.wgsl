@@ -59,17 +59,19 @@ fn weather_porosity(s: Surface) -> f32 {
 // What lies on a surface of itself, in place of what the weather and the
 // shores leave where it stands: a thing that moves carries it away
 // (og.Weathered). How wet it is (below 0: the place has the say), its snow and
-// its dust, and the place, in metres, its patterns are laid by, which goes
+// its dust, its mud and how wet that is, and the place, in metres, its patterns are laid by, which goes
 // with it. Set before the fragment's weather. A frame without any such thing
 // has no code of it.
 override OG_WORN: bool = true;
 var<private> weather_own: f32 = -1.0;
 var<private> weather_own_lies: vec2<f32>;
+var<private> weather_own_mud: vec2<f32>;
 var<private> weather_own_at: vec3<f32>;
 
-fn weather_wear(wet: f32, lies: vec2<f32>, local: vec3<f32>) {
+fn weather_wear(wet: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {
   weather_own = wet;
   weather_own_lies = lies;
+  weather_own_mud = mud;
   // (The noises are a level ground's: a standing thing's height tells too.)
   weather_own_at = vec3<f32>(local.x + 0.62 * local.y, local.y, local.z - 0.78 * local.y);
 }
@@ -77,12 +79,18 @@ fn weather_wear(wet: f32, lies: vec2<f32>, local: vec3<f32>) {
 // The same of a thing `rain` wet all over and `dipped` up to a line `above`
 // metres under the fragment. Cloth and hide draw the water up a little
 // raggedly: the line is a band a hand high.
-fn weather_carry(rain: f32, dipped: f32, above: f32, lies: vec2<f32>, local: vec3<f32>) {
-  weather_wear(rain, lies, local);
+fn weather_carry(rain: f32, dipped: f32, above: f32, lies: vec2<f32>, mud: vec2<f32>, local: vec3<f32>) {
+  weather_wear(rain, lies, mud, local);
   if (dipped > rain) {
     let ragged = (weather_fbm(weather_own_at.xz * 5.0 + 3.0) - 0.5) * 0.16;
     weather_own = mix(rain, dipped, 1.0 - smoothstep(-0.03, 0.06, above + ragged));
   }
+}
+
+// How much of `amount` mud lies `above` metres over its line: the last drops
+// at the line, all of it a boot's height under it.
+fn weather_mud(amount: f32, above: f32) -> f32 {
+  return amount * smoothstep(0.0, 1.0, 0.1 - above * 2.5);
 }
 
 struct Weathered {
@@ -309,7 +317,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   var lies = vec2<f32>(0.0);
   if (OG_DEPOSITS && own) { lies = weather_own_lies * amount; }
   var carried = 0.0;
-  if (own) { carried = max(weather_own, max(lies.x, lies.y)); }
+  if (own) { carried = max(max(weather_own, weather_own_mud.x), max(lies.x, lies.y)); }
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf && carried <= 0.0) { return o; }
   var beach = vec3<f32>(0.0);
   if (surf) { beach = shore_wetness(p_frame, cavity, footprint) * amount; }
@@ -374,6 +382,23 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), d);
     o.n = normalize(mix(normalize(mix(o.n, geo, film * 0.6)), sand.n, sand.cover));
     o.lying = sand.cover;
+  }
+
+  // Mud: splashes that grow together, thick enough to hide what they lie on.
+  // It is the dust's earth packed: light meets more grains before it leaves,
+  // so it is darker and of a deeper colour, and the wet below darkens it as
+  // it does any.
+  if (OG_DEPOSITS && own && weather_own_mud.x > 0.0) {
+    let fine = 1.0 - smoothstep(0.008, 0.03, footprint);
+    let spots = 0.5 + 1.7 * (weather_fbm(q * 9.0 + 5.0) * 0.55 + mix(0.5, weather_noise(q * 53.0 + 2.0), fine) * 0.45 - 0.5);
+    let mud = smoothstep(spots - 0.1, spots + 0.1, weather_own_mud.x * amount * 1.15 - 0.12);
+    let clods = mix(0.5, weather_noise(q * 31.0 + 17.0), fine);
+    o.s.albedo = mix(o.s.albedo, pow(frame.weather_dust.rgb, vec3<f32>(1.7)) * (0.28 + 0.34 * clods), mud);
+    o.s.metallic = mix(o.s.metallic, 0.0, mud);
+    o.s.roughness = mix(o.s.roughness, 0.95, mud);
+    o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), mud);
+    o.n = normalize(mix(o.n, geo, mud * 0.35));
+    w.x = mix(w.x, max(w.x, weather_own_mud.y), mud);
   }
 
   // Snow (weather_layers.wgsl snow_layer): a dusting on what moves, a

@@ -31,7 +31,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn get<T: og_core::reflect::Reflect>(&self, e: Entity) -> Option<T> {
+    pub(crate) fn get<T: og_core::reflect::Reflect>(&self, e: Entity) -> Option<T> {
         match self.split() {
             Ok(w) => w.get::<T>(e).ok(),
             Err(c) => c.get::<T>(e).ok(),
