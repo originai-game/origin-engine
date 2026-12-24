@@ -77,6 +77,13 @@ impl Block {
         (span[0] < span[1]).then_some(span)
     }
 
+    /// The way out of the box where `p` is on it.
+    pub fn face(&self, p: DVec3) -> DVec3 {
+        let q = self.axes.mul_transpose_vec3(p - self.at);
+        let k = (q.abs() - self.half).max_position();
+        self.axes.col(k) * q[k].signum()
+    }
+
     /// How far `p` is from the box.
     pub fn off(&self, p: DVec3) -> f64 {
         let q = self.axes.mul_transpose_vec3(p - self.at);

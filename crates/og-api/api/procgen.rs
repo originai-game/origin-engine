@@ -4499,6 +4499,11 @@ pub struct PipesDesc {
     #[og::default(1)]
     #[og::unit(m)]
     pub reach: f64,
+    /// The most a support leans, in degrees, from square to the face it stands on. A support stands square to its run, so on a wall that is not along the run it leans as far as the wall turns from it; 0 takes only faces it meets square.
+    #[og::default(45)]
+    #[og::min(0)]
+    #[og::max(75)]
+    pub lean: f64,
     /// How thick a support's rod is.
     #[og::default(0.02)]
     #[og::unit(m)]
@@ -4518,6 +4523,8 @@ pub struct PipeSupport {
     /// Where it stands on an obstacle that holds.
     #[og::unit(m)]
     pub foot: Vector3,
+    /// The way the face it stands on looks: a plate or bracket of your own lies square to it.
+    pub face: Vector3,
 }
 
 /// A stretch of a run longer than its spacing that nothing holds up.
@@ -4531,7 +4538,7 @@ pub struct PipeSpan {
     /// Its length along the run's middle.
     #[og::unit(m)]
     pub length: f64,
-    /// From halfway along it to the nearest obstacle that holds: over `reach`, a longer support or a beam nearer by would hold it; under, something is in the way or the face there is not square to a support. Null when no obstacle holds.
+    /// From halfway along it to the nearest obstacle that holds: over `reach`, a longer support or a beam nearer by would hold it; under, something is in the way or a support would lean more than `lean` from the face there. Null when no obstacle holds.
     #[og::unit(m)]
     pub nearest: Option<f64>,
 }

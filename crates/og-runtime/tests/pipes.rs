@@ -205,6 +205,8 @@ fn check(d: &PipesDesc, r: &PipesResult) {
             let stands =
                 (d.obstacles.iter()).any(|o| o.holds && from_box(o, s.foot.as_dvec3()) < 1e-4);
             assert!(stands && f64::from(s.at.distance(s.foot)) < d.reach + 1e-4);
+            let lean = og_core::math::acos((s.at - s.foot).normalize().dot(s.face).min(1.0));
+            assert!(f64::from(lean.to_degrees()) < d.lean + 0.1, "{s:?}");
         }
     }
     // Rods go clear of the other runs and of each other.
@@ -308,6 +310,51 @@ fn a_run_is_laid_and_says_where_nothing_holds_it() {
     assert!(w.supports.is_empty() && w.parts.len() == 1 && w.unheld.len() == 1);
     assert_eq!((w.unheld[0].from, w.unheld[0].to), (w.way[0], w.way[1]));
     assert!(w.unheld[0].nearest.is_none());
+}
+
+#[test]
+fn a_support_stands_on_a_wall_that_goes_another_way() {
+    let mut d = plant();
+    // A wall turned 30 degrees from x, its face through (4, 2, 3).
+    let turn = Quat::from_xyzw(0.0, 0.258_819, 0.0, 0.965_926);
+    let out = turn * Vec3::Z;
+    let mut wall = solid([0.0; 3], [12.0, 4.0, 0.2], 0.0, true);
+    wall.position = Vec3::new(4.0, 2.0, 3.0) - out * 0.1;
+    wall.quaternion = turn;
+    d.obstacles = vec![wall];
+    // Up beside it, a support goes the shortest way there, square to it.
+    let foot = Vec3::new(4.0, 0.0, 3.0) + out * 0.5;
+    d.runs = vec![run(
+        port([foot.x, 0.2, foot.z], Vec3::Y),
+        port([foot.x, 3.8, foot.z], -Vec3::Y),
+        0.05,
+        0.15,
+    )];
+    d.lean = 0.0;
+    let r = lay(&d).unwrap();
+    check(&d, &r);
+    assert!(r.runs[0].unheld.is_empty() && !r.runs[0].supports.is_empty());
+    for s in &r.runs[0].supports {
+        assert!((s.at.distance(s.foot) - 0.5).abs() < 1e-4 && s.face.distance(out) < 1e-4);
+    }
+    // Along x it stays square to the run and leans the wall's 30 degrees.
+    d.runs[0] = run(
+        port([3.0, 2.0, 4.0], Vec3::X),
+        port([5.0, 2.0, 4.0], -Vec3::X),
+        0.05,
+        0.15,
+    );
+    d.lean = 29.0;
+    let r = lay(&d).unwrap();
+    assert!(r.runs[0].supports.is_empty() && r.runs[0].unheld.len() == 1);
+    d.lean = 31.0;
+    let r = lay(&d).unwrap();
+    check(&d, &r);
+    assert!(r.runs[0].unheld.is_empty() && !r.runs[0].supports.is_empty());
+    for s in &r.runs[0].supports {
+        assert!((s.at - s.foot).normalize().distance(Vec3::Z) < 1e-4);
+        assert!(s.face.distance(out) < 1e-4);
+    }
 }
 
 #[test]
