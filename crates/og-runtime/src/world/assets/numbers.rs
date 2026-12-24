@@ -355,7 +355,8 @@ pub(crate) fn sweep(eng: &Engine) {
         {
             let mut made = eng.modules.made.borrow_mut();
             made.assets.remove(&index);
-            made.changes.retain(|c| (c.was.kind(), c.index) != (kind, index));
+            made.changes
+                .retain(|c| (c.was.kind(), c.index) != (kind, index));
         }
         free(eng, kind, index);
     }
