@@ -734,8 +734,10 @@ pub(super) fn sync<'s>(
                         b.children.iter().map(TrackedChild::of).collect(),
                     );
                 }
-                let rb = &mut w.bodies[handle];
+                // Borrowed only to write: rapier takes a body borrowed
+                // mutably as changed.
                 if let Some(at) = position {
+                    let rb = &mut w.bodies[handle];
                     rb.set_position(at, true);
                     dirty_colliders.extend_from_slice(rb.colliders());
                 }
@@ -743,6 +745,7 @@ pub(super) fn sync<'s>(
                     let wake = b.body.kind == BODY_DYNAMIC
                         || linear != rp::Vector::ZERO
                         || angular != angvel(Vec3::ZERO);
+                    let rb = &mut w.bodies[handle];
                     rb.set_linvel(linear, wake);
                     rb.set_angvel(angular, wake);
                 }

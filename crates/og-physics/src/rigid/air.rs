@@ -26,7 +26,7 @@ pub(crate) fn air_drag(
         let Some(&h) = handles.get(&b.entity.to_bits()) else {
             continue;
         };
-        let rb = &mut sim.world.bodies[h];
+        let rb = &sim.world.bodies[h];
         if !rb.is_dynamic() {
             continue;
         }
@@ -42,7 +42,7 @@ pub(crate) fn air_drag(
         }
         let mass = rb.mass();
         if mass > 0.0 {
-            rb.add_force(v(accel * mass), true);
+            sim.world.bodies[h].add_force(v(accel * mass), true);
             forced_bodies.push(h);
         }
     }
