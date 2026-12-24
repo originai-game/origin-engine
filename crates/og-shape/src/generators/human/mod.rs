@@ -179,6 +179,8 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         (&suit.positions, &suit.faces),
         (&suit.joints, &suit.weights),
         &suit.neckline,
+        &bend::THIGHS,
+        &|_, _, _| {},
     )?;
     let (worn, hidden) = wear::dress(m, &shaped, &suit, &h.wear)?;
     Ok(Grown {

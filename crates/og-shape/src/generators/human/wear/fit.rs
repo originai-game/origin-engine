@@ -14,7 +14,7 @@ use std::f64::consts::TAU;
 const ROUND: usize = 72;
 const ROW: f64 = 0.01;
 /// How near cloth comes to what is under it.
-const GAP: f64 = 0.003;
+pub(super) const GAP: f64 = 0.003;
 /// Passes of settling.
 const SETTLE: usize = 24;
 
@@ -34,8 +34,11 @@ pub(super) struct Body<'a> {
     /// Over the model's vertices: the suit's surface and its outermost cover.
     pub rest: Vec<DVec3>,
     pub over: Vec<DVec3>,
+    /// Where that cover is cloth, what moves it and what each shape of a bend
+    /// adds to it.
+    pub clad: Vec<Option<Clad>>,
     pub faces: Vec<[u32; 3]>,
-    near: Vec<Vec<u32>>,
+    pub near: Vec<Vec<u32>>,
     /// Each vertex's share of each arm, each leg and each foot, left first.
     pub arms: [Vec<f64>; 2],
     pub legs: [Vec<f64>; 2],
@@ -46,6 +49,14 @@ pub(super) struct Body<'a> {
     pub crotch: f64,
     pub armpit: f64,
     pub waist: f64,
+}
+
+/// Cloth at a vertex of the body.
+#[derive(Clone)]
+pub(super) struct Clad {
+    pub joints: [u16; 4],
+    pub weights: [f32; 4],
+    pub bent: Vec<DVec3>,
 }
 
 /// How cloth lies along a tube: by a height or a distance along it, what it
@@ -118,6 +129,7 @@ impl<'a> Body<'a> {
             shaped,
             suit,
             over: rest.clone(),
+            clad: vec![None; n],
             rest,
             faces,
             near,
@@ -142,7 +154,7 @@ impl<'a> Body<'a> {
     }
 
     /// The middle of a vertex's neighbours.
-    fn mean(&self, at: &[DVec3], i: usize) -> DVec3 {
+    pub fn mean(&self, at: &[DVec3], i: usize) -> DVec3 {
         let k = &self.near[i];
         if k.is_empty() {
             return at[i];

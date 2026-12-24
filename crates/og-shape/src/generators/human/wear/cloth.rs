@@ -3,7 +3,8 @@
 use super::super::bend::{self, Bend, Shape};
 use super::super::parts::{Expression, Part};
 use super::super::suit::heaviest;
-use super::fit::{Body, Hang, mix, smooth};
+use super::fit::{Body, Clad, Hang, mix, smooth};
+use super::layer::Layer;
 use super::{Bottom, Garment, GarmentKind, Top, Worn};
 use crate::generators::{finish, normalize, vertex_normals};
 use glam::DVec3;
@@ -19,6 +20,21 @@ const BEYOND: f64 = 0.06;
 const EDGE: f64 = 0.013;
 /// How far a band stands out, in thicknesses of the cloth.
 const BAND: f64 = 0.8;
+
+/// Where cloth's shapes for a thigh are sampled: degrees forward and out. A
+/// hem that a thigh lifts does not turn with it, so these lie closer together
+/// than the body's; folded further, there is no room for cloth in the groin.
+const THIGHS: [(f64, f64); 9] = [
+    (25.0, 0.0),
+    (45.0, 0.0),
+    (68.0, 0.0),
+    (90.0, 0.0),
+    (105.0, 0.0),
+    (-25.0, 0.0),
+    (0.0, 45.0),
+    (80.0, 45.0),
+    (100.0, 20.0),
+];
 
 /// A vertex as shares of the body's.
 type Row = Vec<(u32, f64)>;
@@ -405,12 +421,29 @@ struct Vertex {
     normal: DVec3,
 }
 
-/// A garment cut out, the body's outside with it on and which of the body's
-/// vertices it hides.
+/// A garment cut out, how it lies and which of the body's vertices it hides.
 pub(super) struct Laid {
     pub piece: Piece,
-    pub over: Vec<DVec3>,
     pub hidden: Vec<bool>,
+    at: Vec<DVec3>,
+    /// The body's vertices it lies over.
+    covers: Vec<bool>,
+}
+
+impl Laid {
+    /// Makes it the outside that the next garment lies over.
+    pub fn worn_by(self, b: &mut Body<'_>) -> Piece {
+        let p = &self.piece;
+        for i in (0..self.at.len()).filter(|&i| self.covers[i]) {
+            b.over[i] = self.at[i];
+            b.clad[i] = Some(Clad {
+                joints: p.joints[i],
+                weights: p.weights[i],
+                bent: p.shapes.iter().map(|s| s.positions[i]).collect(),
+            });
+        }
+        self.piece
+    }
 }
 
 /// Lays `g` over the body and cuts it out.
@@ -431,11 +464,14 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
         let near = |t: &&[u32; 3]| t.iter().any(|&i| inside[i as usize] > deep);
         b.faces.iter().filter(near).copied().collect()
     };
+    let under = Layer::new(b, &pattern.at, |i| inside[i] > -BEYOND);
     let (bends, shapes) = bend::bends(
         &b.shaped.bones,
         (&pattern.at, &within(-BEYOND)),
         (&joints, &weights),
         open,
+        &THIGHS,
+        &|k, pose, cloth| under.clear(k, pose, cloth),
     )?;
     // Finer cloth than the body, for its edges.
     let mut sheet = Sheet::finer(&pattern.at, &within(-0.01));
@@ -493,17 +529,11 @@ pub(super) fn garment(b: &Body<'_>, g: &Garment) -> Result<Laid, String> {
         bends,
         shapes,
     };
-    let over = (0..n).map(|i| {
-        if inside[i] > 0.0 {
-            pattern.at[i]
-        } else {
-            b.over[i]
-        }
-    });
     Ok(Laid {
         piece,
-        over: over.collect(),
         hidden: inside.iter().map(|d| *d > HIDDEN).collect(),
+        covers: inside.iter().map(|d| *d > 0.0).collect(),
+        at: pattern.at,
     })
 }
 

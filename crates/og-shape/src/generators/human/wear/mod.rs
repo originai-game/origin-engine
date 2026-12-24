@@ -8,6 +8,7 @@
 
 mod cloth;
 mod fit;
+mod layer;
 mod shoe;
 
 use super::bend::Bend;
@@ -217,8 +218,7 @@ pub(super) fn dress(
             p.hide(&laid.hidden);
         }
         hide(&laid.hidden);
-        pieces.push(laid.piece);
-        body.over = laid.over;
+        pieces.push(laid.worn_by(&mut body));
     }
     out.extend(pieces.into_iter().map(|p| p.finish(&body)));
     out.sort_by_key(|w| wear.iter().position(|g| g.name == w.name));

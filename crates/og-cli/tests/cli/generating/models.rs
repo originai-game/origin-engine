@@ -674,7 +674,8 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
     let out = cook();
     assert!(out.status.success(), "{}", text(&out));
     let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
-    // A mesh's vertices and normals in a pose, bent by the shapes it weighs.
+    // A mesh's vertices and normals in a pose, bent by the shapes it weighs,
+    // and its faces.
     let posed =
         |model: &CookedModel, body: &CookedAnimation, mesh: usize, turns: &[(&str, Quat)]| {
             let rig = &body.skeleton;
@@ -691,12 +692,16 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
                     weights.push((target as usize, w));
                 }
             });
-            let mut points = Vec::new();
+            let (mut points, mut faces) = (Vec::new(), Vec::new());
             for (p, part) in model.primitives.iter().enumerate() {
                 let skin = |s: &&og_anim::cooked::SkinStream| s.mesh == mesh && s.primitive == p;
                 let Some(skin) = body.skin_streams.iter().find(skin) else {
                     continue;
                 };
+                let first = points.len();
+                let own = &part.indices[..part.lods[0].count];
+                let corners = own.as_chunks::<3>().0.iter();
+                faces.extend(corners.map(|t| t.map(|i| first + i as usize)));
                 let shapes = body.morphs.iter().find(|m| m.primitive == p);
                 for (i, v) in part.vertices.iter().enumerate() {
                     let (mut at, mut normal) = (Vec3::from(v.position), Vec3::from(v.normal));
@@ -714,8 +719,22 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
                     points.push((Vec3::from(v.position), m.transform_point3(at), turned));
                 }
             }
-            points
+            (points, faces)
         };
+    // Whether faces enclose a point: to both sides more lead out than in.
+    let holds = |points: &[(Vec3, Vec3, Vec3)], faces: &[[usize; 3]], p: Vec3| {
+        let mut out = [0, 0];
+        for t in faces {
+            let [a, b, c] = t.map(|i| points[i].1);
+            let n = (b - a).cross(c - a);
+            let edge = |a: Vec3, b: Vec3| (b - a).cross(p - a).x * n.x >= 0.0;
+            if n.x != 0.0 && edge(a, b) && edge(b, c) && edge(c, a) {
+                let ahead = (a - p).dot(n) * n.x >= 0.0;
+                out[usize::from(ahead)] += if (n.x > 0.0) == ahead { 1 } else { -1 };
+            }
+        }
+        out[0] > 0 && out[1] > 0
+    };
     for (name, _) in builds {
         let load = |id: &str| {
             let id = format!("base/{id}");
@@ -748,8 +767,8 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
             vec![("LeftUpLeg", x(-40.0)), ("LeftLeg", x(60.0))],
             vec![("LeftUpLeg", x(-100.0)), ("LeftLeg", x(115.0))],
         ] {
-            let skin = posed(&bare, &bare_rig, 1, &turns);
-            let cloth = posed(&worn, &worn_rig, 3, &turns);
+            let (skin, _) = posed(&bare, &bare_rig, 1, &turns);
+            let (cloth, _) = posed(&worn, &worn_rig, 3, &turns);
             let rig = &worn_rig.skeleton;
             let knee = rig.node("LeftLeg").unwrap() as usize;
             let knee = rig.model_matrices(&rig.rest_pose())[knee].w_axis.truncate();
@@ -766,6 +785,20 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
             }
             assert!(deepest < 0.006, "{name} {turns:?}: {deepest} out");
         }
+        // At a run's highest, a shirt still lies over the thigh's trousers.
+        let turns = [("LeftUpLeg", x(-68.0))];
+        let (under, faces) = posed(&worn, &worn_rig, 3, &turns);
+        let (shirt, _) = posed(&worn, &worn_rig, 4, &turns);
+        let rig = &worn_rig.skeleton;
+        let hip = rig.node("LeftUpLeg").unwrap() as usize;
+        let hip = rig.model_matrices(&rig.rest_pose())[hip].w_axis.truncate();
+        let near: Vec<_> = shirt.iter().filter(|p| p.0.distance(hip) < 0.2).collect();
+        let lost = near.iter().filter(|p| holds(&under, &faces, p.1)).count();
+        assert!(
+            near.len() > 500 && lost < 5,
+            "{name}: {lost} of {} in",
+            near.len()
+        );
     }
     // Soles lift the person and stand on the ground.
     let shod = bundle.load_model("base/shod").unwrap();
