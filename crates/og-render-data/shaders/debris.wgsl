@@ -123,15 +123,16 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
   let gravity = vec3<f32>(0.0, -params.step.x, 0.0);
   let friction = b.pos.w;
   let restitution = b.vel.w;
-  // Wake sleeping bodies if their supporting collider was removed or moved.
+  // Wake a sleeping body its ground has left, or has risen into.
   if (((flags & GONE) == 0u) && ((flags & ASLEEP) != 0u) && (ticks > 0u)) {
     var supported = false;
     for (var k = 0u; k < n_points; k++) {
       let local = hull[i * POINTS + k].xyz * b.scale.xyz;
       let p = x + qrot(q, local) - vec3<f32>(0.0, 0.02, 0.0);
-      if (push_out(p, 0.0, list).hit) {
-        supported = true;
-        break;
+      let under = push_out(p, 0.0, list);
+      if (under.hit) {
+        supported = dot(under.p - p, under.n) < 0.022;
+        if (!supported) { break; }
       }
     }
     if (!supported) {
@@ -160,7 +161,7 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
         let local = hull[i * POINTS + k].xyz * b.scale.xyz;
         let r = qrot(q, local);
         let p = x + r;
-        let hit = push_out(p, 0.0, list);
+        let hit = push_out_from(x_prev + qrot(q_prev, local), p, 0.0, list);
         if (!hit.hit) { continue; }
         let n = hit.n;
         let depth = dot(hit.p - p, n);
