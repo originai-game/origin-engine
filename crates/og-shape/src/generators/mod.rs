@@ -34,6 +34,7 @@ pub mod path2;
 pub mod plant;
 pub mod polyhedron;
 pub mod rock;
+mod scatter;
 pub mod shape;
 pub mod skeleton;
 pub mod support;
@@ -51,6 +52,7 @@ pub use plant::{
 };
 pub use polyhedron::{Polyhedron, dodecahedron, icosahedron, octahedron, polyhedron, tetrahedron};
 pub use rock::{Rock, rock};
+use scatter::scatter;
 pub use shape::{ShapePoints, shape_geometry};
 pub use sweep::{Key, Sweep, sweep};
 
