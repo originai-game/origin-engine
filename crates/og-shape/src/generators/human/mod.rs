@@ -67,6 +67,8 @@ pub struct Human {
 pub struct Grown {
     /// The head's surfaces, which take expressions, then the body's.
     pub parts: Vec<Part>,
+    /// The names of the parts' expressions, in their order.
+    pub expressions: Vec<String>,
     /// Parents before children.
     pub bones: Vec<Bone>,
     /// As measured on the shaped body.
@@ -83,7 +85,7 @@ struct Shaped {
     joints: Vec<[u16; 4]>,
     weights: Vec<[f32; 4]>,
     /// The model's named expressions as displacements of its head's
-    /// vertices, in `Model::shape_names` order.
+    /// vertices.
     expressions: Vec<Vec<DVec3>>,
 }
 
@@ -134,6 +136,7 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
     let mut face = contact::Face {
         model: m,
         at: m.head.iter().map(|&i| positions[i as usize]).collect(),
+        names: m.shape_names.clone(),
         expressions,
     };
     face.part();
@@ -160,6 +163,7 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
     let suit = suit::suit(m, &shaped);
     Ok(Grown {
         parts: parts::parts(m, &shaped, &suit),
+        expressions: face.names,
         bones: shaped.bones,
         girths,
     })
