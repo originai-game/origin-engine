@@ -268,7 +268,9 @@ pub(crate) fn field_ray(
         for i in rows {
             let (l, r) = f.triangles_at(i, j);
             for tri in [l, r].into_iter().flatten() {
-                let limit = best.map_or(t1, |b| b.time_of_impact);
+                // Not t1: a level field's box is as thin as its plane, and
+                // the triangle's own rounding may lie past it.
+                let limit = best.map_or(max, |b| b.time_of_impact);
                 if let Some(hit) = triangle_ray(&tri, ray, limit, EDGE) {
                     best = Some(hit);
                 }
