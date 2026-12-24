@@ -23,6 +23,8 @@
 @group(3) @binding(10) var<storage, read> meshlet_items: array<vec2<u32>>;
 // Per cluster 3 x vec4: (first index, triangles, level, foliage region + 1), sphere, cone.
 @group(3) @binding(11) var<storage, read> meshlet_clusters: array<vec4<u32>>;
+// The vertex in 24 bits; above it the first corner of its cluster there
+// (meshlet_index.wgsl).
 @group(3) @binding(12) var<storage, read> meshlet_indices: array<u32>;
 // Hardware draw mesh vertices (scene Vertex: 16 floats).
 @group(3) @binding(13) var<storage, read> meshlet_vertices: array<vec4<f32>>;
@@ -75,8 +77,12 @@ fn meshlet_level_color(level: u32) -> u32 {
   return (q.x << 16u) | (q.y << 8u) | q.z;
 }
 
-fn meshlet_vertex(vi: u32, ii: u32) -> MeshletVertex {
+// Corner `vertex` & 255 of work item `instance` + `vertex` >> 8: an
+// unindexed draw's corner of its instance, or an index's (meshlet_index.wgsl).
+fn meshlet_vertex(vertex: u32, instance: u32) -> MeshletVertex {
   var r: MeshletVertex;
+  let vi = vertex & 255u;
+  let ii = instance + (vertex >> 8u);
   let item = meshlet_items[ii];
   let c = meshlet_clusters[item.y * 3u];
   if (vi / 3u >= c.y) {
@@ -84,7 +90,7 @@ fn meshlet_vertex(vi: u32, ii: u32) -> MeshletVertex {
     return r;
   }
   r.ok = true;
-  let index = meshlet_indices[c.x + vi];
+  let index = meshlet_indices[c.x + vi] & 0xffffffu;
   let at = index * 4u;
   r.v = unpack_vertex(meshlet_vertices[at], meshlet_vertices[at + 1u], meshlet_vertices[at + 2u], meshlet_vertices[at + 3u]);
   let t0 = meshlet_instances[item.x * 4u];
@@ -277,7 +283,7 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   var turns: array<mat3x3f, 3>;
   var clip: array<vec4<f32>, 3>;
   for (var j = 0u; j < 3u; j++) {
-    let local = meshlet_indices[c.x + tri * 3u + j];
+    let local = meshlet_indices[c.x + tri * 3u + j] & 0xffffffu;
     locals[j] = local;
     let rp = vis_rest_position(f.y, local, c.w, c.z, model);
     rest[j] = rp;

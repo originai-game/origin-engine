@@ -189,6 +189,7 @@ impl MeshletGpu {
             cluster_layout,
             cull,
             compact,
+            reuse: reuse::Reuse::new(device),
             draw_layout,
             lit: HashMap::new(),
             prepass: HashMap::new(),
@@ -263,7 +264,9 @@ impl MeshletGpu {
         let is_eligible = |meshes: &[crate::GpuMesh], i: usize, c: &MeshClusters| -> bool {
             c.levels.len() <= MAX_LEVELS
                 && !c.clusters.is_empty()
-                && scene_meshes.get(i).is_some_and(|s| !s.vertices.is_empty())
+                && scene_meshes
+                    .get(i)
+                    .is_some_and(|s| (1..=reuse::VERTICES).contains(&s.vertices.len()))
                 && meshes
                     .get(i)
                     .is_some_and(|g| g.revision != crate::DEFERRED_REVISION)
@@ -528,7 +531,8 @@ impl MeshletGpu {
 
             let mesh_bytes = bytemuck::cast_slice(&mesh_rows);
             let cluster_bytes = bytemuck::cast_slice(&cluster_rows);
-            let index_bytes = bytemuck::cast_slice(&c.indices);
+            let corners = reuse::corners(c);
+            let index_bytes = bytemuck::cast_slice(&corners);
             pools.meshes.write_bytes(queue, m_base, mesh_bytes);
             pools.clusters.write_bytes(queue, c_base, cluster_bytes);
             pools.indices.write_bytes(queue, i_base, index_bytes);

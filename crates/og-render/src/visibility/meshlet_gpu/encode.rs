@@ -378,6 +378,21 @@ impl MeshletGpu {
             });
             self.cull_groups = Some((bound, view, sizes_key, [inst_group, cluster_group]));
         }
+        let camera_rows = rows.iter().take_while(|r| r.view == 0).count() as u32;
+        self.reuse.prepare(
+            device,
+            queue,
+            reuse::Lists {
+                rows: camera_rows,
+                items: camera_slots,
+                draws: &self.draws,
+                batches: &self.batches,
+                list: &self.items,
+                clusters: &pools.clusters.buffer,
+                corners: &pools.indices.buffer,
+            },
+            self.max_binding,
+        );
         self.frame = draws;
         self.ensure_groups(device, batches, (&gc.instances, previous), vertices);
         if let Some(o) = &occlusion {
@@ -434,6 +449,7 @@ impl MeshletGpu {
         };
         dispatch(&mut encoder, 0);
         if let Some(o) = occlusion {
+            self.reuse.encode(&mut encoder, true);
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("meshlet early depth"),
@@ -468,7 +484,7 @@ impl MeshletGpu {
                     }
                     pass.set_pipeline(pipeline);
                     pass.set_bind_group(1, group, &[d.first_item * 8]);
-                    pass.draw_indirect(&self.draws, d.row as u64 * 16);
+                    self.reuse.draw(&mut pass, d.row, &self.draws);
                 }
             }
             // Reset Stage 2 chunk counter before late-phase instance cull.
@@ -481,6 +497,7 @@ impl MeshletGpu {
             drop(pass);
             dispatch(&mut encoder, PARAMS_SLOT);
         }
+        self.reuse.encode(&mut encoder, false);
         if let Some(word) = gc.meshlet_triangles_word() {
             encoder.copy_buffer_to_buffer(
                 &self.draws,
