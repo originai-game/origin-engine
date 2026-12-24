@@ -4,7 +4,8 @@
 //! og.procgen.plant grow the same oak.
 
 use super::desc::{
-    Bark, BarkPattern, Crown, CrownShape, Flowers, Growth, LeafShape, Leaves, Level, Plant,
+    Bark, BarkPattern, Crown, CrownShape, Flowers, Growth, LeafOutline, LeafShape, Leaves, Level,
+    Plant,
 };
 
 use glam::DVec3;
@@ -113,10 +114,21 @@ fn leaves(count: u32, size: f64, width: f64, color: [f32; 3], color2: [f32; 3]) 
         rows: 0,
         size,
         width,
+        outline: LeafOutline::default(),
         size_variance: 0.4,
         color,
         color2,
         color_variation: 0.3,
+    }
+}
+
+/// The outline of a grass's, a palm's or a bulb's leaf: a long blade with a
+/// whole margin.
+fn strap() -> LeafOutline {
+    LeafOutline {
+        teeth: 0,
+        tooth_depth: 0.0,
+        ..LeafOutline::default()
     }
 }
 
@@ -165,7 +177,20 @@ impl Kind {
                     angle: 58.0,
                     facing: 0.65,
                     size_variance: 0.38,
-                    ..leaves(32, 0.18, 0.68, [0.055, 0.125, 0.028], [0.1, 0.19, 0.04])
+                    outline: LeafOutline {
+                        lobes: 4,
+                        lobe_depth: 0.42,
+                        lobe_round: 0.9,
+                        vein_angle: 48.0,
+                        teeth: 0,
+                        tooth_depth: 0.0,
+                        widest: 0.62,
+                        tip: 0.15,
+                        base: 0.55,
+                    },
+                    // Oak leaves run 7 to 15 cm, a closed crown's index 4 to 6.
+                    area_index: Some(4.0),
+                    ..leaves(32, 0.11, 0.68, [0.055, 0.125, 0.028], [0.1, 0.19, 0.04])
                 });
                 p.crown.density = 0.7;
                 p.crown.competition = 0.5;
@@ -191,7 +216,20 @@ impl Kind {
                 // Light-demanding, with an open interior and a narrow leader.
                 p.crown.density = 0.35;
                 p.crown.competition = 0.7;
-                p.leaves = Some(leaves(20, 0.14, 0.7, [0.16, 0.3, 0.04], [0.3, 0.4, 0.05]));
+                p.leaves = Some(Leaves {
+                    outline: LeafOutline {
+                        teeth: 14,
+                        tooth_depth: 0.16,
+                        widest: 0.3,
+                        tip: 0.65,
+                        base: 0.32,
+                        ..LeafOutline::default()
+                    },
+                    // Birch leaves run 3 to 7 cm. Its index is an estimate:
+                    // under an oak's, for a crown that lets light through.
+                    area_index: Some(3.0),
+                    ..leaves(20, 0.055, 0.7, [0.16, 0.3, 0.04], [0.3, 0.4, 0.05])
+                });
                 (
                     p,
                     deciduous(-5.0, Some(([0.5, 0.36, 0.03], [0.42, 0.24, 0.02]))),
@@ -218,6 +256,14 @@ impl Kind {
                     start: 0.05,
                     angle: 35.0,
                     facing: 0.3,
+                    outline: LeafOutline {
+                        teeth: 30,
+                        tooth_depth: 0.05,
+                        widest: 0.42,
+                        tip: 0.62,
+                        base: 0.53,
+                        ..LeafOutline::default()
+                    },
                     ..leaves(30, 0.26, 0.38, [0.1, 0.2, 0.045], [0.16, 0.28, 0.06])
                 });
                 (
@@ -298,6 +344,7 @@ impl Kind {
                     angle: 62.0,
                     facing: 0.7,
                     size_variance: 0.15,
+                    outline: strap(),
                     ..leaves(44, 0.7, 0.13, [0.06, 0.2, 0.04], [0.12, 0.3, 0.06])
                 });
                 (p, PlantLook::default())
@@ -319,6 +366,7 @@ impl Kind {
                 p.leaves = Some(Leaves {
                     angle: 30.0,
                     facing: 0.5,
+                    outline: strap(),
                     ..leaves(7, 0.22, 0.16, [0.1, 0.3, 0.04], [0.2, 0.42, 0.08])
                 });
                 (p, PlantLook::default())
@@ -431,6 +479,7 @@ impl Kind {
                     angle: 18.0,
                     facing: 0.2,
                     size_variance: 0.3,
+                    outline: strap(),
                     ..leaves(4, 0.55, 0.05, [0.14, 0.3, 0.05], [0.3, 0.4, 0.1])
                 });
                 p.flowers = Some(Flowers {
@@ -499,6 +548,7 @@ impl Kind {
                     end: 0.15,
                     angle: 18.0,
                     facing: 0.2,
+                    outline: strap(),
                     ..leaves(3, 0.26, 0.22, [0.07, 0.24, 0.06], [0.07, 0.24, 0.06])
                 });
                 p.flowers = Some(Flowers {

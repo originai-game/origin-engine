@@ -5,7 +5,7 @@
 use og_api::wire;
 use og_shape::generators::plant::{
     self, Bark, BarkPattern, Branch, Canopy, CrownShape, Flowers, Growth, Kind, LEVELS, LeafKind,
-    LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh,
+    LeafOutline, LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh,
 };
 
 fn flatten_plant_part(mesh: &og_shape::generators::Mesh, wind: &[[f32; 8]]) -> wire::PlantMeshPart {
@@ -113,6 +113,15 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             },
         ));
     }
+    if d.leaves.as_ref().is_some_and(|l| {
+        l.outline != wire::PlantLeafOutlineDesc::default()
+            && (l.shape != wire::PlantLeafShape::Blade || d.leaf_mesh.is_some())
+    }) {
+        return Err(
+            "plant leaves outline is a blade's: leave it out with another shape or a leafMesh"
+                .into(),
+        );
+    }
     let defaults = Plant::default();
     let mut level = defaults.level;
     if !d.levels_spec.is_empty() {
@@ -199,6 +208,17 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             rows: l.rows,
             size: f64::from(l.size),
             width: f64::from(l.width),
+            outline: LeafOutline {
+                lobes: l.outline.lobes,
+                lobe_depth: f64::from(l.outline.lobe_depth),
+                lobe_round: f64::from(l.outline.lobe_round),
+                vein_angle: f64::from(l.outline.vein_angle),
+                teeth: l.outline.teeth,
+                tooth_depth: f64::from(l.outline.tooth_depth),
+                widest: f64::from(l.outline.widest),
+                tip: f64::from(l.outline.tip),
+                base: f64::from(l.outline.base),
+            },
             size_variance: f64::from(l.size_variance),
             color: [l.color.r, l.color.g, l.color.b],
             color2: [l.color2.r, l.color2.g, l.color2.b],
@@ -263,21 +283,21 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
     let grown = plant::plant(&spec, 1.0)?;
     let (bark, bark_normal) = plant::bark_texture(&spec.bark);
     // One texture every level's leaves read: the cards' atlas (the full
-    // level's leaves read its own tile), else a tuft's needles.
-    let tufts = spec.leaf_mesh.is_none()
-        && spec.leaves.is_some_and(|l| l.shape == LeafShape::Tuft)
-        && grown.full.leaf_kind == LeafKind::Leaves;
+    // level's leaves read its own tile), else the leaves' own.
     let mut finish = None;
     let mut leaf_normal = None;
     let leaves = match grown.atlas {
         atlas if spec.botanical => {
-            let (side, color, optics, normal) = plant::botanical_maps(spec.seed, atlas);
+            let (side, color, optics, normal) = plant::botanical_maps(&spec, atlas);
             leaf_normal = Some(image(side, normal));
             finish = Some(image(side, optics));
             Some(image(side, color))
         }
         Some(a) => Some(image(plant::ATLAS_TEXELS, a)),
-        None => tufts.then(|| image(plant::TUFT_TEXELS, plant::tuft_texture())),
+        None => (grown.full.leaf_kind == LeafKind::Leaves)
+            .then(|| plant::leaf_texture(&spec))
+            .flatten()
+            .map(|(side, rgba)| image(side, rgba)),
     };
     let full = &grown.full;
     let crown = grown.crown.map(|stats| {

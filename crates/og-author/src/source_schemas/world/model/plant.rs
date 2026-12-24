@@ -124,6 +124,36 @@ pub enum BarkPattern {
     Ringed,
 }
 
+input!(LeafOutline {
+    /// Lobes to a side, besides the one at the tip; 0 an unlobed leaf.
+    #[schemars(range(max = 12))]
+    lobes: Option<u32>,
+    /// How far the bays between lobes reach to the midrib.
+    #[schemars(range(min = 0, max = 1))]
+    lobe_depth: Option<f64>,
+    /// How round a lobe's end is: 0 a point, 1 a half circle.
+    #[schemars(range(min = 0, max = 1))]
+    lobe_round: Option<f64>,
+    /// Side veins from the midrib, and with them lobes and teeth.
+    #[schemars(range(min = 15, max = 90), extend("x-og-unit" = "deg"))]
+    vein_angle: Option<f64>,
+    /// Teeth to a side.
+    #[schemars(range(max = 60))]
+    teeth: Option<u32>,
+    /// How deep teeth cut, a share of the half width there.
+    #[schemars(range(min = 0, max = 0.5))]
+    tooth_depth: Option<f64>,
+    /// Where along it the leaf is widest, from its stem.
+    #[schemars(range(min = 0.1, max = 0.9))]
+    widest: Option<f64>,
+    /// How it closes at its tip: 0 blunt, 1 drawn out.
+    #[schemars(range(min = 0, max = 1))]
+    tip: Option<f64>,
+    /// How it closes at its stem: 0 blunt, 1 drawn out.
+    #[schemars(range(min = 0, max = 1))]
+    base: Option<f64>,
+});
+
 input!(Leaves {
     shape: Option<LeafShape>,
     #[schemars(range(max = 2000))]
@@ -146,6 +176,8 @@ input!(Leaves {
     /// Width as a share of leaf length.
     #[schemars(range(min = 0))]
     width: Option<f64>,
+    /// A blade's outline, over the kind's.
+    outline: Option<LeafOutline>,
     #[schemars(range(min = 0, max = 1))]
     size_variance: Option<f64>,
     #[schemars(inner(range(min = 0)))]

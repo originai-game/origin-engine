@@ -127,7 +127,8 @@ pub enum Canopy {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeafShape {
-    /// A pointed leaf cupped along its midrib: six vertices, veined in the leaf atlas.
+    /// A broad leaf cupped along its midrib: six vertices round its
+    /// [`LeafOutline`], which its texture cuts and veins.
     Blade,
     /// A conifer's tuft: four thin needles fanned in a cone round the
     /// leaf's stem (the cone's half-width a share of their length,
@@ -139,6 +140,29 @@ pub enum LeafShape {
     Tuft,
     /// A tapered stem bearing a spiral of individual needles.
     Shoot,
+}
+
+/// A broad leaf's outline ([`LeafShape::Blade`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeafOutline {
+    /// Lobes to a side, besides the one at its tip (0..12); 0 an unlobed leaf.
+    pub lobes: u32,
+    /// How far the bays between them reach to the midrib (0..1).
+    pub lobe_depth: f64,
+    /// How round a lobe's end is (0..1): 0 a point, 1 a half circle.
+    pub lobe_round: f64,
+    /// The angle side veins leave the midrib at (15..90 degrees), and with
+    /// them the lobes and teeth: smaller points them further to the tip.
+    pub vein_angle: f64,
+    /// Teeth to a side (0..60), and how deep they cut, a share of the
+    /// leaf's half width there (0..0.5).
+    pub teeth: u32,
+    pub tooth_depth: f64,
+    /// Where along it the leaf is widest (0.1..0.9).
+    pub widest: f64,
+    /// How it closes at its tip and its stem (0..1): 0 blunt, 1 drawn out.
+    pub tip: f64,
+    pub base: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -171,6 +195,7 @@ pub struct Leaves {
     /// A leaf's length (m) and its width as a share of it.
     pub size: f64,
     pub width: f64,
+    pub outline: LeafOutline,
     /// Each leaf's size varies by this share either way (0..1).
     pub size_variance: f64,
     /// Linear colours: each leaf takes one between the two, lighter or
@@ -275,6 +300,23 @@ impl Default for Bark {
     }
 }
 
+impl Default for LeafOutline {
+    /// Pointed, toothed and widest under its middle.
+    fn default() -> Self {
+        LeafOutline {
+            lobes: 0,
+            lobe_depth: 0.5,
+            lobe_round: 1.0,
+            vein_angle: 50.0,
+            teeth: 9,
+            tooth_depth: 0.12,
+            widest: 0.35,
+            tip: 0.5,
+            base: 0.3,
+        }
+    }
+}
+
 impl Default for Leaves {
     fn default() -> Self {
         Leaves {
@@ -288,6 +330,7 @@ impl Default for Leaves {
             rows: 0,
             size: 0.22,
             width: 0.55,
+            outline: LeafOutline::default(),
             size_variance: 0.35,
             color: [0.07, 0.17, 0.035],
             color2: [0.13, 0.25, 0.05],
@@ -437,6 +480,16 @@ impl Plant {
             range("leaves rows", f64::from(l.rows), 0.0, 16.0)?;
             range("leaves size", l.size, 0.001, 20.0)?;
             range("leaves width", l.width, 0.02, 4.0)?;
+            let o = &l.outline;
+            range("leaves outline lobes", f64::from(o.lobes), 0.0, 12.0)?;
+            range("leaves outline lobe depth", o.lobe_depth, 0.0, 1.0)?;
+            range("leaves outline lobe round", o.lobe_round, 0.0, 1.0)?;
+            range("leaves outline vein angle", o.vein_angle, 15.0, 90.0)?;
+            range("leaves outline teeth", f64::from(o.teeth), 0.0, 60.0)?;
+            range("leaves outline tooth depth", o.tooth_depth, 0.0, 0.5)?;
+            range("leaves outline widest", o.widest, 0.1, 0.9)?;
+            range("leaves outline tip", o.tip, 0.0, 1.0)?;
+            range("leaves outline base", o.base, 0.0, 1.0)?;
             range("leaves size variance", l.size_variance, 0.0, 1.0)?;
             colour("leaves colour", l.color)?;
             colour("leaves colour2", l.color2)?;

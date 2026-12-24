@@ -76,7 +76,9 @@ pub(super) fn chain(
                 let far_limbs = deepest.saturating_sub(1);
                 let mut far = wood_of(sk, |l| l <= far_limbs, 4, 0.25);
                 far.take_leaves(c.far);
-                far.error = (0.75 * leaf).clamp(0.045, 0.13);
+                // A far card flattens a whole bough, however small its
+                // leaves are.
+                far.error = (0.75 * leaf).max(0.045 * c.bough).clamp(0.045, 0.13);
                 levels.extend([near, far]);
                 atlas = Some(Atlas {
                     rgba: c.atlas,

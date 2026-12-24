@@ -3,7 +3,8 @@
 use super::*;
 use crate::cook::{formats::geometry, source_schemas::world::model::plant as input};
 use og_shape::generators::plant::{
-    Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafShape, Leaves, Level, Plant,
+    Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Leaves,
+    Level, Plant,
 };
 
 pub(super) struct Look {
@@ -24,6 +25,20 @@ fn level(d: &input::Level, l: &mut Level) {
     l.children = d.children.unwrap_or(l.children);
     l.angle = d.angle.unwrap_or(l.angle);
     l.start = d.start.unwrap_or(l.start);
+}
+
+fn outline(d: &input::LeafOutline, o: LeafOutline) -> LeafOutline {
+    LeafOutline {
+        lobes: d.lobes.unwrap_or(o.lobes),
+        lobe_depth: d.lobe_depth.unwrap_or(o.lobe_depth),
+        lobe_round: d.lobe_round.unwrap_or(o.lobe_round),
+        vein_angle: d.vein_angle.unwrap_or(o.vein_angle),
+        teeth: d.teeth.unwrap_or(o.teeth),
+        tooth_depth: d.tooth_depth.unwrap_or(o.tooth_depth),
+        widest: d.widest.unwrap_or(o.widest),
+        tip: d.tip.unwrap_or(o.tip),
+        base: d.base.unwrap_or(o.base),
+    }
 }
 
 pub(super) fn plant(
@@ -125,6 +140,7 @@ pub(super) fn plant(
         };
     }
     look.wood = d.material.clone();
+    let leaf_geometry = d.leaf_geometry.is_some();
     if let Some(d) = &d.leaves {
         let l = p.leaves.take().unwrap_or_default();
         look.leaf = d.material.clone();
@@ -152,17 +168,25 @@ pub(super) fn plant(
         if d.count.is_some() && d.area_index.is_some() {
             return Err("plant.leaves.count is not read with areaIndex: write one of them".into());
         }
+        let shape = match d.shape {
+            Some(input::LeafShape::Needles) => LeafShape::Needles,
+            Some(input::LeafShape::Tuft) => LeafShape::Tuft,
+            Some(input::LeafShape::Shoot) => LeafShape::Shoot,
+            Some(input::LeafShape::Blade) => LeafShape::Blade,
+            // The kind's own (a pine's needles) unless it says.
+            None => l.shape,
+        };
+        if d.outline.is_some() && (shape != LeafShape::Blade || leaf_geometry) {
+            return Err("plant.leaves.outline is a blade's: leave it out with another shape or a leafGeometry".into());
+        }
         p.leaves = Some(Leaves {
-            shape: match d.shape {
-                Some(input::LeafShape::Needles) => LeafShape::Needles,
-                Some(input::LeafShape::Tuft) => LeafShape::Tuft,
-                Some(input::LeafShape::Shoot) => LeafShape::Shoot,
-                Some(input::LeafShape::Blade) => LeafShape::Blade,
-                // The kind's own (a pine's needles) unless it says.
-                None => l.shape,
-            },
+            shape,
             count: d.count.unwrap_or(l.count),
-            area_index: d.area_index.or(l.area_index),
+            // A count written over a kind's index is the one that holds.
+            area_index: match d.count {
+                Some(_) => None,
+                None => d.area_index.or(l.area_index),
+            },
             start,
             end,
             angle: d.angle.unwrap_or(l.angle),
@@ -170,6 +194,10 @@ pub(super) fn plant(
             rows: d.rows.unwrap_or(l.rows),
             size: d.size.unwrap_or(l.size),
             width: d.width.unwrap_or(l.width),
+            outline: d
+                .outline
+                .as_ref()
+                .map_or(l.outline, |o| outline(o, l.outline)),
             size_variance: d.size_variance.unwrap_or(l.size_variance),
             color: d.color.unwrap_or(l.color),
             color2: d.color2.or(d.color).unwrap_or(l.color2),

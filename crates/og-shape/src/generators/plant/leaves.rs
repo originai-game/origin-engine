@@ -5,8 +5,10 @@
 //! as scattered cards) and its colour darkened by the crown's shade.
 
 use super::crown::Envelope;
-use super::desc::{LeafShape, Plant};
+use super::desc::{LeafOutline, LeafShape, Plant};
 use super::grow::{Leaf, Skeleton, turn};
+use super::outline::{Hull, VARIANTS, hull};
+use super::textures::variant_uv;
 use super::{PlantMesh, wind_of};
 use crate::generators::Mesh;
 
@@ -52,7 +54,7 @@ struct Frame {
 /// How finely [`grow_leaves`] draws each leaf and petal.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Detail {
-    /// As written: a botanical lamina's veins and torn margin are its mesh.
+    /// As written: a botanical lamina's veins and torn edge are its mesh.
     Full,
     /// A botanical lamina's bend, fold and twist on [`BENT`]'s grid, its
     /// veins left to the normal map, and a flower's disk without its
@@ -75,16 +77,31 @@ pub(super) fn grow_leaves(
     detail: Detail,
 ) -> FoliageSpans {
     let coarse = detail == Detail::Outline;
-    let blade = if coarse { silhouette } else { blade };
+    let petal_blade = if coarse { silhouette } else { petal };
     let cells = if detail == Detail::Bent { BENT } else { LAMINA };
     let rng = Rng::new(p.seed);
     let mut colour = rng.fork("plant colour");
     let mut rolling = rng.fork("plant leaf roll");
     let mut variation = rng.fork("lamina curvature");
     let mut angles = rng.fork("petal angles");
+    let mut variant = rng.fork("leaf variant");
     let env = sk.envelope.as_ref();
     let mut spans = FoliageSpans::default();
+    // Broad leaves are cut by their texture, so what grows beside them on
+    // the same material reads one opaque spot of it.
+    let cut = !p.botanical
+        && p.leaf_mesh.is_none()
+        && p.leaves.is_some_and(|l| l.shape == LeafShape::Blade);
     if let Some(lv) = &p.leaves {
+        let around = if coarse {
+            Hull {
+                stem: 1.0,
+                at: 0.5,
+                tip: 1.0,
+            }
+        } else {
+            hull(&lv.outline, lv.width)
+        };
         for leaf in &sk.leaves {
             let u = colour.next_f64() as f32;
             let shade =
@@ -114,7 +131,7 @@ pub(super) fn grow_leaves(
                     cells,
                     len,
                     width,
-                    false,
+                    Some(&lv.outline),
                     variation.range(-1., 1.),
                     c,
                     wind,
@@ -123,7 +140,10 @@ pub(super) fn grow_leaves(
                 custom_piece(out, mesh, &f, [width, len, width], c, wind);
             } else {
                 match lv.shape {
-                    LeafShape::Blade => blade(out, &f, len, width, LEAF, c, wind),
+                    LeafShape::Blade => {
+                        let v = variant.next_u32() % (VARIANTS * VARIANTS);
+                        blade(out, &f, [len, width], &around, coarse, v, c, wind);
+                    }
                     LeafShape::Needles => needles(out, &f, len, width, c, wind),
                     LeafShape::Shoot => shoot(out, &f, len, width, c, wind),
                     LeafShape::Tuft => {
@@ -178,22 +198,14 @@ pub(super) fn grow_leaves(
                             cells,
                             flower.size * (1. + jitter * 0.09),
                             flower.size * fl.width * (1. + 0.15 * variation.range(-1., 1.)),
-                            true,
+                            None,
                             variation.range(-1., 1.),
                             c,
                             wind,
                         );
                         continue;
                     }
-                    blade(
-                        out,
-                        &petal,
-                        flower.size,
-                        flower.size * fl.width,
-                        PETAL,
-                        c,
-                        wind,
-                    );
+                    petal_blade(out, &petal, flower.size, flower.size * fl.width, c, wind);
                 }
                 centre(out, &f, flower.size, fl.center_color, wind);
                 if p.botanical && detail == Detail::Full {
@@ -201,6 +213,11 @@ pub(super) fn grow_leaves(
                 } else if p.botanical && detail == Detail::Bent {
                     // How far the florets' tips stand over the disk.
                     out.error = out.error.max(0.08 * flower.size);
+                }
+            }
+            if cut {
+                for uv in &mut out.leaves.uvs[v0 as usize..] {
+                    *uv = variant_uv(0, [0.5, 0.5]);
                 }
             }
             out.flower_count += 1;
@@ -236,30 +253,30 @@ fn lamina(
     [rows, columns]: [u32; 2],
     len: f64,
     width: f64,
-    petal: bool,
+    leaf: Option<&LeafOutline>,
     twist: f64,
     color: [f32; 3],
     wind: [f32; 8],
 ) {
+    let petal = leaf.is_none();
     let mut verts = Vec::with_capacity(153);
     let mut tris = Vec::with_capacity(768);
     let point = |u: f64, t: f64| {
         let arc = double::sin_cos(double::PI * t).0.max(0.);
-        let profile = if petal {
-            let tip = (t - 0.81).max(0.) / 0.22;
-            (0.13 + 1.08 * t) * (1. - tip * tip).sqrt()
-        } else {
-            0.012 + arc.sqrt() * (1.15 - 0.53 * t)
+        let profile = match leaf {
+            None => {
+                let tip = (t - 0.81).max(0.) / 0.22;
+                (0.13 + 1.08 * t) * (1. - tip * tip).sqrt()
+            }
+            Some(o) => o.envelope(t),
         };
         let w = width * profile;
-        // Small scallops and occasional missing margin, leaving the midrib intact.
+        // Occasional missing margin; the texture cuts its lobes and teeth.
         let edge = if petal {
             1.
         } else {
             let bite = (1. - (t - 0.53 - 0.31 * twist).abs() * 14.).max(0.);
-            let phase = lateral_phase(u, t);
-            let notch = (phase - phase.round()).abs();
-            1. - u * u * (0.13 * notch + 0.21 * bite * (twist * u).max(0.))
+            1. - u * u * 0.21 * bite * (twist * u).max(0.)
         };
         let x = w * u * 0.5 * edge + width * 0.11 * twist * t * t;
         let y = len
@@ -474,72 +491,39 @@ fn custom_piece(
     }
 }
 
-/// A blade's edge at two heights, as (along, across, shade), and how far
-/// along its tip is.
-type Outline = ([(f64, f64, f32); 2], f64);
-/// A leaf: widest under its middle, a pointed tip.
-const LEAF: Outline = ([(0.3, 0.92, 0.95), (0.68, 0.74, 1.05)], 1.0);
-/// A petal: widest near its end, which is blunt.
-const PETAL: Outline = ([(0.45, 0.62, 0.95), (0.84, 1.0, 1.03)], 1.0);
-
-/// Fit a kite to a pointed leaf and a fan to a blunt petal. Integrating
-/// the two linear edge segments gives the width for equal face-on area.
+/// A flat triangle of a petal's area, blunt end out.
 fn silhouette(
     out: &mut PlantMesh,
     f: &Frame,
     length: f64,
     width: f64,
-    ([(a, x, _), (b, y, _)], tip): Outline,
     color: [f32; 3],
     wind: [f32; 8],
 ) {
-    let w = 0.5 * width * (x * b + y * (tip - a)) / tip;
-    let pointed = x > y;
-    let along = if pointed { (a + b) * 0.5 } else { tip };
-    let side = |s: f64| {
+    let [(a, x, _), (b, y, _)] = PETAL;
+    let w = 0.5 * width * (x * b + y * (1.0 - a));
+    let end = |s: f64| {
         (
-            DVec3::new(s * w, along * length, 0.),
+            DVec3::new(s * w, length, 0.),
             DVec3::Z,
-            [(0.5 + 0.5 * s) as f32, (1. - along) as f32],
+            [(0.5 + 0.5 * s) as f32, 0.],
             1.,
         )
     };
-    let vertices = [
-        (DVec3::ZERO, DVec3::Z, [0.5, 1.], 0.7),
-        side(-1.),
-        side(1.),
-        (
-            DVec3::new(0., tip * length, -0.12 * width),
-            DVec3::Z,
-            [0.5, 0.],
-            1.12,
-        ),
-    ];
-    let indices = [0, 2, 1, 1, 2, 3];
-    piece(
-        out,
-        f,
-        &vertices[..if pointed { 4 } else { 3 }],
-        &indices[..if pointed { 6 } else { 3 }],
-        color,
-        wind,
-    );
+    let vertices = [(DVec3::ZERO, DVec3::Z, [0.5, 1.], 0.7), end(-1.), end(1.)];
+    piece(out, f, &vertices, &[0, 2, 1], color, wind);
 }
 
-/// A leaf or petal cupped along its midrib, darker at its stem: six
-/// vertices, four triangles.
-fn blade(
-    out: &mut PlantMesh,
-    f: &Frame,
-    length: f64,
-    width: f64,
-    (rows, tip): Outline,
-    color: [f32; 3],
-    wind: [f32; 8],
-) {
+/// A petal's edge at two heights, widest near its blunt end, as (along,
+/// across, shade).
+const PETAL: [(f64, f64, f32); 2] = [(0.45, 0.62, 0.95), (0.84, 1.0, 1.03)];
+
+/// A petal cupped along its midrib, darker at its foot: six vertices, four
+/// triangles.
+fn petal(out: &mut PlantMesh, f: &Frame, length: f64, width: f64, color: [f32; 3], wind: [f32; 8]) {
     let (w, cup) = (0.5 * width, 0.12 * width);
     let mut verts = vec![(DVec3::ZERO, DVec3::Z, [0.5, 1.0], 0.7)];
-    for (along, across, shade) in rows {
+    for (along, across, shade) in PETAL {
         for side in [-1.0, 1.0] {
             verts.push((
                 DVec3::new(side * across * w, along * length, cup * across),
@@ -550,16 +534,59 @@ fn blade(
         }
     }
     verts.push((
-        DVec3::new(0.0, tip * length, -cup),
+        DVec3::new(0.0, length, -cup),
         DVec3::new(0.0, 0.2, 1.0),
         [0.5, 0.0],
         1.12,
     ));
+    let tris = [0, 2, 1, 1, 2, 4, 1, 4, 3, 3, 4, 5];
+    piece(out, f, &verts, &tris, color, wind);
+}
+
+/// A leaf's polygon round its outline, cut by its texture's variant `v`:
+/// cupped along its midrib, darker at its stem and drooping at its tip, on
+/// six vertices; `flat`, the two triangles of its box.
+#[allow(clippy::too_many_arguments)]
+fn blade(
+    out: &mut PlantMesh,
+    f: &Frame,
+    [length, width]: [f64; 2],
+    hull: &Hull,
+    flat: bool,
+    v: u32,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let (w, cup) = (0.5 * width, 0.12 * width);
+    let rows = [
+        (0.0, hull.stem, 0.0, 0.7),
+        (hull.at, 1.0, cup, 0.97),
+        (1.0, hull.tip, -cup, 1.12),
+    ];
+    let mut verts = Vec::with_capacity(6);
+    for (along, across, bend, shade) in rows {
+        if flat && along == hull.at {
+            continue;
+        }
+        for side in [-1.0, 1.0] {
+            verts.push((
+                DVec3::new(
+                    side * across * w,
+                    along * length,
+                    if flat { 0.0 } else { bend },
+                ),
+                DVec3::new(if flat { 0.0 } else { -side * 0.35 }, 0.0, 1.0),
+                variant_uv(v, [0.5 + 0.5 * side * across, along]),
+                shade,
+            ));
+        }
+    }
+    let tris = [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5];
     piece(
         out,
         f,
         &verts,
-        &[0, 2, 1, 1, 2, 4, 1, 4, 3, 3, 4, 5],
+        &tris[..if flat { 6 } else { 12 }],
         color,
         wind,
     );
