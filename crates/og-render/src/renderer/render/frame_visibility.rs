@@ -19,9 +19,6 @@ pub(super) struct FrameVisibility {
     /// The work items the dispatch writes so far, and at most.
     meshlet_items: u64,
     meshlet_max: u64,
-    /// The camera's view without its batches, which a shadow view starts
-    /// from.
-    camera_seen: Option<meshlet_gpu::MeshletView>,
 }
 
 impl FrameVisibility {
@@ -36,7 +33,6 @@ impl FrameVisibility {
             meshlet_views: Vec::new(),
             meshlet_items,
             meshlet_max,
-            camera_seen: None,
         }
     }
 
@@ -66,10 +62,6 @@ impl FrameVisibility {
 
     /// The camera's meshlet view, the dispatch's first.
     pub(super) fn camera(&mut self, view: meshlet_gpu::MeshletView) {
-        self.camera_seen = Some(meshlet_gpu::MeshletView {
-            taken: Vec::new(),
-            ..view.clone()
-        });
         self.meshlet_views.push(view);
     }
 
@@ -106,7 +98,6 @@ impl FrameVisibility {
         shadow_size: u32,
     ) -> u32 {
         let v = meshlet_gpu::MeshletView::shadow(
-            self.camera_seen.as_ref().expect("the camera's view first"),
             f.planes(),
             casters.to_vec(),
             shadow_view_proj,
