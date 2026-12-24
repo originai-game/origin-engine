@@ -1,5 +1,5 @@
 //! Where og-physics's work runs on the lanes (og-lanes, the `physics`
-//! site): from how many bodies the step goes to the pool for each thread
+//! site): from how many awake bodies the step goes to the pool for each thread
 //! count, and the grains of the passes og-physics splits itself. Measured
 //! with `examples/lanes_costs.rs` and `examples/soft_lanes_costs.rs`.
 
@@ -9,13 +9,17 @@ use std::sync::Mutex;
 /// they are; only where its work runs, and so its time, changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grains {
-    /// The bodies from which a step goes to the lanes pool (og-lanes'
-    /// `install`): rapier's `parallel` build splits its broad phase, narrow
-    /// phase and solver across every pool thread, which pays only once
-    /// each has enough bodies, and later with more threads, since rapier's
-    /// stages wait for their slowest worker. Below it the step runs on the
-    /// calling thread and never wakes the pool. `usize::MAX`: never.
-    pub pool_bodies: usize,
+    /// The awake bodies from which a 3D step goes to the lanes pool
+    /// (og-lanes' `install`): rapier's `parallel` build splits its broad
+    /// phase, narrow phase and solver across every pool thread, which pays
+    /// only once each has enough bodies, and later with more threads, since
+    /// rapier's stages wait for their slowest worker. A sleeping or fixed
+    /// body gives them next to nothing to do, so it does not count. Below
+    /// it the step runs on the calling thread and never wakes the pool.
+    /// `usize::MAX`: never.
+    pub pool_bodies_3d: usize,
+    /// The same for a 2D step, whose bodies cost far less each.
+    pub pool_bodies_2d: usize,
     /// The contact graph's edges of one task when a step on the pool reads
     /// its touching pairs back, and the pairs of one bucket's deal when it
     /// sorts them; they split from two grains, and never below the pool.
@@ -49,15 +53,32 @@ pub struct Grains {
 }
 
 impl Grains {
-    /// The measured grains for a lanes pool of `threads` threads (M4 Pro,
-    /// measuring five and six threads apart).
+    /// The measured grains for a lanes pool of `threads` threads (M4 Pro;
+    /// the web's, in Bun, waking Workers costs more).
     pub fn measured(threads: u32) -> Grains {
+        const NEVER: usize = usize::MAX;
+        let web = cfg!(target_arch = "wasm32");
         Grains {
-            pool_bodies: match threads {
-                0 | 1 => usize::MAX,
-                2..=4 => 500,
-                5..=6 => 1000,
-                _ => 1500,
+            pool_bodies_3d: match (threads, web) {
+                (0 | 1, _) => NEVER,
+                (2..=4, false) => 500,
+                (5..=6, false) => 1500,
+                (_, false) => 2000,
+                (2..=4, true) => 2000,
+                (5, true) => 4000,
+                (6, true) => 6000,
+                (7, true) => 8000,
+                (_, true) => 12_000,
+            },
+            pool_bodies_2d: match (threads, web) {
+                (0 | 1, _) => NEVER,
+                (2..=4, false) => 4000,
+                (5..=6, false) => 6000,
+                (_, false) => 8000,
+                (2..=4, true) => 8000,
+                (5, true) => 12_000,
+                // Eight are still behind one thread at 12,288 bodies.
+                (_, true) => NEVER,
             },
             pairs: 2048,
             bodies: usize::MAX,
@@ -81,7 +102,8 @@ impl Grains {
     /// they pay sets.
     pub fn always() -> Grains {
         Grains {
-            pool_bodies: 1,
+            pool_bodies_3d: 1,
+            pool_bodies_2d: 1,
             pairs: 1,
             bodies: 1,
             rows: 1,
@@ -150,9 +172,16 @@ pub fn grains(threads: u32) -> Grains {
     forced().unwrap_or_else(|| Grains::measured(threads))
 }
 
-/// [`Grains::pool_bodies`] in force for `threads` threads.
-pub fn pool_bodies(threads: u32) -> usize {
-    grains(threads).pool_bodies
+/// The awake bodies from which a step goes to a pool of `threads` threads,
+/// by the grains in force: [`Grains::pool_bodies_2d`] when `flat`, else
+/// [`Grains::pool_bodies_3d`].
+pub fn pool_bodies(threads: u32, flat: bool) -> usize {
+    let grains = grains(threads);
+    if flat {
+        grains.pool_bodies_2d
+    } else {
+        grains.pool_bodies_3d
+    }
 }
 
 /// The grains for the pool lanes would use now.

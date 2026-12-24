@@ -98,7 +98,7 @@ pub struct PhysicsStats {
     /// The lanes pool's threads at the time (1: lanes off).
     pub threads: u32,
     /// Whether the step ran on the lanes pool (from
-    /// [`crate::pool_bodies`] bodies), where rapier splits its stages.
+    /// [`crate::pool_bodies`] awake bodies), where rapier splits its stages.
     pub pool: bool,
     /// Wall-clock milliseconds of the whole system, gather to write-back.
     pub ms: f64,

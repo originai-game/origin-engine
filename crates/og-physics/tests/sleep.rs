@@ -98,3 +98,61 @@ fn a_pen_sleeps_deterministically_and_restores_mid_sleep() {
     d.restore(&slept).unwrap();
     assert_eq!(pen_run(&mut d, 600, 900), third);
 }
+
+/// A sleeping body costs the step next to nothing, so it is the awake ones
+/// that send it to the lanes pool: a settled pile leaves it, and goes back
+/// when it is woken, in the same world as with lanes off.
+#[test]
+fn a_pile_that_sleeps_leaves_the_lanes_pool() {
+    let run = |on: bool| {
+        let (mut w, physics) = support::beyond::new_world(3, PROFILE_3D);
+        support::floor(&mut w);
+        w.resource_mut::<Physics>().unwrap().sleep_ticks = 20;
+        physics.set_lanes(PhysicsLanes {
+            on,
+            grains: Some(Grains {
+                pool_bodies_3d: 30,
+                ..Grains::measured(4)
+            }),
+        });
+        let boxes: Vec<_> = (0..40)
+            .map(|i| {
+                let place = support::at((i % 8) as f32 * 2.0, 0.6, (i / 8) as f32 * 2.0);
+                let cube = Collider::cuboid(og_core::glam::Vec3::ONE);
+                w.spawn((place, RigidBody::dynamic(), cube, Velocity::default()))
+                    .unwrap()
+            })
+            .collect();
+        let mut pool = Vec::new();
+        let mut tick = |w: &mut World| {
+            w.step().unwrap();
+            pool.push(physics.stats().pool);
+        };
+        for _ in 0..200 {
+            tick(&mut w);
+        }
+        assert_eq!(asleep(&w), 40);
+        for &e in &boxes {
+            let body = w.get::<RigidBody>(e).unwrap();
+            let awake = RigidBody {
+                sleeping: false,
+                ..body
+            };
+            w.insert(e, awake).unwrap();
+        }
+        for _ in 0..5 {
+            tick(&mut w);
+        }
+        assert_eq!(asleep(&w), 0);
+        (pool, w.world_hash())
+    };
+    let (pool, hash) = run(true);
+    let (off, alone) = run(false);
+    assert_eq!(hash, alone);
+    assert!(off.iter().all(|p| !p));
+    if og_lanes::report().on {
+        assert!(pool[0], "40 new bodies stayed off the pool");
+        assert!(!pool[199], "40 sleeping bodies went to the pool");
+        assert!(pool[204], "40 woken bodies stayed off the pool");
+    }
+}

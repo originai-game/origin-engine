@@ -115,7 +115,7 @@ fn the_pile_is_deterministic_and_a_restore_at_tick_1800_ends_in_the_same_world()
 #[test]
 fn a_pen_on_the_lanes_and_off_them_ends_in_the_same_world() {
     let lanes = og_lanes::report();
-    let bodies = pool_bodies(lanes.threads.max(2));
+    let bodies = pool_bodies(lanes.threads.max(2), false);
     let before = og_lanes::calls_here();
     let (mut a, _pa) = pile::pen(bodies, 5);
     pile::run(&mut a, 300);
