@@ -132,9 +132,12 @@ pub struct RuleUse {
     /// Metres the footprint stands in from the lot's front, sides and back.
     #[schemars(extend("x-og-unit" = "m"))]
     pub setback: Option<[f64; 3]>,
-    /// The building: og.procgen.building's BuildingDesc. Its footprint,
-    /// plot and ground are the lot's (left out here) and its seed is the
-    /// lot's.
+    /// The building: og.procgen.building's BuildingDesc. Its plot and
+    /// ground are the lot's (left out here) and its seed is the lot's. Its
+    /// footprint left out is the lot, less `setback`; one of its own (a
+    /// round tower's ring, an L) stands on the lot turned to face its
+    /// street, x metres along the frontage from its middle and y metres in
+    /// from it, and the rule takes no lot it does not fit in.
     pub building: Desc<wire::BuildingDesc>,
 }
 

@@ -245,3 +245,74 @@ fn a_ruin_laid_of_stones_cooks_with_each_stones_tone() {
         "the stones' tones run from {least} to {most}"
     );
 }
+
+/// A rule's own footprint stands on its lot turned to face the street,
+/// never mirrored, whichever side the lot is on, and passes over a lot it
+/// does not fit in.
+#[test]
+fn a_building_with_a_footprint_of_its_own_faces_its_street() {
+    let root = crate::temp::TempDir::new("district-outline");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "content/materials.ts",
+        "import {file} from '@origingame/engine/author';export default file.materials({materials:[{name:'stone',labels:['wall','interior','floor','ceiling','foundation','roof','road','pavement','ground','kerb'],surface:{color:[0.5,0.5,0.5]}}]});",
+    );
+    let rule = |outline: &str, weight: u32| {
+        format!(
+            "{{weight:{weight},setback:[0.5,0.5,0.5],building:{{footprint:{outline},foundation:{{level:'lowest',height:0,plinth:0,depth:0.4}},storeys:[{{height:3,inset:0,slab:0}}],wall:0.3,openings:[],facades:[],uses:[],roof:{{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0.2,parapet:0,coping:0}},steps:{{riser:0,tread:0.3,margin:0}}}}}}"
+        )
+    };
+    // The first reaches 0.2 m past what the setback leaves of a lot.
+    let rules = [
+        rule("[{x:-3,y:1},{x:3,y:1},{x:0,y:11.7}]", 1000),
+        rule("[{x:-3,y:1},{x:4,y:1},{x:-3,y:7}]", 1),
+    ]
+    .join(",");
+    write(
+        "content/town.ts",
+        &format!(
+            "import {{file,ref}} from '@origingame/engine/author';export default file.district({{seed:7,region:{{kind:'along',street:{{points:[[0,0],[0,12]],width:4,sidewalk:1}},depth:12}},lots:{{width:[12,12],depth:[12,12]}},buildings:{{density:1,rules:[{rules}]}},materials:ref('base/materials')}});"
+        ),
+    );
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let scene = bundle.load_scene("base/town").unwrap();
+    let mut sides = [false; 2];
+    for (i, e) in scene.entities.iter().enumerate() {
+        if !e.name.starts_with("base/town/building-") || e.name.ends_with("/storey-0") {
+            continue;
+        }
+        let model = (scene.entities[i..].iter())
+            .filter_map(|e| e.instance.as_deref())
+            .find(|m| m.contains("#storey-0"))
+            .unwrap();
+        let model = bundle.load_model(model).unwrap();
+        // About its corners' mean, 2/3 m to the left of the frontage's
+        // middle and 3 m in from it.
+        let (into, along) = ([-2.0, 4.0], [-7.0 / 3.0, 14.0 / 3.0]);
+        // Facing the street from x > 0 its left is +z, from x < 0 it is -z.
+        let right = model.max.z < 3.0;
+        let flip = |[a, b]: [f32; 2]| [-b, -a];
+        let (x, z) = if right {
+            (into, flip(along))
+        } else {
+            (flip(into), along)
+        };
+        let got = [model.min.x, model.max.x, model.min.z, model.max.z];
+        for (g, want) in got.iter().zip([x[0], x[1], z[0], z[1]]) {
+            assert!((g - want).abs() < 1e-3, "{}: {got:?}", e.name);
+        }
+        sides[usize::from(right)] = true;
+    }
+    assert_eq!(sides, [true; 2], "a building on each side of the street");
+}
