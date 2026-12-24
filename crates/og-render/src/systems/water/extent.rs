@@ -4,7 +4,7 @@
 //! (whether the eye is under it, whether the near plane crosses it).
 
 use super::body::{LakeOutline, WaterBody, WaterForm};
-use glam::{DVec2, Vec2, Vec3};
+use glam::{DVec2, Mat4, Vec2, Vec3, Vec4};
 
 /// The scene's clock for the water, in f64 seconds: its tick over its rate,
 /// as the simulation's `og.physics.waterHeight` reads it, and on a display
@@ -209,6 +209,66 @@ pub(crate) fn bounds(body: &WaterBody) -> (Vec3, Vec3) {
                 Vec3::new(hi.x, at.y + rise, hi.y),
             )
         }
+    }
+}
+
+/// Whether a camera of `view_proj` can see `body`: its [`bounds`] touch the
+/// view's planes, and the view does not lie wholly past one of their faces.
+/// The planes alone never leave out a sea, kilometres across, for an eye over
+/// it that looks up.
+pub(crate) fn in_view(body: &WaterBody, view_proj: Mat4) -> bool {
+    let (lo, hi) = bounds(body);
+    if !crate::frame::Frustum::from_view_proj(view_proj).intersects_box(lo, hi) {
+        return false;
+    }
+    // The view's corners, homogeneous: one at infinity (w 0) is a direction.
+    let to_world = view_proj.inverse();
+    let corners: [Vec4; 8] = std::array::from_fn(|i| {
+        let end = |bit: usize| if i >> bit & 1 == 1 { 1.0 } else { -1.0 };
+        to_world * Vec4::new(end(0), end(1), (i >> 2) as f32, 1.0)
+    });
+    (0..3).all(|k| {
+        !corners.iter().all(|c| c[k] > hi[k] * c.w) && !corners.iter().all(|c| c[k] < lo[k] * c.w)
+    })
+}
+
+#[test]
+fn a_lake_is_in_view_until_the_whole_view_leaves_it() {
+    let lake = WaterBody {
+        form: WaterForm::Lake(super::body::LakeForm {
+            outline: LakeOutline::Rect(Vec2::splat(4000.0)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    // From 5 m over it, a view 50 degrees tall about `pitch`.
+    let seen = |height: f32, pitch: f32| {
+        let position = Vec3::new(30.0, height, -14.0);
+        let (y, z) = pitch.to_radians().sin_cos();
+        let camera = crate::Camera {
+            position,
+            target: position + Vec3::new(0.0, y, z),
+            projection: crate::Projection::Perspective {
+                fov_y_degrees: 50.0,
+            },
+            near: 0.025,
+            ..Default::default()
+        };
+        in_view(
+            &lake,
+            crate::frame::camera_frame(&camera, 16.0 / 9.0, Vec2::ZERO).view_proj,
+        )
+    };
+    for (height, pitch, is) in [
+        (5.0, -80.0, true),
+        (5.0, 24.0, true),
+        (5.0, 26.0, false),
+        (5.0, 80.0, false),
+        (-5.0, 80.0, true),
+        (-5.0, -24.0, true),
+        (-5.0, -26.0, false),
+    ] {
+        assert_eq!(seen(height, pitch), is, "{pitch} degrees up at {height} m");
     }
 }
 
