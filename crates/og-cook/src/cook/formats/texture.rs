@@ -103,6 +103,11 @@ thread_local! {
     static ENCODE_THREADS: std::cell::Cell<(u32, usize)> = const { std::cell::Cell::new((1, 1)) };
 }
 
+/// The threads one output's own work may take ([`with_encode_threads`]).
+pub(crate) fn lanes() -> usize {
+    ENCODE_THREADS.get().0 as usize
+}
+
 pub(crate) fn impostor_threads() -> usize {
     ENCODE_THREADS.get().1
 }

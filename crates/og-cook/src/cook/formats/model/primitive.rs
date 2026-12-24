@@ -814,6 +814,39 @@ pub(super) fn dropped_pieces(
         .collect()
 }
 
+/// A triangle's normal, twice its area long.
+fn level_face(vertices: &[(Vec3, Vec3)], t: &[u32; 3]) -> glam::DVec3 {
+    let [a, b, c] = t.map(|i| vertices[i as usize].0.as_dvec3());
+    (b - a).cross(c - a)
+}
+
+/// Vertex `i`'s normal along `face`.
+fn level_turn(vertices: &[(Vec3, Vec3)], i: u32, face: glam::DVec3) -> f64 {
+    let own = vertices[i as usize].1.as_dvec3();
+    own.normalize_or_zero().dot(face)
+}
+
+/// Per vertex, the least cosine between its normal and a level's face that
+/// keeps it ([`level_normals`]).
+pub(super) fn least_turns(vertices: &[(Vec3, Vec3)], full: &[u32]) -> Vec<f64> {
+    let crease = og_core::math::crease::crease_cos(LEVEL_CREASE);
+    let mut shaded = vec![(0.0, 0.0); vertices.len()];
+    for t in full.as_chunks::<3>().0 {
+        let face = level_face(vertices, t);
+        for &i in t {
+            let (turned, area) = &mut shaded[i as usize];
+            *turned += level_turn(vertices, i, face);
+            *area += face.length();
+        }
+    }
+    let least = |(turned, area): (f64, f64)| {
+        let own = if area > 0.0 { turned / area } else { 1.0 };
+        // The stored normals' steps are not a turn.
+        crease.min(own) - 1e-3
+    };
+    shaded.into_iter().map(least).collect()
+}
+
 /// How far a simplified level's corner may turn from its face before it
 /// stops being that face's (30 degrees, Blender's auto smooth).
 const LEVEL_CREASE: f64 = std::f64::consts::FRAC_PI_6;
@@ -821,7 +854,12 @@ const LEVEL_CREASE: f64 = std::f64::consts::FRAC_PI_6;
 /// How far faces of a simplified level may turn from one another and still
 /// shade as one: its triangles are large, so a round surface turns further
 /// from one to the next than the full mesh's do.
-const LEVEL_FAN: f64 = std::f64::consts::FRAC_PI_3;
+pub(super) const LEVEL_FAN: f64 = std::f64::consts::FRAC_PI_3;
+
+/// The same for a DAG's groups (35 degrees). They are drawn from near, where
+/// a wider fan darkens a stone's face by the bevel beside it and a narrower
+/// one shows a scanned rock's facets.
+const GROUP_FAN: f64 = 35.0 * std::f64::consts::PI / 180.0;
 
 /// Per corner of `level`, the normal it takes in place of its vertex's own.
 /// Collapsing a rounded edge leaves a large face the corners of the small
@@ -830,45 +868,23 @@ const LEVEL_FAN: f64 = std::f64::consts::FRAC_PI_3;
 /// [`LEVEL_CREASE`] of its face, or no farther from it than from the faces
 /// it shades in `full`, by their areas (authored bent normals stay, and a
 /// bevel's slivers say nothing of the large face beside them). Any other
-/// takes the level's own, smooth over the faces that meet within
-/// [`LEVEL_FAN`], and so do the corners it shares them with.
+/// takes the level's own, smooth over the faces that meet within `fan`
+/// ([`LEVEL_FAN`]), and so do the corners it shares them with.
+///
+/// `least`: [`least_turns`] of `full`.
 pub(super) fn level_normals(
     vertices: &[(Vec3, Vec3)],
-    full: &[u32],
+    least: &[f64],
     level: &[u32],
+    fan: f64,
 ) -> Vec<Option<Vec3>> {
     use og_core::math::crease::{crease_cos, crease_groups};
-    let face = |t: &[u32; 3]| {
-        let [a, b, c] = t.map(|i| vertices[i as usize].0.as_dvec3());
-        (b - a).cross(c - a)
-    };
-    let turn = |i: u32, face: glam::DVec3| {
-        vertices[i as usize]
-            .1
-            .as_dvec3()
-            .normalize_or_zero()
-            .dot(face)
-    };
-    let crease = crease_cos(LEVEL_CREASE);
-    let mut shaded = vec![(0.0, 0.0); vertices.len()];
-    for t in full.as_chunks::<3>().0 {
-        let face = face(t);
-        for &i in t {
-            let (turned, area) = &mut shaded[i as usize];
-            *turned += turn(i, face);
-            *area += face.length();
-        }
-    }
-    let least = |i: u32| {
-        let (turned, area) = shaded[i as usize];
-        let own = if area > 0.0 { turned / area } else { 1.0 };
-        // The stored normals' steps are not a turn.
-        crease.min(own) - 1e-3
-    };
+    let face = |t: &[u32; 3]| level_face(vertices, t);
+    let turn = |i: u32, face: glam::DVec3| level_turn(vertices, i, face);
     let triangles = level.as_chunks::<3>().0;
     let faces: Vec<_> = triangles.iter().map(face).collect();
     let units: Vec<_> = faces.iter().map(|n| n.try_normalize()).collect();
-    let kept = |t: usize, i: u32| units[t].is_none_or(|n| turn(i, n) >= least(i));
+    let kept = |t: usize, i: u32| units[t].is_none_or(|n| turn(i, n) >= least[i as usize]);
     if (triangles.iter().enumerate()).all(|(t, c)| c.iter().all(|&i| kept(t, i))) {
         return vec![None; level.len()];
     }
@@ -888,7 +904,7 @@ pub(super) fn level_normals(
         })
         .collect();
     let keys = vec![[0; 3]; welded.len()];
-    let fan = crease_cos(LEVEL_FAN);
+    let fan = crease_cos(fan);
     let groups = crease_groups(&welded, &faces, &keys, places.len(), fan);
     // A fan turns as one, or its shared vertices would part.
     let mut sums = vec![(glam::DVec3::ZERO, false); level.len()];
@@ -1061,6 +1077,8 @@ pub(super) fn prepare(
     let mut given: Vec<std::ops::Range<usize>> = Vec::new();
     // Each vertex's foliage (`read_foliage`), when the full mesh has it.
     let mut foliage: Option<Vec<[f32; 8]>> = None;
+    // Neither skinned nor morphed.
+    let mut still = true;
     let leaves = leaf_cards(prim);
     let stated: Vec<Option<f32>> = levels.iter().map(stated_error).collect();
     for (l, level) in levels.iter().enumerate() {
@@ -1149,6 +1167,7 @@ pub(super) fn prepare(
         }
         positions.extend_from_slice(&p);
         let mut level_keys = vertex_keys(src, level, count);
+        still &= level_keys.iter().all(|k| *k == [0; 2]);
         let level_foliage = read_foliage(src, level, count)?;
         if !first
             && !leaves
@@ -1452,7 +1471,66 @@ pub(super) fn prepare(
     let mut baked_levels = Vec::new();
     let mut authored = std::collections::BTreeMap::new();
     let mut texture_errors = std::collections::BTreeMap::new();
-    if given.len() > 1 {
+    // A solid mesh's clusters are simplified group by group (`dag`), so its
+    // parts are drawn at the detail each asks for. Cards are thinned whole.
+    let mut dag = (opts.clusters
+        && still
+        && given.len() == 1
+        && pieces.is_none()
+        && !(foliage.is_some() && leaves)
+        && !coarsest
+        && asset.is_none()
+        && opts.fractions().len() > 1)
+        .then(|| {
+            let decoded: Vec<FVertex> = q
+                .iter()
+                .map(|v| FVertex {
+                    p: v.position,
+                    n: format::oct_decode(v.n).to_array(),
+                    uv: [0, 1].map(|a| uvlo[a] + v.uv[a] as f32 / 65535.0 * uvscale[a]),
+                    c: v.c.map(|c| c as f32 / 255.0),
+                    key: v.key,
+                    ..Default::default()
+                })
+                .collect();
+            let locks = foliage.as_ref().map_or_else(Vec::new, |f| {
+                let at: Vec<[f32; 8]> = sources.iter().map(|&s| f[s as usize]).collect();
+                foliage_locks(&lod0, &at)
+            });
+            super::dag::Dag::build(
+                &decoded,
+                &lod0,
+                &locks,
+                scale.max_element() * opts.lod_max_error,
+                crate::cook::formats::texture::lanes(),
+            )
+        })
+        // Loose planes parted by their seams stay as they are in it.
+        .filter(|d| d.coarsest() * 6 <= lod0.len());
+    if let Some(dag) = &mut dag {
+        // Its rows are its levels; each group's faces shade as a level's.
+        let shaded: Vec<(Vec3, Vec3)> = q
+            .iter()
+            .map(|v| (Vec3::from(v.position), format::oct_decode(v.n)))
+            .collect();
+        let least = least_turns(&shaded, &lod0);
+        let mut turned = std::collections::HashMap::new();
+        dag.reshade(|group| {
+            let normals = level_normals(&shaded, &least, group, GROUP_FAN);
+            for (i, n) in group.iter_mut().zip(normals) {
+                let Some(n) = n.map(oct_encode) else { continue };
+                let source = *i;
+                *i = *turned.entry((source, n)).or_insert_with(|| {
+                    let mut v = q[source as usize];
+                    v.n = n;
+                    q.push(v);
+                    uv_sources.push(None);
+                    sources.push(sources[source as usize]);
+                    q.len() as u32 - 1
+                });
+            }
+        });
+    } else if given.len() > 1 {
         // MSFT_lod (including twig proxies) and thinned leaf cards.
         for r in &given[1..] {
             if r.len() >= 3 {
@@ -1788,11 +1866,12 @@ pub(super) fn prepare(
             .iter()
             .map(|v| (Vec3::from(v.position), format::oct_decode(v.n)))
             .collect();
+        let least = least_turns(&shaded, &lod0);
         for (k, l) in levels.iter_mut().enumerate().skip(1) {
             if refaceted[k] || baked_levels.iter().any(|(b, _)| *b == k) {
                 continue;
             }
-            let normals = level_normals(&shaded, &lod0, &l.0);
+            let normals = level_normals(&shaded, &least, &l.0, LEVEL_FAN);
             if normals.iter().all(Option::is_none) {
                 continue;
             }
@@ -2007,6 +2086,19 @@ pub(super) fn prepare(
     let sphere_radius = used
         .map(|p| p.distance(sphere_center))
         .fold(0.0f32, f32::max);
+    if let Some(dag) = &dag {
+        let (rows, cut, indices) = dag.rows((sphere_center, sphere_radius), &opts.fractions());
+        let full = rows[0].index_count as usize;
+        all.extend_from_slice(&lod0);
+        all.extend_from_slice(&indices[full..]);
+        cluster_indices.extend_from_slice(&indices[..full]);
+        made.extend_from_slice(&lod0);
+        made.extend_from_slice(&indices[full..]);
+        attributes |= attr::CLUSTER_DAG;
+        (lods, clusters) = (rows, cut);
+        // (The one level left is the full mesh.)
+        levels.clear();
+    }
     for (k, (l, error)) in levels.iter().enumerate() {
         let (ordered, mut cut) = if opts.clusters {
             clusterize(&drawn[k], l)
@@ -2014,13 +2106,15 @@ pub(super) fn prepare(
             (Vec::new(), Vec::new())
         };
         let first = all.len() as u32;
-        for c in &mut cut {
+        for (slot, c) in cut.iter_mut().enumerate() {
             c.index_first += first;
             c.error = chain[k];
             c.parent_error = chain.get(k + 1).copied().unwrap_or(f32::MAX);
             [c.error_center_x, c.error_center_y, c.error_center_z] = sphere_center.to_array();
             c.error_radius = sphere_radius;
-            c.group = k as u32;
+            [c.parent_center_x, c.parent_center_y, c.parent_center_z] = sphere_center.to_array();
+            c.parent_radius = sphere_radius;
+            c.slot = slot as u32;
         }
         lods.push(LodRow {
             index_first: first,
