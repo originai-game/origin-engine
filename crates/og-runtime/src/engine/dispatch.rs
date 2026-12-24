@@ -209,7 +209,7 @@ pub(crate) struct State {
     /// Every terrain's height field registered with physics, likewise.
     pub physics_heightfields: IdMap<u64, og_physics::HeightfieldDesc>,
     /// Instance sets registered with physics (`bind/terrain/instances.rs`).
-    pub physics_instances: IdMap<u64, Vec<(u16, glam::Vec3, glam::Quat, glam::Vec3)>>,
+    pub physics_instances: IdMap<u64, std::sync::Arc<Vec<og_physics::InstancePose>>>,
     /// The microphone og.audio.micStart opened: the presentation's, read
     /// between ticks only.
     #[cfg(feature = "audio-device")]

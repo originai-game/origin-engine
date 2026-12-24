@@ -9,10 +9,12 @@ use std::sync::Arc;
 mod cpu;
 mod noise;
 mod schedule;
+mod stand;
 mod system;
 pub use cpu::*;
 pub use noise::*;
 pub use schedule::*;
+pub use stand::*;
 pub use system::*;
 
 /// Maximum slots in one emitter's ring.

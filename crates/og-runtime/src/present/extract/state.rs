@@ -221,10 +221,13 @@ pub(crate) struct RenderState {
     pub materials: Vec<MaterialHandle>,
     /// Geometry handles (glTF primitives) by index.
     pub geometries: Vec<MeshHandle>,
-    /// Visual convex planes by geometry, rebuilt only when its mesh changes.
-    pub convex_planes: BTreeMap<u64, (MeshHandle, u64, std::sync::Arc<[glam::Vec4]>)>,
+    /// Visual convex planes by geometry, and the box they bound, rebuilt
+    /// only when its mesh changes.
+    pub convex_planes: BTreeMap<u64, (MeshHandle, u64, crate::bind::stands::Bounded)>,
     /// Visual trimesh BVHs by geometry, rebuilt only when its mesh changes.
     pub trimesh_bvhs: BTreeMap<u64, (MeshHandle, u64, super::frame::SolidMesh)>,
+    /// What stands at the instances of instanced colliders.
+    pub collider_stands: crate::bind::stands::Stands,
     /// How the colliders the frame collides with moved over the last tick.
     pub collider_history: super::frame::ColliderHistory,
     /// Model parts by asset handle bits.
@@ -651,6 +654,7 @@ impl RenderState {
             geometries: Vec::new(),
             convex_planes: BTreeMap::new(),
             trimesh_bvhs: BTreeMap::new(),
+            collider_stands: Default::default(),
             collider_history: Default::default(),
             models: IdMap::new(),
             merged_models: IdMap::new(),

@@ -45,7 +45,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<u64, String> {
 /// Hands a set's instances to physics under `handle` and remembers them, so
 /// a hot reload's new physics gets them too.
 fn register(eng: &Engine, handle: u64, set: &InstanceSet) -> Result<(), String> {
-    let placed = physics_instances(set);
+    let placed = Arc::new(physics_instances(set));
     let physics = eng.state.borrow().physics.clone();
     if let Some(p) = physics {
         p.set_instances(handle, placed.clone())
@@ -176,7 +176,7 @@ pub fn og_terrain_destroy_instances(world: u32, set: f64) -> Result<(), String> 
 }
 
 /// Each instance as physics stands a shape at it.
-fn physics_instances(set: &InstanceSet) -> Vec<(u16, glam::Vec3, glam::Quat, glam::Vec3)> {
+fn physics_instances(set: &InstanceSet) -> Vec<og_physics::InstancePose> {
     set.instances
         .iter()
         .map(|i| {

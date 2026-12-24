@@ -394,7 +394,7 @@ pub use particles::{
     EmitterHandle, EmitterShape, MAX_CURVE_KEYS, MAX_SUB_EMITTERS, ParticleAlign, ParticleClock,
     ParticleCollision, ParticleEmitter, ParticleEvent, ParticleEventKind, ParticleHistory,
     ParticleNoise, ParticleRender, ParticleSimulation, ParticleState, ParticleSystem, ParticleTick,
-    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, SubEmitter, SubTrigger,
+    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, Stand, SubEmitter, SubTrigger,
     mesh_points,
 };
 pub use points::Points;

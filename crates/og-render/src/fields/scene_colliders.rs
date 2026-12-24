@@ -28,14 +28,19 @@
 //! else and stay there: a frame that meets the same ones writes only what
 //! comes before them.
 //!
+//! A stand (one shape at many places) is written as a record for each place
+//! near a box; hulls that share their planes share the words.
+//!
 //! When a packed collider moves, a table follows the samples, three
 //! vec4s a record (a point of the collider, that point's velocity, the
 //! spin about it; zeros at rest), and word 0's z is its first vec4 (u32
 //! bits; 0 without the table). Only the fluid solver reads it.
 
-use crate::particles::{ColliderMotion, SceneCollider};
+use crate::particles::{ColliderMotion, SceneCollider, local_box};
 use glam::{Mat4, Vec3};
 use og_core::bvh::BvhNode;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The most samples a height field's patch has a side.
@@ -101,16 +106,6 @@ impl Crop {
             words,
         }
     }
-}
-
-/// The box in another space about the box `lo`..`hi` of this one: its
-/// centre and half its size.
-fn local_box(to_local: &Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
-    let half = (hi - lo) * 0.5;
-    let reach = (0..3)
-        .map(|k| to_local.col(k).truncate().abs() * half[k])
-        .fold(Vec3::ZERO, |s, v| s + v);
-    (to_local.transform_point3((lo + hi) * 0.5), reach)
 }
 
 /// Whether a leaf under node `i` meets the box.
@@ -355,6 +350,8 @@ fn pack<'a>(
                     && lc.z - lr.z <= half.y
                     && lc.z + lr.z >= -half.y
             }
+            // Its places are asked for one by one.
+            SceneCollider::Stand { .. } => false,
         }
     };
     let mut records: Vec<[[f32; 4]; 8]> = Vec::new();
@@ -365,7 +362,27 @@ fn pack<'a>(
     let held = crops.len();
     let mut met = vec![false; held];
     let mut meshes: Vec<(u32, usize)> = Vec::new();
-    for (at, c) in colliders.into_iter().enumerate() {
+    // Where the planes of each hull stand: the copies of a stand share theirs.
+    let mut hulls: BTreeMap<*const glam::Vec4, u32> = BTreeMap::new();
+    let solids = colliders.into_iter().enumerate().flat_map(|(at, c)| {
+        let SceneCollider::Stand { transform, stand } = c else {
+            return vec![(at, Cow::Borrowed(c))];
+        };
+        // A stand is the shapes about the boxes, each a collider of its own.
+        let inv = transform.inverse();
+        let near: BTreeSet<u32> = bounds
+            .iter()
+            .flat_map(|&(lo, hi)| stand.near(&inv, lo, hi))
+            .collect();
+        near.into_iter()
+            .map(|k| {
+                let c = stand.shape().placed(&(*transform * stand.place(k)));
+                (at, Cow::Owned(c))
+            })
+            .collect()
+    });
+    for (at, c) in solids {
+        let c = &*c;
         let near: Vec<usize> = (0..bounds.len()).filter(|&b| meets(c, bounds[b])).collect();
         if near.is_empty() {
             continue;
@@ -522,12 +539,17 @@ fn pack<'a>(
                         continue;
                     }
                     r[0][0] = kind(6);
-                    r[0][1] = f32::from_bits(heights.len() as u32);
+                    let first = *hulls.entry(planes.as_ptr()).or_insert_with(|| {
+                        let first = heights.len() as u32;
+                        heights.extend(planes.iter().flat_map(|p| p.to_array()));
+                        first
+                    });
+                    r[0][1] = f32::from_bits(first);
                     r[0][2] = f32::from_bits(planes.len() as u32);
                     let inv = transform.inverse().transpose().to_cols_array_2d();
                     r[1..4].copy_from_slice(&inv[..3]);
-                    heights.extend(planes.iter().flat_map(|p| p.to_array()));
                 }
+                SceneCollider::Stand { .. } => unreachable!("written as its shapes"),
                 SceneCollider::TriMesh {
                     transform,
                     positions,

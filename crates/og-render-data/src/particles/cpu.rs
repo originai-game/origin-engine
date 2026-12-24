@@ -305,6 +305,21 @@ pub enum SceneCollider {
         nodes: std::sync::Arc<[og_core::bvh::BvhNode]>,
         order: std::sync::Arc<[u32]>,
     },
+    /// One shape at many places (an instanced og.Collider), all moved by
+    /// `transform`, a rigid motion.
+    Stand {
+        transform: Mat4,
+        stand: std::sync::Arc<Stand>,
+    },
+}
+
+/// The lengths of a transform's axes.
+pub(super) fn scaled_by(m: &Mat4) -> Vec3 {
+    Vec3::new(
+        m.x_axis.truncate().length(),
+        m.y_axis.truncate().length(),
+        m.z_axis.truncate().length(),
+    )
 }
 
 /// How one of the scene's colliders moves as a rigid shape (og-render's
@@ -385,18 +400,61 @@ enum PreparedCollider<'a> {
 impl SceneCollider {
     /// Whether `p` is in the solid, as a particle that starts there is.
     pub fn inside(&self, p: Vec3) -> bool {
-        PreparedCollider::of(self).hit(p, p).is_some()
+        let c = Prepared::of(std::slice::from_ref(self));
+        let near = c.near(p, p);
+        c.each.iter().chain(&near).any(|c| c.hit(p, p).is_some())
     }
 
     /// Where a particle at `p` is held off the solid; `None` clear of it.
     pub fn push_out(&self, p: Vec3) -> Option<Vec3> {
-        PreparedCollider::of(self).push_out(p)
+        let c = Prepared::of(std::slice::from_ref(self));
+        let near = c.near(p, p);
+        c.each.iter().chain(&near).find_map(|c| c.push_out(p))
+    }
+}
+
+/// The colliders of a step batch.
+struct Prepared<'a> {
+    each: Vec<PreparedCollider<'a>>,
+    /// The stands, their inverse transforms beside them.
+    stands: Vec<(&'a Stand, Mat4, Mat4)>,
+}
+
+impl<'a> Prepared<'a> {
+    fn of(colliders: &'a [SceneCollider]) -> Self {
+        let mut out = Prepared {
+            each: Vec::with_capacity(colliders.len()),
+            stands: Vec::new(),
+        };
+        for c in colliders {
+            match c {
+                SceneCollider::Stand { transform, stand } => {
+                    out.stands.push((stand, *transform, transform.inverse()));
+                }
+                _ => out.each.push(PreparedCollider::of(c, c)),
+            }
+        }
+        out
+    }
+
+    /// The shapes of the stands about the segment `a`..`b`.
+    fn near(&self, a: Vec3, b: Vec3) -> Vec<PreparedCollider<'a>> {
+        let (lo, hi) = (a.min(b), a.max(b));
+        let mut out = Vec::new();
+        for (stand, transform, inv) in &self.stands {
+            for k in stand.near(inv, lo, hi) {
+                let at = stand.shape().placed(&(*transform * stand.place(k)));
+                out.push(PreparedCollider::of(stand.shape(), &at));
+            }
+        }
+        out
     }
 }
 
 impl<'a> PreparedCollider<'a> {
-    fn of(c: &'a SceneCollider) -> Self {
-        match c {
+    /// `c` where `at`, it or a placed copy of it, stands.
+    fn of(c: &'a SceneCollider, at: &SceneCollider) -> Self {
+        match at {
             SceneCollider::Plane { normal, offset } => {
                 let len = normal.length();
                 if len > 0.0 {
@@ -439,7 +497,10 @@ impl<'a> PreparedCollider<'a> {
                     ),
                 }
             }
-            SceneCollider::HeightField { data, transform } => {
+            SceneCollider::HeightField { transform, .. } => {
+                let SceneCollider::HeightField { data, .. } = c else {
+                    unreachable!("a placed height field is one");
+                };
                 let inv = transform.inverse();
                 PreparedCollider::HeightField {
                     data,
@@ -457,13 +518,17 @@ impl<'a> PreparedCollider<'a> {
                     inv_t: inv.transpose(),
                 }
             }
-            SceneCollider::TriMesh {
-                transform,
-                positions,
-                indices,
-                nodes,
-                order,
-            } => {
+            SceneCollider::TriMesh { transform, .. } => {
+                let SceneCollider::TriMesh {
+                    positions,
+                    indices,
+                    nodes,
+                    order,
+                    ..
+                } = c
+                else {
+                    unreachable!("a placed mesh is one");
+                };
                 let inv = transform.inverse();
                 let min_axis = transform
                     .x_axis
@@ -482,6 +547,7 @@ impl<'a> PreparedCollider<'a> {
                     inv_scale: 1.0 / min_axis.max(1e-6),
                 }
             }
+            SceneCollider::Stand { .. } => unreachable!("a stand is prepared by its places"),
         }
     }
 
@@ -1012,7 +1078,7 @@ impl<'a> PreparedCollider<'a> {
 /// it (one it started inside lets it leave, the others still meet it), then
 /// it is pushed out of any collider it did not start inside.
 fn collide(
-    colliders: &[PreparedCollider<'_>],
+    colliders: &Prepared<'_>,
     c: ParticleCollision,
     before: Vec3,
     pos: &mut Vec3,
@@ -1020,7 +1086,8 @@ fn collide(
     dt: f32,
 ) -> (bool, bool) {
     let mut best: Option<(f32, Vec3)> = None;
-    for collider in colliders {
+    let near = colliders.near(before, *pos);
+    for collider in colliders.each.iter().chain(&near) {
         if collider.hit(before, before).is_some() {
             continue;
         }
@@ -1042,7 +1109,8 @@ fn collide(
     *vel = (*vel - normal_part) * (1.0 - c.friction) - normal_part * c.bounce;
     let hit_p = before + (*pos - before) * t;
     *pos = hit_p + *vel * (dt * (1.0 - t));
-    for other in colliders {
+    let near = colliders.near(*pos, *pos);
+    for other in colliders.each.iter().chain(&near) {
         if let Some(pushed) = other.push_out(*pos) {
             *pos = pushed;
         }
@@ -1412,7 +1480,7 @@ fn integrate(
     dt: f32,
     time: f32,
     seed: u32,
-    colliders: &[PreparedCollider<'_>],
+    colliders: &Prepared<'_>,
     origin: Vec3,
     air: &Carry<'_>,
     fields: &Forces,
@@ -1755,11 +1823,7 @@ impl CpuParticles {
         let own_origin = if local { Vec3::ZERO } else { self.origin };
         let needs_colliders =
             e.collision.is_some() || firing.iter().any(|&(_, _, ce)| ce.collision.is_some());
-        let prepared_colliders: Vec<PreparedCollider<'_>> = if needs_colliders {
-            colliders.iter().map(PreparedCollider::of).collect()
-        } else {
-            Vec::new()
-        };
+        let prepared_colliders = Prepared::of(if needs_colliders { colliders } else { &[] });
         let mut fired: Vec<ParticleEvent> = Vec::new();
         for step in &steps {
             let dt = step.dt;

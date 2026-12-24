@@ -141,10 +141,26 @@ pub(crate) fn shape(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp
     Ok(built)
 }
 
-/// The shape of `c` at each instance of its set of its kind, as one
-/// compound: each moved, turned and scaled by its instance (scaled by the
-/// transform's `scale` as the collider's offset is), its shape the shape
-/// cache's.
+/// Where `c` stands its shape at each instance of its kind in `set`, in its
+/// entity's frame, and the scale the shape takes there: each moved, turned
+/// and scaled by its instance (scaled by the transform's `scale` as the
+/// collider's offset is).
+pub(crate) fn stands(
+    c: &Collider,
+    set: &[crate::InstancePose],
+    scale: Vec3,
+) -> impl Iterator<Item = (rp::Pose, Vec3)> {
+    let one = Collider { instances: 0, ..*c };
+    set.iter()
+        .filter(move |i| u32::from(i.0) == one.instance_kind)
+        .map(move |&(_, at, turn, size)| {
+            let size = scale * size;
+            (pose(at * scale, turn) * local_pose(&one, size), size)
+        })
+}
+
+/// The shape of `c` at each of its [`stands`], as one compound, its shape
+/// the shape cache's.
 fn instanced(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::SharedShape> {
     let set = shared.instances.get(&c.instances).cloned().ok_or_else(|| {
         Error::new(
@@ -157,12 +173,8 @@ fn instanced(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::Share
     })?;
     let one = Collider { instances: 0, ..*c };
     let mut parts = Vec::new();
-    for &(kind, at, turn, size) in set.iter() {
-        if u32::from(kind) != c.instance_kind {
-            continue;
-        }
-        let part = shape(&one, scale * size, shared)?;
-        let at = pose(at * scale, turn) * local_pose(&one, scale * size);
+    for (at, size) in stands(c, &set, scale) {
+        let part = shape(&one, size, shared)?;
         if let Some(compound) = part.as_compound() {
             // Rapier compounds cannot nest. Keep one spatial index for the entire stand.
             parts.extend(

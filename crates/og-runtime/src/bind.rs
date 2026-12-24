@@ -28,6 +28,7 @@ pub(crate) mod season;
 pub(crate) mod shared;
 pub(crate) mod sight;
 pub(crate) mod skeleton2d;
+pub(crate) mod stands;
 pub(crate) mod story;
 pub(crate) mod table;
 pub(crate) mod terrain;

@@ -435,7 +435,8 @@ fn move_collider(c: &mut SceneCollider, d: Vec3) {
         | SceneCollider::Cylinder { transform, .. }
         | SceneCollider::Convex { transform, .. }
         | SceneCollider::HeightField { transform, .. }
-        | SceneCollider::TriMesh { transform, .. } => moved(transform, d),
+        | SceneCollider::TriMesh { transform, .. }
+        | SceneCollider::Stand { transform, .. } => moved(transform, d),
         SceneCollider::Sphere { center, .. } => *center += d,
         SceneCollider::Capsule { a, b, .. } => {
             *a += d;
