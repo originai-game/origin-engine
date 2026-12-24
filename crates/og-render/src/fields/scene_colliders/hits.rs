@@ -8,8 +8,8 @@ use crate::systems::destruction::debris::{DebrisLayer, DebrisPiece, Target};
 use crate::visual_sim::{Topology, VisualBody, VisualPipelines, grown_bounds};
 use glam::Quat;
 
-/// The slab every ground is: 6 m square, its top `tilt` radians from level.
-const HALF: f32 = 3.0;
+/// The slab every ground is: 16 m square, its top `tilt` radians from level.
+const HALF: f32 = 8.0;
 const TILT: f32 = 0.2;
 
 fn slab_at() -> Mat4 {
@@ -58,14 +58,16 @@ fn grounds() -> Vec<(&'static str, SceneCollider)> {
             .collect(),
     };
     let rock = Vec3::new(0.5, 0.5, 0.5);
-    let at: Vec<Mat4> = (0..36)
-        .map(|k| Mat4::from_translation(Vec3::new((k % 6) as f32 - 2.5, 0.0, (k / 6) as f32 - 2.5)))
+    let at: Vec<Mat4> = (0..256)
+        .map(|k| {
+            Mat4::from_translation(Vec3::new((k % 16) as f32 - 7.5, 0.0, (k / 16) as f32 - 7.5))
+        })
         .collect();
     let thick = Vec3::new(HALF, 0.5, HALF);
     let thin = Vec3::new(HALF, 0.02, HALF);
     vec![
-        ("cliff", block(24, thick).placed(&down(0.5))),
-        ("thin cliff", block(24, thin).placed(&down(0.02))),
+        ("cliff", block(48, thick).placed(&down(0.5))),
+        ("thin cliff", block(48, thin).placed(&down(0.02))),
         (
             "rocks",
             SceneCollider::Stand {
@@ -110,7 +112,9 @@ fn under(points: &[Vec3], rise: f32, slack: f32) -> (usize, f32) {
     let inv = slab_at().inverse();
     let deep = points
         .iter()
-        .map(|p| -inv.transform_point3(*p - Vec3::Y * rise).y);
+        .map(|p| inv.transform_point3(*p - Vec3::Y * rise))
+        .filter(|p| p.x.abs() < HALF - 1.0 && p.z.abs() < HALF - 1.0)
+        .map(|p| -p.y);
     (
         deep.clone().filter(|d| *d > slack).count(),
         deep.fold(f32::MIN, f32::max),
@@ -275,6 +279,9 @@ impl Device {
             let mut enc =
                 crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
             pipelines.encode(&mut enc, &mesh, false);
+            if tick < 3 {
+                println!("  encoded {tick} at {:.1} s", began.elapsed().as_secs_f32());
+            }
             queue.submit([enc.finish()]);
         }
         let rows = self.read(&output);
@@ -395,7 +402,11 @@ fn nothing_goes_through_solid_ground() {
     let only = std::env::var("WHAT").unwrap_or_default();
     let on = |what: &str| only.split(',').any(|w| w == what);
     let began = std::time::Instant::now();
+    let ground_on = std::env::var("GROUND").unwrap_or_default();
     for (name, ground) in grounds() {
+        if !ground_on.is_empty() && ground_on != name {
+            continue;
+        }
         println!("{:.1} s", began.elapsed().as_secs_f32());
         for ticks in [60, 100] {
             println!("-- {name} after {ticks} ticks");
@@ -432,10 +443,17 @@ fn nothing_goes_through_solid_ground() {
                 say("water", name, drop, rise, &water(&ground, drop, ticks));
             }
         }
-        for (drop, sub, radius) in [(1.0, 16, 0.02), (3.0, 16, 0.02), (4.0, 4, 0.01)]
-            .into_iter()
-            .filter(|_| on("cloth"))
+        for (drop, sub, radius) in [
+            (1.0, 1, 0.02),
+            (1.0, 4, 0.02),
+            (1.0, 16, 0.02),
+            (3.0, 16, 0.02),
+            (4.0, 4, 0.01),
+        ]
+        .into_iter()
+        .filter(|_| on("cloth"))
         {
+            println!("  drop {drop} x{sub}");
             say(
                 "cloth",
                 name,
