@@ -10,8 +10,9 @@ use og_core::math::double;
 use og_ecs::{World, WorldDesc};
 use og_physics::{CharacterController, Collider, MeshDesc, Physics, Transform, install};
 use og_shape::generators::building::{
-    Building, Built, FacadePart, FacadeUse, Foundation, Interior, Level, Opening, Roof, RoofKind,
-    Sides, Size, Spiral, Stairs, Steps, Stonework, Storey, Turn, build,
+    Building, Built, FacadePart, FacadeUse, Facing, Foundation, Furnish, FurnishAt, Furniture,
+    Interior, Level, Opening, Piece, Roof, RoofKind, Satellite, Side, Sides, Size, Spiral, Stairs,
+    Steps, Stonework, Storey, Turn, Unfit, build,
 };
 use og_shape::generators::masonry::Masonry;
 
@@ -396,4 +397,263 @@ fn stairs_that_leave_a_room_no_way_in_are_refused() {
         why.contains("storey 1: the stairs leave no way to room 0"),
         "{why}"
     );
+}
+
+/// Furniture of `kind`, `size` across, along its facing and high, its foot
+/// `up` over the floor, with `front` free before it.
+fn thing(kind: u32, [width, depth, height]: [f64; 3], up: f64, front: f64) -> Furniture {
+    Furniture {
+        pieces: vec![(kind, 1.0)],
+        width,
+        depth,
+        height,
+        up,
+        front,
+    }
+}
+
+/// A wardrobe, a bed, a desk with its chair, a shelf over whatever stands
+/// below it, and lamps.
+fn things() -> [Furniture; 6] {
+    [
+        thing(10, [1.2, 0.6, 2.0], 0.0, 0.7),
+        thing(11, [1.6, 2.0, 0.6], 0.0, 0.5),
+        thing(12, [1.4, 0.7, 0.75], 0.0, 0.6),
+        thing(13, [0.5, 0.5, 0.9], 0.0, 0.0),
+        thing(14, [1.0, 0.3, 0.3], 2.2, 0.0),
+        thing(15, [0.4, 0.4, 0.5], 0.1, 0.0),
+    ]
+}
+
+/// The corners in x and z of what is `size` across and along its facing,
+/// `ahead` of the middle of `p`.
+fn plan(p: &Piece, size: [f64; 2], ahead: f64) -> [DVec2; 4] {
+    let (s, c) = double::sin_cos(p.yaw);
+    let (f, side) = (DVec2::new(s, c), DVec2::new(c, -s));
+    let mid = DVec2::new(p.position.x, p.position.z) + f * ahead;
+    [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
+        .map(|(x, z)| mid + side * (x * size[0]) + f * (z * size[1]))
+}
+
+/// How deep two rectangles lie in each other.
+fn depth(a: &[DVec2; 4], b: &[DVec2; 4]) -> f64 {
+    let axes = [a[1] - a[0], a[3] - a[0], b[1] - b[0], b[3] - b[0]];
+    let span = |q: &[DVec2; 4], n: DVec2| {
+        q.map(|p| p.dot(n))
+            .into_iter()
+            .fold([f64::MAX, f64::MIN], |[l, h], x| [l.min(x), h.max(x)])
+    };
+    (axes.into_iter().map(DVec2::normalize))
+        .map(|n| {
+            let ([a0, a1], [b0, b1]) = (span(a, n), span(b, n));
+            a1.min(b1) - a0.max(b0)
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+#[test]
+fn furniture_opens_and_leaves_a_way_to_every_door_and_to_itself() {
+    let [wardrobe, bed, desk, chair, shelf, lamp] = things();
+    let rule = |at, main: Furniture, satellites, count, clear| Furnish {
+        roles: Vec::new(),
+        from: 0,
+        to: 9,
+        at,
+        main,
+        satellites,
+        count,
+        clear,
+    };
+    let seat = Satellite {
+        piece: chair,
+        side: Side::Front,
+        facing: Facing::Toward,
+        offset: 0.0,
+        gap: 0.05,
+    };
+    let rules = vec![
+        rule(FurnishAt::Wall, bed, Vec::new(), 1, 0.05),
+        rule(FurnishAt::Wall, wardrobe, Vec::new(), 2, 0.05),
+        rule(FurnishAt::Wall, desk, vec![seat], 2, 0.05),
+        rule(FurnishAt::Wall, shelf, Vec::new(), 3, 0.05),
+        rule(FurnishAt::Ceiling, lamp, Vec::new(), 2, 0.3),
+    ];
+    let box_of = |w: f64, d: f64| vec![(-w, d), (w, d), (w, -d), (-w, -d)];
+    let ell = vec![
+        (-5.0, 4.5),
+        (5.0, 4.5),
+        (5.0, 0.0),
+        (0.5, 0.0),
+        (0.5, -4.5),
+        (-5.0, -4.5),
+    ];
+    let start = Vec3::new(0.0, 0.0, 7.0);
+    let mut stood = [0; 6];
+    let mut over = 0;
+    for (footprint, seeds) in [(box_of(4.0, 3.5), 0..3), (ell, 0..3)] {
+        for seed in seeds {
+            let corners = footprint.iter().map(|(x, z)| DVec2::new(*x, *z)).collect();
+            let mut desc = building(corners, false, &[2.0, 1.5, 1.0], stairs(None));
+            desc.seed = seed;
+            desc.interior.as_mut().unwrap().furnish = rules.clone();
+            let built = match build(&desc) {
+                Ok(b) => b,
+                Err(e) => panic!("seed {seed}: {e}"),
+            };
+            let of = |p: &Piece| things()[p.kind as usize - 10].clone();
+            let pieces: Vec<&Piece> = built.pieces.iter().filter(|p| p.kind >= 10).collect();
+            // What stands, with every piece as a box.
+            let mut m = solid(&built);
+            for p in &pieces {
+                let f = of(p);
+                stood[p.kind as usize - 10] += 1;
+                let floor = built
+                    .rooms
+                    .iter()
+                    .find(|r| r.storey == p.storey)
+                    .unwrap()
+                    .floor;
+                let foot = p.position.y - if p.kind == 15 { f.height } else { 0.0 };
+                match p.kind {
+                    // Under the ceiling: a storey of 3.2 m less the next's slab.
+                    15 => assert!(foot + f.height - floor > 2.85, "a lamp at {foot}"),
+                    14 => assert!((foot - floor - 2.2).abs() < 1e-6),
+                    _ => assert!((foot - floor).abs() < 1e-6),
+                }
+                let q = plan(p, [f.width, f.depth], 0.0);
+                let first = m.positions.len() as u32;
+                for y in [foot, foot + f.height] {
+                    m.positions
+                        .extend(q.map(|c| Vec3::new(c.x as f32, y as f32, c.y as f32)));
+                }
+                let sides = (0..4).flat_map(|i| {
+                    let j = (i + 1) % 4;
+                    [[i, j, j + 4], [i, j + 4, i + 4]]
+                });
+                m.indices.extend(
+                    (sides.chain([[4, 5, 6], [4, 6, 7]])).map(|t| t.map(|i: u32| first + i)),
+                );
+            }
+            let mesh = navmesh(&m, 0.05, 0.25);
+            for (i, p) in pieces.iter().enumerate() {
+                let f = of(p);
+                let body = plan(p, [f.width, f.depth], 0.0);
+                // Doors, as deep as they are wide.
+                for d in built
+                    .doors
+                    .iter()
+                    .filter(|d| d.storey == p.storey && p.kind < 14)
+                {
+                    let at = DVec2::new(d.position.x, d.position.z);
+                    let near = body.iter().map(|c| c.distance(at)).fold(f64::MAX, f64::min);
+                    assert!(near > d.width / 2.0, "{} before a door", p.kind);
+                }
+                let front = plan(p, [f.width, f.front], (f.depth + f.front) / 2.0);
+                for (j, o) in pieces.iter().enumerate().filter(|(j, _)| *j != i) {
+                    let g = of(o);
+                    if o.storey != p.storey {
+                        continue;
+                    }
+                    let other = plan(o, [g.width, g.depth], 0.0);
+                    let tall = |k: u32| k >= 14;
+                    if depth(&body, &other) > 1e-3 {
+                        assert!(tall(p.kind) != tall(o.kind), "{} in {}", p.kind, o.kind);
+                        over += 1;
+                    }
+                    let own = p.kind == 12 && o.kind == 13 && j == i + 1;
+                    assert!(
+                        f.front == 0.0 || own || tall(o.kind) || depth(&front, &other) < 1e-3,
+                        "{} opens into {}",
+                        p.kind,
+                        o.kind
+                    );
+                }
+                if f.front > 0.0 {
+                    let to = |s: f64| {
+                        let q = plan(p, [f.width * s, 0.0], f.depth / 2.0 + 0.35)[1];
+                        Vec3::new(q.x as f32, p.position.y as f32, q.y as f32)
+                    };
+                    let reach = Vec3::new(0.15, 0.3, 0.15);
+                    let there = (-9..=9).any(|k| {
+                        (mesh.find_path(start, to(f64::from(k) / 10.0), reach))
+                            .is_some_and(|w| w.complete)
+                    });
+                    assert!(
+                        there,
+                        "seed {seed}: no way to {} at {} in storey {}",
+                        p.kind, p.position, p.storey
+                    );
+                }
+            }
+            // What found no place is told, rule by rule.
+            for (storey, (i, rule)) in
+                (0..3).flat_map(|k| rules.iter().enumerate().map(move |r| (k, r)))
+            {
+                let main = rule.main.pieces[0].0;
+                let of = |at: u32| at == storey;
+                let there = (pieces.iter().filter(|p| of(p.storey) && p.kind == main)).count();
+                let short: u32 = (built.unplaced.iter())
+                    .filter(|u| of(u.storey) && u.rule == i as u32)
+                    .map(|u| u.groups)
+                    .sum();
+                let rooms = built.rooms.iter().filter(|r| of(r.storey)).count();
+                assert_eq!(there + short as usize, rooms * rule.count as usize);
+            }
+            for d in &built.doors {
+                let at = Vec3::new(
+                    d.position.x as f32,
+                    d.position.y as f32,
+                    d.position.z as f32,
+                );
+                let way = mesh.find_path(start, at, Vec3::new(0.6, 0.3, 0.6));
+                assert!(
+                    way.is_some_and(|w| w.complete),
+                    "seed {seed}: no way to the door at {at}"
+                );
+            }
+        }
+    }
+    assert!(stood.iter().all(|n| *n > 6), "{stood:?}");
+    assert!(over > 0);
+}
+
+#[test]
+fn a_group_without_a_place_says_what_is_in_its_way() {
+    let q = [(-3.0, 3.0), (3.0, 3.0), (3.0, -3.0), (-3.0, -3.0)];
+    let q = q.map(|(x, z)| DVec2::new(x, z)).to_vec();
+    let why = |mains: &[Furniture]| {
+        let mut desc = building(q.clone(), false, &[1.0], None);
+        desc.storeys.truncate(1);
+        desc.interior.as_mut().unwrap().furnish = (mains.iter())
+            .map(|main| Furnish {
+                roles: Vec::new(),
+                from: 0,
+                to: 0,
+                at: FurnishAt::Wall,
+                main: main.clone(),
+                satellites: Vec::new(),
+                count: 1,
+                clear: 0.1,
+            })
+            .collect();
+        let built = build(&desc).unwrap();
+        (built.unplaced.iter())
+            .map(|u| (u.rule, u.storey, u.room, u.groups, u.why))
+            .collect::<Vec<_>>()
+    };
+    let wide = |w, front| thing(1, [w, 0.6, 1.0], 0.0, front);
+    assert_eq!(why(&[wide(5.0, 0.7)]), []);
+    assert_eq!(why(&[wide(7.0, 0.0)]), [(0, 0, 0, 1, Unfit::Size)]);
+    let tall = thing(1, [1.0, 0.6, 3.5], 0.0, 0.0);
+    assert_eq!(why(&[tall]), [(0, 0, 0, 1, Unfit::Size)]);
+    assert_eq!(why(&[wide(1.0, 5.5)]), [(0, 0, 0, 1, Unfit::Front)]);
+    // One each side of the door's wall and the back take what there is.
+    let full = [
+        wide(5.0, 0.7),
+        wide(5.0, 0.7),
+        wide(5.0, 0.7),
+        wide(5.0, 0.7),
+    ];
+    let left = why(&full);
+    assert!(left.iter().any(|u| u.4 == Unfit::Group), "{left:?}");
 }

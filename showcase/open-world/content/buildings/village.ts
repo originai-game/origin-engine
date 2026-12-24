@@ -36,7 +36,7 @@ const course = (label: string, from: number, to: number, bottom: number, height:
 // cupboard's cornice, the chest's lid), so no piece stands in a wall.
 type Role = "hall" | "living" | "kitchen" | "bedroom" | "store" | "stair";
 const piece = (kind: number, width: number, depth: number, height: number) =>
-  ({ pieces: [{ kind, weight: 1 }], width, depth, height });
+  ({ pieces: [{ kind, weight: 1 }], width, depth, height, up: 0, front: 0 });
 const table = piece(3, 1.2, 0.7, 0.8), bed = piece(4, 1.0, 2.0, 1.0), cupboard = piece(5, 1.06, 0.59, 1.95);
 const chest = piece(6, 0.94, 0.49, 0.52), shelves = piece(7, 1.0, 0.35, 1.8);
 const group = (roles: Role[], at: "wall" | "corner" | "middle", from: number, to: number, main: ReturnType<typeof piece>,

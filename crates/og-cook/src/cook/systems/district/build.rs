@@ -583,6 +583,7 @@ pub(super) fn build(
         let o = centre(c);
         let foot = desc.footprint.iter().copied().sum::<DVec2>() / desc.footprint.len() as f64;
         let whose = format!("lot {k}");
+        warnings.extend(super::buildings::unplaced(&whose, &made));
         let first = raiser.models.len();
         let (entity, top) = raiser.entity(
             &desc,
