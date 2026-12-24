@@ -218,20 +218,21 @@ impl Sim {
     }
 
     fn with<T>(&self, f: &QueryFilter, run: impl FnOnce(&rp::QueryPipeline<'_>) -> T) -> T {
-        self.pipeline(f, None, run)
+        self.pipeline(f, None, &[], run)
     }
 
-    /// The height fields' colliders the filter keeps whose bounds `ray`
-    /// enters within `max`, by where it enters them, nearest first.
+    /// The height fields' colliders the filter keeps, but for `skip`, whose
+    /// bounds `ray` enters within `max`, by where it enters them, nearest first.
     fn fields_on(
         &self,
         f: &QueryFilter,
         ray: &rp::Ray,
         max: f32,
+        skip: &[rp::ColliderHandle],
     ) -> Vec<(f32, rp::ColliderHandle)> {
         let (a, b) = (ray.origin, ray.point_at(max));
         let bounds = rp::Aabb::new(a.min(b), a.max(b));
-        let mut order: Vec<(f32, rp::ColliderHandle)> = self.pipeline(f, Some(true), |p| {
+        let mut order: Vec<(f32, rp::ColliderHandle)> = self.pipeline(f, Some(true), skip, |p| {
             p.intersect_aabb_conservative(bounds)
                 .filter_map(|(h, c)| {
                     let (enter, _) = c.compute_aabb().clip_ray_parameters(ray)?;
@@ -247,15 +248,18 @@ impl Sim {
     }
 
     /// [`Self::with`] over the height fields' colliders alone (`Some(true)`:
-    /// fields, their chunks and their stamps) or without them (`Some(false)`).
+    /// fields, their chunks and their stamps) or without them (`Some(false)`),
+    /// and in either case without those of `skip`.
     fn pipeline<T>(
         &self,
         f: &QueryFilter,
         fields: Option<bool>,
+        skip: &[rp::ColliderHandle],
         run: impl FnOnce(&rp::QueryPipeline<'_>) -> T,
     ) -> T {
-        let predicate = |_h: rp::ColliderHandle, c: &rp::Collider| {
-            fields.is_none_or(|fields| fields == is_field(c))
+        let predicate = |h: rp::ColliderHandle, c: &rp::Collider| {
+            !skip.contains(&h)
+                && fields.is_none_or(|fields| fields == is_field(c))
                 && keep(c, f, &self.world.bodies, &self.ext.last_hooks)
         };
         let mut filter = rp::QueryFilter::new().predicate(&predicate);
@@ -287,28 +291,7 @@ impl Sim {
         }
         let dir = crate::direction(flat(direction), "RaycastDesc", PROFILE_NAME)?;
         let ray = rp::Ray::new(v(origin), v(dir));
-        let mut best = self.pipeline(f, Some(false), |p| {
-            p.cast_ray_and_get_normal(&ray, max, solid)
-        });
-        // The fields' colliders in the order the ray enters them, each cast
-        // only as far as the nearest hit so far.
-        for (enter, h) in self.fields_on(f, &ray, max) {
-            let limit = best.map_or(max, |(_, hit)| hit.time_of_impact);
-            if enter > limit || (best.is_some() && enter >= limit) {
-                break;
-            }
-            let c = &self.world.colliders[h];
-            if let Some(hit) = field_cast(c, &ray, limit, solid).filter(|hit| {
-                if best.is_some() {
-                    hit.time_of_impact < limit
-                } else {
-                    hit.time_of_impact <= limit
-                }
-            }) {
-                best = Some((h, hit));
-            }
-        }
-        Ok(best.map(|(h, hit)| {
+        Ok(self.first_hit(&ray, max, solid, f, &[]).map(|(h, hit)| {
             let c = &self.world.colliders[h];
             let point = unv(ray.point_at(hit.time_of_impact));
             RaycastHit {
@@ -320,6 +303,60 @@ impl Sim {
                 surface_tag: self.surface_tag_at(c, point, unv(hit.normal)),
             }
         }))
+    }
+
+    /// How far along the way from `from` to `to` (0 to 1) it first enters a
+    /// collider from outside, and that surface's normal: one `from` is
+    /// inside of is left freely.
+    pub(crate) fn enters(&self, from: Vec3, to: Vec3, f: &QueryFilter) -> Option<(f32, Vec3)> {
+        let way = flat(to - from);
+        let length = way.length();
+        if !(from.is_finite() && length.is_finite() && length > 0.0) {
+            return None;
+        }
+        let ray = rp::Ray::new(v(from), v(way / length));
+        let mut inside = Vec::new();
+        loop {
+            let (h, hit) = self.first_hit(&ray, length, true, f, &inside)?;
+            let c = &self.world.colliders[h];
+            if !c.shape().contains_point(c.position(), v(from)) {
+                return Some((hit.time_of_impact / length, unv(hit.normal)));
+            }
+            inside.push(h);
+        }
+    }
+
+    /// The nearest collider along `ray` within `max`, but for those of `skip`.
+    fn first_hit(
+        &self,
+        ray: &rp::Ray,
+        max: f32,
+        solid: bool,
+        f: &QueryFilter,
+        skip: &[rp::ColliderHandle],
+    ) -> Option<(rp::ColliderHandle, rp::RayIntersection)> {
+        let mut best = self.pipeline(f, Some(false), skip, |p| {
+            p.cast_ray_and_get_normal(ray, max, solid)
+        });
+        // The fields' colliders in the order the ray enters them, each cast
+        // only as far as the nearest hit so far.
+        for (enter, h) in self.fields_on(f, ray, max, skip) {
+            let limit = best.map_or(max, |(_, hit)| hit.time_of_impact);
+            if enter > limit || (best.is_some() && enter >= limit) {
+                break;
+            }
+            let c = &self.world.colliders[h];
+            if let Some(hit) = field_cast(c, ray, limit, solid).filter(|hit| {
+                if best.is_some() {
+                    hit.time_of_impact < limit
+                } else {
+                    hit.time_of_impact <= limit
+                }
+            }) {
+                best = Some((h, hit));
+            }
+        }
+        best
     }
 
     pub(crate) fn raycast_all(
@@ -350,12 +387,12 @@ impl Sim {
                 surface_tag: self.surface_tag_at(c, point, unv(hit.normal)),
             }
         };
-        let mut hits = self.pipeline(f, Some(false), |p| {
+        let mut hits = self.pipeline(f, Some(false), &[], |p| {
             p.intersect_ray(ray, max, solid)
                 .map(|(_, c, hit)| hit_of(c, hit))
                 .collect::<Vec<_>>()
         });
-        for (_, h) in self.fields_on(f, &ray, max) {
+        for (_, h) in self.fields_on(f, &ray, max, &[]) {
             let c = &self.world.colliders[h];
             if let Some(hit) = field_cast(c, &ray, max, solid) {
                 hits.push(hit_of(c, hit));
