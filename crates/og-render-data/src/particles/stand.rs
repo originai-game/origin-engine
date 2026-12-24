@@ -35,13 +35,21 @@ impl Stand {
         let boxes: Vec<[Vec3; 3]> = at
             .iter()
             .map(|m| {
-                let (c, r) = local_box(m, bounds.0, bounds.1);
-                // A round shape grows by its largest scale, whichever way.
-                let r = match shape {
-                    SceneCollider::Sphere { .. }
-                    | SceneCollider::Capsule { .. }
-                    | SceneCollider::Cylinder { .. } => r.max(Vec3::splat(r.max_element())),
-                    _ => r,
+                let (c, r) = match shape.placed(m) {
+                    // What stays round is not within the box moved.
+                    SceneCollider::Sphere { center, radius } => (center, Vec3::splat(radius)),
+                    SceneCollider::Capsule { a, b, radius } => {
+                        ((a + b) * 0.5, (b - a).abs() * 0.5 + radius)
+                    }
+                    SceneCollider::Cylinder {
+                        transform,
+                        radius,
+                        half_height,
+                    } => {
+                        let half = Vec3::new(radius, half_height, radius);
+                        local_box(&transform, -half, half)
+                    }
+                    _ => local_box(m, bounds.0, bounds.1),
                 };
                 [c - r, c, c + r]
             })
