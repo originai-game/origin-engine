@@ -1,4 +1,5 @@
 use super::*;
+use crate::ground::Ground;
 
 impl Recipe {
     /// Runs the recipe, reading and keeping finished steps in `store`.
@@ -91,17 +92,12 @@ impl Recipe {
             else {
                 return Err("a roads stage's lines or heights are missing".into());
             };
-            for mut road in crate::terrain::Road::from_table(&lines) {
-                // The ground later steps moved carries the road with it.
-                for s in &mut road.stations {
-                    let bridged = road.bridges.iter().any(|b| s[3] >= b[0] && s[3] <= b[1]);
-                    if !bridged {
-                        let (x, z) = (f64::from(s[0]) + half[0], f64::from(s[2]) + half[1]);
-                        s[1] += crate::ground::clamped(&lattice, &last, x, z)
-                            - crate::ground::clamped(&lattice, &laid, x, z);
-                    }
-                }
-                road.section = section.clone();
+            for mut road in crate::terrain::Road::from_table(&lines, section) {
+                road.carry(
+                    half,
+                    Ground::new(&lattice, &laid),
+                    Ground::new(&lattice, &last),
+                );
                 roads.push(road);
             }
         }

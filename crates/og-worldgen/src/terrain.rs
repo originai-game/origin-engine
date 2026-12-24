@@ -367,9 +367,25 @@ impl Road {
         }
     }
 
+    /// Moves it off its bridges as later steps moved the ground it was laid
+    /// on, from `laid` to `last`; its stations stand about `half`.
+    pub(crate) fn carry(
+        &mut self,
+        half: [f64; 2],
+        laid: crate::ground::Ground,
+        last: crate::ground::Ground,
+    ) {
+        for s in &mut self.stations {
+            if !self.bridges.iter().any(|b| s[3] >= b[0] && s[3] <= b[1]) {
+                let (x, z) = (f64::from(s[0]) + half[0], f64::from(s[2]) + half[1]);
+                s[1] += last.clamped(x, z).height - laid.clamped(x, z).height;
+            }
+        }
+    }
+
     /// The lines of a table [`Road::table`] wrote, in lattice metres.
     pub(crate) fn lines(t: &crate::graph::Table, half: [f64; 2]) -> Vec<crate::spline::Line> {
-        Road::from_table(t)
+        Road::from_table(t, &Default::default())
             .into_iter()
             .filter(|r| r.stations.len() >= 2)
             .map(|r| {
@@ -401,14 +417,20 @@ impl Road {
             .collect()
     }
 
-    /// The roads of a table [`Road::table`] wrote.
-    pub(crate) fn from_table(t: &crate::graph::Table) -> Vec<Road> {
+    /// The roads of a table [`Road::table`] wrote, all of one `section`.
+    pub(crate) fn from_table(
+        t: &crate::graph::Table,
+        section: &crate::corridor::Section,
+    ) -> Vec<Road> {
         let mut roads: Vec<Road> = Vec::new();
         let mut last: Option<(u32, u32, f32)> = None;
         for row in t.data.as_chunks::<{ ROAD_COLUMNS.len() }>().0 {
             let f = |k: usize| f32::from_bits(row[k]);
             if last.is_none_or(|(r, _, _)| r != row[0]) {
-                roads.push(Road::default());
+                roads.push(Road {
+                    section: section.clone(),
+                    ..Road::default()
+                });
                 last = None;
             }
             let road = roads.last_mut().expect("a road");
