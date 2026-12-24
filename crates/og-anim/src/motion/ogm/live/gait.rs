@@ -41,6 +41,60 @@ pub(super) fn blocks(labels: &[Label]) -> Vec<u8> {
         .collect()
 }
 
+pub(super) const IDLE_TICKS: usize = 120;
+
+// Idle labels also include weight shifts and gestures. Find two seconds
+// of double support close to the rig's neutral pose, even inside a stop.
+pub(super) fn upright(db: &Database, neutral: &[f64]) -> Option<usize> {
+    let value = |i, j: usize| f64::from(db.row(i)[j] / db.scale[j]);
+    let height = db.z[db.start];
+    let floor = height + value(db.start, 14).min(value(db.start, 17));
+    let mut ring = [0.; IDLE_TICKS];
+    let mut total = 0.;
+    let mut count = 0;
+    let mut best = f64::INFINITY;
+    let mut choice = None;
+    for i in 0..db.modes[1] {
+        if i > 0 && db.ends[i - 1] == i {
+            count = 0;
+        }
+        let stride = (value(i, 12) - value(i, 15)) / height;
+        let rise = db.z[i] / height;
+        if db.step[i].length() > 0.15 * super::DT
+            || db.yaw[i].abs() > 0.005
+            || rise < 0.96
+            || stride.abs() > 0.12
+            || [14, 17]
+                .iter()
+                .any(|&j| (db.z[i] + value(i, j) - floor).abs() > 0.025)
+            || (18..24).map(|j| value(i, j).powi(2)).sum::<f64>() > 0.09
+        {
+            count = 0;
+            continue;
+        }
+        let angles = &db.angles[i * db.joints..][..db.joints];
+        let distance = angles
+            .iter()
+            .zip(neutral)
+            .map(|(&x, &y)| (f64::from(x) - y).powi(2))
+            .sum::<f64>();
+        let slot = &mut ring[i % IDLE_TICKS];
+        if count == 0 {
+            total = 0.;
+        } else if count >= IDLE_TICKS {
+            total -= *slot;
+        }
+        *slot = distance + 10. * (stride * stride + 1. - rise);
+        total += *slot;
+        count += 1;
+        if count >= IDLE_TICKS && total < best && db.valid[i + 1 - IDLE_TICKS] {
+            best = total;
+            choice = Some(i + 1 - IDLE_TICKS);
+        }
+    }
+    choice
+}
+
 // A toe's height is relative to the pelvis. Calibrate the floor from the
 // standing pose, then count support in a one-second window inside each take.
 pub(super) fn classify(db: &Database) -> Vec<Label> {
@@ -188,15 +242,14 @@ mod tests {
         assert_eq!(classify(0.2, 0.02, 0.1, 1.), Run);
     }
 
-    #[test]
-    fn checkpoint_in_the_band_preserves_the_command_and_every_pose_bit() {
-        let features = vec![0.; 12 * 256];
+    fn database(width: usize) -> Database {
+        let features = vec![0.; width * 256];
         let mut labels = [Label::default(); 256];
         for (i, label) in labels.iter_mut().enumerate() {
             label.actual = if i < 128 { Walk } else { Run };
         }
         prepare(&mut labels);
-        let db = Arc::new(Database {
+        Database {
             limits: Limits {
                 accel: 3.,
                 spin: 2.,
@@ -208,6 +261,7 @@ mod tests {
             frames: 256,
             joints: 1,
             start: 0,
+            idle: None,
             ends: vec![256; 256],
             valid: vec![true; 256],
             z: vec![1.; 256],
@@ -216,18 +270,60 @@ mod tests {
             step: vec![DVec2::X * 0.03; 256],
             yaw: vec![0.; 256],
             bounds: features
-                .chunks(BLOCK * 12)
-                .map(|rows| Bounds::new(rows, 12))
+                .chunks(BLOCK * width)
+                .map(|rows| Bounds::new(rows, width))
                 .collect(),
             features,
             labels: labels.to_vec(),
             entry_gaits: blocks(&labels),
-            scale: vec![1.; 12],
+            scale: vec![1.; width],
             modes: [0, 256, 256, 256, 256],
             until: vec![0; 256],
             fallen: None,
+        }
+    }
+
+    #[test]
+    fn idle_needs_a_complete_planted_take_and_blends_without_overriding_replay() {
+        let mut db = database(24);
+        db.step.fill(DVec2::ZERO);
+        db.ends[..128].fill(128);
+        db.angles[..128].fill(0.6);
+        db.angles[128..].fill(0.);
+        db.features[135 * 24 + 17] = 0.1;
+        assert_eq!(upright(&db, &[0.]), Some(136));
+        db.features[136 * 24 + 18] = 1.;
+        db.ends[..64].fill(64);
+        assert_eq!(upright(&db, &[0.]), None);
+        db.features[136 * 24 + 18] = 0.;
+        db.idle = upright(&db, &[0.]);
+        let db = Arc::new(db);
+        let mut g = Generator::new(db.clone());
+        g.step(Input::default());
+        assert_eq!(g.frame(), 137);
+        assert!((g.pose()[7] - 0.6).abs() < 0.01);
+        for _ in 0..300 {
+            g.step(Input::default());
+            assert!((136..256).contains(&g.frame()));
+        }
+        assert!(g.pose()[7].abs() < 1e-6);
+        g.step(Input {
+            velocity: DVec2::X,
+            gait: Walk,
+            ..Input::default()
         });
-        let mut g = Generator::new(db);
+        assert!(g.frame() < 128);
+        let mut replay = Generator::new(db);
+        replay.step(Input {
+            gait: Unrestricted,
+            ..Input::default()
+        });
+        assert_eq!(replay.frame(), 1);
+    }
+
+    #[test]
+    fn checkpoint_in_the_band_preserves_the_command_and_every_pose_bit() {
+        let mut g = Generator::new(Arc::new(database(12)));
         let input = Input {
             velocity: DVec2::X * 1.87,
             ..Default::default()

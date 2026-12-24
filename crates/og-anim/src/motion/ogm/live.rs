@@ -103,6 +103,7 @@ pub struct Database {
     pub frames: usize,
     pub joints: usize,
     start: usize,
+    idle: Option<usize>,
     ends: Vec<usize>,
     valid: Vec<bool>,
     z: Vec<f64>,
@@ -301,6 +302,7 @@ impl Database {
             frames: n,
             joints,
             start,
+            idle: None,
             ends,
             valid,
             z,
@@ -334,6 +336,9 @@ impl Database {
         {
             db.labels = gait::classify(&db);
             db.entry_gaits = gait::blocks(&db.labels);
+            if let Ok(neutral) = numbers("default_joint_pos", &[joints]) {
+                db.idle = gait::upright(&db, &neutral);
+            }
         }
         Ok(db)
     }
@@ -370,6 +375,16 @@ pub struct Input {
     pub facing: f64,
     pub crouch: bool,
     pub jump: bool,
+}
+
+impl Input {
+    fn resting(self, yaw: f64) -> bool {
+        self.gait != Gait::Unrestricted
+            && !self.crouch
+            && !self.jump
+            && self.velocity == DVec2::ZERO
+            && wrap(self.facing - yaw).abs() < 0.15
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -641,7 +656,22 @@ impl Generator {
         } {
             input.velocity = input.velocity.clamp_length_max(top);
         }
-        if search && self.i >= self.db.until[self.i] {
+        // Let the path brake and finish turning before settling. Repeat only
+        // the quiet part of a take, including in the tracker's prediction.
+        if let Some(start) = self.db.idle
+            && self.mode == Mode::Stand
+            && self.i >= self.db.until[self.i]
+            && input.resting(self.yaw)
+            && self.path.vel.length_squared() < 0.08 * 0.08
+        {
+            if !(start..start + gait::IDLE_TICKS - 1).contains(&self.i) {
+                self.jump(start);
+                self.blend = 0.18;
+            }
+            self.gait = Gait::Auto;
+            self.turning = false;
+            self.fallback = false;
+        } else if search && self.i >= self.db.until[self.i] {
             let m = self.db.modes;
             let want = if input.crouch && m[1] < m[2] {
                 Mode::Crouch
@@ -962,8 +992,9 @@ impl Live {
         let bodies = model.nbody() - model.joint_body(0);
         let joints = db.joints;
         let frames = HORIZON + 2;
+        let start = db.idle.filter(|_| input.resting(0.)).unwrap_or(db.start);
         let mut live = Self {
-            generator: Generator::new(db),
+            generator: Generator::at(db, start),
             settling: None,
             failed: false,
             target: Vec::with_capacity(7 + joints),
