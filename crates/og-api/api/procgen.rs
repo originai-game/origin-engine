@@ -3365,6 +3365,11 @@ pub struct PlantCrownDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub competition: f32,
+    /// How fully a deciduous crown's limbs reach its envelope (0..1): 0 each is as long as its level says, and where they stop short the crown has bays; 1 each that would is grown up to 1.5 times as long to end at the envelope, its thickness unchanged: a full, even outline of the same size. It evens out the limbs there are, so a crown of few limbs stays open. A weeping crown's hanging last limbs keep their length. Refused above 0 where no limb competes: a competition of 0, an evergreen, authored branches; and with a kind, whose crown is its own.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fill: f32,
 }
 
 /// The pattern a bark's texture draws.
