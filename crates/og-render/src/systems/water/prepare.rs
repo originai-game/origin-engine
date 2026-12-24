@@ -204,7 +204,9 @@ impl WaterRenderer {
         // The underwater option alone doesn't mean the waterline is in
         // view. Let the web pass request it from the actual draw list.
         if !cfg!(target_arch = "wasm32") && bodies.iter().any(|b| b.underwater) {
-            cell(&self.pipelines.waterline, marked).start();
+            for p in &self.pipelines.waterline {
+                cell(p, marked).start();
+            }
         }
     }
 
@@ -220,7 +222,8 @@ impl WaterRenderer {
             &p.prepass[Geometry::Mesh as usize],
             cell(&p.curtain, marked),
             cell(&p.mist, marked),
-            cell(&p.waterline, marked),
+            cell(&p.waterline[0], marked),
+            cell(&p.waterline[1], marked),
         ])
     }
 
