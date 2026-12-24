@@ -2,6 +2,7 @@
 //! its geometry and hands the scene its strands after every change.
 
 use super::*;
+use crate::world::assets::numbers::{self, Place};
 use og_core::capsule::Capsule;
 use og_render::{Groom, GroomForces, GroomStyle, Scalp};
 
@@ -75,7 +76,13 @@ pub fn og_groom_create(
         &scalp_of(&surface)?,
         &style_of(wire::decode(desc, "desc")?)?,
     )?;
-    let handle = add_geometry(world, mesh_of_desc(&surface)?, false)?;
+    let mesh = mesh_of_desc(&surface)?;
+    let style = assets::Assets::made_name("groom", &[desc.unwrap_or_default()]);
+    let number = match place_geometry(world, &mesh, &style)? {
+        Place::Held(i) => return Ok(assets::handle(i)),
+        Place::New(number) => number,
+    };
+    let handle = add_geometry(world, mesh, false, number)?;
     let eng = engine(world)?;
     let mut rs = eng.render.borrow_mut();
     let index = index_of(handle as f64).expect("just made");
@@ -99,6 +106,7 @@ fn with_groom(
     let groom = geo.grooms.get_mut(&index).expect("a coat");
     change(groom)?;
     scene.set_strands(mesh, groom);
+    numbers::changed(&eng, index);
     Ok(())
 }
 

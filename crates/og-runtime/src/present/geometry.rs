@@ -12,7 +12,7 @@
 //! transforms over). Physics queries instead read the live simulation.
 
 use crate::engine::{Engine, engine, running};
-use crate::host::api::{add_geometry, uv_repeat};
+use crate::host::api::{add_geometry, place_geometry, uv_repeat};
 use crate::host::wire;
 use crate::present::extract::{Hierarchy, Parts, RenderState};
 use crate::world::assets::{self, index_of};

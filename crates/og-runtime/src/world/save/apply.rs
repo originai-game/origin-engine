@@ -111,6 +111,7 @@ pub(crate) fn rewind(
         tick,
         "a rewind's bytes are the ring's snapshot of its tick"
     );
+    crate::world::assets::numbers::restored(eng);
     for (id, bytes) in kept {
         let _ = world.insert_resource_bytes(id, &bytes);
     }
@@ -251,6 +252,7 @@ pub(super) fn apply_keeping(
     let kept_actions = actions.as_ref().map(|a| og_input::actions::lock(a).clone());
     crate::engine::lazy::before_restore(eng, world, &pending.snapshot);
     world.restore(&pending.snapshot).map_err(refusal)?;
+    crate::world::assets::numbers::restored(eng);
     for (id, bytes) in kept {
         let _ = world.insert_resource_bytes(id, &bytes);
     }
@@ -260,6 +262,7 @@ pub(super) fn apply_keeping(
     }
     let to = world.time().tick;
     refresh(eng, world, from, to, notify);
+    crate::world::assets::numbers::warn_missing(eng, world);
     if let Some(saved) = &pending.ui {
         let mut rs = eng.render.borrow_mut();
         saved.restore(&mut rs.ui)?;

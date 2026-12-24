@@ -280,6 +280,7 @@ pub fn og_terrain_set_layer(
             .ok_or_else(|| format!("layer {index}: the terrain has {count} layer(s)"))?;
         *l = new;
         drop(rs);
+        crate::world::assets::numbers::changed(&eng, i);
         ground::set(&eng, i)
     })() {
         Ok(()) => Ok(()),

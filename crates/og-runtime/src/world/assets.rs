@@ -25,6 +25,7 @@ mod closure;
 #[cfg(test)]
 pub(crate) mod free_tests;
 pub(crate) mod models;
+pub(crate) mod numbers;
 mod recovery;
 mod release;
 mod slots;

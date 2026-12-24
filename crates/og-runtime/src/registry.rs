@@ -17,7 +17,8 @@ use crate::{
     bind::forces, bind::i18n, bind::mind, bind::modules, bind::motion, bind::net, bind::particles,
     bind::play, bind::shared, bind::sight, bind::story, bind::table, bind::terrain, bind::timeline,
     bind::vfx, bind::video, bind::water, bind::wind, engine::invariants, host::platform,
-    host::server, present::loading, world::origin, world::scenes, world::stream, world::tiles,
+    host::server, present::loading, world::assets, world::origin, world::scenes, world::stream,
+    world::tiles,
 };
 use og_core::Reflect;
 use og_ecs::World;
@@ -42,6 +43,9 @@ pub(crate) struct Modules {
     pub cells: stream::cells::ModuleState,
     pub stream: stream::ModuleState,
     pub tiles: tiles::ModuleState,
+    /// The assets the world's ticks made.
+    pub numbers: assets::numbers::Count,
+    pub made: std::cell::RefCell<assets::numbers::Made>,
     pub agents: agents::ModuleState,
     pub story: story::ModuleState,
     pub flow: flow::ModuleState,
@@ -945,6 +949,10 @@ pub(crate) const LAZY_BLOCKS: &[LazyBlock] = &[
     LazyBlock {
         name: stream::requests::BLOCK,
         add: stream::requests::add_block,
+    },
+    LazyBlock {
+        name: assets::numbers::BLOCK,
+        add: assets::numbers::add_block,
     },
     LazyBlock {
         name: tiles::BLOCK,

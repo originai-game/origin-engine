@@ -12,6 +12,7 @@ use og_api::wire::{
 pub(crate) fn tick_boundary(eng: &Engine) -> Result<(), String> {
     let start = trace::start();
     crate::world::assets::resolve_releases(eng);
+    crate::world::assets::numbers::sweep(eng);
     let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
     eng.assets.borrow_mut().poll(tick);
     crate::world::uncooked::poll(eng, tick);

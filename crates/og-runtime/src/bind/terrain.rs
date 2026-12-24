@@ -29,6 +29,8 @@ use crate::host::wire::{
 };
 use crate::present::extract::{Hierarchy, RenderState, SolidMesh};
 use crate::present::fx::{f, kept_rows};
+use crate::world::assets::Assets;
+use crate::world::assets::numbers::{self, Place};
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use og_core::IdMap;
 use og_ecs::World;
@@ -54,13 +56,14 @@ mod tests;
 
 pub(crate) use draw::*;
 pub use edit::*;
+pub(crate) use instances::{free as free_instances, refuse as refuse_instances};
 pub use instances::{
     og_terrain_create_instances, og_terrain_destroy_instances, og_terrain_update_instances,
 };
 pub use log::og_terrain_clear_edits;
 pub(crate) use log::*;
-pub(crate) use release::free_released;
 pub use release::og_terrain_destroy;
+pub(crate) use release::{free, free_released, refuse};
 pub use semantics::*;
 
 /// The Geometry handles of terrains' height fields: a range of their own,
@@ -1062,13 +1065,18 @@ pub fn og_terrain_create(
         holes,
     };
     let initial_range = data.range();
-    let index = eng.render.borrow().terrain.loaded.next();
+    replay_if_restored(&eng)?;
+    let name = Assets::made_name("og.terrain.create", &[desc.unwrap_or_default()]);
+    let number = match numbers::place(&eng, numbers::Kind::Terrain, &name)? {
+        Place::Held(i) => return Ok(info(i, &eng.render.borrow().terrain.loaded[i])),
+        Place::New(number) => number,
+    };
+    let index = number.unwrap_or_else(|| eng.render.borrow().terrain.loaded.next());
     let id = format!("og.terrain.create#{index}");
     let ground = match d.ground {
         name if name.is_empty() => GroundId::Terrain(id.clone()),
         name => GroundId::Named(name),
     };
-    replay_if_restored(&eng)?;
     let known = {
         let log = log_of(&eng);
         let log = log.lock().expect("the edit log");
@@ -1077,7 +1085,8 @@ pub fn og_terrain_create(
             let rs = eng.render.borrow();
             let mut loaded = rs.terrain.loaded.iter();
             loaded
-                .find_map(|(_, t)| (t.ground == ground).then(|| (t.layout.cell(), t.layers.len())))
+                .find(|(i, t)| t.ground == ground && !numbers::left(&eng, *i))
+                .map(|(_, t)| (t.layout.cell(), t.layers.len()))
         })
     };
     if let Some((cell, count)) = known {
@@ -1158,14 +1167,13 @@ pub fn og_terrain_create(
         rs.scene.set_terrain(render, field.clone());
     }
     let value = info(index, &t);
-    rs.terrain.loaded.put(None, t);
+    rs.terrain.loaded.put(number, t);
     rs.terrain.by_id.insert(id, index);
     drop(rs);
     ground::set(&eng, index)?;
     let mut assets = eng.assets.borrow_mut();
-    let given = [desc.unwrap_or_default()];
-    assets.made("TerrainData", value.data, "og.terrain.create", &given);
-    assets.made("Geometry", value.geometry, "og.terrain.create", &given);
+    assets.made_as("TerrainData", value.data, name.clone());
+    assets.made_as("Geometry", value.geometry, name);
     Ok(value)
 }
 

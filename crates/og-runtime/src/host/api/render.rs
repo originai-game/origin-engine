@@ -362,30 +362,30 @@ pub(crate) fn material_identity(assets: &assets::Assets, mut desc: wire::WireVal
     wire::encode_value(&desc)
 }
 
+const MATERIAL: assets::numbers::Kind = assets::numbers::Kind::Material;
+
 pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         let d: wire::StandardMaterialDesc = wire::decode(desc, "desc")?;
         let raw: wire::WireValue = wire::decode(desc, "desc")?;
         // three.js MeshStandardMaterial defaults: white, metalness 0, roughness 1.
+        let m = {
+            let rs = eng.render.borrow();
+            let standard = og_render::StandardMaterial::default();
+            material(standard, &d, &raw, &rs.textures, &rs.texture_arrays)?
+        };
+        let identity = material_identity(&eng.assets.borrow(), raw);
+        let name = assets::Assets::made_name("og.render.standardMaterial", &[&identity]);
+        let number = match assets::numbers::place(&eng, MATERIAL, &name)? {
+            assets::numbers::Place::Held(i) => return Ok(material_handle(i)),
+            assets::numbers::Place::New(number) => number,
+        };
         let mut rs = eng.render.borrow_mut();
-        let m = material(
-            og_render::StandardMaterial::default(),
-            &d,
-            &raw,
-            &rs.textures,
-            &rs.texture_arrays,
-        )?;
         warn_color_normal_maps(&eng, &mut rs, "og.render.standardMaterial", &d);
         let handle = rs.scene.add_standard_material(m);
-        let handle = material_handle(rs.materials.put(None, handle));
-        let identity = material_identity(&eng.assets.borrow(), raw);
-        eng.assets.borrow_mut().made(
-            "Material",
-            handle,
-            "og.render.standardMaterial",
-            &[&identity],
-        );
+        let handle = material_handle(rs.materials.put(number, handle));
+        eng.assets.borrow_mut().made_as("Material", handle, name);
         Ok(handle)
     })()
 }
@@ -401,27 +401,39 @@ pub fn og_render_destroy_material(world: u32, material: f64) -> Result<(), Strin
         .made
         .get(&h)
         .is_some_and(|names| names.iter().any(|(c, _)| *c == "Material"));
-    let live = index_of(material).and_then(|i| {
+    let live = index_of(material).is_some_and(|i| {
         let rs = eng.render.borrow();
-        rs.materials
-            .get(i)
-            .copied()
-            .filter(|m| made && rs.scene.contains_material(*m))
+        made && (rs.materials.get(i)).is_some_and(|m| rs.scene.contains_material(*m))
     });
-    let Some(m) = live else {
+    if !live {
         return Err(format!(
             "{material} is not a material made at run time (or it was destroyed); a loaded model's go with its bundle (og.load.release)"
         ));
-    };
+    }
+    let index = index_of(material).expect("a live material's");
+    refuse_material(&eng, index)?;
+    if !assets::numbers::later(&eng, "og.render.destroyMaterial", MATERIAL, index)? {
+        free_material(&eng, index);
+    }
+    Ok(())
+}
+
+/// Refuses while a record names material `index`.
+pub(crate) fn refuse_material(eng: &Engine, index: usize) -> Result<(), String> {
     crate::world::assets::refuse_named(
-        &eng,
+        eng,
         "og.render.destroyMaterial",
         "material",
         &["Material"],
-        &[h],
-    )?;
-    eng.render.borrow_mut().scene.remove_material(m);
-    Ok(())
+        &[material_handle(index)],
+    )
+}
+
+/// Frees a material a game made.
+pub(crate) fn free_material(eng: &Engine, index: usize) {
+    let mut rs = eng.render.borrow_mut();
+    let m = rs.materials[index];
+    rs.scene.remove_material(m);
 }
 
 pub fn og_render_update_material(
@@ -445,6 +457,7 @@ pub fn og_render_update_material(
         let m = material(current, &d, &raw, &rs.textures, &rs.texture_arrays)?;
         warn_color_normal_maps(&eng, &mut rs, "og.render.updateMaterial", &d);
         rs.scene.set_standard_material(h, m);
+        assets::numbers::changed(&eng, index_of(handle).expect("a live material's"));
         Ok(())
     })()
 }
@@ -718,29 +731,56 @@ pub fn og_render_text(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     })()
 }
 
+/// A generated geometry's name: its vertices and indices, whichever call
+/// built them.
+fn geometry_name(mesh: &og_render::MeshData) -> String {
+    assets::Assets::made_name(
+        "og.render geometry",
+        &[
+            og_core::bytemuck::cast_slice(&mesh.vertices),
+            og_core::bytemuck::cast_slice(&mesh.indices),
+        ],
+    )
+}
+
+/// The place of the geometry a call makes ([`numbers::place`]): its mesh
+/// and what else (`style`) it is made with.
+///
+/// [`numbers::place`]: assets::numbers::place
+pub(crate) fn place_geometry(
+    world: u32,
+    mesh: &og_render::MeshData,
+    style: &str,
+) -> Result<assets::numbers::Place, String> {
+    let eng = engine(world)?;
+    let name = format!("{} {style}", geometry_name(mesh));
+    assets::numbers::place(&eng, assets::numbers::Kind::Geometry, &name)
+}
+
+/// Makes a geometry with nothing but its mesh and `physics`.
+fn shape(world: u32, mesh: og_render::MeshData, physics: bool) -> Result<u64, String> {
+    match place_geometry(world, &mesh, if physics { "physics" } else { "" })? {
+        assets::numbers::Place::Held(i) => Ok(assets::handle(i)),
+        assets::numbers::Place::New(number) => add_geometry(world, mesh, physics, number),
+    }
+}
+
 /// Adds a generated geometry; `physics` also registers it as a physics mesh
 /// under its handle.
 pub(crate) fn add_geometry(
     world: u32,
     mesh: og_render::MeshData,
     physics: bool,
+    number: Option<usize>,
 ) -> Result<u64, String> {
     let eng = engine(world)?;
     let handle = {
         let mut rs = eng.render.borrow_mut();
         let h = rs.scene.add_mesh(mesh.clone());
-        assets::handle(rs.geometries.put(None, h))
+        assets::handle(rs.geometries.put(number, h))
     };
-    // Named by its vertices and indices, whichever call built them.
-    eng.assets.borrow_mut().made(
-        "Geometry",
-        handle,
-        "og.render geometry",
-        &[
-            og_core::bytemuck::cast_slice(&mesh.vertices),
-            og_core::bytemuck::cast_slice(&mesh.indices),
-        ],
-    );
+    let name = geometry_name(&mesh);
+    eng.assets.borrow_mut().made_as("Geometry", handle, name);
     if physics {
         super::modules::note_mesh(&eng, handle, super::modules::mesh_of(&mesh))?;
     }
@@ -776,7 +816,7 @@ pub fn og_render_box_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, St
         );
         let mut mesh = og_render::shapes::cuboid(size);
         uv_repeat(d.uv_repeat, &mut mesh)?;
-        add_geometry(world, mesh, true)
+        shape(world, mesh, true)
     })()
 }
 
@@ -786,7 +826,7 @@ pub fn og_render_plane_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, 
         let mut mesh =
             og_render::shapes::plane_xy(size_of("width", d.width)?, size_of("height", d.height)?);
         uv_repeat(d.uv_repeat, &mut mesh)?;
-        add_geometry(world, mesh, true)
+        shape(world, mesh, true)
     })()
 }
 
@@ -803,7 +843,7 @@ pub fn og_render_sphere_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64,
             }
         }
         uv_repeat(d.uv_repeat, &mut mesh)?;
-        add_geometry(world, mesh, false)
+        shape(world, mesh, false)
     })()
 }
 

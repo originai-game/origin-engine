@@ -7,7 +7,8 @@
 use crate::engine::{Engine, engine};
 use crate::host::codec::Kind;
 use crate::host::wire;
-use crate::world::assets::{Naming, handle, index_of, naming};
+use crate::world::assets::numbers::{self, Place};
+use crate::world::assets::{Assets, Naming, handle, index_of, naming};
 use og_render::InstanceSet;
 use serde_json::Value;
 use std::sync::Arc;
@@ -100,17 +101,18 @@ fn created(eng: &Engine, set: f64, call: &str) -> Result<usize, String> {
 pub fn og_terrain_create_instances(world: u32, instances: &[u8]) -> Result<f64, String> {
     let eng = engine(world)?;
     let set = decode(instances)?;
-    let index = eng.render.borrow().terrain.instance_sets.next();
+    let name = Assets::made_name("og.terrain.createInstances", &[instances]);
+    let number = match numbers::place(&eng, numbers::Kind::Instances, &name)? {
+        Place::Held(i) => return Ok(handle(i) as f64),
+        Place::New(number) => number,
+    };
+    let index = number.unwrap_or_else(|| eng.render.borrow().terrain.instance_sets.next());
     register(&eng, handle(index), &set)?;
     let mut rs = eng.render.borrow_mut();
-    rs.terrain.instance_sets.put(None, Some(Arc::new(set)));
+    rs.terrain.instance_sets.put(number, Some(Arc::new(set)));
     rs.terrain.instance_created.insert(index);
-    eng.assets.borrow_mut().made(
-        "InstanceSet",
-        handle(index),
-        "og.terrain.createInstances",
-        &[instances],
-    );
+    let mut assets = eng.assets.borrow_mut();
+    assets.made_as("InstanceSet", handle(index), name);
     Ok(handle(index) as f64)
 }
 
@@ -122,6 +124,7 @@ pub fn og_terrain_update_instances(world: u32, set: f64, instances: &[u8]) -> Re
     register(&eng, handle(index), &new)?;
     // A new set to the renderer, which places its copies again.
     eng.render.borrow_mut().terrain.instance_sets[index] = Some(Arc::new(new));
+    numbers::changed(&eng, index);
     Ok(())
 }
 
@@ -129,6 +132,20 @@ pub fn og_terrain_update_instances(world: u32, set: f64, instances: &[u8]) -> Re
 pub fn og_terrain_destroy_instances(world: u32, set: f64) -> Result<(), String> {
     let eng = engine(world)?;
     let index = created(&eng, set, "destroyInstances")?;
+    refuse(&eng, index)?;
+    if !numbers::later(
+        &eng,
+        "og.terrain.destroyInstances",
+        numbers::Kind::Instances,
+        index,
+    )? {
+        free(&eng, index);
+    }
+    Ok(())
+}
+
+/// Refuses while a record names set `index`.
+pub(crate) fn refuse(eng: &Engine, index: usize) -> Result<(), String> {
     let wanted = handle(index);
     {
         let world = eng
@@ -147,7 +164,7 @@ pub fn og_terrain_destroy_instances(world: u32, set: f64) -> Result<(), String> 
                     .map_or_else(|| is(value), |vs| vs.iter().any(is))
             })
         };
-        match naming(&eng, &world, &names) {
+        match naming(eng, &world, &names) {
             Some(Naming::Live(record)) => {
                 return Err(format!(
                     "og.terrain.destroyInstances: a {record} still names the set; despawn or change it first"
@@ -161,6 +178,12 @@ pub fn og_terrain_destroy_instances(world: u32, set: f64) -> Result<(), String> 
             None => {}
         }
     }
+    Ok(())
+}
+
+/// Frees set `index`, one made at run time.
+pub(crate) fn free(eng: &Engine, index: usize) {
+    let wanted = handle(index);
     {
         let mut rs = eng.render.borrow_mut();
         rs.terrain.instance_sets[index] = None;
@@ -171,7 +194,6 @@ pub fn og_terrain_destroy_instances(world: u32, set: f64) -> Result<(), String> 
     if let Some(physics) = &state.physics {
         physics.remove_instances(wanted);
     }
-    Ok(())
 }
 
 /// Each instance as physics stands a shape at it.

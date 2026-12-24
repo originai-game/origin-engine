@@ -826,7 +826,11 @@ pub fn og_physics_set_mesh(world: u32, mesh: f64, desc: Option<&[u8]>) -> Result
             ));
         }
         let indices = flat.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
-        set_mesh(&eng, mesh as u64, MeshDesc { positions, indices })
+        set_mesh(&eng, mesh as u64, MeshDesc { positions, indices })?;
+        if let Some(index) = crate::world::assets::index_of(mesh) {
+            crate::world::assets::numbers::changed(&eng, index);
+        }
+        Ok(())
     })();
     match answer {
         Ok(()) => Ok(()),

@@ -6,8 +6,10 @@
 // (og_room_take) go over a WebSocket in og-net's protocol and the relay's
 // events come back through og_room_deliver, the room named as a Play link
 // names it (og_room_set_host's `join`). Prints the session's end as JSON.
+// `--game` plays another module's default export; its `between(world)`, when
+// it has one, runs after every tick.
 //
-//   bun tests/support/net-peer.ts --host node|web --port <relay port> --room <id> --ticks <n> [--rollback <maxPredictionTicks>]
+//   bun tests/support/net-peer.ts --host node|web --port <relay port> --room <id> --ticks <n> [--rollback <maxPredictionTicks>] [--game <module>]
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -30,7 +32,8 @@ if (host === "node") {
   await loadWebHost(glue, readFileSync(join(pkg, "dist", "web", "origin-engine_bg.wasm")));
 }
 const { boundHost, createEngine } = await import("../../src/runtime.ts");
-const game = ((await import("../fixtures/rts-commands/src/main.ts")) as { default: GameToken }).default;
+const played = (await import(opt("--game") || "../fixtures/rts-commands/src/main.ts")) as { default: GameToken; between?: (world: unknown) => void };
+const game = played.default;
 
 const created = createEngine(game);
 if (!created.ok) throw new Error(created.reason);
@@ -88,6 +91,7 @@ for (let i = 0; ; i++) {
   const before = tick;
   const taken = engine.advance(1);
   must(taken, `tick ${tick}`);
+  if (tick !== (taken as { value: number }).value) played.between?.(engine.world);
   sink?.pump();
   tick = (taken as { value: number }).value;
   const s = status();
