@@ -38,9 +38,9 @@ impl Stand {
                 let (c, r) = local_box(m, bounds.0, bounds.1);
                 // A round shape grows by its largest scale, whichever way.
                 let r = match shape {
-                    SceneCollider::Sphere { .. } | SceneCollider::Capsule { .. } => {
-                        r.max(Vec3::splat(r.max_element()))
-                    }
+                    SceneCollider::Sphere { .. }
+                    | SceneCollider::Capsule { .. }
+                    | SceneCollider::Cylinder { .. } => r.max(Vec3::splat(r.max_element())),
                     _ => r,
                 };
                 [c - r, c, c + r]
@@ -91,9 +91,9 @@ impl Stand {
 }
 
 impl SceneCollider {
-    /// It, moved by `m`. A sphere or a capsule stays round, as physics
-    /// keeps it: a sphere grows by the largest scale, a capsule's radius by
-    /// the larger across it.
+    /// It, moved by `m`. A round shape stays round, as physics keeps it: a
+    /// sphere grows by the largest scale, a capsule's or a cylinder's
+    /// radius by the larger across it.
     pub fn placed(&self, m: &Mat4) -> SceneCollider {
         let mut c = self.clone();
         match &mut c {
@@ -111,8 +111,18 @@ impl SceneCollider {
                 let s = scaled_by(m);
                 *radius *= s.x.max(s.z);
             }
+            SceneCollider::Cylinder { transform, .. } => {
+                let m = *m * *transform;
+                let s = scaled_by(&m);
+                let across = |c: glam::Vec4| c.truncate().normalize_or_zero() * s.x.max(s.z);
+                *transform = Mat4::from_cols(
+                    across(m.x_axis).extend(0.0),
+                    m.y_axis,
+                    across(m.z_axis).extend(0.0),
+                    m.w_axis,
+                );
+            }
             SceneCollider::Box { transform, .. }
-            | SceneCollider::Cylinder { transform, .. }
             | SceneCollider::Convex { transform, .. }
             | SceneCollider::HeightField { transform, .. }
             | SceneCollider::TriMesh { transform, .. }

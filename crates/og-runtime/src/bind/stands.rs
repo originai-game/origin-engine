@@ -101,6 +101,15 @@ impl Stands {
     }
 }
 
+/// Where an og.Collider without instances stands its shape: `offset` and
+/// `quaternion` in the frame of an entity at `world`, scaled along the
+/// shape's own axes, as physics scales it.
+pub(crate) fn standing(world: &Mat4, offset: Vec3, quaternion: Quat) -> Mat4 {
+    let (scale, turn, at) = world.to_scale_rotation_translation();
+    Mat4::from_rotation_translation(turn, at)
+        * Mat4::from_scale_rotation_translation(scale, quaternion, offset * scale)
+}
+
 /// A primitive og.Collider shape by its name, in its own space; `None` for
 /// one that reads a mesh or that only physics has.
 pub(crate) fn primitive(name: &str, size: Vec3, radius: f32, height: f32) -> Option<Bounded> {

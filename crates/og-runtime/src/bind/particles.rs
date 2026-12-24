@@ -13,7 +13,7 @@
 //! never names it has neither the system nor the state block, and its
 //! particle systems are the renderer's alone, as before.
 
-use crate::bind::stands::{Placing, Stands, poses, primitive};
+use crate::bind::stands::{Placing, Stands, poses, primitive, standing};
 use crate::host::codec::{Layout, Rec, RecordKind, Row, Slot};
 use glam::{Mat4, Quat, Vec3};
 use og_core::block_form as bf;
@@ -443,8 +443,9 @@ impl Places<'_> {
 }
 
 /// The solid, nonzero-layer boxes, spheres, capsules and cylinders of
-/// og.Collider, each at its instances when it names a set, as the renderer's CPU path places them
-/// (`extract::frame::colliders`; a terrain's height field is the renderer's alone).
+/// og.Collider, each at its instances when it names a set, as the renderer's
+/// CPU path places them (`extract::frame::colliders`; a terrain's height
+/// field is the renderer's alone).
 fn colliders(
     ctx: &SystemContext<'_>,
     places: &Places<'_>,
@@ -487,7 +488,7 @@ fn colliders(
             };
             let set = row.uint(&s.instances).unwrap_or(0);
             if set == 0 {
-                let m = world * Mat4::from_rotation_translation(quaternion, offset);
+                let m = standing(&world, offset, quaternion);
                 out.push(bounded.0.placed(&m));
                 continue;
             }

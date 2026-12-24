@@ -2,7 +2,7 @@
 //! fields particles are accelerated by.
 
 use super::*;
-use crate::bind::stands::{Bounded, Placing, poses, primitive};
+use crate::bind::stands::{Bounded, Placing, poses, primitive, standing};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -274,7 +274,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
         .normalize();
         let offset = vec3(&offset_s, Vec3::ZERO);
         let world_m = h.tick_world_of(e);
-        let m = world_m * Mat4::from_rotation_translation(quat, offset);
+        let m = standing(&world_m, offset, quat);
         let shape_name = v.text(&shape_s);
         let shape = shape_name
             .as_deref()

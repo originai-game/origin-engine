@@ -292,7 +292,8 @@ fn instances_made_at_run_time_are_replaced_and_freed() {
 /// What the renderer's particles, debris, bodies and fluids meet of
 /// instanced colliders is what physics stands there: under an entity moved,
 /// turned and scaled, of one kind of two, and nothing at the entity itself.
-/// A still frame makes no stand again.
+/// A still frame makes no stand again. A collider without instances is as
+/// physics has it too, turned in an entity scaled unevenly.
 #[test]
 fn instanced_colliders_are_as_solid_to_the_renderer_as_to_physics() {
     use og_render::SceneCollider;
@@ -373,21 +374,20 @@ fn instanced_colliders_are_as_solid_to_the_renderer_as_to_physics() {
             points.push(at + facing * (centre * sized + near));
         }
     }
-    for shape in ["box", "sphere", "convex"] {
+    let shapes = ["box", "sphere", "capsule", "cylinder", "convex"];
+    for (shape, set) in shapes.iter().flat_map(|s| [(*s, 0.0), (*s, set)]) {
         insert(
             stood,
             "og.Collider",
             json!({
                 "shape": shape, "mesh": if shape == "convex" { hull } else { 0 },
-                "size": { "x": 1, "y": 1.5, "z": 0.5 }, "radius": 0.6,
+                "size": { "x": 1, "y": 1.5, "z": 0.5 }, "radius": 0.6, "height": 1.2,
                 "offset": offset, "quaternion": tilt, "instances": set, "instanceKind": 1,
             }),
         );
         tick(world);
         let met = extracted();
-        let [SceneCollider::Stand { stand, .. }] = &met[..] else {
-            panic!("one stand of {shape}, got {met:?}");
-        };
+        assert_eq!(met.len(), 1, "{shape}: {met:?}");
         let physics = eng.state.borrow().physics.clone().unwrap();
         let ecs = eng.world_ref().unwrap();
         let query = physics.query(&ecs).unwrap();
@@ -401,10 +401,17 @@ fn instanced_colliders_are_as_solid_to_the_renderer_as_to_physics() {
             assert_eq!(met[0].inside(point), solid, "{shape} at {point}");
             inside += u32::from(solid);
         }
-        assert!(inside > 100, "{inside} points in a {shape}");
-        assert!(!met[0].inside(at), "a {shape} at the entity itself");
         drop(query);
         drop(ecs);
+        if set == 0.0 {
+            assert!(inside > 3, "{inside} points in a {shape}");
+            continue;
+        }
+        assert!(inside > 100, "{inside} points in a {shape}");
+        assert!(!met[0].inside(at), "a {shape} at the entity itself");
+        let [SceneCollider::Stand { stand, .. }] = &met[..] else {
+            panic!("one stand of {shape}, got {met:?}");
+        };
         let [SceneCollider::Stand { stand: again, .. }] = &extracted()[..] else {
             panic!("the stand is gone");
         };
