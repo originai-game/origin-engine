@@ -117,8 +117,8 @@ fn encode(
                 Lock::Held(at, point) if l.facing.is_some() => {
                     (4 + point as u8, at, l.facing.unwrap())
                 }
-                Lock::Turning(at, point, phase, _) => (8 + point as u8, at, phase),
-                Lock::TurnRelease(delta, t) => (10, delta, t),
+                Lock::Turning(at, point, phase, _) => (6 + point as u8, at, phase),
+                Lock::TurnRelease(delta, t) => (8, delta, t),
                 Lock::Held(at, point) => (if point == 0 { 1 } else { 3 }, at, 0.0),
                 Lock::Releasing(from, t) => (2, from, t),
             };
@@ -401,9 +401,8 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                         1 => Lock::Held(at, 0),
                         3 => Lock::Held(at, 1),
                         4 | 5 => Lock::Held(at, usize::from(mode - 4)),
-                        6 | 7 => Lock::Turning(at, usize::from(mode - 6), t, Vec3::ZERO),
-                        8 | 9 => Lock::Turning(at, usize::from(mode - 8), t, r.vec3()?),
-                        10 => Lock::TurnRelease(at, t),
+                        6 | 7 => Lock::Turning(at, usize::from(mode - 6), t, r.vec3()?),
+                        8 => Lock::TurnRelease(at, t),
                         2 => Lock::Releasing(at, t),
                         m => {
                             return Err(Error::new(
