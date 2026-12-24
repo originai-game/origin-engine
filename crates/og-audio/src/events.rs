@@ -3,8 +3,9 @@
 //! round-robin or shuffle), jitters its volume and pitch, honours its
 //! cooldown and voice limit, and spawns a voice entity: an
 //! `og.AudioSource`, an `og.AudioEventVoice` and an `og.Parent` to the
-//! event's entity (so a spatial event is heard where its entity is). Voices
-//! that ended are despawned the tick after.
+//! event's entity (so a spatial event is heard where its entity is), or at
+//! the place another system plays it ([`play_event`]). Voices that ended are
+//! despawned the tick after.
 //!
 //! Every random draw comes from the engine's seeded stream for audio
 //! (`og.AudioMix.rng`, an [`og_core::Rng`] forked from the world's seed at
@@ -16,8 +17,10 @@ use crate::schema::{
     AudioEvent, AudioEventVoice, AudioMix, AudioSource, BUS_COUNT, MAX_BUSES, Parent, Transform,
     event_order,
 };
-use og_core::{Result, Rng};
+use og_core::glam::Vec3;
+use og_core::{Reflect, Result, Rng};
 use og_ecs::{Entity, QueryDesc, SystemContext, SystemDesc, World};
+use std::collections::BTreeMap;
 
 /// The system's name in the schedule.
 pub const EVENTS_SYSTEM: &str = "og.audioEvents";
@@ -119,20 +122,174 @@ fn pick(ev: &mut AudioEvent, rng: &mut Rng) -> Option<usize> {
     Some(i)
 }
 
-fn run(ctx: &mut SystemContext<'_>) -> Result<()> {
-    let time = ctx.time();
-    let now = time.elapsed();
+/// One play of an event, beside its own values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EventPlay {
+    /// Where it is heard (world space); `None`: where the event's entity is.
+    pub at: Option<Vec3>,
+    /// Multiplies og.AudioEvent.volume.
+    pub volume: f32,
+    /// Multiplies og.AudioEvent.playbackRate.
+    pub pitch: f32,
+}
+
+/// The components [`play_event`] needs its system to write.
+pub const EVENT_WRITES: [&str; 6] = [
+    AudioEvent::NAME,
+    AudioEventVoice::NAME,
+    AudioSource::NAME,
+    Parent::NAME,
+    Transform::NAME,
+    AudioMix::NAME,
+];
+
+/// Plays the og.AudioEvent on `event` once for each of `plays`, in order, as
+/// its `trigger` does: its pick, jitter, cooldown and voice limit. A play
+/// never takes the voice of one before it in the same call. How many played.
+pub fn play_event(ctx: &mut SystemContext<'_>, event: Entity, plays: &[EventPlay]) -> Result<u32> {
+    let query = QueryDesc::new()
+        .read::<AudioEventVoice>()
+        .read::<AudioSource>();
+    let voices: Vec<Entity> = (ctx.query_with(&query)?)
+        .flat_map(|a| a.entities().to_vec())
+        .collect();
+    let mut live = Vec::new();
+    for e in voices {
+        let v = ctx.get::<AudioEventVoice>(e)?;
+        if v.event == event.to_bits() && ctx.get::<AudioSource>(e)?.playing {
+            live.push(Live { e, play: v.play });
+        }
+    }
+    let mut ev = ctx.get::<AudioEvent>(event)?;
+    let before = ev;
+    let mut count = live.len() as u32;
+    with_rng(ctx, |ctx, rng| {
+        for play in plays {
+            start(ctx, event, &mut ev, (&mut live, &mut count), rng, play)?;
+        }
+        Ok(())
+    })?;
+    ev.voices = count;
+    if ev != before {
+        ctx.set(event, ev)?;
+    }
+    Ok(ev.played.wrapping_sub(before.played))
+}
+
+/// Runs `f` with the audio's random stream, kept in the world after it.
+fn with_rng<'w>(
+    ctx: &mut SystemContext<'w>,
+    f: impl FnOnce(&mut SystemContext<'w>, &mut Rng) -> Result<()>,
+) -> Result<()> {
     let mut mix = *ctx.resource::<AudioMix>()?;
     let mut rng = Rng::default();
     rng.restore(mix.rng);
+    f(ctx, &mut rng)?;
+    if rng.save() != mix.rng {
+        mix.rng = rng.save();
+        *ctx.resource_mut::<AudioMix>()? = mix;
+    }
+    Ok(())
+}
 
+/// One play of `ev` (on `e`), unless it cools down or its voices are full:
+/// `live` are those from earlier ticks, `count` all of them.
+fn start(
+    ctx: &mut SystemContext<'_>,
+    e: Entity,
+    ev: &mut AudioEvent,
+    (live, count): (&mut Vec<Live>, &mut u32),
+    rng: &mut Rng,
+    play: &EventPlay,
+) -> Result<()> {
+    let now = ctx.time().elapsed();
+    if ev.played > 0 && now - ev.last < f64::from(ev.cooldown.max(0.0)) {
+        return Ok(());
+    }
+    if ev.max_voices > 0 && *count >= ev.max_voices {
+        // Stop the oldest; og.audio fades it this tick.
+        let oldest = (0..live.len()).min_by_key(|&i| live[i].play);
+        let Some(oldest) = oldest.filter(|_| ev.steal) else {
+            return Ok(());
+        };
+        let oldest = live.swap_remove(oldest).e;
+        let s = ctx.get::<AudioSource>(oldest)?;
+        ctx.set(
+            oldest,
+            AudioSource {
+                playing: false,
+                ..s
+            },
+        )?;
+        *count -= 1;
+    }
+    let Some(i) = pick(ev, rng) else {
+        return Ok(());
+    };
+    let mut volume = ev.volume.max(0.0) * play.volume;
+    if ev.volume_jitter > 0.0 {
+        let db = rng.range_f32(-ev.volume_jitter, ev.volume_jitter);
+        volume *= og_core::math::exp(db * (std::f32::consts::LN_10 / 20.0));
+    }
+    let mut pitch = ev.pitch * play.pitch;
+    if ev.pitch_jitter > 0.0 {
+        let semis = rng.range_f32(-ev.pitch_jitter, ev.pitch_jitter);
+        pitch *= og_core::math::exp(semis * (std::f32::consts::LN_2 / 12.0));
+    }
+    let user_bus = if (BUS_COUNT as u32..MAX_BUSES as u32).contains(&ev.user_bus) {
+        ev.user_bus
+    } else {
+        0
+    };
+    ev.played += 1;
+    ev.index = i as u32;
+    ev.last = now;
+    let sound = ev.sounds.as_slice()[i];
+    let source = AudioSource {
+        sound,
+        bus: ev.bus.min(BUS_COUNT as u32 - 1),
+        volume,
+        pitch,
+        spatial: ev.spatial,
+        occlude: ev.occlude,
+        ref_distance: ev.ref_distance,
+        max_distance: ev.max_distance,
+        priority: ev.priority,
+        user_bus,
+        ..AudioSource::default()
+    };
+    let voice = AudioEventVoice {
+        event: e.to_bits(),
+        sound,
+        play: ev.played,
+    };
+    match play.at {
+        Some(position) => {
+            let at = Transform {
+                position,
+                ..Transform::default()
+            };
+            ctx.spawn((source, voice, at))?;
+        }
+        None => {
+            let parent = Parent {
+                entity: e.to_bits(),
+            };
+            ctx.spawn((source, voice, parent, Transform::default()))?;
+        }
+    }
+    *count += 1;
+    Ok(())
+}
+
+fn run(ctx: &mut SystemContext<'_>) -> Result<()> {
     // The voices: ended ones (and those whose event is gone) despawned,
     // the others counted per event.
     let mut voices = Vec::new();
     for a in ctx.query(1)? {
         voices.extend_from_slice(a.entities());
     }
-    let mut live: Vec<(u64, Live)> = Vec::new();
+    let mut live: BTreeMap<u64, Vec<Live>> = BTreeMap::new();
     for e in voices {
         let v = ctx.get::<AudioEventVoice>(e)?;
         let s = ctx.get::<AudioSource>(e)?;
@@ -141,96 +298,33 @@ fn run(ctx: &mut SystemContext<'_>) -> Result<()> {
             ctx.despawn(e)?;
             continue;
         }
-        live.push((v.event, Live { e, play: v.play }));
+        let of_event = live.entry(v.event).or_default();
+        of_event.push(Live { e, play: v.play });
     }
 
     let mut events = Vec::new();
     for a in ctx.query(0)? {
         events.extend_from_slice(a.entities());
     }
-    for e in events {
-        let mut ev = ctx.get::<AudioEvent>(e)?;
-        let before = ev;
-        let mine: Vec<&Live> = live
-            .iter()
-            .filter(|(k, _)| *k == e.to_bits())
-            .map(|(_, l)| l)
-            .collect();
-        let mut count = mine.len() as u32;
-        if ev.trigger {
-            ev.trigger = false;
-            let cooling = ev.played > 0 && now - ev.last < f64::from(ev.cooldown.max(0.0));
-            let full = ev.max_voices > 0 && count >= ev.max_voices;
-            let go = !cooling && (!full || ev.steal);
-            if go && full {
-                // Stop the oldest; og.audio fades it this tick.
-                if let Some(oldest) = mine.iter().min_by_key(|l| l.play) {
-                    let s = ctx.get::<AudioSource>(oldest.e)?;
-                    ctx.set(
-                        oldest.e,
-                        AudioSource {
-                            playing: false,
-                            ..s
-                        },
-                    )?;
-                    count -= 1;
-                }
-            }
-            if go && let Some(i) = pick(&mut ev, &mut rng) {
-                let mut volume = ev.volume.max(0.0);
-                if ev.volume_jitter > 0.0 {
-                    let db = rng.range_f32(-ev.volume_jitter, ev.volume_jitter);
-                    volume *= og_core::math::exp(db * (std::f32::consts::LN_10 / 20.0));
-                }
-                let mut pitch = ev.pitch;
-                if ev.pitch_jitter > 0.0 {
-                    let semis = rng.range_f32(-ev.pitch_jitter, ev.pitch_jitter);
-                    pitch *= og_core::math::exp(semis * (std::f32::consts::LN_2 / 12.0));
-                }
-                let user_bus = if (BUS_COUNT as u32..MAX_BUSES as u32).contains(&ev.user_bus) {
-                    ev.user_bus
-                } else {
-                    0
+    with_rng(ctx, |ctx, rng| {
+        for e in events {
+            let mut ev = ctx.get::<AudioEvent>(e)?;
+            let before = ev;
+            let mut mine = live.remove(&e.to_bits()).unwrap_or_default();
+            let mut count = mine.len() as u32;
+            if std::mem::take(&mut ev.trigger) {
+                let play = EventPlay {
+                    at: None,
+                    volume: 1.0,
+                    pitch: 1.0,
                 };
-                ev.played += 1;
-                ev.index = i as u32;
-                ev.last = now;
-                let sound = ev.sounds.as_slice()[i];
-                ctx.spawn((
-                    AudioSource {
-                        sound,
-                        bus: ev.bus.min(BUS_COUNT as u32 - 1),
-                        volume,
-                        pitch,
-                        spatial: ev.spatial,
-                        occlude: ev.occlude,
-                        ref_distance: ev.ref_distance,
-                        max_distance: ev.max_distance,
-                        priority: ev.priority,
-                        user_bus,
-                        ..AudioSource::default()
-                    },
-                    AudioEventVoice {
-                        event: e.to_bits(),
-                        sound,
-                        play: ev.played,
-                    },
-                    Parent {
-                        entity: e.to_bits(),
-                    },
-                    Transform::default(),
-                ))?;
-                count += 1;
+                start(ctx, e, &mut ev, (&mut mine, &mut count), rng, &play)?;
+            }
+            ev.voices = count;
+            if ev != before {
+                ctx.set(e, ev)?;
             }
         }
-        ev.voices = count;
-        if ev != before {
-            ctx.set(e, ev)?;
-        }
-    }
-    if rng.save() != mix.rng {
-        mix.rng = rng.save();
-        *ctx.resource_mut::<AudioMix>()? = mix;
-    }
-    Ok(())
+        Ok(())
+    })
 }
