@@ -255,7 +255,8 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
         let hit = push_near(seen, p);
         if (!hit.hit) { continue; }
         let n = hit.n;
-        let depth = dot(hit.p - p, n);
+        // The middle is held off the face, or its rounding could be in it.
+        let depth = dot(hit.p - p, n) + select(0.0, collider_skin(p), k == 0u);
         if (depth <= 0.0) { continue; }
         let wn = gen_inv_mass(b, q, r, n);
         let dl = depth / wn;
