@@ -5,7 +5,8 @@
 //! Both skeletons stand Y up facing +Z at rest. A matched node turns by
 //! its joint's rotation from that joint's rest, in the model's space
 //! (`target = source · source_rest⁻¹ · target_rest`), so each skeleton keeps
-//! its own rest frames. A node keeps its bone's length when its nearest
+//! its own rest frames. Arms first align their bind directions so an
+//! A-pose can follow a T-pose. A node keeps its bone's length when its nearest
 //! matched ancestor is its joint's parent's node; otherwise (the root, or
 //! a bone the character keeps elsewhere, such as an IK paw under the
 //! armature) it is placed where its joint is, scaled by the ratio of the
@@ -164,7 +165,7 @@ pub fn clip_onto(
 #[derive(Clone, Debug)]
 pub struct Retarget {
     /// Per target node: the source joint driving it, the rotation that
-    /// carries that joint's frame to the node's (`source_rest⁻¹ · target_rest`),
+    /// carries that joint's frame to the node's aligned rest frame,
     /// and whether it is placed where its joint is.
     joints: Vec<Option<(usize, Quat, bool)>>,
     /// Target root height over source root height, at rest.
@@ -209,6 +210,29 @@ impl Retarget {
         })?;
         let (rest_pos, rest_rot) = source.rest_world();
         let rest_model = target.model_space(&target.rest_pose());
+        // Only the arm chains change bind stance. Keep the character's
+        // shoulder slope and carry the forearm correction through the wrist.
+        let mut alignment = vec![Quat::IDENTITY; source.len()];
+        for side in ["Left", "Right"] {
+            for (from, to) in [("Arm", "ForeArm"), ("ForeArm", "Hand")] {
+                let joint = |part| source.joint(&format!("{side}{part}"));
+                let (Some(a), Some(b)) = (joint(from), joint(to)) else {
+                    continue;
+                };
+                let (Some(x), Some(y)) = (node_of[a], node_of[b]) else {
+                    continue;
+                };
+                if source.parents[b] != a as i32 {
+                    continue;
+                }
+                let src = |i: usize| Vec3::from_array(rest_pos[i].map(|v| v as f32));
+                let dst = |i: u32| rest_model[i as usize].translation;
+                alignment[a] = crate::xform::rotation_arc(dst(y) - dst(x), src(b) - src(a));
+                if to == "Hand" {
+                    alignment[b] = alignment[a];
+                }
+            }
+        }
         let mut joints = vec![None; target.nodes.len()];
         let mut matched = 0;
         for (j, n) in node_of.iter().enumerate() {
@@ -220,7 +244,7 @@ impl Retarget {
                 ));
             }
             let r = rest_rot[j].map(|row| row.map(|v| v as f32));
-            let carry = quat(&r).conjugate() * rest_model[n as usize].rotation;
+            let carry = quat(&r).conjugate() * alignment[j] * rest_model[n as usize].rotation;
             joints[n as usize] = Some((j, carry.normalize(), false));
             matched += 1;
         }
@@ -324,6 +348,64 @@ mod tests {
             styles: styles.iter().map(|n| n.to_string()).collect(),
             footlock_release_m: 0.22,
         }
+    }
+
+    #[test]
+    fn a_t_pose_drives_an_a_pose_without_bending_the_wrist_or_moving_the_shoulder() {
+        let source = Skeleton {
+            names: ["Hips", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand"]
+                .map(String::from)
+                .to_vec(),
+            parents: vec![-1, 0, 1, 2, 3],
+            offsets: vec![
+                [0., 1., 0.],
+                [0., 0.5, 0.],
+                [0.2, 0., 0.],
+                [0.3, 0., 0.],
+                [0.25, 0., 0.],
+            ],
+            rest: vec![ID; 5],
+        };
+        let offsets = [
+            Vec3::Y,
+            Vec3::Y * 0.5,
+            Vec3::new(0.2, 0.05, 0.),
+            Vec3::new(0.2, -0.3, 0.),
+            Vec3::new(0.2, -0.2, 0.),
+        ];
+        let target = SkeletonAsset {
+            nodes: offsets
+                .iter()
+                .enumerate()
+                .map(|(i, &p)| crate::SkeletonNode {
+                    name: source.names[i].clone(),
+                    parent: source.parents[i] as u32,
+                    rest: Trs::new(p, Quat::IDENTITY, Vec3::ONE),
+                    mesh: NONE,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let map = Retarget::new(&source, &target, &[]).unwrap();
+        let lift = [[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]];
+        let bend = [[0., 0., -1.], [0., 1., 0.], [1., 0., 0.]];
+        let mut pose = Vec::new();
+        map.apply(
+            &target,
+            &[[0.; 3]; 5],
+            &[ID, ID, lift, bend, bend],
+            &mut pose,
+        );
+        let model = target.model_space(&pose);
+        for (i, direction) in [(2, Vec3::Y), (3, Vec3::Z)] {
+            let bone = model[i + 1].translation - model[i].translation;
+            assert!(
+                bone.abs_diff_eq(direction * offsets[i + 1].length(), 1e-5),
+                "{bone:?}"
+            );
+        }
+        assert_eq!(pose[1].rotation, Quat::IDENTITY);
+        assert!(pose[4].rotation.abs_diff_eq(Quat::IDENTITY, 1e-5));
     }
 
     #[test]
