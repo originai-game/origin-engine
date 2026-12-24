@@ -6,7 +6,7 @@ use super::skinned::bind;
 use super::*;
 use crate::cook::formats::human_model::model;
 use crate::cook::source_schemas::world::model as input;
-use og_shape::generators::human::{Features, Girths, Grown, Human, Part, Skin, human, skin};
+use og_shape::generators::human::{Features, Girths, Grown, Human, Part, Skin, brows, human, skin};
 
 pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
     let who = Human {
@@ -25,7 +25,33 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
             strength: f.strength.unwrap_or(1.0),
         }),
     };
-    human(model()?, &who).map_err(|e| format!("human '{name}': {e}"))
+    let mut grown = human(model()?, &who).map_err(|e| format!("human '{name}': {e}"))?;
+    if let Some(s) = &d.skin {
+        let on = grown.parts.iter().find(|p| p.name == "skin");
+        let hairs = on.and_then(|on| brows(on, &own_skin(s)));
+        grown.parts.extend(hairs);
+    }
+    Ok(grown)
+}
+
+/// What the item says of the skin, the rest as usual.
+fn own_skin(d: &input::Skin) -> Skin {
+    let usual = Skin::default();
+    Skin {
+        tone: d.tone.unwrap_or(usual.tone),
+        undertone: d.undertone.unwrap_or(usual.undertone),
+        flush: d.flush.unwrap_or(usual.flush),
+        lips: d.lips.unwrap_or(usual.lips),
+        freckles: d.freckles.unwrap_or(usual.freckles),
+        moles: d.moles.unwrap_or(usual.moles),
+        age: d.age.unwrap_or(usual.age),
+        hair: d.hair.unwrap_or(usual.hair),
+        brows: d.brows.unwrap_or(usual.brows),
+        scalp: d.scalp.unwrap_or(usual.scalp),
+        beard: d.beard.unwrap_or(usual.beard),
+        seed: d.seed.unwrap_or(usual.seed),
+        texels: d.texels.unwrap_or(usual.texels),
+    }
 }
 
 /// The material index of each part the item names one for.
@@ -54,9 +80,11 @@ pub(super) fn look(
 }
 
 /// Paints the person's own skin onto a copy of the skin's material, and
-/// gives the hands its plain colour where they have no material of their own.
+/// gives the hands its plain colour and the brows their hair's where they
+/// have no material of their own.
 pub(super) fn paint(
     name: &str,
+    grown: &Grown,
     d: &input::Skin,
     look: &mut BTreeMap<String, usize>,
     materials: &mut Vec<serde_json::Value>,
@@ -85,26 +113,18 @@ pub(super) fn paint(
             "human '{name}' paints its skin; its material carries no maps of its own"
         ));
     }
-    let usual = Skin::default();
-    let painted = skin(
-        model()?,
-        &Skin {
-            tone: d.tone.unwrap_or(usual.tone),
-            undertone: d.undertone.unwrap_or(usual.undertone),
-            flush: d.flush.unwrap_or(usual.flush),
-            lips: d.lips.unwrap_or(usual.lips),
-            freckles: d.freckles.unwrap_or(usual.freckles),
-            moles: d.moles.unwrap_or(usual.moles),
-            age: d.age.unwrap_or(usual.age),
-            hair: d.hair.unwrap_or(usual.hair),
-            brows: d.brows.unwrap_or(usual.brows),
-            scalp: d.scalp.unwrap_or(usual.scalp),
-            beard: d.beard.unwrap_or(usual.beard),
-            seed: d.seed.unwrap_or(usual.seed),
-            texels: d.texels.unwrap_or(usual.texels),
-        },
-    )
-    .map_err(|e| format!("human '{name}': {e}"))?;
+    let whose = own_skin(d);
+    let painted = skin(model()?, &whose).map_err(|e| format!("human '{name}': {e}"))?;
+    if grown.parts.iter().any(|p| p.name == "brows") && !look.contains_key("brows") {
+        let [r, g, b] = whose.hair;
+        materials.push(serde_json::json!({
+            "name": format!("{name}-brows"),
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [r, g, b, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.5
+            }
+        }));
+        look.insert("brows".into(), materials.len() - 1);
+    }
     if look.get("hands").is_none_or(|h| *h == from) {
         let mut hands = own.clone();
         hands["name"] = format!("{name}-hands").into();

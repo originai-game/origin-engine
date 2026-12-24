@@ -1,5 +1,5 @@
-//! Hair that lies in the skin's texture: brows, stubble and a clipped scalp,
-//! each hair drawn from its root.
+//! Hair that lies in the skin's texture: stubble and a clipped scalp, each
+//! hair drawn from its root, and the shade under the brows.
 use super::marks::curve;
 use super::plane::Plane;
 use super::{Skin, Zones, ramp, uneven};
@@ -65,7 +65,7 @@ pub(super) fn hair(s: &Skin, zones: &Zones, side: usize, rng: &Rng) -> Hair {
         beard(&mut cover, s.beard, depth, zones, rng.fork("beard"));
     }
     if s.brows > 0.0 {
-        brows(&mut cover, s.brows, depth, rng.fork("brows"));
+        brows(&mut cover, s, depth);
     }
     Hair {
         cover,
@@ -169,17 +169,27 @@ fn beard(cover: &mut Plane, full: f64, depth: f32, zones: &Zones, mut r: Rng) {
     wash(cover, |p| 0.3 * full as f32 * depth * zone(p));
 }
 
-fn brows(cover: &mut Plane, full: f64, depth: f32, mut r: Rng) {
+/// Every hair of both brows over the uv layout, root first.
+pub(in crate::generators::human) fn strokes(s: &Skin) -> Vec<Vec<DVec2>> {
+    if s.brows <= 0.0 {
+        return Vec::new();
+    }
+    let full = s.brows;
+    let mut r = Rng::new(s.seed).fork("brows");
     let thick = pow(full, 0.6);
     let half =
         |t: f64| 0.0088 * thick * between(&[(0.0, 0.75), (0.12, 1.0), (0.55, 0.8), (1.0, 0.18)], t);
-    let mut drawn = Plane::new(cover.side);
+    let mut out = Vec::new();
     for side in [-1.0, 1.0] {
         // No two brows sit quite level.
         let lift = r.range(-0.002, 0.002);
         let place = |p: DVec2| DVec2::new(0.5 + side * p.x, p.y + lift);
-        for _ in 0..(620.0 * pow(full, 0.7)) as u32 {
-            let t = pow(r.next_f64(), 0.85);
+        for _ in 0..(860.0 * pow(full, 0.7)) as u32 {
+            let t = r.next_f64();
+            // As many as there is room for: the tail is a few hairs wide.
+            if r.next_f64() > between(&[(0.0, 0.6), (0.15, 1.0), (0.6, 0.8), (1.0, 0.2)], t) {
+                continue;
+            }
             let off = (r.next_f64() + r.next_f64() + r.next_f64() - 1.5).clamp(-1.0, 1.0);
             let along = (curve(&BROW, t + 0.02) - curve(&BROW, t - 0.02)).normalize();
             let up = DVec2::new(along.y, -along.x);
@@ -197,14 +207,20 @@ fn brows(cover: &mut Plane, full: f64, depth: f32, mut r: Rng) {
                 points.push(place(p));
                 angle *= 0.86;
             }
-            drawn.hair(&points, r.range(0.0003, 0.0005), r.range(0.7, 1.0));
+            out.push(points);
         }
     }
-    // The skin between the hairs is in their shade.
-    let shade = drawn.clone().no_finer_than(512).blur(0.0022);
-    let under = 1.3 * full.min(1.0) as f32 * depth;
-    for (v, d) in cover.values.iter_mut().zip(&drawn.values) {
-        *v = v.max(*d);
+    out
+}
+
+/// The skin under a brow's hairs, in their shade: the hairs themselves stand
+/// on it ([`super::super::brows`]).
+fn brows(cover: &mut Plane, s: &Skin, depth: f32) {
+    let mut drawn = Plane::new(cover.side);
+    for stroke in strokes(s) {
+        drawn.hair(&stroke, 0.0004, 0.85);
     }
+    let shade = drawn.no_finer_than(512).blur(0.0022);
+    let under = 1.3 * s.brows.min(1.0) as f32 * depth;
     wash(cover, |p| (under * shade.linear(p.x, p.y)).min(0.9));
 }
