@@ -15,6 +15,8 @@ use std::path::Path;
 pub mod asset;
 mod blob;
 pub(crate) mod coats;
+#[cfg(test)]
+mod dag;
 pub(crate) mod ext;
 mod impostor;
 pub mod issues;
