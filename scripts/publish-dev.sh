@@ -2,7 +2,10 @@
 # Publishes this checkout's HEAD, a commit on origin/main, as the
 # development build x.y.z+<sha> to the engine builds bucket, unsigned:
 #
-#   scripts/publish-dev.sh
+#   scripts/publish-dev.sh [--candidate]
+#
+# With --candidate main/latest.json stays, so only a project that pins
+# x.y.z+<sha> gets the build; a later run without it moves main there.
 #
 # It packs linux-x64 (scripts/release.sh pack), builds the offline art tools
 # against the same glibc 2.31, archives x.y.z+<sha> with them
@@ -29,6 +32,13 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR
 . "$(dirname "$0")/lib.sh"
 cd "$OG_ROOT"
+
+candidate=
+case "$*" in
+  "") ;;
+  --candidate) candidate=1 ;;
+  *) og_err "publish-dev: usage: scripts/publish-dev.sh [--candidate]"; exit 2 ;;
+esac
 
 BASE=https://origin-engine-builds.s3.bhs.io.cloud.ovh.net
 ENDPOINT=https://s3.bhs.io.cloud.ovh.net/origin-engine-builds
@@ -80,6 +90,11 @@ else
   put "$sha/install.sh" text/x-shellscript
   put "$sha/engine-docs-v1.json" application/json
   put "$sha/build.json" application/json
+fi
+
+if [ -n "$candidate" ]; then
+  og_say "publish-dev: $version is a candidate; main/latest.json stays"
+  exit 0
 fi
 
 current="$(curl -fsS -H 'Cache-Control: no-cache' "$BASE/main/latest.json?t=$(date +%s%N)" 2>/dev/null | jq -r .revision || true)"
