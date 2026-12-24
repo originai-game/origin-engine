@@ -387,7 +387,11 @@ pub(crate) fn step<V: Point>(
                     }
                     let mut rho = mass[i];
                     let mut grad_i = V::ZERO;
-                    let mut denom = 0.0;
+                    let mut slope_i = V::ZERO;
+                    // How far a step by the pull changes the count: by the
+                    // count's own slope, and by the pull's, which bounds the
+                    // step where particles all but coincide.
+                    let (mut by_slope, mut by_pull) = (0.0, 0.0);
                     for &j_u32 in neighbours.of(i) {
                         let j = j_u32 as usize;
                         let d = positions[i] - positions[j];
@@ -397,13 +401,23 @@ pub(crate) fn step<V: Point>(
                         let (w, g) = kernel(d, h, i, j);
                         rho += mass[j] * w;
                         let g = g * (mass[j] / rest[i]);
+                        let q = 1.0 - d.length_squared() / h2;
+                        let slope = d * (-6.0 * q * q / h2 * mass[j] / rest[i]);
                         grad_i += g;
-                        denom += g.length_squared() / mass[j];
+                        slope_i += slope;
+                        by_slope += g.world(0.0).dot(slope.world(0.0)) / mass[j];
+                        by_pull += g.length_squared() / mass[j];
                     }
-                    denom += grad_i.length_squared() / mass[i];
+                    by_slope += grad_i.world(0.0).dot(slope_i.world(0.0)) / mass[i];
+                    by_pull += grad_i.length_squared() / mass[i];
+                    let denom = by_slope.max(by_pull);
                     // A free liquid surface has missing neighbours, not
                     // negative pressure that pulls isolated drops together.
-                    *l = -strength * (rho / rest[i] - 1.0).max(0.0) / (denom + 1e-6 / h2);
+                    // Every particle steps at once, each also moved by its
+                    // neighbours' steps: half of its own keeps them from
+                    // overshooting together (the largest eigenvalue of the
+                    // whole step is 2 to 3.6 on lattices and in pools).
+                    *l = -0.5 * strength * (rho / rest[i] - 1.0).max(0.0) / (denom + 1e-6 / h2);
                 }
             });
             crate::lanes::for_each_chunk_one(delta, V::grain(), |at, dx| {
