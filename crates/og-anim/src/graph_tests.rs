@@ -700,6 +700,8 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
             n("thigh.R", 1, [0.2, 0.0, 0.0]),
             n("shin.R", 5, [0.0, -0.45, 0.0]),
             n("foot.R", 6, [0.0, -0.45, 0.0]),
+            n("toe.R", 7, [0., -0.08, 0.15]),
+            n("tip.R", 8, [0., 0., 0.10]),
         ],
         skins: vec![Skin {
             name: "s".into(),
@@ -867,6 +869,27 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
         world.step().unwrap();
         assert!(!world.get::<FootLock>(right).unwrap().locked);
     }
+
+    // A native clip has no solved shoe mesh. Bending only the toes still
+    // has to lift the ankle, even when both lock pivots are level.
+    anim.set_environment(SlopedGround(None));
+    let mut bent = make_dummy_clip("toe roll");
+    bent.channels.push(Channel {
+        node: 8,
+        node_name: "toe.R".into(),
+        path: ChannelPath::Rotation,
+        step: false,
+        lanes: 4,
+        samples: Samples::F32(
+            og_core::math::quat_from_axis_angle(Vec3::X, 0.5)
+                .to_array()
+                .repeat(bent.frames as usize),
+        ),
+    });
+    anim.add_clip(2, bent).unwrap();
+    world.step().unwrap();
+    let toe = anim.output(e).unwrap().nodes[8];
+    assert!(toe.transform_point3(Vec3::new(0., -0.02, 0.10)).y.abs() < 0.001);
 }
 
 #[test]
