@@ -36,10 +36,14 @@ pub(crate) struct StepOut {
     /// Per `Scene::bodies` index: the new pose of dynamic bodies (with
     /// their velocity) and of controllers (without).
     pub moved: Vec<Option<(Vec3, Quat, Option<Velocity>)>>,
-    /// Every touching pair, sorted by (a, b), with the event it starts as
-    /// (point, normal from a to b and the hit, its surface tags still unnamed;
-    /// zero for sensor overlaps).
-    pub touching: Vec<(Contact, CollisionStarted)>,
+    /// Every touching pair, sorted by (a, b).
+    pub touching: Vec<Contact>,
+    /// The hits of the touching pairs the tick may tell, sorted by (a, b):
+    /// those not in `touched` and, where og.SurfaceContact is heard, those
+    /// not in `pressed`. Their surface tags are still unnamed.
+    pub started: Vec<CollisionStarted>,
+    /// The last tick's og.Contact events, in order.
+    pub touched: Vec<Contact>,
     /// Solid pairs that collided during an earlier substep of this tick and
     /// separated before the final substep (emits Started + Ended when not
     /// already touching on the prior tick).
@@ -187,6 +191,9 @@ fn run_here(
     // The world's clock as the sea's (og.physics.waterHeight's, the renderer's): its tick over its rate.
     scene.seconds = ctx.time().elapsed();
     scene.footed = footfalls.footed;
+    let mut touched = ctx.events::<Contact>()?;
+    og_core::sort::sort(&mut touched);
+    touched.dedup();
     laps.lap(stats::Phase::Gather);
     let tick = ctx.time().tick;
     let threads = og_lanes::threads();
@@ -209,6 +216,7 @@ fn run_here(
             return Ok(Vec::new());
         }
         shared.contacts_heard = surface_contacts_wanted(ctx);
+        shared.touched = touched;
         shared.ahead = None;
         match settings.profile {
             #[cfg(feature = "dim3")]
@@ -309,10 +317,7 @@ fn run_here(
 
     let mut began = Vec::new();
     // Started/Ended from the pairs the previous step carried over.
-    let mut previous = ctx.events::<Contact>()?;
-    og_core::sort::sort(&mut previous);
-    previous.dedup();
-    let current: Vec<Contact> = out.touching.iter().map(|t| t.0).collect();
+    let (previous, current) = (&out.touched, &out.touching);
     let key = |c: &Contact| (c.a, c.b, c.sensor != 0);
     let (mut i, mut j) = (0, 0);
     loop {
@@ -361,7 +366,10 @@ fn run_here(
             }
             (_, Some(c)) => {
                 if c.sensor == 0 {
-                    began.push(out.touching[j].1);
+                    let at = out
+                        .started
+                        .binary_search_by_key(&(c.a, c.b), |s| (s.a, s.b));
+                    began.push(out.started[at.expect("a new pair's hit is read")]);
                 } else {
                     sensor_events(ctx, c, true)?;
                 }
@@ -384,14 +392,13 @@ fn run_here(
             ctx.send(CollisionEnded { a: cs.a, b: cs.b })?;
         }
     }
-    for c in current {
+    for &c in current {
         ctx.send(c)?;
     }
     let mut hits: Vec<CollisionStarted> = Vec::new();
     let heard = surface_contacts_wanted(ctx);
     if heard {
-        let solid = out.touching.iter().filter(|t| t.0.sensor == 0);
-        let bearing = solid.map(|t| &t.1).chain(&out.transient_started);
+        let bearing = out.started.iter().chain(&out.transient_started);
         let new = |c: &&CollisionStarted| {
             c.impulse > 0.0 && out.pressed.binary_search(&(c.a, c.b)).is_err()
         };

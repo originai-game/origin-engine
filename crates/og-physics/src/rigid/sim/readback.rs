@@ -21,10 +21,11 @@ type Read = (
     Tracked,
 );
 
-/// The touching pairs, the rest rule and sleep after the step: what each
-/// dynamic body's component values become. `had_force` marks body handle
-/// indices that received an external force or impulse this tick (exempt
-/// from rest velocity zeroing so gentle continuous forces are never glued).
+/// The touching pairs, in order, the hits of those `hits` tells, the rest
+/// rule and sleep after the step: what each dynamic body's component values
+/// become. `had_force` marks body handle indices that received an external
+/// force or impulse this tick (exempt from rest velocity zeroing so gentle
+/// continuous forces are never glued).
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn after_step(
     settings: &Physics,
@@ -35,7 +36,8 @@ pub(super) fn after_step(
     hits: &Hits<'_>,
     split: bool,
 ) -> (
-    Vec<(Contact, CollisionStarted)>,
+    Vec<Contact>,
+    Vec<CollisionStarted>,
     Vec<Option<(Vec3, Quat, Option<Velocity>)>>,
 ) {
     let Sim {
@@ -48,63 +50,42 @@ pub(super) fn after_step(
     // The pairs split only when the step is on the pool: below it, waking
     // the pool for them costs more than it saves.
     let pairs = if split { grains.pairs } else { usize::MAX };
-    // The solid pairs: each one's contact (its entities in order, the
-    // deepest point and normal, the hit), its deepest penetration and the
-    // bodies it touches, by ranges of the contact graph's edges on the
-    // lanes, joined in edge order: the narrow phase's pair order either way.
+    // The solid pairs: each one's entities in order and, where the rest rule
+    // asks (a dynamic body awake), its deepest penetration and the bodies it
+    // touches, by ranges of the contact graph's edges on the lanes, joined
+    // in edge order: the narrow phase's pair order either way.
     let edges = w.narrow_phase.contact_graph().raw_graph().raw_edges();
     let (colliders, bodies) = (&w.colliders, &w.bodies);
-    let read_pair = |pair: &rp::ContactPair| {
+    let read_pair = |(edge, pair): (usize, &rp::ContactPair)| {
         let (c1, c2) = (&colliders[pair.collider1], &colliders[pair.collider2]);
         let (e1, e2) = (entity_of(c1).to_bits(), entity_of(c2).to_bits());
-        let (mut point, mut normal) = (Vec3::ZERO, Vec3::ZERO);
-        if let Some((manifold, contact)) = pair.find_deepest_contact() {
-            point = unv(c1.position().transform_point(contact.local_p1));
-            normal = unv(manifold.data.normal);
-        }
-        let (mut impulse, mut velocity) = hit(pair, colliders, bodies, hits.motions);
-        if let Some(&(earlier, first)) = hits.carried.get(&pair_key(pair)) {
-            impulse += earlier;
-            velocity = first;
-        }
-        let (a, b, normal, velocity) = if e1 < e2 {
-            (e1, e2, normal, velocity)
-        } else {
-            (e2, e1, -normal, -velocity)
+        let awake = |c: &rp::Collider| {
+            let h = c.parent()?;
+            let rb = &bodies[h];
+            (rb.is_dynamic() && !rb.is_sleeping()).then_some(h.into_raw_parts().0 as usize)
         };
-        let depth = pair
-            .manifolds()
-            .iter()
-            .flat_map(|m| m.points.iter().map(|p| p.dist))
-            .fold(f32::INFINITY, f32::min);
-        let body = |c: &rp::Collider| c.parent().map(|p| p.into_raw_parts().0 as usize);
-        (
-            (
-                Contact { a, b, sensor: 0 },
-                CollisionStarted {
-                    a,
-                    b,
-                    point,
-                    normal,
-                    impulse,
-                    relative_velocity: velocity,
-                    ..Default::default()
-                },
-            ),
-            depth,
-            [body(c1), body(c2)],
-        )
+        let parents = [awake(c1), awake(c2)];
+        let depth = match parents {
+            [None, None] => f32::INFINITY,
+            _ => (pair.manifolds().iter())
+                .flat_map(|m| m.points.iter().map(|p| p.dist))
+                .fold(f32::INFINITY, f32::min),
+        };
+        let contact = Contact {
+            a: e1.min(e2),
+            b: e1.max(e2),
+            sensor: 0,
+        };
+        ((contact, edge as u32), depth, parents)
     };
     let parts = crate::lanes::map_ranges(edges.len(), pairs, |r| {
-        edges[r]
-            .iter()
-            .map(|e| &e.weight)
-            .filter(|pair| pair.has_any_active_contact())
+        r.map(|i| (i, &edges[i].weight))
+            .filter(|(_, pair)| pair.has_any_active_contact())
             .map(read_pair)
             .collect::<Vec<_>>()
     });
-    // The deepest penetration of each body that has a solid contact, by
-    // body handle index.
+    // The deepest penetration of each dynamic body awake that has a solid
+    // contact, by body handle index.
     let mut deepest: Vec<Option<f32>> = vec![None; w.bodies.len()];
     let mut touching = Vec::with_capacity(parts.iter().map(Vec::len).sum());
     for (contact, depth, parents) in parts.into_iter().flatten() {
@@ -129,37 +110,36 @@ pub(super) fn after_step(
             std::mem::swap(&mut a, &mut b);
         }
         let sensor = u32::from(a.1) | (u32::from(b.1) << 1);
-        touching.push((
-            Contact {
-                a: a.0,
-                b: b.0,
-                sensor,
-            },
-            CollisionStarted::default(),
-        ));
+        let contact = Contact {
+            a: a.0,
+            b: b.0,
+            sensor,
+        };
+        touching.push((contact, u32::MAX));
     }
-    let mut touching = sorted(touching, pairs);
+    // By contact, then edge (a ragdoll's bones on one floor): unique keys,
+    // so one order on the lanes or not.
+    if !touching.is_sorted() {
+        og_lanes::sort(og_lanes::Site::Physics, &mut touching, pairs);
+    }
+    let started = started(
+        &touching,
+        |edge| &edges[edge as usize].weight,
+        colliders,
+        bodies,
+        hits,
+    );
+    let mut touching: Vec<Contact> = touching.into_iter().map(|t| t.0).collect();
     // Global deduplication by entity pair (and solid vs sensor): handles
     // multi-collider entities (2D vehicles, ragdolls, chunked heightfields)
-    // without emitting duplicate Contact/CollisionStarted events. Solid
-    // impulses are summed and the hardest hit's point/normal/velocity kept;
-    // sensor bitmasks are OR'd.
+    // without emitting duplicate Contact events; sensor bitmasks are OR'd.
     touching.dedup_by(|later, kept| {
-        let same_kind = (later.0.sensor == 0) == (kept.0.sensor == 0);
-        if later.0.a == kept.0.a && later.0.b == kept.0.b && same_kind {
-            if kept.0.sensor == 0 {
-                let total = kept.1.impulse + later.1.impulse;
-                if later.1.impulse > kept.1.impulse {
-                    kept.1 = later.1;
-                }
-                kept.1.impulse = total;
-            } else {
-                kept.0.sensor |= later.0.sensor;
-            }
-            true
-        } else {
-            false
+        let same_kind = (later.sensor == 0) == (kept.sensor == 0);
+        let same = later.a == kept.a && later.b == kept.b && same_kind;
+        if same {
+            kept.sensor |= later.sensor;
         }
+        same
     });
 
     // Each body read back by ranges of bodies on the lanes (rapier's
@@ -206,7 +186,7 @@ pub(super) fn after_step(
         kept.push(t);
     }
     keep_tracked(scene, tracked, kept);
-    (touching, moved)
+    (touching, started, moved)
 }
 
 /// Puts each body's [`Tracked`] (`kept`, in body order) in `tracked`,
@@ -242,26 +222,39 @@ fn keep_tracked(scene: &Scene, tracked: &mut IdMap<u64, Tracked>, kept: Vec<Trac
     }
 }
 
-/// The touching pairs sorted by their contact, ties (a ragdoll's bones on
-/// one floor) in their order: what a stable sort leaves, made by sorting
-/// each pair's key with its index (unique, so on the lanes or not the one
-/// order) and gathering the pairs in it.
-fn sorted(
-    touching: Vec<(Contact, CollisionStarted)>,
-    grain: usize,
-) -> Vec<(Contact, CollisionStarted)> {
-    let mut keys: Vec<(Contact, u32)> = touching
-        .iter()
-        .enumerate()
-        .map(|(i, t)| (t.0, i as u32))
-        .collect();
-    if keys.is_sorted() {
-        return touching;
+/// The hits of the pairs of `touching` (in order, each with its edge) that
+/// `hits` tells: one for each two entities, the impulses of their pairs
+/// summed and the hardest one's point, normal and velocity kept.
+fn started<'a>(
+    touching: &[(Contact, u32)],
+    pair_of: impl Fn(u32) -> &'a rp::ContactPair,
+    colliders: &rp::ColliderSet,
+    bodies: &rp::RigidBodySet,
+    hits: &Hits<'_>,
+) -> Vec<CollisionStarted> {
+    let mut out: Vec<CollisionStarted> = Vec::new();
+    let mut told = *hits.told;
+    let solid = touching.iter().filter(|t| t.0.sensor == 0);
+    for &(contact, edge) in solid.filter(|t| told.tells_next(t.0.a, t.0.b)) {
+        let pair = pair_of(edge);
+        let (mut impulse, mut velocity) = hit(pair, colliders, bodies, hits.motions);
+        if let Some(&(earlier, first)) = hits.carried.get(&pair_key(pair)) {
+            impulse += earlier;
+            velocity = first;
+        }
+        let one = collision(pair, colliders, impulse, velocity);
+        match out.last_mut() {
+            Some(kept) if (kept.a, kept.b) == (contact.a, contact.b) => {
+                let total = kept.impulse + impulse;
+                if impulse > kept.impulse {
+                    *kept = one;
+                }
+                kept.impulse = total;
+            }
+            _ => out.push(one),
+        }
     }
-    og_lanes::sort(og_lanes::Site::Physics, &mut keys, grain);
-    keys.into_iter()
-        .map(|(_, i)| touching[i as usize])
-        .collect()
+    out
 }
 
 /// A body after the step: checks post-step sleep state directly (so bodies
