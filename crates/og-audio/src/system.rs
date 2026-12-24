@@ -88,6 +88,8 @@ struct LinkState {
     attached: bool,
     capture: bool,
     resync: bool,
+    /// The next packet's [`TickPacket::after`].
+    after: Option<u64>,
     last_tick: Option<u64>,
     last_live: Vec<u32>,
     packets: VecDeque<TickPacket>,
@@ -439,6 +441,7 @@ impl AudioLink {
         if gap {
             // A restore or a skipped tick: the mixer's voices are not the world's.
             s.resync = true;
+            s.after = s.after.or(Some(s.next_tick));
         }
         s.last_tick = Some(tick);
         s.next_tick = tick + 1;
@@ -453,11 +456,12 @@ impl AudioLink {
         ramp: f64,
     ) {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let after = s.after.take();
         if !s.attached {
             s.last_live = live;
             return;
         }
-        let mut packet = packet;
+        let mut packet = TickPacket { after, ..packet };
         let tick = packet.tick;
         let mut local_bus_cmds = Vec::new();
         for (b, (&g, was)) in local_gains
@@ -550,7 +554,11 @@ impl AudioLink {
             return;
         }
         if !s.capture && s.packets.len() >= MAX_QUEUED_PACKETS {
-            s.packets.pop_front();
+            // Where the ticks turned back is still so for the packet behind.
+            let after = s.packets.pop_front().and_then(|p| p.after);
+            if let Some(next) = s.packets.front_mut() {
+                next.after = after.or(next.after);
+            }
             s.dropped += 1;
             s.resync = true;
         }
