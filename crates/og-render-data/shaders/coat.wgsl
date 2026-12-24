@@ -113,7 +113,7 @@ fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far
     let clear = max(r.start - r.here, 1.5);
     let end = r.end - r.here;
     let past = min(missed / r.metres, end);
-    for (var j = 0u; j < r.side; j++) {
+    for (var j = 0u; j < r.sides[r.axis]; j++) {
       let i = first + f32(j);
       let ahead = i - r.here;
       if (ahead >= end + 1.0 || coat_spent(o.x) || o.z >= COAT_UNDER) { break; }
@@ -157,19 +157,20 @@ fn coat_sun(mapped: bool, p: vec3<f32>, l: vec3<f32>) -> vec4<f32> {
     let lo = coat_row(row, 3u);
     let info = coat_row(row, 4u);
     let lit = coat_row(row, 7u);
-    let side = u32(lit.y);
-    let g = (coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / (lo.w * info.y / lit.y) - 0.5;
-    let cells = coat_corners(g, lit.y);
+    let sides = coat_sides(lit.y);
+    let n = vec2<u32>(sides.xy);
+    let g = (coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / (lo.w * coat_sides(info.y) / sides) - 0.5;
+    let cells = coat_corners(g, sides);
     var way = vec3<f32>(0.0);
     for (var c = 0u; c < 4u; c++) {
       let at = cells.at[c];
-      let i = (at.z * side + at.y) * side + at.x;
+      let i = (at.z * n.y + at.y) * n.x + at.x;
       way += shares_of(probe_data.v[u32(lit.x) + i / 4u][i % 4u]) * cells.share[c];
     }
     let size = abs(coat_local(row, vec4<f32>(l, 0.0)) * info.z);
     let metres = lo.w / max(size.x, max(size.y, size.z)) * info.z;
     o.x += count_of(way.x);
-    o.y = max(o.y, (64.0 * way.y + 1.0) * metres);
+    o.y = max(o.y, (COAT_LONGEST * way.y + 1.0) * metres);
     o.z = min(o.z, coat_bare(way.z - 0.5));
   }
   let missed_all = coat_missed(o.x);
@@ -373,7 +374,7 @@ fn coat_gi(p: vec3<f32>) -> GiSample {
   let lo = coat_row(row, 3u);
   let lit = coat_row(row, 7u);
   let side = u32(lit.w);
-  let cells = coat_corners((coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / (lo.w * coat_row(row, 4u).y / lit.w) - 0.5, lit.w);
+  let cells = coat_corners((coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / (lo.w * coat_sides(coat_row(row, 4u).y) / lit.w) - 0.5, vec3<f32>(lit.w));
   for (var c = 0u; c < 4u; c++) {
     let at = cells.at[c];
     let i = u32(lit.z) + 4u * ((at.z * side + at.y) * side + at.x);

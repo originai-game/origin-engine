@@ -32,7 +32,7 @@ fn followed(row: u32, q: vec3<f32>) -> f32 {
   var last = 0.0;
   var under = -1.0;
   let first = floor(r.start + 0.5);
-  for (var j = 0u; j < r.side; j++) {
+  for (var j = 0u; j < r.sides[r.axis]; j++) {
     let i = first + f32(j);
     let a = max(i - 0.5, r.start) - r.here;
     let b = min(i + 0.5, r.end) - r.here;
@@ -44,24 +44,24 @@ fn followed(row: u32, q: vec3<f32>) -> f32 {
     // number of slices on but for rounding, which would let some rows in.
     if (i > r.here + 0.25) { under = max(under, slice.y); }
   }
-  return shares(vec3<f32>(1.0 - exp(strands / -8.0), last / 64.0, 0.5 + clamp(under, -0.5, 0.5)));
+  return shares(vec3<f32>(1.0 - exp(strands / -8.0), last / COAT_LONGEST, 0.5 + clamp(under, -0.5, 0.5)));
 }
 
 // Four cells an invocation, which share a vec4. Each instance has as many
-// invocations and as much of `lit`, for the longest side there may be.
-@compute @workgroup_size(4, 4, 4)
+// invocations and as much of `lit`, for the most cells there may be.
+@compute @workgroup_size(64)
 fn follow_sun(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-  let most = 4u * groups.y;
-  let own = row_of(id.z / most);
-  let side = u32(coat_row(own, 7u).y);
-  let c = vec3<u32>(4u * id.x, id.y, id.z % most);
-  if (any(c >= vec3<u32>(side))) { return; }
+  let own = row_of(id.y);
+  let sides = coat_sides(coat_row(own, 7u).y);
+  let n = vec3<u32>(sides);
+  let c = vec3<u32>(4u * id.x % n.x, 4u * id.x / n.x % n.y, 4u * id.x / (n.x * n.y));
+  if (c.z >= n.z) { return; }
   let lo = coat_row(own, 3u);
-  let cell = lo.w * coat_row(own, 4u).y / f32(side);
+  let cell = lo.w * coat_sides(coat_row(own, 4u).y) / sides;
   let at = vec3<f32>(c) + 0.5;
   var four = vec4<f32>(0.0);
   for (var k = 0u; k < 4u; k++) { four[k] = followed(own, lo.xyz + (at + vec3<f32>(f32(k), 0.0, 0.0)) * cell); }
-  lit[id.z / most * (most * most * most / 4u) + (c.z * side + c.y) * side / 4u + id.x] = four;
+  lit[id.y * 64u * groups.x + id.x] = four;
 }
 
 @compute @workgroup_size(4, 4, 4)
@@ -72,7 +72,7 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups)
   let c = vec3<u32>(id.xy, id.z % most);
   if (any(c >= vec3<u32>(side))) { return; }
   let lo = coat_row(row, 3u);
-  let cell = lo.w * coat_row(row, 4u).y / f32(side);
+  let cell = lo.w * coat_sides(coat_row(row, 4u).y) / f32(side);
   let q = lo.xyz + (vec3<f32>(c) + 0.5) * cell;
   // The world's point the coat has there.
   let x = coat_row(row, 0u);
