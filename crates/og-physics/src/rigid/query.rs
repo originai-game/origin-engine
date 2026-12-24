@@ -1,7 +1,7 @@
 use super::*;
 
 /// Scene queries over the authoritative physics simulation as it is when
-/// asked, or while the world has edits since its step over [`Ahead`].
+/// asked, or between ticks with the world's edits since its step.
 pub struct PhysicsQuery {
     pub(super) shared: Arc<Mutex<Shared>>,
     /// Whether it sees those edits.
@@ -103,7 +103,7 @@ impl PhysicsQuery {
     fn sims(&self) -> (Sims, Arc<IdMap<u64, GroundTag>>) {
         let shared = lock(&self.shared);
         let ahead = shared.ahead.as_ref().filter(|_| self.ahead);
-        let sims = ahead.map(|a| a.sims.clone()).unwrap_or_else(|| Sims {
+        let sims = ahead.cloned().unwrap_or_else(|| Sims {
             #[cfg(feature = "dim3")]
             sim3: shared.sim3.clone(),
             #[cfg(feature = "dim2")]

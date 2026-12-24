@@ -249,7 +249,7 @@ pub struct MeshDesc {
     pub indices: List<u32>,
 }
 
-/// The nearest collider along a ray in the live Rapier simulation. Before og.physics a system sees tick-start colliders; after it, this tick's stepped colliders. Between ticks it sees the last simulation state, not pending ECS edits. Before the first step queries initialize the simulation without advancing time; a restore immediately replaces it.
+/// The nearest collider along a ray in the live Rapier simulation. Before og.physics a system sees tick-start colliders, not what was spawned, moved or removed since; after it, this tick's stepped colliders. Between ticks it also sees the edits made since the last step: new and removed colliders, changed static ones and moved fixed bodies. Before the first step queries initialize the simulation without advancing time; a restore immediately replaces it.
 #[og::aliases(
     "ray, line trace, hit test, mouse picking, Unity Physics.Raycast, Godot intersect_ray, Unreal LineTraceSingle"
 )]

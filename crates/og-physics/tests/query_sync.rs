@@ -8,7 +8,6 @@
 //! before the step would, so the solver meets them in another order.
 
 use crate::support::*;
-use og_core::Reflect;
 use og_core::glam::{Quat, Vec2, Vec3};
 use og_ecs::{Entity, World};
 use og_physics::*;
@@ -241,30 +240,6 @@ fn a_query_between_ticks_changes_nothing_a_step_computes() {
         let (alone, queried) = (hash(profile, false), hash(profile, true));
         assert_eq!(alone, queried, "{profile}D");
     }
-}
-
-#[test]
-fn a_system_that_reads_the_bodies_queries_what_was_spawned_since_the_step() {
-    let (mut w, p, _) = slab();
-    spawn_static(&mut w, at(50.0, 0.0, 0.0), Collider::sphere(1.0));
-    // What a query gathers, without the settings, which it has no use for.
-    let (mut desc, _) = p.query_system();
-    desc.name = "game".into();
-    desc.reads.retain(|name| name != Physics::NAME);
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let (physics, said) = (p.clone(), seen.clone());
-    w.add_system(desc, move |ctx| {
-        let hit = physics.tick_query_synced(ctx)?.raycast(&RaycastDesc {
-            origin: Vec3::new(50.0, 20.0, 0.0),
-            direction: -Vec3::Y,
-            ..Default::default()
-        })?;
-        *said.lock().unwrap() = Some(hit.is_some());
-        Ok(())
-    })
-    .unwrap();
-    w.step().unwrap();
-    assert_eq!(*seen.lock().unwrap(), Some(true));
 }
 
 /// Where a surface that moved past `at` in the last tick took it.

@@ -563,9 +563,8 @@ pub(crate) fn query(world: u32) -> Result<PhysicsQuery, String> {
         .physics
         .clone()
         .ok_or("this engine has no physics")?;
-    if let Some(f) = running(world) {
-        // SAFETY: the frame is published while its system runs.
-        return physics.tick_query_synced(unsafe { f.ctx() }).map_err(err);
+    if running(world).is_some() {
+        return physics.tick_query().map_err(err);
     }
     physics.query(&*eng.world_ref()?).map_err(err)
 }

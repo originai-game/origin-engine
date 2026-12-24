@@ -317,3 +317,29 @@ test("a world with every feature hashes the same twice and after a restore", () 
   };
   for (const profile of ["3d", "2d"] as const) expect(run(profile)).toBe(run(profile));
 }, 120_000); // two profiles, every feature, three runs each: about 2 s alone, over 30 s beside parallel builds
+
+test("a system's ray meets the tick's starting colliders, whatever the system declares", () => {
+  const seen: Record<string, boolean[]> = { bare: [], all: [] };
+  const look = (name: string) => (_q: unknown, _time: unknown, world: World) => {
+    const hit = must(og.physics.castRay(world, { origin: { x: 20, y: 9, z: 0 }, direction: { x: 0, y: -1, z: 0 } }));
+    seen[name].push(hit !== null);
+  };
+  const Bare = defineSystem("PtLookBare", { reads: [og.Transform] }, look("bare"));
+  const All = defineSystem("PtLookAll", {
+    reads: [
+      og.Transform, og.RigidBody, og.Collider, og.Velocity, og.Parent, og.ContactHook, og.LocalFrame, og.Joint,
+      og.CharacterController, og.PlatformerController, og.Vehicle, og.VehicleWheel, og.Ragdoll, og.Buoyancy,
+      og.Rope, og.Cloth, og.Garment, og.SoftBody, og.Fluid2D, og.Fluid3D, og.WaterSurface, og.WaterLine,
+    ],
+  }, look("all"));
+  const engine = start(og.game({
+    tick: 60,
+    systems: [Bare, All],
+    start: (world) => { box(world, "floor", { x: 0, y: -0.5, z: 0 }, { x: 4, y: 1, z: 4 }); },
+  }));
+  must(engine.advance(1));
+  box(engine.world, "late", { x: 20, y: 0, z: 0 }, { x: 1, y: 1, z: 1 });
+  must(engine.advance(2));
+  expect(seen).toEqual({ bare: [false, false, true], all: [false, false, true] });
+  engine.destroy();
+});
