@@ -291,14 +291,16 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
     relief = mix(relief, textureSampleLevel(water_foam, water_repeat, q, layer, foam_lod(tiles.x, footprint)).r, drawn);
   }
 
-  // The mass: where the relief stands over the cover's cut, softer the older, opened by its bubbles as they burst.
+  // The mass: where the relief stands over the cover's cut, opened by its bubbles as they burst: they eat into its
+  // thin edges first, so an old patch ends in holes and threads and not in a blur.
   // Even the densest foam keeps its hollows (a cover of 1 cuts at the relief's lowest sixth), and inside the mass
   // it is denser on the relief's crowns than over its hollows, where the water shows through. The last of it draws in
   // onto the crowns: none is left where the cover ends, and no edge shows there.
-  let soft = 0.15 + 0.15 * (1.0 - fresh);
+  let soft = mix(0.1, 0.15, fresh);
   let cut = 1.0 - 0.85 * cover + soft * (1.0 - smoothstep(0.0, 0.2, cover));
   let density = mix(0.55, 1.0, smoothstep(cut, cut + 0.4, relief));
-  var mass = smoothstep(cut - soft, cut + soft, relief) * mix(1.0, bubbles, 0.7 * (1.0 - fresh));
+  let eaten = relief + 0.1 - 0.5 * (1.0 - bubbles) * (1.0 - 0.8 * fresh);
+  var mass = smoothstep(cut - soft, cut + soft, eaten) * mix(1.0, bubbles, 0.55 * (1.0 - fresh));
   mass *= mix(density, 1.0, 0.4 * fresh);
   mass = mix(mass, cover * mix(0.9, 0.7, 1.0 - fresh), spans_mass);
 
