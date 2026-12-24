@@ -14,6 +14,7 @@
 //! What was made under each number is this process's ([`Made`]). A tick that
 //! runs again keeps an asset it made before if it makes the same one and no
 //! tick changed it since, and else makes it anew in its place ([`place`]).
+//! What a tick rewrote of an asset goes back with the tick ([`rewound`]).
 //! One it no longer makes goes once that tick is final, and so does one the
 //! game destroys while ticks may run again ([`sweep`], [`later`]).
 
@@ -106,12 +107,37 @@ struct Asset {
     left: bool,
 }
 
+/// What a tick rewrote of an asset, as it was.
+pub(crate) enum Was {
+    Geometry(og_render::MeshData),
+    Instances(Arc<og_render::InstanceSet>),
+}
+
+impl Was {
+    fn kind(&self) -> Kind {
+        match self {
+            Was::Geometry(_) => Kind::Geometry,
+            Was::Instances(_) => Kind::Instances,
+        }
+    }
+}
+
+/// One rewriting at a tick that may run again.
+struct Change {
+    tick: u64,
+    index: usize,
+    was: Was,
+    /// Whether a tick had changed the asset before.
+    changed: bool,
+}
+
 /// The assets the world's ticks made that this process holds, by index, and
 /// those destroyed at a tick that is not final yet.
 #[derive(Default)]
 pub(crate) struct Made {
     assets: BTreeMap<usize, Asset>,
     destroyed: Vec<(u64, Kind, usize)>,
+    changes: Vec<Change>,
 }
 
 /// Where a creation call puts its asset.
@@ -147,6 +173,7 @@ pub(crate) fn place_if(eng: &Engine, kind: Kind, name: &str, held: bool) -> Resu
     }
     let mut made = eng.modules.made.borrow_mut();
     made.destroyed.retain(|&(_, _, i)| held || i != index);
+    made.changes.retain(|c| held || c.index != index);
     let asset = Asset {
         kind,
         name: name.to_string(),
@@ -170,6 +197,47 @@ pub(crate) fn changed(eng: &Engine, index: usize) {
     if let Some(asset) = eng.modules.made.borrow_mut().assets.get_mut(&index) {
         asset.changed = true;
     }
+}
+
+/// Keeps what the running tick is about to rewrite of asset `index`, one it
+/// made or not, while that tick may run again.
+pub(crate) fn rewriting(eng: &Engine, index: usize, was: impl FnOnce() -> Was) {
+    let Some(frame) = running(eng.id) else {
+        return;
+    };
+    if crate::bind::net::final_tick(eng.id).is_none() {
+        return;
+    }
+    let was = was();
+    let mut made = eng.modules.made.borrow_mut();
+    let changed = made.assets.get(&index).is_some_and(|a| a.changed);
+    made.changes.push(Change {
+        // SAFETY: the frame is published while its system runs.
+        tick: unsafe { frame.ctx() }.time().tick,
+        index,
+        was,
+        changed,
+    });
+}
+
+/// After a rollback to `tick`, which runs again: what the ticks from it on
+/// rewrote is as it was before them.
+pub(crate) fn rewound(eng: &Engine, tick: u64) -> Result<(), String> {
+    let back: Vec<Change> = {
+        let mut made = eng.modules.made.borrow_mut();
+        let from = made.changes.partition_point(|c| c.tick < tick);
+        made.changes.split_off(from)
+    };
+    for c in back.into_iter().rev() {
+        match c.was {
+            Was::Geometry(mesh) => crate::present::geometry::rewrite(eng, c.index, mesh)?,
+            Was::Instances(set) => crate::bind::terrain::rewrite_instances(eng, c.index, set)?,
+        }
+        if let Some(asset) = eng.modules.made.borrow_mut().assets.get_mut(&c.index) {
+            asset.changed = c.changed;
+        }
+    }
+    Ok(())
 }
 
 /// Whether the world went back to before asset `index` was made, and no
@@ -264,6 +332,8 @@ pub(crate) fn sweep(eng: &Engine) {
     let due: Vec<(Kind, usize, bool)> = {
         let mut made = eng.modules.made.borrow_mut();
         let made = &mut *made;
+        // Its last tick is the final one's: a tick below it never runs again.
+        made.changes.retain(|c| last.is_some_and(|l| c.tick >= l));
         let left = last.is_some() && made.assets.values().any(|a| a.left);
         if made.destroyed.is_empty() && !left {
             return;
@@ -282,7 +352,11 @@ pub(crate) fn sweep(eng: &Engine) {
         if destroyed && (!alive(eng, kind, index) || refuse(eng, kind, index).is_err()) {
             continue;
         }
-        eng.modules.made.borrow_mut().assets.remove(&index);
+        {
+            let mut made = eng.modules.made.borrow_mut();
+            made.assets.remove(&index);
+            made.changes.retain(|c| (c.was.kind(), c.index) != (kind, index));
+        }
         free(eng, kind, index);
     }
 }

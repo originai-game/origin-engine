@@ -13,28 +13,21 @@
 // - a world restored where its assets were never made draws nothing and says
 //   nothing → "a world whose assets …"
 // - peers disagree after rollbacks, one frees what the world still names, or
-//   the digs of a taken-back tick stay in a terrain → "two peers …"
+//   the digs of a taken-back tick stay in a terrain, or what it rewrote of a
+//   geometry or an instance set does → "two peers …"
 import { expect, test } from "bun:test";
 import { og, defineResource, defineSystem, f64 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { must, start } from "./support/tile-walk.ts";
+import { standing } from "./support/made-game.ts";
 import { ogBin } from "./support/og-bin.ts";
 
 declare const Bun: any;
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const flat = (y: number) => ({ size: { x: 8, y: 8 }, columns: 5, rows: 5, heights: new Float32Array(25).fill(y) });
-/** One instance standing at `x`, as og.procgen.place writes them. */
-function standing(x: number): Uint8Array {
-  const v = new DataView(new ArrayBuffer(32));
-  v.setFloat32(0, x, true);
-  v.setInt16(18, 32767, true);
-  for (const k of [20, 22, 24]) v.setUint16(k, 0x3c00, true);
-  return new Uint8Array(v.buffer);
-}
-
 const Held = defineResource("Held", { a: f64(0), b: f64(0) });
 type Step = (world: World, held: { a: number; b: number }) => void;
 

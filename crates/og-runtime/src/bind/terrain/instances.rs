@@ -121,10 +121,20 @@ pub fn og_terrain_update_instances(world: u32, set: f64, instances: &[u8]) -> Re
     let eng = engine(world)?;
     let index = created(&eng, set, "updateInstances")?;
     let new = decode(instances)?;
-    register(&eng, handle(index), &new)?;
-    // A new set to the renderer, which places its copies again.
-    eng.render.borrow_mut().terrain.instance_sets[index] = Some(Arc::new(new));
+    let was = eng.render.borrow().terrain.instance_sets[index].clone();
+    numbers::rewriting(&eng, index, || {
+        numbers::Was::Instances(was.expect("a live set's"))
+    });
+    rewrite(&eng, index, Arc::new(new))?;
     numbers::changed(&eng, index);
+    Ok(())
+}
+
+/// Gives set `index` other instances.
+pub(crate) fn rewrite(eng: &Engine, index: usize, set: Arc<InstanceSet>) -> Result<(), String> {
+    register(eng, handle(index), &set)?;
+    // A new set to the renderer, which places its copies again.
+    eng.render.borrow_mut().terrain.instance_sets[index] = Some(set);
     Ok(())
 }
 
