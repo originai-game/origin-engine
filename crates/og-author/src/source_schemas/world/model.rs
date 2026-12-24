@@ -102,7 +102,7 @@ pub enum ItemInput {
     Plant(Box<plant::Plant>),
     /// og.procgen.creature's body plan, grown, skinned and bound to its skeleton: og.load.animation reads its joints by their bone names.
     Creature(Box<Desc<og_api::wire::CreatureDesc, CreatureLook>>),
-    /// A person shaped from measurements, with a face, a close-fitting suit, a skeleton on the humanoid bone names (og.load.animation, og.anim.retarget) and expressions for og.Blendshapes.
+    /// A person shaped from measurements, with a face, a close-fitting suit, a skeleton on the humanoid bone names (og.load.animation, og.anim.retarget) and expressions for og.Blendshapes. lip_corner_puller_l and _r smile with closed lips; lips_part with them bares the upper teeth, jaw_drop opens the mouth.
     Human(Box<Human>),
 }
 

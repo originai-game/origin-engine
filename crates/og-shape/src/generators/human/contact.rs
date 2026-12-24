@@ -16,6 +16,8 @@ use std::f64::consts::FRAC_PI_2;
 pub(super) struct Face<'a> {
     pub model: &'a Model,
     pub at: Vec<DVec3>,
+    /// The expressions' names, in their order.
+    pub names: Vec<String>,
     pub expressions: Vec<Vec<DVec3>>,
 }
 
@@ -181,7 +183,7 @@ impl Face<'_> {
     }
 
     fn expression(&self, name: &str) -> Option<usize> {
-        self.model.shape_names.iter().position(|n| n == name)
+        self.names.iter().position(|n| n == name)
     }
 
     fn posed(&self, by: &[DVec3]) -> Vec<DVec3> {
@@ -193,6 +195,7 @@ impl Face<'_> {
         self.lids("right_eye", "eyes_closed_r");
         self.tongue();
         self.seal();
+        self.apart();
         self.lips();
         self.tuck();
     }
@@ -454,6 +457,39 @@ impl Face<'_> {
         }
     }
 
+    /// Adds `lips_part`: the lips move as when the jaw drops, and the jaw
+    /// stays. The model's smile is one of closed lips, so a jaw dropped to
+    /// show its teeth shows the hollow under them too.
+    fn apart(&mut self) {
+        const APART: f64 = 0.006;
+        const REACH: f64 = 0.022;
+        let (skin, red) = (self.mask(&["skin"]), self.mask(&["upper_lip", "lower_lip"]));
+        let lips: Vec<DVec3> = self
+            .every(|i| self.is(i, red))
+            .iter()
+            .map(|&i| self.at[i])
+            .collect();
+        let mut by = vec![DVec3::ZERO; self.at.len()];
+        if let Some(jaw) = self.expression("jaw_drop") {
+            let jaw = &self.expressions[jaw];
+            let lowest = self
+                .every(|i| self.is(i, red))
+                .iter()
+                .map(|&i| -jaw[i].y)
+                .fold(APART, f64::max);
+            for i in self.every(|i| self.is(i, skin)) {
+                let off = lips
+                    .iter()
+                    .map(|p| p.distance_squared(self.at[i]))
+                    .fold(f64::INFINITY, f64::min)
+                    .sqrt();
+                by[i] = jaw[i] * (APART / lowest * smooth(1.0 - off / REACH));
+            }
+        }
+        self.names.push("lips_part".into());
+        self.expressions.push(by);
+    }
+
     /// The view the mouth's rules share; none without teeth.
     fn arch(&self) -> Option<Arch> {
         let teeth = self.mask(&["teeth"]);
@@ -581,7 +617,7 @@ impl Face<'_> {
                 .collect();
             f.mixed(&parts)
         };
-        let smile = |f: &Self, k: f64, jaw: f64| {
+        let smile = |f: &Self, k: f64, jaw: f64, apart: f64| {
             named(
                 f,
                 &[
@@ -590,11 +626,12 @@ impl Face<'_> {
                     ("cheek_raiser_l", 0.6 * k),
                     ("cheek_raiser_r", 0.6 * k),
                     ("jaw_drop", jaw),
+                    ("lips_part", apart),
                 ],
             )
         };
-        for jaw in [0.0, 0.35, 0.0, 0.35] {
-            let push = slide(&self.posed(&smile(self, 1.0, jaw)));
+        for (jaw, apart) in [(0.0, 0.0), (0.35, 0.0), (0.0, 1.0)].repeat(2) {
+            let push = slide(&self.posed(&smile(self, 1.0, jaw, apart)));
             for name in ["lip_corner_puller_l", "lip_corner_puller_r"] {
                 if let Some(e) = self.expression(name) {
                     add(&mut self.expressions[e], &push, 0.5);
@@ -605,11 +642,12 @@ impl Face<'_> {
         let lining = self.every(|i| self.is(i, inside));
         let mut back = vec![0.0f64; lining.len()];
         let mut poses = vec![
-            smile(self, 0.0, 0.0),
-            smile(self, 0.4, 0.0),
-            smile(self, 1.0, 0.0),
-            smile(self, 1.0, 0.35),
-            smile(self, 0.0, 0.5),
+            smile(self, 0.0, 0.0, 0.0),
+            smile(self, 0.4, 0.0, 0.0),
+            smile(self, 1.0, 0.0, 0.0),
+            smile(self, 1.0, 0.35, 0.0),
+            smile(self, 0.0, 0.5, 0.0),
+            smile(self, 1.0, 0.0, 1.0),
         ];
         poses.extend(self.expressions.iter().cloned());
         for by in &poses {
@@ -669,11 +707,12 @@ impl Face<'_> {
             ("lip_corner_puller_r", 1.0),
             ("cheek_raiser_l", 0.6),
             ("cheek_raiser_r", 0.6),
-            ("jaw_drop", 0.35),
         ];
         poses.push((find(&[("jaw_drop", 0.5)]), 1));
-        poses.push((find(&smile[..4]), 2));
         poses.push((find(&smile), 2));
+        for open in [("jaw_drop", 0.35), ("lips_part", 1.0)] {
+            poses.push((find(&[&smile[..], &[open]].concat()), 2));
+        }
         for _ in 0..2 {
             for (pose, answer) in &poses {
                 let q = self.posed(&self.mixed(pose));

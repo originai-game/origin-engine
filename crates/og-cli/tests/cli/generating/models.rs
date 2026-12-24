@@ -539,7 +539,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         for m in &body.morphs {
             assert_eq!(m.names, body.morphs[0].names);
         }
-        for name in ["eyes_closed_l", "eyes_closed_r", "jaw_drop"] {
+        for name in ["eyes_closed_l", "eyes_closed_r", "jaw_drop", "lips_part"] {
             assert!(body.morphs[0].names.iter().any(|n| n == name), "no {name}");
         }
     }
@@ -558,8 +558,9 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
 }
 
 #[test]
-fn a_seed_changes_a_humans_face_alone_and_its_lips_stay_shut() {
+fn a_seed_changes_a_humans_face_alone_and_its_lips_shut_and_part() {
     use glam::Vec3;
+    use og_anim::cooked::BundleAnim;
 
     let root = human_project("og-human-faces");
     let who = "height:1.68,sex:1,weight:0.5,skin:{texels:256},materials:{skin:'flesh',suit:'cloth',teeth:'enamel'}";
@@ -609,24 +610,51 @@ fn a_seed_changes_a_humans_face_alone_and_its_lips_stay_shut() {
         let off = apart(&part(a, "person-skin"), &part(b, "person-skin"));
         assert!(off > 0.002, "{b}'s face is {a}'s");
     }
-    // Seen from in front, skin covers every tooth.
-    let (skin, faces) = surface("first", "person-skin");
-    let teeth = surface("first", "enamel").0;
-    let front = teeth.iter().map(|p| p.z).fold(f32::MIN, f32::max);
-    let covered = |p: Vec3| {
-        faces.as_chunks::<3>().0.iter().any(|t| {
-            let [a, b, c] = t.map(|i| skin[i as usize]);
-            let side = |a: Vec3, b: Vec3| (a - p).truncate().perp_dot((b - p).truncate());
-            let (u, v, w) = (side(b, c), side(c, a), side(a, b));
-            let all = u + v + w;
-            all.abs() > 1e-12
-                && [u, v, w].iter().all(|s| s / all >= -1e-3)
-                && (u * a.z + v * b.z + w * c.z) / all > p.z
-        })
+    let shapes = bundle.load_animation("base/first").unwrap().morphs;
+    let model = bundle.load_model("base/first").unwrap();
+    let posed = |material: &str, by: &[(&str, f32)]| {
+        let (mut at, faces) = surface("first", material);
+        let of = |m: &&og_anim::cooked::MorphTargets| {
+            model.materials[model.primitives[m.primitive].material].name == material
+        };
+        let m = shapes.iter().find(of).expect(material);
+        for (name, weight) in by {
+            let k = m.names.iter().position(|n| n == name).expect(name);
+            for (p, d) in at.iter_mut().zip(&m.positions[k]) {
+                *p += *d * *weight;
+            }
+        }
+        (at, faces)
     };
-    let bare = teeth
-        .iter()
-        .filter(|p| p.z > front - 0.012 && !covered(**p))
-        .count();
-    assert_eq!(bare, 0, "teeth show between closed lips");
+    // How many points of the front teeth no skin covers, seen from in front.
+    let bare = |by: &[(&str, f32)]| {
+        let (skin, faces) = posed("person-skin", by);
+        let teeth = posed("enamel", by).0;
+        let front = teeth.iter().map(|p| p.z).fold(f32::MIN, f32::max);
+        let covered = |p: Vec3| {
+            faces.as_chunks::<3>().0.iter().any(|t| {
+                let [a, b, c] = t.map(|i| skin[i as usize]);
+                let side = |a: Vec3, b: Vec3| (a - p).truncate().perp_dot((b - p).truncate());
+                let (u, v, w) = (side(b, c), side(c, a), side(a, b));
+                let all = u + v + w;
+                all.abs() > 1e-12
+                    && [u, v, w].iter().all(|s| s / all >= -1e-3)
+                    && (u * a.z + v * b.z + w * c.z) / all > p.z
+            })
+        };
+        teeth
+            .iter()
+            .filter(|p| p.z > front - 0.012 && !covered(**p))
+            .count()
+    };
+    let smile = [("lip_corner_puller_l", 1.0), ("lip_corner_puller_r", 1.0)];
+    assert_eq!(bare(&[]), 0, "teeth show between closed lips");
+    assert_eq!(bare(&smile), 0, "teeth show in a smile of closed lips");
+    let grin = [&smile[..], &[("lips_part", 1.0)]].concat();
+    assert!(bare(&grin) > 50, "a grin bares {} points", bare(&grin));
+    // The lips alone part: the jaw and its teeth stay.
+    assert_eq!(
+        posed("enamel", &[("lips_part", 1.0)]).0,
+        posed("enamel", &[]).0
+    );
 }
