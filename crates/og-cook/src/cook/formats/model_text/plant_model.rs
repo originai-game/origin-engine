@@ -243,7 +243,7 @@ pub(super) fn cook(
     let mut n = node(name, &Placement::default());
     n["mesh"] = level(name, &grown.full, &mut out).into();
     // Its coarser levels (MSFT_lod, in order): leaf-cluster cards on
-    // fewer limbs, then far cards on the trunk and its limbs (masses
+    // coarser wood, then far cards on the trunk and its limbs (masses
     // with fewer faces for a faceted crown).
     let mut ids = Vec::new();
     for l in &grown.levels {
