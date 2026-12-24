@@ -24,7 +24,7 @@ declare module "node:fs" {
 }
 
 declare const Bun: {
-  spawn(cmd: string[], o?: { stdout?: string; stderr?: string }): { kill(): void; exited: Promise<number> };
+  spawn(cmd: string[], o?: { env?: Record<string, string | undefined>; stdout?: string; stderr?: string }): { kill(): void; exited: Promise<number> };
   spawnSync(cmd: string[], o?: { stdout?: string; stderr?: string }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
 };
 
@@ -157,7 +157,11 @@ export class Browser {
           ...(o.flags ?? []),
           "about:blank",
         ],
-        { stdout: "ignore", stderr: "ignore" },
+        {
+          stdout: "ignore", stderr: "ignore",
+          // Chrome keeps a unix socket in TMPDIR, and the gate's in a deep checkout is longer than a socket's path may be.
+          env: { ...process.env, ...(process.platform === "linux" ? { TMPDIR: "/tmp" } : {}) },
+        },
       );
       const portFile = join(profile, "DevToolsActivePort");
       const t0 = performance.now();
