@@ -641,6 +641,18 @@ pub struct Mesh {
 
 /// Sweeps `r` along `line` over `ground`.
 pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, String> {
+    raised(line, r, ground, &|_, _, _| 0.0)
+}
+
+/// [`ribbon`] with the line's heights raised at each point by what `raise`
+/// gives for its x and z, the line's height beside it and how far off the
+/// line it is.
+pub(crate) fn raised(
+    line: &Line,
+    r: &Ribbon,
+    ground: Option<Ground>,
+    raise: &dyn Fn([f64; 2], f64, f64) -> f64,
+) -> Result<Mesh, String> {
     let m = r.profile.len();
     if m < 2 {
         return Err("a ribbon's profile needs at least two points".into());
@@ -835,16 +847,16 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
             held.push(across != wide);
             let (x, z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
             let share = if r.drape { 1.0 } else { f64::from(on[j]) };
+            let line = s.at[1] + f64::from(q[1]) + raise([x, z], s.at[1], across.abs());
             let y = match ground
                 .filter(|_| share > 0.0 && !follow)
                 .and_then(|g| g.at(x, z))
             {
                 Some(g) => {
-                    let line = s.at[1] + f64::from(q[1]);
                     let laid = f64::from(g.height) + f64::from(q[1] + r.lift);
                     line + (laid - line) * share
                 }
-                None => s.at[1] + f64::from(q[1]),
+                None => line,
             };
             p.push(Vec3::new(x as f32, y as f32, z as f32));
             mesh.uvs.extend([u[j], v]);

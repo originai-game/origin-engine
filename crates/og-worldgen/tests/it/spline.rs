@@ -230,3 +230,64 @@ fn a_road_cut_between_tiles_has_no_seam() {
         }
     }
 }
+
+/// A road joining one on a slope meets its carriageway's edge at the edge's
+/// own height, all across the cut.
+#[test]
+fn a_road_meets_the_edge_of_the_one_it_joins() {
+    use og_worldgen::corridor::{On, Part, Section, Under};
+    use og_worldgen::ground::Ground;
+    use og_worldgen::pavement::{Pavement, Road};
+    use og_worldgen::{Field, Lattice, Region};
+    let section = Section {
+        parts: [("deck", 2.5, [0.1, 0.0]), ("verge", 1.0, [0.0, -0.1])]
+            .map(|(name, width, top)| Part {
+                name: name.into(),
+                width,
+                top,
+                layer: None,
+                on: On::All,
+            })
+            .into(),
+        under: Under::Level,
+        ..Section::default()
+    };
+    // The first climbs 1 in 8 along x; the second leaves it at 45 degrees.
+    let road = |at: &dyn Fn(f64) -> [f64; 3]| {
+        let stations: Vec<_> = (0..=30)
+            .map(|k| at(f64::from(k)))
+            .zip(0..)
+            .map(|([x, y, z], k)| [x, y, z, f64::from(k)])
+            .collect();
+        Road::new(&stations, vec![], section.clone()).unwrap()
+    };
+    let s = 0.5f64.sqrt();
+    let pavement = Pavement::new(vec![
+        road(&|d| [15.0 + d, d / 8.0, 20.0]),
+        road(&|d| [30.0 + d * s, 15.0 / 8.0, 20.0 + d * s]),
+    ]);
+    let field = Field {
+        region: Region {
+            start: [0, 0],
+            size: [41, 41],
+            halo: 0,
+        },
+        data: vec![0.0; 41 * 41],
+    };
+    let lattice = Lattice { spacing: [2.0; 2] };
+    let ground = Ground::new(&lattice, &field);
+    let swept = pavement.sweep(1, [0.0, 30.0], ground, &|_| Some([1.0; 2]));
+    let mut across = Vec::new();
+    for (_, m) in swept.unwrap().iter().filter(|(name, _)| name == "deck") {
+        let points = m.positions.as_chunks::<3>().0;
+        for (p, n) in points.iter().zip(m.normals.as_chunks::<3>().0) {
+            if n[1] > 0.5 && (p[2] - 22.5).abs() < 1e-3 {
+                let edge = (p[0] - 15.0) / 8.0;
+                assert!((p[1] - edge).abs() < 0.01, "{p:?}, the edge at {edge}");
+                across.push(p[0]);
+            }
+        }
+    }
+    across.sort_by(f32::total_cmp);
+    assert!(across.last().unwrap() - across[0] > 6.0, "{across:?}");
+}

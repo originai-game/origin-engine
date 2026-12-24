@@ -18,8 +18,8 @@
 //! overlap at a junction they meet halfway.
 
 use crate::ground::{At, Ground};
+use crate::pavement::{Pavement, Road};
 use crate::region::{Field, Lattice};
-use crate::road::Road;
 use crate::spline::{Line, Profile, inside, smooth};
 use og_core::glam::Vec3;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
@@ -262,7 +262,7 @@ impl Section {
 
 use og_core::marching_tets::{smax, smin};
 
-fn smoothstep(t: f64) -> f64 {
+pub(crate) fn smoothstep(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -315,6 +315,7 @@ pub fn conform(
         banks: &banks,
         wide: 0.0,
         past: 0.0,
+        after: None,
     };
     bed.grade(lattice, heights, weight, distance);
     Ok(())
@@ -393,6 +394,9 @@ pub(crate) struct Bed<'a> {
     pub wide: f64,
     /// Metres past its level zone it writes a sample's distance.
     pub past: f64,
+    /// The roads laid and its number among them: its bed comes to the height
+    /// of the earlier ones it meets, as its mesh does.
+    pub after: Option<(&'a Pavement, usize)>,
 }
 
 impl Bed<'_> {
@@ -418,6 +422,7 @@ impl Bed<'_> {
             banks,
             wide,
             past,
+            after,
         } = *self;
         if line.stations.len() < 2 {
             return;
@@ -457,6 +462,9 @@ impl Bed<'_> {
             lo: f64,
             /// The nearest other leg's distance and height there.
             other: (f64, f64),
+            /// The share of the way the line comes to an earlier one's
+            /// height there, and that height.
+            meets: (f64, f64),
         }
         let axis = |lo: f64, hi: f64, spacing: f64, first: i64, n: usize| {
             let a = ((lo - band) / spacing).ceil() as i64 - first;
@@ -502,6 +510,7 @@ impl Bed<'_> {
                 hi: f64::INFINITY,
                 lo: f64::NEG_INFINITY,
                 other: (f64::INFINITY, 0.0),
+                meets: (0.0, 0.0),
             })
             .collect();
         // Each sample's nearest segment first, then what the others bound.
@@ -515,6 +524,16 @@ impl Bed<'_> {
                     if d <= band && d < slot.d {
                         (slot.d, slot.k, slot.t) = (d, k as u32, t);
                     }
+                }
+            }
+        }
+        if let Some((roads, i)) = after {
+            for (n, slot) in near.iter_mut().enumerate().filter(|n| n.1.k != u32::MAX) {
+                let (a, b) = (&s[slot.k as usize], &s[slot.k as usize + 1]);
+                let level = a.at[1] + (b.at[1] - a.at[1]) * slot.t;
+                let at = lattice.position(region.index(n % across + c_lo, n / across + r_lo));
+                if let Some([share, theirs, _]) = roads.meeting(i, at, level, section.half()) {
+                    slot.meets = (share, theirs);
                 }
             }
         }
@@ -534,6 +553,7 @@ impl Bed<'_> {
                     let slot = &mut near[slot_at(c, r)];
                     let along = along_of(k, t);
                     let target = a.at[1] + (b.at[1] - a.at[1]) * t;
+                    let target = target + (slot.meets.1 - target) * slot.meets.0;
                     if d <= flat
                         && d < slot.other.0
                         && (along - along_of(slot.k as usize, slot.t)).abs() > apart
@@ -591,6 +611,7 @@ impl Bed<'_> {
                     hi,
                     lo,
                     other,
+                    meets,
                 } = near[slot_at(c, r)];
                 if k == u32::MAX {
                     continue;
@@ -600,6 +621,7 @@ impl Bed<'_> {
                     continue;
                 }
                 let target = a.at[1] + (b.at[1] - a.at[1]) * t;
+                let target = target + (meets.1 - target) * meets.0;
                 let g = f64::from(heights.data[at]);
                 // An earlier line's bed and shoulder (a road this one joins)
                 // keep their ground: its banks give way to them, and where the
@@ -671,7 +693,7 @@ impl Bed<'_> {
 /// (Catmull-Rom by the square root of their distances: unlike one by their
 /// count, it never swings out past a short stretch after a long one and
 /// doubles back). A bridge runs straight, the road coming onto it in line.
-pub(crate) fn curve(road: &Road, kind: PathKind) -> Result<Curve, String> {
+pub(crate) fn curve(road: &crate::road::Road, kind: PathKind) -> Result<Curve, String> {
     let points: Vec<Vec3> = road
         .points
         .iter()
@@ -748,8 +770,8 @@ pub struct Grader<'a> {
     /// Metres from each sample to the nearest line, within its bed and
     /// shoulders (infinite elsewhere and under bridges).
     pub distance: Field<f32>,
-    /// The lines laid so far, each with its bed's half-width and bridges.
-    laid: Vec<(Line, f64, Vec<[f64; 2]>)>,
+    /// The lines laid so far.
+    laid: Pavement,
 }
 
 impl<'a> Grader<'a> {
@@ -764,7 +786,7 @@ impl<'a> Grader<'a> {
                 region,
                 data: vec![f32::INFINITY; region.len()],
             },
-            laid: Vec::new(),
+            laid: Pavement::default(),
         }
     }
 
@@ -773,7 +795,13 @@ impl<'a> Grader<'a> {
     /// several do.
     fn level_under(&self, x: f64, z: f64, own: f64) -> Option<f64> {
         let mut best: Option<(f64, f64)> = None;
-        for (line, half, bridges) in &self.laid {
+        for Road {
+            line,
+            bridges,
+            section,
+        } in self.laid.roads()
+        {
+            let half = section.half();
             for w in line.stations.windows(2) {
                 let (a, b) = (&w[0], &w[1]);
                 let (dx, dz) = (b.at[0] - a.at[0], b.at[2] - a.at[2]);
@@ -840,13 +868,22 @@ impl<'a> Grader<'a> {
     pub fn lay(
         &mut self,
         height: &mut Field<f32>,
-        road: &Road,
+        road: &crate::road::Road,
         kind: PathKind,
         profile: &Profile,
         section: &Section,
     ) -> Result<Option<Laid>, String> {
         let lattice = self.lattice;
         let mut road = road.clone();
+        // An end on an earlier line's carriageway joins it on its line: the
+        // spline through that road's points may have passed the place by.
+        for end in [0, road.points.len().saturating_sub(1)] {
+            if let Some(p) = road.points.get_mut(end)
+                && let Some(at) = self.laid.onto([p[0], p[2]])
+            {
+                [p[0], p[2]] = at;
+            }
+        }
         road.join_repeats();
         if road.points.len() < 2 {
             return Ok(None);
@@ -875,17 +912,36 @@ impl<'a> Grader<'a> {
             &bridges,
             f64::from(profile.smooth).max(2.0 * cell),
         );
-        conform(
-            lattice,
-            height,
-            Some(&mut self.weight),
-            Some(&mut self.distance),
-            &line,
-            section,
-            &bridges,
-        )?;
-        self.laid
-            .push((line.clone(), section.half(), bridges.clone()));
+        // Beside an earlier line too, as its bed and its mesh do.
+        let (roads, i) = (&self.laid, self.laid.roads().len());
+        for s in &mut line.stations {
+            if inside(&bridges, s.distance).is_none()
+                && let Some([share, theirs, _]) =
+                    roads.meeting(i, [s.at[0], s.at[2]], s.at[1], section.half())
+            {
+                s.at[1] += (theirs - s.at[1]) * share;
+            }
+        }
+        section.check()?;
+        if line.stations.len() >= 2 {
+            let banks = banks(Ground::new(lattice, height), &line, section);
+            let bed = Bed {
+                line: &line,
+                section,
+                skip: &bridges,
+                banks: &banks,
+                wide: 0.0,
+                past: 0.0,
+                after: Some((&self.laid, self.laid.roads().len())),
+            };
+            let (weight, distance) = (&mut self.weight, &mut self.distance);
+            bed.grade(lattice, height, Some(weight), Some(distance));
+        }
+        self.laid.add(Road {
+            line: line.clone(),
+            bridges: bridges.clone(),
+            section: section.clone(),
+        });
         Ok(Some(Laid {
             line,
             bridges,
