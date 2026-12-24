@@ -32,7 +32,8 @@ pub struct Part {
 /// Where and how a part's coat grows, per vertex.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Coat {
-    /// The way it lies along the skin (unit, or zero where bare).
+    /// The way it grows, off the skin as far as it stands (unit; zero where
+    /// it has no lay and does not stand).
     pub flow: Vec<[f32; 3]>,
     /// Metres.
     pub length: Vec<f32>,

@@ -9,7 +9,7 @@ use super::surface::Net;
 use super::{Capsule, Coat, Joint, Leg, Part};
 use crate::generators::finish;
 use glam::{DVec2, DVec3};
-use og_core::math::double::{acos, atan2, exp};
+use og_core::math::double::{acos, atan2, cos, exp, sin};
 use og_core::rng::Rng;
 use std::collections::BTreeMap;
 
@@ -30,6 +30,7 @@ struct Bound {
     flow: DVec3,
     length: f64,
     density: f64,
+    stand: f64,
 }
 
 /// The strands whose flesh a vertex is on, nearest first.
@@ -208,6 +209,7 @@ fn smooth(bound: &mut Vec<Bound>, around: &[Vec<u32>]) {
                     ),
                     length: each(&|b| b.length),
                     density: each(&|b| b.density),
+                    stand: each(&|b| b.stand),
                 }
             })
             .collect();
@@ -289,6 +291,7 @@ pub(super) fn bind(
             b.flow += n.hit.ring.tangent * (limbs[s.limb].lay * n.share);
             b.length += n.hit.ring.coat * n.share;
             b.density += n.hit.ring.density * n.share;
+            b.stand += n.hit.ring.stand * n.share;
         }
         b.bones = gather(b.bones);
         most.push(close[0].strand);
@@ -366,6 +369,7 @@ pub(super) fn bind(
         part.weights.push(weights);
         let n = net.normals[*i as usize];
         let flow = (b.flow - n * b.flow.dot(n)).normalize_or_zero();
+        let flow = flow * cos(b.stand) + n * sin(b.stand);
         part.coat.flow.push(flow.as_vec3().to_array());
         part.coat.length.push(b.length as f32);
         part.coat.density.push(b.density as f32);
