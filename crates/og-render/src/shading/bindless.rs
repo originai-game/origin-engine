@@ -442,15 +442,10 @@ impl BindlessTable {
     ) {
         let declared = self.module.declared & !Features::EFFECTS;
         for b in batches {
-            if b.transparent
-                || b.physical
-                || b.array
-                || b.compact
-                || b.shader.is_some()
-                || b.dissolve
-                || b.reveal
-                || b.worn
-                || !materials.get(b.material).is_some_and(|m| m.bindless_ok)
+            if b.physical
+                || !materials
+                    .get(b.material)
+                    .is_some_and(|m| b.takes_bindless(m))
             {
                 continue;
             }

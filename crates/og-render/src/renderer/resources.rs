@@ -508,6 +508,23 @@ impl Batch {
         self.worn || skinned
     }
 
+    /// Whether the bindless lit pipelines can draw it, whose material is `m`:
+    /// the one answer for the camera's list, which merges the draws of such
+    /// batches, for the pass that draws them and for making the pipelines.
+    /// (`physical` is the pass's to say: one without the physical group draws
+    /// a physical batch as a standard one.)
+    pub(crate) fn takes_bindless(&self, m: &GpuMaterial) -> bool {
+        !self.blend
+            && !self.transmissive
+            && !self.array
+            && !self.compact
+            && self.shader.is_none()
+            && !self.dissolve
+            && !self.reveal
+            && !self.worn
+            && m.bindless_ok
+    }
+
     /// Whether its casters cut texels in the shadow passes (the material
     /// group bound, a fragment stage): dissolving or alpha-tested, or
     /// blended or transmissive, whose shadow is alpha-hashed

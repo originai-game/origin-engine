@@ -145,15 +145,8 @@ impl Renderer {
                         return false;
                     };
                     !batch.physical
-                        && !batch.blend
-                        && !batch.transmissive
-                        && !batch.array
-                        && !batch.compact
-                        && batch.shader.is_none()
-                        && !batch.dissolve
-                        && !batch.reveal
+                        && batch.takes_bindless(&self.rw.cache.materials[batch.material])
                         && Self::lightmap_family(&self.lights.lightmaps, batch, false).is_none()
-                        && self.rw.cache.materials[batch.material].bindless_ok
                         && bt
                             .pipeline(batch.faces, batch.effects, self.frame_features)
                             .is_some()
