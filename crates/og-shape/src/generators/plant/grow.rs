@@ -203,6 +203,10 @@ struct Bud {
     q: DQuat,
     length: f64,
     radius: f64,
+    /// How many times its share of its parent's radius that is, for the
+    /// length the crown's fill gave it. What grows on it takes its share
+    /// of the limb without it.
+    thicker: f64,
     level: usize,
     sections: u32,
     segments: u32,
@@ -496,6 +500,7 @@ fn run(
         q: DQuat::IDENTITY,
         length: trunk.length.max(0.0),
         radius: authored.map_or(trunk.radius.max(1e-4), |b| b.radii[0]),
+        thicker: 1.0,
         level: 0,
         sections: if let Some(b) = authored {
             b.path.len() as u32 - 1
@@ -687,6 +692,7 @@ fn run(
                 q: end.1,
                 length,
                 radius: end.2,
+                thicker: bud.thicker,
                 level: bud.level + 1,
                 // Its parent's counts: it grows from its end ring.
                 sections: bud.sections,
@@ -749,6 +755,7 @@ fn run(
                     q: DQuat::IDENTITY,
                     length: 0.0,
                     radius: b.radii[0],
+                    thicker: 1.0,
                     level: topo.depths[child],
                     sections: b.path.len() as u32 - 1,
                     segments: b.segments,
@@ -854,17 +861,16 @@ fn run(
                     }
                     _ => (leaving(s.q, round, angle), length, 1.0),
                 };
-                let mut radius = c.radius * s.radius;
-                if thicker != 1.0 {
-                    // Never thicker than the limb it leaves.
-                    radius = (radius * thicker).min(s.radius.max(radius));
-                }
-                let radius = radius.max(1e-4);
+                let share = c.radius * (s.radius / bud.thicker);
+                // Never thickened past the limb it leaves.
+                let thicker = thicker.min((s.radius / share).max(1.0));
+                let radius = (share * thicker).max(1e-4);
                 queue.push_back(Bud {
                     origin: s.origin,
                     q,
                     length,
                     radius,
+                    thicker,
                     level: bud.level + 1,
                     sections: c.sections.max(1),
                     segments: c.segments.max(3),
@@ -1125,6 +1131,33 @@ mod tests {
             radii: vec![0.1, 0.1],
             segments: 6,
         }]));
+    }
+
+    /// Ways this could fail: a limb's thickening reaches the limbs on it and
+    /// is multiplied again at each level, or one is thickened past the limb
+    /// it leaves.
+    #[test]
+    fn a_filled_crowns_twigs_are_thickened_once() {
+        for seed in 1..=4 {
+            let radii = |fill: f64| -> Vec<f64> {
+                let mut p = Kind::Oak.plant().0;
+                (p.seed, p.crown.fill) = (seed, fill);
+                let tree = grow(&p, &skeleton::check(&p).unwrap()).unwrap();
+                for limb in &tree.limbs {
+                    if let Some((_, at_fork)) = limb.parent {
+                        assert!(limb.base_radius <= at_fork * (1.0 + 1e-9));
+                    }
+                }
+                let last = tree.limbs.iter().filter(|l| l.level == 3);
+                last.map(|l| l.base_radius).collect()
+            };
+            // The same twigs in the same order, each against itself.
+            let (free, filled) = (radii(0.0), radii(1.0));
+            assert_eq!(free.len(), filled.len());
+            let most = double::pow(1.5, 1.25);
+            assert!(free.iter().zip(&filled).all(|(a, b)| *b <= a * most));
+            assert!(filled.iter().sum::<f64>() > 1.05 * free.iter().sum::<f64>());
+        }
     }
 
     #[test]
