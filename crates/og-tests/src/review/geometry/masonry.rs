@@ -15,7 +15,7 @@ use og_shape::generators::Mesh;
 use og_shape::generators::masonry::{Cut, Face, Laid, Masonry, courses, faces, heap, lay};
 
 /// Metres one repeat of the stone covers.
-const TILE: f32 = 0.6;
+pub(super) const TILE: f32 = 0.6;
 const WALL: f64 = 1.05;
 
 pub(super) const VARIANTS: &[Variant] = &[
@@ -39,7 +39,7 @@ pub(super) const VARIANTS: &[Variant] = &[
     Variant::look("break", |g| look(g, [5.6, 4.6, 4.6], [1.9, 3.1, 1.2], 45.0)),
 ];
 
-fn look(g: &mut GfxScene, from: [f32; 3], to: [f32; 3], fov: f32) -> Result<(), String> {
+pub(super) fn look(g: &mut GfxScene, from: [f32; 3], to: [f32; 3], fov: f32) -> Result<(), String> {
     g.scene.frame.camera = Camera {
         position: from.into(),
         target: to.into(),
@@ -189,6 +189,39 @@ fn stone(
     }))
 }
 
+/// The materials of worn stone, broken stone, mortar and earth.
+pub(super) fn stones(scene: &mut RenderScene) -> Result<[MaterialHandle; 4], String> {
+    let worn = stone(
+        scene,
+        wire::SurfacePattern::Stone,
+        [0.4, 0.37, 0.31],
+        0.35,
+        0.012,
+    )?;
+    let fresh = stone(
+        scene,
+        wire::SurfacePattern::Stone,
+        [0.43, 0.4, 0.34],
+        0.12,
+        0.02,
+    )?;
+    let mortar = stone(
+        scene,
+        wire::SurfacePattern::Stone,
+        [0.24, 0.215, 0.18],
+        0.1,
+        0.03,
+    )?;
+    let soil = stone(
+        scene,
+        wire::SurfacePattern::Soil,
+        [0.13, 0.095, 0.055],
+        0.3,
+        0.03,
+    )?;
+    Ok([worn, fresh, mortar, soil])
+}
+
 fn mesh(m: &Mesh) -> MeshData {
     let mut out = super::shapes::from_geom(m.clone());
     for v in &mut out.vertices {
@@ -204,34 +237,7 @@ pub(super) fn masonry(g: &mut GfxScene) -> Result<(), String> {
 fn build(g: &mut GfxScene, radius: f64, gate: f64, broken: &[(f64, f64)]) -> Result<(), String> {
     let mut scene = RenderScene::new();
     let (l, earth) = tower(radius, gate, broken)?;
-    let worn = stone(
-        &mut scene,
-        wire::SurfacePattern::Stone,
-        [0.4, 0.37, 0.31],
-        0.35,
-        0.012,
-    )?;
-    let fresh = stone(
-        &mut scene,
-        wire::SurfacePattern::Stone,
-        [0.43, 0.4, 0.34],
-        0.12,
-        0.02,
-    )?;
-    let mortar = stone(
-        &mut scene,
-        wire::SurfacePattern::Stone,
-        [0.24, 0.215, 0.18],
-        0.1,
-        0.03,
-    )?;
-    let soil = stone(
-        &mut scene,
-        wire::SurfacePattern::Soil,
-        [0.13, 0.095, 0.055],
-        0.3,
-        0.03,
-    )?;
+    let [worn, fresh, mortar, soil] = stones(&mut scene)?;
     for (m, material) in [
         (&l.stones, worn),
         (&l.breaks, fresh),
@@ -241,20 +247,25 @@ fn build(g: &mut GfxScene, radius: f64, gate: f64, broken: &[(f64, f64)]) -> Res
         let h = scene.add_mesh(mesh(m));
         scene.add_instance(h, material, Mat4::IDENTITY);
     }
+    meadow(&mut scene, 24.0);
+    g.scene = scene;
+    look(g, [3.6, 2.2, 10.5], [0.0, 2.3, 0.0], 45.0)
+}
+
+/// Turf `half` metres out each way, its hills beyond, in daylight.
+pub(super) fn meadow(scene: &mut RenderScene, half: f32) {
     // Scanned turf that does not repeat, running out to the same turf and
     // its hills.
-    let near = Vec2::splat(24.0);
-    let turf = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
+    let near = Vec2::splat(half);
+    let turf = kit::surface_tinted(scene, "grass", [0.86, 1.0, 0.72]);
     let turf = StandardMaterial {
         stochastic: 1.0,
-        ..scene.standard_material(turf).expect("just added").clone()
+        ..*scene.standard_material(turf).expect("just added")
     };
     let turf = scene.add_standard_material(turf);
     let slab = scene.add_mesh(kit::slab(-near, near, 0.0, 2.5));
     scene.add_instance(slab, turf, Mat4::IDENTITY);
-    ground::meadow(&mut scene, Some([-near, near]), 0.0, None);
-    light::physical_light_under(&mut scene, Vec3::new(0.55, 0.62, 0.6));
+    ground::meadow(scene, Some([-near, near]), 0.0, None);
+    light::physical_light_under(scene, Vec3::new(0.55, 0.62, 0.6));
     scene.lighting.light.max_shadow_distance = 60.0;
-    g.scene = scene;
-    look(g, [3.6, 2.2, 10.5], [0.0, 2.3, 0.0], 45.0)
 }
