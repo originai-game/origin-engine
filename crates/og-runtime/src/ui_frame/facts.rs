@@ -336,6 +336,12 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
                 scrollable: e.kind == "scroll",
                 in_flow: true,
                 allow_overlap: false,
+                opening: e
+                    .detail
+                    .get("opening")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned(),
                 is_visual: is_visual_element(
                     &e.kind, &e.text, class, style_str, has_frame, e.opaque,
                 ),

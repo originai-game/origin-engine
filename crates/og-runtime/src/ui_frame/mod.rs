@@ -97,6 +97,7 @@ pub struct UiElementFact {
     pub scrollable: bool,
     pub in_flow: bool,
     pub allow_overlap: bool,
+    pub opening: String,
     pub is_visual: bool,
     pub is_touch_control: bool,
     pub has_interactive_feedback: bool,

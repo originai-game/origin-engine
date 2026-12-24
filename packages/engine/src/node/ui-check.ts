@@ -194,6 +194,7 @@ export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
       scrollable: tag === "scroll",
       inFlow: true,
       allowOverlap: false,
+      opening: typeof e.detail?.opening === "string" ? e.detail.opening : "",
       isVisual,
       isTouchControl,
       hasInteractiveFeedback,
@@ -407,6 +408,33 @@ export function checkUiFacts(facts: UiFacts, cell: UiCell, opts: CheckOptions = 
         fix: "add <Tooltip> or text-fit / widen container",
       });
     }
+  }
+
+  // Content past the opening it stands in, on the picture's frame. (What a hole cuts is text-cut's.)
+  for (const opening of facts.elements) {
+    if (opening.opening === "" || area(opening.rect) <= 0) continue;
+    const past = (r: Rect4) => {
+      const [x, y, w, h] = opening.rect;
+      return Math.max(x - r[0], y - r[1], r[0] + r[2] - (x + w), r[1] + r[3] - (y + h));
+    };
+    const spills = [
+      // A text's words, not its box: a line may stand in a wider one.
+      ...facts.textLines.filter((l) => within(l.sourcePath, opening.path) && !byPath.get(l.sourcePath)?.clipped).map((l) => ({ path: l.sourcePath, rect: l.bounds, what: `"${l.laidText.slice(0, 32)}"` })),
+      ...facts.elements
+        .filter((e) => e.path !== opening.path && within(e.path, opening.path) && e.isVisual && e.tag !== "text" && !e.clipped)
+        .map((e) => ({ path: e.path, rect: e.rect, what: e.name || e.tag })),
+    ].map((s) => ({ ...s, by: past(s.rect) })).filter((s) => s.by > 1);
+    const worst = spills.sort((a, b) => b.by - a.by)[0];
+    if (!worst) continue;
+    add("over-frame", {
+      paths: [worst.path, opening.path],
+      rect: worst.rect,
+      value: r1(worst.by),
+      unit: "CSS px",
+      measured: `${worst.what} runs ${r1(worst.by)} CSS px past the opening "${opening.opening}" (${r1(opening.rect[2])}×${r1(opening.rect[3])} CSS px)${pseudo}`,
+      prop: `${worst.path}: text-fit / size, or the opening in the skin's art`,
+      fix: "fit the content (text-fit, a smaller step), draw the Plate larger, or correct the opening after og inspect openings",
+    });
   }
 
   // 3. Offscreen layout warnings.

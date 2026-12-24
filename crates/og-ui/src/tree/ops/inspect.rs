@@ -84,6 +84,8 @@ pub struct OpNode<'a> {
     pub in_flow: bool,
     /// Whether the author declared `data-og-overlap` to permit intentional overlaps.
     pub allow_overlap: bool,
+    /// The opening of a painted picture it is (`data-opening`): empty for none.
+    pub opening: &'a str,
 }
 
 impl Tree {
@@ -266,6 +268,11 @@ impl Tree {
                     hold: self.hold_state(e as u32),
                     in_flow: el.record.layout.position() != taffy::Position::Absolute,
                     allow_overlap: el.attrs.iter().any(|a| a.as_ref() == "og-overlap"),
+                    opening: el
+                        .attrs
+                        .iter()
+                        .find_map(|a| a.strip_prefix("[opening=")?.strip_suffix(']'))
+                        .unwrap_or(""),
                 })
             })
             .collect()

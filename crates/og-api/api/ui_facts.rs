@@ -82,6 +82,8 @@ pub struct UiElementFact {
     pub inFlow: bool,
     /// True when `data-og-overlap` permits overlap.
     pub allowOverlap: bool,
+    /// The opening of a painted picture this is (`Opening`'s name); empty for none.
+    pub opening: String,
     /// True when the element draws visible ink, fill, border, image, icon, line, or effect.
     pub isVisual: bool,
     /// True when this element is a touch control zone.
