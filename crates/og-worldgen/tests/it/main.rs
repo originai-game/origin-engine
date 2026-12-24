@@ -884,7 +884,8 @@ fn a_cliffs_beds_lie_as_the_strata_do() {
     };
     let at = wall(dipping);
     assert!(at.len() > 1000, "{} vertices", at.len());
-    let tan = 12f32.to_radians().tan();
+    let (sin, cos) = og_core::math::sin_cos(12f32.to_radians());
+    let tan = sin / cos;
     for [z, _, y, pile] in &at {
         assert!(
             (pile - (y + tan * z)).abs() < 0.15,
