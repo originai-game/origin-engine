@@ -498,8 +498,8 @@ fn a_long_river_is_drawn_as_finely_at_its_falls_as_a_short_one() {
             })
             .collect();
         let bed = |p: Vec3| {
-            let rock = (p.x + 30.).abs() < 0.6 && p.z.abs() < 0.6;
-            p.y - if rock { -0.2 } else { 0.4 }
+            let rock = 1. - (p.xz() + Vec2::X * 30.).length_squared();
+            p.y - 0.4 + 0.6 * rock.max(0.)
         };
         let river = River::over_bed(&stations, Some(&bed)).unwrap();
         let course = Course::of(&river, &[river.falls()[0].point]);
@@ -509,7 +509,7 @@ fn a_long_river_is_drawn_as_finely_at_its_falls_as_a_short_one() {
     let (short, long) = (made(100.), made(3000.));
     let rows =
         |of: &[f32], from: f32, to: f32| of.iter().filter(|x| (from..=to).contains(*x)).count();
-    for (from, to) in [(-3., 0.), (6.1, 9.), (-30.6, -29.4)] {
+    for (from, to) in [(-3., 0.), (6.1, 9.), (-30.9, -29.1)] {
         assert_eq!(rows(&long, from, to), rows(&short, from, to), "{from} {to}");
     }
     assert_eq!(long.last(), short.last());
