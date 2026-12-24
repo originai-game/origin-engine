@@ -51,7 +51,7 @@ pub enum MotionBackend {
     cpu,
 }
 
-/// A humanoid the motion model animates: the entity needs an og.Skeleton whose asset is a humanoid rig (og.anim.humanoid recognises its bone names, or `rig` names them). Goals queue with og.motion.pose, place, face and walkTo, between ticks or from a system that lists og.MotionAgent among its reads. The generated pose is drawn in place of og.anim's (presentation only); og.anim still poses the skeleton every tick for everything the simulation reads, and is what is drawn until the model is resident.
+/// A humanoid the motion model animates: the entity needs an og.Skeleton whose asset is a humanoid rig (og.anim.humanoid recognises its bone names, or `rig` names them). Goals queue with og.motion.pose, place, face and walkTo, between ticks or from a system that lists og.MotionAgent among its reads. The generated pose is drawn in place of og.anim's (presentation only); og.anim still poses the skeleton every tick for everything the simulation reads, and is what is drawn until the model is resident. A file.model human's collarbones follow its raised arms in the generated pose too, in the picture alone.
 #[og::component]
 pub struct MotionAgent {
     /// The humanoid map of the skeleton (og.load.rig); 0 detects the bones from their names, as og.anim.humanoid does.

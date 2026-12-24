@@ -699,6 +699,7 @@ pub(crate) fn baked_clip(
             let t = seconds * k as f32 / (count - 1) as f32;
             og_anim::sample(&skel, c, b, t, og_anim::NONE, &mut pose);
         }
+        skel.follow(&mut pose.nodes);
         skel.apply_node_constraints(&mut pose.nodes);
         skel.palette(skin, &pose.nodes, &mut palette);
         frames.extend_from_slice(&palette);
@@ -1078,6 +1079,67 @@ mod tests {
         }
         super::release_bakes(&mut rs, &[1, 2].into(), &Default::default());
         assert!(rs.scene.objects.baked_clips.is_empty() && rs.fx.baked.is_empty());
+    }
+
+    /// A member drawn from its clip's bake stands as og.anim poses the clip.
+    #[test]
+    fn a_crowds_bake_lifts_the_collarbone_of_a_raised_arm() {
+        use og_core::glam::{Quat, Vec3};
+        let node = |name: &str, parent| og_anim::SkeletonNode {
+            name: name.into(),
+            parent,
+            mesh: og_anim::NONE,
+            rest: Default::default(),
+        };
+        let raised = og_core::math::quat_from_axis_angle(Vec3::Z, 1.2);
+        let skeleton = og_anim::SkeletonAsset {
+            nodes: vec![node("collar", og_anim::NONE), node("arm", 0)],
+            skins: vec![og_anim::Skin {
+                name: "body".into(),
+                joints: vec![0, 1],
+                inverse_bind: vec![Mat4::IDENTITY; 2],
+            }],
+            follows: vec![og_bundle::format::FollowRow {
+                node: 0,
+                source: 1,
+                share: 0.33,
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+                up_x: 0.0,
+                up_y: 1.0,
+                up_z: 0.0,
+            }],
+            ..Default::default()
+        };
+        let clip = og_anim::ClipAsset {
+            name: "raised".into(),
+            duration: 1.0,
+            rate: 1.0,
+            source_rate: 1.0,
+            frames: 2,
+            channels: vec![og_anim::Channel {
+                node: 1,
+                node_name: "arm".into(),
+                path: og_anim::ChannelPath::Rotation,
+                step: false,
+                lanes: 4,
+                samples: raised.to_array().repeat(2).into(),
+            }],
+            events: vec![],
+        };
+        let mut world = og_ecs::World::new(&Default::default()).unwrap();
+        let anim = og_anim::install(&mut world).unwrap();
+        anim.add_skeleton(1, skeleton).unwrap();
+        anim.add_clip(2, clip).unwrap();
+        let mut rs = super::RenderState::new(serde_json::json!({}));
+        rs.fx.anim = Some(anim);
+        super::baked_clip(&mut rs.fx, &mut rs.scene, 1, 0, 2, 30.).unwrap();
+        for frame in rs.scene.objects.baked_clips[0].frames.chunks(2) {
+            let turn = |m: &Mat4| Quat::from_mat4(m).to_scaled_axis().z;
+            assert!((turn(&frame[0]) - 0.33 * 1.2).abs() < 1e-3, "{}", frame[0]);
+            assert!((turn(&frame[1]) - 1.2).abs() < 1e-3, "{}", frame[1]);
+        }
     }
 
     #[test]
