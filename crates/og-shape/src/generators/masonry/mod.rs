@@ -1,0 +1,1479 @@
+//! Walls laid stone by stone: the mechanism, never a style. A wall is a
+//! ring or a line of faces seen from outside; the game states its courses,
+//! its joints, its openings and where it has broken off, and one layout
+//! ([`lay`]) answers for everything made from it:
+//!
+//! - **Stones** (`stone.rs`): each a block with eased edges and chipped
+//!   corners. A thick wall is two leaves of stones over a core; the stones
+//!   beside an opening run through it on every other course, and at a
+//!   sharp corner the two walls' stones take the corner in turns.
+//! - **Openings**: a flat head under a lintel or an arc of wedges
+//!   (voussoirs) on radial joints, its springers cut into the courses. No
+//!   stone and no collision ever stands inside an opening's clear outline.
+//! - **The break**: above a profile the stones are gone, whole ones, and so
+//!   is every stone left without support; an arch that lost its crown falls
+//!   with all it carried.
+//! - **The core** behind the joints and the **collision** are the same
+//!   courses as solid prisms, merged where nothing interrupts them, so what
+//!   is drawn as gone is gone for a body too.
+//!
+//! Plan coordinates are the building's ((x, -z), counter-clockwise from
+//! above); along a face `s` runs in metres, `y` up, `d` out of the wall
+//! (0 its outer face). f64 and basic arithmetic: the same bytes everywhere.
+
+mod stone;
+
+use glam::{DVec2, DVec3};
+use og_core::hash::{mix64, splitmix64};
+use og_core::math::double;
+
+use super::Mesh;
+
+/// How stones are cut and laid, in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Masonry {
+    /// A course's height and a stone's length, about.
+    pub course: f64,
+    pub length: f64,
+    /// How far heights and lengths stray from those, 0 to 1.
+    pub vary: f64,
+    /// A stone's depth into the wall; a wall no thicker than two is laid
+    /// one stone deep.
+    pub bed: f64,
+    /// The gap between two stones, and how far the mortar stands behind
+    /// their faces.
+    pub joint: f64,
+    pub recess: f64,
+    /// The width of a stone's eased edge.
+    pub ease: f64,
+    /// The most a stone's face stands in from the wall's.
+    pub rough: f64,
+    /// The chance a stone's corner has broken off, and the most it lost.
+    pub chip: f64,
+    pub chip_size: f64,
+    /// How much darker than the lightest the darkest stone is, 0 to 1 (its
+    /// vertex colours, linear, for its material to multiply).
+    pub tone: f64,
+}
+
+impl Masonry {
+    pub fn check(&self) -> Result<(), String> {
+        for (name, v) in [
+            ("course", self.course),
+            ("length", self.length),
+            ("bed", self.bed),
+        ] {
+            if !(v.is_finite() && v >= 0.02) {
+                return Err(format!("masonry: {name} is 0.02 m or more, not {v}"));
+            }
+        }
+        for (name, v) in [
+            ("vary", self.vary),
+            ("chip", self.chip),
+            ("tone", self.tone),
+        ] {
+            if !(0.0..=1.0).contains(&v) {
+                return Err(format!("masonry: {name} is 0 to 1, not {v}"));
+            }
+        }
+        let small = self.course.min(self.length).min(self.bed);
+        for (name, v) in [
+            ("joint", self.joint),
+            ("recess", self.recess),
+            ("ease", self.ease),
+            ("rough", self.rough),
+            ("chipSize", self.chip_size),
+        ] {
+            if !(0.0..=0.4 * small).contains(&v) {
+                return Err(format!(
+                    "masonry: {name} is 0 to 0.4 of the smallest of course, length and bed ({small} m), not {v}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// An opening through a face: its clear outline and what carries the wall
+/// over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    pub s: [f64; 2],
+    /// Its bottom and its crown; a crown at the wall's top or over it opens
+    /// to the sky (a crenel).
+    pub y: [f64; 2],
+    /// How far its head's arc rises to the crown: 0 a flat head, half the
+    /// width a half circle.
+    pub rise: f64,
+    /// The arc's or the lintel's depth over the opening.
+    pub ring: f64,
+}
+
+/// One wall face, from its first point to its last (a closed one back to
+/// its first), its outside on the right.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Face {
+    pub points: Vec<DVec2>,
+    pub closed: bool,
+    /// The outer normal of the wall it meets at each end in a corner.
+    pub corners: [Option<DVec2>; 2],
+    pub cuts: Vec<Cut>,
+    /// Where it has broken off: heights at distances along it, ascending;
+    /// empty, it stands whole.
+    pub broken: Vec<DVec2>,
+}
+
+/// What a wall is made of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Laid {
+    pub stones: Mesh,
+    /// What its stones' broken corners lay bare.
+    pub breaks: Mesh,
+    pub core: Mesh,
+    /// Its solid outline (positions and indices).
+    pub collision: Mesh,
+}
+
+impl Laid {
+    /// Joins `other` to it.
+    pub fn append(&mut self, other: &Laid) {
+        for (a, b) in [
+            (&mut self.stones, &other.stones),
+            (&mut self.breaks, &other.breaks),
+            (&mut self.core, &other.core),
+            (&mut self.collision, &other.collision),
+        ] {
+            let first = a.positions.len() as u32;
+            a.positions.extend(&b.positions);
+            a.normals.extend(&b.normals);
+            a.uvs.extend(&b.uvs);
+            a.colors.extend(&b.colors);
+            a.indices.extend(b.indices.iter().map(|i| first + i));
+        }
+    }
+}
+
+/// Splits a ring (counter-clockwise from above) into faces at the corners
+/// that turn by `sharp` radians or more; a ring without one is one closed
+/// face. Each face comes with the first of the ring's edges it holds.
+pub fn faces(ring: &[DVec2], sharp: f64) -> Vec<(usize, Face)> {
+    let n = ring.len();
+    let e = |i: usize| (ring[(i + 1) % n] - ring[i % n]).normalize_or_zero();
+    let turn = |i: usize| {
+        let (a, b) = (e((i + n - 1) % n), e(i));
+        double::atan2(a.perp_dot(b), a.dot(b)).abs()
+    };
+    let corners: Vec<usize> = (0..n).filter(|&i| turn(i) >= sharp).collect();
+    let whole = |points, closed, corners| Face {
+        points,
+        closed,
+        corners,
+        cuts: Vec::new(),
+        broken: Vec::new(),
+    };
+    if corners.is_empty() {
+        return vec![(0, whole(ring.to_vec(), true, [None, None]))];
+    }
+    (0..corners.len())
+        .map(|k| {
+            let a = corners[k];
+            let b = corners[(k + 1) % corners.len()];
+            let len = if b > a { b - a } else { b + n - a };
+            let points = (0..=len).map(|j| ring[(a + j) % n]).collect();
+            let before = -e((a + n - 1) % n).perp();
+            let after = -e(b).perp();
+            (a, whole(points, false, [Some(before), Some(after)]))
+        })
+        .collect()
+}
+
+/// A face's plan: distances along it to points beside it.
+struct Path {
+    points: Vec<DVec2>,
+    /// The distance to each point.
+    s: Vec<f64>,
+    /// What moves each point one metre out of the wall.
+    out: Vec<DVec2>,
+    closed: bool,
+}
+
+impl Path {
+    /// `ends`: the normals to mitre the ends with.
+    fn new(f: &Face, ends: [Option<DVec2>; 2]) -> Result<Path, String> {
+        let mut points = f.points.clone();
+        if f.closed {
+            points.push(points[0]);
+        }
+        let n = points.len();
+        if n < 2 {
+            return Err("masonry: a face has two points or more".into());
+        }
+        let mut s = vec![0.0];
+        let mut normals = Vec::with_capacity(n - 1);
+        for w in points.windows(2) {
+            let e = w[1] - w[0];
+            let len = e.length();
+            if !(len.is_finite() && len > 1e-6) {
+                return Err("masonry: a face's points are finite and apart".into());
+            }
+            s.push(s[s.len() - 1] + len);
+            normals.push(-(e / len).perp());
+        }
+        let mitre = |a: DVec2, b: DVec2| (a + b) / (1.0 + a.dot(b)).max(0.2);
+        let last = normals.len() - 1;
+        let out = (0..n)
+            .map(|i| match i {
+                0 if f.closed => mitre(normals[last], normals[0]),
+                0 => ends[0].map_or(normals[0], |b| mitre(normals[0], b)),
+                i if i == n - 1 && f.closed => mitre(normals[last], normals[0]),
+                i if i == n - 1 => ends[1].map_or(normals[last], |b| mitre(normals[last], b)),
+                i => mitre(normals[i - 1], normals[i]),
+            })
+            .collect();
+        Ok(Path {
+            points,
+            s,
+            out,
+            closed: f.closed,
+        })
+    }
+
+    fn length(&self) -> f64 {
+        self.s[self.s.len() - 1]
+    }
+
+    /// The plan point `d` out of the wall at `s`; a closed face goes round,
+    /// an open one runs on straight past its ends.
+    fn at(&self, s: f64, d: f64) -> DVec2 {
+        let len = self.length();
+        let s = if self.closed {
+            s - (s / len).floor() * len
+        } else {
+            s
+        };
+        let last = self.s.len() - 2;
+        let i = self
+            .s
+            .partition_point(|&x| x <= s)
+            .saturating_sub(1)
+            .min(last);
+        let t = (s - self.s[i]) / (self.s[i + 1] - self.s[i]);
+        let a = self.points[i] + self.out[i] * d;
+        let b = self.points[i + 1] + self.out[i + 1] * d;
+        a + (b - a) * t
+    }
+
+    /// The bends strictly between `a` and `b`, as distances in their range.
+    fn bends(&self, a: f64, b: f64) -> Vec<f64> {
+        let len = self.length();
+        let turns: &[f64] = if self.closed {
+            &self.s[..self.s.len() - 1]
+        } else {
+            &self.s[1..self.s.len() - 1]
+        };
+        let mut out = Vec::new();
+        let rounds = if self.closed { -1..=2 } else { 0..=0 };
+        for k in rounds {
+            out.extend(
+                turns
+                    .iter()
+                    .map(|t| t + f64::from(k) * len)
+                    .filter(|t| *t > a + 1e-6 && *t < b - 1e-6),
+            );
+        }
+        out
+    }
+}
+
+/// An arc over an opening, about its own middle.
+#[derive(Clone, Copy)]
+struct Arc {
+    mid: f64,
+    /// Its centre's height, its inner radius and half the angle it spans.
+    centre: f64,
+    radius: f64,
+    half: f64,
+    ring: f64,
+}
+
+/// A cut read once: its head and whether anything still carries it.
+#[derive(Clone, Copy)]
+struct Hole {
+    cut: Cut,
+    arc: Option<Arc>,
+    /// Where the clear outline's sides end.
+    spring: f64,
+    /// Nothing over it: open to the sky, or its head fell.
+    open: bool,
+}
+
+impl Hole {
+    fn of(c: &Cut, top: f64) -> Result<Hole, String> {
+        let w = c.s[1] - c.s[0];
+        let h = c.y[1] - c.y[0];
+        if !(w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite()) {
+            return Err("masonry: an opening has a width and a height".into());
+        }
+        if !(0.0..=w / 2.0 + 1e-9).contains(&c.rise) || c.rise > h + 1e-9 {
+            return Err(format!(
+                "masonry: an opening {w:.3} × {h:.3} m has a rise of 0 to half its width and no more than its height, not {}",
+                c.rise
+            ));
+        }
+        let open = c.y[1] >= top - 1e-9;
+        if !open && !(c.ring.is_finite() && c.ring >= 0.02) {
+            return Err(format!(
+                "masonry: an opening's ring is 0.02 m or more, not {}",
+                c.ring
+            ));
+        }
+        let arc = (c.rise > 1e-6 && !open).then(|| {
+            let radius = (w * w / 4.0 + c.rise * c.rise) / (2.0 * c.rise);
+            Arc {
+                mid: (c.s[0] + c.s[1]) / 2.0,
+                centre: c.y[1] - radius,
+                radius,
+                half: double::atan2(w / 2.0, radius - c.rise),
+                ring: c.ring,
+            }
+        });
+        Ok(Hole {
+            cut: *c,
+            arc,
+            spring: if arc.is_some() {
+                c.y[1] - c.rise
+            } else {
+                c.y[1]
+            },
+            open,
+        })
+    }
+
+    /// The heights its courses keep to.
+    fn levels(&self) -> Vec<f64> {
+        let mut v = vec![self.cut.y[0]];
+        if self.open {
+            return v;
+        }
+        v.push(self.spring);
+        match self.arc {
+            Some(a) => v.extend([
+                a.centre + double::cos(a.half) * (a.radius + a.ring),
+                a.centre + a.radius + a.ring,
+            ]),
+            None => v.push(self.cut.y[1] + self.cut.ring),
+        }
+        v
+    }
+
+    /// Half the width the wall's courses keep clear of at the bottom and
+    /// the top of a course, and whether that edge is an arc's back.
+    fn clear(&self, y: [f64; 2]) -> Option<([f64; 2], bool)> {
+        let half = (self.cut.s[1] - self.cut.s[0]) / 2.0;
+        let mid = (y[0] + y[1]) / 2.0;
+        if mid <= self.cut.y[0] {
+            return None;
+        }
+        if self.open || mid <= self.spring {
+            return Some(([half; 2], false));
+        }
+        let Some(a) = self.arc else {
+            // A lintel bears on the wall as far as it is deep.
+            return (mid < self.cut.y[1] + self.cut.ring)
+                .then_some(([half + self.cut.ring; 2], false));
+        };
+        let outer = a.radius + a.ring;
+        let shoulder = a.centre + double::cos(a.half) * outer;
+        if mid <= shoulder {
+            // The springer's seat, square to the arc.
+            let slope = double::tan(a.half);
+            return Some((y.map(|v| half + (v - self.spring) * slope), false));
+        }
+        if mid >= a.centre + outer {
+            return None;
+        }
+        Some((
+            y.map(|v| {
+                let up = v - a.centre;
+                (outer * outer - up * up).max(0.0).sqrt()
+            }),
+            true,
+        ))
+    }
+
+    /// Its head's top.
+    fn crown(&self) -> f64 {
+        self.cut.y[1] + self.cut.ring
+    }
+}
+
+/// What a course's stretch of wall ends against.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    /// Another stone.
+    Joint,
+    /// An opening's side: a face to be seen.
+    Side,
+    /// An arc's back, the course cut to it.
+    Back,
+    /// A corner, this wall's stone running to the other's face or stopping
+    /// behind its stone.
+    Corner(bool),
+    /// The wall's own end or a break.
+    Free,
+}
+
+/// A stretch of a course: its ends at the course's bottom and top.
+#[derive(Clone, Copy, Debug)]
+struct Span {
+    lo: [f64; 2],
+    hi: [f64; 2],
+    ends: [End; 2],
+    /// The depths it fills: the wall's whole thickness, or one leaf's half
+    /// where the wall is broken.
+    d: [f64; 2],
+}
+
+/// A stone in its face: a convex outline (counter-clockwise in `s`, `y`)
+/// from depth `d[0]` out to `d[1]`.
+struct Block {
+    outline: Vec<DVec2>,
+    d: [f64; 2],
+    /// Which of its ends show: the one into the wall's inside, the one out.
+    shown: [bool; 2],
+    ends: [End; 2],
+    /// Stands at a break: its corners are gone sooner.
+    torn: bool,
+    seed: u64,
+}
+
+fn unit(seed: u64) -> f64 {
+    (splitmix64(seed) >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// `poly` cut to the side of the line through `p` that `n` points to.
+fn clip(poly: &[DVec2], p: DVec2, n: DVec2) -> Vec<DVec2> {
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        let (da, db) = ((a - p).dot(n), (b - p).dot(n));
+        if da >= 0.0 {
+            out.push(a);
+        }
+        if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+            out.push(a + (b - a) * (da / (da - db)));
+        }
+    }
+    out.dedup_by(|a, b| a.distance(*b) < 1e-6);
+    while out.len() > 1 && out[0].distance(out[out.len() - 1]) < 1e-6 {
+        out.pop();
+    }
+    out
+}
+
+fn area(poly: &[DVec2]) -> f64 {
+    (0..poly.len())
+        .map(|i| poly[i].perp_dot(poly[(i + 1) % poly.len()]))
+        .sum::<f64>()
+        / 2.0
+}
+
+/// `q` without edges under `least`, each drawn together at its middle: a
+/// stone has no edge too short to ease.
+fn tidy(mut q: Vec<DVec2>, least: f64) -> Vec<DVec2> {
+    while q.len() > 3 {
+        let n = q.len();
+        let Some(i) = (0..n).find(|&i| q[i].distance(q[(i + 1) % n]) < least) else {
+            break;
+        };
+        q[i] = (q[i] + q[(i + 1) % n]) / 2.0;
+        q.remove((i + 1) % n);
+    }
+    q
+}
+
+/// The outline between two ends of a course, `gap` off its bottom and top
+/// and `off` in from each end.
+fn outline(
+    y: [f64; 2],
+    lo: [f64; 2],
+    hi: [f64; 2],
+    gap: [f64; 2],
+    off: [f64; 2],
+    tips: bool,
+) -> Vec<DVec2> {
+    let (a, b) = (lo[0].min(lo[1]), hi[0].max(hi[1]));
+    if b <= a {
+        return Vec::new();
+    }
+    let (y0, y1) = (y[0] + gap[0], y[1] - gap[1]);
+    let mut q = vec![
+        DVec2::new(a, y0),
+        DVec2::new(b, y0),
+        DVec2::new(b, y1),
+        DVec2::new(a, y1),
+    ];
+    for (e, side, o) in [(lo, 1.0, off[0]), (hi, -1.0, off[1])] {
+        let p = DVec2::new(e[0], y[0]);
+        let up = (DVec2::new(e[1], y[1]) - p).normalize();
+        let n = DVec2::new(up.y, -up.x) * side;
+        q = clip(&q, p + n * o, n);
+        if q.len() < 3 {
+            return Vec::new();
+        }
+        // A tip too thin to be stone is mortar.
+        let run = e[1] - e[0];
+        if !tips && run.abs() > 0.8 * (y[1] - y[0]) {
+            let thin = if run * side < 0.0 { 0.65 } else { 0.35 };
+            let at = DVec2::new(e[0] + run * thin, 0.0);
+            q = clip(&q, at, DVec2::X * side);
+            if q.len() < 3 {
+                return Vec::new();
+            }
+        }
+    }
+    q
+}
+
+/// The courses every face of a wall shares, so they meet at its corners:
+/// between `y`, breaking at every opening's sill, springing and crown.
+pub fn courses(faces: &[Face], y: [f64; 2], m: &Masonry, seed: u64) -> Result<Vec<f64>, String> {
+    m.check()?;
+    if !(y[0].is_finite() && y[1].is_finite() && y[1] > y[0]) {
+        return Err("masonry: a wall has a height".into());
+    }
+    let mut levels = vec![y[0], y[1]];
+    for c in faces.iter().flat_map(|f| &f.cuts) {
+        levels.extend(Hole::of(c, y[1])?.levels());
+    }
+    levels.retain(|v| (y[0]..=y[1]).contains(v));
+    levels.sort_by(f64::total_cmp);
+    levels.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+    let mut out = vec![y[0]];
+    for (k, w) in levels.windows(2).enumerate() {
+        let n = ((w[1] - w[0]) / m.course).round().clamp(1.0, 4096.0) as usize;
+        let shares: Vec<f64> = (0..n)
+            .map(|i| 1.0 + m.vary * 0.6 * (unit(mix64(seed ^ (k as u64) << 32 ^ i as u64)) - 0.5))
+            .collect();
+        let sum: f64 = shares.iter().sum();
+        let mut at = 0.0;
+        for (i, s) in shares.iter().enumerate() {
+            at += s;
+            out.push(if i + 1 == n {
+                w[1]
+            } else {
+                w[0] + (w[1] - w[0]) * at / sum
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The height a face still stands to at `s` (`round` metres round it).
+fn profile(broken: &[DVec2], s: f64, round: Option<f64>) -> f64 {
+    if broken.is_empty() {
+        return f64::INFINITY;
+    }
+    let s = round.map_or(s, |l| s - (s / l).floor() * l);
+    let i = broken.partition_point(|p| p.x <= s);
+    match (i.checked_sub(1).map(|k| broken[k]), broken.get(i)) {
+        (Some(a), Some(b)) => a.y + (b.y - a.y) * (s - a.x) / (b.x - a.x),
+        (Some(a), None) => a.y,
+        (None, Some(b)) => b.y,
+        (None, None) => f64::INFINITY,
+    }
+}
+
+/// How much of `[a, b]` the stretches `on` cover.
+fn covered(on: &[[f64; 2]], a: f64, b: f64, round: Option<f64>) -> f64 {
+    let shifts: &[f64] = if round.is_some() {
+        &[-1.0, 0.0, 1.0]
+    } else {
+        &[0.0]
+    };
+    let l = round.unwrap_or(0.0);
+    on.iter()
+        .flat_map(|o| shifts.iter().map(move |k| [o[0] + k * l, o[1] + k * l]))
+        .map(|o| (o[1].min(b) - o[0].max(a)).max(0.0))
+        .sum()
+}
+
+/// The joints that split `span` into stones about `length` long, off the
+/// joints of the course below by a fifth of one where there is room.
+fn joints(span: &Span, m: &Masonry, below: &[f64], seed: u64) -> Vec<f64> {
+    let (a, b) = (span.lo[0].max(span.lo[1]), span.hi[0].min(span.hi[1]));
+    let len = b - a;
+    let n = (len / m.length).round().clamp(1.0, 65_536.0) as usize;
+    if n == 1 || len <= 0.0 {
+        return Vec::new();
+    }
+    let shares: Vec<f64> = (0..n)
+        .map(|i| 1.0 + m.vary * (unit(mix64(seed ^ i as u64)) - 0.5))
+        .collect();
+    let sum: f64 = shares.iter().sum();
+    let mut at = 0.0;
+    let mut out: Vec<f64> = Vec::with_capacity(n - 1);
+    let (apart, least) = (0.2 * m.length, 0.35 * m.length);
+    for (i, s) in shares[..n - 1].iter().enumerate() {
+        at += s;
+        let mut x = a + len * at / sum;
+        let from = out.last().copied().unwrap_or(a) + least;
+        let to = b - least * (n - 1 - i) as f64;
+        if let Some(j) = below
+            .iter()
+            .copied()
+            .filter(|j| (j - x).abs() < apart)
+            .min_by(|p, q| (p - x).abs().total_cmp(&(q - x).abs()))
+        {
+            let (left, right) = (j - apart, j + apart);
+            let near = if x < j { [left, right] } else { [right, left] };
+            if let Some(v) = near.into_iter().find(|v| *v > from && *v < to) {
+                x = v;
+            }
+        }
+        out.push(x.clamp(from.min(to), to.max(from)));
+    }
+    out
+}
+
+/// Lays `f`, `thickness` thick, in the courses at `levels` (from
+/// [`courses`]).
+pub fn lay(
+    f: &Face,
+    thickness: f64,
+    levels: &[f64],
+    m: &Masonry,
+    seed: u64,
+) -> Result<Laid, String> {
+    m.check()?;
+    if !(thickness.is_finite() && thickness > 2.0 * m.recess && thickness > 0.0) {
+        return Err(format!(
+            "masonry: a wall is thicker than both its joints' recesses, not {thickness} m"
+        ));
+    }
+    if levels.len() < 2 {
+        return Err("masonry: a wall has a course or more".into());
+    }
+    let plain = Path::new(f, [None, None])?;
+    let mitred = Path::new(f, f.corners)?;
+    let length = plain.length();
+    let round = f.closed.then_some(length);
+    let top = levels[levels.len() - 1];
+    if f.broken.windows(2).any(|w| w[1].x <= w[0].x) || f.broken.iter().any(|p| !p.is_finite()) {
+        return Err("masonry: a break's points are finite, their distances ascending".into());
+    }
+
+    let mut holes = Vec::with_capacity(f.cuts.len());
+    for c in &f.cuts {
+        let mut h = Hole::of(c, top)?;
+        let reach = if h.open || h.arc.is_some() {
+            0.0
+        } else {
+            c.ring
+        };
+        if !f.closed && (c.s[0] - reach < 0.0 || c.s[1] + reach > length) {
+            return Err(format!(
+                "masonry: an opening from {:.3} to {:.3} m (its head bearing {reach:.3} m) leaves its wall, {length:.3} m long",
+                c.s[0], c.s[1]
+            ));
+        }
+        // A head stands while the wall does all across it.
+        if !h.open {
+            let (a, b) = (c.s[0] - c.ring, c.s[1] + c.ring);
+            let whole = |s: f64| profile(&f.broken, s, round) >= h.crown() - 0.5 * c.ring;
+            let dips = f.broken.iter().any(|p| {
+                (-1..=1).any(|k| {
+                    let s = p.x + round.map_or(0.0, |l| l * f64::from(k));
+                    s >= a && s <= b && p.y < h.crown() - 0.5 * c.ring
+                })
+            });
+            if dips || !whole(a) || !whole(b) {
+                h.open = true;
+                h.arc = None;
+                h.spring = h.cut.y[1];
+            }
+        }
+        holes.push(h);
+    }
+    holes.sort_by(|a, b| a.cut.s[0].total_cmp(&b.cut.s[0]));
+
+    // One stone deep, or two leaves over a core.
+    let solid = thickness <= 2.0 * m.bed + 0.05;
+    let lap = if solid { thickness } else { m.bed };
+    // Where the inner leaf's corners stand along the outer face.
+    let inner = |end: usize| -> f64 {
+        let Some(other) = f.corners[end] else {
+            return if end == 0 { 0.0 } else { length };
+        };
+        let last = plain.points.len() - 1;
+        let (p, q, i) = if end == 0 {
+            (plain.points[0], plain.points[1], 0)
+        } else {
+            (plain.points[last - 1], plain.points[last], last)
+        };
+        let e = (q - p).normalize();
+        let n = -e.perp();
+        let mitre = (n + other) / (1.0 + n.dot(other)).max(0.2);
+        plain.s[i] - thickness * mitre.dot(e)
+    };
+    let inner = [inner(0), inner(1)];
+    let convex = |end: usize| {
+        let (a, b) = (inner[end], if end == 0 { 0.0 } else { length });
+        f.corners[end].is_some() && if end == 0 { a > b } else { a < b }
+    };
+
+    let mut blocks: Vec<Block> = Vec::new();
+    // Each course's standing stretches: the core and the collision.
+    let mut standing: Vec<Vec<Span>> = Vec::with_capacity(levels.len() - 1);
+    let mut below: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    // What a course may rest on: the stretches under it.
+    let mut rests: [Vec<[f64; 2]>; 2] = [vec![[-1e9, 1e9]], vec![[-1e9, 1e9]]];
+    // From a course and a half under its lowest break a thick wall's two
+    // leaves are gone or stand each by itself.
+    let ragged = if solid || f.broken.is_empty() {
+        f64::INFINITY
+    } else {
+        f.broken.iter().map(|p| p.y).fold(f64::INFINITY, f64::min) - 1.5 * m.course
+    };
+    for (row, w) in levels.windows(2).enumerate() {
+        let y = [w[0], w[1]];
+        let rs = mix64(seed ^ (row as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let odd = row % 2 == 1;
+        // The openings this course meets, then the stretches between.
+        let clears: Vec<([f64; 2], [f64; 2], End)> = holes
+            .iter()
+            .filter_map(|h| {
+                let (half, back) = h.clear(y)?;
+                let mid = (h.cut.s[0] + h.cut.s[1]) / 2.0;
+                Some((
+                    half.map(|x| mid - x),
+                    half.map(|x| mid + x),
+                    if back { End::Back } else { End::Side },
+                ))
+            })
+            .collect();
+        let mut spans: Vec<Span> = Vec::new();
+        let start = |end: usize, long: bool| -> ([f64; 2], End) {
+            let at = if end == 0 { 0.0 } else { length };
+            if !convex(end) {
+                return ([at; 2], End::Free);
+            }
+            let back = if long { 0.0 } else { lap + m.joint };
+            let s = if end == 0 { at + back } else { at - back };
+            ([s; 2], End::Corner(long))
+        };
+        if let (true, Some(first)) = (f.closed, clears.first()) {
+            for i in 0..clears.len() {
+                let (_, lo, a) = clears[i];
+                let (hi, b) = clears
+                    .get(i + 1)
+                    .map_or((first.0.map(|s| s + length), first.2), |c| (c.0, c.2));
+                spans.push(Span {
+                    lo,
+                    hi,
+                    ends: [a, b],
+                    d: [-thickness, 0.0],
+                });
+            }
+        } else if f.closed {
+            let at = unit(rs ^ 0x51) * m.length;
+            spans.push(Span {
+                lo: [at; 2],
+                hi: [at + length; 2],
+                ends: [End::Joint; 2],
+                d: [-thickness, 0.0],
+            });
+        } else {
+            let (mut lo, mut a) = start(0, odd);
+            for c in &clears {
+                spans.push(Span {
+                    lo,
+                    hi: c.0,
+                    ends: [a, c.2],
+                    d: [-thickness, 0.0],
+                });
+                (lo, a) = (c.1, c.2);
+            }
+            let (hi, b) = start(1, !odd);
+            spans.push(Span {
+                lo,
+                hi,
+                ends: [a, b],
+                d: [-thickness, 0.0],
+            });
+        }
+        let overlap = spans
+            .iter()
+            .any(|s| s.hi[0] < s.lo[0] - 1e-6 && s.hi[1] < s.lo[1] - 1e-6);
+        if overlap {
+            return Err(format!(
+                "masonry: two openings (with their heads), or one and a corner, overlap between {:.3} and {:.3} m up",
+                y[0], y[1]
+            ));
+        }
+
+        let mut laid_joints = [Vec::new(), Vec::new()];
+        let mut stood: Vec<Span> = Vec::new();
+        let mut rest_here: [Vec<[f64; 2]>; 2] = [Vec::new(), Vec::new()];
+        let split = y[1] > ragged;
+        // Behind a corner's stones the core runs on to the mitre.
+        let to_mitre = |part: &Span, d: [f64; 2]| {
+            let end = |e: usize, at: [f64; 2]| {
+                let to = if e == 0 { 0.0 } else { length };
+                if matches!(part.ends[e], End::Corner(_))
+                    || (part.ends[e] == End::Joint && f.corners[e].is_some())
+                {
+                    return [to; 2];
+                }
+                at
+            };
+            Span {
+                lo: end(0, part.lo),
+                hi: end(1, part.hi),
+                ends: part.ends,
+                d,
+            }
+        };
+        let rest = |s: &Span| {
+            [
+                s.lo[0].min(s.lo[1]) - m.joint,
+                s.hi[0].max(s.hi[1]) + m.joint,
+            ]
+        };
+        // From corner to corner of the inner face.
+        let within = |part: &Span, span: &Span| {
+            let mut inside = *part;
+            for e in 0..2 {
+                let at = |s: &Span| if e == 0 { s.lo } else { s.hi };
+                if f.corners[e].is_some()
+                    && matches!(part.ends[e], End::Corner(_) | End::Free)
+                    && at(part) == at(span)
+                {
+                    *(if e == 0 {
+                        &mut inside.lo
+                    } else {
+                        &mut inside.hi
+                    }) = [inner[e]; 2];
+                    inside.ends[e] = End::Joint;
+                }
+            }
+            inside
+        };
+        for (si, span) in spans.iter().enumerate() {
+            let ss = mix64(rs ^ (si as u64 + 7).wrapping_mul(0xd1b5_4a32_d192_ed03));
+            let js = joints(span, m, &below[0], ss);
+            laid_joints[0].extend(&js);
+            let edge = |i: usize| edge(span, &js, i);
+            for (from, to) in runs(f, span, &js, y, &rests[0], round, length, ss) {
+                let part = Span {
+                    lo: edge(from),
+                    hi: edge(to),
+                    ends: [
+                        if from == 0 { span.ends[0] } else { End::Free },
+                        if to == js.len() + 1 {
+                            span.ends[1]
+                        } else {
+                            End::Free
+                        },
+                    ],
+                    d: span.d,
+                };
+                let half = [-thickness / 2.0, 0.0];
+                let body = to_mitre(&part, if split { half } else { span.d });
+                rest_here[0].push(rest(&body));
+                stood.push(body);
+                // The outer leaf.
+                let mut inside = part;
+                for k in from..to {
+                    let ends = [
+                        if k == from { part.ends[0] } else { End::Joint },
+                        if k + 1 == to {
+                            part.ends[1]
+                        } else {
+                            End::Joint
+                        },
+                    ];
+                    let torn = ends.contains(&End::Free) && !f.broken.is_empty();
+                    let jamb = ends.contains(&End::Side);
+                    let corner = ends.iter().any(|e| matches!(e, End::Corner(_)));
+                    let through = solid || (jamb && odd && !corner && !split);
+                    let depth = if through {
+                        thickness
+                    } else if jamb && !corner {
+                        thickness / 2.0 - m.joint / 2.0
+                    } else if corner {
+                        lap
+                    } else {
+                        (m.bed * (0.85 + 0.3 * unit(ss ^ (k as u64) << 8 ^ 5))).min(thickness / 2.0)
+                    };
+                    if through && !solid {
+                        if ends[0] == End::Side {
+                            inside.lo = edge(k + 1);
+                            inside.ends[0] = End::Joint;
+                        }
+                        if ends[1] == End::Side {
+                            inside.hi = edge(k);
+                            inside.ends[1] = End::Joint;
+                        }
+                    }
+                    push(
+                        &mut blocks,
+                        m,
+                        y,
+                        edge(k),
+                        edge(k + 1),
+                        ends,
+                        [-depth, 0.0],
+                        [through, true],
+                        torn,
+                        mix64(ss ^ (k as u64) << 8 ^ 11),
+                    );
+                }
+                if !solid && !split {
+                    rest_here[1].push(rest(&body));
+                    let is = mix64(ss ^ (from as u64) << 8 ^ 13);
+                    let inside = within(&inside, span);
+                    let ij = joints(&inside, m, &below[1], is);
+                    leaf(
+                        &mut blocks,
+                        m,
+                        y,
+                        &inside,
+                        &ij,
+                        (0, ij.len() + 1),
+                        thickness,
+                        false,
+                        is,
+                    );
+                    laid_joints[1].extend(ij);
+                }
+            }
+            if split {
+                // The inner leaf by itself.
+                let is = mix64(ss ^ 0x5bd1);
+                let inside = within(span, span);
+                let ij = joints(&inside, m, &below[1], is);
+                for (from, to) in runs(f, &inside, &ij, y, &rests[1], round, length, is) {
+                    let part = Span {
+                        lo: self::edge(&inside, &ij, from),
+                        hi: self::edge(&inside, &ij, to),
+                        ends: [
+                            if from == 0 { inside.ends[0] } else { End::Free },
+                            if to == ij.len() + 1 {
+                                inside.ends[1]
+                            } else {
+                                End::Free
+                            },
+                        ],
+                        d: [-thickness, -thickness / 2.0],
+                    };
+                    let body = to_mitre(&part, part.d);
+                    rest_here[1].push(rest(&body));
+                    stood.push(body);
+                    leaf(
+                        &mut blocks,
+                        m,
+                        y,
+                        &inside,
+                        &ij,
+                        (from, to),
+                        thickness,
+                        true,
+                        is,
+                    );
+                }
+                laid_joints[1].extend(ij);
+            }
+        }
+        // A standing head carries the course over it.
+        for h in holes.iter().filter(|h| !h.open) {
+            if h.clear(y).is_some_and(|_| y[1] > h.spring) {
+                for leaf in &mut rest_here {
+                    leaf.push([h.cut.s[0] - h.cut.ring, h.cut.s[1] + h.cut.ring]);
+                }
+            }
+        }
+        rests = rest_here;
+        below = laid_joints;
+        standing.push(stood);
+    }
+
+    // Where a corner's mitre crosses depth `d`, along the face.
+    let mitre = |end: usize, d: f64| {
+        let at = if end == 0 { 0.0 } else { length };
+        if f.closed {
+            return if end == 0 {
+                f64::NEG_INFINITY
+            } else {
+                f64::INFINITY
+            };
+        }
+        at + (inner[end] - at) * (-d / thickness)
+    };
+    if !f.broken.is_empty() {
+        blocks.extend(rubble(&standing, levels, m, round, &mitre, seed));
+    }
+    let mut out = Laid::default();
+    let corner = |end: usize| {
+        let last = plain.points.len() - 1;
+        let (at, e) = if end == 0 {
+            (
+                plain.points[0],
+                (plain.points[1] - plain.points[0]).normalize(),
+            )
+        } else {
+            (
+                plain.points[last],
+                (plain.points[last] - plain.points[last - 1]).normalize(),
+            )
+        };
+        (at, e, -e.perp())
+    };
+    for b in &blocks {
+        let lo = b.outline.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        let hi = b
+            .outline
+            .iter()
+            .map(|p| p.x)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let mid = (lo + hi) / 2.0;
+        let place = |p: DVec2, d: f64| -> DVec3 {
+            let end = usize::from(p.x > mid);
+            let q = match (b.ends[end], f.corners[end]) {
+                // Its end lies in the other wall's plane, square or not.
+                (End::Corner(_), Some(other)) => {
+                    let (at, e, n) = corner(end);
+                    let sign = if end == 0 { -1.0 } else { 1.0 };
+                    let s = (p.x - if end == 0 { 0.0 } else { length }) * sign;
+                    at + n * d + e * ((s - d * n.dot(other)) / e.dot(other))
+                }
+                _ => plain.at(p.x, d),
+            };
+            DVec3::new(q.x, p.y, -q.y)
+        };
+        stone::stone(
+            &mut out.stones,
+            &mut out.breaks,
+            b,
+            m,
+            &plain.bends(lo, hi),
+            &place,
+        );
+        tint(&mut out, b.seed, m);
+    }
+
+    // The heads: wedges on radial joints, or a lintel, each the wall's
+    // whole thickness.
+    let solid_place = |p: DVec2, d: f64| -> DVec3 {
+        // Only its very ends are mitred: an opening's sides stay square.
+        let end = !f.closed && (p.x.abs() < 1e-9 || (p.x - length).abs() < 1e-9);
+        let q = if end { &mitred } else { &plain }.at(p.x, d);
+        DVec3::new(q.x, p.y, -q.y)
+    };
+    for (k, h) in holes.iter().enumerate().filter(|(_, h)| !h.open) {
+        let hs = mix64(seed ^ (k as u64 + 1).wrapping_mul(0xa076_1d64_78bd_642f));
+        for (i, wedge) in head(h, m).into_iter().enumerate() {
+            let lo = wedge.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+            let hi = wedge.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+            let bends = plain.bends(lo, hi);
+            stone::prism(
+                &mut out.collision,
+                &wedge,
+                [-thickness, 0.0],
+                &bends,
+                &solid_place,
+            );
+            // Its joints' mortar stands back from its underside; behind
+            // its back lies the courses'.
+            let core = inset(&wedge, m.recess, true);
+            if core.len() >= 3 {
+                stone::prism(
+                    &mut out.core,
+                    &core,
+                    [m.recess - thickness, -m.recess],
+                    &bends,
+                    &solid_place,
+                );
+            }
+            let b = Block {
+                outline: tidy(inset(&wedge, m.joint / 2.0, false), 3.0 * m.ease),
+                d: [-thickness, 0.0],
+                shown: [true; 2],
+                ends: [End::Joint; 2],
+                torn: false,
+                seed: mix64(hs ^ i as u64),
+            };
+            if b.outline.len() >= 3 {
+                stone::stone(&mut out.stones, &mut out.breaks, &b, m, &bends, &|p, d| {
+                    let q = plain.at(p.x, d);
+                    DVec3::new(q.x, p.y, -q.y)
+                });
+                tint(&mut out, b.seed, m);
+            }
+        }
+    }
+
+    // The core and the collision: each stretch once, over as many courses
+    // as it goes on for.
+    let same = |a: &Span, b: &Span| {
+        a.lo == b.lo
+            && a.hi == b.hi
+            && a.d == b.d
+            && a.lo[0] == a.lo[1]
+            && a.hi[0] == a.hi[1]
+            && a.ends.map(|e| matches!(e, End::Corner(_)))
+                == b.ends.map(|e| matches!(e, End::Corner(_)))
+    };
+    // A ring without an opening starts each course elsewhere: one stretch.
+    let canon = |s: &Span| match round {
+        Some(l) if s.hi[0] - s.lo[0] >= l - 1e-9 => Span {
+            lo: [0.0; 2],
+            hi: [l; 2],
+            ..*s
+        },
+        _ => *s,
+    };
+    let standing: Vec<Vec<Span>> = standing
+        .iter()
+        .map(|r| r.iter().map(canon).collect())
+        .collect();
+    // Mortar stands behind both faces of the wall, and whole between two
+    // halves of it.
+    let core_depth = |d: [f64; 2]| [d[0].max(m.recess - thickness), d[1].min(-m.recess)];
+    for (row, spans) in standing.iter().enumerate() {
+        for s in spans {
+            if row > 0 && standing[row - 1].iter().any(|b| same(b, s)) {
+                continue;
+            }
+            let mut last = row;
+            while standing
+                .get(last + 1)
+                .is_some_and(|r| r.iter().any(|b| same(b, s)))
+            {
+                last += 1;
+            }
+            let y = [levels[row], levels[last + 1]];
+            let bends = plain.bends(s.lo[0].min(s.lo[1]), s.hi[0].max(s.hi[1]));
+            let body = outline(y, s.lo, s.hi, [0.0; 2], [0.0; 2], true);
+            if body.len() >= 3 {
+                stone::prism(&mut out.collision, &body, s.d, &bends, &solid_place);
+            }
+            // Mortar stands back wherever it can be seen: at an opening,
+            // at a break and under open sky.
+            let (a, b) = (s.lo[0].min(s.lo[1]), s.hi[0].max(s.hi[1]));
+            let over = standing.get(last + 1).is_some_and(|r| {
+                let on: Vec<[f64; 2]> = r
+                    .iter()
+                    .filter(|t| t.d[0] < s.d[1] && t.d[1] > s.d[0])
+                    .map(|t| [t.lo[0], t.hi[0]])
+                    .collect();
+                covered(&on, a, b, round) > 0.02
+            }) || holes
+                .iter()
+                .any(|h| !h.open && h.spring >= y[1] - 1e-6 && h.cut.s[0] < b && h.cut.s[1] > a);
+            let back = |e: End| match e {
+                End::Side | End::Free => m.recess,
+                _ => 0.0,
+            };
+            let core = outline(
+                y,
+                s.lo,
+                s.hi,
+                [0.0, if over { 0.0 } else { m.recess }],
+                s.ends.map(back),
+                true,
+            );
+            if core.len() >= 3 {
+                stone::prism(&mut out.core, &core, core_depth(s.d), &bends, &solid_place);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Colours what the stone `seed` added to `l`.
+fn tint(l: &mut Laid, seed: u64, m: &Masonry) {
+    let draw = |k: u64| unit(mix64(seed ^ k));
+    let light = 1.0 - m.tone * draw(0x71);
+    // A little warmer or cooler with it.
+    let warm = 0.12 * m.tone * (draw(0x72) - 0.5);
+    let c = [light * (1.0 + warm), light, light * (1.0 - warm), 1.0].map(|v| v.min(1.0) as f32);
+    for mesh in [&mut l.stones, &mut l.breaks] {
+        mesh.colors.resize(mesh.positions.len(), c);
+    }
+}
+
+/// Where joint `i` of a stretch stands, its ends counted.
+fn edge(span: &Span, joints: &[f64], i: usize) -> [f64; 2] {
+    match i {
+        0 => span.lo,
+        i if i > joints.len() => span.hi,
+        i => [joints[i - 1]; 2],
+    }
+}
+
+/// The runs of stones of a course's stretch that still stand: under the
+/// break and on something.
+#[allow(clippy::too_many_arguments)]
+fn runs(
+    f: &Face,
+    span: &Span,
+    joints: &[f64],
+    y: [f64; 2],
+    rests: &[[f64; 2]],
+    round: Option<f64>,
+    length: f64,
+    seed: u64,
+) -> Vec<(usize, usize)> {
+    let n = joints.len() + 1;
+    if f.broken.is_empty() {
+        return vec![(0, n)];
+    }
+    let stands = |i: usize| {
+        let (lo, hi) = (edge(span, joints, i), edge(span, joints, i + 1));
+        let tall = |at: f64, jag: f64| profile(&f.broken, at, round) + jag >= (y[0] + y[1]) / 2.0;
+        // A corner's stones go by the corner's height alone, so both walls'
+        // stand or fall together.
+        for (end, at, k) in [(0, 0.0, 0), (1, length, n - 1)] {
+            if i == k && round.is_none() && f.corners[end].is_some() {
+                return tall(at, 0.0);
+            }
+        }
+        let jag = 2.4 * (unit(seed ^ (i as u64) << 8 ^ 3) - 0.5) * (y[1] - y[0]);
+        let (a, b) = (lo[0], hi[0]);
+        tall((lo[0] + lo[1] + hi[0] + hi[1]) / 4.0, jag)
+            && (b - a <= 1e-6 || covered(rests, a, b, round) >= 0.8 * (b - a))
+    };
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for i in (0..n).filter(|&i| stands(i)) {
+        match out.last_mut() {
+            Some(r) if r.1 == i => r.1 = i + 1,
+            _ => out.push((i, i + 1)),
+        }
+    }
+    out
+}
+
+/// The inner leaf's stones `run` of a stretch.
+#[allow(clippy::too_many_arguments)]
+fn leaf(
+    blocks: &mut Vec<Block>,
+    m: &Masonry,
+    y: [f64; 2],
+    inside: &Span,
+    joints: &[f64],
+    run: (usize, usize),
+    thickness: f64,
+    broken: bool,
+    seed: u64,
+) {
+    let long = |i: usize| inside.hi[i] - inside.lo[i];
+    if long(0) < 0.1 * m.length && long(1) < 0.1 * m.length {
+        return;
+    }
+    let n = joints.len() + 1;
+    for k in run.0..run.1 {
+        let ends = [
+            match k {
+                0 => inside.ends[0],
+                k if k == run.0 => End::Free,
+                _ => End::Joint,
+            },
+            match k + 1 {
+                k if k == n => inside.ends[1],
+                k if k == run.1 => End::Free,
+                _ => End::Joint,
+            },
+        ];
+        let depth = if ends.contains(&End::Side) {
+            thickness / 2.0 - m.joint / 2.0
+        } else {
+            (m.bed * (0.85 + 0.3 * unit(seed ^ (k as u64) << 8 ^ 5))).min(thickness / 2.0)
+        };
+        push(
+            blocks,
+            m,
+            y,
+            edge(inside, joints, k),
+            edge(inside, joints, k + 1),
+            ends,
+            [-thickness, depth - thickness],
+            [true, false],
+            broken && ends.contains(&End::Free),
+            mix64(seed ^ (k as u64) << 8 ^ 11),
+        );
+    }
+}
+
+/// A course's stone between two edges, its joints taken off it.
+#[allow(clippy::too_many_arguments)]
+fn push(
+    blocks: &mut Vec<Block>,
+    m: &Masonry,
+    y: [f64; 2],
+    lo: [f64; 2],
+    hi: [f64; 2],
+    ends: [End; 2],
+    d: [f64; 2],
+    shown: [bool; 2],
+    torn: bool,
+    seed: u64,
+) {
+    let gap = m.joint / 2.0;
+    let off = [(ends[0], lo), (ends[1], hi)].map(|(e, at)| match e {
+        End::Joint => gap,
+        // An arc's back bulges past the line between its ends.
+        End::Back => {
+            let (dx, dy) = (at[1] - at[0], y[1] - y[0]);
+            m.joint + 0.12 * (dx * dx + dy * dy).sqrt()
+        }
+        _ => 0.0,
+    });
+    let q = tidy(outline(y, lo, hi, [gap; 2], off, false), 3.0 * m.ease);
+    if q.len() < 3 || area(&q) < 0.05 * m.course * m.course {
+        return;
+    }
+    blocks.push(Block {
+        outline: q,
+        d,
+        shown,
+        ends,
+        torn,
+        seed,
+    });
+}
+
+/// The stones over an opening, as outlines without their joints.
+fn head(h: &Hole, m: &Masonry) -> Vec<Vec<DVec2>> {
+    let c = &h.cut;
+    let Some(a) = h.arc else {
+        let (s0, s1) = (c.s[0] - c.ring, c.s[1] + c.ring);
+        return vec![vec![
+            DVec2::new(s0, c.y[1]),
+            DVec2::new(s1, c.y[1]),
+            DVec2::new(s1, c.y[1] + c.ring),
+            DVec2::new(s0, c.y[1] + c.ring),
+        ]];
+    };
+    let along = 2.0 * a.half * (a.radius + a.ring / 2.0);
+    let n = ((along / m.course / 2.0).round().clamp(1.0, 256.0) as usize) * 2 + 1;
+    let step = 2.0 * a.half / n as f64;
+    // The flat underside of a wedge touches the arc: never inside it.
+    let under = a.radius / double::cos(step / 2.0);
+    let at = |r: f64, t: f64| {
+        let (s, c) = double::sin_cos(t);
+        DVec2::new(a.mid + r * s, a.centre + r * c)
+    };
+    (0..n)
+        .map(|i| {
+            let t0 = a.half - i as f64 * step;
+            let t1 = t0 - step;
+            let outer = a.radius + a.ring;
+            vec![at(under, t1), at(under, t0), at(outer, t0), at(outer, t1)]
+        })
+        .collect()
+}
+
+/// A head's stone `q` with its two joints (`under` false) or its underside
+/// (true) moved in by `by`.
+fn inset(q: &[DVec2], by: f64, under: bool) -> Vec<DVec2> {
+    let n = q.len();
+    let mut out = q.to_vec();
+    // Its outline runs along its underside first, then a joint, its back
+    // and the other joint.
+    for i in if under { vec![0] } else { vec![1, 3] } {
+        let (a, b) = (q[i], q[(i + 1) % n]);
+        let inward = (b - a).normalize().perp();
+        out = clip(&out, a + inward * by, inward);
+        if out.len() < 3 {
+            return Vec::new();
+        }
+    }
+    out
+}
+
+/// The rubble a break lays bare between the leaves, on every stretch with
+/// nothing over it: loose stones no higher over it than [`RUBBLE`] of a
+/// course (drawn alone: a body stands on the course).
+fn rubble(
+    standing: &[Vec<Span>],
+    levels: &[f64],
+    m: &Masonry,
+    round: Option<f64>,
+    mitre: &dyn Fn(usize, f64) -> f64,
+    seed: u64,
+) -> Vec<Block> {
+    let mut out = Vec::new();
+    for (row, spans) in standing.iter().enumerate() {
+        let top = levels[row + 1];
+        for (si, s) in spans.iter().enumerate() {
+            let over: Vec<[f64; 2]> = standing.get(row + 1).map_or(Vec::new(), |r| {
+                r.iter()
+                    .filter(|t| t.d[0] < s.d[1] && t.d[1] > s.d[0])
+                    .map(|t| [t.lo[0].min(t.lo[1]), t.hi[0].max(t.hi[1])])
+                    .collect()
+            });
+            let (a, b) = (s.lo[1], s.hi[1]);
+            let size = 0.45 * m.course;
+            // Rows of them across the depth between the two leaves' stones.
+            let (d0, d1) = (
+                s.d[0]
+                    + if s.d[1] >= 0.0 && s.d[0] > -2.0 * m.bed {
+                        0.0
+                    } else {
+                        0.6 * m.bed
+                    },
+                s.d[1] - if s.d[1] >= 0.0 { 0.8 * m.bed } else { 0.0 },
+            );
+            let rows = ((d1 - d0) / (0.8 * size)).floor().max(0.0) as usize;
+            let n = ((b - a) / (0.7 * size)).floor().max(0.0) as usize;
+            for k in 0..n * rows {
+                let (i, j) = (k / rows, k % rows);
+                let h = mix64(seed ^ (row as u64) << 40 ^ (si as u64) << 28 ^ k as u64);
+                let draw = |q: u64| unit(mix64(h ^ q));
+                let at = a + (i as f64 + 0.2 + 0.6 * draw(1)) * (b - a) / n as f64;
+                let r = size * (0.35 + 0.4 * draw(2));
+                let mid = d0 + (j as f64 + 0.3 + 0.4 * draw(5)) * (d1 - d0) / rows as f64;
+                let deep = r * (0.7 + 0.5 * draw(6));
+                let d = [(mid - deep).max(s.d[0]), (mid + deep).min(s.d[1])];
+                if draw(3) < 0.12
+                    || at - r < mitre(0, d[0]).max(mitre(0, d[1]))
+                    || at + r > mitre(1, d[0]).min(mitre(1, d[1]))
+                    || at - r < a
+                    || at + r > b
+                    || covered(&over, at - r, at + r, round) > 1e-6
+                {
+                    continue;
+                }
+                let high = (RUBBLE * m.course * (0.35 + 0.65 * draw(4))).min(1.3 * r);
+                let points: Vec<DVec2> = (0..7)
+                    .map(|p| {
+                        let t = (f64::from(p) + 0.7 * draw(10 + p as u64)) / 7.0;
+                        let (sn, cs) = double::sin_cos(double::TAU * t);
+                        DVec2::new(at + r * cs, top + high * sn)
+                    })
+                    .collect();
+                let q = clip(&points, DVec2::new(0.0, top - 0.3 * high), DVec2::Y);
+                let q = tidy(q, 3.0 * m.ease);
+                if q.len() < 4 || area(&q) <= 0.0 {
+                    continue;
+                }
+                out.push(Block {
+                    outline: q,
+                    d,
+                    shown: [true; 2],
+                    ends: [End::Joint; 2],
+                    torn: true,
+                    seed: h,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The most a loose stone on a break stands over it, of a course.
+pub const RUBBLE: f64 = 0.4;
+
+#[cfg(test)]
+mod tests;
