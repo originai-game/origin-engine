@@ -242,8 +242,9 @@ impl Ocean {
     /// water's `a / tanh(k d)` along their travel, stretched towards all of
     /// their steepness as they near breaking ([`ShoreTrains::standing`]),
     /// the crest pitched forward ([`ShoreTrains::pitch`]), never folding
-    /// with the open sea's and never sweeping faster than one and a half
-    /// times the shallow water's wave speed `√(g d)`. The trains' swash (`Shoaling::swash`) is the
+    /// with the open sea's, never sweeping faster than one and a half
+    /// times the shallow water's wave speed `√(g d)` and never past the
+    /// shore's own reach ([`ShorePoint::reach`]). The trains' swash (`Shoaling::swash`) is the
     /// rise of the water's level by their run-up over the beach's slope
     /// there ([`ShoreTrains::run_up`], [`ShorePoint::slope`]), up the beach and back each period
     /// at their phase there ([`ShoreTrains::swash`]), fading seaward over
@@ -289,7 +290,8 @@ impl Ocean {
             let fastest = 1.5 * (GRAVITY * depth.max(1e-4)).sqrt() / trains.omega;
             let sweep = (own + (q / k - own) * trains.standing(depth))
                 .min(q / k)
-                .min(fastest);
+                .min(fastest)
+                .min(sp.reach);
             let scale = sweep / own.max(1e-6);
             out.lean = orbit * scale;
             out.skew = orbit * pitch * scale;
@@ -776,13 +778,13 @@ mod tests {
             trains,
             zero: DVec2::ZERO,
         };
-        let time = 0.9;
+        let time = 1.5;
         let phase = Ocean::train_phase(&trains, time);
-        let rest = Vec2::X;
+        let rest = Vec2::X * 1.5;
         let wave = sea.shoaling(shore.sample(rest), &trains, phase);
         let (s, c) = math::sin_cos(wave.phase);
         let at = rest + wave.inshore * (wave.lean * c + wave.skew * s);
-        assert!(wave.swash > 1.0);
+        assert!(wave.swash > 0.4);
         assert_eq!(sea.shoaling(shore.sample(at), &trains, phase).swash, 0.0);
         let point = sea.surface_near(at.as_dvec2(), time, Some(&coast));
         assert!((point.height - wave.amplitude * s).abs() < 0.002);

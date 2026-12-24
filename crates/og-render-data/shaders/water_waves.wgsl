@@ -117,7 +117,8 @@ const SHORE_BREAKING: f32 = 0.78;
 
 // The seabed under a point (og_env::shore::Shore::sample): its depth under the rest level (m), the distance to the
 // waterline (m, negative on land) and that distance's gradient; `on` false without a seabed or off it; how far inside
-// its grid (0 at its edge, 1 from 8 texels in: the rest fades to the open sea); and the slope of the beach there.
+// its grid (0 at its edge, 1 from 8 texels in: the rest fades to the open sea); the slope of the beach there and how
+// far (m) the trains may sweep the water at most.
 struct ShoreSample {
   depth: f32,
   distance: f32,
@@ -125,9 +126,10 @@ struct ShoreSample {
   on: bool,
   inside: f32,
   slope: f32,
+  reach: f32,
 };
 
-const NO_SHORE: ShoreSample = ShoreSample(1e4, 1e4, vec2<f32>(0.0), false, 0.0, 0.0);
+const NO_SHORE: ShoreSample = ShoreSample(1e4, 1e4, vec2<f32>(0.0), false, 0.0, 0.0, 0.0);
 
 // The gradient a seabed's texel holds as one number (water/shore.rs pack_gradient).
 fn shore_gradient(z: f32) -> vec2<f32> {
@@ -135,13 +137,20 @@ fn shore_gradient(z: f32) -> vec2<f32> {
   return vec2<f32>(z - 4096.0 * y, y) / 2047.0 - 1.0;
 }
 
+// The beach's slope and the trains' reach a seabed's texel holds as one number (water/shore.rs pack_beach).
+fn shore_beach_of(w: f32) -> vec2<f32> {
+  let y = floor(w / 4096.0);
+  return vec2<f32>(w - 4096.0 * y, 16.0 * y) / 4095.0;
+}
+
 // The seabed at sample `g` of a grid of `size`, from the four texels round it (water/shore.rs shore_texture), `f` of the
 // way from `a` to `b` along x and to `c` and `d` along z.
 fn shore_between(g: vec2<f32>, size: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, d: vec4<f32>, f: vec2<f32>) -> ShoreSample {
-  let v = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  let v = mix(mix(a.xy, b.xy, f.x), mix(c.xy, d.xy, f.x), f.y);
+  let beach = mix(mix(shore_beach_of(a.w), shore_beach_of(b.w), f.x), mix(shore_beach_of(c.w), shore_beach_of(d.w), f.x), f.y);
   let toward = mix(mix(shore_gradient(a.z), shore_gradient(b.z), f.x), mix(shore_gradient(c.z), shore_gradient(d.z), f.x), f.y);
   let edge = min(min(g.x, g.y), min(size.x - 1.0 - g.x, size.y - 1.0 - g.y));
-  return ShoreSample(v.x, v.y, toward, true, smoothstep(0.0, 8.0, edge), v.w);
+  return ShoreSample(v.x, v.y, toward, true, smoothstep(0.0, 8.0, edge), beach.x, beach.y);
 }
 
 // tanh(x) for x >= 0 that holds for any x: Metal's fast-math tanh overflows to NaN past x of some 40.
@@ -208,14 +217,15 @@ fn shoaling(p: vec2<f32>) -> Shoal {
   o.phase = t.w + o.wander - t.x * sp.distance;
   if (o.amp > 0.0) {
     // The sweep: the shallow water's orbit, pitched forward, stretched towards the steepness the open sea leaves as
-    // the trains near breaking (ShoreTrains::steepness, pitch, standing), its speed within 1.5 √(g d).
+    // the trains near breaking (ShoreTrains::steepness, pitch, standing), its speed within 1.5 √(g d), and the whole within the
+    // shore's reach.
     let q = min(0.9 * (1.0 - smoothstep(0.1 * half, half, o.depth)), max(0.95 - steep, 0.0));
     let orbit = o.amp / max(wave_tanh(t.x * o.depth), 0.05);
     let pitch = 1.2 * (1.0 - smoothstep(0.1 * half, 0.5 * half, o.depth));
     let own = orbit * sqrt(1.0 + pitch * pitch);
     let standing = 1.0 - smoothstep(0.05 * half, 0.3 * half, o.depth);
     let fastest = 1.5 * sqrt(WAVE_G * max(o.depth, 1e-4)) / max(t.y, 1e-6);
-    let scale = min(min(own + (q / t.x - own) * standing, q / t.x), fastest) / max(own, 1e-6);
+    let scale = min(min(min(own + (q / t.x - own) * standing, q / t.x), fastest), sp.reach) / max(own, 1e-6);
     o.lean = orbit * scale;
     o.skew = orbit * pitch * scale;
     o.inshore = select(vec2<f32>(0.0), -sp.gradient / glen, glen > 1e-6);
