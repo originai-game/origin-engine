@@ -67,7 +67,7 @@ pub use og_blob::{opus, qoa};
 
 pub use command::{COMMAND_BYTES, Command, Op, TickPacket};
 pub use decode::{DECODE_AHEAD_FRAMES, DECODE_AHEAD_SECONDS, DecodeJob, DecodeStats};
-pub use events::EVENTS_SYSTEM;
+pub use events::{EVENT_WRITES, EVENTS_SYSTEM, EventPlay, play_event};
 pub use listen::Listen;
 pub use mixer::{Clock, MixStats, Mixer, MixerDesc};
 pub use music::{MUSIC_SYSTEM, next_times};
