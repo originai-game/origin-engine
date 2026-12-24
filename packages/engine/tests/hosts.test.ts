@@ -15,6 +15,9 @@ import { webBuildReason } from "./support/web-build.ts";
 
 // Compare compiled identities, not an environment flag or only ABI names.
 const STALE_WASM = (await webBuildReason()) !== null;
+// A landing's gate builds no lanes module (OG_WASM_VARIANTS=dev): dist/web-publish
+// holds one after scripts/release-wasm.sh and packages/engine/scripts/build.sh.
+const NO_LANES_WASM = (await webBuildReason("web-publish")) !== null;
 
 declare const Bun: {
   spawnSync(cmd: string[], o: { cwd: string; env?: Record<string, string | undefined> }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
@@ -245,4 +248,25 @@ for (const profile of ["3d", "2d"]) {
     expect(node.tally!.entered).toBeGreaterThan(0);
     expect(node.tally!.inside).toBeGreaterThan(node.tally!.entered);
   }, 180_000);
+}
+
+// The module a cross-origin isolated page runs: wasm atomics, its lanes on
+// Workers. It has no world dump, so the worlds are compared by their
+// snapshots, which every host writes alike. 1,024 bodies are enough for the
+// step to go to the pool.
+for (const profile of ["3d", "2d"]) {
+  test.skipIf(NO_LANES_WASM)(`a ${profile} physics scene ends in the same world in the lanes module, on Workers and alone, as natively`, () => {
+    const scene = ["--profile", profile, "--bodies", "1024", "--ticks", "240", "--snapshot"];
+    const node = physics("node", ...scene);
+    const alone = physics("lanes", ...scene);
+    const pooled = physics("lanes", ...scene, "--threads", "4");
+    expect(node.tick).toBe(240);
+    expect(node.hash).not.toBe(node.hashAtLoad);
+    expect(alone.lanes!.parallelCalls).toBe(0);
+    expect(pooled.lanes!.threads).toBe(4);
+    expect(pooled.lanes!.sites.physics!.calls).toBeGreaterThan(0);
+    // Not toBe on the text: a megabyte of diff says nothing.
+    expect(alone.snapshot === node.snapshot).toBe(true);
+    expect(pooled.snapshot === node.snapshot).toBe(true);
+  }, 240_000);
 }
