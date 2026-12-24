@@ -142,7 +142,18 @@ fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far
 // blur its edge over a cell.
 fn coat_sun(mapped: bool, p: vec3<f32>, l: vec3<f32>) -> vec4<f32> {
   var o = vec4<f32>(0.0, 0.0, 1.0, 1.0);
-  if (mapped) { o.w = sun_open_beyond(p, coat_past()); }
+  // The map is read past the hair's face, as a surface reads it past its own:
+  // hair that slants from the sun would shade itself in steps of a texel.
+  // `missed` is how much of the way to the sun that leaves out.
+  var missed = 0.0;
+  if (mapped) {
+    let cascade = cascade_index(p);
+    let out = safe_normalize(coat_here.way, l);
+    let facing = dot(out, l);
+    let open = cascade_sample(cascade, p + l * coat_past(), out, clamp(facing, 0.0, 1.0), false);
+    o.w = select(open, 1.0, open < 0.0);
+    missed = coat_past() + cascade_past(cascade, facing) / max(facing, 0.1);
+  }
   for (var k = 0u; k < coat_count; k++) {
     let row = coat_rows[k];
     let lo = coat_row(row, 3u);
@@ -163,7 +174,11 @@ fn coat_sun(mapped: bool, p: vec3<f32>, l: vec3<f32>) -> vec4<f32> {
     o.y = max(o.y, (64.0 * way.y + 1.0) * metres);
     o.z = min(o.z, coat_bare(way.z - 0.5));
   }
-  if (mapped) { o.x *= 1.0 - o.w; } else { o.w = coat_missed(o.x); }
+  if (mapped) {
+    // Those strands are counted, as if spread evenly over the way.
+    o.w *= coat_missed(o.x * min(missed / max(o.y, 1e-6), 1.0));
+    o.x *= 1.0 - o.w;
+  } else { o.w = coat_missed(o.x); }
   return o;
 }
 
