@@ -249,6 +249,7 @@ impl Renderer {
                 self.frame_features,
                 effects.prepass,
                 self.marking.attached(),
+                effects.prepass && effects.water_light,
             );
             #[cfg(target_arch = "wasm32")]
             if !crate::deferred::waits() {

@@ -977,7 +977,14 @@ impl Renderer {
             pass.set_bind_group(2, fx_group, &[]);
             // Each body and the fluids, group 0 the frame's.
             stats.draw_calls += self.world.water.get().map_or(Default::default(), |x| {
-                x.draw(&mut pass, water_draws, self.frame_features, marked)
+                let gathered = self.graph.order().contains(&FramePass::WaterLight);
+                x.draw(
+                    &mut pass,
+                    water_draws,
+                    self.frame_features,
+                    marked,
+                    gathered,
+                )
             });
             // A fluid over a body of water is seen through onto its surface.
             // Refracting the copy the water itself refracted, it would show
