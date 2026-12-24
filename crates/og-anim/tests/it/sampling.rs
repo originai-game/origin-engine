@@ -200,7 +200,7 @@ fn pose_morph_drives_only_its_slot_even_on_held_ticks() {
     let mut local = asset.rest_pose();
     local[10].rotation = quat_from_rotation_arc(Vec3::X, Vec3::Z);
     let mut driven = vec![];
-    anim.drive_pose(a, 1, &local, &mut driven);
+    anim.drive_nodes(a, 1, &asset.model_matrices(&local), &mut driven);
     assert_eq!(driven[0].weight, 1.);
     let snapshot = world.snapshot();
     world

@@ -302,15 +302,15 @@ pub(crate) fn posed_model(
     let mut nodes_match = true;
     let (matrices, origin) = match motion.drawn(entity, alpha) {
         Some(m) if m.len() == out.palette.len() => {
-            if !out.driven.is_empty()
-                && let Some(kin) = motion.families.get(&entity)
-            {
-                kin.apply_morphs(&mut out, alpha);
-            }
             if let Some(nodes) = motion.drawn_nodes(entity, alpha)
                 && nodes.len() == out.nodes.len()
             {
                 out.nodes = nodes;
+                // The shapes follow the pose drawn, not the simulation's.
+                if let Some(&handle) = fx.pose_sources.get(&entity) {
+                    let id = Entity::from_bits(entity);
+                    anim.drive_nodes(id, handle, &out.nodes, &mut out.driven);
+                }
             } else {
                 nodes_match = false;
             }
@@ -453,6 +453,10 @@ pub(crate) fn posed_model(
                     let weights = out.weights_for(mesh);
                     let n = inst.morph_weights.len().min(weights.len());
                     inst.morph_weights[..n].copy_from_slice(&weights[..n]);
+                    if !out.driven.is_empty() {
+                        let at = scene.objects.skinned_instances.len();
+                        fx.driven_instances.push((entity, at, mesh));
+                    }
                 }
                 // og.LipSync: the mouth on top of the pose's weights, on the
                 // instance only.
