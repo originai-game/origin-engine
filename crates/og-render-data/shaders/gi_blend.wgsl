@@ -176,8 +176,12 @@ fn write_moments(tile: u32, t: u32) {
 @compute @workgroup_size(THREADS)
 fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) group: vec3<u32>) {
   let k = group.x;
-  gi_slice = gi_slots[k] >> 24u;
-  let rays = gi_params[gi_slice].slice.y;
+  // Read by the loop's bound from here, not from gi_slice: a browser takes
+  // any private variable for one that differs from thread to thread, and
+  // refuses a barrier in a loop bounded by it.
+  let slice = gi_slots[k] >> 24u;
+  gi_slice = slice;
+  let rays = gi_params[slice].slice.y;
   let flat = gi_slots[k] & 0xffffffu;
   let counts = vec3<i32>(gi_params[gi_slice].grid1.xyz);
   let slot = vec3<i32>(i32(flat) % counts.x, (i32(flat) / counts.x) % counts.y, i32(flat) / (counts.x * counts.y));
