@@ -51,7 +51,12 @@ pub(crate) fn settle(eng: &Engine) -> bool {
     let rs = &mut *rs;
     if let Some(ui) = &mut rs.ui {
         let mut atlas = rs.scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
-        ui.settle(&mut rs.ui_faces, &mut atlas, &rs.ui_icons);
+        ui.settle(
+            &mut rs.ui_faces,
+            &mut atlas,
+            &rs.ui_icons,
+            (&rs.textures, &|h| rs.scene.texture_size(h)),
+        );
     }
     true
 }

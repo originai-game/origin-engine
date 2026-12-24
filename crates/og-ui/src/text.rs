@@ -586,7 +586,7 @@ pub struct Texts {
     spare: Vec<Box<Leaf>>,
     strikes: Strikes,
     /// Every field a text wants is made as it paints, none left for the
-    /// frames after ([`crate::tree::Tree::settle_texts`]).
+    /// frames after ([`crate::tree::Tree::settle`]).
     pub(crate) whole: bool,
     /// The paragraph direction and the locale (BCP 47) texts are laid out
     /// in, and a count of their changes.
