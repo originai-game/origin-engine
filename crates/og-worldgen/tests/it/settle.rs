@@ -170,3 +170,39 @@ fn plots_front_their_road() {
         );
     }
 }
+
+/// A road through points unevenly apart runs on through each: a long
+/// stretch before a short one never carries it past and back.
+#[test]
+fn a_road_never_doubles_back() {
+    use og_worldgen::{Field, Lattice, Region};
+    let mut roads = hillside_roads();
+    roads.points = vec![];
+    roads.sites = None;
+    let path = vec![[10.0, 10.0], [120.0, 14.0], [123.0, 17.0], [128.0, 110.0]];
+    roads.paths = vec![path.clone()];
+    let mut field = Field {
+        region: Region {
+            start: [0, 0],
+            size: [81, 81],
+            halo: 0,
+        },
+        data: vec![0.0; 81 * 81],
+    };
+    let done = roads
+        .run(&Lattice { spacing: [2.0; 2] }, &mut field, None, None)
+        .unwrap();
+    let line = &done.roads[0].line;
+    let mut far = [0.0f64; 2];
+    for s in &line.stations {
+        far = [far[0].max(s.at[0]), far[1].max(s.at[2])];
+        let back = (far[0] - s.at[0]).max(far[1] - s.at[2]);
+        assert!(back < 0.2, "{back:.2} m back at {:?}", s.at);
+    }
+    for p in path {
+        let near = |s: &og_worldgen::spline::Station| {
+            (s.at[0] - p[0]).abs() < 1.5 && (s.at[2] - p[1]).abs() < 1.5
+        };
+        assert!(line.stations.iter().any(near), "misses {p:?}");
+    }
+}
