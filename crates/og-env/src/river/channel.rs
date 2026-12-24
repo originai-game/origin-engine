@@ -24,7 +24,7 @@ fn surfaced(depth: f32) -> f32 {
 /// at the most, a boulder cascade's (Manning's 0.018 and 0.32 s/m^⅓).
 const DRAG: [f32; 2] = [0.003, 1.0];
 
-/// A change of what a reach runs into too small to wake it (m).
+/// A change where a reach ends too small to wake it (m and m²/s).
 const STAGE: f32 = 1e-4;
 
 /// The stretches either side that a stretch's drag is found together with.
@@ -513,14 +513,26 @@ impl Channel {
         landed
     }
 
-    /// Hold the water at its end at `level` over the reach's datum, running on
-    /// with what it carries.
+    /// Hold the water at its end at `level` over the reach's datum, running as
+    /// what comes to it does.
     pub(super) fn end_at(&mut self, level: f32) {
         for &(i, _) in &self.outlet {
+            let (mut velocity, mut wet) = (Vec2::ZERO, 0.0);
+            for j in self.mesh.beside(i, 4) {
+                let j = self.grid.owner(j);
+                if self.grid.accepts_impulse(j) {
+                    velocity += self.grid.cells[j].velocity();
+                    wet += 1.0;
+                }
+            }
             let cell = &mut self.grid.cells[i];
             let depth = (level - cell.bed).max(0.0);
-            if (depth - cell.depth).abs() > STAGE {
+            let momentum = velocity * (depth / f32::max(wet, 1.0));
+            if (depth - cell.depth).abs() > STAGE
+                || (momentum - cell.momentum).abs().max_element() > STAGE
+            {
                 cell.depth = depth;
+                cell.momentum = momentum;
                 self.still = None;
             }
         }
@@ -1427,7 +1439,10 @@ fn a_tributary_meets_the_river_it_joins_at_its_level() {
         let p = Vec2::new(20., z);
         let [water, joined] = [&main, &side].map(|river| river.at(p).unwrap().level);
         assert!(water > 0.2, "{water}");
-        assert!((joined + 0.03 - water).abs() < 0.03, "{joined} {water}");
+        assert!(
+            (joined + 0.03 - water).abs() < 0.03,
+            "{z}: {joined} {water}"
+        );
     }
     // One that passes well over it does not join it.
     let over = course(&[(20., 6., 30.), (20., 6., 0.)], 4.);
