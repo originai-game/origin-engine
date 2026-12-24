@@ -47,6 +47,11 @@ pub(super) fn draws_at(row: u32) -> (u64, u64) {
     (at, at + 32)
 }
 
+/// Temporary (`OG_TMP_REUSE_TEST`): `own`, no corner shared; `prepass` or
+/// `main`, the list read by that pass alone.
+pub(super) static TEST: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| std::env::var("OG_TMP_REUSE_TEST").unwrap_or_default());
+
 pub(super) struct Reuse {
     layouts: [wgpu::BindGroupLayout; 2],
     pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 2]>,
@@ -58,7 +63,8 @@ pub(super) struct Reuse {
     /// Whether this frame's camera draws read the list, and whether some
     /// clusters may be past it.
     pub drawn: Option<bool>,
-    waiting: Vec<wgpu::Buffer>,
+    waiting: Vec<(wgpu::Buffer, wgpu::Buffer, wgpu::QuerySet)>,
+    mapping: Vec<wgpu::Buffer>,
     frames: u32,
 }
 
@@ -79,7 +85,7 @@ impl Reuse {
         })
     }
     pub fn probe_poll(&mut self, device: &wgpu::Device) {
-        for b in self.waiting.drain(..) {
+        for b in self.mapping.drain(..) {
             let c = b.clone();
             b.slice(..).map_async(wgpu::MapMode::Read, move |r| {
                 r.unwrap();
@@ -107,7 +113,6 @@ impl Reuse {
         encoder: &mut wgpu::CommandEncoder,
         set: Option<wgpu::QuerySet>,
     ) {
-        let Some(set) = set else { return };
         let make = |size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: None,
@@ -116,6 +121,16 @@ impl Reuse {
                 mapped_at_creation: false,
             })
         };
+        // Metal's samples are whole once their command buffer has run: an
+        // earlier frame's are resolved here, five frames on.
+        if self.frames % 10 == 5 {
+            for (read, resolve, set) in self.waiting.drain(..) {
+                encoder.resolve_query_set(&set, 0..2, &resolve, 0);
+                encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, 16);
+                self.mapping.push(read);
+            }
+        }
+        let Some(set) = set else { return };
         let resolve = make(
             256,
             wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
@@ -133,11 +148,9 @@ impl Reuse {
             64,
             wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         );
-        encoder.resolve_query_set(&set, 0..2, &resolve, 0);
-        encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, 16);
         encoder.copy_buffer_to_buffer(&self.table, 0, &read, 16, 32);
         encoder.copy_buffer_to_buffer(&period, 0, &read, 48, 4);
-        self.waiting.push(read);
+        self.waiting.push((read, resolve, set));
     }
 }
 
@@ -217,6 +230,7 @@ impl Reuse {
             written: None,
             drawn: None,
             waiting: Vec::new(),
+            mapping: Vec::new(),
             frames: 0,
         }
     }
@@ -256,7 +270,7 @@ impl Reuse {
             Self::table_usage(),
         );
         let cap = (self.indices.size().min(most) / CLUSTER_BYTES) as u32;
-        let params = [lists.rows, cap, 0, 0];
+        let params = [lists.rows, cap, u32::from(*TEST == "own"), 0];
         if self.written != Some(params) {
             crate::traffic::write_buffer(queue, &self.params, 0, bytemuck::bytes_of(&params));
             self.written = Some(params);

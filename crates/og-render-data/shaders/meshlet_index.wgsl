@@ -80,7 +80,7 @@ fn write(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index)
   for (var j = 0u; j < 3u; j++) {
     let corner = tri * 3u + j;
     var v = c.z;
-    if (tri < c.y) { v |= corners[c.x + corner] >> 24u; }
+    if (tri < c.y) { v |= select(corners[c.x + corner] >> 24u, corner, list.z != 0u); }
     indices[n * CORNERS + corner] = v;
   }
 }
