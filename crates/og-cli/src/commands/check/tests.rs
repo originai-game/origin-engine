@@ -112,6 +112,56 @@ const hud = <><Text part="sign" /><MenuList part={cold() ? "order" : "ordr"} /><
 }
 
 #[test]
+fn an_opening_the_picture_lacks_is_an_error_where_it_is_named() {
+    let files = [
+        (
+            "hud.tsx".into(),
+            r#"import { Show } from '@origingame/engine/ui';
+import { Opening, Plate } from '@origingame/engine/ui/controls';
+import { Own } from './own.tsx';
+const hud = <>
+<Plate part="boss"><Opening name="health" /><Show when={on()}><Opening name="title" /></Show></Plate>
+<Plate part="boss"><Opening name="helth"><Plate part="plain"><Opening name="health" /></Plate></Opening></Plate>
+<Plate part="made"><Opening name="any" /></Plate>
+<Plate part="boss"><Own><Opening name="its" /></Own><Opening name={pick()} /></Plate>
+<Plate part="boss" {...rest}><Opening name="other" /></Plate>
+</>;"#
+                .into(),
+        ),
+        (
+            "skin.ts".into(),
+            "import type { Skin } from '@origingame/engine/ui';
+const BOSS = { src: 'b', size: [9, 9], open: { health: [0, 0, 1, 1] }, face: { title: [0, 0, 1, 1] } };
+export const SKIN: Skin = { parts: { boss: { art: BOSS }, plain: { class: '' }, made: socket('m') } };"
+                .into(),
+        ),
+    ];
+    let mut report = empty_report();
+    parts::check_files(Path::new("."), &files, &mut report);
+    let told: Vec<_> = report
+        .diagnostics
+        .iter()
+        .map(|d| {
+            (
+                d.code,
+                d.line,
+                d.message.split('`').nth(1),
+                d.message.split('`').nth(3),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (9109, Some(6), Some("boss"), Some("helth")),
+            (9109, Some(6), Some("plain"), Some("health")),
+        ],
+        "{}",
+        report.raw
+    );
+}
+
+#[test]
 fn icon_names_respect_custom_atlases_across_files() {
     let check = |icons: &str| {
         let files = [

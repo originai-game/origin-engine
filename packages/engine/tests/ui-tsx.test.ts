@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { compileJsx } from "../src/node/build.ts";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type GameToken } from "../src/runtime.ts";
-import { mount, renderers } from "../src/ui/index.ts";
+import { type PartLook, mount, renderers, setSkin, usePart } from "../src/ui/index.ts";
 import { Renderer, bindProp, component, insert, merge, prop, spread } from "../src/ui/rt.ts";
 import { createRoot, createSignal } from "../src/ui/signals.ts";
 import { UiReactor } from "../src/ui/reactive.ts";
@@ -228,6 +228,33 @@ test("a TSX component's ops, its updates and its events", async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
     renderers.delete(worldId);
+    engine.destroy();
+  }
+});
+
+test("an opening the skin's picture lacks has no place, and is one error", () => {
+  const made = createEngine(og.game({}) as unknown as GameToken);
+  if (!made.ok) throw new Error(made.reason);
+  const engine = made.value;
+  const world = engine.world as unknown as World;
+  const id = (world as unknown as { id: number }).id;
+  const renderer = new Renderer(() => reply([]), world);
+  renderers.set(id, renderer);
+  const looks: Record<string, PartLook> = {};
+  try {
+    setSkin(world, { parts: { sign: { art: { src: "base/sign", size: [90, 40], open: { lamp: [1, 2, 30, 38] }, face: { words: [34, 5, 86, 31, 4] } } } } });
+    mount(world, () => {
+      for (const part of ["sign", "sgin"]) looks[part] = usePart("panel", () => part)();
+      return null;
+    }, {});
+    expect(renderer.errors.splice(0)).toEqual([expect.stringContaining('no part "sgin"')]);
+    expect(looks.sign!.opening("lamp")).toEqual({ rect: [1, 2, 30, 38], hole: true });
+    expect(looks.sign!.opening("words")).toEqual({ rect: [34, 5, 86, 31, 4], hole: false });
+    expect(renderer.errors).toEqual([]);
+    expect([looks.sign!.opening("word"), looks.sign!.opening("word"), looks.sgin!.opening("lamp")]).toEqual([undefined, undefined, undefined]);
+    expect(renderer.errors).toEqual([expect.stringMatching(/"sign".*no opening "word"/)]);
+  } finally {
+    renderers.delete(id);
     engine.destroy();
   }
 });

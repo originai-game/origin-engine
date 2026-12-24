@@ -1,19 +1,27 @@
 //! OG9108: a `part` an engine element names that neither the game's skin nor
-//! the engine's plain look has.
+//! the engine's plain look has. OG9109: an `Opening` in a `Plate` whose
+//! part's picture has no opening of that name.
 
 use super::icons::{imported, literal, resolve};
 use super::{Diagnostic, Path, PathBuf, Report, typescript_path};
 use oxc_allocator::Allocator;
 use oxc_ast::{AstKind, ast::*};
 use oxc_parser::Parser;
-use oxc_semantic::{Semantic, SemanticBuilder};
+use oxc_semantic::{AstNode, Semantic, SemanticBuilder};
 use oxc_span::SourceType;
 use std::collections::{BTreeMap, BTreeSet};
 
-const CODE: u32 = 9108;
+const NO_PART: u32 = 9108;
+const NO_OPENING: u32 = 9109;
+
+/// The openings of a part's picture; none when they are not written where
+/// the check can read them.
+type Openings = Option<BTreeSet<String>>;
 
 /// The engine's plain look, whose parts every control asks for.
 const PLAIN: &str = include_str!("../../../../../packages/engine/src/ui/default-skin.ts");
+
+const CONTROLS: &str = "@origingame/engine/ui/controls";
 
 fn with_semantic<T>(
     text: &str,
@@ -32,31 +40,60 @@ fn with_semantic<T>(
     Some(f(&sem))
 }
 
-/// The names in an object of parts; none when it takes in what is not
+/// An object's properties by name; none when it takes in what is not
 /// written there, so that a missing name proves nothing.
-fn names<'a>(parts: &'a Expression<'a>, sem: &Semantic<'a>) -> Option<Vec<String>> {
-    let Expression::ObjectExpression(parts) = resolve(parts, sem)? else {
+fn properties<'a>(
+    object: &'a Expression<'a>,
+    sem: &Semantic<'a>,
+) -> Option<Vec<(String, &'a Expression<'a>)>> {
+    let Expression::ObjectExpression(object) = resolve(object, sem)? else {
         return None;
     };
-    parts
+    object
         .properties
         .iter()
         .map(|p| match p {
             ObjectPropertyKind::ObjectProperty(p) => {
-                Some(p.key.static_name()?.as_str()?.to_owned())
+                Some((p.key.static_name()?.as_str()?.to_owned(), &p.value))
             }
             ObjectPropertyKind::SpreadProperty(_) => None,
         })
         .collect()
 }
 
-fn plain() -> BTreeSet<String> {
+/// The openings `open` and `face` give the picture of `part`.
+fn openings<'a>(part: &'a Expression<'a>, sem: &Semantic<'a>) -> Openings {
+    let mut found = BTreeSet::new();
+    for (key, art) in properties(part, sem)? {
+        if key != "art" {
+            continue;
+        }
+        for (key, places) in properties(art, sem)? {
+            if key == "open" || key == "face" {
+                found.extend(properties(places, sem)?.into_iter().map(|(name, _)| name));
+            }
+        }
+    }
+    Some(found)
+}
+
+/// The parts in an object of them, each with its openings.
+fn parts<'a>(object: &'a Expression<'a>, sem: &Semantic<'a>) -> Option<Vec<(String, Openings)>> {
+    let read = properties(object, sem)?;
+    Some(
+        read.into_iter()
+            .map(|(name, part)| (name, openings(part, sem)))
+            .collect(),
+    )
+}
+
+fn plain() -> BTreeMap<String, Openings> {
     with_semantic(PLAIN, SourceType::ts(), |sem| {
         sem.nodes().iter().find_map(|node| match node.kind() {
             AstKind::VariableDeclarator(d)
                 if matches!(&d.id, BindingPattern::BindingIdentifier(id) if id.name == "DEFAULT_PARTS") =>
             {
-                names(d.init.as_ref()?, sem)
+                parts(d.init.as_ref()?, sem)
             }
             _ => None,
         })
@@ -112,8 +149,75 @@ fn asked<'a>(tag: &'a JSXOpeningElement<'a>, sem: &Semantic<'a>, out: &mut BTree
     }
 }
 
+/// The name an `Opening` is given, and the parts the `Plate` around it can
+/// have. None through a component that may hold a plate of its own.
+fn opening<'a>(
+    node: &AstNode<'a>,
+    tag: &'a JSXOpeningElement<'a>,
+    sem: &Semantic<'a>,
+) -> Option<(u32, String, Vec<String>)> {
+    if imported(&tag.name, sem)? != (CONTROLS, "Opening") {
+        return None;
+    }
+    let name = tag.attributes.iter().find_map(|attr| match attr {
+        JSXAttributeItem::Attribute(a) if a.is_identifier("name") => a.value.as_ref(),
+        _ => None,
+    })?;
+    let (at, name) = match name {
+        JSXAttributeValue::StringLiteral(s) => (s.span.start + 1, s.value.as_str()?),
+        JSXAttributeValue::ExpressionContainer(c) => {
+            literal(resolve(c.expression.as_expression()?, sem)?)?
+        }
+        _ => return None,
+    };
+    // The first element above is the opening's own.
+    let above = sem
+        .nodes()
+        .ancestors(node.id())
+        .filter_map(|n| match n.kind() {
+            AstKind::JSXElement(e) => Some(&e.opening_element),
+            _ => None,
+        });
+    for around in above.skip(1) {
+        match imported(&around.name, sem)? {
+            (CONTROLS, "Plate") => {
+                // What a spread brings may name another part.
+                if around
+                    .attributes
+                    .iter()
+                    .any(|a| matches!(a, JSXAttributeItem::SpreadAttribute(_)))
+                {
+                    return None;
+                }
+                let mut named = BTreeMap::new();
+                asked(around, sem, &mut named);
+                return Some((at, name.to_owned(), named.into_values().collect()));
+            }
+            ("@origingame/engine/ui", _) => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+fn tell(report: &mut Report, file: &str, text: &str, at: u32, code: u32, message: String) {
+    let prefix = &text[..at as usize];
+    let line = prefix.bytes().filter(|&b| b == b'\n').count() as u32 + 1;
+    let col = prefix.rsplit('\n').next().unwrap_or("").chars().count() as u32 + 1;
+    report.raw.push_str(&format!(
+        "{file}({line},{col}): error OG{code}: {message}\n"
+    ));
+    report.diagnostics.push(Diagnostic {
+        file: Some(file.to_owned()),
+        line: Some(line),
+        col: Some(col),
+        code,
+        message,
+    });
+}
+
 pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut Report) {
-    let mut known = plain();
+    let mut own_parts: BTreeMap<String, Openings> = BTreeMap::new();
     let mut pending = Vec::new();
     for (path, text) in files {
         if !text.contains("@origingame/engine/ui") {
@@ -128,6 +232,7 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
             );
             let mut own = Vec::new();
             let mut found = BTreeMap::new();
+            let mut placed = Vec::new();
             for node in sem.nodes().iter() {
                 match node.kind() {
                     AstKind::ObjectProperty(p)
@@ -136,44 +241,58 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
                                 .static_name()
                                 .is_some_and(|k| k.as_str() == Some("parts")) =>
                     {
-                        own.extend(names(&p.value, sem)?);
+                        own.extend(parts(&p.value, sem)?);
                     }
-                    AstKind::JSXOpeningElement(tag) => asked(tag, sem, &mut found),
+                    AstKind::JSXOpeningElement(tag) => {
+                        asked(tag, sem, &mut found);
+                        placed.extend(opening(node, tag, sem));
+                    }
                     _ => {}
                 }
             }
-            Some((own, found))
+            Some((own, found, placed))
         });
         match read {
             None => {}
             // A skin built out of the check's sight.
             Some(None) => return,
-            Some(Some((own, found))) => {
-                known.extend(own);
-                pending.extend(found.into_iter().map(|(at, name)| (path, text, at, name)));
+            Some(Some((own, found, placed))) => {
+                for (name, openings) in own {
+                    // A part two skins have: what either's picture has.
+                    let both = match (own_parts.remove(&name), openings) {
+                        (None, o) => o,
+                        (Some(a), b) => a.zip(b).map(|(a, b)| &a | &b),
+                    };
+                    own_parts.insert(name, both);
+                }
+                pending.push((path, text, found, placed));
             }
         }
     }
-    for (path, text, at, name) in pending {
-        if known.contains(&name) {
-            continue;
-        }
+    let mut known = plain();
+    known.extend(own_parts);
+    for (path, text, found, placed) in pending {
         let file = typescript_path(path.strip_prefix(root).unwrap_or(path));
-        let prefix = &text[..at as usize];
-        let line = prefix.bytes().filter(|&b| b == b'\n').count() as u32 + 1;
-        let col = prefix.rsplit('\n').next().unwrap_or("").chars().count() as u32 + 1;
-        let message = format!(
-            "the skin has no part `{name}`: add it to `parts` of the skin given to setSkin"
-        );
-        report.raw.push_str(&format!(
-            "{file}({line},{col}): error OG{CODE}: {message}\n"
-        ));
-        report.diagnostics.push(Diagnostic {
-            file: Some(file),
-            line: Some(line),
-            col: Some(col),
-            code: CODE,
-            message,
-        });
+        for (at, name) in found {
+            if !known.contains_key(&name) {
+                let message = format!(
+                    "the skin has no part `{name}`: add it to `parts` of the skin given to setSkin"
+                );
+                tell(report, &file, text, at, NO_PART, message);
+            }
+        }
+        for (at, name, parts) in placed {
+            for part in parts {
+                let Some(Some(openings)) = known.get(&part) else {
+                    continue;
+                };
+                if !openings.contains(&name) {
+                    let message = format!(
+                        "the picture of the skin's part `{part}` has no opening `{name}`, so what goes in it is not drawn: add it to the part's `art.open` or `art.face`"
+                    );
+                    tell(report, &file, text, at, NO_OPENING, message);
+                }
+            }
+        }
     }
 }

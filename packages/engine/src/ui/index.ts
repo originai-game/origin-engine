@@ -17,7 +17,7 @@ export { useClock, useRead, useRecord, useResource, useWorld, type RecordTarget 
 export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, UiChild, UiFrame, UiNode } from "./types.ts";
 export type { HostProps, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
-import { type Skin, type SkinArt, type SkinPart, pieceClass, pieceImage, skinPart } from "./skin.ts";
+import { type Skin, type SkinArt, type SkinPart, type SkinRect, pieceClass, pieceImage, skinPart } from "./skin.ts";
 export type { Skin, SkinArt, SkinPart, SkinPiece, SkinRect, SkinState } from "./skin.ts";
 export {
   parseRichMarkup,
@@ -367,6 +367,8 @@ export interface PartLook {
   readonly art: SkinArt | undefined;
   /** The frames its states fade in. */
   readonly states: SkinPart["states"];
+  /** The place `name` in its picture, and whether it is cut through it; none, and an error said once, when the picture has no such opening. */
+  opening(name: string): { readonly rect: SkinRect; readonly hole: boolean } | undefined;
   /** The classes of its inner piece `name`, "" without it. */
   piece(name: string): string;
   /** The picture its inner piece `name` is filled with. */
@@ -387,6 +389,8 @@ export function usePart(kind: string, name?: () => string | undefined): Accessor
     const skin = ui.skin();
     const asked = named();
     let part = skinPart(skin, asked ?? kind);
+    // The openings said to be missing; those of a missing part go without saying.
+    const told = part ? new Set<string>() : null;
     if (!part) {
       ui.errors.push(`og.ui: the skin has no part "${asked ?? kind}"`);
       part = skinPart(skin, kind) ?? {};
@@ -397,6 +401,16 @@ export function usePart(kind: string, name?: () => string | undefined): Accessor
       frame: found.frame,
       art: found.art,
       states: found.states,
+      opening: (name) => {
+        const hole = found.art?.open?.[name];
+        const rect = hole ?? found.art?.face?.[name];
+        if (rect) return { rect, hole: hole !== undefined };
+        if (told && !told.has(name)) {
+          told.add(name);
+          ui.errors.push(`og.ui: the picture of the skin's part "${asked ?? kind}" has no opening "${name}": what goes in it is not drawn`);
+        }
+        return undefined;
+      },
       piece: (piece) => pieceClass(found, piece),
       image: (piece) => pieceImage(found, piece),
     };

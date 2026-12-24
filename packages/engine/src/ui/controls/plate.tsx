@@ -113,17 +113,16 @@ export interface OpeningProps extends HostProps {
  * A place in a `Plate`'s picture, by the name the skin gives it. In a hole its
  * content lies under the picture and is trimmed by it; on a painted face it
  * lies over it, cut to the face's round corners when it has them. A picture
- * without the opening draws none of its content.
+ * without the opening draws none of its content, and that is an error.
  *
  * Also known as: slot, cutout, window, plate area
  */
 export function Opening(props: OpeningProps): UiChild {
   const plate = useContext(PlateContext);
   if (!plate) throw new Error("og.ui: Opening goes inside a Plate");
-  const hole = () => plate.look().art?.open?.[props.name];
-  const rect = () => hole() ?? plate.look().art?.face?.[props.name];
+  const place = () => plate.look().opening(props.name);
   const box = () => {
-    const [x0, y0, x1, y1, radius] = rect() ?? [0, 0, 0, 0];
+    const [x0, y0, x1, y1, radius] = place()?.rect ?? [0, 0, 0, 0];
     const [left, top, right, bottom] = plate.shown();
     const across = (v: number) => `${(v / (right - left)) * 100}%`;
     const down = (v: number) => `${(v / (bottom - top)) * 100}%`;
@@ -136,9 +135,9 @@ export function Opening(props: OpeningProps): UiChild {
     };
   };
   return (
-    <Show when={rect()}>
+    <Show when={place()}>
       <View {...(props as HostProps)} name={undefined} data-opening={props.name} style={box()}
-        class={`absolute grid grid-cols-1 grid-rows-1 ${hole() ? "" : "z-20"} ${hole() || rect()?.[4] !== undefined ? "overflow-hidden" : ""} ${props.class ?? ""}`}>
+        class={`absolute grid grid-cols-1 grid-rows-1 ${place()?.hole ? "" : "z-20"} ${place()?.hole || place()?.rect[4] !== undefined ? "overflow-hidden" : ""} ${props.class ?? ""}`}>
         {props.children}
       </View>
     </Show>
