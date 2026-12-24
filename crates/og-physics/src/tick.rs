@@ -163,6 +163,7 @@ fn run_here(
             return Ok(Vec::new());
         }
         shared.contacts_heard = surface_contacts_wanted(ctx);
+        shared.ahead = None;
         match settings.profile {
             #[cfg(feature = "dim3")]
             PROFILE_3D => {
