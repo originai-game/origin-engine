@@ -1,0 +1,295 @@
+//! What a wall promises whoever stands before it: its openings are clear,
+//! its stones and its collision agree, and nothing hangs in the air.
+
+use super::*;
+use glam::Vec3;
+
+fn masonry() -> Masonry {
+    Masonry {
+        course: 0.32,
+        length: 0.55,
+        vary: 0.5,
+        bed: 0.26,
+        joint: 0.012,
+        recess: 0.018,
+        ease: 0.012,
+        rough: 0.012,
+        chip: 0.15,
+        chip_size: 0.06,
+        tone: 0.2,
+    }
+}
+
+fn square(side: f64) -> Vec<DVec2> {
+    [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]]
+        .map(DVec2::from_array)
+        .to_vec()
+}
+
+fn round(sides: usize, r: f64) -> Vec<DVec2> {
+    (0..sides)
+        .map(|i| {
+            let (s, c) = double::sin_cos(std::f64::consts::TAU * i as f64 / sides as f64);
+            DVec2::new(r * c, r * s)
+        })
+        .collect()
+}
+
+/// Lays `ring`, its first face with `cut` and `broken`.
+fn wall(ring: &[DVec2], thick: f64, top: f64, cut: &[Cut], broken: &[DVec2], seed: u64) -> Laid {
+    let mut faces: Vec<Face> = faces(ring, 0.7).into_iter().map(|f| f.1).collect();
+    faces[0].cuts = cut.to_vec();
+    // The break goes on round the corners it reaches.
+    if let (Some(a), Some(b)) = (broken.first(), broken.last()) {
+        let n = faces.len();
+        faces[1].broken = vec![DVec2::new(0.0, b.y), DVec2::new(3.0, top + 1.0)];
+        faces[n - 1].broken = vec![DVec2::new(3.0, top + 1.0), DVec2::new(6.0, a.y)];
+        faces[0].broken = broken.to_vec();
+    }
+    let m = masonry();
+    let levels = courses(&faces, [0.0, top], &m, seed).unwrap();
+    let mut out = Laid::default();
+    for (i, f) in faces.iter().enumerate() {
+        out.append(&lay(f, thick, &levels, &m, seed ^ i as u64).unwrap());
+    }
+    out
+}
+
+/// Where a ray from `p` along `d` first meets `m`.
+fn hit(m: &Mesh, p: Vec3, d: Vec3) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    for t in m.indices.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|i| Vec3::from_array(m.positions[i as usize]));
+        let (e1, e2) = (b - a, c - a);
+        let h = d.cross(e2);
+        let det = e1.dot(h);
+        if det.abs() < 1e-12 {
+            continue;
+        }
+        let s = p - a;
+        let u = s.dot(h) / det;
+        let q = s.cross(e1);
+        let v = d.dot(q) / det;
+        if u < 0.0 || v < 0.0 || u + v > 1.0 {
+            continue;
+        }
+        let t = e2.dot(q) / det;
+        if t > 1e-5 && best.is_none_or(|b| t < b) {
+            best = Some(t);
+        }
+    }
+    best
+}
+
+const GATE: Cut = Cut {
+    s: [2.1, 3.6],
+    y: [0.0, 2.6],
+    rise: 0.75,
+    ring: 0.42,
+};
+
+/// Half the clear width of `c` at height `y`.
+fn half(c: &Cut, y: f64) -> f64 {
+    let w = (c.s[1] - c.s[0]) / 2.0;
+    if c.rise == 0.0 || y <= c.y[1] - c.rise {
+        return w;
+    }
+    let r = (w * w + c.rise * c.rise) / (2.0 * c.rise);
+    let up = y - (c.y[1] - r);
+    (r * r - up * up).max(0.0).sqrt()
+}
+
+#[test]
+fn nothing_stands_in_an_opening_s_clear_outline() {
+    let low = Cut { rise: 0.3, ..GATE };
+    let flat = Cut { rise: 0.0, ..GATE };
+    for (cut, seed) in [(GATE, 1), (low, 2), (flat, 3), (GATE, 4)] {
+        for thick in [0.4, 1.1] {
+            let l = wall(&square(6.0), thick, 5.0, &[cut], &[], seed);
+            for (name, m) in [
+                ("stones", &l.stones),
+                ("breaks", &l.breaks),
+                ("core", &l.core),
+                ("collision", &l.collision),
+            ] {
+                // Lines through the gate from in front to behind it.
+                for j in 1..40 {
+                    let y = cut.y[1] * f64::from(j) / 40.0;
+                    let w = half(&cut, y) - 0.004;
+                    for k in -4..=4 {
+                        let x = (cut.s[0] + cut.s[1]) / 2.0 + w * f64::from(k) / 4.0;
+                        let from = Vec3::new(x as f32, y as f32, 1.0);
+                        let t = hit(m, from, Vec3::NEG_Z).unwrap_or(f32::INFINITY);
+                        assert!(
+                            f64::from(t) > 1.0 + thick + 0.01,
+                            "seed {seed}, {thick} m: {name} in the gate at {x:.3}, {y:.3} ({t})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Whether the collision lies no farther under `p` than a loose stone
+/// stands over it.
+fn below(c: &Mesh, p: Vec3, m: &Masonry) -> bool {
+    hit(c, p, Vec3::NEG_Y).is_some_and(|t| f64::from(t) <= RUBBLE * m.course + 0.001)
+}
+
+#[test]
+fn a_body_meets_the_wall_where_it_is_drawn() {
+    let m = masonry();
+    let broken =
+        [[0.0, 4.6], [2.0, 4.2], [4.0, 3.4], [5.0, 1.6], [6.0, 2.2]].map(DVec2::from_array);
+    // A face stands in by its roughness, a joint by its mortar's recess.
+    let slack = (m.rough + m.recess + 0.001) as f32;
+    for (thick, breaks) in [(0.4, &[][..]), (1.1, &[][..]), (1.1, &broken[..])] {
+        let l = wall(&square(6.0), thick, 5.0, &[GATE], breaks, 9);
+        let (mut worst, mut seen, mut apart) = (0.0f32, 0, 0);
+        // From before the wall, and from inside the ring at its back.
+        for (j, k, inside) in
+            (0..100).flat_map(|j| (0..120).flat_map(move |k| [(j, k, false), (j, k, true)]))
+        {
+            {
+                let side = if inside { thick as f32 + 0.02 } else { 0.0 };
+                let from = Vec3::new(
+                    side + 0.013 + (5.97 - 2.0 * side) * k as f32 / 120.0,
+                    0.017 + 4.97 * j as f32 / 100.0,
+                    if inside { -1.0 - thick as f32 } else { 1.0 },
+                );
+                let way = if inside { Vec3::Z } else { Vec3::NEG_Z };
+                let drawn = [&l.stones, &l.breaks, &l.core]
+                    .into_iter()
+                    .filter_map(|m| hit(m, from, way))
+                    .min_by(f32::total_cmp);
+                let solid = hit(&l.collision, from, way);
+                seen += 1;
+                match (drawn, solid) {
+                    (Some(a), Some(b)) if a < 1.0 + thick as f32 + 0.5 && b < 2.5 => {
+                        worst = worst.max((a - b).abs());
+                        apart += usize::from((a - b).abs() > slack);
+                    }
+                    (Some(a), Some(b)) if a > 2.5 && b > 2.5 => {}
+                    (None, None) => {}
+                    // A loose stone's outline over the break it lies on.
+                    (Some(a), _) if below(&l.collision, from + way * (a + 0.01), &m) => {}
+                    _ => apart += 1,
+                }
+            }
+        }
+        // What is left are the outlines of chips, of the arch's facets and
+        // of a break's own edge.
+        assert!(
+            apart * 100 < seen,
+            "{thick} m: {apart} of {seen} lines disagree (worst {worst} m)"
+        );
+    }
+}
+
+#[test]
+fn a_break_leaves_no_stone_without_support() {
+    // Broken far below the arch's crown: it cannot stand.
+    let broken =
+        [[0.0, 4.8], [1.6, 4.4], [2.6, 1.9], [4.4, 2.4], [6.0, 4.0]].map(DVec2::from_array);
+    for seed in 0..6 {
+        let l = wall(&square(6.0), 1.0, 5.0, &[GATE], &broken, seed);
+        // Straight up over the gate's middle nothing is left.
+        let up = hit(&l.collision, Vec3::new(2.85, 0.5, -0.5), Vec3::Y);
+        assert_eq!(up, None, "seed {seed}: something hangs over the gate");
+        // Under any point of the collision's underside stands more of it.
+        let c = &l.collision;
+        for t in c.indices.as_chunks::<3>().0 {
+            let [a, b, d] = t.map(|i| Vec3::from_array(c.positions[i as usize]));
+            let n = (b - a).cross(d - a);
+            let mid = (a + b + d) / 3.0;
+            if n.y >= -0.9 * n.length() || mid.y < 0.05 {
+                continue;
+            }
+            let under = hit(c, mid + Vec3::Y * 0.01, Vec3::NEG_Y);
+            assert!(under.is_some(), "seed {seed}: {mid} hangs");
+        }
+    }
+}
+
+#[test]
+fn a_round_wall_closes_and_every_stone_faces_out() {
+    for (ring, cuts) in [
+        (round(16, 4.0), vec![GATE]),
+        (round(16, 4.0), vec![]),
+        (square(6.0), vec![GATE]),
+    ] {
+        let l = wall(&ring, 1.0, 4.0, &cuts, &[], 5);
+        for m in [&l.core, &l.collision] {
+            assert!(m.volume() > 0.0);
+        }
+        // From outside, every line at the wall's middle is stopped.
+        let mid = ring.iter().copied().sum::<DVec2>() / ring.len() as f64;
+        for k in 0..360 {
+            let (s, c) = double::sin_cos(f64::from(k) * std::f64::consts::TAU / 360.0);
+            let from = Vec3::new((mid.x + 20.0 * c) as f32, 3.7, -(mid.y + 20.0 * s) as f32);
+            let to = Vec3::new(-c as f32, 0.0, s as f32);
+            let t = hit(&l.collision, from, to).expect("the wall closes");
+            assert!(t < 19.0, "{k} degrees: a gap in the wall ({t})");
+        }
+        // A triangle's normals lie on its front, but for folds a
+        // millimetre wide where a bevel meets a bend.
+        for (name, m) in [
+            ("stones", &l.stones),
+            ("breaks", &l.breaks),
+            ("core", &l.core),
+        ] {
+            for t in m.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| Vec3::from_array(m.positions[i as usize]));
+                let n = (b - a).cross(c - a);
+                let long = (b - a).length().max((c - b).length()).max((a - c).length());
+                if n.length() < 1e-3 * long {
+                    continue;
+                }
+                let s: Vec3 = t
+                    .iter()
+                    .map(|i| Vec3::from_array(m.normals[*i as usize]))
+                    .sum();
+                assert!(n.dot(s) > 0.0, "{name} face in at {a} {b} {c}: {n} {s}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_foot_on_a_break_stands_where_it_is_drawn() {
+    let m = masonry();
+    let broken =
+        [[0.0, 4.6], [2.0, 4.2], [4.0, 3.4], [5.0, 1.6], [6.0, 2.2]].map(DVec2::from_array);
+    let l = wall(&square(6.0), 1.1, 5.0, &[GATE], &broken, 9);
+    let (mut high, mut low) = (0.0f32, 0.0f32);
+    for j in 0..40 {
+        for k in 0..200 {
+            let from = Vec3::new(
+                0.313 + 5.4 * k as f32 / 200.0,
+                8.0,
+                -0.031 - 1.03 * j as f32 / 40.0,
+            );
+            let drawn = [&l.stones, &l.breaks, &l.core]
+                .into_iter()
+                .filter_map(|m| hit(m, from, Vec3::NEG_Y))
+                .min_by(f32::total_cmp);
+            // A line down the seam of two triangles may slip between them.
+            let solid = [[0.0, 0.0], [0.003, 0.002], [-0.003, -0.002]]
+                .into_iter()
+                .filter_map(|[x, z]| hit(&l.collision, from + Vec3::new(x, 0.0, z), Vec3::NEG_Y))
+                .min_by(f32::total_cmp);
+            let (Some(drawn), Some(solid)) = (drawn, solid) else {
+                continue;
+            };
+            high = high.max(solid - drawn);
+            // Down a joint or past a worn corner is no foothold.
+            if drawn - solid < 0.1 {
+                low = low.max(drawn - solid);
+            }
+        }
+    }
+    // Loose stones over the course's top; its joints and mortar under it.
+    assert!(high <= (RUBBLE * m.course) as f32 + 0.001, "{high} m over");
+    assert!(low <= (m.recess + m.chip_size) as f32, "{low} m under");
+}
