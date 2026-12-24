@@ -4088,6 +4088,171 @@ pub fn gear(
 ) -> Result<ShapePoints> {
 }
 
+/// A shaft along +z.
+#[og::desc]
+pub struct MachineShaft {
+    /// Its radius, which sets the bore of all on it and its holes.
+    #[og::default(0.01)]
+    #[og::unit(m)]
+    pub radius: f64,
+    /// Where it starts and ends along z.
+    #[og::unit(m)]
+    pub from: f64,
+    /// Its end.
+    #[og::default(0.1)]
+    #[og::unit(m)]
+    pub to: f64,
+    /// Its middle in x and y. Absent, a mesh places it; shaft 0 stands at the origin.
+    #[og::unit(m)]
+    pub at: Option<Vector2>,
+}
+
+/// A spur gear fixed to a shaft, its teeth as og.procgen.gear's.
+#[og::desc]
+pub struct MachineGear {
+    /// The shaft it turns with.
+    pub shaft: u32,
+    /// Its middle along z.
+    #[og::default(0.05)]
+    #[og::unit(m)]
+    pub at: f64,
+    /// Its thickness along z.
+    #[og::default(0.02)]
+    #[og::unit(m)]
+    pub width: f64,
+    /// Number of teeth, 18..256.
+    #[og::default(24)]
+    pub teeth: u32,
+    /// Pitch diameter divided by tooth count.
+    #[og::default(0.004)]
+    #[og::unit(m)]
+    pub module: f64,
+    /// Pressure angle in degrees, 20..25.
+    #[og::default(20)]
+    #[og::unit(deg)]
+    pub pressure: f64,
+}
+
+/// Two gears whose teeth mesh: one drives the other's shaft.
+#[og::desc]
+pub struct MachineMesh {
+    /// The one gear.
+    pub a: u32,
+    /// The other.
+    pub b: u32,
+    /// Where `b`'s shaft stands from `a`'s, counter-clockwise from +x; unused where both have a place.
+    #[og::unit(deg)]
+    pub angle: f64,
+}
+
+/// A ball bearing round a shaft, seated in the plate it stands in.
+#[og::desc]
+pub struct MachineBearing {
+    /// The shaft it carries.
+    pub shaft: u32,
+    /// Its middle along z.
+    #[og::unit(m)]
+    pub at: f64,
+    /// Its thickness along z.
+    #[og::default(0.01)]
+    #[og::unit(m)]
+    pub width: f64,
+    /// Its outer radius: its seat's in the plate.
+    #[og::default(0.02)]
+    #[og::unit(m)]
+    pub outer: f64,
+}
+
+/// A flat plate across the shafts, with a hole for each bearing in it, shaft through it and bolt.
+#[og::desc]
+pub struct MachinePlate {
+    /// Its middle along z.
+    #[og::unit(m)]
+    pub at: f64,
+    /// Its thickness along z.
+    #[og::default(0.01)]
+    #[og::unit(m)]
+    pub thickness: f64,
+    /// Its corners in x and y, either way round.
+    #[og::unit(m)]
+    pub outline: List<Vector2>,
+}
+
+/// A bolt along z through plates, its head on the last one's outer face and its nut on the first's.
+#[og::desc]
+pub struct MachineBolt {
+    /// Its middle in x and y.
+    #[og::unit(m)]
+    pub at: Vector2,
+    /// Its radius: with the fit, its holes'.
+    #[og::default(0.003)]
+    #[og::unit(m)]
+    pub radius: f64,
+    /// The plates it holds together.
+    pub plates: List<u32>,
+}
+
+/// Shafts along z with all that stands on and round them. Say each size once: a shaft's radius bores its gears, bearings and holes, and a mesh places its second shaft.
+#[og::desc]
+pub struct MachineDesc {
+    /// Shaft 0 is driven, at speed 1.
+    pub shafts: List<MachineShaft>,
+    /// The gears on them.
+    pub gears: List<MachineGear>,
+    /// Which gears mesh.
+    pub meshes: List<MachineMesh>,
+    /// Their bearings.
+    pub bearings: List<MachineBearing>,
+    /// The plates they stand in.
+    pub plates: List<MachinePlate>,
+    /// The bolts through the plates.
+    pub bolts: List<MachineBolt>,
+    /// How much wider in radius a bore or a bolt's hole is than what goes through it.
+    #[og::unit(m)]
+    pub fit: f64,
+    /// Play between two gears' flanks along the pitch circle: their shafts stand that much further apart.
+    #[og::unit(m)]
+    pub backlash: f64,
+}
+
+/// One label's triangles: shaft or gear on a rotor; plate, ring, ball or bolt on the frame.
+pub struct MachinePart {
+    /// The label.
+    pub label: String,
+    /// Its triangles.
+    pub mesh: SplineMesh,
+}
+
+/// A shaft and the gears on it, which turn as one.
+pub struct MachineRotor {
+    /// Its axis at z = 0: turn it about +z through here.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Its turns for each of shaft 0's, below 0 the other way; 0 where shaft 0 does not drive it.
+    pub speed: f64,
+    /// Its meshes, about `position`, their teeth meshed when every rotor stands unturned.
+    pub parts: List<MachinePart>,
+}
+
+/// A machine's moving and standing parts.
+pub struct MachineResult {
+    /// One for each shaft, in their order.
+    pub rotors: List<MachineRotor>,
+    /// What stands still, about the machine's origin.
+    pub frame: List<MachinePart>,
+}
+
+/// Put gears, shafts, bearings, plates and bolts together from one set of sizes: meshing gears set their shafts' distance, their teeth's turn and the speed ratio. Turn each rotor by shaft 0's angle times its speed and the teeth stay meshed.
+#[og::aliases("gearbox, gear train, transmission, bearing, axle, shaft, bolt hole, fastener, mechanical assembly")]
+#[og::returns(
+    "Refused, naming the parts, for gears of unlike module or pressure angle, side by side or too far apart to mesh; gears that lock or whose teeth do not close round a loop; a shaft with no place; parts that overlap or reach past their shaft; a hole that breaks out of its plate or into another; a gear og.procgen.gear refuses, or an index naming nothing."
+)]
+pub fn machine(
+    /// The shafts and what stands on them.
+    desc: MachineDesc,
+) -> Result<MachineResult> {
+}
+
 /// A grooming stroke on a body in its rest pose. Paint from root toward tip.
 #[og::desc]
 pub struct CoatStroke {
