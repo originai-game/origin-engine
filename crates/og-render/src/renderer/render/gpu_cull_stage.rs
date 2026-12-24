@@ -241,6 +241,7 @@ impl Renderer {
             sorted_revisions.update,
             sorted_changed,
             batch_key,
+            self.rw.visibility.clusters_occlude,
             // A serial frame submits its passes one by one, before the
             // copies of the draws' args would run.
             super::settings::gpu_serial(self.temporal.frame_index),
@@ -314,7 +315,6 @@ impl Renderer {
                 self.rw.instances.meshlet_levels_scratch.as_slice()
             };
             let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
-            let lean = self.rw.visibility.lean;
             commands.extend(m.encode(
                 &self.device,
                 &self.queue,
@@ -337,8 +337,8 @@ impl Renderer {
                 },
                 dither,
                 |mesh| meshes[mesh].vertex_binding(),
-                // No visibility buffer in a lean frame (`Visibility::lean`).
-                |b| !lean && materials[b.material].occluder,
+                |b| materials[b.material].occluder,
+                !self.rw.visibility.lean,
             ));
             // A reveal can be the first cutout on an otherwise opaque mesh.
             // Native compiles both ends in the background. Web shares the
