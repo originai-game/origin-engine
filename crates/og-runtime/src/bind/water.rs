@@ -265,7 +265,20 @@ impl ModuleState {
         self.currents.read(bed)
     }
 
-    pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32) {
+    /// How high over its level a lake's or sea's shore is still wet from when
+    /// it stood higher (m); a river's course knows its own.
+    pub(crate) fn soaked(&self, entity: u64, sub_id: u32) -> f32 {
+        self.currents.soaked((entity, sub_id))
+    }
+
+    /// Runs the rivers on by `dt`; the banks and shores the water has left dry
+    /// in `dry_time` seconds.
+    pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32, dry_time: f32) {
+        let levels: Vec<_> = (bodies.iter())
+            .filter(|body| !matches!(body.shape, og_physics::WaterShape::River(_)))
+            .map(|body| (body.key(), body.position.y))
+            .collect();
+        self.currents.soak(&levels, dt, dry_time);
         let mut next: Vec<Arc<River>> = Vec::new();
         let mut targets = std::collections::BTreeMap::new();
         // Where one runs into another it ends as that stood a tick ago,
@@ -300,6 +313,7 @@ impl ModuleState {
                     river.end_at(level);
                 }
                 river.advance(dt);
+                river.soak(dt, dry_time);
                 next.push(course.clone());
             }
         }

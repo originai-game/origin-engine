@@ -1,5 +1,5 @@
-//! Hydraulic state lives in the simulation snapshot. Cells and water in flight
-//! travel with a save; terrain and river geometry belong to their assets.
+//! Hydraulic state lives in the simulation snapshot. Cells, water in flight and
+//! how high the banks are wet travel with a save; terrain and river geometry belong to their assets.
 use glam::Vec3;
 use og_core::bytes::{ByteReader, ByteWriter};
 use og_ecs::StateBlock;
@@ -13,16 +13,20 @@ pub(super) struct Currents(Arc<Mutex<State>>);
 #[derive(Default)]
 struct State {
     rivers: Vec<Flow>,
+    /// Where each lake and sea stands (m, world y) and how high over that its
+    /// shore is still wet, by its body's key.
+    shores: BTreeMap<(u64, u32), [f32; 2]>,
     // Derived for this tick only. Multiple bodies can share one course.
     targets: BTreeMap<(u64, u32), usize>,
     restored: bool,
 }
 
 type Parcel = (usize, f32, [f32; 3]);
+type Decoded = (Vec<Flow>, BTreeMap<(u64, u32), [f32; 2]>);
 
 enum Flow {
     Live(Arc<River>),
-    Saved(Vec3, u64, Vec<[f32; 4]>, Vec<Parcel>),
+    Saved(Vec3, u64, Vec<[f32; 4]>, Vec<Parcel>, Vec<f32>),
 }
 
 fn signature(r: &River) -> u64 {
@@ -45,11 +49,11 @@ impl Currents {
         for flow in &state.rivers {
             match flow {
                 Flow::Live(r) if r.same_course(bed) => return r.clone(),
-                Flow::Saved(origin, key, cells, airborne)
+                Flow::Saved(origin, key, cells, airborne, banks)
                     if *origin == bed.points()[0] && *key == signature(bed) =>
                 {
                     let mut r = (**bed).clone();
-                    if r.restore_columns(cells, airborne) {
+                    if r.restore_columns(cells, airborne, banks) {
                         return Arc::new(r);
                     }
                 }
@@ -69,6 +73,26 @@ impl Currents {
         state.rivers = rivers.into_iter().map(Flow::Live).collect();
         state.targets = targets;
         changed
+    }
+
+    /// Wet the shores of the lakes and seas that now stand at `levels`, and
+    /// dry what they have left as [`River::soak`] does.
+    pub(super) fn soak(&self, levels: &[((u64, u32), f32)], dt: f32, dry_time: f32) {
+        let mut state = self.0.lock().expect("river state");
+        let shores = std::mem::take(&mut state.shores);
+        let keep = River::keeps_wet(dt, dry_time);
+        state.shores = (levels.iter())
+            .map(|&(key, level)| {
+                let [was, wet] = shores.get(&key).copied().unwrap_or([level, 0.0]);
+                (key, [level, (was + wet - level).max(0.0) * keep])
+            })
+            .collect();
+    }
+
+    /// How high over its level the shore of that lake or sea is still wet (m).
+    pub(super) fn soaked(&self, key: (u64, u32)) -> f32 {
+        let state = self.0.lock().expect("river state");
+        state.shores.get(&key).map_or(0.0, |[_, wet]| *wet)
     }
 
     pub(super) fn react(&self, drag: &[og_physics::RiverDrag]) {
@@ -111,6 +135,13 @@ fn write_parcels(w: &mut ByteWriter<'_>, parcels: impl Iterator<Item = Parcel> +
     }
 }
 
+fn write_banks(w: &mut ByteWriter<'_>, banks: &[f32]) {
+    w.length(banks.len());
+    for &height in banks {
+        w.f32(height);
+    }
+}
+
 impl StateBlock for Currents {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
@@ -131,8 +162,9 @@ impl StateBlock for Currents {
                         w.f32(value);
                     }
                     write_parcels(&mut w, r.airborne());
+                    write_banks(&mut w, r.wet_banks());
                 }
-                Flow::Saved(origin, key, cells, parcels) => {
+                Flow::Saved(origin, key, cells, parcels, banks) => {
                     w.vec3(*origin);
                     w.u64(*key);
                     w.length(cells.len());
@@ -140,8 +172,15 @@ impl StateBlock for Currents {
                         w.f32(*value);
                     }
                     write_parcels(&mut w, parcels.iter().copied());
+                    write_banks(&mut w, banks);
                 }
             }
+        }
+        w.length(state.shores.len());
+        for (&(entity, sub_id), shore) in &state.shores {
+            w.u64(entity);
+            w.u32(sub_id);
+            shore.iter().for_each(|&v| w.f32(v));
         }
         writer
             .write_all(&bytes)
@@ -176,18 +215,36 @@ impl StateBlock for Currents {
                 }
                 airborne.push((reach, time, values));
             }
-            rivers.push(Flow::Saved(origin, key, cells, airborne));
+            let mut banks = Vec::new();
+            for _ in 0..r.count(4)? {
+                let height = r.f32()?;
+                if !height.is_finite() {
+                    return Err(r.error("invalid wet bank"));
+                }
+                banks.push(height);
+            }
+            rivers.push(Flow::Saved(origin, key, cells, airborne, banks));
+        }
+        let mut shores = BTreeMap::new();
+        for _ in 0..r.count(20)? {
+            let key = (r.u64()?, r.u32()?);
+            let shore = [r.f32()?, r.f32()?];
+            if !shore.iter().all(|v| v.is_finite()) {
+                return Err(r.error("invalid wet shore"));
+            }
+            shores.insert(key, shore);
         }
         r.finish()?;
-        Ok(Box::new(rivers))
+        Ok(Box::new((rivers, shores)))
     }
 
     fn apply(&mut self, decoded: Option<Box<dyn std::any::Any + Send>>) {
-        let rivers = decoded
-            .map(|d| *d.downcast::<Vec<Flow>>().expect("decoded rivers"))
+        let (rivers, shores) = decoded
+            .map(|d| *d.downcast::<Decoded>().expect("decoded rivers"))
             .unwrap_or_default();
         *self.0.lock().expect("river state") = State {
             rivers,
+            shores,
             targets: BTreeMap::new(),
             restored: true,
         };
@@ -199,7 +256,11 @@ impl StateBlock for Currents {
     }
 
     fn shift(&mut self, shift: &og_ecs::Shift) {
-        for flow in &mut self.0.lock().expect("river state").rivers {
+        let mut state = self.0.lock().expect("river state");
+        for [level, _] in state.shores.values_mut() {
+            *level += shift.d.as_vec3().y;
+        }
+        for flow in &mut state.rivers {
             match flow {
                 Flow::Live(r) => *r = Arc::new(r.translated(shift.d.as_vec3())),
                 Flow::Saved(origin, ..) => *origin += shift.d.as_vec3(),
@@ -227,7 +288,7 @@ fn river_drag_is_applied_once_to_a_shared_course_and_replays_after_restore() {
             depth: 3.,
             shape: WaterShape::River(water.current(&bed)),
         });
-        water.advance(&mut bodies, 1. / 60.);
+        water.advance(&mut bodies, 1. / 60., 60.);
         let before = water.current(&bed);
         let mut expected = (*before).clone();
         expected.apply_impulse(drag[0].point, drag[0].impulse);
@@ -278,7 +339,7 @@ fn a_tributary_ends_as_the_river_it_joins_stands() {
                 depth: 1.,
                 shape: WaterShape::River(water.current(bed)),
             });
-            water.advance(&mut bodies, 1. / 60.);
+            water.advance(&mut bodies, 1. / 60., 60.);
         }
         [&main, &side].map(|bed| water.current(bed))
     };
@@ -322,4 +383,37 @@ fn restore_resumes_at_the_saved_discharge() {
     Arc::make_mut(&mut restored).advance(0.03);
     flow.advance(0.03);
     assert_eq!(*restored, flow);
+}
+
+#[test]
+fn a_shore_the_tide_leaves_dries_and_a_save_keeps_it_wet() {
+    let water = super::ModuleState::default();
+    let run = |level: f32, ticks: u32| {
+        for _ in 0..ticks {
+            let mut bodies = [og_physics::WaterBody {
+                entity: 7,
+                sub_id: 1,
+                position: Vec3::Y * level,
+                depth: 3.,
+                shape: og_physics::WaterShape::Plane {
+                    extent: None,
+                    shore: None,
+                },
+            }];
+            water.advance(&mut bodies, 1. / 60., 60.);
+        }
+        water.soaked(7, 1)
+    };
+    assert_eq!(run(2., 5), 0.);
+    let ebbed = run(1.5, 60);
+    assert!((0.45..0.5).contains(&ebbed), "{ebbed}");
+    let mut state = water.currents.clone();
+    let mut saved = Vec::new();
+    state.save(&mut saved).unwrap();
+    let dry = run(1.5, 3600);
+    assert!(dry < 0.03, "{dry}");
+    state.apply(Some(state.decode(&saved).unwrap()));
+    assert_eq!(run(1.5, 3600), dry);
+    // The next tide wets it again.
+    assert_eq!(run(2., 1), 0.);
 }

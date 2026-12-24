@@ -1448,7 +1448,8 @@ fn a_tributary_meets_the_river_it_joins_at_its_level() {
     // Once that one has dried up it runs out at its own level again, not held
     // back by water that is gone.
     let dry: Vec<_> = main.columns().map(|_| [0.; 4]).collect();
-    assert!(main.restore_columns(&dry, &[]));
+    let banks = main.wet_banks().to_vec();
+    assert!(main.restore_columns(&dry, &[], &banks));
     for _ in 0..1800 {
         side.end_at(side.joins(&main).unwrap());
         side.advance(1. / 60.);

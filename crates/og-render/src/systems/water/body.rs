@@ -40,6 +40,9 @@ pub struct WaterBody {
     /// How strongly the bodies cutting it raise waves and foam that are
     /// drawn (bow waves, wakes, splashes; 0: none).
     pub disturbance: f32,
+    /// How high over its level its shore is still wet from when it stood
+    /// higher (m); a river's course has its own.
+    pub soaked: f32,
     /// Its form: the geometry and the sources of its waves and foam.
     pub form: WaterForm,
     /// og.WaterSurface's height field over the body (a [`LakeForm`] with a
@@ -63,6 +66,7 @@ impl Default for WaterBody {
             reflection: WaterReflection::Auto,
             underwater: true,
             disturbance: 1.0,
+            soaked: 0.0,
             form: WaterForm::Lake(LakeForm::default()),
             heights: None,
             wakes: None,
