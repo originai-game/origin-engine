@@ -507,7 +507,7 @@ fn model_direction(space: u32, frame: Mat4, v: Vec3) -> Vec3 {
 /// Where joint `n`'s tail is in its own frame: the next joint of `chain`
 /// after it, else its first child, else its parent bone continued at the
 /// same length (the rest pose's).
-fn tail_of(asset: &SkeletonAsset, pose: &[Trs], chain: &[u32], i: usize) -> Vec3 {
+pub(super) fn tail_of(asset: &SkeletonAsset, pose: &[Trs], chain: &[u32], i: usize) -> Vec3 {
     let n = chain[i];
     let child = chain.get(i + 1).copied().or_else(|| {
         asset

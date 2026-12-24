@@ -11,10 +11,11 @@ mod playback;
 mod prefetch;
 mod sole;
 mod state;
+mod stroke;
 
 use constraints::{
     Limits, PreparedFootLock, aim, apply_foot_lock, apply_pelvis_drop, hold, joint,
-    prepare_foot_lock, solve, spring,
+    prepare_foot_lock, solve, spring, tail_of,
 };
 use playback::{eval_graph, eval_player};
 use prefetch::Prefetched;
@@ -522,6 +523,8 @@ pub(crate) struct Shared {
     solved: BTreeMap<(u64, u64), Arc<FootRig>>,
     /// How skeletons with an og.Gait stand, by asset.
     stances: BTreeMap<u64, gait::Stance>,
+    /// The chains og.Stroke beats, by asset.
+    beaten: BTreeMap<u64, stroke::Chains>,
     /// The joint limits as last read, and what from.
     limits: Arc<Limits>,
     limited: Option<Limited>,
@@ -700,6 +703,7 @@ impl Shared {
         self.solved
             .retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         self.stances.retain(|&k, _| Some(k) != skeleton);
+        self.beaten.retain(|&k, _| Some(k) != skeleton);
         self.limited = None;
         write_cache(&self.twist_rigs).retain(|&k, _| Some(k) != skeleton);
         write_cache(&self.twist_roles).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
@@ -973,6 +977,7 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
     world.register::<MotionWarp>()?;
     world.register::<Gait>()?;
     world.register::<GaitLeg>()?;
+    world.register::<Stroke>()?;
     world.register::<Hang>()?;
     world.register::<SpringBone>()?;
     world.register::<SpringCollider>()?;
@@ -991,6 +996,7 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .read::<MotionWarp>()
         .write::<Gait>()
         .write::<GaitLeg>()
+        .write::<Stroke>()
         .write::<Hang>()
         .write::<SpringBone>()
         .read::<SpringCollider>()
@@ -1016,7 +1022,8 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .query(QueryDesc::new().read::<MotionWarp>())
         .query(QueryDesc::new().read::<Skeleton>().read::<Gait>())
         .query(QueryDesc::new().read::<GaitLeg>())
-        .query(QueryDesc::new().read::<PoseMorph>());
+        .query(QueryDesc::new().read::<PoseMorph>())
+        .query(QueryDesc::new().read::<Stroke>());
     let mut desc = desc;
     let step = match step {
         Some(st) => {
@@ -1826,6 +1833,7 @@ fn run(
     let motion_warps = entities(ctx, 12)?;
     let gaits = entities(ctx, 13)?;
     let gait_legs = entities(ctx, 14)?;
+    let strokes = entities(ctx, 16)?;
     let mut warps: IdMap<u64, MotionWarp> = IdMap::new();
     for &mw_e in &motion_warps {
         let mw: MotionWarp = ctx.get(mw_e)?;
@@ -2112,6 +2120,43 @@ fn run(
         env.tell_steps(ctx, &walkers, &footfalls)?;
     }
 
+    // Strokes, after the gaits, in query order, those that lead before those
+    // that keep time with them. A held pose waits, as its feet do.
+    let mut beaten: Vec<(Entity, Stroke)> = Vec::with_capacity(strokes.len());
+    let mut followers: Vec<(Entity, Stroke)> = Vec::new();
+    for &e in &strokes {
+        let s: Stroke = ctx.get(e)?;
+        let Some(&wi) = work_index.get(&s.skeleton) else {
+            continue;
+        };
+        if work[wi].posed {
+            let to = if s.leader == 0 {
+                &mut beaten
+            } else {
+                &mut followers
+            };
+            to.push((e, s));
+        }
+    }
+    let leads = beaten.len();
+    let leaders: BTreeMap<u64, usize> = beaten
+        .iter()
+        .enumerate()
+        .map(|(i, (e, _))| (e.to_bits(), i))
+        .collect();
+    beaten.append(&mut followers);
+    for i in 0..beaten.len() {
+        let (led, rest) = beaten.split_at_mut(leads.min(i));
+        let s = &mut rest[i - led.len()].1;
+        let leader = leaders.get(&s.leader).map(|&l| led[l].1);
+        if s.leader != 0 && leader.is_none() {
+            continue;
+        }
+        let w = &mut work[work_index[&s.skeleton]];
+        let chain = sh.beaten.entry(w.skeleton.asset).or_default().find(w, s)?;
+        stroke::step(w, &chain, s, leader.as_ref(), &limits);
+    }
+
     // Foot locks (two-pass per skeleton): pass 1 computes plant/ground and the
     // single maximum pelvis drop across all feet of a skeleton; pass 2 applies
     // that pelvis drop once and solves each leg's 2-bone IK + slope alignment.
@@ -2387,6 +2432,9 @@ fn run(
     }
     for (l, leg) in stood {
         ctx.set(l, leg)?;
+    }
+    for (e, s) in beaten {
+        ctx.set(e, s)?;
     }
     for (s, sb) in swung {
         ctx.set(s, sb)?;

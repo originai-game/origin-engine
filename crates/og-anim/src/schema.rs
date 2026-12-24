@@ -737,6 +737,147 @@ impl Default for GaitLeg {
     }
 }
 
+/// Beats a chain of bones to and fro as its entity moves: a fish's spine, a
+/// wing, a fin, a fluke. The game moves the entity; og.anim measures how fast
+/// it goes, speeds up and turns, and beats as often as a tail or wing sweeping
+/// so far has to at that speed (`strouhal`). No clip is played: it adds to the
+/// pose. One entity per chain, several on one skeleton; chains that keep time
+/// together name one of them as `leader`. After clips and og.Gait, before
+/// og.FootLock and og.IkChain, within each joint's og.JointLimit.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+#[reflect(name = "og.Stroke")]
+pub struct Stroke {
+    /// The entity with the og.Skeleton whose joints this turns.
+    pub skeleton: u64,
+    /// The chain's last joint (an index into the skin's joints, used when `bone` is empty).
+    #[reflect(min = 0)]
+    pub joint: u32,
+    /// Its bone name in Animation.nodes (takes precedence over `joint` when non-empty).
+    pub bone: Str64,
+    /// How many joints turn: that one and its parents (1 is the joint alone).
+    #[reflect(min = 1, max = 64, default = 1)]
+    pub bones: u32,
+    /// Where what it moves ends, the edge of a tail fin or a wing's tip, in the last joint's frame; zero uses its child.
+    #[reflect(name = "tailOffset", unit = "m")]
+    pub tail_offset: Vec3,
+    /// What the joints turn about, in the skeleton's model space at rest: up for a fish, across for a dolphin, along the body for a wing. A beat starts the way a positive turn about it goes.
+    #[reflect(default = [0, 1, 0])]
+    pub axis: Vec3,
+    /// How far its last bone turns either way from rest in a full beat.
+    #[reflect(unit = "rad", min = 0, default = 0.4, tunable)]
+    pub swing: f32,
+    /// The first bone's share of that; those between lie evenly between. Unused by one bone.
+    #[reflect(min = 0, default = 0.2, tunable)]
+    pub root: f32,
+    /// How many waves lie along it, each bone turning later than the one before: 0 beats stiffly as an oar, 0.6 a trout, 1.5 an eel.
+    #[reflect(tunable)]
+    pub waves: f32,
+    /// How far its end sweeps from side to side in a beat, times beats a second, over its speed: 0.2 to 0.4 in most that swim or fly. 0 beats at `idle` alone.
+    #[reflect(min = 0, default = 0.3, tunable)]
+    pub strouhal: f32,
+    /// Beats a second at rest: a hovering bird, a fin that holds its place.
+    #[reflect(unit = "hz", min = 0, tunable)]
+    pub idle: f32,
+    /// The most beats a second; 0 for no limit.
+    #[reflect(unit = "hz", min = 0, tunable)]
+    pub most: f32,
+    /// The share of `swing` it beats with at rest, growing (or, above 1, shrinking) to all of it at `cruise`.
+    #[reflect(min = 0, tunable)]
+    pub quiet: f32,
+    /// The speed from which it swings in full; 0 for one and a half of its own lengths a second.
+    #[reflect(unit = "m/s", min = 0, tunable)]
+    pub cruise: f32,
+    /// It beats for the speed it will have so much later: harder as it speeds up, and it coasts as it slows down.
+    #[reflect(unit = "s", min = 0, default = 0.3, tunable)]
+    pub surge: f32,
+    /// The most its end bends round into the curve the entity goes along; 0 stays straight.
+    #[reflect(unit = "rad", min = 0, tunable)]
+    pub steer: f32,
+    /// A bend held all the time, shared evenly by its joints: a folded wing, a fin laid flat.
+    #[reflect(unit = "rad", tunable)]
+    pub bend: f32,
+    /// A bend it takes on only as it swings back, most halfway: a wing drawn in on its way up.
+    #[reflect(unit = "rad", tunable)]
+    pub fold: f32,
+    /// Another og.Stroke entity, itself without one, whose beat and effort this keeps; 0 beats on its own.
+    pub leader: u64,
+    /// How much of a beat it comes after its leader.
+    #[reflect(tunable)]
+    pub lag: f32,
+    /// How fast the water or air itself goes by: a fish that holds its place in a stream beats against it.
+    #[reflect(unit = "m/s")]
+    pub flow: Vec3,
+    /// A move in one tick that is a placement and not its speed; zero counts every move.
+    #[reflect(name = "teleportDistance", unit = "m", min = 0)]
+    pub teleport_distance: f32,
+    /// How much of all this is added to the pose.
+    #[reflect(min = 0, max = 1, default = 1, tunable)]
+    pub weight: f32,
+    /// Where in its beat it is (0..1), written. Set it as you spawn it, or a school beats as one.
+    pub phase: f32,
+    /// Written: beats a second.
+    #[reflect(unit = "hz")]
+    pub rate: f32,
+    /// Written: the share of `swing` it beats with.
+    pub effort: f32,
+    /// Written: the speed it beats for.
+    #[reflect(unit = "m/s")]
+    pub speed: f32,
+    /// Written: the entity's world velocity, settled over a tenth of a second.
+    #[reflect(unit = "m/s", worldspace = "none")]
+    pub velocity: Vec3,
+    /// Written: how fast the entity turns about `axis`.
+    #[reflect(unit = "rad/s")]
+    pub turn: f32,
+    /// Written: where the entity was last posed.
+    #[reflect(unit = "m", worldspace = "world")]
+    pub place: Vec3,
+    /// Written: how it was turned there.
+    #[reflect(name = "lastQuaternion")]
+    pub last_quaternion: Quat,
+    /// Written: it has been posed since it was placed.
+    pub started: bool,
+}
+
+impl Default for Stroke {
+    fn default() -> Self {
+        Stroke {
+            skeleton: 0,
+            joint: 0,
+            bone: Str64::default(),
+            bones: 1,
+            tail_offset: Vec3::ZERO,
+            axis: Vec3::Y,
+            swing: 0.4,
+            root: 0.2,
+            waves: 0.0,
+            strouhal: 0.3,
+            idle: 0.0,
+            most: 0.0,
+            quiet: 0.0,
+            cruise: 0.0,
+            surge: 0.3,
+            steer: 0.0,
+            bend: 0.0,
+            fold: 0.0,
+            leader: 0,
+            lag: 0.0,
+            flow: Vec3::ZERO,
+            teleport_distance: 0.0,
+            weight: 1.0,
+            phase: 0.0,
+            rate: 0.0,
+            effort: 0.0,
+            speed: 0.0,
+            velocity: Vec3::ZERO,
+            turn: 0.0,
+            place: Vec3::ZERO,
+            last_quaternion: Quat::IDENTITY,
+            started: false,
+        }
+    }
+}
+
 /// Root-motion warping window: while `active` and playback time lies within
 /// `[startTime, endTime]`, scales and steers extracted root motion toward
 /// `target` (and optionally `targetQuaternion`).

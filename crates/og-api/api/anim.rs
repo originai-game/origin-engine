@@ -708,6 +708,142 @@ pub struct GaitLeg {
     pub error: f32,
 }
 
+/// Beats a chain of bones to and fro as its entity moves: a fish's spine, a wing, a fin, a fluke. The game moves the entity; og.anim measures how fast it goes, speeds up and turns, and beats as often as a tail or wing sweeping so far has to at that speed (`strouhal`). No clip is played: it adds to the pose. One entity per chain, several on one skeleton; chains that keep time together name one of them as `leader`. After clips and og.Gait, before og.FootLock and og.IkChain, within each joint's og.JointLimit.
+#[og::aliases("procedural swimming, fish swim, undulation, tail beat, wing flap, flapping, flight animation, fin, eel, dolphin, insect wing")]
+#[og::component]
+pub struct Stroke {
+    /// The entity with the og.Skeleton whose joints this turns.
+    pub skeleton: Entity,
+    /// The chain's last joint (an index into the skin's joints, used when `bone` is empty).
+    #[og::min(0)]
+    pub joint: u32,
+    /// Its bone name in Animation.nodes (takes precedence over `joint` when non-empty).
+    pub bone: str<64>,
+    /// How many joints turn: that one and its parents (1 is the joint alone).
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(64)]
+    pub bones: u32,
+    /// Where what it moves ends, the edge of a tail fin or a wing's tip, in the last joint's frame; zero uses its child.
+    #[og::unit(m)]
+    pub tailOffset: Vector3,
+    /// What the joints turn about, in the skeleton's model space at rest: up for a fish, across for a dolphin, along the body for a wing. A beat starts the way a positive turn about it goes.
+    #[og::default(0, 1, 0)]
+    pub axis: Vector3,
+    /// How far its last bone turns either way from rest in a full beat.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub swing: f32,
+    /// The first bone's share of that; those between lie evenly between. Unused by one bone.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub root: f32,
+    /// How many waves lie along it, each bone turning later than the one before: 0 beats stiffly as an oar, 0.6 a trout, 1.5 an eel.
+    #[og::tunable]
+    pub waves: f32,
+    /// How far its end sweeps from side to side in a beat, times beats a second, over its speed: 0.2 to 0.4 in most that swim or fly. 0 beats at `idle` alone.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub strouhal: f32,
+    /// Beats a second at rest: a hovering bird, a fin that holds its place.
+    #[og::min(0)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub idle: f32,
+    /// The most beats a second; 0 for no limit.
+    #[og::min(0)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub most: f32,
+    /// The share of `swing` it beats with at rest, growing (or, above 1, shrinking) to all of it at `cruise`.
+    #[og::min(0)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub quiet: f32,
+    /// The speed from which it swings in full; 0 for one and a half of its own lengths a second.
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub cruise: f32,
+    /// It beats for the speed it will have so much later: harder as it speeds up, and it coasts as it slows down.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub surge: f32,
+    /// The most its end bends round into the curve the entity goes along; 0 stays straight.
+    #[og::min(0)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub steer: f32,
+    /// A bend held all the time, shared evenly by its joints: a folded wing, a fin laid flat.
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub bend: f32,
+    /// A bend it takes on only as it swings back, most halfway: a wing drawn in on its way up.
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub fold: f32,
+    /// Another og.Stroke entity, itself without one, whose beat and effort this keeps; 0 beats on its own.
+    pub leader: Entity,
+    /// How much of a beat it comes after its leader.
+    #[og::tunable]
+    pub lag: f32,
+    /// How fast the water or air itself goes by: a fish that holds its place in a stream beats against it.
+    #[og::unit(mps)]
+    pub flow: Vector3,
+    /// A move in one tick that is a placement and not its speed; zero counts every move.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub teleportDistance: f32,
+    /// How much of all this is added to the pose.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// Where in its beat it is (0..1), written. Set it as you spawn it, or a school beats as one.
+    pub phase: f32,
+    /// Written: beats a second.
+    #[og::unit(hz)]
+    #[og::readonly]
+    pub rate: f32,
+    /// Written: the share of `swing` it beats with.
+    #[og::unit(ratio)]
+    #[og::readonly]
+    pub effort: f32,
+    /// Written: the speed it beats for.
+    #[og::unit(mps)]
+    #[og::readonly]
+    pub speed: f32,
+    /// Written: the entity's world velocity, settled over a tenth of a second.
+    #[og::unit(mps)]
+    #[og::worldspace(none)]
+    #[og::readonly]
+    pub velocity: Vector3,
+    /// Written: how fast the entity turns about `axis`.
+    #[og::unit(radps)]
+    #[og::readonly]
+    pub turn: f32,
+    /// Written: where the entity was last posed.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub place: Vector3,
+    /// Written: how it was turned there.
+    #[og::readonly]
+    pub lastQuaternion: Quaternion,
+    /// Written: it has been posed since it was placed.
+    #[og::readonly]
+    pub started: bool,
+}
+
 /// Root-motion warping window: while `active` and the skeleton's clip/state playback time lies within `[startTime, endTime]`, scales and steers extracted root motion so the character arrives smoothly at `target` (and optionally `targetQuaternion`) by `endTime`. Put it on its own entity or on the skeleton entity.
 #[og::aliases("motion warping, root motion warp, attack lunge, vault alignment, finisher align")]
 #[og::component]

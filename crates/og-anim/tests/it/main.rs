@@ -5,6 +5,8 @@ mod retarget;
 mod sampling;
 #[path = "../skeleton2d.rs"]
 mod skeleton2d;
+#[path = "../stroke.rs"]
+mod stroke;
 #[path = "../support/mod.rs"]
 mod support;
 #[path = "../walk.rs"]
