@@ -280,32 +280,45 @@ pub(super) fn parts(
     let (faces, uvs) = take(&|t| whole(t, tongue));
     out.push(part("tongue", &cloud, &faces, Some(&uvs), bound));
     out.push(brush(m, s, &head));
-    let below = |name, positions: &[DVec3], whole: &[[u32; 3]], shapes: Vec<Shape>| {
-        let shown = |t: &&[u32; 3]| !t.iter().all(|&i| covered.get(i as usize) == Some(&true));
-        let faces: Vec<[u32; 3]> = whole.iter().filter(shown).copied().collect();
-        let (moved, turned) = shapes.into_iter().map(|s| (s.positions, s.normals)).unzip();
-        let cloud = Cloud {
-            rest: positions,
-            expressions: moved,
-            normals: Some(turned),
-            whole: Some(whole),
-        };
-        part(name, &cloud, &faces, None, |i| {
-            (suit.joints[i], suit.weights[i])
-        })
+    // Of faces below the head, those no garment covers.
+    let shown = |t: &[u32; 3]| !t.iter().all(|&i| covered.get(i as usize) == Some(&true));
+    let (expressions, normals) = bends.into_iter().map(|s| (s.positions, s.normals)).unzip();
+    let cloth = Cloud {
+        rest: &suit.positions,
+        expressions,
+        normals: Some(normals),
+        whole: Some(&suit.faces),
     };
-    let of = |t: &[u32; 3], n: &str| {
-        let g = m.groups.mask(n);
-        t.iter().all(|&i| m.groups.bits[i as usize] & g != 0)
-    };
-    let hands: Vec<[u32; 3]> = m
-        .triangles
+    let faces: Vec<[u32; 3]> = suit.faces.iter().copied().filter(shown).collect();
+    out.push(part("suit", &cloth, &faces, None, |i| {
+        (suit.joints[i], suit.weights[i])
+    }));
+    let hands = ["left_hand", "right_hand"].map(|n| m.groups.mask(n));
+    let below: Vec<[u32; 3]> = m.body_faces().collect();
+    let (faces, uvs): (Vec<_>, Vec<_>) = below
         .iter()
-        .filter(|t| of(t, "skin") && !of(t, "head") && (of(t, "left_hand") || of(t, "right_hand")))
-        .copied()
-        .collect();
-    out.push(below("suit", &suit.positions, &suit.faces, bends));
-    out.push(below("hands", &s.positions, &hands, Vec::new()));
+        .zip(m.body_uvs.as_chunks::<3>().0)
+        .filter(|(t, _)| {
+            shown(t)
+                && hands
+                    .iter()
+                    .any(|h| t.iter().all(|&i| m.groups.bits[i as usize] & h != 0))
+        })
+        .map(|(t, u)| (*t, u.map(|[u, v]| [f64::from(u), 1.0 - f64::from(v)])))
+        .unzip();
+    let flesh = Cloud {
+        rest: &s.positions,
+        expressions: Vec::new(),
+        normals: None,
+        whole: Some(&below),
+    };
+    out.push(part(
+        "hands",
+        &flesh,
+        &faces,
+        Some(uvs.as_flattened()),
+        |i| (s.joints[i], s.weights[i]),
+    ));
     out
 }
 

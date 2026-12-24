@@ -1,11 +1,12 @@
-//! A person's own skin, painted over the head's uv layout: colour, relief
-//! and finish.
+//! A person's own skin, painted over the head's and the body's uv layouts:
+//! colour, relief and finish.
 //!
 //! Skin is lit pigment. What light loses crossing it is a sum, in the
 //! logarithm of colour, of melanin, blood and shade; the model carries how
 //! those three and the relief vary over one real face, without her tone,
 //! brows or hair. A person is that variation about a tone of their own, with
 //! marks, lines and hair no other seed repeats.
+mod body;
 mod hair;
 mod marks;
 mod plane;
@@ -105,16 +106,22 @@ impl Default for Skin {
     }
 }
 
-/// The painted skin: RGBA8 textures, first row at the top.
+/// The painted skin.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Painted {
     pub side: u32,
+    pub head: Maps,
+    /// Everything below the head.
+    pub body: Maps,
+}
+
+/// One surface's RGBA8 textures, first row at the top.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Maps {
     pub colour: Vec<u8>,
     pub normal: Vec<u8>,
     /// Occlusion, roughness and metalness, as glTF packs them.
     pub finish: Vec<u8>,
-    /// The linear colour below the face, for skin without the head's uvs.
-    pub flat: [f64; 3],
 }
 
 impl Skin {
@@ -261,7 +268,8 @@ pub fn skin(m: &Model, s: &Skin) -> Result<Painted, String> {
     let mut colour = vec![255u8; side * side * 4];
     let mut finish = vec![0u8; side * side * 4];
     let mut height = Plane::new(side);
-    let (mut flat, mut counted) = (DVec3::ZERO, 0.0);
+    // The colour at the neck, which the body goes on from.
+    let (mut neck, mut counted) = (DVec3::ZERO, 0.0);
     for i in 0..side * side {
         let at = DVec2::new((i % side) as f64 + 0.5, (i / side) as f64 + 0.5) / side as f64;
         let of = |p: &Plane| p.linear(at.x, at.y);
@@ -303,7 +311,7 @@ pub fn skin(m: &Model, s: &Skin) -> Result<Painted, String> {
         let covered = hair.cover.values[i];
         c = c * (1.0 - covered) + ink * covered;
         if at.y > 0.8 && (at.x - 0.5).abs() < 0.3 {
-            flat += c.as_dvec3();
+            neck += c.as_dvec3();
             counted += 1.0;
         }
         let rgb = c.to_array().map(|x| encode.srgb(x));
@@ -324,10 +332,12 @@ pub fn skin(m: &Model, s: &Skin) -> Result<Painted, String> {
     }
     Ok(Painted {
         side: s.texels,
-        colour,
-        normal: normals(&height),
-        finish,
-        flat: (flat / counted).to_array(),
+        head: Maps {
+            colour,
+            normal: normals(&height),
+            finish,
+        },
+        body: body::body(m, s, neck / counted, &rng),
     })
 }
 

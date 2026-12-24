@@ -84,9 +84,9 @@ pub(super) fn look(
         .collect()
 }
 
-/// Paints the person's own skin onto a copy of the skin's material, and
-/// gives the hands its plain colour and the brows their hair's where they
-/// have no material of their own.
+/// Paints the person's own skin onto copies of the skin's material, one for
+/// the head and one for the hands, and gives the brows their hair's
+/// colour, where these have no material of their own.
 pub(super) fn paint(
     name: &str,
     grown: &Grown,
@@ -130,32 +130,27 @@ pub(super) fn paint(
         }));
         look.insert("brows".into(), materials.len() - 1);
     }
-    if look.get("hands").is_none_or(|h| *h == from) {
-        let mut hands = own.clone();
-        hands["name"] = format!("{name}-hands").into();
-        let factor = &mut hands["pbrMetallicRoughness"]["baseColorFactor"];
-        for (i, c) in painted.flat.iter().enumerate() {
-            factor[i] = (factor[i].as_f64().unwrap_or(1.0) * c).into();
-        }
-        materials.push(hands);
-        look.insert("hands".into(), materials.len() - 1);
-    }
     // The painted map is the roughness itself.
-    own["name"] = format!("{name}-skin").into();
     own["pbrMetallicRoughness"]["roughnessFactor"] = 1.into();
-    materials.push(own);
-    let material = materials.len() - 1;
-    look.insert("skin".into(), material);
-    for (slot, rgba, what) in [
-        (Slot::Colour, &painted.colour, "skin colour"),
-        (Slot::Normal, &painted.normal, "skin normal"),
-        (Slot::Finish, &painted.finish, "skin finish"),
-    ] {
-        embedded.push(Embedded {
-            view: png(bin, rgba, painted.side, what)?,
-            material,
-            slot,
-        });
+    for (part, maps) in [("skin", &painted.head), ("hands", &painted.body)] {
+        if look.get(part).is_some_and(|m| *m != from) {
+            continue;
+        }
+        own["name"] = format!("{name}-{part}").into();
+        materials.push(own.clone());
+        let material = materials.len() - 1;
+        look.insert(part.into(), material);
+        for (slot, rgba, what) in [
+            (Slot::Colour, &maps.colour, "colour"),
+            (Slot::Normal, &maps.normal, "normal"),
+            (Slot::Finish, &maps.finish, "finish"),
+        ] {
+            embedded.push(Embedded {
+                view: png(bin, rgba, painted.side, &format!("{part} {what}"))?,
+                material,
+                slot,
+            });
+        }
     }
     Ok(())
 }
