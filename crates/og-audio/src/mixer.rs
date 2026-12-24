@@ -1194,6 +1194,18 @@ impl Mixer {
         if frames == 0 {
             return;
         }
+        let base_step = f64::from(data.sample_rate) / f64::from(self.desc.sample_rate);
+        let step = base_step * f64::from(crate::system::clamp_pitch(c.pitch));
+        // The frames of its tick gone by already. A sound joined midway
+        // (after a rollback) starts where they would have brought it.
+        let late = (self.frame_of_tick(c.tick)).map_or(0, |f| self.frame.saturating_sub(f));
+        let mut pos = c.position;
+        if pos > 0.0 {
+            pos += late as f64 * step;
+            if !c.looping() && pos >= frames as f64 {
+                return;
+            }
+        }
         let synth = data.live_synth().cloned();
         if (synth.as_ref()).is_some_and(|s| s.layers.len() > self.synth_pool.len()) {
             return;
@@ -1211,9 +1223,9 @@ impl Mixer {
             stereo: data.channels > 1,
             frames,
             // Negative: it starts that many source frames later.
-            pos: c.position,
+            pos,
             cue: 0.0,
-            base_step: f64::from(data.sample_rate) / f64::from(self.desc.sample_rate),
+            base_step,
             reader: Reader::with_rt(data, self.rt.is_some()),
             pitch: 1.0,
             looping: false,
@@ -1255,8 +1267,7 @@ impl Mixer {
         }
         if let Some(synth) = synth {
             // The frame of the world's time it is first heard at.
-            let late = (self.frame_of_tick(c.tick)).map_or(0, |f| self.frame.saturating_sub(f));
-            let wait = (-c.position / (v.base_step * f64::from(v.pitch))).max(0.0);
+            let wait = (-c.position / step).max(0.0);
             let clock = self.world_frame(c.tick) + late + wait.ceil() as u64;
             (v.reader.synth).start(&synth, c.voice, clock, &mut self.synth_pool);
         }
