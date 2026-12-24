@@ -1,12 +1,12 @@
 //! A building whose walls are laid of stones: its openings are where its
 //! panels' would be, and what a break took is gone with all that lay on it.
 
-use glam::{DVec2, Vec3};
+use glam::{DVec2, Vec2, Vec3};
 use og_core::math::double;
 use og_shape::generators::Mesh;
 use og_shape::generators::building::{
-    Building, Built, FacadePart, FacadeUse, Foundation, Level, Opening, Roof, RoofKind, Ruin,
-    Sides, Size, Steps, Stonework, Storey, build,
+    Building, Built, FacadePart, FacadeUse, Foundation, Ground, Level, Opening, Roof, RoofKind,
+    Ruin, Sides, Size, Steps, Stonework, Storey, build,
 };
 use og_shape::generators::masonry::Masonry;
 
@@ -214,4 +214,51 @@ fn a_ruin_keeps_only_the_floors_its_walls_still_carry() {
         .broken[2]
         .x = round + 1.0;
     assert!(build(&off).is_err());
+}
+
+/// The share of a mesh whose texture is drawn out more than twice as far one
+/// way as the other.
+fn drawn_out(m: &Mesh) -> f32 {
+    let (mut out, mut all) = (0.0, 0.0);
+    for t in m.indices.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|i| Vec3::from_array(m.positions[i as usize]));
+        let [u, v, w] = t.map(|i| Vec2::from_array(m.uvs[i as usize]));
+        let (e, f, p, q) = (b - a, c - a, v - u, w - u);
+        let det = p.perp_dot(q);
+        // How far a metre of u and of v goes on it.
+        let (x, y) = ((e * q.y - f * p.y) / det, (f * p.x - e * q.x) / det);
+        // For the longest and shortest: their squares' sum and product.
+        let (sum, area) = (x.dot(x) + y.dot(y), x.cross(y).length());
+        let size = e.cross(f).length();
+        all += size;
+        if sum.is_nan() || sum > 2.5 * area {
+            out += size;
+        }
+    }
+    out / all
+}
+
+/// The earth against a wall inside lies on a floor well over the ground
+/// outside: what is over the one says nothing of the other.
+#[test]
+fn a_bank_wears_its_texture_evenly_on_a_raised_floor() {
+    let ruin = Ruin {
+        broken: [[2.0, 9.0], [9.0, 4.6], [16.0, 8.0]]
+            .map(DVec2::from_array)
+            .to_vec(),
+        left: 0.4,
+    };
+    for low in [0.0, -0.8] {
+        let mut b = tower(32, 4.0, Some(ruin.clone()));
+        b.ground = Some(Ground {
+            spacing: DVec2::splat(40.0),
+            start: DVec2::splat(-0.5),
+            columns: 2,
+            rows: 2,
+            heights: vec![low; 4],
+        });
+        let b = build(&b).unwrap();
+        let out = drawn_out(part(&b, "rubble").unwrap());
+        assert!(out < 0.02, "{out} of it with the ground at {low}");
+    }
 }
