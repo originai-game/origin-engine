@@ -495,3 +495,50 @@ fn an_agent_hears_the_noise_of_a_contact_across_a_save() {
         }
     }
 }
+
+#[test]
+fn a_save_loaded_over_and_over_sounds_each_time_as_the_run_it_was_made_in() {
+    const RATE: u32 = 48_000;
+    const TICK: usize = RATE as usize / 60 * 2;
+    set_hooks(Rc::new(Game::default()));
+    let engine = world();
+    // Bounces that ring on into the next, saved with some of them sounding.
+    let ring: Vec<f32> = (0..RATE)
+        .map(|i| 0.1 * og_core::math::sin(i as f32 * 0.06))
+        .collect();
+    let ring = json!({ "samples": ring, "rate": RATE, "channels": 1 });
+    let ring = og_audio_create_sound(engine, Some(&wire(ring))).unwrap();
+    let e = og_world_find(engine, "answers".into()).unwrap() as f64;
+    let event = wire(json!({ "sounds": [ring] }));
+    og_world_insert(engine, e, "og.AudioEvent".into(), Some(&event)).unwrap();
+    let link = og_audio::link(engine).unwrap();
+    let mode = HeadlessMode::Capture { sample_rate: RATE };
+    let mut sink = HeadlessSink::new(&link, mode);
+    let mut play = |ticks: usize, a_pump: usize| {
+        let from = sink.pcm().len();
+        for tick in 1..=ticks {
+            assert!(og_engine_advance(engine, 1).ok);
+            if tick % a_pump == 0 {
+                sink.pump();
+            }
+        }
+        (sink.stats().mix.voices, sink.pcm()[from..].to_vec())
+    };
+    let (sounding, _) = play(75, 1);
+    assert!(sounding > 3, "{sounding}");
+    let save = og_world_snapshot(engine, None).unwrap();
+    let (voices, plain) = play(24, 1);
+    // From a little on, from long after, and with several ticks a frame.
+    for (on, a_pump) in [(0, 1), (0, 1), (0, 4), (300, 1), (0, 1)] {
+        play(on, 1);
+        og_world_restore(engine, save.clone(), None).unwrap();
+        let (again, loaded) = play(24, a_pump);
+        assert_eq!(again, voices, "voices sounding");
+        assert_eq!(loaded.len(), plain.len(), "as much is heard");
+        // Past the tick that fades the old voices out and the saved ones in.
+        let far = plain[TICK..].iter().zip(&loaded[TICK..]);
+        let worst = far.map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        assert!(worst < 1e-3, "{worst} off the run it was saved in");
+    }
+    og_engine_destroy(engine);
+}

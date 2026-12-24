@@ -248,4 +248,8 @@ pub struct TickPacket {
     /// The commands replace the mixer's state (first packet after attach,
     /// after a restore, or after a gap in ticks).
     pub resync: bool,
+    /// The ticks do not go on from the last one's (a restore): the tick that
+    /// was to come next, up to whose start there is audio. This one's goes
+    /// on from there.
+    pub after: Option<u64>,
 }
