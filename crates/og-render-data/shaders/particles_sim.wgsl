@@ -336,6 +336,9 @@ fn box_entry_normal(r: u32, start: vec3<f32>) -> vec3<f32> {
   return az.xyz * select(-1.0, 1.0, q.z >= 0.0);
 }
 
+// `SUNK` in particles/cpu.rs.
+const SUNK: f32 = 2.0 * MESH_SHELL;
+
 struct Bounce {
   pos: vec3<f32>,
   vel: vec3<f32>,
@@ -348,8 +351,10 @@ struct Bounce {
 // (`collide` in particles/cpu.rs, the contract): the earliest collider the
 // segment enters from outside bounces it (one it started inside lets it
 // leave, the others still meet it), then it is pushed out of any collider
-// it did not start inside.
-fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
+// it did not start inside. One it has only sunk into meets it where it stands.
+fn bounce_off_colliders(list: u32, col: vec4<f32>, start: vec3<f32>, end: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
+  var before = start;
+  var pos = end;
   let l = collider_list(list);
   var best_t = 2.0;
   var best_n = vec3<f32>(0.0);
@@ -357,7 +362,20 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<
   for (var k = 0u; k < l.x; k++) {
     let r = bitcast<u32>(collider_word(l.y + k));
     let kind = bitcast<u32>(collider_record(r, 0u).x);
-    if (push_collider(r, before, 0.0).inside) { continue; }
+    let sunk = push_collider(r, before, 0.0);
+    if (sunk.inside) {
+      let out = sunk.p - before;
+      if (dot(out, out) <= SUNK * SUNK) {
+        before += out;
+        pos += out;
+        if (dot(vel, sunk.n) < 0.0 && best_t > 0.0) {
+          best_t = 0.0;
+          best_n = sunk.n;
+          hit_any = true;
+        }
+      }
+      continue;
+    }
     var sw = sweep_collider(r, before, pos);
     if (!sw.hit) {
       let h = push_collider(r, pos, 0.0);

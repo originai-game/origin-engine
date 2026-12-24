@@ -1072,15 +1072,21 @@ impl<'a> PreparedCollider<'a> {
     }
 }
 
+/// A particle no deeper in a collider than this (m) has sunk into it: as deep
+/// as a mesh is solid and its shell in front.
+const SUNK: f32 = 2.0 * SHELL;
+
 /// The collision response of a step from `before` to `pos` (the contract
 /// `bounce_off_colliders` in particles_sim.wgsl follows): the earliest
 /// collider the segment from `before` to `pos` enters from outside bounces
 /// it (one it started inside lets it leave, the others still meet it), then
-/// it is pushed out of any collider it did not start inside.
+/// it is pushed out of any collider it did not start inside. One it has only
+/// sunk into, by a rounding or because it rose, meets it where it stands: let
+/// go, it would fall through its ground.
 fn collide(
     colliders: &Prepared<'_>,
     c: ParticleCollision,
-    before: Vec3,
+    mut before: Vec3,
     pos: &mut Vec3,
     vel: &mut Vec3,
     dt: f32,
@@ -1088,7 +1094,15 @@ fn collide(
     let mut best: Option<(f32, Vec3)> = None;
     let near = colliders.near(before, *pos);
     for collider in colliders.each.iter().chain(&near) {
-        if collider.hit(before, before).is_some() {
+        if let Some(n) = collider.hit(before, before) {
+            let out = collider.push_out(before).unwrap_or(before) - before;
+            if out.length_squared() <= SUNK * SUNK {
+                before += out;
+                *pos += out;
+                if vel.dot(n) < 0.0 && best.is_none_or(|(t, _)| t > 0.0) {
+                    best = Some((0.0, n));
+                }
+            }
             continue;
         }
         let hit = collider

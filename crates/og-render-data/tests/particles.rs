@@ -829,6 +829,84 @@ fn mesh(faces: &[[Vec3; 3]]) -> SceneCollider {
     }
 }
 
+/// Sparks that lie on ground of any shape stay on it, still or as it rises
+/// under them; those born deep inside it still leave it.
+#[test]
+fn particles_stay_on_ground_that_rises_under_them() {
+    let tilt = Mat4::from_rotation_z(0.2);
+    let half = Vec3::new(8.0, 0.5, 8.0);
+    let down = tilt * Mat4::from_translation(Vec3::Y * -half.y);
+    let planes: Vec<glam::Vec4> = (Vec3::AXES.into_iter())
+        .flat_map(|n| [n.extend(n.dot(half)), (-n).extend(n.dot(half))])
+        .collect();
+    let corner = |x: f32, z: f32| Vec3::new(x * half.x, half.y, z * half.z);
+    let sheet = mesh(&[
+        [corner(-1., -1.), corner(-1., 1.), corner(1., 1.)],
+        [corner(-1., -1.), corner(1., 1.), corner(1., -1.)],
+    ]);
+    let grounds = [
+        SceneCollider::Box {
+            transform: down,
+            half_extents: half,
+        },
+        SceneCollider::Convex {
+            transform: down,
+            planes: planes.into(),
+        },
+        SceneCollider::HeightField {
+            data: og_render_data::TerrainData::flat(glam::Vec2::splat(16.0), 25, 25),
+            transform: tilt,
+        },
+        sheet.placed(&down),
+    ];
+    let emitter = ParticleEmitter {
+        max_particles: 400,
+        rate: 400.0,
+        lifetime: [5.0; 2],
+        speed: [6.0; 2],
+        gravity: Vec3::Y * -9.81,
+        collision: Some(ParticleCollision {
+            bounce: 0.1,
+            friction: 0.9,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let from =
+        Mat4::from_rotation_translation(glam::Quat::from_rotation_x(std::f32::consts::PI), Vec3::Y);
+    let forces = Forces::default();
+    for (kind, ground) in grounds.iter().enumerate() {
+        let mut cpu = CpuParticles::default();
+        for t in 0..=100u64 {
+            let rise = t.saturating_sub(60) as f32 * 0.01;
+            let lift = Mat4::from_translation(Vec3::Y * rise);
+            let s = ParticleSystem::new(9, EmitterHandle(0), from, 1, t);
+            let solids = [ground.placed(&lift)];
+            cpu.advance(&emitter, &s, 60.0, &[], &solids, &[], None, None, &forces);
+            let inv = (lift * tilt).inverse();
+            for p in cpu.slots.iter().filter(|p| p.vel_life[3] > 0.0) {
+                let at = inv.transform_point3(Vec3::from_slice(&p.pos_age));
+                assert!(
+                    at.y > -0.02 || at.x.abs().max(at.z.abs()) > 7.0,
+                    "ground {kind}, tick {t}: {at}"
+                );
+            }
+        }
+    }
+    // Thrown up from 0.3 m inside the box.
+    let up = one(6.0, Vec3::ZERO);
+    let at = tilt * Mat4::from_translation(Vec3::Y * -0.3);
+    let mut cpu = CpuParticles::default();
+    for t in 0..20 {
+        let s = ParticleSystem::new(10, EmitterHandle(0), at, 1, t);
+        cpu.advance(&up, &s, 60.0, &[], &grounds[..1], &[], None, None, &forces);
+    }
+    let p = tilt
+        .inverse()
+        .transform_point3(Vec3::from_slice(&cpu.slots[0].pos_age));
+    assert!(p.y > 1.0, "{p}");
+}
+
 /// Particles bounce about a stand of boxes just as about as many boxes.
 #[test]
 fn particles_meet_a_stand_as_the_shapes_it_is_made_of() {
