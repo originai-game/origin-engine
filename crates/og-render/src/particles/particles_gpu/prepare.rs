@@ -459,12 +459,12 @@ impl ParticleRenderer {
                 0.0
             };
             let hosted = hosted_by_id.get(&sys.id).copied();
-            let colliders: &[crate::particles::SceneCollider] = if e.collision.is_some()
+            let colliders: Colliders<'_> = if e.collision.is_some()
                 || subs.iter().flatten().any(|ce| ce.collision.is_some())
             {
-                &scene.world.colliders
+                (&scene.world.colliders, &scene.world.collider_motion)
             } else {
-                &[]
+                (&[], &[])
             };
             let sprite = match e.render {
                 ParticleRender::Sprite { layer } => Some((
@@ -828,14 +828,25 @@ impl ParticleRenderer {
             }
             crate::traffic::write_buffer(queue, &self.fields, 0, bytes);
             if !work.colliding.is_empty() {
-                let bounds: Vec<(Vec3, Vec3)> = work.colliding.iter().map(|(_, b)| *b).collect();
-                let (lists, _) =
-                    self.colliders
-                        .write(device, queue, &scene.world.colliders, &[], &bounds);
+                let entries = &self.pool.sim_entries_cpu;
+                let motion = &scene.world.collider_motion;
+                let bounds: Vec<(Vec3, Vec3)> = (work.colliding.iter())
+                    .map(|(near, b)| {
+                        let came = near.iter().map(|&k| entries[k as usize].collision[3]);
+                        crate::scene_colliders::swept(*b, motion, came.fold(0.0, f32::max))
+                    })
+                    .collect();
+                let (lists, _) = self.colliders.write(
+                    device,
+                    queue,
+                    &scene.world.colliders,
+                    &scene.world.collider_motion,
+                    &bounds,
+                );
                 for ((entries, _), list) in work.colliding.iter().zip(lists) {
                     for &ei in entries {
                         let g = &mut self.pool.sim_entries_cpu[ei as usize];
-                        g.collision[3] = 1.0;
+                        g.collision[0] = 2.0;
                         g.info[2] = list;
                     }
                 }

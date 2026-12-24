@@ -44,6 +44,12 @@ const FS_WGSL: &str = wgsl!("particle_fs.wgsl");
 const DISTORT_WGSL: &str = wgsl!("particle_distort.wgsl");
 const SPRITES_WGSL: &str = wgsl!("particle_sprites.wgsl");
 
+/// What a system's particles meet, and how it moves.
+type Colliders<'a> = (
+    &'a [crate::particles::SceneCollider],
+    &'a [crate::ColliderMotion],
+);
+
 /// Bytes between draw-only emitter uniform entries (a multiple of the 256-byte
 /// dynamic offset alignment).
 const EMITTER_DRAW_STRIDE: u64 = 768;
