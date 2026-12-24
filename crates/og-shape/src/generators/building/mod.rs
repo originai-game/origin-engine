@@ -59,6 +59,7 @@
 mod acc;
 mod furnish;
 pub mod modular;
+mod reach;
 mod rooms;
 #[cfg(test)]
 mod stair_tests;
@@ -655,6 +656,12 @@ pub fn build(b: &Building) -> Result<Built, String> {
         }
     }
 
+    // What a break left whole: a storey's floor, and what it encloses, up
+    // to the next floor or the roof.
+    let whole = base + b.stonework.as_ref().map_or(f64::INFINITY, Stonework::whole);
+    let floored = |k: usize| k == 0 || laid[k].floor <= whole;
+    let closed = |k: usize| laid.get(k + 1).map_or(top, |l| l.floor) <= whole;
+
     // Then the interior: each storey's rooms keep clear of its openings and
     // the stair well from below; its stairs keep clear of its doors.
     let mut plans = Vec::new();
@@ -680,24 +687,23 @@ pub fn build(b: &Building) -> Result<Built, String> {
             st => st.as_ref(),
         };
         let heights = |k: usize| [laid[k].floor, laid[k + 1].floor, laid[k].ceiling];
-        for k in 0..laid.len() {
+        // Storey `k`'s rooms, the flight that goes on there from `below`,
+        // and what stairs to climb there keep clear of.
+        let lay = |k: usize, below: Option<&Flight>| -> Result<_, String> {
             let l = &laid[k];
-            let below = k.checked_sub(1).and_then(|j| flights[j].clone());
-            let mut keep = keep_of(l, &facades[k], wall, below.as_ref());
-            let up = stairs.filter(|_| k + 1 < laid.len());
+            let mut keep = keep_of(l, &facades[k], wall, below);
+            let mut blocks = below.map(Flight::open).unwrap_or_default();
             // Above the ground floor the well stacks: the next flight
             // turns back beside the one below (a dog-leg), sharing its
             // landing, planned before the rooms so no partition crosses it.
-            let stacked = match (up, &below) {
-                (Some(st), Some(fb)) => {
-                    let fl = fb.on(st, [&l.inner, &laid[k + 1].inner], heights(k), &keep)?;
-                    if let Some(fl) = &fl {
-                        keep.extend([fl.steps(), fl.start(), fl.landing()].concat());
-                    }
-                    fl
+            let mut stacked = None;
+            if let (Some(st), Some(fb)) = (stairs.filter(|_| k + 1 < laid.len()), below) {
+                stacked = fb.on(st, [&l.inner, &laid[k + 1].inner], heights(k), &keep)?;
+                if let Some(fl) = &stacked {
+                    keep.extend([fl.steps(), fl.start(), fl.landing()].concat());
+                    blocks.extend(fl.steps());
                 }
-                _ => None,
-            };
+            }
             let p = rooms::plan(
                 &l.inner,
                 &int.rooms,
@@ -706,10 +712,40 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 door.width,
                 int.loops,
                 &keep,
+                &blocks,
                 b.seed ^ (k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
-            )
-            .map_err(|e| format!("storey {k}: {e}"))?;
-            if let Some(st) = up {
+            )?;
+            Ok((p, stacked, keep))
+        };
+        let reaches = |k: usize,
+                       plan: &rooms::Plan,
+                       below: Option<&Flight>,
+                       up: Option<&Flight>| {
+            if !closed(k) {
+                return Ok(());
+            }
+            let l = &laid[k];
+            let entrances: Vec<DVec2> = (facades[k].iter().flatten())
+                .filter(|h| h.h[2] <= l.floor + 1e-9)
+                .map(|h| h.a + h.e * ((h.h[0] + h.h[1]) / 2.0) + h.e.perp() * (wall + PATH / 2.0))
+                .collect();
+            reach::Storey {
+                inner: &l.inner,
+                plan,
+                wall: pw,
+                door: door.width,
+                stairs: stairs.map_or(f64::INFINITY, |s| s.width),
+                entrances: &entrances,
+                below,
+                up,
+            }
+            .check()
+        };
+        for k in 0..laid.len() {
+            let name = |e: String| format!("storey {k}: {e}");
+            let below = k.checked_sub(1).and_then(|j| flights[j].clone());
+            let (p, mut up, keep) = lay(k, below.as_ref()).map_err(name)?;
+            if let (Some(st), None) = (stairs.filter(|_| k + 1 < laid.len()), &up) {
                 // The doors' passages and the outer doors' halls.
                 let mut avoid: Vec<[DVec2; 4]> = thick(&keep).collect();
                 for d in &p.doors {
@@ -719,44 +755,60 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         - along.perp() * (pw / 2.0 + PASSAGE);
                     avoid.push(rect(a, along, door.width, pw + 2.0 * PASSAGE));
                 }
-                let on = |fl: &Flight| {
-                    let mut fl = fl.clone();
-                    let mut n = 0;
-                    for j in k + 1..laid.len() - 1 {
-                        let keep = keep_of(&laid[j], &facades[j], wall, Some(&fl));
-                        let to = [&laid[j].inner[..], &laid[j + 1].inner];
-                        let Ok(Some(next)) = fl.on(st, to, heights(j), &keep) else {
+                // How many storeys, from this one up, all of whose rooms
+                // are reached with flights that go on from `fl`: one that
+                // has to start elsewhere leaves two wells in a floor.
+                let mut best = 0;
+                let mut good = |fl: &Flight| {
+                    // Where they go on at all, which is soon found, first.
+                    let mut above: Vec<(rooms::Plan, Option<Flight>)> = Vec::new();
+                    for j in k + 1..laid.len() {
+                        let from = above.last().map_or(Some(fl), |(_, up)| up.as_ref());
+                        let Some(Ok((p, next, _))) = from.map(|f| lay(j, Some(f))) else {
                             break;
                         };
-                        (fl, n) = (next, n + 1);
+                        above.push((p, next));
                     }
-                    n
+                    if above.len() < best {
+                        return 0;
+                    }
+                    if reaches(k, &p, below.as_ref(), Some(fl)).is_err() {
+                        return 0;
+                    }
+                    let mut from = Some(fl);
+                    for (n, (p, next)) in above.iter().enumerate() {
+                        if reaches(k + 1 + n, p, from, next.as_ref()).is_err() {
+                            return n + 1;
+                        }
+                        from = next.as_ref();
+                    }
+                    best = best.max(above.len() + 1);
+                    above.len() + 1
                 };
-                let fl = match stacked {
-                    Some(fl) => fl,
-                    None => Flight::place(
-                        st,
-                        [&p.rooms[st.room], &laid[k + 1].inner],
-                        pw,
-                        heights(k),
-                        &avoid,
-                        (&on, laid.len() - 2 - k),
-                    )
-                    .map_err(|e| format!("storey {k}: {e}"))?,
-                };
-                flights[k] = Some(fl);
+                let mut most = 0;
+                Flight::place(
+                    st,
+                    [&p.rooms[st.room], &laid[k + 1].inner],
+                    pw,
+                    heights(k),
+                    &avoid,
+                    &mut |fl| {
+                        let n = good(&fl);
+                        if up.is_none() || n > most {
+                            (most, up) = (n, Some(fl));
+                        }
+                        n == laid.len() - k
+                    },
+                )
+                .map_err(name)?;
             }
+            reaches(k, &p, below.as_ref(), up.as_ref()).map_err(name)?;
+            flights[k] = up;
             plans.push(p);
         }
     }
 
     out.top = top;
-
-    // What a break left whole: a storey's floor, and what it encloses, up
-    // to the next floor or the roof.
-    let whole = base + b.stonework.as_ref().map_or(f64::INFINITY, Stonework::whole);
-    let floored = |k: usize| k == 0 || laid[k].floor <= whole;
-    let closed = |k: usize| laid.get(k + 1).map_or(top, |l| l.floor) <= whole;
 
     // Floors, ceilings and terraces, up to the stones' dressed faces.
     let lapped: Vec<Vec<DVec2>> = laid

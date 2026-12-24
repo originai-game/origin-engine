@@ -10,8 +10,10 @@ fn stairs(width: f64, depth: f64) -> (Straight, [DVec2; 4]) {
         tread: 0.25,
         spiral: None,
     };
-    let fl = straight(&st, &room, &room, 0.1, 3.0, 6.0, &[]).unwrap();
-    (fl, room)
+    let mut fl = None;
+    let take = &mut |s| fl.replace(s).is_none();
+    straight(&st, [&room, &room], 0.1, [3.0, 6.0], &[], take).unwrap();
+    (fl.unwrap(), room)
 }
 
 #[test]

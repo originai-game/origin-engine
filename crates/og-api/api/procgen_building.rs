@@ -763,7 +763,7 @@ pub struct BuildingResult {
     "procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot, spiral stairs, staircase, stone wall, masonry, round tower, arch, gate, ruin, broken wall, castle"
 )]
 #[og::returns(
-    "Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, stairs that fit nowhere in their room or leave too little height over a turn, an arched opening outside stonework, or one that leaves no wall beside it."
+    "Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, stairs that fit nowhere in their room or leave too little height over a turn, stairs or walls that leave a room, or the next flight, no way in for a body 0.6 m wide (0.2 m less than the doors or stairs, where they are narrower than 0.8 m), an arched opening outside stonework, or one that leaves no wall beside it."
 )]
 pub fn building(
     /// The plot, the ground, the massing, the facades, the roof and the interior.
