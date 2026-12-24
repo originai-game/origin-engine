@@ -2014,6 +2014,11 @@ fn run(
     }
     let limits = sh.limits.clone();
 
+    // Collarbones follow the blended arms before anything reaches from them.
+    for w in work.iter_mut().filter(|w| w.posed) {
+        w.asset.follow(&mut w.pose.nodes);
+    }
+
     // Reusable scratch for all constraints this tick (zero per-constraint Vec allocs
     // and incremental dirty-subtree FK).
     let mut scratch = AnimScratch::new();

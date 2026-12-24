@@ -178,6 +178,50 @@ row!(
 );
 
 row!(
+    /// A bone that lifts with its child: `node` turns by `share` of `source`'s
+    /// swing away from its rest direction (x, y, z), both in `node`'s parent's
+    /// frame, as `up` is, less what the pose already turned it.
+    FollowRow, "og.AnimFollow" {
+        node: u32,
+        source: u32,
+        share: f32,
+        x: f32,
+        y: f32,
+        z: f32,
+        up_x: f32,
+        up_y: f32,
+        up_z: f32,
+    }
+);
+
+/// [`JointShapesRow::kind`] values.
+pub mod joint_shapes {
+    /// Radians about (x, y, z) from rest, ascending.
+    pub const ANGLES: u32 = 0;
+    /// Where the bone's rest direction (x, y, z) points.
+    pub const DIRECTIONS: u32 = 1;
+    /// Samples a joint has at most.
+    pub const MOST: usize = 16;
+}
+
+row!(
+    /// Morph targets sampled over one joint's pose: target `target_first + i`
+    /// of glTF mesh `mesh` has its full weight at sample `i` of
+    /// `shape_samples` (three f32 each; an angle is the first).
+    JointShapesRow, "og.AnimJointShapes" {
+        node: u32,
+        mesh: u32,
+        kind: u32,
+        x: f32,
+        y: f32,
+        z: f32,
+        target_first: u32,
+        sample_first: u32,
+        sample_count: u32,
+    }
+);
+
+row!(
     /// A glTF skin: a range of `joints` (and of `inverse_binds`, 16 floats each).
     SkinRow, "og.AnimSkin" {
         joint_first: u32,
@@ -318,6 +362,8 @@ impl BlobKind for Animation {
             NodeRow::schema(),
             HumanBoneRow::schema(),
             NodeConstraintRow::schema(),
+            FollowRow::schema(),
+            JointShapesRow::schema(),
             SkinRow::schema(),
             ClipRow::schema(),
             ChannelRow::schema(),

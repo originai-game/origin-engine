@@ -303,7 +303,7 @@ pub struct AnimationGraph {
     pub stateTime: f32,
 }
 
-/// Drive one glTF morph target from a joint after pose constraints. Put each driver on its own entity. Its smoothstep weight replaces just this mesh and target (including at zero), after og.Blendshapes and before og.LipSync. Remove or disable it to restore the base weight. Two active drivers for one slot are an error.
+/// Drive one glTF morph target from a joint after pose constraints. Put each driver on its own entity. Its smoothstep weight replaces just this mesh and target (including at zero), after og.Blendshapes and before og.LipSync. It also takes over a target the model weighs by its own pose, as a file.model human does at its joints. Remove or disable it to restore the base weight. Two active drivers for one slot are an error.
 #[og::component]
 pub struct PoseMorph {
     /// Entity carrying og.Skeleton.

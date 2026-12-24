@@ -1,5 +1,6 @@
 mod move_solve;
 mod move_track;
+mod pose_shapes;
 #[path = "../retarget.rs"]
 mod retarget;
 mod sampling;

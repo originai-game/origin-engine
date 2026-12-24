@@ -43,6 +43,7 @@ mod move_track;
 mod named_params;
 mod node_constraints;
 mod pose;
+mod pose_shapes;
 mod retarget;
 mod rig2d;
 mod samples;

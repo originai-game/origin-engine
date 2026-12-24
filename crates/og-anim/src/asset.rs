@@ -45,6 +45,11 @@ pub struct SkeletonAsset {
     pub human_bones: Vec<og_bundle::format::HumanBoneRow>,
     /// VRM rotation drivers in evaluation order, independent of skin membership.
     pub constraints: Vec<og_bundle::format::NodeConstraintRow>,
+    /// Bones that lift with their child, and shapes sampled over joints'
+    /// poses: the model's own table, empty for most.
+    pub follows: Vec<og_bundle::format::FollowRow>,
+    pub joint_shapes: Vec<og_bundle::format::JointShapesRow>,
+    pub shape_samples: Vec<[f32; 3]>,
     /// The nodes hidden at rest (glTF `KHR_node_visibility` `visible:
     /// false`), ascending; every other node is visible at rest. A
     /// visibility channel sets a node's flag; a hidden node's primitives,
@@ -87,6 +92,7 @@ impl SkeletonAsset {
                 return Err(invalid(format!("invalid node constraint {c:?}")));
             }
         }
+        self.check_pose_shapes().map_err(invalid)?;
         for (s, skin) in self.skins.iter().enumerate() {
             if skin.joints.len() != skin.inverse_bind.len() {
                 return Err(invalid(format!(

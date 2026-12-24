@@ -28,6 +28,7 @@ use std::path::Path;
 mod authored;
 mod constraints;
 mod moves;
+pub(crate) mod pose_shapes;
 pub use authored::AuthoredClip;
 pub(crate) use moves::{Move, PreparedMove};
 
@@ -1219,6 +1220,7 @@ fn cook_with(
     let new_index = &order.new_index;
     let bones = human_bones(doc, new_index).map_err(CookError)?;
     let constraints = constraints::read(doc, &order)?;
+    let shapes = pose_shapes::read(doc, new_index)?;
     if !constraints.is_empty() {
         notes.push(format!(
             "{} VRMC_node_constraint drivers",
@@ -1668,6 +1670,9 @@ fn cook_with(
         .table("hidden", &hidden, 0)
         .table("human_bones", &bones, row_hash::<HumanBoneRow>())
         .table("constraints", &constraints, row_hash::<NodeConstraintRow>())
+        .table("follows", &shapes.follows, row_hash::<FollowRow>())
+        .table("joint_shapes", &shapes.joints, row_hash::<JointShapesRow>())
+        .table("shape_samples", &shapes.samples, 0)
         .table("skins", &skins, row_hash::<SkinRow>())
         .table("joints", &joints, 0)
         .table("inverse_binds", &inverse_binds, 0)
