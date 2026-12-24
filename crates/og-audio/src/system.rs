@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod scatter;
+mod synths;
 mod tick;
 pub use tick::{clamp_pitch, restored};
 use tick::{fresh_mix, run};
@@ -146,6 +147,9 @@ pub struct AudioLink {
     tick_rate: u32,
     listen: crate::listen::Listen,
     atomic_stats: Arc<AtomicMixStats>,
+    /// Where the live synths' knobs stand: world state (the world's block
+    /// holds the same).
+    synths: synths::Synths,
     /// Presentation-side output latency reported by the host audio sink
     /// (`f64::to_bits`). Strictly outside ECS/snapshots/world_hash.
     output_latency_bits: Arc<AtomicU64>,
@@ -294,6 +298,34 @@ impl AudioLink {
             .expect("audio link")
             .play_at_queue
             .push(desc);
+        Ok(())
+    }
+
+    /// Sends knob `knob` ([`crate::live_synth::knob`]) of layer `layer` of the
+    /// live synth `sound` to `value` over `glide` seconds, the synth's own
+    /// when `None` (`og.audio.setLiveSynth`). World state: the tick's
+    /// `og.audio` moves it.
+    pub fn turn_synth(
+        &self,
+        sound: u64,
+        (layer, knob, value): (usize, usize, f32),
+        glide: Option<f32>,
+    ) -> std::result::Result<(), String> {
+        use crate::live_synth::{MAX_GLIDE, knob as knobs};
+        let data = self.bank.get(sound);
+        let patch = (data.as_ref().and_then(|s| s.live_synth())).ok_or("not a live synth")?;
+        if layer >= patch.layers.len() {
+            return Err(format!(
+                "layer {layer}: it has {} (from 0)",
+                patch.layers.len()
+            ));
+        }
+        if knob >= knobs::COUNT || !value.is_finite() {
+            return Err(format!("knob {knob} at {value}"));
+        }
+        let glide = glide.unwrap_or(patch.glide).clamp(0.0, MAX_GLIDE);
+        let ticks = (glide * self.tick_rate as f32).round() as u32;
+        (self.synths).turn((sound, patch), (layer, knob, value), ticks);
         Ok(())
     }
 
@@ -652,7 +684,10 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
             // The new world's first tick resyncs the sink (a gap in ticks).
             l.clear_feedback();
             l.state.lock().unwrap_or_else(|e| e.into_inner()).resync = true;
-            l.clone()
+            AudioLink {
+                synths: synths::Synths::default(),
+                ..l.clone()
+            }
         }
         _ => AudioLink {
             state: Arc::new(Mutex::new(LinkState {
@@ -663,9 +698,11 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
             tick_rate,
             listen: crate::listen::Listen::default(),
             atomic_stats: Arc::new(AtomicMixStats::new()),
+            synths: synths::Synths::default(),
             output_latency_bits: Arc::new(AtomicU64::new(0.0f64.to_bits())),
         },
     };
+    world.add_state_block(synths::BLOCK, Box::new(link.synths.clone()))?;
     crate::music::install(world)?;
     crate::events::install(world)?;
     let system_link = link.clone();
@@ -750,6 +787,7 @@ mod feedback_tests {
             tick_rate: 60,
             listen: crate::listen::Listen::default(),
             atomic_stats: Arc::new(AtomicMixStats::new()),
+            synths: synths::Synths::default(),
             output_latency_bits: Arc::new(AtomicU64::new(0.0f64.to_bits())),
         };
         link.attach();

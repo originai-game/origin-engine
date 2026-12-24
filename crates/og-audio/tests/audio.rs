@@ -408,80 +408,253 @@ fn a_sound_is_heard_at_once_after_a_load() {
     }
 }
 
+/// A live synth's patch of one layer.
+fn one_layer(
+    source: og_audio::live_synth::Source,
+    knobs: &[(usize, f32)],
+) -> og_audio::live_synth::LiveSynth {
+    use og_audio::live_synth::{Layer, LiveSynth};
+    let mut layer = Layer {
+        source,
+        ..Layer::default()
+    };
+    for &(i, v) in knobs {
+        layer.knobs[i] = v;
+    }
+    LiveSynth {
+        layers: vec![layer],
+        glide: 0.01,
+    }
+}
+
+/// The left channel of a second of `patch`, `turned` (layer, knob, value)
+/// half way.
+fn hear_synth(patch: og_audio::live_synth::LiveSynth, turned: (usize, usize, f32)) -> Vec<f32> {
+    use og_audio::{AudioSource, Transform};
+    let bank = SoundBank::new();
+    let synth = bank.insert_synth("synth", patch);
+    let (mut world, link) = world_with(&bank, |_| {});
+    let mut sink = HeadlessSink::new(&link, HeadlessMode::Capture { sample_rate: RATE });
+    world
+        .spawn((Transform::default(), AudioSource::new(synth)))
+        .unwrap();
+    for tick in 0..60 {
+        if tick == 30 {
+            link.turn_synth(synth, turned, None).unwrap();
+        }
+        world.step().unwrap();
+        sink.pump();
+    }
+    let left: Vec<f32> = sink.pcm().iter().step_by(2).copied().collect();
+    assert!(left.len() >= RATE as usize * 9 / 10, "{}", left.len());
+    left
+}
+
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+}
+
+/// The amplitude of the sine at `hz` in `x`.
+fn tone(x: &[f32], hz: f32) -> f32 {
+    let (mut re, mut im) = (0.0f64, 0.0f64);
+    for (i, &v) in x.iter().enumerate() {
+        let (s, c) = og_core::math::double::sin_cos(
+            std::f64::consts::TAU * f64::from(hz) * i as f64 / f64::from(RATE),
+        );
+        re += f64::from(v) * c;
+        im += f64::from(v) * s;
+    }
+    (2.0 * (re * re + im * im).sqrt() / x.len() as f64) as f32
+}
+
+/// The two halves of a second whose knob turned between them, clear of the
+/// turn: 0.3 s each.
+fn halves(pcm: &[f32]) -> (&[f32], &[f32]) {
+    let at = |s: f32| (s * RATE as f32) as usize;
+    (&pcm[at(0.1)..at(0.4)], &pcm[at(0.65)..at(0.95)])
+}
+
 /// A live synth through an og.AudioSource, with no samples: its pitch is its
-/// frequency knob, a turned knob is heard, its filter shapes its noise, and
-/// it does not end.
+/// frequency knob, a turned knob is heard in its layer alone, its filter
+/// shapes its noise, its harmonics are where and as loud as given, and it
+/// does not end.
 #[test]
 fn a_live_synth_plays_its_knobs() {
-    use og_audio::live_synth::{Filter, LiveSynthDesc, param};
-    use og_audio::synth::Wave;
-    use og_audio::{AudioSource, Transform};
+    use og_audio::live_synth::{Source, knob};
 
-    // The left channel of `seconds` of a synth whose knob is turned to
-    // `turned` half way.
-    let play = |desc: LiveSynthDesc, knob: usize, turned: f32| {
-        let bank = SoundBank::new();
-        let synth = bank.insert_synth("synth", &desc);
-        let (mut world, link) = world_with(&bank, |_| {});
-        let mut sink = HeadlessSink::new(&link, HeadlessMode::Capture { sample_rate: RATE });
-        world
-            .spawn((Transform::default(), AudioSource::new(synth)))
-            .unwrap();
-        for tick in 0..60 {
-            if tick == 30 {
-                assert!(bank.set_synth(synth, knob, turned));
-            }
-            world.step().unwrap();
-            sink.pump();
-        }
-        let left: Vec<f32> = sink.pcm().iter().step_by(2).copied().collect();
-        assert!(left.len() >= RATE as usize * 9 / 10, "{}", left.len());
-        left
-    };
-    let span = |pcm: &[f32], from: f32, to: f32| {
-        pcm[(from * RATE as f32) as usize..(to * RATE as f32) as usize].to_vec()
-    };
-    let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
-    // A tone's frequency: half its zero crossings a second.
-    let hertz = |x: &[f32]| {
-        let crossings = x
-            .windows(2)
-            .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
-            .count();
-        crossings as f32 * RATE as f32 / (2.0 * x.len() as f32)
-    };
+    let mut two = one_layer(Source::Sine, &[(knob::FREQUENCY, 440.0)]);
+    two.layers
+        .extend(one_layer(Source::Sine, &[(knob::FREQUENCY, 1000.0)]).layers);
+    let pcm = hear_synth(two, (1, knob::FREQUENCY, 1500.0));
+    let (before, after) = halves(&pcm);
+    let full = tone(before, 440.0);
+    assert!(full > 0.1, "{full}");
+    for (x, hz, want) in [
+        (before, 1000.0, full),
+        (before, 1500.0, 0.0),
+        (after, 440.0, full),
+        (after, 1000.0, 0.0),
+        (after, 1500.0, full),
+    ] {
+        let got = tone(x, hz);
+        assert!((got - want).abs() < 0.05 * full, "{hz}: {got} not {want}");
+    }
+
+    let hiss = one_layer(Source::Noise, &[(knob::CUTOFF, 300.0)]);
+    let pcm = hear_synth(hiss, (0, knob::CUTOFF, 8000.0));
     // How bright noise is: its mean step against its mean level.
     let bright = |x: &[f32]| {
         let step: f32 = x.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
         step / x.iter().map(|v| v.abs()).sum::<f32>()
     };
-
-    let mut tone = LiveSynthDesc::default();
-    tone.params[param::FREQUENCY] = 440.0;
-    tone.params[param::GLIDE] = 0.01;
-    let pcm = play(tone, param::FREQUENCY, 880.0);
-    let (before, after) = (span(&pcm, 0.1, 0.4), span(&pcm, 0.65, 0.95));
-    assert!((hertz(&before) - 440.0).abs() < 5.0, "{}", hertz(&before));
-    assert!((hertz(&after) - 880.0).abs() < 10.0, "{}", hertz(&after));
-    // Still sounding at the end, as loud as at the start.
-    assert!(rms(&before) > 0.1 && rms(&after) > 0.8 * rms(&before));
-
-    let mut hiss = LiveSynthDesc {
-        wave: Wave::Noise,
-        filter: Filter::Lowpass,
-        ..LiveSynthDesc::default()
-    };
-    hiss.params[param::CUTOFF] = 300.0;
-    hiss.params[param::GLIDE] = 0.01;
-    let pcm = play(hiss, param::CUTOFF, 8000.0);
-    let (dull, open) = (span(&pcm, 0.1, 0.4), span(&pcm, 0.65, 0.95));
+    let (dull, open) = halves(&pcm);
     assert!(
-        bright(&open) > 4.0 * bright(&dull),
+        bright(open) > 4.0 * bright(dull),
         "{} {}",
-        bright(&dull),
-        bright(&open)
+        bright(dull),
+        bright(open)
     );
-    assert!(rms(&dull) > 0.005 && rms(&open) > rms(&dull));
+    assert!(rms(dull) > 0.005 && rms(open) > rms(dull));
+
+    let mut orders = one_layer(Source::Harmonics, &[(knob::FREQUENCY, 100.0)]);
+    orders.layers[0].harmonics[..5].copy_from_slice(&[0.0, 0.5, 0.0, 1.0, 0.25]);
+    let pcm = hear_synth(orders, (0, knob::TILT, 1.0));
+    let (given, tilted) = halves(&pcm);
+    let fourth = tone(given, 400.0);
+    for (n, level) in [(1.0, 0.0), (2.0, 0.5), (3.0, 0.0), (5.0, 0.25)] {
+        let got = tone(given, 100.0 * n) / fourth;
+        assert!((got - level).abs() < 0.01, "harmonic {n}: {got}");
+        let got = tone(tilted, 100.0 * n) / tone(tilted, 400.0);
+        assert!(
+            (got - level * 4.0 / n).abs() < 0.02,
+            "tilted harmonic {n}: {got}"
+        );
+    }
+}
+
+/// Bubbles come as often as their rate asks: the energy of many separate
+/// ones grows with their number.
+#[test]
+fn a_live_synths_bubbles_come_at_their_rate() {
+    use og_audio::live_synth::{Source, knob};
+    let patch = one_layer(
+        Source::Bubbles,
+        &[(knob::FREQUENCY, 1500.0), (knob::RATE, 40.0)],
+    );
+    let pcm = hear_synth(patch, (0, knob::RATE, 400.0));
+    let (few, many) = halves(&pcm);
+    let louder = rms(many) / rms(few);
+    let more = louder * louder;
+    assert!((4.0..25.0).contains(&more), "{more} times the energy");
+    let none = one_layer(Source::Bubbles, &[(knob::RATE, 0.0)]);
+    let pcm = hear_synth(none, (0, knob::RATE, 100.0));
+    let (silence, some) = halves(&pcm);
+    assert_eq!(rms(silence), 0.0);
+    assert!(rms(some) > 0.0);
+}
+
+/// A save holds where the knobs stand, a glide under way with them: loaded,
+/// into the world that went on or into a new one, the sound goes on as if it
+/// had never stopped, the same noise, bubbles and gusts at the same moments,
+/// and nothing turned again.
+#[test]
+fn a_live_synth_goes_on_after_a_load() {
+    use og_audio::live_synth::{LfoShape, LiveSynth, Source, knob};
+    use og_audio::{AudioSource, Transform};
+
+    let mut wind = one_layer(
+        Source::Noise,
+        &[
+            (knob::CUTOFF, 300.0),
+            (knob::LFO_RATE, 3.0),
+            (knob::LFO_CUTOFF, 1.0),
+            (knob::LFO_GAIN, 0.8),
+        ],
+    );
+    wind.layers[0].lfo_shape = LfoShape::Random;
+    let brook = one_layer(
+        Source::Bubbles,
+        &[(knob::FREQUENCY, 900.0), (knob::RATE, 5.0)],
+    );
+    let patch = LiveSynth {
+        layers: [wind.layers, brook.layers].concat(),
+        glide: 1.0,
+    };
+    let bank = SoundBank::new();
+    let synth = bank.insert_synth("synth", patch);
+    let play = |world: &mut World, link: &og_audio::AudioLink, ticks: u64| {
+        let mut sink = HeadlessSink::new(link, HeadlessMode::Capture { sample_rate: RATE });
+        run(world, &mut sink, ticks);
+        let left: Vec<f32> = sink.pcm().iter().step_by(2).copied().collect();
+        assert_eq!(left.len(), ticks as usize * 800);
+        left
+    };
+
+    let (mut world, link) = world_with(&bank, |_| {});
+    world
+        .spawn((Transform::default(), AudioSource::new(synth)))
+        .unwrap();
+    world.step().unwrap();
+    for turned in [(0, knob::CUTOFF, 4000.0), (1, knob::RATE, 300.0)] {
+        link.turn_synth(synth, turned, None).unwrap();
+    }
+    for _ in 0..30 {
+        world.step().unwrap();
+    }
+    let save = world.snapshot();
+    let went_on = play(&mut world, &link, 60);
+    let end = world.world_hash();
+
+    world.restore(&save).unwrap();
+    let same_world = play(&mut world, &link, 60);
+    assert_eq!(world.world_hash(), end);
+    let (mut fresh, fresh_link) = world_with(&bank, |_| {});
+    fresh.restore(&save).unwrap();
+    let new_world = play(&mut fresh, &fresh_link, 60);
+    assert_eq!(fresh.world_hash(), end);
+    for loaded in [&same_world, &new_world] {
+        // Each is a sink attached at the same moment: the same samples.
+        assert_eq!(&went_on, loaded);
+    }
+
+    // And against a sink that heard it from the start: the same but for the
+    // filter's first moments and the fade in.
+    let (mut whole, whole_link) = world_with(&bank, |_| {});
+    whole
+        .spawn((Transform::default(), AudioSource::new(synth)))
+        .unwrap();
+    let mut sink_of_whole =
+        HeadlessSink::new(&whole_link, HeadlessMode::Capture { sample_rate: RATE });
+    run(&mut whole, &mut sink_of_whole, 1);
+    for turned in [(0, knob::CUTOFF, 4000.0), (1, knob::RATE, 300.0)] {
+        whole_link.turn_synth(synth, turned, None).unwrap();
+    }
+    run(&mut whole, &mut sink_of_whole, 90);
+    assert_eq!(whole.world_hash(), end);
+    // A room's rollback runs ticks again that were heard: no knob goes back.
+    world.restore(&save).unwrap();
+    let mut sink = HeadlessSink::new(&link, HeadlessMode::Capture { sample_rate: RATE });
+    run(&mut world, &mut sink, 25);
+    let before = world.snapshot();
+    run(&mut world, &mut sink, 5);
+    world.restore(&before).unwrap();
+    link.rewound(world.time().tick, world.time().tick + 5, 6);
+    for _ in 0..5 {
+        world.step().unwrap();
+    }
+    run(&mut world, &mut sink, 30);
+    let rolled: Vec<f32> = sink.pcm().iter().step_by(2).copied().collect();
+    assert_eq!(rolled, went_on);
+
+    let whole: Vec<f32> = sink_of_whole.pcm().iter().step_by(2).copied().collect();
+    let (whole, loaded) = (&whole[31 * 800 + 2400..], &new_world[2400..]);
+    let off: Vec<f32> = whole.iter().zip(loaded).map(|(a, b)| a - b).collect();
+    assert!(
+        rms(&off) < 0.01 * rms(whole),
+        "{} of {}",
+        rms(&off),
+        rms(whole)
+    );
 }
 
 #[test]

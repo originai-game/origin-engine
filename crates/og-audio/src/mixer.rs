@@ -44,6 +44,7 @@
 use crate::command::{Command, FLAG_PRESENTATION, Op, TickPacket, fx};
 use crate::dsp::{Band, Biquad, Compressor, Delay, Drive, Ducker, Hrtf, OnePole, Reverb};
 use crate::listen::Listen;
+use crate::live_synth::{LayerPool, LayerVoice, MAX_SOUNDING_LAYERS, knob};
 use crate::resample::{History, Region};
 use crate::rt::{AtomicMixStats, AudioRtEndpoints, VisemeWeights};
 use crate::schema::{BUS_COUNT, MAX_BUSES};
@@ -357,7 +358,8 @@ impl Voice {
             // the mixer's rate, its oscillator at the voice's pitch.
             let rate = (f64::from(crate::synth::RATE) / self.base_step) as f32;
             self.reader
-                .render_synth(rate, self.pitch, &mut input[..limit]);
+                .synth
+                .render(rate, self.pitch, &mut input[..limit]);
             self.pos += step * limit as f64;
             (limit, false)
         } else if self.reader.is_live_stream() {
@@ -585,6 +587,8 @@ pub struct Mixer {
     hrtf_pool: Vec<Box<Hrtf>>,
     #[allow(clippy::vec_box)]
     delay_pool: Vec<Box<Delay>>,
+    /// The live synths' layers no voice plays.
+    synth_pool: LayerPool,
     /// Voices resample by the windowed sinc (`og.Audio.resampler` sinc, the
     /// default), else linearly.
     sinc: bool,
@@ -791,6 +795,9 @@ impl Mixer {
                     ))
                 })
                 .collect(),
+            synth_pool: (0..MAX_SOUNDING_LAYERS)
+                .map(|_| Box::new(LayerVoice::idle()))
+                .collect(),
             sinc: true,
         }
     }
@@ -872,6 +879,12 @@ impl Mixer {
         let (t0, f0) = self.anchor?;
         let dt = tick.saturating_sub(t0) as u128;
         Some(f0 + (dt * u128::from(self.desc.sample_rate) / u128::from(self.desc.tick_rate)) as u64)
+    }
+
+    /// The frame of the world's time, counted from tick 0, `tick` starts at.
+    fn world_frame(&self, tick: u64) -> u64 {
+        (u128::from(tick) * u128::from(self.desc.sample_rate) / u128::from(self.desc.tick_rate))
+            as u64
     }
 
     fn ms(&self, ms: u64) -> u64 {
@@ -1127,6 +1140,22 @@ impl Mixer {
                             v.retarget(&buses, ramp);
                         }
                     }
+                    Op::Synth => {
+                        let at = |t| self.frame_of_tick(t).unwrap_or(self.frame);
+                        let frames = at(c.tick + 1).saturating_sub(at(c.tick)) as u32;
+                        let (layer, i) = ((c.sound >> 8) as usize, (c.sound & 0xff) as usize);
+                        for v in self
+                            .voices
+                            .iter_mut()
+                            .filter(|v| v.matches(&c) && !v.stopping)
+                        {
+                            if i == knob::LFO_PHASE {
+                                v.reader.synth.lfo(layer, c.position);
+                            } else {
+                                v.reader.synth.turn(layer, i, c.gain, frames);
+                            }
+                        }
+                    }
                     Op::StopAll => {
                         let buses = self.chain();
                         for v in &mut self.voices {
@@ -1162,6 +1191,10 @@ impl Mixer {
         }
         let frames = data.frames;
         if frames == 0 {
+            return;
+        }
+        let synth = data.live_synth().cloned();
+        if (synth.as_ref()).is_some_and(|s| s.layers.len() > self.synth_pool.len()) {
             return;
         }
         let hist = if self.sinc {
@@ -1202,7 +1235,6 @@ impl Mixer {
             viseme_lp_mid: 0.0,
         };
         v.apply(c);
-        v.reader.seed_synth(c.voice);
         if v.bus == crate::schema::Bus::Voice as usize
             && let Some(stats) = self.atomic_stats.as_deref()
         {
@@ -1220,6 +1252,13 @@ impl Mixer {
             // Never grow `voices` on the RT thread; recycle the oldest voice slot.
             return;
         }
+        if let Some(synth) = synth {
+            // The frame of the world's time it is first heard at.
+            let late = (self.frame_of_tick(c.tick)).map_or(0, |f| self.frame.saturating_sub(f));
+            let wait = (-c.position / (v.base_step * f64::from(v.pitch))).max(0.0);
+            let clock = self.world_frame(c.tick) + late + wait.ceil() as u64;
+            (v.reader.synth).start(&synth, c.voice, clock, &mut self.synth_pool);
+        }
         self.voices.push(v);
         self.stats.voices_peak = self.stats.voices_peak.max(self.voices.len() as u32);
     }
@@ -1229,8 +1268,10 @@ impl Mixer {
         v: &mut Voice,
         hist_pool: &mut Vec<History>,
         hrtf_pool: &mut Vec<Box<Hrtf>>,
+        synth_pool: &mut LayerPool,
         atomic_stats: Option<&AtomicMixStats>,
     ) {
+        v.reader.synth.stop(synth_pool);
         if let Some(slot) = v.viseme_slot.take()
             && let Some(stats) = atomic_stats
         {
@@ -1256,6 +1297,7 @@ impl Mixer {
             let sinc = self.sinc;
             let hist_pool = &mut self.hist_pool;
             let hrtf_pool = &mut self.hrtf_pool;
+            let synth_pool = &mut self.synth_pool;
             let atomic_stats = self.atomic_stats.as_deref();
             let mut rt_decode = self.rt.as_mut().map(|rt| RtDecodeTx {
                 tx: &mut rt.rt_to_decode,
@@ -1264,7 +1306,7 @@ impl Mixer {
             self.voices.retain_mut(|v| {
                 let keep = v.render_add(out, sinc, rt_decode.as_mut(), atomic_stats);
                 if !keep {
-                    Self::recycle_voice_dsp(v, hist_pool, hrtf_pool, atomic_stats);
+                    Self::recycle_voice_dsp(v, hist_pool, hrtf_pool, synth_pool, atomic_stats);
                 }
                 keep
             });
@@ -1314,6 +1356,7 @@ impl Mixer {
         let sinc = self.sinc;
         let hist_pool = &mut self.hist_pool;
         let hrtf_pool = &mut self.hrtf_pool;
+        let synth_pool = &mut self.synth_pool;
         let atomic_stats = self.atomic_stats.as_deref();
         let mut rt_decode = self.rt.as_mut().map(|rt| RtDecodeTx {
             tx: &mut rt.rt_to_decode,
@@ -1322,7 +1365,7 @@ impl Mixer {
         self.voices.retain_mut(|v| {
             let keep = v.render_add(&mut buf[v.bus], sinc, rt_decode.as_mut(), atomic_stats);
             if !keep {
-                Self::recycle_voice_dsp(v, hist_pool, hrtf_pool, atomic_stats);
+                Self::recycle_voice_dsp(v, hist_pool, hrtf_pool, synth_pool, atomic_stats);
             }
             keep
         });

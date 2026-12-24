@@ -838,6 +838,7 @@ pub(super) fn run(
     let attached = link.attached();
     // What the games pushed into live streams since their rings were full.
     bank.pump_streams(attached);
+    let turned = link.synths.step(&bank, link.tick_rate);
     let mut stream = *ctx.resource::<AudioStream>()?;
     let audio = *ctx.resource::<Audio>()?;
     let tick_rate = stream.tick_rate.max(1);
@@ -1131,6 +1132,11 @@ pub(super) fn run(
         if w.direction != p.direction && heard {
             commands.push(hrtf_command(tick, p.voice, w.direction));
         }
+        if heard && let Some(moved) = turned.get(&p.sound) {
+            commands.extend(
+                (moved.iter()).map(|&(l, k, v)| super::synths::turned(tick, p.voice, l, k, v)),
+            );
+        }
         let play = voice_command(Op::Play, tick, p.voice, p.sound, &w, p.cursor);
         if resync && heard {
             snapshot.push(voice_command(
@@ -1144,6 +1150,7 @@ pub(super) fn run(
             if w.direction != Vec3::ZERO {
                 snapshot.push(hrtf_command(tick, p.voice, w.direction));
             }
+            (link.synths).set_up(&bank, (tick, p.voice, p.sound), &mut snapshot);
         }
         let (cursor, done) = advance_in(&bank, s.sound, p.cursor, rate, tick_rate, &w, frames);
         if done {
@@ -1281,6 +1288,12 @@ pub(super) fn run(
                             snapshot.push(h);
                         }
                     }
+                    let mut knobs = Vec::new();
+                    (link.synths).set_up(&bank, (tick, v.voice, v.play.sound), &mut knobs);
+                    commands.extend_from_slice(&knobs);
+                    if resync {
+                        snapshot.extend_from_slice(&knobs);
+                    }
                     live.push(v.voice);
                     set_virtual(ctx, false)?;
                 } else if !within && !v.is_virtual {
@@ -1392,6 +1405,8 @@ pub(super) fn run(
         if w.direction != Vec3::ZERO {
             started.push(hrtf_command(tick, voice, w.direction));
         }
+        link.synths.begin(&bank, s.sound, link.tick_rate);
+        (link.synths).set_up(&bank, (tick, voice, s.sound), &mut started);
         if !is_virtual {
             commands.extend_from_slice(&started);
             if resync {

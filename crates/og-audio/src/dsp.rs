@@ -13,7 +13,7 @@ pub const MAX_CUTOFF: f32 = 20_000.0;
 /// to `0.0` so IIR/reverb feedback loops neither latch permanently onto `NaN` nor
 /// trigger x86_64 denormal CPU spikes on decaying silence.
 #[inline]
-fn flush_denormal(x: f32) -> f32 {
+pub(crate) fn flush_denormal(x: f32) -> f32 {
     if !x.is_finite() || x.abs() < 1e-20 {
         0.0
     } else {

@@ -1194,18 +1194,22 @@ pub fn outputLatency(
 ) -> Result<f64> {
 }
 
-/// A live synth's oscillator.
-pub enum LiveSynthWave {
+/// What a live synth's layer makes, for its filter to shape.
+pub enum LiveSynthSource {
     /// A sine: a hum, a drone, a whistle.
     sine,
     /// A triangle: softer than a square, with a few odd overtones.
     triangle,
-    /// A band-limited sawtooth: every overtone, for an engine or a buzz.
+    /// A band-limited sawtooth: every overtone, a buzz.
     saw,
     /// A band-limited square: the odd overtones, hollow.
     square,
-    /// White noise alone, for the filter to shape: wind, rain, surf, steam, fire.
+    /// White noise: wind, rain, surf, steam, fire, an exhaust's breath.
     noise,
+    /// Sines at whole multiples of `frequency`, each at its level in `harmonics`: an engine's orders, an organ, a rotor.
+    harmonics,
+    /// Short sines that ring, fall silent and rise in pitch as bubbles in water do, `rate` of them a second: a drip, a brook, a boil.
+    bubbles,
 }
 
 /// What a live synth's filter passes.
@@ -1226,19 +1230,27 @@ pub enum LiveSynthLfo {
     random,
 }
 
-/// A live synth's patch (og.audio.createLiveSynth): an oscillator beside white noise, through a resonant filter, with an LFO on the cutoff and the level. Its shape is fixed; its numbers are the knobs og.audio.setLiveSynth turns as it plays.
+/// One layer of a live synth: a source through a resonant filter, with an LFO on the cutoff and the level. Its source, filter, LFO shape and harmonics are fixed; its numbers are the knobs og.audio.setLiveSynth turns as it plays.
 #[og::desc]
-pub struct LiveSynthDesc {
-    /// The oscillator.
+pub struct LiveSynthLayer {
+    /// What it makes.
     #[og::default(sine)]
-    pub wave: LiveSynthWave,
+    pub source: LiveSynthSource,
     /// What the filter passes.
     #[og::default(lowpass)]
     pub filter: LiveSynthFilter,
     /// How the LFO moves.
     #[og::default(sine)]
     pub lfo: LiveSynthLfo,
-    /// The oscillator's pitch; AudioSource.playbackRate and its Doppler shift multiply it.
+    /// A `harmonics` source's levels from the first (`frequency` itself) up, at most 32; a list that is not given is the first alone. For a four-stroke engine, give `frequency` half its turns a second: the 2nd harmonic is then the crankshaft, and a four-cylinder's firing the 4th.
+    pub harmonics: List<f32>,
+    /// The layer's level beside the others.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::unit(ratio)]
+    pub volume: f32,
+    /// The oscillator's pitch, the first harmonic's, or the middle bubble's; AudioSource.playbackRate and its Doppler shift multiply it.
     #[og::default(220)]
     #[og::min(1)]
     #[og::max(20000)]
@@ -1255,14 +1267,14 @@ pub struct LiveSynthDesc {
     #[og::min(0.5)]
     #[og::max(20)]
     pub resonance: f32,
-    /// The share of white noise beside the oscillator (a `noise` wave is all noise).
+    /// The share of white noise beside the source, before the filter (a `noise` source is all noise).
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     pub noise: f32,
-    /// The LFO's rate.
+    /// The LFO's rate: a gust's below 1, a tremolo's about 6, an engine's firing strokes tens to hundreds.
     #[og::min(0)]
-    #[og::max(40)]
+    #[og::max(400)]
     #[og::unit(hz)]
     pub lfoRate: f32,
     /// How far the LFO moves the cutoff either way, in octaves.
@@ -1274,64 +1286,104 @@ pub struct LiveSynthDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub lfoGain: f32,
+    /// `harmonics`: each is divided by its number to this power, so 0 plays `harmonics` as given and a higher tilt is duller. Turn it down as an engine takes load.
+    #[og::min(0)]
+    #[og::max(4)]
+    pub tilt: f32,
+    /// `bubbles`: how many a second, on average.
+    #[og::default(20)]
+    #[og::min(0)]
+    #[og::max(500)]
+    #[og::unit(hz)]
+    pub rate: f32,
+    /// `bubbles`: how far a bubble's pitch lies from `frequency` at most, either way, in octaves.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    pub spread: f32,
+    /// `bubbles`: how much a bubble's pitch rises as it fades.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub rise: f32,
+}
+
+/// A live synth's patch (og.audio.createLiveSynth): its layers, added up.
+pub struct LiveSynthDesc {
+    /// 1 to 8 layers.
+    pub layers: List<LiveSynthLayer>,
     /// The time a turned knob glides to its new value over, so a turn every tick is one smooth sweep.
     #[og::default(0.05)]
     #[og::min(0)]
     #[og::max(5)]
     #[og::unit(s)]
+    #[og::optional]
     pub glide: f32,
 }
 
-/// The knobs of a live synth to turn (og.audio.setLiveSynth): each one given moves, the others stay. A value outside a knob's range is held to it.
+/// The knobs of one layer of a live synth to turn (og.audio.setLiveSynth): each one given moves, the others stay. A value outside a knob's range is held to it.
 #[og::desc]
 pub struct LiveSynthParams {
-    /// LiveSynthDesc.frequency.
+    /// Which layer, from 0.
+    pub layer: u32,
+    /// LiveSynthLayer.volume.
+    #[og::unit(ratio)]
+    pub volume: Option<f32>,
+    /// LiveSynthLayer.frequency.
     #[og::unit(hz)]
     pub frequency: Option<f32>,
-    /// LiveSynthDesc.cutoff.
+    /// LiveSynthLayer.cutoff.
     #[og::unit(hz)]
     pub cutoff: Option<f32>,
-    /// LiveSynthDesc.resonance.
+    /// LiveSynthLayer.resonance.
     pub resonance: Option<f32>,
-    /// LiveSynthDesc.noise.
+    /// LiveSynthLayer.noise.
     #[og::unit(ratio)]
     pub noise: Option<f32>,
-    /// LiveSynthDesc.lfoRate.
+    /// LiveSynthLayer.lfoRate.
     #[og::unit(hz)]
     pub lfoRate: Option<f32>,
-    /// LiveSynthDesc.lfoCutoff.
+    /// LiveSynthLayer.lfoCutoff.
     pub lfoCutoff: Option<f32>,
-    /// LiveSynthDesc.lfoGain.
+    /// LiveSynthLayer.lfoGain.
     #[og::unit(ratio)]
     pub lfoGain: Option<f32>,
-    /// LiveSynthDesc.glide.
+    /// LiveSynthLayer.tilt.
+    pub tilt: Option<f32>,
+    /// LiveSynthLayer.rate.
+    #[og::unit(hz)]
+    pub rate: Option<f32>,
+    /// LiveSynthLayer.spread.
+    pub spread: Option<f32>,
+    /// LiveSynthLayer.rise.
+    pub rise: Option<f32>,
+    /// The time this turn glides over instead of LiveSynthDesc.glide.
     #[og::unit(s)]
     pub glide: Option<f32>,
 }
 
-/// Make a sound that is synthesised as it plays, with no samples and no end: wind, an engine, a hum, rain, a fire. Play it with an og.AudioSource (spatial, on a bus, with its volume and playbackRate as any sound), and turn its knobs from the game with og.audio.setLiveSynth: wind speed to its cutoff and level, engine revs to its frequency. Every source playing it hears the same knobs, each with its own noise. Free it with og.audio.destroySound.
-/// What it plays is presentation: its knobs are not world state (a restored world keeps them where they stand, so a game sets them from its state each tick), and no two runs play the same samples.
+/// Make a sound that is synthesised as it plays, with no samples and no end, from up to 8 layers of oscillators, noise, harmonics and bubbles: wind, running water, an engine, a hum, rain, a fire. Play it with an og.AudioSource (spatial, on a bus, with its volume and playbackRate as any sound), and turn its layers' knobs from the game with og.audio.setLiveSynth: wind speed to a noise's cutoff, a river's flow to its bubbles' rate, engine revs to its harmonics' frequency and load to their tilt. Every source playing it hears the same knobs, each with its own noise and bubbles. Free it with og.audio.destroySound.
+/// Where the knobs stand is world state: a save, a load and a rollback bring them back, and the sound goes on from there. Noise, bubbles and random LFOs follow from the world's tick, so the same moment sounds the same again. At most 128 layers sound at once over all sources; a source past that is not heard.
 #[og::aliases(
-    "runtime synth, real-time synthesis, procedural audio, parametric sound, RTPC, wind sound, engine sound, GameSynth, Wwise SoundSeed, FMOD parameter, Web Audio oscillator"
+    "runtime synth, real-time synthesis, procedural audio, parametric sound, RTPC, wind sound, water sound, river sound, waterfall sound, engine sound, additive synthesis, GameSynth, Wwise SoundSeed, FMOD parameter, Web Audio oscillator"
 )]
-#[og::returns("Refused when the engine has no audio bank or a number is not finite.")]
+#[og::returns("Refused when the engine has no audio bank, there are no layers or more than 8, a layer has more than 32 harmonics, or a number is not finite.")]
 pub fn createLiveSynth(
     /// The world that owns the sound.
     world: World,
-    /// Its shape and where its knobs start.
-    #[og::optional]
+    /// Its layers and where their knobs start.
     desc: LiveSynthDesc,
 ) -> Result<Sound> {
 }
 
-/// Turn a live synth's knobs: each glides to its new value over the synth's `glide`, in every source playing it, from the mixer's next few milliseconds on. Call it every tick with the game's state for a continuous sweep.
-#[og::returns("Refused for a sound og.audio.createLiveSynth did not make, or a value that is not finite.")]
+/// Turn the knobs of one layer of a live synth (`layer`, the first if not given): each glides to its new value over the synth's `glide`, in every source playing it, from this tick on. Call it from a system, every tick, with the game's state for a continuous sweep.
+#[og::returns("Refused for a sound og.audio.createLiveSynth did not make, a layer it does not have, or a value that is not finite.")]
 pub fn setLiveSynth(
     /// The world that owns the sound.
     world: World,
     /// The live synth.
     sound: Sound,
-    /// The knobs to turn.
+    /// The layer and its knobs to turn.
     params: LiveSynthParams,
 ) -> Result<Void> {
 }
