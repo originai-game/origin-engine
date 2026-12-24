@@ -572,11 +572,35 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
             // Where two edges meet at rest, a cloth and its hem, every shape
             // keeps them together.
             let mut met = std::collections::BTreeMap::new();
+            let mut hems = Vec::new();
             for (i, v) in model.primitives[bent.primitive].vertices.iter().enumerate() {
                 let first = *met.entry(v.position.map(f32::to_bits)).or_insert(i);
+                if first != i && bent.mesh == rest[0].mesh {
+                    hems.push(i);
+                }
                 for shape in &bent.positions {
                     let apart = shape[i].distance(shape[first]);
                     assert!(apart < 1e-4, "{id}: an edge opens by {apart}");
+                }
+            }
+            // The hems of a short suit bend with the skin under them.
+            let Some(skin) = rest.get(1).filter(|_| bent.mesh == rest[0].mesh) else {
+                continue;
+            };
+            let under = &model.primitives[skin.primitive].vertices;
+            for i in hems {
+                let at = Vec3::from(model.primitives[bent.primitive].vertices[i].position);
+                let near = (0..under.len())
+                    .map(|k| (Vec3::from(under[k].position).distance(at), k))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .unwrap();
+                // The neck's hem has no bare skin below the head's under it.
+                if near.0 > 0.01 {
+                    continue;
+                }
+                for (own, skin) in bent.positions.iter().zip(&skin.positions) {
+                    let apart = own[i].distance(skin[near.1]);
+                    assert!(apart < 0.008, "{id}: a hem stands {apart} off the skin");
                 }
             }
         }

@@ -204,7 +204,6 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         (&suit.joints, &suit.weights),
         &suit.neckline,
     )?;
-    shapes.iter_mut().for_each(|s| suit.carry(s));
     // Skin beside the suit bends as the suit does.
     let bare = if h.suit == Cut::default() {
         Vec::new()
@@ -218,6 +217,10 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         )?
         .1
     };
+    for (own, skin) in shapes.iter_mut().zip(&bare) {
+        suit.hold(own, skin);
+    }
+    shapes.iter_mut().for_each(|s| suit.carry(s));
     // Clothes are cut over the whole suit, however short it is worn.
     let full = suit::suit(m, &shaped, Cut::default());
     let (worn, hidden) = wear::dress(m, &shaped, &full, &h.wear)?;
