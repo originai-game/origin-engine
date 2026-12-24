@@ -10,7 +10,7 @@ use og_render::{Camera, MeshData, RenderScene, StandardMaterial, shapes};
 use std::f32::consts::{PI, TAU};
 
 /// An og-shape mesh as the renderer holds one (as og-runtime converts it).
-fn from_geom(m: og_shape::generators::Mesh) -> MeshData {
+pub(super) fn from_geom(m: og_shape::generators::Mesh) -> MeshData {
     let vertices = (0..m.positions.len())
         .map(|i| og_render::Vertex {
             position: m.positions[i],

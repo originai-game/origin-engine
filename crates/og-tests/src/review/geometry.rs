@@ -8,11 +8,13 @@ mod ground_grid;
 mod lines;
 #[cfg(not(target_arch = "wasm32"))]
 mod lod;
+mod masonry;
 mod mesh;
 mod shapes;
 
 pub const SCENES: &[SceneDef] = &[
     SceneDef::new("geometry-shapes", shapes::shapes),
+    SceneDef::new("geometry-masonry", masonry::masonry).variants(masonry::VARIANTS),
     SceneDef::new("geometry-lines", lines::lines),
     SceneDef::new("geometry-ground-grid", ground_grid::ground_grid),
 ];
