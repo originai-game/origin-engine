@@ -155,6 +155,20 @@ impl Line {
         let mut distances: Vec<f64> = (0..=count)
             .map(|k| length * k as f64 / count as f64)
             .collect();
+        // A span's ends are stations: what is laid on it and off it meet
+        // there, not at the station nearest it.
+        for e in spans.iter().flatten().copied() {
+            if e > 1e-6 && e < length - 1e-6 {
+                let k = distances.partition_point(|&d| d < e);
+                if (distances[k] - e).abs() < 1e-6 {
+                    distances[k] = e;
+                } else if (e - distances[k - 1]).abs() < 1e-6 && k > 1 {
+                    distances[k - 1] = e;
+                } else {
+                    distances.insert(k, e);
+                }
+            }
+        }
         // Closer where it turns: halve a gap whose ends turn past TURN,
         // down to a sixteenth of the step.
         let mut i = 0;
@@ -575,9 +589,11 @@ pub struct Ribbon {
     pub u_scale: f32,
     /// Metres along the line per unit of v.
     pub v_scale: f32,
-    /// The distances along the line swept between (`to` 0: its end).
-    pub from: f32,
-    pub to: f32,
+    /// The distances along the line swept between (`to` 0: its end): that
+    /// stretch of the whole ribbon, bit for bit, so two that end and begin
+    /// at one of the line's stations share its points and normals there.
+    pub from: f64,
+    pub to: f64,
     /// Lay each point on the ground (plus its height and `lift`), else at
     /// the line's height.
     pub drape: bool,
@@ -656,12 +672,8 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
         }
     }
     let length = line.length();
-    let to = if r.to > 0.0 {
-        f64::from(r.to).min(length)
-    } else {
-        length
-    };
-    let from = f64::from(r.from).max(0.0);
+    let to = if r.to > 0.0 { r.to.min(length) } else { length };
+    let from = r.from.max(0.0);
     if line.stations.len() < 2 || to <= from {
         return Ok(Mesh::default());
     }
@@ -678,23 +690,27 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     let step = ground
         .filter(|_| r.drape || meets)
         .map(|g| g.lattice.spacing[0].min(g.lattice.spacing[1]) / 2.0);
-    let mut stations = vec![line.at(from)];
-    for s in line
-        .stations
-        .iter()
-        .filter(|s| s.distance > from && s.distance < to)
-        .chain([&line.at(to)])
-    {
-        if let Some(step) = step {
-            let last = stations.last().expect("the first station").distance;
-            let parts = ((s.distance - last) / step).ceil().max(1.0) as usize;
-            stations.extend(
-                (1..parts).map(|k| line.at(last + (s.distance - last) * k as f64 / parts as f64)),
-            );
+    // The whole line's stations with both ends among them, and the rows
+    // swept: one more either side, for the normals at the ends.
+    let mut whole = line.stations.clone();
+    for d in [from, to] {
+        let k = whole.partition_point(|s| s.distance < d);
+        if whole.get(k).is_none_or(|s| s.distance != d) {
+            whole.insert(k, line.at(d));
         }
-        stations.push(*s);
     }
-    let n = stations.len();
+    let mut stations = vec![whole[0]];
+    for w in whole.windows(2) {
+        if let Some(step) = step {
+            let (a, b) = (w[0].distance, w[1].distance);
+            let parts = ((b - a) / step).ceil().max(1.0) as usize;
+            stations.extend((1..parts).map(|k| line.at(a + (b - a) * k as f64 / parts as f64)));
+        }
+        stations.push(w[1]);
+    }
+    let first = stations.partition_point(|s| s.distance < from);
+    let end = stations.partition_point(|s| s.distance <= to);
+    let rows = first.saturating_sub(1)..(end + 1).min(stations.len());
     let given: Vec<f32> = if r.u.is_empty() {
         let mut acc = 0.0f32;
         (0..m)
@@ -734,7 +750,6 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
         }
     }
     let m = profile.len();
-    let mut p = Vec::with_capacity(n * m);
     let mut mesh = Mesh::default();
     // How far each station's section runs to its right and to its left
     // before the ground is another station's: the radius of the largest
@@ -768,7 +783,7 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
         for (i, s) in stations.iter().enumerate() {
             near.entry(key(s)).or_default().push(i);
         }
-        stations
+        stations[rows.clone()]
             .iter()
             .map(|s| {
                 let (right, [kx, kz]) = (s.right(), key(s));
@@ -792,8 +807,12 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
             })
             .collect()
     };
+    let mut p = Vec::with_capacity(rows.len() * m);
     // The points held in: their neighbours along and across are where
     // they are, so they take the line's and the section's own directions.
+    let stations = &stations[rows.clone()];
+    let n = stations.len();
+    let (first, end) = (first - rows.start, end - rows.start);
     let mut held = Vec::with_capacity(n * m);
     let mut scales = Vec::with_capacity(n);
     for (i, s) in stations.iter().enumerate() {
@@ -832,7 +851,7 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
         }
     }
     let same = |a: usize, b: usize| profile[a] == profile[b];
-    for i in 0..n {
+    for i in first..end {
         let (i0, i1) = (i.saturating_sub(1), (i + 1).min(n - 1));
         for j in 0..m {
             let j0 = if j > 0 && !same(j - 1, j) { j - 1 } else { j };
@@ -856,7 +875,11 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
             mesh.normals.extend(normal.to_array());
         }
     }
-    mesh.positions = p.iter().flat_map(|v| v.to_array()).collect();
+    p.truncate(end * m);
+    mesh.positions = p[first * m..].iter().flat_map(|v| v.to_array()).collect();
+    mesh.uvs.truncate(end * m * 2);
+    mesh.uvs.drain(..first * m * 2);
+    let n = end - first;
     if (n * m) as u64 > u64::from(u32::MAX) {
         return Err("a ribbon holds at most 4294967295 vertices".into());
     }
