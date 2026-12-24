@@ -335,7 +335,7 @@ fn a_door_over_a_landing_and_side_steps_links_onto_the_mesh_for_its_agent() {
     );
     // The floor 1.5 m up; 2 m before the front: a landing fits, the
     // steps straight out (2.4 m) do not.
-    let door = "{width:1.1,height:2.2,sill:0,kind:0,depth:0.1,dressing:{frame:0.08,frameDepth:0.1,inset:0.1,fill:'leaf',mullions:0,transoms:0,bar:0,sill:null,lintel:null,canopy:null}}";
+    let door = "{width:1.1,height:2.2,sill:0,rise:0,kind:0,depth:0.1,dressing:{frame:0.08,frameDepth:0.1,inset:0.1,fill:'leaf',mullions:0,transoms:0,bar:0,sill:null,lintel:null,canopy:null}}";
     let building = format!(
         "{{foundation:{{level:'lowest',height:0,plinth:1.5,depth:0.5}},storeys:[{{height:3,inset:0,slab:0}}],wall:0.3,openings:[{door}],facades:[{{parts:[{{size:'fill',length:1,opening:null}},{{size:'abs',length:2,opening:0}},{{size:'fill',length:1,opening:null}}]}}],uses:[{{facade:0,from:0,to:0,sides:'front'}}],roof:{{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0.2,parapet:0,coping:0}},steps:{{riser:0.17,tread:0.3,margin:0.3}},courses:[]}}"
     );

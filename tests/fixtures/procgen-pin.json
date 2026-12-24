@@ -136,9 +136,9 @@
       "storeys": [{ "height": 3.2, "inset": 0, "slab": 0 }, { "height": 3, "inset": 0, "slab": 0.25 }, { "height": 2.8, "inset": 0.6, "slab": 0.25 }],
       "wall": 0.3,
       "openings": [
-        { "width": 1.2, "height": 1.5, "sill": 0.9, "kind": 1, "depth": 0.1 },
-        { "width": 1.1, "height": 2.2, "sill": 0, "kind": 2, "depth": 0.1 },
-        { "width": 0.9, "height": 2.1, "sill": 0, "kind": 3, "depth": 0 }
+        { "width": 1.2, "height": 1.5, "sill": 0.9, "rise": 0, "kind": 1, "depth": 0.1 },
+        { "width": 1.1, "height": 2.2, "sill": 0, "rise": 0, "kind": 2, "depth": 0.1 },
+        { "width": 0.9, "height": 2.1, "sill": 0, "rise": 0, "kind": 3, "depth": 0 }
       ],
       "facades": [
         { "parts": [{ "size": "repeat", "length": 2.6, "opening": 0 }] },

@@ -119,6 +119,10 @@ pub struct BuildingOpening {
     #[og::min(0)]
     #[og::unit(m)]
     pub sill: f64,
+    /// How far its head rises from where it springs: an arch of wedges, up to half the width (a half circle). 0: flat. Above 0 only in BuildingDesc.stonework, without a dressing.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub rise: f64,
     /// The piece's kind (the game's window or door model), placed at the opening's bottom middle facing out.
     pub kind: u32,
     /// Metres the piece sits in from the wall's outer face.
@@ -178,6 +182,113 @@ pub struct BuildingQuoins {
     #[og::min(0.001)]
     #[og::unit(m)]
     pub projection: f64,
+}
+
+/// How a wall's stones are cut and laid. joint, recess, ease, rough, relief and chipSize are each at most 0.4 of the smallest of course, length and bed.
+#[og::desc]
+pub struct MasonryDesc {
+    /// A course's height, about.
+    #[og::default(0.3)]
+    #[og::min(0.02)]
+    #[og::unit(m)]
+    pub course: f64,
+    /// A stone's length, about.
+    #[og::default(0.5)]
+    #[og::min(0.02)]
+    #[og::unit(m)]
+    pub length: f64,
+    /// How far heights and lengths stray from those.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub vary: f64,
+    /// A stone's depth into the wall: a wall no thicker than two is laid one stone deep, a thicker one as two leaves over a core.
+    #[og::default(0.3)]
+    #[og::min(0.02)]
+    #[og::unit(m)]
+    pub bed: f64,
+    /// The gap between two stones.
+    #[og::default(0.012)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub joint: f64,
+    /// How far the mortar stands behind the stones' faces.
+    #[og::default(0.02)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub recess: f64,
+    /// The width of a stone's worn edge.
+    #[og::default(0.01)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub ease: f64,
+    /// The most a stone's face stands in from the wall's.
+    #[og::default(0.02)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub rough: f64,
+    /// How deep a stone's faces dip and its edges waver; 0 leaves them flat and takes far fewer triangles.
+    #[og::default(0.008)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub relief: f64,
+    /// The chance a stone's corner has broken off.
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub chip: f64,
+    /// The most such a corner lost.
+    #[og::default(0.06)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub chipSize: f64,
+    /// The chance a stone a ruin's break crosses snaps there; else it is gone or stands whole.
+    #[og::default(0.7)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub snap: f64,
+    /// The size of the pieces a ruin breaks away in: over about that much of a wall, courses hold on together past the break's line or are gone together below it, by up to as much. 0: every stone by itself.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub bite: f64,
+    /// How much darker than the lightest the darkest stone is (BuildingPart.colors).
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub tone: f64,
+}
+
+/// Outer walls broken down to a line. Every storey's floor whose wall is broken below it is gone, with its rooms, and the roof with any of the wall under it.
+#[og::desc]
+pub struct RuinDesc {
+    /// How high the walls still stand: points of metres along the outer walls (x, from the footprint's first corner on round, counter-clockwise from above, ascending) and metres over the ground floor (y); straight between them, and on from the last to the first.
+    #[og::unit(m)]
+    pub broken: List<Vector2>,
+    /// The share of what fell that still lies at the walls' foot, as stones and earth, clear of the doors.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub left: f64,
+}
+
+/// Outer walls laid stone by stone from the foundation up, in place of flat panels. Walls that turn less than 40 degrees at a corner are one wall, so a facade goes on a round tower's whole ring, its middle at the front's. It takes no courses or quoins; its parapet has no coping.
+#[og::desc]
+pub struct StoneworkDesc {
+    /// How the stones are cut and laid.
+    pub masonry: MasonryDesc,
+    /// How deep the stones over an opening are, up the wall: an arch's wedges, a lintel.
+    #[og::default(0.4)]
+    #[og::min(0.02)]
+    #[og::unit(m)]
+    pub ring: f64,
+    /// Broken down to a line; absent, whole.
+    pub ruin: Option<RuinDesc>,
 }
 
 /// How a facade part takes its length along a wall.
@@ -478,6 +589,8 @@ pub struct BuildingDesc {
     #[og::min(0.001)]
     #[og::unit(m)]
     pub wall: f64,
+    /// Lays the outer walls of stones; absent, flat panels.
+    pub stonework: Option<StoneworkDesc>,
     /// The openings its facades and doors cut.
     pub openings: List<BuildingOpening>,
     /// The facades its walls may take.
@@ -498,12 +611,14 @@ pub struct BuildingDesc {
     pub quoins: Option<BuildingQuoins>,
 }
 
-/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label (a leaf is its BuildingDoor.leaf's own mesh).
+/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label; of stonework stone, break (the fresh stone a chip or a break lays bare), mortar and rubble (the earth at a ruin's foot) in place of wall, interior, reveal and foundation (a leaf is its BuildingDoor.leaf's own mesh).
 pub struct BuildingPart {
     /// The label.
     pub label: String,
     /// Its triangles, uvs in metres.
     pub mesh: SplineMesh,
+    /// Linear r g b a per vertex, each stone a little darker or lighter, for og.render.bufferGeometry's colors; null: white.
+    pub colors: Option<Float32Array>,
 }
 
 /// A triangle mesh with positions only (a collider's or a navmesh bake's input).
@@ -607,10 +722,10 @@ pub struct BuildingResult {
 
 /// Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs, furnishing hooks the game's rules fill. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
 #[og::aliases(
-    "procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot"
+    "procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot, stone wall, masonry, round tower, arch, gate, ruin, broken wall, castle"
 )]
 #[og::returns(
-    "Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, or stairs that fit along no wall of their room."
+    "Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, stairs that fit along no wall of their room, an arched opening outside stonework, or one that leaves no wall beside it."
 )]
 pub fn building(
     /// The plot, the ground, the massing, the facades, the roof and the interior.

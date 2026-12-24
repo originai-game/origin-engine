@@ -165,7 +165,7 @@ fn a_lot_whose_door_steps_fit_neither_way_is_a_cook_warning_naming_the_door() {
     );
     // The floor 1.5 m up, 1 m before the front: neither the steps straight
     // out nor a landing as wide as they are fit.
-    let building = "{foundation:{level:'lowest',height:0,plinth:1.5,depth:0.5},storeys:[{height:3,inset:0,slab:0}],wall:0.3,openings:[{width:1.1,height:2.2,sill:0,kind:0,depth:0.1,dressing:null}],facades:[{parts:[{size:'fill',length:1,opening:null},{size:'abs',length:2,opening:0},{size:'fill',length:1,opening:null}]}],uses:[{facade:0,from:0,to:0,sides:'front'}],roof:{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0.2,parapet:0,coping:0},steps:{riser:0.17,tread:0.3,margin:0.3},courses:[]}";
+    let building = "{foundation:{level:'lowest',height:0,plinth:1.5,depth:0.5},storeys:[{height:3,inset:0,slab:0}],wall:0.3,openings:[{width:1.1,height:2.2,sill:0,rise:0,kind:0,depth:0.1,dressing:null}],facades:[{parts:[{size:'fill',length:1,opening:null},{size:'abs',length:2,opening:0},{size:'fill',length:1,opening:null}]}],uses:[{facade:0,from:0,to:0,sides:'front'}],roof:{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0.2,parapet:0,coping:0},steps:{riser:0.17,tread:0.3,margin:0.3},courses:[]}";
     write(
         "content/town.ts",
         &format!(
@@ -190,5 +190,58 @@ fn a_lot_whose_door_steps_fit_neither_way_is_a_cook_warning_naming_the_door() {
             )),
         "{:?}",
         report.warnings
+    );
+}
+
+/// A building laid of stones keeps, cooked, what its stones were given:
+/// each its own tone under the material's, and clusters to be drawn by.
+#[test]
+fn a_ruin_laid_of_stones_cooks_with_each_stones_tone() {
+    let root = crate::temp::TempDir::new("district-stone");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "content/materials.ts",
+        "import {file} from '@origingame/engine/author';export default file.materials({materials:[{name:'stone',labels:['stone'],surface:{color:[0.5,0.5,0.5]}},{name:'rest',labels:['break','mortar','rubble','floor','ceiling','roof','steps','road','pavement','ground','kerb'],surface:{color:[0.5,0.5,0.5]}}]});",
+    );
+    let building = "{foundation:{level:'lowest',height:0,plinth:0,depth:0.4},storeys:[{height:3.4,inset:0,slab:0},{height:3.4,inset:0,slab:0.2}],wall:1,stonework:{masonry:{course:0.5,length:0.9,relief:0,tone:0.4},ruin:{broken:[{x:0,y:5.5},{x:4,y:3},{x:8,y:5}]}},openings:[{width:1.5,height:2.6,sill:0,rise:0.75,kind:0,depth:0.1,dressing:null}],facades:[{parts:[{size:'fill',length:1,opening:null},{size:'abs',length:2.4,opening:0},{size:'fill',length:1,opening:null}]}],uses:[{facade:0,from:0,to:0,sides:'back'}],roof:{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0.2,parapet:0,coping:0},steps:{riser:0,tread:0.3,margin:0}}";
+    write(
+        "content/town.ts",
+        &format!(
+            "import {{file,ref}} from '@origingame/engine/author';export default file.district({{seed:7,region:{{kind:'along',street:{{points:[[0,0],[0,12]],width:4,sidewalk:1}},depth:12}},lots:{{width:[12,12],depth:[12,12]}},buildings:{{density:1,rules:[{{setback:[2,2,2],building:{building}}}]}},materials:ref('base/materials')}});"
+        ),
+    );
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let scene = bundle.load_scene("base/town").unwrap();
+    let id = scene
+        .entities
+        .iter()
+        .filter_map(|e| e.instance.as_deref())
+        .find(|m| m.contains("#building-") && m.contains("#storey-0"))
+        .expect("the building's model");
+    let model = bundle.load_model(id).unwrap();
+    let (mut least, mut most) = (f32::MAX, 0.0f32);
+    for p in &model.primitives {
+        assert!(p.mesh_clusters().is_some(), "a primitive has no clusters");
+        let mesh = p.mesh(0);
+        let tones = mesh.vertices.iter().map(|v| v.color[1]);
+        let (lo, hi) = tones.fold((f32::MAX, 0.0f32), |(a, b), t| (a.min(t), b.max(t)));
+        if hi - lo > most - least || most == 0.0 {
+            (least, most) = (lo, hi);
+        }
+    }
+    assert!(
+        least < 0.75 * most,
+        "the stones' tones run from {least} to {most}"
     );
 }
