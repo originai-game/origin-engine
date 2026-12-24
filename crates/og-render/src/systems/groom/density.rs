@@ -466,9 +466,9 @@ fn table(placed: &[Placed], contacts: &[[f32; 4]]) -> Vec<[f32; 4]> {
 
 pub(super) struct Density {
     layout: wgpu::BindGroupLayout,
-    /// The strands counted, the three axes summed, the skin found and what it
-    /// hides.
-    passes: [Deferred<wgpu::ComputePipeline>; 6],
+    /// The strands counted, the skin they tell of, the three axes summed, the
+    /// skin found and what it hides.
+    passes: [Deferred<wgpu::ComputePipeline>; 7],
     /// The cells of the grid being filled, and the side it has room for.
     scratch: Option<(usize, wgpu::Buffer)>,
     /// The number of each share, for `shelter` to be told which.
@@ -562,6 +562,7 @@ impl Density {
         });
         let passes = [
             "deposit",
+            "tell",
             "sweep_x",
             "sweep_y",
             "sweep_z",
@@ -849,7 +850,7 @@ impl StrandPipelines {
         let fits = d.scratch.as_ref().is_some_and(|s| s.0 == sides.coat);
         if !fits {
             let cells = sides.coat.pow(3);
-            let size = cells * 32 + told_bytes(cells / 8);
+            let size = cells * 36 + told_bytes(cells / 8);
             d.scratch = Some((sides.coat, made("strands crossings", size)));
         }
         if !fits || d.laid.0 != field.remade() {
@@ -1001,18 +1002,20 @@ impl StrandPipelines {
                 let cells = laid.grid.cells();
                 let blocks = laid.grid.blocks().iter().product();
                 let told = told_bytes(blocks);
-                encoder.clear_buffer(crossings, 0, Some((cells * 32 + told) as u64));
+                encoder.clear_buffer(crossings, 0, Some((cells * 36 + told) as u64));
+                let strands = [laid.groups.min(65535), laid.groups.div_ceil(65535), 1];
                 run(
                     encoder,
                     &[
-                        (0, [laid.groups.min(65535), laid.groups.div_ceil(65535), 1]),
-                        (1, [y, z, 1]),
-                        (2, [x, z, 1]),
-                        (3, [x, y, 1]),
-                        (4, [bx, by, bz]),
+                        (0, strands),
+                        (1, strands),
+                        (2, [y, z, 1]),
+                        (3, [x, z, 1]),
+                        (4, [x, y, 1]),
+                        (5, [bx, by, bz]),
                     ],
                 );
-                let at = [cells * 32, 16 + 32 * blocks].map(|b| b as u64);
+                let at = [cells * 36, 16 + 32 * blocks].map(|b| b as u64);
                 encoder.copy_buffer_to_buffer(crossings, at[0], &laid.skins, at[1], told as u64);
                 laid.due.set(bz);
                 if was == 0 && laid.new {
@@ -1026,7 +1029,7 @@ impl StrandPipelines {
             for _ in 0..shares.min(laid.due.get()) {
                 let share = laid.next.get();
                 encoder.copy_buffer_to_buffer(&d.shares, u64::from(share) * 4, &laid.skins, 0, 4);
-                run(encoder, &[(5, [bx, by, 1])]);
+                run(encoder, &[(6, [bx, by, 1])]);
                 laid.next.set((share + 1) % bz);
                 laid.due.set(laid.due.get() - 1);
             }
