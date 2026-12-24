@@ -34,10 +34,14 @@ fn write_corners(@builtin(global_invocation_id) id: vec3<u32>) {
     // The last cell can be shorter than a step on either axis. Sample
     // between its clamped ends, where the fan actually puts its centre.
     let end = grid_clamp(grid_corner(g) + level.center.z);
-    let mid = (c + end) * (0.5 * level.camera.z) / terrain_cell();
-    var height = terrain_height_zigzag(mid);
-    if (terrain.displace.w > 0.0) { height += terrain_snow_lift(corner_maps(mid, level.center.z)); }
-    second = bitcast<u32>(height);
+    // A cell off the terrain lies clamped on its edge and covers nothing:
+    // its centre stays between its corners. At the field's height it
+    // would stand a wall on the edge wherever that is not straight.
+    let flat = any(end <= c);
+    let at = select((c + end) * 0.5, end, flat) * level.camera.z / terrain_cell();
+    var height = terrain_height_zigzag(at);
+    if (terrain.displace.w > 0.0) { height += terrain_snow_lift(corner_maps(at, level.center.z)); }
+    second = bitcast<u32>(select(height, (total + height) * 0.5, flat));
   }
   corner_store(u32(level.corners.z) + id.x, vec4<u32>(bitcast<u32>(total), second, corner_pack(r.bare), corner_pack(r.shift)));
 }

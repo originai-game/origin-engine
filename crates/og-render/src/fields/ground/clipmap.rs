@@ -267,15 +267,19 @@ pub(crate) fn level_vertices(
             };
             // As terrain_cell_centre: carry the measured residual with the
             // moving corners. Only the odd-odd fan survives at the seam.
-            let mut h = if measured(s) {
-                at((clamp(c00) + clamp(c00 + s)) * 0.5)? + (m.y - own.iter().sum::<f32>() * 0.25)
+            // A cell clamped onto the terrain's edge covers nothing and
+            // keeps its centre between its corners (terrain_corners.wgsl).
+            let (low, high) = (clamp(c00), clamp(c00 + s));
+            let mut h = if measured(s) && low.cmplt(high).all() {
+                at((low + high) * 0.5)? + (m.y - own.iter().sum::<f32>() * 0.25)
             } else {
                 diagonal(own)
             };
             let a = alpha(c00 + 0.5 * s);
             if a > 0.0 {
                 let (low, high, parent) = coarse_cell(c00 + 0.5 * s)?;
-                let target = if gx % 2 == 1 && gz % 2 == 1 && measured(2.0 * s) {
+                let survives = gx % 2 == 1 && gz % 2 == 1;
+                let target = if survives && measured(2.0 * s) && low.cmplt(high).all() {
                     at((low + high) * 0.5)? + (m.y - parent.iter().sum::<f32>() * 0.25)
                 } else {
                     diagonal(parent)
@@ -309,6 +313,37 @@ fn a_peak_between_coarse_corners_survives_the_ring_handoff() {
     assert_eq!(coarse[centre(11, 8)], peak);
     assert_eq!(collapsed[centre(15, 9)], peak);
     assert_eq!(collapsed[centre(14, 9)], Vec3::new(6.0, 0.0, 1.0));
+}
+
+#[test]
+fn cells_off_the_terrain_stand_no_wall_on_its_edge() {
+    let layout = TerrainLayout::new(Vec2::splat(32.0), 33, 33, 16, None).unwrap();
+    // The eye beside the terrain: coarse cells lie wholly past its edge.
+    let camera = Vec2::new(-5.0, 16.0);
+    let clip = TerrainClipmap {
+        unit: 1.0,
+        camera,
+        ring: 16,
+        morph_width: 1.0,
+        levels: levels(camera, layout.size, 16, 100.0),
+    };
+    // Every other sample of the edge stands up, as a pit's rim bends it.
+    let bent = |p: Vec2| Some((p.y % 2.0) * 3.0);
+    let mut on_edge = 0;
+    for level in &clip.levels {
+        let mesh = level_vertices(&clip, level, layout, false, &bent).unwrap();
+        for (x, z) in (0..16).flat_map(|z| (0..16).map(move |x| (x, z))) {
+            for t in cell_fan(16, x, z).chunks(3) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh[i as usize]);
+                if a.x == b.x && b.x == c.x {
+                    on_edge += u32::from(a.z != b.z);
+                    let area = (b - a).cross(c - a).length() * 0.5;
+                    assert!(area < 1e-4, "{a} {b} {c}: a wall of {area} m²");
+                }
+            }
+        }
+    }
+    assert!(on_edge > 0, "no cell lay past the edge");
 }
 
 /// Each block of a clipmap level of `n` quads a side ([`ring_indices`]'s
