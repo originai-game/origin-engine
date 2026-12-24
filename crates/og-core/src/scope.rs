@@ -14,8 +14,8 @@ pub enum StateScope {
     /// `og_net::shared_hash()`, and included in `SnapshotMode::SimOnly`.
     Sim = 0,
     /// Per-peer / local session state (input devices, local audio volume sliders,
-    /// local camera settings, locally delivered host events): never hashed, and
-    /// included only in `SnapshotMode::Full`.
+    /// local camera settings, locally delivered host events): never hashed. A
+    /// `SnapshotMode::SimOnly` holds it only where an entity carries it.
     Session = 1,
 }
 
@@ -36,7 +36,8 @@ impl StateScope {
 /// Which scopes a snapshot or stream covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SnapshotMode {
-    /// Only [`StateScope::Sim`] (lockstep sync, rollback, deterministic replay).
+    /// Only [`StateScope::Sim`], and the entities with all they carry
+    /// (lockstep sync, rollback, deterministic replay).
     SimOnly,
     /// Both [`StateScope::Sim`] and [`StateScope::Session`] (full local save/reload).
     Full,

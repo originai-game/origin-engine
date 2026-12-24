@@ -186,6 +186,34 @@ fn state_scope_sim_session_isolates_world_hash() {
     assert_ne!(world.world_hash(), h1);
 }
 
+/// Two archetypes that only a session component keeps apart: a rewind
+/// brings each entity back with what it carried, a despawned one too.
+#[test]
+fn a_sim_snapshot_restores_entities_with_their_session_components() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    world.register::<Pos>().unwrap();
+    (world.register_scoped::<LocalPref>(StateScope::Session)).unwrap();
+    let plain = world.spawn((Pos { x: 1.0, y: 2.0 },)).unwrap();
+    let both = |v: f32| (Pos { x: v, y: 0.0 }, LocalPref { volume: v });
+    let (kept, gone) = (
+        world.spawn(both(0.5)).unwrap(),
+        world.spawn(both(0.7)).unwrap(),
+    );
+    let (hash, snapshot) = (world.world_hash(), world.snapshot_sim());
+    world.insert(kept, LocalPref { volume: 0.9 }).unwrap();
+    assert_eq!(
+        world.world_hash(),
+        hash,
+        "a session component is not hashed"
+    );
+    world.despawn(gone).unwrap();
+    world.restore(&snapshot).unwrap();
+    assert_eq!(world.world_hash(), hash);
+    assert_eq!(world.get::<LocalPref>(kept).unwrap().volume, 0.5);
+    assert_eq!(world.get::<LocalPref>(gone).unwrap().volume, 0.7);
+    assert!(world.get::<LocalPref>(plain).is_err());
+}
+
 #[test]
 fn dirty_bitset_and_entity_count_respect_changed_rows() {
     let mut world = World::new(&WorldDesc::default()).unwrap();
