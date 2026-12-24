@@ -35,7 +35,7 @@ export interface WorldAnchorProps extends Omit<HostProps, "anchor" | "lift"> {
  *
  * ```tsx
  * <WorldAnchor target={enemy} offset={[0, 2.2, 0]} occlusion="fade" declutter="stack">
- *   <Progress value={hp()} max={maxHp()} tone="danger" size="sm" class="w-24" />
+ *   <Progress value={hp()} max={maxHp()} part="progress-danger" size="sm" class="w-24" />
  * </WorldAnchor>
  * ```
  *
