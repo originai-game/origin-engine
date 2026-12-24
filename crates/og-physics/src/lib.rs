@@ -34,6 +34,8 @@ mod dim2;
 #[cfg(feature = "dim3")]
 mod dim3;
 
+#[cfg(feature = "dim3")]
+pub use dim3::instance_stands;
 pub use garment::{GarmentPoints, GarmentPose, GarmentRig};
 pub use lanes::{Grains, PhysicsLanes, grains, pool_bodies};
 pub use outline::outline;
@@ -645,7 +647,12 @@ impl PhysicsSystem {
     /// with `instances` name: each instance's kind and its position,
     /// rotation and scale in the collider's frame. An asset like a mesh;
     /// new instances rebuild the colliders made from it at the next step.
-    pub fn set_instances(&self, handle: u64, instances: Vec<shared::InstancePose>) -> Result<()> {
+    pub fn set_instances(
+        &self,
+        handle: u64,
+        instances: impl Into<Arc<Vec<shared::InstancePose>>>,
+    ) -> Result<()> {
+        let instances = instances.into();
         if handle == 0
             || instances
                 .iter()
@@ -660,11 +667,11 @@ impl PhysicsSystem {
         if shared
             .instances
             .get(&handle)
-            .is_some_and(|i| **i == instances)
+            .is_some_and(|i| *i == instances)
         {
             return Ok(());
         }
-        shared.instances.insert(handle, Arc::new(instances));
+        shared.instances.insert(handle, instances);
         shared.stale_meshes.insert(handle);
         Ok(())
     }

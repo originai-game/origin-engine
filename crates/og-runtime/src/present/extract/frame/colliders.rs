@@ -2,6 +2,8 @@
 //! fields particles are accelerated by.
 
 use super::*;
+use crate::bind::stands::{Bounded, Placing, poses, primitive, standing};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Where each collider was when a tick last placed it, and the rigid
@@ -54,9 +56,9 @@ impl SolidMesh {
         })
     }
 
-    fn placed(&self, transform: Mat4) -> og_render::SceneCollider {
+    fn collider(&self) -> og_render::SceneCollider {
         og_render::SceneCollider::TriMesh {
-            transform,
+            transform: Mat4::IDENTITY,
             positions: self.positions.clone(),
             indices: self.indices.clone(),
             nodes: self.nodes.clone(),
@@ -125,6 +127,82 @@ impl ColliderHistory {
     }
 }
 
+/// Mesh `geometry`'s convex hull, and the box about it.
+fn hull(
+    scene: &og_render::RenderScene,
+    geometries: &[og_render::MeshHandle],
+    kept: &mut BTreeMap<u64, (og_render::MeshHandle, u64, Bounded)>,
+    geometry: u64,
+) -> Option<Bounded> {
+    let &handle =
+        crate::world::assets::index_of(geometry as f64).and_then(|i| geometries.get(i))?;
+    let revision = scene.mesh_revision(handle.index());
+    if let Some((old, rev, hull)) = kept.get(&geometry)
+        && *old == handle
+        && *rev == revision
+    {
+        return Some(hull.clone());
+    }
+    let points: Vec<_> = scene
+        .mesh(handle)?
+        .vertices
+        .iter()
+        .map(|v| Vec3::from(v.position).as_dvec3())
+        .collect();
+    let hull = og_shape::generators::hull::hull_mesh(&points).ok()?;
+    let planes: Vec<_> = hull
+        .triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.map(|i| hull.positions[i as usize]);
+            let n = (b - a).cross(c - a).normalize();
+            n.as_vec3().extend(n.dot(a) as f32)
+        })
+        .collect();
+    let bounds = hull
+        .positions
+        .iter()
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p.as_vec3()), hi.max(p.as_vec3()))
+        });
+    let shape = og_render::SceneCollider::Convex {
+        transform: Mat4::IDENTITY,
+        planes: planes.into(),
+    };
+    let hull = (shape, bounds);
+    kept.insert(geometry, (handle, revision, hull.clone()));
+    Some(hull)
+}
+
+/// Mesh `geometry` as the solid behind its faces.
+fn solid_mesh(
+    scene: &og_render::RenderScene,
+    geometries: &[og_render::MeshHandle],
+    kept: &mut BTreeMap<u64, (og_render::MeshHandle, u64, SolidMesh)>,
+    geometry: u64,
+) -> Option<og_render::SceneCollider> {
+    let &handle =
+        crate::world::assets::index_of(geometry as f64).and_then(|i| geometries.get(i))?;
+    let revision = scene.mesh_revision(handle.index());
+    if let Some((old, rev, mesh)) = kept.get(&geometry)
+        && *old == handle
+        && *rev == revision
+    {
+        return Some(mesh.collider());
+    }
+    let mesh = scene.mesh(handle)?;
+    let mesh = SolidMesh::new(
+        mesh.vertices
+            .iter()
+            .map(|v| Vec3::from(v.position))
+            .collect(),
+        mesh.indices.as_chunks::<3>().0.iter().copied(),
+    )?;
+    let collider = mesh.collider();
+    kept.insert(geometry, (handle, revision, mesh));
+    Some(collider)
+}
+
 /// The colliders CPU-simulated particles bounce off, visual bodies meet and
 /// the debris layer's pieces land on (`RenderScene::colliders`): every
 /// solid, nonzero-layer og.Collider that is a box, sphere, capsule,
@@ -134,7 +212,9 @@ impl ColliderHistory {
 /// particle system with collision. Compute particles
 /// read these where their emitter names them (`collision ... colliders`)
 /// and in sprite mode, the depth buffer otherwise; the CPU path always
-/// reads these, so sparks bounce on the ground and on solid shapes.
+/// reads these, so sparks bounce on the ground and on solid shapes. One with
+/// `instances` is a stand ([`crate::bind::stands`]): every reader picks the
+/// places near its own reach out of it.
 pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     rs.scene.world.colliders.clear();
     rs.scene.world.collider_motion.clear();
@@ -172,6 +252,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
         (slot("shape"), slot("size"), slot("radius"), slot("height"));
     let (mesh_s, offset_s, quat_s) = (slot("mesh"), slot("offset"), slot("quaternion"));
     let (sensor_s, layers_s) = (slot("sensor"), slot("layers"));
+    let (instances_s, kind_s) = (slot("instances"), slot("instanceKind"));
     for (e, v) in rows.iter() {
         if v.flag(&sensor_s).unwrap_or(false) || v.uint(&layers_s) == Some(0) {
             continue;
@@ -193,8 +274,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
         .normalize();
         let offset = vec3(&offset_s, Vec3::ZERO);
         let world_m = h.tick_world_of(e);
-        let local = Mat4::from_rotation_translation(quat, offset);
-        let m = world_m * local;
+        let m = standing(&world_m, offset, quat);
         let shape_name = v.text(&shape_s);
         let shape = shape_name
             .as_deref()
@@ -208,123 +288,45 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
                 Some(6) => "heightfield",
                 _ => "",
             });
-        let scale = world_m
-            .to_scale_rotation_translation()
-            .0
-            .abs()
-            .max_element();
+        let geometry = v.uint(&mesh_s).unwrap_or(0);
+        let bounded = match shape {
+            "convex" => hull(&rs.scene, &rs.geometries, &mut rs.convex_planes, geometry),
+            _ => primitive(
+                shape,
+                vec3(&size_s, Vec3::ONE),
+                num(&radius_s, 0.5),
+                num(&height_s, 1.0),
+            ),
+        };
         // A terrain's cliffs and boulders: the solid its field cannot hold.
         let mut stamps = None;
-        let collider = 'shape: {
-            Some(match shape {
-                "box" => og_render::SceneCollider::Box {
-                    transform: m,
-                    half_extents: vec3(&size_s, Vec3::ONE) * 0.5,
-                },
-                "sphere" => og_render::SceneCollider::Sphere {
-                    center: m.transform_point3(Vec3::ZERO),
-                    radius: num(&radius_s, 0.5) * scale,
-                },
-                "capsule" => {
-                    let half = num(&height_s, 1.0) * 0.5;
-                    og_render::SceneCollider::Capsule {
-                        a: m.transform_point3(Vec3::new(0.0, -half, 0.0)),
-                        b: m.transform_point3(Vec3::new(0.0, half, 0.0)),
-                        radius: num(&radius_s, 0.5) * scale,
-                    }
-                }
-                "cylinder" => og_render::SceneCollider::Cylinder {
-                    transform: m,
-                    radius: num(&radius_s, 0.5),
-                    half_height: num(&height_s, 1.0) * 0.5,
-                },
-                "convex" => {
-                    let geometry = v.uint(&mesh_s).unwrap_or(0);
-                    let Some(&handle) = crate::world::assets::index_of(geometry as f64)
-                        .and_then(|i| rs.geometries.get(i))
-                    else {
-                        break 'shape None;
-                    };
-                    let revision = rs.scene.mesh_revision(handle.index());
-                    if let Some((old, rev, planes)) = rs.convex_planes.get(&geometry)
-                        && *old == handle
-                        && *rev == revision
-                    {
-                        break 'shape Some(og_render::SceneCollider::Convex {
-                            transform: m,
-                            planes: planes.clone(),
-                        });
-                    }
-                    let Some(mesh) = rs.scene.mesh(handle) else {
-                        break 'shape None;
-                    };
-                    let points: Vec<_> = mesh
-                        .vertices
-                        .iter()
-                        .map(|v| Vec3::from(v.position).as_dvec3())
-                        .collect();
-                    let Ok(hull) = og_shape::generators::hull::hull_mesh(&points) else {
-                        break 'shape None;
-                    };
-                    let planes: Vec<_> = hull
-                        .triangles
-                        .iter()
-                        .map(|t| {
-                            let [a, b, c] = t.map(|i| hull.positions[i as usize]);
-                            let n = (b - a).cross(c - a).normalize();
-                            n.as_vec3().extend(n.dot(a) as f32)
-                        })
-                        .collect();
-                    let planes: std::sync::Arc<[glam::Vec4]> = planes.into();
-                    rs.convex_planes
-                        .insert(geometry, (handle, revision, planes.clone()));
-                    og_render::SceneCollider::Convex {
-                        transform: m,
-                        planes,
-                    }
-                }
-                "trimesh" => {
-                    let geometry = v.uint(&mesh_s).unwrap_or(0);
-                    let Some(&handle) = crate::world::assets::index_of(geometry as f64)
-                        .and_then(|i| rs.geometries.get(i))
-                    else {
-                        break 'shape None;
-                    };
-                    let revision = rs.scene.mesh_revision(handle.index());
-                    if let Some((old, rev, mesh)) = rs.trimesh_bvhs.get(&geometry)
-                        && *old == handle
-                        && *rev == revision
-                    {
-                        break 'shape Some(mesh.placed(m));
-                    }
-                    let Some(mesh) = rs.scene.mesh(handle) else {
-                        break 'shape None;
-                    };
-                    let Some(mesh) = SolidMesh::new(
-                        mesh.vertices
-                            .iter()
-                            .map(|v| Vec3::from(v.position))
-                            .collect(),
-                        mesh.indices.as_chunks::<3>().0.iter().copied(),
-                    ) else {
-                        break 'shape None;
-                    };
-                    let collider = mesh.placed(m);
-                    rs.trimesh_bvhs.insert(geometry, (handle, revision, mesh));
-                    collider
-                }
-                "heightfield" => {
-                    let geometry = v.uint(&mesh_s).unwrap_or(0);
-                    let Some((data, cliffs)) =
-                        super::terrain::solids_of_geometry(&rs.terrain, geometry)
-                    else {
-                        break 'shape None;
-                    };
-                    stamps = cliffs.map(|c| c.placed(m));
-                    og_render::SceneCollider::HeightField { data, transform: m }
-                }
-                _ => break 'shape None,
+        let set = v.uint(&instances_s).unwrap_or(0);
+        let collider = if set != 0 {
+            // As in physics, no mesh or terrain stands at instances.
+            let (scale, turn, at) = world_m.to_scale_rotation_translation();
+            let from = Placing {
+                set,
+                kind: v.uint(&kind_s).unwrap_or(0) as u32,
+                offset,
+                quaternion: quat,
+                scale,
+            };
+            bounded.zip(poses(rs.engine, set)).and_then(|(b, set)| {
+                let frame = Mat4::from_rotation_translation(turn, at);
+                rs.collider_stands.collider(e, from, set, b, frame)
             })
+        } else {
+            match shape {
+                "trimesh" => solid_mesh(&rs.scene, &rs.geometries, &mut rs.trimesh_bvhs, geometry)
+                    .map(|c| c.placed(&m)),
+                "heightfield" => super::terrain::solids_of_geometry(&rs.terrain, geometry).map(
+                    |(data, cliffs)| {
+                        stamps = cliffs.map(|c| c.collider().placed(&m));
+                        og_render::SceneCollider::HeightField { data, transform: m }
+                    },
+                ),
+                _ => bounded.map(|(c, _)| c.placed(&m)),
+            }
         };
         let Some(collider) = collider else {
             continue;
@@ -350,6 +352,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
             world.colliders.push(collider);
         }
     }
+    rs.collider_stands.sweep();
     // A collider that is gone starts from rest when it comes back.
     rs.collider_history.placed.retain(|_, p| p.tick == tick);
 }

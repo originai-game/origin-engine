@@ -28,14 +28,19 @@
 //! else and stay there: a frame that meets the same ones writes only what
 //! comes before them.
 //!
+//! A stand (one shape at many places) is written as a record for each place
+//! near a box; hulls that share their planes share the words.
+//!
 //! When a packed collider moves, a table follows the samples, three
 //! vec4s a record (a point of the collider, that point's velocity, the
 //! spin about it; zeros at rest), and word 0's z is its first vec4 (u32
 //! bits; 0 without the table). Only the fluid solver reads it.
 
-use crate::particles::{ColliderMotion, SceneCollider};
+use crate::particles::{ColliderMotion, SceneCollider, local_box};
 use glam::{Mat4, Vec3};
 use og_core::bvh::BvhNode;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The most samples a height field's patch has a side.
@@ -103,16 +108,6 @@ impl Crop {
     }
 }
 
-/// The box in another space about the box `lo`..`hi` of this one: its
-/// centre and half its size.
-fn local_box(to_local: &Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
-    let half = (hi - lo) * 0.5;
-    let reach = (0..3)
-        .map(|k| to_local.col(k).truncate().abs() * half[k])
-        .fold(Vec3::ZERO, |s, v| s + v);
-    (to_local.transform_point3((lo + hi) * 0.5), reach)
-}
-
 /// Whether a leaf under node `i` meets the box.
 fn any_leaf(nodes: &[BvhNode], i: u32, (lo, hi): (Vec3, Vec3)) -> bool {
     let n = nodes[i as usize];
@@ -170,6 +165,8 @@ pub(crate) struct ColliderBuffer {
     crops_at: usize,
     /// Bumped when the crops are written again.
     crops_written: u64,
+    /// The last write held too many for a buffer, and said so.
+    over: bool,
 }
 
 impl ColliderBuffer {
@@ -181,6 +178,7 @@ impl ColliderBuffer {
             crops: Vec::new(),
             crops_at: 0,
             crops_written: 0,
+            over: false,
         }
     }
 
@@ -202,7 +200,8 @@ impl ColliderBuffer {
 
     /// Writes `colliders` near each of `bounds` (world boxes, min and max)
     /// as the module docs say; each box's list (`u32::MAX` when nothing is
-    /// near it) and a hash of all that is in the buffer. `motion` names the
+    /// near it) and a hash of all that is in the buffer. More than one of
+    /// the device's buffers holds are not written, and nothing is near any. `motion` names the
     /// colliders that move, in their order.
     pub(crate) fn write<'a>(
         &mut self,
@@ -211,7 +210,7 @@ impl ColliderBuffer {
         colliders: impl IntoIterator<Item = &'a SceneCollider>,
         motion: &[ColliderMotion],
         bounds: &[(Vec3, Vec3)],
-    ) -> Result<(Vec<u32>, u64), crate::RenderError> {
+    ) -> (Vec<u32>, u64) {
         let Packed {
             words: mut front,
             lists,
@@ -245,15 +244,21 @@ impl ColliderBuffer {
         if bytes > self.buffer.size() {
             let limit = device.limits().max_storage_buffer_binding_size;
             if bytes > limit {
-                return Err(crate::RenderError::InvalidData(format!(
-                    "{} need {bytes} bytes, device limit is {limit}",
-                    self.label
-                )));
+                if !std::mem::replace(&mut self.over, true) {
+                    log::warn!(
+                        "og-render: the {} take {bytes} bytes and one of this device's buffers holds {limit}: nothing meets them until fewer are near",
+                        self.label
+                    );
+                }
+                // The crops it told of are not in the buffer.
+                self.crops.clear();
+                return (vec![u32::MAX; bounds.len()], 0);
             }
             self.buffer = Self::make(device, self.label, bytes.next_power_of_two().min(limit));
             self.generation += 1;
             stale = true;
         }
+        self.over = false;
         crate::traffic::write_buffer(queue, &self.buffer, 0, bytemuck::cast_slice(&front));
         if stale && cropped > 0 {
             self.crops_written += 1;
@@ -270,7 +275,7 @@ impl ColliderBuffer {
             og_core::hash::hash_bytes(bytemuck::cast_slice(&front)),
             self.crops_written,
         ]);
-        Ok((lists, stamp))
+        (lists, stamp)
     }
 }
 
@@ -355,6 +360,8 @@ fn pack<'a>(
                     && lc.z - lr.z <= half.y
                     && lc.z + lr.z >= -half.y
             }
+            // Its places are asked for one by one.
+            SceneCollider::Stand { .. } => false,
         }
     };
     let mut records: Vec<[[f32; 4]; 8]> = Vec::new();
@@ -365,7 +372,27 @@ fn pack<'a>(
     let held = crops.len();
     let mut met = vec![false; held];
     let mut meshes: Vec<(u32, usize)> = Vec::new();
-    for (at, c) in colliders.into_iter().enumerate() {
+    // Where the planes of each hull stand: the copies of a stand share theirs.
+    let mut hulls: BTreeMap<*const glam::Vec4, u32> = BTreeMap::new();
+    let solids = colliders.into_iter().enumerate().flat_map(|(at, c)| {
+        let SceneCollider::Stand { transform, stand } = c else {
+            return vec![(at, Cow::Borrowed(c))];
+        };
+        // A stand is the shapes about the boxes, each a collider of its own.
+        let inv = transform.inverse();
+        let near: BTreeSet<u32> = bounds
+            .iter()
+            .flat_map(|&(lo, hi)| stand.near(&inv, lo, hi))
+            .collect();
+        near.into_iter()
+            .map(|k| {
+                let c = stand.shape().placed(&(*transform * stand.place(k)));
+                (at, Cow::Owned(c))
+            })
+            .collect()
+    });
+    for (at, c) in solids {
+        let c = &*c;
         let near: Vec<usize> = (0..bounds.len()).filter(|&b| meets(c, bounds[b])).collect();
         if near.is_empty() {
             continue;
@@ -522,12 +549,17 @@ fn pack<'a>(
                         continue;
                     }
                     r[0][0] = kind(6);
-                    r[0][1] = f32::from_bits(heights.len() as u32);
+                    let first = *hulls.entry(planes.as_ptr()).or_insert_with(|| {
+                        let first = heights.len() as u32;
+                        heights.extend(planes.iter().flat_map(|p| p.to_array()));
+                        first
+                    });
+                    r[0][1] = f32::from_bits(first);
                     r[0][2] = f32::from_bits(planes.len() as u32);
                     let inv = transform.inverse().transpose().to_cols_array_2d();
                     r[1..4].copy_from_slice(&inv[..3]);
-                    heights.extend(planes.iter().flat_map(|p| p.to_array()));
                 }
+                SceneCollider::Stand { .. } => unreachable!("written as its shapes"),
                 SceneCollider::TriMesh {
                     transform,
                     positions,
@@ -652,6 +684,71 @@ fn pack<'a>(
         meshes,
         changed,
     }
+}
+
+/// A stand is to the kernels its shapes about the boxes, each a record of
+/// its own, as if each were a collider; their hull's planes stand once.
+#[test]
+fn a_stand_is_written_as_the_places_near_a_box() {
+    let half = Vec3::splat(0.5);
+    let planes: Arc<[glam::Vec4]> = Vec3::AXES
+        .into_iter()
+        .flat_map(|n| [n.extend(0.5), (-n).extend(0.5)])
+        .collect();
+    let block = SceneCollider::Box {
+        transform: Mat4::IDENTITY,
+        half_extents: half,
+    };
+    let hull = SceneCollider::Convex {
+        transform: Mat4::IDENTITY,
+        planes,
+    };
+    let places: Vec<Mat4> = (0..2500)
+        .map(|k| {
+            Mat4::from_scale_rotation_translation(
+                Vec3::new(1.0, 1.5, 0.7),
+                glam::Quat::from_rotation_y(k as f32),
+                Vec3::new((k % 50) as f32, 0.0, (k / 50) as f32) * 4.0,
+            )
+        })
+        .collect();
+    let moved = Mat4::from_rotation_translation(
+        glam::Quat::from_rotation_z(0.2),
+        Vec3::new(3.0, 1.0, -2.0),
+    );
+    let about = |at: Vec3, r: f32| {
+        let c = moved.transform_point3(at);
+        (c - r, c + r)
+    };
+    let bounds = [
+        about(Vec3::new(40.0, 0.0, 40.0), 5.0),
+        about(Vec3::new(160.0, 0.0, 8.0), 3.0),
+        about(Vec3::new(-90.0, 0.0, 0.0), 2.0),
+    ];
+    let written = |shape: &SceneCollider| {
+        let stand = crate::Stand::new(shape.clone(), (-half, half), places.clone()).unwrap();
+        let stand = [SceneCollider::Stand {
+            transform: moved,
+            stand: Arc::new(stand),
+        }];
+        pack(&mut Vec::new(), &stand, &[], &bounds)
+    };
+    let flat: Vec<_> = places.iter().map(|m| block.placed(&(moved * *m))).collect();
+    let (a, b) = (written(&block), pack(&mut Vec::new(), &flat, &[], &bounds));
+    let bits = |w: &[[f32; 4]]| -> Vec<u32> { w.iter().flatten().map(|v| v.to_bits()).collect() };
+    assert_eq!(bits(&a.words), bits(&b.words));
+    assert_eq!((&a.lists, a.lists[2]), (&b.lists, u32::MAX));
+    let records = a.words[0][0].to_bits() as usize;
+    assert!((8..60).contains(&records), "{records} of 2500");
+    // Hulls are their records, the lists and one hull's 24 numbers.
+    let c = written(&hull);
+    let records = c.words[0][0].to_bits() as usize;
+    let most = 1 + records * 8 + (2 * (records + 1) + 24).div_ceil(4);
+    assert!(
+        records >= 8 && c.words.len() <= most,
+        "{records}: {}",
+        c.words.len()
+    );
 }
 
 /// Points about a closed mesh and an open sheet, told apart by the CPU's
@@ -799,8 +896,8 @@ fn the_cpu_and_the_kernels_agree_on_what_is_inside_a_mesh() {
     let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
     let (device, queue) = (renderer.device(), renderer.queue());
     let mut packed = ColliderBuffer::new(device, "collider test");
-    let (lists, first) = packed.write(device, queue, &solids, &[], &boxes).unwrap();
-    let (again, second) = packed.write(device, queue, &solids, &[], &boxes).unwrap();
+    let (lists, first) = packed.write(device, queue, &solids, &[], &boxes);
+    let (again, second) = packed.write(device, queue, &solids, &[], &boxes);
     assert_eq!((&lists, first), (&again, second), "nothing moved");
     assert_eq!(lists.last(), Some(&u32::MAX));
     let faces: u32 = packed.crops.iter().map(|c| c.faces).max().unwrap();

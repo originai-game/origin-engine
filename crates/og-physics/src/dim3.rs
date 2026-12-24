@@ -730,6 +730,23 @@ pub(crate) fn ragdolls(
 #[path = "rigid/sim.rs"]
 mod sim;
 
+/// Where `c` stands its shape at each instance of its kind in `set`: its
+/// position and rotation in the entity's frame (turned and moved by the
+/// entity, whose scale is `scale`), and the scale the shape takes along its
+/// own axes. For a host that meets the shapes outside the simulation.
+pub fn instance_stands(
+    c: &Collider,
+    set: &[crate::InstancePose],
+    scale: Vec3,
+) -> Vec<(Vec3, Quat, Vec3)> {
+    sim::stands(c, set, scale)
+        .map(|(at, size)| {
+            let (position, turn) = unpose(&at, Vec3::ZERO);
+            (position, turn, size)
+        })
+        .collect()
+}
+
 /// Geometric description of a 3D Rapier collider shape for Seam X-12 `ColliderFact`.
 pub(crate) fn shape_fact(shape: &dyn rp::Shape) -> crate::ColliderShapeFact {
     use crate::ColliderShapeFact;

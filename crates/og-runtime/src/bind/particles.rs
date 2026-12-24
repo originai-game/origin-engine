@@ -13,6 +13,7 @@
 //! never names it has neither the system nor the state block, and its
 //! particle systems are the renderer's alone, as before.
 
+use crate::bind::stands::{Placing, Stands, poses, primitive, standing};
 use crate::host::codec::{Layout, Rec, RecordKind, Row, Slot};
 use glam::{Mat4, Quat, Vec3};
 use og_core::block_form as bf;
@@ -107,6 +108,8 @@ pub(crate) struct Definition {
 pub(crate) struct Hosted {
     pub emitters: BTreeMap<usize, Arc<Definition>>,
     pub systems: BTreeMap<u64, HostedSystem>,
+    /// What stands at instanced colliders (made from the world, not saved).
+    pub stands: Stands,
 }
 
 /// One system the tick simulates.
@@ -165,6 +168,8 @@ struct ColliderSlots {
     quaternion: Slot,
     sensor: Slot,
     layers: Slot,
+    instances: Slot,
+    instance_kind: Slot,
 }
 
 /// The records the system reads, with field slots pre-resolved once at enable.
@@ -221,6 +226,8 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
                 quaternion: Slot::of(&l, "quaternion"),
                 sensor: Slot::of(&l, "sensor"),
                 layers: Slot::of(&l, "layers"),
+                instances: Slot::of(&l, "instances"),
+                instance_kind: Slot::of(&l, "instanceKind"),
             };
             (id, l, slots)
         });
@@ -436,12 +443,14 @@ impl Places<'_> {
 }
 
 /// The solid, nonzero-layer boxes, spheres, capsules and cylinders of
-/// og.Collider, as the renderer's CPU path places them
-/// (`extract::frame::colliders`; a terrain's height field is the renderer's alone).
+/// og.Collider, each at its instances when it names a set, as the renderer's
+/// CPU path places them (`extract::frame::colliders`; a terrain's height
+/// field is the renderer's alone).
 fn colliders(
     ctx: &SystemContext<'_>,
     places: &Places<'_>,
     query: usize,
+    stands: &mut Stands,
 ) -> og_core::Result<Vec<SceneCollider>> {
     let Some((id, l, s)) = &places.r.collider else {
         return Ok(Vec::new());
@@ -455,12 +464,10 @@ fn colliders(
                 continue;
             }
             let world = places.world(ctx, e);
-            let m = world
-                * Mat4::from_rotation_translation(
-                    row_quat(&row, &s.quaternion),
-                    row_vec3(&row, &s.offset, Vec3::ZERO),
-                );
-            let scale = world.to_scale_rotation_translation().0.abs().max_element();
+            let (offset, quaternion) = (
+                row_vec3(&row, &s.offset, Vec3::ZERO),
+                row_quat(&row, &s.quaternion),
+            );
             let shape_name = row.text(&s.shape);
             let shape = shape_name
                 .as_deref()
@@ -471,33 +478,36 @@ fn colliders(
                     Some(3) => "cylinder",
                     _ => "",
                 });
-            let collider = match shape {
-                "box" => SceneCollider::Box {
-                    transform: m,
-                    half_extents: row_vec3(&row, &s.size, Vec3::ONE) * 0.5,
-                },
-                "sphere" => SceneCollider::Sphere {
-                    center: m.transform_point3(Vec3::ZERO),
-                    radius: row.num(&s.radius).map_or(0.5, |x| x as f32) * scale,
-                },
-                "capsule" => {
-                    let half = row.num(&s.height).map_or(1.0, |x| x as f32) * 0.5;
-                    SceneCollider::Capsule {
-                        a: m.transform_point3(Vec3::new(0.0, -half, 0.0)),
-                        b: m.transform_point3(Vec3::new(0.0, half, 0.0)),
-                        radius: row.num(&s.radius).map_or(0.5, |x| x as f32) * scale,
-                    }
-                }
-                "cylinder" => SceneCollider::Cylinder {
-                    transform: m,
-                    radius: row.num(&s.radius).map_or(0.5, |x| x as f32),
-                    half_height: row.num(&s.height).map_or(1.0, |x| x as f32) * 0.5,
-                },
-                _ => continue,
+            let Some(bounded) = primitive(
+                shape,
+                row_vec3(&row, &s.size, Vec3::ONE),
+                row.num(&s.radius).map_or(0.5, |x| x as f32),
+                row.num(&s.height).map_or(1.0, |x| x as f32),
+            ) else {
+                continue;
             };
-            out.push(collider);
+            let set = row.uint(&s.instances).unwrap_or(0);
+            if set == 0 {
+                let m = standing(&world, offset, quaternion);
+                out.push(bounded.0.placed(&m));
+                continue;
+            }
+            let Some(poses) = poses(places.r.engine, set) else {
+                continue;
+            };
+            let (scale, turn, at) = world.to_scale_rotation_translation();
+            let from = Placing {
+                set,
+                kind: row.uint(&s.instance_kind).unwrap_or(0) as u32,
+                offset,
+                quaternion,
+                scale,
+            };
+            let frame = Mat4::from_rotation_translation(turn, at);
+            out.extend(stands.collider(e.to_bits(), from, poses, bounded, frame));
         }
     }
+    stands.sweep();
     Ok(out)
 }
 
@@ -545,7 +555,11 @@ fn system(
     }
     let places = Places { r, parents };
     let mut hosted = lock(state);
-    let Hosted { emitters, systems } = &mut *hosted;
+    let Hosted {
+        emitters,
+        systems,
+        stands,
+    } = &mut *hosted;
     let mut live = Vec::new();
     let mut solid: Option<Vec<SceneCollider>> = None;
     let mut surface = Vec::new();
@@ -604,7 +618,7 @@ fn system(
         let sub_collides = def.subs.iter().flatten().any(|ce| ce.collision.is_some());
         let colliders: &[SceneCollider] = if em.collision.is_some() || sub_collides {
             if solid.is_none() {
-                solid = Some(colliders(ctx, &places, next)?);
+                solid = Some(colliders(ctx, &places, next, stands)?);
             }
             solid.as_deref().unwrap_or_default()
         } else {

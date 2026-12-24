@@ -608,10 +608,9 @@ impl DebrisLayer {
                 }
             }
             let gpu = self.gpu.as_mut().expect("made above");
-            let (lists, _) = gpu
-                .colliders
-                .write(device, queue, &scene.world.colliders, &[], &bounds)
-                .expect("the colliders about the debris fit a buffer");
+            let (lists, _) =
+                gpu.colliders
+                    .write(device, queue, &scene.world.colliders, &[], &bounds);
             let mut by_slot = vec![u32::MAX; self.count as usize];
             for (s, l) in owners.iter().zip(lists) {
                 by_slot[*s as usize] = l;

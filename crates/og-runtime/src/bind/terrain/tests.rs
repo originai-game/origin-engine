@@ -220,15 +220,19 @@ fn a_created_terrain_is_freed_once_nothing_names_it() {
 
 /// An instance in og.procgen.place's layout: upright, unscaled, of `kind`.
 fn instance(x: f32, z: f32, kind: u16) -> Vec<u8> {
+    instance_at(Vec3::new(x, 0.0, z), glam::Quat::IDENTITY, Vec3::ONE, kind)
+}
+
+fn instance_at(at: Vec3, turn: glam::Quat, scale: Vec3, kind: u16) -> Vec<u8> {
     let mut b = Vec::with_capacity(32);
-    for p in [x, 0.0, z] {
+    for p in at.to_array() {
         b.extend_from_slice(&p.to_le_bytes());
     }
-    for q in [0i16, 0, 0, 32767] {
-        b.extend_from_slice(&q.to_le_bytes());
+    for q in turn.to_array() {
+        b.extend_from_slice(&((q * 32767.0).round() as i16).to_le_bytes());
     }
-    for _ in 0..3 {
-        b.extend_from_slice(&og_core::half::f32_to_f16(1.0).to_le_bytes());
+    for s in scale.to_array() {
+        b.extend_from_slice(&og_core::half::f32_to_f16(s).to_le_bytes());
     }
     b.extend_from_slice(&kind.to_le_bytes());
     b.extend_from_slice(&0u32.to_le_bytes());
@@ -283,6 +287,143 @@ fn instances_made_at_run_time_are_replaced_and_freed() {
     assert!(og_terrain_update_instances(world, set, &wire(json!(two.clone()))).is_err());
     let next = og_terrain_create_instances(world, &wire(json!(two))).unwrap();
     assert_ne!(next, set);
+}
+
+/// What the renderer's particles, debris, bodies and fluids meet of
+/// instanced colliders is what physics stands there: under an entity moved,
+/// turned and scaled, of one kind of two, and nothing at the entity itself.
+/// A still frame makes no stand again. A collider without instances is as
+/// physics has it too, turned in an entity scaled unevenly.
+#[test]
+fn instanced_colliders_are_as_solid_to_the_renderer_as_to_physics() {
+    use og_render::SceneCollider;
+    let world = make_engine();
+    let turn = |axis: Vec3, by: f32| og_core::math::quat_from_axis_angle(axis.normalize(), by);
+    let json_quat = |q: glam::Quat| json!({ "x": q.x, "y": q.y, "z": q.z, "w": q.w });
+    // Kind 1 where the checks are, kind 4 elsewhere.
+    let places: Vec<(Vec3, u16)> = (0..24)
+        .map(|k| {
+            let at = Vec3::new(
+                (k % 6) as f32 * 3.0 + 4.0,
+                (k % 5) as f32,
+                (k / 6) as f32 * 3.0,
+            );
+            (at, if k % 3 == 0 { 4 } else { 1 })
+        })
+        .collect();
+    let bytes: Vec<u8> = places
+        .iter()
+        .enumerate()
+        .flat_map(|(k, &(at, kind))| {
+            let k = k as f32;
+            let scale = Vec3::new(0.6 + 0.05 * k, 1.4 - 0.03 * k, 0.8);
+            let q = turn(Vec3::new(1.0, 2.0, k), 0.3 * k);
+            instance_at(at, q, scale, kind)
+        })
+        .collect();
+    let set = og_terrain_create_instances(world, &wire(json!(bytes))).unwrap();
+    let hull = crate::og_render_box_geometry(
+        world,
+        Some(&wire(json!({ "width": 1, "height": 1.5, "depth": 0.5 }))),
+    )
+    .unwrap();
+    let (at, facing) = (
+        Vec3::new(-7.0, 2.0, 3.0),
+        turn(Vec3::new(1.0, 3.0, -1.0), 0.8),
+    );
+    let offset = json!({ "x": 0.2, "y": 0.4, "z": -0.1 });
+    let tilt = json_quat(turn(Vec3::X, 0.5));
+    let insert = |e: u64, name: &str, value: Value| {
+        og_world_insert(world, e as f64, name.into(), Some(&wire(value))).unwrap();
+    };
+    let spawn = || og_world_spawn(world, Some(&wire(json!({ "bare": true })))).unwrap();
+    let stood = spawn();
+    insert(
+        stood,
+        "og.Transform",
+        json!({
+            "position": { "x": at.x, "y": at.y, "z": at.z },
+            "quaternion": json_quat(facing),
+            "scale": { "x": 1.3, "y": 0.8, "z": 1.1 },
+        }),
+    );
+    // Something of the renderer's own that meets colliders.
+    let pool = spawn();
+    insert(pool, "og.Transform", json!({}));
+    insert(
+        pool,
+        "og.Fluid3D",
+        json!({ "simulation": "visual", "count": 64 }),
+    );
+
+    let eng = engine(world).unwrap();
+    let extracted = || -> Vec<SceneCollider> {
+        crate::engine::extract_frame(&eng, &eng.world_ref().unwrap(), None, false).unwrap();
+        eng.render.borrow().scene.world.colliders.clone()
+    };
+    let mut state = 11u32;
+    let mut unit = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+    };
+    let sized = Vec3::new(1.3, 0.8, 1.1);
+    let mut points: Vec<Vec3> = vec![at];
+    for centre in std::iter::once(Vec3::ZERO).chain(places.iter().map(|p| p.0)) {
+        for _ in 0..400 {
+            let near = Vec3::new(unit(), unit(), unit()) * 3.0;
+            points.push(at + facing * (centre * sized + near));
+        }
+    }
+    let shapes = ["box", "sphere", "capsule", "cylinder", "convex"];
+    for (shape, set) in shapes.iter().flat_map(|s| [(*s, 0.0), (*s, set)]) {
+        insert(
+            stood,
+            "og.Collider",
+            json!({
+                "shape": shape, "mesh": if shape == "convex" { hull } else { 0 },
+                "size": { "x": 1, "y": 1.5, "z": 0.5 }, "radius": 0.6, "height": 1.2,
+                "offset": offset, "quaternion": tilt, "instances": set, "instanceKind": 1,
+            }),
+        );
+        tick(world);
+        let met = extracted();
+        assert_eq!(met.len(), 1, "{shape}: {met:?}");
+        let physics = eng.state.borrow().physics.clone().unwrap();
+        let ecs = eng.world_ref().unwrap();
+        let query = physics.query(&ecs).unwrap();
+        let mut inside = 0;
+        for &point in &points {
+            let desc = og_physics::PointOverlapDesc {
+                point,
+                ..Default::default()
+            };
+            let solid = !query.overlap_point(&desc).unwrap().is_empty();
+            assert_eq!(met[0].inside(point), solid, "{shape} at {point}");
+            inside += u32::from(solid);
+        }
+        drop(query);
+        drop(ecs);
+        if set == 0.0 {
+            assert!(inside > 3, "{inside} points in a {shape}");
+            continue;
+        }
+        assert!(inside > 100, "{inside} points in a {shape}");
+        assert!(!met[0].inside(at), "a {shape} at the entity itself");
+        let [SceneCollider::Stand { stand, .. }] = &met[..] else {
+            panic!("one stand of {shape}, got {met:?}");
+        };
+        let [SceneCollider::Stand { stand: again, .. }] = &extracted()[..] else {
+            panic!("the stand is gone");
+        };
+        assert!(Arc::ptr_eq(stand, again), "a still stand is made again");
+    }
+    // Other instances, another stand.
+    let lone = instance_at(Vec3::X * 50.0, glam::Quat::IDENTITY, Vec3::ONE, 1);
+    og_terrain_update_instances(world, set, &wire(json!(lone))).unwrap();
+    tick(world);
+    let met = extracted();
+    assert_eq!(met.len(), 1);
+    assert!(points.iter().all(|&p| !met[0].inside(p)));
 }
 
 /// A terrain with a halo stands on its own samples alone, takes its edges'

@@ -831,7 +831,7 @@ impl ParticleRenderer {
                 let bounds: Vec<(Vec3, Vec3)> = work.colliding.iter().map(|(_, b)| *b).collect();
                 let (lists, _) =
                     self.colliders
-                        .write(device, queue, &scene.world.colliders, &[], &bounds)?;
+                        .write(device, queue, &scene.world.colliders, &[], &bounds);
                 for ((entries, _), list) in work.colliding.iter().zip(lists) {
                     for &ei in entries {
                         let g = &mut self.pool.sim_entries_cpu[ei as usize];
