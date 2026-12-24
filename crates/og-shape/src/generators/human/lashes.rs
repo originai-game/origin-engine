@@ -8,8 +8,9 @@ use std::f64::consts::{PI, TAU};
 
 const JOINTS: u32 = 6;
 
-/// Positions, normals and faces.
-pub(super) type Strands = (Vec<DVec3>, Vec<DVec3>, Vec<[u32; 3]>);
+/// Positions, normals, uvs and faces. A hair's uv is its radius there (m),
+/// which a material's least width draws by, and how far along it is.
+pub(super) type Strands = (Vec<DVec3>, Vec<DVec3>, Vec<[f64; 2]>, Vec<[u32; 3]>);
 
 /// Adds a hair through `way`, places with the way it points there: three
 /// sided and `thick` in radius at the root, running to a point.
@@ -26,24 +27,24 @@ pub(super) fn strand(out: &mut Strands, way: &[(DVec3, DVec3)], thick: f64) {
             let n = a * cos(turn) + b * sin(turn);
             out.0.push(*p + n * radius);
             out.1.push(n);
+            out.2.push([radius, x]);
         }
     }
     for k in 0..last {
         for z in 0..3 {
             let a = first + k * 3 + z;
             let b = first + k * 3 + (z + 1) % 3;
-            out.2.extend([[a, b, b + 3], [a, b + 3, a + 3]]);
+            out.3.extend([[a, b, b + 3], [a, b + 3, a + 3]]);
         }
     }
 }
 
 /// One eye's lashes on lids at `now`, rooted where `rest` puts them, so every
 /// expression has the same hairs. `side`: 1 the left eye, -1 the right.
-/// Answers positions, normals and faces.
 pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Strands {
     let group = |n: &str| m.head_groups.mask(n);
     let bits = &m.head_groups.bits;
-    let mut out = (Vec::new(), Vec::new(), Vec::new());
+    let mut out = Strands::default();
     // The outer skin and the socket's lining share the lids' edge.
     let mut ring: Vec<usize> = (0..rest.len())
         .filter(|&i| {

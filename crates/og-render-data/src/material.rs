@@ -351,6 +351,14 @@ pub struct StandardMaterial {
     /// How deep the iris lies under the top of the cornea, in iris radii.
     #[reflect(min = 0.0, max = 2.0, default = 0.4, tunable)]
     pub irisDepth: f32,
+    /// The least width (px) a mesh of hairs draws at, each a tube round its
+    /// line: normals straight out of it, its radius there (m) in uv's x.
+    /// Where a hair is thinner on screen it draws this wide and covers as
+    /// much less of what is behind it (pbr.wgsl `lit_place`), so it fades
+    /// with distance where it would break into dots. The material blends.
+    /// 0: none.
+    #[reflect(min = 0.0, default = 0.0, tunable)]
+    pub minWidth: f32,
     /// The base colour from layer `mapLayer` of a texture array (sRGB)
     /// instead of `map`: a texture-array slot,
     /// [`crate::TextureArrayHandle::slot`] (0: none). Variants of one
@@ -543,6 +551,7 @@ impl Default for StandardMaterial {
             subsurfaceRadius: SKIN_RADIUS,
             hair: 0.0,
             irisRadius: 0.0,
+            minWidth: 0.0,
             irisDepth: 0.4,
             mapArray: 0,
             mapLayer: 0,
@@ -645,7 +654,7 @@ impl StandardMaterial {
     }
 
     pub fn is_transparent(&self) -> bool {
-        self.transparent != 0
+        self.transparent != 0 || self.minWidth > 0.0
     }
 
     /// Whether the dissolve discards pixels (shadows and the prepass must

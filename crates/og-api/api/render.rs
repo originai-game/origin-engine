@@ -546,6 +546,10 @@ pub struct StandardMaterialDesc {
     #[og::max(2)]
     #[og::unit(ratio)]
     pub irisDepth: f32,
+    /// For a mesh of hairs, whiskers or wires, each a tube whose normals point straight out of it and whose uv x is its radius there in metres: the least width in pixels one draws at. A thinner one is drawn that wide and lets through as much more of what is behind it, so it fades with distance and does not break into dots. The material blends as transparent does. 0 is off; 1 to 2 keeps a line whole.
+    #[og::min(0)]
+    #[og::unit(px)]
+    pub minWidth: f32,
     #[og::group("Texture arrays")]
     /// The base colour from layer mapLayer of a texture array (og.load.textureArray) instead of map, each Mesh picking its layer (Mesh.materialLayer), in one draw. With mapArray or normalMapArray, colour and normals come from arrays only (map and normalMap unread). Physical and shader materials take none.
     pub mapArray: Option<TextureArray>,

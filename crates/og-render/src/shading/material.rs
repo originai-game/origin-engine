@@ -47,7 +47,7 @@ pub(crate) struct MaterialUniform {
     /// d v`) and `[tx, ty, 0, 0]`. Array materials use the base-map
     /// translation row's spare zw for their base/normal array layers;
     /// `uv[3].z` (the metalness slot's spare) holds `paintDetail`, `uv[3].w`
-    /// `weathering`.
+    /// `weathering`, `uv[5].z` (the normal slot's) `minWidth`.
     pub uv: [[f32; 4]; 10],
     /// A material shader's parameters (`hooks.rs`).
     pub custom: [[f32; 4]; crate::MAX_SHADER_PARAMS],
@@ -288,6 +288,7 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
             let mut uv = uv_rows(&m.uv_transforms());
             uv[3][2] = m.paintDetail.clamp(0.0, 1.0);
             uv[3][3] = m.weathering.clamp(0.0, 1.0);
+            uv[5][2] = m.minWidth.max(0.0);
             uv
         },
         custom: [[0.0; 4]; crate::MAX_SHADER_PARAMS],

@@ -118,6 +118,7 @@ impl Views {
             );
             u.cluster = slot.clusters.params;
             u.params[2] = records.len() as f32;
+            u.params[3] = p.size.1 as f32;
             // The main camera's screen-space reflections and froxel volume lie elsewhere.
             u.ssr = [0.0; 4];
             u.vol_froxel = [0.0; 4];
