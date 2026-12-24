@@ -267,9 +267,10 @@ fn debris_does_not_go_through_solid_ground() {
         for speed in [0.0, 6.0, 15.0, 30.0, 55.0] {
             for ticks in [60, 100] {
                 let at = gpu.debris(&ground, speed, ticks);
-                // Half a chip. As its ground rises one in a hundred may be
+                // Their middles: one stuck in a plank has its corners on
+                // both sides. As its ground rises one in a hundred may be
                 // caught where two rocks meet.
-                let (n, deep) = under(&at, risen(ticks), 0.026);
+                let (n, deep) = under(&at, risen(ticks), 0.0);
                 assert!(at.iter().all(|p| p.is_finite()) && deep > -HALF, "{name}");
                 if n > if ticks > 60 { at.len() / 100 } else { 0 } {
                     through.push(format!(
