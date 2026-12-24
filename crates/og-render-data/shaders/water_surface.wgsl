@@ -435,11 +435,19 @@ fn lap_height(speed: f32) -> f32 {
   return 0.03 + 0.2 * speed * speed / (2.0 * 9.81);
 }
 
-// Whether a river's surface is seen from below by an eye that is not in it: through the open end of a reach over a
+// Whether the surface is seen from under it: by the side of the triangle drawn, `front` its upper one. A crest that
+// stands over the eye is still seen from above. A lake's outline is a game's own mesh, wound either way, and level. An
+// eye out of the water and over a pixel sees no surface from below: there a folded crest turns its triangles over.
+fn seen_from_below(in: WaterOut, front: bool) -> bool {
+  let under = dot(vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y), toward_eye(in.world)) < 0.0;
+  if (water_is(FORM_LAKE_MESH)) { return under; }
+  return !front && (under || water.body.clock.w > 0.5);
+}
+
+// Whether a river's surface is seen from `below` by an eye that is not in it: through the open end of a reach over a
 // fall. What closes that end is the falling water, which is drawn as itself.
-fn through_open_end(in: WaterOut) -> bool {
-  let lie = vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y);
-  return water_is(FORM_RIVER) && water.body.clock.w < 0.5 && dot(lie, toward_eye(in.world)) < 0.0;
+fn through_open_end(below: bool) -> bool {
+  return water_is(FORM_RIVER) && water.body.clock.w < 0.5 && below;
 }
 
 // How far of `path` metres a view ray down from a river's surface at `uv` runs in its water, `steep` the sine it goes
@@ -451,14 +459,10 @@ fn river_run(path: f32, steep: f32, uv: vec2<f32>) -> f32 {
   return min(path, depth / max(steep, 0.05));
 }
 
-fn water_shade(in: WaterOut) -> WaterShade {
+fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   if (frame.light_color.w > 0.5) { return WaterShade(debug_unsupported(in.clip.xy).rgb, vec2<f32>(0.0)); }
   let p = in.world;
   let up = vec3<f32>(0.0, 1.0, 0.0);
-  // The plane the surface lies in: level, but a river's reach lies down its course's slope. Which side of the water
-  // the eye is on, and how steeply it looks at it, are told against this and not against the level: a reach that
-  // climbs past the eye's height is still seen from above.
-  let lie = normalize(vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y));
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
   let px = in.clip.xy;
@@ -489,7 +493,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let unseen = 0.5 * (cov.x + cov.y);
 
   // From under the surface: Snell's window over the water's own light.
-  if (dot(lie, v) < 0.0) {
+  if (below) {
     let body = water_deep(vec3<f32>(-v.x, max(-v.y, 0.0), -v.z), l, sun_e, sky_e);
     let seen = water_window(p, n, v, is_sky_depth(under_here), sun, unseen, body);
     // What stands over the water was drawn through the water between it and the eye.
@@ -500,6 +504,10 @@ fn water_shade(in: WaterOut) -> WaterShade {
   // The facets turned from the eye at a grazing view are the ones it cannot see: the normal is bent to just face it
   // (else the bright sky mirrored at Fresnel 1 along every crest's silhouette).
   n = normalize(n + v * max(0.05 - dot(n, v), 0.0));
+  // The plane the surface lies in, how steeply the eye looks at it told against this: level, but a river's reach lies
+  // down its course's slope, and where a crest stands over the eye it just faces it.
+  var lie = normalize(vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y));
+  lie = normalize(lie + v * max(1e-3 - dot(lie, v), 0.0));
 
   // 3. The body: what lies under the surface along the refracted view, and the light the water scatters.
   let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
@@ -600,9 +608,10 @@ fn water_shade(in: WaterOut) -> WaterShade {
 }
 
 @fragment
-fn fs(in: WaterOut) -> @location(0) vec4<f32> {
-  let color = water_shade(in).color;
-  if (through_open_end(in)) { discard; }
+fn fs(in: WaterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let below = seen_from_below(in, front);
+  let color = water_shade(in, below).color;
+  if (through_open_end(below)) { discard; }
   return vec4<f32>(color, 1.0);
 }
 
@@ -613,9 +622,10 @@ struct MarkedOut {
 };
 
 @fragment
-fn fs_marked(in: WaterOut) -> MarkedOut {
-  let s = water_shade(in);
-  if (through_open_end(in)) { discard; }
+fn fs_marked(in: WaterOut, @builtin(front_facing) front: bool) -> MarkedOut {
+  let below = seen_from_below(in, front);
+  let s = water_shade(in, below);
+  if (through_open_end(below)) { discard; }
   return MarkedOut(vec4<f32>(s.color, 1.0), vec4<f32>(s.mark, 0.0, 0.0));
 }
 
@@ -627,12 +637,12 @@ fn fs_marked(in: WaterOut) -> MarkedOut {
 // screen-space reflections trace it by (its facets' roughness; seen from under the water, none), no outline, and its
 // window depth a frame earlier.
 @fragment
-fn fs_prepass(in: WaterOut) -> PrepassTargets {
+fn fs_prepass(in: WaterOut, @builtin(front_facing) front: bool) -> PrepassTargets {
   let pw = pixel_waves(in);
   let n = normalize(vec3<f32>(-pw.slope.x, 1.0, -pw.slope.y));
-  let below = dot(toward_eye(in.world), vec3<f32>(-in.bed_slope.x, 1.0, -in.bed_slope.y)) < 0.0;
+  let below = seen_from_below(in, front);
   let md = pack_motion_depth(in.now, in.prev);
-  if (through_open_end(in)) { discard; }
+  if (through_open_end(below)) { discard; }
   var o: PrepassTargets;
   o.gbuffer = vec4<f32>(oct_encode(select(n, -n, below)), md.xy);
   let reflectivity = select(reflectivity_bits(water_roughness(pw.cov), 0.0), 0.0, below);

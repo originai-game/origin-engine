@@ -1,9 +1,10 @@
-//! A narrow spot still lights fog between the froxel columns' centre rays, and a lamp the water about it.
+//! A narrow spot still lights fog between the froxel columns' centre rays, and a lamp the water about it;
+//! and which side of the water the eye sees.
 
 use glam::{Mat4, Vec3};
 use og_render::{
     Background, Camera, Fog, LightDesc, LightKind, Material, Projection, RenderDesc, RenderScene,
-    VolumetricMethod, WaterBody, WaterMedium, WaterOptics, render_to_rgba, shapes,
+    VolumetricMethod, WaterBody, WaterHeights, WaterMedium, WaterOptics, render_to_rgba, shapes,
 };
 
 #[test]
@@ -246,4 +247,59 @@ fn a_lamp_over_the_water_is_dimmed_by_the_water_under_it_once() {
     let (over, under) = (shown(0.1), shown(-0.1));
     assert!(under > 60, "{under} under the surface");
     assert!(over > under / 5 * 4, "{over} over it, {under} under it");
+}
+
+/// A wave that stands over the eye is seen from above, through its own water:
+/// a lamp behind it does not show in it as it would from under the surface.
+#[test]
+#[ignore = "requires GPU"]
+fn a_wave_higher_than_the_eye_is_not_seen_from_below() {
+    const SIDE: u32 = 64;
+    const POINTS: u32 = 33;
+    let mut scene = RenderScene::new();
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 0.5, 0.0),
+        target: Vec3::new(0.0, 1.0, -4.0),
+        exposure: og_render::Exposure::Manual { ev: 0.0 },
+        ..Default::default()
+    };
+    scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+    scene.lighting.environment.intensity = 0.0;
+    scene.lighting.light.intensity = 0.0;
+    scene.look.post.bloom = None;
+    scene.look.post.gi = None;
+    scene.look.post.ssr = None;
+    // A step 2 m high rises from 3 m ahead to 5 m.
+    let rows = (0..POINTS).map(|k| k as f32 * 16.0 / (POINTS - 1) as f32 - 8.0);
+    let heights =
+        rows.flat_map(|z| std::iter::repeat_n((-z - 3.0).clamp(0.0, 2.0), POINTS as usize));
+    scene.world.water.push(WaterBody {
+        optics: WaterOptics {
+            absorption: Vec3::splat(20.0),
+            scattering: Vec3::ZERO,
+        },
+        heights: Some(WaterHeights {
+            resolution: POINTS,
+            size: 16.0,
+            heights: heights.collect(),
+        }),
+        ..Default::default()
+    });
+    let panel = scene.add_mesh(shapes::cuboid(Vec3::new(30.0, 30.0, 0.1)));
+    let glowing = scene.add_material(Material {
+        base_color: [0.0, 0.0, 0.0, 1.0],
+        emissive: [0.5; 3],
+        ..Default::default()
+    });
+    scene.add_instance(panel, glowing, Mat4::from_translation(Vec3::Z * -12.0));
+    let desc = RenderDesc {
+        width: SIDE,
+        height: SIDE,
+        ..Default::default()
+    };
+    let image = render_to_rgba(&desc, &scene).expect("a wave over the eye");
+    let at = |row: u32| image.pixels[((row * SIDE + SIDE / 2) * 4 + 1) as usize];
+    let (lamp, wave) = (at(2), at(SIDE / 2));
+    assert!(lamp > 60, "the lamp over the wave: {lamp}");
+    assert!(wave < lamp / 4, "{wave} through the wave, {lamp} over it");
 }
