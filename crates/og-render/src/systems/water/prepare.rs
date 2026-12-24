@@ -204,7 +204,9 @@ impl WaterRenderer {
         // The underwater option alone doesn't mean the waterline is in
         // view. Let the web pass request it from the actual draw list.
         if !cfg!(target_arch = "wasm32") && bodies.iter().any(|b| b.underwater) {
-            cell(&self.pipelines.waterline, marked).start();
+            for p in &self.pipelines.waterline {
+                cell(p, marked).start();
+            }
         }
     }
 
@@ -220,7 +222,8 @@ impl WaterRenderer {
             &p.prepass[Geometry::Mesh as usize],
             cell(&p.curtain, marked),
             cell(&p.mist, marked),
-            cell(&p.waterline, marked),
+            cell(&p.waterline[0], marked),
+            cell(&p.waterline[1], marked),
         ])
     }
 
@@ -355,8 +358,11 @@ impl WaterRenderer {
             let planar = frame.planar.iter().find(|(p, _)| *p == i).map(|(_, v)| *v);
             let at = Vec2::new(eye.x, eye.z);
             let lens = super::extent::lens(body, at, w.gpu.levels[0][2]);
-            let within = surface_height(body, at, frame.seconds, origin)
-                .is_some_and(|height| eye.y < height);
+            // An eye whose lens the surface crosses is in the water too: a
+            // hair over it, it sees some of the surface from below.
+            let within = line == Some(i)
+                || surface_height(body, at, frame.seconds, origin)
+                    .is_some_and(|height| eye.y < height);
             let mut body_foam = foam.gpu.for_body(sea == Some(i));
             if let WaterForm::River(r) = &body.form
                 && let Some(end) = r.course.points().last()

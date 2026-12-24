@@ -169,13 +169,16 @@ impl WaterRenderer {
             }
         }
         if draws.iter().any(|d| d.waterline)
-            && let Some(waterline) = pick(&self.pipelines.waterline, marked)
+            && let [Some(through), Some(light)] =
+                self.pipelines.waterline.each_ref().map(|p| pick(p, marked))
         {
             for d in draws.iter().filter(|d| d.waterline) {
-                pass.set_pipeline(waterline);
                 pass.set_bind_group(1, &d.group, &[]);
-                pass.draw(0..3, 0..1);
-                calls += 1;
+                for pipeline in [through, light] {
+                    pass.set_pipeline(pipeline);
+                    pass.draw(0..3, 0..1);
+                    calls += 1;
+                }
             }
         }
         calls
