@@ -254,7 +254,7 @@ fn encode(
         w.u32(steps.len() as u32);
         for (&e, s) in steps {
             w.u64(e);
-            for v in [s.wish, s.land, s.normal, s.along, s.foot] {
+            for v in [s.wish, s.land, s.normal, s.along, s.foot, s.comes] {
                 w.vec3(v);
             }
             w.f32(s.lack);
@@ -570,7 +570,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                 }
             }
             SECTION_STEPS => {
-                for _ in 0..r.count(76 + 4 * (gait::PROBES + 1))? {
+                for _ in 0..r.count(88 + 4 * (gait::PROBES + 1))? {
                     let e = r.u64()?;
                     let mut step = StepState {
                         wish: r.vec3()?,
@@ -578,6 +578,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                         normal: r.vec3()?,
                         along: r.vec3()?,
                         foot: r.vec3()?,
+                        comes: r.vec3()?,
                         lack: r.f32()?,
                         gap: r.f32()?,
                         ground: [0.0; gait::PROBES + 1],
@@ -828,7 +829,8 @@ impl StateBlock for AnimState {
                     .field("lack", Field::of(&s.lack))
                     .field("gap", Field::of(&s.gap))
                     .field("ground", Field::of(&&s.ground[..]))
-                    .field("foot", Field::of(&s.foot.to_array())),
+                    .field("foot", Field::of(&s.foot.to_array()))
+                    .field("comes", Field::of(&s.comes.to_array())),
             );
         }
         Ok(BlockForm::Entities(Records {

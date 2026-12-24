@@ -306,6 +306,53 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
         Ok(skeleton)
     }
 
+    /// The feet as the steps of og.SurfaceContact, each on the ground under it;
+    /// a controller that walks on them tells no strides of its own.
+    fn tell_steps(
+        &self,
+        ctx: &og_ecs::SystemContext<'_>,
+        walkers: &[og_ecs::Entity],
+        steps: &[og_anim::Footfall],
+    ) -> og_core::Result<()> {
+        if !og_physics::surface_contacts_wanted(ctx) {
+            return Ok(());
+        }
+        let query = self.0.tick_query()?;
+        let mut told = Vec::with_capacity(steps.len());
+        for s in steps {
+            let body = self.body(ctx, s.walker)?;
+            let ground = query.raycast(&og_physics::RaycastDesc {
+                origin: s.point + glam::Vec3::Y * s.reach,
+                direction: glam::Vec3::NEG_Y,
+                max_distance: 2.0 * s.reach,
+                filter: og_physics::QueryFilter {
+                    exclude: Some(body),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })?;
+            // Over nothing it stands on no surface.
+            let Some(ground) = ground else { continue };
+            let along = s.velocity.dot(s.normal);
+            told.push(og_physics::SurfaceContact {
+                kind: og_physics::SURFACE_STEP,
+                entity: s.walker.to_bits(),
+                other: ground.body.to_bits(),
+                part: s.foot,
+                point: s.point,
+                normal: s.normal,
+                approach: (-along).max(0.0),
+                slip: s.velocity - s.normal * along,
+                surface_tag: query.surface_tag(body),
+                other_surface_tag: ground.surface_tag,
+                ..Default::default()
+            });
+        }
+        let footed: og_core::Result<_> = walkers.iter().map(|&w| self.body(ctx, w)).collect();
+        self.0.tell_steps(footed?, told);
+        Ok(())
+    }
+
     fn cast_sphere(
         &self,
         from: glam::Vec3,

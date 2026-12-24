@@ -2,7 +2,7 @@
 
 /// What a ContactResponse takes for a contact's force (ContactResponse.by).
 pub enum ContactForce {
-    /// SurfaceContact.impulse: heavier and faster hits are harder. A strike's is 0.
+    /// SurfaceContact.impulse: heavier and faster hits are harder. A strike's and a step's are 0: take `approach` for those.
     impulse,
     /// SurfaceContact.approach, whichever way: how fast they closed, whatever they weigh.
     approach,

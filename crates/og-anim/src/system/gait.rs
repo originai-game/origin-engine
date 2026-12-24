@@ -194,6 +194,8 @@ pub(super) struct Stride {
     pub body: Entity,
     /// Its cycles per second.
     pub rate: f32,
+    /// Its feet that came down.
+    pub lands: Vec<Footfall>,
     /// The ground could not be asked.
     pub failed: Option<Error>,
 }
@@ -1244,6 +1246,7 @@ fn walk(
                         gap,
                         ground: heights,
                         foot: from,
+                        comes: l.step.map_or(Vec3::ZERO, |s| s.comes),
                     }
                 }
             };
@@ -1284,6 +1287,7 @@ fn pose(
         neck,
         rest,
         rate,
+        lands: landed,
         ..
     } = stride;
     let last_pose = last_pose.filter(|p| p.len() == w.pose.nodes.len());
@@ -1456,7 +1460,8 @@ fn pose(
     let mut bench = Bench::default();
     let none = BTreeMap::new();
     let limits = limits.get(&w.entity.to_bits()).unwrap_or(&none);
-    for (((l, f), way), &base) in legs.iter_mut().zip(&feet).zip(ways).zip(&bases) {
+    let feet = legs.iter_mut().zip(&feet).zip(ways).zip(&bases);
+    for (i, (((l, f), way), &base)) in feet.enumerate() {
         let ground = (&frame, &inverse);
         let mut stands = |l: &Leg, f: &Foothold, way| {
             plant(
@@ -1484,6 +1489,7 @@ fn pose(
                 l.state = hangs;
             }
         }
+        let comes_down = lands.is_some();
         let off = match lands {
             Some(off) => off,
             None => stands(l, f, way),
@@ -1494,7 +1500,23 @@ fn pose(
         // where it is rather than dragged.
         let off = frame.transform_vector3(off);
         if let Some(step) = &mut l.step {
-            step.foot = f.at - off;
+            let foot = f.at - off;
+            // One on the ground that waits for its time keeps the speed it came
+            // down with.
+            if w.step > 0.0 && (step.foot - f.rests).dot(f.normal) > 0.004 * length * size {
+                step.comes = (foot - step.foot) / w.step;
+            }
+            step.foot = foot;
+            if comes_down {
+                landed.push(Footfall {
+                    walker: w.entity,
+                    foot: i as u32 + 1,
+                    point: f.rests,
+                    normal: f.normal,
+                    velocity: step.comes,
+                    reach: 0.25 * length * size,
+                });
+            }
         }
         let arm = frame.transform_vector3(l.sole);
         let goes = gait.velocity + (Vec3::Y * gait.turn).cross(arm);

@@ -100,7 +100,7 @@ pub use skeleton2d::{
     install_skeleton2d, skeleton_frame, skeleton_pose,
 };
 pub use system::{
-    AnimOutput, AnimationEnvironment, AnimationSystem, DrivenMorph, FootContact, FootRig,
+    AnimOutput, AnimationEnvironment, AnimationSystem, DrivenMorph, FootContact, FootRig, Footfall,
     GroundRay, JointPalette, MorphDriver, PaletteSink, SYSTEM_NAME, StepDefault, SurfaceHit,
     install, install_with,
 };
