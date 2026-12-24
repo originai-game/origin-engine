@@ -506,7 +506,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
 
     write(
         "short",
-        "{height:1.5,sex:1,weight:-1,face:'mei',skin:{tone:0.1,texels:256},materials:{skin:'flesh'}}",
+        "{height:1.5,sex:1,weight:-1,face:'mei',skin:{tone:0.1,texels:256},suit:{sleeves:0.3,legs:0.4},materials:{skin:'flesh'}}",
     );
     let out = cook().output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
@@ -527,6 +527,18 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         let texels = rgba.as_chunks::<4>().0;
         let sum = |c: usize| texels.iter().map(|t| u64::from(t[c])).sum::<u64>();
         hands.push([0, 1, 2].map(|c| sum(c) / texels.len() as u64));
+        // Past a suit cut short lies skin, down to the feet.
+        let low = |name: &str| {
+            let of =
+                |p: &&og_cook::runtime::CookedPrimitive| model.materials[p.material].name == name;
+            let p = model.primitives.iter().find(of).expect(name);
+            p.vertices
+                .iter()
+                .map(|v| v.position[1])
+                .fold(f32::MAX, f32::min)
+        };
+        let feet_bare = id == "base/short";
+        assert_eq!(low("person-hands") < 0.01, feet_bare, "{id}");
         // The brows are hairs of the skin's hair colour.
         assert!(named("person-brows").base_color[0] < 0.05);
         assert!(model.min.y.abs() < 0.002, "{id} stands at {}", model.min.y);
@@ -548,17 +560,26 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         for m in &head {
             assert_eq!(m.names, body.morphs[0].names);
         }
-        // The suit takes a shape for each sample of its joints' poses.
-        let [suit] = rest[..] else {
-            panic!("{} surfaces bend", rest.len());
-        };
+        // The suit takes a shape for each sample of its joints' poses, and so
+        // does the skin beside a short one.
+        assert_eq!(rest.len(), if feet_bare { 2 } else { 1 }, "{id}");
         let rig = &body.skeleton;
-        assert_eq!(rig.shape_samples.len(), suit.positions.len());
-        assert!(
-            rig.joint_shapes
-                .iter()
-                .all(|j| j.mesh as usize == suit.mesh)
-        );
+        for bent in &rest {
+            let shapes = rig.joint_shapes.iter();
+            let own = shapes.filter(|j| j.mesh as usize == bent.mesh);
+            let last = own.map(|j| j.target_first + j.sample_count).max();
+            assert_eq!(last, Some(bent.positions.len() as u32), "{id}");
+            // Where two edges meet at rest, a cloth and its hem, every shape
+            // keeps them together.
+            let mut met = std::collections::BTreeMap::new();
+            for (i, v) in model.primitives[bent.primitive].vertices.iter().enumerate() {
+                let first = *met.entry(v.position.map(f32::to_bits)).or_insert(i);
+                for shape in &bent.positions {
+                    let apart = shape[i].distance(shape[first]);
+                    assert!(apart < 1e-4, "{id}: an edge opens by {apart}");
+                }
+            }
+        }
         let lifted = rig
             .follows
             .iter()
@@ -579,59 +600,70 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
             .unwrap();
         pose[fore].rotation = Quat::from_xyzw(0.0, -0.6, 0.0, 0.8);
         assert!(weighed(&pose) > 0.5);
-        // A bent hinge is lit as the surface it shows, not inside out.
-        let skin = body
-            .skin_streams
-            .iter()
-            .find(|s| s.mesh == suit.mesh)
-            .unwrap();
-        let turned = suit.normals.as_ref().unwrap();
-        let part = &model.primitives[suit.primitive];
-        let faces = &part.indices[part.lods[0].first..][..part.lods[0].count];
-        let hinges = rig
-            .joint_shapes
-            .iter()
-            .filter(|j| ["LeftForeArm", "LeftLeg"].contains(&&*rig.nodes[j.node as usize].name));
-        for hinge in hinges {
-            for k in 0..hinge.sample_count as usize {
-                let angle = rig.shape_samples[hinge.sample_first as usize + k][0];
-                let axis = Vec3::new(hinge.x, hinge.y, hinge.z);
-                let target = hinge.target_first as usize + k;
-                let mut pose = rig.rest_pose();
-                let own = &mut pose[hinge.node as usize].rotation;
-                *own = Quat::from_axis_angle(axis, angle) * *own;
-                let mut palette = Vec::new();
-                rig.palette(0, &pose, &mut palette);
-                let (at, lit): (Vec<Vec3>, Vec<Vec3>) = (0..part.vertices.len())
-                    .map(|i| {
-                        let m = (0..4).fold(Mat4::ZERO, |m, c| {
-                            m + palette[skin.joints[i][c] as usize] * skin.weights[i][c]
-                        });
-                        let v = &part.vertices[i];
-                        let normal = Vec3::from(v.normal) + turned[target][i];
-                        (
-                            m.transform_point3(Vec3::from(v.position) + suit.positions[target][i]),
-                            (Mat3::from_mat4(m).inverse().transpose() * normal).normalize(),
-                        )
-                    })
-                    .unzip();
-                let mut shown = vec![Vec3::ZERO; at.len()];
-                for t in faces.as_chunks::<3>().0 {
-                    let [a, b, c] = t.map(|i| at[i as usize]);
-                    for i in t {
-                        shown[*i as usize] += (b - a).cross(c - a);
+        // A bent hinge is lit as the surface it shows, not inside out; a suit
+        // cut above it leaves it to the skin.
+        let mut bending = 0;
+        for bent in &rest {
+            let skin = body
+                .skin_streams
+                .iter()
+                .find(|s| s.mesh == bent.mesh)
+                .unwrap();
+            let turned = bent.normals.as_ref().unwrap();
+            let part = &model.primitives[bent.primitive];
+            let faces = &part.indices[part.lods[0].first..][..part.lods[0].count];
+            let hinges = rig
+                .joint_shapes
+                .iter()
+                .filter(|j| j.mesh as usize == bent.mesh)
+                .filter(|j| {
+                    ["LeftForeArm", "LeftLeg"].contains(&&*rig.nodes[j.node as usize].name)
+                });
+            for hinge in hinges {
+                for k in 0..hinge.sample_count as usize {
+                    let angle = rig.shape_samples[hinge.sample_first as usize + k][0];
+                    let axis = Vec3::new(hinge.x, hinge.y, hinge.z);
+                    let target = hinge.target_first as usize + k;
+                    let mut pose = rig.rest_pose();
+                    let own = &mut pose[hinge.node as usize].rotation;
+                    *own = Quat::from_axis_angle(axis, angle) * *own;
+                    let mut palette = Vec::new();
+                    rig.palette(0, &pose, &mut palette);
+                    let (at, lit): (Vec<Vec3>, Vec<Vec3>) = (0..part.vertices.len())
+                        .map(|i| {
+                            let m = (0..4).fold(Mat4::ZERO, |m, c| {
+                                m + palette[skin.joints[i][c] as usize] * skin.weights[i][c]
+                            });
+                            let v = &part.vertices[i];
+                            let normal = Vec3::from(v.normal) + turned[target][i];
+                            (
+                                m.transform_point3(
+                                    Vec3::from(v.position) + bent.positions[target][i],
+                                ),
+                                (Mat3::from_mat4(m).inverse().transpose() * normal).normalize(),
+                            )
+                        })
+                        .unzip();
+                    let mut shown = vec![Vec3::ZERO; at.len()];
+                    for t in faces.as_chunks::<3>().0 {
+                        let [a, b, c] = t.map(|i| at[i as usize]);
+                        for i in t {
+                            shown[*i as usize] += (b - a).cross(c - a);
+                        }
                     }
+                    let moved =
+                        (0..at.len()).filter(|&i| bent.positions[target][i].length_squared() > 0.0);
+                    let off = |&i: &usize| shown[i].normalize_or_zero().dot(lit[i]) < 0.8;
+                    let (wrong, all) = (moved.clone().filter(off).count(), moved.count());
+                    assert!(
+                        wrong * 50 <= all,
+                        "{id}: {wrong} of {all} normals at {angle}"
+                    );
+                    bending += all;
                 }
-                let moved =
-                    (0..at.len()).filter(|&i| suit.positions[target][i].length_squared() > 0.0);
-                let off = |&i: &usize| shown[i].normalize_or_zero().dot(lit[i]) < 0.8;
-                let (wrong, all) = (moved.clone().filter(off).count(), moved.count());
-                assert!(
-                    wrong * 50 < all,
-                    "{id}: {wrong} of {all} normals at {angle}"
-                );
             }
         }
+        assert!(bending > 0, "{id} bends no hinge");
         for name in ["eyes_closed_l", "eyes_closed_r", "jaw_drop", "lips_part"] {
             assert!(body.morphs[0].names.iter().any(|n| n == name), "no {name}");
         }
@@ -671,6 +703,8 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
     }
     let shod = format!("{{height:1.7,wear:[{shoes}]}}");
     write_human(&root, "shod", &shod);
+    let short = format!("{{height:1.7,suit:{{sleeves:0.3,legs:0.4}},wear:[{tights},{shirt}]}}");
+    write_human(&root, "short", &short);
     let cook = || {
         og().args(["cook", ".", "--json"])
             .current_dir(&root)
@@ -773,6 +807,25 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
             assert!(deepest < 0.006, "{name} {turns:?}: {deepest} out");
         }
     }
+    // Skin past a short suit is drawn where no garment covers it, and bends.
+    let (short, rig) = (
+        bundle.load_model("base/short").unwrap(),
+        bundle.load_animation("base/short").unwrap(),
+    );
+    let skin = posed(&short, &rig, 2, &[]);
+    let near = |bone: &str| {
+        let rig = &rig.skeleton;
+        let node = rig.node(bone).unwrap() as usize;
+        let at = rig.model_matrices(&rig.rest_pose())[node].w_axis.truncate();
+        skin.iter().filter(|p| p.0.distance(at) < 0.09).count()
+    };
+    assert!(near("LeftForeArm") > 20 && near("LeftFoot") > 20);
+    assert_eq!(near("LeftLeg") + near("LeftArm"), 0);
+    let mut weighed: Vec<_> = rig.skeleton.joint_shapes.iter().map(|j| j.mesh).collect();
+    weighed.sort_unstable();
+    weighed.dedup();
+    assert_eq!(weighed, [1, 2, 3, 4]);
+
     // Soles lift the person and stand on the ground.
     let shod = bundle.load_model("base/shod").unwrap();
     assert!(shod.min.y.abs() < 0.003, "soles at {}", shod.min.y);

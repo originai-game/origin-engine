@@ -26,7 +26,8 @@ pub struct Part {
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
     /// The head's in `Grown::expressions`' order, the suit's as
-    /// `Grown::bends` numbers them; empty for the hands.
+    /// `Grown::bends` numbers them, and the hands' too where the suit is cut
+    /// short of them; else the hands have none.
     pub expressions: Vec<Expression>,
 }
 
@@ -201,7 +202,8 @@ pub(super) fn parts(
     m: &Model,
     s: &Shaped,
     suit: &Suit,
-    bends: Vec<Shape>,
+    // The suit's, and those of the skin beside it.
+    [bends, bare]: [Vec<Shape>; 2],
     covered: &[bool],
 ) -> Vec<Part> {
     let head: Vec<DVec3> = m.head.iter().map(|&i| s.positions[i as usize]).collect();
@@ -281,8 +283,11 @@ pub(super) fn parts(
     out.push(part("tongue", &cloud, &faces, Some(&uvs), bound));
     out.push(brush(m, s, &head));
     // Of faces below the head, those no garment covers.
-    let shown = |t: &[u32; 3]| !t.iter().all(|&i| covered.get(i as usize) == Some(&true));
-    let (expressions, normals) = bends.into_iter().map(|s| (s.positions, s.normals)).unzip();
+    let shown = |t: &[u32; 3]| !t.iter().all(|&i| covered[suit.on(i as usize)]);
+    let split = |shapes: Vec<Shape>| -> (Vec<Vec<DVec3>>, Vec<Vec<DVec3>>) {
+        shapes.into_iter().map(|s| (s.positions, s.normals)).unzip()
+    };
+    let (expressions, normals) = split(bends);
     let cloth = Cloud {
         rest: &suit.positions,
         expressions,
@@ -293,23 +298,19 @@ pub(super) fn parts(
     out.push(part("suit", &cloth, &faces, None, |i| {
         (suit.joints[i], suit.weights[i])
     }));
-    let hands = ["left_hand", "right_hand"].map(|n| m.groups.mask(n));
+    // The hands, and what of the limbs the suit leaves bare.
     let below: Vec<[u32; 3]> = m.body_faces().collect();
     let (faces, uvs): (Vec<_>, Vec<_>) = below
         .iter()
         .zip(m.body_uvs.as_chunks::<3>().0)
-        .filter(|(t, _)| {
-            shown(t)
-                && hands
-                    .iter()
-                    .any(|h| t.iter().all(|&i| m.groups.bits[i as usize] & h != 0))
-        })
+        .filter(|(t, _)| shown(t) && t.iter().any(|&i| suit.bare[i as usize]))
         .map(|(t, u)| (*t, u.map(|[u, v]| [f64::from(u), 1.0 - f64::from(v)])))
         .unzip();
+    let (expressions, normals) = split(bare);
     let flesh = Cloud {
         rest: &s.positions,
-        expressions: Vec::new(),
-        normals: None,
+        expressions,
+        normals: Some(normals),
         whole: Some(&below),
     };
     out.push(part(
