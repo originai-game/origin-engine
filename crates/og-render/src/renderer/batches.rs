@@ -532,6 +532,10 @@ pub(crate) struct Visibility {
     /// and the visibility buffer's software rasteriser are left out (each
     /// costs the frame's pixels whatever it draws).
     pub(crate) lean: bool,
+    /// This lean frame's clusters are tested for occlusion among
+    /// themselves ([`CLUSTER_OCCLUSION_TRIANGLES`]); the other instances
+    /// neither hide nor are hidden.
+    pub(crate) clusters_occlude: bool,
 }
 
 impl Visibility {

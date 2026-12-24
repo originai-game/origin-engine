@@ -844,8 +844,8 @@ pub struct WeatherState {
     pub stream: u32,
 }
 
-/// What the weather and the water leave on this entity, a character or a thing that moves, and it carries away with it: wet, snow and dust. Written each tick by og.weathered, drawn on its model and on its children's, and there for gameplay to read (a soaked coat is cold, a snowed-on hat drips indoors). What falls reaches it as far as it stands open to it (og.atmosphere.exposureAt, its own colliders left out, asked once a second while anything falls). Rain soaks all of it, and washes off dust and snow; water it stands in soaks it up to the line it reached, and washes it (asked four times a second). Snow lies on what faces up, melts by the air's temperature (og.Season's; without one 0 °C while it snows, 10 °C otherwise) and its own `warmth`, wetting it, and is shaken off as it runs. Dust settles while it blows, less under a roof. Skin, clothes (og.Garment too) and rigid parts show it; hair (og.Groom), an og.Cloth, a crowd's copies and a static mesh do not. A model without it, or a parent with it, shows og.WeatherState's ground wherever the sky reaches it. What carries it draws one by one, off the cluster path: give it to characters, vehicles and props that move, not to a forest. Registered the first time a game names it: a world that never does keeps its type table, hash and picture.
-#[og::aliases("wet character, soaked clothes, drenched in rain, drying off, out of the water dripping, wet skin, wet car, snow on shoulders, snow on a hat, snow on a car, dusty clothes, dirt from a sandstorm, melting snow, shake off snow")]
+/// What the weather and the water leave on this entity, a character or a thing that moves, and it carries away with it: wet, snow, dust and mud. Written each tick by og.weathered, drawn on its model and on its children's, and there for gameplay to read (a soaked coat is cold, a snowed-on hat drips indoors). What falls reaches it as far as it stands open to it (og.atmosphere.exposureAt, its own colliders left out, asked once a second while anything falls). Rain soaks all of it, and washes off dust and snow; water it stands in soaks it up to the line it reached, and washes it (asked four times a second). Snow lies on what faces up, melts by the air's temperature (og.Season's; without one 0 °C while it snows, 10 °C otherwise) and its own `warmth`, wetting it, and is shaken off as it runs. Dust settles while it blows, less under a roof. Mud is thrown up from the ground `mudTag` names, dries paler and stays until water or rain washes it off, three times as slowly as dust. Skin, clothes (og.Garment too), rigid parts, coats of hair (og.groom) and an og.Cloth show it; a crowd's copies and a static mesh do not. Wet hair hangs heavier and gathers into locks, each hair as wet as where it grows, and a soaked og.Cloth weighs twice its density: the same wind lifts it less. A model without it, or a parent with it, shows og.WeatherState's ground wherever the sky reaches it. What carries it draws one by one, off the cluster path: give it to characters, vehicles and props that move, not to a forest. Registered with og.SurfaceContact the first time a game names it: a world that never does keeps its type table, hash and picture.
+#[og::aliases("wet character, wet hair, wet fur, wet flag, muddy boots, mud splatter, dirty car, muddy clothes, soaked clothes, drenched in rain, drying off, out of the water dripping, wet skin, wet car, snow on shoulders, snow on a hat, snow on a car, dusty clothes, dirt from a sandstorm, melting snow, shake off snow")]
 #[og::component]
 pub struct Weathered {
     /// Seconds of a moderate rain (4 mm an hour) to soak it.
@@ -905,6 +905,14 @@ pub struct Weathered {
     #[og::unit(m)]
     #[og::tunable]
     pub height: f32,
+    /// The surface tag (Collider.surfaceTag, TerrainLayerDesc.surfaceTag) of ground that is mud when it is wet: earth, clay, a rutted track. 0: none is. It is as soft as og.WeatherState.wetness says, always soft in a world without og.WeatherState, and under water. Every og.SurfaceContact with such ground throws some up (each step of an og.Gait or an og.CharacterController with a stepLength, a landing, a fall), and so do an og.Vehicle's wheels as they roll.
+    pub mudTag: u32,
+    /// Metres of walking or driving over soaked mud to be covered in it, as high as feet and wheels throw it: about 0.3 m at a walk, 0.75 m at a run of 5 m/s.
+    #[og::default(40)]
+    #[og::min(0.1)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub mudDistance: f32,
     #[og::group("State", "Written by og.weathered; read them, or write them to wet, cover or clean it at once.")]
     /// How wet it is over its whole height, 0 dry to 1 soaked (written by og.weathered from the fields below).
     #[og::unit(ratio)]
@@ -933,6 +941,19 @@ pub struct Weathered {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub dust: f32,
+    /// How much mud lies on what is under `mudLine`, thickest at the bottom, 0 to 1. Its colour is a darker og.WeatherState.dustColor, darker still while wet.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub mud: f32,
+    /// How far above the entity's position the highest of the mud lies.
+    #[og::unit(m)]
+    pub mudLine: f32,
+    /// How wet the mud still is, 0 dried pale to 1 fresh; it dries in `dryTime`.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub mudWet: f32,
     /// How open it was to what falls when last asked, 0 covered to 1 (written by og.weathered).
     #[og::unit(ratio)]
     #[og::readonly]

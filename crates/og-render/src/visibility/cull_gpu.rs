@@ -590,6 +590,9 @@ pub(crate) struct GpuCulling {
     primed: bool,
     /// Whether the last `encode` built the pyramid (it had occluders).
     occlusion: bool,
+    /// Whether the last `encode` left the pyramid to the meshlet path
+    /// alone: nothing is drawn into the occluders' depth before it.
+    clusters_occlude: bool,
     readbacks: Vec<Readback>,
     latest: Option<GpuCounts>,
     /// The newest frame's camera-pass words landed and not yet taken

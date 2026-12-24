@@ -61,6 +61,12 @@ fn hook<'a>(scene: &'a Scene, c: &rp::Collider) -> Option<&'a ContactHook> {
     })
 }
 
+/// The colliders its wheels stand on: its rays found them, so rapier has no
+/// contact that says so.
+pub(crate) fn grounds(state: &VehicleState) -> impl Iterator<Item = rp::ColliderHandle> {
+    state.wheels.iter().filter_map(|w| w.ground)
+}
+
 fn ground_body(w: &rp::PhysicsWorld, wheel: &Wheel) -> Option<rp::RigidBodyHandle> {
     wheel
         .ground
@@ -353,9 +359,6 @@ pub(crate) fn vehicles(
             .collect();
         state.specs = specs;
         state.wheels = wheels;
-        if veh.throttle != 0.0 || veh.brake != 0.0 || veh.handbrake != 0.0 || veh.steer != 0.0 {
-            sim.world.bodies[chassis].wake_up(true);
-        }
         if sim.world.bodies[chassis].is_sleeping() {
             continue;
         }
@@ -452,6 +455,7 @@ pub(crate) fn vehicles(
             .map(|(s, w)| s.drive(veh, w.omega, w.slip, false))
             .collect();
         let ext = sim.ext.vehicles.entry(key).or_default();
+        ext.controls = super::sim::controls(veh);
         ext.wheels = state
             .specs
             .iter()

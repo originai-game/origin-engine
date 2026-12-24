@@ -13,11 +13,11 @@ pub(crate) const MAX_LEVELS: usize = 2;
 const FINEST: f64 = 0.25;
 const RATIO: f64 = 8.0;
 const SINGLE: f64 = 1.0;
-/// The micro-structure's tiles (m): the clumps' and the web's (never
+/// The micro-structure's tiles (m): the clumps' and the film's (never
 /// commensurate), and how many times longer than wide old foam is drawn
 /// out along its drift.
 const CLUMPS_TILE: f64 = 5.3;
-const WEB_TILE: f64 = 3.1;
+const FILM_TILE: f64 = 3.1;
 const STREAK: f32 = 5.0;
 /// The windrows' cells (water_foam_step.wgsl foam_cells): the finer's and
 /// the coarser's spacing across the wind (m), how many times longer than
@@ -111,8 +111,8 @@ pub(super) fn foam_block(at: &Placement, micro: u32, drift: Drift) -> FoamGpu {
     g.micro = [
         fold(carried.x, CLUMPS_TILE),
         fold(carried.y, CLUMPS_TILE),
-        fold(carried.x, WEB_TILE),
-        fold(carried.y, WEB_TILE),
+        fold(carried.x, FILM_TILE),
+        fold(carried.y, FILM_TILE),
     ];
     let d = drift.along.as_dvec2();
     let e = DVec2::new(-d.y, d.x);
@@ -122,7 +122,7 @@ pub(super) fn foam_block(at: &Placement, micro: u32, drift: Drift) -> FoamGpu {
         drift.along.x,
         drift.along.y,
     ];
-    g.tiles = [CLUMPS_TILE as f32, WEB_TILE as f32, STREAK, f32::MAX];
+    g.tiles = [CLUMPS_TILE as f32, FILM_TILE as f32, STREAK, f32::MAX];
     g
 }
 

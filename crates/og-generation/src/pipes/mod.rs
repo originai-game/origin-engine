@@ -356,15 +356,23 @@ impl Hold<'_> {
         rods: &[Block],
     ) -> Option<Support> {
         let (radius, thick) = (self.d.runs[i].radius, self.d.strut / 2.0);
+        let square = double::cos(self.d.lean.to_radians()) - EPS;
         // Its own bends run on from its straights' ends.
         let mut best: Option<(f64, Support)> = None;
-        // From below first, then from above and from the sides.
-        for u in [3, 2, 0, 1, 4, 5].map(way) {
-            if u.dot(along).abs() > 0.5 {
-                continue;
-            }
+        // From below first, then from above and from the sides; then the
+        // shortest way to each face that looks another way.
+        let ways = [3, 2, 0, 1, 4, 5].map(way).into_iter();
+        let ways = (ways.filter(|u| u.dot(along).abs() < 0.5)).map(|u| (u, None));
+        let faces = (self.solid.iter().enumerate()).flat_map(|(k, b)| {
+            (0..6).filter_map(move |f| {
+                let out = b.axes * way(f);
+                let u = along * out.dot(along) - out;
+                (u.length() >= square && way_of(u).is_none()).then(|| (u.normalize(), Some(k)))
+            })
+        });
+        for (u, only) in ways.chain(faces) {
             for (k, b) in self.solid.iter().enumerate() {
-                if !self.d.obstacles[k].holds {
+                if !self.d.obstacles[k].holds || only.is_some_and(|o| o != k) {
                     continue;
                 }
                 let Some([t, _]) = b.hit(at, at + u * self.d.reach, 0.0) else {
@@ -372,8 +380,11 @@ impl Hold<'_> {
                 };
                 let far = t * self.d.reach;
                 let foot = at + u * far;
-                let square = (0..3).any(|k| b.axes.col(k).dot(u).abs() > 0.999);
-                if !square || far <= radius || best.as_ref().is_some_and(|(x, _)| *x <= far + EPS) {
+                let face = b.face(foot);
+                if -u.dot(face) < square
+                    || far <= radius
+                    || best.as_ref().is_some_and(|(x, _)| *x <= far + EPS)
+                {
                     continue;
                 }
                 let from = at + u * radius;
@@ -390,7 +401,13 @@ impl Hold<'_> {
                 // not in its way.
                 let end = foot - u * (thick + 1e-4).min(far - radius);
                 if { others }.all(|o| o.hit(from, end, thick).is_none()) {
-                    best = Some((far, Support { at, foot, along }));
+                    let x = Support {
+                        at,
+                        foot,
+                        along,
+                        face,
+                    };
+                    best = Some((far, x));
                 }
             }
         }
@@ -398,11 +415,13 @@ impl Hold<'_> {
     }
 }
 
-/// Where a support holds a run, where it stands and the run's way there.
+/// Where a support holds a run, where it stands, the run's way there and the
+/// way the face it stands on looks.
 struct Support {
     at: DVec3,
     foot: DVec3,
     along: DVec3,
+    face: DVec3,
 }
 
 impl Support {
@@ -424,21 +443,20 @@ impl Support {
         let band = strut / 2.0;
         let ring = tube(DVec2::ZERO, [radius, radius + band], sides, [-strut, strut]);
         let mut m = Mesh::default();
-        append(&mut m, &stood(ring, self.at, self.along));
+        append(&mut m, &stood(ring, self.at, self.along, up));
         let far = self.at.distance(self.foot);
-        let rod = square(strut / 2.0, [band, (far - radius - band / 2.0).max(band)]);
-        append(&mut m, &stood(rod, self.foot, up));
-        append(
-            &mut m,
-            &stood(square(2.0 * strut, [0.0, band]), self.foot, up),
-        );
+        // From within the plate, which it may lean from.
+        let rod = square(strut / 2.0, [0.0, (far - radius - band / 2.0).max(band)]);
+        append(&mut m, &stood(rod, self.foot, up, self.along));
+        let plate = square(2.0 * strut, [0.0, band]);
+        append(&mut m, &stood(plate, self.foot, self.face, self.along));
         m
     }
 }
 
-/// `m` from `at`, its z along `up`, which is along an axis.
-fn stood(mut m: Mesh, at: DVec3, up: DVec3) -> Mesh {
-    let x = up.any_orthonormal_vector();
+/// `m` from `at`, its z along `up` and its x as near `side` as that leaves.
+fn stood(mut m: Mesh, at: DVec3, up: DVec3, side: DVec3) -> Mesh {
+    let x = side.reject_from_normalized(up).normalize();
     let turn = DMat3::from_cols(x, up.cross(x), up);
     for p in &mut m.positions {
         *p = (at + turn * Vec3::from_array(*p).as_dvec3())
@@ -457,6 +475,9 @@ pub fn og_procgen_pipes(desc: Option<&[u8]>) -> Result<PipesResult, String> {
     let d: PipesDesc = wire::decode(desc, "desc")?;
     size("a support's reach", d.reach, 1e-3)?;
     size("a support's rod", d.strut, 1e-4)?;
+    if !(0.0..=75.0).contains(&d.lean) {
+        return Err(format!("a support leans 0 to 75 degrees, not {}", d.lean));
+    }
     if !(3..=64).contains(&d.sides) {
         return Err(format!("a run has 3 to 64 sides, not {}", d.sides));
     }
@@ -494,6 +515,7 @@ pub fn og_procgen_pipes(desc: Option<&[u8]>) -> Result<PipesResult, String> {
                     .map(|s| PipeSupport {
                         at: s.at.as_vec3(),
                         foot: s.foot.as_vec3(),
+                        face: s.face.as_vec3(),
                     })
                     .collect(),
                 unheld,

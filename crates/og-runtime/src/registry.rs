@@ -562,7 +562,10 @@ pub(crate) const LAZY: &[Lazy] = &[
     // What lies on a thing of itself; og.weathered writes it.
     Lazy {
         name: crate::bind::weathered::NAME,
-        enable: |w, _| crate::bind::weathered::enable(w, crate::bind::weathered::NAME),
+        enable: |w, _| {
+            crate::bind::weathered::enable(w, og_physics::SurfaceContact::NAME)?;
+            crate::bind::physics_ext::enable_env(w, crate::bind::weathered::NAME)
+        },
     },
     // The time of year; og.season writes the date it draws and reads.
     Lazy {
@@ -817,6 +820,13 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
 pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
     (&crate::bind::flow::RECORDS, &[crate::bind::video::PLAYER]),
     (&["og.Sea", "og.TerrainWater"], &["og.Terrain"]),
+    (
+        &[crate::bind::weathered::NAME],
+        &[
+            og_physics::SurfaceContact::NAME,
+            og_physics::SurfaceContacts::NAME,
+        ],
+    ),
     (
         &[contact_response::COMPONENT],
         &[

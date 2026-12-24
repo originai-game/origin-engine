@@ -687,6 +687,7 @@ pub(crate) fn hinge_angle(f1: &rp::Pose, f2: &rp::Pose) -> f32 {
 }
 
 /// The 2D platformer controller is 2D only.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn platformers(
     scene: &crate::gather::Scene,
     _settings: &Physics,
@@ -694,6 +695,7 @@ pub(crate) fn platformers(
     _shared: &crate::Shared,
     _sim: &mut Sim,
     _handles: &sim::Handles<'_>,
+    _loads: &mut sim::Loads,
     _out: &mut crate::StepOut,
 ) -> Result<()> {
     if scene
@@ -855,7 +857,9 @@ mod mover;
 
 #[path = "vehicle/vehicle3.rs"]
 mod vehicle;
-pub(crate) use vehicle::{VehicleState, readback as vehicle_readback, vehicles, wheels};
+pub(crate) use vehicle::{
+    VehicleState, grounds as vehicle_grounds, readback as vehicle_readback, vehicles, wheels,
+};
 
 #[allow(clippy::duplicate_mod)]
 #[path = "character/ragdoll.rs"]

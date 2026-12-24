@@ -115,7 +115,7 @@ pub(crate) fn soft(
     // Cloth.
     let live: BTreeSet<u64> = og_core::sort::set(scene.cloths.iter().map(|c| c.0.to_bits()));
     sim.cloths.retain(|e, _| live.contains(e));
-    let mut cloths: IdMap<u64, (&Cloth, Vec3, Quat)> = IdMap::new();
+    let mut cloths: IdMap<u64, (&Cloth, Vec3, Quat, f32)> = IdMap::new();
     for (e, position, rotation, cloth) in &scene.cloths {
         let key = e.to_bits();
         let rotation = if flat2 { Quat::IDENTITY } else { *rotation };
@@ -137,7 +137,8 @@ pub(crate) fn soft(
                 .hold(cloth, *position, rotation);
             continue;
         }
-        cloths.insert(key, (cloth, *position, rotation));
+        let water = shared.soaked.get(&key).copied().unwrap_or(0.0);
+        cloths.insert(key, (cloth, *position, rotation, water));
     }
     let mut jobs: Vec<_> = sim
         .cloths
@@ -153,10 +154,14 @@ pub(crate) fn soft(
         })
         .sum();
     soft_each(Soft::Cloths, &mut jobs, work, grains.cloth_work, |job| {
-        let (cloth, position, rotation) = *job.1;
+        let (cloth, position, rotation, water) = *job.1;
         let state = &mut *job.0;
         let near = Near::new(colliders);
-        state.step(cloth, dt, tick, gravity, position, rotation, flat2, &near);
+        let cloth = Cloth {
+            density: crate::soaked_density(cloth.density, water),
+            ..*cloth
+        };
+        state.step(&cloth, dt, tick, gravity, position, rotation, flat2, &near);
     });
     // Soft volumes (og.SoftBody), kept in the block's trailer.
     let live: BTreeSet<u64> = og_core::sort::set(scene.softs.iter().map(|s| s.0.to_bits()));
@@ -377,7 +382,7 @@ pub(crate) fn soft(
     }
     laps.lap(Phase::Fluids);
     fluids3(scene, settings, forces, air, dt, &reactions, handles, sim);
-    apply_reactions(reactions, &mut sim.world.bodies);
+    apply_reactions(reactions, &mut sim.world.bodies, dt);
     sim.world
         .bodies
         .propagate_modified_body_positions_to_colliders(&mut sim.world.colliders);

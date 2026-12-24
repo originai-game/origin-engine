@@ -62,6 +62,7 @@ fn vs_physical(@builtin(instance_index) instance: u32, v: VertexIn, i: InstanceI
   p.look = worn.look;
   p.tangent.w = worn.hand;
   p.moves = worn.moves;
+  p.local_pos = sheet_place(k.look, v, p.local_pos);
   p.volume_id = instance * 2u + 1u;
   return p;
 }

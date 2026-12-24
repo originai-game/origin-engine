@@ -1,6 +1,7 @@
 //! Sleep (og.Physics.sleepTicks): a dynamic body slower than
 //! og.Physics.sleepSpeed before and after each of `sleepTicks` steps in a
-//! row sleeps, but only with every dynamic body it touches (contacts and
+//! row (but for the speed ropes and cloth answered it with, [`Calm`])
+//! sleeps, but only with every dynamic body it touches (contacts and
 //! joints, transitively): a group sleeps whole or not at all. Speed alone
 //! counts, not the rest rule's support (a body wedged in a pile deeper
 //! than its 2 mm, barely moving, would keep the pile awake for ever). Rapier then leaves it out of the solver
@@ -49,26 +50,98 @@ pub(super) fn asleep(sim: &Sim) -> Vec<u64> {
 
 /// A dynamic body that sleeps: the only kind this module puts to sleep and
 /// wakes.
-fn dozing(rb: &rp::RigidBody) -> bool {
+pub(super) fn dozing(rb: &rp::RigidBody) -> bool {
     rb.is_dynamic() && rb.is_sleeping()
 }
 
+/// Whether any body sleeps.
+pub(super) fn any(w: &rp::PhysicsWorld) -> bool {
+    w.bodies.iter().any(|(_, rb)| dozing(rb))
+}
+
+/// How calm a step left a body, by og.Physics.sleepSpeed.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Calm {
+    /// Faster after the step, or made faster by game code before it.
+    No,
+    /// Slower before the step and after it.
+    Yes,
+    /// Slower after the step, and faster before it by what the last tick
+    /// itself left: its own speed, or what ropes and cloth answered, which
+    /// no step had balanced yet and is not motion. A body that was already
+    /// counting goes on; one that was not starts.
+    Answered,
+}
+
+/// In the rest counters, a body that fell asleep in the last tick: it keeps
+/// the load of the next one ([`Loads`]).
+pub(super) const SLEPT: u32 = u32::MAX;
+
+/// The rest counters' key for a dynamic body no entity has as its own: a
+/// ragdoll's bone, a 2D vehicle's wheel.
+fn aux_key(h: rp::RigidBodyHandle) -> u64 {
+    (1u64 << 63) | u64::from(h.into_raw_parts().0)
+}
+
 /// A body that keeps what it touches awake: an awake dynamic body, or a
-/// kinematic one moving this tick.
-fn active(rb: &rp::RigidBody) -> bool {
+/// kinematic one moving this tick that the solver lets push. A character is
+/// none: its colliders are out of the solver, and what it does to a body
+/// comes as an impulse, which wakes, or as its weight ([`Loads`]).
+fn active(w: &rp::PhysicsWorld, rb: &rp::RigidBody) -> bool {
     if rb.is_sleeping() {
         return false;
     }
+    let pushes = |h: &rp::ColliderHandle| {
+        let groups = w.colliders.get(*h).map(|c| c.solver_groups());
+        groups.is_some_and(|g| g.memberships != rp::Group::empty())
+    };
     rb.is_dynamic()
-        || (rb.is_kinematic() && (rb.is_moving() || rb.next_position() != rb.position()))
+        || (rb.is_kinematic()
+            && (rb.is_moving() || rb.next_position() != rb.position())
+            && rb.colliders().iter().any(pushes))
+}
+
+pub(super) type Link = (rp::RigidBodyHandle, rp::RigidBodyHandle);
+
+/// Each car's chassis with every body its wheels stand on.
+pub(super) fn stands(
+    vehicles: &IdMap<u64, VehicleState>,
+    handles: &Handles<'_>,
+    w: &rp::PhysicsWorld,
+) -> Vec<Link> {
+    let mut out = Vec::new();
+    for (key, state) in vehicles.iter() {
+        let Some(&chassis) = handles.get(key) else {
+            continue;
+        };
+        let under = vehicle_grounds(state).filter_map(|c| w.colliders.get(c)?.parent());
+        out.extend(under.map(|ground| (chassis, ground)));
+    }
+    out
+}
+
+/// Whether a wheel of `state` stands on a collider that is gone, off, or was
+/// moved this tick, or a height field that was edited: `moved` holds every
+/// static one sync looked at, as it was.
+fn ground_gone(state: &VehicleState, w: &rp::PhysicsWorld, moved: &[Mover]) -> bool {
+    vehicle_grounds(state).any(|h| {
+        w.colliders.get(h).is_none_or(|c| {
+            !c.is_enabled()
+                || moved.iter().any(|m| match m {
+                    Mover::Rigid(moved, was) => *moved == h && was != c.position(),
+                    Mover::Field(entity, _) => *entity == entity_of(c).to_bits(),
+                })
+        })
+    })
 }
 
 /// The bodies of every solid pair in the contact graph and of every joint.
 /// Touching or not: rapier wakes every contact-graph partner of a collider
 /// whose pose changed (the rest rule resets poses), so a body near enough
 /// to have a pair belongs to the group and to the wake.
-fn links(w: &rp::PhysicsWorld) -> Vec<(rp::RigidBodyHandle, rp::RigidBodyHandle)> {
-    let mut out = Vec::new();
+/// `stands`: each car with what its wheels stand on ([`stands`]).
+fn links(w: &rp::PhysicsWorld, stands: &[Link]) -> Vec<Link> {
+    let mut out = stands.to_vec();
     for e in w.narrow_phase.contact_graph().raw_graph().raw_edges() {
         let pair = &e.weight;
         let parent = |c| w.colliders.get(c).and_then(|c: &rp::Collider| c.parent());
@@ -84,7 +157,7 @@ fn links(w: &rp::PhysicsWorld) -> Vec<(rp::RigidBodyHandle, rp::RigidBodyHandle)
 
 /// Wakes every sleeping body transitively linked (by contacts or joints) to
 /// an active body, in O(V + E + J) via BFS.
-fn wake_touching(w: &mut rp::PhysicsWorld) {
+pub(super) fn wake_touching(w: &mut rp::PhysicsWorld, stands: &[Link]) {
     if !w.bodies.iter().any(|(_, rb)| dozing(rb)) {
         return;
     }
@@ -98,7 +171,7 @@ fn wake_touching(w: &mut rp::PhysicsWorld) {
     if n == 0 {
         return;
     }
-    let edges = links(w);
+    let edges = links(w, stands);
     if edges.is_empty() {
         return;
     }
@@ -128,7 +201,7 @@ fn wake_touching(w: &mut rp::PhysicsWorld) {
     let mut queued = vec![false; n];
     let mut queue = std::collections::VecDeque::new();
     for (h, rb) in w.bodies.iter() {
-        if active(rb) {
+        if active(w, rb) {
             let i = index(h);
             queued[i] = true;
             queue.push_back(h);
@@ -154,21 +227,35 @@ fn wake_touching(w: &mut rp::PhysicsWorld) {
     }
 }
 
-/// Before the step, after everything game code and the passes did to the
-/// bodies: with sleep off every sleeping dynamic body wakes (one slept
-/// while it was on); a body whose game code wrote
-/// `sleeping` false or `canSleep` false wakes; then whatever touches an
-/// awake body. Returns, per scene body, whether it sleeps through the step.
+/// Before the step of a tick at whose start a body slept, after everything
+/// game code and the passes did to the bodies: with sleep off every sleeping
+/// dynamic body wakes (one slept while it was on); a body whose game code
+/// wrote `sleeping` false or `canSleep` false, or that it pushes, wakes, and
+/// so does a car it drives, handles otherwise than before or takes the ground
+/// from; then whatever touches an awake body. The tick's [`Loads`].
 pub(super) fn before_step(
     settings: &Physics,
+    dt: f32,
     scene: &Scene,
     sim: &mut Sim,
     handles: &Handles<'_>,
-) -> Vec<bool> {
-    let w = &mut sim.world;
-    if !w.bodies.iter().any(|(_, rb)| dozing(rb)) {
-        return Vec::new();
-    }
+    pushes: &[crate::Push],
+    moved: &[Mover],
+) -> Loads {
+    let Sim {
+        world: w,
+        ext,
+        vehicles,
+        ..
+    } = sim;
+    let stands = stands(vehicles, handles, w);
+    let slept: BTreeSet<u64> = ext
+        .still
+        .iter()
+        .filter(|(_, count)| **count == SLEPT)
+        .map(|(key, _)| *key)
+        .collect();
+    ext.still.retain(|_, count| *count != SLEPT);
     if settings.sleep_ticks == 0 {
         let all: Vec<_> = w
             .bodies
@@ -179,25 +266,57 @@ pub(super) fn before_step(
         for h in all {
             w.wake_up(h, true);
         }
-        return Vec::new();
+    } else {
+        for (b, &h) in scene.bodies.iter().zip(&handles.by_body) {
+            if dozing(&w.bodies[h]) && (!b.body.sleeping || !b.body.can_sleep || !simulated(b)) {
+                w.wake_up(h, true);
+            }
+        }
+        for p in pushes.iter().filter(|p| p.vector != Vec3::ZERO) {
+            if let Some(&h) = handles.get(&p.entity)
+                && dozing(&w.bodies[h])
+            {
+                w.wake_up(h, true);
+            }
+        }
+        for (e, car) in &scene.vehicles {
+            let key = e.to_bits();
+            let Some(&h) = handles.get(&key).filter(|h| dozing(&w.bodies[**h])) else {
+                continue;
+            };
+            let ran = ext.vehicles.get(&key).map(|x| x.controls);
+            let state = vehicles.get(&key);
+            if car.throttle != 0.0
+                || ran != Some(controls(car))
+                || state.is_none_or(|s| ground_gone(s, w, moved))
+            {
+                w.wake_up(h, true);
+            }
+        }
+        wake_touching(w, &stands);
     }
-    for (b, &h) in scene.bodies.iter().zip(&handles.by_body) {
-        if dozing(&w.bodies[h]) && (!b.body.sleeping || !b.body.can_sleep || !simulated(b)) {
-            w.wake_up(h, true);
+    let mut fresh = Vec::new();
+    if !slept.is_empty() {
+        let own = scene.bodies.iter().map(|b| b.entity.to_bits());
+        for (key, &h) in own.zip(&handles.by_body) {
+            if slept.contains(&key) {
+                fresh.push(h.into_raw_parts().0);
+            }
+        }
+        for (h, _) in w
+            .bodies
+            .iter()
+            .filter(|(h, _)| slept.contains(&aux_key(*h)))
+        {
+            fresh.push(h.into_raw_parts().0);
         }
     }
-    wake_touching(w);
-    handles
-        .by_body
-        .iter()
-        .map(|&h| dozing(&w.bodies[h]))
-        .collect()
+    Loads::of_sleepers(w, dt, fresh, stands)
 }
 
 /// After the step, before the rest rule touches rapier (`calm`, per scene
-/// body: slower than sleepSpeed before and after the step): wakes what touches an
-/// awake body, counts each body's ticks at rest, and returns, per scene
-/// body, whether it falls asleep now: its whole group (dynamic bodies
+/// body): wakes what touches an awake body, counts each body's ticks at rest,
+/// and returns, per scene body, whether it falls asleep now: its whole group (dynamic bodies
 /// joined by contacts and joints) has rested `sleepTicks` or sleeps
 /// already, and none of it touches a moving kinematic body.
 ///
@@ -205,13 +324,15 @@ pub(super) fn before_step(
 /// less than restSpeed × dt): the rest rule's reset of its pose would be a
 /// change rapier answers at the next step by waking it and everything it
 /// touches.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn decide(
     settings: &Physics,
     scene: &Scene,
     w: &mut rp::PhysicsWorld,
     counts: &mut IdMap<u64, u32>,
+    vehicles: &IdMap<u64, VehicleState>,
     handles: &Handles<'_>,
-    calm: &[bool],
+    calm: &[Calm],
 ) -> Vec<bool> {
     let ticks = settings.sleep_ticks;
     let mut ready = vec![false; scene.bodies.len()];
@@ -219,8 +340,9 @@ pub(super) fn decide(
         counts.clear();
         return ready;
     }
-    if w.bodies.iter().any(|(_, rb)| dozing(rb)) {
-        wake_touching(w);
+    let stands = stands(vehicles, handles, w);
+    if any(w) {
+        wake_touching(w, &stands);
     }
 
     let index = |h: rp::RigidBodyHandle| h.into_raw_parts().0 as usize;
@@ -243,8 +365,11 @@ pub(super) fn decide(
     let mut next: Vec<(u64, u32)> = Vec::new();
     for (k, (b, &h)) in scene.bodies.iter().zip(&handles.by_body).enumerate() {
         let key = b.entity.to_bits();
-        if simulated(b) && b.body.can_sleep && calm[k] && !dozing(&w.bodies[h]) {
-            let count = counts.get(&key).copied().unwrap_or(0).saturating_add(1);
+        if simulated(b) && b.body.can_sleep && calm[k] != Calm::No && !dozing(&w.bodies[h]) {
+            let count = match counts.get(&key) {
+                Some(count) => count.min(&(SLEPT - 2)) + 1,
+                None => u32::from(calm[k] == Calm::Yes),
+            };
             ready[k] = count >= ticks;
             next.push((key, count));
         }
@@ -259,8 +384,8 @@ pub(super) fn decide(
         let lin = unv(rb.linvel()).length();
         let ang = unangvel(rb.angvel()).length();
         if lin < sleep_speed && ang < sleep_speed {
-            let key = (1u64 << 63) | (i as u64);
-            let count = counts.get(&key).copied().unwrap_or(0).saturating_add(1);
+            let key = aux_key(h);
+            let count = counts.get(&key).copied().unwrap_or(0).min(SLEPT - 2) + 1;
             if count >= ticks {
                 aux_ready.push((h, key));
             }
@@ -293,7 +418,7 @@ pub(super) fn decide(
         i
     }
     let mut spoiled = Vec::new();
-    for (a, b) in links(w) {
+    for (a, b) in links(w, &stands) {
         let (Some(ra), Some(rb)) = (w.bodies.get(a), w.bodies.get(b)) else {
             continue;
         };
@@ -302,8 +427,8 @@ pub(super) fn decide(
                 let (x, y) = (find(&mut root, index(a)), find(&mut root, index(b)));
                 root[x.max(y)] = x.min(y);
             }
-            (true, false) if active(rb) => spoiled.push(index(a)),
-            (false, true) if active(ra) => spoiled.push(index(b)),
+            (true, false) if active(w, rb) => spoiled.push(index(a)),
+            (false, true) if active(w, ra) => spoiled.push(index(b)),
             _ => {}
         }
     }
@@ -319,13 +444,13 @@ pub(super) fn decide(
     for (k, (b, &h)) in scene.bodies.iter().zip(&handles.by_body).enumerate() {
         ready[k] &= group_ok[find(&mut root, index(h))];
         if ready[k] {
-            counts.remove(&b.entity.to_bits());
+            counts.insert(b.entity.to_bits(), SLEPT);
         }
     }
     for (h, key) in aux_ready {
         if group_ok[find(&mut root, index(h))] {
             w.bodies[h].sleep();
-            counts.remove(&key);
+            counts.insert(key, SLEPT);
         }
     }
     ready

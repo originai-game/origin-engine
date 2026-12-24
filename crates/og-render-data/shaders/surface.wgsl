@@ -72,5 +72,9 @@ fn refine(@builtin(global_invocation_id) id: vec3<u32>) {
         tangent = unit(u-n*dot(n,u),tangent);
         if dot(cross(n,tangent),v)<0.0 { sign=-1.0; }
     }
+    // A sheet's metres along its uv, over what other meshes have there: where
+    // on it what lies on it is (pbr.wgsl `sheet_place`).
+    let size = a.tangent.xy;
+    if size.x>0.0 { tangent*=2.0+size.x; sign*=1.0+size.y; }
     output[i] = Vertex(vec4<f32>(p,n.x),vec4<f32>(n.yz,uv),color,vec4<f32>(tangent,sign));
 }

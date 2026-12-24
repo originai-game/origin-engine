@@ -441,3 +441,9 @@ impl Default for Cloth {
         }
     }
 }
+
+/// What cloth of `density` weighs soaked by `water` (0 dry to 1), in kg/m²:
+/// once it drips no more it holds about its own weight.
+pub fn soaked_density(density: f32, water: f32) -> f32 {
+    density * (1.0 + water)
+}

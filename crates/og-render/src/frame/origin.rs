@@ -240,6 +240,7 @@ impl RenderScene {
         }
         for w in &mut self.objects.worn {
             w.line += d.y;
+            w.mud_line += d.y;
         }
         self.frame.camera.position += d;
         self.frame.camera.target += d;

@@ -8,6 +8,8 @@ mod buoyancy;
 mod edits;
 #[path = "../fluid_hold.rs"]
 mod fluid_hold;
+#[path = "../fluid_weight.rs"]
+mod fluid_weight;
 #[path = "../garment.rs"]
 mod garment;
 #[path = "../heightfield_rays.rs"]

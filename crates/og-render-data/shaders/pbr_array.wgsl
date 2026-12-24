@@ -36,6 +36,7 @@ fn vs(v: VertexIn, i: InstanceIn, a: InstanceFxIn) -> VertexOut {
   o.look = worn.look;
   o.tangent.w = worn.hand;
   o.moves = worn.moves;
+  o.local_pos = sheet_place(a.look, v, o.local_pos);
   return o;
 }
 
@@ -59,6 +60,7 @@ fn vs_prepass_surface_array(v: VertexIn, i: InstanceIn, prev: PrevIn, a: Instanc
   var o = prepass_vertex_from(instance_matrix(i.m0,i.m1,i.m2,i.m3), instance_matrix(prev.p0,prev.p1,prev.p2,prev.p3), v, before, v.normal);
   o.layer = array_instance_layer(a);
   o.object = outline_object(i.m0, i.m1, i.m2, i.m3, a.look);
+  o.local_pos = sheet_place(a.look, v, o.local_pos);
   return worn_prepass(o, a.look, metre_step(i.m0));
 }
 

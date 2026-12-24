@@ -284,8 +284,28 @@ impl MeshletGpu {
         }
     }
 
+    /// Whether the early phase's depth pipelines for `faces` are made,
+    /// asked for where they are not and never waited for.
+    pub(crate) fn depth_ready(
+        &mut self,
+        device: &wgpu::Device,
+        faces: impl IntoIterator<Item = Faces>,
+        samples: u32,
+    ) -> bool {
+        let mut ready = true;
+        for f in faces {
+            let key = (f, samples);
+            if !self.depth_pipelines.contains_key(&key) {
+                let pipeline = self.depth_pipeline(device, f, samples);
+                self.depth_pipelines.insert(key, pipeline);
+            }
+            ready &= self.depth_pipelines[&key].poll().is_some();
+        }
+        ready
+    }
+
     /// The early phase's depth pipeline for `faces` at `samples`.
-    pub(super) fn depth_pipeline(
+    fn depth_pipeline(
         &self,
         device: &wgpu::Device,
         faces: Faces,

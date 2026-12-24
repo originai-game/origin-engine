@@ -24,6 +24,7 @@ fn approach(x: f32, target: f32, step: f32) -> f32 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn platformers(
     scene: &Scene,
     settings: &Physics,
@@ -31,6 +32,7 @@ pub(crate) fn platformers(
     shared: &crate::Shared,
     sim: &mut Sim,
     handles: &Handles<'_>,
+    loads: &mut super::sim::Loads,
     out: &mut StepOut,
 ) -> Result<()> {
     for (k, b) in scene.bodies.iter().enumerate() {
@@ -439,6 +441,7 @@ pub(crate) fn platformers(
                 p.push_strength,
                 settings.gravity,
                 dt,
+                loads,
                 &mut out.controller_impulses,
             );
         }

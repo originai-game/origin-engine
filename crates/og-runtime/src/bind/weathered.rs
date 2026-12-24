@@ -1,20 +1,21 @@
-//! og.weathered: the wet, snow and dust the weather and the water leave on
-//! what declares og.Weathered, written after physics' step from where it
+//! og.weathered: the wet, snow, dust and mud the weather, the water and the
+//! ground leave on what declares og.Weathered, written after physics' step from where it
 //! stands (og_env::weather::Worn). Its cover is asked once a second while
 //! something falls and the water four times a second, each entity in its own
-//! tick by its number, so many cost the same every tick; what was heard is in
+//! tick by its number, so many cost the same every tick; mud is thrown up by
+//! the tick's og.SurfaceContacts and by wheels, asked with the water; what was heard is in
 //! the component, so a restore goes on from it. The record is lazy: a world that never names it
 //! runs nothing here.
 
 use crate::bind::physics_ext::{Reader, grant_mounted, water_over};
-use crate::bind::weather::{Cover, offset, put};
-use crate::engine::engine;
+use crate::bind::weather::{Cover, STATE, offset, put};
+use crate::engine::{Engine, engine};
 use crate::host::codec::{Kind, Layout};
 use crate::host::wire::record;
 use glam::Vec3;
 use og_ecs::{Entity, SystemDesc, World};
-use og_env::weather::{Body, Met, Worn, falling};
-use og_physics::PhysicsSystem;
+use og_env::weather::{Body, Met, Tread, Worn, falling};
+use og_physics::{Parent, PhysicsSystem, SURFACE_IMPACT, SURFACE_STEP, SurfaceContact};
 
 pub(crate) const NAME: &str = "og.Weathered";
 pub(crate) const SYSTEM: &str = "og.weathered";
@@ -22,6 +23,8 @@ pub(crate) const SYSTEM: &str = "og.weathered";
 /// How many ticks go by between an entity's questions.
 const COVER_EVERY: u32 = 60;
 const WATER_EVERY: u32 = 15;
+/// The metres a step goes, and as many as a blow of 1 m/s is worth.
+const STEP: f32 = 0.7;
 
 struct Slots {
     wetness: usize,
@@ -30,6 +33,9 @@ struct Slots {
     line: usize,
     snow: usize,
     dust: usize,
+    mud: usize,
+    mud_line: usize,
+    mud_wet: usize,
     open: usize,
 }
 
@@ -43,9 +49,44 @@ impl Slots {
             line: at("line")?,
             snow: at("snow")?,
             dust: at("dust")?,
+            mud: at("mud")?,
+            mud_line: at("mudLine")?,
+            mud_wet: at("mudWet")?,
             open: at("open")?,
         })
     }
+}
+
+/// Which of `things`, in entity order, carries what happens to `e`: itself or
+/// the nearest above it.
+fn carrier<T, V>(r: &Reader<'_>, things: &[(u64, T, V)], e: u64) -> Option<usize> {
+    let mut at = e;
+    for _ in 0..=256 {
+        if let Some(i) = things.iter().position(|t| t.0 == at) {
+            return Some(i);
+        }
+        at = r.get::<Parent>(Entity::from_bits(at))?.entity;
+        if at == 0 {
+            return None;
+        }
+    }
+    None
+}
+
+/// Tells the next step how soaked each og.Cloth is that carries og.Weathered
+/// or hangs from what does.
+pub(crate) fn soak(eng: &Engine, physics: &PhysicsSystem, r: &Reader<'_>) -> Result<(), String> {
+    let layout = eng.state.borrow().layouts.get(NAME).cloned();
+    let mut things = Vec::new();
+    for (e, w) in r.typed_rows::<record::Weathered>(layout.as_ref())? {
+        things.push((e, (), w.wetness));
+    }
+    let cloths = physics.cloths().filter(|_| !things.is_empty());
+    physics.set_soaked(cloths.unwrap_or_default().into_iter().filter_map(|c| {
+        let wet = things[carrier(r, &things, c.to_bits())?].2;
+        (wet > 0.0).then_some((c, wet))
+    }));
+    Ok(())
 }
 
 /// Lets og.weathered at a record named only now.
@@ -134,7 +175,78 @@ pub(crate) fn schedule(
             for ((i, y, _), surface) in asked.iter().zip(surfaces) {
                 stood[*i] = surface.map(|s| s - y);
             }
-            for ((e, was, v), stood) in things.into_iter().zip(stood) {
+            let mut trod: Vec<Vec<Tread>> = vec![Vec::new(); things.len()];
+            if things.iter().any(|t| t.2.mud_tag != 0) {
+                // (The open ground's; a world without og.WeatherState has no say.)
+                let ground = r
+                    .declared_resource::<record::WeatherState>(
+                        eng.state.borrow().layouts.get(STATE),
+                    )
+                    .map_err(invalid)?
+                    .map_or(1.0, |s| s.wetness);
+                for c in ctx.events::<SurfaceContact>()? {
+                    let blow = match c.kind {
+                        SURFACE_STEP => STEP.max(STEP * c.approach),
+                        SURFACE_IMPACT => STEP * c.approach,
+                        _ => continue,
+                    };
+                    for (e, tag) in [(c.entity, c.other_surface_tag), (c.other, c.surface_tag)] {
+                        let Some(i) = carrier(&r, &things, e)
+                            .filter(|&i| tag != 0 && things[i].2.mud_tag == tag)
+                        else {
+                            continue;
+                        };
+                        let Some(at) = place(things[i].0) else {
+                            continue;
+                        };
+                        trod[i].push(Tread {
+                            wet: ground,
+                            water: c.water_depth,
+                            metres: blow,
+                            speed: c.slip.length().max(c.approach),
+                            at: c.point.y - at.y,
+                        });
+                    }
+                }
+                for (i, (e, _, v)) in things.iter().enumerate() {
+                    if v.mud_tag == 0 || !due(*e, WATER_EVERY) {
+                        continue;
+                    }
+                    let body = Entity::from_bits(*e);
+                    let (Some(wheels), Some(at)) = (physics.vehicle_wheels(body), place(*e)) else {
+                        continue;
+                    };
+                    let query = physics.tick_query()?;
+                    let rolls = time.dt() * WATER_EVERY as f32 / wheels.len().max(1) as f32;
+                    for w in wheels.iter().filter(|w| w.contact) {
+                        let ground_there = query.raycast(&og_physics::RaycastDesc {
+                            origin: w.contact_point + w.contact_normal * 0.1,
+                            direction: -w.contact_normal,
+                            max_distance: 0.2,
+                            filter: og_physics::QueryFilter {
+                                exclude: Some(body),
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        })?;
+                        if ground_there.is_none_or(|g| g.surface_tag != v.mud_tag) {
+                            continue;
+                        }
+                        let speed = physics
+                            .velocity_at_point(body, w.contact_point)?
+                            .map_or(0.0, Vec3::length);
+                        trod[i].push(Tread {
+                            wet: ground,
+                            water: stood[i]
+                                .map_or(0.0, |s| (s - (w.contact_point.y - at.y)).max(0.0)),
+                            metres: speed * rolls,
+                            speed,
+                            at: w.contact_point.y - at.y,
+                        });
+                    }
+                }
+            }
+            for (((e, was, v), stood), trod) in things.into_iter().zip(stood).zip(trod) {
                 let body = Body {
                     soak_time: v.soak_time,
                     dry_time: v.dry_time,
@@ -143,6 +255,7 @@ pub(crate) fn schedule(
                     shake_time: v.shake_time,
                     dust_time: v.dust_time,
                     wash_time: v.wash_time,
+                    mud_distance: v.mud_distance,
                     warmth: v.warmth,
                     base: v.base,
                     height: v.height,
@@ -153,6 +266,9 @@ pub(crate) fn schedule(
                     line: v.line,
                     snow: v.snow,
                     dust: v.dust,
+                    mud: v.mud,
+                    mud_line: v.mud_line,
+                    mud_wet: v.mud_wet,
                 };
                 // (Only snow is shaken off.)
                 let speed = match place(e).filter(|_| worn.snow > 0.0) {
@@ -168,6 +284,9 @@ pub(crate) fn schedule(
                     speed,
                 };
                 worn = worn.step(&body, &met, time.dt());
+                for t in &trod {
+                    worn = worn.tread(&body, t);
+                }
                 if let Some(surface) = stood {
                     worn = worn.dip(&body, surface, time.dt() * WATER_EVERY as f32);
                 }
@@ -179,6 +298,9 @@ pub(crate) fn schedule(
                     (slots.line, worn.line),
                     (slots.snow, worn.snow),
                     (slots.dust, worn.dust),
+                    (slots.mud, worn.mud),
+                    (slots.mud_line, worn.mud_line),
+                    (slots.mud_wet, worn.mud_wet),
                     (slots.open, v.open),
                 ] {
                     put(&mut bytes, at, &[x.to_bits()]);

@@ -9,7 +9,8 @@ use super::{
     primitive, principal_inertia, rp, set_gyroscopic, shape_fact, unangvel, unpose, unv, v,
 };
 use super::{
-    VehicleState, ext, platformers, ragdoll_readout, ragdolls, vehicle_readback, vehicles,
+    VehicleState, ext, platformers, ragdoll_readout, ragdolls, vehicle_grounds, vehicle_readback,
+    vehicles,
 };
 use crate::gather::{Body, Scene, Static, StaticRun};
 use crate::schema::*;
@@ -37,6 +38,8 @@ mod colliders;
 mod dump;
 #[path = "sim/form.rs"]
 mod form;
+#[path = "sim/loads.rs"]
+mod loads;
 #[path = "sim/passed.rs"]
 mod passed;
 #[path = "sim/persist.rs"]
@@ -51,6 +54,7 @@ mod stepping;
 pub(crate) use bodies::*;
 pub(crate) use colliders::*;
 pub(crate) use form::*;
+pub(crate) use loads::Loads;
 use passed::Mover;
 pub(crate) use persist::*;
 pub(crate) use queries::*;
@@ -307,7 +311,8 @@ pub(crate) struct SimExt {
     /// Each compound body's child colliders, by body entity, as built.
     pub(crate) compounds: IdMap<u64, Vec<TrackedChild>>,
     /// The ticks each awake dynamic body has rested in a row, by entity,
-    /// while sleep is on ([`sleep`]); none at 0.
+    /// while sleep is on ([`sleep`]); none at 0. [`sleep::SLEPT`] for one
+    /// that fell asleep in the last tick.
     pub(crate) still: IdMap<u64, u32>,
     /// Whether some collider has its contact hooks on ([`sync_hooks`]).
     pub(crate) hooked: bool,
@@ -361,8 +366,16 @@ impl Clone for SimExt {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct VehicleExt {
     pub(crate) gearbox: crate::drivetrain::Gearbox,
+    /// Its controls as it last ran with them ([`controls`]): asleep, it wakes
+    /// when they are others.
+    pub(crate) controls: [f32; 4],
     /// Wheel identities and current mount/radius/rest, for canonical save records.
     pub(crate) wheels: Vec<(u64, [u32; 5])>,
+}
+
+/// What a driver does with a car, throttle first.
+pub(crate) fn controls(v: &Vehicle) -> [f32; 4] {
+    [v.throttle, v.steer, v.brake, v.handbrake]
 }
 
 /// A static collider (no body) as the last tick left it.
@@ -454,6 +467,10 @@ impl Sim {
                 continue;
             };
             let rb = &self.world.bodies[tracked.handle];
+            if rb.is_sleeping() {
+                // It answers in the next step ([`Loads`]); it does not move.
+                continue;
+            }
             let velocity = unlocked(
                 Velocity {
                     linear: unv(rb.linvel()),
@@ -558,7 +575,7 @@ impl Sim {
             .bodies
             .iter()
             .filter(|(_, rb)| rb.is_dynamic() && rb.is_sleeping())
-            .map(|(h, _)| h)
+            .map(|(h, rb)| (h, rb.linvel(), rb.angvel()))
             .collect();
         for (h, rb) in w.bodies.iter_mut() {
             if Some(h) == ground {
@@ -597,8 +614,12 @@ impl Sim {
             } else {
                 w.detect_collisions(&Hooks(&self.ext.last_hooks), &());
             }
-            for h in asleep {
-                w.bodies[h].sleep();
+            for (h, linear, angular) in asleep {
+                let rb = &mut w.bodies[h];
+                rb.sleep();
+                // What ropes and cloth answered it with, for the next step.
+                rb.set_linvel(linear, false);
+                rb.set_angvel(angular, false);
             }
         }
         self.refresh_query_bounds();
