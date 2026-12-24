@@ -90,7 +90,7 @@ fn ray(
 /// - Center `raycast_all` counts multi-wall transmission layers between source and listener;
 /// - 4 perpendicular diffraction rays (`±0.35 m` along orthonormal right/up) measure edge diffraction.
 ///
-/// Excludes both source and listener entities so large colliders never self-occlude.
+/// Leaves out every collider of the source's and the listener's bodies, so neither muffles itself.
 pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
     let p = physics.clone();
     Arc::new(move |from, to, source_entity, listener_entity| {
@@ -100,7 +100,9 @@ pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
             return og_audio::OcclusionSample::default();
         }
         let dir = d / dist;
-        let not_listener = |e: og_ecs::Entity| listener_entity.is_none_or(|l| l != e);
+        let not_listener = |h: &og_physics::RaycastHit| {
+            listener_entity.is_none_or(|l| ![h.entity, h.body].contains(&l))
+        };
 
         // 1. Center multi-wall ray via raycast_all.
         let center_hits = p
@@ -125,7 +127,7 @@ pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
                 .ok()
             })
             .map_or(0usize, |hits| {
-                hits.into_iter().filter(|h| not_listener(h.entity)).count()
+                hits.iter().filter(|h| not_listener(h)).count()
             });
         let center_occ = (center_hits as f32 * 0.45).clamp(0.0, 1.0);
 
@@ -148,7 +150,7 @@ pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
                 continue;
             }
             let hit = ray(&p, start, seg / seg_len, seg_len, 0, source_entity);
-            if hit.is_some_and(|h| not_listener(h.entity)) {
+            if hit.is_some_and(|h| not_listener(&h)) {
                 side_blocked += 1;
             }
         }
@@ -158,6 +160,14 @@ pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
             occlusion,
             obstruction,
         }
+    })
+}
+
+/// The ray og.ai sees and hears along.
+fn sight(physics: &PhysicsSystem) -> og_ai::SightRay {
+    let p = physics.clone();
+    Arc::new(move |o, d, max, mask, ex| {
+        ray(&p, o, d, max, mask, ex).map(|h| (h.distance, [h.entity, h.body]))
     })
 }
 
@@ -209,10 +219,6 @@ fn ai_system(
 ) -> Result<(), String> {
     let engine = mount.id;
     let behaviours = mount.modules.agents.borrow().behaviours.clone();
-    let p = physics.clone();
-    let sight: og_ai::SightRay = Arc::new(move |o, d, max, mask, ex| {
-        ray(&p, o, d, max, mask, ex).map(|h| (h.distance, h.entity))
-    });
     let sink: og_ai::CommandSink = Arc::new(move |name: &str, args: Vec<String>| {
         if let Some(Some(inbox)) = with(engine, |m| m.inbox.clone()) {
             inbox.push(name, args);
@@ -223,7 +229,7 @@ fn ai_system(
         records,
         og_ai::AiDesc {
             plane: plane_of(profile),
-            ray: Some(sight),
+            ray: Some(sight(physics)),
             sink: Some(sink),
             behaviours: Some(behaviours),
             hearing: Some(hearing()),
@@ -426,4 +432,97 @@ pub(crate) fn register_commands(probe: &mut og_probe::Probe, engine: u32) {
                 .ok_or_else(|| format!("{id} has not planned: it needs an og.NavAgent that seeks"))
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+    use og_ai::{Noise, Perceivable, Perception};
+    use og_ecs::transform::Parent;
+    use og_physics::{Collider, Physics, RigidBody, Transform};
+
+    /// A character 6 m off whose colliders are all its children's, behind a
+    /// wall halfway or not: its physics after a tick, and the character.
+    fn hero(wall: bool) -> (World, PhysicsSystem, Entity) {
+        let mut world = World::new(&og_ecs::WorldDesc {
+            tick_rate: 60,
+            seed: 1,
+        })
+        .unwrap();
+        world.register::<Transform>().unwrap();
+        world.register::<Perceivable>().unwrap();
+        let physics = og_physics::install(&mut world, Physics::default()).unwrap();
+        let hero = world
+            .spawn((
+                Transform::at(Vec3::new(0.0, 1.0, 6.0)),
+                RigidBody::kinematic(),
+                Perceivable::default(),
+            ))
+            .unwrap();
+        for y in [-0.5, 0.0, 0.5] {
+            let parent = Parent {
+                entity: hero.to_bits(),
+            };
+            let at = Transform::at(Vec3::new(0.0, y, 0.0));
+            world.spawn((at, parent, Collider::sphere(0.4))).unwrap();
+        }
+        if wall {
+            let slab = Collider::cuboid(Vec3::new(8.0, 8.0, 0.2));
+            let at = Transform::at(Vec3::new(0.0, 0.0, 3.0));
+            world.spawn((at, slab)).unwrap();
+        }
+        world.step().unwrap();
+        (world, physics, hero)
+    }
+
+    #[test]
+    fn a_character_made_of_child_colliders_is_seen_and_heard_unless_a_wall_hides_it() {
+        for wall in [false, true] {
+            let (mut world, physics, hero) = hero(wall);
+            let desc = og_ai::AiDesc {
+                plane: Plane::Xz,
+                ray: Some(sight(&physics)),
+                sink: None,
+                behaviours: None,
+                hearing: None,
+            };
+            let ai = og_ai::install(&mut world, &[], desc).unwrap();
+            // Hears it 6 m off, not through anything: 9 m × 0.5 is short of it.
+            let watch = Perception {
+                hearing: 9.0,
+                ..Default::default()
+            };
+            let guard = world
+                .spawn((
+                    Transform::at(Vec3::Y),
+                    og_ai::AiAgent::default(),
+                    watch,
+                    Collider::sphere(0.4),
+                ))
+                .unwrap();
+            world.step().unwrap();
+            ai.noise(Noise {
+                position: Vec3::new(0.0, 1.0, 6.0),
+                loudness: 1.0,
+                source: hero.to_bits(),
+                tag: 0,
+            });
+            world.step().unwrap();
+            let p = world.get::<Perception>(guard).unwrap();
+            assert_eq!((p.sees, p.heard), (!wall, !wall), "wall {wall}");
+        }
+    }
+
+    #[test]
+    fn a_listeners_own_child_colliders_do_not_muffle_what_it_hears() {
+        for wall in [false, true] {
+            let (mut world, physics, hero) = hero(wall);
+            let radio = world.spawn((Transform::at(Vec3::Y),)).unwrap();
+            let to = Vec3::new(0.0, 1.0, 6.0);
+            let heard = occluder(&physics)(Vec3::Y, to, radio, Some(hero));
+            let muffled = heard.occlusion > 0.0 || heard.obstruction > 0.0;
+            assert_eq!(muffled, wall, "wall {wall}: {heard:?}");
+        }
+    }
 }

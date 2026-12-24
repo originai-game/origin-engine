@@ -685,8 +685,8 @@ fn run(
                             if p.occlude
                                 && dist > 1e-4
                                 && let Some(ray) = &desc.ray
-                                && let Some((hd, he)) = ray(eye, d / dist, dist, p.occluder_mask, e)
-                                && he != t.e
+                                && let Some((hd, of)) = ray(eye, d / dist, dist, p.occluder_mask, e)
+                                && !of.contains(&t.e)
                                 && hd < dist - 0.05
                             {
                                 continue;
@@ -765,9 +765,9 @@ fn run(
                     && wall_atten < 1.0
                     && d > 0.1
                     && let Some(ray) = &desc.ray
-                    && let Some((hd, he)) =
+                    && let Some((hd, of)) =
                         ray(eye, delta.normalize_or_zero(), d, p.occluder_mask, e)
-                    && he.to_bits() != nz.source
+                    && !of.contains(&Entity::from_bits(nz.source))
                     && hd < d - 0.05
                 {
                     effective_loudness *= wall_atten;
