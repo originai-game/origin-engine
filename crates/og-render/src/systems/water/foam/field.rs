@@ -6,6 +6,7 @@
 use super::block::StepUniform;
 
 pub(super) const STEP_WGSL: &str = wgsl_library!(
+    "water_swash.wgsl",
     "water_waves.wgsl",
     "water_foam.wgsl",
     "water_foam_step.wgsl"
