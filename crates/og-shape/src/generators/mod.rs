@@ -15,6 +15,7 @@
 //! uvs follow og-render's convention: v runs down the image (glTF's), so
 //! where three.js writes `v` this crate writes `1 - v`.
 
+pub mod bridge;
 pub mod building;
 pub mod creature;
 pub mod earcut;
