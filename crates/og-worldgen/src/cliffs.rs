@@ -145,6 +145,11 @@ const ROW: f32 = 0.2;
 const REACH: f32 = 60.0;
 /// How steeply a wall's top climbs along the strike at most (m per m).
 const CREST_CLIMB: f32 = 2.0;
+/// And how steeply it falls to an end where the ground eases.
+const CREST_FALL: f32 = 1.6;
+/// How much steeper than [`Cliffs::slope`] ground is where a cliff stands at
+/// its full height (as a share of the tangent).
+const EASED: f32 = 1.3;
 /// The metres over which a face's relief and the ground's cut and fill
 /// ease out at its ends.
 const TAPER: f32 = 4.0;
@@ -706,14 +711,27 @@ fn face(
     };
     // The rock does not end at the hill's old brow. Its top beds have gone,
     // more of them here and fewer there, and towards either end one after
-    // another until the last lies in the slope.
+    // another until the last lies in the slope: with the ground
+    // where that eases, and by length alone where it does not.
+    let eases = [0, n - 1].map(|end| stations[end].2 <= EASED * tan);
+    let from_end = |i: usize| stations[i].3.min(length - stations[i].3);
+    let mut steep = vec![0.0f32; n];
+    let halves: [Vec<usize>; 2] = [(0..n / 2).collect(), (n / 2..n).rev().collect()];
+    for (half, _) in halves.iter().zip(eases).filter(|(_, eases)| *eases) {
+        let mut most = 0.0f32;
+        for &i in half {
+            most = most.max((stations[i].2 / tan - 1.0) / (EASED - 1.0));
+            let high = ends[i][3] - ends[i][1];
+            steep[i] = most.min(CREST_FALL * from_end(i) / high.max(1e-3));
+        }
+    }
     let tops: Vec<f32> = (0..n)
         .map(|i| {
             let [_, lo, _, hi] = ends[i];
             let s = stations[i].3;
             let high = hi - lo;
             let run = (1.5 * high).min(0.35 * length).max(1e-3);
-            let near = (s.min(length - s) / run).min(1.0);
+            let near = (from_end(i) / run).max(steep[i]).min(1.0);
             let gone = 0.35 + 0.9 * value(s / (2.6 * p.joint), 0.5, salt ^ 0xc4e5);
             let gone = (gone.clamp(0.0, 1.0) * 1.6 * p.bed).min(0.35 * high);
             (hi - gone).min(lo + high * near)
