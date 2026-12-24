@@ -5,8 +5,8 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Three changes, each marked `og (PATCHED.md)` in place under
-`src/dynamics/solver/joint_constraint/`. The last two are in
+Four changes, each marked `og (PATCHED.md)` in place, the first three under
+`src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
 multibody hangs from it.
@@ -24,6 +24,12 @@ multibody hangs from it.
   sines of half the angle and of half the target, so it pulled with half the
   stiffness, and with the host's sine. Unpatched, in 3D, a position motor of
   stiffness 60 beside a multibody moves its arm about as one of 30 does alone.
+- `src/dynamics/solver/staged_island_solver/worker.rs`: a body asleep takes
+  no force. `RigidBody::sleep` leaves it in its island until all of that is
+  eligible, and a kinematic body in the island may never be. The solver then
+  holds the sleeper as a wall, out of its contacts, yet moved it by gravity:
+  unpatched, a box put to sleep on a still kinematic plate sinks into it,
+  2 cm in 5 ticks.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all three.
+has all four.
