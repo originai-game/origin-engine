@@ -3,33 +3,18 @@
 
 use super::solve::Point;
 
+/// The bucket of a cell: cells one after the other along x are in buckets
+/// one after the other (from the last to the first again), so that a run of
+/// them is one or two ranges of particles.
 fn bucket_of(c: [i32; 3], mask: u32) -> u32 {
-    let h = (c[0] as u32).wrapping_mul(0x8da6_b343)
-        ^ (c[1] as u32).wrapping_mul(0xd816_3841)
-        ^ (c[2] as u32).wrapping_mul(0xcb1a_b31f);
-    (h ^ (h >> 16)) & mask
+    let row = (c[1] as u32).wrapping_mul(19_349_663) ^ (c[2] as u32).wrapping_mul(83_492_791);
+    (row ^ (row >> 15)).wrapping_add(c[0] as u32) & mask
 }
 
-/// The cell itself and the 13 of the 26 around it that come after it
-/// (z, then y, then x first). The first five are the cell and the four
-/// after it in its own plane: what a 2D fluid searches
-/// ([`Point::FORWARD`]).
-const FORWARD: [[i32; 3]; 14] = [
-    [0, 0, 0],
-    [1, 0, 0],
-    [-1, 1, 0],
-    [0, 1, 0],
-    [1, 1, 0],
-    [-1, -1, 1],
-    [0, -1, 1],
-    [1, -1, 1],
-    [-1, 0, 1],
-    [0, 0, 1],
-    [1, 0, 1],
-    [-1, 1, 1],
-    [0, 1, 1],
-    [1, 1, 1],
-];
+/// The rows of cells, as (y, z) from a particle's own, that hold the cells
+/// after its own in z, then y, then x: its own row from its cell on, and the
+/// whole of the others. The first two are those of a plane.
+const ROWS: [[i32; 2]; 5] = [[0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
 
 /// Complete, index-sorted particle neighbourhoods in flat CSR layout:
 /// particle `i`'s neighbours are `adj[offsets[i]..offsets[i + 1]]`, sorted
@@ -76,8 +61,9 @@ impl Pairs {
     /// Builds the spatial hash (a bucket per cell of size `h`, at least
     /// twice as many buckets as particles) and fills `out` with complete,
     /// index-sorted CSR neighbourhoods. Each particle tests its own cell and
-    /// the forward cells after it (half the cells around, so each pair is met
-    /// once), with bucket hash collisions separated by cell coordinates.
+    /// the cells after it (half the cells around, so each pair is met once) a
+    /// row at a time, with bucket hash collisions separated by cell
+    /// coordinates.
     pub fn find_neighbours<V: Point>(
         positions: &[V],
         h: f32,
@@ -130,16 +116,31 @@ impl Pairs {
             let mut found: Vec<(u32, u32)> = Vec::with_capacity(particles.len() * 24);
             for i in particles {
                 let (p, c) = (positions[i], cells[i]);
-                for &[dx, dy, dz] in &FORWARD[..V::FORWARD] {
-                    let cell = [c[0] + dx, c[1] + dy, c[2] + dz];
-                    let b = bucket_of(cell, mask) as usize;
-                    let range = first[b] as usize..first[b + 1] as usize;
-                    let own = dx == 0 && dy == 0 && dz == 0;
-                    for (&j, (q, cj)) in sorted[range.clone()].iter().zip(&packed[range]) {
-                        if *cj != cell || (own && j as usize <= i) {
-                            continue;
-                        }
-                        if (*q - p).length_squared() < h2 {
+                for (k, &[dy, dz]) in ROWS[..V::ROWS].iter().enumerate() {
+                    let own = k == 0;
+                    let (y, z) = (c[1] + dy, c[2] + dz);
+                    let (from, cells) = if own { (c[0], 2) } else { (c[0] - 1, 3) };
+                    let start = bucket_of([from, y, z], mask) as usize;
+                    let end = start + cells;
+                    let around = end.saturating_sub(table);
+                    let runs = [
+                        first[start] as usize..first[end - around] as usize,
+                        0..first[around] as usize,
+                    ];
+                    for run in runs {
+                        for (&j, (q, cj)) in sorted[run.clone()].iter().zip(&packed[run]) {
+                            let near = (*q - p).length_squared() < h2;
+                            if !near {
+                                continue;
+                            }
+                            // Other rows share the buckets.
+                            let along = cj[0].wrapping_sub(from) as u32;
+                            if cj[1] != y || cj[2] != z || along >= cells as u32 {
+                                continue;
+                            }
+                            if own && along == 0 && j as usize <= i {
+                                continue;
+                            }
                             let i = i as u32;
                             found.push(if i < j { (i, j) } else { (j, i) });
                         }
@@ -200,5 +201,43 @@ impl Pairs {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::solve::jitter;
+    use super::*;
+    use og_core::glam::{Vec2, Vec3};
+
+    fn finds_every_pair<V: Point>(of: fn(Vec3) -> V) {
+        let (mut scratch, mut out) = (PairsScratch::default(), Neighbours::default());
+        // From a table so small that rows share buckets and wrap about its
+        // end, either side of the origin and far from it.
+        for (n, at) in [(1, 0.0), (7, 0.0), (40, -3.0), (300, 0.0), (300, 900.0)] {
+            let mut points: Vec<V> = (0..n)
+                .map(|i| {
+                    let along = |k| at + 1.5 * jitter(n, i, k);
+                    of(Vec3::new(along(0), along(1), along(2)))
+                })
+                .collect();
+            points.push(points[0]);
+            let h = 0.3;
+            Pairs::find_neighbours(&points, h, &mut scratch, &mut out);
+            for (i, p) in points.iter().enumerate() {
+                let near = |j: &u32| {
+                    let j = *j as usize;
+                    j != i && (points[j] - *p).length_squared() < h * h
+                };
+                let expected: Vec<u32> = (0..points.len() as u32).filter(near).collect();
+                assert_eq!(out.of(i), expected, "particle {i} of {n} at {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_search_finds_every_pair_once_in_order() {
+        finds_every_pair(|p| p);
+        finds_every_pair::<Vec2>(|p| p.truncate());
     }
 }

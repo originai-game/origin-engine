@@ -68,7 +68,7 @@ pub(crate) trait Point:
 {
     const ZERO: Self;
     const AXES: usize;
-    const FORWARD: usize;
+    const ROWS: usize;
     fn length_squared(self) -> f32;
     fn cell(self, inv: f32) -> [i32; 3];
     fn world(self, depth: f32) -> Vec3;
@@ -84,7 +84,7 @@ fn cell(x: f32, inv: f32) -> i32 {
 impl Point for Vec2 {
     const ZERO: Self = Self::ZERO;
     const AXES: usize = 2;
-    const FORWARD: usize = 5;
+    const ROWS: usize = 2;
     fn length_squared(self) -> f32 {
         self.length_squared()
     }
@@ -105,7 +105,7 @@ impl Point for Vec2 {
 impl Point for Vec3 {
     const ZERO: Self = Self::ZERO;
     const AXES: usize = 3;
-    const FORWARD: usize = 14;
+    const ROWS: usize = 5;
     fn length_squared(self) -> f32 {
         self.length_squared()
     }
