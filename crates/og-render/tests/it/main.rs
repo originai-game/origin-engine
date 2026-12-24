@@ -13,6 +13,8 @@ mod cookies;
 mod fluid_over_water;
 #[path = "../garment.rs"]
 mod garment;
+#[path = "../hairs.rs"]
+mod hairs;
 #[path = "../impostor.rs"]
 mod impostor;
 #[path = "../lighting_cache.rs"]

@@ -390,13 +390,18 @@ pub fn to_glb(
         }
         // Thickness already travels in KHR_materials_volume above.
         let surface = m.surface;
-        if surface.subsurface > 0.0 || surface.hair > 0.0 || surface.iris_radius > 0.0 {
+        if surface.subsurface > 0.0
+            || surface.hair > 0.0
+            || surface.iris_radius > 0.0
+            || surface.min_width > 0.0
+        {
             j["extras"]["ogMaterial"] = json!({
                 "subsurface": surface.subsurface,
                 "subsurfaceRadius": surface.subsurface_radius,
                 "hair": surface.hair,
                 "irisRadius": surface.iris_radius,
                 "irisDepth": surface.iris_depth,
+                "minWidth": surface.min_width,
             });
         }
         materials.push(j);

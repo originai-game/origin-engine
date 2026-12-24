@@ -52,7 +52,7 @@ struct Frame {
   view_pos: vec4<f32>,        // xyz: camera position, w: 1 orthographic, 0 perspective
   light_dir: vec4<f32>,       // xyz: towards the light, w: cascades in use (0: no shadows)
   light_color: vec4<f32>,     // rgb: radiance, w: debug view (DebugView::lit_code: 1 cascades, 2 AO, 3 albedo, 4 IBL diffuse, 5 IBL specular, 6 direct)
-  params: vec4<f32>,          // x: the environment's intensity, y: the reflection atlas's levels - 1 (reflect.wgsl), z: local lights drawn, w unused
+  params: vec4<f32>,          // x: the environment's intensity, y: the reflection atlas's levels - 1 (reflect.wgsl), z: local lights drawn, w: the view's height in pixels (0: a cube face)
   view_forward: vec4<f32>,    // xyz: camera forward
   cascade_view_proj: array<mat4x4<f32>, CASCADES>,
   // x: a texel in metres, y: a texel of the cascade's normalized depth, z: how far from cascade_anchor it shades,

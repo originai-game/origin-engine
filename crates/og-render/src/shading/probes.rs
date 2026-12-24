@@ -1054,6 +1054,7 @@ pub(crate) fn face_uniform(
     // A diagnostic reads the light, never becomes light in the captured
     // environment (also used by the live sky capture).
     u.light_color[3] = 0.0;
+    u.params[3] = 0.0;
     u.view_proj = f.view_proj.to_cols_array_2d();
     u.inv_view_proj = f.view_proj.inverse().to_cols_array_2d();
     u.view_rays = crate::frame::view_rays(f.view_proj);

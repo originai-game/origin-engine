@@ -286,10 +286,10 @@ fn extend_reference_entries(
     let mut extra = crate::api_lookup::catalogue::entries(root, entries)?;
     extra.push(Entry {
         name: "ogMaterial".into(), kind: "member".into(), module: "reference".into(),
-        summary: "Set skin, hair and iris shading in a glTF material's extras.ogMaterial.".into(),
+        summary: "Set skin, hair, iris and thin-hair shading in a glTF material's extras.ogMaterial.".into(),
         body: r#"### glTF `materials[].extras.ogMaterial`
 
-Set `subsurface` and `hair` from 0 (off) to 1. `subsurfaceRadius` is three nonnegative scattering distances in metres, in linear RGB order. `irisRadius` is 0 (off) to 0.5 in UV space, centred at (0.5, 0.5); `irisDepth` is 0 to 2 iris radii. `thickness` is a nonnegative distance in metres; it overrides `KHR_materials_volume.thicknessFactor` and exports as that field. Values clamp to these ranges.
+Set `subsurface` and `hair` from 0 (off) to 1. `subsurfaceRadius` is three nonnegative scattering distances in metres, in linear RGB order. `irisRadius` is 0 (off) to 0.5 in UV space, centred at (0.5, 0.5); `irisDepth` is 0 to 2 iris radii. `minWidth` is 0 (off) to 16 pixels, for a mesh of tubes whose uv x is their radius in metres (StandardMaterialDesc.minWidth). `thickness` is a nonnegative distance in metres; it overrides `KHR_materials_volume.thicknessFactor` and exports as that field. Values clamp to these ranges.
 
 ```json
 {"extras":{"ogMaterial":{"subsurface":0.6,"subsurfaceRadius":[0.004,0.002,0.001]}}}

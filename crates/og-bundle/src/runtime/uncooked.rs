@@ -125,8 +125,8 @@ pub fn leaf_season(og_foliage: &Value) -> og_render_data::foliage::LeafSeason {
 /// The StandardMaterial fields glTF has no extension for, from a glTF
 /// material's `extras.ogMaterial`: `subsurface` (0..1), `subsurfaceRadius`
 /// (metres per linear channel, skin's by default), `hair` (0..1),
-/// `irisRadius` (uv, 0..0.5), `irisDepth` (iris radii, 0..2) and
-/// `thickness` (metres, the `KHR_materials_volume` thickness a backlit
+/// `irisRadius` (uv, 0..0.5), `irisDepth` (iris radii, 0..2),
+/// `minWidth` (pixels, at most 16) and `thickness` (metres, the `KHR_materials_volume` thickness a backlit
 /// ear, hair card or leaf passes light through), each its
 /// StandardMaterial default where absent and clamped to its range.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,6 +136,7 @@ pub struct SurfaceExtras {
     pub hair: f32,
     pub iris_radius: f32,
     pub iris_depth: f32,
+    pub min_width: f32,
     /// Only read: the cook folds it into the physical extensions.
     pub thickness: Option<f32>,
 }
@@ -148,6 +149,7 @@ impl SurfaceExtras {
         hair: 0.0,
         iris_radius: 0.0,
         iris_depth: 0.4,
+        min_width: 0.0,
         thickness: None,
     };
 
@@ -164,6 +166,7 @@ impl SurfaceExtras {
             hair: n("hair", d.hair, 1.0),
             iris_radius: n("irisRadius", d.iris_radius, 0.5),
             iris_depth: n("irisDepth", d.iris_depth, 2.0),
+            min_width: n("minWidth", d.min_width, 16.0),
             thickness: og_material
                 .get("thickness")
                 .and_then(Value::as_f64)
@@ -193,6 +196,7 @@ impl SurfaceExtras {
             m.irisRadius = self.iris_radius;
             m.irisDepth = self.iris_depth;
         }
+        m.minWidth = self.min_width;
     }
 }
 

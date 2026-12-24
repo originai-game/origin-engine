@@ -234,6 +234,7 @@ pub fn cook(
             hair: surface.hair,
             iris_radius: surface.iris_radius,
             iris_depth: surface.iris_depth,
+            min_width: surface.min_width,
             physical: p.present,
             clearcoat: p.clearcoat,
             clearcoat_roughness: p.clearcoat_roughness,

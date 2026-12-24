@@ -91,7 +91,7 @@ pub fn brows(on: &Part, s: &Skin) -> Option<Part> {
         }
         out
     };
-    let (positions, normals, faces) = grow(None);
+    let (positions, normals, uvs, faces) = grow(None);
     let less = |a: &[DVec3], b: &[DVec3]| {
         a.iter()
             .zip(b)
@@ -102,7 +102,7 @@ pub fn brows(on: &Part, s: &Skin) -> Option<Part> {
         .expressions
         .iter()
         .map(|e| {
-            let (p, n, _) = grow(Some(e));
+            let (p, n, ..) = grow(Some(e));
             Expression {
                 positions: less(&p, &positions),
                 normals: less(&n, &normals),
@@ -113,7 +113,7 @@ pub fn brows(on: &Part, s: &Skin) -> Option<Part> {
         name: "brows",
         joints: vec![on.joints[root]; positions.len()],
         weights: vec![on.weights[root]; positions.len()],
-        mesh: finish(&positions, &normals, &[], faces.into_flattened()),
+        mesh: finish(&positions, &normals, &uvs, faces.into_flattened()),
         expressions,
     })
 }

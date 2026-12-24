@@ -1,6 +1,6 @@
 //! A shaped person as meshes, one per surface that needs a material.
 use super::bend::Shape;
-use super::lashes::lashes;
+use super::lashes::{Strands, lashes};
 use super::suit::Suit;
 use super::{Model, Shaped};
 use crate::generators::{Mesh, finish, vertex_normals};
@@ -326,23 +326,24 @@ pub(super) fn parts(
 /// Both eyes' lashes, which follow the lids through every expression.
 fn brush(m: &Model, s: &Shaped, head: &[DVec3]) -> Part {
     let grow = |now: &[DVec3]| {
-        let mut all = (Vec::new(), Vec::new(), Vec::new());
+        let mut all = Strands::default();
         for side in [1.0, -1.0] {
-            let (p, n, f) = lashes(m, head, now, side);
+            let (p, n, uv, f) = lashes(m, head, now, side);
             let first = all.0.len() as u32;
             all.0.extend(p);
             all.1.extend(n);
-            all.2.extend(f.iter().map(|t| t.map(|i| i + first)));
+            all.2.extend(uv);
+            all.3.extend(f.iter().map(|t| t.map(|i| i + first)));
         }
         all
     };
-    let (positions, normals, faces) = grow(head);
+    let (positions, normals, uvs, faces) = grow(head);
     let expressions = s
         .expressions
         .iter()
         .map(|by| {
             let posed: Vec<DVec3> = head.iter().zip(by).map(|(p, d)| *p + *d).collect();
-            let (p, n, _) = grow(&posed);
+            let (p, n, ..) = grow(&posed);
             let less = |a: Vec<DVec3>, b: &[DVec3]| {
                 a.iter()
                     .zip(b)
@@ -360,7 +361,7 @@ fn brush(m: &Model, s: &Shaped, head: &[DVec3]) -> Part {
         name: "lashes",
         joints: vec![[bone, 0, 0, 0]; positions.len()],
         weights: vec![[1.0, 0.0, 0.0, 0.0]; positions.len()],
-        mesh: finish(&positions, &normals, &[], faces.into_flattened()),
+        mesh: finish(&positions, &normals, &uvs, faces.into_flattened()),
         expressions,
     }
 }

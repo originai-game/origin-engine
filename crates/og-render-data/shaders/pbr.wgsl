@@ -231,7 +231,24 @@ struct LitPlace {
   clip: vec4<f32>,
   world: vec3<f32>,
   normal: vec3<f32>,
+  // How much of what is behind it a hair drawn wider than it is covers
+  // (`hair_share`); 1 for any other surface.
+  share: f32,
 };
+
+// A hair's vertex, a tube's of radius `radius` (m) at `world` with its
+// normal `n` straight out: moved out to where the tube is as wide on screen
+// as the material's least (StandardMaterial.minWidth), if it is thinner.
+// Answers the point and the share of that width that is hair.
+fn hair_share(world: vec3<f32>, n: vec3<f32>, radius: f32) -> vec4<f32> {
+  let least = material.uv[5].z;
+  let up = vec3<f32>(frame.view_proj[0].y, frame.view_proj[1].y, frame.view_proj[2].y);
+  let w = (frame.view_proj * vec4<f32>(world, 1.0)).w;
+  if (w <= 0.0 || frame.params.w <= 0.0) { return vec4<f32>(world, 1.0); }
+  // A pixel in metres there, times half the least width.
+  let drawn = max(radius, least * w / (frame.params.w * length(up)));
+  return vec4<f32>(world + n * (drawn - radius), radius / max(drawn, 1e-9));
+}
 
 fn lit_place(model: mat4x4<f32>, position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, color: vec4<f32>) -> LitPlace {
   var world = model * vec4<f32>(position, 1.0);
@@ -251,6 +268,14 @@ fn lit_place(model: mat4x4<f32>, position: vec3<f32>, normal: vec3<f32>, uv: vec
   h.wind = frame.foliage_wind[0][0];
   world = vec4<f32>(world.xyz + vertex_offset(h, shader_params()), world.w);
   var p: LitPlace;
+  p.share = 1.0;
+//#if !BINDLESS
+  if (material.uv[5].z > 0.0) {
+    let hair = hair_share(world.xyz, n, uv.x * length(model[0].xyz));
+    world = vec4<f32>(hair.xyz, world.w);
+    p.share = hair.w;
+  }
+//#endif
   p.clip = retro_clip(moved_clip(frame.view_proj, world));
   p.world = world.xyz;
   p.normal = n;
@@ -265,7 +290,7 @@ fn lit_vertex(model: mat4x4<f32>, v: VertexIn) -> VertexOut {
   o.world_pos = p.world;
   o.normal = p.normal;
   o.uv = v.uv;
-  o.color = v.color;
+  o.color = vec4<f32>(v.color.rgb, v.color.a * p.share);
   o.local_pos = v.position;
   o.look = vec4<u32>(0u);
   if (OIT_KEY) { o.oit_key = oit_key(model, v.position); }

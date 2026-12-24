@@ -159,6 +159,33 @@ pub(super) fn paint(
     Ok(())
 }
 
+/// The least width (px) lashes and brows draw at: at 1 the gaps between a
+/// slanted hair's pixels show.
+const HAIR_PIXELS: f64 = 1.5;
+
+/// Gives the lashes and brows materials of their own that thin out with
+/// distance (`StandardMaterial::minWidth`): a face across a room is some
+/// eighty pixels wide, and a hair of it a twentieth of one.
+pub(super) fn thin(
+    name: &str,
+    look: &mut BTreeMap<String, usize>,
+    materials: &mut Vec<serde_json::Value>,
+) {
+    for part in ["lashes", "brows"] {
+        let Some(from) = look.get_mut(part) else {
+            continue;
+        };
+        let label = format!("{name}-{part}");
+        // The brows' may be their own already (`paint`).
+        if materials[*from]["name"] != label.as_str() {
+            materials.push(materials[*from].clone());
+            *from = materials.len() - 1;
+            materials[*from]["name"] = label.into();
+        }
+        materials[*from]["extras"]["ogMaterial"]["minWidth"] = HAIR_PIXELS.into();
+    }
+}
+
 /// Adds the person's table of what follows and shapes its pose: its bones are
 /// the nodes from `node` on, its meshes those from `mesh` on in the order
 /// [`meshes`] writes them.

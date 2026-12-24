@@ -636,12 +636,13 @@ row!(
         stochastic: f32,
         /// The StandardMaterial fields glTF has no extension for
         /// (`extras.ogMaterial`, og-bundle's `SurfaceExtras`): skin, hair
-        /// cards and eyes.
+        /// cards, eyes and hairs.
         subsurface: f32,
         subsurface_r: f32, subsurface_g: f32, subsurface_b: f32,
         hair: f32,
         iris_radius: f32,
         iris_depth: f32,
+        min_width: f32,
     }
 );
 

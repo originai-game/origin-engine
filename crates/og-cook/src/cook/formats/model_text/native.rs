@@ -235,6 +235,7 @@ pub(crate) fn build(
                         &mut bin,
                     )?;
                 }
+                super::human_model::thin(name, &mut look, &mut materials);
                 let mut worn = Vec::with_capacity(h.wear.len());
                 for (d, w) in h.wear.iter().zip(&grown.worn) {
                     let known = &material_index;

@@ -103,7 +103,7 @@ impl Renderer {
                 scene.lighting.environment.intensity,
                 (self.lights.reflections.layers.levels() - 1) as f32,
                 lights_gpu.len() as f32,
-                0.0,
+                self.height as f32,
             ],
             view_forward: cam.forward.extend(0.0).to_array(),
             cascade_view_proj: [[[0.0; 4]; 4]; CASCADES],
@@ -439,8 +439,9 @@ impl Renderer {
             &probe_positions,
             &face_lights,
         );
-        for (k, (_, mirrored, f, view_proj, _)) in reflections.iter().enumerate() {
+        for (k, (_, mirrored, f, view_proj, size)) in reflections.iter().enumerate() {
             let mut u = uniform;
+            u.params[3] = size.1 as f32;
             u.view_proj = view_proj.to_cols_array_2d();
             // The sky's view rays: the mirrored camera's own projection
             // (the oblique one tilts its far plane through the sky).

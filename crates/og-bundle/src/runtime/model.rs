@@ -349,12 +349,13 @@ impl CookedMaterial {
 
     /// Whether it draws as a standard material rather than in its glTF
     /// shape: physical extensions, unlit, a leaf, both faces, skin, hair,
-    /// an eye, or a texture transform to carry.
+    /// an eye, hairs, or a texture transform to carry.
     pub fn needs_standard(&self) -> bool {
         self.physical.present != 0
             || self.surface.subsurface > 0.0
             || self.surface.hair > 0.0
             || self.surface.iris_radius > 0.0
+            || self.surface.min_width > 0.0
             || self.unlit
             || self.leaf()
             || self.double_sided
@@ -998,6 +999,7 @@ impl CookedModel {
                     hair: m.hair,
                     iris_radius: m.iris_radius,
                     iris_depth: m.iris_depth,
+                    min_width: m.min_width,
                     thickness: None,
                 },
                 season: og_render_data::foliage::LeafSeason {
