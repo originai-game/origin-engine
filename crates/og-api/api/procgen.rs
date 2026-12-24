@@ -1926,13 +1926,13 @@ pub struct CliffsDesc {
     #[og::max(0.6)]
     #[og::unit(ratio)]
     pub talus: f32,
-    /// How far the rock is broken within its joints: 0 stands in whole blocks with hardly a crack, 1 in pieces down to a tenth of a block.
+    /// How far the rock is broken within its joints: 0 stands in whole blocks without a crack through any, 1 in pieces down to a tenth of a block, the larger of them cracked too. Which way the cracks run is disorder's.
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     pub fracture: f32,
-    /// How far its breaks stray from its beds and joints: at 0 they run level and upright and faces lie parallel, at 1 they bend and a third of the blocks part aslant.
+    /// How far its breaks stray from its beds and joints: at 0 they run level and upright and faces lie parallel, at 1 they bend and two in three of the cracks fracture makes run aslant, neighbours the same way. Low, up to 0.3, hardly a crack is aslant; it adds none of its own.
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
