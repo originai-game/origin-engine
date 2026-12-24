@@ -112,13 +112,13 @@ fn shore_bared(h: f32, film: f32) -> f32 {
 }
 
 // How wet the water's shores leave `p` (frame coordinates; water/shore.rs shores): x how soaked (0..1), y how
-// much of the swash's film glosses it (0..1). Each shore wets what stands above its rest level by less than its wet
+// much of the swash's film glosses it (0..1), z how far it lies under the water (0..1). Each shore wets what stands above its rest level by less than its wet
 // height, raggedly, the film the lower part; the seabed sea's by its mask's local share (none inland of its water),
 // the others' within their rectangle, a river's by each reach of its course (frame.river_shores).
 // A river's bank is damp raggedly at the size of the damp band itself, and by the relief of its own ground (`cavity`):
 // the hollows between its stones are wet, and hold the film, above where their crests are dry.
-fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
-  var o = vec2<f32>(0.0);
+fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec3<f32> {
+  var o = vec3<f32>(0.0);
   for (var i = 0u; i < 4u; i++) {
     let e = frame.shores[2u * i];
     if (e.w <= 0.0) { break; }
@@ -137,7 +137,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
     let frayed = h + uneven * (draws + SHORE_DRYING * left);
     o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * draws + (1.0 - SHORE_DRYING) * left, top, frayed)));
     let under = 1.0 - smoothstep(0.6 * film, film, h + uneven * draws);
-    o = max(o, vec2<f32>(under, under * shore_bared(h, film)));
+    let bared = shore_bared(h, film);
+    o = max(o, under * vec3<f32>(1.0, bared, 1.0 - bared));
   }
   // The rivers' banks, reach by reach: by the reach's water (within its bank's reach of the water's edge), above its
   // bed and under its wet height over the water's level beside it. Where the frame left reaches out, the wet fades
@@ -187,7 +188,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let top = at.y + uneven * (draws + SHORE_DRYING * wet.z);
   o.x = max(o.x, SHORE_SOAK * seeps * (1.0 - smoothstep(soaked, damp, top)));
   let under = seeps * (1.0 - smoothstep(0.0, film, at.y + uneven * film));
-  o = max(o, vec2<f32>(under, under * mix(1.0, shore_bared(at.y, film), on_bed)));
+  let bared = mix(1.0, shore_bared(at.y, film), on_bed);
+  o = max(o, under * vec3<f32>(1.0, bared, 1.0 - bared));
   return o;
 }
 
@@ -247,7 +249,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   if (!OG_DEPOSITS) { w.z = 0.0; dust = 0.0; }
   let surf = frame.shores[0].w > 0.0 || frame.river_shores[1].z > 0.0;
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf) { return o; }
-  var beach = vec2<f32>(0.0);
+  var beach = vec3<f32>(0.0);
   if (surf) { beach = shore_wetness(p_frame, cavity, footprint) * amount; }
   let surf_wet = beach.x;
   if (max(max(max(w.x, w.y), w.z), max(dust, surf_wet)) <= 0.0) { return o; }
@@ -404,14 +406,11 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   let drained = 1.0 - relief_film * lying;
   // (Each scale fades to its mean where a pixel covers half its 4 or 1.5 cm
   // patches: unfiltered, the far ground took them in aliased blotches.)
+  let m1 = mix(0.5, weather_noise(p.xz * 23.0 + 5.0), 1.0 - smoothstep(0.01, 0.022, footprint));
+  let m2 = mix(0.5, weather_noise(p.xz * 67.0 + 9.0), 1.0 - smoothstep(0.004, 0.008, footprint));
+  let mottle = smoothstep(0.3, 0.7, m1 * 0.6 + m2 * 0.4);
   // (A shore is soaked through: its sand is not drying in patches.)
-  var soaked = surf_wet * (1.0 - snow);
-  if (wet > soaked) {
-    let m1 = mix(0.5, weather_noise(p.xz * 23.0 + 5.0), 1.0 - smoothstep(0.01, 0.022, footprint));
-    let m2 = mix(0.5, weather_noise(p.xz * 67.0 + 9.0), 1.0 - smoothstep(0.004, 0.008, footprint));
-    let mottle = smoothstep(0.3, 0.7, m1 * 0.6 + m2 * 0.4);
-    soaked = max(wet * mix(1.0, mix(0.3, 1.0, mottle), drained * (1.0 - puddle)), soaked);
-  }
+  let soaked = max(wet * mix(1.0, mix(0.3, 1.0, mottle), drained * (1.0 - puddle)), surf_wet * (1.0 - snow));
   o.s.albedo *= mix(1.0, 0.3, soaked * porosity);
   o.s.roughness = mix(o.s.roughness, max(o.s.roughness * 0.5, 0.1), wet * wet * (1.0 - porosity));
   o.s.roughness = mix(o.s.roughness, max(o.s.roughness * 0.75, 0.4), wet * wet * porosity);
@@ -434,10 +433,13 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   // half under it is part film and part stone, not all of it half as rough, which lit a white line along the shore
   // (every stone's sunny side in a broad highlight).
   if (beach.y > 0.0) {
-    let sheet = smoothstep(0.0, 0.2, 1.2 * beach.y - cavity) * (1.0 - snow);
+    let sheet = smoothstep(0.0, 0.1, 1.1 * beach.y - cavity) * (1.0 - snow);
     o.s.roughness = mix(o.s.roughness, 0.06, sheet);
     o.n = normalize(mix(o.n, geo, sheet * (1.0 - smoothstep(0.3, 0.7, cavity))));
   }
+
+  // Stone under water mirrors a seventh of what it does in air: its index of refraction is nearer the water's.
+  o.s.f0 *= mix(1.0, 0.15, beach.z * (1.0 - o.s.metallic));
 
   // One wave across the film and its puddles. The depth of the water
   // changes the amplitude, not where or when the drop struck.
