@@ -77,6 +77,21 @@ export const SKIN: Skin = {
       pieces: { label: "text-center whitespace-nowrap font-title text-base tracking-[0.16em] uppercase text-[#a59c8d] group-data-lit/part:text-[#fff0d2] text-shadow-lg transition duration-150" },
     },
 
+    /** The diamond over a warden in sight, and the word that the gate stands open. */
+    "foe-mark": { class: "rotate-45 border border-amber-100 bg-red-600 shadow-plate" },
+    cue: { class: "px-4 py-1.5 rounded-xs bg-[#120d0a]/85 border border-amber-300/45 shadow-plate" },
+    "cue-text": { class: "font-title text-xs tracking-[0.22em] uppercase text-amber-200 text-shadow-sm" },
+    /** How the duel ended: its word, its line, what was left and the record. */
+    veil: { class: "bg-black/55 backdrop-blur-sm starting:opacity-0 transition duration-200" },
+    outcome: { class: "corner-cut backdrop-blur-md bg-[#120d0a]/94 border border-amber-300/35 border-y-2 border-y-amber-400/65 surface-brushed surface-filigree surface-rim px-8 py-6 shadow-float starting:scale-95 transition duration-200 ease-out" },
+    "outcome-title": { class: "font-title tracking-[0.22em] uppercase text-amber-200 text-shadow-md" },
+    "outcome-line": { class: "font-serif text-sm italic text-stone-300/90" },
+    "outcome-row": { class: "pt-2 border-t border-amber-200/18" },
+    "outcome-label": { class: "font-sans text-xs uppercase tracking-wider text-stone-400" },
+    "outcome-value": { class: "font-mono text-sm font-semibold text-stone-100 tabular-nums" },
+    "outcome-best": { class: "font-mono text-xs text-amber-200/90 tabular-nums" },
+    hint: { class: "font-sans text-xs uppercase tracking-wider text-amber-200" },
+
     /** Grounds and light over the scene. */
     "scene-top": { class: "bg-gradient-to-b from-[#060405]/75 to-transparent" },
     "scene-bottom": { class: "bg-gradient-to-t from-[#060405]/80 to-transparent" },

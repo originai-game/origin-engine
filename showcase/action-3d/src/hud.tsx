@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { For, Show, Text, View, createEffect, createSignal, t, untrack, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { AbilitySlot, DamageNumbers, InputGlyph, Opening, Plate, Pressable, Progress, SafeFrame, StatusGrid, Subtitles, TouchButton, TouchLayout, TouchPause, WorldAnchor } from "@origingame/engine/ui/controls";
+import { AbilitySlot, DamageNumbers, InputGlyph, MenuEntry, MenuList, Opening, Plate, Progress, SafeFrame, StatusGrid, Subtitles, TouchButton, TouchLayout, TouchPause, WorldAnchor } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
 import { Intro } from "./intro.ts";
@@ -136,7 +136,7 @@ export function CombatHud(props: { onAgain?: () => void }) {
         <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>
           <Show when={sighted()?.foeVisible && foe()?.phase !== "roar"}>
             <WorldAnchor target={target()} offset={[0, 2.55, 0]} declutter="hide" class="size-2 -translate-x-1/2 -translate-y-1/2">
-              <View class="size-2 rotate-45 border border-amber-100 bg-red-600 shadow-plate" />
+              <View part="foe-mark" class="size-full" />
             </WorldAnchor>
           </Show>
           <Plate part="boss" width={bossWidth()} data-anchor-obstacle cue="recoil" cueKey={foeVal()}
@@ -221,29 +221,28 @@ export function CombatHud(props: { onAgain?: () => void }) {
 
       {/* Gate-open objective cue while the player walks through the raised portcullis */}
       <Show when={(arena()?.victory ?? false) && victory()?.stage === 2}>
-        <View class="absolute top-6 self-center px-4 py-1.5 rounded-xs bg-[#120d0a]/85 border border-amber-300/45 shadow-plate">
-          <Text class="font-title text-xs tracking-[0.22em] uppercase text-amber-200 text-shadow-sm">{t("arena.gate.prompt")}</Text>
+        <View part="cue" class="absolute top-6 self-center">
+          <Text part="cue-text" class="text-trim">{t("arena.gate.prompt")}</Text>
         </View>
       </Show>
 
       {/* Slice-complete summary once the knight crosses into the inner causeway */}
       <Show when={victory()?.stage === 3}>
-        <View class="absolute inset-0 items-center justify-center bg-black/50 backdrop-blur-sm pointer-events-auto">
-          <View class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3 corner-cut backdrop-blur-md bg-[#120d0a]/94 border border-amber-300/35 border-y-2 border-y-amber-400/65 surface-brushed surface-filigree surface-rim px-8 py-6 shadow-float">
-            <Text class="font-title text-2xl tracking-[0.2em] uppercase text-amber-200 text-shadow-md text-center">{t("arena.complete")}</Text>
-            <Text class="font-serif text-sm italic text-stone-300/90 text-center">{t("arena.complete.sub")}</Text>
-            <View class="w-full pt-2 flex-row items-center justify-between border-t border-amber-200/18">
-              <Text class="font-sans text-xs uppercase tracking-wider text-stone-400">{t("arena.achievements")}</Text>
-              <Text class="font-mono text-sm font-semibold text-amber-200 tabular-nums">{`${victory()?.achievements ?? 0} / 2`}</Text>
+        <View part="veil" class="absolute inset-0 items-center justify-center pointer-events-auto">
+          <View part="outcome" class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3">
+            <Text part="outcome-title" class="text-2xl text-center">{t("arena.complete")}</Text>
+            <Text part="outcome-line" class="text-center">{t("arena.complete.sub")}</Text>
+            <View part="outcome-row" class="w-full flex-row items-center justify-between">
+              <Text part="outcome-label">{t("arena.achievements")}</Text>
+              <Text part="outcome-value">{`${victory()?.achievements ?? 0} / 2`}</Text>
             </View>
             <Show when={best() > 0}>
-              <Text class="font-mono text-xs text-amber-200/90 tabular-nums">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
+              <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
             </Show>
             <Show when={props.onAgain !== undefined}>
-              <Pressable id="again" label={t("arena.again")} autofocus onPress={props.onAgain}
-                class="mt-2 w-48 h-11 items-center justify-center border-y border-amber-200/25 bg-[#841e14]/85 focus:bg-[#a72e17] hover:bg-[#a72e17] active:bg-[#57110c] focus:border-amber-300 hover:border-amber-300 surface-brushed">
-                <Text class="font-title text-sm tracking-[0.2em] uppercase text-amber-100 text-shadow-md">{t("arena.again")}</Text>
-              </Pressable>
+              <MenuList part="order" class="mt-2 w-72 pointer-events-auto">
+                <MenuEntry id="again" label={t("arena.again")} autofocus onPress={props.onAgain} />
+              </MenuList>
             </Show>
           </View>
         </View>
@@ -251,22 +250,22 @@ export function CombatHud(props: { onAgain?: () => void }) {
 
       {/* Victory / Defeat centered banner, lifted once the gate opens */}
       <Show when={(arena()?.victory && (victory()?.stage ?? 0) < 2) || arena()?.defeat}>
-        <View class="absolute inset-0 items-center justify-center bg-black/55 backdrop-blur-sm starting:opacity-0 transition duration-200">
-          <View class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3 corner-cut backdrop-blur-md bg-[#120d0a]/94 border border-amber-300/35 border-y-2 border-y-amber-400/65 surface-brushed surface-filigree surface-rim px-8 py-6 shadow-float starting:scale-95 transition duration-200 ease-out">
-            <Text class="font-title text-3xl tracking-[0.22em] uppercase text-amber-200 text-shadow-md">{arena()?.victory ? t("arena.victory") : t("arena.defeat")}</Text>
-            <Text class="font-serif text-sm italic text-stone-300/90 text-center">{arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}</Text>
-            <View class="w-full pt-2 flex-row items-center justify-between border-t border-amber-200/18">
-              <Text class="font-sans text-xs uppercase tracking-wider text-stone-400">{t("arena.health")}</Text>
-              <Text class="font-mono text-sm font-semibold text-stone-100 tabular-nums">{`${heroVal()} / ${heroMax()}`}</Text>
+        <View part="veil" class="absolute inset-0 items-center justify-center">
+          <View part="outcome" class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3">
+            <Text part="outcome-title" class="text-3xl text-center">{arena()?.victory ? t("arena.victory") : t("arena.defeat")}</Text>
+            <Text part="outcome-line" class="text-center">{arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}</Text>
+            <View part="outcome-row" class="w-full flex-row items-center justify-between">
+              <Text part="outcome-label">{t("arena.health")}</Text>
+              <Text part="outcome-value">{`${heroVal()} / ${heroMax()}`}</Text>
             </View>
             <Show when={(arena()?.victory ?? false) && best() > 0}>
-              <Text class="font-mono text-xs text-amber-200/90 tabular-nums">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
+              <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
             </Show>
             <Show when={arena()?.defeat ?? false}>
               <Show when={!touch()} fallback={<TouchButton action="retry" label={t("arena.retry")} class="w-32" />}>
                 <View class="flex-row items-center gap-x-2">
                   <InputGlyph action="retry" size="sm" />
-                  <Text class="font-sans text-xs uppercase tracking-wider text-amber-200">{t("arena.retry")}</Text>
+                  <Text part="hint">{t("arena.retry")}</Text>
                 </View>
               </Show>
             </Show>
