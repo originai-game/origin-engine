@@ -1242,3 +1242,47 @@ fn a_controller_added_or_removed_later_takes_over_and_gives_back() {
         }
     }
 }
+
+/// A character put down with its feet at the floor's height, where rounding
+/// can leave it a hair inside, is lifted by its skin and never pushed out of
+/// the floor's far side, whatever the sizes.
+#[test]
+fn a_character_starting_exactly_on_the_floor_stays_on_it() {
+    let mut left = Vec::new();
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        for width in [4.0, 60.0, 200.0, 500.0] {
+            for radius in [0.2, 0.3, 0.35, 0.5] {
+                for height in [0.0, 0.8, 1.0, 1.2, 1.7] {
+                    let (mut w, _) = world(
+                        Physics {
+                            profile,
+                            ..Physics::default()
+                        },
+                        37,
+                    );
+                    spawn_static(
+                        &mut w,
+                        at(0.0, -0.5, 0.0),
+                        Collider::cuboid(Vec3::new(width, 1.0, width)),
+                    );
+                    let actor = w
+                        .spawn((
+                            at(0.0, 0.0, 0.0),
+                            Collider {
+                                offset: Vec3::Y * (height * 0.5 + radius),
+                                ..Collider::capsule(radius, height)
+                            },
+                            CharacterController::default(),
+                        ))
+                        .unwrap();
+                    run(&mut w, 60);
+                    let y = transform(&w, actor).position.y;
+                    if (y - 0.02).abs() > 0.005 {
+                        left.push((profile, width, radius, height, y));
+                    }
+                }
+            }
+        }
+    }
+    assert!(left.is_empty(), "off the floor: {left:?}");
+}

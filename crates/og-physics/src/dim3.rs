@@ -6,7 +6,7 @@ use crate::{ShapeKey, Shared};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};
 use rapier3d::parry::partitioning::{Bvh, BvhBuildStrategy};
-use rapier3d::parry::query::{ShapeCastOptions, contact};
+use rapier3d::parry::query::{Contact, ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
 use std::collections::BTreeMap;
 
