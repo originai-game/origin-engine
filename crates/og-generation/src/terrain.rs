@@ -324,11 +324,8 @@ pub fn terrain_tiled(
         macro_level,
         detail: Detail {
             tiles: [t.tiles_x, t.tiles_z],
+            first: [t.first_x, t.first_z],
             samples: t.samples,
-            start: [
-                crate::place::index(t.start_x, "detail.startX")?,
-                crate::place::index(t.start_z, "detail.startZ")?,
-            ],
             noise,
             steps,
             breakup: t.breakup.as_ref().map(|b| DetailBreakup {
@@ -441,13 +438,13 @@ impl TerrainTiles {
         })
     }
 
-    /// Its tiles along x and z.
-    pub fn tiles(&self) -> [u32; 2] {
-        self.tiled.detail.tiles
+    /// The address of its -x, -z tile, and its tiles along x and z.
+    pub fn tiles(&self) -> ([i32; 2], [u32; 2]) {
+        (self.tiled.detail.first, self.tiled.detail.tiles)
     }
 
     /// Tile `at`, made.
-    pub fn tile(&self, at: [u32; 2]) -> Result<wire::HeightmapResult, String> {
+    pub fn tile(&self, at: [i32; 2]) -> Result<wire::HeightmapResult, String> {
         self.make(at, &mut og_worldgen::graph::NoStore)
     }
 
@@ -457,13 +454,13 @@ impl TerrainTiles {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn tile_kept(
         &self,
-        at: [u32; 2],
+        at: [i32; 2],
         disk: &mut crate::DiskStore,
     ) -> Result<wire::HeightmapResult, String> {
         let mut h = og_core::hash::StableHasher::new();
         h.write_u64(self.key);
-        h.write_u32(at[0]);
-        h.write_u32(at[1]);
+        h.write_u32(at[0] as u32);
+        h.write_u32(at[1] as u32);
         let key = h.finish();
         if let Some(tile) = disk.tile(key) {
             return Ok(tile);
@@ -476,7 +473,7 @@ impl TerrainTiles {
     /// Tile `at`, its macro level's stages read from and kept in `store`.
     fn make(
         &self,
-        at: [u32; 2],
+        at: [i32; 2],
         store: &mut dyn og_worldgen::graph::Store,
     ) -> Result<wire::HeightmapResult, String> {
         let m = match self.macro_level.get() {
@@ -490,13 +487,26 @@ impl TerrainTiles {
             .tiled
             .tile_with_halo(m, at, self.halo, &mut og_worldgen::graph::NoStore)?;
         let side = t.region.size[0];
-        let (sites, plots) = self.tiled.owned(m, at);
+        // Laid about the world's middle, answered from its zero, which stays
+        // where it is when the world grows.
+        let [x, z] = self.tiled.middle();
+        let (mut sites, mut plots) = self.tiled.owned(m, at);
+        let mut roads = m.roads.clone();
+        for s in &mut sites {
+            (s[0], s[1]) = (s[0] + x, s[1] + z);
+        }
+        for q in plots.iter_mut().flat_map(|p| &mut p.footprint) {
+            (q[0], q[1]) = (q[0] + x, q[1] + z);
+        }
+        for s in roads.iter_mut().flat_map(|r| &mut r.stations) {
+            (s[0], s[2]) = (s[0] + x, s[2] + z);
+        }
         let out = og_worldgen::terrain::Generated {
             heights: t.heights,
             control: t.control,
             river_length: m.river_length,
             water: m.water.clone(),
-            roads: m.roads.clone(),
+            roads,
             sites,
             plots,
             cliffs: Vec::new(),
@@ -513,8 +523,8 @@ impl TerrainTiles {
 
 pub fn og_procgen_terrain_tile(
     desc: &[u8],
-    x: u32,
-    z: u32,
+    x: i32,
+    z: i32,
     heights: Option<&[u8]>,
     preserve: Option<&[u8]>,
     halo: Option<u32>,

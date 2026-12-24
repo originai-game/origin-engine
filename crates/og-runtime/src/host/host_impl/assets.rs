@@ -445,8 +445,8 @@ macro_rules! __og_host_bindings_assets {
             fn og_procgen_terrain_tile(
                 &self,
                 desc: Self::Bytes,
-                x: u32,
-                z: u32,
+                x: i32,
+                z: i32,
                 heights: Option<Self::Bytes>,
                 preserve: Option<Self::Bytes>,
                 halo: Option<u32>,

@@ -4,6 +4,8 @@
 // Ways it could fail, and the test that catches each:
 // - the tiles about a point are not the square's, not nearest first, or not
 //   og.procgen.terrainTile's; edges do not meet → "tiles come nearest first …"
+// - a tile's address is not its place, or what was laid on it is answered from
+//   elsewhere than the world's zero → "a tile's sites lie on it …"
 // - a tile read from the disk, or kept in memory, is ready at another tick
 //   than one just made, or a restored world asks or answers otherwise →
 //   "what the disk holds changes no tick"
@@ -32,36 +34,58 @@ test("tiles come nearest first, as terrainTile makes them, when they are due", (
     const s = must(og.terrain.stream(w, desc));
     expect(must(og.terrain.stream(w, desc))).toBe(s);
     const ask = (resident: readonly TileAddress[], x: number, z: number, budget = 9) => og.terrain.streamTiles(w, s, resident, [{ x, z }], budget);
-    expect(must(ask([], 0, 0))).toEqual({ loaded: [], released: [], pending: 4 });
+    expect(must(ask([], -1, -1))).toEqual({ loaded: [], released: [], pending: 4 });
     expect(og.loading.idle(w)).toBeFalse();
     e.advance(4);
-    expect(must(ask([], 0, 0)).loaded).toEqual([]);
+    expect(must(ask([], -1, -1)).loaded).toEqual([]);
     e.advance(1);
-    const two = must(ask([], 0, 0, 2));
-    expect([two.loaded.map(t => [t.x, t.z]), two.pending]).toEqual([[[0, 0], [1, 0]], 2]);
-    const all = must(ask([], 0, 0));
-    expect([all.loaded.map(t => [t.x, t.z]), all.pending]).toEqual([[[0, 0], [1, 0], [0, 1], [1, 1]], 0]);
+    const two = must(ask([], -1, -1, 2));
+    expect([two.loaded.map(t => [t.x, t.z]), two.pending]).toEqual([[[-1, -1], [0, -1]], 2]);
+    const all = must(ask([], -1, -1));
+    expect([all.loaded.map(t => [t.x, t.z]), all.pending]).toEqual([[[-1, -1], [0, -1], [-1, 0], [0, 0]], 0]);
     for (const t of all.loaded) expect(t.data).toEqual(must(og.procgen.terrainTile(terrain, t.x, t.z, undefined, undefined, 3)));
     const wide = 33 + 6, at = (t: ResidentTile, c: number, r: number) => t.data.heights[(r + 3) * wide + c + 3];
     for (let r = 0; r < 33; r++) expect(at(all.loaded[0]!, 32, r)).toBe(at(all.loaded[1]!, 0, r)!);
-    expect(must(ask(all.loaded, 0, 0))).toEqual({ loaded: [], released: [], pending: 0 });
-    const far = must(ask(all.loaded, 3, 2));
+    expect(must(ask(all.loaded, -1, -1))).toEqual({ loaded: [], released: [], pending: 0 });
+    const far = must(ask(all.loaded, 2, 1));
     expect([far.released.length, far.pending]).toEqual([4, 4]);
-    for (const bad of [ask([], 4, 1), ask([], 1, 3), ask([], 1, 1, 0), ask([{ x: 0, z: 0 }, { x: 0, z: 0 }], 0, 0)]) expect(bad.ok).toBeFalse();
+    for (const bad of [ask([], 3, 0), ask([], 0, 2), ask([], -2, 0), ask([], 0, 0, 0), ask([{ x: 0, z: 0 }, { x: 0, z: 0 }], 0, 0)]) expect(bad.ok).toBeFalse();
     expect(og.terrain.stream(w, { ...desc, terrain: { columns: 17, rows: 17 } }).ok).toBeFalse();
   } finally { e.destroy(); }
 });
 
+test("a tile's sites lie on it, in metres from the world's zero", () => {
+  // The same world standing about its zero, and wholly on one side of it.
+  const sites = (firstX: number, firstZ: number) => {
+    const world = { ...terrain, size: { x: 960, y: 720 }, stages: [{ kind: "roads", sites: { count: 6, spacing: 120, least: 0.1, slope: { min: 0, max: 80, fade: 10 }, height: { min: -100, max: 100, fade: 0 }, water: { min: 0, max: 1e10, fade: 0 } }, section: { parts: [{ name: "deck", width: 4 }] } }],
+      detail: { ...terrain.detail, firstX, firstZ } } as const;
+    const all: { x: number; z: number }[] = [];
+    for (let z = firstZ; z < firstZ + 3; z++) for (let x = firstX; x < firstX + 4; x++) {
+      const { settlement } = must(og.procgen.terrainTile(world, x, z));
+      for (const { position: at } of settlement.sites) {
+        expect([Math.floor(at.x / 240), Math.floor(at.y / 240)]).toEqual([x, z]);
+        all.push({ x: at.x - firstX * 240, z: at.y - firstZ * 240 });
+      }
+    }
+    return all;
+  };
+  const about = sites(-2, -1);
+  expect(about.length).toBeGreaterThan(2);
+  const beside = sites(-9, 5);
+  expect(beside.length).toBe(about.length);
+  about.forEach((s, i) => { expect(beside[i]!.x).toBeCloseTo(s.x, 2); expect(beside[i]!.z).toBeCloseTo(s.z, 2); });
+});
+
 test("two players apart are each given their ground, due as if alone", () => {
-  // Their squares apart (columns 0-1 and 3), then meeting on column 1.
-  const routes = [[0, 0, 0, 0], [3, 3, 3, 2]] as const;
+  // Their squares apart (columns -1 to 0 and 2), then meeting on column 0.
+  const routes = [[-1, -1, -1, -1], [2, 2, 2, 1]] as const;
   const walk = (players: readonly (readonly number[])[]) => {
     const e = start("scripted", og.game({ tick: 60, seed: 1 }));
     try {
       const w = e.world as unknown as World, s = must(og.terrain.stream(w, desc));
       const at = new Map<string, number>(), live = new Map<string, TileAddress>();
       for (let t = 0; t < 40; t++) {
-        const centres = players.map(p => ({ x: p[Math.floor(t / 10)]!, z: 0 }));
+        const centres = players.map(p => ({ x: p[Math.floor(t / 10)]!, z: -1 }));
         const got = must(og.terrain.streamTiles(w, s, [...live.values()], centres, 9));
         for (const { x, z } of got.released) live.delete(`${x},${z}`);
         for (const { x, z } of got.loaded) {
@@ -76,7 +100,7 @@ test("two players apart are each given their ground, due as if alone", () => {
   const both = walk(routes), alone = routes.map(r => walk([r]));
   for (const one of alone) for (const [tile, t] of one.at) expect(both.at.get(tile)!).toBeLessThanOrEqual(t);
   expect(both.live).toEqual([...new Set(alone.flatMap(o => o.live))].sort());
-  expect(Math.max(...["0,0", "3,0", "0,1", "3,1"].map(k => both.at.get(k)!))).toBe(5);
+  expect(Math.max(...["-1,-1", "2,-1", "-1,0", "2,0"].map(k => both.at.get(k)!))).toBe(5);
 });
 
 test("what the disk holds changes no tick", () => {

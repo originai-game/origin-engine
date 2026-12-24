@@ -2044,8 +2044,8 @@ fn edit_layers_rerun_alone_and_hold_when_the_seed_changes() {
     }
 }
 
-/// A world grown on its -x and -z sides, its start as many samples lower,
-/// keeps the ground and the paint it had: every noise stays on its place.
+/// A world grown on its -x and -z sides keeps its tiles' addresses, the
+/// ground and the paint it had: every noise stays on its place.
 #[test]
 fn a_world_grown_before_its_start_keeps_its_ground() {
     use og_core::noise::{Fbm, NoiseKind};
@@ -2069,15 +2069,15 @@ fn a_world_grown_before_its_start_keeps_its_ground() {
         weight: 1.0,
         bands,
     };
-    // Tiles of 32 cells of 2 m over macro cells of 8 m, `first` tiles from
-    // where the ungrown world starts; that starts at sample -40, 24.
-    let world = |first: [i64; 2], tiles: [u32; 2], start: [i64; 2]| {
+    // Tiles of 32 cells of 2 m over macro cells of 8 m, `from` tiles from
+    // where the ungrown world starts, its first tile at address `first`.
+    let world = |from: [i64; 2], tiles: [u32; 2], first: [i32; 2]| {
         let [columns, rows] = tiles.map(|t| t * 8 + 1);
         let mut heights = Vec::new();
         for r in 0..rows {
             for c in 0..columns {
-                let x = (first[0] * 8 + i64::from(c)) as f32;
-                let z = (first[1] * 8 + i64::from(r)) as f32;
+                let x = (from[0] * 8 + i64::from(c)) as f32;
+                let z = (from[1] * 8 + i64::from(r)) as f32;
                 heights.push(0.05 * x * x + 3.0 * z - 0.1 * x * z);
             }
         }
@@ -2095,8 +2095,8 @@ fn a_world_grown_before_its_start_keeps_its_ground() {
             },
             detail: Detail {
                 tiles,
+                first,
                 samples: 33,
-                start,
                 noise: Some(DetailNoise {
                     fbm: fbm(3, 90.0),
                     amplitude: 6.0,
@@ -2146,13 +2146,13 @@ fn a_world_grown_before_its_start_keeps_its_ground() {
         let m = w.run_macro(&mut NoStore).unwrap();
         w.tile(&m, at, &mut NoStore).unwrap()
     };
-    let before = tile(&world([0, 0], [3, 3], [-40, 24]), [1, 1]);
+    let before = tile(&world([0, 0], [3, 3], [-1, 1]), [0, 2]);
     let grown = [5, 4];
-    let after = tile(&world([-2, -1], grown, [-40 - 64, 24 - 32]), [3, 2]);
+    let after = tile(&world([-2, -1], grown, [-3, 0]), [0, 2]);
     assert_eq!(after.region, before.region);
     assert_eq!(after.heights, before.heights);
     assert_eq!(after.control, before.control);
-    let moved = tile(&world([-2, -1], grown, [-40, 24]), [3, 2]);
+    let moved = tile(&world([-2, -1], grown, [-1, 1]), [2, 3]);
     assert_ne!(moved.heights, before.heights);
     assert_ne!(moved.control, before.control);
 }
@@ -2233,8 +2233,8 @@ fn tiles_agree_at_their_edges() {
         },
         detail: Detail {
             tiles: [3, 2],
+            first: [-1, -1],
             samples: 41,
-            start: [0; 2],
             noise: Some(DetailNoise {
                 fbm: Fbm {
                     seed: 3,
@@ -2287,14 +2287,24 @@ fn tiles_agree_at_their_edges() {
     world.check().unwrap();
     let m = world.run_macro(&mut MemoryStore::default()).unwrap();
     assert!(m.river_length > 0.0, "the macro map carves rivers");
-    agree(&world, &m, [0, 0]);
-    agree(&world, &m, [1, 0]);
+    agree(&world, &m, [-1, -1]);
+    agree(&world, &m, [0, -1]);
     // A river across a tile line (x = 320 or 640, z = 320 lattice metres):
     // its channel holds its water on both sides, under the detail.
     let joined = world
         .run(&mut MemoryStore::default(), &mut |_, _| {})
         .unwrap();
     assert_eq!(joined.water, m.water);
+    // Cut into tiles half as wide, the world is the same.
+    let mut halves = world.clone();
+    halves.detail.tiles = [6, 4];
+    halves.detail.first = [-2, -2];
+    halves.detail.samples = 21;
+    let halved = halves
+        .run(&mut MemoryStore::default(), &mut |_, _| {})
+        .unwrap();
+    assert!(halved.heights == joined.heights, "another ground");
+    assert!(halved.control == joined.control, "another paint");
     let water = m.water.as_ref().expect("the macro water");
     // Each tile line: whether it is an x line, and where it stands.
     let lines = [(true, 320.0f32), (true, 640.0), (false, 320.0)];
@@ -2438,8 +2448,8 @@ fn tiles_agree_at_their_edges() {
         },
         detail: Detail {
             tiles: [2, 2],
+            first: [-1, -1],
             samples: 81,
-            start: [0; 2],
             noise: Some(DetailNoise {
                 fbm: Fbm {
                     seed: 4,
@@ -2471,7 +2481,7 @@ fn tiles_agree_at_their_edges() {
     };
     town.check().unwrap();
     let m = town.run_macro(&mut MemoryStore::default()).unwrap();
-    agree(&town, &m, [0, 0]);
+    agree(&town, &m, [-1, -1]);
     // A plot across the x = 0 or z = 0 tile line.
     let crosses = |p: &Plot, k: usize| {
         let (lo, hi) = p
@@ -2488,7 +2498,7 @@ fn tiles_agree_at_their_edges() {
         .find(|p| crosses(p, 0) || crosses(p, 1))
         .expect("a plot across a tile line");
     let line = if crosses(&plot, 0) { 0 } else { 1 };
-    let owners: Vec<_> = [[0, 0], [1, 0], [0, 1], [1, 1]]
+    let owners: Vec<_> = [[-1, -1], [0, -1], [-1, 0], [0, 0]]
         .into_iter()
         .filter(|&at| town.owned(&m, at).1.contains(&plot))
         .collect();
@@ -2528,7 +2538,7 @@ fn tiles_agree_at_their_edges() {
 /// Tile `at` and its +x and +z neighbours, each made on its own, share
 /// their edge samples and control texels bit for bit, and the joined
 /// world holds tile `at` as made.
-fn agree(world: &og_worldgen::terrain::Tiled, m: &og_worldgen::terrain::Macro, at: [u32; 2]) {
+fn agree(world: &og_worldgen::terrain::Tiled, m: &og_worldgen::terrain::Macro, at: [i32; 2]) {
     use og_worldgen::graph::MemoryStore;
     let tile = |at| world.tile(m, at, &mut MemoryStore::default()).unwrap();
     let side = world.detail.samples as usize;
@@ -2556,7 +2566,7 @@ fn agree(world: &og_worldgen::terrain::Tiled, m: &og_worldgen::terrain::Macro, a
         .run(&mut MemoryStore::default(), &mut |_, _| {})
         .unwrap();
     let cols = world.columns() as usize;
-    let [c0, r0] = [at[0] as usize * (side - 1), at[1] as usize * (side - 1)];
+    let [c0, r0] = [0, 1].map(|k| (at[k] - world.detail.first[k]) as usize * (side - 1));
     for j in 0..side {
         for i in 0..side {
             assert_eq!(

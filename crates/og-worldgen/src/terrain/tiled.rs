@@ -107,13 +107,14 @@ pub struct DetailBreakup {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Detail {
     pub tiles: [u32; 2],
+    /// The address of the world's -x, -z tile. A tile's address is its
+    /// place, not a count from the world's corner: tile `a`'s first sample
+    /// stands at lattice index `a * (samples - 1)`, so the world's zero is
+    /// the corner of tile 0, and a world grown on its -x or -z side keeps
+    /// its tiles' addresses, noises, strata and erosion blocks.
+    pub first: [i32; 2],
     /// Samples along each side of a tile, its edges shared.
     pub samples: u32,
-    /// The lattice index of the world's -x, -z corner sample: where the
-    /// noises, the strata and erosion's blocks stand under it. A world
-    /// grown by samples on its -x or -z side starts that many lower and
-    /// keeps them where they were.
-    pub start: [i64; 2],
     pub noise: Option<DetailNoise>,
     pub steps: Vec<DetailStep>,
     /// Run after the last step that changes the ground, before the materials.
@@ -215,8 +216,16 @@ struct DetailOutputs {
 /// A store forked for one tile's thread.
 type Forked = Box<dyn Store + Send>;
 
-/// The most samples along a tiled terrain's side.
+/// The most samples along a side of a tiled terrain joined into one field
+/// ([`Tiled::run`]); its tiles made one by one have no such bound.
 pub const MAX_TILED_SAMPLES: u32 = 16385;
+
+/// The most tiles along a side.
+pub const MAX_TILES: u32 = 4096;
+
+/// How far from the world's zero a sample may stand, in samples and in
+/// metres: og.terrain.create's own bound.
+const MAX_AWAY: f64 = 4.0e6;
 
 impl Tiled {
     /// Samples along x of the whole world.
@@ -230,7 +239,7 @@ impl Tiled {
     }
 
     /// The fine lattice the tiles stand on: the world's extent over its
-    /// samples, its -x, -z corner at index [`Detail::start`].
+    /// samples, index 0 the world's zero.
     pub fn lattice(&self) -> Lattice {
         let [sx, sz] = self.extent();
         Lattice {
@@ -246,16 +255,27 @@ impl Tiled {
         [s[0].max(1e-3), s[1].max(1e-3)]
     }
 
-    /// Tile `at`'s samples on the lattice, the world's first at
-    /// [`Detail::start`].
-    pub fn region(&self, at: [u32; 2]) -> Region {
-        let q = self.detail.samples - 1;
-        let [x, z] = self.detail.start;
+    /// The lattice index of the world's -x, -z corner sample.
+    fn start(&self) -> [i64; 2] {
+        self.region(self.detail.first).start
+    }
+
+    /// Tile `at`'s samples on the lattice.
+    pub fn region(&self, at: [i32; 2]) -> Region {
+        let q = i64::from(self.detail.samples - 1);
         Region {
-            start: [x + i64::from(at[0] * q), z + i64::from(at[1] * q)],
+            start: at.map(|a| i64::from(a) * q),
             size: [self.detail.samples; 2],
             halo: 0,
         }
+    }
+
+    /// Metres from the world's zero to its middle, which its macro level
+    /// lays its roads, sites and plots about.
+    pub fn middle(&self) -> [f32; 2] {
+        let l = self.lattice();
+        let (start, size) = (self.start(), [self.columns(), self.rows()]);
+        [0, 1].map(|k| ((start[k] as f64 + f64::from(size[k] - 1) * 0.5) * l.spacing[k]) as f32)
     }
 
     /// Refuses what the levels would not run as stated.
@@ -263,8 +283,10 @@ impl Tiled {
         self.macro_level.check()?;
         let d = &self.detail;
         for (key, v) in [("detail.tilesX", d.tiles[0]), ("detail.tilesZ", d.tiles[1])] {
-            if !(1..=64).contains(&v) {
-                return Err(format!("{key}: expected an integer in 1..=64, got {v}"));
+            if !(1..=MAX_TILES).contains(&v) {
+                return Err(format!(
+                    "{key}: expected an integer in 1..={MAX_TILES}, got {v}"
+                ));
             }
         }
         if !(17..=4097).contains(&d.samples) {
@@ -273,11 +295,15 @@ impl Tiled {
                 d.samples
             ));
         }
-        let (c, r) = (self.columns(), self.rows());
-        if c.max(r) > MAX_TILED_SAMPLES {
-            return Err(format!(
-                "detail: the world is {c} × {r} samples; at most {MAX_TILED_SAMPLES} along a side"
-            ));
+        let (start, spacing) = (self.start(), self.lattice().spacing);
+        for (k, n) in [self.columns(), self.rows()].into_iter().enumerate() {
+            let far = start[k].abs().max((start[k] + i64::from(n - 1)).abs()) as f64;
+            if far.max(far * spacing[k]) > MAX_AWAY {
+                return Err(format!(
+                    "detail: the world reaches {far} samples, {:.0} m, from its zero; at most {MAX_AWAY} of either",
+                    far * spacing[k]
+                ));
+            }
         }
         if let Some(n) = &d.noise {
             let ok = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
@@ -560,7 +586,7 @@ impl Tiled {
         SourceStage {
             m: m.clone(),
             fine: [self.columns(), self.rows()],
-            start: self.detail.start,
+            start: self.start(),
             noise: self.detail.noise,
             seed: self.macro_level.seed,
         }
@@ -752,7 +778,7 @@ impl Tiled {
 
     /// Tile `at` over the macro level `m`, reading and keeping its stages
     /// in `store`.
-    pub fn tile(&self, m: &Macro, at: [u32; 2], store: &mut dyn Store) -> Result<Tile, String> {
+    pub fn tile(&self, m: &Macro, at: [i32; 2], store: &mut dyn Store) -> Result<Tile, String> {
         self.tile_with_halo(m, at, 0, store)
     }
 
@@ -762,14 +788,17 @@ impl Tiled {
     pub fn tile_with_halo(
         &self,
         m: &Macro,
-        at: [u32; 2],
+        at: [i32; 2],
         halo: u32,
         store: &mut dyn Store,
     ) -> Result<Tile, String> {
-        let [tx, tz] = self.detail.tiles;
-        if at[0] >= tx || at[1] >= tz {
+        let Detail { tiles, first, .. } = &self.detail;
+        let inside =
+            |k: usize| (0..i64::from(tiles[k])).contains(&(i64::from(at[k]) - i64::from(first[k])));
+        if !(inside(0) && inside(1)) {
             return Err(format!(
-                "tile {at:?} is outside the world's {tx} × {tz} tiles"
+                "tile {at:?} is outside the world's {} × {} tiles from {first:?}",
+                tiles[0], tiles[1]
             ));
         }
         let (g, out) = self.graph(m)?;
@@ -844,14 +873,14 @@ impl Tiled {
     /// The sites and plots tile `at` owns: those whose point (a plot's
     /// footprint's centre) lies in it, a point on a shared edge owned by
     /// the tile on its +x or +z side, so each belongs to one tile.
-    pub fn owned(&self, m: &Macro, at: [u32; 2]) -> (Vec<[f32; 3]>, Vec<Plot>) {
+    pub fn owned(&self, m: &Macro, at: [i32; 2]) -> (Vec<[f32; 3]>, Vec<Plot>) {
         let [sx, sz] = self.extent();
-        let [tx, tz] = self.detail.tiles;
+        let ([tx, tz], [fx, fz]) = (self.detail.tiles, self.detail.first);
         let owns = |x: f32, z: f32| {
-            let cell = |v: f32, s: f32, n: u32| {
-                (((v / s + 0.5) * n as f32).floor().max(0.0) as u32).min(n - 1)
+            let cell = |v: f32, s: f32, n: u32, first: i32| {
+                first + (((v / s + 0.5) * n as f32).floor().max(0.0) as u32).min(n - 1) as i32
             };
-            [cell(x, sx, tx), cell(z, sz, tz)] == at
+            [cell(x, sx, tx, fx), cell(z, sz, tz, fz)] == at
         };
         let sites = m
             .sites
@@ -878,7 +907,7 @@ impl Tiled {
     fn under(&self, region: Region, f: impl Fn(f64, f64) -> f32) -> Vec<f32> {
         let mc = self.macro_level.region();
         let fine = [self.columns(), self.rows()];
-        let [x, z] = self.detail.start;
+        let [x, z] = self.start();
         let mut out = Vec::with_capacity(region.len());
         for row in 0..region.rows() {
             for col in 0..region.columns() {
@@ -901,10 +930,16 @@ impl Tiled {
         stage: &mut dyn FnMut(&str, &[f32]),
     ) -> Result<Generated, String> {
         self.check()?;
+        let (c, r) = (self.columns(), self.rows());
+        if c.max(r) > MAX_TILED_SAMPLES {
+            return Err(format!(
+                "detail: the world is {c} × {r} samples; at most {MAX_TILED_SAMPLES} along a side in one field: make its tiles one by one (og.terrain.stream, og.procgen.terrainTile)"
+            ));
+        }
         let m = self.run_macro(store)?;
-        let [tx, tz] = self.detail.tiles;
-        let jobs: Vec<([u32; 2], Mutex<Forked>)> = (0..tz)
-            .flat_map(|z| (0..tx).map(move |x| [x, z]))
+        let ([tx, tz], first) = (self.detail.tiles, self.detail.first);
+        let jobs: Vec<([i32; 2], Mutex<Forked>)> = (0..tz as i32)
+            .flat_map(|z| (0..tx as i32).map(move |x| [first[0] + x, first[1] + z]))
             .map(|at| (at, Mutex::new(store.fork())))
             .collect();
         let tiles = og_lanes::map(og_lanes::Site::Worldgen, &jobs, 1, |(at, s)| {
@@ -920,7 +955,7 @@ impl Tiled {
         for ((at, _), tile) in jobs.iter().zip(tiles) {
             let tile = tile?;
             let side = tile.region.size[0] as usize;
-            let [c0, r0] = at.map(|v| v as usize * (side - 1));
+            let [c0, r0] = [0, 1].map(|k| (at[k] - first[k]) as usize * (side - 1));
             let stitch = |dst: &mut [f32], src: &[f32]| {
                 for j in 0..side {
                     let at = (r0 + j) * cols + c0;
@@ -1012,7 +1047,7 @@ struct SourceStage {
     m: Macro,
     /// The world's fine samples along x and z.
     fine: [u32; 2],
-    /// [`Detail::start`]: the macro level's index 0 stands there.
+    /// The world's first sample: the macro level's index 0 stands there.
     start: [i64; 2],
     noise: Option<DetailNoise>,
     seed: u32,
@@ -1561,7 +1596,7 @@ mod tests {
             detail: Detail {
                 tiles: [2, 2],
                 samples: 17,
-                start: [0; 2],
+                first: [0; 2],
                 noise: None,
                 steps: detail_steps,
                 breakup: None,
@@ -1615,7 +1650,7 @@ mod tests {
             frequency: 1.0 / 40.0,
             ..Fbm::default()
         };
-        tiled.detail.start = [-300, 170];
+        tiled.detail.first = [-2, 1];
         tiled.detail.noise = Some(DetailNoise {
             fbm,
             amplitude: 3.0,
@@ -1647,8 +1682,9 @@ mod tests {
             .iter()
             .min_by(|a, b| (a.x - 256.0).abs().total_cmp(&(b.x - 256.0).abs()))
             .unwrap();
-        let on =
-            |x: f32, z: f32| DVec2::new(f64::from(x) * 0.5 - 300.0, f64::from(z) * 0.5 + 170.0);
+        let corner = tiled.region(tiled.detail.first).start;
+        let origin = DVec2::new(corner[0] as f64, corner[1] as f64);
+        let on = |x: f32, z: f32| DVec2::new(f64::from(x) * 0.5, f64::from(z) * 0.5) + origin;
         let brush = |mode, dx, dz, radius, strength| {
             Edit::Brush(Brush {
                 mode,
@@ -1691,7 +1727,7 @@ mod tests {
         let mut tiles: Vec<_> = (0..4)
             .rev()
             .map(|k| {
-                let at = [k % 2, k / 2];
+                let at = [k % 2 - 2, k / 2 + 1];
                 let tile = tiled.tile_with_halo(&m, at, 4, &mut NoStore).unwrap();
                 let mut drawn = TerrainData::flat(Vec2::splat(across), side, side);
                 let around = tile.region.size[0] + 8;

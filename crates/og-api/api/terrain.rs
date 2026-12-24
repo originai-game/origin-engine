@@ -508,7 +508,7 @@ pub struct TerrainCreateDesc {
     /// Samples beyond the terrain on every side, a neighbour's own (og.procgen.terrainTile's halo): read for the normals along its edges and for its coarser levels there, so two terrains sharing an edge shade it alike; the control map's texels there blend the layers across it. og.GroundCover near an edge decides by them where it grows, so plants keep their spacing across it: that takes about four times a cover's spacing and footprint, added over the covers placed before it, and a warning names the halo wanted when this one is short. Neither drawn nor collided with. Edits move it too: terrains of one `ground` take each other's by themselves; between terrains without one, give each brush to every terrain whose edge lies within its radius and the halo (a stamp does not reach it there). 0: the ground ends at the edge.
     #[og::max(4096)]
     pub halo: u32,
-    /// The world's column of the first sample, for a terrain that is one tile of a larger ground: its og.GroundCover counts from the world's sample 0, so tiles grow what one terrain over them all would. Give tile x of og.procgen.terrainTile `detail.startX + x * (columns - 1)`; it may be negative. It follows the data, not the entity: og.WorldOrigin moves neither. Whole, at most 4,000,000 samples and metres from 0.
+    /// The world's column of the first sample, for a terrain that is one tile of a larger ground: its og.GroundCover counts from the world's sample 0, so tiles grow what one terrain over them all would. Give tile x of og.procgen.terrainTile `x * (columns - 1)`; it may be negative. It follows the data, not the entity: og.WorldOrigin moves neither. Whole, at most 4,000,000 samples and metres from 0.
     pub startX: f64,
     /// The world's row of the first sample, as startX.
     pub startZ: f64,
@@ -544,20 +544,20 @@ pub struct TerrainCreateDesc {
     pub castShadows: bool,
 }
 
-/// Tile address measured from the world's negative corner.
+/// A tile's address: its place, counted in tiles from the world's zero (TerrainDetailDesc.firstX), negative on the -x and -z sides.
 pub struct TileAddress {
     /// Column.
-    pub x: u32,
+    pub x: i32,
     /// Row.
-    pub z: u32,
+    pub z: i32,
 }
 
 /// One tile ready to mount.
 pub struct ResidentTile {
     /// Tile column.
-    pub x: u32,
+    pub x: i32,
     /// Tile row.
-    pub z: u32,
+    pub z: i32,
     /// Output of og.procgen.terrainTile at this address.
     pub data: HeightmapResult,
 }
