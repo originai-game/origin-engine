@@ -5,15 +5,14 @@
 use super::*;
 
 /// Carries every dynamic body with an `airDrag` towards the air at its
-/// centre of mass inside each substep, via `add_force` so `LockedAxes` are
-/// respected and sleeping bodies are not thrashed by negligible breezes.
+/// centre of mass inside each substep, as a load so `LockedAxes` are respected.
 pub(crate) fn air_drag(
     scene: &Scene,
     air: &og_env::air::Air,
     sub_dt: f32,
     sim: &mut Sim,
     handles: &super::super::sim::Handles<'_>,
-    forced_bodies: &mut Vec<rp::RigidBodyHandle>,
+    loads: &mut super::super::sim::Loads,
 ) {
     if sub_dt <= 0.0 {
         return;
@@ -36,14 +35,9 @@ pub(crate) fn air_drag(
             continue;
         }
         let accel = gain * inv_dt;
-        // Do not wake a sleeping body for a tiny breeze below rest threshold.
-        if rb.is_sleeping() && accel.length_squared() < 0.05 * 0.05 {
-            continue;
-        }
         let mass = rb.mass();
         if mass > 0.0 {
-            sim.world.bodies[h].add_force(v(accel * mass), true);
-            forced_bodies.push(h);
+            loads.add(&mut sim.world.bodies, h, accel * mass, Vec3::ZERO);
         }
     }
 }

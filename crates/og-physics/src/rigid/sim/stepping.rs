@@ -542,6 +542,7 @@ fn step_here(
         pressed: pressed.as_deref(),
     };
     let asleep = sleep::asleep(sim);
+    let dozed = sleep::any(&sim.world);
     let mut movers = passed::on_bodies(&sim.world);
     let mut handles = sync(settings, dt, scene, shared, sim)?;
     movers.append(&mut handles.moved_statics);
@@ -569,7 +570,11 @@ fn step_here(
     )?;
     laps.lap(Phase::Water);
     sync_hooks(scene, sim, &handles.added_colliders);
-    let _ = sleep::before_step(settings, scene, sim, &handles);
+    let mut loads = if dozed {
+        sleep::before_step(settings, scene, sim, &handles, &pushes)
+    } else {
+        Loads::default()
+    };
     laps.lap(Phase::Readout);
 
     // Track every body that received an external force or impulse this tick so
@@ -593,7 +598,6 @@ fn step_here(
     let mut carried = BTreeMap::new();
     let mut substep_seen: BTreeMap<(u64, u64), CollisionStarted> = BTreeMap::new();
     let mut motions = Vec::new();
-    let mut forced_bodies: Vec<rp::RigidBodyHandle> = Vec::new();
     let solver_dt = {
         let p = &sim.world.integration_parameters;
         p.dt / p.num_solver_iterations.max(1) as f32
@@ -616,6 +620,8 @@ fn step_here(
         }
     }
     laps.lap(Phase::Controllers);
+    // A character may have pushed a sleeping body awake.
+    loads.lift(&mut sim.world);
     for k in 0..substeps {
         for &(h, start, end) in &controller_paths {
             let rb = &mut sim.world.bodies[h];
@@ -624,17 +630,9 @@ fn step_here(
             }
             rb.set_next_kinematic_position(start.lerp(&end, (k + 1) as f32 / substeps as f32));
         }
-        forced_bodies.clear();
-        apply_forces(sim, &handles, &pushes, &mut forced_bodies);
-        ext::air_drag(
-            scene,
-            &shared.air,
-            sub_dt,
-            sim,
-            &handles,
-            &mut forced_bodies,
-        );
-        ext::force_fields(scene, &shared.forces, sim, &handles, &mut forced_bodies);
+        apply_forces(sim, &handles, &pushes, &mut loads.forced);
+        ext::air_drag(scene, &shared.air, sub_dt, sim, &handles, &mut loads);
+        ext::force_fields(scene, &shared.forces, sim, &handles, &mut loads);
         ext::buoyancy_substep(
             scene,
             settings,
@@ -645,10 +643,11 @@ fn step_here(
             &mut out,
             &mut cuts,
             k + 1 == substeps,
-            &mut forced_bodies,
+            &mut loads,
         );
+        loads.settle(&mut sim.world);
         super::vehicles(scene, sub_dt, sim, &handles, &mut out)?;
-        mark_forced(&mut had_force, &forced_bodies);
+        mark_forced(&mut had_force, &loads.forced);
 
         motions = motions_now(&sim.world);
         if scene.hooks.is_empty() {
@@ -659,12 +658,7 @@ fn step_here(
         warn_of_overflow(&sim.world, tick, shared);
         // Clear per-substep user forces/torques so they never leak across
         // substeps, ticks, or saved snapshots.
-        for &h in &forced_bodies {
-            if let Some(rb) = sim.world.bodies.get_mut(h) {
-                rb.reset_forces(false);
-                rb.reset_torques(false);
-            }
-        }
+        loads.lift(&mut sim.world);
         ext::break_joints(sim, solver_dt, &mut out);
         if k + 1 < substeps {
             carry(sim, &told, &motions, &mut carried, &mut substep_seen);

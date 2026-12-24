@@ -320,7 +320,7 @@ pub(super) fn surface_buoyancy_substep(
     dt: f32,
     sim: &mut Sim,
     handles: &super::super::sim::Handles<'_>,
-    forced: &mut Vec<rp::RigidBodyHandle>,
+    loads: &mut super::super::sim::Loads,
 ) {
     if scene.surfaces.is_empty() && scene.lines.is_empty() {
         return;
@@ -387,7 +387,7 @@ pub(super) fn surface_buoyancy_substep(
         }
         let fraction = (volume / f.volume).clamp(0.0, 1.0);
         let h = *handles.get(&f.entity).expect("floater has a body");
-        let rb = &mut sim.world.bodies[h];
+        let rb = &sim.world.bodies[h];
         let com = unv(rb.center_of_mass());
         let buoyancy = Vec3::Y * (lift * volume * (-settings.gravity.y / 9.81));
         let keep = og_core::math::exp(-drag.max(0.0) * fraction * dt);
@@ -396,9 +396,17 @@ pub(super) fn surface_buoyancy_substep(
         } else {
             Vec3::ZERO
         };
-        rb.add_force(v(flat(buoyancy - resistance)), true);
-        rb.add_torque(angvel((centre - com).cross(buoyancy)), true);
-        rb.set_angvel(angvel(unangvel(rb.angvel()) * keep), true);
-        forced.push(h);
+        let torque = (centre - com).cross(buoyancy);
+        loads.add(
+            &mut sim.world.bodies,
+            h,
+            flat(buoyancy - resistance),
+            torque,
+        );
+        let rb = &sim.world.bodies[h];
+        if !rb.is_sleeping() {
+            let spin = angvel(unangvel(rb.angvel()) * keep);
+            sim.world.bodies[h].set_angvel(spin, true);
+        }
     }
 }

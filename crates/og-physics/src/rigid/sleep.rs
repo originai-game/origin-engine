@@ -49,8 +49,23 @@ pub(super) fn asleep(sim: &Sim) -> Vec<u64> {
 
 /// A dynamic body that sleeps: the only kind this module puts to sleep and
 /// wakes.
-fn dozing(rb: &rp::RigidBody) -> bool {
+pub(super) fn dozing(rb: &rp::RigidBody) -> bool {
     rb.is_dynamic() && rb.is_sleeping()
+}
+
+/// Whether any body sleeps.
+pub(super) fn any(w: &rp::PhysicsWorld) -> bool {
+    w.bodies.iter().any(|(_, rb)| dozing(rb))
+}
+
+/// In the rest counters, a body that fell asleep in the last tick: it keeps
+/// the load of the next one ([`Loads`]).
+pub(super) const SLEPT: u32 = u32::MAX;
+
+/// The rest counters' key for a dynamic body no entity has as its own: a
+/// ragdoll's bone, a 2D vehicle's wheel.
+fn aux_key(h: rp::RigidBodyHandle) -> u64 {
+    (1u64 << 63) | u64::from(h.into_raw_parts().0)
 }
 
 /// A body that keeps what it touches awake: an awake dynamic body, or a
@@ -84,7 +99,7 @@ fn links(w: &rp::PhysicsWorld) -> Vec<(rp::RigidBodyHandle, rp::RigidBodyHandle)
 
 /// Wakes every sleeping body transitively linked (by contacts or joints) to
 /// an active body, in O(V + E + J) via BFS.
-fn wake_touching(w: &mut rp::PhysicsWorld) {
+pub(super) fn wake_touching(w: &mut rp::PhysicsWorld) {
     if !w.bodies.iter().any(|(_, rb)| dozing(rb)) {
         return;
     }
@@ -154,21 +169,26 @@ fn wake_touching(w: &mut rp::PhysicsWorld) {
     }
 }
 
-/// Before the step, after everything game code and the passes did to the
-/// bodies: with sleep off every sleeping dynamic body wakes (one slept
-/// while it was on); a body whose game code wrote
-/// `sleeping` false or `canSleep` false wakes; then whatever touches an
-/// awake body. Returns, per scene body, whether it sleeps through the step.
+/// Before the step of a tick at whose start a body slept, after everything
+/// game code and the passes did to the bodies: with sleep off every sleeping
+/// dynamic body wakes (one slept while it was on); a body whose game code
+/// wrote `sleeping` false or `canSleep` false, or that it pushes, wakes; then
+/// whatever touches an awake body. The tick's [`Loads`].
 pub(super) fn before_step(
     settings: &Physics,
     scene: &Scene,
     sim: &mut Sim,
     handles: &Handles<'_>,
-) -> Vec<bool> {
-    let w = &mut sim.world;
-    if !w.bodies.iter().any(|(_, rb)| dozing(rb)) {
-        return Vec::new();
-    }
+    pushes: &[crate::Push],
+) -> Loads {
+    let Sim { world: w, ext, .. } = sim;
+    let slept: BTreeSet<u64> = ext
+        .still
+        .iter()
+        .filter(|(_, count)| **count == SLEPT)
+        .map(|(key, _)| *key)
+        .collect();
+    ext.still.retain(|_, count| *count != SLEPT);
     if settings.sleep_ticks == 0 {
         let all: Vec<_> = w
             .bodies
@@ -179,25 +199,43 @@ pub(super) fn before_step(
         for h in all {
             w.wake_up(h, true);
         }
-        return Vec::new();
+    } else {
+        for (b, &h) in scene.bodies.iter().zip(&handles.by_body) {
+            if dozing(&w.bodies[h]) && (!b.body.sleeping || !b.body.can_sleep || !simulated(b)) {
+                w.wake_up(h, true);
+            }
+        }
+        for p in pushes.iter().filter(|p| p.vector != Vec3::ZERO) {
+            if let Some(&h) = handles.get(&p.entity)
+                && dozing(&w.bodies[h])
+            {
+                w.wake_up(h, true);
+            }
+        }
+        wake_touching(w);
     }
-    for (b, &h) in scene.bodies.iter().zip(&handles.by_body) {
-        if dozing(&w.bodies[h]) && (!b.body.sleeping || !b.body.can_sleep || !simulated(b)) {
-            w.wake_up(h, true);
+    let mut fresh = Vec::new();
+    if !slept.is_empty() {
+        let own = scene.bodies.iter().map(|b| b.entity.to_bits());
+        for (key, &h) in own.zip(&handles.by_body) {
+            if slept.contains(&key) {
+                fresh.push(h.into_raw_parts().0);
+            }
+        }
+        for (h, _) in w
+            .bodies
+            .iter()
+            .filter(|(h, _)| slept.contains(&aux_key(*h)))
+        {
+            fresh.push(h.into_raw_parts().0);
         }
     }
-    wake_touching(w);
-    handles
-        .by_body
-        .iter()
-        .map(|&h| dozing(&w.bodies[h]))
-        .collect()
+    Loads::of_sleepers(fresh)
 }
 
 /// After the step, before the rest rule touches rapier (`calm`, per scene
-/// body: slower than sleepSpeed before and after the step): wakes what touches an
-/// awake body, counts each body's ticks at rest, and returns, per scene
-/// body, whether it falls asleep now: its whole group (dynamic bodies
+/// body): wakes what touches an awake body, counts each body's ticks at rest,
+/// and returns, per scene body, whether it falls asleep now: its whole group (dynamic bodies
 /// joined by contacts and joints) has rested `sleepTicks` or sleeps
 /// already, and none of it touches a moving kinematic body.
 ///
@@ -205,6 +243,7 @@ pub(super) fn before_step(
 /// less than restSpeed × dt): the rest rule's reset of its pose would be a
 /// change rapier answers at the next step by waking it and everything it
 /// touches.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn decide(
     settings: &Physics,
     scene: &Scene,
@@ -219,7 +258,7 @@ pub(super) fn decide(
         counts.clear();
         return ready;
     }
-    if w.bodies.iter().any(|(_, rb)| dozing(rb)) {
+    if any(w) {
         wake_touching(w);
     }
 
@@ -244,7 +283,7 @@ pub(super) fn decide(
     for (k, (b, &h)) in scene.bodies.iter().zip(&handles.by_body).enumerate() {
         let key = b.entity.to_bits();
         if simulated(b) && b.body.can_sleep && calm[k] && !dozing(&w.bodies[h]) {
-            let count = counts.get(&key).copied().unwrap_or(0).saturating_add(1);
+            let count = counts.get(&key).copied().unwrap_or(0).min(SLEPT - 2) + 1;
             ready[k] = count >= ticks;
             next.push((key, count));
         }
@@ -259,8 +298,8 @@ pub(super) fn decide(
         let lin = unv(rb.linvel()).length();
         let ang = unangvel(rb.angvel()).length();
         if lin < sleep_speed && ang < sleep_speed {
-            let key = (1u64 << 63) | (i as u64);
-            let count = counts.get(&key).copied().unwrap_or(0).saturating_add(1);
+            let key = aux_key(h);
+            let count = counts.get(&key).copied().unwrap_or(0).min(SLEPT - 2) + 1;
             if count >= ticks {
                 aux_ready.push((h, key));
             }
@@ -319,13 +358,13 @@ pub(super) fn decide(
     for (k, (b, &h)) in scene.bodies.iter().zip(&handles.by_body).enumerate() {
         ready[k] &= group_ok[find(&mut root, index(h))];
         if ready[k] {
-            counts.remove(&b.entity.to_bits());
+            counts.insert(b.entity.to_bits(), SLEPT);
         }
     }
     for (h, key) in aux_ready {
         if group_ok[find(&mut root, index(h))] {
             w.bodies[h].sleep();
-            counts.remove(&key);
+            counts.insert(key, SLEPT);
         }
     }
     ready

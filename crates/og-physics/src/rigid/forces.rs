@@ -5,13 +5,13 @@
 use super::*;
 
 /// Accelerates every dynamic body by the force fields at its centre of mass
-/// inside each substep, via `add_force` so `LockedAxes` are respected.
+/// inside each substep, as a load so `LockedAxes` are respected.
 pub(crate) fn force_fields(
     scene: &Scene,
     forces: &og_env::force::Forces,
     sim: &mut Sim,
     handles: &super::super::sim::Handles<'_>,
-    forced_bodies: &mut Vec<rp::RigidBodyHandle>,
+    loads: &mut super::super::sim::Loads,
 ) {
     if forces.is_empty() {
         return;
@@ -32,13 +32,9 @@ pub(crate) fn force_fields(
         if accel == Vec3::ZERO {
             continue;
         }
-        if rb.is_sleeping() && accel.length_squared() < 1e-4 {
-            continue;
-        }
         let mass = rb.mass();
         if mass > 0.0 {
-            sim.world.bodies[h].add_force(v(accel * mass), true);
-            forced_bodies.push(h);
+            loads.add(&mut sim.world.bodies, h, accel * mass, Vec3::ZERO);
         }
     }
 }
