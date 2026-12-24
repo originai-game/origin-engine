@@ -571,7 +571,7 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   let patches = smoothstep(0.35, 0.85, value_noise2((in.rest + frame.origin.xz) * 1.7, 43));
   let contact = (1.0 - smoothstep(0.0, band, depth_under + 0.5 * edge_rate)) * agitation * agitation * patches;
   var src: FoamSources;
-  src.jacobian = ws.jacobian;
+  src.jacobian = 1.0;
   src.surf = ws.surf;
   src.white = pw.white;
   src.speed = length(flow);
