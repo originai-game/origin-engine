@@ -37,7 +37,8 @@ pub(crate) struct StepOut {
     /// their velocity) and of controllers (without).
     pub moved: Vec<Option<(Vec3, Quat, Option<Velocity>)>>,
     /// Every touching pair, sorted by (a, b), with the event it starts as
-    /// (point, normal from a to b and the hit; zero for sensor overlaps).
+    /// (point, normal from a to b and the hit, its surface tags still unnamed;
+    /// zero for sensor overlaps).
     pub touching: Vec<(Contact, CollisionStarted)>,
     /// Solid pairs that collided during an earlier substep of this tick and
     /// separated before the final substep (emits Started + Ended when not
@@ -248,6 +249,7 @@ fn run_here(
         ctx.send(BodyWoke { entity })?;
     }
 
+    let mut began = Vec::new();
     // Started/Ended from the pairs the previous step carried over.
     let mut previous = ctx.events::<Contact>()?;
     og_core::sort::sort(&mut previous);
@@ -301,7 +303,7 @@ fn run_here(
             }
             (_, Some(c)) => {
                 if c.sensor == 0 {
-                    ctx.send(out.touching[j].1)?;
+                    began.push(out.touching[j].1);
                 } else {
                     sensor_events(ctx, c, true)?;
                 }
@@ -320,11 +322,25 @@ fn run_here(
             sensor: 0,
         };
         if previous.binary_search(&probe).is_err() {
-            ctx.send(*cs)?;
+            began.push(*cs);
             ctx.send(CollisionEnded { a: cs.a, b: cs.b })?;
         }
     }
     for c in current {
+        ctx.send(c)?;
+    }
+    if !began.is_empty() {
+        let shared = lock(shared);
+        #[cfg(feature = "dim3")]
+        if let Some(sim) = shared.sim3.as_deref() {
+            lock(sim).struck(&mut began);
+        }
+        #[cfg(feature = "dim2")]
+        if let Some(sim) = shared.sim2.as_deref() {
+            lock(sim).struck(&mut began);
+        }
+    }
+    for c in began {
         ctx.send(c)?;
     }
     laps.lap(stats::Phase::WriteBack);

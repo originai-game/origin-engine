@@ -117,22 +117,16 @@ fn carry(
             point = unv(c1.position().transform_point(contact.local_p1));
             normal = unv(manifold.data.normal);
         }
-        let (t1, t2) = (
-            sim.surface_tag_at(c1, point, normal),
-            sim.surface_tag_at(c2, point, -normal),
-        );
-        let (a, b, normal, rel_vel, surface_tag_a, surface_tag_b) = if e1 < e2 {
-            (e1, e2, normal, velocity, t1, t2)
+        let (a, b, normal, rel_vel) = if e1 < e2 {
+            (e1, e2, normal, velocity)
         } else {
-            (e2, e1, -normal, -velocity, t2, t1)
+            (e2, e1, -normal, -velocity)
         };
         match seen.get_mut(&(a, b)) {
             Some(prev) => {
                 if impulse > prev.impulse {
                     prev.point = point;
                     prev.normal = normal;
-                    prev.surface_tag_a = surface_tag_a;
-                    prev.surface_tag_b = surface_tag_b;
                 }
                 prev.impulse += impulse;
             }
@@ -146,8 +140,7 @@ fn carry(
                         normal,
                         impulse,
                         relative_velocity: rel_vel,
-                        surface_tag_a,
-                        surface_tag_b,
+                        ..Default::default()
                     },
                 );
             }
