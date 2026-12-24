@@ -284,7 +284,10 @@ fn gtao_core(in: VsOut, want_bent: bool) -> vec4<f32> {
 }
 
 // XeGTAO's default XE_GTAO_DEFAULT_FINAL_VALUE_POWER: the power GTAO's
-// visibility is raised to at intensity 1 (gtao_core).
+// visibility is raised to at intensity 1 (gtao_core). At 1 the cracks of a
+// cliff and the foot of a crate lose their contact; what 2.2 takes too much
+// of a pale corner, the light between its walls gives back (screen_ao.wgsl
+// `open_to`).
 const GTAO_POWER: f32 = 2.2;
 
 // AoMethod::Screen: three.js-era post SSAO. A disc of 14 taps (a Vogel spiral, rotated per pixel) whose radius is a

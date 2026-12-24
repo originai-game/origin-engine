@@ -219,7 +219,7 @@ fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) 
   let k_spec = multi_scatter_ibl(s.f0, g.lut);
   o.kd = max(vec3<f32>(1.0) - k_spec, vec3<f32>(0.0)) * (1.0 - s.metallic);
   let paths = foliage_pigment(s.albedo, s.translucency);
-  o.diffuse = g.irradiance * paths.reflected * g.occlusion.ambient;
+  o.diffuse = g.irradiance * paths.reflected * open_to(g.occlusion.ambient, paths.reflected);
   let rear = rear_diffuse(s, at, paths);
   o.rear = rear.rgb;
   o.rear_coverage = rear.w;
