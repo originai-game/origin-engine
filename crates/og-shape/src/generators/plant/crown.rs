@@ -13,7 +13,7 @@
 
 use super::desc::CrownShape;
 
-use glam::DVec3;
+use glam::{DVec3, Vec3Swizzles};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Envelope {
@@ -187,6 +187,58 @@ impl Envelope {
             DVec3::new(self.axis[0] + r, self.top, self.axis[1] + r),
         ]
     }
+}
+
+/// The ground (m²) within `reach` of `points` seen from above, and what
+/// that encloses: a crown's outline as it is, its bays left out and the
+/// gaps inside it filled.
+pub(super) fn ground(points: &[DVec3], reach: f64) -> f64 {
+    let Some(first) = points.first().map(|p| p.xz()) else {
+        return 0.0;
+    };
+    let (lo, hi) =
+        (points.iter().map(|p| p.xz())).fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    let span = (hi - lo).max_element() + 2.0 * reach;
+    // Four cells to the reach; a crown hundreds of leaves wide takes fewer.
+    let cell = (0.25 * reach).max(span / 1024.0);
+    let r = reach / cell;
+    // One empty cell round it all, for the outside to join up in.
+    let pad = r.ceil() + 1.0;
+    let [w, h] = ((hi - lo) / cell)
+        .to_array()
+        .map(|v| (v + 2.0 * pad) as usize + 1);
+    let mut covered = vec![false; w * h];
+    for p in points {
+        let c = (p.xz() - lo) / cell + pad;
+        for y in (c.y - r).ceil() as usize..=(c.y + r) as usize {
+            let up = y as f64 - c.y;
+            let half = (r * r - up * up).max(0.0).sqrt();
+            let (from, to) = ((c.x - half).ceil() as usize, (c.x + half) as usize);
+            if from <= to {
+                covered[y * w + from..=y * w + to].fill(true);
+            }
+        }
+    }
+    let mut outside = vec![false; w * h];
+    let mut next = vec![0usize];
+    outside[0] = true;
+    while let Some(i) = next.pop() {
+        let (x, y) = (i % w, i / w);
+        let beside = [
+            (x > 0).then(|| i - 1),
+            (x + 1 < w).then_some(i + 1),
+            (y > 0).then(|| i - w),
+            (y + 1 < h).then_some(i + w),
+        ];
+        for j in beside.into_iter().flatten() {
+            if !covered[j] && !outside[j] {
+                outside[j] = true;
+                next.push(j);
+            }
+        }
+    }
+    let inside = outside.iter().filter(|o| !**o).count();
+    inside as f64 * cell * cell
 }
 
 /// Wood competes as it grows. Sky visibility is forecast from the whole

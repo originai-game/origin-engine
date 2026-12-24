@@ -104,6 +104,7 @@ fn leaves(count: u32, size: f64, width: f64, color: [f32; 3], color2: [f32; 3]) 
     Leaves {
         shape: LeafShape::Blade,
         count,
+        area_index: None,
         start: 0.1,
         end: 1.0,
         angle: 45.0,
