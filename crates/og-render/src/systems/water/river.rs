@@ -37,7 +37,8 @@ const SECTION: usize = ACROSS as usize + 2;
 /// The flow map's format.
 pub(crate) const FLOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The most rows the flow map has (one per point of the sampled course; a
-/// longer course is sampled more coarsely), and the course's sampling (m).
+/// longer course has fewer of them where its water is solved coarsely:
+/// [`thin`]), and the course's sampling (m).
 const MAX_ROWS: usize = 4096;
 const STEP: f32 = 1.0;
 /// The share of its width a reach keeps where it ends above a fall: its
@@ -68,18 +69,13 @@ struct Course {
 }
 
 impl Course {
-    /// `river` every metre at most (a course longer than [`MAX_ROWS`]
-    /// metres more coarsely), each reach above a fall ending its brink's
+    /// `river` every metre at most, each reach above a fall ending its brink's
     /// run upstream of the lip (at the lip where it is one of `lips`), each
     /// one below starting under the lip with a section of its foot's own
     /// station.
     fn of(river: &River, lips: &[usize]) -> Course {
         let points = river.points();
         let falls = river.falls();
-        let budget = (MAX_ROWS - 1)
-            .saturating_sub(HEAD + points.len() - 1 + falls.len())
-            .max(1);
-        let budget_step = river.length() as f32 / budget as f32;
         // Each reach: its points and their stations.
         let mut reaches: Vec<Vec<(Vec3, (usize, f32))>> = vec![vec![(points[0], (0, 0.0))]];
         for (seg, w) in points.windows(2).enumerate() {
@@ -94,9 +90,9 @@ impl Course {
                 continue;
             }
             // Resolve bed-driven changes along the current as finely as
-            // across it, without exhausting the rows before the mouth.
+            // across it.
             let width = river.widths()[seg].min(river.widths()[seg + 1]);
-            let step = (width / ACROSS as f32).min(STEP).max(budget_step);
+            let step = (width / ACROSS as f32).min(STEP);
             let pieces = (w[0].xz().distance(w[1].xz()) / step).ceil().max(1.0) as usize;
             let reach = reaches.last_mut().expect("one at least");
             reach.extend((1..=pieces).map(|k| {
@@ -104,6 +100,7 @@ impl Course {
                 (w[0].lerp(w[1], t), (seg, t))
             }));
         }
+        thin(river, &mut reaches);
         let mut out = Course {
             points: Vec::new(),
             station: Vec::new(),
@@ -190,6 +187,51 @@ impl Course {
             (i + 1).min(n - 1)
         };
         (self.points[hi].xz() - self.points[lo].xz()).normalize_or(Vec2::X)
+    }
+}
+
+/// `reaches` with no more rows than the flow map has. Those over cells the
+/// water is solved on no finer than they lie apart go first, evenly: at a lip,
+/// in a pool and past rocks a long river is drawn as a short one is.
+fn thin(river: &River, reaches: &mut [Vec<(Vec3, (usize, f32))>]) {
+    // Beside the ends and a foot of each reach, which stay, and the head.
+    let most = MAX_ROWS.saturating_sub(HEAD + 3 * reaches.len()) as f32;
+    if reaches.iter().map(Vec::len).sum::<usize>() as f32 <= most {
+        return;
+    }
+    let fine: Vec<Vec<bool>> = reaches
+        .iter()
+        .map(|reach| {
+            let segments = reach[0].1.0..reach[reach.len() - 1].1.0 + 1;
+            (reach.iter().enumerate())
+                .map(|(i, &(p, (seg, _)))| {
+                    let (a, b) = (river.points()[seg].xz(), river.points()[seg + 1].xz());
+                    let width = river.widths()[seg].min(river.widths()[seg + 1]);
+                    let side = (b - a).normalize_or_zero().perp() * (0.3 * width);
+                    let next = reach[(i + 1).min(reach.len() - 1)].0;
+                    let apart = p.xz().distance(next.xz()).max(width / ACROSS as f32);
+                    [-1.0, 0.0, 1.0].iter().any(|k| {
+                        let cell = river.resolution(p.xz() + side * *k, segments.clone());
+                        cell.is_some_and(|cell| cell < 1.5 * apart)
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    let count = |is: bool| fine.iter().flatten().filter(|f| **f == is).count() as f32;
+    // The plain stretches keep a quarter of the rows whatever the rest asks.
+    let kept = (0.75 * most / count(true).max(1.0)).min(1.0);
+    let plain = ((most - kept * count(true)) / count(false).max(1.0)).min(1.0);
+    let mut sum = 0.0f64;
+    for (reach, fine) in reaches.iter_mut().zip(&fine) {
+        let last = reach.len() - 1;
+        let mut i = 0;
+        reach.retain(|_| {
+            let was = sum;
+            sum += f64::from(if fine[i] { kept } else { plain });
+            i += 1;
+            i == 1 || i == last + 1 || sum.floor() > was.floor()
+        });
     }
 }
 
@@ -433,6 +475,48 @@ fn a_short_chute_turns_both_shoulders_and_tracks_the_solved_waterline() {
         }
     }
     assert_eq!(shoulders, 2);
+}
+
+/// A course with more rows than the flow map keeps all of them at its falls
+/// and past the rocks in its bed, and is drawn to its mouth.
+#[test]
+fn a_long_river_is_drawn_as_finely_at_its_falls_as_a_short_one() {
+    use og_env::river::Station;
+    let made = |length: f32| {
+        let stations: Vec<_> = (0..=(length / 4.) as usize + 10)
+            .map(|k| {
+                let x = 4. * k as f32;
+                let (out, down) = if x > length { (2., 6.) } else { (0., 0.) };
+                Station {
+                    at: Vec3::new(x + out - length, 20. - down, 0.),
+                    width: 4.,
+                    depth: 0.4,
+                    speed: 0.7,
+                    white: 0.,
+                    flow: Some(0.8),
+                }
+            })
+            .collect();
+        let bed = |p: Vec3| {
+            let rock = 1. - (p.xz() + Vec2::X * 30.).length_squared();
+            p.y - 0.4 + 0.6 * rock.max(0.)
+        };
+        let river = River::over_bed(&stations, Some(&bed)).unwrap();
+        let course = Course::of(&river, &[river.falls()[0].point]);
+        assert!(course.points.len() <= MAX_ROWS);
+        course.points.iter().map(|p| p.x).collect::<Vec<_>>()
+    };
+    let (short, long) = (made(100.), made(3000.));
+    let rows =
+        |of: &[f32], from: f32, to: f32| of.iter().filter(|x| (from..=to).contains(*x)).count();
+    for (from, to) in [(-3., 0.), (6.1, 9.), (-30.9, -29.1)] {
+        assert_eq!(rows(&long, from, to), rows(&short, from, to), "{from} {to}");
+    }
+    assert_eq!(long.last(), short.last());
+    // But for the fall itself.
+    let gaps = long.windows(2).filter(|w| w[0] != 0.).map(|w| w[1] - w[0]);
+    let widest = gaps.fold(0., f32::max);
+    assert!(widest < 2.5, "{widest}");
 }
 
 /// Behind its first point a river fills the round end of its channel and goes
