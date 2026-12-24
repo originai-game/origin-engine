@@ -92,6 +92,11 @@ export const SKIN: Skin = {
     "outcome-best": { class: "font-mono text-xs text-amber-200/90 tabular-nums" },
     hint: { class: "font-sans text-xs uppercase tracking-wider text-amber-200" },
 
+    /** What a thumb holds: the stick in a sign's ring, an order's plate for a word, the pause in the same ring. */
+    stick: { pieces: { whole: "disabled:opacity-35", ring: { image: art("socket-round") }, knob: { image: art("knob") } } },
+    "touch-button": { frame: plate("order-lit"), pieces: { whole: "disabled:opacity-35", label: "font-title text-base tracking-[0.16em] uppercase whitespace-nowrap text-[#fff0d2] text-shadow-lg" } },
+    "touch-pause": { pieces: { ring: { image: art("socket-round") }, bar: "w-1.5 h-4 rounded-xs bg-gradient-to-b from-[#fff0bd] to-[#c98a35] shadow-raise" } },
+
     /** Grounds and light over the scene. */
     "scene-top": { class: "bg-gradient-to-b from-[#060405]/75 to-transparent" },
     "scene-bottom": { class: "bg-gradient-to-t from-[#060405]/80 to-transparent" },
