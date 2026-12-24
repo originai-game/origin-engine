@@ -353,6 +353,8 @@ static REPLAY_COMPARE_ACTION: TypedAction<replay::ReplayCompareAction> =
 static COST_ACTION: TypedAction<cost::CostAction> = TypedAction::new(cost::CostAction);
 static BUILD_ACTION: TypedAction<bundle::BuildAction> = TypedAction::new(bundle::BuildAction);
 static CREATE_ACTION: TypedAction<create::CreateAction> = TypedAction::new(create::CreateAction);
+static PROCESS_CUT_ACTION: TypedAction<cut::ProcessCutAction> =
+    TypedAction::new(cut::ProcessCutAction);
 static PROCESS_SCRIPT_ACTION: TypedAction<script::ProcessScriptAction> =
     TypedAction::new(script::ProcessScriptAction);
 static PROCESS_MESH_ACTION: TypedAction<model::actions::ProcessMeshAction> =
@@ -458,6 +460,7 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &COST_ACTION,
         &BUILD_ACTION,
         &CREATE_ACTION,
+        &PROCESS_CUT_ACTION,
         &PROCESS_SCRIPT_ACTION,
         &PROCESS_MESH_ACTION,
         &PROCESS_REPAIR_ACTION,

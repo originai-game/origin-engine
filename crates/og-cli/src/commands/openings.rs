@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 const SURE: u32 = 5;
 
 /// Left, top, right and bottom in the picture's pixels.
-type Rect = [u32; 4];
+pub(super) type Rect = [u32; 4];
 
 /// Under this alpha the picture is a hole: what lies behind shows.
 const CLEAR: u8 = 96;
@@ -192,7 +192,7 @@ fn text(
 }
 
 /// The areas `on` holds, joined by their sides: each one's pixels.
-fn areas(on: &[bool], w: usize, from: impl Iterator<Item = usize>) -> Vec<Vec<usize>> {
+pub(super) fn areas(on: &[bool], w: usize, from: impl Iterator<Item = usize>) -> Vec<Vec<usize>> {
     let h = on.len() / w;
     let mut seen = vec![false; on.len()];
     let mut out = Vec::new();
@@ -223,7 +223,7 @@ fn areas(on: &[bool], w: usize, from: impl Iterator<Item = usize>) -> Vec<Vec<us
     out
 }
 
-fn bounds(area: &[usize], w: usize) -> Rect {
+pub(super) fn bounds(area: &[usize], w: usize) -> Rect {
     let mut b = [u32::MAX, u32::MAX, 0, 0];
     for &i in area {
         let (x, y) = ((i % w) as u32, (i / w) as u32);
