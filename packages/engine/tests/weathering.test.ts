@@ -145,4 +145,8 @@ test("what cannot be aged is refused with the reason",()=>{
   expect(why({bared:Float32Array.of(1)})).toContain("bared");
   expect(why({rain:2})).toContain("rain");
   expect(why({step:1e-4})).toContain("step");
+  // What it looks out from is limited, not how many vertices are there: a million pass, to fail on the next check.
+  const many=(count:number)=>why({positions:new Float32Array(3*count),normals:null,bared:Float32Array.of(1)});
+  expect(many(1_100_000)).toContain("bared");
+  expect(many(4_200_000)).toContain("4194304");
 });
