@@ -43,6 +43,9 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod hits;
+
 /// The most samples a height field's patch has a side.
 const PATCH: u32 = 64;
 /// A mesh of no more faces than this is written whole.
