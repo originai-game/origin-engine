@@ -174,14 +174,8 @@ impl Sim {
     }
 
     /// `hits`, their surfaces named, as og.SurfaceContact has them.
-    pub(crate) fn surface_contacts(
-        &self,
-        hits: &[CollisionStarted],
-        scene: &Scene,
-        waters: &[crate::WaterBody],
-    ) -> Vec<crate::SurfaceContact> {
+    pub(crate) fn surface_contacts(&self, hits: &[CollisionStarted]) -> Vec<crate::SurfaceContact> {
         let body = self.body_entity();
-        let places = scene.water_places();
         let moves = |e: u64| {
             let tracked = self.bodies.get(&body(e));
             tracked
@@ -197,8 +191,6 @@ impl Sim {
                 false => (a, b, -c.normal, c.relative_velocity),
             };
             let along = velocity.dot(normal);
-            let (surfaces, lines) = (&self.surfaces, &self.lines);
-            let water = crate::water::at(waters, surfaces, lines, &places, c.point, scene.seconds);
             crate::SurfaceContact {
                 kind: crate::SURFACE_IMPACT,
                 entity: own.0,
@@ -210,11 +202,33 @@ impl Sim {
                 impulse: c.impulse,
                 surface_tag: own.1,
                 other_surface_tag: other.1,
-                water_depth: water.map_or(0.0, |w| w.depth),
                 ..Default::default()
             }
         };
         hits.iter().map(contact).collect()
+    }
+
+    /// Fills in how deep each of `contacts` lies under water; a splash is at
+    /// its surface. A bed and the ground drawn over it differ by a hair, so
+    /// what lies just under a bed is as deep as the water a little above it.
+    pub(crate) fn wade(
+        &self,
+        contacts: &mut [crate::SurfaceContact],
+        scene: &Scene,
+        waters: &[crate::WaterBody],
+    ) {
+        let places = scene.water_places();
+        let (surfaces, lines) = (&self.surfaces, &self.lines);
+        for c in contacts {
+            if c.kind == crate::SURFACE_SPLASH {
+                continue;
+            }
+            let over = [0.0, 0.01, 0.04].into_iter().find_map(|up| {
+                let at = c.point + Vec3::Y * up;
+                crate::water::at(waters, surfaces, lines, &places, at, scene.seconds)
+            });
+            c.water_depth = over.map_or(0.0, |w| w.height - c.point.y);
+        }
     }
 
     pub(crate) fn surface_tag_of_entity(&self, entity: Entity) -> u32 {

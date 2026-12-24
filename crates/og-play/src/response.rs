@@ -10,7 +10,7 @@ use og_core::glam::Vec2;
 #[reflect(name = "og.ContactResponse")]
 pub struct ContactResponse {
     /// The contacts it answers.
-    #[reflect(variants = ["impact", "splash", "strike"])]
+    #[reflect(variants = ["impact", "splash", "strike", "step"])]
     pub kind: u32,
     /// A surface tag one side has (0: any).
     #[reflect(name = "surfaceTag")]

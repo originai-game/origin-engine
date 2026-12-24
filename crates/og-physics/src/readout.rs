@@ -679,6 +679,14 @@ impl PhysicsSystem {
         lock(&self.shared).waters = waters;
     }
 
+    /// Tells `steps`, feet that came down this tick before physics runs, with
+    /// this tick's own contacts, their water depth filled in. The controllers
+    /// among `footed` walk on feet told here, and tell no strides of their own, only their
+    /// landing from the air.
+    pub fn tell_steps(&self, footed: Vec<Entity>, steps: Vec<crate::SurfaceContact>) {
+        lock(&self.shared).footfalls = crate::shared::Footfalls { footed, steps };
+    }
+
     /// The world's air (the host reads og.Wind and the og.WindMotors as
     /// each tick starts) the next steps move things through. Every
     /// og.Rope, og.Cloth and og.Garment is pushed by the air where it

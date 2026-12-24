@@ -8,6 +8,8 @@ pub enum SurfaceContactKind {
     splash,
     /// An og.HitVolume struck a target (og.HitEvent): a blade on stone, a fist on a body.
     strike,
+    /// A foot came down on the ground: one of an og.Gait as it lands, or an og.CharacterController at each stepLength and as it lands from the air. Where an og.Gait walks in a controller the strides are its feet's, and the controller tells only its landing from the air.
+    step,
 }
 
 /// A SurfaceContactKind field: the variant's index.
@@ -34,11 +36,11 @@ pub struct SurfaceContact {
     pub kind: SurfaceContactKind,
     /// Where in its course the contact is.
     pub phase: SurfaceContactPhase,
-    /// Who met the other: the dynamic body of the two, else the lower id; for a splash what crossed the water, for a strike the og.HitVolume's owner.
+    /// Who met the other: the dynamic body of the two, else the lower id; for a splash what crossed the water, for a strike the og.HitVolume's owner, for a step the og.Gait or og.CharacterController.
     pub entity: Entity,
-    /// What it met; for a splash the water, for a strike og.HitEvent.target.
+    /// What it met; for a splash the water, for a strike og.HitEvent.target, for a step the ground's body.
     pub other: Entity,
-    /// Which part of `entity` met it (0: the whole).
+    /// Which part of `entity` met it (0: the whole); for an og.Gait's step which foot, from 1 in the order a query finds its og.GaitLeg.
     pub part: u32,
     /// Where they met.
     #[og::unit(m)]
@@ -46,13 +48,13 @@ pub struct SurfaceContact {
     pub point: Vector3,
     /// The unit normal there, out of `other` towards `entity`.
     pub normal: Vector3,
-    /// How fast they closed along the normal; negative for what leaves water.
+    /// How fast they closed along the normal; negative for what leaves water. A foot comes down faster the faster it goes: an og.Gait's as it does, an og.CharacterController's, which has none, at 0.55 of its speed over the ground, and at its fall as it lands from the air.
     #[og::unit(mps)]
     pub approach: f32,
-    /// `entity`'s velocity along the surface, relative to `other`: a scrape's direction and speed.
+    /// `entity`'s velocity along the surface, relative to `other`: a scrape's direction and speed. For an og.CharacterController's step, how fast it walks.
     #[og::unit(mps)]
     pub slip: Vector3,
-    /// How hard they met: the solver's normal impulse, for a splash the mass that crossed times its speed through the surface, for a strike 0 (a hit volume has no mass: see `approach`). This contact's own, never a sum with those `merged` into it.
+    /// How hard they met: the solver's normal impulse, for a splash the mass that crossed times its speed through the surface, always 0 for a strike and a step (neither a hit volume nor a foot has a mass, so answer those by `approach`). This contact's own, never a sum with those `merged` into it.
     #[og::min(0)]
     #[og::unit(newtonSecond)]
     pub impulse: f32,

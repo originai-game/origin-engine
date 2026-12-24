@@ -4,6 +4,11 @@ use super::super::mover::{collider_body, collider_entity};
 use super::super::sim::{Handles, controller_teleported, support_pose, write_controller_pose};
 use super::*;
 
+/// How fast the foot of a walker without one comes down for how fast it goes.
+/// An og.Gait's two feet come down at 0.7 m/s when it walks at 1.2, at 2.4 when
+/// it runs at 4 and at 3.9 at 6.
+const FALLS: f32 = 0.55;
+
 pub(crate) fn characters(
     scene: &Scene,
     settings: &Physics,
@@ -285,12 +290,15 @@ pub(crate) fn characters(
                 &mut out.controller_impulses,
             );
         }
+        let relative = moved.translation - moved.carried;
+        let along = relative - c.ground_normal * relative.dot(c.ground_normal);
+        let mut treads = false;
         if grounded && was_grounded && !c.sliding && c.step_length > 0.0 {
-            let relative = moved.translation - moved.carried;
-            let distance = (relative - c.ground_normal * relative.dot(c.ground_normal)).length();
+            let distance = along.length();
             c.step_phase += distance / c.step_length;
             if c.step_phase >= 1.0 {
                 c.step_phase = c.step_phase.fract();
+                treads = true;
                 out.events.push(CharacterEvent {
                     entity: b.entity.to_bits(),
                     kind: CHARACTER_FOOTSTEP,
@@ -309,6 +317,32 @@ pub(crate) fn characters(
         } else {
             None
         };
+        let treads = treads && !scene.footed.contains(&b.entity);
+        if shared.contacts_heard
+            && (treads || transition == Some(CHARACTER_LANDED))
+            && let Some(hit) = moved.ground
+        {
+            out.contacts.push(crate::SurfaceContact {
+                kind: crate::SURFACE_STEP,
+                entity: b.entity.to_bits(),
+                other: c.ground_body,
+                point: hit.point,
+                normal: hit.normal,
+                approach: if treads {
+                    FALLS * along.length() / dt
+                } else {
+                    -impact
+                },
+                slip: along / dt,
+                surface_tag: sim.surface_tag_of_entity(b.entity),
+                other_surface_tag: sim.surface_tag_at(
+                    &sim.world.colliders[hit.handle],
+                    hit.point,
+                    hit.normal,
+                ),
+                ..Default::default()
+            });
+        }
         for kind in transition
             .into_iter()
             .chain(moved.bumped.then_some(CHARACTER_BUMPED))

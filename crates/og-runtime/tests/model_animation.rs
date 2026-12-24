@@ -1446,3 +1446,205 @@ fn a_model_whose_group_is_never_asked_for_stays_unloaded() {
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A gait's feet over physics' ground: each landing is one step of
+/// og.SurfaceContact, with the foot, what lies under it and how fast it came
+/// down, whatever it walks over and wherever the run was saved.
+#[test]
+fn a_gaits_feet_tell_each_landing_once_with_what_they_land_on() {
+    use og_anim::{Gait, GaitLeg, NONE, Skeleton, SkeletonAsset, SkeletonNode, Trs};
+    use og_core::glam::{Quat, Vec3};
+    use og_ecs::transform::Transform;
+    use og_ecs::{Entity, World, WorldDesc};
+    use og_physics::{
+        CharacterController, Collider, Physics, SURFACE_STEP, SurfaceContact, WaterSurface,
+    };
+    const STAIRS: f32 = 4.0;
+    const MUD: f32 = 8.0;
+    let height = |z: f32| 0.16 * ((z - STAIRS) / 0.4).floor().clamp(0.0, 5.0);
+    let build = || {
+        let mut w = World::new(&WorldDesc {
+            tick_rate: 60,
+            seed: 8,
+        })
+        .unwrap();
+        let anim = og_anim::install(&mut w).unwrap();
+        let physics = og_physics::install(&mut w, Physics::default()).unwrap();
+        let (queries, start) = physics.query_system();
+        w.add_system(queries, start).unwrap();
+        w.move_system_before(og_physics::QUERY_SYSTEM_NAME, og_anim::SYSTEM_NAME)
+            .unwrap();
+        og_physics::enable_surface_contacts(&mut w, og_physics::SYSTEM_NAME).unwrap();
+        connect_animation_physics(&mut w, &anim, physics).unwrap();
+        let node = |name: &str, parent: u32, at: [f32; 3]| SkeletonNode {
+            name: name.into(),
+            parent,
+            rest: Trs::new(Vec3::from(at), Quat::IDENTITY, Vec3::ONE),
+            mesh: NONE,
+        };
+        let legs = SkeletonAsset {
+            nodes: vec![
+                node("hips", NONE, [0.0, 1.0, 0.0]),
+                node("thigh.L", 0, [0.15, 0.0, 0.0]),
+                node("shin.L", 1, [0.0, -0.45, 0.0]),
+                node("foot.L", 2, [0.0, -0.45, 0.0]),
+                node("thigh.R", 0, [-0.15, 0.0, 0.0]),
+                node("shin.R", 4, [0.0, -0.45, 0.0]),
+                node("foot.R", 5, [0.0, -0.45, 0.0]),
+            ],
+            ..Default::default()
+        };
+        anim.add_skeleton(1, legs).unwrap();
+        // Stone, a stair of it, then mud with a puddle on it.
+        let mut slab = |from: f32, to: f32, top: f32, surface_tag: u32| {
+            w.spawn((
+                Transform::at(Vec3::new(0.0, top - 0.5, 0.5 * (from + to))),
+                Collider {
+                    surface_tag,
+                    ..Collider::cuboid(Vec3::new(6.0, 1.0, to - from))
+                },
+            ))
+            .unwrap();
+        };
+        slab(-4.0, STAIRS + 0.4, 0.0, 5);
+        for k in 1..5 {
+            let z = STAIRS + 0.4 * k as f32;
+            slab(z, z + 0.4, height(z + 0.1), 5);
+        }
+        slab(STAIRS + 2.0, MUD, height(MUD), 5);
+        slab(MUD, 30.0, height(MUD), 7);
+        w.spawn((
+            Transform::at(Vec3::new(0.0, height(MUD) + 0.1, MUD + 4.0)),
+            WaterSurface {
+                size: 8.0,
+                depth: 0.1,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+        let walker = w
+            .spawn((
+                Transform::default(),
+                Skeleton {
+                    asset: 1,
+                    ..Default::default()
+                },
+                Gait::default(),
+            ))
+            .unwrap();
+        let feet = ["foot.L", "foot.R"].map(|bone| {
+            w.spawn((GaitLeg {
+                skeleton: walker.to_bits(),
+                bone: og_core::Str64::new(bone).unwrap(),
+                ..Default::default()
+            },))
+                .unwrap()
+        });
+        (w, walker, feet)
+    };
+    // Walks on for `ticks`: the steps told, and the feet seen to land.
+    let walk = |w: &mut World, walker: Entity, feet: [Entity; 2], speed: f32, ticks: u32| {
+        let stands = |w: &World| feet.map(|f| w.get::<GaitLeg>(f).unwrap().planted);
+        let (mut told, mut landed) = (Vec::new(), Vec::new());
+        for _ in 0..ticks {
+            let mut at = w.get::<Transform>(walker).unwrap();
+            at.position.z += speed / 60.0;
+            at.position.y = height(at.position.z);
+            w.insert(walker, at).unwrap();
+            let stood = stands(w);
+            w.step().unwrap();
+            for (k, now) in stands(w).into_iter().enumerate() {
+                if now && !stood[k] {
+                    landed.push(k as u32 + 1);
+                }
+            }
+            let steps = w.pending_events::<SurfaceContact>().unwrap();
+            told.extend(steps.into_iter().filter(|c| c.kind == SURFACE_STEP));
+        }
+        (told, landed)
+    };
+    let (mut w, walker, feet) = build();
+    // Standing up is no step.
+    let (none, _) = walk(&mut w, walker, feet, 0.0, 30);
+    assert_eq!(none, []);
+    let (told, landed) = walk(&mut w, walker, feet, 1.2, 600);
+    let parts: Vec<u32> = told.iter().map(|c| c.part).collect();
+    assert_eq!(parts, landed);
+    let (mut dry, mut wet) = (0, 0);
+    for c in &told {
+        assert_eq!(c.entity, walker.to_bits());
+        assert!(c.approach > 0.05, "a silent step: {c:?}");
+        let mud = c.point.z > MUD;
+        assert_eq!(c.other_surface_tag, if mud { 7 } else { 5 }, "{c:?}");
+        assert_eq!(c.water_depth > 0.05, mud, "{c:?}");
+        *if mud { &mut wet } else { &mut dry } += 1;
+    }
+    assert!(dry > 10 && wet > 5, "{dry} on stone, {wet} in the puddle");
+
+    // It comes down harder the faster it goes.
+    let hard = |speed: f32| {
+        let (mut w, walker, feet) = build();
+        let (told, _) = walk(&mut w, walker, feet, speed, (3.0 / speed * 60.0) as u32);
+        told.iter().map(|c| c.approach).sum::<f32>() / told.len() as f32
+    };
+    let [slow, walks, runs] = [0.6, 1.2, 3.0].map(hard);
+    assert!(
+        slow < walks && 1.4 * walks < runs,
+        "{slow}, {walks}, {runs} m/s"
+    );
+
+    // In a controller that counts strides of its own each foot is still told
+    // once: falling to the ground, standing there and walking off.
+    let (mut w, walker, feet) = build();
+    w.insert(walker, Transform::at(Vec3::Y * 1.5)).unwrap();
+    let capsule = Collider {
+        offset: Vec3::Y * 0.7,
+        ..Collider::capsule(0.3, 0.8)
+    };
+    w.insert(walker, capsule).unwrap();
+    let controller = CharacterController {
+        step_length: 0.4,
+        ..Default::default()
+    };
+    w.insert(walker, controller).unwrap();
+    let (mut told, mut landed) = (Vec::new(), 0);
+    for tick in 0..240 {
+        if tick == 90 {
+            let mut c = w.get::<CharacterController>(walker).unwrap();
+            c.movement = Vec3::Z * 1.2;
+            w.insert(walker, c).unwrap();
+        }
+        let stood = feet.map(|f| w.get::<GaitLeg>(f).unwrap().planted);
+        w.step().unwrap();
+        let stands = feet.map(|f| w.get::<GaitLeg>(f).unwrap().planted);
+        if tick >= 90 {
+            landed += (0..2).filter(|&k| stands[k] && !stood[k]).count();
+        }
+        let steps = w.pending_events::<SurfaceContact>().unwrap();
+        told.extend(
+            steps
+                .into_iter()
+                .filter(|c| c.kind == SURFACE_STEP)
+                .map(|c| (tick, c)),
+        );
+    }
+    let (_, fell) = told.remove(0);
+    assert_eq!((fell.entity, fell.part), (walker.to_bits(), 0));
+    assert!(fell.approach > 3.0, "{fell:?}");
+    assert!(told.len() > 3 && told.len() == landed, "{landed}: {told:?}");
+    assert!(
+        told.iter().all(|(tick, c)| *tick >= 90 && c.part > 0),
+        "{told:?}"
+    );
+
+    // Saved in mid stride, it goes on with the same steps.
+    let (mut w, walker, feet) = build();
+    walk(&mut w, walker, feet, 1.2, 97);
+    let save = w.snapshot();
+    let (rest, _) = walk(&mut w, walker, feet, 1.2, 300);
+    let (mut again, ..) = build();
+    for world in [&mut w, &mut again] {
+        world.restore(&save).unwrap();
+        assert_eq!(walk(world, walker, feet, 1.2, 300).0, rest);
+    }
+}

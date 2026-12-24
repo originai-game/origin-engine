@@ -298,3 +298,69 @@ fn every_bounce_is_told_once_with_its_impulse_at_any_time_scale() {
         assert!(bounces >= 2, "x{scale}: {bounces}");
     }
 }
+
+#[test]
+fn a_controller_tells_its_landing_and_each_stride_with_the_ground_it_is_on() {
+    let (mut w, _p) = listening(Physics::default());
+    // Stone up to x = 3, then mud under 0.2 m of water.
+    for (x, tag) in [(-7.0, 5), (13.0, 7)] {
+        spawn_static(
+            &mut w,
+            at(x, -0.5, 0.0),
+            tagged(Collider::cuboid(Vec3::new(20.0, 1.0, 10.0)), tag),
+        );
+    }
+    let puddle = WaterSurface {
+        size: 8.0,
+        depth: 0.2,
+        ..WaterSurface::default()
+    };
+    w.spawn((at(7.0, 0.2, 0.0), puddle)).unwrap();
+    let walker = w
+        .spawn((
+            at(0.0, 2.5, 0.0),
+            tagged(Collider::capsule(0.3, 0.8), 2),
+            CharacterController {
+                step_length: 0.7,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let (mut told, mut strides, mut falls) = (Vec::new(), Vec::new(), Vec::new());
+    for tick in 0..240 {
+        if tick == 60 {
+            let mut c = w.get::<CharacterController>(walker).unwrap();
+            c.movement = Vec3::X * 2.0;
+            w.insert(walker, c).unwrap();
+        }
+        w.step().unwrap();
+        told.extend(sent(&w).into_iter().filter(|c| c.kind == SURFACE_STEP));
+        for e in w.pending_events::<CharacterEvent>().unwrap() {
+            match e.kind {
+                CHARACTER_FOOTSTEP => strides.push(e.speed),
+                CHARACTER_LANDED => falls.push(-e.speed),
+                _ => {}
+            }
+        }
+    }
+    let landing = told.remove(0);
+    assert_eq!(falls, [landing.approach]);
+    assert!(landing.approach > 3.0, "{landing:?}");
+    assert_eq!(told.len(), strides.len(), "a stride, a contact");
+    for (c, speed) in told.iter().zip(strides) {
+        assert_eq!(
+            (c.entity, c.surface_tag, c.impulse),
+            (walker.to_bits(), 2, 0.0)
+        );
+        assert!(
+            c.approach > 0.4 * speed && c.approach < 0.7 * speed,
+            "{c:?}"
+        );
+        assert!((c.slip.length() - speed).abs() < 1e-3, "{c:?}");
+        let wet = c.point.x > 3.0;
+        assert_eq!(c.other_surface_tag, if wet { 7 } else { 5 }, "{c:?}");
+        assert_eq!(c.water_depth > 0.1, wet, "{c:?}");
+    }
+    let wet = told.iter().filter(|c| c.water_depth > 0.1).count();
+    assert!(wet >= 2 && told.len() - wet >= 3, "{told:?}");
+}

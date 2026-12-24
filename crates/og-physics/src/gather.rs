@@ -176,6 +176,8 @@ pub(crate) struct Scene {
     /// The world's clock in seconds (its tick over its rate) for the sea
     /// the floating bodies ride; set only with some.
     pub seconds: f64,
+    /// The controllers whose strides their own feet tell.
+    pub footed: Vec<Entity>,
 }
 
 impl Scene {

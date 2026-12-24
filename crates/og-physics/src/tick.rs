@@ -60,8 +60,8 @@ pub(crate) struct StepOut {
     pub ragdoll_transforms: Vec<(Entity, Vec3, Quat)>,
     pub events: Vec<CharacterEvent>,
     pub splashes: Vec<Splash>,
-    /// The splashes as og.SurfaceContact.
-    pub wet: Vec<SurfaceContact>,
+    /// The splashes and the controllers' steps as og.SurfaceContact.
+    pub contacts: Vec<SurfaceContact>,
     /// The soft volumes' written fields.
     pub softs: Vec<(Entity, SoftBody)>,
     /// The floating bodies' written fields (og.Buoyancy.submerged).
@@ -95,7 +95,10 @@ fn run_here(
     // the simulation as it is and carries the touching pairs over, so no
     // contact ends or starts while time stands still.
     let dt = ctx.scaled_dt();
+    let footfalls = std::mem::take(&mut lock(shared).footfalls);
     if dt <= 0.0 {
+        // A creature posed every few ticks may step now for those before.
+        send_surface_contacts(ctx, footfalls.steps)?;
         for c in ctx.events::<Contact>()? {
             ctx.send(c)?;
         }
@@ -137,6 +140,7 @@ fn run_here(
     })??;
     // The world's clock as the sea's (og.physics.waterHeight's, the renderer's): its tick over its rate.
     scene.seconds = ctx.time().elapsed();
+    scene.footed = footfalls.footed;
     laps.lap(stats::Phase::Gather);
     let tick = ctx.time().tick;
     let threads = og_lanes::threads();
@@ -346,22 +350,25 @@ fn run_here(
         };
         hits.extend(bearing.filter(new));
     }
-    let mut contacts = out.wet;
-    if !began.is_empty() || !hits.is_empty() {
+    let mut contacts = out.contacts;
+    contacts.extend(footfalls.steps);
+    if !began.is_empty() || !hits.is_empty() || !contacts.is_empty() {
         let shared = lock(shared);
         #[cfg(feature = "dim3")]
         if let Some(sim) = shared.sim3.as_deref() {
             let sim = lock(sim);
             sim.name_surfaces(&mut began);
             sim.name_surfaces(&mut hits);
-            contacts.extend(sim.surface_contacts(&hits, &scene, &shared.waters));
+            contacts.extend(sim.surface_contacts(&hits));
+            sim.wade(&mut contacts, &scene, &shared.waters);
         }
         #[cfg(feature = "dim2")]
         if let Some(sim) = shared.sim2.as_deref() {
             let sim = lock(sim);
             sim.name_surfaces(&mut began);
             sim.name_surfaces(&mut hits);
-            contacts.extend(sim.surface_contacts(&hits, &scene, &[]));
+            contacts.extend(sim.surface_contacts(&hits));
+            sim.wade(&mut contacts, &scene, &[]);
         }
     }
     for c in began {

@@ -20,22 +20,24 @@ pub const SURFACE_IMPACT: u32 = 0;
 pub const SURFACE_SPLASH: u32 = 1;
 /// `SurfaceContact.kind`: a hit volume struck a target.
 pub const SURFACE_STRIKE: u32 = 2;
+/// `SurfaceContact.kind`: a foot came down on the ground.
+pub const SURFACE_STEP: u32 = 3;
 
 /// Two surfaces met during the tick: the one event sound and effects answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[reflect(name = "og.SurfaceContact")]
 pub struct SurfaceContact {
     /// How they met.
-    #[reflect(variants = ["impact", "splash", "strike"])]
+    #[reflect(variants = ["impact", "splash", "strike", "step"])]
     pub kind: u32,
     /// Where in its course the contact is.
     #[reflect(variants = ["began"])]
     pub phase: u32,
-    /// Who met the other: the dynamic one of the two, else the lower id; for a splash what crossed the water, for a strike the hit volume's owner.
+    /// Who met the other: the dynamic one of the two, else the lower id; for a splash what crossed the water, for a strike the hit volume's owner, for a step who walks.
     pub entity: u64,
     /// What it met; for a splash the water.
     pub other: u64,
-    /// Which part of `entity` met it (0: the whole).
+    /// Which part of `entity` met it (0: the whole), for a step which foot.
     pub part: u32,
     /// Where they met, in world space.
     #[reflect(unit = "m")]
@@ -48,7 +50,7 @@ pub struct SurfaceContact {
     /// `entity`'s velocity along the surface, relative to `other`.
     #[reflect(unit = "m/s")]
     pub slip: Vec3,
-    /// How hard they met, this contact alone (0 for a strike: it has no mass).
+    /// How hard they met, this contact alone (0 for a strike and a step: they have no mass).
     #[reflect(min = 0, unit = "N*s")]
     pub impulse: f32,
     /// `entity`'s surface tag at the point.

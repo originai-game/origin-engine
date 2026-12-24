@@ -295,7 +295,7 @@ pub(crate) fn water(
         let normal = at.map_or(Vec3::Y, |w| w.normal);
         let velocity = f.velocity - at.map_or(Vec3::ZERO, |w| w.velocity);
         let along = velocity.dot(normal);
-        out.wet.push(crate::SurfaceContact {
+        out.contacts.push(crate::SurfaceContact {
             kind: crate::SURFACE_SPLASH,
             entity: s.entity,
             other: s.water,

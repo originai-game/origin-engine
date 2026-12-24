@@ -51,6 +51,21 @@ pub struct SurfaceHit {
     pub normal: Vec3,
 }
 
+/// A foot of an og.Gait that came down on the ground this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Footfall {
+    /// The entity with the og.Gait.
+    pub walker: Entity,
+    /// Which of its feet, from 1.
+    pub foot: u32,
+    pub point: Vec3,
+    pub normal: Vec3,
+    /// How fast the foot came down there.
+    pub velocity: Vec3,
+    /// How far above and under `point` its ground may lie.
+    pub reach: f32,
+}
+
 /// Casts a ray from an origin along a direction, so far, past the colliders
 /// of an entity: the nearest ground surface it meets.
 pub type GroundRay<'a> = dyn Fn(Vec3, Vec3, f32, Entity) -> Result<Option<SurfaceHit>> + Sync + 'a;
@@ -65,6 +80,16 @@ pub trait AnimationEnvironment: Send + Sync {
     /// The entity whose collider `skeleton` moves in, which its rays pass.
     fn body(&self, _ctx: &SystemContext<'_>, skeleton: Entity) -> Result<Entity> {
         Ok(skeleton)
+    }
+    /// Every entity that walks by an og.Gait, each tick, and the feet that came
+    /// down in it, in the same order.
+    fn tell_steps(
+        &self,
+        _ctx: &SystemContext<'_>,
+        _walkers: &[Entity],
+        _steps: &[Footfall],
+    ) -> Result<()> {
+        Ok(())
     }
     /// Nearest ground surface, excluding the skeleton's own collider.
     fn raycast(
@@ -463,6 +488,8 @@ struct StepState {
     ground: [f32; gait::PROBES + 1],
     /// Where the foot is, on its way or as near as its leg brings it.
     foot: Vec3,
+    /// How fast it goes; on the ground, how fast it came down.
+    comes: Vec3,
 }
 
 /// What the state block holds.
@@ -2041,6 +2068,7 @@ fn run(
                 None => g,
             },
             rate: 0.0,
+            lands: Vec::new(),
             failed: None,
         });
     }
@@ -2057,6 +2085,10 @@ fn run(
         Some(env) => env.with_rays(ctx, &mut |rays| step(Some(rays)))?,
         None => step(None),
     }
+    let mut footfalls: Vec<Footfall> = Vec::new();
+    let walks =
+        |g: &Entity| work_index.contains_key(&g.to_bits()) && legs.contains_key(&g.to_bits());
+    let walkers: Vec<Entity> = gaits.iter().copied().filter(walks).collect();
     for &g in &gaits {
         let stride = work_index.get(&g.to_bits());
         let Some(stride) = stride.and_then(|&wi| work[wi].stride.take()) else {
@@ -2066,12 +2098,18 @@ fn run(
             return Err(e);
         }
         stepped.push((g, stride.gait));
+        footfalls.extend(stride.lands);
         for l in stride.legs {
             stood.push((l.entity, l.state));
             if let Some(step) = l.step {
                 steps.insert(l.entity.to_bits(), step);
             }
         }
+    }
+    if let Some(env) = &sh.environment
+        && !walkers.is_empty()
+    {
+        env.tell_steps(ctx, &walkers, &footfalls)?;
     }
 
     // Foot locks (two-pass per skeleton): pass 1 computes plant/ground and the

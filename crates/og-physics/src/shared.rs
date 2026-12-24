@@ -113,6 +113,13 @@ pub struct GroundPoint {
 /// og.Collider.surfaceTag ([`PhysicsSystem::set_ground`]).
 pub type GroundTag = Arc<dyn Fn(&GroundPoint) -> u32 + Send + Sync>;
 
+/// What walks on feet of its own this tick, and those that came down.
+#[derive(Default)]
+pub(crate) struct Footfalls {
+    pub footed: Vec<Entity>,
+    pub steps: Vec<crate::SurfaceContact>,
+}
+
 /// What the system keeps between ticks: the simulation of the active
 /// profile (world state, saved by [`PhysicsState`]), registered meshes and
 /// the shapes built from them (assets and caches).
@@ -142,6 +149,9 @@ pub(crate) struct Shared {
     /// Whether the world has og.SurfaceContact, so that a step says which pairs
     /// already bore on each other ([`crate::tick::StepOut::pressed`]).
     pub contacts_heard: bool,
+    /// The feet that came down this tick before physics ran, which its
+    /// contacts tell ([`PhysicsSystem::tell_steps`]); empty between ticks.
+    pub footfalls: Footfalls,
     /// Instance sets by handle (assets, like meshes): each instance's kind
     /// and its position, rotation and scale in its collider's frame
     /// ([`PhysicsSystem::set_instances`]).
