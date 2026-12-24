@@ -40,6 +40,7 @@ pub struct GroomStyle {
     pub stiffness: f32,
     pub drag: f32,
     pub separation: f32,
+    pub hang: Option<Vec3>,
 }
 
 /// A point fixed on a triangle: its corners and the weights of the last two.
@@ -210,6 +211,7 @@ fn validate(style: &GroomStyle, vertices: usize) -> Result<(), String> {
         || s.stiffness > 1.0
         || s.clump > 1.0
         || !s.comb.is_finite()
+        || s.hang.is_some_and(|g| !g.is_finite())
     {
         return Err(
             "length and width must be positive, clump and stiffness 0 to 1, the rest at least 0"

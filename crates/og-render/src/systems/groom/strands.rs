@@ -519,6 +519,7 @@ mod tests {
             stiffness: 0.25,
             drag: 5.0,
             separation: 0.0,
+            hang: None,
         }
     }
 
