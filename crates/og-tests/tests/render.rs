@@ -141,6 +141,8 @@ fn the_material_schema_matches_the_idl() {
                 "dissolveScale",
                 "outlineColor",
                 "outlineWidth",
+                // Nested there, in `foliage`.
+                "thicknessFromRoughness",
             ]
             .contains(n),
             "{n} is in neither the IDL nor the list of fields awaiting it"

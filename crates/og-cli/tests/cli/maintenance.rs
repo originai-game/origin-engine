@@ -146,7 +146,12 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
             .collect();
         assert!(!rows.is_empty(), "empty {kind} catalogue");
         assert!(rows.iter().all(|row| row["kind"] == kind));
-        let name = rows[0]["name"].as_str().unwrap();
+        // The commands' vocabulary, not a guide listed among them.
+        let row = rows
+            .iter()
+            .find(|row| kind != "commands" || row["name"] == kind)
+            .unwrap();
+        let name = row["name"].as_str().unwrap();
         let found = run(&[
             "api", "find", name, "--kind", kind, "--limit", "100", "--json",
         ]);
