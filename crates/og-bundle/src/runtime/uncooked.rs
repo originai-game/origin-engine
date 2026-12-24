@@ -910,6 +910,7 @@ impl UncookedGltf {
                 ..Default::default()
             }],
             clusters: Vec::new(),
+            cluster_dag: false,
             cluster_indices: Vec::new(),
             indices,
             min,

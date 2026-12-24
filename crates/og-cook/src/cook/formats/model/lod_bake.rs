@@ -331,7 +331,9 @@ pub(super) fn bake(
         .copied()
         .zip(normals.iter().copied())
         .collect();
-    let own = super::primitive::level_normals(&shaded, full, &sources);
+    let least = super::primitive::least_turns(&shaded, full);
+    let fan = super::primitive::LEVEL_FAN;
+    let own = super::primitive::level_normals(&shaded, &least, &sources, fan);
     for (v, n) in output.iter_mut().zip(&own) {
         v.n = n.map_or(v.n, |n| n.to_array());
     }
