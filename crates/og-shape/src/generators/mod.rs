@@ -23,6 +23,7 @@ pub mod extrude;
 pub mod frames;
 mod grammar;
 pub mod hull;
+#[cfg(feature = "authoring")]
 pub mod human;
 pub mod lathe;
 #[cfg(feature = "authoring")]
