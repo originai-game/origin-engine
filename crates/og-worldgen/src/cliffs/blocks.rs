@@ -317,8 +317,9 @@ impl Block {
         }
     }
 
-    /// The cracks through its face: one aslant across it, and in a large
-    /// one a second that takes a corner off the part behind the first. Off
+    /// The cracks through its face. Most run with the beds and joints; the
+    /// more disordered the rock, the more run aslant, and a large block then
+    /// has a second that takes a corner off the part behind the first. Off
     /// the part in front it would leave a slab leant on the wall.
     fn cracks(&self, p: &Cliffs, roll: &impl Fn(u64) -> f32, large: f32) -> Vec<Break> {
         let size = self.size();
@@ -333,12 +334,24 @@ impl Block {
             let turn = turn * bends(p);
             (back, Past::Parted(back, turn))
         };
-        // From one of its long sides to the other, 15 to 50 degrees off square.
+        // From one of its long sides to the other. What sheared the rock did
+        // so one way over many joints, and through every bed alike.
+        let shear = value(
+            self.middle()[0] / (9.0 * p.joint),
+            0.5,
+            u64::from(p.seed) ^ 0x5ea2,
+        );
+        let aslant = roll(21) < 0.7 * p.rock.disorder * p.rock.disorder;
         let axis = usize::from(size.y > size.x);
         let wide = (self.hi[axis] - self.lo[axis]) as f32;
         let run = (0.27 + 0.9 * roll(20)) * size[1 - axis] / size[axis];
-        // Never square to them: a crack is told from a joint by its slant.
-        let run = (run * (0.1 + 0.9 * bends(p))).min(0.6) * if roll(21) < 0.5 { 1.0 } else { -1.0 };
+        let run = if aslant {
+            (run * bends(p)).min(0.6) * (6.0 * shear).clamp(-1.0, 1.0)
+        } else {
+            0.08 * bends(p) * (2.0 * roll(20) - 1.0)
+        };
+        // Never quite square: a crack is told from a joint by its slant.
+        let run = run.abs().max(4.0 / wide).copysign(run);
         let middle = 0.5 + (0.5 - 0.12 - 0.5 * run.abs()) * (2.0 * roll(22) - 1.0);
         let end = |k: usize| {
             let mut at = [self.lo, self.hi][k];
@@ -355,7 +368,7 @@ impl Block {
         };
         let (behind, past) = parted(24, 0.0);
         let mut all = vec![Break { line, past }];
-        if roll(27) < 0.75 * large {
+        if aslant && roll(27) < 0.75 * large {
             // The corner with the most rock, of the part past the first.
             let [low, high] = [middle - 0.5 * run, middle + 0.5 * run];
             let rest = [low, 1.0 - low, high, 1.0 - high];
@@ -1529,5 +1542,82 @@ pub(super) fn cover(
         });
         m.indices.extend([b, a, a1, b, a1, b1]);
         m.indices.extend([b1, a1, a2, b1, a2, b2]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cliffs::Rock;
+
+    /// `fracture` says how many blocks crack and `disorder` how many of the
+    /// cracks run aslant; those near each other lean one way in every bed.
+    #[test]
+    fn cracks_follow_fracture_and_lean_with_disorder() {
+        // The blocks of a long wall, and the first crack of each that has one:
+        // where along the strike, how far off square, and which way.
+        let cracks = |fracture: f32, disorder: f32| {
+            let p = Cliffs {
+                slope: 50.0,
+                height: 4.0,
+                step: 0.5,
+                relief: 0.8,
+                bed: 1.4,
+                hard: 0.5,
+                joint: 2.0,
+                batter: 8.0,
+                talus: 0.0,
+                layer: None,
+                apron: None,
+                rock: Rock {
+                    fracture,
+                    disorder,
+                    ..Rock::default()
+                },
+                seed: 9,
+            };
+            let arm = Arm {
+                from: 0.0,
+                to: 300.0,
+                salt: 0,
+            };
+            let blocks = part(&p, 3, &[arm], [0.0, 20.0]);
+            let found: Vec<(f32, f32, bool)> = (blocks.iter())
+                .filter_map(|b| {
+                    let mut all = b.breaks(&p).into_iter();
+                    let [from, to] = all.find(|b| matches!(b.past, Past::Parted(..)))?.line;
+                    let run = [0, 1].map(|k| (to[k] - from[k]) as f32);
+                    let [s, y] = run.map(f32::abs);
+                    let off = s.min(y) / s.max(y);
+                    Some((b.middle()[0], off, run[0] * run[1] > 0.0))
+                })
+                .collect();
+            let share = found.len() as f32 / blocks.len() as f32;
+            (share, found)
+        };
+        let aslant = |found: &[(f32, f32, bool)]| {
+            found.iter().filter(|c| c.1 > 0.18).count() as f32 / found.len() as f32
+        };
+        for disorder in [0.0, 0.5, 1.0] {
+            assert_eq!(cracks(0.0, disorder).0, 0.0, "disorder {disorder}");
+            let [few, many] = [0.1, 0.5].map(|f| cracks(f, disorder).0);
+            assert!(few > 0.0 && many > 2.0 * few, "{few} to {many}");
+        }
+        let [square, low, high] = [0.0, 0.25, 1.0].map(|d| aslant(&cracks(0.5, d).1));
+        assert_eq!(square, 0.0);
+        assert!(low < 0.1, "{low} aslant in orderly rock");
+        assert!(high > 0.4, "{high} aslant in disordered rock");
+        // Half a joint of the strike at a time, through all the beds.
+        let mut near: BTreeMap<i32, [u32; 2]> = BTreeMap::new();
+        for (s, off, up) in cracks(0.5, 1.0).1 {
+            if off > 0.18 {
+                near.entry(s as i32).or_default()[usize::from(up)] += 1;
+            }
+        }
+        let [with, against] = (near.values()).fold([0, 0], |[with, against], n| {
+            [with + n[0].max(n[1]), against + n[0].min(n[1])]
+        });
+        assert!(20 * against < with, "{against} of {with} lean across");
+        assert!((0..2).all(|k| near.values().any(|n| n[k] > n[1 - k])));
     }
 }

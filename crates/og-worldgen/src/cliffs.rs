@@ -84,11 +84,11 @@ pub struct Cliffs {
 /// numbers, its blocks tile the wall and nothing of it hangs loose.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rock {
-    /// How far it is broken within its joints, from whole blocks (0) to
+    /// How far it is broken within its joints, from uncracked blocks (0) to
     /// rubble that still holds (1).
     pub fracture: f32,
     /// How far its breaks stray from the beds and joints: 0 square and level,
-    /// 1 bent, and a third of the blocks parted aslant.
+    /// 1 bent, and two in three of the cracks aslant. It adds no cracks.
     pub disorder: f32,
     /// The most an arris has worn round, as a radius (m).
     pub wear: f32,
