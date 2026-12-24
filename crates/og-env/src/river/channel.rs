@@ -510,6 +510,10 @@ impl Channel {
         landed
     }
 
+    pub(super) fn resolution(&self, p: Vec2) -> Option<f32> {
+        self.mesh.over(p).map(|i| self.mesh.size(i))
+    }
+
     /// The cells that read at `p`, and how each weighs in.
     pub(super) fn among(&self, p: Vec2) -> Vec<Share> {
         let mut among = Vec::with_capacity(4);
@@ -1336,114 +1340,39 @@ fn a_risen_pool_is_level_against_its_banks() {
     }
 }
 
+/// However long a reach is, its lip and pool and the rocks in its bed are
+/// solved as finely as a short one's. Only its plain stretches are coarser.
 #[test]
-fn scratch_long() {
+fn a_long_reach_is_coarser_only_where_its_bed_is_plain() {
     use super::Station;
-    use og_core::math::sin;
-    for (length, width) in [(300.0f32, 4.0f32), (1000., 4.), (3000., 4.), (3000., 12.)] {
-        let fall = (length * 0.66).round();
-        let joins = (length * 0.33).round();
-        let mut stations = Vec::new();
-        let mut x = 0.0f32;
-        while x <= length {
-            let gone = x > fall;
-            stations.push(Station {
-                at: Vec3::new(x + if gone { 2.0 } else { 0.0 }, 20.0 - 0.004 * x - if gone { 6.0 } else { 0.0 }, 0.),
-                width, depth: width / 10., speed: 1.2, white: 0.,
-                flow: Some(width * width / 10. * 0.5 * if x > joins { 1.6 } else { 1.0 }),
-            });
-            x += 4.0;
-        }
-        let bed = |p: Vec3| {
-            let rock = (sin(p.x * 1.7) * sin(p.z * 2.3) * sin(p.x * 0.11)).max(0.);
-            let bank = (p.z.abs() / (0.5 * width)).powi(4) * width * 0.1;
-            p.y - width * 0.1 + bank + 0.6 * width * 0.1 * rock
-        };
-        let start = std::time::Instant::now();
-        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
-        let build = start.elapsed().as_secs_f32() * 1e3;
-        let f = river.falls()[0];
-        let mut said = String::new();
-        for (name, at) in [("lip", f.lip.xz()), ("pool", f.foot.xz()), ("joins", Vec2::new(joins, 0.)), ("plain", Vec2::new(length * 0.2, 0.)), ("tail", Vec2::new(length * 0.9, 0.))] {
-            let c = river.channels.iter().find(|c| {
-                let (a, b) = (river.points[c.segments.start].x, river.points[c.segments.end].x);
-                a - 0.01 <= at.x && at.x <= b + 0.01 }).unwrap();
-            let mut sizes: Vec<f32> = (0..c.mesh.len())
-                .filter(|&i| (c.mesh.centre(i) + river.grid_origin).distance(at) < width)
-                .map(|i| c.mesh.size(i)).collect();
-            sizes.sort_by(f32::total_cmp);
-            said += &format!(" {name} {}..{}", sizes[0], sizes[sizes.len() - 1]);
-        }
-        let cells: Vec<usize> = river.channels.iter().map(|c| c.mesh.len()).collect();
-        let mut times = Vec::new();
-        for _ in 0..600 {
-            let t = std::time::Instant::now();
-            river.advance(1. / 60.);
-            times.push(t.elapsed().as_secs_f32() * 1e3);
-        }
-        times.sort_by(f32::total_cmp);
-        println!("L{length} W{width} cells {cells:?} build {build:.0} tick {:.2}/{:.2}{said}", times[300], times[570]);
-    }
-}
-
-#[test]
-fn scratch_error() {
-    use super::Station;
-    use og_core::math::sin;
-    let (width, length) = (4.0f32, 1600.0f32);
-    let mut stations = Vec::new();
-    let mut x = 0.0f32;
-    while x <= length + 40. {
-        let gone = x > length;
-        let joined = x > 800.;
-        stations.push(Station {
-            at: Vec3::new(x + if gone { 2.0 } else { 0.0 }, 20.0 - 0.004 * x - if gone { 6.0 } else { 0.0 }, 0.),
-            width, depth: 0.4, speed: if joined { 0.95 } else { 0.7 }, white: 0.,
-            flow: Some(if joined { 1.1 } else { 0.8 }),
-        });
-        x += 4.0;
-    }
+    let width = 4.;
+    let stations: Vec<_> = (0..=410)
+        .map(|k| {
+            let x = 4. * k as f32;
+            let (out, down) = if x > 1600. { (2., 6.) } else { (0., 0.) };
+            Station {
+                at: Vec3::new(x + out, 20. - 0.004 * x - down, 0.),
+                width,
+                depth: 0.4,
+                speed: 0.7,
+                white: 0.,
+                flow: Some(0.8),
+            }
+        })
+        .collect();
     let bed = |p: Vec3| {
-        let rocky = (400. ..440.).contains(&p.x) || (1200. ..1240.).contains(&p.x);
-        let rock = if rocky { (sin(p.x * 1.7) * sin(p.z * 2.3)).max(0.) } else { 0. };
-        p.y - 0.4 + (p.z.abs() / 2.).powi(4) * 0.4 + 0.5 * rock
+        let rock = Vec2::new(p.x - 800., p.z).abs().max_element() < 0.6;
+        p.y - 0.4 + 0.4 * (0.5 * p.z).powi(4) + if rock { 0.7 } else { 0. }
     };
-    let run = |rb: &str, rs: &str, rw: &str| {
-        // SAFETY: one thread.
-        unsafe {
-            std::env::set_var("RB", rb);
-            std::env::set_var("RS", rs);
-            std::env::set_var("RW", rw);
-            std::env::set_var("RE", "1");
-        }
-        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
-        let n = river.channels[0].mesh.len();
-        let t = std::time::Instant::now();
-        let mut mean = 0.;
-        for tick in 0..5400 {
-            river.advance(1. / 60.);
-            if tick >= 4800 { mean += river.outflow(river.falls()[0].point).unwrap().0 / 600.; }
-        }
-        (river, n, t.elapsed().as_secs_f32() * 1e3 / 5400., mean)
-    };
-    let (best, n, ms, q) = run("400000", "0", "1");
-    println!("reference {n} cells {ms:.2} ms lip {q:.3}");
-    for (rs, rw) in [("0", "1"), ("1024", "1"), ("1024", "0.1"), ("1024", "0"), ("2048", "0"), ("4096", "0")] {
-        let (river, n, ms, q) = run("4096", rs, rw);
-        let mut said = String::new();
-        for (name, a, b) in [("lip", 1592., 1599.9), ("pool", 1602.5, 1612.), ("join", 796., 812.), ("rocks", 400., 440.), ("rocks2", 1200., 1240.), ("plain", 600., 640.)] {
-            let (mut level, mut speed, mut worst, mut count, mut off) = (0f32, 0f32, 0f32, 0f32, 0f32);
-            for i in 0..200 { for j in 0..15 {
-                let p = Vec2::new(a + (b - a) * i as f32 / 199., -1.4 + 0.2 * j as f32);
-                let reach = if a > 1600. { 1..river.points.len() - 1 } else { 0..river.points.len() - 1 };
-                let (Some(x), Some(y)) = (best.on_reach(p, reach.clone()), river.on_reach(p, reach)) else { continue };
-                if x.dry.is_some() || y.dry.is_some() { continue }
-                let d = (x.level - y.level).abs();
-                off += x.level - (20. - 0.004 * p.x);
-                level += d * d; worst = worst.max(d); speed += (x.velocity - y.velocity).length_squared(); count += 1.;
-            } }
-            said += &format!(" | {name} {:.3}/{:.3} {:.2} ({:.2})", (level / count).sqrt(), worst, (speed / count).sqrt(), off / count);
-        }
-        println!("+{rs} w{rw}: {n} cells {ms:.2} ms lip {q:.3}{said}");
+    let river = River::over_bed(&stations, Some(&bed)).unwrap();
+    let cell = |x: f32, z: f32, reach| river.resolution(Vec2::new(x, z), reach).unwrap();
+    let above = 0..400;
+    for x in [1597., 1599.9] {
+        assert_eq!(cell(x, 0., above.clone()), width / 16.);
     }
+    assert_eq!(cell(1604., 0., 401..410), width / 16.);
+    for (x, z) in [(799.4, 0.), (800.6, 0.), (800., 0.6), (800., -0.6)] {
+        assert_eq!(cell(x, z, above.clone()), width / 16., "{x} {z}");
+    }
+    assert_eq!(cell(400., 0., above), width / 4.);
 }
