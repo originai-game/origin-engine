@@ -65,7 +65,7 @@ function place(world: World, tick: number): void {
   world.insert(rider, og.StreamAnchor, { maxSpeed: RIDE_SPEED * 1.5 });
 }
 
-const Load = defineSystem("Load", { writes: [Handoff], reads: [] }, (_query, time, world) => {
+const Load = defineSystem("Load", { reads: [og.Transform], writes: [Handoff, og.RigidBody, og.Collider, og.Velocity, og.Mesh, og.StreamAnchor] }, (_query, time, world) => {
   const state = must(world.resource(Handoff));
   if (!state.placed && og.load.status(world, state.scene) === "ready") place(world, time.tick);
 });
