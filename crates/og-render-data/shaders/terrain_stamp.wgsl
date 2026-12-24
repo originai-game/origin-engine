@@ -74,34 +74,42 @@ fn own_pick(own: u32, p: vec3<f32>, n: vec3<f32>, under: f32) -> LayerPick {
   return LayerPick(vec4<u32>(select(0u, own, shown), 1u, 2u, 3u), vec4<f32>(1.0, 0.0, 0.0, 0.0), 1u, true);
 }
 
-// The ground it meets is read a cell and a half outwards along the mesh's
-// normal across the terrain: under a wall's foot the field is carved
-// below the mesh (og.terrain.stamp's depth), and the ground the eye sees
-// meeting the wall is the uncarved ground just outside it. A face turned
-// up reads the ground straight under it.
+// Where the ground a mesh meets at `local` is read (field coordinates): a
+// cell and a half outwards along the mesh's normal `n_local` across the
+// terrain (both in the terrain's space). Under a wall's foot the field is
+// carved below the mesh (og.terrain.stamp's depth), and the ground the eye
+// sees meeting the wall is the uncarved ground just outside it. A face
+// turned up reads the ground straight under it.
+fn ground_beside(local: vec3<f32>, n_local: vec3<f32>) -> vec2<f32> {
+  let out = n_local.xz / max(length(n_local), 1e-6) * 1.5 * terrain_cell();
+  return (local.xz + out - terrain_min()) / terrain_cell();
+}
+
+// How much of a mesh `above` metres over the ground's surface is that
+// ground, within a band of `reach` metres: wholly within a third of the
+// band, so its foot is the ground it meets; then the mesh's own look
+// takes over smoothly up to the band's top, above it and below it
+// alike: a cave's walls under the terrain's holes
+// (og.procgen.terrainVolume) are rock, not the ground over them. The
+// top wanders between three quarters of the band and a quarter more
+// over patches a metre or two along the foot (`at`, the terrain's own
+// metres), so the ground climbs the mesh unevenly instead of standing
+// round it as a level skirt.
+fn ground_share(above: f32, reach: f32, at: vec2<f32>) -> f32 {
+  if (!(abs(above) < 1.25 * reach)) { return 0.0; }
+  let top = reach * (0.75 + 0.5 * value_noise(at * (1.0 / 1.6) + vec2<f32>(31.7, 7.3)));
+  return 1.0 - smoothstep(top / 3.0, top, abs(above));
+}
+
 fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   let local = (stamp.to_terrain * vec4<f32>(p, 1.0)).xyz;
   let n_local = (stamp.to_terrain * vec4<f32>(n_mesh, 0.0)).xyz;
-  let out = n_local.xz / max(length(n_local), 1e-6) * 1.5 * terrain_cell();
-  let s = (local.xz + out - terrain_min()) / terrain_cell();
+  let s = ground_beside(local, n_local);
   let ds = array<vec2<f32>, 2>(dpdxFine(s), dpdyFine(s));
   let first = resident_from(0u, s);
   let above = (local.y - terrain_height_from(first, s)) * stamp.params.y;
   var o: StampGround;
-  // Wholly the ground within a third of the band from the ground's
-  // surface, so its foot is the ground it meets; then the mesh's own look
-  // takes over smoothly up to the band's top, above it and below it
-  // alike: a cave's walls under the terrain's holes
-  // (og.procgen.terrainVolume) are rock, not the ground over them. The
-  // top wanders between three quarters of the band and a quarter more
-  // over patches a metre or two along the foot (the terrain's own
-  // metres), so the ground climbs the mesh unevenly instead of standing
-  // round it as a level skirt.
-  let reach = stamp.params.x;
-  if (abs(above) < 1.25 * reach) {
-    let top = reach * (0.75 + 0.5 * value_noise(local.xz * (1.0 / 1.6) + vec2<f32>(31.7, 7.3)));
-    o.ground = 1.0 - smoothstep(top / 3.0, top, abs(above));
-  }
+  o.ground = ground_share(above, stamp.params.x, local.xz);
   o.under = select(0.0, 1.0 - o.ground, above < 0.0);
   o.local = local;
   o.reads = first;
@@ -222,7 +230,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
     cover.blades = foot.blades * lush;
     cover.slope = foot.slope * lush;
   }
-  return terrain_shade(in.clip.xy, p, g.reads, g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, g.local);
+  return terrain_shade(in.clip.xy, p, shade_step(p), g.reads, g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, g.local);
 }
 
 @fragment
