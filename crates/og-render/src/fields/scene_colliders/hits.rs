@@ -100,8 +100,16 @@ fn risen(tick: u64) -> f32 {
     }
 }
 
-fn standing(ground: &SceneCollider, rise: f32) -> SceneCollider {
-    ground.placed(&Mat4::from_translation(Vec3::Y * rise))
+fn stand(scene: &mut crate::RenderScene, ground: &SceneCollider, tick: u64) {
+    let rise = risen(tick);
+    scene.world.colliders = vec![ground.placed(&Mat4::from_translation(Vec3::Y * rise))];
+    let up = tick.checked_sub(1).map_or(0.0, |was| rise - risen(was));
+    scene.world.collider_motion = vec![ColliderMotion {
+        collider: 0,
+        about: Vec3::Y * rise,
+        linear: Vec3::Y * up * scene.frame.tick_rate,
+        angular: Vec3::ZERO,
+    }];
 }
 
 /// Of `points`, how many are more than `slack` under the ground's top, and
@@ -195,7 +203,7 @@ impl Device {
         let instances = output(self.0.device(), n as u64 * 4);
         for tick in 0..=ticks {
             scene.frame.tick = tick;
-            scene.world.colliders = vec![standing(ground, risen(tick))];
+            stand(&mut scene, ground, tick);
             let target = Target {
                 instances: &instances,
                 previous: None,
@@ -233,7 +241,7 @@ impl Device {
             Mat4::from_rotation_translation(Quat::from_rotation_x(std::f32::consts::PI), Vec3::Y);
         for tick in 0..=ticks {
             scene.frame.tick = tick;
-            scene.world.colliders = vec![standing(ground, risen(tick))];
+            stand(&mut scene, ground, tick);
             scene.effects.particles =
                 vec![crate::ParticleSystem::new(self.2, emitter, from, 1, tick)];
             (self.0)
@@ -256,11 +264,6 @@ fn debris_does_not_go_through_solid_ground() {
     for (name, ground) in grounds() {
         for speed in [0.0, 6.0, 15.0, 30.0, 55.0] {
             for ticks in [60, 100] {
-                // A plank that comes up under a chip may pass it between two
-                // ticks: nothing tells a chip how its ground moves.
-                if ticks > 60 && name.ends_with("plank") {
-                    continue;
-                }
                 let at = gpu.debris(&ground, speed, ticks);
                 // Half a chip. As its ground rises one in a hundred may be
                 // caught where two rocks meet.

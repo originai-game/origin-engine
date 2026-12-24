@@ -112,6 +112,61 @@ fn collider_velocity(r: u32, p: vec3<f32>) -> vec3<f32> {
   return colliders[at + 1u].xyz + cross(colliders[at + 2u].xyz, p - colliders[at].xyz);
 }
 
+// Where the point of the collider of record `r` that was at `p` `seconds` ago
+// is now (`ColliderMotion::carry` in particles/cpu.rs).
+fn collider_carried(r: u32, p: vec3<f32>, seconds: f32) -> vec3<f32> {
+  let at = bitcast<u32>(colliders[0].z) + r * 3u;
+  let about = colliders[at].xyz;
+  let linear = colliders[at + 1u].xyz;
+  let angular = colliders[at + 2u].xyz;
+  let d = p - (about - linear * seconds);
+  let spin = length(angular);
+  if (spin == 0.0) { return about + d; }
+  let axis = angular / spin;
+  let c = cos(spin * seconds);
+  return about + d * c + cross(axis, d) * sin(spin * seconds) + axis * (dot(axis, d) * (1.0 - c));
+}
+
+// The farthest a surface that sweeps over a point in a step takes it (m), and
+// how far off a surface a point is held there (`CARRY` and `skin` in
+// particles/cpu.rs).
+const COLLIDER_CARRY: f32 = 1.0;
+fn collider_skin(at: vec3<f32>) -> f32 {
+  let a = abs(at);
+  return max(max(a.x, max(a.y, a.z)) * 4.7683716e-7, 1e-3);
+}
+
+// Where a point at `p` is after the colliders of `list` have moved for
+// `seconds` and before it does itself: on the surface that swept over it
+// (`carry` and `Prepared::passed` in particles/cpu.rs). One inside a solid all
+// along, or behind an open sheet, is let go.
+fn carried_by_colliders(p: vec3<f32>, list: u32, seconds: f32) -> vec3<f32> {
+  let table = bitcast<u32>(colliders[0].z);
+  if (table == 0u || seconds <= 0.0) { return p; }
+  let l = collider_list(list);
+  var most = 0.0;
+  var out = p;
+  var normal = vec3<f32>(0.0);
+  for (var k = 0u; k < l.x; k++) {
+    let r = bitcast<u32>(collider_word(l.y + k));
+    let at = table + r * 3u;
+    if (all(colliders[at + 1u].xyz == vec3<f32>(0.0)) && all(colliders[at + 2u].xyz == vec3<f32>(0.0))) { continue; }
+    let start = collider_carried(r, p, seconds);
+    if (push_collider(r, start, 0.0).inside) { continue; }
+    let sw = sweep_collider(r, start, p);
+    if (!sw.hit) { continue; }
+    let to = start + (p - start) * sw.t;
+    let far = length(to - p);
+    if (far > most) {
+      most = far;
+      out = to;
+      normal = sw.n;
+    }
+  }
+  if (most == 0.0 || most > COLLIDER_CARRY) { return p; }
+  return out + normal * collider_skin(out);
+}
+
 // A list's record count (0 for none) and its first record index's word.
 fn collider_list(list: u32) -> vec2<u32> {
   if (list == 0xffffffffu) { return vec2<u32>(0u); }

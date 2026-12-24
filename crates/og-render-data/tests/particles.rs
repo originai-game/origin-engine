@@ -4,10 +4,10 @@
 use glam::{Mat4, Vec3};
 use og_env::force::Forces;
 use og_render_data::{
-    Attractor, Burst, CpuParticles, Curve, EffectRing, EmitterHandle, ParticleClock,
-    ParticleCollision, ParticleEmitter, ParticleEventKind, ParticleHistory, ParticleSystem,
-    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, Stand, SubEmitter,
-    SubTrigger, VectorField, appearance, effect_ring, live_spawns, trail_samples,
+    Attractor, Burst, ColliderMotion, CpuParticles, Curve, EffectRing, EmitterHandle,
+    ParticleClock, ParticleCollision, ParticleEmitter, ParticleEventKind, ParticleHistory,
+    ParticleSystem, ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, Stand,
+    SubEmitter, SubTrigger, VectorField, appearance, effect_ring, live_spawns, trail_samples,
 };
 
 fn sys(tick: u64, start_tick: u64, stop_tick: Option<u64>, time_scale: f32) -> ParticleSystem {
@@ -907,7 +907,26 @@ fn particles_stay_on_ground_that_rises_under_them() {
             let lift = Mat4::from_translation(Vec3::Y * rise);
             let s = ParticleSystem::new(9, EmitterHandle(0), from, 1, t);
             let solids = [ground.placed(&lift)];
-            cpu.advance(&emitter, &s, 60.0, &[], &solids, &[], None, None, &forces);
+            let up = (rise - (t.saturating_sub(61) as f32 * 0.01).min(0.3)) * 60.0;
+            let motion = [ColliderMotion {
+                collider: 0,
+                about: Vec3::Y * rise,
+                linear: Vec3::Y * up,
+                angular: Vec3::ZERO,
+            }];
+            let solids = (&solids[..], &motion[..]);
+            cpu.advance_scaled(
+                &emitter,
+                &s,
+                60.0,
+                &[],
+                solids,
+                &[],
+                None,
+                None,
+                &forces,
+                1.0,
+            );
             let inv = (lift * tilt).inverse();
             let under = (cpu.slots.iter().filter(|p| p.alive()))
                 .map(|p| inv.transform_point3(Vec3::from_slice(&p.pos_age)))
@@ -933,6 +952,16 @@ fn particles_stay_on_ground_that_rises_under_them() {
         .inverse()
         .transform_point3(Vec3::from_slice(&cpu.slots[0].pos_age));
     assert!(p.y > 1.0, "{p}");
+    // Let go 2 cm under an open sheet that faces up, which stands still.
+    let drop = one(0.0, Vec3::Y * -9.81);
+    let at = Mat4::from_translation(Vec3::Y * -0.02);
+    let mut cpu = CpuParticles::default();
+    for t in 0..20 {
+        let s = ParticleSystem::new(11, EmitterHandle(0), at, 1, t);
+        let solids = [sheet.clone()];
+        cpu.advance(&drop, &s, 60.0, &[], &solids, &[], None, None, &forces);
+    }
+    assert!(cpu.slots[0].pos_age[1] < -0.2, "{:?}", cpu.slots[0]);
 }
 
 /// Particles bounce about a stand of boxes just as about as many boxes.

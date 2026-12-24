@@ -23,7 +23,7 @@ struct EmitterSim {
   ranges2: vec4<f32>,            // angular velocity min, max (rad/s), space (0 world, 1 local), dt
   forces: vec4<f32>,             // gravity xyz, drag
   noise: vec4<f32>,              // strength, frequency, scroll, time (s)
-  collision: vec4<f32>,          // x: depth on, y: bounce, z: friction, w: colliders on
+  collision: vec4<f32>,          // x: 1 depth, 2 colliders, y: bounce, z: friction, w: the seconds its colliders have moved since the step before
   noise_origin: array<vec4<f32>, 2>,
   speed_t: array<vec4<f32>, 2>,
   speed_v: array<vec4<f32>, 2>,
@@ -339,58 +339,6 @@ fn box_entry_normal(r: u32, start: vec3<f32>) -> vec3<f32> {
   return az.xyz * select(-1.0, 1.0, q.z >= 0.0);
 }
 
-// `SUNK` in particles/cpu.rs.
-const SUNK: f32 = 2.0 * MESH_SHELL;
-
-// How far off a face (m) it has to be clear of other solids to lead out.
-const CLEAR: f32 = 1e-3;
-
-fn clear_of_colliders(p: vec3<f32>, list: u32) -> bool {
-  let l = collider_list(list);
-  for (var k = 0u; k < l.x; k++) {
-    if (push_collider(bitcast<u32>(collider_word(l.y + k)), p, 0.0).inside) { return false; }
-  }
-  return true;
-}
-
-// Where a particle at `p` inside the collider of record `r` leaves it
-// (`exit` in particles/cpu.rs): by the nearest face, or if that is a box's or
-// a hull's and leads into another solid, by the nearest within SUNK that is
-// clear.
-fn exit_collider(r: u32, p: vec3<f32>, list: u32) -> Hit {
-  var h = push_collider(r, p, 0.0);
-  let head = collider_record(r, 0u);
-  let kind = bitcast<u32>(head.x);
-  if (!h.inside || (kind != 3u && kind != 6u)) { return h; }
-  let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
-  let p4 = vec4<f32>(p, 1.0);
-  let l = vec3<f32>(dot(m0, p4), dot(m1, p4), dot(m2, p4));
-  let count = select(bitcast<u32>(head.z), 3u, kind == 3u);
-  var least = SUNK;
-  for (var j = 0u; j < count; j++) {
-    var n = vec3<f32>(0.0);
-    var deep = 0.0;
-    if (kind == 3u) {
-      let axis = collider_record(r, 2u + j);
-      let q = dot(p - m0.xyz, axis.xyz);
-      n = axis.xyz * select(-1.0, 1.0, q >= 0.0);
-      deep = axis.w - abs(q);
-    } else {
-      let at = bitcast<u32>(head.y) + j * 4u;
-      let plane = vec4<f32>(collider_word(at), collider_word(at + 1u), collider_word(at + 2u), collider_word(at + 3u));
-      let wn = m0.xyz * plane.x + m1.xyz * plane.y + m2.xyz * plane.z;
-      let long = max(length(wn), 1e-12);
-      n = wn / long;
-      deep = (plane.w - dot(plane.xyz, l)) / long;
-    }
-    if (deep < least && clear_of_colliders(p + n * (deep + CLEAR), list)) {
-      least = deep;
-      h = Hit(p + n * deep, n, true, true);
-    }
-  }
-  return h;
-}
-
 struct Bounce {
   pos: vec3<f32>,
   vel: vec3<f32>,
@@ -402,11 +350,15 @@ struct Bounce {
 // A step from `before` to `pos` at `vel` against the colliders of `list`
 // (`collide` in particles/cpu.rs, the contract): the earliest collider the
 // segment enters from outside bounces it (one it started inside lets it
-// leave, the others still meet it), then it is pushed out of any collider
-// it did not start inside. One it has only sunk into meets it where it stands.
-fn bounce_off_colliders(list: u32, col: vec4<f32>, start: vec3<f32>, end: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
-  var before = start;
-  var pos = end;
+// leave, the others still meet it), then it is held out of every collider.
+fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
+  let way = pos - before;
+  let far = length(way);
+  if (far <= 1.1920929e-7) { return Bounce(pos, vel, false, false); }
+  let skin = collider_skin(before);
+  // One that would end within the skin has come to the surface.
+  let reach = (far + skin) / far;
+  let end = before + way * reach;
   let l = collider_list(list);
   var best_t = 2.0;
   var best_n = vec3<f32>(0.0);
@@ -414,46 +366,33 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, start: vec3<f32>, end: vec3<f
   for (var k = 0u; k < l.x; k++) {
     let r = bitcast<u32>(collider_word(l.y + k));
     let kind = bitcast<u32>(collider_record(r, 0u).x);
-    let sunk = exit_collider(r, before, list);
-    if (sunk.inside) {
-      let out = sunk.p - before;
-      if (dot(out, out) <= SUNK * SUNK) {
-        before += out;
-        pos += out;
-        if (dot(vel, sunk.n) < 0.0 && best_t > 0.0) {
-          best_t = 0.0;
-          best_n = sunk.n;
-          hit_any = true;
-        }
-      }
-      continue;
-    }
-    var sw = sweep_collider(r, before, pos);
+    if (push_collider(r, before, 0.0).inside) { continue; }
+    var sw = sweep_collider(r, before, end);
     if (!sw.hit) {
-      let h = push_collider(r, pos, 0.0);
+      let h = push_collider(r, end, 0.0);
       if (h.hit) {
         var n = h.n;
         if (kind == 3u) { n = box_entry_normal(r, before); }
         sw = SweepHit(1.0, n, true);
       }
     }
-    if (sw.hit && dot(vel, sw.n) < 0.0 && sw.t < best_t) {
-      best_t = sw.t;
+    let t = min(sw.t * reach, 1.0);
+    if (sw.hit && dot(vel, sw.n) < 0.0 && t < best_t) {
+      best_t = t;
       best_n = sw.n;
       hit_any = true;
     }
   }
-  if (hit_any) {
-    let vn = dot(vel, best_n);
-    let normal_part = best_n * vn;
-    let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
-    let hit_p = before + (pos - before) * best_t;
-    var p = hit_p + v * (dt * (1.0 - best_t));
-    let again = push_out(p, 0.0, list);
-    if (again.hit) { p = again.p; }
-    return Bounce(p, v, true, (-vn) > IMPACT_SPEED);
+  if (!hit_any) { return Bounce(pos, vel, false, false); }
+  let vn = dot(vel, best_n);
+  let normal_part = best_n * vn;
+  let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
+  var p = before + way * best_t + best_n * skin + v * (dt * (1.0 - best_t));
+  for (var k = 0u; k < l.x; k++) {
+    let h = push_collider(bitcast<u32>(collider_word(l.y + k)), p, 0.0);
+    if (h.hit) { p = h.p + h.n * skin; }
   }
-  return Bounce(pos, vel, false, false);
+  return Bounce(p, v, true, (-vn) > IMPACT_SPEED);
 }
 
 // A world step from `before` to `pos` at `vel` against the depth prepass:
@@ -506,7 +445,7 @@ fn meet(ei: u32, s: Step) -> Bounce {
   let still = Bounce(s.pos, s.vel, false, false);
   let local = sim_entries[ei].ranges2.z > 0.5;
   let m = sim_entries[ei].transform;
-  if (col.w <= 0.5 && col.x <= 0.5) { return still; }
+  if (col.x == 0.0) { return still; }
   var before = s.before;
   var pos = s.pos;
   var vel = s.vel;
@@ -519,15 +458,29 @@ fn meet(ei: u32, s: Step) -> Bounce {
     vel = (m * vec4<f32>(vel, 0.0)).xyz;
   }
   var b = still;
-  if (col.w > 0.5) {
+  if (col.x == 2.0) {
     b = bounce_off_colliders(sim_entries[ei].info.z, col, before, pos, vel, s.dt);
   } else {
     b = bounce_off_depth(col, before, pos, vel, s.dt);
   }
   if (!local) { return b; }
-  if (!b.touched && all(b.pos == pos)) { return still; }
+  if (!b.touched) { return still; }
   let back = affine_inverse(m);
-  return Bounce((back * vec4<f32>(b.pos, 1.0)).xyz, (back * vec4<f32>(b.vel, 0.0)).xyz, b.touched, b.impact);
+  return Bounce((back * vec4<f32>(b.pos, 1.0)).xyz, (back * vec4<f32>(b.vel, 0.0)).xyz, true, b.impact);
+}
+
+// `carried` in particles/cpu.rs: where a particle at `p` is after what it
+// collides with has moved for `seconds`.
+fn carried(ei: u32, p: vec3<f32>, seconds: f32) -> vec3<f32> {
+  if (sim_entries[ei].collision.x != 2.0 || seconds <= 0.0) { return p; }
+  let list = sim_entries[ei].info.z;
+  if (sim_entries[ei].ranges2.z <= 0.5) { return carried_by_colliders(p, list, seconds); }
+  let m = sim_entries[ei].transform;
+  if (determinant(mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz)) == 0.0) { return p; }
+  let at = (m * vec4<f32>(p, 1.0)).xyz;
+  let to = carried_by_colliders(at, list, seconds);
+  if (all(to == at)) { return p; }
+  return (affine_inverse(m) * vec4<f32>(to, 1.0)).xyz;
 }
 
 fn integrate(ei: u32, p: Particle) -> Step {
@@ -715,7 +668,12 @@ fn simulate(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id)
       let before_age = select(p.pos_age.w, 0.0, born);
       let before_pos = p.pos_age.xyz;
       // One born within the step has come its way since (`arrive` in cpu.rs).
-      var way = Step(p.pos_age.xyz - p.vel_life.xyz * p.pos_age.w, p.pos_age.xyz, p.vel_life.xyz, p.pos_age.w);
+      let since = select(sim_entries[ei].ranges2.w, p.pos_age.w, born);
+      let start = select(before_pos, before_pos - p.vel_life.xyz * since, born);
+      let share = select(1.0, since / max(sim_entries[ei].ranges2.w, 1e-9), born);
+      let from = carried(ei, start, sim_entries[ei].collision.w * share);
+      p.pos_age = vec4<f32>(before_pos + (from - start), p.pos_age.w);
+      var way = Step(from, p.pos_age.xyz, p.vel_life.xyz, since);
       if (!born) { way = integrate(ei, p); }
       var b = Bounce(way.pos, way.vel, false, false);
       if (!born || way.dt > 0.0) { b = meet(ei, way); }
