@@ -953,7 +953,8 @@ fn face(
     let cell = lattice.spacing[0].min(lattice.spacing[1]) as f32;
     let steep = og_core::math::sin_cos(p.slope.to_radians()).1;
     // A sample has one slope. Where the sides of steps in the crest and the
-    // level rock between them read the same one, the larger share has it.
+    // level rock between them read the same one, the larger share has it, a
+    // side counting double: snow on a wall shows more than a bare patch on top.
     let mut shares: BTreeMap<usize, f32> = BTreeMap::new();
     for (k, t) in m.indices.as_chunks::<3>().0.iter().enumerate() {
         let normal = face_normal(&m, t);
@@ -971,7 +972,7 @@ fn face(
             let out = stations[station(m.uvs[t[0] as usize][0]).0].1;
             let drops = n.y < steep;
             if !drops || (n.x * out[0] + n.z * out[1]).abs() < 0.5 {
-                side = Some(if drops { 1.0 } else { -1.0 });
+                side = Some(if drops { 2.0 } else { -1.0 });
             }
         } else if normal.normalize_or_zero().y >= steep {
             // What lies this level in the face is no cliff.
