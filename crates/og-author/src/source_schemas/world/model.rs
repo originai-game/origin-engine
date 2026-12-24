@@ -102,7 +102,7 @@ pub enum ItemInput {
     Plant(Box<plant::Plant>),
     /// og.procgen.creature's body plan, grown, skinned and bound to its skeleton: og.load.animation reads its joints by their bone names.
     Creature(Box<Desc<og_api::wire::CreatureDesc, CreatureLook>>),
-    /// A person shaped from measurements, with a face, a close-fitting suit, a skeleton on the humanoid bone names (og.load.animation, og.anim.retarget) and expressions for og.Blendshapes. lip_corner_puller_l and _r smile with closed lips; lips_part with them bares the upper teeth, jaw_drop opens the mouth.
+    /// A person shaped from measurements, with a face, a close-fitting suit, a skeleton on the humanoid bone names (og.load.animation, og.anim.retarget) and expressions for og.Blendshapes. lip_corner_puller_l and _r smile with closed lips; lips_part with them bares the upper teeth, jaw_drop opens the mouth. Its shoulders, elbows, hips and knees keep their fullness as they bend, by shapes of its own that follow the pose drawn. An arm raised level or higher turns its collarbone by a third of its own turn from rest, where the clip turns it less: the arm keeps its direction, and the hand goes up with the shoulder unless an og.IkChain holds it. og.CrowdAnimation draws the collarbones, not the shapes.
     Human(Box<Human>),
 }
 

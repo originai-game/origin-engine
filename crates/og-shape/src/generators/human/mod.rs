@@ -7,6 +7,7 @@
 //! controls keeps one topology, one uv layout and one set of weights. That
 //! layout is what [`skin()`] paints over.
 
+mod bend;
 mod brows;
 mod contact;
 mod lashes;
@@ -19,6 +20,7 @@ mod skeleton;
 mod skin;
 mod suit;
 
+pub use bend::{Bend, COLLARBONE, Samples};
 pub use brows::brows;
 pub use model::{Groups, Model, Modes};
 pub use parts::{Expression, Part};
@@ -69,6 +71,8 @@ pub struct Grown {
     pub parts: Vec<Part>,
     /// The names of the parts' expressions, in their order.
     pub expressions: Vec<String>,
+    /// The joints that weigh the suit's shapes as they bend.
+    pub bends: Vec<Bend>,
     /// Parents before children.
     pub bones: Vec<Bone>,
     /// As measured on the shaped body.
@@ -149,7 +153,7 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         p.y -= low;
     }
     let (bones, of_rig) = skeleton::bones(m, &joints)?;
-    let shaped = Shaped {
+    let mut shaped = Shaped {
         positions,
         bones,
         joints: m
@@ -160,10 +164,18 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         weights: m.weights.clone(),
         expressions: face.expressions,
     };
+    bend::widen(m, &mut shaped)?;
     let suit = suit::suit(m, &shaped);
+    let (bends, shapes) = bend::bends(
+        &shaped.bones,
+        (&suit.positions, &suit.faces),
+        (&suit.joints, &suit.weights),
+        &suit.neckline,
+    )?;
     Ok(Grown {
-        parts: parts::parts(m, &shaped, &suit),
+        parts: parts::parts(m, &shaped, &suit, shapes),
         expressions: face.names,
+        bends,
         bones: shaped.bones,
         girths,
     })

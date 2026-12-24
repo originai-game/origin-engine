@@ -19,6 +19,8 @@ pub(super) struct Suit {
     pub faces: Vec<[u32; 3]>,
     /// Per vertex of the model: whether skin there is under the cloth.
     pub covered: Vec<bool>,
+    /// The vertices of the neckline's edge.
+    pub neckline: Vec<usize>,
 }
 
 fn edges(t: &[u32; 3]) -> [(u32, u32); 3] {
@@ -194,6 +196,7 @@ pub(super) fn suit(m: &Model, s: &Shaped) -> Suit {
         weights,
         covered: past.iter().map(|d| *d > TUCK).collect(),
         faces,
+        neckline: Vec::new(),
     };
     suit.hem(&signed, &on_skin, &out);
     suit
@@ -207,7 +210,12 @@ fn blend(s: &Shaped, i: usize, to: usize, t: f64) -> ([u16; 4], [f32; 4]) {
             *sum.entry(*j).or_default() += f64::from(w) * share;
         }
     }
-    let mut most: Vec<(u16, f64)> = sum.into_iter().collect();
+    heaviest(&sum)
+}
+
+/// The four largest shares, heaviest first, summing to 1.
+pub(super) fn heaviest(sum: &BTreeMap<u16, f64>) -> ([u16; 4], [f32; 4]) {
+    let mut most: Vec<(u16, f64)> = sum.iter().map(|(j, w)| (*j, *w)).collect();
     most.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     most.resize(4, (0, 0.0));
     let all: f64 = most.iter().map(|m| m.1).sum();
@@ -232,6 +240,7 @@ impl Suit {
             .copied()
             .collect();
         let rim: BTreeSet<u32> = open.iter().flat_map(|e| [e.0, e.1]).collect();
+        self.neckline = rim.iter().map(|&i| i as usize).collect();
         let first = self.positions.len() as u32;
         let n = rim.len() as u32;
         let at: BTreeMap<u32, u32> = rim.iter().zip(first..).map(|(&i, k)| (i, k)).collect();

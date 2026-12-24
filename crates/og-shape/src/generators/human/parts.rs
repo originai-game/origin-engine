@@ -1,4 +1,5 @@
 //! A shaped person as meshes, one per surface that needs a material.
+use super::bend::Shape;
 use super::lashes::lashes;
 use super::suit::Suit;
 use super::{Model, Shaped};
@@ -24,7 +25,8 @@ pub struct Part {
     /// weights, summing to 1.
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
-    /// In `Grown::expressions`' order; empty below the head.
+    /// The head's in `Grown::expressions`' order, the suit's as
+    /// `Grown::bends` numbers them; empty for the hands.
     pub expressions: Vec<Expression>,
 }
 
@@ -32,6 +34,9 @@ pub struct Part {
 struct Cloud<'a> {
     rest: &'a [DVec3],
     expressions: Vec<Vec<DVec3>>,
+    /// What each adds to the normals, where that is not read off the rest
+    /// surface it moves.
+    normals: Option<Vec<Vec<DVec3>>>,
 }
 
 /// Faces of a cloud with a uv per corner as an indexed mesh: a vertex splits
@@ -69,13 +74,20 @@ fn part(
     let expressions = of
         .expressions
         .iter()
-        .map(|by| {
-            let posed: Vec<DVec3> = of.rest.iter().zip(by).map(|(p, d)| *p + *d).collect();
-            let mut turned = vertex_normals(&posed, flat);
-            turned.iter_mut().zip(&normals).for_each(|(a, b)| *a -= *b);
+        .enumerate()
+        .map(|(e, by)| {
+            let turned = match &of.normals {
+                Some(own) => pick(&own[e]),
+                None => {
+                    let posed: Vec<DVec3> = of.rest.iter().zip(by).map(|(p, d)| *p + *d).collect();
+                    let mut turned = vertex_normals(&posed, flat);
+                    turned.iter_mut().zip(&normals).for_each(|(a, b)| *a -= *b);
+                    pick(&turned)
+                }
+            };
             Expression {
                 positions: narrow(pick(by)),
-                normals: narrow(pick(&turned)),
+                normals: narrow(turned),
             }
         })
         .collect();
@@ -181,11 +193,12 @@ fn eye_uvs(at: &[DVec3], ball: &[usize], iris: &[usize]) -> Vec<[f64; 2]> {
         .collect()
 }
 
-pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit) -> Vec<Part> {
+pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit, bends: Vec<Shape>) -> Vec<Part> {
     let head: Vec<DVec3> = m.head.iter().map(|&i| s.positions[i as usize]).collect();
     let cloud = Cloud {
         rest: &head,
         expressions: s.expressions.clone(),
+        normals: None,
     };
     let bound = |i: usize| {
         let i = m.head[i] as usize;
@@ -244,6 +257,7 @@ pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit) -> Vec<Part> {
         let fine = Cloud {
             rest: &rest,
             expressions: s.expressions.iter().map(|d| finer(d)).collect(),
+            normals: None,
         };
         // A tooth is rigid: the jaw's drop is an expression, not a bone.
         let stiff = bound(first as usize);
@@ -254,10 +268,12 @@ pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit) -> Vec<Part> {
     let (faces, uvs) = take(&|t| whole(t, tongue));
     out.push(part("tongue", &cloud, &faces, Some(&uvs), bound));
     out.push(brush(m, s, &head));
-    let below = |name, positions: &[DVec3], faces: &[[u32; 3]]| {
+    let below = |name, positions: &[DVec3], faces: &[[u32; 3]], shapes: Vec<Shape>| {
+        let (moved, turned) = shapes.into_iter().map(|s| (s.positions, s.normals)).unzip();
         let cloud = Cloud {
             rest: positions,
-            expressions: Vec::new(),
+            expressions: moved,
+            normals: Some(turned),
         };
         part(name, &cloud, faces, None, |i| {
             (suit.joints[i], suit.weights[i])
@@ -273,8 +289,8 @@ pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit) -> Vec<Part> {
         .filter(|t| of(t, "skin") && !of(t, "head") && (of(t, "left_hand") || of(t, "right_hand")))
         .copied()
         .collect();
-    out.push(below("suit", &suit.positions, &suit.faces));
-    out.push(below("hands", &s.positions, &hands));
+    out.push(below("suit", &suit.positions, &suit.faces, bends));
+    out.push(below("hands", &s.positions, &hands, Vec::new()));
     out
 }
 

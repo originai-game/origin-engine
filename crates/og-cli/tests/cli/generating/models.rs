@@ -480,6 +480,7 @@ fn write_human(root: &TempDir, name: &str, desc: &str) {
 
 #[test]
 fn a_human_cooks_to_measure_and_says_so_without_its_model() {
+    use glam::{Mat3, Mat4, Quat, Vec3};
     use og_anim::cooked::BundleAnim;
 
     let root = human_project("og-human");
@@ -535,9 +536,95 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
             assert!(optional || node != u32::MAX, "{id} has no {bone}");
         }
         // Each surface of the head takes every expression.
-        assert!(body.morphs.len() >= 6);
-        for m in &body.morphs {
+        let first = body.morphs[0].mesh;
+        let (head, rest): (Vec<_>, Vec<_>) = body.morphs.iter().partition(|m| m.mesh == first);
+        assert!(head.len() >= 6);
+        for m in &head {
             assert_eq!(m.names, body.morphs[0].names);
+        }
+        // The suit takes a shape for each sample of its joints' poses.
+        let [suit] = rest[..] else {
+            panic!("{} surfaces bend", rest.len());
+        };
+        let rig = &body.skeleton;
+        assert_eq!(rig.shape_samples.len(), suit.positions.len());
+        assert!(
+            rig.joint_shapes
+                .iter()
+                .all(|j| j.mesh as usize == suit.mesh)
+        );
+        let lifted = rig
+            .follows
+            .iter()
+            .map(|f| &*rig.nodes[f.source as usize].name);
+        assert_eq!(lifted.collect::<Vec<_>>(), ["LeftArm", "RightArm"]);
+        // A forearm bends by a shape, and rest takes none.
+        let weighed = |pose: &[og_anim::Trs]| {
+            let mut sum = 0.0;
+            rig.pose_shapes(pose, |_, _, w| sum += w);
+            sum
+        };
+        let mut pose = rig.rest_pose();
+        assert_eq!(weighed(&pose), 0.0);
+        let fore = rig
+            .nodes
+            .iter()
+            .position(|n| n.name == "LeftForeArm")
+            .unwrap();
+        pose[fore].rotation = Quat::from_xyzw(0.0, -0.6, 0.0, 0.8);
+        assert!(weighed(&pose) > 0.5);
+        // A bent hinge is lit as the surface it shows, not inside out.
+        let skin = body
+            .skin_streams
+            .iter()
+            .find(|s| s.mesh == suit.mesh)
+            .unwrap();
+        let turned = suit.normals.as_ref().unwrap();
+        let part = &model.primitives[suit.primitive];
+        let faces = &part.indices[part.lods[0].first..][..part.lods[0].count];
+        let hinges = rig
+            .joint_shapes
+            .iter()
+            .filter(|j| ["LeftForeArm", "LeftLeg"].contains(&&*rig.nodes[j.node as usize].name));
+        for hinge in hinges {
+            for k in 0..hinge.sample_count as usize {
+                let angle = rig.shape_samples[hinge.sample_first as usize + k][0];
+                let axis = Vec3::new(hinge.x, hinge.y, hinge.z);
+                let target = hinge.target_first as usize + k;
+                let mut pose = rig.rest_pose();
+                let own = &mut pose[hinge.node as usize].rotation;
+                *own = Quat::from_axis_angle(axis, angle) * *own;
+                let mut palette = Vec::new();
+                rig.palette(0, &pose, &mut palette);
+                let (at, lit): (Vec<Vec3>, Vec<Vec3>) = (0..part.vertices.len())
+                    .map(|i| {
+                        let m = (0..4).fold(Mat4::ZERO, |m, c| {
+                            m + palette[skin.joints[i][c] as usize] * skin.weights[i][c]
+                        });
+                        let v = &part.vertices[i];
+                        let normal = Vec3::from(v.normal) + turned[target][i];
+                        (
+                            m.transform_point3(Vec3::from(v.position) + suit.positions[target][i]),
+                            (Mat3::from_mat4(m).inverse().transpose() * normal).normalize(),
+                        )
+                    })
+                    .unzip();
+                let mut shown = vec![Vec3::ZERO; at.len()];
+                for t in faces.as_chunks::<3>().0 {
+                    let [a, b, c] = t.map(|i| at[i as usize]);
+                    for i in t {
+                        shown[*i as usize] += (b - a).cross(c - a);
+                    }
+                }
+                let moved =
+                    (0..at.len()).filter(|&i| suit.positions[target][i].length_squared() > 0.0);
+                let off = |&i: &usize| shown[i].normalize_or_zero().dot(lit[i]) < 0.8;
+                let (wrong, all) = (moved.clone().filter(off).count(), moved.count());
+                assert!(
+                    wrong * 50 < all,
+                    "{id}: {wrong} of {all} normals at {angle}"
+                );
+            }
         }
         for name in ["eyes_closed_l", "eyes_closed_r", "jaw_drop", "lips_part"] {
             assert!(body.morphs[0].names.iter().any(|n| n == name), "no {name}");
