@@ -215,9 +215,10 @@ impl Channel {
         // not with a pool that never empties.
         let known = river.flows[a..=b].iter().all(Option::is_some);
         let source = a == 0 && known;
+        let parts: Vec<_> = (0..mesh.len()).map(|i| mesh.part(i, &open)).collect();
         for (i, held) in held.iter_mut().enumerate() {
             let size = mesh.size(i);
-            let part = mesh.part(i, &open);
+            let part = parts[i];
             let at = part.map_or_else(
                 || mesh.within(i, &|p| column(p + river.grid_origin).is_some()),
                 |p| p.at,
@@ -352,7 +353,7 @@ impl Channel {
         }
         // Not in a hollow the ground cuts off from the river: what rose there
         // would have no way out.
-        let faces = mesh.faces(&open);
+        let faces = mesh.faces(&parts, &open);
         let body = bodies(cells.len(), &faces);
         let mut areas = vec![0.0f32; cells.len()];
         for (i, &body) in body.iter().enumerate() {
@@ -1180,7 +1181,7 @@ mod probe {
     #[test]
     #[ignore]
     fn thin() {
-        let mut open = River::over_bed(&stations(1.5), Some(&|_| -1. )).unwrap();
+        let mut open = River::over_bed(&stations(1.5), Some(&|_| -1.)).unwrap();
         for _ in 0..1800 {
             open.advance(1. / 60.);
         }
@@ -1256,7 +1257,15 @@ mod probe {
                     *q += through(&r, x, z) / 600.;
                 }
             }
-            println!("island {off}: up {:.3} left {:.3} right {:.3} sum {:.3} down {:.3} {:.3}", q[0], q[1], q[2], q[1]+q[2], q[3], q[4]);
+            println!(
+                "island {off}: up {:.3} left {:.3} right {:.3} sum {:.3} down {:.3} {:.3}",
+                q[0],
+                q[1],
+                q[2],
+                q[1] + q[2],
+                q[3],
+                q[4]
+            );
         }
     }
 
@@ -1275,7 +1284,14 @@ mod probe {
         let mut was: Vec<_> = points.iter().map(|p| r.at(*p).unwrap()).collect();
         for (phase, on) in [("runs", true), ("cut", false), ("back", true)] {
             for (k, &i) in ends.iter().enumerate() {
-                r.channels[0].grid.cells[i] = if on { held[k] } else { Cell { bed: held[k].bed, ..Default::default() } };
+                r.channels[0].grid.cells[i] = if on {
+                    held[k]
+                } else {
+                    Cell {
+                        bed: held[k].bed,
+                        ..Default::default()
+                    }
+                };
             }
             r.channels[0].still = None;
             let mut worst = (0f32, String::new());
@@ -1292,7 +1308,11 @@ mod probe {
                 if tick % 900 == 899 {
                     let dry = was.iter().filter(|w| w.dry.is_some()).count();
                     let deep = was.iter().map(|w| w.depth).sum::<f32>() / 200.;
-                    println!("{phase} {}s: dry {dry}/200 mean depth {deep:.3} q {:.3}", tick / 60, through(&r, 30., [-4., 4.]));
+                    println!(
+                        "{phase} {}s: dry {dry}/200 mean depth {deep:.3} q {:.3}",
+                        tick / 60,
+                        through(&r, 30., [-4., 4.])
+                    );
                 }
             }
             println!("{phase} worst level step {} {}", worst.0, worst.1);
