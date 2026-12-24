@@ -2,7 +2,7 @@
 //! tiles drawn once into the field's last [`LAYERS`] layers and mipped,
 //! by render passes, so a device without compute has it too.
 
-/// The micro-structure's layers: the clumps, then the web.
+/// The micro-structure's layers: the clumps, then the film.
 pub(super) const LAYERS: u32 = 2;
 
 pub(super) const MICRO_WGSL: &str = wgsl_library!("water_foam_micro.wgsl");
@@ -121,7 +121,7 @@ impl Micro {
             for l in 0..LAYERS {
                 let slot = (m * LAYERS + l) as usize * STRIDE as usize;
                 // The drawing passes' head.y is the tile drawn (0 the
-                // clumps, 1 the web), the halving passes' the layer halved.
+                // clumps, 1 the film), the halving passes' the layer halved.
                 let which = if m == 0 { l } else { first + l };
                 let g = MicroGpu {
                     head: [(size >> m).max(1) as f32, which as f32, 0.0, 0.0],
