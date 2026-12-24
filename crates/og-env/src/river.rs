@@ -411,14 +411,18 @@ impl River {
     }
 
     /// How high this river's end stands where it runs into `other`: as far
-    /// under or over that one's water as the courses have it. None where it
-    /// ends clear of it or `other` is dry there.
+    /// under or over that one's water as the courses have it, and at its own
+    /// course's level while `other` is dry there. None where it ends clear of
+    /// it.
     pub fn joins(&self, other: &River) -> Option<f32> {
         let end = *self.points.last()?;
-        let water = other.at(end.xz()).filter(|water| water.dry.is_none())?;
+        let water = other.at(end.xz())?;
         let (i, course) = other.project(end.xz(), 0..other.points.len() - 1)?;
         let under = end.y - course.level;
-        (under.abs() < other.depths[i]).then_some(water.level + under)
+        (under.abs() < other.depths[i]).then_some(match water.dry {
+            None => water.level + under,
+            Some(_) => end.y,
+        })
     }
 
     /// Hold the water at the river's end at `level`, as what it runs into
