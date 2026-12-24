@@ -72,7 +72,9 @@ use glam::{DVec2, DVec3};
 use og_core::math::double;
 
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
-pub use self::furnish::{Facing, Furnish, FurnishAt, Furniture, PATH, Satellite, Side};
+pub use self::furnish::{
+    Facing, Furnish, FurnishAt, Furniture, PATH, Satellite, Side, Unfit, Unplaced,
+};
 pub use self::rooms::{Role, STORE};
 use self::stairs::{Flight, thick};
 pub use self::stairs::{RAIL, Stairs};
@@ -342,6 +344,8 @@ pub struct Built {
     pub collision: Mesh,
     pub walkable: Mesh,
     pub pieces: Vec<Piece>,
+    /// The furnishing groups no room was left for.
+    pub unplaced: Vec<Unplaced>,
     pub rooms: Vec<Room>,
     pub doors: Vec<Door>,
     /// The ground floor's height.
@@ -1137,22 +1141,23 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 stairs.extend(f.open());
                 landings.extend(f.landing());
             }
-            out.pieces.extend(
-                furnish::furnish(
-                    &int.furnish,
-                    k,
-                    &p.rooms,
-                    &roles[k],
-                    &laid[k].inner,
-                    int.partition,
-                    &doorways,
-                    &stairs,
-                    &landings,
-                    laid[k].floor,
-                    b.seed ^ (k as u64).wrapping_mul(0xd1b5_4a32_d192_ed03),
-                )
-                .map_err(|e| format!("storey {k}: {e}"))?,
-            );
+            let (pieces, unplaced) = furnish::furnish(
+                &int.furnish,
+                k,
+                &p.rooms,
+                &roles[k],
+                &laid[k].inner,
+                int.partition,
+                [door.width, door.height],
+                &doorways,
+                &stairs,
+                &landings,
+                [laid[k].floor, laid[k].ceiling],
+                b.seed ^ (k as u64).wrapping_mul(0xd1b5_4a32_d192_ed03),
+            )
+            .map_err(|e| format!("storey {k}: {e}"))?;
+            out.pieces.extend(pieces);
+            out.unplaced.extend(unplaced);
         }
     }
 

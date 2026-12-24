@@ -19,6 +19,8 @@ fn furniture(f: &wire::BuildingFurniture) -> og_shape::generators::building::Fur
         width: f.width,
         depth: f.depth,
         height: f.height,
+        up: f.up,
+        front: f.front,
     }
 }
 
@@ -126,6 +128,7 @@ pub fn building_of(
                         wire::BuildingFurnishAt::Wall => b::FurnishAt::Wall,
                         wire::BuildingFurnishAt::Corner => b::FurnishAt::Corner,
                         wire::BuildingFurnishAt::Middle => b::FurnishAt::Middle,
+                        wire::BuildingFurnishAt::Ceiling => b::FurnishAt::Ceiling,
                     },
                     main: furniture(&f.main),
                     satellites: f
@@ -324,6 +327,23 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
                 width: p.width,
                 height: p.height,
                 storey: p.storey,
+            })
+            .collect(),
+        unplaced: (built.unplaced.iter())
+            .map(|u| wire::BuildingUnplaced {
+                rule: u.rule,
+                storey: u.storey,
+                room: u.room,
+                groups: u.groups,
+                why: match u.why {
+                    b::Unfit::Size => wire::BuildingUnfit::Size,
+                    b::Unfit::Window => wire::BuildingUnfit::Window,
+                    b::Unfit::Door => wire::BuildingUnfit::Door,
+                    b::Unfit::Stairs => wire::BuildingUnfit::Stairs,
+                    b::Unfit::Group => wire::BuildingUnfit::Group,
+                    b::Unfit::Front => wire::BuildingUnfit::Front,
+                    b::Unfit::Way => wire::BuildingUnfit::Way,
+                },
             })
             .collect(),
         rooms: built
