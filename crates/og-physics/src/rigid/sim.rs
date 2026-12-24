@@ -37,6 +37,8 @@ mod colliders;
 mod dump;
 #[path = "sim/form.rs"]
 mod form;
+#[path = "sim/loads.rs"]
+mod loads;
 #[path = "sim/passed.rs"]
 mod passed;
 #[path = "sim/persist.rs"]
@@ -51,6 +53,7 @@ mod stepping;
 pub(crate) use bodies::*;
 pub(crate) use colliders::*;
 pub(crate) use form::*;
+pub(crate) use loads::Loads;
 use passed::Mover;
 pub(crate) use persist::*;
 pub(crate) use queries::*;
@@ -307,7 +310,8 @@ pub(crate) struct SimExt {
     /// Each compound body's child colliders, by body entity, as built.
     pub(crate) compounds: IdMap<u64, Vec<TrackedChild>>,
     /// The ticks each awake dynamic body has rested in a row, by entity,
-    /// while sleep is on ([`sleep`]); none at 0.
+    /// while sleep is on ([`sleep`]); none at 0. [`sleep::SLEPT`] for one
+    /// that fell asleep in the last tick.
     pub(crate) still: IdMap<u64, u32>,
     /// Whether some collider has its contact hooks on ([`sync_hooks`]).
     pub(crate) hooked: bool,

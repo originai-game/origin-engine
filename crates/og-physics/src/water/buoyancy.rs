@@ -181,7 +181,7 @@ fn bones(
     drag: &mut Vec<crate::RiverDrag>,
     cuts: &mut BTreeMap<u64, Vec<crate::water::WaterCut>>,
     record_out: bool,
-    forced_bodies: &mut Vec<rp::RigidBodyHandle>,
+    loads: &mut super::super::sim::Loads,
 ) -> Option<f32> {
     let bones = sim
         .ragdolls
@@ -195,18 +195,7 @@ fn bones(
         total += mass;
         under += mass
             * float(
-                scene,
-                g,
-                sub_dt,
-                waters,
-                sim,
-                h,
-                entity,
-                b,
-                drag,
-                cuts,
-                record_out,
-                forced_bodies,
+                scene, g, sub_dt, waters, sim, h, entity, b, drag, cuts, record_out, loads,
             )
             .unwrap_or(0.0);
     }
@@ -291,14 +280,14 @@ pub(crate) fn buoyancy_substep(
     out: &mut StepOut,
     cuts: &mut BTreeMap<u64, Vec<crate::water::WaterCut>>,
     record_out: bool,
-    forced_bodies: &mut Vec<rp::RigidBodyHandle>,
+    loads: &mut super::super::sim::Loads,
 ) {
     sim.ext.water_hulls.retain(|&(i, g), _| {
         sim.world
             .bodies
             .contains(rp::RigidBodyHandle::from_raw_parts(i, g))
     });
-    super::surfaces::surface_buoyancy_substep(scene, settings, sub_dt, sim, handles, forced_bodies);
+    super::surfaces::surface_buoyancy_substep(scene, settings, sub_dt, sim, handles, loads);
     if scene.floats.is_empty() {
         return;
     }
@@ -318,7 +307,7 @@ pub(crate) fn buoyancy_substep(
                 &mut out.river_drag,
                 cuts,
                 record_out,
-                forced_bodies,
+                loads,
             )
         });
         let bones = bones(
@@ -332,7 +321,7 @@ pub(crate) fn buoyancy_substep(
             &mut out.river_drag,
             cuts,
             record_out,
-            forced_bodies,
+            loads,
         );
         if record_out && let Some(submerged) = bones.or(hull) {
             out.floats.push((*e, Buoyancy { submerged, ..*b }));
@@ -358,7 +347,7 @@ pub(crate) fn record_water_wakes(
 
 /// One floating body's hull in the water for one substep: computes net lift,
 /// drag force, and torque from a single pre-substep velocity snapshot and
-/// applies them through `add_force` / `add_torque`.
+/// applies them as a load.
 #[allow(clippy::too_many_arguments)]
 fn float(
     scene: &Scene,
@@ -372,7 +361,7 @@ fn float(
     drag: &mut Vec<crate::RiverDrag>,
     cuts: &mut BTreeMap<u64, Vec<crate::water::WaterCut>>,
     record_out: bool,
-    forced_bodies: &mut Vec<rp::RigidBodyHandle>,
+    loads: &mut super::super::sim::Loads,
 ) -> Option<f32> {
     let rb = &sim.world.bodies[h];
     if !rb.is_dynamic() {
@@ -452,19 +441,12 @@ fn float(
         net_torque += (w - com).cross(cell_force);
     }
     if under > 0.0 {
-        let rb = &mut sim.world.bodies[h];
-        if net_force != Vec3::ZERO {
-            rb.add_force(v(net_force), true);
-            forced_bodies.push(h);
-        }
-        if net_torque != Vec3::ZERO {
-            rb.add_torque(angvel(net_torque), true);
-            forced_bodies.push(h);
-        }
-        if b.angular_drag > 0.0 || b.drag > 0.0 {
+        loads.add(&mut sim.world.bodies, h, net_force, net_torque);
+        let rb = &sim.world.bodies[h];
+        if !rb.is_sleeping() && (b.angular_drag > 0.0 || b.drag > 0.0) {
             let keep =
                 og_core::math::exp(-((b.angular_drag.max(0.0) + b.drag.max(0.0)) * under * sub_dt));
-            rb.set_angvel(angvel(angvel_snap * keep), true);
+            sim.world.bodies[h].set_angvel(angvel(angvel_snap * keep), true);
         }
     }
     if record_out {

@@ -161,7 +161,7 @@ fn a_pile_that_sleeps_leaves_the_lanes_pool() {
 
 use og_core::glam::Vec3;
 use og_ecs::Entity;
-use support::{at, run, spawn_body, transform};
+use support::{at, run, spawn_body, transform, velocity};
 
 /// A floor in `profile` on which bodies sleep after half a second.
 fn sleepy(profile: u32) -> (World, PhysicsSystem) {
@@ -197,6 +197,35 @@ fn settles(w: &mut World, e: Entity, within: u32) -> bool {
     false
 }
 
+/// The first of `ticks` ticks on which `e` is awake, `change` made before
+/// each one.
+fn wakes(w: &mut World, e: Entity, ticks: u32, mut change: impl FnMut(&mut World)) -> Option<u32> {
+    (0..ticks).find(|_| {
+        change(w);
+        w.step().unwrap();
+        !sleeps(w, e)
+    })
+}
+
+fn wind(speed: f32) -> og_env::air::Air {
+    og_env::air::Air {
+        wind: Vec3::X * speed,
+        ..Default::default()
+    }
+}
+
+fn field(acceleration: Vec3) -> og_env::force::Forces {
+    og_env::force::Forces {
+        fields: vec![og_env::force::Field {
+            at: og_env::volume::Placement::at(Vec3::ZERO),
+            volume: None,
+            kind: og_env::force::FieldKind::Directional,
+            direction: acceleration.normalize(),
+            strength: acceleration.length(),
+        }],
+    }
+}
+
 /// Rapier keeps what sleeps on a kinematic plate in the plate's island.
 #[test]
 fn a_box_asleep_on_a_still_kinematic_plate_does_not_sink() {
@@ -220,5 +249,183 @@ fn a_box_asleep_on_a_still_kinematic_plate_does_not_sink() {
         run(&mut w, 1);
         let y = transform(&w, e).position.y;
         assert!((y - 1.5).abs() < 0.005, "profile {profile}: woke at {y}");
+    }
+}
+
+/// A box afloat in `profile`'s water: the water and the box.
+fn afloat(w: &mut World, profile: u32, body: RigidBody) -> (Entity, Entity) {
+    let water = if profile == PROFILE_3D {
+        w.spawn((at(0.0, 3.0, 0.0), WaterSurface::default()))
+    } else {
+        w.spawn((at(0.0, 3.0, 0.0), WaterLine::default()))
+    };
+    // Flat: a cube this light turns on its edge.
+    let light = Collider {
+        density: 0.5,
+        ..Collider::cuboid(Vec3::new(2.0, 0.5, 2.0))
+    };
+    (
+        water.unwrap(),
+        spawn_body(w, at(0.0, 3.0, 0.0), body, light),
+    )
+}
+
+#[test]
+fn a_floating_box_sleeps_and_wakes_when_its_water_goes() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let (mut w, _p) = sleepy(profile);
+        let (water, e) = afloat(&mut w, profile, RigidBody::dynamic());
+        assert!(settles(&mut w, e, 1500), "profile {profile} never slept");
+        let afloat = transform(&w, e).position.y;
+        w.despawn(water).unwrap();
+        assert_eq!(wakes(&mut w, e, 3, |_| {}), Some(0));
+        run(&mut w, 120);
+        assert!(transform(&w, e).position.y < afloat - 1.0);
+    }
+}
+
+/// What woke it is judged against the load it fell asleep under, so water
+/// that sinks a little each tick cannot leave it hanging.
+#[test]
+fn water_that_sinks_slowly_wakes_what_floats() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let (mut w, _p) = sleepy(profile);
+        let (water, e) = afloat(&mut w, profile, RigidBody::dynamic());
+        assert!(settles(&mut w, e, 1500));
+        let woke = wakes(&mut w, e, 1000, |w| {
+            let mut t = transform(w, water);
+            t.position.y -= 1e-4;
+            w.insert(water, t).unwrap();
+        });
+        let sunk = woke.expect("slept on over sinking water") as f32 * 1e-4;
+        assert!(sunk < 0.03, "woke only {sunk} m down");
+        // Under what lifts it now, not that and what it slept under.
+        let speed = velocity(&w, e).linear.length();
+        assert!(speed < 0.01, "profile {profile}: woke at {speed} m/s");
+    }
+}
+
+#[test]
+fn a_box_in_steady_wind_or_a_steady_field_sleeps_until_it_changes() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let windy = RigidBody {
+            air_drag: 0.3,
+            ..RigidBody::dynamic()
+        };
+        let (mut w, p) = sleepy(profile);
+        let e = spawn_body(&mut w, at(0.0, 0.5, 0.0), windy, cube());
+        p.set_air(wind(3.0));
+        assert!(settles(&mut w, e, 200), "profile {profile}: wind");
+        let mut speed = 3.0;
+        let woke = wakes(&mut w, e, 2000, |_| {
+            speed += 0.002;
+            p.set_air(wind(speed));
+        });
+        assert!(woke.is_some(), "slept on in {speed} m/s");
+
+        let (mut w, p) = sleepy(profile);
+        let e = spawn_body(&mut w, at(0.0, 0.5, 0.0), RigidBody::dynamic(), cube());
+        p.set_forces(field(Vec3::X));
+        assert!(settles(&mut w, e, 200), "profile {profile}: field");
+        p.set_forces(field(Vec3::X * 20.0));
+        assert_eq!(wakes(&mut w, e, 3, |_| {}), Some(0));
+    }
+}
+
+/// Two worlds, one whose box slept 600 ticks and one whose box may not
+/// sleep: woken, the first moves on as the second does.
+#[test]
+fn a_body_woken_after_long_sleep_does_not_jump() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let (mut w, _p) = sleepy(profile);
+        let (_, e) = afloat(&mut w, profile, RigidBody::dynamic());
+        let restless = RigidBody {
+            can_sleep: false,
+            ..RigidBody::dynamic()
+        };
+        let (mut v, _q) = sleepy(profile);
+        let (_, twin) = afloat(&mut v, profile, restless);
+        assert!(settles(&mut w, e, 1500));
+        run(&mut w, 600);
+        run(&mut v, w.time().tick as u32);
+        let body = w.get::<RigidBody>(e).unwrap();
+        let awake = RigidBody {
+            sleeping: false,
+            ..body
+        };
+        w.insert(e, awake).unwrap();
+        run(&mut w, 1);
+        run(&mut v, 1);
+        assert!(!sleeps(&w, e));
+        let (a, b) = (velocity(&w, e), velocity(&v, twin));
+        let jump = (a.linear - b.linear).length();
+        assert!(jump < 0.01, "profile {profile}: {jump} m/s");
+        assert!((a.angular - b.angular).length() < 0.01);
+    }
+}
+
+/// Everything a sleeping body is under at once, saved and restored asleep.
+#[test]
+fn a_world_restored_asleep_under_load_goes_on_the_same() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let build = || {
+            let (mut w, p) = sleepy(profile);
+            p.set_air(wind(2.0));
+            p.set_forces(field(Vec3::X * 0.5));
+            let windy = RigidBody {
+                air_drag: 0.3,
+                ..RigidBody::dynamic()
+            };
+            let (water, e) = afloat(&mut w, profile, RigidBody::dynamic());
+            let dry = spawn_body(&mut w, at(15.0, 0.5, 0.0), windy, cube());
+            (w, p, water, e, dry)
+        };
+        let (mut a, _p, water, e, dry) = build();
+        // From the tick it falls asleep on, whose load is not yet kept.
+        while !sleeps(&a, dry) {
+            run(&mut a, 1);
+        }
+        let mut saves = vec![a.snapshot()];
+        for _ in 0..3 {
+            run(&mut a, 100);
+            saves.push(a.snapshot());
+        }
+        for save in saves {
+            let go = |w: &mut World| {
+                let (first, ..) = pen_run(w, 0, 100);
+                let mut t = transform(w, water);
+                t.position.y -= 0.5;
+                w.insert(water, t).unwrap();
+                let (then, ..) = pen_run(w, 0, 100);
+                (first, then)
+            };
+            a.restore(&save).unwrap();
+            let on = go(&mut a);
+            let (mut b, _p, ..) = build();
+            b.restore(&save).unwrap();
+            assert_eq!(go(&mut b), on, "profile {profile}");
+            assert!(!sleeps(&b, e));
+        }
+    }
+}
+
+#[test]
+fn what_hung_from_a_joint_wakes_when_the_joint_goes() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let (mut w, _p) = sleepy(profile);
+        let e = spawn_body(&mut w, at(0.0, 3.0, 0.0), RigidBody::dynamic(), cube());
+        let hinge = Joint {
+            kind: JOINT_REVOLUTE,
+            anchor: Vec3::Y * 0.5,
+            other_anchor: Vec3::Y * 3.5,
+            axis: Vec3::Z,
+            ..Joint::default()
+        };
+        w.insert(e, hinge).unwrap();
+        assert!(settles(&mut w, e, 400), "profile {profile}");
+        w.remove::<Joint>(e).unwrap();
+        assert_eq!(wakes(&mut w, e, 1, |_| {}), Some(0));
+        run(&mut w, 120);
+        assert!(transform(&w, e).position.y < 0.6);
     }
 }
