@@ -559,7 +559,7 @@ fn system(
                     passed: &|at| rays.passed(at, &SOLID),
                 })
             }),
-            None => step(Solids::Shapes(&[])),
+            None => step(Solids::Shapes(&[], &[])),
         };
         events.extend(
             fired
