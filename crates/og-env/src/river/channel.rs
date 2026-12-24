@@ -510,6 +510,10 @@ impl Channel {
         landed
     }
 
+    pub(super) fn resolution(&self, p: Vec2) -> Option<f32> {
+        self.mesh.over(p).map(|i| self.mesh.size(i))
+    }
+
     /// The cells that read at `p`, and how each weighs in.
     pub(super) fn among(&self, p: Vec2) -> Vec<Share> {
         let mut among = Vec::with_capacity(4);
@@ -1334,4 +1338,42 @@ fn a_risen_pool_is_level_against_its_banks() {
             );
         }
     }
+}
+
+/// However long a reach is, its lip and pool and the rocks in its bed are
+/// solved as finely as a short one's. Only its plain stretches are coarser.
+#[test]
+fn a_long_reach_is_coarser_only_where_its_bed_is_plain() {
+    use super::Station;
+    let width = 4.;
+    let stations: Vec<_> = (0..=410)
+        .map(|k| {
+            let x = 4. * k as f32;
+            let (out, down) = if x > 1600. { (2., 6.) } else { (0., 0.) };
+            Station {
+                at: Vec3::new(x + out, 20. - 0.004 * x - down, 0.),
+                width,
+                depth: 0.4,
+                speed: 0.7,
+                white: 0.,
+                flow: Some(0.8),
+            }
+        })
+        .collect();
+    let bed = |p: Vec3| {
+        let rock = Vec2::new(p.x - 800., p.z).abs().max_element() < 0.6;
+        let bank = 0.25 * p.z * p.z;
+        p.y - 0.4 + 0.4 * bank * bank + if rock { 0.7 } else { 0. }
+    };
+    let river = River::over_bed(&stations, Some(&bed)).unwrap();
+    let cell = |x: f32, z: f32, reach| river.resolution(Vec2::new(x, z), reach).unwrap();
+    let above = 0..400;
+    for x in [1597., 1599.9] {
+        assert_eq!(cell(x, 0., above.clone()), width / 16.);
+    }
+    assert_eq!(cell(1608., 0., 401..410), width / 16.);
+    for (x, z) in [(799.4, 0.), (800.6, 0.), (800., 0.6), (800., -0.6)] {
+        assert_eq!(cell(x, z, above.clone()), width / 16., "{x} {z}");
+    }
+    assert_eq!(cell(400., 0., above), width / 4.);
 }
