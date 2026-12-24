@@ -1531,28 +1531,7 @@ fn integrate(
     let before = pos;
     let t = (p.pos_age[3] / p.vel_life[3].max(1e-6)).clamp(0.0, 1.0);
     pos += vel * (dt * e.speed_over_life.as_ref().map_or(1.0, |c| c.eval(t)));
-    let (touched, impact) = match (e.collision, local) {
-        (None, _) => (false, false),
-        (Some(c), None) => collide(colliders, c, before, &mut pos, &mut vel, dt),
-        (Some(c), Some(world)) if world.determinant() != 0.0 => {
-            let (mut at, mut v) = (world.transform_point3(pos), world.transform_vector3(vel));
-            let met = collide(
-                colliders,
-                c,
-                world.transform_point3(before),
-                &mut at,
-                &mut v,
-                dt,
-            );
-            if met.0 {
-                let back = world.inverse();
-                (pos, vel) = (back.transform_point3(at), back.transform_vector3(v));
-            }
-            met
-        }
-        // A space folded flat is drawn nowhere: nothing to meet.
-        (Some(_), Some(_)) => (false, false),
-    };
+    let (touched, impact) = meet(e, colliders, before, &mut pos, &mut vel, dt, local);
     // One that dies on a hit dies on ANY inward contact (matching GPU `hit`),
     // even below IMPACT_SPEED; only impacts fire collision events/sub-emitters.
     let age = if touched && e.collision.is_some_and(|c| c.die) {
@@ -1562,6 +1541,59 @@ fn integrate(
     };
     p.pos_age = pos.extend(age).to_array();
     p.vel_life = vel.extend(p.vel_life[3]).to_array();
+    impact
+}
+
+/// [`collide`] for a particle of `e`, `local` its space's placement in the
+/// world.
+fn meet(
+    e: &ParticleEmitter,
+    colliders: &Prepared<'_>,
+    before: Vec3,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    dt: f32,
+    local: Option<Mat4>,
+) -> (bool, bool) {
+    match (e.collision, local) {
+        (None, _) => (false, false),
+        (Some(c), None) => collide(colliders, c, before, pos, vel, dt),
+        (Some(c), Some(world)) if world.determinant() != 0.0 => {
+            let mut at = world.transform_point3(*pos);
+            let mut v = world.transform_vector3(*vel);
+            let from = world.transform_point3(before);
+            let met = collide(colliders, c, from, &mut at, &mut v, dt);
+            if met.0 {
+                let back = world.inverse();
+                (*pos, *vel) = (back.transform_point3(at), back.transform_vector3(v));
+            }
+            met
+        }
+        // A space folded flat is drawn nowhere: nothing to meet.
+        (Some(_), Some(_)) => (false, false),
+    }
+}
+
+/// What a particle met on the way it has come since it was born within the
+/// step. Returns as [`integrate`].
+fn arrive(
+    e: &ParticleEmitter,
+    p: &mut ParticleState,
+    colliders: &Prepared<'_>,
+    local: Option<Mat4>,
+) -> bool {
+    let mut pos = Vec3::from_slice(&p.pos_age[..3]);
+    let mut vel = Vec3::from_slice(&p.vel_life[..3]);
+    let age = p.pos_age[3];
+    let born = pos - vel * age;
+    let (touched, impact) = meet(e, colliders, born, &mut pos, &mut vel, age, local);
+    if touched {
+        let dies = e.collision.is_some_and(|c| c.die);
+        p.pos_age = pos
+            .extend(if dies { p.vel_life[3] } else { age })
+            .to_array();
+        p.vel_life = vel.extend(p.vel_life[3]).to_array();
+    }
     impact
 }
 
@@ -1890,8 +1922,16 @@ impl CpuParticles {
                         if births {
                             report(ParticleEventKind::Birth, n, p);
                         }
+                        let age = p.pos_age[3];
+                        let hit = age > 0.0 && arrive(e, p, &prepared_colliders, placement);
+                        if hit && hits {
+                            report(ParticleEventKind::Collision, n, p);
+                        }
+                        if !p.alive() && deaths {
+                            report(ParticleEventKind::Death, n, p);
+                        }
                         if lives {
-                            living.push(placed(p, (0.0, p.pos_age[3]), local, step.transform));
+                            living.push(placed(p, (0.0, age), local, step.transform));
                         }
                     }
                     None if p.alive() => {

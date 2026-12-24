@@ -447,6 +447,48 @@ fn affine_inverse(m: mat4x4<f32>) -> mat4x4<f32> {
   );
 }
 
+// `meet` in particles/cpu.rs: a step in the emitter's space against what it
+// collides with, and where that leaves the particle there.
+fn meet(ei: u32, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
+  let col = sim_entries[ei].collision;
+  let still = Bounce(pos, vel, false, false);
+  if (col.w <= 0.5 && col.x <= 0.5) { return still; }
+  let list = sim_entries[ei].info.z;
+  if (sim_entries[ei].ranges2.z <= 0.5) {
+    if (col.w > 0.5) { return bounce_off_colliders(list, col, before, pos, vel, dt); }
+    return bounce_off_depth(col, before, pos, vel, dt);
+  }
+  // A local-space particle meets what it is drawn among, in the world (a
+  // space folded flat is drawn nowhere: nothing to meet).
+  let m = sim_entries[ei].transform;
+  if (determinant(mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz)) == 0.0) { return still; }
+  let w_before = (m * vec4<f32>(before, 1.0)).xyz;
+  let w_pos = (m * vec4<f32>(pos, 1.0)).xyz;
+  let w_vel = (m * vec4<f32>(vel, 0.0)).xyz;
+  var b = still;
+  if (col.w > 0.5) {
+    b = bounce_off_colliders(list, col, w_before, w_pos, w_vel, dt);
+  } else {
+    b = bounce_off_depth(col, w_before, w_pos, w_vel, dt);
+  }
+  if (!b.touched) { return still; }
+  let back = affine_inverse(m);
+  return Bounce((back * vec4<f32>(b.pos, 1.0)).xyz, (back * vec4<f32>(b.vel, 0.0)).xyz, true, b.impact);
+}
+
+// `arrive` in particles/cpu.rs: what a particle met on the way it has come
+// since it was born within the step.
+fn arrive(ei: u32, p: Particle) -> StepOut {
+  let age = p.pos_age.w;
+  let vel = p.vel_life.xyz;
+  let b = meet(ei, p.pos_age.xyz - vel * age, p.pos_age.xyz, vel, age);
+  if (!b.touched) { return StepOut(p, false); }
+  var o = p;
+  o.pos_age = vec4<f32>(b.pos, select(age, p.vel_life.w, sim_entries[ei].counts.w > 0.5));
+  o.vel_life = vec4<f32>(b.vel, p.vel_life.w);
+  return StepOut(o, b.impact);
+}
+
 fn integrate(ei: u32, p: Particle) -> StepOut {
   let dt = sim_entries[ei].ranges2.w;
   var pos = p.pos_age.xyz;
@@ -503,35 +545,9 @@ fn integrate(ei: u32, p: Particle) -> StepOut {
     speed_scale = curve_at(sim_entries[ei].speed_t, sim_entries[ei].speed_v, speed_keys, t);
   }
   pos += vel * (dt * speed_scale);
-  let col = sim_entries[ei].collision;
-  var b = Bounce(pos, vel, false, false);
-  // A local-space particle meets what it is drawn among, in the world (a
-  // space folded flat is drawn nowhere: nothing to meet).
-  if ((col.w > 0.5 || col.x > 0.5) && !flat) {
-    var w_before = before;
-    var w_pos = pos;
-    var w_vel = vel;
-    if (local) {
-      w_before = (m * vec4<f32>(before, 1.0)).xyz;
-      w_pos = (m * vec4<f32>(pos, 1.0)).xyz;
-      w_vel = (m * vec4<f32>(vel, 0.0)).xyz;
-    }
-    if (col.w > 0.5) {
-      b = bounce_off_colliders(sim_entries[ei].info.z, col, w_before, w_pos, w_vel, dt);
-    } else {
-      b = bounce_off_depth(col, w_before, w_pos, w_vel, dt);
-    }
-    if (b.touched) {
-      if (local) {
-        let back = affine_inverse(m);
-        pos = (back * vec4<f32>(b.pos, 1.0)).xyz;
-        vel = (back * vec4<f32>(b.vel, 0.0)).xyz;
-      } else {
-        pos = b.pos;
-        vel = b.vel;
-      }
-    }
-  }
+  let b = meet(ei, before, pos, vel, dt);
+  pos = b.pos;
+  vel = b.vel;
   let hit = b.touched;
   let impact = b.impact;
   var o = p;
@@ -656,18 +672,25 @@ fn simulate(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id)
     if (off < count) {
       let k = off + ((count - 1u - off) / max_particles) * max_particles;
       let pid = sim_entries[ei].spawn.x + k;
-      let p = spawn(ei, pid, k);
-      particles_pool[p_idx] = p;
+      var p = spawn(ei, pid, k);
       let alive = p.pos_age.w < p.vel_life.w;
+      let age = p.pos_age.w;
+      var impact = false;
+      if (alive && age > 0.0) {
+        let met = arrive(ei, p);
+        p = met.p;
+        impact = met.impact;
+      }
+      particles_pool[p_idx] = p;
       if (trails && alive) {
         for (var i = 0u; i < TRAIL_POINTS; i++) {
           trails_pool[(t_base + slot) * TRAIL_POINTS + i] = vec4<f32>(p.pos_age.xyz, 0.0);
         }
       }
       if (alive && sub_count > 0u) {
-        let a1 = min(p.pos_age.w, p.vel_life.w);
+        let died = p.pos_age.w >= p.vel_life.w;
         for (var sk = 0u; sk < sub_count; sk++) {
-          emit_counts[sk] = sub_emit_count(ei, sk, 0.0, a1, true, false, false);
+          emit_counts[sk] = sub_emit_count(ei, sk, 0.0, age, true, died, impact);
         }
       }
     } else {
