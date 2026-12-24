@@ -156,3 +156,69 @@ fn a_pile_that_sleeps_leaves_the_lanes_pool() {
         assert!(pool[204], "40 woken bodies stayed off the pool");
     }
 }
+
+// ── bodies under a load from outside the solver ─────────────────────────────
+
+use og_core::glam::Vec3;
+use og_ecs::Entity;
+use support::{at, run, spawn_body, transform};
+
+/// A floor in `profile` on which bodies sleep after half a second.
+fn sleepy(profile: u32) -> (World, PhysicsSystem) {
+    let settings = Physics {
+        profile,
+        sleep_ticks: 30,
+        ..Physics::default()
+    };
+    let (mut w, physics) = support::world(settings, 5);
+    support::floor(&mut w);
+    (w, physics)
+}
+
+fn cube() -> Collider {
+    Collider::cuboid(Vec3::ONE)
+}
+
+fn sleeps(w: &World, e: Entity) -> bool {
+    w.get::<RigidBody>(e).unwrap().sleeping
+}
+
+/// Whether `e` falls asleep within `within` ticks and then stays asleep.
+fn settles(w: &mut World, e: Entity, within: u32) -> bool {
+    for _ in 0..within {
+        w.step().unwrap();
+        if sleeps(w, e) {
+            return (0..300).all(|_| {
+                w.step().unwrap();
+                sleeps(w, e)
+            });
+        }
+    }
+    false
+}
+
+/// Rapier keeps what sleeps on a kinematic plate in the plate's island.
+#[test]
+fn a_box_asleep_on_a_still_kinematic_plate_does_not_sink() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let (mut w, _p) = sleepy(profile);
+        // Before rapier itself has let the plate sleep.
+        w.resource_mut::<Physics>().unwrap().sleep_ticks = 10;
+        let still = RigidBody {
+            kind: BODY_KINEMATIC,
+            ..RigidBody::default()
+        };
+        let plate = Collider::cuboid(Vec3::new(8.0, 1.0, 8.0));
+        spawn_body(&mut w, at(0.0, 0.5, 0.0), still, plate);
+        let e = spawn_body(&mut w, at(0.0, 1.5, 0.0), RigidBody::dynamic(), cube());
+        assert!(settles(&mut w, e, 200), "profile {profile}");
+        let awake = RigidBody {
+            sleeping: false,
+            ..w.get::<RigidBody>(e).unwrap()
+        };
+        w.insert(e, awake).unwrap();
+        run(&mut w, 1);
+        let y = transform(&w, e).position.y;
+        assert!((y - 1.5).abs() < 0.005, "profile {profile}: woke at {y}");
+    }
+}

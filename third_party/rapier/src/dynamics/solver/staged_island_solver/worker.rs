@@ -73,8 +73,16 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
                     .map(|g| g.dt)
                     .unwrap_or(ctx.groups[0].dt);
                 let incr = &mut vs.solver_vels_increment[i];
-                incr.angular = rb.mprops.effective_world_inv_inertia * rb.forces.torque * slot_dt;
-                incr.linear = rb.forces.force * rb.mprops.effective_inv_mass * slot_dt;
+                if rb.is_sleeping() {
+                    // og (PATCHED.md): put to sleep by hand in an island still
+                    // awake. The solver holds it as a wall, so no contact
+                    // would answer its gravity.
+                    *incr = Default::default();
+                } else {
+                    incr.angular =
+                        rb.mprops.effective_world_inv_inertia * rb.forces.torque * slot_dt;
+                    incr.linear = rb.forces.force * rb.mprops.effective_inv_mass * slot_dt;
+                }
 
                 // Gyroscopic forces (3D) are applied per-substep by the increment
                 // stage; record the body's diagonal local inertia here.
