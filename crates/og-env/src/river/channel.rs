@@ -1141,3 +1141,161 @@ fn water_does_not_rise_in_a_hollow_cut_off_from_the_river() {
         assert!(hollow.level < 0.1 - 0.02 * x, "{x}: {hollow:?}");
     }
 }
+
+#[cfg(test)]
+mod probe {
+    use super::super::Station;
+    use super::*;
+
+    fn stations(speed: f32) -> Vec<Station> {
+        [0., 40.]
+            .map(|x| Station {
+                at: Vec3::new(x, 0., 0.),
+                width: 8.,
+                depth: 1.,
+                speed,
+                white: 0.,
+                flow: None,
+            })
+            .to_vec()
+    }
+    /// Discharge over the section at `x` between two z.
+    fn through(river: &River, x: f32, z: [f32; 2]) -> f32 {
+        let n = 400;
+        let dz = (z[1] - z[0]) / n as f32;
+        (0..n)
+            .filter_map(|k| river.at(Vec2::new(x, z[0] + (k as f32 + 0.5) * dz)))
+            .map(|w| w.velocity.x * w.depth * dz)
+            .sum()
+    }
+    fn mean(river: &mut River, x: f32) -> f32 {
+        let mut sum = 0.;
+        for _ in 0..600 {
+            river.advance(1. / 60.);
+            sum += through(river, x, [-4., 4.]);
+        }
+        sum / 600.
+    }
+
+    #[test]
+    #[ignore]
+    fn thin() {
+        let mut open = River::over_bed(&stations(1.5), Some(&|_| -1. )).unwrap();
+        for _ in 0..1800 {
+            open.advance(1. / 60.);
+        }
+        println!("open {}", mean(&mut open, 32.));
+        for turn in [0f32, 0.3, 0.7] {
+            for t in [0.05f32, 0.1, 0.2, 0.3, 0.5, 0.8] {
+                let q: Vec<f32> = (0..5)
+                    .map(|k| {
+                        let x0 = 16. + 0.1 * k as f32 + 0.03;
+                        let bed = |p: Vec3| {
+                            let d = (p.x - x0) * turn.cos() + p.z * turn.sin();
+                            if d.abs() < 0.5 * t { 2. } else { -1. }
+                        };
+                        let mut r = River::over_bed(&stations(1.5), Some(&bed)).unwrap();
+                        for _ in 0..1200 {
+                            r.advance(1. / 60.);
+                        }
+                        mean(&mut r, 32.)
+                    })
+                    .collect();
+                println!("dam turn {turn} thick {t}: {q:.3?}");
+            }
+        }
+        for t in [0.1f32, 1.0] {
+            for g in [0.1f32, 0.2, 0.4, 0.8, 1.6, 3.2] {
+                let q: Vec<String> = (0..5)
+                    .map(|k| {
+                        let (x0, z0) = (16. + 0.1 * k as f32 + 0.03, 0.1 * k as f32 + 0.04);
+                        let bed = |p: Vec3| {
+                            if (p.x - x0).abs() < 0.5 * t && (p.z - z0).abs() > 0.5 * g {
+                                2.
+                            } else {
+                                -1.
+                            }
+                        };
+                        let mut r = River::over_bed(&stations(1.5), Some(&bed)).unwrap();
+                        for _ in 0..1200 {
+                            r.advance(1. / 60.);
+                        }
+                        let q = mean(&mut r, 32.);
+                        let up = r.at(Vec2::new(x0 - 2., z0)).unwrap().level + 1.;
+                        let down = r.at(Vec2::new(x0 + 2., z0)).unwrap().level + 1.;
+                        format!("{q:.3} ({up:.2}/{down:.2})")
+                    })
+                    .collect();
+                println!("gap {g} thick {t}: {q:?}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn fork() {
+        for off in [0f32, 0.7, 1.5] {
+            let bed = |p: Vec3| {
+                let q = Vec2::new((p.x - 20.) / 6., (p.z - off) / 1.5);
+                if q.length() < 1. { 2. } else { -1. }
+            };
+            let mut r = River::over_bed(&stations(1.5), Some(&bed)).unwrap();
+            for _ in 0..3600 {
+                r.advance(1. / 60.);
+            }
+            let mut q = [0.; 5];
+            for _ in 0..600 {
+                r.advance(1. / 60.);
+                for (q, (x, z)) in q.iter_mut().zip([
+                    (8., [-4., 4.]),
+                    (20., [-4., off]),
+                    (20., [off, 4.]),
+                    (32., [-4., 4.]),
+                    (36., [-4., 4.]),
+                ]) {
+                    *q += through(&r, x, z) / 600.;
+                }
+            }
+            println!("island {off}: up {:.3} left {:.3} right {:.3} sum {:.3} down {:.3} {:.3}", q[0], q[1], q[2], q[1]+q[2], q[3], q[4]);
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn dries() {
+        let bed = |p: Vec3| -1. - 0.02 * p.x + 0.15 * (3. * p.x).sin() * (2. * p.z).cos();
+        let mut s = stations(1.5);
+        s[1].at.y = -0.8;
+        let mut r = River::over_bed(&s, Some(&bed)).unwrap();
+        let ends: Vec<usize> = r.channels[0].inlet.iter().map(|e| e.0).collect();
+        let held: Vec<Cell> = ends.iter().map(|&i| r.channels[0].grid.cells[i]).collect();
+        let points: Vec<Vec2> = (0..200)
+            .map(|k| Vec2::new(5. + (k % 20) as f32 * 1.5, -3.7 + (k / 20) as f32 * 0.8))
+            .collect();
+        let mut was: Vec<_> = points.iter().map(|p| r.at(*p).unwrap()).collect();
+        for (phase, on) in [("runs", true), ("cut", false), ("back", true)] {
+            for (k, &i) in ends.iter().enumerate() {
+                r.channels[0].grid.cells[i] = if on { held[k] } else { Cell { bed: held[k].bed, ..Default::default() } };
+            }
+            r.channels[0].still = None;
+            let mut worst = (0f32, String::new());
+            for tick in 0..5400 {
+                r.advance(1. / 60.);
+                for (p, was) in points.iter().zip(&mut was) {
+                    let now = r.at(*p).unwrap();
+                    let d = (now.level - was.level).abs();
+                    if d > worst.0 && tick > 1 {
+                        worst = (d, format!("tick {tick} {p} {was:?} -> {now:?}"));
+                    }
+                    *was = now;
+                }
+                if tick % 900 == 899 {
+                    let dry = was.iter().filter(|w| w.dry.is_some()).count();
+                    let deep = was.iter().map(|w| w.depth).sum::<f32>() / 200.;
+                    println!("{phase} {}s: dry {dry}/200 mean depth {deep:.3} q {:.3}", tick / 60, through(&r, 30., [-4., 4.]));
+                }
+            }
+            println!("{phase} worst level step {} {}", worst.0, worst.1);
+        }
+    }
+}
