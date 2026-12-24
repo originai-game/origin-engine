@@ -14,6 +14,7 @@ pub const PARTS: &[&str] = &[
     "time.rs",
     "rng.rs",
     "procgen.rs",
+    "procgen_building.rs",
     "input.rs",
     "camera.rs",
     "camera_lens.rs",
