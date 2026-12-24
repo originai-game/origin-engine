@@ -719,6 +719,19 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         - along.perp() * (pw / 2.0 + PASSAGE);
                     avoid.push(rect(a, along, door.width, pw + 2.0 * PASSAGE));
                 }
+                let on = |fl: &Flight| {
+                    let mut fl = fl.clone();
+                    let mut n = 0;
+                    for j in k + 1..laid.len() - 1 {
+                        let keep = keep_of(&laid[j], &facades[j], wall, Some(&fl));
+                        let to = [&laid[j].inner[..], &laid[j + 1].inner];
+                        let Ok(Some(next)) = fl.on(st, to, heights(j), &keep) else {
+                            break;
+                        };
+                        (fl, n) = (next, n + 1);
+                    }
+                    n
+                };
                 let fl = match stacked {
                     Some(fl) => fl,
                     None => Flight::place(
@@ -727,6 +740,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         pw,
                         heights(k),
                         &avoid,
+                        (&on, laid.len() - 2 - k),
                     )
                     .map_err(|e| format!("storey {k}: {e}"))?,
                 };
