@@ -60,7 +60,17 @@ impl Currents {
                 _ => {}
             }
         }
-        bed.clone()
+        // A game that lowers a river gives it another path, speed or bed. Its
+        // banks are the ones the last one wet.
+        let before = state.rivers.iter().find_map(|flow| match flow {
+            Flow::Live(r) if r.same_line(bed) => Some(r),
+            _ => None,
+        });
+        let mut river = bed.clone();
+        if let Some(before) = before {
+            Arc::make_mut(&mut river).wetted_by(before);
+        }
+        river
     }
 
     pub(super) fn publish(
@@ -416,4 +426,39 @@ fn a_shore_the_tide_leaves_dries_and_a_save_keeps_it_wet() {
     assert_eq!(run(1.5, 3600), dry);
     // The next tide wets it again.
     assert_eq!(run(2., 1), 0.);
+}
+
+#[test]
+fn a_river_given_a_lower_course_leaves_its_banks_wet() {
+    let water = super::ModuleState::default();
+    let course = |level: f32| {
+        let stations = [0., 12., 24.].map(|x| og_env::river::Station {
+            at: Vec3::new(x, level, 0.),
+            width: 4.,
+            depth: 1.,
+            speed: 1.,
+            white: 0.,
+            flow: None,
+        });
+        Arc::new(River::over_bed(&stations, Some(&|_| -2.)).unwrap())
+    };
+    let run = |bed: &Arc<River>, ticks: u32| {
+        for _ in 0..ticks {
+            let mut bodies = [og_physics::WaterBody {
+                entity: 7,
+                sub_id: 0,
+                position: Vec3::ZERO,
+                depth: 3.,
+                shape: og_physics::WaterShape::River(water.current(bed)),
+            }];
+            water.advance(&mut bodies, 1. / 60., 60.);
+        }
+        water.current(bed).soaked(1)
+    };
+    assert!(run(&course(0.), 5) < 0.01);
+    let low = course(-0.5);
+    let wet = run(&low, 60);
+    assert!((0.44..0.5).contains(&wet), "{wet}");
+    let dry = run(&low, 3600);
+    assert!(dry < 0.03, "{dry}");
 }

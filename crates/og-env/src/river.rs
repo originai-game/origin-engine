@@ -461,6 +461,22 @@ impl River {
         }
     }
 
+    /// Does its course run along the same line, at whatever level?
+    pub fn same_line(&self, other: &River) -> bool {
+        self.points.len() == other.points.len()
+            && (self.points.iter().zip(&other.points)).all(|(a, b)| a.xz() == b.xz())
+    }
+
+    /// Keep the banks as wet as `before` left them: a course along the
+    /// [same line](Self::same_line), its water at another level or over
+    /// another bed.
+    pub fn wetted_by(&mut self, before: &River) {
+        let marks = before.points.iter().zip(&before.soaked);
+        for ((wet, at), (was, mark)) in self.soaked.iter_mut().zip(&self.points).zip(marks) {
+            *wet = wet.max(was.y + mark - at.y);
+        }
+    }
+
     /// How high the banks at point `i` of the course are still wet over the
     /// water beside them (m): it stood that much higher and has gone down.
     pub fn soaked(&self, i: usize) -> f32 {
