@@ -87,6 +87,9 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         wire::PlantCanopy::Masses => Canopy::Masses,
     };
     if let Some(k) = d.kind {
+        if d.leaves.as_ref().is_some_and(|l| l.area_index.is_some()) {
+            return Err("plant leaves area index is not read with a kind, whose leaves are its own: leave it out or describe the plant by levels".into());
+        }
         if d.crown.fill > 0.0 {
             return Err("plant crown fill is not read with a kind, whose crown is its own: leave it 0 or describe the plant by levels".into());
         }
