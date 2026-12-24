@@ -28,6 +28,7 @@ mod stages;
 mod surface;
 mod terrain;
 mod volume;
+mod weathering;
 
 pub use arch::og_procgen_arch;
 pub use bark::og_procgen_bark_relief;
@@ -65,6 +66,7 @@ pub use terrain::{
     sills, terrain_recipe, terrain_tiled,
 };
 pub use volume::og_procgen_terrain_volume;
+pub use weathering::og_procgen_weathering;
 
 #[cfg(feature = "offline")]
 #[rustfmt::skip]

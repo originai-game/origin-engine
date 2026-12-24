@@ -30,8 +30,10 @@ pub mod road;
 pub mod sample;
 pub mod settle;
 pub mod simulate;
+mod solid;
 pub mod spline;
 pub mod terrain;
 pub mod volume;
+pub mod weathering;
 
 pub use region::{Field, Lattice, Region};
