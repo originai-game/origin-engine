@@ -41,9 +41,7 @@ pub(super) fn after_step(
     let Sim {
         world: w,
         bodies: tracked,
-        statics,
         ext,
-        grounds,
         ..
     } = sim;
     let grains = crate::lanes::now();
@@ -56,12 +54,6 @@ pub(super) fn after_step(
     // lanes, joined in edge order: the narrow phase's pair order either way.
     let edges = w.narrow_phase.contact_graph().raw_graph().raw_edges();
     let (colliders, bodies) = (&w.colliders, &w.bodies);
-    let surfaces = Surfaces {
-        statics,
-        bodies: tracked,
-        compounds: &ext.compounds,
-        grounds,
-    };
     let read_pair = |pair: &rp::ContactPair| {
         let (c1, c2) = (&colliders[pair.collider1], &colliders[pair.collider2]);
         let (e1, e2) = (entity_of(c1).to_bits(), entity_of(c2).to_bits());
@@ -75,12 +67,10 @@ pub(super) fn after_step(
             impulse += earlier;
             velocity = first;
         }
-        let t1 = surfaces.tag(c1, point, normal);
-        let t2 = surfaces.tag(c2, point, -normal);
-        let (a, b, normal, velocity, surface_tag_a, surface_tag_b) = if e1 < e2 {
-            (e1, e2, normal, velocity, t1, t2)
+        let (a, b, normal, velocity) = if e1 < e2 {
+            (e1, e2, normal, velocity)
         } else {
-            (e2, e1, -normal, -velocity, t2, t1)
+            (e2, e1, -normal, -velocity)
         };
         let depth = pair
             .manifolds()
@@ -98,8 +88,7 @@ pub(super) fn after_step(
                     normal,
                     impulse,
                     relative_velocity: velocity,
-                    surface_tag_a,
-                    surface_tag_b,
+                    ..Default::default()
                 },
             ),
             depth,

@@ -95,21 +95,10 @@ fn entity_of(c: &rp::Collider) -> Entity {
     Entity::from_bits(c.user_data as u64)
 }
 
-/// What a simulation's colliders are made of, read while the rest of it is
-/// borrowed elsewhere.
-#[derive(Clone, Copy)]
-struct Surfaces<'a> {
-    statics: &'a IdMap<u64, TrackedStatic>,
-    bodies: &'a IdMap<u64, Tracked>,
-    compounds: &'a IdMap<u64, Vec<TrackedChild>>,
-    grounds: &'a IdMap<u64, crate::GroundTag>,
-}
-
-impl Surfaces<'_> {
-    /// The collider component `c` was built from and where its entity
-    /// stands: position, rotation and scale.
-    fn placed(&self, c: &rp::Collider) -> Option<(&Collider, Vec3, Quat, Vec3)> {
-        let e = entity_of(c).to_bits();
+impl Sim {
+    /// The collider component the collider of entity `e` on body `body` was
+    /// built from and where its entity stands: position, rotation and scale.
+    fn placed(&self, e: u64, body: u64) -> Option<(&Collider, Vec3, Quat, Vec3)> {
         if let Some(s) = self.statics.get(&e) {
             return Some((&s.collider, s.position, s.quaternion, s.scale));
         }
@@ -118,8 +107,7 @@ impl Surfaces<'_> {
         {
             return Some((col, t.position, t.quaternion, t.scale));
         }
-        let body = body_of(c).to_bits();
-        let kid = self.compounds.get(&body)?;
+        let kid = self.ext.compounds.get(&body)?;
         let kid = kid.iter().find(|k| k.entity == e)?;
         let (at, turn) = self
             .bodies
@@ -133,10 +121,11 @@ impl Surfaces<'_> {
         ))
     }
 
-    /// The surface tag of `c` at a world point of it, `normal` out of it: its
-    /// ground's there ([`crate::PhysicsSystem::set_ground`]), else its own.
-    fn tag(&self, c: &rp::Collider, point: Vec3, normal: Vec3) -> u32 {
-        let Some((col, at, turn, scale)) = self.placed(c) else {
+    /// The surface tag of the collider of `e` on `body` at a world point of
+    /// it, `normal` out of it: its ground's there
+    /// ([`crate::PhysicsSystem::set_ground`]), else its own.
+    fn tag(&self, e: u64, body: u64, point: Vec3, normal: Vec3) -> u32 {
+        let Some((col, at, turn, scale)) = self.placed(e, body) else {
             return 0;
         };
         if col.shape == SHAPE_HEIGHTFIELD
@@ -156,17 +145,27 @@ impl Surfaces<'_> {
         }
         col.surface_tag
     }
-}
 
-impl Sim {
     pub(crate) fn surface_tag_at(&self, c: &rp::Collider, point: Vec3, normal: Vec3) -> u32 {
-        Surfaces {
-            statics: &self.statics,
-            bodies: &self.bodies,
-            compounds: &self.ext.compounds,
-            grounds: &self.grounds,
+        let (e, body) = (entity_of(c).to_bits(), body_of(c).to_bits());
+        self.tag(e, body, point, normal)
+    }
+
+    /// Names the surfaces of the collisions that `began`, after the step:
+    /// only these are asked, never every touching pair.
+    pub(crate) fn struck(&self, began: &mut [CollisionStarted]) {
+        let compounds = self.ext.compounds.iter();
+        let parents: BTreeMap<u64, u64> = compounds
+            .flat_map(|(body, kids)| kids.iter().map(|k| (k.entity, *body)))
+            .collect();
+        let body = |e: u64| match self.bodies.contains_key(&e) {
+            true => e,
+            false => parents.get(&e).copied().unwrap_or(e),
+        };
+        for c in began.iter_mut() {
+            c.surface_tag_a = self.tag(c.a, body(c.a), c.point, c.normal);
+            c.surface_tag_b = self.tag(c.b, body(c.b), c.point, -c.normal);
         }
-        .tag(c, point, normal)
     }
 
     pub(crate) fn surface_tag_of_entity(&self, entity: Entity) -> u32 {
