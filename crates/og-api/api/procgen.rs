@@ -2914,7 +2914,7 @@ pub struct CorridorPart {
     /// Metres above the line its top stands at its inner (x) and outer (y) edge: a kerb rises, a verge falls away.
     #[og::unit(m)]
     pub top: Vector2,
-    /// The terrain layer it paints over its band into the paint overlay, 0 to 15; absent paints nothing.
+    /// The terrain layer it paints over its band into the paint overlay, 0 to 15; absent paints nothing. Under a bridge it paints only the ends, where the deck stands less than half a metre over the ground. og.GroundCover grows by layer: name the ground's own in its `layers` and the road stays clear.
     pub layer: Option<u32>,
     /// Where along the corridor it is laid.
     pub on: CorridorOn,
@@ -2923,7 +2923,7 @@ pub struct CorridorPart {
 /// A corridor's cross-section: its parts outward from the line, the ground graded under them, and banks that cut down into ground above the section and fill up from ground below it, rounded into the section and the ground at both toe and crest.
 #[og::desc]
 pub struct CorridorSection {
-    /// Its parts, outward from the line, 1 to 8. The parts laid off bridges are graded and painted; the cook sweeps every part into the corridor's mesh.
+    /// Its parts, outward from the line, 1 to 8. The parts laid off bridges are graded and painted, and painted on where a bridge's ends lie on the ground; the cook sweeps every part into the corridor's mesh.
     pub parts: List<CorridorPart>,
     /// Metres the ground lies under the section, so the corridor's mesh covers it and its skirts hang below it.
     #[og::default(0.05)]

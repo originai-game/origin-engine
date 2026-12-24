@@ -617,12 +617,20 @@ impl Bed<'_> {
                     continue;
                 }
                 let (a, b) = (&s[k as usize], &s[k as usize + 1]);
-                if bridged(a.distance + (b.distance - a.distance) * t) {
-                    continue;
-                }
                 let target = a.at[1] + (b.at[1] - a.at[1]) * t;
                 let target = target + (meets.1 - target) * meets.0;
                 let g = f64::from(heights.data[at]);
+                let near_line = d <= flat + past;
+                if bridged(a.distance + (b.distance - a.distance) * t) {
+                    // A bridge's ends lie on the ground, which is the road's there.
+                    if let Some(m) = distance.as_deref_mut()
+                        && near_line
+                        && section.base(target) - g < HEADROOM
+                    {
+                        m.data[at] = m.data[at].min(d as f32);
+                    }
+                    continue;
+                }
                 // An earlier line's bed and shoulder (a road this one joins)
                 // keep their ground: its banks give way to them, and where the
                 // beds overlap at a junction they meet halfway.
@@ -680,7 +688,7 @@ impl Bed<'_> {
                     w.data[at] = w.data[at].max(v as f32);
                 }
                 if let Some(m) = distance.as_deref_mut()
-                    && d <= flat + past
+                    && near_line
                 {
                     m.data[at] = m.data[at].min(d as f32);
                 }
@@ -749,6 +757,10 @@ pub(crate) fn distances(curve: &Curve, points: &[[f64; 3]]) -> Vec<f64> {
 
 // ── grader ───────────────────────────────────────────────────────────────
 
+/// Metres under a bridge's deck below which the ground is the road's own:
+/// whatever grew there would come up through the deck.
+const HEADROOM: f64 = 0.5;
+
 /// A laid corridor: its stations and the distance ranges along it that
 /// are bridges and fords.
 #[derive(Clone, Debug, PartialEq)]
@@ -768,7 +780,7 @@ pub struct Grader<'a> {
     /// 1 on a line's bed, falling to 0 across its shoulder.
     pub weight: Field<f32>,
     /// Metres from each sample to the nearest line, within its bed and
-    /// shoulders (infinite elsewhere and under bridges).
+    /// shoulders (infinite elsewhere and under bridges with [`HEADROOM`]).
     pub distance: Field<f32>,
     /// The lines laid so far.
     laid: Pavement,
