@@ -316,6 +316,14 @@ pub(crate) fn step<V: Point>(
         next_mix.clear();
     }
     let h2 = h * h;
+    // The volume (area in 2D) a particle of each fluid holds at rest: what it
+    // weighs on a body is that times its density, in the unit of
+    // og.Collider.density. Without pressure it is alone in its radius.
+    let mut volume = [0.0f32; GROUP_SIZE];
+    for (volume, b) in volume.iter_mut().zip(bodies.iter()) {
+        let spacing = rest_spacing(h, b.rule.rest_density, V::AXES);
+        *volume = (0..V::AXES).map(|_| spacing).product();
+    }
     // Exact Verlet neighbour list: built with skin radius `h_skin` and rebuilt
     // whenever any particle moves further than half the skin margin, so every
     // pair within `< h` is guaranteed present in exact index order.
@@ -553,15 +561,18 @@ pub(crate) fn step<V: Point>(
                 .iter()
                 .map(|p| p.world(depth))
                 .collect();
+            let weights: Vec<f32> = (at..at + len)
+                .map(|i| {
+                    let held = if grouped {
+                        mix[i].iter().zip(&volume).map(|(w, v)| w * v).sum()
+                    } else {
+                        volume[0]
+                    };
+                    mass[i] * held
+                })
+                .collect();
             solids.sweep_points(&from, &mut world_p);
-            solids.collide_points_batch(
-                &mut world_p,
-                &mut world_v,
-                &radii,
-                &mass[at..at + len],
-                0.04,
-                ds,
-            );
+            solids.collide_points_batch(&mut world_p, &mut world_v, &radii, &weights, 0.04, ds);
             radii.clear();
             for k in 0..len {
                 let i = at + k;
