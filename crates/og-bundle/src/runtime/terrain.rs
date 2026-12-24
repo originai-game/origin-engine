@@ -589,6 +589,7 @@ impl Bundle {
                     surface_only: l.surface_only != 0,
                     detail: l.detail,
                     detail_strength: l.detail_strength,
+                    surface_tag: l.surface_tag,
                 },
             });
         }

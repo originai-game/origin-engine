@@ -362,6 +362,9 @@ pub struct TerrainLayer {
     pub detail: f32,
     /// How strongly the detail read bends the surface (0: not read).
     pub detail_strength: f32,
+    /// What physics answers for the ground where this layer shows most
+    /// (og.Collider.surfaceTag; 0: the collider's own). Never drawn.
+    pub surface_tag: u32,
 }
 
 impl Default for TerrainLayer {
@@ -389,6 +392,7 @@ impl Default for TerrainLayer {
             surface_only: false,
             detail: 0.0,
             detail_strength: 0.0,
+            surface_tag: 0,
         }
     }
 }

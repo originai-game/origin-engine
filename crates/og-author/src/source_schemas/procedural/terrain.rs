@@ -128,5 +128,7 @@ input! {
         detail: Option<f32>,
         #[schemars(range(min = 0, max = 4))]
         detail_strength: Option<f32>,
+        /// Contacts' and physics queries' `surfaceTag` where this layer weighs most.
+        surface_tag: Option<u32>,
     }
 }

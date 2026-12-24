@@ -399,6 +399,7 @@ pub(super) fn replay(
         } else {
             set_heightfield(eng, GEOMETRY_BASE + i as u64, &field)?;
         }
+        ground::set(eng, i)?;
     }
     Ok(())
 }

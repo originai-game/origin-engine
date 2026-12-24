@@ -460,6 +460,19 @@ impl PhysicsSystem {
         Ok(())
     }
 
+    /// What height field `handle` is made of from place to place, for every
+    /// surface tag a contact or a query answers on it (`None`: one material,
+    /// its collider's). Like the heights, an asset to register again in a
+    /// fresh engine; no collider is rebuilt.
+    pub fn set_ground(&self, handle: u64, tag: Option<GroundTag>) {
+        let mut shared = lock(&self.shared);
+        let grounds = Arc::make_mut(&mut shared.grounds);
+        match tag {
+            Some(tag) => grounds.insert(handle, tag),
+            None => grounds.remove(&handle),
+        };
+    }
+
     /// Registers new heights for height field `handle` that differ from
     /// the ones registered only inside `lo`..`hi` (the field's own space:
     /// metres, centred on it; a terrain edit's rectangle), with the same
@@ -668,6 +681,9 @@ impl PhysicsSystem {
         #[cfg(feature = "dim3")]
         shared.baked3.remove(&handle);
         shared.heightfields.remove(&handle);
+        if shared.grounds.contains_key(&handle) {
+            Arc::make_mut(&mut shared.grounds).remove(&handle);
+        }
         shared.stale_meshes.insert(handle);
         shared.field_edits.remove(&handle);
         #[cfg(feature = "dim3")]

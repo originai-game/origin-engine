@@ -689,3 +689,114 @@ fn a_ground_refuses_a_terrain_off_its_grid() {
     let refused = create(-24.0, 16.0, 5).unwrap_err();
     assert!(refused.contains("2 layer(s) and this one 5"), "{refused}");
 }
+
+/// Physics answers for a terrain's ground what og.terrain.sample's layer
+/// names there, on a field moved, turned and stretched, as it is painted,
+/// its layers change and a save is restored; a cliff answers its own layer.
+#[test]
+fn physics_names_the_layer_the_ground_has_at_the_point() {
+    let world = make_engine();
+    // Layer 0 on the first two columns of texels, layer 1 on the rest.
+    let control: Vec<u8> = (0..25)
+        .flat_map(|k| {
+            if k % 5 < 2 {
+                [180, 75, 0, 0]
+            } else {
+                [100, 155, 0, 0]
+            }
+        })
+        .collect();
+    let ledge = json!({
+        "positions": [1, 1, 1, 1, 1, 3, 3, 1, 3, 3, 1, 1],
+        "normals": [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0],
+        "uvs": [0, 0, 0, 1, 1, 1, 1, 0],
+        "indices": [0, 1, 2, 0, 2, 3],
+    });
+    let layers = [11, 12, 13].map(|tag| json!({ "surfaceTag": tag }));
+    let t = og_terrain_create(
+        world,
+        Some(&wire(json!({
+            "size": { "x": 8, "y": 8 }, "columns": 5, "rows": 5, "heights": vec![0.0; 25],
+            "control": control, "layers": layers,
+            "cliffs": [{ "layer": 2, "bed": 1, "mesh": ledge }],
+        }))),
+    )
+    .unwrap();
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let origin = json!({ "x": 10, "y": 2, "z": -4 });
+    let turn = json!({ "x": 0, "y": half, "z": 0, "w": half });
+    let scale = json!({ "x": 2, "y": 1.5, "z": 3 });
+    let bare = wire(json!({ "bare": true }));
+    let ground = og_world_spawn(world, Some(&bare)).unwrap();
+    let stands = json!({ "position": origin, "quaternion": turn, "scale": scale });
+    let shape = json!({ "shape": "heightfield", "mesh": t.geometry, "surfaceTag": 9 });
+    for (name, value) in [("og.Transform", stands), ("og.Collider", shape)] {
+        og_world_insert(world, ground as f64, name.into(), Some(&wire(value))).unwrap();
+    }
+    tick(world);
+    let place = placed(
+        Vec3::new(10.0, 2.0, -4.0),
+        Quat::from_xyzw(0.0, half, 0.0, half),
+        Vec3::new(2.0, 1.5, 3.0),
+    );
+    let tag = |x: f32, z: f32| {
+        let p = place.transform_point3(Vec3::new(x, 0.0, z));
+        let ray = json!({
+            "origin": { "x": p.x, "y": p.y + 5.0, "z": p.z },
+            "direction": { "x": 0, "y": -1, "z": 0 },
+        });
+        let hit = crate::og_physics_raycast(world, Some(&wire(ray))).unwrap();
+        hit.expect("the ground").surface_tag
+    };
+    // What og.terrain.sample's layers say over the half without the ledge;
+    // answers how many layers it met.
+    let agrees = |tags: [u32; 3]| {
+        let mut seen = BTreeSet::new();
+        for k in 0..64 {
+            let (x, z) = ((k % 8) as f32 * 0.9 - 3.1, (k / 8) as f32 * 0.45 + 0.2);
+            let p = place.transform_point3(Vec3::new(x, 0.0, z));
+            let at = wire(json!({
+                "data": t.data, "origin": origin, "quaternion": turn, "scale": scale,
+                "x": p.x, "z": p.z,
+            }));
+            let layer = og_terrain_sample(world, Some(&at)).unwrap().layer;
+            assert_eq!(tag(x, z), tags[layer as usize], "at {x}, {z}");
+            seen.insert(layer);
+        }
+        seen.len()
+    };
+    assert_eq!(agrees([11, 12, 13]), 2);
+    assert_eq!((tag(-2.0, -2.0), tag(-3.5, -2.0)), (13, 11), "the ledge");
+    // A blow into the ground names what it struck there.
+    let struck = [-3.0, 3.0].map(|x| {
+        let p = place.transform_point3(Vec3::new(x, 0.1, 2.0));
+        let blade = og_world_spawn(world, Some(&bare)).unwrap() as f64;
+        let stands = json!({ "position": { "x": p.x, "y": p.y, "z": p.z } });
+        let volume =
+            json!({ "shape": "sphere", "radius": 0.5, "colliders": 65535, "active": true });
+        for (name, value) in [("og.Transform", stands), ("og.HitVolume", volume)] {
+            og_world_insert(world, blade, name.into(), Some(&wire(value))).unwrap();
+        }
+        tick(world);
+        let hits = crate::og_world_events(world, "og.HitEvent".into());
+        og_world_despawn(world, blade).unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        hits[0].to_json()["surfaceTag"].clone()
+    });
+    assert_eq!(struck, [json!(11), json!(12)]);
+    let save = og_world_snapshot(world, None).unwrap();
+
+    let brush = json!({
+        "mode": "paint", "layer": 2, "radius": 40, "strength": 1,
+        "origin": origin, "quaternion": turn, "scale": scale, "center": origin,
+    });
+    og_terrain_edit(world, t.data as f64, Some(&wire(brush))).unwrap();
+    assert_eq!((agrees([11, 12, 13]), tag(3.0, 3.0)), (1, 13), "painted");
+    og_world_restore(world, save, None).unwrap();
+    tick(world);
+    assert_eq!(agrees([11, 12, 13]), 2, "restored");
+
+    // A layer that names none leaves its ground to the collider.
+    og_terrain_set_layer(world, t.data as f64, 0, Some(&wire(json!({})))).unwrap();
+    assert_eq!(agrees([9, 12, 13]), 2, "a layer set");
+}

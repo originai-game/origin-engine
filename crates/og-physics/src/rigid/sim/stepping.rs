@@ -117,7 +117,10 @@ fn carry(
             point = unv(c1.position().transform_point(contact.local_p1));
             normal = unv(manifold.data.normal);
         }
-        let (t1, t2) = (sim.surface_tag_of(c1), sim.surface_tag_of(c2));
+        let (t1, t2) = (
+            sim.surface_tag_at(c1, point, normal),
+            sim.surface_tag_at(c2, point, -normal),
+        );
         let (a, b, normal, rel_vel, surface_tag_a, surface_tag_b) = if e1 < e2 {
             (e1, e2, normal, velocity, t1, t2)
         } else {
@@ -128,6 +131,8 @@ fn carry(
                 if impulse > prev.impulse {
                     prev.point = point;
                     prev.normal = normal;
+                    prev.surface_tag_a = surface_tag_a;
+                    prev.surface_tag_b = surface_tag_b;
                 }
                 prev.impulse += impulse;
             }
@@ -465,6 +470,7 @@ fn step_here(
     let sub_dt = dt / substeps as f32;
     let mut out = StepOut::default();
     let mut laps = Laps::start();
+    sim.grounds = shared.grounds.clone();
     let asleep = sleep::asleep(sim);
     let handles = sync(settings, dt, scene, shared, sim)?;
     let pre_frame_deltas = prepare_pre_local_frames(scene, sim, &handles);

@@ -117,14 +117,17 @@ pub(super) fn edit_loaded(eng: &Engine, i: usize, edit: Edit) -> Result<TerrainE
             scene.edit_terrain(t.render, data.clone(), lo, hi);
             let held = scene.terrain_tiles(t.render);
             terrain.streamer.edited(k, held, Some(place));
-            if t.collision && !paint {
-                fields.push((k, data, lo, hi));
+            if t.collision {
+                fields.push((k, (!paint).then_some(data), lo, hi));
             }
         }
     }
     // Physics rebuilds only the chunks of its colliders under it.
     for (k, data, lo, hi) in fields {
-        edit_heightfield(eng, GEOMETRY_BASE + k as u64, &data, lo, hi)?;
+        if let Some(data) = data {
+            edit_heightfield(eng, GEOMETRY_BASE + k as u64, &data, lo, hi)?;
+        }
+        ground::set(eng, k)?;
     }
     let rs = eng.render.borrow();
     let t = &rs.terrain.loaded[i];
@@ -236,6 +239,7 @@ fn layer_desc(rs: &RenderState, l: &TerrainLayer) -> TerrainLayerDesc {
         surface_only: l.surface_only,
         detail: l.detail,
         detail_strength: l.detail_strength,
+        surface_tag: l.surface_tag,
     }
 }
 
@@ -275,7 +279,8 @@ pub fn og_terrain_set_layer(
             .get_mut(index as usize)
             .ok_or_else(|| format!("layer {index}: the terrain has {count} layer(s)"))?;
         *l = new;
-        Ok(())
+        drop(rs);
+        ground::set(&eng, i)
     })() {
         Ok(()) => Ok(()),
         Err(e) => Err(e),

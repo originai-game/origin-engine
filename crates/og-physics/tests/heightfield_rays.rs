@@ -1,10 +1,11 @@
 //! A ray down onto a height field hits it wherever it lands, a sample
-//! point (where several cells' triangles meet) included.
+//! point (where several cells' triangles meet) included, and answers what
+//! the field is made of there.
 
 use crate::support::*;
 use og_core::glam::{Vec2, Vec3};
 use og_physics::*;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[test]
 fn a_ray_down_at_every_sample_point_of_a_height_field_hits_at_its_height() {
@@ -128,6 +129,99 @@ fn a_ray_down_at_every_sample_point_of_a_height_field_hits_at_its_height() {
         missed.is_empty(),
         "in 2D: rays at samples (column, hit) {missed:?}"
     );
+}
+
+/// Material 5 west of the field's own x = 0, the collider's east of it, on a
+/// field moved, turned a quarter and stretched, its scale unlike on each axis.
+#[test]
+fn a_contact_and_a_ray_on_a_height_field_answer_its_material_at_the_point() {
+    let (mut w, p) = world(Physics::default(), 3);
+    p.set_heightfield(
+        7,
+        HeightfieldDesc {
+            columns: 9,
+            rows: 5,
+            size: Vec2::new(8.0, 4.0),
+            heights: vec![0.5; 45].into(),
+            holes: None,
+            stamps: Default::default(),
+        },
+    )
+    .unwrap();
+    let normals = Arc::new(Mutex::new(Vec::new()));
+    let seen = normals.clone();
+    p.set_ground(
+        7,
+        Some(Arc::new(move |g| {
+            seen.lock().unwrap().push(g.normal);
+            if g.at.x < 0.0 { 5 } else { 0 }
+        })),
+    );
+    let (turn, scale) = (
+        og_core::math::quat_from_axis_angle(Vec3::Y, std::f32::consts::FRAC_PI_2),
+        Vec3::new(2.0, 1.5, 3.0),
+    );
+    let place = |x: f32, z: f32| Vec3::new(10.0, 2.0, -4.0) + turn * (Vec3::new(x, 0.5, z) * scale);
+    let mut t = rotated(at(10.0, 2.0, -4.0), turn);
+    t.scale = scale;
+    let ground = Collider {
+        shape: SHAPE_HEIGHTFIELD,
+        mesh: 7,
+        surface_tag: 9,
+        ..Collider::default()
+    };
+    // One ball before the field and one after: it is either side of a pair.
+    let ball = |w: &mut og_ecs::World, x: f32| {
+        let mut t = at(0.0, 0.0, 0.0);
+        t.position = place(x, 1.0) + Vec3::Y * 0.8;
+        let collider = Collider {
+            surface_tag: 3,
+            ..Collider::sphere(0.5)
+        };
+        spawn_body(w, t, RigidBody::default(), collider)
+    };
+    let west = ball(&mut w, -1.0);
+    let field = spawn_static(&mut w, t, ground);
+    let east = ball(&mut w, 1.0);
+    let hits = Arc::new(Mutex::new(Vec::new()));
+    let log = hits.clone();
+    w.add_system(
+        og_ecs::SystemDesc::new("hits").read::<CollisionStarted>(),
+        move |ctx| {
+            log.lock()
+                .unwrap()
+                .extend(ctx.events::<CollisionStarted>()?);
+            Ok(())
+        },
+    )
+    .unwrap();
+    run(&mut w, 60);
+    let hits = hits.lock().unwrap();
+    for (ball, ground) in [(west, 5), (east, 9)] {
+        let hit = (hits.iter())
+            .find(|h| h.a == ball.to_bits() || h.b == ball.to_bits())
+            .expect("the ball lands");
+        for (e, tag) in [(hit.a, hit.surface_tag_a), (hit.b, hit.surface_tag_b)] {
+            let own = if e == field.to_bits() { ground } else { 3 };
+            assert_eq!(tag, own, "{hit:?}");
+        }
+    }
+    let q = p.query(&w).unwrap();
+    for (x, tag) in [(-3.4, 5), (-0.3, 5), (0.3, 9), (3.4, 9)] {
+        let hit = q
+            .raycast(&RaycastDesc {
+                origin: place(x, -1.6) + Vec3::Y * 3.0,
+                direction: -Vec3::Y,
+                max_distance: 9.0,
+                ..Default::default()
+            })
+            .unwrap()
+            .expect("the field");
+        assert_eq!(hit.surface_tag, tag, "at x {x}");
+    }
+    for n in normals.lock().unwrap().iter() {
+        assert!(n.y > 0.9, "a normal into the ground: {n}");
+    }
 }
 
 /// A level field's box has no thickness, so where a ray leaves the box and

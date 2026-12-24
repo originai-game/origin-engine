@@ -894,6 +894,8 @@ row!(
         /// og-render's `TerrainLayer::detail` and `detail_strength`.
         detail: f32,
         detail_strength: f32,
+        /// og-render's `TerrainLayer::surface_tag`.
+        surface_tag: u32,
     }
 );
 

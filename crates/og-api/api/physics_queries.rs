@@ -55,7 +55,7 @@ pub struct RaycastHit {
     pub point: Vector3,
     /// The surface normal there (z is 0 in 2D).
     pub normal: Vector3,
-    /// Surface material tag of the hit collider (`og.Collider.surfaceTag`).
+    /// Surface material tag of the hit collider at the point (`og.Collider.surfaceTag`, or on a terrain the layer's there, `TerrainLayerDesc.surfaceTag`).
     pub surfaceTag: u32,
 }
 
@@ -116,7 +116,7 @@ pub struct PointProjection {
     pub distance: f32,
     /// Whether the queried point is inside the collider.
     pub inside: bool,
-    /// Surface material tag of the nearest collider (`og.Collider.surfaceTag`).
+    /// Surface material tag of the nearest collider at the point (`og.Collider.surfaceTag`, or on a terrain the layer's there, `TerrainLayerDesc.surfaceTag`).
     pub surfaceTag: u32,
 }
 
@@ -200,7 +200,7 @@ pub struct ShapeCastHit {
     pub point: Vector3,
     /// The hit collider's surface normal there, in world space.
     pub normal: Vector3,
-    /// Surface material tag of the hit collider (`og.Collider.surfaceTag`).
+    /// Surface material tag of the hit collider at the point (`og.Collider.surfaceTag`, or on a terrain the layer's there, `TerrainLayerDesc.surfaceTag`).
     pub surfaceTag: u32,
 }
 

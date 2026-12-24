@@ -247,6 +247,7 @@ pub(crate) fn load(bytes: &[u8], shared: &mut Shared) -> Result<Sim> {
         fluids3: snap.fluids3,
         wakes: IdMap::new(),
         static_runs: Vec::new(),
+        grounds: Default::default(),
         ext: snap.ext,
     };
     sim.after_restore();

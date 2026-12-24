@@ -14,17 +14,20 @@ macro_rules! query_sim {
         let sim3 = lock(&$self.shared).sim3.clone();
         #[cfg(feature = "dim2")]
         let sim2 = lock(&$self.shared).sim2.clone();
+        let grounds = lock(&$self.shared).grounds.clone();
         outside(|| {
             #[cfg(feature = "dim3")]
             if let Some(sim) = sim3 {
                 $(let $shape = dim3::query_shape($desc, &mut lock(&$self.shared))?;)?
-                let $q = lock(&sim);
+                let mut $q = lock(&sim);
+                $q.grounds = grounds;
                 return $run;
             }
             #[cfg(feature = "dim2")]
             if let Some(sim) = sim2 {
                 $(let $shape = dim2::query_shape($desc, &mut lock(&$self.shared))?;)?
-                let $q = lock(&sim);
+                let mut $q = lock(&sim);
+                $q.grounds = grounds;
                 return $run;
             }
             Ok(Default::default())
@@ -80,11 +83,20 @@ impl PhysicsQuery {
         let sim3 = lock(&self.shared).sim3.clone();
         #[cfg(feature = "dim2")]
         let sim2 = lock(&self.shared).sim2.clone();
+        let grounds = lock(&self.shared).grounds.clone();
         // Neither is locked before both are taken from the shared state.
         #[cfg(feature = "dim3")]
-        let sim3 = sim3.as_ref().map(|s| lock(s));
+        let sim3 = sim3.as_ref().map(|s| {
+            let mut sim = lock(s);
+            sim.grounds = grounds.clone();
+            sim
+        });
         #[cfg(feature = "dim2")]
-        let sim2 = sim2.as_ref().map(|s| lock(s));
+        let sim2 = sim2.as_ref().map(|s| {
+            let mut sim = lock(s);
+            sim.grounds = grounds;
+            sim
+        });
         run(&Rays {
             #[cfg(feature = "dim3")]
             sim3: sim3.as_ref().map(|s| &***s),
