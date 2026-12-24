@@ -1,5 +1,6 @@
 //! Foot locks, joint limits, spring bones and IK evaluation.
 
+use super::turn::Turn;
 use super::*;
 
 /// A gait's thresholds are ground speeds. Between them neither source
@@ -34,6 +35,30 @@ pub(super) struct PreparedFootLock {
     pub pelvis_drop: f32,
 }
 
+// Use the parent frames captured before locking the animation system.
+// Querying sockets again here would re-enter the pose solver.
+pub(super) fn body_frame(
+    ctx: &SystemContext<'_>,
+    frames: &IdMap<u64, Mat4>,
+    body: Entity,
+) -> Option<Mat4> {
+    if !ctx.is_alive(body) || ctx.get::<Transform>(body).is_err() {
+        return None;
+    }
+    let m = og_ecs::transform::world_matrix(
+        body,
+        frames,
+        |e| {
+            ctx.get::<og_ecs::transform::Parent>(e)
+                .ok()
+                .filter(|p| p.entity != 0)
+                .map(|p| Entity::from_bits(p.entity))
+        },
+        |e| ctx.get::<Transform>(e).ok(),
+    );
+    (m.determinant().abs() > 1e-10).then_some(m)
+}
+
 /// Pass 1 of two-pass `FootLock`: resolves plant/ground raycasts and computes
 /// the needed pelvis drop without mutating the skeleton pose yet so all feet
 /// on the same skeleton share a single maximum pelvis drop.
@@ -45,10 +70,11 @@ pub(super) fn prepare_foot_lock(
     w: &Work,
     entity: Entity,
     mut fl: FootLock,
-    mut prev: LockState,
-    dt: f32,
+    prev: LockState,
+    turn: Option<Turn>,
     scratch: &mut AnimScratch,
 ) -> Result<PreparedFootLock> {
+    let dt = w.step;
     let foot = resolve_bone(w, &fl.bone, fl.foot, "og.FootLock.foot")?;
     if !fl.bone.as_str().is_empty()
         && !w
@@ -124,32 +150,6 @@ pub(super) fn prepare_foot_lock(
         sole = sole.map(|s| s + adjust);
     }
     let points = sole.map(|v| animated + frame.transform_vector3(v));
-    // Use the parent frames captured before locking the animation system.
-    // Querying sockets again here would re-enter the pose solver.
-    let body_frame = |body: Entity| {
-        if !ctx.is_alive(body) || ctx.get::<Transform>(body).is_err() {
-            return None;
-        }
-        let m = og_ecs::transform::world_matrix(
-            body,
-            frames,
-            |e| {
-                ctx.get::<og_ecs::transform::Parent>(e)
-                    .ok()
-                    .filter(|p| p.entity != 0)
-                    .map(|p| Entity::from_bits(p.entity))
-            },
-            |e| ctx.get::<Transform>(e).ok(),
-        );
-        (m.determinant().abs() > 1e-10).then_some(m)
-    };
-    if let Some(body) = prev.body {
-        if let Some(m) = body_frame(body) {
-            prev.transform(m);
-        } else {
-            prev = LockState::default();
-        }
-    }
     let (old, previous, tracked) = match prev.sample {
         Some((node, last)) if node == foot => (prev.lock, last, true),
         _ => (Lock::Free, points, false),
@@ -242,9 +242,20 @@ pub(super) fn prepare_foot_lock(
             }
         }
     }
+    let mut swing = None;
+    match (turn, old) {
+        (Some(Turn::Hold(_)), Lock::Held(_, i)) => pivot = Some(i),
+        (Some(Turn::Land(_)), Lock::Turning(_, i, _)) => pivot = Some(i),
+        (Some(Turn::Step(t)), Lock::Held(at, i) | Lock::Turning(at, i, _)) => {
+            pivot = Some(i);
+            swing = Some((at, i, t));
+        }
+        _ => {}
+    }
     // Roll onto the other point from the last corrected footprint. Taking
     // the new anchor from the raw clip here would reintroduce its drift.
     let ray_at = match (old, pivot) {
+        _ if let Some((at, i, t)) = swing => at.lerp(points[i], og_core::math::smoothstep01(t)),
         (Lock::Held(at, i), Some(j)) => at + (previous[j] - previous[i]),
         (_, Some(j)) if settled => previous[j],
         (_, Some(j)) => points[j],
@@ -306,6 +317,11 @@ pub(super) fn prepare_foot_lock(
         (_, Some(i)) if fl.max_distance > 0. && at.distance(points[i]) > fl.max_distance => {
             Lock::Free
         }
+        _ if let Some((from, i, t)) = swing
+            && !changed =>
+        {
+            Lock::Turning(from, i, t)
+        }
         (_, Some(i)) => Lock::Held(at, i),
         (_, None) if changed => Lock::Free,
         (Lock::Held(anchor, i), None) if fl.release > 0. => {
@@ -336,6 +352,13 @@ pub(super) fn prepare_foot_lock(
     let mut target = match lock {
         Lock::Free => None,
         Lock::Held(at, i) => Some(at - soles[i]),
+        Lock::Turning(_, i, t) => {
+            let length = frame.transform_vector3(hip - knee).length()
+                + frame
+                    .transform_vector3(knee - foot_model.translation)
+                    .length();
+            Some(at - soles[i] + Vec3::Y * (0.08 * length * 4. * t * (1. - t)))
+        }
         Lock::Releasing(delta, t) => Some(animated + delta * (1. - t / fl.release)),
     };
     if let Some(h) = ground {
@@ -413,11 +436,15 @@ pub(super) fn prepare_foot_lock(
     let mut state = LockState {
         skeleton: fl.skeleton,
         lock,
+        facing: match turn {
+            Some(Turn::Watch(h) | Turn::Hold(h) | Turn::Land(h)) if fl.locked => Some(h),
+            _ => None,
+        },
         sample: Some((foot, points)),
         body: None,
     };
     if let Some(body) = ground.and_then(|h| h.body)
-        && let Some(m) = body_frame(body)
+        && let Some(m) = body_frame(ctx, frames, body)
     {
         state.body = Some(body);
         state.transform(m.inverse());

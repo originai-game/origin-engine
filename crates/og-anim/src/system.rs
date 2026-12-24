@@ -12,6 +12,7 @@ mod prefetch;
 mod sole;
 mod state;
 mod stroke;
+mod turn;
 
 use constraints::{
     Limits, PreparedFootLock, aim, apply_foot_lock, apply_pelvis_drop, hold, joint,
@@ -408,6 +409,8 @@ enum Lock {
     Free,
     /// World anchor and sole point (0 under the ankle, 1 at the ball).
     Held(Vec3, usize),
+    /// Pivot at takeoff and progress towards the new footprint.
+    Turning(Vec3, usize, f32),
     /// The correction to fade out and elapsed time since lift-off.
     Releasing(Vec3, f32),
 }
@@ -428,6 +431,8 @@ struct LockState {
     /// The skeleton entity it held (a lock moved to another restarts).
     skeleton: u64,
     lock: Lock,
+    /// Body heading when this foot planted at rest.
+    facing: Option<f32>,
     /// Held point and samples are local to this body, otherwise world space.
     body: Option<Entity>,
     /// Unconstrained points from the last posed tick, never IK output.
@@ -436,7 +441,11 @@ struct LockState {
 
 impl LockState {
     fn transform(&mut self, frame: Mat4) {
-        if let Lock::Held(p, _) = &mut self.lock {
+        if let Some(h) = &mut self.facing {
+            let forward = frame.transform_vector3(og_core::facing::from_heading(*h) * Vec3::Z);
+            *h = og_core::math::atan2(forward.x, forward.z);
+        }
+        if let Lock::Held(p, _) | Lock::Turning(p, ..) = &mut self.lock {
             *p = frame.transform_point3(*p);
         }
         if let Some((_, points)) = &mut self.sample {
@@ -449,7 +458,7 @@ impl LockState {
             return;
         }
         let m = |p: &mut Vec3| *p = (p.as_dvec3() + d).as_vec3();
-        if let Lock::Held(p, _) = &mut self.lock {
+        if let Lock::Held(p, _) | Lock::Turning(p, ..) = &mut self.lock {
             m(p);
         }
         if let Some((_, points)) = &mut self.sample {
@@ -2188,7 +2197,7 @@ fn run(
     // that pelvis drop once and solves each leg's 2-bone IK + slope alignment.
     let mut locks: IdMap<u64, LockState> = IdMap::new();
     let mut held: Vec<(Entity, FootLock)> = Vec::with_capacity(foot_locks.len());
-    let mut by_skel: BTreeMap<usize, Vec<PreparedFootLock>> = BTreeMap::new();
+    let mut by_skel: BTreeMap<usize, Vec<(Entity, FootLock, LockState)>> = BTreeMap::new();
     for w in &mut work {
         w.output.soles.clear();
     }
@@ -2208,37 +2217,48 @@ fn run(
                 }
                 continue;
             }
-            let prep = prepare_foot_lock(
+            let mut prev = prev.copied().unwrap_or_default();
+            if let Some(body) = prev.body {
+                if let Some(m) = constraints::body_frame(ctx, &frames, body) {
+                    prev.transform(m);
+                } else {
+                    prev = LockState::default();
+                }
+            }
+            by_skel.entry(wi).or_default().push((f, fl, prev));
+        } else {
+            held.push((f, fl));
+        }
+    }
+    let mut preps: Vec<PreparedFootLock> = Vec::new();
+    for (wi, feet) in by_skel {
+        let w = &mut work[wi];
+        let turns = turn::plan(w, &sh, &feet);
+        let mut max_drop = 0.0f32;
+        let mut pelvis = NONE;
+        for (i, (f, fl, prev)) in feet.into_iter().enumerate() {
+            let p = prepare_foot_lock(
                 ctx,
                 &frames,
                 &sh,
                 w,
                 f,
                 fl,
-                prev.copied().unwrap_or_default(),
-                w.step,
+                prev,
+                turns.get(i).copied().flatten(),
                 &mut scratch,
             )?;
-            if prep.fl.weight > 0. {
-                locks.insert(f.to_bits(), prep.state);
+            if p.fl.weight > 0. {
+                locks.insert(f.to_bits(), p.state);
             }
-            by_skel.entry(wi).or_default().push(prep);
-        } else {
-            held.push((f, fl));
-        }
-    }
-    for (wi, preps) in by_skel {
-        let mut max_drop = 0.0f32;
-        let mut pelvis = NONE;
-        for p in &preps {
             if p.pelvis_drop > max_drop && p.pelvis != NONE {
                 max_drop = p.pelvis_drop;
                 pelvis = p.pelvis;
             }
+            preps.push(p);
         }
-        let w = &mut work[wi];
         apply_pelvis_drop(w, pelvis, max_drop, &mut scratch);
-        for p in preps {
+        for p in preps.drain(..) {
             apply_foot_lock(w, &p, &limits, &mut scratch);
             if let Some(local) = p.local_sole {
                 w.output.soles.push((p.entity.to_bits(), p.foot, local));

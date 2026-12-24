@@ -104,14 +104,7 @@ fn make_dummy_clip(name: &str) -> ClipAsset {
     }
 }
 
-#[test]
-fn gait_blend_keeps_the_last_low_footprint_until_the_leg_runs_out_of_reach() {
-    let (mut world, anim) = new_world();
-    let mut leg = make_chain_skeleton(1.);
-    leg.nodes[0].rest.translation = Vec3::Y * 0.8;
-    leg.nodes[1].rest.translation = Vec3::new(0., -0.4, 0.3);
-    leg.nodes[2].rest.translation = Vec3::new(0., -0.4, -0.3);
-    anim.add_skeleton(1, leg).unwrap();
+fn idle_walk_graph(anim: &AnimationSystem) {
     anim.add_clip(1, make_dummy_clip("idle")).unwrap();
     anim.add_clip(2, make_dummy_clip("move")).unwrap();
     let definition: GraphDefinition = serde_json::from_value(serde_json::json!({
@@ -132,6 +125,90 @@ fn gait_blend_keeps_the_last_low_footprint_until_the_leg_runs_out_of_reach() {
             .unwrap(),
     )
     .unwrap();
+}
+
+#[test]
+fn standing_half_turn_alternates_support_and_returns_feet_to_their_own_sides() {
+    let (mut world, anim) = new_world();
+    idle_walk_graph(&anim);
+    let mut legs = make_chain_skeleton(1.);
+    legs.nodes[0].rest.translation = Vec3::new(0.15, 0.8, 0.);
+    legs.nodes[1].rest.translation = Vec3::new(0., -0.4, 0.3);
+    legs.nodes[2].rest.translation = Vec3::new(0., -0.4, -0.3);
+    for mut node in legs.nodes.clone() {
+        node.name.push('R');
+        if node.parent == NONE {
+            node.rest.translation.x *= -1.;
+        } else {
+            node.parent += 3;
+        }
+        legs.nodes.push(node);
+    }
+    legs.skins[0].joints.extend([3, 4, 5]);
+    legs.skins[0].inverse_bind.extend([Mat4::IDENTITY; 3]);
+    anim.add_skeleton(1, legs).unwrap();
+    let actor = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+            AnimationGraph {
+                asset: 1,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let feet = [2, 5].map(|foot| {
+        world
+            .spawn((FootLock {
+                skeleton: actor.to_bits(),
+                foot,
+                max_distance: 0.,
+                ..Default::default()
+            },))
+            .unwrap()
+    });
+    let mut lifted = [false; 2];
+    for tick in 0..50 {
+        let yaw = (tick as f32 - 5.).clamp(0., 18.) * std::f32::consts::PI / 18.;
+        world
+            .insert(
+                actor,
+                Transform {
+                    quaternion: og_core::facing::from_heading(yaw),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        world.step().unwrap();
+        if tick < 5 {
+            continue;
+        }
+        let contact = feet.map(|f| anim.foot_contact(f).unwrap());
+        assert!(contact.iter().any(|c| c.anchor.is_some()));
+        for (i, c) in contact.iter().enumerate() {
+            let p = c.solved_model.unwrap()[0];
+            lifted[i] |= p.y > 0.02;
+            assert!(if i == 0 { p.x > 0. } else { p.x < 0. });
+            if tick == 49 {
+                assert!(c.anchor.is_some());
+            }
+        }
+    }
+    assert_eq!(lifted, [true, true]);
+}
+
+#[test]
+fn gait_blend_keeps_the_last_low_footprint_until_the_leg_runs_out_of_reach() {
+    let (mut world, anim) = new_world();
+    let mut leg = make_chain_skeleton(1.);
+    leg.nodes[0].rest.translation = Vec3::Y * 0.8;
+    leg.nodes[1].rest.translation = Vec3::new(0., -0.4, 0.3);
+    leg.nodes[2].rest.translation = Vec3::new(0., -0.4, -0.3);
+    anim.add_skeleton(1, leg).unwrap();
+    idle_walk_graph(&anim);
     let mut graph = AnimationGraph {
         asset: 1,
         ..Default::default()
