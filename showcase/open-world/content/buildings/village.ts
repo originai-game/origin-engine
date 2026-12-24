@@ -4,17 +4,17 @@ import { file } from "@origingame/engine/author";
 // engine lays each plot's building out from them.
 const trim = (height: number, projection: number, overhang: number) => ({ height, projection, overhang });
 const window = {
-  width: 1.0, height: 1.5, sill: 0.9, kind: 0, depth: 0.12,
+  width: 1.0, height: 1.5, sill: 0.9, rise: 0, kind: 0, depth: 0.12,
   dressing: { frame: 0.07, frameDepth: 0.08, inset: 0.12, fill: "glass", mullions: 1, transoms: 2, bar: 0.035,
     sill: trim(0.08, 0.07, 0.06), lintel: trim(0.2, 0.03, 0.1), canopy: null },
 } as const;
 const door = {
-  width: 1.1, height: 2.2, sill: 0, kind: 1, depth: 0.12,
+  width: 1.1, height: 2.2, sill: 0, rise: 0, kind: 1, depth: 0.12,
   dressing: { frame: 0.08, frameDepth: 0.1, inset: 0.1, fill: "leaf", mullions: 0, transoms: 0, bar: 0,
     sill: null, lintel: trim(0.22, 0.03, 0.12), canopy: trim(0.1, 0.9, 0.35) },
 } as const;
 const inner = {
-  width: 0.9, height: 2.1, sill: 0, kind: 2, depth: 0,
+  width: 0.9, height: 2.1, sill: 0, rise: 0, kind: 2, depth: 0,
   dressing: { frame: 0.06, frameDepth: 0.14, inset: 0, fill: "leaf", mullions: 0, transoms: 0, bar: 0,
     sill: null, lintel: null, canopy: null },
 } as const;

@@ -3,8 +3,8 @@ import { file, ref } from "@origingame/engine/author";
 // A generated village block: a street grid over a 60 × 40 m area, lots
 // along the streets and a two-storey house with windows, a door and a
 // hipped roof on most lots, laid out by the building mechanism.
-const window = { width: 1.1, height: 1.4, sill: 0.9, kind: 0, depth: 0.1, dressing: null };
-const door = { width: 1.0, height: 2.2, sill: 0, kind: 1, depth: 0.1, dressing: null };
+const window = { width: 1.1, height: 1.4, sill: 0.9, rise: 0, kind: 0, depth: 0.1, dressing: null };
+const door = { width: 1.0, height: 2.2, sill: 0, rise: 0, kind: 1, depth: 0.1, dressing: null };
 export default file.district({
   seed: 2,
   region: { kind: "area", points: [[0, 0], [60, 0], [60, 40], [0, 40]] },

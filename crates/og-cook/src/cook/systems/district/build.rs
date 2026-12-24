@@ -154,8 +154,8 @@ pub(super) struct Look {
     color: [f32; 4],
 }
 
-/// Appends a mesh whose uvs are in metres, as `look` draws it, moved by
-/// `-origin`.
+/// Appends a mesh whose uvs are in metres, as `look` draws it over the
+/// mesh's own colours, moved by `-origin`.
 pub(super) fn add_mesh(acc: &mut Acc, look: &Look, m: &Mesh, origin: DVec3) {
     let out = acc.entry(look.material.clone()).or_default();
     let first = out.positions.len() as u32;
@@ -168,7 +168,9 @@ pub(super) fn add_mesh(acc: &mut Acc, look: &Look, m: &Mesh, origin: DVec3) {
             (f64::from(uv[0]) / look.tile.x + look.phase.x) as f32,
             (f64::from(uv[1]) / look.tile.y + look.phase.y) as f32,
         ]);
-        out.colors.push(look.color);
+        let own = m.colors.get(i).copied().unwrap_or([1.0; 4]);
+        out.colors
+            .push(std::array::from_fn(|k| look.color[k] * own[k]));
     }
     out.indices.extend(m.indices.iter().map(|i| first + i));
 }

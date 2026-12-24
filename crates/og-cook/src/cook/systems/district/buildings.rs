@@ -273,6 +273,7 @@ fn by_storey(m: &Mesh, floors: &[f64]) -> Vec<Mesh> {
                 o.positions.push(m.positions[i as usize]);
                 o.normals.push(m.normals[i as usize]);
                 o.uvs.push(m.uvs[i as usize]);
+                o.colors.extend(m.colors.get(i as usize));
             }
             o.indices.push(*s);
         }

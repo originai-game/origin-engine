@@ -22,6 +22,34 @@ fn furniture(f: &wire::BuildingFurniture) -> og_shape::generators::building::Fur
     }
 }
 
+fn stonework(s: &wire::StoneworkDesc) -> og_shape::generators::building::Stonework {
+    use og_shape::generators::{building, masonry};
+    let m = &s.masonry;
+    building::Stonework {
+        laid: masonry::Masonry {
+            course: m.course,
+            length: m.length,
+            vary: m.vary,
+            bed: m.bed,
+            joint: m.joint,
+            recess: m.recess,
+            ease: m.ease,
+            rough: m.rough,
+            relief: m.relief,
+            chip: m.chip,
+            chip_size: m.chip_size,
+            snap: m.snap,
+            bite: m.bite,
+            tone: m.tone,
+        },
+        ring: s.ring,
+        ruin: s.ruin.as_ref().map(|r| building::Ruin {
+            broken: r.broken.iter().map(|p| p.as_dvec2()).collect(),
+            left: r.left,
+        }),
+    }
+}
+
 /// The generator's building from its IDL desc (`og.procgen.building`'s and a
 /// cooked `file.buildings`' shared reading).
 pub fn building_of(
@@ -145,6 +173,7 @@ pub fn building_of(
             })
             .collect(),
         wall: d.wall,
+        stonework: d.stonework.as_ref().map(stonework),
         openings: d
             .openings
             .iter()
@@ -152,6 +181,7 @@ pub fn building_of(
                 width: o.width,
                 height: o.height,
                 sill: o.sill,
+                rise: o.rise,
                 kind: o.kind,
                 depth: o.depth,
                 dressing: o.dressing.as_ref().map(|d| {
@@ -264,6 +294,8 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
                     uvs: m.uvs.iter().flatten().copied().collect(),
                     indices: m.indices.clone(),
                 },
+                colors: (!m.colors.is_empty())
+                    .then(|| m.colors.iter().flatten().copied().collect()),
             })
             .collect(),
         collision: shape(&built.collision),
@@ -411,6 +443,7 @@ pub fn og_procgen_modular(desc: Option<&[u8]>) -> Result<wire::ModularResult, St
                     uvs: m.uvs.iter().flatten().copied().collect(),
                     indices: m.indices.clone(),
                 },
+                colors: None,
             })
             .collect(),
         collision: shape(&laid.collision),
