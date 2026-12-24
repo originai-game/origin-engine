@@ -28,6 +28,9 @@ use crate::RenderScene;
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod hits;
+
 /// The most pieces at once (the bodies buffer's size).
 pub const MAX_DEBRIS: usize = 2048;
 /// The most hull points a piece collides at.
@@ -603,14 +606,21 @@ impl DebrisLayer {
             for d in &scene.objects.debris {
                 if let Some(&s) = self.slots.get(&d.id) {
                     let (c, r) = d.sphere();
-                    bounds.push((c - Vec3::splat(r), c + Vec3::splat(r)));
+                    let about = (c - Vec3::splat(r), c + Vec3::splat(r));
+                    let came = steps as f32 / scene.frame.tick_rate.max(1e-3);
+                    let motion = &scene.world.collider_motion;
+                    bounds.push(crate::scene_colliders::swept(about, motion, came));
                     owners.push(s);
                 }
             }
             let gpu = self.gpu.as_mut().expect("made above");
-            let (lists, _) =
-                gpu.colliders
-                    .write(device, queue, &scene.world.colliders, &[], &bounds);
+            let (lists, _) = gpu.colliders.write(
+                device,
+                queue,
+                &scene.world.colliders,
+                &scene.world.collider_motion,
+                &bounds,
+            );
             let mut by_slot = vec![u32::MAX; self.count as usize];
             for (s, l) in owners.iter().zip(lists) {
                 by_slot[*s as usize] = l;
