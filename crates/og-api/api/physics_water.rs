@@ -212,9 +212,8 @@ pub fn waterHeight(
 pub struct BreakingWater {
     /// The power it loses there, in watts: a brook tens a metre, a rapid thousands, a fall 9.81 kW for each cubic metre a second and metre it drops. What is lost farther from the point counts less, none at `radius`, so nothing starts or stops at once as the point moves.
     pub power: f32,
-    /// The middle of where it is lost: where the sound comes from.
+    /// The middle of where it is lost, in world space: where the sound comes from.
     #[og::unit(m)]
-    #[og::worldspace(world)]
     pub point: Vector3,
 }
 
@@ -229,8 +228,7 @@ pub fn breakingWater(
     world: World,
     /// The point, in world space, in metres.
     point: Vector3,
-    /// How far from the point it is heard.
-    #[og::unit(m)]
+    /// How far from the point it is heard, in metres.
     radius: f32,
 ) -> Result<Option<BreakingWater>> {
 }
