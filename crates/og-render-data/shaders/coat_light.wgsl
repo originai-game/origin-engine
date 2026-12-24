@@ -30,7 +30,8 @@ fn followed(row: u32, q: vec3<f32>) -> f32 {
   let r = coat_ray_in(row, q, coat_local(row, vec4<f32>(sun.xyz, 0.0)) * scale, 1e9);
   var strands = 0.0;
   var last = 0.0;
-  var under = -1.0;
+  var under = COAT_NO_SKIN;
+  var before_skin = vec2<f32>(COAT_NO_SKIN);
   let first = floor(r.start + 0.5);
   for (var j = 0u; j < r.sides[r.axis]; j++) {
     let i = first + f32(j);
@@ -38,11 +39,12 @@ fn followed(row: u32, q: vec3<f32>) -> f32 {
     let b = min(i + 0.5, r.end) - r.here;
     if (b <= a) { break; }
     let slice = coat_slice(r, i);
+    let sunk = coat_sinks(&before_skin, slice);
     strands += slice.x * (b - a - 0.5 * max(min(b, 1.0) - max(a, 0.0), 0.0));
     if (slice.x > 0.02) { last = b; }
     // Not the cell's own slice: its middle, where the way starts, is a whole
     // number of slices on but for rounding, which would let some rows in.
-    if (i > r.here + 0.25) { under = max(under, slice.y); }
+    if (i > r.here + 0.25) { under = max(under, sunk); }
   }
   return shares(vec3<f32>(1.0 - exp(strands / -8.0), last / COAT_LONGEST, 0.5 + clamp(under, -0.5, 0.5)));
 }

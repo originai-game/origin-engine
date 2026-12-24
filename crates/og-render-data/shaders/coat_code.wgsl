@@ -28,6 +28,10 @@ fn own_of(v: f32) -> vec3<f32> {
   return 16.0 * root * root;
 }
 
+// How far under the skin a cell with none near it is said to be: over it, by
+// more than any other.
+const COAT_NO_SKIN: f32 = -8.0;
+
 // A grid's sides in cells, each a multiple of 4 and 192 at most (density.rs
 // `Fitted::sides`).
 const COAT_LONGEST: f32 = 192.0;
