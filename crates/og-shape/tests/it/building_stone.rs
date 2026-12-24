@@ -61,6 +61,8 @@ fn tower(sides: u32, radius: f64, ruin: Option<Ruin>) -> Building {
                 snap: 0.6,
                 bite: 0.4,
                 tone: 0.2,
+                hue: 0.03,
+                turn: 2.0,
             },
             ring: 0.42,
             ruin,

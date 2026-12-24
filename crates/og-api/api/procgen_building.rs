@@ -261,6 +261,18 @@ pub struct MasonryDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub tone: f64,
+    /// How far apart in warmth two stones may be (BuildingPart.colors): the share of red one gains and of blue it loses over the other.
+    #[og::default(0.03)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub hue: f64,
+    /// The most a stone's texture leans off level either way: bedded stone such as sandstone is never cut or laid quite true.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub turn: f64,
 }
 
 /// Outer walls broken down to a line. Every storey's floor whose wall is broken below it is gone, with its rooms, and the roof with any of the wall under it.

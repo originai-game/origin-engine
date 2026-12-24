@@ -40,6 +40,8 @@ pub(crate) fn masonry(m: &wire::MasonryDesc) -> og_shape::generators::masonry::M
         snap: m.snap,
         bite: m.bite,
         tone: m.tone,
+        hue: m.hue,
+        turn: m.turn,
     }
 }
 

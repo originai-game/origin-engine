@@ -69,6 +69,8 @@ fn building(footprint: Vec<DVec2>, stone: bool, rooms: &[f64], stairs: Option<St
                 snap: 0.0,
                 bite: 0.0,
                 tone: 0.0,
+                hue: 0.0,
+                turn: 0.0,
             },
             ring: 0.4,
             ruin: None,
