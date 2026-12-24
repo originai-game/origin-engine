@@ -325,6 +325,9 @@ impl Ui {
                         if n.modal {
                             d.insert("modal".into(), json!(true));
                         }
+                        if !n.opening.is_empty() {
+                            d.insert("opening".into(), json!(n.opening));
+                        }
                         // The fill its nine-sliced frame is drawn in, sRGB
                         // 0-255 with alpha 0-1: a nested frame on the same
                         // ground as its parent's does not show.
