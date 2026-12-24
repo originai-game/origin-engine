@@ -204,12 +204,11 @@ impl Renderer {
         let last = self.shadows.shelter_centre;
         let shelter = scene
             .atmosphere
-            .surface_weather
-            .as_ref()
+            .shelter()
             .filter(|_| self.shadows.atlas.shelter)
-            .and_then(|w| {
+            .map(|s| {
                 let (view_proj, centre) =
-                    weather::shelter_view(w, camera.position, scene.frame.origin, last)?;
+                    weather::shelter_view(&s, camera.position, scene.frame.origin, last);
                 // Cull once against the union; keep the near map's meshlet detail.
                 let frustum = Frustum::from_view_proj(weather::outer_shelter(view_proj));
                 // Placement, streaming and wind move crowns outside the
@@ -221,7 +220,7 @@ impl Renderer {
                     .any(|s| scene.mesh_foliage(s.mesh).is_some_and(|f| f.leaves));
                 let key = map_key(view_proj, &frustum) ^ u64::from(crowns);
                 let redraw = crowns || self.shadows.shelter_key != Some(key);
-                Some((centre, (view_proj, frustum, key, redraw)))
+                (centre, (view_proj, frustum, key, redraw))
             });
         let (centre, shelter) = shelter.unzip();
         self.shadows.shelter_centre = centre;

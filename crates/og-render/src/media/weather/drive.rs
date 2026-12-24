@@ -165,6 +165,19 @@ pub fn weather(
 }
 
 impl WeatherLook {
+    /// The way (unit) shelter is looked for against the rain or snow it has
+    /// falling now ([`og_env::weather::shelter_fall`]); `None` while none
+    /// falls. (What drifts, dust and sand, eddies in under a roof; a flat
+    /// view's has no roofs.)
+    pub fn falling(&self) -> Option<Vec3> {
+        let falls = |p: &Precipitation| {
+            p.emitter.precipitation != og_render_data::PrecipitationLayer::None
+                && p.emitter.emission > 0.0
+        };
+        let any = self.precipitation.iter().any(falls);
+        any.then(|| og_env::weather::shelter_fall(self.fall))
+    }
+
     /// Lights `scene` under this weather, as every scene with a weather is
     /// lit (in place of [`Clouds::light_scene`]). The sky closes to its
     /// cover ([`WeatherLook::close`]): the scene's clouds, and a deck of the
@@ -270,6 +283,24 @@ mod tests {
     use super::*;
     use glam::Vec2;
     use og_env::weather::{WeatherFacts, WeatherKind};
+
+    #[test]
+    fn roofs_are_looked_for_only_while_rain_or_snow_falls() {
+        let falling = |kind: WeatherKind, intensity: f32, layer: Option<i32>| {
+            let drawn = DrawnWeather::now(&kind.form(), intensity, &WeatherFacts::default());
+            let bodies = [&WeatherBody::of(kind), &WeatherBody::CLEAR];
+            weather(&drawn, bodies, Vec3::X * 30.0, Vec3::ZERO, 20.0, layer).falling()
+        };
+        for kind in [WeatherKind::Rain, WeatherKind::Blizzard] {
+            let fall = falling(kind, 1.0, None).unwrap();
+            assert!(fall.x > 0.5 && fall.y < -0.7, "{kind:?}: {fall}");
+            assert_eq!(falling(kind, 0.0, None), None);
+            assert_eq!(falling(kind, 1.0, Some(3)), None);
+        }
+        for kind in [WeatherKind::Overcast, WeatherKind::Sandstorm] {
+            assert_eq!(falling(kind, 1.0, None), None);
+        }
+    }
 
     /// The clouds a weather that changes from `from` to `to` closes, tick by
     /// tick.

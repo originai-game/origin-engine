@@ -71,6 +71,12 @@ fn incident_light_and_depth_follow_their_own_inputs() {
     assert!(draw(&scene)[1]);
     scene.atmosphere.surface_weather = None;
     assert_eq!(draw(&scene), [false; 3]);
+    // Roofs keep off what falls where nothing it leaves is drawn.
+    scene.atmosphere.falling = Some(Vec3::NEG_Y);
+    assert_eq!(draw(&scene), [false, false, true]);
+    assert_eq!(draw(&scene), [false; 3]);
+    scene.atmosphere.falling = None;
+    assert_eq!(draw(&scene), [false; 3]);
     // The capture draws the sky without the fog.
     scene.atmosphere.fog = Some(Fog::default());
     assert!(!draw(&scene)[0]);

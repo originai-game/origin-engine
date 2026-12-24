@@ -804,7 +804,7 @@ pub struct WeatherState {
     #[og::tunable]
     pub lightningRadius: f32,
     #[og::group("Shelter")]
-    /// The side of the detailed shelter square around the camera. Roofs, overhangs and canopies still shelter rain and surface deposits in a coarser square four times as wide, fading to open sky at its edge. 0: nothing shelters. Drawn only: the tick's wetness, puddles and snowDepth are the open ground's, and og.atmosphere.exposureAt answers how far one point is.
+    /// The side of the detailed shelter square around the camera. Roofs, overhangs and canopies still shelter rain and surface deposits in a coarser square four times as wide, fading to open sky at its edge. 0: nothing shelters. A world without og.WeatherState shelters rain and snow at the default while they fall. Drawn only: the tick's wetness, puddles and snowDepth are the open ground's, and og.atmosphere.exposureAt answers how far one point is.
     #[og::default(64)]
     #[og::min(0)]
     #[og::max(1024)]
@@ -1266,7 +1266,7 @@ pub struct WeatherForm {
     pub fallDust: f32,
 }
 
-/// The weather around the camera: a kind (or a weather of the game's own, `form`) at an intensity, which sets the clouds (og.Clouds' low layer closed to its cover and turned towards its kind of cloud, its base lowered, rain shafts under it, cumulonimbus towers where it has lightning; or a deck of the weather's own, over og.Sky or an environment map alike), how far one sees (a fog added to og.Fog as one lit medium, lying low in fog, dust and sand), the wind (added to og.Wind's: vegetation, clouds, the sea, ropes and bodies all take it), what falls (drizzle, rain, snow and blown dust as particles, as dense, as large and as fast as the precipitation makes them) and the lightning. The light under it dims only through its clouds and its air. Each fact can be overridden; the weather drawn follows the game's over `change`, every fact on its own, and gameplay and audio read it from the drawn fields. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
+/// The weather around the camera: a kind (or a weather of the game's own, `form`) at an intensity, which sets the clouds (og.Clouds' low layer closed to its cover and turned towards its kind of cloud, its base lowered, rain shafts under it, cumulonimbus towers where it has lightning; or a deck of the weather's own, over og.Sky or an environment map alike), how far one sees (a fog added to og.Fog as one lit medium, lying low in fog, dust and sand), the wind (added to og.Wind's: vegetation, clouds, the sea, ropes and bodies all take it), what falls (drizzle, rain, snow and blown dust as particles, as dense, as large and as fast as the precipitation makes them; roofs keep the rain and snow off, og.WeatherState.shelterSize) and the lightning. The light under it dims only through its clouds and its air. Each fact can be overridden; the weather drawn follows the game's over `change`, every fact on its own, and gameplay and audio read it from the drawn fields. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
 #[og::resource]
 pub struct Weather {
     /// The kind of weather.
