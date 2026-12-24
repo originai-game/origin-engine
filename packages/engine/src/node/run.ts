@@ -662,7 +662,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     const restartIgnore = {
       "og.Time": [],
       "og.TimeScale": ["elapsed"],
-      "og.AudioStream": ["hash", "commands", "nextVoice"],
+      "og.AudioStream": ["hash", "commands"],
       "og.AudioMix": ["rng"],
       "og.AudioPlayback": ["voice"],
       "og.AudioEvent": ["played", "last"],

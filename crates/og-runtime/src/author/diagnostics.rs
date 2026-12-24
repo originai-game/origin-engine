@@ -280,7 +280,6 @@ pub(crate) fn dump_audio(engine_id: u32, world: &World) -> Result<Value, String>
         json!({
             "hash": format!("{:016x}", s.hash),
             "commands": s.commands,
-            "nextVoice": s.next_voice,
             "voices": s.voices,
             "tickRate": s.tick_rate,
         })

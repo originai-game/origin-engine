@@ -406,9 +406,6 @@ pub struct AudioStream {
     pub hash: u64,
     /// Commands emitted since tick 0.
     pub commands: u64,
-    /// The next voice id.
-    #[reflect(name = "nextVoice")]
-    pub next_voice: u32,
     /// Voices playing after the last tick.
     pub voices: u32,
     /// Ticks per second, fixed at install.
@@ -1043,8 +1040,8 @@ pub struct AudioMix {
     /// built-in buses' gains and their first-version effects travel as
     /// before and hold constants here).
     pub sent: List<f32, 512>,
-    /// The audio events' random state (an og_core::Rng's, forked from the
-    /// world's seed at install).
+    /// The scatters' random state (an og_core::Rng's, forked from the world's
+    /// seed at install), which each play of an audio event forks from.
     pub rng: u32,
 }
 
