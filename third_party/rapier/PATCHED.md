@@ -12,14 +12,18 @@ multibody's link at either end; the world counts as one as soon as a
 multibody hangs from it.
 
 - `joint_constraint_helper.rs`: the middle of an angular limit takes simba's
-  `sin_cos`, libm's under `enhanced-determinism`, instead of `f32`'s. That is
-  the host's: Apple's differs from libm (which wasm has) in the last bit at
-  62.5 degrees, among others, and a world with such a limit parts from the
-  web's in one tick.
+  `sin_cos`, libm's under `enhanced-determinism`, instead of `f32`'s, which is
+  the host's. Unpatched, with rapier alone, sin 62.5 degrees is 3f631325 on
+  macOS and 3f631324 on wasm32, and an arm on a 2D hinge limited to -80..-45
+  degrees is elsewhere by tick 20; limits about 0 or 30 degrees agree.
 - 2D: a body's angular response is set where it was multiplied into whatever
-  the buffer held, a zero, so the joint could never turn the body.
+  the buffer held, a zero, so the joint could never turn the body. Unpatched,
+  an arm hinged to a fixed body swings to -174 degrees alone, and stays at 0.0
+  once a second arm hangs from that body by a multibody joint.
 - An angular motor drives the angle, as `motor_angular` does. It took the
   sines of half the angle and of half the target, so it pulled with half the
-  stiffness, and with the host's sine.
+  stiffness, and with the host's sine. Unpatched, in 3D, a position motor of
+  stiffness 60 beside a multibody moves its arm about as one of 30 does alone.
 
-Drop this copy when a release has all three.
+We keep this copy ourselves; nothing is sent upstream. Drop it when a release
+has all three.
