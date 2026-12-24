@@ -249,6 +249,47 @@ fn a_lamp_over_the_water_is_dimmed_by_the_water_under_it_once() {
     assert!(over > under / 5 * 4, "{over} over it, {under} under it");
 }
 
+/// An eye looking straight up out of clear water sees the sky, less the
+/// little the surface mirrors.
+#[test]
+#[ignore = "requires GPU"]
+fn the_sky_shows_through_the_water_from_under_it() {
+    const SIDE: u32 = 64;
+    let shown = |water: bool| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, -1.0, 0.0),
+            target: Vec3::new(0.0, 0.0, -0.1),
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.light.intensity = 0.0;
+        scene.look.post.bloom = None;
+        if water {
+            scene.world.water.push(WaterBody {
+                optics: WaterOptics {
+                    absorption: Vec3::ZERO,
+                    scattering: Vec3::ZERO,
+                },
+                ..Default::default()
+            });
+        }
+        let desc = RenderDesc {
+            width: SIDE,
+            height: SIDE,
+            ..Default::default()
+        };
+        let image = render_to_rgba(&desc, &scene).expect("the sky from under water");
+        image.pixels[((SIDE / 2 * SIDE + SIDE / 2) * 4 + 2) as usize]
+    };
+    let (open, through) = (shown(false), shown(true));
+    assert!(open > 60, "the open sky: {open}");
+    assert!(
+        through > open / 5 * 4,
+        "{through} through the water, {open} without"
+    );
+}
+
 /// A wave that stands over the eye is seen from above: it mirrors the sky, not
 /// the dark water a surface seen from under it does.
 #[test]
