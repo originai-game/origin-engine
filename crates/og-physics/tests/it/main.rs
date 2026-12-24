@@ -12,6 +12,8 @@ mod fluid_hold;
 mod garment;
 #[path = "../heightfield_rays.rs"]
 mod heightfield_rays;
+#[path = "../joints.rs"]
+mod joints;
 #[path = "../lanes.rs"]
 mod lanes;
 #[path = "../parented.rs"]
