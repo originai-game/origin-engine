@@ -8,6 +8,8 @@ pub(crate) struct Handles<'s> {
     pub(crate) by_body: Vec<rp::RigidBodyHandle>,
     /// Colliders inserted or whose position/shape/enabled state changed during `sync`.
     pub(crate) dirty_colliders: Vec<rp::ColliderHandle>,
+    /// The static colliders `sync` moved or reshaped, as they were.
+    pub(super) moved_statics: Vec<Mover>,
     /// Newly inserted colliders during `sync` (for incremental `sync_hooks`).
     pub(crate) added_colliders: Vec<rp::ColliderHandle>,
     by_entity: std::sync::OnceLock<IdMap<u64, rp::RigidBodyHandle>>,
@@ -340,6 +342,8 @@ pub(super) struct StaticSync<'a> {
     pub(super) dirty: Vec<rp::ColliderHandle>,
     /// Those inserted.
     pub(super) added: Vec<rp::ColliderHandle>,
+    /// What was moved or reshaped, as it was.
+    pub(super) moved: Vec<Mover>,
 }
 
 /// Whether `s` is as it was last placed.
@@ -359,6 +363,21 @@ impl StaticSync<'_> {
         let at = pose(s.position, s.quaternion) * local_pose(&s.collider, s.scale);
         let stale = remade(&s.collider, self.stale);
         let field = multi_field(&s.collider, shared);
+        if let Some(t) = self.tracked.get(&key) {
+            let one = std::slice::from_ref(&t.handle);
+            let handles = self.fields.get(&key).map_or(one, Vec::as_slice);
+            let mut chunks = Vec::new();
+            for &h in handles {
+                let c = &self.w.colliders[h];
+                match c.shape().as_heightfield() {
+                    Some(_) => chunks.push((c.shared_shape().clone(), *c.position())),
+                    None => self.moved.push(Mover::Rigid(h, *c.position())),
+                }
+            }
+            if !chunks.is_empty() {
+                self.moved.push(Mover::Field(key, chunks));
+            }
+        }
         let same_topo = |t: &TrackedStatic| {
             same_collider_topology(&t.collider, &s.collider) && t.scale == s.scale
         };
@@ -760,6 +779,7 @@ pub(super) fn sync<'s>(
         edits: &edits,
         dirty: Vec::new(),
         added: Vec::new(),
+        moved: Vec::new(),
     };
     for (run, s) in unsynced(scene, &synced, settled) {
         if !exact(s) {
@@ -776,7 +796,12 @@ pub(super) fn sync<'s>(
         }
         statics.place(s, shared)?;
     }
-    let StaticSync { dirty, added, .. } = statics;
+    let StaticSync {
+        dirty,
+        added,
+        moved: moved_statics,
+        ..
+    } = statics;
     dirty_colliders.extend(dirty);
     added_colliders.extend(added);
 
@@ -789,6 +814,7 @@ pub(super) fn sync<'s>(
         scene,
         by_body,
         dirty_colliders,
+        moved_statics,
         added_colliders,
         by_entity: std::sync::OnceLock::new(),
     })

@@ -759,7 +759,7 @@ pub enum ParticleEventKind {
     birth,
     /// It reached the end of its lifetime (a particle the emitter's ring reuses before then sends none).
     death,
-    /// It hit a collider faster than 0.5 m/s into it (one settling on the ground sends none): what og.physics.raycast would meet there, any enabled solid og.Collider, terrains and meshes included (the emitter's `collision` line, where the particle is drawn in either simulation space). One born inside a collider leaves it freely.
+    /// It hit a collider faster than 0.5 m/s into it (one settling on the ground sends none): what og.physics.raycast would meet there, any enabled solid og.Collider, terrains and meshes included (the emitter's `collision` line, where the particle is drawn in either simulation space). One born inside a collider leaves it freely; one the surface of a moving collider passes over goes with that surface.
     collision,
 }
 

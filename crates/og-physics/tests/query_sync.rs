@@ -266,3 +266,39 @@ fn a_system_that_reads_the_bodies_queries_what_was_spawned_since_the_step() {
     w.step().unwrap();
     assert_eq!(*seen.lock().unwrap(), Some(true));
 }
+
+/// Where a surface that moved past `at` in the last tick took it.
+fn passed(p: &PhysicsSystem, at: Vec3) -> Option<Vec3> {
+    let q = p.tick_query().unwrap();
+    q.with_rays(|r| r.passed(at, &QueryFilter::default()))
+        .map(|(to, _)| to)
+}
+
+#[test]
+fn a_surface_passes_a_point_only_in_the_tick_it_moves() {
+    let (mut w, p, slab) = slab();
+    let lift = spawn_body(
+        &mut w,
+        at(20.0, 0.0, 0.0),
+        RigidBody {
+            kind: BODY_KINEMATIC,
+            ..Default::default()
+        },
+        Collider::cuboid(Vec3::new(4.0, 1.0, 2.0)),
+    );
+    run(&mut w, 2);
+    for (who, x) in [(slab, 0.0), (lift, 20.0)] {
+        let (on, beneath) = (Vec3::new(x, 0.55, 0.0), Vec3::new(x, -0.52, 0.0));
+        assert_eq!(passed(&p, on), None, "at rest");
+        w.insert(who, at(x, 0.1, 0.0)).unwrap();
+        run(&mut w, 1);
+        let to = passed(&p, on).expect("it went past the point");
+        assert!((to - Vec3::new(x, 0.6, 0.0)).length() < 1e-4, "{to}");
+        // It left the one beneath behind, and one inside was in it before.
+        assert_eq!(passed(&p, beneath), None);
+        assert_eq!(passed(&p, Vec3::new(x, 0.45, 0.0)), None);
+        w.hit_stop(1).unwrap();
+        run(&mut w, 1);
+        assert_eq!(passed(&p, on), None, "in a tick that steps nothing");
+    }
+}

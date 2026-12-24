@@ -1116,7 +1116,10 @@ fn particles_stay_on_a_slope_however_far_out_it_is() {
         for tick in 0..900 {
             let mut s = sys(tick, 0, None, 1.0);
             s.transform = Mat4::from_translation(Vec3::new(far, 1.5, far));
-            let solids = Solids::Rays(&ray);
+            let solids = Solids::Rays {
+                enters: &ray,
+                passed: &|_| None,
+            };
             cpu.advance(
                 &e,
                 &s,

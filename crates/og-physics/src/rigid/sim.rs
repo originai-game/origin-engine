@@ -37,6 +37,8 @@ mod colliders;
 mod dump;
 #[path = "sim/form.rs"]
 mod form;
+#[path = "sim/passed.rs"]
+mod passed;
 #[path = "sim/persist.rs"]
 mod persist;
 #[path = "sim/queries.rs"]
@@ -49,6 +51,7 @@ mod stepping;
 pub(crate) use bodies::*;
 pub(crate) use colliders::*;
 pub(crate) use form::*;
+use passed::Mover;
 pub(crate) use persist::*;
 pub(crate) use queries::*;
 use readback::*;
@@ -399,6 +402,10 @@ pub(crate) struct Sim {
     /// never saved).
     #[serde(skip)]
     pub(crate) grounds: Arc<IdMap<u64, crate::GroundTag>>,
+    /// What the last step moved ([`Self::passed`]): not world state, for
+    /// whoever asks in the tick of that step.
+    #[serde(skip)]
+    movers: passed::Movers,
     pub(crate) ext: SimExt,
 }
 
@@ -508,6 +515,7 @@ impl Sim {
             wakes: IdMap::new(),
             static_runs: Vec::new(),
             grounds: self.grounds.clone(),
+            movers: passed::Movers::default(),
             ext,
         }
     }
@@ -532,6 +540,7 @@ impl Sim {
     /// the bodies and stay; the broad phase refits to the moved colliders
     /// on the next step, as for any move, in handle order.
     pub(crate) fn shift(&mut self, s: &og_ecs::Shift) {
+        self.movers = passed::Movers::default();
         let moved = |p: Vec3| s.moved(p);
         let rpm = |t: rp::Vector| v(moved(unv(t)));
         let ground = self.ground;

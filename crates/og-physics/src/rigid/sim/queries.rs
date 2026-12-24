@@ -7,7 +7,7 @@ fn hook_ignores(hooks: &IdMap<u64, ContactHook>, a: u64, b: u64) -> bool {
         .is_some_and(|h| h.ignore.as_slice().iter().any(|&x| x != 0 && x == b))
 }
 
-fn keep(
+pub(super) fn keep(
     c: &rp::Collider,
     f: &QueryFilter,
     bodies: &rp::RigidBodySet,
@@ -186,6 +186,7 @@ impl Sim {
             edits: &IdMap::default(),
             dirty: Vec::new(),
             added: Vec::new(),
+            moved: Vec::new(),
         };
         for s in &scene.statics {
             if !s.position.is_finite() || !s.quaternion.is_finite() || !s.scale.is_finite() {

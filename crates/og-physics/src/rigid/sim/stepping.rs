@@ -484,7 +484,9 @@ fn step_here(
         out.pressed = pressed(&sim.world);
     }
     let asleep = sleep::asleep(sim);
-    let handles = sync(settings, dt, scene, shared, sim)?;
+    let mut movers = passed::on_bodies(&sim.world);
+    let mut handles = sync(settings, dt, scene, shared, sim)?;
+    movers.append(&mut handles.moved_statics);
     let pre_frame_deltas = prepare_pre_local_frames(scene, sim, &handles);
     let slept_local_moved = apply_dynamic_local_frames(scene, sim, &handles, &pre_frame_deltas);
     let pushes = std::mem::take(&mut shared.pushes);
@@ -667,6 +669,7 @@ fn step_here(
     for (e, j) in &out.joints {
         ext::joint_written(sim, *e, j);
     }
+    sim.movers = passed::Movers::new(movers);
     laps.lap(Phase::Joints);
     out.laps = Some(laps);
     Ok(out)
