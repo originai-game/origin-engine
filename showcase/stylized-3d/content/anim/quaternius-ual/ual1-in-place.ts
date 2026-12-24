@@ -1,7 +1,0 @@
-import { file, ref } from '@origingame/engine/author';
-
-export default file.import({
-  kind: 'model',
-  source: 'assets/anim/quaternius-ual/UAL1_Standard.glb',
-  animation: { rig: ref('base/anim/quaternius-ual/rig') },
-});

@@ -21,7 +21,7 @@
 //
 //   bun tests/web/playtest-frames.ts --project <dir> --playtest <file> [--out <dir>] [--size WxH] [--tier compat] [--time <n>] [--print]
 //     [--chrome <path> | --firefox [<path>] | --android [<serial>] | --safari]
-//   make web-reference                        the lane (its racing-3d group)
+//   make web-reference                        the lane (its action-3d group)
 //
 // Exits 1 when the engine does not start, the probe does not refuse, the
 // script is not scheduled or a `frame` call is refused, a screenshot is not

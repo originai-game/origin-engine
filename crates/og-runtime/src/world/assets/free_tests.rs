@@ -612,9 +612,9 @@ fn a_restart_that_frees_what_it_made_reads_as_a_fresh_start() {
     let _ = og_engine_destroy(e);
 }
 
-/// showcase/open-world's case: an instance set destroyed, the world
-/// restored to before the destroy, the set made again on og.WorldRestored
-/// (a new handle) and named again: no difference from a fresh start.
+/// An instance set destroyed, the world restored to before the destroy, the
+/// set made again on og.WorldRestored (a new handle) and named again: no
+/// difference from a fresh start.
 #[test]
 fn an_instance_set_made_again_after_a_restore_reads_as_the_first() {
     let e = make_engine();

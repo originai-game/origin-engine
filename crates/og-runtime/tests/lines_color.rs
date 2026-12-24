@@ -6,7 +6,7 @@
 //! renderer alone, which then never read `color`, so every og.Lines and
 //! og.Points drew white whatever its colour. Under a night's exposure a
 //! white of 1 (28 571 cd/m²) bloomed over the whole frame
-//! (showcase/tactical-3d's grid and radar contacts).
+//! (a tactics grid and its radar contacts).
 use og_render::{RenderScene, RgbaImage};
 use og_runtime::wire::WireValue;
 use og_runtime::*;

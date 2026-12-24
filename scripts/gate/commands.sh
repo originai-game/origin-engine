@@ -669,8 +669,8 @@ step_showcase() {
 
 # The browser runs in headless Chrome on WebGPU (`make web-reference`): the
 # accessibility mirror and a page's scan of its controls (ui), og-tests' gfx
-# scenes (crates/og-tests-web: gfx), three showcase playtests (racing-3d,
-# open-world, action-3d), a lane's panic (lane-panic) and keyed footage (video). Run
+# scenes (crates/og-tests-web: gfx), two playtests (the terrain-tiled
+# fixture, showcase/action-3d), a lane's panic (lane-panic) and keyed footage (video). Run
 # explicitly on any host with Chrome.
 #
 # Groups, each with the projects only it cooks and exports (two
@@ -680,7 +680,7 @@ step_showcase() {
 # at the end; the step fails when any group does. Every run serves on its
 # own port and starts Chrome with its own profile directory (port 0,
 # mkdtemp: tests/web/serve.ts, cdp.ts).
-WEB_GROUPS="ui gfx racing-3d open-world action-3d lane-panic video"
+WEB_GROUPS="ui gfx terrain action-3d lane-panic video"
 WEB_JOBS_DEFAULT=3
 
 # Each web_<group> runs in packages/engine; non-zero when any of its runs failed.
@@ -698,16 +698,13 @@ web_ui() {
 # tier's: a moved frame is reported for review; a missing, blank or wrongly
 # sized one fails.
 web_gfx() { bun tests/web/reference-gfx.ts; }
-# The racing-3d showcase's tests/drive.og.ts played by its web export
+# The terrain-tiled fixture's tests/views.og.ts played by its web export
 # (playtest-frames.ts: its commands without its screenshots and quit, each
 # frame captured at its screenshot's tick, 60 t): every frame at the canvas
 # size and not blank, no engine or WebGPU error. Its frames land in
-# dist/test-playtest-frames/racing-3d/ to look at, compared with nothing.
-web_racing_3d() {
-  bun tests/web/playtest-frames.ts --project showcase/racing-3d --playtest tests/drive.og.ts
-}
-web_open_world() {
-  bun tests/web/playtest-frames.ts --project showcase/open-world --playtest tests/stream.og.ts
+# dist/test-playtest-frames/terrain-tiled/ to look at, compared with nothing.
+web_terrain() {
+  bun tests/web/playtest-frames.ts --project tests/fixtures/terrain-tiled --playtest tests/views.og.ts
 }
 web_action_3d() {
   bun tests/web/playtest-frames.ts --project showcase/action-3d --playtest tests/intro.og.ts
@@ -728,7 +725,7 @@ web_video() { bun tests/web/video-alpha.ts; }
 # Runs on macOS with safaridriver enabled (`sudo safaridriver --enable`
 # once); anywhere else it fails, never passes.
 SAFARI_LANES="wire player export device motion-ticks"
-SAFARI_PROJECTS="showcase/open-world showcase/pixel-2d"
+SAFARI_PROJECTS="showcase/action-3d showcase/pixel-2d"
 step_safari() {
   local dir="$GATE_LOGS/safari" failed="" name rc p
   if [ "$(uname -s)" != Darwin ] || [ ! -x /usr/bin/safaridriver ]; then

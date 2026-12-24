@@ -36,8 +36,6 @@ interface Hero {
   hold: number;
 }
 const HEROES: Record<string, Hero> = {
-  // The island from where the explorer starts, once the sea runs.
-  "open-world": { commands: "0:show:playing", hold: 4 },
   // The courtyard as the duel opens.
   "action-3d": { commands: "0:show:playing", hold: 4 },
 };
