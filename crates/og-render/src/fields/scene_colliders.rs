@@ -165,6 +165,8 @@ pub(crate) struct ColliderBuffer {
     crops_at: usize,
     /// Bumped when the crops are written again.
     crops_written: u64,
+    /// The last write held too many for a buffer, and said so.
+    over: bool,
 }
 
 impl ColliderBuffer {
@@ -176,6 +178,7 @@ impl ColliderBuffer {
             crops: Vec::new(),
             crops_at: 0,
             crops_written: 0,
+            over: false,
         }
     }
 
@@ -241,10 +244,12 @@ impl ColliderBuffer {
         if bytes > self.buffer.size() {
             let limit = device.limits().max_storage_buffer_binding_size;
             if bytes > limit {
-                log::warn!(
-                    "the {} take {bytes} bytes and one of this device's buffers holds {limit}: nothing meets them until fewer are near",
-                    self.label
-                );
+                if !std::mem::replace(&mut self.over, true) {
+                    log::warn!(
+                        "og-render: the {} take {bytes} bytes and one of this device's buffers holds {limit}: nothing meets them until fewer are near",
+                        self.label
+                    );
+                }
                 // The crops it told of are not in the buffer.
                 self.crops.clear();
                 return (vec![u32::MAX; bounds.len()], 0);
@@ -253,6 +258,7 @@ impl ColliderBuffer {
             self.generation += 1;
             stale = true;
         }
+        self.over = false;
         crate::traffic::write_buffer(queue, &self.buffer, 0, bytemuck::cast_slice(&front));
         if stale && cropped > 0 {
             self.crops_written += 1;
@@ -681,18 +687,22 @@ fn pack<'a>(
 }
 
 /// A stand is to the kernels its shapes about the boxes, each a record of
-/// its own, their hull's planes written once.
+/// its own, as if each were a collider; their hull's planes stand once.
 #[test]
 fn a_stand_is_written_as_the_places_near_a_box() {
-    let slab: Arc<[glam::Vec4]> = [Vec3::X, Vec3::Y, Vec3::Z]
+    let half = Vec3::splat(0.5);
+    let planes: Arc<[glam::Vec4]> = Vec3::AXES
         .into_iter()
         .flat_map(|n| [n.extend(0.5), (-n).extend(0.5)])
         .collect();
+    let block = SceneCollider::Box {
+        transform: Mat4::IDENTITY,
+        half_extents: half,
+    };
     let hull = SceneCollider::Convex {
         transform: Mat4::IDENTITY,
-        planes: slab,
+        planes,
     };
-    let half = Vec3::splat(0.5);
     let places: Vec<Mat4> = (0..2500)
         .map(|k| {
             Mat4::from_scale_rotation_translation(
@@ -706,12 +716,6 @@ fn a_stand_is_written_as_the_places_near_a_box() {
         glam::Quat::from_rotation_z(0.2),
         Vec3::new(3.0, 1.0, -2.0),
     );
-    let flat: Vec<_> = places.iter().map(|m| hull.placed(&(moved * *m))).collect();
-    let stand = crate::Stand::new(hull, (-half, half), places).unwrap();
-    let stand = [SceneCollider::Stand {
-        transform: moved,
-        stand: Arc::new(stand),
-    }];
     let about = |at: Vec3, r: f32| {
         let c = moved.transform_point3(at);
         (c - r, c + r)
@@ -721,17 +725,25 @@ fn a_stand_is_written_as_the_places_near_a_box() {
         about(Vec3::new(160.0, 0.0, 8.0), 3.0),
         about(Vec3::new(-90.0, 0.0, 0.0), 2.0),
     ];
-    let (a, b) = (
-        pack(&mut Vec::new(), &stand, &[], &bounds),
-        pack(&mut Vec::new(), &flat, &[], &bounds),
-    );
+    let written = |shape: &SceneCollider| {
+        let stand = crate::Stand::new(shape.clone(), (-half, half), places.clone()).unwrap();
+        let stand = [SceneCollider::Stand {
+            transform: moved,
+            stand: Arc::new(stand),
+        }];
+        pack(&mut Vec::new(), &stand, &[], &bounds)
+    };
+    let flat: Vec<_> = places.iter().map(|m| block.placed(&(moved * *m))).collect();
+    let (a, b) = (written(&block), pack(&mut Vec::new(), &flat, &[], &bounds));
     let bits = |w: &[[f32; 4]]| -> Vec<u32> { w.iter().flatten().map(|v| v.to_bits()).collect() };
     assert_eq!(bits(&a.words), bits(&b.words));
     assert_eq!((&a.lists, a.lists[2]), (&b.lists, u32::MAX));
     let records = a.words[0][0].to_bits() as usize;
     assert!((8..60).contains(&records), "{records} of 2500");
-    // The records, two lists and one hull's 24 numbers.
-    assert!(a.words.len() < 1 + records * 8 + (2 * records + 2 + 24).div_ceil(4) + 1);
+    // The hulls add one hull's 24 numbers, whatever their count.
+    let c = written(&hull);
+    assert_eq!(c.words[0][0].to_bits() as usize, records);
+    assert!(c.words.len() <= a.words.len() + 24 / 4, "{}", c.words.len());
 }
 
 /// Points about a closed mesh and an open sheet, told apart by the CPU's
