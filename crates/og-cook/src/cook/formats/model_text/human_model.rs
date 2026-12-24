@@ -9,7 +9,7 @@ use crate::cook::formats::anim::pose_shapes::{Follow, Joint, PoseShapes};
 use crate::cook::formats::human_model::model;
 use crate::cook::source_schemas::world::model as input;
 use og_shape::generators::human::{
-    COLLARBONE, Features, Girths, Grown, Human, Part, Samples, Skin, brows, human, skin,
+    COLLARBONE, Cut, Features, Girths, Grown, Human, Part, Samples, Skin, brows, human, skin,
 };
 
 pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
@@ -27,6 +27,10 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
         features: d.features.as_ref().map(|f| Features {
             seed: f.seed,
             strength: f.strength.unwrap_or(1.0),
+        }),
+        suit: d.suit.as_ref().map_or_else(Cut::default, |s| Cut {
+            sleeves: s.sleeves.unwrap_or(1.0),
+            legs: s.legs.unwrap_or(1.0),
         }),
     };
     let mut grown = human(model()?, &who).map_err(|e| format!("human '{name}': {e}"))?;
@@ -84,7 +88,7 @@ pub(super) fn look(
 }
 
 /// Paints the person's own skin onto copies of the skin's material, one for
-/// the head and one for the hands, and gives the brows their hair's
+/// the head and one for the hands and limbs, and gives the brows their hair's
 /// colour, where these have no material of their own.
 pub(super) fn paint(
     name: &str,
@@ -155,7 +159,8 @@ pub(super) fn paint(
 }
 
 /// Adds the person's table of what follows and shapes its pose: its bones are
-/// the nodes from `node` on, its meshes those from `mesh` on.
+/// the nodes from `node` on, its meshes those from `mesh` on in the order
+/// [`meshes`] writes them.
 pub(super) fn pose_table(grown: &Grown, node: usize, mesh: usize, to: &mut PoseShapes) {
     let bones = &grown.bones;
     for b in &grown.bends {
@@ -181,15 +186,22 @@ pub(super) fn pose_table(grown: &Grown, node: usize, mesh: usize, to: &mut PoseS
                 up: [0.0, 1.0, 0.0],
             });
         }
-        to.joints.push(Joint {
-            node: node + b.bone,
-            // The body's mesh follows the head's.
-            mesh: mesh as u32 + 1,
-            first: b.first as u32,
-            way,
-            angles,
-            directions,
-        });
+        for (label, part) in [(1, "suit"), (2, "hands")] {
+            if grown
+                .parts
+                .iter()
+                .any(|p| p.name == part && !p.expressions.is_empty())
+            {
+                to.joints.push(Joint {
+                    node: node + b.bone,
+                    mesh: mesh as u32 + label,
+                    first: b.first as u32,
+                    way,
+                    angles: angles.clone(),
+                    directions: directions.clone(),
+                });
+            }
+        }
     }
 }
 

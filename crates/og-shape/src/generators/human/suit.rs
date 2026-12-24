@@ -1,6 +1,7 @@
 //! The layer a person wears next to the skin: the body's own surface below
 //! the neckline, smoothed as cloth lies over it and lifted clear.
-use super::{Model, Shaped};
+use super::bend::Shape;
+use super::{Cut, Model, Shaped};
 use crate::generators::vertex_normals;
 use glam::DVec3;
 use og_core::math::double::{atan2, cos};
@@ -19,8 +20,13 @@ pub(super) struct Suit {
     pub faces: Vec<[u32; 3]>,
     /// Per vertex of the model: whether skin there is under the cloth.
     pub covered: Vec<bool>,
+    /// Per vertex: whether it is a hand's or a limb's past its hem.
+    pub bare: Vec<bool>,
     /// The vertices of the neckline's edge.
     pub neckline: Vec<usize>,
+    /// The vertices of every edge. The last of the suit's are their copies
+    /// in this order, once as the turned edge's outer side, once its inner.
+    rim: Vec<usize>,
 }
 
 fn edges(t: &[u32; 3]) -> [(u32, u32); 3] {
@@ -37,11 +43,44 @@ fn curve(angle: f64) -> f64 {
     0.089 + 0.0285 * cos(angle)
 }
 
-pub(super) fn suit(m: &Model, s: &Shaped) -> Suit {
+/// How far past each vertex the cloth of a limb goes on, along the limb;
+/// infinite where no hem is.
+fn hems(m: &Model, s: &Shaped, cut: Cut) -> Vec<f64> {
+    let mut out = vec![f64::INFINITY; s.positions.len()];
+    for (share, joints) in [
+        (cut.sleeves, ["arm", "elbow", "hand"]),
+        (cut.legs, ["leg", "knee", "foot"]),
+    ] {
+        if share >= 1.0 {
+            continue;
+        }
+        for side in ["left", "right"] {
+            let [top, bend, end] = joints.map(|j| m.joint(&format!("{side}_{j}")));
+            let [a, b, c] = [top, bend, end].map(|j| s.bones[j].head);
+            let (upper, lower) = (b - a, c - b);
+            let reach = share * (upper.length() + lower.length());
+            for (i, d) in out.iter_mut().enumerate() {
+                if !m.under(m.rig_controls[m.bones[i][0] as usize], top) {
+                    continue;
+                }
+                let p = s.positions[i];
+                let mut down = (p - a).dot(upper.normalize());
+                if down > upper.length() {
+                    down = upper.length() + (p - b).dot(lower.normalize()).max(0.0);
+                }
+                *d = reach - down;
+            }
+        }
+    }
+    out
+}
+
+pub(super) fn suit(m: &Model, s: &Shaped, cut: Cut) -> Suit {
     let v = &s.positions;
     let mask = |n: &str| m.groups.mask(n);
     let all = |t: &[u32; 3], g: u64| t.iter().all(|&i| m.groups.bits[i as usize] & g != 0);
     let (skin, head) = (mask("skin"), mask("head"));
+    let hands = mask("left_hand") | mask("right_hand");
     let hand = |t: &[u32; 3]| all(t, mask("left_hand")) || all(t, mask("right_hand"));
     let body: Vec<[u32; 3]> = m
         .triangles
@@ -78,6 +117,10 @@ pub(super) fn suit(m: &Model, s: &Shaped) -> Suit {
             if g & head == 0 { d.max(0.001) } else { d }
         })
         .collect();
+    let limbs = hems(m, s, cut);
+    for (d, limb) in past.iter_mut().zip(&limbs) {
+        *d = d.min(*limb);
+    }
     let links = ring(&body);
     // A chin or an ear is as far out as a shoulder: only what the body
     // reaches without crossing the curve is under the cloth.
@@ -130,6 +173,9 @@ pub(super) fn suit(m: &Model, s: &Shaped) -> Suit {
             let d = t.map(|i| signed[i as usize]);
             if d.iter().any(|d| *d < 0.0) {
                 return false;
+            }
+            if t.iter().any(|&i| limbs[i as usize].is_finite()) {
+                return d.iter().any(|d| *d > 0.0);
             }
             // A face with every corner on the curve may lie on either side.
             let (a, r) = polar(t.iter().map(|&i| on_skin[i as usize]).sum::<DVec3>() / 3.0);
@@ -195,10 +241,16 @@ pub(super) fn suit(m: &Model, s: &Shaped) -> Suit {
         joints,
         weights,
         covered: past.iter().map(|d| *d > TUCK).collect(),
+        bare: (limbs.iter().zip(&m.groups.bits))
+            .map(|(d, g)| *d <= TUCK || g & hands != 0)
+            .collect(),
         faces,
         neckline: Vec::new(),
+        rim: Vec::new(),
     };
     suit.hem(&signed, &on_skin, &out);
+    let round_neck = |i: &&usize| limbs[**i].is_infinite();
+    suit.neckline = suit.rim.iter().filter(round_neck).copied().collect();
     suit
 }
 
@@ -226,6 +278,16 @@ pub(super) fn heaviest(sum: &BTreeMap<u16, f64>) -> ([u16; 4], [f32; 4]) {
 }
 
 impl Suit {
+    /// Moves the turned edges as the cloth's own: no face joins the two, so
+    /// a shape made over the faces would part them.
+    pub fn carry(&self, shape: &mut Shape) {
+        let first = self.positions.len() - 2 * self.rim.len();
+        for (k, &i) in self.rim.iter().chain(&self.rim).enumerate() {
+            shape.positions[first + k] = shape.positions[i];
+            shape.normals[first + k] = DVec3::ZERO;
+        }
+    }
+
     /// Turns the neckline's edge in to the skin, so the cloth has a
     /// thickness.
     fn hem(&mut self, signed: &[f64], on_skin: &[DVec3], out: &[DVec3]) {
@@ -240,7 +302,7 @@ impl Suit {
             .copied()
             .collect();
         let rim: BTreeSet<u32> = open.iter().flat_map(|e| [e.0, e.1]).collect();
-        self.neckline = rim.iter().map(|&i| i as usize).collect();
+        self.rim = rim.iter().map(|&i| i as usize).collect();
         let first = self.positions.len() as u32;
         let n = rim.len() as u32;
         let at: BTreeMap<u32, u32> = rim.iter().zip(first..).map(|(&i, k)| (i, k)).collect();

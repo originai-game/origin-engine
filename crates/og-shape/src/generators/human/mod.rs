@@ -46,6 +46,24 @@ pub struct Features {
     pub strength: f64,
 }
 
+/// How far down the suit reaches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    /// From the shoulder, 1 at the wrist.
+    pub sleeves: f64,
+    /// From the hip, 1 over the foot too.
+    pub legs: f64,
+}
+
+impl Default for Cut {
+    fn default() -> Self {
+        Self {
+            sleeves: 1.0,
+            legs: 1.0,
+        }
+    }
+}
+
 /// Who to shape.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Human {
@@ -62,6 +80,7 @@ pub struct Human {
     pub face: Option<String>,
     /// Moves the head, or the named face, off its own look.
     pub features: Option<Features>,
+    pub suit: Cut,
 }
 
 /// A person in the model's rest pose, standing on y = 0.
@@ -71,7 +90,8 @@ pub struct Grown {
     pub parts: Vec<Part>,
     /// The names of the parts' expressions, in their order.
     pub expressions: Vec<String>,
-    /// The joints that weigh the suit's shapes as they bend.
+    /// The joints that weigh the shapes of the suit, and of the hands' part
+    /// where it has any, as they bend.
     pub bends: Vec<Bend>,
     /// Parents before children.
     pub bones: Vec<Bone>,
@@ -113,6 +133,9 @@ impl Human {
         if let Some(f) = &self.features {
             within("features.strength", f.strength, 0.0, 1.5)?;
         }
+        // Shorter would open into the armpit and between the legs.
+        within("suit.sleeves", self.suit.sleeves, 0.2, 1.0)?;
+        within("suit.legs", self.suit.legs, 0.2, 1.0)?;
         Ok(())
     }
 }
@@ -147,8 +170,9 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
     for (&i, p) in m.head.iter().zip(&face.at) {
         positions[i as usize] = *p;
     }
-    // The suit's soles touch the ground.
-    let low = positions.iter().map(|p| p.y).fold(f64::INFINITY, f64::min) - suit::LIFT;
+    // The soles touch the ground, the suit's where it covers them.
+    let sole = if h.suit.legs < 1.0 { 0.0 } else { suit::LIFT };
+    let low = positions.iter().map(|p| p.y).fold(f64::INFINITY, f64::min) - sole;
     for p in positions.iter_mut().chain(&mut joints) {
         p.y -= low;
     }
@@ -165,15 +189,29 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         expressions: face.expressions,
     };
     bend::widen(m, &mut shaped)?;
-    let suit = suit::suit(m, &shaped);
-    let (bends, shapes) = bend::bends(
+    let suit = suit::suit(m, &shaped, h.suit);
+    let (bends, mut shapes) = bend::bends(
         &shaped.bones,
         (&suit.positions, &suit.faces),
         (&suit.joints, &suit.weights),
         &suit.neckline,
     )?;
+    shapes.iter_mut().for_each(|s| suit.carry(s));
+    // Skin beside the suit bends as the suit does.
+    let bare = if h.suit == Cut::default() {
+        Vec::new()
+    } else {
+        let faces: Vec<[u32; 3]> = m.body_faces().collect();
+        bend::bends(
+            &shaped.bones,
+            (&shaped.positions, &faces),
+            (&shaped.joints, &shaped.weights),
+            &[],
+        )?
+        .1
+    };
     Ok(Grown {
-        parts: parts::parts(m, &shaped, &suit, shapes),
+        parts: parts::parts(m, &shaped, &suit, shapes, bare),
         expressions: face.names,
         bends,
         bones: shaped.bones,

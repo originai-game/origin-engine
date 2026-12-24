@@ -124,9 +124,20 @@ input!(Human {
     features: Option<Features>,
     /// Skin painted for this person alone, over `materials.skin`, which carries no maps. It grows the brows too. Hands, and brows, without a material of their own are painted too, brows in its hair's colour.
     skin: Option<Skin>,
-    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body. Skin, teeth, gums and tongue share one uv layout, hands have their own, an eye's map has its pupil in the middle, and the others take colours alone.
+    /// How far down the suit reaches; the skin past it is drawn.
+    suit: Option<Suit>,
+    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body. `hands` is all skin the suit leaves bare below the neck. Skin, teeth, gums and tongue share one uv layout, hands have their own, an eye's map has its pupil in the middle, and the others take colours alone.
     #[serde(default)]
     materials: BTreeMap<String, String>,
+});
+
+input!(Suit {
+    /// Its sleeves, as a share of the arm: 1 at the wrist, 0.3 a T-shirt's. Default 1.
+    #[schemars(range(min = 0.2, max = 1))]
+    sleeves: Option<f64>,
+    /// Its legs, as a share of the leg: 1 covers the feet, less ends above them and leaves them bare, 0.4 a pair of shorts'. Default 1.
+    #[schemars(range(min = 0.2, max = 1))]
+    legs: Option<f64>,
 });
 
 input!(Skin {
