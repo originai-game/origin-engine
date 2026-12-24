@@ -40,6 +40,12 @@ pub(crate) fn session_running(engine: u32) -> bool {
         .is_ok_and(|eng| eng.modules.net.try_borrow().is_ok_and(|n| n.ls.running()))
 }
 
+/// The last tick that never runs again, while a session runs.
+pub(crate) fn final_tick(engine: u32) -> Option<u64> {
+    let eng = crate::engine::engine(engine).ok()?;
+    eng.modules.net.try_borrow().ok()?.ls.final_tick()
+}
+
 pub(crate) fn gate(engine: u32, world: &mut World) -> bool {
     if !with(engine, |n| n.ls.me().is_some()) {
         return true;

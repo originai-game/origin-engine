@@ -10,7 +10,7 @@
 pub enum NetMode {
     /// Each tick waits until every seated player's input for it is in: no prediction, no rollback; a late input holds the world.
     lockstep,
-    /// A tick runs on a missing input predicted as the player's last, up to maxPredictionTicks past the last tick whose inputs are all in; when the real input differs the world is rewound to its snapshot and the ticks re-run within the frame (GGPO-style). Hashes and og.Desync cover the confirmed world.
+    /// A tick runs on a missing input predicted as the player's last, up to maxPredictionTicks past the last tick whose inputs are all in; when the real input differs the world is rewound to its snapshot and the ticks re-run within the frame (GGPO-style). A geometry, material, render target, terrain or instance set a system makes then takes the handle it had, on every peer; one the re-run no longer makes is freed, and one destroyed goes once its tick is final. Hashes and og.Desync cover the confirmed world.
     rollback,
 }
 

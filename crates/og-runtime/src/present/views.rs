@@ -9,11 +9,13 @@
 //! (mask 1) by default, and a camera draws an object when `a & b != 0`, the
 //! test `og.render.raycast`'s `layers` makes too (`crate::present::geometry`).
 
+use crate::engine::Engine;
 use crate::engine::engine;
 use crate::host::codec::Layout;
 use crate::host::wire::{FromPacked, PostError, RenderTargetInfo, record};
 use crate::present::extract::{Hierarchy, RenderState, read_resource, read_rows};
-use crate::world::assets::{handle, index_of};
+use crate::world::assets::numbers::{self, Place};
+use crate::world::assets::{Assets, handle, index_of};
 use glam::{Mat4, Vec3};
 use og_ecs::{Entity, QueryDesc, World};
 use std::collections::{BTreeMap, HashMap};
@@ -72,27 +74,50 @@ pub fn og_render_render_target(
             og_render::TargetFormat::Rgba8
         };
         let depth = d.depth;
-        let mut rs = eng.render.borrow_mut();
-        let max = max_target_size(&rs);
+        let max = max_target_size(&eng.render.borrow());
         if width > max || height > max {
             return Err(format!(
                 "a render target of {width}×{height} is past this device's largest texture side, {max} (RenderCapabilities.maxRenderTargetSize)"
             ));
         }
+        let given = [desc.unwrap_or_default()];
+        let name = Assets::made_name("og.render.renderTarget", &given);
+        let place = numbers::place(&eng, numbers::Kind::Target, &name)?;
+        let held = matches!(place, Place::Held(_));
+        let deep = match depth {
+            true => Some(numbers::place_if(&eng, numbers::Kind::Depth, &name, held)?),
+            false => None,
+        };
+        let (number, deep) = match (place, deep) {
+            (Place::Held(i), deep) => {
+                return Ok(RenderTargetInfo {
+                    target: handle(i),
+                    texture: handle(i),
+                    depth_texture: match deep {
+                        Some(Place::Held(d)) => handle(d),
+                        _ => 0,
+                    },
+                    width,
+                    height,
+                });
+            }
+            (Place::New(number), Some(Place::New(deep))) => (number, deep),
+            (Place::New(number), _) => (number, None),
+        };
+        let mut rs = eng.render.borrow_mut();
         let t = rs.scene.add_render_target(og_render::RenderTargetDesc {
             width,
             height,
             format,
             depth,
         });
-        let texture = handle(rs.textures.put(None, t.color));
+        let texture = handle(rs.textures.put(number, t.color));
         let depth_texture = match t.depth {
-            Some(d) => handle(rs.textures.put(None, d)),
+            Some(d) => handle(rs.textures.put(deep, d)),
             None => 0,
         };
-        let target = handle(rs.views.targets.put(None, Some(t)));
+        let target = handle(rs.views.targets.put(number, Some(t)));
         let mut assets = eng.assets.borrow_mut();
-        let given = [desc.unwrap_or_default()];
         assets.made("RenderTarget", target, "og.render.renderTarget", &given);
         assets.made("Texture", texture, "og.render.renderTarget", &given);
         if depth_texture != 0 {
@@ -119,44 +144,60 @@ pub fn og_render_destroy_render_target(world: u32, target: f64) -> Result<(), St
     let eng = engine(world)?;
     let h = target as u64;
     let unknown = || format!("{target} is not a render target (or it was destroyed)");
-    let i = index(h).ok_or_else(unknown)?;
-    let (t, textures) = {
+    let i = index(h)
+        .filter(|&i| (eng.render.borrow().views.targets.get(i)).is_some_and(Option::is_some))
+        .ok_or_else(unknown)?;
+    refuse(&eng, i)?;
+    if !numbers::later(
+        &eng,
+        "og.render.destroyRenderTarget",
+        numbers::Kind::Target,
+        i,
+    )? {
+        free(&eng, i);
+    }
+    Ok(())
+}
+
+/// Refuses while a record names render target `i` or its textures.
+pub(crate) fn refuse(eng: &Engine, i: usize) -> Result<(), String> {
+    let textures: Vec<u64> = {
         let rs = eng.render.borrow();
-        let t = rs
-            .views
-            .targets
-            .get(i)
-            .copied()
-            .flatten()
-            .ok_or_else(unknown)?;
-        let textures: Vec<u64> = std::iter::once(t.color)
+        let Some(t) = rs.views.targets[i] else {
+            return Ok(());
+        };
+        std::iter::once(t.color)
             .chain(t.depth)
             .filter_map(|x| rs.textures.position(&x))
             .map(handle)
-            .collect();
-        (t, textures)
+            .collect()
     };
     crate::world::assets::refuse_named(
-        &eng,
+        eng,
         "og.render.destroyRenderTarget",
         "render target",
         &["RenderTarget"],
-        &[h],
+        &[handle(i)],
     )?;
     crate::world::assets::refuse_named(
-        &eng,
+        eng,
         "og.render.destroyRenderTarget",
         "render target's texture",
         &["Texture"],
         &textures,
-    )?;
+    )
+}
+
+/// Frees render target `i` and its textures.
+pub(crate) fn free(eng: &Engine, i: usize) {
     let mut rs = eng.render.borrow_mut();
-    rs.views.targets[i] = None;
+    let Some(t) = rs.views.targets[i].take() else {
+        return;
+    };
     let mut assets = eng.assets.borrow_mut();
     for x in std::iter::once(t.color).chain(t.depth) {
         crate::world::assets::remove_texture_entry(&mut rs, &mut assets, x);
     }
-    Ok(())
 }
 
 /// The largest render target side: the device's, or wgpu's default

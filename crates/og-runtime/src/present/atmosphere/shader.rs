@@ -3,6 +3,8 @@
 
 use crate::engine::engine;
 use crate::host::wire;
+use crate::world::assets::numbers::{self, Place};
+use crate::world::assets::{Assets, index_of};
 
 /// `og.load.shader`: a cooked shader, added to the scene once per path.
 pub fn og_load_shader(world: u32, path: String) -> Result<u64, String> {
@@ -48,7 +50,7 @@ pub fn og_render_shader_material(
         let eng = engine(world)?;
         let typed: wire::StandardMaterialDesc = wire::decode(desc, "desc")?;
         let given: wire::WireValue = wire::decode(desc, "desc")?;
-        let mut rs = eng.render.borrow_mut();
+        let rs = eng.render.borrow();
         let s = crate::world::assets::index_of(shader)
             .filter(|i| !rs.released_shaders.contains(i))
             .and_then(|i| rs.atmo.shaders.get(i).copied())
@@ -60,16 +62,21 @@ pub fn og_render_shader_material(
             &rs.textures,
             &rs.texture_arrays,
         )?;
-        let handle = rs.scene.add_standard_material(m);
-        rs.scene.set_material_shader(handle, Some(s));
-        let handle = crate::host::api::material_handle(rs.materials.put(None, handle));
+        drop(rs);
         let identity = crate::host::api::material_identity(&eng.assets.borrow(), given);
-        eng.assets.borrow_mut().made(
-            "Material",
-            handle,
+        let name = Assets::made_name(
             "og.render.shaderMaterial",
             &[&shader.to_le_bytes(), &identity],
         );
+        let number = match numbers::place(&eng, numbers::Kind::Material, &name)? {
+            Place::Held(i) => return Ok(crate::host::api::material_handle(i)),
+            Place::New(number) => number,
+        };
+        let mut rs = eng.render.borrow_mut();
+        let handle = rs.scene.add_standard_material(m);
+        rs.scene.set_material_shader(handle, Some(s));
+        let handle = crate::host::api::material_handle(rs.materials.put(number, handle));
+        eng.assets.borrow_mut().made_as("Material", handle, name);
         Ok(handle)
     })()
 }
@@ -100,6 +107,7 @@ pub fn og_render_set_material_shader(
         if !rs.scene.set_material_shader(h, s) {
             return Err(format!("material {material} is not a standard material"));
         }
+        numbers::changed(&eng, index_of(material).expect("a live material's"));
         Ok(())
     })();
     match r {
@@ -129,6 +137,7 @@ pub fn og_render_set_shader_param(
                 "material {material} has no shader (make it with og.render.shaderMaterial or give it one with og.render.setMaterialShader)"
             ));
         };
+        numbers::changed(&eng, index_of(material).expect("a live material's"));
         let accepted = if submitted.is_some() {
             if scene.shaders()[shader.index()].param(&name).is_some() {
                 rs.deferred_params

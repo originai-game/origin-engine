@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::host::codec::Kind;
-use crate::world::assets::{Naming, Payload, naming};
+use crate::world::assets::{Naming, Payload, naming, numbers};
 
 /// Whether a record's row names terrain `i`: its TerrainData in a field of
 /// any record, the engine's (og.Terrain, og.GroundCover, og.CoverBlades,
@@ -71,7 +71,7 @@ pub(crate) fn free_released(eng: &Engine) {
             continue;
         }
         if naming(eng, &world, &names(i, collision)).is_none() {
-            free(eng, i);
+            free(eng, i, true);
         }
     }
 }
@@ -80,22 +80,27 @@ pub(crate) fn free_released(eng: &Engine) {
 pub fn og_terrain_destroy(world: u32, data: f64) -> Result<(), String> {
     let eng = engine(world)?;
     let i = index_of(&eng, data)?;
-    let collision = {
-        let rs = eng.render.borrow();
-        let t = &rs.terrain.loaded[i];
-        if t.cooked.is_some() {
-            return Err(
-                "og.terrain.destroy frees a terrain og.terrain.create made; a cooked terrain goes with its bundle (og.load.release)"
-                    .into(),
-            );
-        }
-        t.collision
-    };
+    if eng.render.borrow().terrain.loaded[i].cooked.is_some() {
+        return Err(
+            "og.terrain.destroy frees a terrain og.terrain.create made; a cooked terrain goes with its bundle (og.load.release)"
+                .into(),
+        );
+    }
+    refuse(&eng, i)?;
+    if !numbers::later(&eng, "og.terrain.destroy", numbers::Kind::Terrain, i)? {
+        free(&eng, i, true);
+    }
+    Ok(())
+}
+
+/// Refuses while a record names terrain `i` or its geometry.
+pub(crate) fn refuse(eng: &Engine, i: usize) -> Result<(), String> {
+    let collision = eng.render.borrow().terrain.loaded[i].collision;
     {
         let world = eng
             .world_ref()
             .map_err(|e| format!("og.terrain.destroy: {e}"))?;
-        match naming(&eng, &world, &names(i, collision)) {
+        match naming(eng, &world, &names(i, collision)) {
             Some(Naming::Live(record)) => {
                 return Err(format!(
                     "og.terrain.destroy: a {record} still names the terrain or its geometry; despawn or change it first"
@@ -109,7 +114,6 @@ pub fn og_terrain_destroy(world: u32, data: f64) -> Result<(), String> {
             None => {}
         }
     }
-    free(&eng, i);
     Ok(())
 }
 
@@ -119,12 +123,16 @@ fn open(payload: &Payload) -> bool {
 }
 
 /// Frees terrain `i`: everything it holds goes, and its handle answers
-/// that it was freed.
-fn free(eng: &Engine, i: usize) {
+/// that it was freed. `edits`: the edits of a ground of its own go too; not
+/// while ticks may run again, for they are the world's and the peers free
+/// it each at its own time.
+// A guarded entry into the 3D world's engine module (wasm-modules.json).
+#[inline(never)]
+pub(crate) fn free(eng: &Engine, i: usize, edits: bool) {
     let Some(t) = eng.render.borrow_mut().terrain.loaded.take(i) else {
         return;
     };
-    if matches!(t.ground, GroundId::Terrain(_)) {
+    if edits && matches!(t.ground, GroundId::Terrain(_)) {
         let log = log_of(eng);
         log.lock().expect("the edit log").grounds.remove(&t.ground);
     }

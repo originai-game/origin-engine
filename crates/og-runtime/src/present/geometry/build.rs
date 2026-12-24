@@ -1,6 +1,7 @@
 //! Buffer geometry, primitives and procedural modelling calls.
 
 use super::*;
+use crate::world::assets::numbers::{self, Place};
 
 mod sprite_stack;
 
@@ -19,7 +20,12 @@ fn make(
     dynamic: bool,
 ) -> Result<u64, String> {
     let physics = physics && !mesh.indices.is_empty();
-    let handle = add_geometry(world, mesh, physics)?;
+    let style = format!("made physics {physics} dynamic {dynamic}");
+    let number = match place_geometry(world, &mesh, &style)? {
+        Place::Held(i) => return Ok(assets::handle(i)),
+        Place::New(number) => number,
+    };
+    let handle = add_geometry(world, mesh, physics, number)?;
     let eng = engine(world)?;
     let mut rs = eng.render.borrow_mut();
     let index = index_of(handle as f64).expect("just made");
@@ -64,13 +70,32 @@ pub fn og_render_destroy_geometry(world: u32, geometry: f64) -> Result<(), Strin
                 "{geometry} is not a geometry made at run time (or it was destroyed); a loaded model's go with its bundle (og.load.release)"
             )
         })?;
-    crate::world::assets::refuse_named(
+    refuse(&eng, index)?;
+    if !numbers::later(
         &eng,
+        "og.render.destroyGeometry",
+        numbers::Kind::Geometry,
+        index,
+    )? {
+        free(&eng, index);
+    }
+    Ok(())
+}
+
+/// Refuses while a record names geometry `index`.
+pub(crate) fn refuse(eng: &Engine, index: usize) -> Result<(), String> {
+    crate::world::assets::refuse_named(
+        eng,
         "og.render.destroyGeometry",
         "geometry",
         &["Geometry"],
-        &[h],
-    )?;
+        &[assets::handle(index)],
+    )
+}
+
+/// Frees geometry `index`, one made at run time.
+pub(crate) fn free(eng: &Engine, index: usize) {
+    let h = assets::handle(index);
     {
         let mut rs = eng.render.borrow_mut();
         let mesh = rs.geometries[index];
@@ -87,7 +112,6 @@ pub fn og_render_destroy_geometry(world: u32, geometry: f64) -> Result<(), Strin
     if let Some(physics) = &st.physics {
         physics.remove_mesh(h);
     }
-    Ok(())
 }
 
 pub fn og_render_update_geometry(
@@ -122,6 +146,7 @@ pub fn og_render_update_geometry(
         if let Some(m) = physics {
             super::modules::set_mesh(&eng, assets::handle(index), m)?;
         }
+        numbers::changed(&eng, index);
         Ok(())
     })()
 }
@@ -152,6 +177,7 @@ pub fn og_render_set_geometry_foliage(
                 "geometry {geometry} takes no foliage: it is skinned, morphed or a simulation's surface"
             ));
         }
+        numbers::changed(&eng, index);
         Ok(())
     })()
 }
