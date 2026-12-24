@@ -123,6 +123,9 @@ async function startPool(start: () => Promise<unknown>, deadlineMs: number): Pro
   }
 }
 
+/** A module of one function that splats a byte and counts its bits. */
+const SIMD_MODULE = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11);
+
 /**
  * Initialise the glue with the wasm (a URL, a Response or the bytes) and bind
  * the runtime to it. Zero `WebAssembly.instantiate` monkey-patching and zero
@@ -135,6 +138,9 @@ export async function loadWebHost(
 ): Promise<HostBinding> {
   const bound = boundHost();
   if (bound) return bound;
+  if (!WebAssembly.validate(SIMD_MODULE)) {
+    throw new Error("this browser does not support WebAssembly SIMD, which the engine is built with. Open it in Chrome or Edge 91, Firefox 89, Safari 16.4 or later");
+  }
   const input = typeof wasm === "string" || wasm instanceof URL ? await fetchResource(wasm) : wasm;
   const exports = await glue.default(input === undefined ? undefined : { module_or_path: input });
   const mismatch = webBuildMismatch(glue);

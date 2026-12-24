@@ -46,7 +46,7 @@ for arg in "$@"; do
 done
 build_env="$(bun "$root/scripts/build-env.ts" wasm 1 "$profile")"
 eval "$build_env"
-lanes_flags="-C target-feature=+atomics,+bulk-memory -C link-arg=--shared-memory -C link-arg=--import-memory -C link-arg=--max-memory=4294967296 -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base"
+lanes_flags="-C target-feature=+atomics,+bulk-memory,+simd128 -C link-arg=--shared-memory -C link-arg=--import-memory -C link-arg=--max-memory=4294967296 -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base"
 # Shipping lanes historically override Cargo's default rustflags entirely.
 # Keep that exact flag set; development and perf use their selected frontend.
 case "$profile" in wasm|release) CARGO_ENCODED_RUSTFLAGS="$(printf '%s' "${RUSTFLAGS:-}" | tr ' ' '\037')" ;; esac

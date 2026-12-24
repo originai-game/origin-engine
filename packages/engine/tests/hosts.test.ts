@@ -1,7 +1,7 @@
 // The two hosts are one engine: the design's hello world (10,000 entities,
 // one Move system) gives the same world hash after 600 ticks on the native
 // addon and on the wasm module. Each host runs in its own process.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
@@ -270,3 +270,12 @@ for (const profile of ["3d", "2d"]) {
     expect(pooled.snapshot === node.snapshot).toBe(true);
   }, 240_000);
 }
+
+test.skipIf(STALE_WASM)("every web module is built with SIMD, which a flag that replaces another drops in silence", () => {
+  const files = ["web/origin-engine_bg.wasm", ...(NO_LANES_WASM ? [] : ["web-publish/origin-engine_bg.wasm", "web-publish/origin-engine-lanes_bg.wasm"])];
+  for (const file of files) {
+    const module = new WebAssembly.Module(new Uint8Array(readFileSync(join(pkg, "dist", file))));
+    const [features] = WebAssembly.Module.customSections(module, "target_features");
+    expect(new TextDecoder("latin1").decode(features), file).toContain("simd128");
+  }
+});
