@@ -394,7 +394,7 @@ pub struct MotionSkeletonPose {
     #[og::unit(m)]
     pub positions: List<Vector3>,
     /// Each joint's rotation as drawn, in the world (the family's rest frames).
-    pub rotations: List<Quaternion>,
+    pub quaternions: List<Quaternion>,
     /// Each joint in the model's own world: where its integrated root has taken it (equal to positions for a clip or a rig).
     #[og::unit(m)]
     pub modelPositions: List<Vector3>,

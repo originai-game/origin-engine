@@ -989,7 +989,7 @@ pub(crate) fn pose_of(p: &Presenter, entity: u64) -> Result<wire::MotionSkeleton
         joints: s.names.clone(),
         parents: s.parents.clone(),
         positions: k.drawn.clone(),
-        rotations: k.drawn_rot.clone(),
+        quaternions: k.drawn_rot.clone(),
         model_positions: k.model.clone(),
         root: k.root.0,
         heading: k.root.1,

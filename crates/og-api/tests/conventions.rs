@@ -110,10 +110,11 @@ fn broken(name: &str, ty: &TypeRef, unit: Option<&str>) -> Vec<(&'static str, &'
     if unit == Some("ticks") && !(name.contains("Tick") || name.contains("tick")) {
         out.push(("ticks", "a field in ticks has `Tick` or `tick` in its name"));
     }
-    if holds(ty, "Quaternion") && !(name == "quaternion" || name.ends_with("Quaternion")) {
+    let one = name.strip_suffix('s').unwrap_or(name);
+    if holds(ty, "Quaternion") && !(one == "quaternion" || one.ends_with("Quaternion")) {
         out.push((
             "quaternion",
-            "a Quaternion is named `quaternion` or ends in `Quaternion`",
+            "a Quaternion is named `quaternion` or ends in `Quaternion`, a list of them in the plural",
         ));
     }
     if matches!(name, "rotation" | "heading" | "yaw") && unit.is_some_and(|u| u != "rad") {
