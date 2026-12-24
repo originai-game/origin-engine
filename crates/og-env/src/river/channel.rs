@@ -1335,3 +1335,53 @@ fn a_risen_pool_is_level_against_its_banks() {
         }
     }
 }
+
+#[test]
+fn scratch_long() {
+    use super::Station;
+    use og_core::math::sin;
+    for (length, width) in [(300.0f32, 4.0f32), (1000., 4.), (3000., 4.), (3000., 12.)] {
+        let fall = (length * 0.66).round();
+        let joins = (length * 0.33).round();
+        let mut stations = Vec::new();
+        let mut x = 0.0f32;
+        while x <= length {
+            let gone = x > fall;
+            stations.push(Station {
+                at: Vec3::new(x + if gone { 2.0 } else { 0.0 }, 20.0 - 0.004 * x - if gone { 6.0 } else { 0.0 }, 0.),
+                width, depth: width / 10., speed: 1.2, white: 0.,
+                flow: Some(width * width / 10. * 0.5 * if x > joins { 1.6 } else { 1.0 }),
+            });
+            x += 4.0;
+        }
+        let bed = |p: Vec3| {
+            let rock = (sin(p.x * 1.7) * sin(p.z * 2.3) * sin(p.x * 0.11)).max(0.);
+            let bank = (p.z.abs() / (0.5 * width)).powi(4) * width * 0.1;
+            p.y - width * 0.1 + bank + 0.6 * width * 0.1 * rock
+        };
+        let start = std::time::Instant::now();
+        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+        let build = start.elapsed().as_secs_f32() * 1e3;
+        let f = river.falls()[0];
+        let mut said = String::new();
+        for (name, at) in [("lip", f.lip.xz()), ("pool", f.foot.xz()), ("joins", Vec2::new(joins, 0.)), ("plain", Vec2::new(length * 0.2, 0.)), ("tail", Vec2::new(length * 0.9, 0.))] {
+            let c = river.channels.iter().find(|c| {
+                let (a, b) = (river.points[c.segments.start].x, river.points[c.segments.end].x);
+                a - 0.01 <= at.x && at.x <= b + 0.01 }).unwrap();
+            let mut sizes: Vec<f32> = (0..c.mesh.len())
+                .filter(|&i| (c.mesh.centre(i) + river.grid_origin).distance(at) < width)
+                .map(|i| c.mesh.size(i)).collect();
+            sizes.sort_by(f32::total_cmp);
+            said += &format!(" {name} {}..{}", sizes[0], sizes[sizes.len() - 1]);
+        }
+        let cells: Vec<usize> = river.channels.iter().map(|c| c.mesh.len()).collect();
+        let mut times = Vec::new();
+        for _ in 0..600 {
+            let t = std::time::Instant::now();
+            river.advance(1. / 60.);
+            times.push(t.elapsed().as_secs_f32() * 1e3);
+        }
+        times.sort_by(f32::total_cmp);
+        println!("L{length} W{width} cells {cells:?} build {build:.0} tick {:.2}/{:.2}{said}", times[300], times[570]);
+    }
+}
