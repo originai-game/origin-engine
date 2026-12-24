@@ -19,6 +19,9 @@ const CELL: f64 = 0.004;
 const SIDE: usize = 128;
 /// Skin so far under the collar is never seen.
 const TUCK: f64 = 0.02;
+/// How far ahead of the ankle trousers lie over a shoe, as a share of the way
+/// to the ball of the foot: over the upper laces.
+const UNDER: f64 = 0.8;
 /// Half of the gap that laces cross, and of the stays beside it.
 const THROAT: f64 = 0.011;
 const STAY: f64 = 0.026;
@@ -527,12 +530,12 @@ pub(super) fn shoes(b: &mut Body<'_>, g: &Garment, d: &Shoes) -> (Worn, Vec<bool
     for side in 0..2 {
         let foot = Foot::new(b, side);
         let (made, ends) = build(&foot, d);
-        for (s, uv) in [&made.upper, &made.trim].map(|s| (&s.at, &s.faces)) {
+        for (s, uv) in [&made.upper, &made.trim, &made.laces].map(|s| (&s.at, &s.faces)) {
             for t in uv {
                 let t = t.map(|i| s[i as usize]);
                 let near = |p: &DVec3| {
                     let o = *p - foot.middle;
-                    DVec3::new(o.x, 0.0, o.z).length() < 0.085 && o.y > 0.03
+                    DVec3::new(o.x, 0.0, o.z).length() < foot.ball * UNDER && o.y > 0.03
                 };
                 if t.iter().all(near) {
                     solids.push(t);

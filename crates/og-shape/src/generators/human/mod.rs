@@ -203,6 +203,8 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         (&suit.positions, &suit.faces),
         (&suit.joints, &suit.weights),
         &suit.neckline,
+        &bend::THIGHS,
+        &|_, _, _| {},
     )?;
     // Skin beside the suit bends as the suit does.
     let bare = if h.suit == Cut::default() {
@@ -214,6 +216,8 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
             (&shaped.positions, &faces),
             (&shaped.joints, &shaped.weights),
             &[],
+            &bend::THIGHS,
+            &|_, _, _| {},
         )?
         .1
     };

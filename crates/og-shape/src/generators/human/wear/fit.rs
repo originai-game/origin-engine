@@ -14,7 +14,11 @@ use std::f64::consts::TAU;
 const ROUND: usize = 72;
 const ROW: f64 = 0.01;
 /// How near cloth comes to what is under it.
-const GAP: f64 = 0.003;
+pub(super) const GAP: f64 = 0.003;
+/// How far above the ankle the front of a trouser leg starts to go with the
+/// foot, and how far ahead of it that is its front.
+const ABOVE: f64 = 0.1;
+const FRONT: f64 = 0.05;
 /// Passes of settling.
 const SETTLE: usize = 24;
 
@@ -34,8 +38,11 @@ pub(super) struct Body<'a> {
     /// Over the model's vertices: the suit's surface and its outermost cover.
     pub rest: Vec<DVec3>,
     pub over: Vec<DVec3>,
+    /// Where that cover is cloth, what moves it and what each shape of a bend
+    /// adds to it.
+    pub clad: Vec<Option<Clad>>,
     pub faces: Vec<[u32; 3]>,
-    near: Vec<Vec<u32>>,
+    pub near: Vec<Vec<u32>>,
     /// Each vertex's share of each arm, each leg and each foot, left first.
     pub arms: [Vec<f64>; 2],
     pub legs: [Vec<f64>; 2],
@@ -46,6 +53,14 @@ pub(super) struct Body<'a> {
     pub crotch: f64,
     pub armpit: f64,
     pub waist: f64,
+}
+
+/// Cloth at a vertex of the body.
+#[derive(Clone)]
+pub(super) struct Clad {
+    pub joints: [u16; 4],
+    pub weights: [f32; 4],
+    pub bent: Vec<DVec3>,
 }
 
 /// How cloth lies along a tube: by a height or a distance along it, what it
@@ -118,6 +133,7 @@ impl<'a> Body<'a> {
             shaped,
             suit,
             over: rest.clone(),
+            clad: vec![None; n],
             rest,
             faces,
             near,
@@ -142,12 +158,67 @@ impl<'a> Body<'a> {
     }
 
     /// The middle of a vertex's neighbours.
-    fn mean(&self, at: &[DVec3], i: usize) -> DVec3 {
+    pub fn mean(&self, at: &[DVec3], i: usize) -> DVec3 {
         let k = &self.near[i];
         if k.is_empty() {
             return at[i];
         }
         k.iter().map(|&k| at[k as usize]).sum::<DVec3>() / k.len() as f64
+    }
+
+    /// The faces of the left or the right shoe.
+    fn shoe(&self, side: usize) -> Vec<[DVec3; 3]> {
+        let sign = [1.0, -1.0][side];
+        let own = self.solids.iter().filter(|t| t[0].x * sign > 0.0);
+        own.copied().collect()
+    }
+
+    /// Lets the ends of trouser legs out until they lie over the shoes.
+    pub fn over_shoes(&self, at: &mut [DVec3]) {
+        // Enough for single laces, which stand up between the cloth's points.
+        let close = Hang {
+            ease: &|_| 0.08,
+            bridge: &|_| 1.0,
+            hang: 0.0,
+        };
+        for (k, side) in ["Left", "Right"].iter().enumerate() {
+            let shoe = self.shoe(k);
+            if shoe.is_empty() {
+                continue;
+            }
+            let ankle = self.head(&format!("{side}Foot"));
+            let none = vec![0.0; at.len()];
+            let tube = Tube::new(self, ankle, DVec3::NEG_Y, &none, &shoe, &close, false);
+            let places: Vec<Option<Place>> = (0..at.len())
+                .map(|i| (self.legs[k][i] > 0.5).then(|| tube.place(at[i])))
+                .collect();
+            let mut lets: Vec<f64> = places
+                .iter()
+                .map(|c| {
+                    c.as_ref().map_or(0.0, |c| {
+                        if c.along < tube.first {
+                            0.0
+                        } else {
+                            (tube.radius(c.along, c.round) - c.radius).max(0.0)
+                        }
+                    })
+                })
+                .collect();
+            // Above the shoe the cloth comes out to it by degrees.
+            for _ in 0..SETTLE {
+                let next = (0..at.len()).map(|i| {
+                    let near = &self.near[i];
+                    let sum: f64 = near.iter().map(|&j| lets[j as usize]).sum();
+                    lets[i].max(sum / near.len().max(1) as f64)
+                });
+                lets = next.collect();
+            }
+            for ((p, c), by) in at.iter_mut().zip(&places).zip(&lets) {
+                if let Some(c) = c {
+                    *p += c.out * *by;
+                }
+            }
+        }
     }
 
     /// Cloth over all of the body, widened round the trunk, the arms and the
@@ -196,17 +267,8 @@ impl<'a> Body<'a> {
             if let Some(h) = leg {
                 let (from, way) = line("UpLeg", "Foot");
                 let of = &self.legs[k];
-                let sign = [1.0, -1.0][k];
-                let solids: Vec<[DVec3; 3]> = self
-                    .solids
-                    .iter()
-                    .filter(|t| t[0].x * sign > 0.0)
-                    .copied()
-                    .collect();
-                tubes.push((
-                    Tube::new(self, from, way, of, &solids, h, false),
-                    of.clone(),
-                ));
+                let shoe = self.shoe(k);
+                tubes.push((Tube::new(self, from, way, of, &shoe, h, false), of.clone()));
             }
         }
         // Which way is out, where a navel or a fold of skin has its own idea.
@@ -281,24 +343,34 @@ impl<'a> Body<'a> {
         at
     }
 
-    /// What moves the cloth: the bones of the body under it, but where a
-    /// trouser leg passes the ankle, the shin's.
-    pub fn carried(&self, legs: bool) -> (Vec<[u16; 4]>, Vec<[f32; 4]>) {
+    /// What moves the cloth: the bones of the body under it, but where one of
+    /// the trouser `legs` passes the ankle, the shin's. Its front lies on the
+    /// shoe and goes with the foot, which would else come through it.
+    pub fn carried(&self, legs: Option<&Vec<DVec3>>) -> (Vec<[u16; 4]>, Vec<[f32; 4]>) {
         let n = self.rest.len();
         let mut joints = self.suit.joints[..n].to_vec();
         let mut weights = self.suit.weights[..n].to_vec();
-        if legs {
+        if let Some(at) = legs {
             for (k, side) in ["Left", "Right"].iter().enumerate() {
                 let shin = self.bone(&format!("{side}LegTwist3"));
                 let foot: Vec<u16> = ["Foot", "ToeBase"]
                     .map(|b| self.bone(&format!("{side}{b}")))
                     .to_vec();
-                for i in (0..n).filter(|&i| self.feet[k][i] > 0.0) {
+                let ankle = self.head(&format!("{side}Foot"));
+                let ahead = self.head(&format!("{side}ToeBase")) - ankle;
+                let ahead = DVec3::new(ahead.x, 0.0, ahead.z).normalize();
+                for i in (0..n).filter(|&i| self.legs[k][i] > 0.5) {
+                    let o = at[i] - ankle;
+                    let on = smooth((ABOVE - o.y) / ABOVE) * smooth(o.dot(ahead) / FRONT);
+                    if on == 0.0 && self.feet[k][i] == 0.0 {
+                        continue;
+                    }
                     let mut sum: BTreeMap<u16, f64> = BTreeMap::new();
                     for (j, w) in joints[i].iter().zip(weights[i]) {
                         let j = if foot.contains(j) { shin } else { *j };
-                        *sum.entry(j).or_default() += f64::from(w);
+                        *sum.entry(j).or_default() += f64::from(w) * (1.0 - on);
                     }
+                    *sum.entry(foot[0]).or_default() += on;
                     (joints[i], weights[i]) = super::super::suit::heaviest(&sum);
                 }
             }
