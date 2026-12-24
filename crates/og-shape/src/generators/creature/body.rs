@@ -77,6 +77,8 @@ pub(super) struct Strand {
     pub part: String,
     /// The most any of its rings runs into its parent.
     pub blend: f64,
+    /// Its sections' sizes over the description's.
+    pub girth: f64,
     /// The bone it hangs from.
     pub parent: Option<usize>,
     pub first_bone: usize,
@@ -97,7 +99,7 @@ pub(super) struct Body {
 
 /// Monotone cubic through `(x, y)` at `at` (Fritsch and Butland 1984), level
 /// at both ends so a limb runs into its round caps without a crease.
-fn along(points: &[(f64, f64)], at: f64) -> f64 {
+pub(super) fn along(points: &[(f64, f64)], at: f64) -> f64 {
     let n = points.len();
     if at <= points[0].0 {
         return points[0].1;
@@ -362,6 +364,7 @@ impl Body {
                 reflected: false,
                 part: l.part.clone(),
                 blend: l.blend * girth,
+                girth,
                 parent: parent.map(|p| p.1),
                 first_bone: first,
                 bones: l.bones.len(),

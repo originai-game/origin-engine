@@ -64,6 +64,27 @@ fn limb(l: wire::CreatureLimb) -> Limb {
                 part: m.part,
             })
             .collect(),
+        blades: l
+            .blades
+            .into_iter()
+            .map(|r| grow::Blades {
+                part: r.part,
+                count: r.count as usize,
+                web: r.web.into(),
+                thick: r.thick.into(),
+                blades: r
+                    .blades
+                    .into_iter()
+                    .map(|b| grow::Blade {
+                        at: b.at.into(),
+                        around: to_radians(b.around.into()),
+                        length: b.length.into(),
+                        width: b.width.into(),
+                        sweep: to_radians(b.sweep.into()),
+                    })
+                    .collect(),
+            })
+            .collect(),
     }
 }
 

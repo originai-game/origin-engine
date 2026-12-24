@@ -11,6 +11,8 @@ use glam::DVec3;
 pub const MAX_LIMBS: usize = 128;
 pub const MAX_BONES: usize = 256;
 pub const MAX_SAMPLES: usize = 24_000_000;
+/// The most blades one row holds.
+pub const MAX_BLADES: usize = 512;
 
 /// A body: y up, facing +z, its left at +x, standing on y = 0.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +80,7 @@ pub struct Limb {
     pub bones: Vec<Bone>,
     pub sections: Vec<Section>,
     pub masses: Vec<Mass>,
+    pub blades: Vec<Blades>,
 }
 
 impl Default for Limb {
@@ -99,6 +102,7 @@ impl Default for Limb {
             bones: Vec::new(),
             sections: Vec::new(),
             masses: Vec::new(),
+            blades: Vec::new(),
         }
     }
 }
@@ -157,6 +161,34 @@ pub struct Mass {
     pub part: String,
 }
 
+/// Thin pieces rooted in a row along a limb, `count` of them spread evenly
+/// from the first of `blades` to the last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Blades {
+    /// The surface they make, no flesh's.
+    pub part: String,
+    pub count: usize,
+    /// How far along their length a web joins each to the next (0..1).
+    pub web: f64,
+    /// How thick one is at its root (m).
+    pub thick: f64,
+    pub blades: Vec<Blade>,
+}
+
+/// A blade of a row. Between those described every number follows a monotone
+/// curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blade {
+    /// Where its root is, as [`Section::at`], and on which side of the limb
+    /// (radians): 0 on its through axis, a right angle on its `side`.
+    pub at: f64,
+    pub around: f64,
+    pub length: f64,
+    pub width: f64,
+    /// How far it leans from straight out towards the limb's tip (radians).
+    pub sweep: f64,
+}
+
 fn within(what: &str, v: f64, low: f64, high: f64) -> Result<(), String> {
     if (low..=high).contains(&v) {
         Ok(())
@@ -206,6 +238,16 @@ impl Creature {
                     return Err(format!("a bone of {who} needs a name of its own"));
                 }
                 bones.push((&b.name, mirrored));
+            }
+            let flesh = |p: &str| {
+                let of = |l: &Limb| l.part == p || l.masses.iter().any(|m| m.part == p);
+                p.is_empty() || self.limbs.iter().any(of)
+            };
+            if let Some(row) = l.blades.iter().find(|r| flesh(&r.part)) {
+                return Err(format!(
+                    "{who}: its blades' part '{}' is flesh: give them one of their own",
+                    row.part
+                ));
             }
             let sides = 1 + usize::from(mirrored);
             limb_count += sides;
@@ -295,6 +337,28 @@ impl Limb {
             }
             if m.kind == MassKind::Hollow && !m.part.is_empty() {
                 return Err(format!("{who} is a hollow: it takes from its limb's part"));
+            }
+        }
+        for (k, row) in self.blades.iter().enumerate() {
+            let who = format!("{who}: blades {k}");
+            if !(1..=MAX_BLADES).contains(&row.count) {
+                return Err(format!(
+                    "{who}: count is {}, outside 1 to {MAX_BLADES}",
+                    row.count
+                ));
+            }
+            within(&format!("{who}: web"), row.web, 0.0, 1.0)?;
+            within(&format!("{who}: thick"), row.thick, 1e-6, 1.0)?;
+            if row.blades.is_empty() || row.blades.windows(2).any(|w| w[1].at <= w[0].at) {
+                return Err(format!("{who} must run from root to tip, one or more"));
+            }
+            let pi = core::f64::consts::PI;
+            for b in &row.blades {
+                within(&format!("{who}: at"), b.at, 0.0, end)?;
+                within(&format!("{who}: around (radians)"), b.around, -pi, pi)?;
+                within(&format!("{who}: length"), b.length, 1e-5, 100.0)?;
+                within(&format!("{who}: width"), b.width, 1e-6, 100.0)?;
+                within(&format!("{who}: sweep (radians)"), b.sweep, -pi, pi)?;
             }
         }
         Ok(())

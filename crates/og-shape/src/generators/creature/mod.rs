@@ -3,6 +3,7 @@
 //! weights, collision capsules and the coat's lay, length, density and
 //! roots. The same code grows every body plan the description can say.
 
+mod blade;
 mod body;
 mod desc;
 mod field;
@@ -10,7 +11,10 @@ mod skin;
 mod surface;
 
 pub use body::Joint;
-pub use desc::{Bone, Creature, Limb, MAX_BONES, MAX_LIMBS, MAX_SAMPLES, Mass, MassKind, Section};
+pub use desc::{
+    Blade, Blades, Bone, Creature, Limb, MAX_BLADES, MAX_BONES, MAX_LIMBS, MAX_SAMPLES, Mass,
+    MassKind, Section,
+};
 
 use super::Mesh;
 use body::Body;
@@ -120,8 +124,10 @@ pub fn creature(c: &Creature) -> Result<Grown, String> {
         skin::plant(&mut part, c.seed, c.roots);
         parts.push(part);
     }
+    let capsules = skin::capsules(&parts, &body);
+    parts.extend(blade::parts(c, &body.strands));
     Ok(Grown {
-        capsules: skin::capsules(&parts, &body),
+        capsules,
         parts,
         skeleton: body.joints,
         legs,
