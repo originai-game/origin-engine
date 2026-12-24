@@ -13,6 +13,7 @@
 //! - **The break**: above a profile the stones are gone, whole ones, and so
 //!   is every stone left without support; an arch that lost its crown falls
 //!   with all it carried.
+//! - **The heap** (`heap.rs`): what fell, as stones and earth at the foot.
 //! - **The core** behind the joints and the **collision** are the same
 //!   courses as solid prisms, merged where nothing interrupts them, so what
 //!   is drawn as gone is gone for a body too.
@@ -21,7 +22,10 @@
 //! above); along a face `s` runs in metres, `y` up, `d` out of the wall
 //! (0 its outer face). f64 and basic arithmetic: the same bytes everywhere.
 
+mod heap;
 mod stone;
+
+pub use heap::{Lost, heap};
 
 use std::collections::BTreeSet;
 
@@ -138,10 +142,12 @@ pub struct Laid {
     pub core: Mesh,
     /// Its solid outline (positions and indices).
     pub collision: Mesh,
+    /// The stones it lost, for [`heap`]; its own face's, never joined.
+    pub lost: Vec<Lost>,
 }
 
 impl Laid {
-    /// Joins `other` to it.
+    /// Joins `other`'s meshes to it.
     pub fn append(&mut self, other: &Laid) {
         for (a, b) in [
             (&mut self.stones, &other.stones),
@@ -719,6 +725,7 @@ pub fn lay(
     // A broken wall is laid twice: whole, to find what falls of it, then
     // without that.
     let mut down: BTreeSet<Id> = BTreeSet::new();
+    let mut lost = Vec::new();
     let mut weigh = !f.broken.is_empty();
     let (blocks, standing) = loop {
         let mut cells: Vec<Cell> = Vec::new();
@@ -1013,7 +1020,7 @@ pub fn lay(
         if !weigh {
             break (blocks, standing);
         }
-        down = fallen(f, &plain, &cells, &holes, thickness, levels[0], m, seed);
+        (down, lost) = fallen(f, &plain, &cells, &holes, thickness, levels[0], m, seed);
         weigh = false;
     };
     let mut blocks = blocks;
@@ -1035,7 +1042,10 @@ pub fn lay(
         blocks.extend(loose.0);
         pads = loose.1;
     }
-    let mut out = Laid::default();
+    let mut out = Laid {
+        lost,
+        ..Laid::default()
+    };
     let corner = |end: usize| {
         let last = plain.points.len() - 1;
         let (at, e) = if end == 0 {
@@ -1275,7 +1285,7 @@ fn fallen(
     ground: f64,
     m: &Masonry,
     seed: u64,
-) -> BTreeSet<Id> {
+) -> (BTreeSet<Id>, Vec<Lost>) {
     let length = plain.length();
     let round = f.closed.then_some(length);
     let shifts: &[f64] = if f.closed { &[-1.0, 0.0, 1.0] } else { &[0.0] };
@@ -1323,6 +1333,7 @@ fn fallen(
     let mut ids: Vec<Id> = Vec::with_capacity(next);
     let mut gone: Vec<bool> = Vec::with_capacity(next);
     let mut stones: Vec<Stone> = Vec::with_capacity(next);
+    let mut sizes: Vec<Lost> = Vec::with_capacity(next);
     for c in cells {
         let s = (c.lo[0] + c.lo[1] + c.hi[0] + c.hi[1]) / 4.0;
         let y = (c.y[0] + c.y[1]) / 2.0;
@@ -1383,6 +1394,11 @@ fn fallen(
             }
         }
         ids.push(c.id);
+        sizes.push(Lost {
+            s,
+            y: y - ground,
+            size: [wide, c.y[1] - c.y[0], c.d[1] - c.d[0]],
+        });
         stones.push(Stone {
             centre: DVec3::new(at.x, y, at.y),
             weight: wide * (c.y[1] - c.y[0]) * (c.d[1] - c.d[0]),
@@ -1429,6 +1445,11 @@ fn fallen(
                 }
             }
             ids.push([HEAD, *k, 0, i]);
+            sizes.push(Lost {
+                s: c.x,
+                y: c.y - ground,
+                size: [area(w).abs() / h.cut.ring, h.cut.ring, thickness],
+            });
             gone.push(!tall(c.x, c.y));
             stones.push(Stone {
                 centre: DVec3::new(at.x, c.y, at.y),
@@ -1438,10 +1459,13 @@ fn fallen(
         }
     }
     let up = support::standing(&stones, &gone, FRICTION);
-    ids.into_iter()
-        .zip(up)
+    let lost = (sizes.iter().zip(&up))
+        .filter_map(|(l, up)| (!up).then_some(*l))
+        .collect();
+    let down = (ids.into_iter().zip(up))
         .filter_map(|(id, up)| (!up).then_some(id))
-        .collect()
+        .collect();
+    (down, lost)
 }
 
 /// The runs of a stretch's `n` stones that stand.
