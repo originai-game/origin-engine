@@ -864,7 +864,15 @@ fn a_drop_sampled_finer_than_it_is_high_is_one_fall() {
 
 #[test]
 fn a_bank_the_river_leaves_dries_from_the_top_down() {
-    let mut river = River::new(&[Vec3::ZERO, Vec3::X * 24.0], 4.0, 1.0).unwrap();
+    let stations = [0.0, 12.0, 24.0].map(|x| Station {
+        at: Vec3::X * x,
+        width: 4.0,
+        speed: 1.0,
+        white: 0.0,
+        depth: 1.0,
+        flow: None,
+    });
+    let mut river = River::over_bed(&stations, Some(&|_| -1.0)).unwrap();
     let mut run = |level: f32, seconds: f32| {
         for _ in 0..(seconds * 60.0) as usize {
             river.end_at(level);
