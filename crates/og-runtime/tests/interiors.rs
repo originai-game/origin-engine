@@ -1,6 +1,6 @@
 //! A building's stairs and rooms are one layout to its collision, the
 //! navmesh baked on that and whoever walks it: a character that follows the
-//! mesh's path from before the front door reaches every room of the top
+//! mesh's path from before the front door reaches every room of every
 //! storey, and back.
 
 use og_ai::nav::bake::bake;
@@ -292,7 +292,16 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
         ("file.navmesh's defaults", wide(1.4, 1.2), [0.2, 0.4]),
     ];
     let cases = (cases.into_iter())
-        .map(|(what, desc)| (what, desc, [0.1, 0.3]))
+        .map(|(what, desc)| {
+            let stairs = desc.interior.as_ref().unwrap().stairs.as_ref();
+            // As fine as winding stairs need.
+            let cell = if stairs.unwrap().spiral.is_some() {
+                0.05
+            } else {
+                0.1
+            };
+            (what, desc, [cell, 0.3])
+        })
         .chain(coarse);
     let start = Vec3::new(0.0, 0.0, 7.0);
     let reach = Vec3::new(0.15, 0.3, 0.15);
@@ -300,9 +309,9 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
         let built = build(&desc).unwrap_or_else(|e| panic!("{what}: {e}"));
         let ground = solid(&built);
         let mesh = navmesh(&ground, cell, radius);
-        let rooms: Vec<_> = built.rooms.iter().filter(|r| r.storey == 2).collect();
-        assert_eq!(rooms.len(), desc.interior.as_ref().unwrap().rooms.len());
-        for r in rooms {
+        let rooms = desc.interior.as_ref().unwrap().rooms.len();
+        assert_eq!(built.rooms.len(), 3 * rooms);
+        for r in &built.rooms {
             let n = r.polygon.len() as f64;
             let mid = r.polygon.iter().copied().sum::<DVec2>() / n;
             // The floor between its middle and each corner that can be
@@ -315,7 +324,11 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
             assert!(stands.len() > 3, "{what}: room {} has no floor", r.room);
             for (i, to) in stands.iter().enumerate() {
                 let path = mesh.find_path(start, *to, reach).unwrap();
-                assert!(path.complete, "{what}: no way to {to} in room {}", r.room);
+                assert!(
+                    path.complete,
+                    "{what}: no way to {to} in storey {}'s room {}",
+                    r.storey, r.room
+                );
                 if i > 0 {
                     continue;
                 }

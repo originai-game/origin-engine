@@ -33,17 +33,21 @@ pub(super) enum Flight {
 impl Flight {
     /// A flight climbing in `room` to the floor `above`, over `heights`
     /// (its floor, the floor above and the ceiling under that), clear of
-    /// `avoid`; the room's partitions are `wall` thick.
+    /// `avoid`; the room's partitions are `wall` thick. `on` says how many
+    /// of the `storeys` more to climb flights go on from one it is given.
     pub fn place(
         st: &Stairs,
         [room, above]: [&[DVec2]; 2],
         wall: f64,
         heights: [f64; 3],
         avoid: &[[DVec2; 4]],
+        (on, storeys): (&dyn Fn(&Flight) -> usize, usize),
     ) -> Result<Flight, String> {
         match &st.spiral {
             Some(sp) => {
-                Winding::place(st, sp, [room, above], wall, heights, avoid).map(Flight::Winding)
+                let on = |w: &Winding| on(&Flight::Winding(w.clone()));
+                Winding::place(st, sp, [room, above], wall, heights, avoid, (&on, storeys))
+                    .map(Flight::Winding)
             }
             None => {
                 straight(st, room, above, wall, heights[0], heights[1], avoid).map(Flight::Straight)
