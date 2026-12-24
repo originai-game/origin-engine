@@ -324,6 +324,80 @@ fn a_sound_scatter_emits_its_grains_within_its_budget() {
     );
 }
 
+/// Muting the score for a menu and fading a battle stem out and back in
+/// must leave both on the same sample as if they had played throughout.
+#[test]
+fn stems_keep_the_bar_through_a_mix_change_and_repeated_loads() {
+    use og_audio::{AudioSnapshot, AudioSource, Bus, Music, Transform};
+    let bank = SoundBank::new();
+    let bed = insert(&bank, "bed", 1, &synth(48_000, 1, sine(173.0, 0.15)));
+    let battle = insert(&bank, "battle", 1, &synth(48_000, 1, sine(311.0, 0.15)));
+    let (mut world, link) = world_with(&bank, |_| {});
+    let mut sink = HeadlessSink::new(&link, HeadlessMode::Capture { sample_rate: RATE });
+    // A downbeat inside a tick, not on its boundary.
+    let clock = world
+        .spawn((Music {
+            start: 0.125,
+            ..Music::default()
+        },))
+        .unwrap();
+    run(&mut world, &mut sink, 1);
+    let start_at = world.get::<Music>(clock).unwrap().next_bar;
+    assert_eq!(start_at, 0.125);
+    let stem = |sound, volume| AudioSource {
+        bus: Bus::Music as u32,
+        looping: true,
+        start_at,
+        volume,
+        fade: 0.05,
+        ..AudioSource::new(sound)
+    };
+    world.spawn((Transform::default(), stem(bed, 1.0))).unwrap();
+    let layer = world
+        .spawn((Transform::default(), stem(battle, 1.0)))
+        .unwrap();
+    let mut menu = AudioSnapshot {
+        fade: 0.1,
+        ..AudioSnapshot::default()
+    };
+    menu.volume.push(1.0).unwrap();
+    menu.volume.push(0.0).unwrap();
+    let snapshot = world.spawn((menu,)).unwrap();
+    run(&mut world, &mut sink, 76);
+    let save = world.snapshot();
+    let from = sink.pcm().len();
+    run(&mut world, &mut sink, 60);
+    let reference = sink.pcm()[from..].to_vec();
+    assert!(rms(&reference) > 0.05);
+    world.insert(layer, stem(battle, 0.0)).unwrap();
+    menu.active = true;
+    world.insert(snapshot, menu).unwrap();
+    run(&mut world, &mut sink, 30);
+    assert!(rms(&sink.pcm()[sink.pcm().len() - 1600..]) < 1e-5);
+    menu = world.get::<AudioSnapshot>(snapshot).unwrap();
+    menu.active = false;
+    world.insert(snapshot, menu).unwrap();
+    world.insert(layer, stem(battle, 1.0)).unwrap();
+    run(&mut world, &mut sink, 30);
+    for pass in 0..3 {
+        if pass > 0 {
+            world.restore(&save).unwrap();
+        }
+        let at = sink.pcm().len();
+        run(&mut world, &mut sink, 60);
+        // Leave the restore crossfade and limiter lookahead out of the phase check.
+        let heard = &sink.pcm()[at..];
+        assert_eq!(heard.len(), reference.len());
+        let error = heard[3200..]
+            .iter()
+            .zip(&reference[3200..])
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(error < 1e-4, "pass {pass}: peak error {error}");
+        run(&mut world, &mut sink, 17);
+    }
+}
+
 /// After a load a sound is heard as soon as before it, wherever the save
 /// lies: on a mixer the ticks drive that had taken nothing yet, however long
 /// it was left, and on one a device pulls.
