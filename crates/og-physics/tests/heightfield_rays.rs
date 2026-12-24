@@ -129,3 +129,57 @@ fn a_ray_down_at_every_sample_point_of_a_height_field_hits_at_its_height() {
         "in 2D: rays at samples (column, hit) {missed:?}"
     );
 }
+
+/// A level field's box has no thickness, so where a ray leaves the box and
+/// where it meets the triangles differ by rounding alone.
+#[test]
+fn a_ray_down_onto_a_level_field_turned_and_stretched_hits_it() {
+    let (turn, scale) = (
+        og_core::math::quat_from_axis_angle(Vec3::Y, std::f32::consts::FRAC_PI_2),
+        Vec3::new(2.0, 1.5, 3.0),
+    );
+    for height in [0.0, 0.5, 0.7, 13.3] {
+        let (mut w, p) = world(Physics::default(), 3);
+        p.set_heightfield(
+            7,
+            HeightfieldDesc {
+                columns: 9,
+                rows: 5,
+                size: Vec2::new(8.0, 4.0),
+                heights: vec![height; 45].into(),
+                holes: None,
+                stamps: Default::default(),
+            },
+        )
+        .unwrap();
+        let mut t = rotated(at(10.0, 2.0, -4.0), turn);
+        t.scale = scale;
+        spawn_static(
+            &mut w,
+            t,
+            Collider {
+                shape: SHAPE_HEIGHTFIELD,
+                mesh: 7,
+                ..Collider::default()
+            },
+        );
+        w.step().unwrap();
+        let q = p.query(&w).unwrap();
+        for k in 0..32 {
+            let local = Vec3::new((k % 8) as f32 - 3.4, height, (k / 8) as f32 - 1.6);
+            let on = t.position + turn * (local * scale);
+            let hit = q
+                .raycast(&RaycastDesc {
+                    origin: on + Vec3::Y * 3.0,
+                    direction: -Vec3::Y,
+                    max_distance: 9.0,
+                    ..Default::default()
+                })
+                .unwrap();
+            assert!(
+                hit.is_some_and(|h| (h.point.y - on.y).abs() < 1e-3),
+                "{height} high at {local}: {hit:?}"
+            );
+        }
+    }
+}
