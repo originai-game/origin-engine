@@ -10,7 +10,7 @@
 pub enum NetMode {
     /// Each tick waits until every seated player's input for it is in: no prediction, no rollback; a late input holds the world.
     lockstep,
-    /// A tick runs on a missing input predicted as the player's last, up to maxPredictionTicks past the last tick whose inputs are all in; when the real input differs the world is rewound to its snapshot and the ticks re-run within the frame (GGPO-style). Hashes and og.Desync cover the confirmed world.
+    /// A tick runs on a missing input predicted as the player's last, up to maxPredictionTicks past the last tick whose inputs are all in; when the real input differs the world is rewound to its snapshot and the ticks re-run within the frame (GGPO-style). Hashes and og.Desync cover the confirmed world. A sound only the prediction played is cut off, and one the prediction missed starts late, by at most 100 ms: one later than that, a loop too, is not heard on this peer, though the world plays it on every peer alike (og.SoundStarted, AudioEvent.played). inputDelayTicks and maxPredictionTicks bound how late an input comes.
     rollback,
 }
 
