@@ -1385,3 +1385,61 @@ fn scratch_long() {
         println!("L{length} W{width} cells {cells:?} build {build:.0} tick {:.2}/{:.2}{said}", times[300], times[570]);
     }
 }
+
+#[test]
+fn scratch_error() {
+    use super::Station;
+    use og_core::math::sin;
+    let (width, length) = (4.0f32, 1600.0f32);
+    let mut stations = Vec::new();
+    let mut x = 0.0f32;
+    while x <= length + 40. {
+        let gone = x > length;
+        stations.push(Station {
+            at: Vec3::new(x + if gone { 2.0 } else { 0.0 }, 20.0 - 0.004 * x - if gone { 6.0 } else { 0.0 }, 0.),
+            width, depth: 0.4, speed: 1.2, white: 0.,
+            flow: Some(if x > 800. { 1.3 } else { 0.8 }),
+        });
+        x += 4.0;
+    }
+    // Rocks over 400..440 and 1200..1240 alone; a shallow trough elsewhere.
+    let bed = |p: Vec3| {
+        let rocky = (400. ..440.).contains(&p.x) || (1200. ..1240.).contains(&p.x);
+        let rock = if rocky { (sin(p.x * 1.7) * sin(p.z * 2.3)).max(0.) } else { 0. };
+        p.y - 0.4 + (p.z.abs() / 2.).powi(4) * 0.4 + 0.5 * rock
+    };
+    let run = |rb: &str, rs: &str, re: bool| {
+        // SAFETY: one thread.
+        unsafe {
+            std::env::set_var("RB", rb);
+            std::env::set_var("RS", rs);
+            if re { std::env::set_var("RE", "1") } else { std::env::remove_var("RE") }
+        }
+        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+        let n = river.channels[0].mesh.len();
+        let t = std::time::Instant::now();
+        for _ in 0..3600 { river.advance(1. / 60.); }
+        let ms = t.elapsed().as_secs_f32() * 1e3 / 3600.;
+        let q = river.outflow(river.falls()[0].point).unwrap().0;
+        (river, n, ms, q)
+    };
+    let (best, n, ms, q) = run("400000", "0", true);
+    println!("reference {n} cells {ms:.2} ms lip {q:.3}");
+    for (rb, rs, re) in [("4096", "0", false), ("4096", "0", true), ("4096", "1024", true), ("4096", "2048", true), ("4096", "4096", true)] {
+        let (river, n, ms, q) = run(rb, rs, re);
+        let mut said = String::new();
+        for (name, a, b) in [("lip", 1592., 1599.9), ("pool", 1602.5, 1612.), ("join", 796., 812.), ("rocks", 400., 440.), ("rocks2", 1200., 1240.), ("plain", 600., 640.)] {
+            let (mut level, mut speed, mut worst, mut count) = (0f32, 0f32, 0f32, 0f32);
+            for i in 0..200 { for j in 0..15 {
+                let p = Vec2::new(a + (b - a) * i as f32 / 199., -1.4 + 0.2 * j as f32);
+                let reach = if a > 1600. { 1..river.points.len() - 1 } else { 0..river.points.len() - 1 };
+                let (Some(x), Some(y)) = (best.on_reach(p, reach.clone()), river.on_reach(p, reach)) else { continue };
+                if x.dry.is_some() || y.dry.is_some() { continue }
+                let d = (x.level - y.level).abs();
+                level += d * d; worst = worst.max(d); speed += (x.velocity - y.velocity).length_squared(); count += 1.;
+            } }
+            said += &format!(" | {name} {:.3}/{:.3} {:.2}", (level / count).sqrt(), worst, (speed / count).sqrt());
+        }
+        println!("{rb}+{rs} ends {re}: {n} cells {ms:.2} ms lip {q:.3}{said}");
+    }
+}

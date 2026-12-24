@@ -425,9 +425,13 @@ impl Mesh {
             .filter_map(|&at| rough(&tree, at))
             .collect();
         let mut made = Vec::new();
-        while tree.tiles.len() < BUDGET
-            && let Some((_, std::cmp::Reverse(at), was)) = worst.pop()
-        {
+        let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
+        let most = env("RB").unwrap_or(BUDGET).max(tree.tiles.len() + env("RS").unwrap_or(0));
+        let always = env("RE").is_some();
+        while let Some((stray, std::cmp::Reverse(at), was)) = worst.pop() {
+            if tree.tiles.len() >= most && !(always && stray == f32::MAX.to_bits()) {
+                break;
+            }
             if tree.tiles.get(&at).is_none_or(|t| t.level != was) {
                 continue;
             }
