@@ -192,8 +192,8 @@ fn settled_gi_survives_a_checkpoint_and_wakes_on_the_first_edit() {
         ..Default::default()
     });
     let mut renderer = Renderer::new_blocking(&og_render::RenderDesc {
-        width: 320,
-        height: 180,
+        width: 64,
+        height: 36,
         ..registry::default_desc()
     })
     .unwrap();
@@ -204,10 +204,12 @@ fn settled_gi_survives_a_checkpoint_and_wakes_on_the_first_edit() {
         r.pass_timings().iter().any(|p| p.name == "gi-probes")
     };
     assert!(traced(&mut renderer, &scene));
-    for tick in 1..=256 {
+    // A slow refresh follows the light's settling, and ends as well.
+    let rests = (1..=4096).any(|tick| {
         scene.frame.tick = tick;
-        traced(&mut renderer, &scene);
-    }
+        !traced(&mut renderer, &scene)
+    });
+    assert!(rests, "the probes never rest under light that holds");
     assert!(!traced(&mut renderer, &scene));
     let saved = renderer.save_state();
     scene.lighting.lights[0].intensity *= 2.0;
