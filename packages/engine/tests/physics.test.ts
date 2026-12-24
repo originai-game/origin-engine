@@ -195,6 +195,70 @@ test("the wind at a point is the gust passing there, and a system that did not d
   engine.destroy();
 });
 
+test("a point is as open to the rain as the rays up its fall meet no collider", () => {
+  const refusals: string[] = [];
+  const Dry = defineSystem("Dry", { reads: [og.Transform] }, (_q, _time, world) => {
+    const r = og.atmosphere.exposureAt(world, { x: 0, y: 0, z: 0 });
+    refusals.push(r.ok ? "answered" : r.reason);
+  });
+  const engine = start(og.game({ systems: [Dry] }));
+  const { world } = engine;
+  const open = (x: number, y = 0, filter?: Parameters<typeof og.atmosphere.exposureAt>[2]) => must(og.atmosphere.exposureAt(world, { x, y, z: 0 }, filter));
+  box(world, "floor", { x: 0, y: -0.5, z: 0 }, { x: 200, y: 1, z: 200 });
+  // A roof 4 m square, its underside 2.9 m up: the fanned rays pass it 0.19 m to each side of the middle one.
+  box(world, "roof", { x: 0, y: 3, z: 0 }, { x: 4, y: 0.2, z: 4 });
+  must(engine.advance(1));
+  expect(open(0)).toBe(0);
+  expect(open(8)).toBe(1);
+  expect(open(2.1)).toBeCloseTo(0.8, 6);
+  expect(open(1.9)).toBeCloseTo(0.2, 6);
+
+  // Inside its own capsule a character is covered, until it leaves its body out, its helmet with it.
+  const hero = must(world.spawn({ name: "hero", position: { x: 20, y: 1, z: 0 } }));
+  must(world.insert(hero, og.RigidBody, { kind: "kinematic" }));
+  must(world.insert(hero, og.Collider, { shape: "capsule", radius: 0.3, height: 1 }));
+  const helmet = must(world.spawn({ parent: hero, position: { x: 0, y: 1, z: 0 } }));
+  must(world.insert(helmet, og.Collider, { shape: "sphere", radius: 0.3 }));
+  // What moves is cover; a sensor is not, and a layer the mask leaves out is not.
+  const lift = must(world.spawn({ name: "lift", position: { x: 30, y: 4, z: 0 } }));
+  must(world.insert(lift, og.RigidBody, { kind: "kinematic" }));
+  must(world.insert(lift, og.Collider, { shape: "box", size: { x: 3, y: 0.2, z: 3 }, layers: 4 }));
+  const zone = must(world.spawn({ position: { x: 40, y: 4, z: 0 } }));
+  must(world.insert(zone, og.Collider, { shape: "box", size: { x: 3, y: 1, z: 3 }, sensor: true }));
+  must(engine.advance(2));
+  expect(open(20, 1)).toBe(0);
+  expect(open(20, 1, { exclude: hero })).toBe(1);
+  expect(open(30)).toBe(0);
+  expect(open(30, 0, { mask: 1 })).toBe(1);
+  expect(open(40)).toBe(1);
+
+  // Rain at 4 mm an hour falls 4.6 m/s, so a 10 m/s wind towards +x (og.Wind's 8 and the rain's own 2) would lay it
+  // flatter than the 45 degrees shelter leans at most: the ground kept dry is as far downwind as the roof is high.
+  Object.assign(must(world.resource(og.Wind)), { speed: 8, gust: 0 });
+  Object.assign(must(world.resource(og.Weather)), { kind: "rain", intensity: 1, change: 0 });
+  must(engine.advance(2));
+  expect(refusals.at(-1)).toContain("og.Weather");
+  expect(open(0)).toBe(1);
+  expect(open(2.9)).toBe(0);
+  expect(open(6.3)).toBe(1);
+  const snap = engine.probe.snapshot() as { id: string };
+  must(world.set(world.find("roof")!, og.Transform, { position: { x: 0, y: 3, z: 50 } }));
+  must(engine.advance(2));
+  expect(open(2.9)).toBe(1);
+  engine.probe.restore(snap.id);
+  expect(open(2.9)).toBe(0);
+
+  // A blizzard's snow flies 2 degrees off level: open ground rising 10 degrees against it is not its own cover.
+  const tilt = (10 * Math.PI) / 180;
+  const slope = must(world.spawn({ position: { x: 0, y: 3, z: 80 }, quaternion: { x: 0, y: 0, z: -Math.sin(tilt / 2), w: Math.cos(tilt / 2) } }));
+  must(world.insert(slope, og.Collider, { shape: "box", size: { x: 60, y: 1, z: 10 } }));
+  must(world.resource(og.Weather)).kind = "blizzard";
+  must(engine.advance(2));
+  expect(must(og.atmosphere.exposureAt(world, { x: 0.5 * Math.sin(tilt), y: 3 + 0.5 * Math.cos(tilt), z: 80 }))).toBe(1);
+  expect(og.atmosphere.exposureAt(world, { x: NaN, y: 0, z: 0 }).ok).toBe(false);
+  engine.destroy();
+});
+
 test("a world with every feature hashes the same twice and after a restore", () => {
   const run = (profile: "2d" | "3d") => {
     const engine = start(og.game({ resources: [Jumps], systems: [Jumper], start: profile === "2d" ? world2d : world3d }), formed(profile));

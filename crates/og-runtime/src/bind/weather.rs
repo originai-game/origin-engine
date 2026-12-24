@@ -18,12 +18,14 @@
 //! og-core's deterministic functions only, so every host computes the same
 //! bits.
 
+use crate::bind::physics_ext::Reader;
 use crate::host::codec::{Kind, Layout};
 use crate::host::wire::{self, record};
 use glam::Vec3;
 use og_ecs::{Entity, SchemaId, SystemContext, SystemDesc, World};
 use og_env::weather::{
-    DrawnWeather, Ground, Rates, WeatherFacts, WeatherForm, WeatherKind, disc, step, thunder_delay,
+    DrawnWeather, Ground, Rates, WeatherFacts, WeatherForm, WeatherKind, disc, shelter_fall, step,
+    thunder_delay,
 };
 use std::collections::BTreeMap;
 
@@ -117,6 +119,76 @@ pub(crate) fn drawn(
         settling: w.settling,
         facts: facts(w),
     }
+}
+
+/// The way shelter is looked for now, as the drawn shelter map does
+/// (`shelter_fall`): straight down in a world without weather.
+fn falling(eng: &crate::engine::Engine, world: u32) -> Result<Vec3, String> {
+    let r = Reader::of(eng, world)?;
+    let st = eng.state.borrow();
+    let Some(w) = r.declared_resource::<record::Weather>(st.layouts.get(WEATHER))? else {
+        return Ok(Vec3::NEG_Y);
+    };
+    let wind = r.declared_resource::<record::Wind>(st.layouts.get("og.Wind"))?;
+    let forms = if [w.form, w.drawn_form, w.fading_form] == [0; 3] {
+        Vec::new()
+    } else {
+        r.typed_rows::<record::WeatherForm>(st.layouts.get(crate::bind::forms::WEATHER))?
+    };
+    let form = |e: u64| {
+        forms
+            .iter()
+            .find(|(on, _)| *on == e)
+            .map(|(_, f)| f.clone())
+    };
+    let wind = crate::bind::wind::WorldWind::of(wind.as_ref(), Some(&w));
+    Ok(shelter_fall(drawn(&w, &form).velocity(wind.velocity)))
+}
+
+/// How far og.atmosphere.exposureAt looks for cover, in metres.
+const COVER_REACH: f32 = 100.0;
+
+/// How far its rays fan from the fall, over their length: as wide as the
+/// drawn drip line's soft edge (0.4 m) under a roof 3 m up. They leave from
+/// the point itself, so ground sloping beside it does not cover it.
+const COVER_FAN: f32 = 1.0 / 15.0;
+
+/// `og.atmosphere.exposureAt`: the share of the rays against the fall that
+/// meet no collider.
+pub fn og_atmosphere_exposure_at(
+    world: u32,
+    point: &[u8],
+    filter: Option<&[u8]>,
+) -> Result<f32, String> {
+    let point: Vec3 = wire::decode(Some(point), "point")?;
+    if !point.is_finite() {
+        return Err("point is not finite".to_string());
+    }
+    let filter = crate::bind::modules::filter(wire::decode(filter, "filter")?)?;
+    let eng = crate::engine::engine(world)?;
+    let up = -falling(&eng, world)?;
+    // Level leans, a 2D world's in its plane.
+    let side = if eng.state.borrow().profile == og_physics::PROFILE_2D {
+        Vec3::X * 0.5
+    } else {
+        Vec3::Z
+    };
+    let leans = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, side, -side];
+    crate::bind::modules::query(world)?.with_rays(|rays| {
+        let mut open = 0u8;
+        for lean in leans {
+            let hit = rays.cast(&og_physics::RaycastDesc {
+                // (A hair up: a point on a floor is not in it.)
+                origin: point + Vec3::Y * 0.02,
+                direction: up + lean * COVER_FAN,
+                max_distance: COVER_REACH,
+                solid: true,
+                filter,
+            });
+            open += u8::from(hit.map_err(|e| e.to_string())?.is_none());
+        }
+        Ok(f32::from(open) / leans.len() as f32)
+    })
 }
 
 /// Where a field of `kind` lies in a record's packed bytes.
