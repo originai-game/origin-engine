@@ -415,3 +415,189 @@ impl Field {
         }
     }
 }
+
+/// The cover in a field of 128² texels of a quarter of a metre on a river
+/// flowing at `flow` (m/s), after each step of `run`: the white water a disc
+/// about texel 32, 32 lays that step (0..1), and whether foam decays.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+fn covers_on_a_river(flow: glam::Vec2, run: &[(f32, bool)]) -> Vec<Vec<f32>> {
+    use super::block::{Placement, StepInput, foam_block, step_block};
+    use super::{Drift, MAX_LEVELS};
+    use bytemuck::Zeroable;
+    const SIZE: u32 = 128;
+    let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
+    let (device, queue) = (renderer.device(), renderer.queue());
+    let texture = |side: u32, dimension, texels: &[[f32; 4]]| {
+        let size = wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 1,
+        };
+        let made = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water foam test"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: super::FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(dimension),
+        });
+        let halves: Vec<[u16; 4]> = (texels.iter())
+            .map(|t| t.map(og_core::half::f32_to_f16))
+            .collect();
+        crate::traffic::write_texture(
+            queue,
+            made.as_image_copy(),
+            bytemuck::cast_slice(&halves),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(side * 8),
+                rows_per_image: None,
+            },
+            size,
+        );
+        made.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(dimension),
+            ..Default::default()
+        })
+    };
+    let flat = wgpu::TextureViewDimension::D2;
+    let none = texture(1, flat, &[[0.0; 4]]);
+    let waves = texture(1, wgpu::TextureViewDimension::D2Array, &[[0.0; 4]]);
+    let level = texture(SIZE, flat, &[[0.0; 4]; (SIZE * SIZE) as usize]);
+    let at = Placement {
+        levels: 2,
+        size: SIZE,
+        snaps: [[0; 2]; MAX_LEVELS],
+        origin: glam::DVec2::ZERO,
+        seconds: 0.0,
+    };
+    let drift = Drift {
+        velocity: glam::Vec2::ZERO,
+        along: glam::Vec2::X,
+    };
+    let mut field = Field::new(device, at.levels, SIZE);
+    let mut covers = Vec::new();
+    for (i, &(white, decays)) in run.iter().enumerate() {
+        let texels: Vec<_> = (0..SIZE * SIZE)
+            .map(|k| {
+                let off = glam::Vec2::new((k % SIZE) as f32, (k / SIZE) as f32) - 32.0;
+                let laid = if off.length() < 8.0 { white } else { 0.0 };
+                [flow.x, flow.y, laid, 1.5]
+            })
+            .collect();
+        // (Both levels' windows, one above the next: only the first is read.)
+        let sources = texture(SIZE, flat, &texels);
+        let input = StepInput {
+            index: i as i64,
+            dt: super::schedule::STEP as f32,
+            field: 0.0,
+            wind: glam::Vec2::ZERO,
+            sea: None,
+            sea_level: 0.0,
+            sea_stirred: false,
+            river: true,
+            river_history: false,
+            contacts: false,
+            inland: glam::Vec2::ZERO,
+            rain: 0.0,
+            sigma: [0.0; MAX_LEVELS],
+            seabed: None,
+            stir: None,
+        };
+        let mut step = step_block(&at, (i > 0).then_some(at.snaps), &input);
+        if !decays {
+            // (A step divides by the decay.)
+            step.decay[0] = 1e-6;
+            step.decay[1] = 1e-6;
+        }
+        let block = StepUniform {
+            waves: crate::systems::water::waves::WavesGpu::zeroed(),
+            foam: foam_block(&at, at.levels + 1, drift),
+            step,
+        };
+        let views = StepViews {
+            waves: &waves,
+            seabed: &none,
+            sources: &sources,
+            heights: &level,
+            contacts: &level,
+            stir: &none,
+        };
+        field.prepare(device, queue, &[block], i % 2, &views);
+        let read = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("water foam test"),
+                size: u64::from(SIZE * SIZE * 8),
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
+        let mut encoder =
+            crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
+        field.encode(&mut encoder);
+        encoder.copy_texture_to_buffer(
+            field.textures()[(i + 1) % 2].as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &read,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(SIZE * 8),
+                    rows_per_image: None,
+                },
+            },
+            wgpu::Extent3d {
+                width: SIZE,
+                height: SIZE,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+        let slice = read.slice(..);
+        crate::traffic::map_async(&slice, wgpu::MapMode::Read, |result| result.unwrap());
+        renderer.wait_idle().unwrap();
+        let view = slice.get_mapped_range().unwrap();
+        let texels = bytemuck::cast_slice::<_, [u16; 4]>(&view);
+        covers.push(
+            (texels.iter())
+                .map(|t| og_core::half::f16_to_f32(t[0]))
+                .collect(),
+        );
+    }
+    covers
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires GPU"]
+fn a_river_carries_its_foam_whole_and_in_patches() {
+    // Two seconds of white water, then four of a current alone, slantwise
+    // through the texels.
+    let run: Vec<_> = (0..180).map(|i| (f32::from(i < 60), i < 60)).collect();
+    for degrees in [30.0f32, 45.0] {
+        let flow = 1.2 * glam::Vec2::from_angle(degrees.to_radians());
+        let covers = covers_on_a_river(flow, &run);
+        let sum = |step: usize| covers[step].iter().sum::<f32>();
+        let spread = |step: usize| {
+            let squares = covers[step].iter().map(|c| c * c).sum::<f32>();
+            squares / sum(step)
+        };
+        let (laid, carried) = (sum(59), sum(179));
+        eprintln!("{degrees}: {laid} laid, {carried} carried");
+        // Carried back by a bilinear read it would keep under half of this.
+        let kept = spread(179) / spread(59);
+        eprintln!("{degrees}: {kept} of its depth kept");
+        if let Ok(to) = std::env::var("OG_FOAM_DUMP") {
+            for step in [59, 119, 179] {
+                let bytes: Vec<u8> = covers[step].iter().map(|c| (c * 255.0) as u8).collect();
+                std::fs::write(format!("{to}-{degrees}-{step}.gray"), bytes).unwrap();
+            }
+        }
+        // None is made. (A driver may round each write to a half down.)
+        assert!(laid > 20.0 && (0.94..1.005).contains(&(carried / laid)));
+        assert!(kept > 0.7, "{kept}");
+    }
+}
