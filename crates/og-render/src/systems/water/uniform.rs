@@ -29,10 +29,11 @@ pub(crate) struct BodyGpu {
     /// x how agitated (0..1; a river's is read from its flow map), y the
     /// waves' significant height (m), z a river's fastest current (m/s).
     pub agitation: [f32; 4],
-    /// x the water's clock (s, folded), y the frame's step (s), z over a
-    /// mesh the surface's level at the eye (the waterline's), w 1 with the
-    /// eye under it.
+    /// x the water's clock (s, folded), y the frame's step (s), w 1 with the
+    /// eye under the surface.
     pub clock: [f32; 4],
+    /// The surface at the lens ([`super::extent::lens`]).
+    pub lens: [f32; 4],
     /// w, h, 1/w, 1/h of the target.
     pub screen: [f32; 4],
     /// The camera's unjittered view projection now and a frame earlier.
@@ -104,15 +105,15 @@ pub(crate) struct BodyLook {
 
 /// Body `body`'s own block with its `waves` (its block of the composer):
 /// `planar` drawn with the planar reflection, `traced` in the prepass with
-/// the screen's reflections traced for it, `level` over a mesh the surface's
-/// level at the eye (the waterline's), `within` with the eye under it.
+/// the screen's reflections traced for it, `lens` the surface at the lens
+/// ([`super::extent::lens`]), `within` with the eye under it.
 pub(crate) fn body_gpu(
     body: &super::body::WaterBody,
     waves: &super::waves::WavesGpu,
     look: &BodyLook,
     planar: bool,
     traced: bool,
-    level: f32,
+    lens: [f32; 4],
     within: bool,
 ) -> BodyGpu {
     use super::body::{LakeOutline, WaterForm};
@@ -189,9 +190,10 @@ pub(crate) fn body_gpu(
         clock: [
             clock(look.seconds),
             look.dt,
-            level,
+            0.0,
             f32::from(u8::from(within)),
         ],
+        lens,
         screen: [w, h, 1.0 / w.max(1.0), 1.0 / h.max(1.0)],
         motion: look.motion.map(|m| m.to_cols_array_2d()),
     }
