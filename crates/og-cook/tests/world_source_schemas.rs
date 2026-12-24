@@ -16,6 +16,7 @@ fn import_author_contracts() {
         "lods":[1,0.6,0.2],"lodError":0.04,"raycast":true,"collider":"vhacd",
         "impostor":true,"impostorGrid":8,"impostorSize":128,"impostorBelow":false,"streamTextures":true,
         "process":{"unwrap":{"resolution":512}},"front":"-z","up":"+y","conform":"character",
+        "node":"person_b",
         "voxScale":0.02,"voxOrigin":"bottom","voxFps":12,"voxClips":[{"name":"walk","first":1,"last":7}],
         "animation":animation});
     let imports = [
@@ -40,6 +41,7 @@ fn import_author_contracts() {
         ("/lods", json!([1, 0])),
         ("/lods", json!([1, 1.01])),
         ("/lodError", json!(0)),
+        ("/node", json!("")),
         ("/impostorGrid", json!(33)),
         ("/impostorSize", json!(15)),
         ("/voxScale", json!(0)),
