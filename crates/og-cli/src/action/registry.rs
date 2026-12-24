@@ -320,6 +320,8 @@ static INSPECT_COMPARE_ACTION: TypedAction<compare::InspectCompareAction> =
     TypedAction::new(compare::InspectCompareAction);
 static INSPECT_MODEL_ACTION: TypedAction<model::actions::InspectModelAction> =
     TypedAction::new(model::actions::InspectModelAction);
+static INSPECT_OPENINGS_ACTION: TypedAction<openings::InspectOpeningsAction> =
+    TypedAction::new(openings::InspectOpeningsAction);
 static INSPECT_SPRITE_ACTION: TypedAction<sprite::InspectSpriteAction> =
     TypedAction::new(sprite::InspectSpriteAction);
 static IMPORT_SPRITE_STACK_ACTION: TypedAction<sprite_stack::ImportSpriteStackAction> =
@@ -435,6 +437,7 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &INSPECT_FRAME_ACTION,
         &INSPECT_COMPARE_ACTION,
         &INSPECT_MODEL_ACTION,
+        &INSPECT_OPENINGS_ACTION,
         &INSPECT_SPRITE_ACTION,
         &IMPORT_SPRITE_STACK_ACTION,
         &INSPECT_SVG_ACTION,
