@@ -69,6 +69,12 @@ impl Renderer {
         );
         for v in (self.lit.pbr_pipelines.values_mut())
             .chain(self.lit.lean_pipelines.values_mut())
+            .chain(
+                self.lit
+                    .physical
+                    .iter_mut()
+                    .flat_map(|p| p.pipelines.values_mut()),
+            )
             .chain(self.prepass.prepass_pipelines.values_mut())
             .chain(self.prepass.lean_prepass_pipelines.values_mut())
             .chain(self.oit.pipelines.values_mut())
@@ -258,11 +264,13 @@ impl Renderer {
                         }
                         Family::Physical | Family::PhysicalShader(_) => {
                             let p = self.lit.physical.as_ref().expect("a physical batch");
-                            let module = match family {
-                                Family::PhysicalShader(sh) => &self.rw.cache.physical_shaders[&sh],
-                                _ => &p.module,
+                            let (module, declared) = match family {
+                                Family::PhysicalShader(sh) => {
+                                    (&self.rw.cache.physical_shaders[&sh], filter_only)
+                                }
+                                _ => (&p.module, p.declared),
                             };
-                            ([&p.material_layout, &p.fx_layout], module, filter_only)
+                            ([&p.material_layout, &p.fx_layout], module, declared)
                         }
                     };
                     self.lights.lightmaps.ensure_pipeline(

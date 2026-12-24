@@ -167,18 +167,18 @@ impl Renderer {
                 // The physical lit pipeline (the standard ones below draw the
                 // material's reflection).
                 let physical = self.lit.physical.as_ref().expect("made with the material");
-                let mut constants = self.frame_features.constants(Features::FILTERS);
+                let mut coat = Vec::new();
                 if b.coat.is_some() {
-                    constants.push(("OG_COAT", 1.0));
+                    coat.push(("OG_COAT", 1.0));
                 }
                 if b.coat == Coat::Hair {
-                    constants.push(("OG_ONLY_HAIR", 1.0));
+                    coat.push(("OG_ONLY_HAIR", 1.0));
                 }
                 match b.shader {
                     None => {
                         for cut in cuts.into_iter().flatten() {
                             let key = (b.faces, b.blend, is_skinned, cut);
-                            let map_key = (key, filter_idx, b.coat);
+                            let map_key = (key, b.coat);
                             add_job!(
                                 jobs,
                                 Slot::Physical(map_key),
@@ -186,15 +186,15 @@ impl Renderer {
                                 {
                                     let layouts = physical.layouts.clone();
                                     let module = physical.module.clone();
-                                    let constants = constants.clone();
-                                    Work::Once(Box::new(move || {
+                                    let coat = coat.clone();
+                                    Work::Variants(variant_job(move |off| {
                                         Made::Desc(lit_pipeline_desc(
                                             (&layouts.0, &layouts.1),
                                             &module,
                                             key,
                                             samples,
                                             true,
-                                            &constants,
+                                            &[off, &coat].concat(),
                                         ))
                                     }))
                                 }
@@ -211,7 +211,9 @@ impl Renderer {
                             {
                                 let layouts = physical.layouts.clone();
                                 let module = self.rw.cache.physical_shaders[&sh].clone();
-                                let constants = constants.clone();
+                                let mut constants =
+                                    self.frame_features.constants(Features::FILTERS);
+                                constants.extend_from_slice(&coat);
                                 Work::Once(Box::new(move || {
                                     Made::Desc(lit_pipeline_desc(
                                         (&layouts.0, &layouts.1),
@@ -445,7 +447,7 @@ pub(super) enum Slot {
     ArrayLit((PbrKey, usize)),
     ArrayPrepass((Faces, bool, bool)),
     ArrayShadow((Faces, bool)),
-    Physical((PbrKey, usize, Coat)),
+    Physical((PbrKey, Coat)),
     PhysicalHook((usize, PbrKey, usize, Coat)),
     Hook((usize, Faces, bool, bool, usize)),
     HookShadow((usize, Faces, bool, bool)),

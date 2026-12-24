@@ -64,8 +64,8 @@ impl Renderer {
                 .physical
                 .as_ref()
                 .expect("a physical batch")
-                .pipelines[&(key, filter_idx, b.coat)]
-                .get(),
+                .pipelines[&(key, b.coat)]
+                .get(self.frame_features),
             (true, Some(sh)) => {
                 let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
                 self.rw.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx, b.coat)].get()
@@ -160,11 +160,11 @@ impl Renderer {
             .lean_pipelines
             .values()
             .chain(self.lit.pbr_pipelines.values())
+            .chain(self.lit.physical.iter().flat_map(|p| p.pipelines.values()))
             .chain(self.prepass.lean_prepass_pipelines.values())
             .chain(self.prepass.prepass_pipelines.values())
             .any(|v| v.compiling(f));
         let array = self.lit.array_maps.iter();
-        let physical = self.lit.physical.iter();
         let once = (self.rw.cache.surface_prepass_pipelines.values())
             .chain(self.rw.cache.hook_pipelines.values())
             .chain(self.rw.cache.hook_prepass_pipelines.values())
@@ -174,7 +174,6 @@ impl Renderer {
                     .clone()
                     .flat_map(|a| a.lit.values().chain(a.prepass.values())),
             )
-            .chain(physical.flat_map(|p| p.pipelines.values()))
             .any(|p| p.asked() && p.poll().is_none());
         let shadows = (self.shadows.shadow_pipelines.values())
             .chain(self.shadows.compact_shadow_pipelines.values())
@@ -278,6 +277,9 @@ impl Renderer {
                     let start = eager || matches!(slot, Slot::Lean(_) | Slot::LeanPrepass(_));
                     let declared = match slot {
                         Slot::LeanPrepass(_) | Slot::Prepass(_) => declared.prepass(),
+                        Slot::Physical(_) => {
+                            (self.lit.physical.as_ref().expect("physical material")).declared
+                        }
                         _ => declared,
                     };
                     let v = variants(&self.device, declared, start.then_some(features), job);
@@ -285,6 +287,10 @@ impl Renderer {
                         Slot::Lean(k) => self.lit.lean_pipelines.insert(k, v),
                         Slot::LeanPrepass(k) => self.prepass.lean_prepass_pipelines.insert(k, v),
                         Slot::Pbr(k) => self.lit.pbr_pipelines.insert(k, v),
+                        Slot::Physical(k) => {
+                            let p = self.lit.physical.as_mut().expect("physical material");
+                            p.pipelines.insert(k, v)
+                        }
                         Slot::Prepass(k) => self.prepass.prepass_pipelines.insert(k, v),
                         _ => unreachable!("only the built-in lit and prepass slots vary"),
                     };
@@ -331,14 +337,6 @@ impl Renderer {
                         .as_mut()
                         .expect("array material")
                         .prepass
-                        .insert(k, p);
-                }
-                Slot::Physical(k) => {
-                    self.lit
-                        .physical
-                        .as_mut()
-                        .expect("physical material")
-                        .pipelines
                         .insert(k, p);
                 }
                 Slot::PhysicalHook(k) => {

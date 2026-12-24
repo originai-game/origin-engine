@@ -251,6 +251,7 @@ impl Renderer {
         lit.pbr_pipelines
             .values()
             .chain(lit.lean_pipelines.values())
+            .chain(lit.physical.iter().flat_map(|p| p.pipelines.values()))
             .chain(self.prepass.prepass_pipelines.values())
             .chain(self.prepass.lean_prepass_pipelines.values())
             .chain(self.oit.pipelines.values())

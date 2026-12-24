@@ -312,8 +312,12 @@ pub(crate) struct PhysicalPipelines {
     pub layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
     /// The physical shader with the built-in hooks.
     pub module: wgpu::ShaderModule,
-    /// By `(PbrKey, shadow_filter_index, coat)` so changing `shadow_filter` never clears.
-    pub pipelines: HashMap<(PbrKey, usize, Coat), crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    /// The optional features the module's source declares.
+    pub declared: crate::pipeline_features::Features,
+    pub pipelines: HashMap<
+        (PbrKey, Coat),
+        crate::pipeline_features::Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    >,
     /// A pack for a material without packed maps (one layer).
     pub empty_pack: wgpu::TextureView,
     /// No captured exit (also bound while the real exit buffer is written).
@@ -390,6 +394,7 @@ impl PhysicalPipelines {
                 &[frame_layout, &material_layout, &fx_layout, palette_layout],
             ),
         );
+        let declared = crate::pipeline_features::Features::declared(&source);
         let module = crate::shader(device, "physical", source);
         let pack_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("pack"),
@@ -474,6 +479,7 @@ impl PhysicalPipelines {
             fx_layout,
             layouts,
             module,
+            declared,
             pipelines: HashMap::new(),
             empty_pack,
             empty_exits,

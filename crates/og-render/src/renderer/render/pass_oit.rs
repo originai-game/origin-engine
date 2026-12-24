@@ -188,17 +188,17 @@ impl Renderer {
                         }
                         LitModule::Physical | LitModule::PhysicalShader(_) => {
                             let p = self.lit.physical.as_ref().expect("a physical batch");
-                            let shader = match module {
+                            let (shader, declared) = match module {
                                 LitModule::PhysicalShader(sh) => {
-                                    &self.rw.cache.physical_shaders[&sh]
+                                    (&self.rw.cache.physical_shaders[&sh], filter)
                                 }
-                                _ => &p.module,
+                                _ => (&p.module, p.declared),
                             };
                             (
                                 "physical (oit)",
                                 [&p.material_layout, &p.fx_layout],
                                 shader,
-                                filter,
+                                declared,
                             )
                         }
                     };
@@ -288,15 +288,17 @@ impl Renderer {
                         }
                         Family::Physical | Family::PhysicalShader(_) => {
                             let p = self.lit.physical.as_ref().expect("a physical batch");
-                            let shader = match family {
-                                Family::PhysicalShader(sh) => &self.rw.cache.physical_shaders[&sh],
-                                _ => &p.module,
+                            let (shader, declared) = match family {
+                                Family::PhysicalShader(sh) => {
+                                    (&self.rw.cache.physical_shaders[&sh], filter)
+                                }
+                                _ => (&p.module, p.declared),
                             };
                             (
                                 "lightmapped physical (oit)",
                                 [&p.material_layout, &p.fx_layout],
                                 shader,
-                                filter,
+                                declared,
                             )
                         }
                     };
