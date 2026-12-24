@@ -289,6 +289,7 @@ pub struct FootPlants {
     /// The lowest of them (the clip's ground for this foot).
     pub lowest: f32,
     pub(crate) offsets: [Vec3; 2],
+    pub(crate) toe_support: Option<(u32, Vec3)>,
     contacts: Vec<[f32; 2]>,
 }
 
@@ -348,6 +349,14 @@ impl FootPlants {
             heights,
             lowest,
             offsets,
+            toe_support: shoe.and_then(|(toe, height, ball, tip)| {
+                let joint = rest[toe];
+                if tip == Vec3::ZERO || joint.scale.abs().min_element() < 1e-8 {
+                    return None;
+                }
+                let local = joint.rotation.conjugate() * tip.with_y(-(height + ball.y).max(0.));
+                Some((toe as u32, local / joint.scale))
+            }),
             contacts,
         }
     }

@@ -55,6 +55,7 @@ pub(super) fn prepare_foot_lock(
     let (mut on, mut total) = ([0.0f32; 2], 0.0f32);
     let mut offsets = [Vec3::ZERO; 2];
     let mut surface = None;
+    let mut toe_support = None;
     for &(clip, t, weight) in &w.stance {
         if weight <= 0.0 {
             continue;
@@ -66,6 +67,7 @@ pub(super) fn prepare_foot_lock(
             continue;
         };
         if surface.is_none() && fl.ankle_height == 0. && fl.weight > 0. && fl.ground_reach > 0. {
+            toe_support = toe_support.or(p.toe_support);
             surface = sh
                 .solved
                 .get(&(w.skeleton.asset, clip.0))
@@ -84,7 +86,10 @@ pub(super) fn prepare_foot_lock(
     scratch.chain_model(
         &w.asset,
         &w.pose.nodes,
-        &[surface.map_or(foot, |s| s.toe), foot],
+        &[
+            surface.map_or_else(|| toe_support.map_or(foot, |p| p.0), |s| s.toe),
+            foot,
+        ],
     );
     let foot_model = scratch.model[foot as usize];
     let animated = frame.transform_point3(foot_model.translation);
@@ -256,10 +261,20 @@ pub(super) fn prepare_foot_lock(
                 frame.transpose().transform_vector3(h.normal),
                 tilt,
             ),
-            None => soles
-                .into_iter()
-                .map(|s| -s.dot(h.normal))
-                .fold(f32::NEG_INFINITY, f32::max),
+            None => {
+                // The toe bends independently of the two ankle-fixed lock pivots.
+                let tip = toe_support.map(|(node, local)| {
+                    let toe = scratch.model[node as usize];
+                    let v = toe.translation - foot_model.translation
+                        + toe.rotation * (toe.scale * local);
+                    frame.transform_vector3(tilt * v)
+                });
+                soles
+                    .into_iter()
+                    .chain(tip)
+                    .map(|s| -s.dot(h.normal))
+                    .fold(f32::NEG_INFINITY, f32::max)
+            }
         };
         let penetration = depth + (h.point - goal).dot(h.normal);
         if matches!(lock, Lock::Held(..)) {
