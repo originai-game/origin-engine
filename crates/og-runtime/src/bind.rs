@@ -143,8 +143,9 @@ pub mod exports {
         og_procgen_noise_grid, og_procgen_outcrop, og_procgen_place, og_procgen_plant,
         og_procgen_poisson_disk, og_procgen_riparian, og_procgen_riverbed, og_procgen_room_graph,
         og_procgen_spline_along, og_procgen_spline_conform, og_procgen_spline_ribbon,
-        og_procgen_surface, og_procgen_terrain_tile, og_procgen_terrain_volume,
-        og_procgen_weathering, og_procgen_wfc, og_procgen_wfc_overlap, og_procgen_worley,
+        og_procgen_succession, og_procgen_surface, og_procgen_terrain_tile,
+        og_procgen_terrain_volume, og_procgen_weathering, og_procgen_wfc, og_procgen_wfc_overlap,
+        og_procgen_worley,
     };
     pub use super::season::og_atmosphere_season;
     pub use super::shared::{

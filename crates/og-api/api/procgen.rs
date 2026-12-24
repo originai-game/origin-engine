@@ -4797,3 +4797,239 @@ pub fn climb(
     desc: ClimbDesc,
 ) -> Result<ClimbResult> {
 }
+
+/// What a plant is drawn as from a size up.
+#[og::desc]
+pub struct SuccessionForm {
+    /// The share of its full size it takes this form at.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub from: f32,
+    /// Its instances' kind, 0 to 65535, a model of the plant full grown: instances carry the scale.
+    #[og::max(65535)]
+    pub kind: u32,
+}
+
+/// A kind of plant in og.procgen.succession. A pioneer has a low shade, many seeds that arrive from afar and a short life; what follows it the reverse.
+#[og::desc]
+pub struct SuccessionSpecies {
+    /// What it is drawn as, smallest first: a seedling's model, a sapling's, a tree's.
+    pub forms: List<SuccessionForm>,
+    /// The kind it is drawn as dead on its feet, lying (its model upright, laid down here; null: as snag) and cut. Null: not at all.
+    pub snag: Option<u32>,
+    /// The kind of its fallen trunk.
+    pub log: Option<u32>,
+    /// The kind of its stump.
+    pub stump: Option<u32>,
+    /// Bits every one of its instances carries.
+    pub tags: u32,
+    /// How well a place suits it, the product of these bands (none: 1 everywhere): it comes up as often and grows by it.
+    pub habitat: List<PlaceBand>,
+    /// Its crown's radius full grown: what it shades.
+    #[og::default(3)]
+    #[og::min(0.05)]
+    #[og::max(32)]
+    #[og::unit(m)]
+    pub crown: f32,
+    /// How tall it is full grown. The taller shades the shorter.
+    #[og::default(12)]
+    #[og::min(0.01)]
+    #[og::max(200)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// Years to half its full size in the open; shade slows it.
+    #[og::default(15)]
+    #[og::min(0.1)]
+    #[og::max(1000)]
+    pub growth: f32,
+    /// The years it lives, a third more or less, if nothing shades it out.
+    #[og::default(120)]
+    #[og::min(0.5)]
+    #[og::max(10000)]
+    pub life: f32,
+    /// How well it does in shade: 0 only in the open, 1 under a closed canopy.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub shade: f32,
+    /// Seedlings a year on 100 m² of open ground at its best.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    pub seeds: f32,
+    /// The share of those that arrive on the wind or with birds; the rest need a parent near.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub arrival: f32,
+    /// How far from a parent its seeds fall.
+    #[og::default(8)]
+    #[og::min(0.1)]
+    #[og::max(64)]
+    #[og::unit(m)]
+    pub spread: f32,
+    /// The scale of its smallest full-grown instance.
+    #[og::default(0.8)]
+    #[og::min(0)]
+    pub minScale: f32,
+    /// The scale of its largest.
+    #[og::default(1.2)]
+    #[og::min(0)]
+    pub maxScale: f32,
+    /// How far it leans with the ground: 0 upright, 1 along its normal.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub align: f32,
+    /// The most it leans from there, at a random bearing.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub tilt: f32,
+    /// How deep it is set into the ground, as PlaceLayer.sink.
+    #[og::default(0.02)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub sink: f32,
+}
+
+/// What a disturbance leaves of the plants it kills.
+pub enum SuccessionLeaves {
+    /// Dead on their feet: a fire, a drought, beetles.
+    standing,
+    /// Lying where they fell: a storm.
+    fallen,
+    /// Stumps, the wood carried off: a felling.
+    stumps,
+    /// Nothing: a clearing, a flood, grazing.
+    nothing,
+}
+
+/// Something that kills plants once. The light it lets in brings the first comers back.
+#[og::desc]
+pub struct SuccessionDisturbance {
+    /// The year it comes, from the start. One past the `years` asked for has not happened.
+    #[og::min(0)]
+    pub year: f32,
+    /// Where, in the world frame; null: everywhere.
+    pub area: Option<EditShape>,
+    /// The share of the plants it reaches that it kills.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub share: f32,
+    /// The least share of its full size a plant is taken at: 0.5 fells the grown and leaves the young.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub minSize: f32,
+    /// The most.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub maxSize: f32,
+    /// The species it takes, by index; empty: all.
+    pub species: List<u32>,
+    /// What it leaves.
+    pub leaves: SuccessionLeaves,
+    /// The heading a storm lays trunks along, as og.DayNight.azimuth: about +Y from +Z towards +X; null: any way.
+    #[og::unit(deg)]
+    pub azimuth: Option<f32>,
+}
+
+/// A stand of plants over a rectangle of the world's sample lattice, as PlaceDesc's, from bare soil to `years` later.
+#[og::desc]
+pub struct SuccessionDesc {
+    /// Metres between samples along x.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacingX: f64,
+    /// Metres between samples along z.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacingZ: f64,
+    /// The lattice column of the rectangle's first sample.
+    pub startX: f64,
+    /// The lattice row of the rectangle's first sample.
+    pub startZ: f64,
+    /// Samples along x, its halo not included.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(8193)]
+    pub columns: u32,
+    /// Samples along z, its halo not included.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(8193)]
+    pub rows: u32,
+    /// Samples beyond the rectangle on every side, which a neighbour owns.
+    #[og::max(4096)]
+    pub halo: u32,
+    /// The ground's height at each sample, halo included, as PlaceDesc.heights. Empty: y = 0.
+    pub heights: Float32Array,
+    /// The fields habitats read, each as many samples as heights, one after another.
+    pub fields: Float32Array,
+    /// What grows here.
+    pub species: List<SuccessionSpecies>,
+    /// Fellings, storms and fires, in any order. A game's own: add one for what the player cut and the stand grows back from it, the same after a load.
+    pub disturbances: List<SuccessionDisturbance>,
+    /// The stand's own chance.
+    pub seed: u32,
+    /// How long it has grown since bare soil. The same desc at another year is the same stand, older or younger.
+    #[og::default(60)]
+    #[og::min(0)]
+    #[og::max(2000)]
+    pub years: f32,
+    /// Years between two looks at who shades whom. Shorter follows short lives closer and takes longer. Keep it when only `years` changes, and `years` a multiple of it.
+    #[og::default(2)]
+    #[og::min(0.1)]
+    #[og::max(50)]
+    pub step: f32,
+    /// Years a full-grown trunk takes to rot away; a thin one goes sooner.
+    #[og::default(25)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    pub decay: f32,
+}
+
+/// What stands, lies and is left of a stand. Per plant, in the instances' order.
+pub struct SuccessionResult {
+    /// The plants the rectangle owns, as PlaceResult.instances: hand them to og.terrain.createInstances.
+    pub instances: Uint8Array,
+    /// How many.
+    pub count: u32,
+    /// How far a plant's fate can depend on others, in metres: a halo this wide is seamless. It grows with the years; most of it is settled within a few crowns.
+    pub reach: f64,
+    /// Its species.
+    pub species: Uint32Array,
+    /// Its age; a dead one's, when it died.
+    pub ages: Float32Array,
+    /// Its size as a share of its full one.
+    pub sizes: Float32Array,
+    /// The light that reaches it, 0 to 1.
+    pub light: Float32Array,
+    /// Years since it died; -1: it lives.
+    pub dead: Float32Array,
+}
+
+/// Grow a wood, a meadow or an overgrown lot through the years instead of scattering it: seedlings come up where they can live, compete for light, are shaded out, age, fall and rot, and gaps fill again. The same stand can be asked for at any year, before and after a felling.
+#[og::aliases(
+    "forest simulation, ecological succession, forest growth, plant competition, regrowth, logging recovery, forest age, ecosystem, gap dynamics, deforestation"
+)]
+#[og::returns(
+    "Refused for a field or height array of the wrong size, a band's field or a disturbance's species naming none, a species of no form or a kind past 65535, a value outside its range, more than 1000 steps, or a stand past a million plants."
+)]
+pub fn succession(
+    /// The ground, the species and the years.
+    desc: SuccessionDesc,
+) -> Result<SuccessionResult> {
+}
