@@ -126,6 +126,12 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
     let top = draws + left;
     if (top <= 0.0) { continue; }
     let h = p.y - e.x;
+    // Only the ground the ragged line can cross takes its noise: under the water is wet, well over it dry.
+    if (h >= 1.3 * top) { continue; }
+    if (h <= 0.0) {
+      o = vec2<f32>(max(o.x, SHORE_SOAK), 1.0);
+      continue;
+    }
     let uneven = shore_ragged(p) * 0.6;
     let frayed = h + uneven * (draws + SHORE_DRYING * left);
     o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * draws + (1.0 - SHORE_DRYING) * left, top, frayed)));
