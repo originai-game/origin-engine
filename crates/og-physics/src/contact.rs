@@ -3,9 +3,10 @@
 //! rubble costs what the game allows.
 //!
 //! The rule reads the contacts alone, never the order they were found in:
-//! they are put in a total order first (the harder first; among equals the
-//! lower entity, other and part, then where and how they met), so two hosts
-//! and a restored world keep and merge the same ones.
+//! they are put in a total order first (the harder first; among equals by
+//! where and how they met, and by entity last, for a world built again hands
+//! its entities other ids), so two hosts, a restored world and a restarted
+//! one keep and merge the same ones.
 
 use og_core::glam::Vec3;
 use og_core::{Reflect, Result};
@@ -156,9 +157,6 @@ fn order(a: &SurfaceContact, b: &SurfaceContact) -> Ordering {
     };
     (a.kind.cmp(&b.kind))
         .then(b.impulse.total_cmp(&a.impulse))
-        .then(a.entity.cmp(&b.entity))
-        .then(a.other.cmp(&b.other))
-        .then(a.part.cmp(&b.part))
         .then_with(|| vector(a.point, b.point))
         .then_with(|| vector(a.normal, b.normal))
         .then_with(|| a.approach.total_cmp(&b.approach))
@@ -166,6 +164,9 @@ fn order(a: &SurfaceContact, b: &SurfaceContact) -> Ordering {
         .then(a.surface_tag.cmp(&b.surface_tag))
         .then(a.other_surface_tag.cmp(&b.other_surface_tag))
         .then_with(|| a.water_depth.total_cmp(&b.water_depth))
+        .then(a.part.cmp(&b.part))
+        .then(a.entity.cmp(&b.entity))
+        .then(a.other.cmp(&b.other))
         .then(a.merged.cmp(&b.merged))
 }
 
@@ -245,9 +246,9 @@ mod tests {
             hit(1, 9, 5.0, 0.0, (1, 2)),
             hit(9, 1, 7.0, 0.1, (2, 1)),
             hit(1, 9, 5.0, 0.2, (1, 2)),
-            // Equals: the lower entity stands.
-            hit(4, 9, 3.0, 50.0, (1, 2)),
-            hit(3, 9, 3.0, 10.0, (1, 2)),
+            // Equals: by where they met, whatever their ids.
+            hit(3, 9, 3.0, 50.0, (1, 2)),
+            hit(4, 9, 3.0, 10.0, (1, 2)),
             // Past a limit of two: nearest to the one at 10 m; no such materials.
             hit(5, 9, 1.0, 9.0, (2, 1)),
             hit(6, 9, 2.0, 0.0, (8, 8)),
@@ -257,7 +258,7 @@ mod tests {
                 ..hit(7, 8, 0.1, 0.0, (0, 0))
             },
         ];
-        let expected = (vec![(9, 7.0, 2), (3, 3.0, 2), (7, 0.1, 0)], 4, 1);
+        let expected = (vec![(9, 7.0, 2), (4, 3.0, 2), (7, 0.1, 0)], 4, 1);
         let mut order = contacts;
         for turn in 0..contacts.len() {
             order.rotate_left(1);

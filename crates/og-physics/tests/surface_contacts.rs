@@ -208,3 +208,44 @@ fn a_crowd_of_hits_is_cut_to_the_limit_and_the_rest_counted() {
     );
     assert!(counts.total_merged >= 89, "{counts:?}");
 }
+
+/// A world built again hands its bodies recycled ids in another order.
+#[test]
+fn a_rebuilt_world_keeps_the_same_ones_of_a_row_that_lands_at_once() {
+    let landing = |recycled: bool| {
+        let (mut w, _p) = listening(Physics::default());
+        floor(&mut w);
+        if recycled {
+            let old: Vec<_> = (0..90)
+                .map(|_| w.spawn((at(0.0, 0.0, 0.0),)).unwrap())
+                .collect();
+            for e in old {
+                w.despawn(e).unwrap();
+            }
+        }
+        w.resource_mut::<SurfaceContacts>().unwrap().limit = 10;
+        let mut ids = Vec::new();
+        for k in 0..90 {
+            let (x, z) = ((k % 10) as f32 * 2.0 - 9.0, (k / 10) as f32 * 2.0 - 9.0);
+            let size = Collider::cuboid(Vec3::ONE);
+            ids.push(spawn_body(&mut w, at(x, 1.0, z), RigidBody::dynamic(), size).to_bits());
+        }
+        let mut told = Vec::new();
+        for _ in 0..40 {
+            w.step().unwrap();
+            told.push(
+                sent(&w)
+                    .iter()
+                    .map(|c| (c.point, c.impulse, c.merged))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        (ids.is_sorted(), told)
+    };
+    let (sorted, first) = landing(false);
+    let (still, again) = landing(true);
+    assert!(sorted && !still, "the ids are handed out in another order");
+    let most = first.iter().map(Vec::len).max();
+    assert_eq!(most, Some(10), "more land at once than the limit");
+    assert_eq!(first, again);
+}
