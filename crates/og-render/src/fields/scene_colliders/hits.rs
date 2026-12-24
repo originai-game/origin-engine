@@ -240,6 +240,7 @@ impl Device {
             drag: 0.0,
             lift: 0.0,
             keep: 1.0,
+            bending: 0.2,
             ..Default::default()
         };
         let kind = Some(crate::SimulationSurface::Cloth {
@@ -251,12 +252,7 @@ impl Device {
         let mut mesh = pipelines.mesh(device, topology);
         let output = output(device, u64::from(n * n) * 4);
         // The first tick settles a second from rest.
-        let began = std::time::Instant::now();
         for tick in 0..60 {
-            if tick < 3 {
-                self.0.wait_idle().unwrap();
-                println!("  tick {tick} at {:.1} s", began.elapsed().as_secs_f32());
-            }
             let list =
                 pipelines.write_colliders(device, queue, std::slice::from_ref(ground), &[bounds])
                     [0];
@@ -279,9 +275,6 @@ impl Device {
             let mut enc =
                 crate::Encoder::new(device.create_command_encoder(&Default::default()), None);
             pipelines.encode(&mut enc, &mesh, false);
-            if tick < 3 {
-                println!("  encoded {tick} at {:.1} s", began.elapsed().as_secs_f32());
-            }
             queue.submit([enc.finish()]);
         }
         let rows = self.read(&output);
@@ -392,75 +385,42 @@ fn nothing_goes_through_solid_ground() {
     let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
     let visual = VisualPipelines::new(renderer.device());
     let mut gpu = Device(renderer, DebrisLayer::default(), visual, 0);
-    let say = |what: &str, name: &str, how: f32, rise: f32, at: &[Vec3]| {
-        let (n, deep) = under(at, rise, 0.02);
-        println!(
-            "{what:10} {name:11} {how:4}: {n:5} of {} under, deepest {deep:.3}",
+    let mut through = Vec::new();
+    let mut check = |what: &str, name: &str, how: f32, ticks: u64, at: &[Vec3]| {
+        // Half a chip.
+        let (n, deep) = under(at, risen(ticks), 0.026);
+        let said = format!(
+            "{what:10} {name:11} {how:4} after {ticks:3}: {n:5} of {} under, deepest {deep:.3}",
             at.len()
         );
+        println!("{said}");
+        assert!(deep.is_finite() && deep > -20.0, "{said}");
+        if n > 0 {
+            through.push(said);
+        }
     };
-    let only = std::env::var("WHAT").unwrap_or_default();
-    let on = |what: &str| only.split(',').any(|w| w == what);
-    let began = std::time::Instant::now();
-    let ground_on = std::env::var("GROUND").unwrap_or_default();
     for (name, ground) in grounds() {
-        if !ground_on.is_empty() && ground_on != name {
-            continue;
-        }
-        println!("{:.1} s", began.elapsed().as_secs_f32());
         for ticks in [60, 100] {
-            println!("-- {name} after {ticks} ticks");
-            let rise = risen(ticks);
-            for speed in [0.0f32, 6.0, 15.0, 30.0, 55.0]
-                .into_iter()
-                .filter(|_| on("debris"))
-            {
-                say(
-                    "debris",
-                    name,
-                    speed,
-                    rise,
-                    &gpu.debris(&ground, speed, ticks),
-                );
+            for speed in [0.0, 6.0, 15.0, 30.0, 55.0] {
+                let at = gpu.debris(&ground, speed, ticks);
+                check("debris", name, speed, ticks, &at);
             }
-            for speed in [6.0, 30.0, 60.0].into_iter().filter(|_| on("sparks")) {
-                say(
-                    "cpu sparks",
-                    name,
-                    speed,
-                    rise,
-                    &cpu_sparks(&ground, speed, ticks),
-                );
-                say(
-                    "gpu sparks",
-                    name,
-                    speed,
-                    rise,
-                    &gpu.sparks(&ground, speed, ticks),
-                );
+            for speed in [6.0, 30.0, 60.0] {
+                let at = cpu_sparks(&ground, speed, ticks);
+                check("cpu sparks", name, speed, ticks, &at);
+                let at = gpu.sparks(&ground, speed, ticks);
+                check("gpu sparks", name, speed, ticks, &at);
             }
-            for drop in [0.5, 4.0].into_iter().filter(|_| on("water")) {
-                say("water", name, drop, rise, &water(&ground, drop, ticks));
+            for drop in [0.5, 4.0] {
+                check("water", name, drop, ticks, &water(&ground, drop, ticks));
             }
         }
-        for (drop, sub, radius) in [
-            (1.0, 1, 0.02),
-            (1.0, 4, 0.02),
-            (1.0, 16, 0.02),
-            (3.0, 16, 0.02),
-            (4.0, 4, 0.01),
-        ]
-        .into_iter()
-        .filter(|_| on("cloth"))
-        {
-            println!("  drop {drop} x{sub}");
-            say(
-                "cloth",
-                name,
-                drop,
-                0.0,
-                &gpu.cloth(&ground, drop, sub, radius),
-            );
+        for (drop, substeps, radius) in [(1.0, 16, 0.02), (3.0, 16, 0.02), (4.0, 4, 0.01)] {
+            let began = std::time::Instant::now();
+            let at = gpu.cloth(&ground, drop, substeps, radius);
+            println!("cloth took {:.2} s", began.elapsed().as_secs_f32());
+            check("cloth", name, drop, 60, &at);
         }
     }
+    assert!(through.is_empty(), "{through:#?}");
 }
