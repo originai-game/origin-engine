@@ -233,7 +233,7 @@ pub struct TerrainSample {
     pub inside: bool,
     /// Whether the point is over one of its holes: nothing collides there, and `height` is the surface the hole was cut from.
     pub hole: bool,
-    /// The dominant material layer index at this point: the control map's heaviest channel as the terrain's paint stands now (cooked, edited or restored), whether or not anything has decoded its field yet; without a control map, the layer whose slope and altitude bands weigh most.
+    /// The dominant material layer index at this point: the control map's heaviest channel as the terrain's paint stands now (cooked, edited or restored), whether or not anything has decoded its field yet. With a control map the layers' slope and altitude bands do not count here, though they do where the layers are drawn: a layer painted here but faded out by its bands is still the answer. Without one, the layer whose bands weigh most.
     pub layer: u32,
 }
 
