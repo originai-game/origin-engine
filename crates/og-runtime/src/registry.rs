@@ -716,6 +716,15 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: CAST[1],
         enable: |_, _| Ok(()),
     },
+    // og.physics sends the event and counts in the resource (TOGETHER).
+    Lazy {
+        name: og_physics::SurfaceContact::NAME,
+        enable: enable_surface_contacts,
+    },
+    Lazy {
+        name: og_physics::SurfaceContacts::NAME,
+        enable: enable_surface_contacts,
+    },
 ];
 
 /// The records of og.systems.interact (IDL `interact`), which ships in
@@ -750,6 +759,10 @@ const COMBAT: [&str; 10] = [
 
 /// Lazy records registered together: naming one registers the rest.
 pub(crate) const TOGETHER: &[&[&str]] = &[
+    &[
+        og_physics::SurfaceContact::NAME,
+        og_physics::SurfaceContacts::NAME,
+    ],
     &["og.TimeGroup", "og.TimeGroups"],
     &[
         "og.NavLinkReached",
@@ -785,6 +798,10 @@ pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
     (&crate::bind::flow::RECORDS, &[crate::bind::video::PLAYER]),
     (&["og.Sea", "og.TerrainWater"], &["og.Terrain"]),
 ];
+
+fn enable_surface_contacts(world: &mut World, _: Mount<'_>) -> og_core::Result<()> {
+    og_physics::enable_surface_contacts(world, og_physics::SYSTEM_NAME)
+}
 
 /// Registers og.TimeGroup or og.TimeGroups (the resource at its default,
 /// every group at 1). The modules that scale an entity's dt read them as

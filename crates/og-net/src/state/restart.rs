@@ -499,14 +499,15 @@ fn structural_hash(s: &Snapshot, order: &[usize], ignore: &Ignore, names: Names<
     h.finish()
 }
 
-/// Whether a symmetric physics pair event (`og.CollisionStarted`,
-/// `og.CollisionEnded`, `og.Contact`) has `place(a) > place(b)` and should be
-/// canonicalized by swapping `(a, b)` for order-independent comparison/hashing.
-fn is_symmetric_pair_event(name: &str) -> bool {
-    matches!(
-        name,
-        "og.CollisionStarted" | "og.CollisionEnded" | "og.Contact"
-    )
+/// The two sides of a symmetric physics pair event, which of them comes first
+/// told by entity id (og.SurfaceContact's of two bodies alike): swapped where
+/// `place(a) > place(b)` for order-independent comparison/hashing.
+fn pair_sides(name: &str) -> Option<(&'static str, &'static str)> {
+    match name {
+        "og.CollisionStarted" | "og.CollisionEnded" | "og.Contact" => Some(("a", "b")),
+        "og.SurfaceContact" => Some(("entity", "other")),
+        _ => None,
+    }
 }
 
 fn should_swap_pair(
@@ -516,15 +517,15 @@ fn should_swap_pair(
     place: &std::collections::HashMap<u64, u32>,
 ) -> bool {
     let ty = &s.types[ty_idx];
-    if !is_symmetric_pair_event(&ty.name) {
+    let Some((a, b)) = pair_sides(&ty.name) else {
         return false;
-    }
+    };
     let read_u64 = |field: &str| -> Option<u64> {
         let i = ty.schema.fields.iter().position(|f| f.name == field)?;
         let b = bytes.get(ty.layout.range(i))?;
         Some(u64::from_le_bytes(b.try_into().ok()?))
     };
-    let (Some(a), Some(b)) = (read_u64("a"), read_u64("b")) else {
+    let (Some(a), Some(b)) = (read_u64(a), read_u64(b)) else {
         return false;
     };
     let pa = place.get(&a).copied().unwrap_or(u32::MAX);
@@ -563,11 +564,17 @@ fn swap_pair_event(s: &Snapshot, ty_idx: usize, bytes: &[u8]) -> Vec<u8> {
             }
         }
     };
-    swap_fields(&mut out, "a", "b");
+    if let Some((a, b)) = pair_sides(&ty.name) {
+        swap_fields(&mut out, a, b);
+    }
     if ty.name == "og.CollisionStarted" {
         negate_vec3(&mut out, "normal");
         negate_vec3(&mut out, "relativeVelocity");
         swap_fields(&mut out, "surfaceTagA", "surfaceTagB");
+    } else if ty.name == "og.SurfaceContact" {
+        negate_vec3(&mut out, "normal");
+        negate_vec3(&mut out, "slip");
+        swap_fields(&mut out, "surfaceTag", "otherSurfaceTag");
     } else if ty.name == "og.Contact"
         && let Some(r) = range_of("sensor")
         && r.len() == 4
@@ -950,7 +957,7 @@ pub fn restart_diff(
         // physics pair events), since recycled entity indices on restart can
         // change emission order or which entity has the lower id.
         let changed = theirs.and_then(|r| {
-            let symmetric = is_symmetric_pair_event(name);
+            let symmetric = pair_sides(name).is_some();
             let mut used = vec![false; r.pending.len()];
             let mut first_mismatch: Option<(usize, Vec<Value>)> = None;
             for (index, x) in q.pending.iter().enumerate() {

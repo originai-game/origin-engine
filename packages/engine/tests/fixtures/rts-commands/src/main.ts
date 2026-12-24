@@ -3,7 +3,9 @@
 // commands, one Order record each, that act on one tick only. Each peer's
 // bot gives two orders every 20 ticks from tick 100 to 399 (30 per seat),
 // by the tick alone, so a lockstep and a rollback session play the same
-// inputs; Apply counts each order once, by the seat that gave it.
+// inputs; Apply counts each order once, by the seat that gave it, and Drop
+// lets a ball fall where it points: Hear folds every og.SurfaceContact the balls make
+// into the world, so its hash tells peers that heard others or in another order.
 import { og, defineComponent, defineResource, defineSystem, f32, u32 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 
@@ -18,7 +20,7 @@ const Cursor = defineComponent("Cursor", { player: u32(), tick: u32(), x: f32(),
 const Order = defineComponent("Order", { player: u32(), unit: u32(), x: f32(), y: f32() });
 /** A unit, owned by a seat, walking to its target. */
 const Unit = defineComponent("Unit", { owner: u32(), index: u32(), x: f32(), y: f32(), tx: f32(), ty: f32() });
-const Tally = defineResource("Tally", { orders0: u32(), orders1: u32(), lastTick: u32(), cursor: f32() });
+const Tally = defineResource("Tally", { orders0: u32(), orders1: u32(), lastTick: u32(), cursor: f32(), contacts: u32(), heard: f32() });
 
 const Give = defineSystem("Give", { reads: [og.Lockstep] }, (_q, time, world) => {
   const lock = must(world.resource(og.Lockstep));
@@ -64,7 +66,25 @@ const Apply = defineSystem("Apply", { writes: [Unit, Tally] }, (q, time, world) 
   }
 });
 
+const Drop = defineSystem("Drop", { writes: [og.Transform, og.RigidBody, og.Collider] }, (_q, _time, world) => {
+  for (const o of must(og.net.commands(world, Order))) {
+    const ball = must(world.spawn({ position: { x: o.x, y: 3, z: o.y } }));
+    must(world.insert(ball, og.RigidBody, {}));
+    must(world.insert(ball, og.Collider, { shape: "sphere", radius: 0.4, restitution: 0.4, surfaceTag: 1 + o.player }));
+  }
+});
+
+const Hear = defineSystem("Hear", { reads: [og.SurfaceContact], writes: [Tally] }, (_q, _time, world) => {
+  const tally = must(world.resource(Tally));
+  for (const c of world.events(og.SurfaceContact)) {
+    tally.contacts += 1 + c.merged;
+    tally.heard = tally.heard * 0.5 + c.impulse + c.point.x + c.surfaceTag;
+  }
+});
+
 function start(world: World): void {
+  const ground = must(world.spawn({ name: "ground", position: { x: 0, y: -0.5, z: 0 } }));
+  must(world.insert(ground, og.Collider, { shape: "box", size: { x: 80, y: 1, z: 80 } }));
   must(og.net.shape(world, { input: Cursor, command: Order, maxCommands: 4 }));
   const lock = must(world.resource(og.Lockstep));
   lock.enabled = true;
@@ -83,7 +103,7 @@ export default og.game({
   tick: 60,
   seed: 1,
   resources: [Tally],
-  systems: [Give, Steer, Apply],
+  systems: [Give, Steer, Apply, Drop, Hear],
   start,
   commands: {
     rollback: (world, args) => {
@@ -94,6 +114,6 @@ export default og.game({
   },
   facts: (world) => {
     const t = must(world.resource(Tally));
-    return { orders0: t.orders0, orders1: t.orders1, lastTick: t.lastTick, cursor: t.cursor };
+    return { orders0: t.orders0, orders1: t.orders1, lastTick: t.lastTick, cursor: t.cursor, contacts: t.contacts };
   },
 });

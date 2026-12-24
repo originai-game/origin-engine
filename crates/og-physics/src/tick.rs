@@ -56,6 +56,8 @@ pub(crate) struct StepOut {
     pub ragdoll_transforms: Vec<(Entity, Vec3, Quat)>,
     pub events: Vec<CharacterEvent>,
     pub splashes: Vec<Splash>,
+    /// The splashes as og.SurfaceContact.
+    pub wet: Vec<SurfaceContact>,
     /// The soft volumes' written fields.
     pub softs: Vec<(Entity, SoftBody)>,
     /// The floating bodies' written fields (og.Buoyancy.submerged).
@@ -329,19 +331,25 @@ fn run_here(
     for c in current {
         ctx.send(c)?;
     }
+    let heard = contact::wanted(ctx);
+    let mut contacts = out.wet;
     if !began.is_empty() {
         let shared = lock(shared);
+        let waters = heard.then_some(&shared.waters[..]);
         #[cfg(feature = "dim3")]
         if let Some(sim) = shared.sim3.as_deref() {
-            lock(sim).struck(&mut began);
+            contacts.extend(lock(sim).struck(&mut began, &scene, waters));
         }
         #[cfg(feature = "dim2")]
         if let Some(sim) = shared.sim2.as_deref() {
-            lock(sim).struck(&mut began);
+            contacts.extend(lock(sim).struck(&mut began, &scene, waters));
         }
     }
     for c in began {
         ctx.send(c)?;
+    }
+    if heard {
+        contact::send(ctx, contacts)?;
     }
     laps.lap(stats::Phase::WriteBack);
     if let Some(step) = &out.laps {

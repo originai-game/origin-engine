@@ -26,3 +26,5 @@ mod sleep;
 mod soft_volume;
 #[path = "../support/mod.rs"]
 mod support;
+#[path = "../surface_contacts.rs"]
+mod surface_contacts;

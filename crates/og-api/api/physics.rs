@@ -253,7 +253,7 @@ pub struct Collider {
     /// The kind of `instances` that collides.
     #[og::max(65535)]
     pub instanceKind: u32,
-    /// Optional game-defined surface material tag (0 = default; a terrain's layers can each name their own, TerrainLayerDesc.surfaceTag), propagated onto RaycastHit, ShapeCastHit, PointProjection, CollisionStarted, and HitEvent for surface-matrix VFX/audio lookup.
+    /// Optional game-defined surface material tag (0 = default; a terrain's layers can each name their own, TerrainLayerDesc.surfaceTag), propagated onto RaycastHit, ShapeCastHit, PointProjection, CollisionStarted, HitEvent and SurfaceContact.
     pub surfaceTag: u32,
 }
 
@@ -366,7 +366,7 @@ pub struct Physics {
     pub sleepSpeed: f32,
 }
 
-/// Two solid colliders started touching during the tick. Read in the tick after, when og.Velocity already holds the solver's answer (the bodies parting): how hard they met is `impulse` and `relativeVelocity`, taken in the step itself.
+/// Two solid colliders started touching during the tick: for the rules of the game (og.SurfaceContact is for its sounds and particles). Read in the tick after, when og.Velocity already holds the solver's answer (the bodies parting): how hard they met is `impulse` and `relativeVelocity`, taken in the step itself.
 #[og::event]
 pub struct CollisionStarted {
     /// The entity with the lower id.

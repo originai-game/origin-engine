@@ -35,6 +35,7 @@ pub const PARTS: &[&str] = &[
     "physics_vehicles.rs",
     "physics_soft.rs",
     "physics_water.rs",
+    "physics_contacts.rs",
     "physics_queries.rs",
     "atmosphere.rs",
     "water.rs",

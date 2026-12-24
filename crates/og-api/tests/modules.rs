@@ -146,6 +146,8 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_physics::Physics>(&mut failures);
     check::<og_physics::CollisionStarted>(&mut failures);
     check::<og_physics::CollisionEnded>(&mut failures);
+    check::<og_physics::SurfaceContact>(&mut failures);
+    check::<og_physics::SurfaceContacts>(&mut failures);
     check::<og_physics::SensorEntered>(&mut failures);
     check::<og_physics::SensorExited>(&mut failures);
     check::<og_physics::Contact>(&mut failures);

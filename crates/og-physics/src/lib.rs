@@ -50,6 +50,10 @@ use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
+mod contact;
+pub use contact::{
+    SURFACE_IMPACT, SURFACE_SPLASH, SurfaceContact, SurfaceContacts, enable_surface_contacts,
+};
 mod desc;
 #[path = "character/resize.rs"]
 mod resize;
