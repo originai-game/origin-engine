@@ -350,8 +350,8 @@ fn a_heap_holds_what_the_wall_lost_and_leaves_the_gate_open() {
     let l = lay(&f, thick, &levels, &m, 3).unwrap();
     // The ground falls away to one side.
     let ground = |p: DVec2| 0.1 * p.x;
-    let whole = heap(&f, thick, &l.lost, 1.0, &ground, &m, 3).unwrap();
-    let part = heap(&f, thick, &l.lost, 0.3, &ground, &m, 3).unwrap();
+    let whole = heap(&[(&f, &l.lost)], thick, 1.0, &ground, &m, 3).unwrap();
+    let part = heap(&[(&f, &l.lost)], thick, 0.3, &ground, &m, 3).unwrap();
     let lost: f64 = l.lost.iter().map(|l| l.size.iter().product::<f64>()).sum();
     for (h, left) in [(&whole, 1.0), (&part, 0.3)] {
         // The earth's volume over the ground, column by column.
@@ -388,6 +388,82 @@ fn a_heap_holds_what_the_wall_lost_and_leaves_the_gate_open() {
                 t.is_none_or(|t| 3.0 - t < floor + 0.01),
                 "in the way at {p}"
             );
+        }
+    }
+}
+
+/// How deep `p` of the plan lies in the wall of the convex `ring`.
+fn buried(ring: &[DVec2], thick: f64, p: DVec2) -> f64 {
+    let n = ring.len();
+    let inside = (0..n)
+        .map(|i| {
+            let e = (ring[(i + 1) % n] - ring[i]).normalize();
+            e.perp_dot(p - ring[i])
+        })
+        .fold(f64::INFINITY, f64::min);
+    inside.min(thick - inside)
+}
+
+#[test]
+fn a_heap_lies_beside_its_walls_not_in_them() {
+    let m = masonry();
+    for (name, ring, thick) in [
+        ("small round", round(16, 1.5), 1.0),
+        ("round", round(16, 4.0), 1.0),
+        ("small square", square(3.0), 1.0),
+        ("square", square(6.0), 1.0),
+    ] {
+        let mut all: Vec<Face> = faces(&ring, 0.7).into_iter().map(|f| f.1).collect();
+        for f in &mut all {
+            f.broken = vec![DVec2::new(0.0, 2.0), DVec2::new(1.5, 1.6)];
+        }
+        let levels = courses(&all, [0.0, 4.0], &m, 3).unwrap();
+        let laid: Vec<Laid> = (all.iter().enumerate())
+            .map(|(i, f)| lay(f, thick, &levels, &m, 3 ^ i as u64).unwrap())
+            .collect();
+        let walls: Vec<(&Face, &[Lost])> = (all.iter().zip(&laid))
+            .map(|(f, l)| (f, &l.lost[..]))
+            .collect();
+        let h = heap(&walls, thick, 0.5, &|_| 0.0, &m, 3).unwrap();
+        for (part, mesh) in [
+            ("stones", &h.stones),
+            ("breaks", &h.breaks),
+            ("earth", &h.core),
+        ] {
+            let deep = mesh
+                .positions
+                .iter()
+                .map(|p| buried(&ring, thick, DVec2::new(p[0].into(), (-p[2]).into())))
+                .fold(0.0, f64::max);
+            assert!(deep < 0.09, "{name}: {part} {deep} m in the wall");
+        }
+        // The bank goes on round every corner it stands at.
+        let earth = |p: DVec2| {
+            hit(
+                &h.core,
+                Vec3::new(p.x as f32, 9.0, -p.y as f32),
+                Vec3::NEG_Y,
+            )
+            .map_or(0.0, |t| 9.0 - t)
+        };
+        for (i, f) in all.iter().enumerate().filter(|(_, f)| !f.closed) {
+            let c = f.points[0];
+            let mid = ring.iter().sum::<DVec2>() / ring.len() as f64;
+            let high = earth(c + (c - mid).normalize() * 0.1);
+            assert!(high > 0.1, "{name}: {high} m of earth at corner {i}");
+        }
+        // Every stone lies on a whole face, its corners and its middle.
+        let first = h.core.positions.len();
+        for p in h.collision.positions[first..].as_chunks::<24>().0 {
+            let over = |v: Vec3| v.y - earth(DVec2::new(v.x.into(), (-v.z).into())).max(0.0);
+            let gap = (p.as_chunks::<4>().0.iter())
+                .map(|face| {
+                    let c = face.map(Vec3::from_array);
+                    let middle = c.iter().sum::<Vec3>() / 4.0;
+                    c.into_iter().map(over).fold(over(middle), f32::max)
+                })
+                .fold(f32::INFINITY, f32::min);
+            assert!(gap < 0.002, "{name}: a stone {gap} m up at {:?}", p[0]);
         }
     }
 }
