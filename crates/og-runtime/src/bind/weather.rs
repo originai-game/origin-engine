@@ -24,7 +24,8 @@ use crate::host::wire::{self, record};
 use glam::Vec3;
 use og_ecs::{Entity, SchemaId, SystemContext, SystemDesc, World};
 use og_env::weather::{
-    DrawnWeather, Ground, Rates, WeatherFacts, WeatherForm, WeatherKind, disc, step, thunder_delay,
+    DrawnWeather, Ground, Rates, WeatherFacts, WeatherForm, WeatherKind, disc, shelter_fall, step,
+    thunder_delay,
 };
 use std::collections::BTreeMap;
 
@@ -120,8 +121,8 @@ pub(crate) fn drawn(
     }
 }
 
-/// The velocity what falls settles at now, as it is drawn
-/// (`DrawnWeather::velocity`): straight down in a world without weather.
+/// The way shelter is looked for now, as the drawn shelter map does
+/// (`shelter_fall`): straight down in a world without weather.
 fn falling(eng: &crate::engine::Engine, world: u32) -> Result<Vec3, String> {
     let r = Reader::of(eng, world)?;
     let st = eng.state.borrow();
@@ -141,7 +142,7 @@ fn falling(eng: &crate::engine::Engine, world: u32) -> Result<Vec3, String> {
             .map(|(_, f)| f.clone())
     };
     let wind = crate::bind::wind::WorldWind::of(wind.as_ref(), Some(&w));
-    Ok(drawn(&w, &form).velocity(wind.velocity))
+    Ok(shelter_fall(drawn(&w, &form).velocity(wind.velocity)))
 }
 
 /// How far og.atmosphere.exposureAt looks for cover, in metres.
@@ -165,9 +166,8 @@ pub fn og_atmosphere_exposure_at(
     }
     let filter = crate::bind::modules::filter(wire::decode(filter, "filter")?)?;
     let eng = crate::engine::engine(world)?;
-    let up = -falling(&eng, world)?.normalize();
-    // (Level leans: a gale's snow flies all but level, and a ray leant down
-    // from it would meet the open ground.) A 2D world's lie in its plane.
+    let up = -falling(&eng, world)?;
+    // Level leans, a 2D world's in its plane.
     let side = if eng.state.borrow().profile == og_physics::PROFILE_2D {
         Vec3::X * 0.5
     } else {

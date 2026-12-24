@@ -232,20 +232,29 @@ test("a point is as open to the rain as the rays up its fall meet no collider", 
   expect(open(30, 0, { mask: 1 })).toBe(1);
   expect(open(40)).toBe(1);
 
-  // Rain at 4 mm an hour falls 4.6 m/s: on a 10 m/s wind towards +x (og.Wind's 8 and the rain's own 2) it passes
-  // under the roof and leaves dry the ground 6.3 m downwind.
+  // Rain at 4 mm an hour falls 4.6 m/s, so a 10 m/s wind towards +x (og.Wind's 8 and the rain's own 2) would lay it
+  // flatter than the 45 degrees shelter leans at most: the ground kept dry is as far downwind as the roof is high.
   Object.assign(must(world.resource(og.Wind)), { speed: 8, gust: 0 });
   Object.assign(must(world.resource(og.Weather)), { kind: "rain", intensity: 1, change: 0 });
   must(engine.advance(2));
   expect(refusals.at(-1)).toContain("og.Weather");
   expect(open(0)).toBe(1);
-  expect(open(6.3)).toBe(0);
+  expect(open(2.9)).toBe(0);
+  expect(open(6.3)).toBe(1);
   const snap = engine.probe.snapshot() as { id: string };
   must(world.set(world.find("roof")!, og.Transform, { position: { x: 0, y: 3, z: 50 } }));
   must(engine.advance(2));
-  expect(open(6.3)).toBe(1);
+  expect(open(2.9)).toBe(1);
   engine.probe.restore(snap.id);
-  expect(open(6.3)).toBe(0);
+  expect(open(2.9)).toBe(0);
+
+  // A blizzard's snow flies 2 degrees off level: open ground rising 10 degrees against it is not its own cover.
+  const tilt = (10 * Math.PI) / 180;
+  const slope = must(world.spawn({ position: { x: 0, y: 3, z: 80 }, quaternion: { x: 0, y: 0, z: -Math.sin(tilt / 2), w: Math.cos(tilt / 2) } }));
+  must(world.insert(slope, og.Collider, { shape: "box", size: { x: 60, y: 1, z: 10 } }));
+  must(world.resource(og.Weather)).kind = "blizzard";
+  must(engine.advance(2));
+  expect(must(og.atmosphere.exposureAt(world, { x: 0.5 * Math.sin(tilt), y: 3 + 0.5 * Math.cos(tilt), z: 80 }))).toBe(1);
   expect(og.atmosphere.exposureAt(world, { x: NaN, y: 0, z: 0 }).ok).toBe(false);
   engine.destroy();
 });

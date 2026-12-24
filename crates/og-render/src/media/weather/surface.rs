@@ -59,16 +59,14 @@ impl Default for SurfaceWeather {
 
 impl SurfaceWeather {
     /// These surfaces under the weather `look`: how hard it rains on them
-    /// now and which way it falls, slanted by the wind at most 45 degrees
-    /// (what drifts flatter eddies round a roof, not under it). What lies
+    /// now and which way shelter is looked for
+    /// ([`og_env::weather::shelter_fall`]). What lies
     /// on them (wetness, puddles, snow, dust) stays: it is the state the
     /// weather left, not the weather.
     pub fn under(self, look: &crate::WeatherLook) -> SurfaceWeather {
-        let down = (-look.fall.y).max(0.0);
-        let drift = Vec3::new(look.fall.x, 0.0, look.fall.z).clamp_length_max(down);
         SurfaceWeather {
             rain: look.rain,
-            fall: (drift - Vec3::Y * down).normalize_or(Vec3::NEG_Y),
+            fall: og_env::weather::shelter_fall(look.fall),
             ..self
         }
     }
