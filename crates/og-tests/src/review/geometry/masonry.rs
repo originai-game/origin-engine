@@ -3,13 +3,13 @@
 //! wall, the break and the wall's back.
 
 use crate::registry::{GfxScene, Variant};
-use crate::stage::{kit, light};
-use glam::{DVec2, Mat4, Vec3};
+use crate::stage::{ground, kit, light};
+use glam::{DVec2, Mat4, Vec2, Vec3};
 use og_api::wire;
 use og_core::math::double;
 use og_render::{
     Camera, ColorSpace, Material, MaterialHandle, MeshData, Mips, Projection, RenderScene,
-    TextureData,
+    StandardMaterial, TextureData,
 };
 use og_shape::generators::Mesh;
 use og_shape::generators::masonry::{Cut, Face, Laid, Masonry, courses, faces, heap, lay};
@@ -100,6 +100,7 @@ fn tower(radius: f64, gate: f64, broken: &[(f64, f64)]) -> Result<(Laid, Mesh), 
         chip: 0.22,
         chip_size: 0.075,
         snap: 0.85,
+        bite: 0.9,
         tone: 0.34,
     };
     let sides = 32;
@@ -240,7 +241,18 @@ fn build(g: &mut GfxScene, radius: f64, gate: f64, broken: &[(f64, f64)]) -> Res
         let h = scene.add_mesh(mesh(m));
         scene.add_instance(h, material, Mat4::IDENTITY);
     }
-    kit::ground(&mut scene, "grass", 60.0, 2.0);
+    // Scanned turf that does not repeat, running out to the same turf and
+    // its hills.
+    let near = Vec2::splat(24.0);
+    let turf = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
+    let turf = StandardMaterial {
+        stochastic: 1.0,
+        ..scene.standard_material(turf).expect("just added").clone()
+    };
+    let turf = scene.add_standard_material(turf);
+    let slab = scene.add_mesh(kit::slab(-near, near, 0.0, 2.5));
+    scene.add_instance(slab, turf, Mat4::IDENTITY);
+    ground::meadow(&mut scene, Some([-near, near]), 0.0, None);
     light::physical_light_under(&mut scene, Vec3::new(0.55, 0.62, 0.6));
     scene.lighting.light.max_shadow_distance = 60.0;
     g.scene = scene;

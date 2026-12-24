@@ -12,8 +12,10 @@
 //!   stone and no collision ever stands inside an opening's clear outline.
 //! - **The break**: above a profile the stones are gone, those it crosses
 //!   whole or snapped where it does, and so is every stone left without
-//!   support; an arch that lost its crown falls
-//!   with all it carried.
+//!   support; an arch that lost its crown falls with all it carried, and a
+//!   stone left hanging too far past what still carries it snaps there.
+//!   Stones come away in pieces of a size, holding on over the profile
+//!   here and gone below it there.
 //! - **The heap** (`heap.rs`): what fell, as stones and earth at the foot.
 //! - **The core** behind the joints and the **collision** are the same
 //!   courses as solid prisms, merged where nothing interrupts them, so what
@@ -64,6 +66,11 @@ pub struct Masonry {
     /// The chance a stone the break crosses snaps there, 0 to 1; else it is
     /// gone or stands whole.
     pub snap: f64,
+    /// The size of the pieces a wall breaks away in, in metres: over about
+    /// that much of it, courses hold on together past the break's profile
+    /// or are gone together below it, by up to as much. 0: every stone by
+    /// itself.
+    pub bite: f64,
     /// How much darker than the lightest the darkest stone is, 0 to 1 (its
     /// vertex colours, linear, for its material to multiply).
     pub tone: f64,
@@ -89,6 +96,9 @@ impl Masonry {
             if !(0.0..=1.0).contains(&v) {
                 return Err(format!("masonry: {name} is 0 to 1, not {v}"));
             }
+        }
+        if !(self.bite.is_finite() && self.bite >= 0.0) {
+            return Err(format!("masonry: bite is 0 or more, not {}", self.bite));
         }
         let small = self.course.min(self.length).min(self.bed);
         for (name, v) in [
@@ -252,6 +262,154 @@ impl Path {
             s,
             out,
             closed: f.closed,
+        })
+    }
+
+    /// The same wall with the sides of each of `cuts` going through its
+    /// `thickness` side by side, however it bends there: an opening is as
+    /// wide inside as out. What stands beside one makes room for it.
+    fn squared(self, cuts: &[Cut], thickness: f64) -> Result<Path, String> {
+        let len = self.length();
+        let turns: &[f64] = if self.closed {
+            &[-1.0, 0.0, 1.0]
+        } else {
+            &[0.0]
+        };
+        // Where a line into the wall at `s`, square to `e`, comes out: how
+        // far along the wall that is.
+        let through = |s: f64, e: DVec2| -> Option<f64> {
+            let from = self.at(s, 0.0);
+            let mut near: Option<f64> = None;
+            for i in 0..self.s.len() - 1 {
+                let [a, b] = [i, i + 1].map(|i| self.points[i] - self.out[i] * thickness - from);
+                let (p, q) = (a.dot(e), b.dot(e));
+                if p * q > 0.0 || (p - q).abs() < 1e-12 {
+                    continue;
+                }
+                let t = p / (p - q);
+                if (a + (b - a) * t).dot(e.perp()) <= 0.0 {
+                    continue;
+                }
+                let at = self.s[i] + (self.s[i + 1] - self.s[i]) * t;
+                for k in turns {
+                    let at = at + k * len;
+                    if near.is_none_or(|n| (at - s).abs() < (n - s).abs()) {
+                        near = Some(at);
+                    }
+                }
+            }
+            near
+        };
+        struct Side {
+            s: f64,
+            way: f64,
+            shift: f64,
+            over: f64,
+        }
+        let mut sides: Vec<Side> = Vec::new();
+        let mut ways: Vec<([f64; 2], DVec2)> = Vec::new();
+        for (i, c) in cuts.iter().enumerate() {
+            let e = (self.at(c.s[1], 0.0) - self.at(c.s[0], 0.0)).normalize_or_zero();
+            let mut own = Vec::new();
+            for (s, way) in [(c.s[0], -1.0), (c.s[1], 1.0)] {
+                let to = through(s, e).ok_or_else(|| {
+                    format!(
+                        "masonry: an opening from {:.3} to {:.3} m is wider than the space inside its wall",
+                        c.s[0], c.s[1]
+                    )
+                })?;
+                // Half way to the next opening, or to the wall's end.
+                let mut room = match (self.closed, way > 0.0) {
+                    (true, _) => (len - (c.s[1] - c.s[0])) / 2.0,
+                    (false, true) => len - s,
+                    (false, false) => s,
+                };
+                for (_, o) in cuts.iter().enumerate().filter(|(j, _)| *j != i) {
+                    for k in turns {
+                        let gap = way * (o.s[usize::from(way < 0.0)] + k * len - s);
+                        if gap >= 0.0 {
+                            room = room.min(gap / 2.0);
+                        }
+                    }
+                }
+                let shift = to - s;
+                let over = (2.0 * shift.abs()).min(room);
+                if shift.abs() > 1e-9 && shift.abs() > 0.8 * over {
+                    return Err(format!(
+                        "masonry: an opening from {:.3} to {:.3} m leaves no wall beside it inside",
+                        c.s[0], c.s[1]
+                    ));
+                }
+                own.push(Side {
+                    s,
+                    way,
+                    shift,
+                    over,
+                });
+            }
+            if own.iter().any(|o| o.shift.abs() > 1e-9) {
+                ways.push((c.s, e));
+                sides.extend(own);
+            }
+        }
+        if ways.is_empty() {
+            return Ok(self);
+        }
+        // Where the wall at `s` comes out inside.
+        let inner = |s: f64| -> DVec2 {
+            for k in turns {
+                let s = s + k * len;
+                for (c, e) in &ways {
+                    if s >= c[0] - 1e-9
+                        && s <= c[1] + 1e-9
+                        && let Some(to) = through(s, *e)
+                    {
+                        return self.at(to, -thickness);
+                    }
+                }
+                for o in &sides {
+                    let past = (s - o.s) * o.way;
+                    if past > 0.0 && past < o.over {
+                        return self.at(s + o.shift * (1.0 - past / o.over), -thickness);
+                    }
+                }
+            }
+            // An end's own, not its other side's.
+            if !self.closed && s >= len {
+                let last = self.points.len() - 1;
+                return self.points[last] - self.out[last] * thickness;
+            }
+            self.at(s, -thickness)
+        };
+        let mut s = self.s.clone();
+        for (c, _) in &ways {
+            for &x in c {
+                let x = if self.closed {
+                    x - (x / len).floor() * len
+                } else {
+                    x
+                };
+                if s.iter().all(|v| (v - x).abs() > 1e-6) {
+                    s.push(x);
+                }
+            }
+        }
+        s.sort_by(f64::total_cmp);
+        let last = s.len() - 1;
+        let points: Vec<DVec2> = (s.iter().enumerate())
+            .map(|(i, &x)| match i {
+                i if i == last => self.points[self.points.len() - 1],
+                _ => self.at(x, 0.0),
+            })
+            .collect();
+        let out = (s.iter().zip(&points))
+            .map(|(&x, p)| (*p - inner(x)) / thickness)
+            .collect();
+        Ok(Path {
+            points,
+            s,
+            out,
+            closed: self.closed,
         })
     }
 
@@ -677,7 +835,7 @@ pub fn lay(
     if levels.len() < 2 {
         return Err("masonry: a wall has a course or more".into());
     }
-    let plain = Path::new(f, [None, None])?;
+    let plain = Path::new(f, [None, None])?.squared(&f.cuts, thickness)?;
     let mitred = Path::new(f, f.corners)?;
     let length = plain.length();
     let round = f.closed.then_some(length);
@@ -1282,6 +1440,10 @@ const HEAD: usize = usize::MAX;
 /// The steepest bed a stone keeps still on: stone on stone, 35 degrees.
 const FRICTION: f64 = 0.7;
 
+/// The share of its length a stone hangs past what carries it before it
+/// snaps there.
+const HANG: f64 = 1.0 / 3.0;
+
 /// A stone as it weighs: its edges at its bottom and top, its depths, and
 /// whether it is the first or the last of its wall.
 struct Cell {
@@ -1344,7 +1506,17 @@ fn fallen(
     let length = plain.length();
     let round = f.closed.then_some(length);
     let shifts: &[f64] = if f.closed { &[-1.0, 0.0, 1.0] } else { &[0.0] };
-    let tall = |s: f64, y: f64| profile(&f.broken, s, round) >= y;
+    // How high the wall stands at `s`, asked at a height and a depth: the
+    // profile, more or less by what held on or came away there together.
+    let left = |s: f64, y: f64, d: f64| {
+        let high = profile(&f.broken, s, round);
+        if m.bite <= 0.0 {
+            return high;
+        }
+        let p = plain.at(s, d);
+        let p = DVec3::new(p.x, y, p.y) / m.bite;
+        high + m.bite * (2.0 * stone::noise(seed ^ 0xb17e, p) - 1.0)
+    };
     // A contact over `s` along the wall and `d` through it.
     let bed = |on: Option<usize>, s: [f64; 2], d: [f64; 2], slope: f64| Bed {
         on,
@@ -1376,17 +1548,49 @@ fn fallen(
     // How much farther up than the profile a stone still holds.
     let jag = |c: &Cell| 1.2 * (draw(c.id, 0) - 0.5) * (c.y[1] - c.y[0]);
 
-    // A stone the profile crosses snaps there, leaning as the profile does.
     let mut snapped: BTreeMap<Id, (usize, [f64; 2])> = BTreeMap::new();
     let mut off: Vec<Lost> = Vec::new();
+    // Snaps a stone at one end, its new edge there at `at`; false where what
+    // would be left does not hold.
+    let mut snap = |c: &mut Cell, end: usize, at: [f64; 2]| {
+        let high = c.y[1] - c.y[0];
+        let [lo, hi] = [c.lo, c.hi].map(|e| (e[0] + e[1]) / 2.0);
+        let (kept, gone) = if end == 0 { (hi, lo) } else { (lo, hi) };
+        let p = (at[0] + at[1]) / 2.0;
+        let rest = |k: usize| {
+            if end == 0 {
+                c.hi[k] - at[k]
+            } else {
+                at[k] - c.lo[k]
+            }
+        };
+        // A blade, thin for its height at either of its faces, does not.
+        let blade = |d: f64| plain.at(p, d).distance(plain.at(kept, d)) < 0.6 * high;
+        let other = snapped.get(&c.id).is_some_and(|s| s.0 != end);
+        if other || (0..2).any(|k| rest(k) < 0.1 * high) || c.d.iter().any(|&d| blade(d)) {
+            return false;
+        }
+        off.push(Lost {
+            s: (p + gone) / 2.0,
+            y: (c.y[0] + c.y[1]) / 2.0 - ground,
+            size: [(gone - p).abs(), high, c.d[1] - c.d[0]],
+        });
+        *(if end == 0 { &mut c.lo } else { &mut c.hi }) = at;
+        snapped.insert(c.id, (end, at));
+        true
+    };
+    let cornered = |c: &Cell| (0..2).find(|&e| c.corner[e] && !f.closed && f.corners[e].is_some());
+
+    // A stone the break crosses snaps there, leaning as the break does.
+    let mut crossed: BTreeSet<Id> = BTreeSet::new();
     for c in cells.iter_mut() {
-        let corner = (0..2).any(|e| c.corner[e] && !f.closed && f.corners[e].is_some());
-        if corner || draw(c.id, 1) >= m.snap {
+        if cornered(c).is_some() || draw(c.id, 1) >= m.snap {
             continue;
         }
         let high = c.y[1] - c.y[0];
         let y = (c.y[0] + c.y[1]) / 2.0;
-        let stands = |s: f64| tall(s, y - jag(c));
+        let d = (c.d[0] + c.d[1]) / 2.0;
+        let stands = |s: f64| left(s, y, d) >= y - jag(c);
         let (a, b) = ((c.lo[0] + c.lo[1]) / 2.0, (c.hi[0] + c.hi[1]) / 2.0);
         let (up, gone, end) = match (stands(a), stands(b)) {
             (true, false) => (a, b, 1),
@@ -1399,28 +1603,20 @@ fn fallen(
             *(if stands(mid) { &mut p } else { &mut q }) = mid;
         }
         let way = if gone > up { 1.0 } else { -1.0 };
-        let fall =
-            profile(&f.broken, p - way * 0.1, round) - profile(&f.broken, p + way * 0.1, round);
+        let fall = left(p - way * 0.1, y, d) - left(p + way * 0.1, y, d);
         let lean = (0.2 * high / fall.max(1e-6)).clamp(0.15 * high, 0.4 * high);
         let at = [p + way * lean / 2.0, p - way * lean / 2.0];
-        // What would be left as a blade, thin for its height at either of
-        // its faces, does not hold.
-        let least = 0.6 * high;
-        let ends = |d: f64| [c.lo, c.hi].map(|e| plain.at((e[0] + e[1]) / 2.0, d));
-        if (0..2).any(|k| (at[k] - c.lo[k]).min(c.hi[k] - at[k]) < 0.1 * high)
-            || (c.d.iter()).any(|&d| plain.at(p, d).distance(ends(d)[1 - end]) < least)
-        {
-            continue;
+        let short = |k: usize| {
+            if end == 0 {
+                at[k] - c.lo[k]
+            } else {
+                c.hi[k] - at[k]
+            }
+        };
+        if (0..2).all(|k| short(k) >= 0.1 * high) && snap(c, end, at) {
+            crossed.insert(c.id);
         }
-        off.push(Lost {
-            s: (p + gone) / 2.0,
-            y: y - ground,
-            size: [(gone - p).abs(), high, c.d[1] - c.d[0]],
-        });
-        *(if end == 0 { &mut c.lo } else { &mut c.hi }) = at;
-        snapped.insert(c.id, (end, at));
     }
-    let cells = &*cells;
     let through = [-thickness, 0.0];
     let mut rows: Vec<Vec<usize>> = Vec::new();
     for (i, c) in cells.iter().enumerate() {
@@ -1442,129 +1638,180 @@ fn fallen(
         next += w.len();
     }
 
-    let mut ids: Vec<Id> = Vec::with_capacity(next);
-    let mut gone: Vec<bool> = Vec::with_capacity(next);
-    let mut stones: Vec<Stone> = Vec::with_capacity(next);
-    let mut sizes: Vec<Lost> = Vec::with_capacity(next);
-    for c in cells {
-        let s = (c.lo[0] + c.lo[1] + c.hi[0] + c.hi[1]) / 4.0;
-        let y = (c.y[0] + c.y[1]) / 2.0;
-        let own = [c.lo[0], c.hi[0]];
-        let wide = ((c.hi[0] + c.hi[1] - c.lo[0] - c.lo[1]) / 2.0).max(1e-6);
-        let at = plain.at(s, (c.d[0] + c.d[1]) / 2.0);
-        // A corner's stones go by the corner's height alone and bear on the
-        // other wall's too, so both walls' stand or fall together.
-        let corner = (0..2).find(|&e| c.corner[e] && !f.closed && f.corners[e].is_some());
-        let mut beds = Vec::new();
-        if let Some(e) = corner {
-            gone.push(!tall([0.0, length][e], y));
-            beds.push(bed(
-                None,
-                [c.lo[0].min(c.lo[1]), c.hi[0].max(c.hi[1])],
-                c.d,
-                0.0,
-            ));
-        } else {
-            gone.push(!snapped.contains_key(&c.id) && !tall(s, y - jag(c)));
-            if c.id[0] == 0 {
-                beds.push(bed(None, own, c.d, 0.0));
-            }
-        }
-        for &k in c.id[0].checked_sub(1).map_or(&[][..], |r| &rows[r]) {
-            let under = &cells[k];
-            if let (Some(s), Some(d)) =
-                (meet(own, [under.lo[1], under.hi[1]]), across(c.d, under.d))
-            {
-                beds.push(bed(Some(k), s, d, 0.0));
-            }
-        }
-        let reach = [c.lo[0].min(c.lo[1]), c.hi[0].max(c.hi[1])];
-        for ((_, h, wedges), first) in heads.iter().zip(&first) {
-            for (i, w) in wedges.iter().enumerate() {
-                // Its back runs from its third corner to its fourth.
-                let (a, b) = (w[2], w[3]);
-                let (low, high) = (a.y.min(b.y), a.y.max(b.y));
-                let slope = ((b.y - a.y) / (b.x - a.x)).abs();
-                // The crown's wedge rises to the arc, over its back's chord.
-                let high = if low <= h.crown() && a.x.min(b.x) < h.mid() && a.x.max(b.x) > h.mid() {
-                    h.crown()
-                } else {
-                    high
-                };
-                if high < c.y[0] - 1e-6 || low > c.y[1] || slope > 1.7 {
-                    continue;
-                }
-                if let Some(s) = meet(reach, [a.x.min(b.x), a.x.max(b.x)]) {
-                    beds.push(bed(Some(first + i), s, c.d, slope));
-                }
-            }
-        }
-        ids.push(c.id);
-        sizes.push(Lost {
-            s,
-            y: y - ground,
-            size: [wide, c.y[1] - c.y[0], c.d[1] - c.d[0]],
-        });
-        stones.push(Stone {
-            centre: DVec3::new(at.x, y, at.y),
-            weight: wide * (c.y[1] - c.y[0]) * (c.d[1] - c.d[0]),
-            beds,
-        });
-    }
-    for ((k, h, wedges), first) in heads.iter().zip(&first) {
-        let n = wedges.len();
-        // A springer's seat on the courses, from `s`.
-        let seat = |s: [f64; 2], slope: f64| -> Vec<Bed> {
-            if h.spring <= ground + 1e-6 {
-                return vec![bed(None, s, through, slope)];
-            }
-            cells
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.y[0] < h.spring - 1e-6 && c.y[1] >= h.spring - 1e-6)
-                .filter_map(|(i, c)| Some(bed(Some(i), meet(s, [c.lo[1], c.hi[1]])?, c.d, slope)))
-                .collect()
-        };
-        for (i, w) in wedges.iter().enumerate() {
-            let c = w.iter().sum::<DVec2>() / w.len() as f64;
-            let at = plain.at(c.x, -thickness / 2.0);
-            // Its joints: from its second corner to its third, and from its
-            // fourth to its first.
-            let joint = |a: DVec2, b: DVec2| {
-                let v = b - a;
-                ([a.x.min(b.x), a.x.max(b.x)], (v.y / v.x).abs())
-            };
+    // What hangs snaps or falls, and then what that carried.
+    let mut dropped: BTreeSet<Id> = BTreeSet::new();
+    let (ids, sizes, up) = loop {
+        let mut ids: Vec<Id> = Vec::with_capacity(next);
+        let mut gone: Vec<bool> = Vec::with_capacity(next);
+        // What each of the courses' stones touches from above, along the wall.
+        let mut touching: Vec<Vec<(Option<usize>, [f64; 2])>> = Vec::with_capacity(cells.len());
+        let mut stones: Vec<Stone> = Vec::with_capacity(next);
+        let mut sizes: Vec<Lost> = Vec::with_capacity(next);
+        for c in cells.iter() {
+            let s = (c.lo[0] + c.lo[1] + c.hi[0] + c.hi[1]) / 4.0;
+            let y = (c.y[0] + c.y[1]) / 2.0;
+            let own = [c.lo[0], c.hi[0]];
+            let wide = ((c.hi[0] + c.hi[1] - c.lo[0] - c.lo[1]) / 2.0).max(1e-6);
+            let at = plain.at(s, (c.d[0] + c.d[1]) / 2.0);
+            // A corner's stones go by the corner's height alone and bear on the
+            // other wall's too, so both walls' stand or fall together.
             let mut beds = Vec::new();
-            if h.arc.is_none() {
-                beds.extend(seat([w[0].x, h.cut.s[0]], 0.0));
-                beds.extend(seat([h.cut.s[1], w[1].x], 0.0));
+            let mut on = Vec::new();
+            if let Some(e) = cornered(c) {
+                gone.push(profile(&f.broken, [0.0, length][e], round) < y);
+                beds.push(bed(
+                    None,
+                    [c.lo[0].min(c.lo[1]), c.hi[0].max(c.hi[1])],
+                    c.d,
+                    0.0,
+                ));
             } else {
-                for (last, on, (s, slope)) in [
-                    (i == 0, i.wrapping_sub(1), joint(w[1], w[2])),
-                    (i + 1 == n, i + 1, joint(w[3], w[0])),
-                ] {
-                    if last {
-                        beds.extend(seat(s, slope));
-                    } else {
-                        beds.push(bed(Some(first + on), s, through, slope));
+                let holds = left(s, y, (c.d[0] + c.d[1]) / 2.0) >= y - jag(c);
+                gone.push(dropped.contains(&c.id) || !(crossed.contains(&c.id) || holds));
+                if c.id[0] == 0 {
+                    beds.push(bed(None, own, c.d, 0.0));
+                    on.push((None, own));
+                }
+            }
+            for &k in c.id[0].checked_sub(1).map_or(&[][..], |r| &rows[r]) {
+                let under = &cells[k];
+                if let (Some(s), Some(d)) =
+                    (meet(own, [under.lo[1], under.hi[1]]), across(c.d, under.d))
+                {
+                    beds.push(bed(Some(k), s, d, 0.0));
+                    on.push((Some(k), s));
+                }
+            }
+            let reach = [c.lo[0].min(c.lo[1]), c.hi[0].max(c.hi[1])];
+            for ((_, h, wedges), first) in heads.iter().zip(&first) {
+                for (i, w) in wedges.iter().enumerate() {
+                    // Its back runs from its third corner to its fourth.
+                    let (a, b) = (w[2], w[3]);
+                    let (low, high) = (a.y.min(b.y), a.y.max(b.y));
+                    let slope = ((b.y - a.y) / (b.x - a.x)).abs();
+                    // The crown's wedge rises to the arc, over its back's chord.
+                    let high =
+                        if low <= h.crown() && a.x.min(b.x) < h.mid() && a.x.max(b.x) > h.mid() {
+                            h.crown()
+                        } else {
+                            high
+                        };
+                    if high < c.y[0] - 1e-6 || low > c.y[1] {
+                        continue;
+                    }
+                    if let Some(s) = meet(reach, [a.x.min(b.x), a.x.max(b.x)]) {
+                        on.push((Some(first + i), s));
+                        if slope <= 1.7 {
+                            beds.push(bed(Some(first + i), s, c.d, slope));
+                        }
                     }
                 }
             }
-            ids.push([HEAD, *k, 0, i]);
+            touching.push(on);
+            ids.push(c.id);
             sizes.push(Lost {
-                s: c.x,
-                y: c.y - ground,
-                size: [area(w).abs() / h.cut.ring, h.cut.ring, thickness],
+                s,
+                y: y - ground,
+                size: [wide, c.y[1] - c.y[0], c.d[1] - c.d[0]],
             });
-            gone.push(!tall(c.x, c.y));
             stones.push(Stone {
-                centre: DVec3::new(at.x, c.y, at.y),
-                weight: area(w).abs() * thickness,
+                centre: DVec3::new(at.x, y, at.y),
+                weight: wide * (c.y[1] - c.y[0]) * (c.d[1] - c.d[0]),
                 beds,
             });
         }
-    }
-    let up = support::standing(&stones, &gone, FRICTION);
+        for ((k, h, wedges), first) in heads.iter().zip(&first) {
+            let n = wedges.len();
+            // A springer's seat on the courses, from `s`.
+            let seat = |s: [f64; 2], slope: f64| -> Vec<Bed> {
+                if h.spring <= ground + 1e-6 {
+                    return vec![bed(None, s, through, slope)];
+                }
+                cells
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.y[0] < h.spring - 1e-6 && c.y[1] >= h.spring - 1e-6)
+                    .filter_map(|(i, c)| {
+                        Some(bed(Some(i), meet(s, [c.lo[1], c.hi[1]])?, c.d, slope))
+                    })
+                    .collect()
+            };
+            for (i, w) in wedges.iter().enumerate() {
+                let c = w.iter().sum::<DVec2>() / w.len() as f64;
+                let at = plain.at(c.x, -thickness / 2.0);
+                // Its joints: from its second corner to its third, and from its
+                // fourth to its first.
+                let joint = |a: DVec2, b: DVec2| {
+                    let v = b - a;
+                    ([a.x.min(b.x), a.x.max(b.x)], (v.y / v.x).abs())
+                };
+                let mut beds = Vec::new();
+                if h.arc.is_none() {
+                    beds.extend(seat([w[0].x, h.cut.s[0]], 0.0));
+                    beds.extend(seat([h.cut.s[1], w[1].x], 0.0));
+                } else {
+                    for (last, on, (s, slope)) in [
+                        (i == 0, i.wrapping_sub(1), joint(w[1], w[2])),
+                        (i + 1 == n, i + 1, joint(w[3], w[0])),
+                    ] {
+                        if last {
+                            beds.extend(seat(s, slope));
+                        } else {
+                            beds.push(bed(Some(first + on), s, through, slope));
+                        }
+                    }
+                }
+                ids.push([HEAD, *k, 0, i]);
+                sizes.push(Lost {
+                    s: c.x,
+                    y: c.y - ground,
+                    size: [area(w).abs() / h.cut.ring, h.cut.ring, thickness],
+                });
+                gone.push(left(c.x, c.y, -thickness / 2.0) < c.y);
+                stones.push(Stone {
+                    centre: DVec3::new(at.x, c.y, at.y),
+                    weight: area(w).abs() * thickness,
+                    beds,
+                });
+            }
+        }
+        let up = support::standing(&stones, &gone, FRICTION);
+        let mut still = true;
+        for (i, c) in cells.iter_mut().enumerate() {
+            if !up[i] || cornered(c).is_some() {
+                continue;
+            }
+            let (a, b) = (touching[i].iter())
+                .filter(|(on, _)| on.is_none_or(|k| up[k]))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (_, s)| {
+                    (a.min(s[0]), b.max(s[1]))
+                });
+            let reach = [c.lo[0].min(c.lo[1]), c.hi[0].max(c.hi[1])];
+            let most = HANG * (reach[1] - reach[0]);
+            let hangs = [a - reach[0] > most, reach[1] - b > most];
+            // Up from where it is last carried, back over what carries it.
+            let back = 0.25 * (c.y[1] - c.y[0]);
+            let holds = match hangs {
+                [false, false] => continue,
+                [true, true] => false,
+                [true, false] => {
+                    let p = a.max(c.lo[0]);
+                    snap(c, 0, [p, (p + back).max(c.lo[1])])
+                }
+                [false, true] => {
+                    let p = b.min(c.hi[0]);
+                    snap(c, 1, [p, (p - back).min(c.hi[1])])
+                }
+            };
+            if !holds {
+                dropped.insert(c.id);
+            }
+            still = false;
+        }
+        if still {
+            break (ids, sizes, up);
+        }
+    };
     let mut lost: Vec<Lost> = (sizes.iter().zip(&up))
         .filter_map(|(l, up)| (!up).then_some(*l))
         .collect();
