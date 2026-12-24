@@ -15,9 +15,11 @@ use std::ops::Range;
 /// Cells across the water where the budget lets them, and the fewest.
 pub const ACROSS: f32 = 16.0;
 const COARSE: f32 = 4.0;
-/// How many cells a reach is refined to. One so long that it has more at
-/// [`COARSE`] across keeps those.
-pub const BUDGET: usize = 4096;
+/// How many cells a reach is refined to, and how many one so long that
+/// [`COARSE`] across takes most of them has over those: for its rocks and
+/// rapids, which are no smaller for its length.
+const BUDGET: usize = 4096;
+const SPARE: usize = 2048;
 
 /// Samples across a cell, and along an edge, that find what is open of it.
 const PROBES: usize = 8;
@@ -390,8 +392,8 @@ impl Mesh {
             }
         }
         // Then where the bed strays most from flat, until it is all as fine
-        // as asked for or the budget is spent. The ends come first: there
-        // the water is handed on.
+        // as asked for or the budget is spent. The ends come first and
+        // whatever it is: there the water is handed on.
         let ends = [segments.start, segments.end]
             .map(|i| (river.points[i].xz() - river.grid_origin, river.widths[i]));
         let rough = |tree: &Tree, at: u64| -> Option<(u32, std::cmp::Reverse<u64>, u8)> {
@@ -410,9 +412,10 @@ impl Mesh {
                 for (x, y) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
                     let near = ground(p + river.grid_origin + Vec2::new(x, y) * quarter);
                     stray = stray.max(match (middle, near) {
-                        (Some(a), Some(b)) => (a - b).abs().min(f32::MAX),
-                        (None, None) => 0.0,
-                        _ => 1.0,
+                        (Some(a), Some(b)) => (a - b).abs().min(0.5 * f32::MAX),
+                        // The channel's edge is no roughness: a cell it
+                        // cuts holds its own part of the water.
+                        _ => 0.0,
                     });
                 }
             }
@@ -425,9 +428,11 @@ impl Mesh {
             .filter_map(|&at| rough(&tree, at))
             .collect();
         let mut made = Vec::new();
-        while tree.tiles.len() < BUDGET
-            && let Some((_, std::cmp::Reverse(at), was)) = worst.pop()
-        {
+        let most = BUDGET.max(tree.tiles.len() + SPARE);
+        while let Some((stray, std::cmp::Reverse(at), was)) = worst.pop() {
+            if tree.tiles.len() >= most && stray != f32::MAX.to_bits() {
+                break;
+            }
             if tree.tiles.get(&at).is_none_or(|t| t.level != was) {
                 continue;
             }
@@ -482,6 +487,12 @@ impl Mesh {
             .partition_point(|&start| start <= c)
             .checked_sub(1)?;
         (c - self.codes[i] < 1 << (2 * self.levels[i])).then_some(i)
+    }
+
+    /// The cell over a point, from the course's grid origin.
+    pub fn over(&self, p: Vec2) -> Option<usize> {
+        let at = ((p - self.first) / self.spacing).floor();
+        self.find(at.x as i64, at.y as i64)
     }
 
     /// The cells `i`'s own width from it across its four edges and, with 8

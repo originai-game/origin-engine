@@ -639,6 +639,14 @@ impl River {
         Some(Place { course, cells })
     }
 
+    /// The edge (m) of the cell a known reach's water is solved on at frame
+    /// point `p` (xz). None where it is not solved.
+    pub fn resolution(&self, p: Vec2, segments: std::ops::Range<usize>) -> Option<f32> {
+        let (i, _, _) = self.nearest(p, segments)?;
+        let channel = self.channels.iter().find(|c| c.segments.contains(&i))?;
+        channel.resolution(p - self.grid_origin)
+    }
+
     /// The water as it stands, to be read at many places.
     pub fn surface(&self) -> Surface<'_> {
         Surface {
