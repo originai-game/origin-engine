@@ -383,3 +383,84 @@ fn mesh_uploads_defer_under_display_budget_and_upload_whole_offscreen() {
         "non-display frame must upload all meshes immediately"
     );
 }
+
+/// Two balls of one mesh and one untextured material, which a device that
+/// merges draws would draw in one: what the right one carries of itself
+/// (`Worn`) shows on it, and the left one stays as it was.
+#[test]
+#[ignore = "requires GPU"]
+fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
+    // The light the middle of each ball shows, left and right.
+    let balls = |worn: Option<og_render::Worn>| {
+        let mut r = Renderer::new_blocking(&RenderDesc {
+            width: 128,
+            height: 64,
+            antialias: og_render::Antialias::Off,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        let mut scene = RenderScene::new();
+        let ball = scene.add_mesh(og_render::shapes::sphere(24, 16));
+        let clay = scene.add_material(Material {
+            base_color: [0.5, 0.3, 0.15, 1.0],
+            roughness: 0.9,
+            ..Default::default()
+        });
+        for x in [-1.0, 1.0] {
+            scene.add_instance(
+                ball,
+                clay,
+                Mat4::from_translation(Vec3::X * x) * Mat4::from_scale(Vec3::splat(2.0)),
+            );
+        }
+        if let Some(worn) = worn {
+            scene.objects.worn = vec![worn];
+            scene.objects.instances[1].fx.worn = 1;
+        }
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 2.0, 4.0),
+            target: Vec3::ZERO,
+            ..Default::default()
+        };
+        for _ in 0..3 {
+            r.render(&scene, &RenderTarget::Offscreen).expect("renders");
+        }
+        let image = r.read_offscreen().expect("reads");
+        let (pixels, _) = image.pixels.as_chunks::<4>();
+        [49, 79].map(|x| {
+            (24..40)
+                .flat_map(|row| &pixels[row * 128 + x - 4..row * 128 + x + 4])
+                .map(|p| p[..3].iter().map(|c| f64::from(*c)).sum::<f64>())
+                .sum::<f64>()
+        })
+    };
+    let dry = balls(None);
+    for (what, worn, darker) in [
+        (
+            "rain",
+            og_render::Worn::new([1.0, 0.0, 0.0], 0.0, 0.0),
+            true,
+        ),
+        (
+            "water to its shoulders",
+            og_render::Worn::new([0.0, 1.0, 0.5], 0.0, 0.0),
+            true,
+        ),
+        ("snow", og_render::Worn::new([0.0; 3], 1.0, 0.0), false),
+    ] {
+        let with = balls(Some(worn));
+        let shares = [with[0] / dry[0], with[1] / dry[1]];
+        assert!(
+            (shares[0] - 1.0).abs() < 0.02,
+            "{what}: the one without changed: {shares:?}"
+        );
+        assert!(
+            if darker {
+                shares[1] < 0.9
+            } else {
+                shares[1] > 1.1
+            },
+            "{what} does not show: {shares:?}"
+        );
+    }
+}

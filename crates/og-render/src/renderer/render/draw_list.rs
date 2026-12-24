@@ -144,15 +144,7 @@ impl Renderer {
             oit.is_none()
                 && !lightmapped
                 && !physical
-                && !batch.blend
-                && !batch.transmissive
-                && !batch.array
-                && !batch.compact
-                && batch.shader.is_none()
-                && !batch.dissolve
-                && !batch.reveal
-                && !batch.worn
-                && self.rw.cache.materials[batch.material].bindless_ok
+                && batch.takes_bindless(&self.rw.cache.materials[batch.material])
                 && bt.bind_group().is_some()
                 && bt
                     .pipeline(batch.faces, batch.effects, self.frame_features)
