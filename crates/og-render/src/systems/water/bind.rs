@@ -40,8 +40,9 @@ pub(crate) struct WaterBinds {
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
     /// A filterable rgba16float texel (no planar reflection, no
-    /// disturbance, no light gathered on the screen) and a non-filterable one of each kind the group reads
-    /// with textureLoad: a form map, heights, a clip grid.
+    /// disturbance, no light gathered on the screen) and a non-filterable
+    /// one of each kind the group reads with textureLoad: a form map,
+    /// heights, a clip grid.
     color: wgpu::TextureView,
     form: wgpu::TextureView,
     heights: wgpu::TextureView,
