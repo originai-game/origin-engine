@@ -86,6 +86,10 @@ fn shore_coastal(xz: vec2<f32>, area: vec4<f32>) -> f32 {
 // How soaked a shore's damp band is (a porous surface's albedo times mix(1, 0.3, it): damp sand about half as bright
 // as dry); under the swash's film it is soaked through.
 const SHORE_SOAK: f32 = 0.7;
+// The damp sand's height over the swash's film's (water/shore.rs DAMP_OVER_FILM).
+const SHORE_DAMP_OVER_FILM: f32 = 2.0;
+// What the water stood on is soaked through all but this share of it at the top, where it has begun to dry.
+const SHORE_DRYING: f32 = 0.25;
 // How far past a river's edge its bank is wet (m): the water it throws and what the bank draws up reach no farther.
 const SHORE_BANK: f32 = 1.5;
 // How high above a river its bank is damp and how high its film glosses it, where the stream has slowed to nothing (m):
@@ -115,12 +119,17 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
     if (any(p.xz < a.xy) || any(p.xz > a.zw)) { continue; }
     var share = 1.0;
     if (e.w < 1.5) { share = shore_coastal(p.xz, a); }
-    let top = e.y * share;
-    if (top <= 0.0) { continue; }
-    let h = p.y - e.x + shore_ragged(p) * 0.6 * top;
-    o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * top, top, h)));
+    // (What it left as it fell is wet along its whole shore, however low its swash runs up there.)
     let film = e.z * share;
-    o.y = max(o.y, 1.0 - smoothstep(0.6 * film, film, h));
+    let draws = SHORE_DAMP_OVER_FILM * film;
+    let left = (e.y - SHORE_DAMP_OVER_FILM * e.z) * min(4.0 * share, 1.0);
+    let top = draws + left;
+    if (top <= 0.0) { continue; }
+    let h = p.y - e.x;
+    let uneven = shore_ragged(p) * 0.6;
+    let frayed = h + uneven * (draws + SHORE_DRYING * left);
+    o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * draws + (1.0 - SHORE_DRYING) * left, top, frayed)));
+    o.y = max(o.y, 1.0 - smoothstep(0.6 * film, film, h + uneven * draws));
   }
   // The rivers' banks, reach by reach: by the reach's water (within its bank's reach of the water's edge), above its
   // bed and under its wet height over the water's level beside it. Where the frame left reaches out, the wet fades
@@ -148,7 +157,9 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let slack = max(1.0 - (at.x * at.x) / (water.z * water.z), 0.0);
   let head = water.w * slack * slack;
   let film = SHORE_BANK_FILM + head;
-  let damp = SHORE_BANK_DAMP + 2.0 * head;
+  // Where the water stood higher the bank dries from the top down, its film long gone.
+  let draws = SHORE_BANK_DAMP + 2.0 * head;
+  let damp = draws + wet.z;
   // The bank's wet thins out from the water's edge to its reach, and up from the water to the driest it draws it.
   let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z));
   // Under the water its bed is wet. A lip is where the bed ends: past it stands the wall the water falls clear of.
@@ -163,7 +174,9 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let frayed = (weather_fbm(q.xz * 2.8 + 19.0) - 0.5) * (1.0 - smoothstep(0.03, 0.1, footprint));
   let uneven = shore_ragged(p) * 0.6 + frayed * 1.4 + (cavity - 0.5) * 0.8;
   let seeps = near * (1.0 - smoothstep(0.0, SHORE_SEEP, -at.y - bed + uneven * SHORE_SEEP));
-  o.x = max(o.x, SHORE_SOAK * seeps * (1.0 - smoothstep(0.15 * damp, damp, at.y + uneven * damp)));
+  let soaked = 0.15 * draws + (1.0 - SHORE_DRYING) * wet.z;
+  let top = at.y + uneven * (draws + SHORE_DRYING * wet.z);
+  o.x = max(o.x, SHORE_SOAK * seeps * (1.0 - smoothstep(soaked, damp, top)));
   o.y = max(o.y, seeps * (1.0 - smoothstep(0.0, film, at.y + uneven * film)));
   return o;
 }

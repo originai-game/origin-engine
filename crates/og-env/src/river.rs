@@ -50,6 +50,11 @@ pub struct River {
     /// Depth and discharge after hydraulic adjustment, in the frame of grid_origin.
     channels: Vec<channel::Channel>,
     beside: Option<Arc<Beside>>,
+    /// Per point, where its water is read. Empty where nothing evolves.
+    stands: Arc<[Option<Place>]>,
+    /// Per point of those, how high its banks are wet, over the point (m):
+    /// where the water stands or stood until they dry.
+    soaked: Vec<f32>,
 }
 
 /// The ground along both edges of a river's channel, where its bed is known.
@@ -151,7 +156,7 @@ pub struct RiverPoint {
 }
 
 /// A point of a river's course ([`River::place`]).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     /// The river there as its course gives it.
     course: RiverPoint,
@@ -299,6 +304,8 @@ impl River {
             cell,
             channels: Vec::new(),
             beside: None,
+            stands: Arc::default(),
+            soaked: Vec::new(),
         };
         // The water known to go over a lip goes over it at the critical
         // depth, however deep the channel behind stands: its head there is
@@ -316,6 +323,23 @@ impl River {
         }
         river.channels = channel::solve(&river, bed);
         river.beside = bed.map(|bed| Arc::new(river.edges(bed)));
+        if river.evolves() {
+            // A lip's water is the reach's it ends, any other point's the one
+            // it begins.
+            let last = river.points.len() - 1;
+            let lips: Vec<usize> = river.falls().iter().map(|f| f.point).collect();
+            river.stands = (0..=last)
+                .map(|i| {
+                    let segment = if i > 0 && (i == last || lips.contains(&i)) {
+                        i - 1
+                    } else {
+                        i
+                    };
+                    river.place(river.points[i].xz(), segment..segment + 1)
+                })
+                .collect();
+            river.soaked = (0..=last).map(|i| river.stands_at(i)).collect();
+        }
         Some(river)
     }
 
@@ -410,6 +434,38 @@ impl River {
         }
     }
 
+    /// How high the water stands over point `i` of the course (m).
+    fn stands_at(&self, i: usize) -> f32 {
+        let place = self.stands.get(i).and_then(Option::as_ref);
+        place.map_or(0.0, |place| {
+            self.read(place, |c, i| self.channels[c].reading(i)).level - self.points[i].y
+        })
+    }
+
+    /// How much of the height it wet a shore keeps `dt` seconds after the
+    /// water left it: a twentieth after `dry_time`.
+    pub fn keeps_wet(dt: f32, dry_time: f32) -> f32 {
+        og_core::math::exp(-3.0 * dt / dry_time.max(0.1))
+    }
+
+    /// Wet the banks as high as the water stands, and dry what it has left
+    /// for `dt` seconds: from the top down, all but a twentieth of it in
+    /// `dry_time`.
+    pub fn soak(&mut self, dt: f32, dry_time: f32) {
+        let keep = Self::keeps_wet(dt, dry_time);
+        for i in 0..self.soaked.len() {
+            let level = self.stands_at(i);
+            self.soaked[i] = level + (self.soaked[i] - level).max(0.0) * keep;
+        }
+    }
+
+    /// How high the banks at point `i` of the course are still wet over the
+    /// water beside them (m): it stood that much higher and has gone down.
+    pub fn soaked(&self, i: usize) -> f32 {
+        let soaked = self.soaked.get(i);
+        soaked.map_or(0.0, |s| (s - self.stands_at(i)).max(0.0))
+    }
+
     /// How high this river's end stands where it runs into `other`: as far
     /// under or over that one's water as the courses have it, and at its own
     /// course's level while `other` is dry there. None where it ends clear of
@@ -471,11 +527,17 @@ impl River {
         })
     }
 
+    /// Per point of the course, how high its banks are wet over it (m).
+    pub fn wet_banks(&self) -> &[f32] {
+        &self.soaked
+    }
+
     /// A different grid cannot inherit this discharge.
     pub fn restore_columns(
         &mut self,
         columns: &[[f32; 4]],
         airborne: &[(usize, f32, [f32; 3])],
+        banks: &[f32],
     ) -> bool {
         if self
             .channels
@@ -483,6 +545,7 @@ impl River {
             .map(|c| c.grid.cells.len())
             .sum::<usize>()
             != columns.len()
+            || self.soaked.len() != banks.len()
             || airborne.iter().any(|&(i, time, _)| {
                 !self
                     .channels
@@ -517,6 +580,7 @@ impl River {
             cell.depth = depth;
             cell.momentum = Vec2::new(x, z);
         }
+        self.soaked.copy_from_slice(banks);
         true
     }
 
@@ -776,4 +840,37 @@ fn a_drop_sampled_finer_than_it_is_high_is_one_fall() {
     let river = River::new(&gentle, 4.0, 1.5).unwrap();
     assert_eq!(river.points(), gentle);
     assert!(river.falls().is_empty());
+}
+
+#[test]
+fn a_bank_the_river_leaves_dries_from_the_top_down() {
+    let stations = [0.0, 12.0, 24.0].map(|x| Station {
+        at: Vec3::X * x,
+        width: 4.0,
+        speed: 1.0,
+        white: 0.0,
+        depth: 1.0,
+        flow: None,
+    });
+    let mut river = River::over_bed(&stations, Some(&|_| -1.0)).unwrap();
+    let mut run = |level: f32, seconds: f32| {
+        for _ in 0..(seconds * 60.0) as usize {
+            river.end_at(level);
+            river.advance(1.0 / 60.0);
+            river.soak(1.0 / 60.0, 12.0);
+        }
+        (river.stands_at(2), river.soaked(2))
+    };
+    let (rest, still) = run(0.0, 1.0);
+    let (flood, wet) = run(0.4, 1.0);
+    assert!(
+        flood > rest + 0.3 && still < 0.01 && wet < 0.05,
+        "{flood} over {rest}, wet {still} and {wet}"
+    );
+    let (ebb, wet) = run(0.0, 1.0);
+    assert!(wet > 0.6 * (flood - ebb), "{wet} of {flood} over {ebb}");
+    let (_, half) = run(0.0, 2.5);
+    assert!(half < 0.6 * wet && half > 0.2 * wet, "{half} of {wet}");
+    let (_, dry) = run(0.0, 10.0);
+    assert!(dry < 0.1 * wet, "{dry} of {wet}");
 }
