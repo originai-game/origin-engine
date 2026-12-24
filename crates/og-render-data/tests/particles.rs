@@ -6,8 +6,8 @@ use og_env::force::Forces;
 use og_render_data::{
     Attractor, Burst, CpuParticles, Curve, EffectRing, EmitterHandle, ParticleClock,
     ParticleCollision, ParticleEmitter, ParticleEventKind, ParticleHistory, ParticleSystem,
-    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, Stand, SubEmitter,
-    SubTrigger, VectorField, appearance, effect_ring, live_spawns, trail_samples,
+    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, Solids, SpriteSheet, Stand,
+    SubEmitter, SubTrigger, VectorField, appearance, effect_ring, live_spawns, trail_samples,
 };
 
 fn sys(tick: u64, start_tick: u64, stop_tick: Option<u64>, time_scale: f32) -> ParticleSystem {
@@ -1090,4 +1090,47 @@ fn a_restart_replays_its_sub_emitters_long_lives() {
     let alive = |c: &CpuParticles| c.children[0].slots.iter().filter(|p| p.alive()).count();
     assert_eq!(alive(&stepped), 32, "the embers live on");
     assert_eq!(restarted.children[0].slots, stepped.children[0].slots);
+}
+
+#[test]
+fn particles_stay_on_a_slope_however_far_out_it_is() {
+    // The slope y = x - far. A ray that starts or ends on it need not meet
+    // it, and far out a position rounds onto it now and then.
+    for far in [0.0f32, 8000.0, 16000.0] {
+        let above = |p: Vec3| f64::from(p.y) - (f64::from(p.x) - f64::from(far));
+        let ray = |from: Vec3, to: Vec3| {
+            let (a, b) = (above(from), above(to));
+            (a > 0.0 && b < 0.0)
+                .then(|| ((a / (a - b)) as f32, Vec3::new(-1.0, 1.0, 0.0).normalize()))
+        };
+        let e = ParticleEmitter {
+            max_particles: 2000,
+            rate: 500.0,
+            lifetime: [4.0, 4.0],
+            speed: [0.5, 3.0],
+            gravity: Vec3::Y * -9.0,
+            collision: Some(ParticleCollision::default()),
+            ..Default::default()
+        };
+        let mut cpu = CpuParticles::default();
+        for tick in 0..900 {
+            let mut s = sys(tick, 0, None, 1.0);
+            s.transform = Mat4::from_translation(Vec3::new(far, 1.5, far));
+            let solids = Solids::Rays(&ray);
+            cpu.advance(
+                &e,
+                &s,
+                60.0,
+                &[],
+                solids,
+                &[],
+                None,
+                None,
+                &Forces::default(),
+            );
+        }
+        let at = cpu.slots.iter().filter(|p| p.alive());
+        let under = at.filter(|p| above(Vec3::from_slice(&p.pos_age[..3])) < 0.0);
+        assert_eq!(under.count(), 0, "{far} m out");
+    }
 }

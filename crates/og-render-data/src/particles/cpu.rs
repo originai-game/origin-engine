@@ -373,10 +373,25 @@ fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
     (p - q).length_squared()
 }
 
-/// How far off a surface a ray found a particle is held (m): a step that
-/// starts there meets the surface again, where one that starts on it may
-/// start past it by rounding.
-const SKIN: f32 = 1e-3;
+/// How far off a surface a ray found a particle at `at` is held (m): a step
+/// that starts there meets the surface again, where one that starts on it may
+/// start past it by rounding. A millimetre, and from 2 km out what the few
+/// roundings of a step come to there.
+fn skin(at: Vec3) -> f32 {
+    (at.abs().max_element() * 4.0 * f32::EPSILON).max(1e-3)
+}
+
+/// What the way `step` from `from` enters by its end, or would within `skin`
+/// past it (then at its end): how far along the way, and the normal there.
+fn met(ray: &SolidRay<'_>, from: Vec3, step: Vec3, skin: f32) -> Option<(f32, Vec3)> {
+    let length = step.length();
+    if length <= f32::EPSILON {
+        return None;
+    }
+    let reach = (length + skin) / length;
+    let (t, n) = ray(from, from + step * reach)?;
+    Some(((t * reach).min(1.0), n))
+}
 
 /// [`Solids`] made ready once per step batch.
 enum PreparedSolids<'a> {
@@ -1124,7 +1139,9 @@ fn collide(
 ) -> (bool, bool) {
     let first = match solids {
         PreparedSolids::Shapes(colliders) => first_entered(colliders, before, *pos, *vel),
-        PreparedSolids::Rays(ray) => ray(before, *pos).filter(|(_, n)| vel.dot(*n) < 0.0),
+        PreparedSolids::Rays(ray) => {
+            met(ray, before, *pos - before, skin(before)).filter(|(_, n)| vel.dot(*n) < 0.0)
+        }
     };
     let Some((t, n)) = first else {
         return (false, false);
@@ -1132,11 +1149,11 @@ fn collide(
     let vn = vel.dot(n);
     let normal_part = n * vn;
     *vel = (*vel - normal_part) * (1.0 - c.friction) - normal_part * c.bounce;
-    let hit_p = before + (*pos - before) * t;
+    let way = (*pos - before) * t;
     let rest = *vel * (dt * (1.0 - t));
-    *pos = hit_p + rest;
     match solids {
         PreparedSolids::Shapes(colliders) => {
+            *pos = before + way + rest;
             let near = colliders.near(*pos, *pos);
             for other in colliders.each.iter().chain(&near) {
                 if let Some(pushed) = other.push_out(*pos) {
@@ -1145,11 +1162,14 @@ fn collide(
             }
         }
         PreparedSolids::Rays(ray) => {
-            let from = hit_p + n * SKIN;
-            *pos = match ray(from, from + rest) {
-                Some((t, n)) => from + rest * t + n * SKIN,
-                None => from + rest,
-            };
+            // Small steps are summed before a far position rounds them.
+            let skin = skin(before);
+            let from = before + (way + n * skin);
+            *pos = from
+                + match met(ray, from, rest, skin) {
+                    Some((t, n)) => rest * t + n * skin,
+                    None => rest,
+                };
         }
     }
     (true, -vn > IMPACT_SPEED)
