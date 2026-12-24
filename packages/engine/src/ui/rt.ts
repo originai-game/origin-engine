@@ -141,6 +141,10 @@ export class Renderer {
   private readonly listClass = new Map<number, string>();
   /** The nodes drawn with a part of the skin, by id. */
   private readonly partNames = new Map<number, { node: UiNode; name: string }>();
+  /** How many computations draw each part the game's skin leaves out ([`drew`]). */
+  private readonly plain = new Map<string, number>();
+  /** The pictures said to be missing. */
+  private readonly lost = new Set<string>();
   /** Each node's children as the renderer put them, to free their ids with it. */
   private readonly kids = new Map<number, Set<number>>();
   private readonly parents = new Map<number, number>();
@@ -259,6 +263,34 @@ export class Renderer {
   setSkin(skin: Skin): void {
     this.skin.set(skin);
     for (const { node, name } of this.partNames.values()) this.emitPart(node, name);
+  }
+  /** Notes that the running computation draws part `name`, until it runs again. */
+  drew(name: string): void {
+    if (!getOwner() || untrack(() => this.skin())?.parts[name]) return;
+    this.plain.set(name, (this.plain.get(name) ?? 0) + 1);
+    onCleanup(() => {
+      const left = this.plain.get(name)! - 1;
+      if (left > 0) this.plain.set(name, left);
+      else this.plain.delete(name);
+    });
+  }
+  /** The parts now drawn with the engine's plain look, the game's skin having none of their name. */
+  plainParts(): string[] {
+    const skin = untrack(() => this.skin());
+    const names = new Set(this.plain.keys());
+    for (const { name } of this.partNames.values()) if (!skin?.parts[name] && skinPart(skin, name)) names.add(name);
+    return [...names].sort();
+  }
+  /** The handle of the texture `id`; 0, and an error said once, when there is none. */
+  texture(id: string): number {
+    if (!id) return 0;
+    const res = decodeWire<{ ok: true; value: number } | { ok: false; reason: string }>(abi().og_load_texture((this.world as unknown as { readonly id: number }).id, id));
+    if (res.ok) return res.value;
+    if (!this.lost.has(id)) {
+      this.lost.add(id);
+      this.errors.push(`og.ui: the picture "${id}" is not drawn: ${res.reason}`);
+    }
+    return 0;
   }
   setClassList(node: UiNode, value: string): void {
     if (value) this.listClass.set(node.id, value);
@@ -457,16 +489,6 @@ function scalar(value: unknown): string {
   return String(value);
 }
 
-/** Resolves a canonical texture asset id to its numeric handle on `world` (0 if missing). */
-export function resolveTextureId(world: World, id: string): number {
-  if (!id) return 0;
-  const wid = (world as unknown as { readonly id: number }).id;
-  const res = decodeWire<{ ok: true; value: number } | { ok: false; reason: string }>(
-    abi().og_load_texture(wid, id),
-  );
-  return res && res.ok ? res.value : 0;
-}
-
 /** Sets prop `name` of `node` once (a static value, or a handler). */
 export function prop(node: UiNode, name: string, value: unknown): void {
   const ui = node.ui;
@@ -481,14 +503,14 @@ export function prop(node: UiNode, name: string, value: unknown): void {
   }
   if (name === "style") { ui.setStyle(node, styleText(value)); return; }
   if (name === "src" && typeof value === "string") {
-    const handle = resolveTextureId(ui.world, value);
+    const handle = ui.texture(value);
     ui.setProp(node, "src", handle ? String(handle) : "");
     return;
   }
   if (name === "frame") {
     if (value && typeof value === "object") {
       const f = value as Record<string, unknown>;
-      const resolved = typeof f.src === "string" ? { ...f, src: resolveTextureId(ui.world, f.src) } : f;
+      const resolved = typeof f.src === "string" ? { ...f, src: ui.texture(f.src) } : f;
       ui.setProp(node, "frame", JSON.stringify(resolved));
     } else {
       ui.setProp(node, "frame", "");

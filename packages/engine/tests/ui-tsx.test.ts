@@ -233,6 +233,7 @@ test("a TSX component's ops, its updates and its events", async () => {
 });
 
 test("an opening the skin's picture lacks has no place, and is one error", () => {
+  loadNativeHost();
   const made = createEngine(og.game({}) as unknown as GameToken);
   if (!made.ok) throw new Error(made.reason);
   const engine = made.value;
@@ -253,6 +254,41 @@ test("an opening the skin's picture lacks has no place, and is one error", () =>
     expect(renderer.errors).toEqual([]);
     expect([looks.sign!.opening("word"), looks.sign!.opening("word"), looks.sgin!.opening("lamp")]).toEqual([undefined, undefined, undefined]);
     expect(renderer.errors).toEqual([expect.stringMatching(/"sign".*no opening "word"/)]);
+  } finally {
+    renderers.delete(id);
+    engine.destroy();
+  }
+});
+
+test("a renderer lists the parts drawn with the plain look, and says once which picture is missing", () => {
+  loadNativeHost();
+  const made = createEngine(og.game({}) as unknown as GameToken);
+  if (!made.ok) throw new Error(made.reason);
+  const engine = made.value;
+  const world = engine.world as unknown as World;
+  const id = (world as unknown as { id: number }).id;
+  const renderer = new Renderer(() => reply([]), world);
+  renderers.set(id, renderer);
+  const shown = createSignal(true);
+  try {
+    mount(world, () => {
+      const [stick, key, unread] = ["stick", "key", "tab"].map((part) => usePart(part));
+      const node = renderer.element("view");
+      prop(node, "part", "panel");
+      bindProp(node, "class", () => (shown() ? stick!().class : "") + key!().class);
+      for (let k = 0; k < 2; k++) prop(node, "src", "base/ui/no-such-picture");
+      void unread;
+      return node;
+    }, {});
+    expect(renderer.errors).toEqual([expect.stringContaining('"base/ui/no-such-picture" is not drawn')]);
+    // Read by nothing on the screen, "tab" is not drawn.
+    expect(renderer.plainParts()).toEqual(["key", "panel", "stick"]);
+    shown.set(false);
+    renderer.flush();
+    expect(renderer.plainParts()).toEqual(["key", "panel"]);
+    setSkin(world, { parts: { key: {} } });
+    renderer.flush();
+    expect(renderer.plainParts()).toEqual(["panel"]);
   } finally {
     renderers.delete(id);
     engine.destroy();

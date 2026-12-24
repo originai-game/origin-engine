@@ -38,7 +38,8 @@ import { collectPlaytests } from "./playtest-files.ts";
 import { beginBundle, createEngine, type Engine, type GameToken } from "../runtime.ts";
 import type { RunControl, RunOutput } from "./run.ts";
 import { og } from "../index.ts";
-import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
+import { renderers } from "../ui/index.ts";
+import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, plainPartFindings, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
 import { sheet, type SheetCell } from "./ui-sheet.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
 
@@ -198,10 +199,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     steps: string[],
     targetAt: number,
     variants: ReadonlyArray<{ scale: number }>,
-  ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; warnings: string[]; tier: string }>> => {
+  ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; warnings: string[]; tier: string }>> => {
     const vp = BREAKPOINTS[bp]!;
     let engine: Engine | undefined;
-    const out: Array<{ frame: UiFrameSnapshot | null; image: Image | null; warnings: string[]; tier: string }> = [];
+    const out: Array<{ frame: UiFrameSnapshot | null; image: Image | null; plain: string[]; warnings: string[]; tier: string }> = [];
     let tier = "none";
     const overflow = /^'[^']+' is laid out \d+ px past the \d+x\d+ screen/;
     try {
@@ -260,7 +261,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         if (currentTick >= finalTick && (a.pending ?? 0) === 0) break;
       }
 
-      const captureSample = (warnings: string[]): { frame: UiFrameSnapshot | null; image: Image | null } => {
+      const captureSample = (warnings: string[]): { frame: UiFrameSnapshot | null; image: Image | null; plain: string[] } => {
         let image: Image | null = null;
         if (hasL1Capture) {
           const shot = captureRawFrame(engine!, extras, false);
@@ -277,7 +278,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         if (f.ok) for (const warning of f.value.warnings) {
           if (overflow.test(warning)) warnings.push(`og.ui: ${warning}`);
         }
-        return { frame: f.ok ? f.value : null, image };
+        return { frame: f.ok ? f.value : null, image, plain: renderers.get(engine!.id)?.plainParts() ?? [] };
       };
 
       for (const [idx, variant] of variants.entries()) {
@@ -293,7 +294,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
           }
         }
         const sampled = captureSample(warnings);
-        out.push({ frame: sampled.frame, image: sampled.image, warnings, tier });
+        out.push({ ...sampled, warnings, tier });
       }
       return out;
     } finally {
@@ -500,7 +501,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       let found: UiFinding[] = [];
       if (r.frame) {
         writeFileSync(join(outDir, uiFrame), JSON.stringify(r.frame));
-        found = checkFrame(r.frame, cell);
+        found = [...checkFrame(r.frame, cell), ...plainPartFindings(run.plain, cell, r.frame.viewport)];
         measures.push(...measureFrame(r.frame, cell, { image: img }));
         if (scale === 100) unscaledFrame = r.frame;
         else if (unscaledFrame) measures.push(...measureScale(unscaledFrame, r.frame, cell));

@@ -8,7 +8,7 @@ import { abi } from "../runtime/host.ts";
 import { isFrameHeaderActive, readUiHeaderRevs } from "../runtime/ui-sync.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
 import { WorldContext, useClock, useRead, useRecord, useResource, useWorld, type RecordTarget } from "./reactive.ts";
-import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, cond, each, element, insert, resolveTextureId, spread } from "./rt.ts";
+import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, cond, each, element, insert, spread } from "./rt.ts";
 import { type Accessor, batch, catchError, createMemo, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
 
 export { batch, createContext, createEffect, createMemo, createRenderEffect, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
@@ -396,11 +396,12 @@ export function usePart(kind: string, name?: () => string | undefined): Accessor
       part = skinPart(skin, kind) ?? {};
     }
     const found = part;
+    const drawn = () => { ui.drew(asked ?? kind); return found; };
     return {
-      class: found.class ?? "",
-      frame: found.frame,
-      art: found.art,
-      states: found.states,
+      get class() { return drawn().class ?? ""; },
+      get frame() { return drawn().frame; },
+      get art() { return drawn().art; },
+      get states() { return drawn().states; },
       opening: (name) => {
         const hole = found.art?.open?.[name];
         const rect = hole ?? found.art?.face?.[name];
@@ -411,15 +412,17 @@ export function usePart(kind: string, name?: () => string | undefined): Accessor
         }
         return undefined;
       },
-      piece: (piece) => pieceClass(found, piece),
-      image: (piece) => pieceImage(found, piece),
+      piece: (piece) => pieceClass(drawn(), piece),
+      image: (piece) => pieceImage(drawn(), piece),
     };
   });
 }
 
 /** Loads a texture by canonical asset id inside a mounted UI component (render-side, deterministic). */
 export function useTexture(id: string): Texture | 0 {
-  return resolveTextureId(useWorld(), id) as Texture | 0;
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: useTexture is read inside a mount");
+  return ui.texture(id) as Texture | 0;
 }
 
 /**

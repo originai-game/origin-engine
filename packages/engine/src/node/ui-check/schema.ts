@@ -196,6 +196,7 @@ export const RULES: readonly UiRule[] = [
   { id: "overlap", kind: "finding", title: "overlap (§6.2), across breakpoints and locales", status: "checked" },
   { id: "text-cut", kind: "finding", title: "text clipped without ellipsis, or unclipped past its box", status: "checked" },
   { id: "over-frame", kind: "finding", title: "content past the opening of the painted picture it is in, over the picture's frame", status: "checked" },
+  { id: "plain-part", kind: "finding", title: "a part of the interface drawn with the engine's plain look, because the game's skin has none of its name", status: "checked" },
   { id: "text-truncated", kind: "finding", title: "text truncated with an ellipsis but without a tooltip", status: "checked" },
   { id: "offscreen", kind: "finding", title: "an interactive element laid out past the screen with nothing to scroll to it", status: "checked" },
   { id: "pseudo-overflow", kind: "finding", title: "overflow under the pseudo-locale (+40 % length, accents, brackets)", status: "checked" },
