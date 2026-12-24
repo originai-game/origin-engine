@@ -1,8 +1,8 @@
-//! Debris thrown at each kind of solid ground on the GPU as the renderer
-//! runs it, and counted where it came to be under it.
+//! Debris and sparks thrown at each kind of solid ground on the GPU as the
+//! renderer runs them, and counted where they came to be under it.
 
 use super::*;
-use crate::particles::Stand;
+use crate::particles::{ParticleCollision, ParticleEmitter, Stand};
 use crate::systems::destruction::debris::{DebrisLayer, DebrisPiece, Target};
 use glam::Quat;
 
@@ -127,8 +127,8 @@ fn over(n: u32, gap: f32, high: f32) -> impl Iterator<Item = Vec3> {
     })
 }
 
-/// The renderer, and the pipelines every throw shares.
-struct Device(crate::Renderer, DebrisLayer);
+/// The renderer, the debris' pipelines, and the systems thrown so far.
+struct Device(crate::Renderer, DebrisLayer, u64);
 
 fn output(device: &wgpu::Device, vec4s: u64) -> wgpu::Buffer {
     use wgpu::BufferUsages as U;
@@ -211,13 +211,47 @@ impl Device {
             .map(|c| Vec3::new(c[2][1], c[2][2], c[2][3]))
             .collect()
     }
+
+    /// Where sparks thrown straight down at `speed` are after `ticks`.
+    fn sparks(&mut self, ground: &SceneCollider, speed: f32, ticks: u64) -> Vec<Vec3> {
+        self.2 += 1;
+        let mut scene = crate::RenderScene::new();
+        let emitter = scene.add_emitter(ParticleEmitter {
+            max_particles: 400,
+            rate: 400.0,
+            lifetime: [5.0; 2],
+            speed: [speed; 2],
+            gravity: Vec3::Y * -9.81,
+            collision: Some(ParticleCollision {
+                bounce: 0.1,
+                friction: 0.9,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let from =
+            Mat4::from_rotation_translation(Quat::from_rotation_x(std::f32::consts::PI), Vec3::Y);
+        for tick in 0..=ticks {
+            scene.frame.tick = tick;
+            scene.world.colliders = vec![standing(ground, risen(tick))];
+            scene.effects.particles =
+                vec![crate::ParticleSystem::new(self.2, emitter, from, 1, tick)];
+            (self.0)
+                .render(&scene, &crate::RenderTarget::Offscreen)
+                .unwrap();
+        }
+        let slots = self.0.read_particles(self.2).unwrap();
+        (slots.iter().filter(|p| p.alive()))
+            .map(|p| Vec3::from_slice(&p.pos_age))
+            .collect()
+    }
 }
 
 #[test]
 #[ignore = "requires GPU"]
 fn debris_does_not_go_through_solid_ground() {
     let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
-    let mut gpu = Device(renderer, DebrisLayer::default());
+    let mut gpu = Device(renderer, DebrisLayer::default(), 0);
     let mut through = Vec::new();
     for (name, ground) in grounds() {
         for speed in [0.0, 6.0, 15.0, 30.0, 55.0] {
@@ -233,6 +267,30 @@ fn debris_does_not_go_through_solid_ground() {
                 let (n, deep) = under(&at, risen(ticks), 0.026);
                 assert!(at.iter().all(|p| p.is_finite()) && deep > -HALF, "{name}");
                 if n > if ticks > 60 { at.len() / 100 } else { 0 } {
+                    through.push(format!(
+                        "{name}, {speed} m/s, {ticks} ticks: {n} of {}, {deep} m",
+                        at.len()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(through.is_empty(), "{through:#?}");
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn sparks_do_not_go_through_solid_ground() {
+    let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
+    let mut gpu = Device(renderer, DebrisLayer::default(), 0);
+    let mut through = Vec::new();
+    for (name, ground) in grounds() {
+        for speed in [6.0, 30.0, 60.0] {
+            for ticks in [60, 100] {
+                let at = gpu.sparks(&ground, speed, ticks);
+                let (n, deep) = under(&at, risen(ticks), 0.02);
+                assert!(at.iter().all(|p| p.is_finite()), "{name}");
+                if n > 0 {
                     through.push(format!(
                         "{name}, {speed} m/s, {ticks} ticks: {n} of {}, {deep} m",
                         at.len()
