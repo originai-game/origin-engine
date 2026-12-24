@@ -718,6 +718,106 @@ pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32]) -> f32 
     farthest(level, full, &full_bvh).max(farthest(full, level, &level_bvh))
 }
 
+/// How far a simplified level's corner may turn from its face before it
+/// stops being that face's (30 degrees, Blender's auto smooth).
+const LEVEL_CREASE: f64 = std::f64::consts::FRAC_PI_6;
+
+/// How far faces of a simplified level may turn from one another and still
+/// shade as one: its triangles are large, so a round surface turns further
+/// from one to the next than the full mesh's do.
+const LEVEL_FAN: f64 = std::f64::consts::FRAC_PI_3;
+
+/// Per corner of `level`, the normal it takes in place of its vertex's own.
+/// Collapsing a rounded edge leaves a large face the corners of the small
+/// ones that turned round it, or of the faces beyond: normals that never
+/// shaded that way. A corner keeps its vertex's normal while it is within
+/// [`LEVEL_CREASE`] of its face, or no farther from it than from the faces
+/// it shades in `full`, by their areas (authored bent normals stay, and a
+/// bevel's slivers say nothing of the large face beside them). Any other
+/// takes the level's own, smooth over the faces that meet within
+/// [`LEVEL_FAN`], and so do the corners it shares them with.
+pub(super) fn level_normals(
+    vertices: &[(Vec3, Vec3)],
+    full: &[u32],
+    level: &[u32],
+) -> Vec<Option<Vec3>> {
+    use og_core::math::crease::{crease_cos, crease_groups};
+    let face = |t: &[u32; 3]| {
+        let [a, b, c] = t.map(|i| vertices[i as usize].0.as_dvec3());
+        (b - a).cross(c - a)
+    };
+    let turn = |i: u32, face: glam::DVec3| {
+        vertices[i as usize]
+            .1
+            .as_dvec3()
+            .normalize_or_zero()
+            .dot(face)
+    };
+    let crease = crease_cos(LEVEL_CREASE);
+    let mut shaded = vec![(0.0, 0.0); vertices.len()];
+    for t in full.as_chunks::<3>().0 {
+        let face = face(t);
+        for &i in t {
+            let (turned, area) = &mut shaded[i as usize];
+            *turned += turn(i, face);
+            *area += face.length();
+        }
+    }
+    let least = |i: u32| {
+        let (turned, area) = shaded[i as usize];
+        let own = if area > 0.0 { turned / area } else { 1.0 };
+        // The stored normals' steps are not a turn.
+        crease.min(own) - 1e-3
+    };
+    let triangles = level.as_chunks::<3>().0;
+    let faces: Vec<_> = triangles.iter().map(face).collect();
+    let units: Vec<_> = faces.iter().map(|n| n.try_normalize()).collect();
+    let kept = |t: usize, i: u32| units[t].is_none_or(|n| turn(i, n) >= least(i));
+    if (triangles.iter().enumerate()).all(|(t, c)| c.iter().all(|&i| kept(t, i))) {
+        return vec![None; level.len()];
+    }
+    // Corners meet where their positions do, whatever seams part them.
+    let mut places = std::collections::HashMap::new();
+    let welded: Vec<[u32; 3]> = triangles
+        .iter()
+        .map(|t| {
+            t.map(|i| {
+                let place = vertices[i as usize]
+                    .0
+                    .to_array()
+                    .map(|a| (a + 0.0).to_bits());
+                let next = places.len() as u32;
+                *places.entry(place).or_insert(next)
+            })
+        })
+        .collect();
+    let keys = vec![[0; 3]; welded.len()];
+    let fan = crease_cos(LEVEL_FAN);
+    let groups = crease_groups(&welded, &faces, &keys, places.len(), fan);
+    // A fan turns as one, or its shared vertices would part.
+    let mut sums = vec![(glam::DVec3::ZERO, false); level.len()];
+    for (t, (g, n)) in groups.iter().zip(&faces).enumerate() {
+        for (&g, &i) in g.iter().zip(&triangles[t]) {
+            let (sum, turned) = &mut sums[g as usize];
+            *sum += *n;
+            *turned |= !kept(t, i);
+        }
+    }
+    let mut out = Vec::with_capacity(level.len());
+    for (g, own) in groups.iter().zip(&units) {
+        for &g in g {
+            let (sum, turned) = sums[g as usize];
+            out.push(own.filter(|_| turned).map(|own| {
+                // It can turn past the angle a step at a time.
+                let smooth = sum.normalize_or(own);
+                let n = if smooth.dot(own) >= fan { smooth } else { own };
+                n.as_vec3()
+            }));
+        }
+    }
+    out
+}
+
 /// One level's triangles cut into clusters of at most
 /// `og_render_data::meshlet::CLUSTER_TRIANGLES` (meshoptimizer's
 /// `buildMeshlets`, a quarter of the weight on keeping their normal cones
@@ -1494,7 +1594,10 @@ pub(super) fn prepare(
                                 0,
                             ];
                             q.push(vertex);
-                            uv_sources.push(want_tangents.then_some(source));
+                            // Only a corner in its source's frame shares it.
+                            let of = &vertices[source as usize];
+                            let shared = want_tangents && (v.n, v.t) == (of.n, of.t);
+                            uv_sources.push(shared.then_some(source));
                             sources.push(sources[source as usize]);
                         }
                         simplified = baked.indices.iter().map(|&i| first + i).collect();
@@ -1579,6 +1682,57 @@ pub(super) fn prepare(
                         indices: (0..l.0.len() as u32).collect(),
                         vertices,
                         sources: l.0.iter().map(|&i| sources[i as usize]).collect(),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        // (A baked level's corners took theirs before its transfer.)
+        let shaded: Vec<(Vec3, Vec3)> = q
+            .iter()
+            .map(|v| (Vec3::from(v.position), format::oct_decode(v.n)))
+            .collect();
+        for (k, l) in levels.iter_mut().enumerate().skip(1) {
+            if refaceted[k] || baked_levels.iter().any(|(b, _)| *b == k) {
+                continue;
+            }
+            let normals = level_normals(&shaded, &lod0, &l.0);
+            if normals.iter().all(Option::is_none) {
+                continue;
+            }
+            let mut made = std::collections::HashMap::new();
+            for (i, n) in l.0.iter_mut().zip(normals) {
+                let Some(n) = n.map(oct_encode) else { continue };
+                let source = *i;
+                *i = *made.entry((source, n)).or_insert_with(|| {
+                    let mut v = q[source as usize];
+                    v.n = n;
+                    q.push(v);
+                    uv_sources.push(None);
+                    sources.push(sources[source as usize]);
+                    q.len() as u32 - 1
+                });
+            }
+            if asset.is_some() {
+                let vertices =
+                    l.0.iter()
+                        .map(|&i| {
+                            let v = &q[i as usize];
+                            let t = format::oct_decode([v.t[0], v.t[1]]);
+                            FVertex {
+                                n: format::oct_decode(v.n).to_array(),
+                                t: [t.x, t.y, t.z, if v.t[2] < 0 { -1.0 } else { 1.0 }],
+                                ..Default::default()
+                            }
+                        })
+                        .collect();
+                authored.insert(
+                    k,
+                    asset::Level {
+                        indices: (0..l.0.len() as u32).collect(),
+                        vertices,
+                        sources: l.0.iter().map(|&i| sources[i as usize]).collect(),
+                        tangents: want_tangents,
                         ..Default::default()
                     },
                 );
