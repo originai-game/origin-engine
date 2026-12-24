@@ -313,7 +313,9 @@ pub(super) fn bake(
         .collect();
     // A normal map may be baked in any valid interpolated tangent frame.
     // Keeping the source frame lets a level share every source attribute
-    // except atlas UV. Only sources without tangents need a new frame.
+    // except atlas UV. Sources without tangents need a new frame, and so
+    // does a corner whose normal is not its face's: a tangent-space map
+    // cannot turn a normal past its own horizon.
     sources = charted
         .indices
         .iter()
@@ -324,8 +326,27 @@ pub(super) fn bake(
         .iter()
         .map(|&i| output[i as usize])
         .collect();
-    if !reuse_tangents && !super::primitive::generate_tangents(&mut output) {
-        return Err("LOD atlas has no valid MikkTSpace tangent frame".into());
+    let shaded: Vec<_> = positions
+        .iter()
+        .copied()
+        .zip(normals.iter().copied())
+        .collect();
+    let own = super::primitive::level_normals(&shaded, full, &sources);
+    for (v, n) in output.iter_mut().zip(&own) {
+        v.n = n.map_or(v.n, |n| n.to_array());
+    }
+    if !reuse_tangents || own.iter().any(Option::is_some) {
+        let kept = output.clone();
+        if !super::primitive::generate_tangents(&mut output) {
+            return Err("LOD atlas has no valid MikkTSpace tangent frame".into());
+        }
+        if reuse_tangents {
+            for ((v, kept), own) in output.iter_mut().zip(&kept).zip(&own) {
+                if own.is_none() {
+                    v.t = kept.t;
+                }
+            }
+        }
     }
     let indices: Vec<_> = (0..output.len() as u32).collect();
     let (output, indices) = super::primitive::weld(&output, &indices, &mut sources);

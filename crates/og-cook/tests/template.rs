@@ -28,6 +28,8 @@ mod flipbooks;
 mod font_packs;
 #[path = "template/imports.rs"]
 mod imports;
+#[path = "template/levels.rs"]
+mod levels;
 #[path = "template/lightmaps.rs"]
 mod lightmaps;
 #[path = "template/locales.rs"]
