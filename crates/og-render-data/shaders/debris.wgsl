@@ -140,6 +140,21 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
       still = 0.0;
     }
   }
+  // What stands about it stands where it is now in every tick: on the first it
+  // is taken along by what has swept over it (`carry` in particles/cpu.rs).
+  if (!first_seen && ticks > 0u && (flags & GONE) == 0u) {
+    var most = vec3<f32>(0.0);
+    for (var k = 0u; k < n_points; k++) {
+      let p = x + qrot(q, hull[i * POINTS + k].xyz * b.scale.xyz);
+      let by = carried_by_colliders(p, list, params.step.y * f32(ticks)) - p;
+      if (dot(by, by) > dot(most, most)) { most = by; }
+    }
+    if (any(most != vec3<f32>(0.0))) {
+      x += most;
+      flags = flags & (~ASLEEP);
+      still = 0.0;
+    }
+  }
   for (var t = 0u; t < ticks; t++) {
     if ((flags & (ASLEEP | GONE)) != 0u) { break; }
     for (var s = 0u; s < substeps; s++) {

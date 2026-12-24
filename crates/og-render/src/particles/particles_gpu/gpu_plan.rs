@@ -507,9 +507,16 @@ pub(super) fn plan_gpu_system(
     let mut parent_col_entries: Vec<u32> = Vec::new();
     let mut child_col_entries: Vec<Vec<u32>> = vec![Vec::new(); g.children.len()];
     let mut next_time = if reset { 0.0 } else { g.time };
+    // The colliders stand where they are now in every wave: all their way
+    // since the last tick simulated is the first one's (as on the CPU).
+    let since = g.last_tick.filter(|_| !reset);
+    let since = since.map_or(0.0, |last| {
+        sys.tick.saturating_sub(last) as f32 / cx.tick_rate
+    });
     for (wave_idx, s) in steps.iter().enumerate() {
         had_waves = true;
         let step_emission = s.emission.clamp(0.0, 1.0) * cx.quality_thinning;
+        let came = if wave_idx == 0 { since } else { 0.0 };
         let pscale = crate::particles::transform_scale(s.transform);
         let mut sub_local_base = 0u32;
         let sub_count = g.children.len() as u32;
@@ -540,6 +547,7 @@ pub(super) fn plan_gpu_system(
                     true,
                     pscale,
                 );
+                cs.collision[3] = came;
                 work.set_air(&mut cs, ce, &s.air);
                 let c_norig = {
                     let (whole, rest) =
@@ -587,6 +595,7 @@ pub(super) fn plan_gpu_system(
             false,
             1.0,
         );
+        step_gpu.collision[3] = came;
         work.set_air(&mut step_gpu, e, &s.air);
         step_gpu.noise_origin = cx.noise_origin;
         step_gpu.field_origin = cx.field_origin;
