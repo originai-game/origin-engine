@@ -228,7 +228,7 @@ fn source_start_order_does_not_depend_on_its_start_path() {
             let playback = world.get::<AudioPlayback>(source).unwrap();
             assert_eq!(playback.cursor, 800.0, "{mode}: starts from the top once");
             assert_eq!(started.len(), 2);
-            assert!(started[0].voice < started[1].voice);
+            assert_ne!(started[0].voice, started[1].voice);
         }
     }
 }

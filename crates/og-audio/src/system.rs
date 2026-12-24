@@ -631,7 +631,6 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
     world.insert_resource(AudioStream {
         hash: 0,
         commands: 0,
-        next_voice: 1,
         voices: 0,
         tick_rate,
         bus_sent: Vec4::splat(-1.0),

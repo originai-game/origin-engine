@@ -7,17 +7,19 @@
 //! the place another system plays it ([`play_event`]). Voices that ended are
 //! despawned the tick after.
 //!
-//! Every random draw comes from the engine's seeded stream for audio
-//! (`og.AudioMix.rng`, an [`og_core::Rng`] forked from the world's seed at
-//! install): world state, so a replay, a restore and a second run with the
-//! same seed choose the same sounds at the same pitches, and the game's
-//! own `og.Rng` sequence is not perturbed by sounds it plays.
+//! Each play draws from a random stream of its own, forked from the audio's
+//! (`og.AudioMix.rng`, from the world's seed) by the tick, the event and which
+//! of the tick's plays it is: a replay, a restore and a second run with the
+//! same seed choose the same sounds at the same pitches, no play perturbs
+//! another's or the game's own `og.Rng`, and a rollback that takes one play
+//! back leaves the others as they were heard.
 
 use crate::schema::{
     AudioEvent, AudioEventVoice, AudioMix, AudioSource, BUS_COUNT, MAX_BUSES, Parent, Transform,
     event_order,
 };
 use og_core::glam::Vec3;
+use og_core::hash::StableHasher;
 use og_core::{Reflect, Result, Rng};
 use og_ecs::{Entity, QueryDesc, SystemContext, SystemDesc, World};
 use std::collections::BTreeMap;
@@ -36,7 +38,7 @@ pub(crate) fn install(world: &mut World) -> Result<()> {
             .write::<AudioSource>()
             .write::<Parent>()
             .write::<Transform>()
-            .write::<AudioMix>()
+            .read::<AudioMix>()
             // 0: events, 1: their voices.
             .query(QueryDesc::new().write::<AudioEvent>())
             .query(
@@ -79,23 +81,19 @@ fn pick(ev: &mut AudioEvent, rng: &mut Rng) -> Option<usize> {
             }
         }
         event_order::SHUFFLE => {
-            let mut left: Vec<usize> = ok
-                .iter()
-                .copied()
-                .filter(|&i| ev.bag & (1 << i) == 0)
-                .collect();
-            if left.is_empty() {
+            // Each sound draws a lot, and the highest of those left plays: one
+            // more or less in the bag seldom changes which.
+            let lots: Vec<(u32, usize)> = ok.iter().map(|&i| (rng.next_u32(), i)).collect();
+            let drawn = |free: &dyn Fn(usize) -> bool| lots.iter().filter(|l| free(l.1)).max();
+            let (bag, last) = (ev.bag, ev.index as usize);
+            let next = drawn(&|i| bag & (1 << i) == 0).or_else(|| {
                 // A new round; never the one just played first.
                 ev.bag = 0;
-                left = ok
-                    .iter()
-                    .copied()
-                    .filter(|&i| ok.len() == 1 || ev.played == 0 || i != ev.index as usize)
-                    .collect();
-            }
-            let k = rng.integer(0, left.len() as i64 - 1) as usize;
-            ev.bag |= 1 << left[k];
-            left[k]
+                drawn(&|i| ok.len() == 1 || ev.played == 0 || i != last)
+            });
+            let &(_, i) = next.expect("one is left of a full bag");
+            ev.bag |= 1 << i;
+            i
         }
         _ => {
             let w = ev.weights.as_slice();
@@ -163,12 +161,11 @@ pub fn play_event(ctx: &mut SystemContext<'_>, event: Entity, plays: &[EventPlay
     let mut ev = ctx.get::<AudioEvent>(event)?;
     let before = ev;
     let mut count = live.len() as u32;
-    with_rng(ctx, |ctx, rng| {
-        for play in plays {
-            start(ctx, event, &mut ev, (&mut live, &mut count), rng, play)?;
-        }
-        Ok(())
-    })?;
+    let audio = ctx.resource::<AudioMix>()?.rng;
+    for (k, play) in plays.iter().enumerate() {
+        let mut rng = stream(audio, ctx.time().tick, event, k as u64 + 1);
+        start(ctx, event, &mut ev, (&mut live, &mut count), &mut rng, play)?;
+    }
     ev.voices = count;
     if ev != before {
         ctx.set(event, ev)?;
@@ -176,20 +173,14 @@ pub fn play_event(ctx: &mut SystemContext<'_>, event: Entity, plays: &[EventPlay
     Ok(ev.played.wrapping_sub(before.played))
 }
 
-/// Runs `f` with the audio's random stream, kept in the world after it.
-fn with_rng<'w>(
-    ctx: &mut SystemContext<'w>,
-    f: impl FnOnce(&mut SystemContext<'w>, &mut Rng) -> Result<()>,
-) -> Result<()> {
-    let mut mix = *ctx.resource::<AudioMix>()?;
-    let mut rng = Rng::default();
-    rng.restore(mix.rng);
-    f(ctx, &mut rng)?;
-    if rng.save() != mix.rng {
-        mix.rng = rng.save();
-        *ctx.resource_mut::<AudioMix>()? = mix;
+/// The random stream of play `nth` of `event` in `tick` (0: its trigger's).
+fn stream(audio: u32, tick: u64, event: Entity, nth: u64) -> Rng {
+    let mut h = StableHasher::new();
+    for v in [u64::from(audio), tick, event.to_bits(), nth] {
+        h.write_u64(v);
     }
-    Ok(())
+    let seed = h.finish();
+    Rng::new((seed ^ (seed >> 32)) as u32)
 }
 
 /// One play of `ev` (on `e`), unless it cools down or its voices are full:
@@ -306,25 +297,25 @@ fn run(ctx: &mut SystemContext<'_>) -> Result<()> {
     for a in ctx.query(0)? {
         events.extend_from_slice(a.entities());
     }
-    with_rng(ctx, |ctx, rng| {
-        for e in events {
-            let mut ev = ctx.get::<AudioEvent>(e)?;
-            let before = ev;
-            let mut mine = live.remove(&e.to_bits()).unwrap_or_default();
-            let mut count = mine.len() as u32;
-            if std::mem::take(&mut ev.trigger) {
-                let play = EventPlay {
-                    at: None,
-                    volume: 1.0,
-                    pitch: 1.0,
-                };
-                start(ctx, e, &mut ev, (&mut mine, &mut count), rng, &play)?;
-            }
-            ev.voices = count;
-            if ev != before {
-                ctx.set(e, ev)?;
-            }
+    let audio = ctx.resource::<AudioMix>()?.rng;
+    for e in events {
+        let mut ev = ctx.get::<AudioEvent>(e)?;
+        let before = ev;
+        let mut mine = live.remove(&e.to_bits()).unwrap_or_default();
+        let mut count = mine.len() as u32;
+        if std::mem::take(&mut ev.trigger) {
+            let play = EventPlay {
+                at: None,
+                volume: 1.0,
+                pitch: 1.0,
+            };
+            let mut rng = stream(audio, ctx.time().tick, e, 0);
+            start(ctx, e, &mut ev, (&mut mine, &mut count), &mut rng, &play)?;
         }
-        Ok(())
-    })
+        ev.voices = count;
+        if ev != before {
+            ctx.set(e, ev)?;
+        }
+    }
+    Ok(())
 }

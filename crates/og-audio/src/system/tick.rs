@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Where entities are in the world this tick: each child's `og.Parent`
 /// (query 6), so a source, listener or zone on a child entity is placed at
@@ -344,6 +345,32 @@ pub fn clamp_pitch(p: f32) -> f32 {
 
 /// The `hrtf` command that puts `voice` at `direction` (zero: back on the
 /// stereo panner).
+/// Gives the voices that start in a tick their ids: the tick (its low 22
+/// bits, so an older voice's is lower) and 10 bits of the sound and how many
+/// of it the tick already started. A rollback that takes one sound back leaves
+/// the others their ids, and the sink plays none of them again
+/// ([`AudioLink::rewound`]).
+struct VoiceNames {
+    tick: u64,
+    taken: BTreeSet<u32>,
+    plays: BTreeMap<u64, u32>,
+}
+
+impl VoiceNames {
+    fn name(&mut self, sound: u64) -> u32 {
+        let nth = self.plays.entry(sound).or_default();
+        let mut h = StableHasher::new();
+        h.write_u64(sound);
+        h.write_u64(u64::from(*nth));
+        *nth += 1;
+        let mut voice = ((self.tick as u32) << 10 | (h.finish() >> 54) as u32).max(1);
+        while !self.taken.insert(voice) {
+            voice = voice.wrapping_add(1).max(1);
+        }
+        voice
+    }
+}
+
 fn hrtf_command(tick: u64, voice: u32, direction: Vec3) -> Command {
     let mut c = Command::new(Op::Hrtf, tick);
     c.voice = voice;
@@ -1312,6 +1339,11 @@ pub(super) fn run(
         });
     }
 
+    let mut names = VoiceNames {
+        tick,
+        taken: voiced.iter().map(|v| v.0).collect(),
+        plays: BTreeMap::new(),
+    };
     for Fresh {
         e,
         s,
@@ -1322,8 +1354,7 @@ pub(super) fn run(
         is_virtual,
     } in fresh
     {
-        let voice = stream.next_voice;
-        stream.next_voice = stream.next_voice.wrapping_add(1).max(1);
+        let voice = names.name(s.sound);
         // A start inside the tick: that many frames of the sound later.
         let position = -(delay * f64::from(rate) * f64::from(w.pitch));
         // A start part-way into the sound (startOffset): a cue after the play.
@@ -1461,8 +1492,7 @@ pub(super) fn run(
                 apply_occlusion(&mut gain, &mut lowpass, &audio, occ);
             }
         }
-        let voice = stream.next_voice;
-        stream.next_voice = stream.next_voice.wrapping_add(1).max(1);
+        let voice = names.name(req.sound);
         let bus = if (req.bus as usize) < MAX_BUSES
             && ((req.bus as usize) < BUS_COUNT || ear.user_buses & (1 << req.bus) != 0)
         {
