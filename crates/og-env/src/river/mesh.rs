@@ -412,7 +412,7 @@ impl Mesh {
                     stray = stray.max(match (middle, near) {
                         (Some(a), Some(b)) => (a - b).abs().min(f32::MAX),
                         (None, None) => 0.0,
-                        _ => 1.0,
+                        _ => std::env::var("RW").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
                     });
                 }
             }
