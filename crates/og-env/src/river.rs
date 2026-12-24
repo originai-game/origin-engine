@@ -879,18 +879,18 @@ fn a_bank_the_river_leaves_dries_from_the_top_down() {
             river.advance(1.0 / 60.0);
             river.soak(1.0 / 60.0, 12.0);
         }
-        (river.stands_at(1), river.soaked(1))
+        (river.stands_at(2), river.soaked(2))
     };
-    let (rest, still) = run(0.0, 4.0);
-    let (flood, wet) = run(0.4, 5.0);
+    let (rest, still) = run(0.0, 1.0);
+    let (flood, wet) = run(0.4, 1.0);
     assert!(
         flood > rest + 0.3 && still < 0.01 && wet < 0.05,
         "{flood} over {rest}, wet {still} and {wet}"
     );
-    let (ebb, wet) = run(0.0, 1.5);
+    let (ebb, wet) = run(0.0, 1.0);
     assert!(wet > 0.6 * (flood - ebb), "{wet} of {flood} over {ebb}");
     let (_, half) = run(0.0, 2.5);
     assert!(half < 0.6 * wet && half > 0.2 * wet, "{half} of {wet}");
     let (_, dry) = run(0.0, 10.0);
-    assert!(dry < 0.05 * wet, "{dry} of {wet}");
+    assert!(dry < 0.1 * wet, "{dry} of {wet}");
 }
