@@ -614,10 +614,67 @@ fn divide(
     }
 }
 
+/// The size of a wall's blocks, which what wears them goes by (m).
+fn grain(p: &Cliffs) -> f32 {
+    p.joint.min(1.6 * p.bed)
+}
+
+/// How far the rock at `q` has strayed as it weathered. The field is one of
+/// places in the world, so what meets still meets.
+fn strayed(p: &Cliffs, q: Vec3) -> Vec3 {
+    let size = grain(p);
+    let wave = |q: Vec3| {
+        Vec3::from_array(std::array::from_fn(|axis| {
+            perlin3(p.seed ^ (0x5a1 + axis as u32), q.x, q.y, q.z)
+        }))
+    };
+    // Longer than the edges are, or each triangle of a face would turn a
+    // way of its own and the face look crumpled.
+    let mut moved = 0.1 * size * wave(q / (1.9 * size));
+    moved += 0.05 * size * wave(q / (0.8 * size) + Vec3::splat(31.7));
+    moved * bends(p)
+}
+
+/// The radius an arris at `q` has worn round to (m), broadly here and hardly
+/// at all there.
+fn rounded(p: &Cliffs, q: Vec3) -> f32 {
+    let most = p.rock.wear * p.bed.min(p.joint);
+    let q = q / 1.3;
+    most * (0.35 + 0.65 * smooth(-0.35, 0.45, perlin3(p.seed ^ 0x71d, q.x, q.y, q.z)))
+}
+
+/// For each place on an `open` edge where the rock stands out, the way out of
+/// what covers it there. None where one block's top meets the side of the next.
+fn brows(m: &CliffMesh, inward: &[Vec3], place: &[u32], open: &[[u32; 2]]) -> BTreeMap<u32, Vec3> {
+    // The wall's winding tells which side of the edge is rock.
+    let outward: f32 = (m.indices.as_chunks::<3>().0.iter())
+        .map(|t| {
+            let [a, b, c] = t.map(|v| Vec3::from(m.positions[v as usize]));
+            -(b - a).cross(c - a).dot(inward[t[0] as usize])
+        })
+        .sum();
+    // The runs that end at a place and that start there.
+    let mut ends: BTreeMap<u32, [Vec3; 2]> = BTreeMap::new();
+    let mut into: BTreeMap<u32, Vec3> = BTreeMap::new();
+    for edge in open {
+        let [a, b] = edge.map(|v| Vec3::from(m.positions[v as usize]));
+        for (k, &v) in edge.iter().enumerate() {
+            ends.entry(place[v as usize]).or_default()[1 - k] += b - a;
+            *into.entry(place[v as usize]).or_default() += inward[v as usize];
+        }
+    }
+    ends.into_iter()
+        .filter_map(|(k, [from, to])| {
+            let [from, to] = [from, to].map(Vec3::normalize_or_zero);
+            let out = |run: Vec3| run.cross(into[&k]).normalize_or_zero() * -outward.signum();
+            (out(from).dot(to) < 0.3).then(|| (k, out(from + to)))
+        })
+        .collect()
+}
+
 /// Wears the whole wall out of true. No edge longer than `GRAIN` blocks is
 /// left whole, then the rock swells and sinks as it has weathered: an arris
-/// wanders, and a face has a relief of its own. The field is one of places in
-/// the world, so what meets still meets. The `open` edges are cut alike.
+/// wanders, and a face has a relief of its own. The `open` edges are cut alike.
 fn weather(
     m: &mut CliffMesh,
     p: &Cliffs,
@@ -625,7 +682,7 @@ fn weather(
     rest: &mut Rest,
     open: &mut Vec<[u32; 2]>,
 ) {
-    let size = p.joint.min(1.6 * p.bed);
+    let size = grain(p);
     let long = |_, [a, b]: [Vec3; 2], _| (a.distance(b) > GRAIN * size).then_some(0.5);
     rest.place = places(&m.positions);
     divide(m, long, sheet, rest, open);
@@ -647,11 +704,6 @@ fn weather(
             near.2 += 2.0;
         }
     }
-    let wave = |q: Vec3| {
-        Vec3::from_array(std::array::from_fn(|axis| {
-            perlin3(p.seed ^ (0x5a1 + axis as u32), q.x, q.y, q.z)
-        }))
-    };
     for (v, at) in m.positions.iter_mut().enumerate() {
         let on = sheet(m.uvs[v][0], m.uvs[v][1]);
         let held = (2.0 * on.bend).min(1.0) * (2.0 * on.hold).min(1.0);
@@ -659,11 +711,7 @@ fn weather(
             continue;
         }
         let q = Vec3::from(*at);
-        // Longer than the edges are, or each triangle of a face would turn a
-        // way of its own and the face look crumpled.
-        let mut moved = 0.1 * size * wave(q / (1.9 * size));
-        moved += 0.05 * size * wave(q / (0.8 * size) + Vec3::splat(31.7));
-        moved *= bends(p);
+        let mut moved = strayed(p, q);
         // An arris wears back unevenly, and here and there a chip has come
         // out of it: some of the way to what is near, or a small block would
         // be left a point. A nook keeps what lies in it.
@@ -674,7 +722,6 @@ fn weather(
             });
             let worn = unit(id, 91);
             let back = near / count * (0.1 + 0.5 * worn * worn * worn);
-            let back = back * (2.0 * p.rock.fracture).min(1.5);
             moved += back.clamp_length_max(0.14 * size);
         }
         *at = (q + moved * held).to_array();
@@ -712,7 +759,7 @@ fn dress(
         rock.etch * rough * noise(0x5b7, Vec3::new(q.x / along, 7.37 * row + 0.5, q.z / along))
     };
     // A worn step is a slope.
-    let worn = 0.7 * (rock.wear - 0.1).max(0.0);
+    let worn = 0.7 * (rock.wear * p.bed.min(p.joint) - 0.1).max(0.0);
     let riser = STEP.max(0.05 / rock.lamina) + worn / rock.lamina;
     let riser = riser.min(0.6);
     let step = |q: Vec3| {
@@ -725,8 +772,7 @@ fn dress(
         let broad = noise(0x2c9, q / (0.8 * p.joint));
         rock.swell * (broad + 0.3 * noise(0x9a3, q / (0.27 * p.joint)))
     };
-    // The radius an arris has worn round to.
-    let round = |q: Vec3| rock.wear * (0.35 + 0.65 * smooth(-0.35, 0.45, noise(0x71d, q / 1.3)));
+    let round = |q: Vec3| rounded(p, q);
     rest.place = places(&m.positions);
     let mut beside: Edges<(Vec3, Vec3)> = Edges::new();
     // The arrises, which round.
@@ -752,6 +798,14 @@ fn dress(
             }
         }
     }
+    // A crest's edge rounds as an arris does, over into what covers it.
+    for (k, _) in brows(m, &rest.inward, &rest.place, open) {
+        proud[k as usize] = true;
+    }
+    let mut crest: Edges<()> = Edges::new();
+    for edge in open.iter() {
+        crest.insert(edge.map(|v| rest.place[v as usize]), ());
+    }
     let mut rounds: Edges<()> = Edges::new();
     // The layer, swell and round at each place, which many edges ask for.
     let mut felt: Vec<Option<[f32; 3]>> = Vec::new();
@@ -759,7 +813,10 @@ fn dress(
         if proud.len() <= new as usize {
             proud.resize(new as usize + 1, false);
         }
-        let stand_out = edge.map(|k| proud[k as usize]);
+        let both = edge.map(|k| proud[k as usize]);
+        let along = crest.get(edge).is_some();
+        // The round runs across a crest's edge, not along it.
+        let stand_out = if along { [false; 2] } else { both };
         felt.resize(proud.len(), None);
         let [at_a, at_b] = [(edge[0], a), (edge[1], b)]
             .map(|(k, q)| *felt[k as usize].get_or_insert_with(|| [layer(q), swell(q), round(q)]));
@@ -801,6 +858,15 @@ fn dress(
         }
         // A face begins where the round of its arris ends. What is rounder
         // than the least piece alone is worth the triangles.
+        if along {
+            let off = swell(a.midpoint(b)) - 0.5 * (at_a[1] + at_b[1]);
+            let t = best.or((long > 2.0 * FACET && off.abs() > TRUE).then_some(0.5))?;
+            for k in edge {
+                crest.insert([k, new], ());
+            }
+            proud[new as usize] = both[0] && both[1];
+            return Some(t);
+        }
         if best.is_some() || rounds.get(edge).is_some() {
             return best;
         }
@@ -1537,6 +1603,7 @@ pub(super) fn cover(
     ground: &impl Fn(Vec3) -> Option<[f32; 2]>,
 ) {
     let inward = &rest.inward;
+    let brows = brows(m, inward, &rest.place, &rest.open);
     // Which way each place of the edge runs on.
     let mut runs: BTreeMap<u32, Vec3> = BTreeMap::new();
     for edge in &rest.open {
@@ -1600,17 +1667,34 @@ pub(super) fn cover(
                     * outward.signum()
                     * (0.45 * p.relief).min(0.3 * run);
                 let joints = [0.15 + 0.3 * unit(block, 90), 0.55 + 0.3 * unit(block, 91)];
+                // The brow has worn round: it stands in from where the two
+                // would meet, and what covers it begins past the round.
+                let brow = brows.get(&rest.place[v as usize]);
+                let worn = rounded(p, at).min(joints[0] * run);
+                let round = brow.filter(|_| worn > LEAST);
+                if let Some(&out) = round {
+                    m.positions[v as usize] = (at + 0.29 * worn * (into - out)).to_array();
+                }
+                // Nor is a joint beside a round as deep as one in fresh rock.
+                let sunk = if round.is_some() { 0.3 * sunk } else { sunk };
                 let rows = [
-                    (joints[0], 0.0),
+                    (round.map_or(joints[0], |_| worn / run), 0.0),
                     (joints[0] + 0.04, unit(block, 92)),
                     (joints[1], unit(block, 92)),
                     (joints[1] + 0.04, unit(block, 93)),
                     // The hill is met where it lies.
                     (1.0, 0.0),
                 ];
+                // It has weathered as the face has, down to the hill.
+                let on = strayed(p, at);
                 for (part, off) in rows {
                     let q = at + into * (run * part);
                     let q = q.with_y(at.y + (end - at.y) * part) + sunk * off;
+                    let q = if part < 1.0 {
+                        q + strayed(p, q) - on
+                    } else {
+                        q
+                    };
                     m.positions.push(q.to_array());
                     m.uvs.push([s, uv + run * part + at.y - q.y]);
                 }

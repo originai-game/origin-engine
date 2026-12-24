@@ -1938,11 +1938,11 @@ pub struct CliffsDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub disorder: f32,
-    /// The largest radius its edges have worn round to, broadly here and hardly there; at 0 they are as they broke. Above 0.1 it adds triangles along every edge.
+    /// The largest radius its edges have worn round to, broadly here and hardly there, as a share of `bed` or `joint`, whichever is less: thick rock wears as round as thin. At 0 the blocks are as they broke, flat faces that meet in sharp edges; at 0.1 the edges are just dulled; at 0.5, the most, every edge that stands out is round and the rock looks soft. A radius over 0.1 m adds triangles along every edge.
     #[og::default(0.1)]
     #[og::min(0)]
     #[og::max(0.5)]
-    #[og::unit(m)]
+    #[og::unit(ratio)]
     pub wear: f32,
     /// How thick the leaves within a bed are, unevenly; each has weathered back to a depth of its own.
     #[og::default(0.42)]

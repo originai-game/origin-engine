@@ -700,7 +700,7 @@ fn a_cliffs_rock_follows_its_numbers() {
         size: [65, 81],
         halo: 0,
     };
-    let build = |rock: Rock| -> CliffMesh {
+    let sized = |rock: Rock, bed: f32, joint: f32| -> CliffMesh {
         let mut field = og_worldgen::Field::from_fn(region, |c, _| {
             20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
         });
@@ -714,9 +714,9 @@ fn a_cliffs_rock_follows_its_numbers() {
                 height: 4.0,
                 step: 0.5,
                 relief: 0.8,
-                bed: 1.4,
+                bed,
                 hard: 0.5,
-                joint: 2.0,
+                joint,
                 batter: 8.0,
                 talus: 0.0,
                 layer: None,
@@ -731,8 +731,11 @@ fn a_cliffs_rock_follows_its_numbers() {
         let finite = |v: &[f32; 3]| v.iter().all(|v| v.is_finite());
         assert!(m.positions.iter().chain(&m.normals).all(finite), "{rock:?}");
         assert_eq!(pinholes(&m), 0, "{rock:?}");
+        let used: std::collections::BTreeSet<_> = m.indices.iter().collect();
+        assert_eq!(used.len(), m.positions.len(), "{rock:?}");
         m
     };
+    let build = |rock: Rock| sized(rock, 1.4, 2.0);
     // The area of the wall, and what of it lies more than a little askew of
     // the way out of it, to either side and up or down.
     let askew = |m: &CliffMesh| {
@@ -784,6 +787,20 @@ fn a_cliffs_rock_follows_its_numbers() {
     assert!(bent > 1.2 * square, "disorder: {square} to {bent}");
     let [broken, worn] = [0.0, 0.5].map(|v| sharp(&of(&|r| r.wear = v)));
     assert!(worn < 0.7 * broken, "wear: {broken} to {worn}");
+    // Rock of three times the size wears as round at the same number.
+    let [broken, worn] = [0.0, 0.2].map(|v| {
+        let mut rock = Rock {
+            fracture: 0.0,
+            etch: 0.0,
+            ..Rock::default()
+        };
+        rock.wear = v;
+        sharp(&sized(rock, 4.2, 6.0))
+    });
+    assert!(
+        worn < 0.7 * broken,
+        "wear of thick rock: {broken} to {worn}"
+    );
     let [thin, thick] = [0.15, 3.0].map(|v| sharp(&of(&|r| r.lamina = v)));
     assert!(thin > 1.2 * thick, "lamina: {thin} to {thick}");
     let [plain, etched] = [0.0, 1.0].map(|v| askew(&of(&|r| r.etch = v))[1]);
@@ -1059,7 +1076,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
         halo: 0,
     };
     let mut level = 0;
-    for seed in 0..48 {
+    for seed in 0..64 {
         let mut field = og_worldgen::Field::from_fn(region, |c, _| {
             20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
         });
