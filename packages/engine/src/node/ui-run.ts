@@ -11,7 +11,10 @@
 //   bun src/node/ui-run.ts check|preview --entry <bundle> --root <project> --out <dir>
 //       [--screen <name>[=<commands>]]... [--show <template, default show:{screen}>]
 //       [--all] [--breakpoints desktop,ultrawide,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,ja,ar]
-//       [--scales 100,150] [--high-contrast] [--settle S] [--film <commands> --at t,t,...] [--json]
+//       [--scales 100,150] [--high-contrast] [--settle S] [--film <commands> --at t,t,...] [--skin] [--json]
+//
+// `preview --skin` draws no screen: the painted parts of the game's skin, each
+// frame at the sizes that show how it stretches (ui-skin.ts).
 //
 // Each cell starts the game, so the matrix is as wide as asked: without
 // --breakpoints and --locales a screen is one cell, the desktop in the game's
@@ -38,7 +41,8 @@ import { collectPlaytests } from "./playtest-files.ts";
 import { beginBundle, createEngine, type Engine, type GameToken } from "../runtime.ts";
 import type { RunControl, RunOutput } from "./run.ts";
 import { og } from "../index.ts";
-import { renderers } from "../ui/index.ts";
+import { mount, renderers, untrack } from "../ui/index.ts";
+import { skinPages } from "./ui-skin.ts";
 import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, plainPartFindings, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
 import { sheet, type SheetCell } from "./ui-sheet.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
@@ -189,6 +193,35 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     return g!;
   };
 
+  /** An engine on the game's first tick, drawn at `vp`: it captures the frames asked for and draws no other. What its first screen got wrong goes to `refused`. */
+  const boot = async (vp: (typeof BREAKPOINTS)[string], bp: string, locale: string, refused: (reason: string) => void = fail): Promise<{ engine: Engine; tier: string; captures: boolean }> => {
+    const game = await freshGame();
+    const created = createEngine(game, { root: resolve(root!), deferStart: true, ...(project === undefined ? {} : { project }), ...(locale ? { locale } : {}) });
+    if (!created.ok) fail(created.reason);
+    const engine = created.value;
+    try {
+      engine.attachPlatform(nativePlatform());
+      const attached = attachRenderer(engine.id, vp.width * vp.dpr, vp.height * vp.dpr);
+      if (!attached.ok) fail(attached.reason);
+      const started = engine.advance(0);
+      if (!started.ok) refused(started.reason);
+      og.ui.previewViewport(engine.world, { width: vp.width, height: vp.height, dpr: vp.dpr, safeArea: vp.safeArea, coarsePointer: vp.coarsePointer, highContrast, breakpoint: bp } as never);
+      const captures =
+        attached.value !== "none" &&
+        typeof extras.og_node_capture_only === "function" &&
+        typeof extras.og_node_frame_kind === "function" &&
+        typeof extras.og_node_render_frame === "function";
+      if (captures) {
+        extras.og_node_frame_kind(engine.id, "recorded");
+        extras.og_node_capture_only(engine.id, true);
+      }
+      return { engine, tier: attached.value, captures };
+    } catch (error) {
+      engine.destroy();
+      throw error;
+    }
+  };
+
   /**
    * Boots one engine for `(bp, locale, steps)` and runs every text-scale variant
    * against the same live engine instance (reusing GPU device, textures, and world state).
@@ -206,27 +239,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     let tier = "none";
     const overflow = /^'[^']+' is laid out \d+ px past the \d+x\d+ screen/;
     try {
-      const game = await freshGame();
-      const created = createEngine(game, { root: resolve(root!), deferStart: true, ...(project === undefined ? {} : { project }), ...(locale ? { locale } : {}) });
-      if (!created.ok) fail(created.reason);
-      engine = created.value;
-      engine.attachPlatform(nativePlatform());
-      const attached = attachRenderer(engine.id, vp.width * vp.dpr, vp.height * vp.dpr);
-      if (!attached.ok) fail(attached.reason);
-      tier = attached.value;
-      const started = engine.advance(0);
-      if (!started.ok) fail(started.reason);
-
-      og.ui.previewViewport(engine.world, { width: vp.width, height: vp.height, dpr: vp.dpr, safeArea: vp.safeArea, coarsePointer: vp.coarsePointer, highContrast, breakpoint: bp } as never);
-      const hasL1Capture =
-        tier !== "none" &&
-        typeof extras.og_node_capture_only === "function" &&
-        typeof extras.og_node_frame_kind === "function" &&
-        typeof extras.og_node_render_frame === "function";
-      if (hasL1Capture) {
-        extras.og_node_frame_kind(engine.id, "recorded");
-        extras.og_node_capture_only(engine.id, true);
-      }
+      const booted = await boot(vp, bp, locale);
+      engine = booted.engine;
+      tier = booted.tier;
+      const hasL1Capture = booted.captures;
 
       // Pre-apply the first variant before stepping the scenario script so initial layout matches.
       const first = variants[0];
@@ -310,30 +326,12 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const images = new Map<string, Image>();
     let tier = "none";
     try {
-      {
-        const game = await freshGame();
-        const created = createEngine(game, { root: resolve(root!), deferStart: true, ...(project === undefined ? {} : { project }), ...(locale ? { locale } : {}) });
-        if (!created.ok) fail(created.reason);
-        engine = created.value;
-        engine.attachPlatform(nativePlatform());
-        const attached = attachRenderer(engine.id, vp.width * vp.dpr, vp.height * vp.dpr);
-        if (!attached.ok) fail(attached.reason);
-        tier = attached.value;
-        const started = engine.advance(0);
-        if (!started.ok) fail(started.reason);
-      }
+      const booted = await boot(vp, bp, locale);
+      engine = booted.engine;
+      tier = booted.tier;
+      const hasL1Capture = booted.captures;
       // The player's text size: configure keeps it through the game's own configure calls.
       if (scale !== 100) og.ui.configure(engine.world, { textScale: scale / 100 });
-      og.ui.previewViewport(engine.world, { width: vp.width, height: vp.height, dpr: vp.dpr, safeArea: vp.safeArea, coarsePointer: vp.coarsePointer, highContrast, breakpoint: bp } as never);
-      const hasL1Capture =
-        tier !== "none" &&
-        typeof extras.og_node_capture_only === "function" &&
-        typeof extras.og_node_frame_kind === "function" &&
-        typeof extras.og_node_render_frame === "function";
-      if (hasL1Capture) {
-        extras.og_node_frame_kind(engine.id, "recorded");
-        extras.og_node_capture_only(engine.id, true);
-      }
       // Schedule only non-screenshot steps; screenshots draw via L1 captureRawFrame
       // at their exact target ticks with zero GPU renders on intermediate ticks.
       const orderedSteps = [...steps].sort((a, b) => parseFloat(a) - parseFloat(b));
@@ -433,6 +431,46 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       engine.destroy();
     }
   };
+
+  // --skin: the game's own skin once it has set it, a page of its painted parts at a time.
+  if (argv.includes("--skin")) {
+    const notes: string[] = [];
+    // A picture that does not load is said of the game's own screen or of the page, and stops neither.
+    const note = (reason: string) => { for (const line of reason.split("\n")) if (!notes.includes(line)) notes.push(line); };
+    const { engine } = await boot({ ...BREAKPOINTS.desktop!, width: 1600, height: 1000 }, "desktop", "", note);
+    try {
+      const run = (seconds: number) => {
+        for (let n = 0; n < Math.round(seconds * engine.rate); n++) {
+          const a = engine.frame(1000 / engine.rate);
+          if (!a.ok) note(a.reason ?? "the frame failed");
+        }
+      };
+      run(settle);
+      const skin = untrack(() => renderers.get(engine.id)?.skin() ?? null);
+      if (!skin) fail("the game gives its interface no skin (setSkin)");
+      const { pages, notes: seen } = skinPages(skin!, og.ui.viewport(engine.world));
+      notes.push(...seen);
+      const sheets: string[] = [];
+      for (const [i, page] of pages.entries()) {
+        const unmount = mount(engine.world as never, page, {}, { layer: "system" });
+        // A part comes in, and its states settle, before it is looked at.
+        run(1.5);
+        const shot = captureRawFrame(engine, extras, false);
+        if (!shot.ok) fail(shot.reason);
+        else {
+          const file = join(outDir, `skin-${i + 1}.png`);
+          writeFileSync(file, encodePng(shot.image));
+          sheets.push(file);
+        }
+        unmount();
+      }
+      if (argv.includes("--json")) process.stdout.write(JSON.stringify({ sheets, notes }) + "\n");
+      else process.stdout.write(`${command}: ${sheets.join(", ")}\n${notes.map((n) => `  ${n}\n`).join("")}  look at each: a stretched ornament, a corner out of shape, an opening off its place\n`);
+      return 0;
+    } finally {
+      engine.destroy();
+    }
+  }
 
   // No screen given or declared (og-cli reads project.ts's): the game's
   // show command's enumerated values, else the playtests' screenshots, else

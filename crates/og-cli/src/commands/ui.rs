@@ -10,7 +10,8 @@
 //! `<project>/og-out/ui-check`); it exits 0 when it ran, whatever it found,
 //! and 1 when it could not run; `preview` writes a contact sheet per screen
 //! plus index.json (default `<project>/og-out/ui-preview`), or with
-//! `--film` a filmstrip of a motion at chosen times.
+//! `--film` a filmstrip of a motion at chosen times, or with `--skin` the
+//! painted parts of the game's skin.
 //!
 //! Without `--screen`, every screen the project declares: project.ts's
 //! `ui { screen "<name>" "<commands>" ... }` entries and its `screens { title
@@ -141,6 +142,9 @@ pub struct PreviewUiReq {
     /// Settle duration in seconds.
     #[serde(default)]
     pub settle: Option<f64>,
+    /// Draw the game's skin instead of its screens: every painted part, each stretched frame at four sizes and in its states, each whole picture with its openings, and what of it does not load.
+    #[serde(default)]
+    pub skin: bool,
     /// Filmstrip command script.
     #[serde(default)]
     pub film: Option<String>,
@@ -192,6 +196,9 @@ impl Action for PreviewUiAction {
         }
         if let Some(v) = req.settle {
             forward.extend(["--settle".to_owned(), v.to_string()]);
+        }
+        if req.skin {
+            forward.push("--skin".to_owned());
         }
         if let Some(v) = &req.film {
             forward.extend(["--film".to_owned(), v.clone()]);
