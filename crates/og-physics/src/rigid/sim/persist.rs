@@ -248,6 +248,7 @@ pub(crate) fn load(bytes: &[u8], shared: &mut Shared) -> Result<Sim> {
         wakes: IdMap::new(),
         static_runs: Vec::new(),
         grounds: Default::default(),
+        movers: Default::default(),
         ext: snap.ext,
     };
     sim.after_restore();

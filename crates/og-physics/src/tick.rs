@@ -142,6 +142,14 @@ fn run_here(
         }
         // A force acts over a step: none passes. Impulses wait for one.
         let mut state = lock(shared);
+        #[cfg(feature = "dim3")]
+        if let Some(sim) = state.sim3.as_deref() {
+            lock(sim).hold();
+        }
+        #[cfg(feature = "dim2")]
+        if let Some(sim) = state.sim2.as_deref() {
+            lock(sim).hold();
+        }
         for travel in state.travel.values_mut() {
             *travel = (ctx.time().tick, Vec3::ZERO);
         }

@@ -553,8 +553,12 @@ fn system(
             )
         };
         match physics.as_ref().filter(|_| collides) {
-            Some(physics) => physics
-                .with_rays(|rays| step(Solids::Rays(&|from, to| rays.enters(from, to, &SOLID)))),
+            Some(physics) => physics.with_rays(|rays| {
+                step(Solids::Rays {
+                    enters: &|from, to| rays.enters(from, to, &SOLID),
+                    passed: &|at| rays.passed(at, &SOLID),
+                })
+            }),
             None => step(Solids::Shapes(&[])),
         };
         events.extend(
@@ -926,5 +930,141 @@ mod tests {
                 "{what}: struck at {struck:?}, not {height}"
             );
         }
+    }
+
+    /// How many of the particles let go at `from` are under the `ground` (a
+    /// collider 40 m wide with its face at 0) after 100 ticks more in which it
+    /// moves up by `rise` a tick, for 30, and how many there are. A mesh is a
+    /// single face, turned `down` or up; a seam is two boxes that meet under
+    /// the emitter.
+    fn under(ground: &str, down: bool, rise: f32, from: f32) -> (usize, usize) {
+        set_hooks(Rc::new(NoHooks));
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+        let world = og_engine_create(game, &wire(json!({}))).unwrap();
+        let at = |x: f32, y: f32| wire(json!({ "position": { "x": x, "y": y, "z": 0 } }));
+        let spawn = |x: f32, y: f32, name: &str, value: Value| {
+            let e = og_world_spawn(world, Some(&at(x, y))).unwrap() as f64;
+            og_world_insert(world, e, name.into(), Some(&wire(value))).unwrap();
+            e
+        };
+        let eng = crate::engine::engine(world).unwrap();
+        let (collider, base) = match ground {
+            "box" => (
+                json!({ "shape": "box", "size": { "x": 40, "y": 1, "z": 40 } }),
+                -0.5,
+            ),
+            "seam" => (
+                json!({ "shape": "box", "size": { "x": 20, "y": 1, "z": 40 } }),
+                -0.5,
+            ),
+            "terrain" => {
+                let field = json!({
+                    "size": { "x": 40, "y": 40 }, "columns": 9, "rows": 9,
+                    "heights": vec![0.0; 81],
+                });
+                let made = og_terrain_create(world, Some(&wire(field))).unwrap();
+                (
+                    json!({ "shape": "heightfield", "mesh": made.geometry }),
+                    0.0,
+                )
+            }
+            _ => {
+                let corner = |x: f32, z: f32| glam::Vec3::new(x, 0.0, z);
+                let mesh = og_physics::MeshDesc {
+                    positions: vec![
+                        corner(-20.0, -20.0),
+                        corner(20.0, -20.0),
+                        corner(-20.0, 20.0),
+                        corner(20.0, 20.0),
+                    ],
+                    indices: match down {
+                        true => vec![[0, 1, 2], [1, 3, 2]],
+                        false => vec![[0, 2, 1], [1, 2, 3]],
+                    },
+                };
+                let physics = eng.state.borrow().physics.clone().unwrap();
+                physics.set_mesh(777, mesh).unwrap();
+                (json!({ "shape": "trimesh", "mesh": 777 }), 0.0)
+            }
+        };
+        let xs: &[f32] = if ground == "seam" {
+            &[-10.0, 10.0]
+        } else {
+            &[0.0]
+        };
+        let floors: Vec<(f64, f32)> = (xs.iter())
+            .map(|&x| (spawn(x, base, "og.Collider", collider.clone()), x))
+            .collect();
+        const EMITTER: usize = 5;
+        let emitter = ParticleEmitter {
+            max_particles: 100,
+            rate: 100.0,
+            lifetime: [20.0, 20.0],
+            speed: [0.0, 0.0],
+            gravity: glam::Vec3::new(0.0, -9.0, 0.0),
+            collision: Some(ParticleCollision::default()),
+            events: vec![ParticleEventKind::Collision],
+            ..Default::default()
+        };
+        let definition = super::Definition {
+            handle: RenderScene::new().add_emitter(emitter.clone()),
+            emitter,
+            subs: Vec::new(),
+            points: Vec::new(),
+        };
+        let shared = super::shared(&eng);
+        super::lock(&shared)
+            .emitters
+            .insert(EMITTER, Arc::new(definition));
+        let handle = crate::world::assets::handle(EMITTER);
+        // One second of them, then no more.
+        let system = json!({ "emitter": handle, "stopTick": 60 });
+        spawn(0.0, from, "og.ParticleSystem", system);
+        og_world_events(world, "og.ParticleEvent".into());
+        for tick in 0..300u32 {
+            let up = rise * tick.saturating_sub(200).min(30) as f32;
+            for &(floor, x) in &floors {
+                let to = at(x, base + up);
+                og_world_insert(world, floor, "og.Transform".into(), Some(&to)).unwrap();
+            }
+            let answer = og_engine_advance(world, 1);
+            assert!(answer.ok, "{answer:?}");
+        }
+        let hosted = super::lock(&shared);
+        let all = hosted.systems.values().flat_map(|s| &s.cpu.slots);
+        let heights: Vec<f32> = all.filter(|p| p.alive()).map(|p| p.pos_age[1]).collect();
+        let top = rise * 30.0;
+        (heights.iter().filter(|&&y| y < top).count(), heights.len())
+    }
+
+    #[test]
+    fn ground_that_rises_carries_the_particles_on_it() {
+        for ground in ["box", "seam", "terrain", "mesh"] {
+            for rise in [0.0005, 0.01, 0.2] {
+                let (under, all) = under(ground, false, rise, 1.0);
+                assert!(
+                    under == 0 && all > 50,
+                    "{ground} that rises {rise} m a tick: {under} of {all} under it"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_drip_just_under_a_ceiling_falls() {
+        // One face, seen from below or above, at rest, rising and sinking.
+        for down in [true, false] {
+            for rise in [0.0, 0.01, -0.01] {
+                let (under, all) = under("ceiling", down, rise, -0.02);
+                assert!(
+                    under == all && all > 50,
+                    "turned down {down}, {rise} m a tick: {under} of {all} under it"
+                );
+            }
+        }
+        // Nor does what a box lets out of its underside go up through it.
+        let (under, all) = under("box", false, 0.0, -0.98);
+        assert!(under == all && all > 50, "{under} of {all} under the box");
     }
 }
