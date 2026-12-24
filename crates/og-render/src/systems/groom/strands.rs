@@ -89,6 +89,14 @@ impl Hair {
 pub(crate) struct StrandDraw {
     pub coat: Arc<StrandCoat>,
     pub capsules: Vec<Capsule>,
+    /// How soaked each guide is ([`crate::Groom::soak`]).
+    pub water: Vec<f32>,
+}
+
+/// How far a strand gathers into its lock at `clump`, soaked by `water`: the
+/// water between wet hairs draws them together (strands.wgsl `drawn_in`).
+fn drawn_in(clump: f32, water: f32) -> f32 {
+    clump + (0.96 - clump).max(0.0) * water
 }
 
 impl StrandCoat {
@@ -184,7 +192,11 @@ pub(crate) fn eye(camera: &crate::Camera, transform: &Mat4) -> Vec3 {
 
 /// A frame's rows as strands.wgsl reads them.
 fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
-    let StrandDraw { coat, capsules } = draw;
+    let StrandDraw {
+        coat,
+        capsules,
+        water,
+    } = draw;
     let mut rows = Vec::with_capacity(2 + mesh.vertices.len() + 2 * capsules.len());
     rows.push(eye.extend(coat.width).to_array());
     rows.push([
@@ -198,6 +210,11 @@ fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
             .iter()
             .map(|v| Vec3::from(v.position).extend(0.0).to_array()),
     );
+    // (A guide's own on each of its points.)
+    let stride = coat.segments as usize + 1;
+    for (guide, water) in rows[2..].chunks_mut(stride).zip(water) {
+        guide.iter_mut().for_each(|p| p[3] = *water);
+    }
     for c in capsules {
         rows.push(c.a.extend(c.radius_a).to_array());
         rows.push(c.b.extend(c.radius_b).to_array());
@@ -214,7 +231,11 @@ fn gathers(clump: f32, weights: [f32; 3]) -> f32 {
 /// strands.wgsl on the CPU, for a device without compute: it counts no strands
 /// (density.rs), so they darken towards their roots instead.
 pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData {
-    let StrandDraw { coat, capsules } = draw;
+    let StrandDraw {
+        coat,
+        capsules,
+        water,
+    } = draw;
     let points: Vec<Vec3> = mesh.vertices.iter().map(|v| v.position.into()).collect();
     let (guides, surface) = points.split_at(coat.guide_points());
     let n = coat.segments as usize;
@@ -228,7 +249,8 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
         let (s, c) = og_core::math::sin_cos(h.phase);
         let (sin_turn, cos_turn) = og_core::math::sin_cos((1.5 + h.phase) / n as f32);
         let mut radial = fx * s + fy * c;
-        let clump = gathers(coat.clump, h.weights);
+        let water = water[h.guides[0] as usize];
+        let clump = gathers(drawn_in(coat.clump, water), h.weights);
         let mut shaft = root;
         line[0] = root;
         for j in 1..=n {
@@ -248,7 +270,7 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
                 radial = radial * cos_turn + axis.cross(radial) * sin_turn;
             }
             shaft = at;
-            let stray = radial * (coat.width * t * h.flyaway);
+            let stray = radial * (coat.width * t * h.flyaway * (1.0 - water));
             line[j] = outside(at + stray, capsules, 0.5 * coat.width);
         }
         let mut last = Vec3::ZERO;
@@ -527,6 +549,7 @@ mod tests {
         let draw = StrandDraw {
             coat: groom.coat().clone(),
             capsules: groom.capsules().to_vec(),
+            water: groom.water().to_vec(),
         };
         ribbons(&draw, &points(groom.guides(), groom.surface()), eye)
     }
@@ -650,16 +673,15 @@ mod tests {
             indices: vec![0, 1, 2],
             colors: vec![],
         };
-        let tips = |clump| {
+        let tips = |clump, water| {
             let coat = GroomStyle {
                 clump,
                 roots: vec![Vec3::new(0.0, 0.2, 0.2), Vec3::new(0.0, 0.6, 0.2)],
                 ..style(2, 4000, 4)
             };
-            let mesh = draw(
-                &Groom::new(&scalp, &coat).unwrap(),
-                Vec3::new(0.3, 0.3, 5.0),
-            );
+            let mut groom = Groom::new(&scalp, &coat).unwrap();
+            groom.soak(|_| water);
+            let mesh = draw(&groom, Vec3::new(0.3, 0.3, 5.0));
             let mut tips: Vec<[f32; 2]> = (0..mesh.vertices.len())
                 .step_by(10)
                 .map(|v| [middle(&mesh, v), middle(&mesh, v + 8)])
@@ -669,7 +691,7 @@ mod tests {
             tips.sort_by(|a, b| a[1].total_cmp(&b[1]));
             tips
         };
-        let locks = tips(0.45);
+        let locks = tips(0.45, 0.0);
         let widest = |t: &[[f32; 2]]| t.windows(2).fold(0f32, |w, p| w.max(p[1][1] - p[0][1]));
         assert!(locks.len() > 200);
         assert!(widest(&locks) < 0.03, "a gap of {}", widest(&locks));
@@ -679,7 +701,14 @@ mod tests {
                 .iter()
                 .any(|[root, tip]| *root > 0.27 && *root < 0.3 && *tip < root - 0.02)
         );
-        for [root, tip] in tips(1.0) {
+        // Water draws nearly all of a lock together.
+        let near = |t: &[[f32; 2]]| {
+            let held = |t: &&[f32; 2]| (t[1] - 0.2).abs().min((t[1] - 0.6).abs()) < 0.05;
+            t.iter().filter(held).count() as f32 / t.len() as f32
+        };
+        let (dry, soaked) = (near(&locks), near(&tips(0.45, 1.0)));
+        assert!(dry < 0.5 && soaked > 0.8, "{dry} {soaked}");
+        for [root, tip] in tips(1.0, 0.0) {
             let guide = if root < 0.4 { 0.2 } else { 0.6 };
             assert!((tip - guide).abs() < 0.02, "{root} ends at {tip}");
         }

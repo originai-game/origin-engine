@@ -208,7 +208,12 @@ fn wear_own(look: vec4<u32>, hand: f32, moves: u32, local: vec3<f32>) {
 fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
   var p = p_in;
   let k = look_worn(look);
-  if (!OG_WORN || k == 0u) { return p; }
+  if (!OG_WORN) { return p; }
+  // (A strand of hair keeps its skin there: strands.wgsl.)
+  if (k == 0u) {
+    p.tangent.w = signed_as(p.tangent.w, 1.0);
+    return p;
+  }
   let wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
   let lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
   let damp = saturate(max(wet.x, wet.y * f32(p.world_pos.y < wet.z)));

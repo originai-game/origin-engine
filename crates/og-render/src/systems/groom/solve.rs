@@ -24,6 +24,12 @@ const REST_SHARE: f32 = 0.02;
 /// How a human hair of 80 µm resists bending: its bending stiffness over its
 /// mass a metre (m⁴/s²), E r² / 4 ρ of 4 GPa and 1300 kg/m³.
 const HAIR: f32 = 1.23e-3;
+/// What soaked hair that no longer drips holds, in its own weight, and how
+/// much of its stiffness is left: keratin swells in water, to 1.8 GPa.
+const HELD: f32 = 1.0;
+const SOAKED: f32 = 0.45;
+/// The steps its water is counted in: a coat at rest wakes at each.
+const DROPS: f32 = 64.0;
 
 /// How far a guide's nodes rise over its groomed shape, a mean and a share of
 /// its length, before nothing holds it up any more.
@@ -51,6 +57,8 @@ pub struct Groom {
     /// How far each edge gives way to a pull on every node past it (s²).
     give: Vec<f32>,
     drag: f32,
+    /// How soaked each guide is, 0 dry to 1.
+    water: Vec<f32>,
     separation: Option<Separation>,
     /// The contacts where the last step left them, in the scalp's space.
     capsules: Vec<Capsule>,
@@ -110,6 +118,7 @@ impl Groom {
             separation: (style.separation > 0.0)
                 .then(|| Separation::new(nodes, coat.segments as usize + 1, style.separation)),
             coat: Arc::new(coat),
+            water: vec![0.0; roots.len()],
             roots,
             edges,
             surface,
@@ -159,6 +168,26 @@ impl Groom {
 
     pub fn capsules(&self) -> &[Capsule] {
         &self.capsules
+    }
+
+    pub fn water(&self) -> &[f32] {
+        &self.water
+    }
+
+    /// Soaks each guide by what `wet` answers for its root: its hair hangs
+    /// heavier and softer, moves less with the air and gathers into locks.
+    /// Whether any of it changed.
+    pub fn soak(&mut self, wet: impl Fn(Vec3) -> f32) -> bool {
+        let mut changed = false;
+        for (root, water) in self.roots.iter().zip(&mut self.water) {
+            let now = (wet(root.position(&self.surface)).clamp(0.0, 1.0) * DROPS).round() / DROPS;
+            changed |= now != *water;
+            *water = now;
+        }
+        if changed {
+            self.still = 0;
+        }
+        changed
     }
 
     /// Moves the scalp and turns the rest edges with it. Changes nothing
@@ -296,19 +325,18 @@ impl Groom {
         };
         let steps = (dt * 120.0).ceil();
         let h = dt / steps;
-        let damping = 1.0 / (1.0 + self.drag * h);
-        let push = self.pushes(gravity, &air, h * h * damping);
+        let push = self.pushes(gravity, &air, h);
         // It holds against as much of the gravity it was groomed under as there
-        // is now: none on a head lying on its side.
+        // is now: none on a head lying on its side. Water adds to the weight and
+        // softens the hair, and leaves the shape it springs to.
         let like = gravity.dot(self.hang).max(0.0) / self.hang.length_squared().max(1e-12);
-        let held = like * size.powi(4) * damping;
+        let held = like * size.powi(4) / (1.0 + self.drag * h);
         for tick in 0..steps as u32 {
-            let keep = damping
-                * if self.last_dt > 0.0 {
-                    h / self.last_dt
-                } else {
-                    1.0
-                };
+            let keep = if self.last_dt > 0.0 {
+                h / self.last_dt
+            } else {
+                1.0
+            };
             self.last_dt = h;
             let obstacles = self.obstacles(&before, tick as f32 / steps, (tick + 1) as f32 / steps);
             self.advance(keep, &push, 1.0 / (steps - tick as f32));
@@ -335,9 +363,11 @@ impl Groom {
         Ok(())
     }
 
-    /// What a substep adds to the way of each guide's nodes, in the scalp's
-    /// space: `gravity` and the air at its root, `share` of each.
-    fn pushes(&self, gravity: Vec3, air: &Air, share: f32) -> Vec<Vec3> {
+    /// What a substep of `h` seconds adds to the way of each guide's nodes, in
+    /// the scalp's space, by `gravity` and the air at its root, and how much
+    /// of their own way it leaves them. What water a hair holds the air has to
+    /// move with it.
+    fn pushes(&self, gravity: Vec3, air: &Air, h: f32) -> Vec<(Vec3, f32)> {
         let world = self.frame.map(|f| (f, f.inverse()));
         let blown = |root: &Root| {
             let at = root.position(&self.surface);
@@ -347,17 +377,24 @@ impl Groom {
             let u = air.at(frame.transform_point3(at.as_dvec3()).as_vec3());
             inverse.transform_vector3(u.as_dvec3()).as_vec3()
         };
-        let push = |root| (gravity + blown(root) * self.drag) * share;
-        self.roots.iter().map(push).collect()
+        let push = |(root, water): (&Root, &f32)| {
+            let drag = self.drag / (1.0 + HELD * water);
+            let damping = 1.0 / (1.0 + drag * h);
+            ((gravity + blown(root) * drag) * (h * h * damping), damping)
+        };
+        self.roots.iter().zip(&self.water).map(push).collect()
     }
 
     /// One Verlet step, each guide's nodes going its `push` further; the roots
     /// go `share` of the way to the scalp.
-    fn advance(&mut self, keep: f32, push: &[Vec3], share: f32) {
+    fn advance(&mut self, keep: f32, push: &[(Vec3, f32)], share: f32) {
         let stride = self.coat.segments as usize + 1;
         let guides = self.guides.chunks_exact_mut(stride);
         let previous = self.previous.chunks_exact_mut(stride);
-        for (((guide, before), root), push) in guides.zip(previous).zip(&self.roots).zip(push) {
+        for (((guide, before), root), (push, damping)) in
+            guides.zip(previous).zip(&self.roots).zip(push)
+        {
+            let keep = keep * damping;
             before[0] = guide[0];
             guide[0] = guide[0].lerp(root.position(&self.surface), share);
             for (p, q) in guide.iter_mut().zip(before).skip(1) {
@@ -381,9 +418,9 @@ impl Groom {
         let guides = self.guides.chunks_exact_mut(segments + 1);
         let rest = (self.rest.chunks_exact(segments)).zip(self.lift.chunks_exact(segments));
         let shapes = rest.zip(self.lengths.chunks_exact(segments));
-        for ((guide, ((rest, lift), lengths)), give) in
-            guides.zip(shapes).zip(self.give.chunks_exact(segments))
-        {
+        let give = self.give.chunks_exact(segments).zip(&self.water);
+        for ((guide, ((rest, lift), lengths)), (give, water)) in guides.zip(shapes).zip(give) {
+            let rate = rate * (1.0 + HELD * water) / (1.0 - (1.0 - SOAKED) * water);
             let (mut at, mut over) = (guide[0], 0.0);
             for (p, e) in guide[1..].iter().zip(rest) {
                 at += *e;
@@ -841,6 +878,48 @@ mod tests {
         }
         assert!(sag(0.3, 1.0, 8, 60.0, 1.0) < 1e-3);
         assert!(sag(0.006, 0.0, 8, 60.0, 1.0) > 0.99);
+    }
+
+    /// Soaked, a hair is twice as heavy and less than half as stiff: it sags
+    /// as a dry one 1.64 times as long, the cube root of the two together. The
+    /// same wind moves it half as far, and dry again it hangs as before.
+    #[test]
+    fn soaked_hair_hangs_heavier_and_blows_less() {
+        let fallen = |groom: &mut Groom| {
+            for _ in 0..240 {
+                let mut f = forces(None, vec![]);
+                f.gravity = Vec3::X * 9.81;
+                groom.step(1.0 / 60.0, None, f).unwrap();
+            }
+            groom.guides()[8].x
+        };
+        for (length, rod) in [(0.0395, 0.26), (0.0608, 0.64)] {
+            let mut groom = hair(length, 8, 0.25, 5.0);
+            let dry = fallen(&mut groom);
+            assert!(groom.soak(|_| 1.0) && !groom.soak(|_| 1.0));
+            let soaked = fallen(&mut groom) / length;
+            assert!((soaked - rod).abs() < 0.05, "{length}: {soaked}");
+            assert!(groom.soak(|_| 0.0));
+            assert!((fallen(&mut groom) - dry).abs() < 0.01 * length);
+        }
+        // Held up as it was groomed while dry, it sags by what the water adds.
+        let mut held = hair(0.0395, 8, 0.25, 5.0);
+        held.hang = Vec3::X * 9.81;
+        held.hold();
+        assert!(fallen(&mut held).abs() < 0.01 * 0.0395);
+        held.soak(|_| 1.0);
+        let sag = fallen(&mut held) / 0.0395;
+        assert!((0.15..0.24).contains(&sag), "{sag}");
+        let blown = |water: f32| {
+            let mut groom = hair(0.3, 8, 0.0, 5.0);
+            groom.soak(|_| water);
+            let mut f = forces(None, vec![]);
+            (f.gravity, f.air.wind) = (Vec3::ZERO, Vec3::X);
+            groom.step(1.0 / 60.0, None, f).unwrap();
+            groom.guides()[4].x
+        };
+        let share = blown(1.0) / blown(0.0);
+        assert!((share - 0.5).abs() < 0.03, "{share}");
     }
 
     /// A lock on a head that starts to move stays behind, and one on a head
