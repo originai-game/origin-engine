@@ -207,3 +207,28 @@ pub fn waterHeight(
     z: f32,
 ) -> Result<f32> {
 }
+
+/// The water breaking near a point (og.physics.breakingWater).
+pub struct BreakingWater {
+    /// The power it loses there, in watts: a brook tens a metre, a rapid thousands, a fall 9.81 kW for each cubic metre a second and metre it drops. What is lost farther from the point counts less, none at `radius`, so nothing starts or stops at once as the point moves.
+    pub power: f32,
+    /// The middle of where it is lost, in world space: where the sound comes from.
+    #[og::unit(m)]
+    pub point: Vector3,
+}
+
+/// How hard the world's water breaks near a point and where: rivers over their beds and in their falls, by the water they carry this tick (a flood is louder, a dry river silent), and the surf on an og.Sea's shore, rising and falling with each wave. For the sound of water: turn a live synth's knobs or a loop's volume with it (loudness goes with the square root of the power) and put the og.AudioSource at `point`. Ask at the listener, or at a fall and a rapid each with its own radius to hear them apart.
+/// Inside a system reads what og.physics.water does.
+#[og::aliases(
+    "river sound, waterfall sound, surf sound, wave sound, water loudness, rapids noise, breaking waves, water ambience"
+)]
+#[og::returns("Null where no water breaks within `radius`: still water, and the open sea.")]
+pub fn breakingWater(
+    /// The world.
+    world: World,
+    /// The point, in world space, in metres.
+    point: Vector3,
+    /// How far from the point it is heard, in metres.
+    radius: f32,
+) -> Result<Option<BreakingWater>> {
+}

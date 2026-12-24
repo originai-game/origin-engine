@@ -2,10 +2,10 @@
 //! a finite or endless planar surface (still or wind-driven sea, with optional seabed),
 //! a river ribbon, or still water standing over arbitrary world-space mesh triangles.
 
-use crate::ocean::{Coast, Ocean, Shore, ShoreTrains, SurfacePoint};
+use crate::ocean::{Coast, GRAVITY, Ocean, Shore, ShoreTrains, SurfacePoint};
 use crate::river::River;
 use crate::water_mesh::WaterMesh;
-use og_core::glam::{DVec2, DVec3, Quat, Vec2, Vec3};
+use og_core::glam::{DVec2, DVec3, Quat, Vec2, Vec3, Vec3Swizzles};
 use std::sync::Arc;
 
 /// The geometric shape and wave field of a water body.
@@ -32,7 +32,86 @@ pub enum WaterShape {
     Mesh(Arc<WaterMesh>),
 }
 
+/// The power water loses near a point as it breaks ([`WaterShape::breaking`]):
+/// what a fall, a rapid and the surf are heard by.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Breaking {
+    /// Watts, what is lost farther off counted less.
+    pub power: f32,
+    /// The places it is lost at, from the point asked for, each times its power
+    /// (W m): over `power`, the middle of them.
+    pub moment: Vec3,
+}
+
+impl Breaking {
+    /// Fresh water's density (kg/m³).
+    pub(crate) const DENSITY: f32 = 1000.0;
+
+    /// Adds `power` lost `off` from the point. It counts in full there and
+    /// fades to none at `radius`, so nothing starts or stops at once as the
+    /// point moves.
+    pub(crate) fn add(&mut self, power: f32, off: Vec3, radius: f32) {
+        let share = (1.0 - off.length_squared() / (radius * radius)).max(0.0);
+        let power = power * share * share;
+        self.power += power;
+        self.moment += off * power;
+    }
+}
+
 impl WaterShape {
+    /// The power this water loses within `radius` of `at` as it breaks, at
+    /// `seconds`: a river to its bed and in its falls, a sea in the surf on its
+    /// shore, wave by wave. Still water, and a sea away from its shore, lose
+    /// none.
+    pub fn breaking(&self, position: Vec3, at: Vec3, radius: f32, seconds: f64) -> Breaking {
+        let mut lost = Breaking::default();
+        match self {
+            WaterShape::River(river) => river.breaking(at, radius, &mut lost),
+            WaterShape::Sea {
+                ocean,
+                extent,
+                shore: Some((shore, trains)),
+                ..
+            } if trains.amplitude > 0.0 => {
+                let phase = Ocean::train_phase(trains, seconds);
+                // The seabed's own samples, every one or every few: they stay
+                // where they are as the point moves.
+                let step = (radius / (12.0 * shore.cell)).ceil().max(1.0);
+                let across = step * shore.cell;
+                let from = (at.xz() - shore.origin - radius) / across;
+                let to = (at.xz() - shore.origin + radius) / across;
+                for z in from.y.ceil() as i32..=to.y.floor() as i32 {
+                    for x in from.x.ceil() as i32..=to.x.floor() as i32 {
+                        let p = shore.origin + Vec2::new(x as f32, z as f32) * across;
+                        let Some(bed) = shore.sample(p).filter(|bed| bed.depth > 0.0) else {
+                            continue;
+                        };
+                        if Self::in_extent(*extent, position, p.x.into(), p.y.into()).is_none() {
+                            continue;
+                        }
+                        let depth = bed.depth;
+                        let wave = ocean.shoaling(Some(bed), trains, phase);
+                        // A bore's: ρ g f H³ / 4d over each metre of the bed
+                        // (Battjes and Janssen 1978), lost where its front is.
+                        let height = 2.0 * wave.amplitude;
+                        let often = trains.omega / std::f32::consts::TAU;
+                        let mean = 0.25
+                            * Breaking::DENSITY
+                            * GRAVITY
+                            * often
+                            * wave.breaking
+                            * (height * height * height / depth);
+                        let front = 1.0 + og_core::math::sin_cos(wave.phase).0;
+                        let off = Vec3::new(p.x, position.y, p.y) - at;
+                        lost.add(mean * across * across * front * front / 1.5, off, radius);
+                    }
+                }
+            }
+            _ => {}
+        }
+        lost
+    }
+
     /// Whether `world (x, z)` lies inside a finite planar extent centred on `position`.
     fn in_extent(extent: Option<(Vec2, Quat)>, position: Vec3, x: f64, z: f64) -> Option<f32> {
         let Some((size, rotation)) = extent else {
@@ -172,4 +251,64 @@ impl WaterShape {
             WaterShape::Mesh(mesh) => Some(mesh.bounds_xz()),
         }
     }
+}
+
+#[test]
+fn a_fall_and_the_surf_are_heard_by_the_power_they_lose() {
+    let course = [
+        Vec3::new(0.0, 6.0, -30.0),
+        Vec3::new(0.0, 6.0, 0.0),
+        Vec3::new(0.0, 0.0, 0.2),
+        Vec3::new(0.0, 0.0, 30.0),
+    ];
+    let mut river = River::new(&course, 4.0, 1.5).unwrap();
+    for _ in 0..600 {
+        river.advance(1.0 / 60.0);
+    }
+    let (flow, _) = river.outflow(1).unwrap();
+    let river = WaterShape::River(Arc::new(river));
+    let at = |p: Vec3, radius: f32| river.breaking(Vec3::ZERO, p, radius, 0.0);
+    let heard = at(course[2], 1.0);
+    let fall = 1000.0 * 9.81 * flow * 6.0;
+    assert!((heard.power / fall - 1.0).abs() < 0.05, "{heard:?} {fall}");
+    // From the bank it comes from the fall, and from out of its reach not at all.
+    let bank = Vec3::new(12.0, 0.0, 6.0);
+    let heard = at(bank, 40.0);
+    let from = bank + heard.moment / heard.power;
+    assert!(
+        heard.power < fall && from.distance(course[2]) < 1.5,
+        "{from}"
+    );
+    assert_eq!(at(Vec3::new(200.0, 0.0, 0.0), 40.0), Breaking::default());
+
+    // A beach falling to -z, one in twenty.
+    let depth: Vec<f32> = (0..64 * 64).map(|i| 1.6 - 0.1 * (i / 64) as f32).collect();
+    let shore = Shore::new(Vec2::new(-64.0, -64.0), 2.0, 64, 64, &depth).unwrap();
+    let ocean = Ocean::of(&crate::ocean::SeaState {
+        wind: Vec2::new(0.0, 6.0),
+        fetch: 0.0,
+        swell: None,
+        choppiness: 0.5,
+    });
+    let sea = WaterShape::Sea {
+        extent: None,
+        ocean: Arc::new(ocean.unwrap()),
+        zero: DVec3::ZERO,
+        shore: Some((Arc::new(shore), ShoreTrains::new(1.0, 1.0, 20.0))),
+    };
+    let surf = |radius: f32| -> Vec<f32> {
+        let at = Vec3::new(0.0, 1.0, -30.0);
+        (0..36)
+            .map(|k| {
+                sea.breaking(Vec3::ZERO, at, radius, f64::from(k) * 0.1)
+                    .power
+            })
+            .collect()
+    };
+    let near = surf(8.0);
+    let (least, most) = (
+        near.iter().copied().fold(f32::MAX, f32::min),
+        near.iter().copied().fold(0.0, f32::max),
+    );
+    assert!(least > 0.0 && most > 2.0 * least, "{least} {most}");
 }

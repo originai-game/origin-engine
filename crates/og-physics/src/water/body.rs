@@ -45,6 +45,12 @@ impl WaterBody {
         self.shape.surface(self.position, x, z, seconds)
     }
 
+    /// The power it loses within `radius` of `at` as it breaks
+    /// ([`WaterShape::breaking`]).
+    pub fn breaking(&self, at: Vec3, radius: f32, seconds: f64) -> og_env::Breaking {
+        self.shape.breaking(self.position, at, radius, seconds)
+    }
+
     /// Effective column depth (m) beneath the surface at world (`x`, `z`) for
     /// a surface sample whose offset over `self.position.y` is `surface_offset`.
     pub fn depth_at(&self, surface_offset: f32, x: f64, z: f64) -> f32 {

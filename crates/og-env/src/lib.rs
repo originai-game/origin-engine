@@ -33,5 +33,5 @@ pub mod water;
 pub mod water_mesh;
 pub mod weather;
 
-pub use water::WaterShape;
+pub use water::{Breaking, WaterShape};
 pub use water_mesh::WaterMesh;

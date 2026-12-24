@@ -64,6 +64,35 @@ test("a cooked and a runtime channel agree at the same world-space river samples
   expect(runtime.water).not.toEqual(bare.water);
 }, 60000);
 
+test("a river is heard where it falls, by the water that goes over", () => {
+  const basin = must(og.procgen.basin(channel, heights));
+  const game = og.game({tick: 60, seed: 1, start(w) {
+    const {data, geometry} = must(og.terrain.create(w, {columns, rows, size, heights, water: basin.water, cliffs: basin.cliffs}));
+    const ground = must(w.spawn({}));
+    must(w.insert(ground, og.Terrain, {data}));
+    must(w.insert(ground, og.Collider, {shape: "heightfield", mesh: geometry}));
+    const water = must(w.spawn({}));
+    must(w.insert(water, og.Water, {}));
+    must(w.insert(water, og.TerrainWater, {terrain: ground}));
+  }});
+  const engine = must(createEngine(game as unknown as GameToken));
+  try {
+    must(engine.advance(60));
+    const w = engine.world;
+    const river = basin.water.rivers.find(r => r.falls.length)!;
+    const foot = 9 * (river.falls[0] + 1);
+    const at = {x: river.stations[foot] - 64, y: river.stations[foot + 1], z: river.stations[foot + 2] - 32};
+    const heard = must(og.physics.breakingWater(w, at, 6))!;
+    expect(heard.power).toBeGreaterThan(100);
+    expect(Math.hypot(heard.point.x - at.x, heard.point.z - at.z)).toBeLessThan(2);
+    // From farther off it is the same water, heard less.
+    const off = must(og.physics.breakingWater(w, {...at, y: at.y + 5}, 6))!;
+    expect(off.power).toBeLessThan(0.5 * heard.power);
+    expect(must(og.physics.breakingWater(w, {...at, y: at.y + 500}, 6))).toBeNull();
+    expect(og.physics.breakingWater(w, at, 0).ok).toBe(false);
+  } finally { engine.destroy(); }
+}, 60000);
+
 test("flow sorts the bar, a plunge clears the pool and wet rock carries attached cover", () => {
   const bed = { columns: 3, size: {x:12, y:8}, heights: new Float32Array(6), seed: 84, cliffs: [] };
   const river = (speed: number) => ({stations:new Float32Array([1,0.2,4,3,0.2,speed,0,1,1, 8,0.2,4,3,0.2,speed,0,1,1]),
