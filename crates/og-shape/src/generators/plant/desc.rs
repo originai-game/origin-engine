@@ -84,6 +84,12 @@ pub struct Crown {
     /// emptier, brighter side, bends back into the crown, and the shaded
     /// inside keeps fewer leaves.
     pub competition: f64,
+    /// How fully the limbs of a competing deciduous crown reach its
+    /// envelope (0..1): 0 each is as long as its level says, and where
+    /// they stop short the crown has a bay; 1 each that would is grown to
+    /// end there, as far as `grow` lets it. A weeping crown's hanging last
+    /// limbs keep their length.
+    pub fill: f64,
 }
 
 /// The pattern a bark's texture draws.
@@ -254,6 +260,7 @@ impl Default for Crown {
             shape: None,
             density: 0.5,
             competition: 0.6,
+            fill: 0.0,
         }
     }
 }
@@ -400,6 +407,24 @@ impl Plant {
         range("force strength", self.force_strength, -2.0, 2.0)?;
         range("crown density", self.crown.density, 0.0, 1.0)?;
         range("crown competition", self.crown.competition, 0.0, 1.0)?;
+        range("crown fill", self.crown.fill, 0.0, 1.0)?;
+        if self.crown.fill > 0.0 {
+            // Only limbs competing inside an envelope have one to reach.
+            let unused = if self.growth == Growth::Evergreen {
+                "an evergreen"
+            } else if !self.branches.is_empty() {
+                "authored branches"
+            } else if self.crown.competition == 0.0 {
+                "a crown competition of 0"
+            } else {
+                ""
+            };
+            if !unused.is_empty() {
+                return Err(format!(
+                    "plant crown fill does nothing with {unused}: leave it 0"
+                ));
+            }
+        }
         colour("bark colour", self.bark.color)?;
         range("bark roughness", f64::from(self.bark.roughness), 0.0, 1.0)?;
         if let Some(l) = &self.leaves {

@@ -109,6 +109,7 @@ pub(super) fn plant(
             .or(p.crown.shape);
         p.crown.density = c.density.unwrap_or(p.crown.density);
         p.crown.competition = c.competition.unwrap_or(p.crown.competition);
+        p.crown.fill = c.fill.unwrap_or(p.crown.fill);
     }
     if let Some(b) = &d.bark {
         p.bark = Bark {

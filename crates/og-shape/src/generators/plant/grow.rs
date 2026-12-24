@@ -430,6 +430,38 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
 /// hangs straight down.
 const HANG: f64 = 1.4;
 
+/// The most of its own length a limb grows to reach the crown's surface
+/// ([`stretch`]). Measured on four trees and five seeds against five
+/// photographed solitary broadleaves, whose outlines stray 6 to 13% from
+/// smooth: at 1.5 three of the four trees do too, at 2 every one is
+/// smoother than any photograph, a clipped ball.
+const LONGEST: f64 = 1.5;
+
+/// How many times its `length` a deciduous limb of `level` leaving
+/// `origin` along `ahead` grows for the crown's fill. The room there to the
+/// surface is shared by it and the limbs that go on from its end, each of
+/// which measures its own again. A limb with too little room keeps its
+/// length: it bends back at the surface, and cutting it only narrows the
+/// crown. So do a weeping crown's last limbs, which hang past the surface.
+/// A limb keeps its thickness: thickened with their length, the twigs
+/// showed through a crown whose leaves hide them as they are.
+fn stretch(
+    p: &Plant,
+    env: &Envelope,
+    (origin, ahead): (DVec3, DVec3),
+    length: f64,
+    level: usize,
+) -> f64 {
+    let levels = (p.levels as usize).min(LEVELS - 1);
+    let hangs = level == levels && p.crown_shape() == CrownShape::Weeping;
+    if p.crown.fill == 0.0 || p.growth != Growth::Deciduous || hangs {
+        return 1.0;
+    }
+    let onward: f64 = p.level[level + 1..=levels].iter().map(|l| l.length).sum();
+    let room = env.reach(origin, ahead) / (length + onward).max(1e-9);
+    1.0 + p.crown.fill * (room.clamp(1.0, LONGEST) - 1.0)
+}
+
 /// One growth of `p`: as its levels say, or inside `env` competing for
 /// space ([`grow`]).
 fn run(
@@ -642,10 +674,14 @@ fn run(
             competition,
         };
         if p.growth == Growth::Deciduous && !last_level && authored.is_none() {
+            let length = p.level[bud.level + 1].length.max(0.0);
+            let onward = (end.0, end.1 * DVec3::Y);
+            let length =
+                length * env.map_or(1.0, |env| stretch(p, env, onward, length, bud.level + 1));
             queue.push_back(Bud {
                 origin: end.0,
                 q: end.1,
-                length: p.level[bud.level + 1].length.max(0.0),
+                length,
                 radius: end.2,
                 level: bud.level + 1,
                 // Its parent's counts: it grows from its end ring.
@@ -801,6 +837,9 @@ fn run(
                             1.0
                         };
                         let scale = 1.0 - 0.5 * competition * (2.0 - sky - inherited);
+                        let ahead = (s.origin, best.1 * DVec3::Y);
+                        let by = stretch(p, env, ahead, length * scale, bud.level + 1);
+                        let scale = scale * by;
                         space.add_segment(s.origin, s.origin.lerp(to, scale), 0.5);
                         (best.1, length * scale)
                     }
@@ -1027,5 +1066,83 @@ mod tests {
             (area / (double::PI * 5.5 * 5.5) - 1.0).abs() < 0.03,
             "{area}"
         );
+    }
+
+    /// Ways this could fail: limbs short of the crown's surface stay short,
+    /// one grown longer changes its thickness, or a crown nothing can fill
+    /// takes the number quietly.
+    #[test]
+    fn a_filled_crowns_limbs_reach_its_surface() {
+        // How far the outermost leaves in 48 directions stand from the
+        // surface, a share of the crown's radius.
+        let uneven = |fill: f64| {
+            let mut off = Vec::new();
+            for seed in 1..=8 {
+                let mut p = Kind::Oak.plant().0;
+                (p.seed, p.crown.fill) = (seed, fill);
+                let tree = grow(&p, &skeleton::check(&p).unwrap()).unwrap();
+                let env = tree.envelope.unwrap();
+                let mut ends = vec![0.0f64; 48];
+                for leaf in &tree.leaves {
+                    let out = leaf.origin - env.heart();
+                    let round = double::atan2(out.z, out.x) / double::TAU + 0.5;
+                    let up = usize::from(out.y > 0.0);
+                    let at = up * 24 + ((round * 24.0) as usize).min(23);
+                    ends[at] = ends[at].max(env.depth(leaf.origin));
+                }
+                off.extend(ends.into_iter().map(|d| (d - 1.0).abs()));
+            }
+            off.iter().sum::<f64>() / off.len() as f64
+        };
+        let (free, filled) = (uneven(0.0), uneven(1.0));
+        assert!(filled < 0.8 * free, "{filled} against {free}");
+
+        let radii = |fill: f64| -> Vec<f64> {
+            let mut p = Kind::Oak.plant().0;
+            p.crown.fill = fill;
+            let tree = grow(&p, &skeleton::check(&p).unwrap()).unwrap();
+            tree.limbs.iter().map(|l| l.base_radius).collect()
+        };
+        assert_eq!(radii(0.0), radii(1.0));
+
+        let refused = |change: fn(&mut Plant)| {
+            let mut p = Plant::default();
+            p.crown.fill = 0.5;
+            change(&mut p);
+            p.check().is_err()
+        };
+        assert!(!refused(|_| ()));
+        assert!(refused(|p| p.crown.competition = 0.0));
+        assert!(refused(|p| p.growth = Growth::Evergreen));
+        assert!(refused(|p| p.branches = vec![Branch {
+            parent: -1,
+            path: vec![DVec3::ZERO, DVec3::Y],
+            radii: vec![0.1, 0.1],
+            segments: 6,
+        }]));
+    }
+
+    #[test]
+    fn a_limb_grows_to_the_surface_within_limits_and_a_curtain_keeps_its_length() {
+        let mut p = Plant::default();
+        p.crown.fill = 1.0;
+        let around: Vec<DVec3> = (0..64)
+            .map(|k| {
+                turn(DVec3::Y, f64::from(k)) * DVec3::new(5.0, f64::from(k) * 10.0 / 63.0, 0.0)
+            })
+            .collect();
+        let env = Envelope::fit(CrownShape::Ellipsoid, &around, [0.0; 2], 0.0).unwrap();
+        let heart = env.heart();
+        // The last level, with nothing after it, from the heart outwards.
+        let grown =
+            |p: &Plant, length: f64| length * stretch(p, &env, (heart, DVec3::X), length, 3);
+        assert!((grown(&p, 4.5) - 5.0).abs() < 1e-3);
+        assert_eq!(grown(&p, 6.0), 6.0);
+        assert!((grown(&p, 1.0) - 1.5).abs() < 1e-9);
+        p.crown.shape = Some(CrownShape::Weeping);
+        assert_eq!(grown(&p, 4.5), 4.5);
+        p.crown.shape = None;
+        p.crown.fill = 0.0;
+        assert_eq!(grown(&p, 4.5), 4.5);
     }
 }
