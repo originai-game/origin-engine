@@ -1073,17 +1073,19 @@ impl<'a> PreparedCollider<'a> {
 }
 
 impl PreparedCollider<'_> {
-    /// Where a particle at `p` inside this collider and going at `vel` leaves
-    /// it, and the outward normal there: by the nearest face, or of a box's or
-    /// a hull's no farther than [`SUNK`] the one it goes against most. Beside
-    /// a seam of two that make one floor the nearest leads into the seam
+    /// Where a particle at `p` inside this collider leaves it, and the
+    /// outward normal there: by the nearest face, or if that is a box's or a
+    /// hull's and leads into another solid, as beside the seam of two that
+    /// make one floor, by the nearest within [`SUNK`] that is `clear`
     /// (`exit_collider` in particles_sim.wgsl).
-    fn exit(&self, p: Vec3, vel: Vec3) -> Option<(Vec3, Vec3)> {
+    fn exit(&self, p: Vec3, clear: impl Fn(Vec3) -> bool) -> Option<(Vec3, Vec3)> {
         let n = self.hit(p, p)?;
         let mut best = (self.push_out(p).unwrap_or(p), n);
+        let mut least = SUNK;
         // A face by its outward normal and how deep `p` is under it.
         let mut face = |n: Vec3, deep: f32| {
-            if deep <= SUNK && vel.dot(n) < vel.dot(best.1) {
+            if deep < least && clear(p + n * (deep + CLEAR)) {
+                least = deep;
                 best = (p + n * deep, n);
             }
         };
@@ -1125,6 +1127,8 @@ impl PreparedCollider<'_> {
 /// A particle no deeper in a collider than this (m) has sunk into it: as deep
 /// as a mesh is solid and its shell in front.
 const SUNK: f32 = 2.0 * SHELL;
+/// How far off a face (m) it has to be clear of other solids to lead out.
+const CLEAR: f32 = 1e-3;
 
 /// The collision response of a step from `before` to `pos` (the contract
 /// `bounce_off_colliders` in particles_sim.wgsl follows): the earliest
@@ -1142,9 +1146,15 @@ fn collide(
     dt: f32,
 ) -> (bool, bool) {
     let mut best: Option<(f32, Vec3)> = None;
-    let near = colliders.near(before, *pos);
+    // Those a sunk one may be put out into as well.
+    let reach = Vec3::splat(2.0 * SUNK);
+    let near = colliders.near(before.min(*pos) - reach, before.max(*pos) + reach);
+    let clear = |p: Vec3| {
+        let mut all = colliders.each.iter().chain(&near);
+        all.all(|c| c.hit(p, p).is_none())
+    };
     for collider in colliders.each.iter().chain(&near) {
-        if let Some((at, n)) = collider.exit(before, *vel) {
+        if let Some((at, n)) = collider.exit(before, clear) {
             let out = at - before;
             if out.length_squared() <= SUNK * SUNK {
                 before += out;

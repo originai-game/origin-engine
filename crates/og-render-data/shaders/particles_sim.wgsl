@@ -339,37 +339,50 @@ fn box_entry_normal(r: u32, start: vec3<f32>) -> vec3<f32> {
 // `SUNK` in particles/cpu.rs.
 const SUNK: f32 = 2.0 * MESH_SHELL;
 
-// Where a particle at `p` inside the collider of record `r` and going at
-// `vel` leaves it (`exit` in particles/cpu.rs): by the nearest face, or of a
-// box's or a hull's no farther than SUNK the one it goes against most.
-fn exit_collider(r: u32, p: vec3<f32>, vel: vec3<f32>) -> Hit {
+// How far off a face (m) it has to be clear of other solids to lead out.
+const CLEAR: f32 = 1e-3;
+
+fn clear_of_colliders(p: vec3<f32>, list: u32) -> bool {
+  let l = collider_list(list);
+  for (var k = 0u; k < l.x; k++) {
+    if (push_collider(bitcast<u32>(collider_word(l.y + k)), p, 0.0).inside) { return false; }
+  }
+  return true;
+}
+
+// Where a particle at `p` inside the collider of record `r` leaves it
+// (`exit` in particles/cpu.rs): by the nearest face, or if that is a box's or
+// a hull's and leads into another solid, by the nearest within SUNK that is
+// clear.
+fn exit_collider(r: u32, p: vec3<f32>, list: u32) -> Hit {
   var h = push_collider(r, p, 0.0);
-  if (!h.inside) { return h; }
   let head = collider_record(r, 0u);
   let kind = bitcast<u32>(head.x);
-  if (kind == 3u) {
-    let d = p - collider_record(r, 1u).xyz;
-    for (var k = 0u; k < 3u; k++) {
-      let axis = collider_record(r, 2u + k);
-      let q = dot(d, axis.xyz);
-      let n = axis.xyz * select(-1.0, 1.0, q >= 0.0);
-      let deep = axis.w - abs(q);
-      if (deep <= SUNK && dot(vel, n) < dot(vel, h.n)) { h = Hit(p + n * deep, n, true, true); }
-    }
-  } else if (kind == 6u) {
-    let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
-    let p4 = vec4<f32>(p, 1.0);
-    let l = vec3<f32>(dot(m0, p4), dot(m1, p4), dot(m2, p4));
-    let count = bitcast<u32>(head.z);
-    let base = bitcast<u32>(head.y);
-    for (var j = 0u; j < count; j++) {
-      let at = base + j * 4u;
+  if (!h.inside || (kind != 3u && kind != 6u)) { return h; }
+  let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
+  let p4 = vec4<f32>(p, 1.0);
+  let l = vec3<f32>(dot(m0, p4), dot(m1, p4), dot(m2, p4));
+  let count = select(bitcast<u32>(head.z), 3u, kind == 3u);
+  var least = SUNK;
+  for (var j = 0u; j < count; j++) {
+    var n = vec3<f32>(0.0);
+    var deep = 0.0;
+    if (kind == 3u) {
+      let axis = collider_record(r, 2u + j);
+      let q = dot(p - m0.xyz, axis.xyz);
+      n = axis.xyz * select(-1.0, 1.0, q >= 0.0);
+      deep = axis.w - abs(q);
+    } else {
+      let at = bitcast<u32>(head.y) + j * 4u;
       let plane = vec4<f32>(collider_word(at), collider_word(at + 1u), collider_word(at + 2u), collider_word(at + 3u));
       let wn = m0.xyz * plane.x + m1.xyz * plane.y + m2.xyz * plane.z;
       let long = max(length(wn), 1e-12);
-      let deep = (plane.w - dot(plane.xyz, l)) / long;
-      let n = wn / long;
-      if (deep <= SUNK && dot(vel, n) < dot(vel, h.n)) { h = Hit(p + n * deep, n, true, true); }
+      n = wn / long;
+      deep = (plane.w - dot(plane.xyz, l)) / long;
+    }
+    if (deep < least && clear_of_colliders(p + n * (deep + CLEAR), list)) {
+      least = deep;
+      h = Hit(p + n * deep, n, true, true);
     }
   }
   return h;
@@ -398,7 +411,7 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, start: vec3<f32>, end: vec3<f
   for (var k = 0u; k < l.x; k++) {
     let r = bitcast<u32>(collider_word(l.y + k));
     let kind = bitcast<u32>(collider_record(r, 0u).x);
-    let sunk = exit_collider(r, before, vel);
+    let sunk = exit_collider(r, before, list);
     if (sunk.inside) {
       let out = sunk.p - before;
       if (dot(out, out) <= SUNK * SUNK) {
