@@ -6,6 +6,8 @@ pub enum SurfaceContactKind {
     impact,
     /// Something crossed the surface of water, going in or coming out.
     splash,
+    /// An og.HitVolume struck a target (og.HitEvent): a blade on stone, a fist on a body.
+    strike,
 }
 
 /// A SurfaceContactKind field: the variant's index.
@@ -32,9 +34,9 @@ pub struct SurfaceContact {
     pub kind: SurfaceContactKind,
     /// Where in its course the contact is.
     pub phase: SurfaceContactPhase,
-    /// Who met the other: the dynamic body of the two, else the lower id; for a splash what crossed the water.
+    /// Who met the other: the dynamic body of the two, else the lower id; for a splash what crossed the water, for a strike the og.HitVolume's owner.
     pub entity: Entity,
-    /// What it met; for a splash the water.
+    /// What it met; for a splash the water, for a strike og.HitEvent.target.
     pub other: Entity,
     /// Which part of `entity` met it (0: the whole).
     pub part: u32,
@@ -50,11 +52,11 @@ pub struct SurfaceContact {
     /// `entity`'s velocity along the surface, relative to `other`: a scrape's direction and speed.
     #[og::unit(mps)]
     pub slip: Vector3,
-    /// How hard they met: the solver's normal impulse, or for a splash the mass that crossed times its speed through the surface. This contact's own, never a sum with those `merged` into it.
+    /// How hard they met: the solver's normal impulse, for a splash the mass that crossed times its speed through the surface, for a strike 0 (a hit volume has no mass: see `approach`). This contact's own, never a sum with those `merged` into it.
     #[og::min(0)]
     #[og::unit(newtonSecond)]
     pub impulse: f32,
-    /// `entity`'s surface tag at the point (Collider.surfaceTag, or a terrain layer's; 0 = default).
+    /// `entity`'s surface tag at the point (Collider.surfaceTag, or a terrain layer's; for a strike that of the hit volume's own collider; 0 = default).
     pub surfaceTag: u32,
     /// `other`'s surface tag at the point (0 = default, and for water).
     pub otherSurfaceTag: u32,

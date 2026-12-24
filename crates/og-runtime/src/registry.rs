@@ -716,7 +716,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: CAST[1],
         enable: |_, _| Ok(()),
     },
-    // og.physics sends the event and counts in the resource (TOGETHER).
+    // og.physics and og.play send the event and count in the resource (TOGETHER).
     Lazy {
         name: og_physics::SurfaceContact::NAME,
         enable: enable_surface_contacts,
@@ -800,7 +800,8 @@ pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
 ];
 
 fn enable_surface_contacts(world: &mut World, _: Mount<'_>) -> og_core::Result<()> {
-    og_physics::enable_surface_contacts(world, og_physics::SYSTEM_NAME)
+    og_physics::enable_surface_contacts(world, og_physics::SYSTEM_NAME)?;
+    play::grant_contacts(world)
 }
 
 /// Registers og.TimeGroup or og.TimeGroups (the resource at its default,
