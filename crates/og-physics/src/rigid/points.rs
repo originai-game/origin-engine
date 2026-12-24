@@ -1,5 +1,6 @@
 //! Deterministic point/solid manifolds and deferred two-way impulses.
 use super::super::ShapeCastOptions;
+use super::super::sweep::sweeps;
 use super::*;
 use rp::BoundingVolume as _;
 use std::sync::Mutex;
@@ -450,10 +451,8 @@ impl Solids for Near<'_> {
         let w = self.world.world;
         let solid =
             |_: rp::ColliderHandle, c: &rp::Collider| c.collision_groups().memberships.bits() != 0;
-        let pipeline = w.broad_phase.as_query_pipeline(
-            w.narrow_phase.query_dispatcher(),
-            &w.bodies,
-            &w.colliders,
+        let pipeline = sweeps(
+            w,
             rp::QueryFilter::default()
                 .exclude_sensors()
                 .predicate(&solid),

@@ -2,6 +2,7 @@
 
 use super::super::mover::{collider_body, collider_entity};
 use super::super::sim::{Handles, controller_teleported, support_pose, write_controller_pose};
+use super::super::sweep::sweeps;
 use super::*;
 
 /// How fast the foot of a walker without one comes down for how fast it goes.
@@ -204,7 +205,7 @@ pub(crate) fn characters(
             flat(input * pace + up * vertical + c.inherited_velocity + flow + c.root_delta / dt);
         c.root_delta = Vec3::ZERO;
         let mover = Mover {
-            qp: sim.world.query_pipeline_with_filter(filter),
+            qp: sweeps(&sim.world, filter),
             shape: &*shape,
             rot: at.rotation,
             skin: c.skin.max(0.0),

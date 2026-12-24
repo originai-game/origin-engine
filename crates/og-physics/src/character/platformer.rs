@@ -6,6 +6,7 @@
 use super::ext::{carried, push, swim_stroke, swims};
 use super::mover::{Mover, collider_body, collider_entity};
 use super::sim::{Handles, Sim, controller_teleported, support_pose, write_controller_pose};
+use super::sweep::sweeps;
 use super::{pose, rp, unpose, unv, v};
 use crate::gather::{Control, Scene};
 use crate::schema::*;
@@ -85,7 +86,7 @@ pub(crate) fn platformers(
             .exclude_sensors()
             .groups(groups);
         let mut mover = Mover {
-            qp: sim.world.query_pipeline_with_filter(filter),
+            qp: sweeps(&sim.world, filter),
             shape: &*shape,
             rot: at.rotation,
             skin: p.skin.max(0.0),

@@ -6,6 +6,7 @@ use crate::schema::*;
 use crate::{ShapeKey, Shared};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};
+use rapier2d::parry;
 use rapier2d::parry::partitioning::{Bvh, BvhBuildStrategy};
 use rapier2d::parry::query::{Contact, ShapeCastOptions, contact};
 use rapier2d::prelude as rp;
@@ -533,6 +534,10 @@ pub(crate) use sim::{Sim, load, query_shape, save, step};
 #[allow(clippy::duplicate_mod)]
 #[path = "ext.rs"]
 mod ext;
+
+#[allow(clippy::duplicate_mod)]
+#[path = "rigid/sweep.rs"]
+mod sweep;
 
 #[allow(clippy::duplicate_mod)]
 #[path = "character/mover.rs"]

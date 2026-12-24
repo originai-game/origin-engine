@@ -6,7 +6,7 @@
 
 use crate::support;
 
-use og_core::glam::Vec3;
+use og_core::glam::{Quat, Vec3};
 use og_physics::*;
 use support::*;
 
@@ -1285,4 +1285,101 @@ fn a_character_starting_exactly_on_the_floor_stays_on_it() {
         }
     }
     assert!(left.is_empty(), "off the floor: {left:?}");
+}
+
+/// A floor kilometres wide holds a character where a small one does, and a
+/// cast shape meets it where it is, on a box, a triangle mesh and an
+/// outline alike.
+#[test]
+fn a_floor_kilometres_wide_holds_as_a_small_one_does() {
+    const GROUND: u64 = 7;
+    let mut wrong = Vec::new();
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        for width in [1000.0f32, 4000.0] {
+            for meshed in [false, true] {
+                let (mut w, p) = world(
+                    Physics {
+                        profile,
+                        ..Physics::default()
+                    },
+                    37,
+                );
+                let h = width * 0.5;
+                // The 2D profile's mesh is an outline in the xy plane.
+                let corner = |x: f32, far: bool| match (profile, far) {
+                    (PROFILE_2D, _) => Vec3::new(x, if far { 0.0 } else { -1.0 }, 0.0),
+                    _ => Vec3::new(x, 0.0, if far { -h } else { h }),
+                };
+                p.set_mesh(
+                    GROUND,
+                    MeshDesc {
+                        positions: vec![
+                            corner(-h, false),
+                            corner(h, false),
+                            corner(h, true),
+                            corner(-h, true),
+                        ],
+                        indices: vec![[0, 1, 2], [0, 2, 3]],
+                    },
+                )
+                .unwrap();
+                if meshed {
+                    spawn_static(&mut w, at(0.0, 0.0, 0.0), Collider::trimesh(GROUND));
+                } else {
+                    spawn_static(
+                        &mut w,
+                        at(0.0, -0.5, 0.0),
+                        Collider::cuboid(Vec3::new(width, 1.0, width)),
+                    );
+                }
+                let mut actors = Vec::new();
+                for (i, radius) in [0.2, 0.3, 0.35, 0.5].into_iter().enumerate() {
+                    for (j, x) in [0.0, 0.31 * h].into_iter().enumerate() {
+                        let x = x + i as f32 * 3.0;
+                        let actor = w
+                            .spawn((
+                                at(x, 0.02, j as f32 * 1.7),
+                                Collider {
+                                    offset: Vec3::Y * (0.6 + radius),
+                                    ..Collider::capsule(radius, 1.2)
+                                },
+                                CharacterController::default(),
+                            ))
+                            .unwrap();
+                        actors.push((radius, x, actor));
+                    }
+                }
+                run(&mut w, 60);
+                for (radius, x, actor) in actors {
+                    let y = transform(&w, actor).position.y;
+                    if (y - 0.02).abs() > 0.005 {
+                        wrong.push((profile, width, meshed, "stands", radius, x, y));
+                    }
+                    for (above, max_distance) in [(0.25, 2.0), (100.0, f32::MAX)] {
+                        let hit = p
+                            .query(&w)
+                            .unwrap()
+                            .shape_cast(&ShapeCastDesc {
+                                shape: ShapeDesc {
+                                    shape: SHAPE_SPHERE,
+                                    radius,
+                                    ..Default::default()
+                                },
+                                position: Vec3::new(x + 1.3, radius + above, 5.1),
+                                rotation: Quat::IDENTITY,
+                                direction: Vec3::NEG_Y,
+                                max_distance,
+                                filter: QueryFilter::default(),
+                            })
+                            .unwrap()
+                            .map_or(f32::MAX, |hit| hit.distance);
+                        if (hit - above).abs() > 0.005 {
+                            wrong.push((profile, width, meshed, "cast", radius, x, hit));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} off the floor: {wrong:?}", wrong.len());
 }
