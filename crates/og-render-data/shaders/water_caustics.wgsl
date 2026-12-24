@@ -26,16 +26,8 @@ struct CausticBlock {
 @group(0) @binding(3) var<storage, read_write> hessian: array<u32>;
 
 // The seabed under a point, for water_waves.wgsl: the open water's (none).
-struct ShoreSample {
-  depth: f32,
-  distance: f32,
-  gradient: vec2<f32>,
-  on: bool,
-  inside: f32,
-};
-
 fn shore_at(p: vec2<f32>) -> ShoreSample {
-  return ShoreSample(1e4, 1e4, vec2<f32>(0.0), false, 0.0);
+  return NO_SHORE;
 }
 
 const CAUSTIC_H: f32 = 8.0;

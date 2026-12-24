@@ -245,11 +245,10 @@ impl Ocean {
     /// with the open sea's and never sweeping faster than one and a half
     /// times the shallow water's wave speed `√(g d)`. The trains' swash (`Shoaling::swash`) is the
     /// rise of the water's level by their run-up over the beach's slope
-    /// there ([`ShoreTrains::run_up`], the slope the mean from the
-    /// waterline, depth over distance), up the beach and back each period
+    /// there ([`ShoreTrains::run_up`], [`ShorePoint::slope`]), up the beach and back each period
     /// at their phase there ([`ShoreTrains::swash`]), fading seaward over
-    /// the inner surf zone (where the water is shallower than the trains
-    /// are high), where the bores that drive it are still waves. Near the
+    /// the inner surf zone (where the beach is less deep than the trains
+    /// are high: the beach's own depth, so a rock on it lifts no water), where the bores that drive it are still waves. Near the
     /// seabed grid's edge it all fades to the open sea. `trains_phase` is
     /// their (φ - ω t) mod 2π now ([`Ocean::train_phase`]).
     pub fn shoaling(
@@ -304,8 +303,8 @@ impl Ocean {
         }
         let height = 2.0 * trains.amplitude * group * sp.coherence * sp.inside;
         if height > 0.0 {
-            let slope = (sp.depth.abs() / sp.distance.abs().max(0.5)).clamp(0.01, 1.0);
-            let reach = trains.run_up(height, slope) * (1.0 - smoothstep(0.0, height, sp.depth));
+            let reach = trains.run_up(height, sp.slope)
+                * (1.0 - smoothstep(0.0, height, sp.slope * sp.distance));
             let (level, rate, accel) = trains.swash(trains_phase + wander);
             out.swash = reach * level;
             out.swash_rate = reach * rate;
