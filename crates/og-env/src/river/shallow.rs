@@ -5,6 +5,11 @@
 //! its edges along a slope no steeper than its neighbours ask for: taken as
 //! the same all through, the cells held a river back harder than its bed.
 //!
+//! A cell takes as many steps in one of the grid's as its own waves cross it
+//! in. Most take one, however small the few are that lie round a rock. What
+//! passes between one of each is what the smaller steps add up to, so none
+//! is lost.
+//!
 //! The bed holds the water back by `drag · u²`, a square law of its speed
 //! (Chézy): what a slope `S` keeps moving at `u` in a depth `h` has
 //! `drag = g S h / u²`.
@@ -23,6 +28,9 @@ pub struct Cell {
 }
 
 const DRY: f32 = 1e-6;
+
+/// How much of a cell its fastest wave may cross in a step.
+const CROSSED: f32 = 0.24;
 
 /// A change of a cell in one substep too small to be made (m and m²/s): a
 /// few roundings of a river a metre deep, which never otherwise ended.
@@ -76,6 +84,8 @@ pub struct Grid {
     beds: Arc<[Bed]>,
     faces: Arc<[Face]>,
     kinds: Vec<Kind>,
+    /// All of them.
+    whole: Arc<Pace>,
     ways: Arc<[Way]>,
     /// From the middle of each face's cells to it, along the axis it faces.
     reaches: Arc<[[f32; 2]]>,
@@ -140,7 +150,15 @@ struct Work {
     changing: Vec<[([f32; 4], [f32; 2]); 2]>,
     /// The gentler of the two sides' changes per metre, along x and y.
     slopes: Vec<[Vec2; 2]>,
+    /// What each cell has yet to be given (m³ and m⁴/s).
     changes: Vec<Change>,
+}
+
+/// Cells that step together, and the edges that are worked out as they do.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Pace {
+    cells: Vec<u32>,
+    faces: Vec<u32>,
 }
 
 impl Grid {
@@ -153,6 +171,7 @@ impl Grid {
             owed: vec![0.0; beds.len()],
             beds: beds.into(),
             faces: faces.into(),
+            whole: Arc::default(),
             ways: Arc::default(),
             reaches: Arc::default(),
             banks: Arc::default(),
@@ -315,79 +334,131 @@ impl Grid {
     /// any water moved: where none did, none will until something else does.
     pub fn step(&mut self, dt: f32, gravity: f32) -> (Transfer, bool) {
         let mut out = Transfer::default();
-        let mut moved = false;
         self.escaped.fill(0.0);
         if !(dt > 0.0 && dt.is_finite() && gravity.is_finite()) {
-            return (out, moved);
+            return (out, false);
         }
         let g = gravity.max(0.0);
-        let mut remaining = dt;
         let mut work = Work::default();
+        self.steepen(&self.whole, &mut work);
+        // How often the fastest wave crosses a cell in a second.
+        let rate = |grid: &Self, work: &Work, i: usize| {
+            let speed = work.velocity[i].abs().max_element() + (g * grid.cells[i].depth).sqrt();
+            0.25 * speed * grid.narrow[i]
+        };
+        let rates: Vec<f32> = (0..self.cells.len())
+            .map(|i| rate(self, &work, i))
+            .collect();
+        let most = rates.iter().copied().fold(0.0, f32::max);
+        if most == 0.0 || !most.is_finite() {
+            return (out, false);
+        }
+        let paces;
+        let (slow, fast) = if most * dt > CROSSED {
+            paces = self.paces(|i| rates[i] * dt > CROSSED);
+            (&paces[0], &paces[1])
+        } else {
+            (&*self.whole.clone(), &Pace::default())
+        };
+        work.changes.resize(self.cells.len(), Change::default());
+        self.pass(slow, g, dt, &mut work, &mut out);
+        let mut moved = false;
+        let mut remaining = dt;
         for _ in 0..64 {
-            // How often the fastest wave crosses its cell in a second.
-            let mut rate = 0.0_f32;
-            work.velocity.clear();
-            for (cell, narrow) in self.cells.iter().zip(&*self.narrow) {
-                let velocity = cell.velocity();
-                let speed = velocity.abs().max_element() + (g * cell.depth).sqrt();
-                rate = rate.max(0.25 * speed * narrow);
-                work.velocity.push(velocity);
+            if remaining < dt {
+                self.steepen(fast, &mut work);
             }
-            if rate == 0.0 || !rate.is_finite() {
+            let most = (fast.cells.iter())
+                .map(|&i| rate(self, &work, i as usize))
+                .fold(0.0, f32::max);
+            if most == 0.0 || !most.is_finite() {
                 break;
             }
             // Each of four sides exports at most speed * depth. Recompute
             // the bound after each update, keeping even a wet front positive.
-            let sub_dt = remaining.min(0.24 / rate);
-            self.pass(g, sub_dt, &mut work, &mut out);
-            for (i, (cell, change)) in self.cells.iter_mut().zip(&work.changes).enumerate() {
-                if self.kinds[i] != Kind::Fluid {
-                    continue;
-                }
-                let Bed {
-                    area, drag, gain, ..
-                } = self.beds[i];
-                let scale = sub_dt / area;
-                moved |= gain > 0.0;
-                let owed = self.owed[i] + scale * change.depth + sub_dt * gain;
-                let depth = (cell.depth + owed).max(0.0);
-                let mut momentum = cell.momentum + scale * change.momentum;
-                if depth <= DRY {
-                    momentum = Vec2::ZERO;
-                } else {
-                    // Implicit in the momentum: it slows the water, never
-                    // turns it round.
-                    momentum /= 1.0 + sub_dt * drag * momentum.length() / (depth * depth);
-                }
-                if (depth - cell.depth).abs() > STILL
-                    || (momentum - cell.momentum).abs().max_element() > STILL
-                {
-                    moved = true;
-                    self.owed[i] = owed - (depth - cell.depth);
-                    cell.depth = depth;
-                    cell.momentum = momentum;
-                } else {
-                    self.owed[i] = owed;
-                }
-            }
-            self.share();
+            let sub_dt = remaining.min(CROSSED / most);
+            self.pass(fast, g, sub_dt, &mut work, &mut out);
+            moved |= self.settle(fast, sub_dt, &mut work);
             remaining -= sub_dt;
             if remaining <= 0.0 {
                 break;
             }
         }
+        moved |= self.settle(slow, dt, &mut work);
+        self.share();
         (out, moved)
+    }
+
+    /// The cells that take one step, and those that take more, with the ones
+    /// beside them: `fast` says which do of themselves.
+    fn paces(&self, fast: impl Fn(usize) -> bool) -> [Pace; 2] {
+        let mut quick: Vec<bool> = (0..self.cells.len()).map(&fast).collect();
+        for face in &*self.faces {
+            let (low, high) = (face.low as usize, face.high as usize);
+            if fast(low) || fast(high) {
+                quick[low] = true;
+                quick[high] = true;
+            }
+        }
+        let mut paces = [Pace::default(), Pace::default()];
+        for (i, quick) in quick.iter().enumerate() {
+            paces[usize::from(*quick)].cells.push(i as u32);
+        }
+        for (k, face) in self.faces.iter().enumerate() {
+            let quick = quick[face.low as usize] || quick[face.high as usize];
+            paces[usize::from(quick)].faces.push(k as u32);
+        }
+        paces
+    }
+
+    /// Give the cells of `pace` what `pass` found for them. Whether any
+    /// water moved.
+    fn settle(&mut self, pace: &Pace, dt: f32, work: &mut Work) -> bool {
+        let mut moved = false;
+        for &i in &pace.cells {
+            let i = i as usize;
+            let change = std::mem::take(&mut work.changes[i]);
+            if self.kinds[i] != Kind::Fluid {
+                continue;
+            }
+            let Bed {
+                area, drag, gain, ..
+            } = self.beds[i];
+            let cell = &mut self.cells[i];
+            moved |= gain > 0.0;
+            let owed = self.owed[i] + change.depth / area + dt * gain;
+            let depth = (cell.depth + owed).max(0.0);
+            let mut momentum = cell.momentum + change.momentum / area;
+            if depth <= DRY {
+                momentum = Vec2::ZERO;
+            } else {
+                // Implicit in the momentum: it slows the water, never
+                // turns it round.
+                momentum /= 1.0 + dt * drag * momentum.length() / (depth * depth);
+            }
+            if (depth - cell.depth).abs() > STILL
+                || (momentum - cell.momentum).abs().max_element() > STILL
+            {
+                moved = true;
+                self.owed[i] = owed - (depth - cell.depth);
+                cell.depth = depth;
+                cell.momentum = momentum;
+            } else {
+                self.owed[i] = owed;
+            }
+        }
+        moved
     }
 
     /// The force on each cell's water but its bed's drag, over the water's
     /// density (m⁴/s²).
     pub fn pull(&self, gravity: f32) -> Vec<Vec2> {
-        let mut work = Work {
-            velocity: self.cells.iter().map(|c| c.velocity()).collect(),
-            ..Work::default()
-        };
+        let whole = &self.whole;
+        let mut work = Work::default();
+        self.steepen(whole, &mut work);
+        work.changes.resize(self.cells.len(), Change::default());
         self.clone()
-            .pass(gravity, 0.0, &mut work, &mut Transfer::default());
+            .pass(whole, gravity, 1.0, &mut work, &mut Transfer::default());
         work.changes.iter().map(|c| c.momentum).collect()
     }
 
@@ -397,29 +468,25 @@ impl Grid {
         }
     }
 
-    /// What passes through every edge in a second.
-    fn pass(&mut self, g: f32, sub_dt: f32, work: &mut Work, out: &mut Transfer) {
-        work.changes.clear();
-        work.changes.resize(self.cells.len(), Change::default());
-        self.steepen(work);
-        for (first, faces) in self
-            .faces
-            .chunks(WIDTH)
-            .enumerate()
-            .map(|(i, f)| (i * WIDTH, f))
-        {
-            let through = self.edges(first, faces, work).across(g);
+    /// What passes through the edges of `pace` in `dt`, put with what each
+    /// cell has yet to be given.
+    fn pass(&mut self, pace: &Pace, g: f32, dt: f32, work: &mut Work, out: &mut Transfer) {
+        for faces in pace.faces.chunks(WIDTH) {
+            let through = self.edges(faces, work).across(g);
             let changes = &mut work.changes;
-            for (k, (face, way)) in faces.iter().zip(&self.ways[first..]).enumerate() {
+            for (k, &f) in faces.iter().enumerate() {
+                let face = &self.faces[f as usize];
                 let (i, j) = (face.low as usize, face.high as usize);
-                let (outfall, from, n) = match way {
+                let (outfall, from, n) = match self.ways[f as usize] {
                     Way::Shut => continue,
                     Way::Open => {
-                        changes[i].depth -= through.depth.0[k];
-                        changes[j].depth += through.depth.0[k];
-                        changes[i].momentum -= Vec2::new(through.low[0].0[k], through.low[1].0[k]);
-                        changes[j].momentum +=
-                            Vec2::new(through.high[0].0[k], through.high[1].0[k]);
+                        let [low, high] = [&through.low, &through.high]
+                            .map(|side| dt * Vec2::new(side[0].0[k], side[1].0[k]));
+                        let depth = dt * through.depth.0[k];
+                        changes[i].depth -= depth;
+                        changes[j].depth += depth;
+                        changes[i].momentum -= low;
+                        changes[j].momentum += high;
                         continue;
                     }
                     Way::Low => (i, j, -1.0),
@@ -433,38 +500,40 @@ impl Grid {
                         n,
                         &mut changes[from],
                         face.length,
-                        (sub_dt, g),
+                        (dt, g),
                     );
                 }
             }
         }
-        let changes = &mut work.changes;
-        for (i, bank) in self.banks.iter().enumerate() {
-            if *bank != Vec2::ZERO && self.kinds[i] == Kind::Fluid {
-                changes[i].momentum -= reflection(self.cells[i], *bank, g);
+        for &i in &pace.cells {
+            let i = i as usize;
+            if self.kinds[i] != Kind::Fluid {
+                continue;
             }
-        }
-        for (i, between) in self.between.iter().enumerate() {
-            if *between != Vec2::ZERO && self.kinds[i] == Kind::Fluid {
-                for bank in [Vec2::new(between.x, 0.0), Vec2::new(0.0, between.y)] {
-                    if bank != Vec2::ZERO {
-                        changes[i].momentum -= reflection(self.cells[i], bank, g)
-                            + reflection(self.cells[i], -bank, g);
-                    }
+            let (cell, change) = (self.cells[i], &mut work.changes[i]);
+            if self.banks[i] != Vec2::ZERO {
+                change.momentum -= dt * reflection(cell, self.banks[i], g);
+            }
+            let between = self.between[i];
+            for bank in [Vec2::new(between.x, 0.0), Vec2::new(0.0, between.y)] {
+                if bank != Vec2::ZERO {
+                    change.momentum -=
+                        dt * (reflection(cell, bank, g) + reflection(cell, -bank, g));
                 }
             }
         }
     }
 
-    /// `faces`, from the one of index `first` on, and the water either side.
+    /// The edges of index `faces` and the water either side.
     #[inline(always)]
-    fn edges(&self, first: usize, faces: &[Face], work: &Work) -> Edges {
+    fn edges(&self, faces: &[u32], work: &Work) -> Edges {
         let mut edges = Edges::NONE;
-        for (k, face) in faces.iter().enumerate() {
+        for (k, &f) in faces.iter().enumerate() {
+            let face = &self.faces[f as usize];
             let (i, j) = (face.low as usize, face.high as usize);
             let (low, high) = (self.cells[i], self.cells[j]);
             let axis = usize::from(face.along_y);
-            let [to_low, to_high] = self.reaches[first + k];
+            let [to_low, to_high] = self.reaches[f as usize];
             let vl = work.velocity[i] + work.slopes[i][axis] * to_low;
             let vr = work.velocity[j] + work.slopes[j][axis] * to_high;
             edges.normal[axis].0[k] = 1.0;
@@ -538,6 +607,10 @@ impl Grid {
                 }
             }
         }
+        self.whole = Arc::new(Pace {
+            cells: (0..self.cells.len() as u32).collect(),
+            faces: (0..self.faces.len() as u32).collect(),
+        });
         self.ways = self
             .faces
             .iter()
@@ -565,27 +638,30 @@ impl Grid {
         self.narrow = narrow.into();
     }
 
-    fn steepen(&self, work: &mut Work) {
+    /// Find the velocity of the cells of `pace` and how it changes across
+    /// them. The others are as they were found last.
+    fn steepen(&self, pace: &Pace, work: &mut Work) {
         let Work {
             velocity,
             changing,
             slopes,
             ..
         } = work;
-        changing.clear();
+        velocity.resize(self.cells.len(), Vec2::ZERO);
         changing.resize(self.cells.len(), Default::default());
-        for (first, faces) in self
-            .faces
-            .chunks(WIDTH)
-            .enumerate()
-            .map(|(i, f)| (i * WIDTH, f))
-        {
+        slopes.resize(self.cells.len(), Default::default());
+        for &i in &pace.cells {
+            velocity[i as usize] = self.cells[i as usize].velocity();
+            changing[i as usize] = Default::default();
+        }
+        for faces in pace.faces.chunks(WIDTH) {
             // The run between the middles, the change over it, x and y.
             let mut run = [0.0f32; WIDTH];
             let mut change = [[0.0f32; WIDTH]; 2];
             let mut length = [0.0f32; WIDTH];
-            for (k, face) in faces.iter().enumerate() {
-                let [to_low, to_high] = self.reaches[first + k];
+            for (k, &f) in faces.iter().enumerate() {
+                let face = &self.faces[f as usize];
+                let [to_low, to_high] = self.reaches[f as usize];
                 let over = velocity[face.high as usize] - velocity[face.low as usize];
                 run[k] = to_low - to_high;
                 change[0][k] = over.x;
@@ -597,9 +673,10 @@ impl Grid {
                     change[k] = change[k] / run[k] * length[k];
                 }
             }
-            for (k, (face, way)) in faces.iter().zip(&self.ways[first..]).enumerate() {
+            for (k, &f) in faces.iter().enumerate() {
+                let face = &self.faces[f as usize];
                 let (i, j) = (face.low as usize, face.high as usize);
-                if *way != Way::Open
+                if self.ways[f as usize] != Way::Open
                     || run[k] <= 0.0
                     || self.cells[i].depth <= DRY
                     || self.cells[j].depth <= DRY
@@ -617,9 +694,8 @@ impl Grid {
                 open[0] += length[k];
             }
         }
-        slopes.clear();
-        slopes.extend(changing.iter().map(|axes| {
-            axes.map(|(sum, open)| {
+        for &i in &pace.cells {
+            slopes[i as usize] = changing[i as usize].map(|(sum, open)| {
                 let open = open.map(|o| o.max(1e-6));
                 let slope = [
                     sum[0] / open[0],
@@ -628,8 +704,8 @@ impl Grid {
                     sum[3] / open[1],
                 ];
                 Vec2::new(gentler(slope[0], slope[2]), gentler(slope[1], slope[3]))
-            })
-        }));
+            });
+        }
     }
 }
 
@@ -672,9 +748,9 @@ impl Transfer {
             pull = 0.5 * g * (over * over - depth * depth);
         }
         let momentum = q * (velocity + n * (leaving - out));
-        change.depth -= length * q;
-        change.momentum += length * (n * pull - momentum);
         let area_time = length * dt;
+        change.depth -= area_time * q;
+        change.momentum += area_time * (n * pull - momentum);
         self.volume += q * area_time;
         self.momentum += momentum * area_time;
         q * area_time
@@ -993,6 +1069,31 @@ mod tests {
         }
         assert!(grid.cells[10 * 19 + 8].momentum.x > 0.0);
         assert!(grid.cells[9 * 19 + 4].momentum.y > 0.0);
+    }
+
+    /// Deep water that crosses its cells several times in a step runs out
+    /// over shallow water that does not: as it would were all of it to take
+    /// the smaller steps, and none is lost on the way over.
+    #[test]
+    fn water_passes_whole_between_cells_that_step_apart() {
+        let mut grid = lattice(24, 6, 1.0);
+        for (i, cell) in grid.cells.iter_mut().enumerate() {
+            cell.depth = if i % 24 < 6 { 2.0 } else { 0.3 };
+        }
+        let volume = totals(&grid).0;
+        let mut small = grid.clone();
+        for _ in 0..12 {
+            grid.step(0.1, 9.81);
+            for _ in 0..5 {
+                small.step(0.02, 9.81);
+            }
+            assert!((totals(&grid).0 - volume).abs() < 2e-5 * volume);
+            for (a, b) in grid.cells.iter().zip(&small.cells) {
+                assert!((a.depth - b.depth).abs() < 0.05, "{a:?} {b:?}");
+            }
+        }
+        // The front has come past where it was let go.
+        assert!(grid.cells[2 * 24 + 9].depth > 0.6);
     }
 
     #[test]
