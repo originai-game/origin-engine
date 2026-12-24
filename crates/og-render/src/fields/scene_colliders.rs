@@ -43,9 +43,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod hits;
-
 /// The box `lo`..`hi` and all that `motion` may have brought past what is in
 /// it in `seconds`, as far as anything is carried (`CARRY` in particles/cpu.rs).
 pub(crate) fn swept(

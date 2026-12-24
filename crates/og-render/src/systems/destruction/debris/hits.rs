@@ -1,10 +1,9 @@
 //! Debris and sparks thrown at each kind of solid ground on the GPU as the
 //! renderer runs them, and counted where they came to be under it.
 
-use super::*;
-use crate::particles::{ParticleCollision, ParticleEmitter, Stand};
-use crate::systems::destruction::debris::{DebrisLayer, DebrisPiece, Target};
-use glam::Quat;
+use super::{DebrisLayer, DebrisPiece, Target};
+use crate::particles::{ColliderMotion, ParticleCollision, ParticleEmitter, SceneCollider, Stand};
+use glam::{Mat4, Quat, Vec3};
 
 /// The slab every ground is: 16 m square, its top `tilt` radians from level.
 const HALF: f32 = 8.0;

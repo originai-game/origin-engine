@@ -671,9 +671,9 @@ fn simulate(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id)
       let since = select(sim_entries[ei].ranges2.w, p.pos_age.w, born);
       let start = select(before_pos, before_pos - p.vel_life.xyz * since, born);
       let share = select(1.0, since / max(sim_entries[ei].ranges2.w, 1e-9), born);
-      let from = carried(ei, start, sim_entries[ei].collision.w * share);
-      p.pos_age = vec4<f32>(before_pos + (from - start), p.pos_age.w);
-      var way = Step(from, p.pos_age.xyz, p.vel_life.xyz, since);
+      let begun = carried(ei, start, sim_entries[ei].collision.w * share);
+      p.pos_age = vec4<f32>(before_pos + (begun - start), p.pos_age.w);
+      var way = Step(begun, p.pos_age.xyz, p.vel_life.xyz, since);
       if (!born) { way = integrate(ei, p); }
       var b = Bounce(way.pos, way.vel, false, false);
       if (!born || way.dt > 0.0) { b = meet(ei, way); }
