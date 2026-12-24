@@ -110,6 +110,30 @@ test("a coat on an entity hangs in the world and swings as the entity moves", ()
   expect(og.groom.step(world, g.coat, 1 / 60, { entity }).ok).toBe(false);
 });
 
+test("a shape combed under gravity hangs as it was combed, and falls freely with the head on its side", () => {
+  // Hair that rises from the scalp and bends over: it would sag at once.
+  const edges = Array.from({ length: 8 }, (_, i) => [0.04 * Math.sin((i * Math.PI) / 8), 0.04 * Math.cos((i * Math.PI) / 8), 0]).flat();
+  const surface = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) };
+  const entity = must(world.spawn());
+  const run = (hang?: { x: number; y: number; z: number }) => {
+    const g = grow(surface, { guides: 1, strands: 1, segments: 8, roots: new Float32Array([0, 0, 0]), edges: new Float32Array(edges), ...(hang ? { hang } : {}) });
+    const combed = g.guides();
+    const far = (turn: number) => {
+      must(world.set(entity, og.Transform, { quaternion: og.transform.fromAxisAngle({ x: 0, y: 0, z: 1 }, turn) }));
+      for (let i = 0; i < 300; i++) g.step(1 / 60, { entity });
+      return Math.hypot(...[0, 1, 2].map((k) => g.guides()[24 + k]! - combed[24 + k]!));
+    };
+    return [far(0), far(Math.PI / 2), far(0)] as const;
+  };
+  const limp = run(),
+    held = run({ x: 0, y: -9.81, z: 0 });
+  expect(limp[0]).toBeGreaterThan(0.3);
+  expect(held[0]).toBeLessThan(0.1 * limp[0]);
+  expect(held[1]).toBeCloseTo(limp[1], 3);
+  expect(held[2]).toBeLessThan(0.1 * limp[0]);
+  must(world.despawn(entity));
+});
+
 test("a coat on an entity blows in the world's wind, one in its scalp's space only in its own", () => {
   const made = createEngine(og.game({ systems: [] }) as unknown as GameToken);
   const own = must(made);

@@ -589,6 +589,7 @@ mod tests {
             stiffness: 0.25,
             drag: 5.0,
             separation: 0.0,
+            hang: None,
         };
         let groom = Groom::new(&scalp, &style).unwrap();
         let coat = scene.add_mesh(crate::shapes::cuboid(Vec3::ONE));
