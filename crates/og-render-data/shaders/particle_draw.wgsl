@@ -36,7 +36,8 @@ struct ParticleOut {
   @location(2) color: vec4<f32>,
   // x: its view depth; y: the radius of the ball a billboard stands for
   // (half its larger side; a trail's half width; 0 for meshes); z: its
-  // soft distance (`particle_soft`); w: the depth it fades out by towards
+  // soft distance (`particle_soft`), below 0 a puff's, whose ball the scene
+  // cuts (`puff_share`); w: the depth it fades out by towards
   // the eye (`particle_near`).
   @location(3) depth: vec4<f32>,
   @location(4) world: vec3<f32>,

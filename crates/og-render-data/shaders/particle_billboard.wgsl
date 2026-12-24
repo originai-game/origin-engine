@@ -231,6 +231,17 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   o.color.a *= coverage * splash;
   let r = 0.5 * max(size.x, size.y);
   o.depth = vec4<f32>(dot(world - view.cam_pos.xyz, view.cam_forward.xyz), r, particle_fades(r));
+  // A puff of medium that faces the camera stands for a ball. Its quad meets
+  // the depth test at the ball's front where scene_depth holds what cuts the
+  // rest.
+  if (fx_kind(emitter.look) == FX_MEDIUM && align == 0u && o.depth.z > 0.0) {
+    if (view.cam_up.w > 0.0) {
+      let ahead = clamp(o.depth.x * 0.5, 0.0, max(r, 0.5 * o.depth.z));
+      let front = frame.view_proj * vec4<f32>(world - view.cam_forward.xyz * ahead, 1.0);
+      o.clip.z = front.z / front.w * o.clip.w;
+    }
+    o.depth.z = -o.depth.z;
+  }
   o.world = world;
   o.normal = -view.cam_forward.xyz;
   return o;

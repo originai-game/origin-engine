@@ -216,6 +216,13 @@ impl Renderer {
                 post_fx,
                 view_glow_runs: &fx.arenas.view_glow_runs,
             });
+        // Fluids and glass write the depth after the prepass; where the
+        // glass stands, the arena holds.
+        let puffs_reach = fx.effects.prepass
+            && !fx.effects.fluids_3d
+            && (!cw.transmission
+                || (cw.oit_mode.is_some_and(|m| m.arena())
+                    && self.oit.arena.as_ref().is_some_and(oit::Arena::glass)));
         let FramePostHistory { gi_copy, taa_blend } =
             self.write_frame_post_uniforms(WriteFramePostUniformsInputs {
                 cam: &prep.cam,
@@ -236,6 +243,7 @@ impl Renderer {
                 taa: prep.taa,
                 temporal: prep.temporal,
                 prepass: fx.effects.prepass,
+                puffs_reach,
             });
         if CloudsPass::runs(scene)
             && let Some(clouds) = &scene.atmosphere.clouds

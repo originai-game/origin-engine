@@ -28,6 +28,9 @@ override OIT_MSAA: bool = false;
 // (OIT_BEHIND), and the pass after the glass has the rest by the depth test.
 const OIT_GLASS: u32 = 1u;
 const OIT_BEHIND: u32 = 2u;
+// The pass after the glass, in a frame that drew what is behind it: a puff
+// is tested against the depth from its front, so its middle is told here.
+const OIT_BEFORE: u32 = 3u;
 
 // The word of a pixel's glass depth; only read in the glass's two parts.
 fn oit_glass_word(position: vec4<f32>) -> u32 {
@@ -37,8 +40,10 @@ fn oit_glass_word(position: vec4<f32>) -> u32 {
 
 // Whether the pass's part takes a fragment.
 fn oit_shown(position: vec4<f32>) -> bool {
-  if (atomicLoad(&oit_arena[5]) != OIT_BEHIND) { return true; }
-  return bitcast<u32>(max(position.z, 0.0)) < atomicLoad(&oit_arena[oit_glass_word(position)]);
+  let part = atomicLoad(&oit_arena[5]);
+  if (part != OIT_BEHIND && part != OIT_BEFORE) { return true; }
+  let behind = bitcast<u32>(max(position.z, 0.0)) < atomicLoad(&oit_arena[oit_glass_word(position)]);
+  return behind == (part == OIT_BEHIND);
 }
 
 // Before a fragment's light: whether the pass leaves it out, which an
@@ -170,7 +175,7 @@ fn oit_front_mark(position: vec4<f32>, alpha: f32) {
     atomicMax(&oit_arena[oit_glass_word(position)], bitcast<u32>(max(position.z, 0.0)));
     return;
   }
-  if (!(clamp(alpha, 0.0, 1.0) >= OIT_FRONT_ALPHA)) { return; }
+  if (!(clamp(alpha, 0.0, 1.0) >= OIT_FRONT_ALPHA) || !oit_shown(position)) { return; }
   let w = oit_front_word(position);
   if (w == 0xffffffffu) { return; }
   atomicMax(&oit_arena[w], bitcast<u32>(max(position.z, 0.0)));

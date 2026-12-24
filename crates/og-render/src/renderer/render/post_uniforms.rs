@@ -25,6 +25,9 @@ pub(super) struct WriteFramePostUniformsInputs<'a> {
     pub(super) motion_blur: Option<MotionBlur>,
     pub(super) depth_bands: Option<DepthBands>,
     pub(super) screen_blur: Option<ScreenBlur>,
+    /// The view depth the particles read, with the arena's glass, holds all
+    /// that hides them (particle_common.wgsl `ParticleView` `cam_up.w`).
+    pub(super) puffs_reach: bool,
     /// Contact shadows' rows (`FxPostUniform::contact`).
     pub(super) contact: [[f32; 4]; 5],
 }
@@ -59,6 +62,7 @@ impl Renderer {
             taa,
             temporal,
             prepass,
+            puffs_reach,
         }: WriteFramePostUniformsInputs<'_>,
     ) -> FramePostHistory {
         // FSR 3.1 manages its own dilated depth and temporal history across
@@ -316,7 +320,11 @@ impl Renderer {
                 .to_array(),
             cam_forward: cam.forward.extend(0.0).to_array(),
             cam_right: view_t.x_axis.truncate().extend(0.0).to_array(),
-            cam_up: view_t.y_axis.truncate().extend(0.0).to_array(),
+            cam_up: view_t
+                .y_axis
+                .truncate()
+                .extend(puffs_reach as u32 as f32)
+                .to_array(),
             screen: fxp.screen,
         };
         crate::traffic::write_buffer(

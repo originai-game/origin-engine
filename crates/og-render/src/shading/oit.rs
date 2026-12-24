@@ -331,13 +331,15 @@ pub(crate) struct ArenaSize {
 }
 
 /// The passes round the transmissive surfaces, which refract a copy of the
-/// scene (`oit_arena.wgsl` `OIT_GLASS`, `OIT_BEHIND`).
+/// scene (`oit_arena.wgsl` `OIT_GLASS`, `OIT_BEHIND`, `OIT_BEFORE`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GlassPart {
     /// The surfaces mark their nearest depth.
     Mark,
     /// The blended fragments behind it, before the copy.
     Behind,
+    /// The rest, over it.
+    Before,
 }
 
 impl ArenaSize {
@@ -500,12 +502,12 @@ impl Arena {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("oit parts"),
-                size: 12,
+                size: 16,
                 usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
         );
-        crate::traffic::write_buffer(queue, &parts, 0, bytemuck::cast_slice(&[1_u32, 2]));
+        crate::traffic::write_buffer(queue, &parts, 0, bytemuck::cast_slice(&[1_u32, 2, 3]));
         Arena {
             buffer,
             size,
@@ -529,11 +531,17 @@ impl Arena {
     /// Begins a part of the glass's; [`Arena::clear`] ends them.
     pub fn part(&self, encoder: &mut crate::Encoder, part: GlassPart) {
         let (offset, size) = self.size.glass_words().expect("an arena with glass");
-        if part == GlassPart::Mark {
+        if part != GlassPart::Behind {
             self.clear(encoder);
+        }
+        if part == GlassPart::Mark {
             encoder.clear_buffer(&self.buffer, offset, Some(size));
         }
-        let number = if part == GlassPart::Mark { 0 } else { 4 };
+        let number = match part {
+            GlassPart::Mark => 0,
+            GlassPart::Behind => 4,
+            GlassPart::Before => 8,
+        };
         encoder.copy_buffer_to_buffer(&self.parts, number, &self.buffer, PART_AT, 4);
     }
 
@@ -547,8 +555,8 @@ impl Arena {
         view: &wgpu::Buffer,
         near: f32,
     ) {
-        crate::traffic::write_buffer(queue, &self.parts, 8, bytemuck::bytes_of(&near));
-        encoder.copy_buffer_to_buffer(&self.parts, 8, view, VIEW_NEAR_AT, 4);
+        crate::traffic::write_buffer(queue, &self.parts, 12, bytemuck::bytes_of(&near));
+        encoder.copy_buffer_to_buffer(&self.parts, 12, view, VIEW_NEAR_AT, 4);
     }
 
     pub fn stand_anywhere(&self, encoder: &mut crate::Encoder, view: &wgpu::Buffer) {
