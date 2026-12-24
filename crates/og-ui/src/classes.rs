@@ -23,9 +23,11 @@ pub use nsh_tailwind::tailwind::{deps, is_ultrawide, state};
 
 /// Sentinel sRGB colour used to detect inherited `currentColor` usages
 /// resolved by `nsh-tailwind` when an element specifies no `text-*` of its own.
-/// Its RGB triplet `(1, 2, 3)` is checked via `c.0 >> 8 == CURRENT_RGB`, while
+/// Its RGB triplet `(1, 254, 2)` is checked via `c.0 >> 8 == CURRENT_RGB`, while
 /// the low alpha byte preserves any `/alpha` modifier (e.g. `border-current/50`).
-pub(super) const CURRENT_RGB: u32 = 0x01_02_03;
+/// A colour equal to it reads as inherited, so it is a green no palette, shade
+/// or mix comes to.
+pub(super) const CURRENT_RGB: u32 = 0x01_fe_02;
 pub(super) const CURRENT_SENTINEL: Color = Color((CURRENT_RGB << 8) | 0xff);
 
 /// What an element's classes are resolved against.
