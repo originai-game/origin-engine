@@ -24,6 +24,7 @@ pub mod graph;
 pub mod grid;
 pub mod ground;
 mod hydrology;
+pub mod landmark;
 pub mod place;
 pub mod region;
 pub mod road;

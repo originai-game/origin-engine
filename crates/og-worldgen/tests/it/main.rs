@@ -2422,6 +2422,7 @@ fn tiles_agree_at_their_edges() {
                         water: band(-1e10, 1e10, 0.0),
                     }),
                     paths: vec![],
+                    landmarks: vec![],
                     network: Network {
                         cost: Cost {
                             step: 2,
@@ -2629,6 +2630,7 @@ fn a_trailing_materials_stage_changes_nothing_an_earlier_stage_laid() {
             water: band(-1e10, 1e10, 0.0),
         }),
         paths: vec![],
+        landmarks: vec![],
         network: Network {
             cost: Cost {
                 step: 2,
@@ -2753,6 +2755,7 @@ fn roads_that_meet_stand_on_the_ground_they_graded() {
         points: vec![[-55.0, -40.0], [48.0, -35.0], [10.0, 55.0], [-60.0, 50.0]],
         sites: None,
         paths: vec![],
+        landmarks: vec![],
         network: Network {
             cost: Cost {
                 step: 2,
