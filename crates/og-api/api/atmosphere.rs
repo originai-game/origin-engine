@@ -804,7 +804,7 @@ pub struct WeatherState {
     #[og::tunable]
     pub lightningRadius: f32,
     #[og::group("Shelter")]
-    /// The side of the detailed shelter square around the camera. Roofs, overhangs and canopies still shelter rain and surface deposits in a coarser square four times as wide, fading to open sky at its edge. 0: nothing shelters. Drawn only: the tick's wetness, puddles and snowDepth are the open ground's.
+    /// The side of the detailed shelter square around the camera. Roofs, overhangs and canopies still shelter rain and surface deposits in a coarser square four times as wide, fading to open sky at its edge. 0: nothing shelters. Drawn only: the tick's wetness, puddles and snowDepth are the open ground's, and og.atmosphere.exposureAt answers how far one point is.
     #[og::default(64)]
     #[og::min(0)]
     #[og::max(1024)]
@@ -1379,6 +1379,23 @@ pub fn windAt(
     /// The point, in world space, in metres (a 2D world's gusts cross x and y).
     point: Vector3,
 ) -> Result<Vector3> {
+}
+
+/// How open a world point is to what falls, from 0 (covered) to 1 (open to the sky): the share of five rays against the fall, one along it and four fanned about it by a fifteenth of their length (0.2 m at a roof 3 m up), that meet no collider within 100 m, so it steps by 0.2 across a drip line. Multiply og.Weather.drawnPrecipitation by it for the rain landing there: a cloak soaking, a fire going out, a crop watered, a patter under a tin roof. The fall is the one drawn: og.Weather's rain or snow at its speed, slanted by the mean wind and not by the passing gust; straight down where nothing falls. Colliders are cover, the same view of them as og.physics.castRay: terrain, buildings, instanced trunks and rocks, and what moves (a cart, a platform), but no sensors unless the filter includes them. What is only drawn is no cover, though the drawn rain stops at it: a tree's crown grown by og.CoverModel, a model without a collider, a place not streamed in yet. Cover farther than 100 m along the fall, as a high cliff's upwind, does not count either. A point inside a solid collider is covered, 0: for a character name it in `exclude`, which leaves out its whole body with the colliders on its children (a helmet, a hood), or ask above its head; a point on a floor or the ground is not inside it. Inside a system, declare what the world has of og.Wind, og.Weather and og.WeatherForm among its reads.
+#[og::aliases(
+    "is it raining on me, rain shelter, under a roof, sheltered from rain, indoors, wet in the rain, rain occlusion"
+)]
+#[og::returns(
+    "0, 0.2, 0.4, 0.6, 0.8 or 1. Refused inside a system that did not declare a record it needs, by its name."
+)]
+pub fn exposureAt(
+    /// The world.
+    world: World,
+    /// The point, in world space, in metres.
+    point: Vector3,
+    /// Which colliders are cover; left out, every solid one. `exclude` a character that asks about itself, `mask` out invisible walls.
+    filter: QueryFilter,
+) -> Result<f32> {
 }
 
 /// The DayNight clock at the current tick, in hours from 0 to 24 (its start when the cycle is off): start plus og.Time.elapsed times speed, in f64, so it compares exactly with an hour a game keeps in a JavaScript number. For lamps that light at dusk and shops that close at night. Inside a system, declare og.DayNight among its reads: undeclared, the read is refused, logged once, and answers NaN.
