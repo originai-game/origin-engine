@@ -10,7 +10,8 @@
 //!   world's tick, so commands are never late and the PCM is a function of
 //!   the command stream; when a restore turns the ticks back or on, theirs
 //!   follow the audio there is. A free mixer (cpal) is pulled by the device: a
-//!   command more than `MAX_LATE` late or `MAX_AHEAD` early re-anchors.
+//!   command more than `MAX_LATE` late or `MAX_AHEAD` early re-anchors, and
+//!   so does a restore.
 //! - **Voices**: resampling at `pitch × source rate / output rate`, by a
 //!   Kaiser-windowed sinc (`resample.rs`; `og.Audio.resampler` sinc, the
 //!   default) or by linear interpolation (`linear`, the engine's output
@@ -896,13 +897,20 @@ impl Mixer {
             Clock::Driven => 0,
             Clock::Free { latency_frames } => u64::from(latency_frames),
         };
-        if self.anchor.is_none() {
-            self.anchor = Some((packet.tick, self.frame + latency));
-        }
-        if let (Clock::Driven, Some(tick)) = (self.desc.clock, packet.after) {
-            let end = self.frame_of_tick(tick).unwrap_or(self.frame);
-            self.anchor = Some((packet.tick, end.max(self.frame)));
-            self.stats.reanchors += 1;
+        match (self.anchor, packet.after) {
+            (Some(_), None) => {}
+            (Some(_), Some(tick)) => {
+                // A driven mixer's audio ends where that tick would have
+                // begun; a device's is wherever it has played to.
+                let end = match self.desc.clock {
+                    Clock::Driven => self.frame_of_tick(tick).unwrap_or(self.frame),
+                    Clock::Free { .. } => self.frame + latency,
+                };
+                self.anchor = Some((packet.tick, end.max(self.frame)));
+                self.stats.reanchors += 1;
+            }
+            // The first there is audio of: nothing for it to follow.
+            (None, _) => self.anchor = Some((packet.tick, self.frame + latency)),
         }
         let mut at = self.frame_of_tick(packet.tick).unwrap_or(self.frame);
         if let Clock::Free { .. } = self.desc.clock {
