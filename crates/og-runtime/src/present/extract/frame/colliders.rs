@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::bind::stands::{Bounded, Placing, poses, primitive};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Where each collider was when a tick last placed it, and the rigid
@@ -127,18 +128,22 @@ impl ColliderHistory {
 }
 
 /// Mesh `geometry`'s convex hull, and the box about it.
-fn hull(rs: &mut RenderState, geometry: u64) -> Option<Bounded> {
+fn hull(
+    scene: &og_render::RenderScene,
+    geometries: &[og_render::MeshHandle],
+    kept: &mut BTreeMap<u64, (og_render::MeshHandle, u64, Bounded)>,
+    geometry: u64,
+) -> Option<Bounded> {
     let &handle =
-        crate::world::assets::index_of(geometry as f64).and_then(|i| rs.geometries.get(i))?;
-    let revision = rs.scene.mesh_revision(handle.index());
-    if let Some((old, rev, hull)) = rs.convex_planes.get(&geometry)
+        crate::world::assets::index_of(geometry as f64).and_then(|i| geometries.get(i))?;
+    let revision = scene.mesh_revision(handle.index());
+    if let Some((old, rev, hull)) = kept.get(&geometry)
         && *old == handle
         && *rev == revision
     {
         return Some(hull.clone());
     }
-    let points: Vec<_> = rs
-        .scene
+    let points: Vec<_> = scene
         .mesh(handle)?
         .vertices
         .iter()
@@ -165,23 +170,27 @@ fn hull(rs: &mut RenderState, geometry: u64) -> Option<Bounded> {
         planes: planes.into(),
     };
     let hull = (shape, bounds);
-    rs.convex_planes
-        .insert(geometry, (handle, revision, hull.clone()));
+    kept.insert(geometry, (handle, revision, hull.clone()));
     Some(hull)
 }
 
 /// Mesh `geometry` as the solid behind its faces.
-fn solid_mesh(rs: &mut RenderState, geometry: u64) -> Option<og_render::SceneCollider> {
+fn solid_mesh(
+    scene: &og_render::RenderScene,
+    geometries: &[og_render::MeshHandle],
+    kept: &mut BTreeMap<u64, (og_render::MeshHandle, u64, SolidMesh)>,
+    geometry: u64,
+) -> Option<og_render::SceneCollider> {
     let &handle =
-        crate::world::assets::index_of(geometry as f64).and_then(|i| rs.geometries.get(i))?;
-    let revision = rs.scene.mesh_revision(handle.index());
-    if let Some((old, rev, mesh)) = rs.trimesh_bvhs.get(&geometry)
+        crate::world::assets::index_of(geometry as f64).and_then(|i| geometries.get(i))?;
+    let revision = scene.mesh_revision(handle.index());
+    if let Some((old, rev, mesh)) = kept.get(&geometry)
         && *old == handle
         && *rev == revision
     {
         return Some(mesh.collider());
     }
-    let mesh = rs.scene.mesh(handle)?;
+    let mesh = scene.mesh(handle)?;
     let mesh = SolidMesh::new(
         mesh.vertices
             .iter()
@@ -190,7 +199,7 @@ fn solid_mesh(rs: &mut RenderState, geometry: u64) -> Option<og_render::SceneCol
         mesh.indices.as_chunks::<3>().0.iter().copied(),
     )?;
     let collider = mesh.collider();
-    rs.trimesh_bvhs.insert(geometry, (handle, revision, mesh));
+    kept.insert(geometry, (handle, revision, mesh));
     Some(collider)
 }
 
@@ -281,7 +290,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
             });
         let geometry = v.uint(&mesh_s).unwrap_or(0);
         let bounded = match shape {
-            "convex" => hull(rs, geometry),
+            "convex" => hull(&rs.scene, &rs.geometries, &mut rs.convex_planes, geometry),
             _ => primitive(
                 shape,
                 vec3(&size_s, Vec3::ONE),
@@ -308,7 +317,8 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
             })
         } else {
             match shape {
-                "trimesh" => solid_mesh(rs, geometry).map(|c| c.placed(&m)),
+                "trimesh" => solid_mesh(&rs.scene, &rs.geometries, &mut rs.trimesh_bvhs, geometry)
+                    .map(|c| c.placed(&m)),
                 "heightfield" => super::terrain::solids_of_geometry(&rs.terrain, geometry).map(
                     |(data, cliffs)| {
                         stamps = cliffs.map(|c| c.collider().placed(&m));

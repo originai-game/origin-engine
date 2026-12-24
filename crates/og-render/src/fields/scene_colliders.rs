@@ -676,6 +676,60 @@ fn pack<'a>(
     }
 }
 
+/// A stand is to the kernels its shapes about the boxes, each a record of
+/// its own, their hull's planes written once.
+#[test]
+fn a_stand_is_written_as_the_places_near_a_box() {
+    let slab: Arc<[glam::Vec4]> = [Vec3::X, Vec3::Y, Vec3::Z]
+        .into_iter()
+        .flat_map(|n| [n.extend(0.5), (-n).extend(0.5)])
+        .collect();
+    let hull = SceneCollider::Convex {
+        transform: Mat4::IDENTITY,
+        planes: slab,
+    };
+    let half = Vec3::splat(0.5);
+    let places: Vec<Mat4> = (0..2500)
+        .map(|k| {
+            Mat4::from_scale_rotation_translation(
+                Vec3::new(1.0, 1.5, 0.7),
+                glam::Quat::from_rotation_y(k as f32),
+                Vec3::new((k % 50) as f32, 0.0, (k / 50) as f32) * 4.0,
+            )
+        })
+        .collect();
+    let moved = Mat4::from_rotation_translation(
+        glam::Quat::from_rotation_z(0.2),
+        Vec3::new(3.0, 1.0, -2.0),
+    );
+    let flat: Vec<_> = places.iter().map(|m| hull.placed(&(moved * *m))).collect();
+    let stand = crate::Stand::new(hull, (-half, half), places).unwrap();
+    let stand = [SceneCollider::Stand {
+        transform: moved,
+        stand: Arc::new(stand),
+    }];
+    let about = |at: Vec3, r: f32| {
+        let c = moved.transform_point3(at);
+        (c - r, c + r)
+    };
+    let bounds = [
+        about(Vec3::new(40.0, 0.0, 40.0), 5.0),
+        about(Vec3::new(160.0, 0.0, 8.0), 3.0),
+        about(Vec3::new(-90.0, 0.0, 0.0), 2.0),
+    ];
+    let (a, b) = (
+        pack(&mut Vec::new(), &stand, &[], &bounds),
+        pack(&mut Vec::new(), &flat, &[], &bounds),
+    );
+    let bits = |w: &[[f32; 4]]| -> Vec<u32> { w.iter().flatten().map(|v| v.to_bits()).collect() };
+    assert_eq!(bits(&a.words), bits(&b.words));
+    assert_eq!((&a.lists, a.lists[2]), (&b.lists, u32::MAX));
+    let records = a.words[0][0].to_bits() as usize;
+    assert!((8..60).contains(&records), "{records} of 2500");
+    // The records, two lists and one hull's 24 numbers.
+    assert!(a.words.len() < 1 + records * 8 + (2 * records + 2 + 24).div_ceil(4) + 1);
+}
+
 /// Points about a closed mesh and an open sheet, told apart by the CPU's
 /// particles over the whole mesh and by the kernels over crops of it. The
 /// expected sides are the shapes' own.
