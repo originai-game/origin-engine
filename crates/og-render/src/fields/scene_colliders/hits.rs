@@ -247,7 +247,12 @@ impl Device {
         let mut mesh = pipelines.mesh(device, topology);
         let output = output(device, u64::from(n * n) * 4);
         // The first tick settles a second from rest.
+        let began = std::time::Instant::now();
         for tick in 0..60 {
+            if tick < 3 {
+                self.0.wait_idle().unwrap();
+                println!("  tick {tick} at {:.1} s", began.elapsed().as_secs_f32());
+            }
             let list =
                 pipelines.write_colliders(device, queue, std::slice::from_ref(ground), &[bounds])
                     [0];
@@ -387,11 +392,18 @@ fn nothing_goes_through_solid_ground() {
             at.len()
         );
     };
+    let only = std::env::var("WHAT").unwrap_or_default();
+    let on = |what: &str| only.split(',').any(|w| w == what);
+    let began = std::time::Instant::now();
     for (name, ground) in grounds() {
+        println!("{:.1} s", began.elapsed().as_secs_f32());
         for ticks in [60, 100] {
             println!("-- {name} after {ticks} ticks");
             let rise = risen(ticks);
-            for speed in [0.0, 6.0, 15.0, 30.0, 55.0] {
+            for speed in [0.0f32, 6.0, 15.0, 30.0, 55.0]
+                .into_iter()
+                .filter(|_| on("debris"))
+            {
                 say(
                     "debris",
                     name,
@@ -400,7 +412,7 @@ fn nothing_goes_through_solid_ground() {
                     &gpu.debris(&ground, speed, ticks),
                 );
             }
-            for speed in [6.0, 30.0, 60.0] {
+            for speed in [6.0, 30.0, 60.0].into_iter().filter(|_| on("sparks")) {
                 say(
                     "cpu sparks",
                     name,
@@ -416,11 +428,14 @@ fn nothing_goes_through_solid_ground() {
                     &gpu.sparks(&ground, speed, ticks),
                 );
             }
-            for drop in [0.5, 4.0] {
+            for drop in [0.5, 4.0].into_iter().filter(|_| on("water")) {
                 say("water", name, drop, rise, &water(&ground, drop, ticks));
             }
         }
-        for (drop, sub, radius) in [(1.0, 16, 0.02), (3.0, 16, 0.02), (4.0, 4, 0.01)] {
+        for (drop, sub, radius) in [(1.0, 16, 0.02), (3.0, 16, 0.02), (4.0, 4, 0.01)]
+            .into_iter()
+            .filter(|_| on("cloth"))
+        {
             say(
                 "cloth",
                 name,
