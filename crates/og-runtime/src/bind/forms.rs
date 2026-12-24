@@ -185,6 +185,8 @@ pub(crate) fn weather(r: &record::WeatherForm, id: u32) -> WeatherForm {
             wet: r.fall_wet,
             snow: r.fall_snow,
             dust: r.fall_dust,
+            speed: r.fall_speed,
+            speed_power: r.fall_speed_growth,
         }),
     }
 }
@@ -217,8 +219,6 @@ pub(crate) fn body(
             count: r.fall_count,
             count_power: r.fall_count_growth,
             reach: r.fall_reach,
-            speed: r.fall_speed,
-            speed_power: r.fall_speed_growth,
             slab: r.fall_slab,
             drag: r.fall_drag,
             size: [r.fall_size.x, r.fall_size.y],
@@ -298,13 +298,13 @@ fn weather_record(kind: wire::WeatherKind) -> record::WeatherForm {
         r.fall_wet = f.wet;
         r.fall_snow = f.snow;
         r.fall_dust = f.dust;
+        r.fall_speed = f.speed;
+        r.fall_speed_growth = f.speed_power;
     }
     if let Some(f) = &body.fall {
         r.fall_count = f.count;
         r.fall_count_growth = f.count_power;
         r.fall_reach = f.reach;
-        r.fall_speed = f.speed;
-        r.fall_speed_growth = f.speed_power;
         r.fall_slab = f.slab;
         r.fall_drag = f.drag;
         r.fall_size = Vec2::new(f.size[0], f.size[1]);

@@ -36,6 +36,8 @@ pub(super) fn hail(g: &mut GfxScene) -> Result<(), String> {
             wet: 1.0,
             snow: 0.0,
             dust: 0.0,
+            speed: 11.0,
+            speed_power: 0.1,
         }),
     };
     let towers = CloudForm {
@@ -66,8 +68,6 @@ pub(super) fn hail(g: &mut GfxScene) -> Result<(), String> {
             count: 6.0,
             count_power: 1.0,
             reach: 14.0,
-            speed: 11.0,
-            speed_power: 0.1,
             slab: 0.0,
             drag: 1.0,
             size: [0.008, 0.016],
@@ -119,6 +119,8 @@ pub(super) fn ash(g: &mut GfxScene) -> Result<(), String> {
             wet: 0.0,
             snow: 0.0,
             dust: 1.0,
+            speed: 0.7,
+            speed_power: 0.0,
         }),
     };
     let pall = CloudForm {
@@ -150,8 +152,6 @@ pub(super) fn ash(g: &mut GfxScene) -> Result<(), String> {
             count: 1.2,
             count_power: 1.0,
             reach: 0.0,
-            speed: 0.7,
-            speed_power: 0.0,
             slab: 0.0,
             drag: 0.8,
             size: [0.012, 0.035],

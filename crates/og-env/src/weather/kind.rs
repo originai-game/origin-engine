@@ -2,6 +2,8 @@
 //! writes), and the weathers the engine names ([`WeatherKind`]): presets
 //! that fill them.
 
+use og_core::glam::Vec3;
+
 /// What falls or blows in a weather, as the tick needs it: what it adds to
 /// the air and what it leaves on the ground.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -18,6 +20,39 @@ pub struct Fall {
     pub snow: f32,
     /// The share of it that settles as dust, as thick as its air.
     pub dust: f32,
+    /// How fast it falls (m/s) at the weather's intensity 1, and the power
+    /// of the amount ([`WeatherForm::amount`]) that grows by. 0: it does not
+    /// fall but blows level over the ground.
+    pub speed: f32,
+    pub speed_power: f32,
+}
+
+impl Fall {
+    /// How fast it falls at `amount` of what falls, `unit` the amount at the
+    /// weather's intensity 1 (m/s): no slower than in a fortieth of the
+    /// weather's own rate.
+    pub fn speed_at(&self, amount: f32, unit: f32) -> f32 {
+        let unit = unit.max(1e-6);
+        self.speed * grown(amount.max(0.025 * unit) / unit, self.speed_power)
+    }
+
+    /// The velocity it settles at on `wind` (m/s): its fall slanted by the
+    /// level wind; straight down for what does not fall.
+    pub fn velocity(&self, amount: f32, unit: f32, wind: Vec3) -> Vec3 {
+        if self.speed <= 0.0 {
+            return Vec3::NEG_Y;
+        }
+        Vec3::new(wind.x, 0.0, wind.z) - Vec3::Y * self.speed_at(amount, unit)
+    }
+}
+
+/// Rain at `rate` mm an hour: its median drop's diameter in millimetres
+/// (Marshall and Palmer, 1948) and that drop's terminal speed in m/s
+/// (Atlas, Srivastava and Sekhon, 1973): 1.2 mm falling 4.7 m/s at 4 mm an
+/// hour, 1.6 mm falling 6 m/s at 16.
+pub fn raindrop(rate: f32) -> (f32, f32) {
+    let d = 0.89 * og_core::math::pow(rate.max(0.1), 0.21);
+    (d, (9.65 - 10.3 * og_core::math::exp(-0.6 * d)).max(2.0))
 }
 
 /// What a weather is, at intensity 1: a set of physical facts and how they
@@ -273,17 +308,26 @@ impl WeatherKind {
     /// intensity.
     pub fn form(self) -> WeatherForm {
         // What falls: water (rain's veil, or drizzle's, which its murk
-        // counts), snow, dust.
-        let water = |veil: f32| Fall {
+        // counts), snow, dust. Drizzle's drops fall 1.2 m/s (Gunn and
+        // Kinzer, 1949), rain's as its median drop, growing by a power of
+        // the rate that keeps to it within a fiftieth from a quarter of the
+        // rate to four times it; flakes a metre a second.
+        let water = |veil: f32, speed: f32, speed_power: f32| Fall {
             veil,
             veil_power: 0.7,
             wet: 1.0,
+            speed,
+            speed_power,
             ..Fall::default()
         };
+        let drizzle = water(0.0, 1.2, 0.0);
+        let rain = water(0.4, raindrop(4.0).1, 0.164);
+        let storm = water(0.4, raindrop(12.0).1, 0.145);
         let snow = Fall {
             veil: 3.0,
             veil_power: 1.0,
             snow: 1.0,
+            speed: 1.0,
             ..Fall::default()
         };
         let dust = Fall {
@@ -299,9 +343,9 @@ impl WeatherKind {
             WeatherKind::Cloudy => (0.7, 0.075, 0.0, 0.0, 1.0, 3.0, 0.3, 0.0, None),
             WeatherKind::Overcast => (1.0, 0.225, 0.0, 0.0, 1.0, 3.0, 0.0, 0.0, None),
             WeatherKind::Fog => (0.6, 0.0, 20.0, 0.0, 1.0, 0.0, 0.0, 0.0, None),
-            WeatherKind::Drizzle => (1.0, 0.0, 1.4, 0.3, 1.0, 2.0, 0.0, 0.0, Some(water(0.0))),
-            WeatherKind::Rain => (1.0, 0.0, 0.25, 4.0, 2.0, 2.0, 0.4, 0.0, Some(water(0.4))),
-            WeatherKind::Storm => (1.0, 0.0, 0.45, 12.0, 2.0, 12.0, 0.9, 6.0, Some(water(0.4))),
+            WeatherKind::Drizzle => (1.0, 0.0, 1.4, 0.3, 1.0, 2.0, 0.0, 0.0, Some(drizzle)),
+            WeatherKind::Rain => (1.0, 0.0, 0.25, 4.0, 2.0, 2.0, 0.4, 0.0, Some(rain)),
+            WeatherKind::Storm => (1.0, 0.0, 0.45, 12.0, 2.0, 12.0, 0.9, 6.0, Some(storm)),
             WeatherKind::Snow => (1.0, 0.0, 0.1, 1.0, 1.0, 2.0, 0.0, 0.0, Some(snow)),
             WeatherKind::Blizzard => (1.0, 0.0, 10.1, 1.5, 1.0, 15.0, 0.8, 0.0, Some(snow)),
             WeatherKind::Dust => (0.0, 0.0, 1.4, 0.0, 1.0, 8.0, 0.6, 0.0, Some(dust)),

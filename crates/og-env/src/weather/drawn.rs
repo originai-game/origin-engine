@@ -1,6 +1,7 @@
 //! The weather drawn: the game's weather followed over og.Weather.change.
 
 use super::kind::{Fall, WeatherFacts, WeatherForm};
+use og_core::glam::Vec3;
 
 /// How long a faded weather's last particles keep falling after it thins to
 /// nothing, in seconds: the longest-lived, the snow's 7 s, reach the ground.
@@ -175,5 +176,22 @@ impl DrawnWeather {
         }
         let part = |k: &WeatherForm| k.fall.as_ref().map_or(0.0, &of);
         (a * part(&self.kind) + b * part(&self.fading_kind)) / all
+    }
+
+    /// The velocity what falls settles at on `wind`, in m/s
+    /// ([`Fall::velocity`]), over the two weathers drawn by their shares;
+    /// straight down when nothing falls. What shelters from the weather
+    /// stands against it.
+    pub fn velocity(&self, wind: Vec3) -> Vec3 {
+        let v = [&self.kind, &self.fading_kind]
+            .into_iter()
+            .zip(self.shares())
+            .filter_map(|(form, share)| {
+                let fall = form.fall.as_ref()?;
+                let unit = form.amount(&form.facts(1.0));
+                Some(fall.velocity(form.amount(&self.facts), unit, wind) * share)
+            })
+            .fold(Vec3::ZERO, |a, b| a + b);
+        if v == Vec3::ZERO { Vec3::NEG_Y } else { v }
     }
 }

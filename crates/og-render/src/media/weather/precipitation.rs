@@ -110,16 +110,8 @@ fn grown(x: f32, power: f32) -> f32 {
     }
 }
 
-impl Fall {
-    /// How fast its particles fall at `amount` of what falls, `unit` the
-    /// amount at the weather's intensity 1 (m/s).
-    fn speed_at(&self, amount: f32, unit: f32) -> f32 {
-        self.speed * grown(amount.max(0.025 * unit) / unit, self.speed_power)
-    }
-}
-
-/// The particles of the weather `id` whose fall is `fall`, at `amount` of
-/// what falls (mm of water an hour, or how thick its air is:
+/// The particles of the weather `id` whose fall is `falls`, looking as
+/// `fall`, at `amount` of what falls (mm of water an hour, or how thick its air is:
 /// `og_env::weather::WeatherForm::amount`), `unit` the amount at its
 /// intensity 1 and `most` the most it is drawn at (its capacity), carried by
 /// `wind` (m/s), filling `radius` metres round the camera; `sprite_layer`:
@@ -127,6 +119,7 @@ impl Fall {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn precipitation(
     id: u32,
+    falls: &og_env::weather::Fall,
     fall: &Fall,
     amount: f32,
     unit: f32,
@@ -139,7 +132,7 @@ pub(crate) fn precipitation(
     let amount = amount.max(0.0);
     // An override can take any precipitation to 200 mm/h. The drawn
     // amount must never move the end of the ring during a transition.
-    let most = if fall.speed > 0.0 {
+    let most = if falls.speed > 0.0 {
         most.max(200.0)
     } else {
         most.max(1e-3)
@@ -159,8 +152,8 @@ pub(crate) fn precipitation(
             radius.min(fall.reach)
         },
         slab: fall.slab,
-        fall: fall.speed_at(amount, unit),
-        nominal_speed: fall.speed,
+        fall: falls.speed_at(amount, unit),
+        nominal_speed: falls.speed,
         drag: fall.drag,
         size: [fall.size[0] * size, fall.size[1] * size],
         color: fall.color,
@@ -302,31 +295,26 @@ fn emit(id: u32, kit: Kit, wind: Vec3, two_d: bool, sprite_layer: Option<i32>) -
     }
 }
 
-/// The velocity the particles of `fall` settle at on `wind` at `amount` of
-/// what falls (`unit` the amount at the weather's intensity 1), in m/s:
-/// their fall slanted by the level wind; straight down for what does not
-/// fall.
-pub(crate) fn settling(fall: &Fall, amount: f32, unit: f32, wind: Vec3) -> Vec3 {
-    if fall.speed <= 0.0 {
-        return Vec3::NEG_Y;
-    }
-    let level = Vec3::new(wind.x, 0.0, wind.z);
-    level - Vec3::Y * fall.speed_at(amount, unit.max(1e-6))
-}
-
 #[test]
 fn changing_rain_keeps_the_spawn_clock_and_large_snow_is_drawable() {
     use super::{WeatherBody, WeatherKind};
-    let rain = WeatherBody::of(WeatherKind::Rain).fall.unwrap();
-    let make =
-        |amount, wind| precipitation(1, &rain, amount, 4., 16., Vec3::X * wind, 18., None).emitter;
+    let of = |kind: WeatherKind| {
+        (
+            kind.form().fall.unwrap(),
+            WeatherBody::of(kind).fall.unwrap(),
+        )
+    };
+    let (falls, rain) = of(WeatherKind::Rain);
+    let make = |amount, wind| {
+        precipitation(1, &falls, &rain, amount, 4., 16., Vec3::X * wind, 18., None).emitter
+    };
     let light = make(4., 0.);
     let heavy = make(40., 30.);
     assert_eq!(light.max_particles, heavy.max_particles);
     assert_eq!(light.rate, heavy.rate);
     assert!(light.emission < heavy.emission);
     assert!(heavy.emission < make(200., 0.).emission);
-    let far = precipitation(1, &rain, 40., 4., 16., Vec3::ZERO, 18., None)
+    let far = precipitation(1, &falls, &rain, 40., 4., 16., Vec3::ZERO, 18., None)
         .distant_rain()
         .emitter;
     far.validate().unwrap();
@@ -335,9 +323,9 @@ fn changing_rain_keeps_the_spawn_clock_and_large_snow_is_drawable() {
     // metre before a wall. Allow for fading newborn and dying streaks.
     let visible = far.emission * far.max_particles as f32 * 174.0 / (112.0 * 48.0 * 112.0);
     assert!(visible > 60.0);
-    let snow = WeatherBody::of(WeatherKind::Snow).fall.unwrap();
+    let (falls, snow) = of(WeatherKind::Snow);
     for r in [50., 52., 200.] {
-        precipitation(2, &snow, 2., 1., 2., Vec3::ZERO, r, None)
+        precipitation(2, &falls, &snow, 2., 1., 2., Vec3::ZERO, r, None)
             .emitter
             .validate()
             .unwrap();
