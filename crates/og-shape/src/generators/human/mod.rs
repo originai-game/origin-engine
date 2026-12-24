@@ -75,7 +75,7 @@ pub struct Human {
     pub height: f64,
     /// -1 a man's build to 1 a woman's.
     pub sex: f64,
-    /// -1 thin to 1 heavy.
+    /// -1 thin to 1 heavy, 0 between ([`shape`]'s `BUILD` says who that is).
     pub weight: f64,
     /// Without them the build follows sex and weight alone.
     pub girths: Option<Girths>,
@@ -167,6 +167,7 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
     } else {
         shape::sex_face(m, h, &mut positions, &mut joints);
     }
+    shape::flesh_shoulders(m, h.weight, &mut positions, &joints);
     shape::lower_shoulders(m, &mut positions, &mut joints);
     let mut face = contact::Face {
         model: m,

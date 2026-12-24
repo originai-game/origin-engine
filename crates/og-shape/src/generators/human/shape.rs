@@ -9,6 +9,47 @@ use og_core::rng::Rng;
 
 /// How closely a girth is met against how far the build may stray, metres.
 const GIRTH_TOLERANCE: f64 = 0.02;
+/// The build that a sex and a weight ask for: body modes, each a plane in
+/// [1, sex, weight, sex * weight].
+///
+/// They were fitted to half of ANSUR II (US Army, 2012; 4082 men and 1986
+/// women), whose other half they were judged by: girth, depth and breadth of
+/// the waist, girth of the seat and the thigh, and body mass index, held to a
+/// smooth change that leaves the chest alone. Weight 0 is that survey's mean
+/// woman (index 25.5) and a man leaner than its mean (24.4, not 27.7); -1 and
+/// 1 are its thin and heavy ends (19 and 34; 18 and 31). Soldiers have
+/// narrower waists than most people of their index.
+#[rustfmt::skip]
+const BUILD: [(usize, [f64; 4]); 16] = [
+    (0, [-0.09, -0.37, 1.3, -0.09]),
+    (1, [-0.33, 1.55, 0.24, 0.2]),
+    (3, [0.06, 0.18, 0.39, -0.04]),
+    (4, [0.26, 0.03, 1.08, 0.16]),
+    (5, [0.19, -0.04, 0.76, 0.08]),
+    (6, [0.04, 0.04, 0.4, 0.04]),
+    (7, [0.12, 0.09, 0.54, -0.06]),
+    (10, [-0.57, 0.18, -0.05, 0.06]),
+    (13, [-0.36, -0.16, -0.25, 0.15]),
+    (14, [0.39, 0.03, 0.2, -0.09]),
+    (15, [-0.21, 0.09, -0.21, 0.04]),
+    (17, [-0.01, 0.27, 0.1, -0.24]),
+    (18, [0.3, 0.22, 0.39, -0.07]),
+    (24, [0.33, 0.09, 0.39, -0.11]),
+    (27, [0.12, -0.17, -0.33, 0.0]),
+    (28, [0.35, 0.17, 0.33, -0.12]),
+];
+/// How far apart the shoulders' joints lie, a share of the height, over the
+/// same terms: the survey's acromia by the ratio of the two on the model's
+/// own mean person. The model's modes leave them where they are.
+const SHOULDERS: [f64; 4] = [0.2015, -0.0042, 0.0046, -0.0013];
+/// The skeleton modes that lengthen the collarbones, and all they carry.
+const COLLARBONES: [usize; 2] = [6, 30];
+/// Flesh on the outside of the shoulder, metres at weight 0 and more per unit
+/// of weight. The survey's breadth across the deltoids asks half as much
+/// again of the heaviest, which would stand out as a knob: some of theirs is
+/// the arm that the trunk pushes out.
+const DELTOID: (f64, f64) = (0.008, 0.014);
+
 /// No body mode leaves this many deviations: past it nobody was measured.
 const REACH: f64 = 3.0;
 /// Nor does a drawn one of the face pass this many.
@@ -38,20 +79,26 @@ pub(super) fn move_features(m: &Model, h: &Human, face: &mut [DVec3]) {
     }
 }
 
+/// What sex and weight ask for by a rule's terms.
+fn asked(h: &Human, [one, sex, weight, both]: [f64; 4]) -> f64 {
+    one + sex * h.sex + weight * h.weight + both * h.sex * h.weight
+}
+
 /// The mode weights of `h`. Height moves the skeleton along the proportions
 /// that go with it. Sex and weight set the build, and girths pull it, each
 /// mode paying for how far it goes.
 pub(super) fn coefficients(m: &Model, h: &Human) -> Vec<f64> {
     let mut c = vec![0.0; SKELETON];
     let mut build = vec![0.0; BODY];
-    build[0] = 1.6 * h.weight - 0.25 * h.sex;
-    build[1] = 1.5 * h.sex;
+    for (mode, terms) in BUILD {
+        build[mode] = asked(h, terms);
+    }
     c.extend_from_slice(&build);
     // A named face takes them itself, before it is laid.
     if h.face.is_none() {
         c.extend_from_slice(&features(h));
     }
-    stretch(m, h.height, &mut c);
+    stretch(m, h, &mut c);
     let Some(want) = h.girths else { return c };
     let want = DVec4::new(want.bust, want.waist, want.hip, want.thigh);
     let slope = |i: usize| DVec4::from_array(core::array::from_fn(|g| m.girth_slopes[g][i]));
@@ -72,14 +119,15 @@ pub(super) fn coefficients(m: &Model, h: &Human) -> Vec<f64> {
         for i in 0..BODY {
             c[SKELETON + i] = (build[i] + (slope(i) * w).dot(pull)).clamp(-REACH, REACH);
         }
-        stretch(m, h.height, &mut c);
+        stretch(m, h, &mut c);
     }
     c
 }
 
 /// Grows the skeleton until the body stands `height` tall: its flesh has a
-/// share in that too.
-fn stretch(m: &Model, height: f64, c: &mut [f64]) {
+/// share in that too. Then the shoulders' joints go as far apart as its build
+/// has them.
+fn stretch(m: &Model, h: &Human, c: &mut [f64]) {
     let (low, top) = m
         .positions(c)
         .iter()
@@ -87,7 +135,15 @@ fn stretch(m: &Model, height: f64, c: &mut [f64]) {
             (a.min(p.y), b.max(p.y))
         });
     for (c, t) in c.iter_mut().zip(&m.tall) {
-        *c += t * (height - (top - low));
+        *c += t * (h.height - (top - low));
+    }
+    let arms = ["left_arm", "right_arm"].map(|n| m.joint(n));
+    let apart = |of: &[DVec3]| of[arms[0]].x - of[arms[1]].x;
+    let more = asked(h, SHOULDERS) * h.height - apart(&m.joints(c));
+    let each = |mode: usize| apart(&m.joint_modes[mode * m.joint_names.len()..]);
+    let gain: f64 = COLLARBONES.map(each).iter().sum();
+    for mode in COLLARBONES {
+        c[mode] += more / gain;
     }
 }
 
@@ -193,6 +249,35 @@ pub(super) fn lay_face(
     }
     seat_eyes(m, positions, joints);
     Ok(turn)
+}
+
+/// Gives the shoulders the flesh of their weight, outwards from the arm's bone:
+/// none on top of the joint, most over the deltoid, none at the elbow.
+pub(super) fn flesh_shoulders(m: &Model, weight: f64, positions: &mut [DVec3], joints: &[DVec3]) {
+    let more = DELTOID.0 + DELTOID.1 * weight;
+    let ease = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    for (side, out) in [("left", 1.0), ("right", -1.0)] {
+        let at = |joint: &str| m.joint(&format!("{side}_{joint}"));
+        let (top, shoulder, elbow) = (at("shoulder"), joints[at("arm")], joints[at("elbow")]);
+        let length = shoulder.distance(elbow);
+        let bone = (elbow - shoulder) / length;
+        let carried: Vec<bool> = m.rig_controls.iter().map(|&c| m.under(c, top)).collect();
+        for ((p, b), w) in positions.iter_mut().zip(&m.bones).zip(&m.weights) {
+            let share: f64 = (0..4)
+                .filter(|&k| carried[b[k] as usize])
+                .map(|k| f64::from(w[k]))
+                .sum();
+            let along = (*p - shoulder).dot(bone);
+            let away = (*p - shoulder - bone * along).normalize_or_zero();
+            let outer = (away.x * out).clamp(0.0, 1.0);
+            let over =
+                ease((along + 0.05) / 0.13) * (1.0 - ease((along - 0.08) / (0.95 * length - 0.08)));
+            *p += away * (more * share * over * outer * (2.0 - outer));
+        }
+    }
 }
 
 /// The scans stand with shoulders shrugged by their raised arms: each
