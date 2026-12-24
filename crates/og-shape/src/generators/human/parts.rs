@@ -37,6 +37,8 @@ struct Cloud<'a> {
     /// What each adds to the normals, where that is not read off the rest
     /// surface it moves.
     normals: Option<Vec<Vec<DVec3>>>,
+    /// The surface the drawn faces are part of, where they leave some out.
+    whole: Option<&'a [[u32; 3]]>,
 }
 
 /// Faces of a cloud with a uv per corner as an indexed mesh: a vertex splits
@@ -70,7 +72,7 @@ fn part(
     }
     let pick = |v: &[DVec3]| -> Vec<DVec3> { from.iter().map(|&i| v[i]).collect() };
     let narrow = |v: Vec<DVec3>| v.iter().map(|p| p.as_vec3().to_array()).collect();
-    let normals = vertex_normals(of.rest, flat);
+    let normals = vertex_normals(of.rest, of.whole.map_or(flat, |w| w.as_flattened()));
     let expressions = of
         .expressions
         .iter()
@@ -199,6 +201,7 @@ pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit, bends: Vec<Shape>) -> Ve
         rest: &head,
         expressions: s.expressions.clone(),
         normals: None,
+        whole: None,
     };
     let bound = |i: usize| {
         let i = m.head[i] as usize;
@@ -258,6 +261,7 @@ pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit, bends: Vec<Shape>) -> Ve
             rest: &rest,
             expressions: s.expressions.iter().map(|d| finer(d)).collect(),
             normals: None,
+            whole: None,
         };
         // A tooth is rigid: the jaw's drop is an expression, not a bone.
         let stiff = bound(first as usize);
@@ -268,29 +272,41 @@ pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit, bends: Vec<Shape>) -> Ve
     let (faces, uvs) = take(&|t| whole(t, tongue));
     out.push(part("tongue", &cloud, &faces, Some(&uvs), bound));
     out.push(brush(m, s, &head));
-    let below = |name, positions: &[DVec3], faces: &[[u32; 3]], shapes: Vec<Shape>| {
-        let (moved, turned) = shapes.into_iter().map(|s| (s.positions, s.normals)).unzip();
-        let cloud = Cloud {
-            rest: positions,
-            expressions: moved,
-            normals: Some(turned),
-        };
-        part(name, &cloud, faces, None, |i| {
-            (suit.joints[i], suit.weights[i])
-        })
+    let (expressions, normals) = bends.into_iter().map(|s| (s.positions, s.normals)).unzip();
+    let cloth = Cloud {
+        rest: &suit.positions,
+        expressions,
+        normals: Some(normals),
+        whole: None,
     };
-    let of = |t: &[u32; 3], n: &str| {
-        let g = m.groups.mask(n);
-        t.iter().all(|&i| m.groups.bits[i as usize] & g != 0)
-    };
-    let hands: Vec<[u32; 3]> = m
-        .triangles
+    out.push(part("suit", &cloth, &suit.faces, None, |i| {
+        (suit.joints[i], suit.weights[i])
+    }));
+    let hands = ["left_hand", "right_hand"].map(|n| m.groups.mask(n));
+    let below: Vec<[u32; 3]> = m.body_faces().collect();
+    let (faces, uvs): (Vec<_>, Vec<_>) = below
         .iter()
-        .filter(|t| of(t, "skin") && !of(t, "head") && (of(t, "left_hand") || of(t, "right_hand")))
-        .copied()
-        .collect();
-    out.push(below("suit", &suit.positions, &suit.faces, bends));
-    out.push(below("hands", &s.positions, &hands, Vec::new()));
+        .zip(m.body_uvs.as_chunks::<3>().0)
+        .filter(|(t, _)| {
+            hands
+                .iter()
+                .any(|h| t.iter().all(|&i| m.groups.bits[i as usize] & h != 0))
+        })
+        .map(|(t, u)| (*t, u.map(|[u, v]| [f64::from(u), 1.0 - f64::from(v)])))
+        .unzip();
+    let flesh = Cloud {
+        rest: &s.positions,
+        expressions: Vec::new(),
+        normals: None,
+        whole: Some(&below),
+    };
+    out.push(part(
+        "hands",
+        &flesh,
+        &faces,
+        Some(uvs.as_flattened()),
+        |i| (s.joints[i], s.weights[i]),
+    ));
     out
 }
 

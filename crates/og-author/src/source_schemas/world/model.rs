@@ -122,9 +122,9 @@ input!(Human {
     face: Option<String>,
     /// A face of this person's own: eyes, nose, mouth, jaw and ears, never the body. With `face`, a variation on that one.
     features: Option<Features>,
-    /// Skin painted for this person alone, over `materials.skin`, which carries no maps. It grows the brows too. Hands and brows without a material of their own take its colour and its hair's.
+    /// Skin painted for this person alone, over `materials.skin`, which carries no maps. It grows the brows too. Hands, and brows, without a material of their own are painted too, brows in its hair's colour.
     skin: Option<Skin>,
-    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body. Skin, teeth, gums and tongue share one uv layout, an eye's map has its pupil in the middle, and the others take colours alone.
+    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body. Skin, teeth, gums and tongue share one uv layout, hands have their own, an eye's map has its pupil in the middle, and the others take colours alone.
     #[serde(default)]
     materials: BTreeMap<String, String>,
 });
@@ -145,7 +145,7 @@ input!(Skin {
     /// Default 0.
     #[schemars(range(min = 0, max = 1))]
     freckles: Option<f64>,
-    /// How many. Default 2.
+    /// How many on the head, and as many again on the body. Default 2.
     #[schemars(range(min = 0, max = 40))]
     moles: Option<u32>,
     /// 0 young, 1 old: lines, spots and an uneven tone, not the shape. Default 0.2.

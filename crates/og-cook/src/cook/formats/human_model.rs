@@ -148,6 +148,14 @@ fn read(packed: &[u8]) -> Result<Model, String> {
     let slopes = p.read("girth_slopes", "float64", f64::from_le_bytes)?;
     let body = slopes.len() / 4;
     let unit16 = |v: u32| v as f32 / 65535.0;
+    let uvs = |name| -> Result<Vec<[f32; 2]>, String> {
+        let v = p.indices(name)?;
+        Ok(v.as_chunks()
+            .0
+            .iter()
+            .map(|uv: &[u32; 2]| uv.map(unit16))
+            .collect())
+    };
     let bits = |name| p.read(name, "uint64", u64::from_le_bytes);
     let model = Model {
         template: p.points("template")?,
@@ -161,20 +169,16 @@ fn read(packed: &[u8]) -> Result<Model, String> {
         joint_modes: p.points("joint_modes")?,
         tall: p.read("tall", "float64", f64::from_le_bytes)?,
         girth_slopes: std::array::from_fn(|i| slopes[i * body..(i + 1) * body].to_vec()),
+        joint_backs: p.points("joint_backs")?,
         triangles: p.indices("triangles")?.as_chunks().0.to_vec(),
+        body_uvs: uvs("body_uvs")?,
         groups: Groups {
             names: p.header.groups.clone(),
             bits: bits("groups")?,
         },
         head: p.indices("head_vertices")?,
         head_triangles: p.indices("head_triangles")?.as_chunks().0.to_vec(),
-        head_uvs: p
-            .indices("head_uvs")?
-            .as_chunks()
-            .0
-            .iter()
-            .map(|uv: &[u32; 2]| uv.map(unit16))
-            .collect(),
+        head_uvs: uvs("head_uvs")?,
         head_groups: Groups {
             names: p.header.head_groups.clone(),
             bits: bits("head_groups")?,
