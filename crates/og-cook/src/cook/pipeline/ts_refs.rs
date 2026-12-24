@@ -35,6 +35,9 @@ pub struct References {
     /// (`p-2 ${x} hyphens-auto` holds `p-2 ` and ` hyphens-auto`): what a
     /// class list built in a template writes, which is no asset path.
     pub fragments: Vec<String>,
+    /// What each template that starts as a path starts with
+    /// (`base/ui/skin/${name}`): the ids it can write, whatever takes them.
+    pub paths: Vec<String>,
 }
 
 /// Parse instead of matching source text: comments, escapes, regex literals,
@@ -137,16 +140,20 @@ fn prefix(expr: &Expression<'_>) -> String {
                 .map_or(a.len().min(b.len()), |((i, _), _)| i);
             a[..common].to_string()
         }
-        Expression::TemplateLiteral(t) => t
-            .quasis
-            .first()
-            .and_then(|q| q.value.cooked)
-            .and_then(|s| s.as_str())
-            .unwrap_or_default()
-            .to_string(),
+        Expression::TemplateLiteral(t) => prefix_of(t),
         Expression::BinaryExpression(b) if b.operator.as_str() == "+" => prefix(&b.left),
         _ => String::new(),
     }
+}
+
+/// The text a template starts with.
+fn prefix_of(t: &TemplateLiteral<'_>) -> String {
+    t.quasis
+        .first()
+        .and_then(|q| q.value.cooked)
+        .and_then(|s| s.as_str())
+        .unwrap_or_default()
+        .to_string()
 }
 
 impl Visitor<'_> {
@@ -274,6 +281,10 @@ impl<'a> Visit<'a> for Visitor<'_> {
                 range: t.span.start as usize..t.span.end as usize,
             });
         } else {
+            let start = prefix_of(t);
+            if start.contains('/') && !start.contains(char::is_whitespace) {
+                self.refs.paths.push(start);
+            }
             self.refs.fragments.extend(
                 t.quasis
                     .iter()

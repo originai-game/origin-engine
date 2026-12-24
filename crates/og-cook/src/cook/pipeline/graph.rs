@@ -187,6 +187,7 @@ impl CodeGraph {
         let ui = engine.join("src").join("ui");
         let ui_raw = engine_path.join("src").join("ui");
         let mut graph = CodeGraph::default();
+        let mut paths = BTreeSet::new();
         for file in files {
             if let Some(rel) = file
                 .strip_prefix(&ui)
@@ -239,6 +240,7 @@ impl CodeGraph {
             graph
                 .prefixes
                 .extend(refs.computed.iter().map(|c| c.prefix.clone()));
+            paths.extend(refs.paths);
             graph.ids.extend(
                 refs.literals
                     .into_iter()
@@ -253,6 +255,11 @@ impl CodeGraph {
             super::super::source_project::Project::open(&root).map_err(|e| e.to_string())?;
         let index =
             super::super::source_index::Index::open(&root, &project).map_err(|e| e.to_string())?;
+        graph.prefixes.extend(
+            paths
+                .into_iter()
+                .filter(|p| index.entries.values().any(|e| e.id.starts_with(p.as_str()))),
+        );
         for entry in index.entries.values() {
             if graph.files.contains(&root.join(&entry.file)) {
                 graph.ids.insert(entry.id.clone());
@@ -565,6 +572,35 @@ mod tests {
             ]
         );
 
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// An id a helper writes (`art("order")`) reaches no loader the cook can
+    /// see: a skin hands it to the UI.
+    #[test]
+    fn a_path_written_by_a_template_reaches_its_content() {
+        let tmp = std::env::temp_dir().join(format!("og-cook-graph-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("content/ui")).unwrap();
+        std::fs::write(tmp.join("og-project.json"), "{\"engine\":\"0.9.0\"}\n").unwrap();
+        std::fs::write(
+            tmp.join("project.ts"),
+            "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'t',id:'t',entry:'main.ts'});\n",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.join("content/ui/order.ts"),
+            "import { file } from '@origingame/engine/author'; export default file.import({ kind: 'texture', source: 'a.png', usage: 'color' });\n",
+        )
+        .unwrap();
+        let main = tmp.join("main.ts");
+        std::fs::write(
+            &main,
+            "const art = (n: string) => `base/ui/${n}`;\nexport default [art('order'), `w-1/2 ${art('x')}`, `other/${art('y')}`];\n",
+        )
+        .unwrap();
+        let graph = CodeGraph::scan(&main, &tmp, &engine_dir(), &[]).unwrap();
+        assert_eq!(graph.prefixes.iter().collect::<Vec<_>>(), ["base/ui/"]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
