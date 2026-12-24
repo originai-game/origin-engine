@@ -118,6 +118,7 @@ impl Renderer {
             .volumetric_fog
             .as_ref()
             .map_or(0.0, |_| self.volumetric.reach());
+        let submerged = prep.underwater.is_some();
         let underwater = prep.underwater.map(|mut water| {
             if volume_reach == 0.0 {
                 water.shafts = 0.0;
@@ -183,6 +184,7 @@ impl Renderer {
             flare_sources_on: fx.effects.flare_sources_on,
             glow: fx.glow,
             taa: prep.taa,
+            submerged,
             sprite_frame: &fx.arenas.sprite_frame,
         });
         let fx_frame = self.write_fx_uniforms(WriteFxUniformsInputs {
