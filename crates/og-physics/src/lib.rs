@@ -244,31 +244,6 @@ impl PhysicsSystem {
             ahead: false,
         })
     }
-
-    /// Best-effort incremental query sync from inside a running system.
-    /// If the calling system does not declare read access to Transform/Collider,
-    /// skips sync silently and returns `tick_query()` over the tick-start state.
-    pub fn tick_query_synced(&self, ctx: &SystemContext<'_>) -> Result<PhysicsQuery> {
-        let can_sync = has_sim(&lock(&self.shared));
-        if can_sync {
-            let gathered = ctx.with_parent_frames(|frames| {
-                gather::gather(
-                    &|i| ctx.query_with(&QUERIES[i].desc(false)),
-                    &|e, id| ctx.get_bytes(e, id),
-                    &self.ids,
-                    &mut gather::Kept::default(),
-                    frames,
-                    None,
-                )
-            });
-            if let Ok(Ok(scene)) = gathered {
-                // It has a simulation: none is built, so no settings are read.
-                let none = |_: &mut Shared| Ok(Sims::default());
-                return self.query_scene(&scene, Some(ctx.time().tick), none);
-            }
-        }
-        self.tick_query()
-    }
 }
 
 fn schedule(
@@ -726,39 +701,25 @@ impl PhysicsSystem {
                 None,
             )
         })??;
-        self.query_scene(&scene, None, |shared| {
-            build_sims(&settings, world.time().dt(), &scene, shared)
-        })
-    }
-
-    /// Queries over `scene`, asked for by a system of `tick` or between ticks;
-    /// `build` makes the simulation they read before the first step.
-    fn query_scene(
-        &self,
-        scene: &Scene,
-        tick: Option<u64>,
-        build: impl FnOnce(&mut Shared) -> Result<Sims>,
-    ) -> Result<PhysicsQuery> {
         let shared = &mut *lock(&self.shared);
-        let kept = shared.ahead.take().filter(|a| a.tick == tick);
-        let sims = match kept {
-            Some(ahead) => Some(ahead.sims),
-            None if has_sim(shared) => outside(|| copy_behind(scene, shared)),
-            None => Some(build(shared)?),
+        let sims = match shared.ahead.take() {
+            Some(sims) => Some(sims),
+            None if has_sim(shared) => outside(|| copy_behind(&scene, shared)),
+            None => Some(build_sims(&settings, world.time().dt(), &scene, shared)?),
         };
         if let Some(sims) = sims {
             outside(|| {
                 #[cfg(feature = "dim3")]
                 if let Some(sim) = &sims.sim3 {
-                    lock(sim).sync_queries(scene, shared)?;
+                    lock(sim).sync_queries(&scene, shared)?;
                 }
                 #[cfg(feature = "dim2")]
                 if let Some(sim) = &sims.sim2 {
-                    lock(sim).sync_queries(scene, shared)?;
+                    lock(sim).sync_queries(&scene, shared)?;
                 }
                 Ok::<(), Error>(())
             })?;
-            shared.ahead = Some(Ahead { sims, tick });
+            shared.ahead = Some(sims);
         }
         Ok(PhysicsQuery {
             shared: self.shared.clone(),
