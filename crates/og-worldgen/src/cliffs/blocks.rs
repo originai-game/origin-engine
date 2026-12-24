@@ -53,6 +53,8 @@ const LEAST: f32 = 0.1;
 const ROOM: f32 = 0.3;
 /// How far a swelling face may lie from its triangles (m).
 const TRUE: f32 = 0.04;
+/// The thickest a block comes away whole from a crest (m).
+const COURSE: f32 = 1.5;
 /// The deepest a block's face lies behind the wall, in [`Cliffs::relief`].
 pub(super) const DEEPEST: f32 = 1.0;
 
@@ -168,6 +170,41 @@ impl Block {
     pub(super) fn carried(mut self, out: f32) -> Block {
         self.out = self.out.max(0.8 * out + 0.9 * self.out);
         self
+    }
+
+    /// It, or where the rock's `top` slopes through it the pieces it has
+    /// broken into along the strike, so the crest steps down by no more than
+    /// a piece is wide.
+    pub(super) fn stepped(self, p: &Cliffs, top: &impl Fn(f32) -> f32) -> Vec<Block> {
+        let [lo, hi] = [self.lo, self.hi].map(|at| at.map(|v| v as f32 / FINE));
+        let across = [top(lo[0]), top(0.5 * (lo[0] + hi[0])), top(hi[0])];
+        let low = across.into_iter().fold(f32::MAX, f32::min);
+        let high = across.into_iter().fold(f32::MIN, f32::max);
+        if hi[0] - lo[0] < 1.2 * p.joint.min(p.bed)
+            || low > hi[1]
+            || high < lo[1]
+            || high - low < 0.3 * (hi[1] - lo[1])
+        {
+            // A thick bed comes away in courses, not all of it or none.
+            let mut worn = self;
+            let mean = 0.5 * (low + high);
+            if hi[1] - lo[1] > COURSE && mean - lo[1] > 0.4 * COURSE && mean < hi[1] {
+                worn.hi[1] = (mean * FINE) as i32;
+            }
+            return vec![worn];
+        }
+        let cut = 0.35 + 0.3 * unit(self.id, 45);
+        let at = self.lo[0] + ((self.hi[0] - self.lo[0]) as f32 * cut) as i32;
+        let mut pieces = [self; 2];
+        pieces[0].hi[0] = at;
+        pieces[1].lo[0] = at;
+        let mut all = Vec::new();
+        for (k, mut piece) in pieces.into_iter().enumerate() {
+            piece.id = mix64(self.id ^ 0x57e9 ^ k as u64);
+            piece.out += self.lean.x * (piece.middle()[0] - self.middle()[0]);
+            all.extend(piece.stepped(p, top));
+        }
+        all
     }
 
     /// Breaks it in two and those again, while pieces of its size break.
@@ -1145,7 +1182,7 @@ pub(super) fn settle(p: &Cliffs, blocks: &mut Vec<Block>, holds: impl Fn(&Block)
                 met(b, 0) < 0.75
                     || (first && bare(0).max(bare(1)) > 0.7 * b.size().x)
                     || (1..=18).any(|k| {
-                        let down = 0.1 * k as f32 * p.joint;
+                        let down = 0.1 * k as f32 * p.joint.min(1.6 * p.bed).min(2.0);
                         wide(b, down) < 4.0 * down
                     })
             })
@@ -1484,19 +1521,40 @@ pub(super) fn build(
     rest
 }
 
+/// How many times what covers a crest bends on its way back, and the triangles
+/// it has for each open edge: the last two run into the ground.
+const ROWS: u32 = 5;
+pub(super) const COVER: usize = 2 * ROWS as usize + 2;
+
 /// Runs a wall's open edges `back` to the `ground` behind (as it lies now,
 /// and as the hill lay before any face was cut; `None` past the terrain's
 /// end), so many metres and down no further than so many, and then into it.
 pub(super) fn cover(
     m: &mut CliffMesh,
+    p: &Cliffs,
     rest: &Rest,
     back: &impl Fn(f32) -> [f32; 2],
     ground: &impl Fn(Vec3) -> Option<[f32; 2]>,
 ) {
     let inward = &rest.inward;
-    let mut behind: BTreeMap<u32, [u32; 2]> = BTreeMap::new();
+    // Which way each place of the edge runs on.
+    let mut runs: BTreeMap<u32, Vec3> = BTreeMap::new();
+    for edge in &rest.open {
+        let [a, b] = edge.map(|v| Vec3::from(m.positions[v as usize]));
+        for &v in edge {
+            *runs.entry(v).or_default() += b - a;
+        }
+    }
+    // The wall's winding tells which side of the edge is rock.
+    let outward: f32 = (m.indices.as_chunks::<3>().0.iter())
+        .map(|t| {
+            let [a, b, c] = t.map(|v| Vec3::from(m.positions[v as usize]));
+            -(b - a).cross(c - a).dot(inward[t[0] as usize])
+        })
+        .sum();
+    let mut behind: BTreeMap<u32, u32> = BTreeMap::new();
     for &[a, b] in &rest.open {
-        let [[a1, a2], [b1, b2]] = [a, b].map(|v| {
+        let [a1, b1] = [a, b].map(|v| {
             *behind.entry(v).or_insert_with(|| {
                 let at = Vec3::from(m.positions[v as usize]);
                 let [s, uv] = m.uvs[v as usize];
@@ -1532,16 +1590,41 @@ pub(super) fn cover(
                 }
                 let first = m.positions.len() as u32;
                 let end = (on + 0.03).min(at.y).max(at.y - most);
-                for (run, y) in [(run, end), (run + past, end - 1.2)] {
-                    let q = at + inward[v as usize] * run;
-                    m.positions.push(q.with_y(y).to_array());
-                    m.uvs.push([s, uv + run + at.y - y]);
+                // The beds run on round the corner of the last block, and
+                // joints part them there as they do in the face.
+                let into = inward[v as usize];
+                let bed = (uv / (0.8 * p.bed)).floor() as i64 as u64;
+                let block = mix64(bed ^ mix64((s / p.joint).floor() as i64 as u64));
+                // Only a side has them: a step's tread lies in one bed.
+                let sunk = runs[&v].cross(into).normalize_or_zero().with_y(0.0)
+                    * outward.signum()
+                    * (0.45 * p.relief).min(0.3 * run);
+                let joints = [0.15 + 0.3 * unit(block, 90), 0.55 + 0.3 * unit(block, 91)];
+                let rows = [
+                    (joints[0], 0.0),
+                    (joints[0] + 0.04, unit(block, 92)),
+                    (joints[1], unit(block, 92)),
+                    (joints[1] + 0.04, unit(block, 93)),
+                    // The hill is met where it lies.
+                    (1.0, 0.0),
+                ];
+                for (part, off) in rows {
+                    let q = at + into * (run * part);
+                    let q = q.with_y(at.y + (end - at.y) * part) + sunk * off;
+                    m.positions.push(q.to_array());
+                    m.uvs.push([s, uv + run * part + at.y - q.y]);
                 }
-                [first, first + 1]
+                let q = at + into * (run + past);
+                m.positions.push(q.with_y(end - 1.2).to_array());
+                m.uvs.push([s, uv + run + past + at.y - end + 1.2]);
+                first
             })
         });
         m.indices.extend([b, a, a1, b, a1, b1]);
-        m.indices.extend([b1, a1, a2, b1, a2, b2]);
+        for k in 0..ROWS {
+            let [a1, a2, b1, b2] = [a1 + k, a1 + k + 1, b1 + k, b1 + k + 1];
+            m.indices.extend([b1, a1, a2, b1, a2, b2]);
+        }
     }
 }
 

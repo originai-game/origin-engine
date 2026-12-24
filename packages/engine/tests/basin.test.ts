@@ -484,16 +484,17 @@ test("the ground stays behind the rock of a fall's banks", () => {
   for (const { stations: p, falls } of b.water.rivers) for (const f of falls) {
     const [a, c] = [p.subarray(9 * f, 9 * f + 9), p.subarray(9 * f + 9, 9 * f + 18)];
     for (const { mesh: { positions: q, indices, uvs } } of b.cliffs) for (let k = 0; k < indices.length; k += 3) {
-      const [i, j, l] = [0, 1, 2].map(n => 3 * indices[k + n]);
-      const at = [0, 1, 2].map(n => (q[i+n] + q[j+n] + q[l+n]) / 3);
+      const i = 3 * indices[k], j = 3 * indices[k+1], l = 3 * indices[k+2];
+      const at = [(q[i] + q[j] + q[l]) / 3, (q[i+1] + q[j+1] + q[l+1]) / 3, (q[i+2] + q[j+2] + q[l+2]) / 3];
+      if (Math.hypot(at[0] - a[0], at[2] - a[2]) > 4) continue;
       const e = [0, 1, 2].map(n => q[j+n] - q[i+n]), g = [0, 1, 2].map(n => q[l+n] - q[i+n]);
       const n = [e[1]*g[2] - e[2]*g[1], e[2]*g[0] - e[0]*g[2], e[0]*g[1] - e[1]*g[0]], area = Math.hypot(...n);
-      const [run, away] = [Math.hypot(c[0] - a[0], c[2] - a[2]), Math.hypot(at[0] - a[0], at[2] - a[2])];
+      const run = Math.hypot(c[0] - a[0], c[2] - a[2]);
       const across = Math.abs((at[0] - a[0]) * (c[2] - a[2]) - (at[2] - a[2]) * (c[0] - a[0])) / run;
       // The texture of a face stands at its height; behind the crest it runs on, over rock that ends in the hill.
       if ((uvs[2*i/3+1] + uvs[2*j/3+1] + uvs[2*l/3+1]) / 3 > at[1] + 0.3) continue;
       // Upright rock of the banks beside the fall, in the upper half of its drop.
-      if (away > 4 || across < a[3] / 2 + 0.1 || Math.abs(n[1]) > 0.3 * area || at[1] < (a[1] + c[1]) / 2 || at[1] > a[1]) continue;
+      if (across < a[3] / 2 + 0.1 || Math.abs(n[1]) > 0.3 * area || at[1] < (a[1] + c[1]) / 2 || at[1] > a[1]) continue;
       rock += area;
       if (ground(at[0] + 0.02 * n[0] / area, at[2] + 0.02 * n[2] / area) > at[1]) buried += area;
     }
@@ -557,7 +558,8 @@ test("runtime terrain accepts basin water and rejects partial reaches and invali
 });
 
 test("material rules lay snow on a cliff's level top and none on its face",()=>{
-  const columns=65,rows=33,size={x:32,y:16};
+  // Long enough that its middle stands clear of the ends, which come down to the slope.
+  const columns=65,rows=65,size={x:32,y:32};
   const heights=new Float32Array(columns*rows).map((_,i)=>20-9*Math.min(1,Math.max(0,(i%columns/2-14)/3)));
   const build=(layer?:number)=>must(og.procgen.basin({columns,rows,size,seed:8,stages:[
     {kind:"cliffs",slope:50,height:4,step:0.5,bed:0.8,joint:1.2,relief:0.5,talus:0,...(layer===undefined?{}:{layer})},
@@ -570,7 +572,7 @@ test("material rules lay snow on a cliff's level top and none on its face",()=>{
     let on=0,all=0;
     for(const {mesh:{positions:p,normals:n}} of b.cliffs)for(let i=0;i<p.length;i+=3){
       // Steeper than the rule's 40 degrees: a lost block's level top does hold snow.
-      if(p[i+1]<low||p[i+1]>high||p[i+2]<5||p[i+2]>11||n[i+1]>Math.cos(40*Math.PI/180))continue;
+      if(p[i+1]<low||p[i+1]>high||p[i+2]<12||p[i+2]>20||n[i+1]>Math.cos(40*Math.PI/180))continue;
       // Where an open edge runs back under the filled ground nothing shows.
       if(b.terrain.heights[Math.round(p[i+2]*2)*columns+Math.round(p[i]*2)]>p[i+1])continue;
       all++;
@@ -582,9 +584,10 @@ test("material rules lay snow on a cliff's level top and none on its face",()=>{
     return on/all;
   };
   const own=build();
-  expect(snow(own,12,19)).toBe(0);
+  // Within two metres of the brow the sides of the crest's steps stand among level tops.
+  expect(snow(own,12,18)).toBe(0);
   // Behind the lip the rock lies level, though the ground under it is cut to the foot.
-  for(let row=10;row<=22;row++){
+  for(let row=24;row<=40;row++){
     expect(own.terrain.heights[row*columns+27]).toBeLessThan(12);
     for(const at of [27,26,25])expect(own.terrain.control![4*(row*columns+at)+1]).toBe(255);
   }

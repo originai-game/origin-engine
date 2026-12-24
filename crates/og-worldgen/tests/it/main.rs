@@ -347,10 +347,24 @@ fn a_bent_wall_reads_steep_ground_and_leaves_its_top_level() {
         )
         .unwrap();
         // The renderer takes a face's material from the ground a cell and a
-        // half out along its normal. Above 8.4 m blocks have fallen from the
-        // crest, and the sides of the gaps stand among level tops.
+        // half out along its normal. Down to a thick bed (2 m) under the crest
+        // blocks have fallen, and the sides of the gaps stand among level tops.
         let (mut level, mut all) = (0, 0);
         for face in &built.faces {
+            // The crest by each half metre of the strike, and the lowest near.
+            let mut crest = [f32::MIN; 81];
+            for q in &face.positions {
+                let top = &mut crest[(q[2] * 2.).clamp(0., 80.) as usize];
+                *top = top.max(q[1]);
+            }
+            let under = |z: f32| {
+                let k = (z * 2.) as usize;
+                crest[k - 5..=k + 5]
+                    .iter()
+                    .copied()
+                    .fold(f32::MAX, f32::min)
+                    - 2.
+            };
             for t in face.indices.as_chunks::<3>().0 {
                 let mean = |of: &[[f32; 3]]| {
                     t.iter().map(|&k| Vec3::from(of[k as usize])).sum::<Vec3>() / 3.
@@ -359,7 +373,10 @@ fn a_bent_wall_reads_steep_ground_and_leaves_its_top_level() {
                     mean(&face.positions),
                     mean(&face.normals).normalize_or_zero(),
                 );
-                if n.y.abs() > 0.45 || !(1. ..8.4).contains(&at.y) || !(6. ..34.).contains(&at.z) {
+                if n.y.abs() > 0.45
+                    || !(6. ..34.).contains(&at.z)
+                    || !(1. ..under(at.z)).contains(&at.y)
+                {
                     continue;
                 }
                 // Where a face's edge runs back into the hill nothing shows.
@@ -946,6 +963,91 @@ fn a_crest_carries_no_pillar_and_its_hill_no_step() {
     assert!(steepest < 1.2, "the hill climbs {steepest} along its crest");
 }
 
+/// A cliff that dies out comes down to its slope at either end over some way,
+/// whatever its rock: it does not stop at full height as a tower does.
+#[test]
+fn a_cliff_steps_down_to_its_ends() {
+    use og_core::glam::Vec3;
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [81, 161],
+        halo: 0,
+    };
+    for (bed, joint) in [(1.1, 1.6), (0.95, 4.5), (3.2, 4.5)] {
+        // Its share of the scarp's ten metres so far from an end.
+        let mut stands = [0.0f32; 2];
+        for seed in 0..6 {
+            // Ten metres of scarp, which eases to 1 in 2 past either end.
+            let mut field = og_worldgen::Field::from_fn(region, |c, r| {
+                let (x, z) = (c as f32 * 0.5 - 14.0, r as f32 * 0.5);
+                let gentle = (((z - 40.0).abs() - 24.0) / 3.0).clamp(0.0, 1.0);
+                20.0 - 10.0 * (x / (3.0 + 17.0 * gentle)).clamp(0.0, 1.0)
+            });
+            let built = cliffs(
+                &Lattice { spacing: [0.5; 2] },
+                &mut field,
+                &vec![false; region.len()],
+                Default::default(),
+                &Cliffs {
+                    slope: 50.0,
+                    height: 4.0,
+                    step: 0.5,
+                    relief: 0.8,
+                    bed,
+                    hard: 0.5,
+                    joint,
+                    batter: 8.0,
+                    talus: 0.0,
+                    layer: None,
+                    apron: None,
+                    rock: Default::default(),
+                    seed,
+                },
+            )
+            .unwrap();
+            assert_eq!(built.faces.len(), 1);
+            let m = &built.faces[0];
+            assert_eq!(pinholes(m), 0);
+            // How high the face, not what covers it, stands every 0.1 m.
+            let mut sky = vec![f32::MIN; 801];
+            let ground = |q: Vec3| {
+                let lattice = Lattice { spacing: [0.5; 2] };
+                og_worldgen::ground::value(&lattice, &field, q.x.into(), q.z.into())
+                    .map_or(f32::MIN, |g| g.height)
+            };
+            for t in m.indices.as_chunks::<3>().0 {
+                let q = t.map(|v| Vec3::from(m.positions[v as usize]));
+                let n = (q[1] - q[0]).cross(q[2] - q[0]).normalize_or_zero();
+                if n.x < 0.6 {
+                    continue;
+                }
+                for (a, b) in [(q[0], q[1]), (q[1], q[2]), (q[2], q[0])] {
+                    let cuts = (a.distance(b) / 0.05).ceil().max(1.0);
+                    for k in 0..=cuts as usize {
+                        let on = a.lerp(b, k as f32 / cuts);
+                        if on.y > ground(on) {
+                            let at = &mut sky[(on.z * 10.0).round().clamp(0.0, 800.0) as usize];
+                            *at = at.max(on.y);
+                        }
+                    }
+                }
+            }
+            let from = sky.iter().position(|&y| y > f32::MIN).unwrap();
+            let to = sky.iter().rposition(|&y| y > f32::MIN).unwrap();
+            for (stands, off) in stands.iter_mut().zip([30, 90]) {
+                *stands += (sky[from + off] + sky[to - off] - 20.0) / 120.0;
+            }
+        }
+        let [near, far] = stands;
+        assert!(
+            near < 0.7,
+            "bed {bed}: {near} of its height 3 m from an end"
+        );
+        assert!(far > 0.6, "bed {bed}: {far} of its height 9 m from an end");
+    }
+}
+
 /// A crest a little lower than the ground behind it is level all the same.
 #[test]
 fn a_crest_below_the_ground_behind_stays_level() {
@@ -957,7 +1059,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
         halo: 0,
     };
     let mut level = 0;
-    for seed in 0..24 {
+    for seed in 0..48 {
         let mut field = og_worldgen::Field::from_fn(region, |c, _| {
             20.0 - 9.0 * ((c as f32 * 0.5 - 14.0) / 3.0).clamp(0.0, 1.0)
         });
@@ -994,7 +1096,8 @@ fn a_crest_below_the_ground_behind_stays_level() {
         };
         let at = |c: usize, r: usize| Vec2::new(c as f32, r as f32) * 0.5;
         let near = |q: Vec2, c: usize, r: usize| (q - at(c, r)).abs().max_element() < 0.55;
-        let cells = || (10..=54).flat_map(|r| (26..=28).map(move |c| (c, r)));
+        // Towards its ends the wall is lower, and so is the step behind.
+        let cells = || (18..=46).flat_map(|r| (26..=28).map(move |c| (c, r)));
         let round = |q: Vec2| {
             let [c, r] = (q * 2.0).max(Vec2::ZERO).to_array().map(|v| v as usize);
             (r..=r + 1).flat_map(move |r| (c..=c + 1).map(move |c| (c, r)))
@@ -1010,7 +1113,9 @@ fn a_crest_below_the_ground_behind_stays_level() {
                     continue;
                 }
                 let up = (q[1] - q[0]).cross(q[2] - q[0]).normalize_or_zero().y;
-                let long = (0..3).map(|k| q[k].distance(q[(k + 1) % 3]));
+                // Where the shading turns, what is read lies further apart.
+                let long = (0..3).map(|k| [k, (k + 1) % 3]);
+                let long = long.map(|[a, b]| q[a].distance(q[b]) + 0.75 * n[a].distance(n[b]));
                 let cuts = (long.fold(0.0, f32::max) / 0.05).ceil().max(1.0) as usize;
                 for (u, v) in (0..=cuts).flat_map(|u| (0..=cuts - u).map(move |v| (u, v))) {
                     let on = Vec3::new(u as f32, v as f32, (cuts - u - v) as f32) / cuts as f32;
