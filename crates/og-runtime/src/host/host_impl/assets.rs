@@ -418,6 +418,9 @@ macro_rules! __og_host_bindings_assets {
             fn og_procgen_climb(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_climb(desc.as_deref()))
             }
+            fn og_procgen_succession(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_succession(desc.as_deref()))
+            }
             fn og_procgen_gear(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_gear(desc.as_deref()))
             }

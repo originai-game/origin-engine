@@ -26,6 +26,7 @@ mod rock;
 mod spline;
 #[cfg(not(target_arch = "wasm32"))]
 mod stages;
+mod succession;
 mod surface;
 mod terrain;
 mod volume;
@@ -62,6 +63,7 @@ pub use spline::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use stages::DiskStore;
+pub use succession::og_procgen_succession;
 pub use surface::og_procgen_surface;
 pub use terrain::{
     TerrainTiles, og_procgen_basin, og_procgen_heightmap, og_procgen_terrain_tile, settlement,
