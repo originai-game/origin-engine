@@ -23,7 +23,8 @@
 //!
 //! **Components** are called (untracked) with a props object: static props
 //! are values, the others getters (`get title() { return … }`), children
-//! the `children` getter; spreads keep getters (`merge`).
+//! the `children` getter; spreads keep getters (`merge`), and one that
+//! changes is a function `merge` follows, on a host element too.
 //!
 //! The code is generated as JS text with holes, parsed, and the app's own
 //! expressions are moved into the holes: they keep their spans (the source
@@ -830,10 +831,12 @@ impl<'a> Compiler<'a, '_> {
                         let names: Vec<String> = later[i].iter().map(|n| quote(n)).collect();
                         format!(", [{}]", names.join(", "))
                     };
-                    body.push_str(&format!(
-                        "{spread}({v}, {}, {has_children}{skip});",
-                        g.hole(e)
-                    ));
+                    let dynamic = is_dynamic(&e);
+                    let mut from = g.hole(e);
+                    if dynamic {
+                        from = format!("{}(() => ({from}))", self.use_helper("merge"));
+                    }
+                    body.push_str(&format!("{spread}({v}, {from}, {has_children}{skip});"));
                 }
             }
         }
@@ -1117,6 +1120,9 @@ impl<'a> Compiler<'a, '_> {
     fn component(&mut self, el: JSXElement<'a>, callee: &str, g: &mut Gen<'a>) -> String {
         let mut parts: Vec<String> = Vec::new();
         let mut props: Vec<String> = Vec::new();
+        // A spread that changes is a function `merge` follows: read here, it
+        // would make the component again with whatever it is a child of.
+        let mut followed = false;
         let opening = el.opening_element.unbox();
         for attr in opening.attributes {
             match attr {
@@ -1169,7 +1175,14 @@ impl<'a> Compiler<'a, '_> {
                         parts.push(format!("{{ {} }}", props.join(", ")));
                         props.clear();
                     }
-                    parts.push(g.hole(e));
+                    let dynamic = is_dynamic(&e);
+                    let hole = g.hole(e);
+                    followed |= dynamic;
+                    parts.push(if dynamic {
+                        format!("() => ({hole})")
+                    } else {
+                        hole
+                    });
                 }
             }
         }
@@ -1194,7 +1207,7 @@ impl<'a> Compiler<'a, '_> {
         if !props.is_empty() || parts.is_empty() {
             parts.push(format!("{{ {} }}", props.join(", ")));
         }
-        let props = if parts.len() == 1 {
+        let props = if parts.len() == 1 && !followed {
             parts.pop().expect("one")
         } else {
             let merge = self.use_helper("merge");
@@ -1683,6 +1696,28 @@ mod tests {
         .unwrap());
         assert!(code.contains("_$spread(__nsh_hv0, p, false);"), "{code}");
         assert!(code.contains("_$spread(__nsh_hv1, p, true);"), "{code}");
+    }
+
+    #[test]
+    fn a_spread_that_changes_is_followed() {
+        let code = flat(
+            &compile(
+                r#"import { View } from "@origingame/engine/ui";
+            declare const Card: any, s: () => object;
+            export const a = <Card {...s()} />; export const b = <Card n={1} {...s()} />;
+            export const c = <View {...s()} />;"#,
+            )
+            .unwrap(),
+        );
+        assert!(code.contains("(Card, _$merge(() => s()))"), "{code}");
+        assert!(
+            code.contains("(Card, _$merge({ n: 1 }, () => s()))"),
+            "{code}"
+        );
+        assert!(
+            code.contains("_$spread(__nsh_hv0, _$merge(() => s()), false);"),
+            "{code}"
+        );
     }
 
     #[test]
