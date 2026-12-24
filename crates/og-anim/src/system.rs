@@ -1809,10 +1809,11 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
     Ok((delta, events))
 }
 
-/// Skeletons per lane task. An entity's graph or clip evaluation is about a
-/// microsecond and its palette less (20 characters: 21 and 12 us on an M4
-/// Pro), while waking the pool costs tens of microseconds idle and
-/// milliseconds on a loaded machine, so only crowds of 128 or more split.
+/// Skeletons per lane task; a crowd splits from two tasks' worth. Measured with
+/// 160 people of 65 joints, idle, walk and jog blended under a masked layer, on
+/// four threads (M4 Pro): their evaluation takes 0.48 of one thread's time in
+/// Chrome and 0.49 natively, their palettes 0.72 and 0.65. People of 12 joints
+/// playing one clip are too light: they lose by it, 1.21 times in Chrome.
 const GRAIN: usize = 64;
 /// Creatures of an og.Gait per lane task: finding the ground and bending the
 /// legs of one takes some tens of microseconds.
