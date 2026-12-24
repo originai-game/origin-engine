@@ -156,10 +156,10 @@ impl Kin {
     pub(crate) fn apply_morphs(&self, out: &mut og_anim::AnimOutput, alpha: Option<f32>) {
         // Only current component slots survive a held draw or a driver removal.
         for m in &mut out.driven {
-            if let Some(now) = self.driven.iter().find(|d| d.driver == m.driver) {
+            if let Some(now) = self.driven.iter().find(|d| d.same(m)) {
                 m.weight = now.weight;
                 if let Some(a) = alpha
-                    && let Some(old) = self.previous_driven.iter().find(|d| d.driver == m.driver)
+                    && let Some(old) = self.previous_driven.iter().find(|d| d.same(m))
                 {
                     m.weight = old.weight + (m.weight - old.weight) * a;
                 }

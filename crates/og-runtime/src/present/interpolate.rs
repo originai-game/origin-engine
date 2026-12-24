@@ -411,7 +411,7 @@ pub(crate) fn pose(
         }
     }
     for m in &mut output.driven {
-        if let Some(old) = p.driven.iter().find(|d| d.driver == m.driver) {
+        if let Some(old) = p.driven.iter().find(|d| d.same(m)) {
             m.weight = old.weight + (m.weight - old.weight) * a;
         }
     }

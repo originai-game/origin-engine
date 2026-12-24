@@ -74,8 +74,16 @@ impl MorphDriver {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrivenMorph {
-    pub driver: MorphDriver,
+    pub mesh: u32,
+    pub target: u32,
     pub weight: f32,
+}
+
+impl DrivenMorph {
+    /// Whether both weigh the same shape.
+    pub fn same(&self, other: &DrivenMorph) -> bool {
+        (self.mesh, self.target) == (other.mesh, other.target)
+    }
 }
 
 impl AnimOutput {
@@ -86,8 +94,8 @@ impl AnimOutput {
             [0.; BLENDSHAPES]
         };
         for m in &self.driven {
-            if m.driver.mesh == mesh {
-                weights[m.driver.target as usize] = m.weight;
+            if m.mesh == mesh {
+                weights[m.target as usize] = m.weight;
             }
         }
         weights
@@ -104,8 +112,21 @@ pub(super) fn evaluate(
     out.extend(drivers.iter().map(|&driver| {
         let i = driver.node as usize;
         DrivenMorph {
-            driver,
+            mesh: driver.mesh,
+            target: driver.target,
             weight: driver.weight(asset.nodes[i].rest.rotation, local[i].rotation),
         }
     }));
+    // The model's own shapes, but those a game's og.PoseMorph took over.
+    let own = out.len();
+    asset.pose_shapes(local, |mesh, target, weight| {
+        let shape = DrivenMorph {
+            mesh,
+            target,
+            weight,
+        };
+        if !out[..own].iter().any(|d| d.same(&shape)) {
+            out.push(shape);
+        }
+    });
 }

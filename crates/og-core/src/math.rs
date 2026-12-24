@@ -546,6 +546,23 @@ pub fn acos(x: f32) -> f32 {
     (if x >= 0.0 { a } else { PI - a }) as f32
 }
 
+/// The part a collarbone takes in its arm's swing from `rest` to `to` (unit
+/// vectors in one frame, `up` its up): an axis and an angle of zero or more.
+/// The full `share` for an arm level or higher, fading out as the arm goes
+/// down, and never a turn downwards.
+pub fn shared_swing(rest: Vec3, up: Vec3, to: Vec3, share: f32) -> (Vec3, f32) {
+    let low = (-to.dot(up)).clamp(0.0, 1.0);
+    // Below level only the way round counts, less and less of it.
+    let raised = (to + up * low + rest * low).normalize_or(rest);
+    let axis = rest.cross(raised);
+    let length = axis.length();
+    if length < 1e-6 {
+        return (rest.any_orthonormal_vector(), 0.0);
+    }
+    let angle = atan2(length, rest.dot(raised));
+    (axis / length, angle * share * smoothstep01(1.0 - low))
+}
+
 /// The spherical interpolation from `a` to `b` at `t` (0 gives `a`, 1 `b`),
 /// along the shorter arc, built from the deterministic [`acos`] and [`sin`]:
 /// glam's `Quat::slerp` uses the host `libm`, so its results differ by an ulp

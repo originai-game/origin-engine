@@ -98,6 +98,9 @@ impl CookedAnimation {
             hidden,
             human_bones: table::<HumanBoneRow>(blob, "human_bones")?,
             constraints: table::<NodeConstraintRow>(blob, "constraints")?,
+            follows: table::<FollowRow>(blob, "follows")?,
+            joint_shapes: table::<JointShapesRow>(blob, "joint_shapes")?,
+            shape_samples: blob.table::<[f32; 3]>("shape_samples", 0)?.into_owned(),
             ..Default::default()
         };
         for n in &nodes {

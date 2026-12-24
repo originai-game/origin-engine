@@ -85,6 +85,9 @@ fn make_chain_skeleton(scale: f32) -> SkeletonAsset {
         hidden: Vec::new(),
         morph_names: Vec::new(),
         constraints: Vec::new(),
+        follows: Vec::new(),
+        joint_shapes: Vec::new(),
+        shape_samples: Vec::new(),
         human_bones: Vec::new(),
     }
 }
