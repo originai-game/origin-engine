@@ -4148,6 +4148,53 @@ pub struct CreatureMass {
     pub part: String,
 }
 
+/// A blade of a CreatureBlades row, straight, round at its tip. Between those written every number follows a monotone curve.
+#[og::desc]
+pub struct CreatureBlade {
+    /// Where its root is, in bones, as CreatureSection.at.
+    #[og::min(0)]
+    pub at: f32,
+    /// On which side of the limb: 0 through it (a trunk's back), 90 on its `side`, 180 or -180 opposite 0 (its belly).
+    #[og::min(-180)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub around: f32,
+    /// From its root, a little under the skin, to its tip.
+    #[og::unit(m)]
+    pub length: f32,
+    /// Its own width, across the row.
+    #[og::unit(m)]
+    pub width: f32,
+    /// How far it leans from straight out of the skin: 90 lies along the limb towards its tip, -90 towards its root.
+    #[og::min(-180)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub sweep: f32,
+}
+
+/// Thin solid pieces rooted in a row along a limb: a fin's rays and the web between them, a wing's feathers, a crest's spines. They bend with the limb, and may be thinner than any `cell`. On the surface they make, u runs once over the row and v from 0 at the roots to 1 at the tips.
+#[og::desc]
+pub struct CreatureBlades {
+    /// The separate surface they make (`fin`), which no flesh may share; several rows may.
+    pub part: String,
+    /// How many, spread evenly from the first of `blades` to the last.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(512)]
+    pub count: u32,
+    /// How much of their length a web joins each to the next: 0 feathers, 0.9 a fin with frayed ends, 1 one sheet with a ridge at each ray.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub web: f32,
+    /// How thick each is at its root, thinning to its edges and tip.
+    #[og::default(0.001)]
+    #[og::unit(m)]
+    pub thick: f32,
+    /// From the limb's root to its tip, one or more.
+    pub blades: List<CreatureBlade>,
+}
+
 /// A chain of bones and the flesh round it: a trunk, a neck, a leg, an ear, an antler.
 #[og::desc]
 pub struct CreatureLimb {
@@ -4205,6 +4252,8 @@ pub struct CreatureLimb {
     pub sections: List<CreatureSection>,
     /// Muscles, toes, eyes and sockets.
     pub masses: List<CreatureMass>,
+    /// Fins and feathers.
+    pub blades: List<CreatureBlades>,
 }
 
 /// A body plan as numbers: the engine knows no species. y is up, the creature faces +z and its left is +x.

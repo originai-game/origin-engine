@@ -62,7 +62,7 @@ fn near(field: &Field<'_>, p: DVec3, cell: f64) -> Vec<Near> {
 
 /// A strand's bones at `arc` metres along: each hands over to the next
 /// across its joint, over about the flesh's own radius there.
-fn bones(s: &Strand, arc: f64, share: f64, out: &mut Vec<(u16, f64)>) {
+pub(super) fn bones(s: &Strand, arc: f64, share: f64, out: &mut Vec<(u16, f64)>) {
     let joint = |k: usize| &s.rings[k * STEPS];
     let past = |k: usize| {
         if k == 0 {
@@ -218,7 +218,7 @@ fn smooth(bound: &mut Vec<Bound>, around: &[Vec<u32>]) {
 
 /// The four heaviest, summing to 1. What the fifth weighs is taken off each,
 /// so a bone that gives way to another does so at nothing.
-fn four(mut list: Vec<(u16, f64)>) -> ([u16; 4], [f32; 4]) {
+pub(super) fn four(mut list: Vec<(u16, f64)>) -> ([u16; 4], [f32; 4]) {
     list.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     if let Some(&(_, fifth)) = list.get(4)
         && list[0].1 > fifth

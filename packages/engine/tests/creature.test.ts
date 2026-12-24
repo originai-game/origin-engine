@@ -5,6 +5,7 @@ import {loadNativeHost} from "../src/node/index.ts";
 import {createEngine,type GameToken} from "../src/runtime.ts";
 import {deer} from "./fixtures/creatures/deer.ts";
 import {fox} from "./fixtures/creatures/fox.ts";
+import {trout} from "./fixtures/creatures/trout.ts";
 
 beforeAll(()=>{loadNativeHost();});
 
@@ -60,6 +61,28 @@ test("og.groom grows the coat a creature carries, from the roots it anchors",()=
   for(const axis of [0,1,2])expect(guides.value[axis]!).toBeCloseTo(at(axis),4);
   made.value.destroy();
 },30_000);
+
+test("fins are closed, thinner than a cell, bound to the skeleton and refused where they cannot be",()=>{
+  const c=grow(coarse(trout)),fin=c.parts.find(p=>p.name==="fin")!;
+  expect(openEdges(fin)).toBe(0);
+  // A closed surface facing outwards holds a positive volume.
+  let volume=0;
+  const at=(i:number)=>[0,1,2].map(a=>fin.positions[3*fin.indices[i]!+a]!) as [number,number,number];
+  for(let i=0;i<fin.indices.length;i+=3){const [p,q,r]=[at(i),at(i+1),at(i+2)];volume+=(p[0]*(q[1]*r[2]-q[2]*r[1])+p[1]*(q[2]*r[0]-q[0]*r[2])+p[2]*(q[0]*r[1]-q[1]*r[0]))/6;}
+  expect(volume).toBeGreaterThan(0);
+  const bones=new Set<string>();
+  for(let i=0;i<fin.weights.length;i+=4){
+    expect(fin.weights[i]!+fin.weights[i+1]!+fin.weights[i+2]!+fin.weights[i+3]!).toBeCloseTo(1,5);
+    for(let k=0;k<4;k++)if(fin.weights[i+k]!>0.5)bones.add(c.bones[fin.joints[i+k]!]!.name);
+  }
+  for(const name of ["caudal","pectoral.L","pectoral.R","pelvic.L","pelvic.R"])expect([...bones]).toContain(name);
+  // The tail fin reaches behind the skeleton's last bone.
+  expect(Math.min(...fin.positions.filter((_,i)=>i%3===2))).toBeLessThan(Math.min(...c.bones.map(b=>b.tail.z))-0.03);
+  const trunk=trout.limbs![0]!,row=trunk.blades![0]!;
+  const refused=(blades:object)=>{const r=og.procgen.creature({...trout,limbs:[{...trunk,blades:[{...row,...blades}]},...trout.limbs!.slice(1)]});expect(r.ok).toBe(false);};
+  refused({part:"eye"});
+  refused({blades:[]});
+});
 
 test("the seed strays an individual and only when asked",()=>{
   const height=(change:CreatureDesc)=>Math.max(...grow({...coarse(fox),...change}).bones.map(b=>b.head.y));
