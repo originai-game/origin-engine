@@ -253,7 +253,7 @@ pub struct Collider {
     /// The kind of `instances` that collides.
     #[og::max(65535)]
     pub instanceKind: u32,
-    /// Optional game-defined surface material tag (0 = default), propagated onto RaycastHit, ShapeCastHit, PointProjection, CollisionStarted, and HitEvent for surface-matrix VFX/audio lookup.
+    /// Optional game-defined surface material tag (0 = default; a terrain's layers can each name their own, TerrainLayerDesc.surfaceTag), propagated onto RaycastHit, ShapeCastHit, PointProjection, CollisionStarted, and HitEvent for surface-matrix VFX/audio lookup.
     pub surfaceTag: u32,
 }
 
@@ -386,9 +386,9 @@ pub struct CollisionStarted {
     /// a's velocity relative to b at `point` as the step began, before the solver answered: each body's linear velocity plus its angular velocity crossed with the offset from its centre of mass (a static collider is still; z is 0 in 2D). Along `normal` it is the closing speed, positive while they approach.
     #[og::unit(mps)]
     pub relativeVelocity: Vector3,
-    /// Surface material tag of entity `a`'s collider (0 = default).
+    /// Surface material tag of entity `a` at `point`: its collider's, or on a terrain the layer's there (0 = default).
     pub surfaceTagA: u32,
-    /// Surface material tag of entity `b`'s collider (0 = default).
+    /// Surface material tag of entity `b` at `point`: its collider's, or on a terrain the layer's there (0 = default).
     pub surfaceTagB: u32,
 }
 

@@ -128,7 +128,7 @@ pub struct HitEvent {
     pub zone: u32,
     /// Damage multiplier from the struck og.HurtVolume (1.0 for colliders).
     pub multiplier: f32,
-    /// Surface material tag from the struck og.Collider (0 for hurt volumes).
+    /// Surface material tag of the struck og.Collider at `point`, a terrain's its layer's there (0 for hurt volumes).
     pub surfaceTag: u32,
     /// Where they met, on the target's surface (inside it when the volume's core is).
     #[og::unit(m)]

@@ -519,18 +519,13 @@ impl Colliders for Physics {
         found
             .into_iter()
             .map(|e| {
-                let surf = q.surface_tag(e);
-                let contact = match near {
-                    Some(p) if p.entity == e && p.normal != Vec3::ZERO => Contact {
-                        point: p.point,
-                        normal: p.normal,
-                    },
-                    _ => Contact {
-                        point: pose.position,
-                        normal: Vec3::ZERO,
-                    },
+                let (tag, point, normal) = match near {
+                    Some(p) if p.entity == e && p.normal != Vec3::ZERO => {
+                        (p.surface_tag, p.point, p.normal)
+                    }
+                    _ => (q.surface_tag(e), pose.position, Vec3::ZERO),
                 };
-                (e.to_bits(), surf, contact)
+                (e.to_bits(), tag, Contact { point, normal })
             })
             .collect()
     }

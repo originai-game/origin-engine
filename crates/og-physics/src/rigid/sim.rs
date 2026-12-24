@@ -95,33 +95,78 @@ fn entity_of(c: &rp::Collider) -> Entity {
     Entity::from_bits(c.user_data as u64)
 }
 
-fn surface_tag_lookup(
-    statics: &IdMap<u64, TrackedStatic>,
-    bodies: &IdMap<u64, Tracked>,
-    compounds: &IdMap<u64, Vec<TrackedChild>>,
-    c: &rp::Collider,
-) -> u32 {
-    let e = entity_of(c).to_bits();
-    if let Some(s) = statics.get(&e) {
-        return s.collider.surface_tag;
+/// What a simulation's colliders are made of, read while the rest of it is
+/// borrowed elsewhere.
+#[derive(Clone, Copy)]
+struct Surfaces<'a> {
+    statics: &'a IdMap<u64, TrackedStatic>,
+    bodies: &'a IdMap<u64, Tracked>,
+    compounds: &'a IdMap<u64, Vec<TrackedChild>>,
+    grounds: &'a IdMap<u64, crate::GroundTag>,
+}
+
+impl Surfaces<'_> {
+    /// The collider component `c` was built from and where its entity
+    /// stands: position, rotation and scale.
+    fn placed(&self, c: &rp::Collider) -> Option<(&Collider, Vec3, Quat, Vec3)> {
+        let e = entity_of(c).to_bits();
+        if let Some(s) = self.statics.get(&e) {
+            return Some((&s.collider, s.position, s.quaternion, s.scale));
+        }
+        if let Some(t) = self.bodies.get(&e)
+            && let Some(col) = &t.collider
+        {
+            return Some((col, t.position, t.quaternion, t.scale));
+        }
+        let body = body_of(c).to_bits();
+        let kid = self.compounds.get(&body)?;
+        let kid = kid.iter().find(|k| k.entity == e)?;
+        let (at, turn) = self
+            .bodies
+            .get(&body)
+            .map_or((Vec3::ZERO, Quat::IDENTITY), |b| (b.position, b.quaternion));
+        Some((
+            &kid.collider,
+            at + turn * kid.position,
+            turn * kid.quaternion,
+            kid.scale,
+        ))
     }
-    if let Some(t) = bodies.get(&e)
-        && let Some(col) = t.collider
-    {
-        return col.surface_tag;
+
+    /// The surface tag of `c` at a world point of it, `normal` out of it: its
+    /// ground's there ([`crate::PhysicsSystem::set_ground`]), else its own.
+    fn tag(&self, c: &rp::Collider, point: Vec3, normal: Vec3) -> u32 {
+        let Some((col, at, turn, scale)) = self.placed(c) else {
+            return 0;
+        };
+        if col.shape == SHAPE_HEIGHTFIELD
+            && let Some(ground) = self.grounds.get(&col.mesh)
+        {
+            let rotation = turn * col.quaternion;
+            let local = rotation.conjugate() * (point - at - turn * (col.offset * scale));
+            let tag = ground(&crate::GroundPoint {
+                at: local / scale,
+                normal,
+                rotation,
+                scale,
+            });
+            if tag != 0 {
+                return tag;
+            }
+        }
+        col.surface_tag
     }
-    let body = body_of(c).to_bits();
-    if let Some(kids) = compounds.get(&body)
-        && let Some(kid) = kids.iter().find(|k| k.entity == e)
-    {
-        return kid.collider.surface_tag;
-    }
-    0
 }
 
 impl Sim {
-    pub(crate) fn surface_tag_of(&self, c: &rp::Collider) -> u32 {
-        surface_tag_lookup(&self.statics, &self.bodies, &self.ext.compounds, c)
+    pub(crate) fn surface_tag_at(&self, c: &rp::Collider, point: Vec3, normal: Vec3) -> u32 {
+        Surfaces {
+            statics: &self.statics,
+            bodies: &self.bodies,
+            compounds: &self.ext.compounds,
+            grounds: &self.grounds,
+        }
+        .tag(c, point, normal)
     }
 
     pub(crate) fn surface_tag_of_entity(&self, entity: Entity) -> u32 {
@@ -288,6 +333,10 @@ pub(crate) struct Sim {
     /// (A shift of the origin writes the columns it moves.)
     #[serde(skip)]
     pub(crate) static_runs: Vec<StaticRun>,
+    /// [`Shared::grounds`] as the last step or query took them (assets,
+    /// never saved).
+    #[serde(skip)]
+    pub(crate) grounds: Arc<IdMap<u64, crate::GroundTag>>,
     pub(crate) ext: SimExt,
 }
 
@@ -396,6 +445,7 @@ impl Sim {
             fluids3: self.fluids3.clone(),
             wakes: IdMap::new(),
             static_runs: Vec::new(),
+            grounds: self.grounds.clone(),
             ext,
         }
     }

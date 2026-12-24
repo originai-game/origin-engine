@@ -425,7 +425,8 @@ pub(crate) fn declaration(
             cell_variation,
             surface_only,
             detail,
-            detail_strength
+            detail_strength,
+            surface_tag
         );
         layers.push((v.albedo.map(|r| r.id), v.normal.map(|r| r.id), layer));
     }
@@ -1494,6 +1495,7 @@ pub(crate) fn cook_terrain(
                 surface_only: u32::from(l.surface_only),
                 detail: l.detail,
                 detail_strength: l.detail_strength,
+                surface_tag: l.surface_tag,
             }
         })
         .collect();

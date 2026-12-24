@@ -342,13 +342,14 @@ impl Sim {
         }
         Ok(best.map(|(h, hit)| {
             let c = &self.world.colliders[h];
+            let point = unv(ray.point_at(hit.time_of_impact));
             RaycastHit {
                 entity: entity_of(c),
                 body: body_of(c),
                 distance: hit.time_of_impact,
-                point: unv(ray.point_at(hit.time_of_impact)),
+                point,
                 normal: unv(hit.normal),
-                surface_tag: self.surface_tag_of(c),
+                surface_tag: self.surface_tag_at(c, point, unv(hit.normal)),
             }
         }))
     }
@@ -370,13 +371,16 @@ impl Sim {
         }
         let dir = crate::direction(flat(direction), "RaycastDesc", PROFILE_NAME)?;
         let ray = rp::Ray::new(v(origin), v(dir));
-        let hit_of = |c: &rp::Collider, hit: rp::RayIntersection| RaycastHit {
-            entity: entity_of(c),
-            body: body_of(c),
-            distance: hit.time_of_impact,
-            point: unv(ray.point_at(hit.time_of_impact)),
-            normal: unv(hit.normal),
-            surface_tag: self.surface_tag_of(c),
+        let hit_of = |c: &rp::Collider, hit: rp::RayIntersection| {
+            let point = unv(ray.point_at(hit.time_of_impact));
+            RaycastHit {
+                entity: entity_of(c),
+                body: body_of(c),
+                distance: hit.time_of_impact,
+                point,
+                normal: unv(hit.normal),
+                surface_tag: self.surface_tag_at(c, point, unv(hit.normal)),
+            }
         };
         let mut hits = self.pipeline(f, Some(false), |p| {
             p.intersect_ray(ray, max, solid)
@@ -437,7 +441,7 @@ impl Sim {
                 normal,
                 distance,
                 inside: proj.is_inside,
-                surface_tag: self.surface_tag_of(c),
+                surface_tag: self.surface_tag_at(c, point, normal),
             })
         }))
     }
@@ -470,7 +474,7 @@ impl Sim {
                         distance: hit.time_of_impact,
                         point: unv(hit.witness1),
                         normal: unv(hit.normal1),
-                        surface_tag: self.surface_tag_of(c),
+                        surface_tag: self.surface_tag_at(c, unv(hit.witness1), unv(hit.normal1)),
                     }
                 })
         }))
@@ -528,7 +532,7 @@ impl Sim {
                 distance: hit.time_of_impact,
                 point: unv(hit.witness1),
                 normal: unv(hit.normal1),
-                surface_tag: self.surface_tag_of(c),
+                surface_tag: self.surface_tag_at(c, unv(hit.witness1), unv(hit.normal1)),
             });
         }
         hits.sort_unstable_by(|a, b| {

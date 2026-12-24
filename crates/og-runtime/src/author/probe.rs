@@ -1172,6 +1172,9 @@ impl Reloader for RuntimeReloader {
                     .set_heightfield(handle, field.clone())
                     .map_err(|e| e.reason().to_string())?;
             }
+            for (handle, tags) in crate::bind::terrain::ground::all(&eng)? {
+                a.mounted.physics.set_ground(handle, Some(tags));
+            }
             for (&handle, placed) in &st.physics_instances {
                 a.mounted
                     .physics
