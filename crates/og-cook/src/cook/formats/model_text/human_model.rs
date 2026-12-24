@@ -9,7 +9,7 @@ use crate::cook::formats::anim::pose_shapes::{Follow, Joint, PoseShapes};
 use crate::cook::formats::human_model::model;
 use crate::cook::source_schemas::world::model as input;
 use og_shape::generators::human::{
-    COLLARBONE, Features, Girths, Grown, Human, Part, Samples, Skin, brows, human, skin,
+    COLLARBONE, Cut, Features, Girths, Grown, Human, Part, Samples, Skin, brows, human, skin,
 };
 
 pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
@@ -27,6 +27,10 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
         features: d.features.as_ref().map(|f| Features {
             seed: f.seed,
             strength: f.strength.unwrap_or(1.0),
+        }),
+        suit: d.suit.as_ref().map_or_else(Cut::default, |s| Cut {
+            sleeves: s.sleeves.unwrap_or(1.0),
+            legs: s.legs.unwrap_or(1.0),
         }),
         wear: super::human_wear::garments(&d.wear),
     };
@@ -85,7 +89,7 @@ pub(super) fn look(
 }
 
 /// Paints the person's own skin onto copies of the skin's material, one for
-/// the head and one for the hands, and gives the brows their hair's
+/// the head and one for the hands and limbs, and gives the brows their hair's
 /// colour, where these have no material of their own.
 pub(super) fn paint(
     name: &str,
@@ -156,13 +160,18 @@ pub(super) fn paint(
 }
 
 /// Adds the person's table of what follows and shapes its pose: its bones are
-/// the nodes from `node` on, its meshes those from `mesh` on.
+/// the nodes from `node` on, its meshes those from `mesh` on in the order
+/// [`meshes`] writes them.
 pub(super) fn pose_table(grown: &Grown, node: usize, mesh: usize, to: &mut PoseShapes) {
     let bones = &grown.bones;
-    // The body's mesh follows the head's; the garments' follow the hands'.
-    let body = (mesh + 1, &grown.bends);
+    // The body's mesh follows the head's, and the hands' has its shapes where
+    // it has any; the garments' follow those.
+    let body = mesh + 1;
+    let bare = (grown.parts.iter()).any(|p| p.name == "hands" && !p.expressions.is_empty());
+    let own = [Some(body), bare.then_some(mesh + 2)];
+    let own = own.into_iter().flatten().map(|k| (k, &grown.bends));
     let worn = grown.worn.iter().map(|w| &w.bends);
-    for (k, bends) in std::iter::once(body).chain((mesh + 3..).zip(worn)) {
+    for (k, bends) in own.chain((mesh + 3..).zip(worn)) {
         for b in bends {
             let (way, angles, directions) = match &b.samples {
                 Samples::Angles { axis, at } => {
@@ -175,7 +184,7 @@ pub(super) fn pose_table(grown: &Grown, node: usize, mesh: usize, to: &mut PoseS
             };
             let way = way.as_vec3().normalize().to_array();
             let arm = bones[b.bone].name.strip_suffix("Arm");
-            if k == body.0
+            if k == body
                 && let Some(collar) = bones[b.bone].parent
                 && arm.is_some_and(|side| side == "Left" || side == "Right")
             {
