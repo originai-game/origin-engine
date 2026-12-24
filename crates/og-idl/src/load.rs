@@ -260,7 +260,14 @@ impl Parse for LiteralList {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let mut out = Vec::new();
         while !input.is_empty() {
-            out.push(parse_literal(input)?);
+            if input.peek(Ident::peek_any) && input.peek2(Token![=]) {
+                let name = unraw(&Ident::parse_any(input)?);
+                let _: Token![=] = input.parse()?;
+                let value = Box::new(parse_literal(input)?);
+                out.push(Literal::Field { name, value });
+            } else {
+                out.push(parse_literal(input)?);
+            }
             if input.peek(Token![,]) {
                 let _: Token![,] = input.parse()?;
             } else if !input.is_empty() {

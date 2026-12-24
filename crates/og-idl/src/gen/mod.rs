@@ -287,6 +287,20 @@ fn literal_json(ix: &Index<'_>, ty: &TypeRef, values: &[Literal]) -> Json {
             _ => {}
         }
     }
+    // A desc: the fields that differ from its own defaults.
+    if let Some(TypeDecl::Struct(s)) = ix.decl(ty.name())
+        && s.desc
+    {
+        let mut obj = Json::obj();
+        for v in values {
+            if let Literal::Field { name, value } = v
+                && let Some(f) = s.fields.iter().find(|f| &f.name == name)
+            {
+                obj.set(name, literal_json(ix, &f.ty, std::slice::from_ref(value)));
+            }
+        }
+        return obj;
+    }
     // A flat numeric struct: rebuild it field by field.
     let mut cursor = values.iter();
     build_flat(ix, ty, &mut cursor)

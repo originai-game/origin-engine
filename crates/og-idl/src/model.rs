@@ -8,8 +8,17 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Literal {
     String(String),
-    Number { text: String, value: f64 },
+    Number {
+        text: String,
+        value: f64,
+    },
     Word(String),
+    /// `name = value`: one field of a desc's default that differs from the
+    /// desc's own.
+    Field {
+        name: String,
+        value: Box<Literal>,
+    },
 }
 
 impl Literal {

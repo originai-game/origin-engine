@@ -10,6 +10,7 @@ pub(crate) fn show(v: &Literal) -> String {
         Literal::String(s) => format!("{s:?}"),
         Literal::Number { text, .. } => text.clone(),
         Literal::Word(w) => w.clone(),
+        Literal::Field { name, value } => format!("{name} = {}", show(value)),
     }
 }
 
