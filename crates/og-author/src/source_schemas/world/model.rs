@@ -27,6 +27,7 @@ macro_rules! input {
 
 pub mod plant;
 pub mod process;
+pub mod wear;
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
@@ -124,6 +125,9 @@ input!(Human {
     features: Option<Features>,
     /// Skin painted for this person alone, over `materials.skin`, which carries no maps. It grows the brows too. Hands and brows without a material of their own take its colour and its hair's.
     skin: Option<Skin>,
+    /// What they have on, the innermost first; shoes go under trousers wherever they are named. Each garment is a mesh of its own, fitted to this body, and bends with it; what it covers is not drawn.
+    #[serde(default)]
+    wear: Vec<wear::Garment>,
     /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body. Skin, teeth, gums and tongue share one uv layout, an eye's map has its pupil in the middle, and the others take colours alone.
     #[serde(default)]
     materials: BTreeMap<String, String>,

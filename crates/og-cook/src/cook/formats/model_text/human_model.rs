@@ -1,7 +1,7 @@
 //! A `file.model` human as glTF: og-shape shapes and dresses the person, and
 //! this writes the head's surfaces, with their expressions as morph targets,
 //! the body's, with the shapes its joints bend it by, and the hands' as
-//! meshes on one skin.
+//! meshes on one skin, then those of what they wear.
 use super::plant_model::{Embedded, Slot, png};
 use super::skinned::bind;
 use super::*;
@@ -28,6 +28,7 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
             seed: f.seed,
             strength: f.strength.unwrap_or(1.0),
         }),
+        wear: super::human_wear::garments(&d.wear),
     };
     let mut grown = human(model()?, &who).map_err(|e| format!("human '{name}': {e}"))?;
     if let Some(s) = &d.skin {
@@ -163,46 +164,53 @@ pub(super) fn paint(
 /// the nodes from `node` on, its meshes those from `mesh` on.
 pub(super) fn pose_table(grown: &Grown, node: usize, mesh: usize, to: &mut PoseShapes) {
     let bones = &grown.bones;
-    for b in &grown.bends {
-        let (way, angles, directions) = match &b.samples {
-            Samples::Angles { axis, at } => {
-                (*axis, at.iter().map(|a| *a as f32).collect(), Vec::new())
+    // The body's mesh follows the head's; the garments' follow the hands'.
+    let body = (mesh + 1, &grown.bends);
+    let worn = grown.worn.iter().map(|w| &w.bends);
+    for (k, bends) in std::iter::once(body).chain((mesh + 3..).zip(worn)) {
+        for b in bends {
+            let (way, angles, directions) = match &b.samples {
+                Samples::Angles { axis, at } => {
+                    (*axis, at.iter().map(|a| *a as f32).collect(), Vec::new())
+                }
+                Samples::Directions { rest, at } => {
+                    let at = at.iter().map(|d| d.as_vec3().normalize().to_array());
+                    (*rest, Vec::new(), at.collect())
+                }
+            };
+            let way = way.as_vec3().normalize().to_array();
+            let arm = bones[b.bone].name.strip_suffix("Arm");
+            if k == body.0
+                && let Some(collar) = bones[b.bone].parent
+                && arm.is_some_and(|side| side == "Left" || side == "Right")
+            {
+                to.follows.push(Follow {
+                    node: node + collar,
+                    source: node + b.bone,
+                    share: COLLARBONE,
+                    rest: way,
+                    up: [0.0, 1.0, 0.0],
+                });
             }
-            Samples::Directions { rest, at } => {
-                let at = at.iter().map(|d| d.as_vec3().normalize().to_array());
-                (*rest, Vec::new(), at.collect())
-            }
-        };
-        let way = way.as_vec3().normalize().to_array();
-        let arm = bones[b.bone].name.strip_suffix("Arm");
-        if let Some(collar) = bones[b.bone].parent
-            && arm.is_some_and(|side| side == "Left" || side == "Right")
-        {
-            to.follows.push(Follow {
-                node: node + collar,
-                source: node + b.bone,
-                share: COLLARBONE,
-                rest: way,
-                up: [0.0, 1.0, 0.0],
+            to.joints.push(Joint {
+                node: node + b.bone,
+                mesh: k as u32,
+                first: b.first as u32,
+                way,
+                angles,
+                directions,
             });
         }
-        to.joints.push(Joint {
-            node: node + b.bone,
-            // The body's mesh follows the head's.
-            mesh: mesh as u32 + 1,
-            first: b.first as u32,
-            way,
-            angles,
-            directions,
-        });
     }
 }
 
-/// Its meshes, each part with its material in `look`.
+/// Its meshes, each part with its material in `look`, a garment's in its own
+/// of `worn`.
 pub(super) fn meshes(
     name: &str,
     grown: &Grown,
     look: &BTreeMap<String, usize>,
+    worn: &[BTreeMap<String, usize>],
     bin: &mut Bin,
 ) -> Result<Vec<serde_json::Value>, String> {
     // A mesh's surfaces share its morph targets.
@@ -214,8 +222,16 @@ pub(super) fn meshes(
             _ => head.push(p),
         }
     }
+    let mut all = vec![
+        ("head", head, look),
+        ("body", body, look),
+        ("hands", hands, look),
+    ];
+    for (w, look) in grown.worn.iter().zip(worn) {
+        all.push((&w.name, w.parts.iter().collect(), look));
+    }
     let mut out = Vec::new();
-    for (label, parts) in [("head", head), ("body", body), ("hands", hands)] {
+    for (k, (label, parts, look)) in all.into_iter().enumerate() {
         let mut primitives = Vec::with_capacity(parts.len());
         for p in &parts {
             let material = look.get(p.name).copied().unwrap_or(usize::MAX);
@@ -245,7 +261,7 @@ pub(super) fn meshes(
             mesh["weights"] = vec![0.0; shapes].into();
         }
         // Bends go unnamed: the pose alone weighs them.
-        if label == "head" {
+        if k == 0 {
             mesh["extras"] = serde_json::json!({ "targetNames": grown.expressions });
         }
         out.push(mesh);
