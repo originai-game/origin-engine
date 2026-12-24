@@ -12,7 +12,7 @@ use og_render::{
     TextureData,
 };
 use og_shape::generators::Mesh;
-use og_shape::generators::masonry::{Cut, Face, Laid, Masonry, courses, faces, lay};
+use og_shape::generators::masonry::{Cut, Face, Laid, Masonry, courses, faces, heap, lay};
 
 /// Metres one repeat of the stone covers.
 const TILE: f32 = 0.6;
@@ -81,8 +81,9 @@ const HALF_ARCH: &[(f64, f64)] = &[
     (0.96, 2.4),
 ];
 
-/// The tower, its gate's middle facing +z, broken off along `broken`.
-fn tower(broken: &[(f64, f64)]) -> Result<Laid, String> {
+/// The tower, its gate's middle facing +z, broken off along `broken`, and
+/// the earth at its foot.
+fn tower(broken: &[(f64, f64)]) -> Result<(Laid, Mesh), String> {
     let m = Masonry {
         course: 0.31,
         length: 0.52,
@@ -122,20 +123,31 @@ fn tower(broken: &[(f64, f64)]) -> Result<Laid, String> {
         .collect();
     let levels = courses(&all, [0.0, 6.0], &m, 11)?;
     let mut out = Laid::default();
+    let mut earth = Mesh::default();
     for (i, f) in all.iter().enumerate() {
-        out.append(&lay(f, WALL, &levels, &m, 11 ^ i as u64)?);
+        let l = lay(f, WALL, &levels, &m, 11 ^ i as u64)?;
+        let mut fell = heap(f, WALL, &l.lost, 0.5, &|_| 0.0, &m, 11 ^ i as u64)?;
+        let bank = std::mem::take(&mut fell.core);
+        let first = earth.positions.len() as u32;
+        earth.positions.extend(bank.positions);
+        earth.normals.extend(bank.normals);
+        earth.uvs.extend(bank.uvs);
+        earth.indices.extend(bank.indices.iter().map(|i| first + i));
+        out.append(&l);
+        out.append(&fell);
     }
-    Ok(out)
+    Ok((out, earth))
 }
 
 fn stone(
     scene: &mut RenderScene,
+    pattern: wire::SurfacePattern,
     color: [f32; 3],
     weathering: f32,
     relief: f32,
 ) -> Result<MaterialHandle, String> {
     let maps = og_generation::og_procgen_surface(Some(&wire::encode_value(&wire::SurfaceDesc {
-        pattern: wire::SurfacePattern::Stone,
+        pattern,
         seed: 5,
         side: 1024,
         size: glam::Vec2::splat(TILE),
@@ -186,11 +198,41 @@ pub(super) fn masonry(g: &mut GfxScene) -> Result<(), String> {
 
 fn build(g: &mut GfxScene, broken: &[(f64, f64)]) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    let l = tower(broken)?;
-    let worn = stone(&mut scene, [0.4, 0.37, 0.31], 0.35, 0.012)?;
-    let fresh = stone(&mut scene, [0.43, 0.4, 0.34], 0.12, 0.02)?;
-    let mortar = stone(&mut scene, [0.24, 0.215, 0.18], 0.1, 0.03)?;
-    for (m, material) in [(&l.stones, worn), (&l.breaks, fresh), (&l.core, mortar)] {
+    let (l, earth) = tower(broken)?;
+    let worn = stone(
+        &mut scene,
+        wire::SurfacePattern::Stone,
+        [0.4, 0.37, 0.31],
+        0.35,
+        0.012,
+    )?;
+    let fresh = stone(
+        &mut scene,
+        wire::SurfacePattern::Stone,
+        [0.43, 0.4, 0.34],
+        0.12,
+        0.02,
+    )?;
+    let mortar = stone(
+        &mut scene,
+        wire::SurfacePattern::Stone,
+        [0.24, 0.215, 0.18],
+        0.1,
+        0.03,
+    )?;
+    let soil = stone(
+        &mut scene,
+        wire::SurfacePattern::Soil,
+        [0.13, 0.095, 0.055],
+        0.3,
+        0.03,
+    )?;
+    for (m, material) in [
+        (&l.stones, worn),
+        (&l.breaks, fresh),
+        (&l.core, mortar),
+        (&earth, soil),
+    ] {
         let h = scene.add_mesh(mesh(m));
         scene.add_instance(h, material, Mat4::IDENTITY);
     }
