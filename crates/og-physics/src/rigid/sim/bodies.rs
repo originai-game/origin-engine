@@ -327,7 +327,7 @@ fn remade(c: &Collider, stale: &BTreeSet<u64>) -> bool {
 }
 
 /// Brings static colliders in line with the scene, for the step ([`sync`])
-/// and for a query before it ([`Sim::sync_queries`]).
+/// and for the queries before it ([`Sim::sync_queries`]).
 pub(super) struct StaticSync<'a> {
     pub(super) w: &'a mut rp::PhysicsWorld,
     pub(super) tracked: &'a mut IdMap<u64, TrackedStatic>,
@@ -342,17 +342,17 @@ pub(super) struct StaticSync<'a> {
     pub(super) added: Vec<rp::ColliderHandle>,
 }
 
-impl StaticSync<'_> {
-    /// Whether `s` is as it was last placed.
-    pub(super) fn holds(&self, s: &Static) -> bool {
-        self.tracked.get(&s.entity.to_bits()).is_some_and(|t| {
-            t.position == s.position
-                && t.quaternion == s.quaternion
-                && t.scale == s.scale
-                && t.collider == s.collider
-        })
-    }
+/// Whether `s` is as it was last placed.
+pub(super) fn holds(tracked: &IdMap<u64, TrackedStatic>, s: &Static) -> bool {
+    tracked.get(&s.entity.to_bits()).is_some_and(|t| {
+        t.position == s.position
+            && t.quaternion == s.quaternion
+            && t.scale == s.scale
+            && t.collider == s.collider
+    })
+}
 
+impl StaticSync<'_> {
     /// Moves, patches or builds the colliders of `s`.
     pub(super) fn place(&mut self, s: &Static, shared: &mut Shared) -> Result<()> {
         let key = s.entity.to_bits();
@@ -771,7 +771,7 @@ pub(super) fn sync<'s>(
                 format!("entity {}: og.Transform must be finite", s.entity),
             ));
         }
-        if settled && statics.holds(s) {
+        if settled && holds(statics.tracked, s) {
             continue;
         }
         statics.place(s, shared)?;

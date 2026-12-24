@@ -120,6 +120,25 @@ pub(crate) struct Footfalls {
     pub steps: Vec<crate::SurfaceContact>,
 }
 
+/// The simulation of the active profile.
+#[derive(Clone, Default)]
+pub(crate) struct Sims {
+    #[cfg(feature = "dim3")]
+    pub sim3: Option<Arc<Mutex<Box<dim3::Sim>>>>,
+    #[cfg(feature = "dim2")]
+    pub sim2: Option<Arc<Mutex<Box<dim2::Sim>>>>,
+}
+
+/// A simulation of the queries' own, in line with a world edited since the
+/// step. The step never reads it: who asks what, and when, is no part of
+/// the world, and two peers of a session ask differently.
+pub(crate) struct Ahead {
+    pub sims: Sims,
+    /// The tick whose systems ask; `None` between ticks. What one asked for
+    /// is never the other's: a system's answers are the world's too.
+    pub tick: Option<u64>,
+}
+
 /// What the system keeps between ticks: the simulation of the active
 /// profile (world state, saved by [`PhysicsState`]), registered meshes and
 /// the shapes built from them (assets and caches).
@@ -129,6 +148,8 @@ pub(crate) struct Shared {
     pub sim3: Option<Arc<Mutex<Box<dim3::Sim>>>>,
     #[cfg(feature = "dim2")]
     pub sim2: Option<Arc<Mutex<Box<dim2::Sim>>>>,
+    /// What queries read while the world has edits no step took in.
+    pub ahead: Option<Ahead>,
     /// Initialization found nothing to simulate and built no simulation:
     /// queries answer that nothing is there until a step builds one.
     pub nothing: bool,

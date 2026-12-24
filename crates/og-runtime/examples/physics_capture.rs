@@ -19,7 +19,7 @@ mod native {
     use og_core::glam::{Mat4, Quat, Vec3};
     use og_ecs::transform::{Parent, Transform};
     use og_ecs::{Entity, World, WorldDesc};
-    use og_physics::{Collider, Physics, Ragdoll, RagdollBone, RagdollRig};
+    use og_physics::{Collider, Physics, PhysicsSystem, Ragdoll, RagdollBone, RagdollRig};
     use og_render::{
         Backend, Background, Camera, RenderDesc, RenderScene, RenderTarget, Renderer,
         StandardMaterial, geometry, shapes,
@@ -76,8 +76,11 @@ mod native {
             seed: 5,
         })
         .unwrap();
+        let physics = PhysicsSystem::register(&mut world, Physics::default()).unwrap();
+        let (desc, run) = physics.query_system();
+        world.add_system(desc, run).unwrap();
         let anim = og_anim::install(&mut world).unwrap();
-        let physics = og_physics::install(&mut world, Physics::default()).unwrap();
+        physics.schedule(&mut world).unwrap();
         og_runtime::connect_animation_physics(&mut world, &anim, physics.clone()).unwrap();
         world
             .spawn((
@@ -167,7 +170,6 @@ mod native {
                 ..Default::default()
             },))
             .unwrap();
-        physics.query(&world).unwrap();
         let mut renderer = (!cpu).then(|| {
             let r = Renderer::new_blocking(&RenderDesc {
                 width: 1280,

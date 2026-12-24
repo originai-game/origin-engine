@@ -230,17 +230,18 @@ impl PhysicsSystem {
 
     /// A cheap handle to scene queries over the authoritative simulation.
     /// Gameplay systems run before physics, so they see the tick-start state.
-    /// Refused until `query_system`, `query(world)` or a step initializes it.
+    /// Refused until `query_system` or a step initializes it.
     pub fn tick_query(&self) -> Result<PhysicsQuery> {
         let shared = lock(&self.shared);
         if !has_sim(&shared) && !shared.nothing {
             return Err(Error::new(
                 ErrorKind::Invalid,
-                "physics queries need initialization: schedule og.physics.queries before gameplay, or call query(world) between ticks",
+                "physics queries need initialization: schedule og.physics.queries before gameplay",
             ));
         }
         Ok(PhysicsQuery {
             shared: self.shared.clone(),
+            ahead: false,
         })
     }
 
@@ -261,8 +262,9 @@ impl PhysicsSystem {
                 )
             });
             if let Ok(Ok(scene)) = gathered {
-                let mut shared = lock(&self.shared);
-                sync_sim_queries(&scene, &mut shared)?;
+                // It has a simulation: none is built, so no settings are read.
+                let none = |_: &mut Shared| Ok(Sims::default());
+                return self.query_scene(&scene, Some(ctx.time().tick), none);
             }
         }
         self.tick_query()
@@ -707,10 +709,10 @@ impl PhysicsSystem {
         shared.shapes2.retain(|k, _| k.mesh != handle);
     }
 
-    /// A cheap live query handle to the last synchronized physics state.
-    /// Before the first step, initializes that same simulation from `world`
-    /// without stepping it. Later ECS edits become visible at the next step;
-    /// restoring immediately replaces the queried simulation.
+    /// Queries over `world` as it stands between ticks: the authoritative
+    /// simulation, or a copy with the edits since its last step (static
+    /// colliders, new bodies, moved fixed ones, what is gone). It changes
+    /// nothing a step reads.
     pub fn query(&self, world: &World) -> Result<PhysicsQuery> {
         let settings = *world.resource::<Physics>()?;
         let scene = world.with_parent_frames(|frames| {
@@ -724,30 +726,67 @@ impl PhysicsSystem {
                 None,
             )
         })??;
-        let mut shared = lock(&self.shared);
-        forget_outlived(&mut shared, &|e| world.is_alive(Entity::from_bits(e)));
-        if has_sim(&shared) {
-            sync_sim_queries(&scene, &mut shared)?;
-        } else {
-            initialize_sim(&settings, world.time().dt(), &scene, &mut shared)?;
+        self.query_scene(&scene, None, |shared| {
+            build_sims(&settings, world.time().dt(), &scene, shared)
+        })
+    }
+
+    /// Queries over `scene`, asked for by a system of `tick` or between ticks;
+    /// `build` makes the simulation they read before the first step.
+    fn query_scene(
+        &self,
+        scene: &Scene,
+        tick: Option<u64>,
+        build: impl FnOnce(&mut Shared) -> Result<Sims>,
+    ) -> Result<PhysicsQuery> {
+        let shared = &mut *lock(&self.shared);
+        let kept = shared.ahead.take().filter(|a| a.tick == tick);
+        let sims = match kept {
+            Some(ahead) => Some(ahead.sims),
+            None if has_sim(shared) => outside(|| copy_behind(scene, shared)),
+            None => Some(build(shared)?),
+        };
+        if let Some(sims) = sims {
+            outside(|| {
+                #[cfg(feature = "dim3")]
+                if let Some(sim) = &sims.sim3 {
+                    lock(sim).sync_queries(scene, shared)?;
+                }
+                #[cfg(feature = "dim2")]
+                if let Some(sim) = &sims.sim2 {
+                    lock(sim).sync_queries(scene, shared)?;
+                }
+                Ok::<(), Error>(())
+            })?;
+            shared.ahead = Some(Ahead { sims, tick });
         }
-        drop(shared);
-        self.tick_query()
+        Ok(PhysicsQuery {
+            shared: self.shared.clone(),
+            ahead: true,
+        })
     }
 }
 
-fn sync_sim_queries(scene: &Scene, shared: &mut Shared) -> Result<()> {
-    outside(|| {
-        #[cfg(feature = "dim3")]
-        if let Some(sim) = shared.sim3.clone() {
-            lock(&sim).sync_queries(scene, shared)?;
-        }
-        #[cfg(feature = "dim2")]
-        if let Some(sim) = shared.sim2.clone() {
-            lock(&sim).sync_queries(scene, shared)?;
-        }
-        Ok(())
-    })
+/// A copy of the simulation for queries, when `scene` was edited since it stepped.
+fn copy_behind(scene: &Scene, shared: &Shared) -> Option<Sims> {
+    let mut copy = Sims::default();
+    #[cfg(feature = "dim3")]
+    if let Some(sim) = shared.sim3.as_deref() {
+        let sim = lock(sim);
+        copy.sim3 = Some(
+            sim.behind(scene)
+                .then(|| Arc::new(Mutex::new(Box::new(sim.for_queries()))))?,
+        );
+    }
+    #[cfg(feature = "dim2")]
+    if let Some(sim) = shared.sim2.as_deref() {
+        let sim = lock(sim);
+        copy.sim2 = Some(
+            sim.behind(scene)
+                .then(|| Arc::new(Mutex::new(Box::new(sim.for_queries()))))?,
+        );
+    }
+    Some(copy)
 }
 
 /// Drops a simulation everything of which was despawned (a restart): the
@@ -792,27 +831,47 @@ fn initialize_sim(settings: &Physics, dt: f32, scene: &Scene, shared: &mut Share
     }
     // A game without physics never builds rapier's world.
     shared.nothing = scene.is_empty();
-    if shared.nothing {
-        return check_profile(settings.profile);
+    let built = build_sims(settings, dt, scene, shared)?;
+    #[cfg(feature = "dim3")]
+    {
+        shared.sim3 = built.sim3;
     }
-    build_sim(settings, dt, scene, shared)
+    #[cfg(feature = "dim2")]
+    {
+        shared.sim2 = built.sim2;
+    }
+    Ok(())
+}
+
+/// The simulation of `scene` before any step; none of nothing to simulate.
+fn build_sims(settings: &Physics, dt: f32, scene: &Scene, shared: &mut Shared) -> Result<Sims> {
+    check_profile(settings.profile)?;
+    let mut sims = Sims::default();
+    if !scene.is_empty() {
+        build_sim(settings, dt, scene, shared, &mut sims)?;
+    }
+    Ok(sims)
 }
 
 #[inline(never)]
-fn build_sim(settings: &Physics, dt: f32, scene: &Scene, shared: &mut Shared) -> Result<()> {
+fn build_sim(
+    settings: &Physics,
+    dt: f32,
+    scene: &Scene,
+    shared: &mut Shared,
+    sims: &mut Sims,
+) -> Result<()> {
     outside(|| {
         match settings.profile {
             #[cfg(feature = "dim3")]
             PROFILE_3D => {
-                shared.sim3 = Some(Arc::new(Mutex::new(Box::new(dim3::Sim::initialize(
-                    settings, dt, scene, shared,
-                )?))))
+                let sim = dim3::Sim::initialize(settings, dt, scene, shared)?;
+                sims.sim3 = Some(Arc::new(Mutex::new(Box::new(sim))));
             }
             #[cfg(feature = "dim2")]
             PROFILE_2D => {
-                shared.sim2 = Some(Arc::new(Mutex::new(Box::new(dim2::Sim::initialize(
-                    settings, dt, scene, shared,
-                )?))))
+                let sim = dim2::Sim::initialize(settings, dt, scene, shared)?;
+                sims.sim2 = Some(Arc::new(Mutex::new(Box::new(sim))));
             }
             other => return Err(check_profile(other).unwrap_err()),
         }

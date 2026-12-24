@@ -192,6 +192,7 @@ impl StateBlock for PhysicsState {
 
     fn apply(&mut self, decoded: Option<Box<dyn Any + Send>>) {
         let mut shared = lock(&self.0);
+        shared.ahead = None;
         shared.travel.clear();
         // The restored colliders are as saved, whatever was registered before.
         #[cfg(feature = "dim3")]
@@ -239,6 +240,7 @@ impl StateBlock for PhysicsState {
     /// Queries immediately read the shifted world.
     fn shift(&mut self, s: &og_ecs::Shift) {
         let mut shared = lock(&self.0);
+        shared.ahead = None;
         // Moved in place: its bytes are no longer the simulation's.
         #[cfg(feature = "dim3")]
         {

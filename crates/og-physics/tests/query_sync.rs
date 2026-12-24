@@ -1,12 +1,14 @@
 //! A query between an edit and the next step answers over the colliders that
-//! step would build, and leaves the step nothing it would have done itself.
+//! step would build, and the step computes what it would have without it.
 //!
 //! Ways this could fail, each caught here: the query takes an edit as done
 //! without doing it, so no later step does either (a door made a sensor
 //! stays solid); it builds a collider the step builds otherwise (a terrain
-//! without its cliffs); it builds one without its contact hooks.
+//! without its cliffs), or without its contact hooks; it takes colliders in
+//! before the step would, so the solver meets them in another order.
 
 use crate::support::*;
+use og_core::Reflect;
 use og_core::glam::{Quat, Vec2, Vec3};
 use og_ecs::{Entity, World};
 use og_physics::*;
@@ -49,8 +51,29 @@ fn slab() -> (World, PhysicsSystem, Entity) {
     (w, p, slab)
 }
 
+/// What rays down and along x through the slab and the terrain meet.
+fn seen(p: &PhysicsSystem, w: &World) -> Vec<Option<(Entity, Vec3, Vec3)>> {
+    let q = p.query(w).unwrap();
+    let down = (0..70).map(|i| {
+        let from = Vec3::new(i as f32 * 0.7 - 6.0, 20.0, (i % 5) as f32 * 0.4 - 0.8);
+        (from, -Vec3::Y)
+    });
+    let along = (0..8).map(|i| (Vec3::new(20.0, i as f32 * 0.7 + 0.2, 0.1), Vec3::X));
+    down.chain(along)
+        .map(|(origin, direction)| {
+            let desc = RaycastDesc {
+                origin,
+                direction,
+                ..Default::default()
+            };
+            let hit = q.raycast(&desc).unwrap()?;
+            Some((hit.entity, hit.point, hit.normal))
+        })
+        .collect()
+}
+
 #[test]
-fn a_query_after_an_edit_leaves_the_colliders_a_step_builds() {
+fn a_query_after_an_edit_sees_the_colliders_a_step_builds() {
     type Edit = fn(&mut World, Entity);
     fn collider(w: &mut World, e: Entity, edit: impl FnOnce(&mut Collider)) {
         let mut c = w.get::<Collider>(e).unwrap();
@@ -88,20 +111,19 @@ fn a_query_after_an_edit_leaves_the_colliders_a_step_builds() {
     let mut wrong = Vec::new();
     for (name, edit) in edits {
         let (mut stepped, p, e) = slab();
-        let before = p.dump_colliders();
+        let before = seen(&p, &stepped);
         edit(&mut stepped, e);
         stepped.step().unwrap();
-        let expected = p.dump_colliders();
-        assert_ne!(before, expected, "{name}: the edit does nothing");
+        let expected = (seen(&p, &stepped), p.dump_colliders());
+        assert_ne!(before, expected.0, "{name}: the edit does nothing");
 
         let (mut queried, p, e) = slab();
         edit(&mut queried, e);
-        p.query(&queried).unwrap();
-        if p.dump_colliders() != expected {
+        if seen(&p, &queried) != expected.0 {
             wrong.push((name, "as the query saw it"));
         }
         queried.step().unwrap();
-        if p.dump_colliders() != expected {
+        if (seen(&p, &queried), p.dump_colliders()) != expected {
             wrong.push((name, "after the step"));
         }
     }
@@ -169,4 +191,78 @@ fn a_query_names_the_surface_of_a_new_bodys_child_collider() {
         .unwrap()
         .expect("the new body");
     assert_eq!((hit.entity, hit.body, hit.surface_tag), (child, body, 7));
+}
+
+#[test]
+fn a_query_between_ticks_changes_nothing_a_step_computes() {
+    let hash = |profile: u32, query: bool| {
+        let (mut w, p) = world(
+            Physics {
+                profile,
+                ..Physics::default()
+            },
+            5,
+        );
+        floor(&mut w);
+        let gone = spawn_static(&mut w, at(9.0, 1.0, 0.0), Collider::sphere(1.0));
+        if query {
+            p.query(&w).unwrap();
+        }
+        run(&mut w, 2);
+        w.despawn(gone).unwrap();
+        for i in 0..4 {
+            let ramp = rotated(
+                at(i as f32 * 1.5, 0.5, 0.0),
+                og_core::math::quat_from_axis_angle(Vec3::Z, 0.2 * i as f32),
+            );
+            spawn_static(&mut w, ramp, Collider::cuboid(Vec3::new(2.0, 0.3, 2.0)));
+        }
+        let mut bodies = Vec::new();
+        for i in 0..12 {
+            let x = (i % 4) as f32 * 1.1;
+            let t = at(x, 2.0 + (i / 4) as f32 * 1.05, (i % 2) as f32 * 0.2);
+            let shape = Collider::cuboid(Vec3::ONE);
+            bodies.push(spawn_body(&mut w, t, RigidBody::dynamic(), shape));
+        }
+        if query {
+            p.query(&w).unwrap();
+        }
+        // What a query saw may be gone again before the step.
+        let brief = spawn_static(&mut w, at(0.0, 9.0, 0.0), Collider::sphere(0.5));
+        if query {
+            p.query(&w).unwrap();
+        }
+        w.despawn(brief).unwrap();
+        run(&mut w, 300);
+        let at: Vec<Vec3> = bodies.iter().map(|&e| transform(&w, e).position).collect();
+        (w.world_hash(), at)
+    };
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let (alone, queried) = (hash(profile, false), hash(profile, true));
+        assert_eq!(alone, queried, "{profile}D");
+    }
+}
+
+#[test]
+fn a_system_that_reads_the_bodies_queries_what_was_spawned_since_the_step() {
+    let (mut w, p, _) = slab();
+    spawn_static(&mut w, at(50.0, 0.0, 0.0), Collider::sphere(1.0));
+    // What a query gathers, without the settings, which it has no use for.
+    let (mut desc, _) = p.query_system();
+    desc.name = "game".into();
+    desc.reads.retain(|name| name != Physics::NAME);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (physics, said) = (p.clone(), seen.clone());
+    w.add_system(desc, move |ctx| {
+        let hit = physics.tick_query_synced(ctx)?.raycast(&RaycastDesc {
+            origin: Vec3::new(50.0, 20.0, 0.0),
+            direction: -Vec3::Y,
+            ..Default::default()
+        })?;
+        *said.lock().unwrap() = Some(hit.is_some());
+        Ok(())
+    })
+    .unwrap();
+    w.step().unwrap();
+    assert_eq!(*seen.lock().unwrap(), Some(true));
 }
