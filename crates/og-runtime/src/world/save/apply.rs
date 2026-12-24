@@ -103,6 +103,9 @@ pub(crate) fn rewind(
         .collect();
     let actions = eng.state.borrow().actions.clone();
     let kept_actions = actions.as_ref().map(|a| og_input::actions::lock(a).clone());
+    // Before the world: physics comes back with the colliders of these shapes,
+    // and must not build them anew.
+    crate::world::assets::numbers::rewound(eng, tick)?;
     world
         .restore(snapshot)
         .map_err(|e| e.reason().to_string())?;

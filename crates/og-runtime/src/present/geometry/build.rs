@@ -124,31 +124,45 @@ pub fn og_render_update_geometry(
         let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc, "desc")?;
         let index = index_of(geometry).ok_or_else(|| format!("{geometry} is not a geometry"))?;
         let mesh_data = mesh_of_desc(&d)?;
-        let physics = {
-            let mut rs = eng.render.borrow_mut();
-            let handle = *rs
-                .geometries
-                .get(index)
-                .filter(|m| rs.scene.contains_mesh(**m))
+        {
+            let rs = eng.render.borrow();
+            let mesh = (rs.geometries.get(index))
+                .and_then(|m| rs.scene.mesh(*m))
                 .ok_or_else(|| format!("geometry {geometry} is not alive"))?;
             if !rs.geo.dynamic.contains(&index) {
                 return Err(format!(
                     "geometry {geometry} is static: make it with og.render.bufferGeometry({{ dynamic: true }}) to update it"
                 ));
             }
-            let physics = rs.geo.physics.contains(&index) && !mesh_data.indices.is_empty();
-            let for_physics = physics.then(|| super::modules::mesh_of(&mesh_data));
-            rs.scene.set_mesh(handle, mesh_data);
-            let RenderState { geo: g, scene, .. } = &mut *rs;
-            bvh_of(g, scene, handle);
-            for_physics
-        };
-        if let Some(m) = physics {
-            super::modules::set_mesh(&eng, assets::handle(index), m)?;
+            numbers::rewriting(&eng, index, || numbers::Was::Geometry(mesh.clone()));
         }
+        rewrite(&eng, index, mesh_data)?;
         numbers::changed(&eng, index);
         Ok(())
     })()
+}
+
+/// Gives geometry `index`, a dynamic one, another mesh: drawn, its BVH and
+/// its physics mesh.
+pub(crate) fn rewrite(
+    eng: &Engine,
+    index: usize,
+    mesh_data: og_render::MeshData,
+) -> Result<(), String> {
+    let physics = {
+        let mut rs = eng.render.borrow_mut();
+        let handle = rs.geometries[index];
+        let physics = rs.geo.physics.contains(&index) && !mesh_data.indices.is_empty();
+        let for_physics = physics.then(|| super::modules::mesh_of(&mesh_data));
+        rs.scene.set_mesh(handle, mesh_data);
+        let RenderState { geo: g, scene, .. } = &mut *rs;
+        bvh_of(g, scene, handle);
+        for_physics
+    };
+    if let Some(m) = physics {
+        super::modules::set_mesh(eng, assets::handle(index), m)?;
+    }
+    Ok(())
 }
 
 pub fn og_render_set_geometry_foliage(

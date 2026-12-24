@@ -56,7 +56,9 @@ mod tests;
 
 pub(crate) use draw::*;
 pub use edit::*;
-pub(crate) use instances::{free as free_instances, refuse as refuse_instances};
+pub(crate) use instances::{
+    free as free_instances, refuse as refuse_instances, rewrite as rewrite_instances,
+};
 pub use instances::{
     og_terrain_create_instances, og_terrain_destroy_instances, og_terrain_update_instances,
 };
