@@ -673,8 +673,9 @@ fn face(
         .map(|i| {
             let (_, _, g, s) = stations[i];
             let [_, lo, _, hi] = ends[i];
-            smooth(0.0, TAPER, s)
-                * smooth(0.0, TAPER, length - s)
+            let taper = (0.8 * (hi - lo)).min(0.25 * length).max(TAPER);
+            smooth(0.0, taper, s)
+                * smooth(0.0, taper, length - s)
                 * smooth(0.5 * tan, tan, g)
                 * smooth(0.5 * p.height, p.height, hi - lo)
         })
@@ -702,13 +703,29 @@ fn face(
         to: length,
         salt: 0,
     };
+    // The rock does not end at the hill's old brow. Its top beds have gone,
+    // more of them here and fewer there, and towards either end one after
+    // another until the last lies in the slope.
+    let tops: Vec<f32> = (0..n)
+        .map(|i| {
+            let [_, lo, _, hi] = ends[i];
+            let s = stations[i].3;
+            let high = hi - lo;
+            let run = (1.5 * high).min(0.35 * length).max(1e-3);
+            let near = (s.min(length - s) / run).min(1.0);
+            let gone = 0.35 + 0.9 * value(s / (2.6 * p.joint), 0.5, salt ^ 0xc4e5);
+            let gone = (gone.clamp(0.0, 1.0) * 1.6 * p.bed).min(0.35 * high);
+            (hi - gone).min(lo + high * near)
+        })
+        .collect();
+    let top_at = |s: f32| {
+        let (i, t) = station(s);
+        tops[i] + (tops[i + 1] - tops[i]) * t
+    };
     let mut rock: Vec<_> = blocks::part(p, salt, &[arm], [lowest, highest])
         .into_iter()
-        .filter(|b| {
-            let [s, y] = b.middle();
-            let (i, t) = station(s);
-            y < ends[i][3] + (ends[i + 1][3] - ends[i][3]) * t
-        })
+        .flat_map(|b| b.stepped(p, &top_at))
+        .filter(|b| b.middle()[1] < top_at(b.middle()[0]))
         .collect();
     blocks::settle(p, &mut rock, |_| false);
     // Ease the face into the original terrain at either end.
@@ -904,6 +921,7 @@ fn face(
     };
     blocks::cover(
         &mut m,
+        p,
         &rest,
         &|s| {
             let (i, t) = station(s);
@@ -940,14 +958,16 @@ fn face(
     for (k, t) in m.indices.as_chunks::<3>().0.iter().enumerate() {
         let normal = face_normal(&m, t);
         let mut side = None;
-        // Past the wall, two of every four run back to the ground behind:
-        // rock where the crest drops to it, the ground's own look where that
-        // lies level.
+        // Past the wall, all but the last two of each edge's run back to the
+        // ground behind: rock where the crest drops to it, the ground's own
+        // look where that lies level.
         if let Some(k) = k.checked_sub(rest.wall / 3) {
-            if k % 4 > 1 {
+            if k % blocks::COVER >= blocks::COVER - 2 {
                 continue;
             }
-            let n = normal.normalize_or_zero();
+            // The joints in a side face every way; the whole strip tells.
+            let strip = rest.wall + 3 * (k - k % blocks::COVER);
+            let n = face_normal(&m, &m.indices[strip..strip + 3]).normalize_or_zero();
             let out = stations[station(m.uvs[t[0] as usize][0]).0].1;
             let drops = n.y < steep;
             if !drops || (n.x * out[0] + n.z * out[1]).abs() < 0.5 {
@@ -1347,6 +1367,7 @@ pub fn headwall(
     let rest = blocks::build(&mut m, &p, &rock, &sheet);
     blocks::cover(
         &mut m,
+        &p,
         &rest,
         &|s| {
             // So short a way back clears the rock set back below the crest
