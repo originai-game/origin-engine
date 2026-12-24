@@ -131,22 +131,13 @@ impl Renderer {
             (true, false) => crate::post::reactive::Marking::Pass,
         };
         let smaa_t2x = self.temporal() == TemporalResolve::SmaaT2x && !opaque_over;
-        let (volumetric_fog, underwater, reflections) = self.prepare_frame_reflections(
-            scene,
-            scene_water,
-            &camera,
-            &cam,
-            &view_frustum,
-            &aspect,
-        );
+        let (volumetric_fog, underwater, reflections) =
+            self.prepare_frame_reflections(scene, scene_water, &camera, &cam, &aspect);
         // Decide before pipeline warmup and refraction allocation, not just at draw time.
         let water_visible = !scene_water.is_empty()
             && (underwater.is_some()
                 || !probe_frame.due.is_empty()
-                || scene_water.iter().any(|w| {
-                    let (lo, hi) = water::bounds(w);
-                    view_frustum.intersects_box(lo, hi)
-                }));
+                || scene_water.iter().any(|w| water::in_view(w, cam.view_proj)));
         let batches::CrowdPlan {
             frame: crowd_frame,
             batches: crowd_batches,
