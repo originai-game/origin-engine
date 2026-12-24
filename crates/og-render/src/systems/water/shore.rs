@@ -121,7 +121,7 @@ pub(crate) fn shores(
             let (gate, film) = match masked {
                 Some((m, s)) if m == i => {
                     (lo, hi) = seabed_rect(s);
-                    (GATE_MASK, sea_mask(s).film)
+                    (GATE_MASK, sea_mask(s, b.soaked).film)
                 }
                 _ => {
                     let h = super::waves::significant_height(b, wind);
@@ -318,7 +318,7 @@ fn seabed_rect(s: &WaterShore) -> (Vec2, Vec2) {
 /// The seabed sea's mask (`FrameUniform::shore_mask`): 64 × 64 4-bit
 /// shares of its wet height, zero without one.
 pub(crate) fn shore_wet_mask(bodies: &[WaterBody]) -> [[u32; 4]; 128] {
-    masked_sea(bodies).map_or([[0; 4]; 128], |(_, s)| sea_mask(s).packed)
+    masked_sea(bodies).map_or([[0; 4]; 128], |(i, s)| sea_mask(s, bodies[i].soaked).packed)
 }
 
 /// A seabed sea's wet shore: the mask and the swash's highest film (m).
@@ -328,26 +328,31 @@ struct SeaMask {
     film: f32,
 }
 
-/// [`sea_mask_of`] for `s`, kept while its seabed lives and its trains are
-/// the same.
-fn sea_mask(s: &WaterShore) -> SeaMask {
-    type Entry = (Weak<Shore>, ShoreTrains, SeaMask);
+/// The step (m) [`sea_mask`] takes what a sea has left wet in, so that it is
+/// not made again each frame the shore dries.
+const SOAKED_STEP: f32 = 0.1;
+
+/// [`sea_mask_of`] for `s`, kept while its seabed lives, its trains are the
+/// same and it leaves its shore wet as high.
+fn sea_mask(s: &WaterShore, soaked: f32) -> SeaMask {
+    type Entry = (Weak<Shore>, (ShoreTrains, f32), SeaMask);
+    let soaked = (soaked / SOAKED_STEP).ceil() * SOAKED_STEP;
     static CACHE: OnceLock<Mutex<Vec<Entry>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
     if let Ok(mut held) = cache.lock() {
         held.retain(|(w, _, _)| w.strong_count() > 0);
-        if let Some((_, _, m)) = held.iter().find(|(w, t, _)| {
-            *t == s.trains && w.upgrade().is_some_and(|f| Arc::ptr_eq(&f, &s.field))
+        if let Some((_, _, m)) = held.iter().find(|(w, of, _)| {
+            *of == (s.trains, soaked) && w.upgrade().is_some_and(|f| Arc::ptr_eq(&f, &s.field))
         }) {
             return *m;
         }
     }
-    let m = sea_mask_of(&s.field, &s.trains);
+    let m = sea_mask_of(&s.field, &s.trains, soaked);
     if let Ok(mut held) = cache.lock() {
         if held.len() >= 4 {
             held.remove(0);
         }
-        held.push((Arc::downgrade(&s.field), s.trains, m));
+        held.push((Arc::downgrade(&s.field), (s.trains, soaked), m));
     }
     m
 }
@@ -358,9 +363,10 @@ fn sea_mask(s: &WaterShore) -> SeaMask {
 /// near the shore, as og_env shoals them), carried to the cells without
 /// such samples from the nearest that has them; the cells inland of the
 /// water connected to the grid's edge (the sea's own) none, fading over
-/// the distance the damp sand can reach at the gentlest slope. Each cell
-/// holds its share of the highest film.
-fn sea_mask_of(field: &Shore, trains: &ShoreTrains) -> SeaMask {
+/// the distance the wet can reach at the gentlest slope: the damp sand's, and
+/// that of the `soaked` metres over its level the sea stood at. Each cell
+/// holds its share of the highest film (where no wave runs up, all of none).
+fn sea_mask_of(field: &Shore, trains: &ShoreTrains, soaked: f32) -> SeaMask {
     const N: usize = MASK_RES;
     let (cols, rows) = (field.columns as usize, field.rows as usize);
     let none = SeaMask {
@@ -368,7 +374,7 @@ fn sea_mask_of(field: &Shore, trains: &ShoreTrains) -> SeaMask {
         film: 0.0,
     };
     let height = 2.0 * trains.amplitude;
-    if cols < 2 || rows < 2 || field.texels.len() < cols * rows || height <= 0.0 {
+    if cols < 2 || rows < 2 || field.texels.len() < cols * rows || height + soaked <= 0.0 {
         return none;
     }
     let cell_of =
@@ -439,16 +445,22 @@ fn sea_mask_of(field: &Shore, trains: &ShoreTrains) -> SeaMask {
     }
     chamfer(&mut dist, &mut film, step);
     let highest = film.iter().map(|f| f.1).fold(0.0f32, f32::max);
-    if highest <= 0.0 {
+    if highest + soaked <= 0.0 {
         return none;
     }
-    // The damp sand reaches twice the film up the gentlest slope.
-    let reach = (DAMP_OVER_FILM * highest / 0.02)
+    // The damp sand reaches twice the film up the gentlest slope, over what
+    // the sea has left.
+    let reach = ((DAMP_OVER_FILM * highest + soaked) / 0.02)
         .clamp(4.0, 100.0)
         .max(2.5 * step.max_element());
     let mut packed = [[0u32; 4]; 128];
     for k in 0..N * N {
-        let share = film[k].1 / highest * (1.0 - smoothstep(0.6 * reach, reach, dist[k]));
+        let of_highest = if highest > 0.0 {
+            film[k].1 / highest
+        } else {
+            1.0
+        };
+        let share = of_highest * (1.0 - smoothstep(0.6 * reach, reach, dist[k]));
         let nibble = ((share * 15.0).round() as u32).min(15);
         packed[k >> 5][(k >> 3) & 3] |= nibble << ((k & 7) * 4);
     }
@@ -585,4 +597,29 @@ fn a_rivers_banks_are_wet_down_its_whole_course() {
             assert!(by, "{p} from {eye}");
         }
     }
+}
+
+/// The shore a sea has fallen from is wet as far as it stood, with waves or
+/// without; one it never reached is dry.
+#[test]
+fn a_shore_the_sea_has_left_is_wet_as_far_as_it_stood() {
+    // A beach of 0.07, the waterline at z 100 m, land toward -z.
+    let (n, cell) = (257u32, 0.5);
+    let depth: Vec<f32> = (0..n * n)
+        .map(|i| 0.07 * ((i / n) as f32 * cell - 100.0))
+        .collect();
+    let field = Shore::new(Vec2::ZERO, cell, n, n, &depth).unwrap();
+    let share = |mask: &SeaMask, z: f32| {
+        let k = (z / 128.0 * 63.0).round() as usize * MASK_RES + MASK_RES / 2;
+        (mask.packed[k >> 5][(k >> 3) & 3] >> ((k & 7) * 4)) & 15
+    };
+    let trains = |height: f32| ShoreTrains::new(2.0 * height, 1.0, 40.0);
+    for height in [0.0, 0.1] {
+        // It stood 0.9 m higher: 12.9 m up the beach.
+        let left = sea_mask_of(&field, &trains(height), 0.9);
+        // (The shader takes a quarter's share for all of what it left.)
+        assert!(share(&left, 100.0 - 12.9) >= 4, "waves of {height} m");
+        assert_eq!(share(&left, 4.0), 0, "waves of {height} m");
+    }
+    assert_eq!(share(&sea_mask_of(&field, &trains(0.0), 0.0), 100.0), 0);
 }
