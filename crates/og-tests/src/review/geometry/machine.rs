@@ -22,20 +22,21 @@ enum Move {
     Slide(Vec3),
 }
 
-fn desc() -> wire::MachineDesc {
+/// The machine, `k` times as large.
+pub(super) fn desc(k: f64) -> wire::MachineDesc {
     let gear = |shaft, at, teeth| wire::MachineGear {
         shaft,
-        at,
-        width: 0.02,
+        at: at * k,
+        width: 0.02 * k,
         teeth,
-        module: 0.004,
+        module: 0.004 * k,
         pressure: 20.0,
     };
     let plate = |at| wire::MachinePlate {
-        at,
-        thickness: 0.008,
+        at: at * k,
+        thickness: 0.008 * k,
         outline: [(-0.06, -0.12), (0.27, -0.12), (0.27, 0.12), (-0.06, 0.12)]
-            .map(|(x, y)| Vec2::new(x, y))
+            .map(|(x, y)| Vec2::new(x, y) * k as f32)
             .to_vec(),
     };
     let bolts = [
@@ -47,9 +48,9 @@ fn desc() -> wire::MachineDesc {
     wire::MachineDesc {
         shafts: (0..3)
             .map(|i| wire::MachineShaft {
-                radius: 0.008,
-                from: if i == 0 { -0.05 } else { -0.008 },
-                to: if i == 2 { 0.13 } else { 0.088 },
+                radius: 0.008 * k,
+                from: if i == 0 { -0.05 } else { -0.008 } * k,
+                to: if i == 2 { 0.13 } else { 0.088 } * k,
                 at: None,
             })
             .collect(),
@@ -74,35 +75,35 @@ fn desc() -> wire::MachineDesc {
         racks: vec![wire::MachineRack {
             gear: 3,
             angle: -90.0,
-            min: -0.05,
-            max: 0.05,
-            back: 0.006,
+            min: -0.05 * k,
+            max: 0.05 * k,
+            back: 0.006 * k,
             guide: Some(wire::MachineGuide {
                 plate: 0,
-                wall: 0.004,
-                length: 0.07,
+                wall: 0.004 * k,
+                length: 0.07 * k,
             }),
         }],
         bearings: (0..3)
             .flat_map(|shaft| {
                 [0.0, 0.08].map(|at| wire::MachineBearing {
                     shaft,
-                    at,
-                    width: 0.01,
-                    outer: 0.018,
+                    at: at * k,
+                    width: 0.01 * k,
+                    outer: 0.018 * k,
                 })
             })
             .collect(),
         plates: vec![plate(0.0), plate(0.08)],
         bolts: bolts
             .map(|(x, y)| wire::MachineBolt {
-                at: Vec2::new(x, y),
-                radius: 0.004,
+                at: Vec2::new(x, y) * k as f32,
+                radius: 0.004 * k,
                 plates: vec![0, 1],
             })
             .to_vec(),
-        fit: 0.0002,
-        backlash: 0.0001,
+        fit: 0.0002 * k,
+        backlash: 0.0001 * k,
     }
 }
 
@@ -111,7 +112,7 @@ fn place() -> Mat4 {
 }
 
 pub(super) fn machine(g: &mut GfxScene) -> Result<(), String> {
-    let m = og_generation::og_procgen_machine(Some(&wire::encode_value(&desc())))?;
+    let m = og_generation::og_procgen_machine(Some(&wire::encode_value(&desc(1.0))))?;
     let mut scene = RenderScene::new();
     let mut metal = |color: [f32; 3], roughness, opacity| {
         scene.add_standard_material(StandardMaterial {

@@ -13,6 +13,7 @@ mod machine;
 mod masonry;
 mod mesh;
 mod pipes;
+mod plant;
 mod shapes;
 #[cfg(not(target_arch = "wasm32"))]
 mod stonework;
@@ -22,6 +23,7 @@ pub const SCENES: &[SceneDef] = &[
     SceneDef::new("geometry-masonry", masonry::masonry).variants(masonry::VARIANTS),
     SceneDef::new("geometry-machine", machine::machine),
     SceneDef::new("geometry-pipes", pipes::pipes).variants(pipes::VARIANTS),
+    SceneDef::new("geometry-plant", plant::plant_scene).variants(plant::VARIANTS),
     SceneDef::new("geometry-interior", interior::interior),
     SceneDef::new("geometry-lines", lines::lines),
     SceneDef::new("geometry-ground-grid", ground_grid::ground_grid),
