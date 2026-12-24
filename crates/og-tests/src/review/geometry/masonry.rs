@@ -16,7 +16,6 @@ use og_shape::generators::masonry::{Cut, Face, Laid, Masonry, courses, faces, he
 
 /// Metres one repeat of the stone covers.
 const TILE: f32 = 0.6;
-const RADIUS: f64 = 3.6;
 const WALL: f64 = 1.05;
 
 pub(super) const VARIANTS: &[Variant] = &[
@@ -30,8 +29,12 @@ pub(super) const VARIANTS: &[Variant] = &[
         look(g, [-1.2, 1.7, -1.9], [0.5, 1.7, 3.0], 65.0)
     }),
     Variant::look("arch", |g| {
-        build(g, HALF_ARCH)?;
+        build(g, 3.6, 1.5, HALF_ARCH)?;
         look(g, [1.6, 1.9, 8.2], [0.0, 1.7, 3.0], 45.0)
+    }),
+    Variant::look("small", |g| {
+        build(g, 1.55, 0.8, HALF_ARCH)?;
+        look(g, [4.4, 6.6, 6.4], [0.0, 1.7, 0.0], 50.0)
     }),
     Variant::look("break", |g| look(g, [5.6, 4.6, 4.6], [1.9, 3.1, 1.2], 45.0)),
 ];
@@ -81,9 +84,9 @@ const HALF_ARCH: &[(f64, f64)] = &[
     (0.96, 2.4),
 ];
 
-/// The tower, its gate's middle facing +z, broken off along `broken`, and
-/// the earth at its foot.
-fn tower(broken: &[(f64, f64)]) -> Result<(Laid, Mesh), String> {
+/// The tower of `radius`, its gate `gate` wide with its middle facing +z,
+/// broken off along `broken`, and the earth at its foot.
+fn tower(radius: f64, gate: f64, broken: &[(f64, f64)]) -> Result<(Laid, Mesh), String> {
     let m = Masonry {
         course: 0.31,
         length: 0.52,
@@ -102,7 +105,7 @@ fn tower(broken: &[(f64, f64)]) -> Result<(Laid, Mesh), String> {
     let ring: Vec<DVec2> = (0..sides)
         .map(|i| {
             let (s, c) = double::sin_cos(double::to_radians(360.0 * (f64::from(i) + 0.5) / 32.0));
-            DVec2::new(RADIUS * c, RADIUS * s)
+            DVec2::new(radius * c, radius * s)
         })
         .collect();
     let mut all: Vec<Face> = faces(&ring, 0.7).into_iter().map(|f| f.1).collect();
@@ -110,11 +113,11 @@ fn tower(broken: &[(f64, f64)]) -> Result<(Laid, Mesh), String> {
         .map(|i| ring[i].distance(ring[(i + 1) % ring.len()]))
         .sum();
     // Plan y is -z: the gate stands three quarters of the way round.
-    let gate = 0.725 * round;
+    let mid = 0.725 * round;
     all[0].cuts = vec![Cut {
-        s: [gate - 0.75, gate + 0.75],
-        y: [0.0, 2.55],
-        rise: 0.75,
+        s: [mid - gate / 2.0, mid + gate / 2.0],
+        y: [0.0, 1.8 + gate / 2.0],
+        rise: gate / 2.0,
         ring: 0.42,
     }];
     all[0].broken = broken
@@ -123,18 +126,18 @@ fn tower(broken: &[(f64, f64)]) -> Result<(Laid, Mesh), String> {
         .collect();
     let levels = courses(&all, [0.0, 6.0], &m, 11)?;
     let mut out = Laid::default();
-    let mut earth = Mesh::default();
-    for (i, f) in all.iter().enumerate() {
-        let l = lay(f, WALL, &levels, &m, 11 ^ i as u64)?;
-        let mut fell = heap(f, WALL, &l.lost, 0.5, &|_| 0.0, &m, 11 ^ i as u64)?;
-        let bank = std::mem::take(&mut fell.core);
-        let first = earth.positions.len() as u32;
-        earth.positions.extend(bank.positions);
-        earth.normals.extend(bank.normals);
-        earth.uvs.extend(bank.uvs);
-        earth.indices.extend(bank.indices.iter().map(|i| first + i));
-        out.append(&l);
-        out.append(&fell);
+    let laid: Vec<Laid> = (all.iter().enumerate())
+        .map(|(i, f)| lay(f, WALL, &levels, &m, 11 ^ i as u64))
+        .collect::<Result<_, _>>()?;
+    let walls: Vec<_> = all
+        .iter()
+        .zip(&laid)
+        .map(|(f, l)| (f, &l.lost[..]))
+        .collect();
+    let mut fell = heap(&walls, WALL, 0.5, &|_| 0.0, &m, 11)?;
+    let earth = std::mem::take(&mut fell.core);
+    for l in laid.iter().chain([&fell]) {
+        out.append(l);
     }
     Ok((out, earth))
 }
@@ -193,12 +196,12 @@ fn mesh(m: &Mesh) -> MeshData {
 }
 
 pub(super) fn masonry(g: &mut GfxScene) -> Result<(), String> {
-    build(g, RUIN)
+    build(g, 3.6, 1.5, RUIN)
 }
 
-fn build(g: &mut GfxScene, broken: &[(f64, f64)]) -> Result<(), String> {
+fn build(g: &mut GfxScene, radius: f64, gate: f64, broken: &[(f64, f64)]) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    let (l, earth) = tower(broken)?;
+    let (l, earth) = tower(radius, gate, broken)?;
     let worn = stone(
         &mut scene,
         wire::SurfacePattern::Stone,
