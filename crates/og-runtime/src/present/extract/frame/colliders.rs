@@ -128,8 +128,8 @@ impl ColliderHistory {
 
 /// Mesh `geometry`'s convex hull, and the box about it.
 fn hull(rs: &mut RenderState, geometry: u64) -> Option<Bounded> {
-    let &handle = crate::world::assets::index_of(geometry as f64)
-        .and_then(|i| rs.geometries.get(i))?;
+    let &handle =
+        crate::world::assets::index_of(geometry as f64).and_then(|i| rs.geometries.get(i))?;
     let revision = rs.scene.mesh_revision(handle.index());
     if let Some((old, rev, hull)) = rs.convex_planes.get(&geometry)
         && *old == handle
@@ -154,10 +154,12 @@ fn hull(rs: &mut RenderState, geometry: u64) -> Option<Bounded> {
             n.as_vec3().extend(n.dot(a) as f32)
         })
         .collect();
-    let bounds = hull.positions.iter().fold(
-        (Vec3::INFINITY, Vec3::NEG_INFINITY),
-        |(lo, hi), p| (lo.min(p.as_vec3()), hi.max(p.as_vec3())),
-    );
+    let bounds = hull
+        .positions
+        .iter()
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p.as_vec3()), hi.max(p.as_vec3()))
+        });
     let shape = og_render::SceneCollider::Convex {
         transform: Mat4::IDENTITY,
         planes: planes.into(),
@@ -170,8 +172,8 @@ fn hull(rs: &mut RenderState, geometry: u64) -> Option<Bounded> {
 
 /// Mesh `geometry` as the solid behind its faces.
 fn solid_mesh(rs: &mut RenderState, geometry: u64) -> Option<og_render::SceneCollider> {
-    let &handle = crate::world::assets::index_of(geometry as f64)
-        .and_then(|i| rs.geometries.get(i))?;
+    let &handle =
+        crate::world::assets::index_of(geometry as f64).and_then(|i| rs.geometries.get(i))?;
     let revision = rs.scene.mesh_revision(handle.index());
     if let Some((old, rev, mesh)) = rs.trimesh_bvhs.get(&geometry)
         && *old == handle

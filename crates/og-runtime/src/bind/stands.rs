@@ -55,9 +55,10 @@ impl Stands {
         (shape, bounds): Bounded,
         frame: Mat4,
     ) -> Option<SceneCollider> {
-        let kept = self.0.get_mut(&entity).filter(|k| {
-            k.from == from && Arc::ptr_eq(&k.set, &set) && k.shape == shape
-        });
+        let kept = self
+            .0
+            .get_mut(&entity)
+            .filter(|k| k.from == from && Arc::ptr_eq(&k.set, &set) && k.shape == shape);
         let stand = match kept {
             Some(k) => {
                 k.used = true;
