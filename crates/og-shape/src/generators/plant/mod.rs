@@ -314,6 +314,46 @@ mod tests {
         }
     }
 
+    /// Ways this could fail: cards take another cluster's picture at their
+    /// own size and thicken the crown, or stand on edge along a frond and
+    /// vanish from above.
+    #[test]
+    fn a_crowns_cards_cover_what_its_leaves_do_from_the_side_and_from_above() {
+        const SIDE: usize = 900;
+        for kind in [Kind::Birch, Kind::Palm] {
+            let (p, _) = kind.plant();
+            let grown = plant(&p, 1.).unwrap();
+            let atlas = raster::Cut {
+                side: ATLAS_TEXELS as usize,
+                rgba: grown.atlas.as_ref().unwrap(),
+            };
+            let reach =
+                (grown.full.leaves.positions.iter().flatten()).fold(0f32, |m, v| m.max(v.abs()));
+            let scale = SIDE as f64 / f64::from(2. * reach);
+            // Two views from the side and one from above.
+            for [x, y] in [[0, 1], [2, 1], [0, 2]] {
+                let area = |m: &Mesh| {
+                    let mut seen = raster::Target::new(SIDE);
+                    for t in m.indices.as_chunks::<3>().0 {
+                        let corner = t.map(|v| {
+                            let (p, uv) = (m.positions[v as usize], m.uvs[v as usize]);
+                            raster::Corner {
+                                at: [p[x], p[y]].map(|v| f64::from(v + reach) * scale),
+                                depth: 0.,
+                                color: [0.; 3],
+                                uv: uv.map(f64::from),
+                            }
+                        });
+                        seen.triangle(corner, Some(&atlas));
+                    }
+                    seen.covered.iter().filter(|c| **c).count() as f64
+                };
+                let share = area(&grown.levels[0].leaves) / area(&grown.full.leaves);
+                assert!((share - 1.).abs() < 0.12, "{kind:?} [{x}, {y}]: {share}");
+            }
+        }
+    }
+
     #[test]
     fn slight_competition_preserves_seeded_branch_directions() {
         for kind in [Kind::Oak, Kind::Pine] {
