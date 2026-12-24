@@ -37,6 +37,10 @@ pub struct Shore {
     /// positive out to sea, and on a rock too small to be land) and that distance's gradient (x, z; unit away from the
     /// shore where the field is one shore's, shorter where two meet).
     pub texels: Vec<Vec4>,
+    /// Per sample, as `texels`: the slope (rise over run) of the beach the
+    /// trains' swash runs up there: the mean of the beaches by the
+    /// waterline near it ([`beach_slopes`]).
+    pub slopes: Vec<f32>,
 }
 
 /// The seabed at a point ([`Shore::sample`]).
@@ -48,6 +52,9 @@ pub struct ShorePoint {
     pub distance: f32,
     /// The direction the shore trains travel (unit, xz: towards the shore).
     pub inshore: Vec2,
+    /// The slope (rise over run) of the beach there: one beach's is one
+    /// slope over its bumps, in from the waterline and out from it.
+    pub slope: f32,
     /// How much the field is one shore's (the gradient's length, smoothed:
     /// 0 where two shores' distances meet, where trains would cross).
     pub coherence: f32,
@@ -64,6 +71,18 @@ pub struct ShorePoint {
 /// what is short beside them, and round off a headland as sharp: turned
 /// about one, their crests would cross and the surface fold over itself.
 const HEADLAND: f32 = 6.0;
+
+/// How far to either side of the waterline (m) the ground is the beach
+/// whose slope its swash runs up, and how far along it (m) that slope is
+/// the mean over: more than the bumps and hollows the swash drowns, less
+/// than the least land it turns to ([`HEADLAND`]).
+const BEACH: f32 = 8.0;
+const BEACH_MEAN: f32 = 3.0;
+
+/// The least distance (m) a point's slope from the waterline is taken over,
+/// and the least and the most slope of a beach.
+const BEACH_NEAREST: f32 = 0.5;
+const BEACH_SLOPES: [f32; 2] = [0.01, 1.0];
 
 /// The squared distance of a sample with no target: far past any grid's,
 /// and small enough that a grid's squared indices add to it exactly.
@@ -124,12 +143,14 @@ impl Shore {
                 Vec4::new(if d.is_finite() { d } else { 0.0 }, at(x, z), gx, gz)
             })
             .collect();
+        let slopes = beach_slopes(depth, &distance, c, cell);
         Some(Shore {
             origin,
             cell,
             columns,
             rows,
             texels,
+            slopes,
         })
     }
 
@@ -150,6 +171,9 @@ impl Shore {
         let lo = at(x, z) + (at(x + 1, z) - at(x, z)) * t.x;
         let hi = at(x, z + 1) + (at(x + 1, z + 1) - at(x, z + 1)) * t.x;
         let v = lo + (hi - lo) * t.y;
+        let slope = |x: usize, z: usize| self.slopes[z * c + x];
+        let lo = slope(x, z) + (slope(x + 1, z) - slope(x, z)) * t.x;
+        let hi = slope(x, z + 1) + (slope(x + 1, z + 1) - slope(x, z + 1)) * t.x;
         let grad = Vec2::new(v.z, v.w);
         let len = grad.length();
         let edge = g.x.min(g.y).min(hx - g.x).min(hz - g.y);
@@ -157,11 +181,82 @@ impl Shore {
             depth: v.x,
             distance: v.y,
             inshore: if len > 1e-6 { -grad / len } else { Vec2::ZERO },
+            slope: lo + (hi - lo) * t.y,
             coherence: smoothstep(0.5, 0.9, len),
             inside: smoothstep(0.0, 8.0, edge),
             at: p - self.origin,
         })
     }
+}
+
+/// The slope of the beach at each sample of a seabed: the mean of the ground's
+/// within [`BEACH`] of the waterline (each point's its height over the rest
+/// level, or depth under it, over its distance), each point weighing
+/// `exp(-r / BEACH_MEAN)` at `r` metres across and `r` metres along the grid.
+/// That weight never ends, so far from every beach it is the nearest's, and
+/// it changes smoothly everywhere: round a corner, where two shores meet, and
+/// beside a rock. (Each point's own slope would follow every bump: the swash's
+/// level, which goes as the slope, would then rise and fall with the ground it
+/// runs over, and its edge lie along the grid's distances and not on the
+/// ground's contours.)
+fn beach_slopes(depth: &[f32], distance: &[f32], columns: usize, cell: f32) -> Vec<f32> {
+    let [least, most] = BEACH_SLOPES;
+    let beach = BEACH.max(2.0 * cell);
+    // Per sample the slopes' weighted sum and the weights'.
+    let mut sums: Vec<[f64; 2]> = (depth.iter().zip(distance))
+        .map(|(&depth, &distance)| {
+            let off = distance.abs();
+            // (A rock in the shallows and a pool inland are no beach.)
+            if off >= beach || !depth.is_finite() || depth * distance <= 0.0 {
+                return [0.0; 2];
+            }
+            let slope = (depth.abs() / off.max(BEACH_NEAREST)).clamp(least, most);
+            let weight = f64::from(off * (1.0 - off / beach));
+            [f64::from(slope) * weight, weight]
+        })
+        .collect();
+    // The weight falls by one factor a sample: a running sum from each side.
+    // At least a few samples to its mean, it does not underflow over a grid.
+    let mean = BEACH_MEAN.max(3.0 * cell);
+    let keep = f64::from(mean / (mean + cell));
+    let run = |into: &mut [f64; 2], from: [f64; 2]| {
+        into[0] += keep * from[0];
+        into[1] += keep * from[1];
+    };
+    // (`x + k·x₋₁ + k²·x₋₂ …` from one side, then of that from the other: the
+    // two-sided weight, times what the slopes and the weights share.)
+    for row in sums.chunks_exact_mut(columns) {
+        for x in 1..columns {
+            let from = row[x - 1];
+            run(&mut row[x], from);
+        }
+        for x in (1..columns).rev() {
+            let from = row[x];
+            run(&mut row[x - 1], from);
+        }
+    }
+    let rows = sums.len() / columns;
+    for z in 1..rows {
+        let (before, here) = sums.split_at_mut(z * columns);
+        for (into, from) in here.iter_mut().zip(&before[(z - 1) * columns..]) {
+            run(into, *from);
+        }
+    }
+    for z in (1..rows).rev() {
+        let (before, here) = sums.split_at_mut(z * columns);
+        for (into, from) in before[(z - 1) * columns..].iter_mut().zip(here.iter()) {
+            run(into, *from);
+        }
+    }
+    sums.iter()
+        .map(|&[slope, weight]| {
+            if weight > 0.0 {
+                (slope / weight) as f32
+            } else {
+                least
+            }
+        })
+        .collect()
 }
 
 /// The waves that roll in on a shore ([`crate::ocean::Ocean::surface_near`]):
@@ -377,12 +472,89 @@ fn waves_pass_a_rock_and_turn_to_the_land() {
         Shore::new(Vec2::ZERO, cell, n, n, &depth).unwrap()
     };
     let (bare, rocky) = (bed(false), bed(true));
+    let trains = ShoreTrains::new(1.0, 1.0, 40.0);
+    let still = crate::ocean::Ocean {
+        waves: [Default::default(); crate::ocean::OCEAN_WAVES],
+    };
     // On the rock, beside it and at the beach behind it.
     for p in [[32.0, 35.0], [34.5, 36.0], [30.0, 24.0], [32.0, 10.0]] {
         let at = Vec2::from(p);
         let (a, b) = (bare.sample(at).unwrap(), rocky.sample(at).unwrap());
         assert_eq!((a.distance, a.inshore), (b.distance, b.inshore), "{at}");
+        // The swash passes the rock at the level it has beside it.
+        let [a, b] = [a, b].map(|at| still.shoaling(Some(at), &trains, 3.0).swash);
+        assert!((a - b).abs() <= 0.05 * a.abs(), "{at}: {a} and {b}");
     }
     assert!(rocky.sample(Vec2::new(32.0, 35.0)).unwrap().depth < 0.0);
     assert!(rocky.sample(Vec2::new(32.0, 10.0)).unwrap().distance < 0.0);
+}
+
+/// Two beaches, of `slopes` (along x, along z), meeting in a bay's corner at
+/// 40 m, 40 m of a 128 m seabed, over bumps `bump` metres high and 5 m long.
+#[cfg(test)]
+fn bay(slopes: [f32; 2], bump: f32) -> (Shore, impl Fn(Vec2) -> f32) {
+    let (n, cell) = (257u32, 0.5);
+    let depth = move |p: Vec2| {
+        let wave = |x: f32| og_core::math::sin(std::f32::consts::TAU / 5.0 * x);
+        slopes[0] * (p.x - 40.0).min((p.y - 40.0) * slopes[1] / slopes[0])
+            - bump * wave(p.x) * wave(p.y)
+    };
+    let samples: Vec<f32> = (0..n * n)
+        .map(|i| depth(Vec2::new((i % n) as f32, (i / n) as f32) * cell))
+        .collect();
+    (Shore::new(Vec2::ZERO, cell, n, n, &samples).unwrap(), depth)
+}
+
+/// The swash's edge lies along the ground's contours: it climbs to one height
+/// over a beach's bumps and hollows, not to one distance.
+#[test]
+fn the_swash_climbs_to_one_height_over_a_beachs_bumps() {
+    let bump = 0.08;
+    let (shore, depth) = bay([0.07, 0.07], bump);
+    let trains = ShoreTrains::new(1.0, 1.0, 40.0);
+    // Where the water ends up the beach at x (from the land out), and how high
+    // the ground is there.
+    let edge = |x: f32| {
+        (0..3000)
+            .map(|i| Vec2::new(x, 20.0 + 0.01 * i as f32))
+            .find(|&p| depth(p) + trains.run_up(0.5, shore.sample(p).unwrap().slope) > 0.0)
+            .map(|p| (-depth(p), p.y))
+            .unwrap()
+    };
+    let edges: Vec<(f32, f32)> = (0..100).map(|i| edge(70.0 + 0.2 * i as f32)).collect();
+    let span = |of: fn(&(f32, f32)) -> f32| {
+        let of = || edges.iter().map(of);
+        of().fold(f32::MIN, f32::max) - of().fold(f32::MAX, f32::min)
+    };
+    let (height, reach) = (span(|e| e.0), span(|e| e.1));
+    assert!(
+        height < 0.25 * bump,
+        "{height} m of height, {reach} m in and out"
+    );
+    assert!(reach > 1.0, "{reach}");
+}
+
+/// A beach's slope changes smoothly round a corner and from a steep shore to a
+/// gentle one, and leaves the steep one steep.
+#[test]
+fn a_beachs_slope_has_no_step_and_a_steep_shore_stays_steep() {
+    for slopes in [[0.07, 0.07], [0.7, 0.07]] {
+        let (shore, _) = bay(slopes, 0.02);
+        let c = shore.columns as usize;
+        let most = slopes[0].max(slopes[1]);
+        for (i, &s) in shore.slopes.iter().enumerate() {
+            for next in [(i % c + 1 < c).then_some(i + 1), Some(i + c)] {
+                let Some(&next) = next.and_then(|n| shore.slopes.get(n)) else {
+                    continue;
+                };
+                assert!((s - next).abs() < 0.1 * most, "{slopes:?} at {i}");
+            }
+        }
+        for along in [70.0, 100.0] {
+            let [a, b] = [Vec2::new(38.0, along), Vec2::new(along, 38.0)]
+                .map(|p| shore.sample(p).unwrap().slope);
+            assert!((a / slopes[0] - 1.0).abs() < 0.15, "{a} {slopes:?}");
+            assert!((b / slopes[1] - 1.0).abs() < 0.15, "{b} {slopes:?}");
+        }
+    }
 }

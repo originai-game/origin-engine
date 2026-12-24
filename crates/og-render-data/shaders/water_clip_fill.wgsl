@@ -19,20 +19,10 @@ struct FillBlock {
 @group(0) @binding(4) var clip_out: texture_storage_2d_array<rgba32float, write>;
 
 // The seabed under frame point p, bilinear (og_env::shore::Shore::sample, as the surface's own shore_at).
-struct ShoreSample {
-  depth: f32,
-  distance: f32,
-  gradient: vec2<f32>,
-  on: bool,
-  // How far inside the seabed's grid (0 at its edge, 1 from 8 texels in: the rest fades to the open sea).
-  inside: f32,
-};
-
 fn shore_at(p: vec2<f32>) -> ShoreSample {
-  let off = ShoreSample(1e4, 1e4, vec2<f32>(0.0), false, 0.0);
-  if (water.seabed.w < 0.5) { return off; }
+  if (water.seabed.w < 0.5) { return NO_SHORE; }
   let g = (p - water.seabed.xy) / water.seabed.z;
-  if (any(g < vec2<f32>(0.0)) || any(g > water.extent.xy - 1.0)) { return off; }
+  if (any(g < vec2<f32>(0.0)) || any(g > water.extent.xy - 1.0)) { return NO_SHORE; }
   let size = vec2<i32>(water.extent.xy);
   let i = clamp(vec2<i32>(floor(g)), vec2<i32>(0), size - 2);
   let f = clamp(g - vec2<f32>(i), vec2<f32>(0.0), vec2<f32>(1.0));
@@ -40,9 +30,7 @@ fn shore_at(p: vec2<f32>) -> ShoreSample {
   let b = textureLoad(seabed, i + vec2<i32>(1, 0), 0);
   let c = textureLoad(seabed, i + vec2<i32>(0, 1), 0);
   let d = textureLoad(seabed, i + vec2<i32>(1, 1), 0);
-  let v = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-  let edge = min(min(g.x, g.y), min(f32(size.x - 1) - g.x, f32(size.y - 1) - g.y));
-  return ShoreSample(v.x, v.y, v.zw, true, smoothstep(0.0, 8.0, edge));
+  return shore_between(g, vec2<f32>(size), a, b, c, d, f);
 }
 
 @compute @workgroup_size(8, 8, 1)

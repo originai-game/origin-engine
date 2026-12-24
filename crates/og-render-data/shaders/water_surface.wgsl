@@ -132,26 +132,19 @@ fn form_map_at(g: vec2<f32>) -> vec4<f32> {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// The seabed under frame point `p` (xz): x its depth under the rest level (m), y the distance to the waterline (m,
-// negative on land), zw that distance's gradient; `on` false without a seabed or off it; how far inside its grid
-// (0 at its edge, 1 from 8 texels in: og_env::shore::Shore::sample's, where the rest fades to the open sea).
-struct ShoreSample {
-  depth: f32,
-  distance: f32,
-  gradient: vec2<f32>,
-  on: bool,
-  inside: f32,
-};
-
+// The seabed under frame point `p` (xz).
 fn shore_at(p: vec2<f32>) -> ShoreSample {
-  let off = ShoreSample(1e4, 1e4, vec2<f32>(0.0), false, 0.0);
-  if (abs(water.form.map.w - 1.0) > 0.5) { return off; }
+  if (abs(water.form.map.w - 1.0) > 0.5) { return NO_SHORE; }
   let g = (p - water.form.map.xy) / water.form.map.z;
-  let last = water.form.map_size.xy - 1.0;
-  if (any(g < vec2<f32>(0.0)) || any(g > last)) { return off; }
-  let s = form_map_at(g);
-  let edge = min(min(g.x, g.y), min(last.x - g.x, last.y - g.y));
-  return ShoreSample(s.x, s.y, s.zw, true, smoothstep(0.0, 8.0, edge));
+  let size = vec2<i32>(water.form.map_size.xy);
+  if (any(g < vec2<f32>(0.0)) || any(g > water.form.map_size.xy - 1.0)) { return NO_SHORE; }
+  let i = clamp(vec2<i32>(floor(g)), vec2<i32>(0), size - 2);
+  let f = clamp(g - vec2<f32>(i), vec2<f32>(0.0), vec2<f32>(1.0));
+  let a = textureLoad(form_map, i, 0);
+  let b = textureLoad(form_map, i + vec2<i32>(1, 0), 0);
+  let c = textureLoad(form_map, i + vec2<i32>(0, 1), 0);
+  let d = textureLoad(form_map, i + vec2<i32>(1, 1), 0);
+  return shore_between(g, water.form.map_size.xy, a, b, c, d, f);
 }
 
 // A river's flow at its ribbon's `uv`: x, y its velocity in the frame's xz (m/s), z its whiteness, w its depth (m).

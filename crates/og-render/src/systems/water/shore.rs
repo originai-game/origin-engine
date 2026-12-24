@@ -21,7 +21,7 @@
 //! reach's wet height.
 
 use super::body::{WaterBody, WaterForm, WaterShore};
-use glam::{Vec2, Vec3, Vec3Swizzles};
+use glam::{Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
 use og_env::ocean::{Shore, ShoreTrains};
 use og_env::river::River;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -34,10 +34,10 @@ pub(super) fn sea_shore(body: &WaterBody) -> Option<&WaterShore> {
     }
 }
 
-/// The seabed's texture: per sample its depth, distance and the distance's
-/// gradient, rgba32float (read with textureLoad and filtered in
-/// water_surface.wgsl `shore_at`, as `Shore::sample` filters them, so both
-/// read the same).
+/// The seabed's texture: per sample its depth, distance, the distance's
+/// gradient ([`pack_gradient`]) and the beach's slope, rgba32float (read with
+/// textureLoad and filtered in water_waves.wgsl `shore_between`, as
+/// `Shore::sample` filters them, so both read the same).
 pub(super) fn shore_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -60,7 +60,9 @@ pub(super) fn shore_texture(
         texture_binding_view_dimension: None,
     });
     if field.columns * field.rows > 0 {
-        let texels: Vec<[f32; 4]> = field.texels.iter().map(|v| v.to_array()).collect();
+        let texels: Vec<[f32; 4]> = (field.texels.iter().zip(&field.slopes))
+            .map(|(v, &slope)| [v.x, v.y, pack_gradient(v.zw()), slope])
+            .collect();
         crate::traffic::write_texture(
             queue,
             t.as_image_copy(),
@@ -74,6 +76,13 @@ pub(super) fn shore_texture(
         );
     }
     t.create_view(&Default::default())
+}
+
+/// A gradient, each of its parts within ±1 to 1/2047, as one whole number a
+/// float holds exactly (water_waves.wgsl `shore_gradient`).
+fn pack_gradient(g: Vec2) -> f32 {
+    let of = |v: f32| ((v.clamp(-1.0, 1.0) + 1.0) * 2047.0).round();
+    of(g.x) + 4096.0 * of(g.y)
 }
 
 use crate::frame::{RIVER_SHORES, SHORES};
@@ -359,9 +368,8 @@ fn sea_mask(s: &WaterShore, soaked: f32) -> SeaMask {
 
 /// The seabed `field`'s wet shore under `trains`: over a 64 × 64 grid on
 /// it, the swash's film height of each cell (the trains' run-up at their
-/// mean group over the mean slope from the waterline of its wet samples
-/// near the shore, as og_env shoals them), carried to the cells without
-/// such samples from the nearest that has them; the cells inland of the
+/// mean group over the beach's slope there, as og_env shoals them); the
+/// cells inland of the
 /// water connected to the grid's edge (the sea's own) none, fading over
 /// the distance the wet can reach at the gentlest slope: the damp sand's, and
 /// that of the `soaked` metres over its level the sea stood at. Each cell
@@ -379,21 +387,12 @@ fn sea_mask_of(field: &Shore, trains: &ShoreTrains, soaked: f32) -> SeaMask {
     }
     let cell_of =
         |c: usize, r: usize| ((r * N) / rows).min(N - 1) * N + ((c * N) / cols).min(N - 1);
-    // Per cell: is any sample wet, and the slopes of its wet samples within
-    // the inner shore (some 20 m of the waterline).
+    // Per cell: is any sample wet.
     let mut wet = [false; N * N];
-    let mut slope = [(0.0f32, 0u32); N * N];
     for r in 0..rows {
         for c in 0..cols {
-            let t = field.texels[r * cols + c];
-            let k = cell_of(c, r);
-            if t.x > 0.0 {
-                wet[k] = true;
-                if t.y > 0.5 && t.y < 20.0 {
-                    let s = &mut slope[k];
-                    s.0 += (t.x / t.y).clamp(0.01, 1.0);
-                    s.1 += 1;
-                }
+            if field.texels[r * cols + c].x > 0.0 {
+                wet[cell_of(c, r)] = true;
             }
         }
     }
@@ -425,26 +424,19 @@ fn sea_mask_of(field: &Shore, trains: &ShoreTrains, soaked: f32) -> SeaMask {
             }
         }
     }
-    // The film of the cells with shore samples; the distance (m) from the
-    // sea's water and the film carried from the nearest cell that has one
-    // (two chamfer passes each).
+    // Each cell's film, and its distance (m) from the sea's water.
     let step = Vec2::new(
         (cols - 1) as f32 * field.cell / (N - 1) as f32,
         (rows - 1) as f32 * field.cell / (N - 1) as f32,
     );
-    let film_of = |s: (f32, u32)| trains.run_up(height, s.0 / s.1 as f32);
-    let mut film = [(f32::INFINITY, 0.0f32); N * N];
-    let mut dist = [f32::INFINITY; N * N];
-    for k in 0..N * N {
-        if slope[k].1 > 0 {
-            film[k] = (0.0, film_of(slope[k]));
-        }
-        if sea[k] {
-            dist[k] = 0.0;
-        }
-    }
-    chamfer(&mut dist, &mut film, step);
-    let highest = film.iter().map(|f| f.1).fold(0.0f32, f32::max);
+    let film: [f32; N * N] = std::array::from_fn(|k| {
+        let at = field.origin + Vec2::new((k % N) as f32, (k / N) as f32) * step;
+        let slope = field.sample(at).map_or(0.0, |sp| sp.slope);
+        trains.run_up(height, slope)
+    });
+    let mut dist = sea.map(|sea| if sea { 0.0 } else { f32::INFINITY });
+    chamfer(&mut dist, step);
+    let highest = film.iter().copied().fold(0.0f32, f32::max);
     if highest + soaked <= 0.0 {
         return none;
     }
@@ -456,7 +448,7 @@ fn sea_mask_of(field: &Shore, trains: &ShoreTrains, soaked: f32) -> SeaMask {
     let mut packed = [[0u32; 4]; 128];
     for k in 0..N * N {
         let of_highest = if highest > 0.0 {
-            film[k].1 / highest
+            film[k] / highest
         } else {
             1.0
         };
@@ -470,19 +462,14 @@ fn sea_mask_of(field: &Shore, trains: &ShoreTrains, soaked: f32) -> SeaMask {
     }
 }
 
-/// Two-pass 8-connected chamfer distances over a 64 × 64 grid of cells
-/// `step` metres apart: `dist` from its zeros, and `carried` (its distance,
-/// its value) the value of the nearest cell holding one.
-fn chamfer(dist: &mut [f32], carried: &mut [(f32, f32)], step: Vec2) {
+/// Two-pass 8-connected chamfer distances from the zeros of `dist`, over a
+/// 64 × 64 grid of cells `step` metres apart.
+fn chamfer(dist: &mut [f32], step: Vec2) {
     const N: usize = MASK_RES;
     let diagonal = step.length();
-    let pass = |dist: &mut [f32],
-                carried: &mut [(f32, f32)],
-                order: &mut dyn Iterator<Item = usize>,
-                back: bool| {
+    let mut pass = |order: &mut dyn Iterator<Item = usize>, s: isize| {
         for k in order {
             let (x, z) = ((k % N) as isize, (k / N) as isize);
-            let s = if back { 1isize } else { -1 };
             for (dx, dz, d) in [
                 (s, 0, step.x),
                 (0, s, step.y),
@@ -490,19 +477,14 @@ fn chamfer(dist: &mut [f32], carried: &mut [(f32, f32)], step: Vec2) {
                 (-s, s, diagonal),
             ] {
                 let (nx, nz) = (x + dx, z + dz);
-                if !((0..N as isize).contains(&nx) && (0..N as isize).contains(&nz)) {
-                    continue;
-                }
-                let n = nz as usize * N + nx as usize;
-                dist[k] = dist[k].min(dist[n] + d);
-                if carried[n].0 + d < carried[k].0 {
-                    carried[k] = (carried[n].0 + d, carried[n].1);
+                if (0..N as isize).contains(&nx) && (0..N as isize).contains(&nz) {
+                    dist[k] = dist[k].min(dist[nz as usize * N + nx as usize] + d);
                 }
             }
         }
     };
-    pass(dist, carried, &mut (0..N * N), false);
-    pass(dist, carried, &mut (0..N * N).rev(), true);
+    pass(&mut (0..N * N), -1);
+    pass(&mut (0..N * N).rev(), 1);
 }
 
 use og_core::math::smoothstep;
