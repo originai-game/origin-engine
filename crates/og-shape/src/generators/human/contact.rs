@@ -536,6 +536,28 @@ impl Face<'_> {
                     };
                 }
             }
+            // The most of two rings round, then the mean of as many: never
+            // less than a place needs, and no peak where a tooth pushes most.
+            for _ in 0..2 {
+                let mut most = push.clone();
+                for &(a, b) in &links {
+                    most[a] = most[a].max(push[b]);
+                }
+                push = most;
+            }
+            for _ in 0..2 {
+                let mut sum = push.clone();
+                for &(a, b) in &links {
+                    sum[a] += push[b];
+                }
+                for i in 0..push.len() {
+                    push[i] = if zone[i] {
+                        sum[i] / (1.0 + share[i])
+                    } else {
+                        0.0
+                    };
+                }
+            }
             q.iter()
                 .zip(push)
                 .map(|(p, f)| view.outwards(*p) * f)
