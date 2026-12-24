@@ -9,8 +9,8 @@
 //!   and matrix arithmetic on inputs drawn from a fixed seed;
 //! - [`bouncing_boxes_hash`]: `World::world_hash` of the bouncing-boxes
 //!   world (`crates/og-ecs/tests/support/bouncing_boxes.rs`), seed 42, 3600 ticks;
-//! - [`physics3d_hash`]: beyond-rigid-bodies + 1,000-body pile + 60 compound hulls;
-//! - [`physics2d_hash`]: beyond-rigid-bodies in 2D after 600 ticks;
+//! - [`physics3d_hash`]: beyond-rigid-bodies + 1,000-body pile + 60 compound hulls + joint limits;
+//! - [`physics2d_hash`]: beyond-rigid-bodies in 2D after 600 ticks + joint limits;
 //! - [`anim_hash`]: og-anim's walk scenario after 600 ticks + Mixamo retarget;
 //! - [`text_layout_hash`]: Parley shaping, line breaking and script fallback;
 //! - [`ai_hash`]: `og-ai` grid A*, `FlowField`, `NavMesh` pathing & 300-tick ORCA crowd;
@@ -42,8 +42,7 @@ mod bouncing_boxes;
 
 #[path = "../../../../og-physics/tests/support/mod.rs"]
 mod physics_support;
-use physics_support::beyond;
-use physics_support::pile;
+use physics_support::{beyond, limits, pile};
 
 #[path = "../../../../og-anim/tests/support/mod.rs"]
 mod anim_support;
@@ -247,12 +246,22 @@ pub fn physics3d_hash() -> u64 {
     let (mut w, _p) = pile::compounds(60, 13);
     pile::run(&mut w, 300);
     h.write_u64(w.world_hash());
+    h.write_u64(limits_hash(og_physics::PROFILE_3D));
     h.finish()
+}
+
+fn limits_hash(profile: u32) -> u64 {
+    let (mut w, _p) = limits::build(profile);
+    physics_support::run(&mut w, 240);
+    w.world_hash()
 }
 
 /// See the module documentation.
 pub fn physics2d_hash() -> u64 {
-    beyond_hash(og_physics::PROFILE_2D)
+    let mut h = StableHasher::new();
+    h.write_u64(beyond_hash(og_physics::PROFILE_2D));
+    h.write_u64(limits_hash(og_physics::PROFILE_2D));
+    h.finish()
 }
 
 /// See the module documentation.
