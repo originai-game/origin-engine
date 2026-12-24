@@ -62,7 +62,7 @@ pub(super) fn plan(
         (phase + w.step / 0.14).max(lag[support] / 30_f32.to_radians())
     };
     for i in 0..2 {
-        if let Lock::Turning(_, _, phase) = prev[i].lock {
+        if let Lock::Turning(_, _, phase, _) = prev[i].lock {
             let next = advance(phase, 1 - i);
             if next < 1. {
                 out[i] = Some(Turn::Step(next));

@@ -409,8 +409,10 @@ enum Lock {
     Free,
     /// World anchor and sole point (0 under the ankle, 1 at the ball).
     Held(Vec3, usize),
-    /// Pivot at takeoff and progress towards the new footprint.
-    Turning(Vec3, usize, f32),
+    /// Takeoff pivot, progress and the last world-space correction (including lift).
+    Turning(Vec3, usize, f32, Vec3),
+    /// An interrupted swing cannot replant until the lift has faded.
+    TurnRelease(Vec3, f32),
     /// The correction to fade out and elapsed time since lift-off.
     Releasing(Vec3, f32),
 }
