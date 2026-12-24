@@ -834,6 +834,9 @@ pub fn take_log(id: u32) -> Vec<EngineLogLine> {
             for w in super::agents::take_warnings(id) {
                 log.push(json!({ "tick": 0, "warning": true, "text": w }));
             }
+            for w in st.physics.iter().flat_map(|p| p.take_warnings()) {
+                log.push(json!({ "tick": 0, "warning": true, "text": w }));
+            }
             log.into_iter()
                 .map(|v| EngineLogLine {
                     tick: v["tick"].as_f64().unwrap_or_default(),
@@ -951,6 +954,12 @@ pub(crate) fn publish_pending_mask(eng: &Engine) {
         mask |= PENDING_SHARED;
     }
     let has_log = !eng.state.borrow().log.is_empty()
+        || eng
+            .state
+            .borrow()
+            .physics
+            .as_ref()
+            .is_some_and(|p| p.has_warnings())
         || !eng.assets.borrow().warnings.is_empty()
         || super::agents::has_warnings(id);
     if has_log {

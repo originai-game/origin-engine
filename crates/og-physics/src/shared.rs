@@ -235,6 +235,10 @@ pub(crate) struct Shared {
     /// Where the steps run on the lanes ([`PhysicsSystem::set_lanes`];
     /// not world state).
     pub lanes: crate::PhysicsLanes,
+    /// What the author is still to be told ([`PhysicsSystem::take_warnings`])
+    /// and the entities already told of, each once (not world state).
+    pub warnings: Vec<String>,
+    pub warned: BTreeSet<u64>,
 }
 
 /// At most this many mesh-derived shapes are cached (a scale animated every
