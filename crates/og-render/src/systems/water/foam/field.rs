@@ -509,8 +509,9 @@ fn covers_on_a_river(flow: glam::Vec2, run: &[(f32, bool)]) -> Vec<Vec<f32>> {
         };
         let mut step = step_block(&at, (i > 0).then_some(at.snaps), &input);
         if !decays {
-            step.decay[0] = 0.0;
-            step.decay[1] = 0.0;
+            // (A step divides by the decay.)
+            step.decay[0] = 1e-6;
+            step.decay[1] = 1e-6;
         }
         let block = StepUniform {
             waves: crate::systems::water::waves::WavesGpu::zeroed(),
