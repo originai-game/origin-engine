@@ -6,7 +6,7 @@
 
 use crate::{CloudForm, CloudKind, ParticleNoise};
 use glam::Vec3;
-use og_env::weather::WeatherKind;
+use og_env::weather::{WeatherKind, raindrop};
 
 /// The deck a weather closes the low layer into as its cover builds
 /// ([`crate::WeatherLook::close`]).
@@ -78,11 +78,8 @@ pub struct Fall {
     /// they are thinner than a pixel and the weather's fog draws them (0:
     /// as far as the weather's region).
     pub reach: f32,
-    /// How fast they fall (m/s) and the power of the amount it grows by. 0:
-    /// they blow level in a slab over the ground, `slab` metres its half
-    /// height.
-    pub speed: f32,
-    pub speed_power: f32,
+    /// The half height, in metres, of the slab over the ground that what
+    /// blows level fills (`og_env::weather::Fall::speed` 0).
     pub slab: f32,
     /// Their drag: how soon they take the wind's speed.
     pub drag: f32,
@@ -121,15 +118,6 @@ pub struct WeatherBody {
     pub fall: Option<Fall>,
 }
 
-/// Rain at `rate` mm an hour: its median drop's diameter in millimetres
-/// (Marshall and Palmer, 1948) and that drop's terminal speed in m/s
-/// (Atlas, Srivastava and Sekhon, 1973): 1.2 mm falling 4.7 m/s at 4 mm an
-/// hour, 1.6 mm falling 6 m/s at 16.
-fn raindrop(rate: f32) -> (f32, f32) {
-    let d = 0.89 * rate.max(0.1).powf(0.21);
-    (d, (9.65 - 10.3 * (-0.6 * d).exp()).max(2.0))
-}
-
 /// Raindrops' streaks a cubic metre in a rain of 25 mm an hour. Each
 /// stands for many drops and carries their cross-section (a streak 2 mm
 /// wide, a quarter metre long, about two thirds of it opaque: 3.4 cm²), so
@@ -138,18 +126,15 @@ fn raindrop(rate: f32) -> (f32, f32) {
 /// rain's extinction, grows as the rate's 0.7th power.
 const RAIN_STREAKS: f32 = 4.0;
 
-/// Rain of `rate` mm an hour at intensity 1, drawn to `reach` metres, its
-/// drops' fall growing by `speed_power` of the rate: the rate's median drop
-/// ([`raindrop`]), streaked by a film camera's exposure (a 180 degree
+/// Rain of `rate` mm an hour at intensity 1, drawn to `reach` metres: the
+/// rate's median drop ([`raindrop`]), streaked by a film camera's exposure (a 180 degree
 /// shutter at 24 frames a second, 1/48 s).
-fn rain(rate: f32, reach: f32, speed_power: f32) -> Fall {
-    let (d, speed) = raindrop(rate);
+fn rain(rate: f32, reach: f32) -> Fall {
+    let (d, _) = raindrop(rate);
     Fall {
         count: RAIN_STREAKS * (rate / 25.0).powf(0.7),
         count_power: 0.7,
         reach,
-        speed,
-        speed_power,
         slab: 0.0,
         drag: 1.0,
         size: [0.0007 * d, 0.0013 * d],
@@ -176,8 +161,6 @@ fn dust(kind: WeatherKind, count: f32, slab: f32, size: [f32; 2], color: [f32; 4
         count: count * form.amount(&form.facts(1.0)),
         count_power: 1.0,
         reach: 0.0,
-        speed: 0.0,
-        speed_power: 0.0,
         slab,
         drag: 0.6,
         size,
@@ -298,8 +281,7 @@ fn fall(kind: WeatherKind) -> Option<Fall> {
         | WeatherKind::Cloudy
         | WeatherKind::Overcast
         | WeatherKind::Fog => return None,
-        // Drops a fifth to under half a millimetre, falling 1.2 m/s
-        // (Gunn and Kinzer, 1949): tens of thousands a cubic metre,
+        // Drops a fifth to under half a millimetre: tens of thousands a cubic metre,
         // each streak here standing for many, seen only near (a
         // 0.3 mm drop is a hundredth of a pixel at 4 m), eddying on
         // the air as much as they fall.
@@ -307,8 +289,6 @@ fn fall(kind: WeatherKind) -> Option<Fall> {
             count: 40.0 * 0.3 / 0.3,
             count_power: 1.0,
             reach: 4.0,
-            speed: 1.2,
-            speed_power: 0.0,
             slab: 0.0,
             drag: 1.0,
             size: [0.0002, 0.00045],
@@ -324,11 +304,9 @@ fn fall(kind: WeatherKind) -> Option<Fall> {
             streak: 1.0 / 48.0,
             life: 6.0,
         },
-        // (The median drop's fall from a quarter of the rate here to four
-        // times it, within a fiftieth, as a power of the rate.)
-        WeatherKind::Rain => rain(4.0, 10.0, 0.164),
+        WeatherKind::Rain => rain(4.0, 10.0),
         // A storm's larger drops show a little farther.
-        WeatherKind::Storm => rain(12.0, 12.0, 0.145),
+        WeatherKind::Storm => rain(12.0, 12.0),
         // Flakes falling a metre a second, larger aggregates the
         // heavier it snows (9 cm at 1 mm an hour, a quarter as wide again
         // at twice the rate), drifting on the gusts.
@@ -336,8 +314,6 @@ fn fall(kind: WeatherKind) -> Option<Fall> {
             count: 0.85,
             count_power: 1.0,
             reach: 0.0,
-            speed: 1.0,
-            speed_power: 0.0,
             slab: 0.0,
             drag: 0.8,
             size: [0.75 * (0.06 + 0.03), 1.25 * (0.06 + 0.03)],
@@ -359,8 +335,6 @@ fn fall(kind: WeatherKind) -> Option<Fall> {
             count: 3.0 * 1.5,
             count_power: 1.0,
             reach: 10.0,
-            speed: 1.0,
-            speed_power: 0.0,
             slab: 0.0,
             drag: 0.8,
             size: [0.012, 0.025],
