@@ -15,6 +15,7 @@ pub(super) mod compare;
 pub(super) mod cook;
 pub(super) mod cost;
 pub(super) mod create;
+pub(super) mod cut;
 pub(super) mod dev;
 pub(super) mod doctor;
 pub(super) mod evidence;
