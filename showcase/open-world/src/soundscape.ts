@@ -6,9 +6,15 @@ const HOWL = 43;
 /** The air the island is heard through: the wind and the rain, each a live synth whose knobs follow the weather. */
 export function startSoundscape(world: World): void {
   // Wind: noise through a band the passing gusts move (Soundscape), with a slight flutter of its own.
-  const wind = og.audio.createLiveSynth(world, { wave: "noise", filter: "bandpass", lfo: "random", cutoff: 400, resonance: 1.4, lfoRate: 2, lfoCutoff: 0.12, lfoGain: 0.1, glide: 0.1 });
+  const wind = og.audio.createLiveSynth(world, {
+    layers: [{ source: "noise", filter: "bandpass", lfo: "random", cutoff: 400, resonance: 1.4, lfoRate: 2, lfoCutoff: 0.12, lfoGain: 0.1 }],
+    glide: 0.1,
+  });
   // Rain: a broad hiss, its level what falls.
-  const rain = og.audio.createLiveSynth(world, { wave: "noise", filter: "bandpass", lfo: "random", cutoff: 2400, resonance: 0.8, lfoRate: 3, lfoCutoff: 0.15, lfoGain: 0.15, glide: 0.5 });
+  const rain = og.audio.createLiveSynth(world, {
+    layers: [{ source: "noise", filter: "bandpass", lfo: "random", cutoff: 2400, resonance: 0.8, lfoRate: 3, lfoCutoff: 0.15, lfoGain: 0.15 }],
+    glide: 0.5,
+  });
   if (!wind.ok) throw new Error(wind.reason);
   if (!rain.ok) throw new Error(rain.reason);
   for (const [name, sound] of [["air/wind", wind.value], ["air/rain", rain.value]] as const) {
