@@ -49,6 +49,8 @@ pub(super) struct Ring {
     pub coat: f64,
     pub density: f64,
     pub stand: f64,
+    /// The way its coat lies, as long as the limb's lay is strong.
+    pub flow: DVec3,
     /// How far its middle stands off the bones' own line, along `up`.
     pub lift: f64,
     /// How far its flesh runs into its parent's here.
@@ -199,6 +201,7 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
             coat: along(&coat, u) * girth,
             density: along(&density, u),
             stand: along(&stand, u),
+            flow: DVec3::ZERO,
             lift: along(&lift, u) * girth,
             blend: 0.0,
         });
@@ -234,6 +237,20 @@ fn sink(strand: &mut Strand, parent: &Strand) {
     }
 }
 
+/// Lays a limb's coat: along the limb, but the way its parent's lies (`over`)
+/// as far as it is sunk in it, so a trunk's coat runs on over a shoulder and
+/// turns down the leg instead of parting round it.
+fn comb(strand: &mut Strand, lay: f64, over: DVec3) {
+    for r in &mut strand.rings {
+        let sunk = if strand.blend > 0.0 {
+            r.blend / strand.blend
+        } else {
+            0.0
+        };
+        r.flow = (r.tangent * lay).lerp(over, sunk);
+    }
+}
+
 impl Strand {
     /// The ring at `at` bones along.
     pub fn ring(&self, at: f64) -> Ring {
@@ -256,6 +273,7 @@ impl Strand {
             coat: mix(a.coat, b.coat),
             density: mix(a.density, b.density),
             stand: mix(a.stand, b.stand),
+            flow: a.flow.lerp(b.flow, t),
             lift: mix(a.lift, b.lift),
             blend: mix(a.blend, b.blend),
         }
@@ -264,7 +282,13 @@ impl Strand {
     fn reflect(&mut self) {
         self.reflected = true;
         for r in &mut self.rings {
-            for v in [&mut r.at, &mut r.tangent, &mut r.side, &mut r.up] {
+            for v in [
+                &mut r.at,
+                &mut r.tangent,
+                &mut r.side,
+                &mut r.up,
+                &mut r.flow,
+            ] {
                 *v = flip(*v);
             }
         }
@@ -325,11 +349,11 @@ impl Body {
             let girth = l.girth * stray() * c.scale;
             let parent = found.iter().find(|f| f.0 == l.parent).copied();
             let mirrored = l.mirror || parent.is_some_and(|p| p.2.is_some());
-            let root = parent.map_or(DVec3::ZERO, |(_, p, _)| {
+            let (root, over) = parent.map_or((DVec3::ZERO, DVec3::ZERO), |(_, p, _)| {
                 // On the parent's own line, which rounds its joints.
                 let on: &Strand = holder(&strands, p);
                 let r = on.ring((p - on.first_bone) as f64 + l.along);
-                r.at - r.up * r.lift + l.offset * c.scale
+                (r.at - r.up * r.lift + l.offset * c.scale, r.flow)
             });
             let first = joints.len();
             let rings = centreline(l, root, length, girth, c.fill);
@@ -372,6 +396,7 @@ impl Body {
             if let Some((_, p, _)) = parent {
                 sink(&mut strand, holder(&strands, p));
             }
+            comb(&mut strand, l.lay, over);
             let mut head = root;
             for (k, b) in l.bones.iter().enumerate() {
                 let tail = head + b.reach * length;
