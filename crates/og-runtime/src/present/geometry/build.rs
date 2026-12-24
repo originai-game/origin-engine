@@ -266,6 +266,8 @@ pub fn og_render_geometry_info(
             triangles: i.triangles,
             min: i.min,
             max: i.max,
+            bed: i.bed,
+            girth: i.girth,
             dynamic: rs.geo.dynamic.contains(&index),
         })
     })()

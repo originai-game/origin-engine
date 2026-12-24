@@ -785,7 +785,7 @@ impl ScatterRenderer {
                     let scale = s.scale[1].max(s.scale[0]) * (1.0 + s.jitter.clamp(0.0, 1.0));
                     let grade =
                         std::f32::consts::SQRT_2 * og_cover::raster::STEEPEST as f32 / 4096.0;
-                    let sink = s.sink * scale * (1.0 + grade);
+                    let sink = (s.sink + s.girth) * scale * (1.0 + grade);
                     let pad = Vec3::splat(mesh_r * scale);
                     let [a, b] = [own.lo, own.hi].map(|p| laid.metres(p));
                     let (center, radius) = crate::visibility::bounds::world_sphere(

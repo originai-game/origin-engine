@@ -79,11 +79,12 @@ pub struct TerrainScatter {
     pub scale_skew: f32,
     /// How far each axis's scale strays from the uniform one, as a share
     /// either way; the most each leans from its up (radians); how deep
-    /// each is set in, as a share of its height scale times one plus the
-    /// ground's gradient.
+    /// each is set in (m at scale 1, times one plus the ground's gradient);
+    /// how far out its foot reaches (m at scale 1: og-cover's `girth`).
     pub jitter: f32,
     pub tilt: f32,
     pub sink: f32,
+    pub girth: f32,
     /// How far they lean with the ground: 0 upright, 1 along its normal.
     pub align: f32,
     pub seed: u32,
@@ -233,6 +234,7 @@ impl Default for TerrainScatter {
             jitter: 0.0,
             tilt: 0.0,
             sink: 0.0,
+            girth: 0.0,
             align: 0.0,
             seed: 1,
             sway: 0.0,
@@ -262,6 +264,7 @@ impl TerrainScatter {
             self.jitter,
             self.tilt,
             self.sink,
+            self.girth,
             self.align,
             self.edge,
             self.noise_scale,
@@ -341,7 +344,8 @@ impl TerrainScatter {
                 align: self.align.clamp(0.0, 1.0),
                 tilt: self.tilt.clamp(0.0, 1.6),
                 edge_scale: EDGE_SCALE,
-                sink: self.sink.clamp(0.0, 1.0),
+                sink: self.sink.clamp(0.0, 64.0),
+                girth: self.girth.clamp(0.0, 64.0),
             },
             ..Rule::default()
         }

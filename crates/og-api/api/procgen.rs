@@ -361,11 +361,16 @@ pub struct PlaceLayer {
     #[og::max(90)]
     #[og::unit(deg)]
     pub tilt: f32,
-    /// How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side.
+    /// How deep each instance is set into the ground at scale 1 (it grows with its height scale, and with the ground's gradient). A boulder narrows towards its foot, so on the ground it shows a gap all round: og.render.geometryInfo(world, geometry).bed is the depth that hides it.
     #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
+    #[og::max(64)]
+    #[og::unit(m)]
     pub sink: f32,
+    /// How far out its foot reaches at scale 1 (og.render.geometryInfo's girth): on a slope each instance is set in as much deeper as the ground falls away under that, less what align already leans it. 0: only sink.
+    #[og::min(0)]
+    #[og::max(64)]
+    #[og::unit(m)]
+    pub girth: f32,
 }
 
 /// A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change.

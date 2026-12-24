@@ -132,9 +132,13 @@ pub struct Shape {
     pub align: f32,
     /// The most a copy leans from its up (radians).
     pub tilt: f32,
-    /// How deep it is set into the ground: a share of its height scale
+    /// How deep it is set into the ground (m at scale 1), by its height scale
     /// times one plus the ground's gradient.
     pub sink: f32,
+    /// How far out its foot reaches (m at scale 1): it is set in as much
+    /// deeper as the ground falls away under that, so its downhill side
+    /// stands in the ground too.
+    pub girth: f32,
     /// The share of its scale a copy keeps at the very edge of its layers
     /// or its clusters (its edge 0), growing to all of it where the edge
     /// is whole: a wood's margin of young trees, a meadow's short fringe.
@@ -151,6 +155,7 @@ impl Default for Shape {
             align: 0.0,
             tilt: 0.0,
             sink: 0.0,
+            girth: 0.0,
             edge_scale: 1.0,
         }
     }

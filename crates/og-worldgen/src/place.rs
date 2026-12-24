@@ -156,10 +156,12 @@ pub struct Layer {
     /// The most each copy leans from the up it is aligned to (radians), in
     /// a random direction: a stone fallen on its side, a tree's lean.
     pub tilt: f32,
-    /// How deep each copy is set into the ground, as a share of its height
-    /// scale times one plus the ground's gradient: a stone bedded in a
-    /// slope shows no gap under its downhill side.
+    /// How deep each copy is set into the ground: metres at scale 1, times
+    /// one plus the ground's gradient.
     pub sink: f32,
+    /// How far out its foot reaches (metres at scale 1): it is set in as
+    /// much deeper as the ground falls away under that.
+    pub girth: f32,
 }
 
 /// What the layers are placed over: the lattice, the region (its halo
@@ -269,6 +271,7 @@ fn rule(l: &Layer) -> cover::Rule {
             align: l.align,
             tilt: l.tilt,
             sink: l.sink,
+            girth: l.girth,
             edge_scale: 1.0,
         },
     }
@@ -348,14 +351,15 @@ impl<'a> Kernel<'a> {
                 || !(-4.0..=4.0).contains(&l.scale_skew)
                 || !((0.0..=1.0).contains(&l.jitter)
                     && (0.0..=1.6).contains(&l.tilt)
-                    && (0.0..=1.0).contains(&l.sink))
+                    && (0.0..=64.0).contains(&l.sink)
+                    && (0.0..=64.0).contains(&l.girth))
                 || !l.align.is_finite()
                 || l.cluster.is_some_and(|c| {
                     !(c.scale.is_finite() && c.scale > 0.0 && c.threshold.is_finite())
                 })
             {
                 return Err(format!(
-                    "layer {i}: needs a finite radius above 0 and up to 64 m with radius[1] ≥ radius[0], 1 to 64 rounds, fields and masks among the ground's, polygons of 3 points, paths of 2, a footprint of 0 to 64 m, a finite scale and align, a scale skew of -4 to 4, a jitter and sink of 0 to 1, a tilt of 0 to 1.6 and a cluster scale above 0"
+                    "layer {i}: needs a finite radius above 0 and up to 64 m with radius[1] ≥ radius[0], 1 to 64 rounds, fields and masks among the ground's, polygons of 3 points, paths of 2, a footprint of 0 to 64 m, a finite scale and align, a scale skew of -4 to 4, a jitter of 0 to 1, a sink and girth of 0 to 64 m, a tilt of 0 to 1.6 and a cluster scale above 0"
                 ));
             }
         }
@@ -893,6 +897,7 @@ impl Stage for Place {
             hash_f32(h, l.jitter);
             hash_f32(h, l.tilt);
             hash_f32(h, l.sink);
+            hash_f32(h, l.girth);
         }
         h.write_u32(self.edits.len() as u32);
         self.edits.iter().for_each(|e| e.feed(h));

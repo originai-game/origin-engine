@@ -45,11 +45,12 @@ pub(crate) struct GpuLayer {
     pub seed: u32,
     pub scale: [f32; 2],
     pub scale_skew: f32,
-    /// Its per-axis scale jitter, its most lean (radians) and its sink
-    /// (place::Layer's).
+    /// Its per-axis scale jitter, its most lean (radians), its sink
+    /// and its girth (place::Layer's).
     pub jitter: f32,
     pub tilt: f32,
     pub sink: f32,
+    pub girth: f32,
     pub align: f32,
     pub footprint: f32,
     pub priority: u32,
@@ -514,6 +515,7 @@ fn layers<'g>(
             jitter: l.scale_jitter,
             tilt: l.tilt.to_radians(),
             sink: l.sink,
+            girth: l.girth,
         });
     }
     for (l, terms) in out.iter_mut().zip(densities) {
@@ -889,6 +891,7 @@ fn gpu_layer(
         jitter: l.jitter,
         tilt: l.tilt,
         sink: l.sink,
+        girth: l.girth,
         align: l.align,
         footprint: l.footprint,
         priority: l.priority,
@@ -1014,6 +1017,7 @@ fn make(
                 "scaleJitter": l.jitter,
                 "tilt": l.tilt.to_degrees(),
                 "sink": l.sink,
+                "girth": l.girth,
                 "align": l.align,
                 "seed": l.seed,
                 "footprint": l.footprint,

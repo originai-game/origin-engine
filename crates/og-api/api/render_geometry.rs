@@ -73,6 +73,12 @@ pub struct GeometryInfo {
     /// The bounds' greatest corner.
     #[og::unit(m)]
     pub max: Vector3,
+    /// How far above y = 0 its outline first reaches 85% of its widest on every bearing: set this deep into level ground (PlaceLayer.sink), a boulder shows no gap under its sides. For what lies on the ground; of a tree it is up in the crown.
+    #[og::unit(m)]
+    pub bed: f32,
+    /// How far its outline reaches from the y axis (PlaceLayer.girth).
+    #[og::unit(m)]
+    pub girth: f32,
     /// Whether og.render.updateGeometry may rewrite it.
     pub dynamic: bool,
 }

@@ -179,6 +179,7 @@ impl Scene {
                     align: 0.3,
                     tilt: 0.2,
                     sink: 0.1,
+                    girth: 0.6,
                     edge_scale: 0.4,
                     ..Shape::default()
                 },

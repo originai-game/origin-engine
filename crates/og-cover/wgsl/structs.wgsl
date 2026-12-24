@@ -18,7 +18,7 @@ struct CoverRule {
   cluster: vec4<u32>,  // threshold, band, inv, shift
   masks: vec4<u32>,    // raster, threshold, raster, threshold
   grid: vec4<i32>,     // first cell x, z, cells along x, z
-  place: vec4<u32>,    // first cell in the cell buffer, canopy (Q16), edge scale (f32 bits)
+  place: vec4<u32>,    // first cell in the cell buffer, canopy (Q16), edge scale, girth (f32 bits)
   depth: vec4<i32>,    // the depths of water it grows in: least, most
   shade: vec4<i32>,    // the band of the canopy it grows under
   moisture: vec4<i32>, // the band of the moisture it grows on
