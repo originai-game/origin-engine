@@ -43,8 +43,8 @@
 
 mod spectrum;
 
-use crate::shore::{GREEN_MAX, GROUP_MAX, smoothstep};
 pub use crate::shore::{BREAKING, Shore, ShorePoint, ShoreTrains};
+use crate::shore::{GREEN_MAX, GROUP_MAX, smoothstep};
 use og_core::math::{self, DVec2, Vec2, Vec3};
 pub use spectrum::{SeaComponent, SeaSource, SeaSpectrum};
 
