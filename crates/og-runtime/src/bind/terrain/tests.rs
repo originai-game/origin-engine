@@ -368,7 +368,7 @@ fn instanced_colliders_are_as_solid_to_the_renderer_as_to_physics() {
     let sized = Vec3::new(1.3, 0.8, 1.1);
     let mut points: Vec<Vec3> = vec![at];
     for centre in std::iter::once(Vec3::ZERO).chain(places.iter().map(|p| p.0)) {
-        for _ in 0..200 {
+        for _ in 0..400 {
             let near = Vec3::new(unit(), unit(), unit()) * 3.0;
             points.push(at + facing * (centre * sized + near));
         }
