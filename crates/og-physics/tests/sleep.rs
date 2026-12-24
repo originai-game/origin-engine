@@ -161,7 +161,7 @@ fn a_pile_that_sleeps_leaves_the_lanes_pool() {
 
 use og_core::glam::Vec3;
 use og_ecs::Entity;
-use support::{at, run, spawn_body, transform, velocity};
+use support::{at, rotated, run, spawn_body, transform, velocity};
 
 /// A floor in `profile` on which bodies sleep after half a second.
 fn sleepy(profile: u32) -> (World, PhysicsSystem) {
@@ -407,6 +407,75 @@ fn a_world_restored_asleep_under_load_goes_on_the_same() {
             assert!(!sleeps(&b, e));
         }
     }
+}
+
+#[test]
+fn a_box_under_a_cloth_sleeps_until_the_cloth_goes() {
+    // The cloth weighs 3.8 kg: a tick of it is 0.13 m/s to the lighter box.
+    for mass in [5.0, 50.0] {
+        let (mut w, _p) = sleepy(PROFILE_3D);
+        let body = RigidBody {
+            mass,
+            ..RigidBody::dynamic()
+        };
+        let e = spawn_body(&mut w, at(0.0, 0.5, 0.0), body, cube());
+        let flat = og_core::math::quat_from_axis_angle(Vec3::X, -std::f32::consts::FRAC_PI_2);
+        let cloth = Cloth {
+            pins: 0,
+            columns: 14,
+            rows: 14,
+            damping: 5.0,
+            friction: 0.5,
+            ..Cloth::default()
+        };
+        let cloth = w
+            .spawn((rotated(at(-1.0, 1.3, -1.0), flat), cloth))
+            .unwrap();
+        // It creeps for a while, which wakes the box again.
+        run(&mut w, 1500);
+        assert!(settles(&mut w, e, 300), "{mass} kg");
+        assert_eq!(velocity(&w, e), Velocity::default());
+        w.despawn(cloth).unwrap();
+        assert!(wakes(&mut w, e, 3, |_| {}).is_some(), "{mass} kg");
+    }
+}
+
+/// A rope that weighs on a box, and pulls it once its other end goes.
+#[test]
+fn a_box_tied_to_a_rope_sleeps_until_the_rope_pulls() {
+    let (mut w, p) = sleepy(PROFILE_3D);
+    let hook = w.spawn((at(0.0, 4.0, 0.0),)).unwrap();
+    let e = spawn_body(&mut w, at(0.0, 0.5, 0.0), RigidBody::dynamic(), cube());
+    let rope = Rope {
+        end: hook.to_bits(),
+        length: 4.0,
+        offset: Vec3::Y * 0.5,
+        coupling: true,
+        ..Rope::default()
+    };
+    w.insert(e, rope).unwrap();
+    // The rope swings for a while yet, and may wake the box now and then.
+    run(&mut w, 1200);
+    let slept = (0..600).filter(|_| {
+        run(&mut w, 1);
+        sleeps(&w, e)
+    });
+    assert!(slept.count() > 500);
+    while !sleeps(&w, e) {
+        run(&mut w, 1);
+    }
+    // A kick is still a kick.
+    let slept = w.snapshot();
+    p.apply_impulse(e, Vec3::X, None).unwrap();
+    assert_eq!(wakes(&mut w, e, 1, |_| {}), Some(0));
+    w.restore(&slept).unwrap();
+    let woke = wakes(&mut w, e, 300, |w| {
+        let mut t = transform(w, hook);
+        t.position.y += 0.02;
+        w.insert(hook, t).unwrap();
+    });
+    assert!(woke.is_some());
+    assert!(transform(&w, e).position.y < 0.6);
 }
 
 #[test]

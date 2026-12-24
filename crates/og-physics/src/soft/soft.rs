@@ -377,7 +377,7 @@ pub(crate) fn soft(
     }
     laps.lap(Phase::Fluids);
     fluids3(scene, settings, forces, air, dt, &reactions, handles, sim);
-    apply_reactions(reactions, &mut sim.world.bodies);
+    apply_reactions(reactions, &mut sim.world.bodies, dt);
     sim.world
         .bodies
         .propagate_modified_body_positions_to_colliders(&mut sim.world.colliders);

@@ -1,6 +1,7 @@
 //! Sleep (og.Physics.sleepTicks): a dynamic body slower than
 //! og.Physics.sleepSpeed before and after each of `sleepTicks` steps in a
-//! row sleeps, but only with every dynamic body it touches (contacts and
+//! row (but for the speed ropes and cloth answered it with, [`Calm`])
+//! sleeps, but only with every dynamic body it touches (contacts and
 //! joints, transitively): a group sleeps whole or not at all. Speed alone
 //! counts, not the rest rule's support (a body wedged in a pile deeper
 //! than its 2 mm, barely moving, would keep the pile awake for ever). Rapier then leaves it out of the solver
@@ -56,6 +57,20 @@ pub(super) fn dozing(rb: &rp::RigidBody) -> bool {
 /// Whether any body sleeps.
 pub(super) fn any(w: &rp::PhysicsWorld) -> bool {
     w.bodies.iter().any(|(_, rb)| dozing(rb))
+}
+
+/// How calm a step left a body, by og.Physics.sleepSpeed.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Calm {
+    /// Faster after the step, or made faster by game code before it.
+    No,
+    /// Slower before the step and after it.
+    Yes,
+    /// Slower after the step, and faster before it by what the last tick
+    /// itself left: its own speed, or what ropes and cloth answered, which
+    /// no step had balanced yet and is not motion. A body that was already
+    /// counting goes on; one that was not starts.
+    Answered,
 }
 
 /// In the rest counters, a body that fell asleep in the last tick: it keeps
@@ -176,6 +191,7 @@ pub(super) fn wake_touching(w: &mut rp::PhysicsWorld) {
 /// whatever touches an awake body. The tick's [`Loads`].
 pub(super) fn before_step(
     settings: &Physics,
+    dt: f32,
     scene: &Scene,
     sim: &mut Sim,
     handles: &Handles<'_>,
@@ -230,7 +246,7 @@ pub(super) fn before_step(
             fresh.push(h.into_raw_parts().0);
         }
     }
-    Loads::of_sleepers(fresh)
+    Loads::of_sleepers(w, dt, fresh)
 }
 
 /// After the step, before the rest rule touches rapier (`calm`, per scene
@@ -250,7 +266,7 @@ pub(super) fn decide(
     w: &mut rp::PhysicsWorld,
     counts: &mut IdMap<u64, u32>,
     handles: &Handles<'_>,
-    calm: &[bool],
+    calm: &[Calm],
 ) -> Vec<bool> {
     let ticks = settings.sleep_ticks;
     let mut ready = vec![false; scene.bodies.len()];
@@ -282,8 +298,11 @@ pub(super) fn decide(
     let mut next: Vec<(u64, u32)> = Vec::new();
     for (k, (b, &h)) in scene.bodies.iter().zip(&handles.by_body).enumerate() {
         let key = b.entity.to_bits();
-        if simulated(b) && b.body.can_sleep && calm[k] && !dozing(&w.bodies[h]) {
-            let count = counts.get(&key).copied().unwrap_or(0).min(SLEPT - 2) + 1;
+        if simulated(b) && b.body.can_sleep && calm[k] != Calm::No && !dozing(&w.bodies[h]) {
+            let count = match counts.get(&key) {
+                Some(count) => count.min(&(SLEPT - 2)) + 1,
+                None => u32::from(calm[k] == Calm::Yes),
+            };
             ready[k] = count >= ticks;
             next.push((key, count));
         }

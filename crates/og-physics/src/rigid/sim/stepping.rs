@@ -571,7 +571,7 @@ fn step_here(
     laps.lap(Phase::Water);
     sync_hooks(scene, sim, &handles.added_colliders);
     let mut loads = if dozed {
-        sleep::before_step(settings, scene, sim, &handles, &pushes)
+        sleep::before_step(settings, dt, scene, sim, &handles, &pushes)
     } else {
         Loads::default()
     };

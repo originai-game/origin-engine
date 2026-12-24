@@ -11,12 +11,12 @@ enum Rest {
 }
 
 /// One body read back after the step (by ranges of bodies on the lanes):
-/// what the rest rule does to a dynamic one, whether it was slower than
-/// og.Physics.sleepSpeed before and after the step, its component values
+/// what the rest rule does to a dynamic one, how calm the step left it,
+/// its component values
 /// and its [`Tracked`].
 type Read = (
     Option<Rest>,
-    bool,
+    sleep::Calm,
     Option<(Vec3, Quat, Option<Velocity>)>,
     Tracked,
 );
@@ -147,7 +147,7 @@ pub(super) fn after_step(
     // the resting bodies stilled in rapier and the tracked values kept.
     let (rest, calm) = (settings.rest_speed, settings.sleep_speed);
     let read: Vec<Read> = {
-        let (bodies, deepest) = (&w.bodies, &deepest);
+        let (bodies, deepest, tracked) = (&w.bodies, &deepest, &*tracked);
         by_bodies(scene.bodies.len(), |r| {
             scene.bodies[r.clone()]
                 .iter()
@@ -157,12 +157,12 @@ pub(super) fn after_step(
                         .get(h.into_raw_parts().0 as usize)
                         .copied()
                         .unwrap_or(false);
-                    read_body(b, h, bodies, deepest, (rest, calm), forced)
+                    read_body(b, h, bodies, deepest, tracked, (rest, calm), forced)
                 })
                 .collect()
         })
     };
-    let calm: Vec<bool> = read.iter().map(|r| r.1).collect();
+    let calm: Vec<sleep::Calm> = read.iter().map(|r| r.1).collect();
     let falling_asleep = sleep::decide(settings, scene, w, &mut ext.still, handles, &calm);
     let mut moved = Vec::with_capacity(scene.bodies.len());
     let mut kept = Vec::with_capacity(scene.bodies.len());
@@ -265,10 +265,11 @@ fn read_body(
     h: rp::RigidBodyHandle,
     bodies: &rp::RigidBodySet,
     deepest: &[Option<f32>],
+    tracked: &IdMap<u64, Tracked>,
     (rest, calm_speed): (f32, f32),
     forced: bool,
 ) -> Read {
-    let mut calm = false;
+    let mut calm = sleep::Calm::No;
     let rb = &bodies[h];
     let (rest_rule, out) = if simulated(b) && rb.is_sleeping() {
         // Still asleep after the step: where it was, its components as they are.
@@ -287,7 +288,15 @@ fn read_body(
             .copied()
             .flatten()
             .is_some_and(|d| d >= -REST_PENETRATION);
-        calm = slow(&prior, calm_speed) && slow(&velocity, calm_speed);
+        calm = if !slow(&velocity, calm_speed) {
+            sleep::Calm::No
+        } else if slow(&prior, calm_speed) {
+            sleep::Calm::Yes
+        } else if (tracked.get(&b.entity.to_bits())).is_some_and(|t| t.velocity == b.velocity) {
+            sleep::Calm::Answered
+        } else {
+            sleep::Calm::No
+        };
         let (position, quaternion) = unpose(rb.position(), b.position);
         if !forced && rest > 0.0 && supported && slow(&prior, rest) && slow(&velocity, rest) {
             (
