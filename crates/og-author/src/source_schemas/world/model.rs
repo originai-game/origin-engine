@@ -114,10 +114,10 @@ input!(Human {
     /// The build, and the face unless `face` names one: -1 a man's, 1 a woman's, 0 between them.
     #[schemars(range(min = -1, max = 1))]
     sex: Option<f64>,
-    /// -1 thin, 0 average, 1 heavy.
+    /// -1 thin, 0 average, 1 heavy: a body mass index of about 19, 25 and 34 for a woman, 18, 24 and 31 for a man, shaped as soldiers are, whose waists are narrower than most people's. Waist, seat, thighs, shoulders and arms go with it.
     #[schemars(range(min = -1, max = 1))]
     weight: Option<f64>,
-    /// What a tape reads, met as closely as a body of this build can.
+    /// What a tape reads, met as closely as a body of this build can, over what `weight` gives. The shoulders keep to `sex` and `weight`.
     girths: Option<Girths>,
     /// A face the engine's model names, laid over the build's own head. Absent, the head is as average as the build. A wrong name lists them.
     face: Option<String>,
