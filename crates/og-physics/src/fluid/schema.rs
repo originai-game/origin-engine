@@ -46,8 +46,9 @@ pub struct Fluid2D {
     /// a fifth is simulated alone), and are drawn as one surface whose
     /// colour follows the mix; 0 keeps the fluid to itself.
     pub group: u32,
-    /// How heavy its particles are against the group's other fluids:
-    /// a heavier fluid sinks under a lighter one.
+    /// Its density in kg/m², as og.Collider.density: what it weighs on
+    /// bodies, by the volume its particles hold at rest. In a group a
+    /// heavier fluid sinks under a lighter one.
     #[reflect(min = 0.05, max = 20, default = 1, tunable)]
     pub density: f32,
     /// How readily it mixes with the group's other fluids: 0 keeps them
@@ -174,7 +175,8 @@ pub struct Fluid3D {
     /// each other as one fluid, at most four to a group (in entity order;
     /// a fifth is simulated alone); 0 keeps the fluid to itself.
     pub group: u32,
-    /// How heavy its particles are against the group's other fluids: a
+    /// Its density in kg/m³, as og.Collider.density: what it weighs on
+    /// bodies, by the volume its particles hold at rest. In a group a
     /// heavier fluid sinks under a lighter one.
     #[reflect(min = 0.05, max = 20, default = 1, tunable)]
     pub density: f32,
