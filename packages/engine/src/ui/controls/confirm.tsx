@@ -117,7 +117,7 @@ export function Confirm(props: ConfirmProps): UiChild {
               <Show when={props.detail}>
                 <Text class={`max-w-xl text-center ${look().piece("detail")}`}>{props.detail}</Text>
               </Show>
-              <View class="flex-row items-center justify-center gap-x-8 pt-3">
+              <View class="flex-row flex-wrap items-center justify-center gap-x-8 gap-y-3 pt-3">
                 <View
                   role="button"
                   agentId={props.id === undefined ? undefined : `${props.id}-confirm`}
@@ -132,7 +132,7 @@ export function Confirm(props: ConfirmProps): UiChild {
                   <Show when={held() > 0}>
                     <View class={`absolute inset-0 origin-left rtl:origin-right pointer-events-none ${answer().piece(props.danger ? "hold-danger" : "hold")}`} scaleX={held()} />
                   </Show>
-                  <InputGlyph action="confirm" keyLabel="Enter" size="md" class="relative" />
+                  <InputGlyph action="confirm" keyLabel="Enter" shortcut size="md" class="relative" />
                   <Text class={`relative text-trim ${answer().piece(props.danger ? "danger" : "yes")}`}>
                     {props.confirmLabel ?? t("control.confirm.yes")}
                   </Text>
@@ -145,7 +145,7 @@ export function Confirm(props: ConfirmProps): UiChild {
                   frame={answer().frame}
                   class={`group/part relative flex-row items-center gap-x-2.5 min-h-11 overflow-hidden ${answer().class}`}
                 >
-                  <InputGlyph action="back" keyLabel="Esc" size="md" />
+                  <InputGlyph action="back" keyLabel="Esc" shortcut size="md" />
                   <Text class={`text-trim ${answer().piece("no")}`}>
                     {props.cancelLabel ?? t("control.confirm.no")}
                   </Text>
