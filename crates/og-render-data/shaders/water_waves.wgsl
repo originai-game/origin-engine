@@ -24,8 +24,12 @@
 // og_env::ocean::DETAIL_HEIGHT: the most the field moves the drawn surface up or down (m).
 const DETAIL_HEIGHT: f32 = 0.25;
 const WAVE_G: f32 = 9.81;
-// A river's flow map cycles every this many seconds (each of its two phases resets unseen, at its weight's zero).
+// A river's flow map cycles every this many seconds (a whole share of CLOCK_FOLD).
 const FLOW_PERIOD: f32 = 1.6;
+// The waves' clock folds over this many seconds (water/uniform.rs CLOCK_FOLD).
+const CLOCK_FOLD: f32 = 4096.0;
+// How far apart (m) a flow map's cycles read its pattern at most: many of any pattern's tiles.
+const FLOW_JUMP: f32 = 64.0;
 
 // A body's block of the wave composer (waves/block.rs `WavesGpu`).
 struct WavesBlock {
@@ -426,9 +430,29 @@ fn wave_add(a: WaveSum, b: WaveSum) -> WaveSum {
   return WaveSum(a.s + b.s, a.cov + b.cov, a.j + b.j, a.h + b.h, a.bend + b.bend);
 }
 
-// The field carried along a river's `flow` (m/s, frame xz) at p: two phases of the flow map a half period apart, each
-// the field moved downstream by the flow over its age, crossfaded so each
-// resets at its weight's zero (Vlachos 2010); the slope variance the crossfade averages away is kept as roughness.
+// One of the two phases of a flow map (Vlachos 2010), half a period apart: how long it has carried its pattern (s, from
+// half a period behind to half a period ahead), its share of the two (adding to 1; none where it starts over), and how
+// far off (m) it reads the pattern this cycle. Were it to start over at the same place, the same pattern would come
+// round every period and the water would pulse with it; each cycle of either takes another (Roberts' 2018 R2 sequence).
+struct FlowPhase {
+  age: f32,
+  share: f32,
+  jump: vec2<f32>,
+};
+
+// Phase `i` (0 or 1) now of a flow map `period` seconds long, a whole share of CLOCK_FOLD: the cycle a fold ends is the
+// one the next begins with.
+fn flow_phase(i: u32, period: f32) -> FlowPhase {
+  let turn = water.waves.clock.x / period + 0.5 * f32(i);
+  let cycle = floor(turn);
+  let at = turn - cycle;
+  let cycles = round(CLOCK_FOLD / period);
+  let n = 2.0 * (cycle - cycles * floor(cycle / cycles)) + f32(i);
+  return FlowPhase((at - 0.5) * period, 1.0 - abs(2.0 * at - 1.0), fract(n * vec2<f32>(0.7548777, 0.5698403)) * FLOW_JUMP);
+}
+
+// The field carried along a river's `flow` (m/s, frame xz) at p: the flow map's two phases (`flow_phase`), each
+// the field moved downstream by the flow over its age; the slope variance the crossfade averages away is kept as roughness.
 // Then a rapid's own surface (a Froude number over 0.6): the standing waves a current holds in place, a crest every
 // 2π v² / g along it, and the boils that well up and drift with it.
 fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, df: mat2x2<f32>, amp: f32) -> WaveSum {
@@ -440,16 +464,13 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
   // Flatten slopes along the current locally. Rotating world positions by a varying
   // basis instead makes even a gentle bend shear in proportion to distance from zero.
   let toq = mat2x2<f32>(u * squeeze, v) * transpose(mat2x2<f32>(u, v));
-  let phase = fract(water.waves.clock.x / FLOW_PERIOD);
-  let phases = vec2<f32>(phase, fract(phase + 0.5));
-  let blend = smoothstep(0.0, 1.0, abs(2.0 * phase - 1.0));
-  let weights = vec2<f32>(1.0 - blend, blend);
   let rapid = max(smoothstep(0.6, 1.0, speed / sqrt(WAVE_G * max(river.w, 0.05))), river.z);
   var o = WaveSum(vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0.0, vec3<f32>(0.0));
   var boil = vec2<f32>(0.0);
   for (var i = 0u; i < 2u; i++) {
-    let age = (phases[i] - 0.5) * FLOW_PERIOD;
-    let q = p - flow * age;
+    let phase = flow_phase(i, FLOW_PERIOD);
+    let age = phase.age;
+    let q = p - flow * age + phase.jump;
     let qx = gx - df[0] * age;
     let qy = gy - df[1] * age;
     var a = field_surface(q, qx, qy, amp, OPEN_SEA);
@@ -464,7 +485,7 @@ fn river_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, river: vec4<f32>, d
       a.s += dir * (steep * keep * cos(dot(k, q) + water.waves.bands[j].w));
       a.cov += along(dir, 0.5 * steep * steep * (1.0 - keep * keep));
     }
-    let w = weights[i];
+    let w = smoothstep(0.0, 1.0, phase.share);
     // Mix second moments, not roughness: coincident phases lose no energy.
     o = wave_add(o, WaveSum(a.s * w, (a.cov + along(a.s, 1.0)) * w, a.j * w, a.h * w, a.bend * w));
     if (rapid > 0.0) {
