@@ -492,6 +492,10 @@ pub(crate) fn step(
                 Some((h, Ok(rt))) if *h == handle => {
                     let mut local = Vec::new();
                     rt.apply(asset, &k.local, &k.local_rot, &mut local);
+                    // A body's collarbones are where physics has them.
+                    if body.is_none() {
+                        asset.follow(&mut local);
+                    }
                     asset.apply_node_constraints(&mut local);
                     if let Some(sys) = sys {
                         sys.drive_pose(

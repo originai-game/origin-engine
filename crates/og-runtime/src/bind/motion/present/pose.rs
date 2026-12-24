@@ -165,6 +165,7 @@ pub(crate) fn palette(
                 .performance
                 .apply(sys, target, map, &root, &mut pose.nodes);
         }
+        target.follow(&mut pose.nodes);
         target.apply_node_constraints(&mut pose.nodes);
         return matrices(
             target,
@@ -371,7 +372,8 @@ fn matrices(
 }
 
 /// The generated pose's layers, in priority order: the authored performance over the generated pose (the
-/// reaction, the look, the hand contact on the head), then the feet planted
+/// reaction, the look, the hand contact on the head), the collarbones that
+/// follow the arms, then the feet planted
 /// on the generated contacts, which outrank both. A foot the reaction's own
 /// clip steps ([`Performance::stepping`]) is the clip's to move and is not
 /// planted.
@@ -396,6 +398,7 @@ pub(crate) fn perform_and_plant(
             }
         }
     }
+    target.follow(nodes);
     planter.step_with_ground(target, nodes, root, &contacts, ground, dt);
 }
 

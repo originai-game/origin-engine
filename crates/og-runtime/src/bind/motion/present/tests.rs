@@ -353,3 +353,64 @@ fn motion_drawn_nodes_drive_bone_attachment_hierarchy_without_touching_world_fra
     assert!((restored_sword - sim_sword).length() < 1e-4);
     assert!((restored_flame - sim_flame).length() < 1e-4);
 }
+
+/// og.motion's own pose gets the model's collarbone too, before the feet
+/// are planted.
+#[test]
+fn a_generated_pose_lifts_the_collarbone_of_a_raised_arm_and_keeps_its_planted_foot() {
+    let mut s = leg();
+    for (name, parent, x) in [("collar", 0, 0.03), ("arm", 4, 0.15)] {
+        s.nodes.push(SkeletonNode {
+            name: name.into(),
+            parent,
+            rest: Trs {
+                translation: Vec3::new(x, 0.0, 0.0),
+                ..Trs::default()
+            },
+            mesh: NONE,
+        });
+    }
+    s.follows.push(og_bundle::format::FollowRow {
+        node: 4,
+        source: 5,
+        share: 0.33,
+        x: 1.0,
+        y: 0.0,
+        z: 0.0,
+        up_x: 0.0,
+        up_y: 1.0,
+        up_z: 0.0,
+    });
+    let mut world = og_ecs::World::new(&Default::default()).unwrap();
+    let sys = og_anim::install(&mut world).unwrap();
+    let map = HumanoidMap::detect(&s);
+    let mut planter = Planter::new(vec![Leg {
+        chain: [1, 2, 3],
+        contact: 0,
+        rest: REST,
+    }]);
+    let root = Trs::default();
+    for _ in 0..30 {
+        let mut p = s.rest_pose();
+        p[0].translation.y = 0.8 * cos(BEND) + REST;
+        p[1].rotation = quat_from_axis_angle(Vec3::X, -BEND);
+        p[2].rotation = quat_from_axis_angle(Vec3::X, 2.0 * BEND);
+        p[5].rotation = quat_from_axis_angle(Vec3::Z, 1.2);
+        let ground = |_: Vec3| Some((0.0, Vec3::Y));
+        let contacts = [1.0, 0.0, 0.0, 0.0];
+        perform_and_plant(
+            &mut planter,
+            None,
+            &sys,
+            (&s, &map),
+            &root,
+            &mut p,
+            (contacts, Some(&ground), DT),
+        );
+        let collar = p[4].rotation * Vec3::X;
+        let lift = og_core::math::atan2(collar.y, collar.x);
+        assert!((lift - 0.33 * 1.2).abs() < 1e-3, "{lift}");
+        let ankle = s.model_space(&p)[3].translation;
+        assert!((ankle.y - REST).abs() < 1e-3, "{ankle}");
+    }
+}
