@@ -456,6 +456,82 @@ fn a_rollback_leaves_alone_a_sound_begun_in_the_ticks_it_runs_again() {
     assert_eq!(whole.len(), again.len());
 }
 
+/// An input that comes 15 ticks late starts sounds that far back. Once the
+/// rollback has run the ticks again, a loop and a long line play from where
+/// they are by then, a short blow is left out, and a loop that only the
+/// mistaken run had stopped plays on.
+#[test]
+fn a_rollback_joins_what_still_plays() {
+    use og_audio::{AudioSource, Transform};
+    const LATE: u64 = 15;
+    let bank = SoundBank::new();
+    let note = |hz: f64, seconds: f64| {
+        let frames = (seconds * f64::from(RATE)) as usize;
+        insert(&bank, "note", 1, &synth(frames, 1, sine(hz, 0.2)))
+    };
+    // Whole periods, so that a loop's seam is silent.
+    let (bed, loop_, line, blow) = (
+        note(300.0, 1.0),
+        note(500.0, 1.0),
+        note(700.0, 5.0),
+        note(900.0, 0.4),
+    );
+    // Half a second of what is heard from 0.1 s after the late input, which
+    // the sink has first run without (`late`) or never missed.
+    let hear = |late: bool| {
+        let (mut world, link) = world_with(&bank, |_| {});
+        let mut sink = HeadlessSink::new(&link, HeadlessMode::Capture { sample_rate: RATE });
+        let looped = |sound| AudioSource {
+            looping: true,
+            ..AudioSource::new(sound)
+        };
+        let source = world.spawn((Transform::default(), looped(bed))).unwrap();
+        run(&mut world, &mut sink, 30);
+        if late {
+            let save = world.snapshot();
+            let stopped = AudioSource {
+                playing: false,
+                ..looped(bed)
+            };
+            world.insert(source, stopped).unwrap();
+            run(&mut world, &mut sink, LATE);
+            world.restore(&save).unwrap();
+            link.rewound(30, 30 + LATE, 6);
+        }
+        for s in [
+            looped(loop_),
+            AudioSource::new(line),
+            AudioSource::new(blow),
+        ] {
+            world.spawn((Transform::default(), s)).unwrap();
+        }
+        for _ in 0..LATE {
+            world.step().unwrap();
+        }
+        run(&mut world, &mut sink, 36);
+        let left: Vec<f32> = sink.pcm().iter().step_by(2).copied().collect();
+        let from = (30 + LATE as usize + 6) * 800;
+        left[from..from + 24_000].to_vec()
+    };
+    let (on_time, late) = (hear(false), hear(true));
+    let level = tone(&on_time, 300.0);
+    assert!(level > 0.05, "{level}");
+    for (hz, name) in [(300.0, "the bed"), (500.0, "the loop"), (700.0, "the line")] {
+        let got = tone(&late, hz);
+        assert!(
+            (got - level).abs() < 0.02 * level,
+            "{name}: {got} of {level}"
+        );
+    }
+    // The blow rings on for its last 0.05 s in the run that had it in time.
+    assert!(tone(&on_time[..2400], 900.0) > 0.5 * level);
+    assert!(tone(&late[..2400], 900.0) < 0.05 * level);
+    // In step: where the blow is over, the same samples.
+    let (a, b) = (&on_time[4800..], &late[4800..]);
+    let off: Vec<f32> = a.iter().zip(b).map(|(a, b)| a - b).collect();
+    assert!(rms(&off) < 1e-3 * rms(a), "{} of {}", rms(&off), rms(a));
+}
+
 /// A live synth's patch of one layer.
 fn one_layer(
     source: og_audio::live_synth::Source,
