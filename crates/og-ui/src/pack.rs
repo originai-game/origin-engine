@@ -233,12 +233,21 @@ fn follow_accent(theme: &mut Map<String, Value>, layer: &Map<String, Value>) {
     let ground = colors.get("layer-1").and_then(read).unwrap_or_else(black);
     let light = accent.mix_oklab(white(), 0.6);
     let deep = accent.mix_oklab(black(), 0.84);
-    let on = accent.mix_oklab(accent.readable_text(), 0.14);
-    let towards = ground.readable_text();
-    let ink = (0..=20)
-        .map(|k| accent.mix_oklab(towards, 1.0 - k as f32 * 0.05))
-        .find(|c| c.contrast_ratio(ground) >= 7.0)
-        .unwrap_or(towards);
+    // From `most` of the accent, less of it until it reads on `under`, as it
+    // is written: white or black alone always reads 4.58 or better.
+    let read_on = |under: Hsla, most: f32, ratio: f32| {
+        let towards = under.readable_text();
+        (0..=20)
+            .map(|k| accent.mix_oklab(towards, most * (1.0 - k as f32 * 0.05)))
+            .find(|c| {
+                c.to_hex()
+                    .parse::<Hsla>()
+                    .is_ok_and(|c| c.contrast_ratio(under) >= ratio)
+            })
+            .unwrap_or(towards)
+    };
+    let on = read_on(accent, 0.14, 4.5);
+    let ink = read_on(ground, 1.0, 7.0);
     for (name, color) in [
         ("accent-hi", light),
         ("accent-hover", light),
