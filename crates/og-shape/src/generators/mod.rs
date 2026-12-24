@@ -35,6 +35,7 @@ pub mod polyhedron;
 pub mod rock;
 pub mod shape;
 pub mod skeleton;
+pub mod support;
 pub mod sweep;
 
 pub use extrude::{Extrude, extrude};
