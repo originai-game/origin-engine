@@ -142,6 +142,7 @@ impl Recipe {
                     if let Some(m) = mask {
                         m.check().map_err(|e| format!("stages[{i}]: {e}"))?;
                     }
+                    c.strata.check(0.0)?;
                     for (k, v, lo, hi) in [
                         ("slope", c.slope, 10.0, 89.0),
                         ("height", c.height, 0.0, 1e6),

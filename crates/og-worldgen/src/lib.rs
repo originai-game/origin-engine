@@ -34,6 +34,7 @@ pub mod settle;
 pub mod simulate;
 mod solid;
 pub mod spline;
+pub mod strata;
 pub mod succession;
 pub mod terrain;
 pub mod volume;

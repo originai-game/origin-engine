@@ -981,20 +981,21 @@ pub struct FluvialErosionDesc {
     pub diffusion: f32,
 }
 
-/// Bedrock in beds for thermal erosion: every `thickness` metres a bed whose upper `hard` share is hard rock (sandstone, limestone) over soft (shale), the beds tilted `dip` degrees down towards `azimuth`. Ground whose surface lies in a hard bed stands at `cliff` instead of the talus angle, so scarps, ledges and the lips rivers fall over survive the slumping and the soft rock under them weathers back into stepped cliffs. Half a metre of scree lying on rock buries it: the rock under a talus apron slumps like loose ground. Thickness 0: no bedrock.
+/// How a terrain's bedrock lies, for every stage that cuts into it: thermal erosion's scarps, the beds of cliffs and what they are made of all come from this one pile, on every tile. Beds dip, fold and break at faults. Every `thickness` metres lies a bed whose upper `hard` share is hard rock (sandstone, limestone) over soft (shale). Ground whose surface lies in a hard bed stands at `cliff` in thermal erosion instead of the talus angle, so scarps, ledges and the lips rivers fall over survive the slumping and the soft rock under them weathers back into stepped cliffs; half a metre of scree lying on rock buries it. In a cliffs stage no bed stands out where the pile is soft. Thickness 0: no hard beds, but cliffs still dip, fold and break.
 #[og::desc]
 pub struct StrataDesc {
-    /// Metres from one bed to the next (0: no bedrock).
+    /// Metres from one hard bed to the next (0: none). A cliffs stage's `bed` says how thinly the rock between parts.
     #[og::min(0)]
     #[og::max(100000)]
     #[og::unit(m)]
     pub thickness: f32,
-    /// The share of each bed that is hard rock.
+    /// The share of each that is hard rock.
     #[og::default(0.4)]
     #[og::min(0)]
     #[og::max(1)]
+    #[og::unit(ratio)]
     pub hard: f32,
-    /// How far the beds tilt from level.
+    /// How far the beds tilt from level. A cliff along the dip shows all of it, one across it none.
     #[og::min(0)]
     #[og::max(60)]
     #[og::unit(deg)]
@@ -1002,12 +1003,34 @@ pub struct StrataDesc {
     /// The direction the beds dip down, from +x towards +z.
     #[og::unit(deg)]
     pub azimuth: f32,
-    /// The angle a hard bed's face stands at (the talus angle to 89).
+    /// The angle a hard bed's face stands at in thermal erosion (the talus angle to 89).
     #[og::default(80)]
     #[og::min(0)]
     #[og::max(89)]
     #[og::unit(deg)]
     pub cliff: f32,
+    /// How far folds lift and lower the beds from there (0: none).
+    #[og::min(0)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub fold: f32,
+    /// From one fold's crest to the next, along the dip. A fold much over a tenth of this is steep.
+    #[og::default(200)]
+    #[og::min(1)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub foldLength: f32,
+    /// Between two faults, unevenly (0: none). They run aslant of the beds' strike.
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub faults: f32,
+    /// The most the beds step at a fault.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub throw: f32,
 }
 
 /// Rune Skovbo Johansen's slope-aligned erosion filter. Adds branching gullies to the current heights before water and grading, without simulating runoff. Material bands can read `ridge` and `drainage` from the latest gullies stage at this level.
@@ -1037,7 +1060,7 @@ pub struct GulliesDesc {
     pub fadeTop: f32,
 }
 
-/// CFL-stable mass-conserving talus thermal erosion pass. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.
+/// CFL-stable mass-conserving talus thermal erosion pass. The ground slumps as loose earth but where TerrainDesc.strata has a hard bed. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.
 #[og::desc]
 pub struct ThermalErosionDesc {
     /// Angle of repose above which rock/soil slumps.
@@ -1056,8 +1079,6 @@ pub struct ThermalErosionDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub rate: f32,
-    /// The bedrock the ground is cut from (none by default: all of it loose).
-    pub strata: StrataDesc,
 }
 
 /// The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from where enough ground drains to them, falls where the water leaves a ledge, their channels carved with banks and a low levee beside the water, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water with an og.TerrainWater whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
@@ -2152,6 +2173,8 @@ pub struct TerrainDesc {
     pub sea: Option<f32>,
     /// The noise source; absent, the heights given beside the desc are the source.
     pub noise: Option<TerrainNoiseDesc>,
+    /// The bedrock its thermal and cliffs stages cut, at both levels of a tiled world (by default level beds and none of them hard).
+    pub strata: StrataDesc,
     /// The steps, in order, in phases: relief (gullies, erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials; edit layers stand anywhere before the materials (after them, only paint).
     pub stages: List<TerrainStage>,
     /// A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.

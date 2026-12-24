@@ -785,6 +785,7 @@ impl Stage for CliffsStage {
             h,
             &[r.fracture, r.disorder, r.wear, r.lamina, r.etch, r.swell],
         );
+        c.strata.params(h);
         h.write_u32(c.layer.unwrap_or(u32::MAX));
         h.write_u32(c.apron.unwrap_or(u32::MAX));
         h.write_u32(c.seed);

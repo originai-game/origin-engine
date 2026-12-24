@@ -30,6 +30,7 @@ use og_core::hash::StableHasher;
 use crate::graph::{Context, Layer, Reach, Stage};
 use crate::hydrology::{Drainage, NEIGHBOURS, NONE};
 use crate::region::{Field, Lattice, Region};
+use crate::strata::Strata;
 
 /// Fluvial erosion by the stream-power law, `∂h/∂t = U - K·√A·S`, solved
 /// implicitly down the drainage (Braun & Willett 2013, each sample's head
@@ -158,78 +159,6 @@ impl Default for Thermal {
 /// a cliff: what slumps onto the foot of a scarp is loose, and the
 /// half-metre rubble of a talus apron hides the bedding below it.
 pub const TALUS_COVER: f32 = 0.5;
-
-/// Bedrock laid in beds of `thickness` metres, the upper `hard` share of
-/// each a hard bed (sandstone, limestone) over soft rock (shale), the beds
-/// tilted `dip` degrees down towards `azimuth`. A point's hardness depends
-/// on its place and height alone, so every region and tile reads the same
-/// rock and a scarp carries on across their edges.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Strata {
-    /// Metres from one bed to the next; 0: no bedrock.
-    pub thickness: f32,
-    /// The share of each bed that is hard (0 to 1).
-    pub hard: f32,
-    /// Degrees the beds tilt from level (0 to 60).
-    pub dip: f32,
-    /// Degrees from +x towards +z of the direction the beds dip down.
-    pub azimuth: f32,
-    /// The angle in degrees a hard bed's face stands at (talus to 89).
-    pub cliff: f32,
-}
-
-impl Strata {
-    /// Whether it lays any rock.
-    pub fn any(&self) -> bool {
-        self.thickness > 0.0 && self.hard > 0.0
-    }
-
-    /// The hardness (0 soft, 1 hard) of the rock at world `(x, z)` and
-    /// height `y`: 1 inside a hard bed, its contacts softened over a tenth
-    /// of the bed (or half the hard share, when thinner) so a slope across
-    /// one changes its angle over a sample or two, not in one step.
-    pub fn hardness(&self, x: f64, z: f64, y: f32) -> f32 {
-        if !self.any() {
-            return 0.0;
-        }
-        let (sin, cos) = sin_cos_degrees(self.azimuth);
-        let tan = tan_degrees(self.dip.clamp(0.0, 60.0));
-        // The bed's height where it passes (x, z): lower down the dip.
-        let along = x * f64::from(cos) + z * f64::from(sin);
-        let level = (f64::from(y) + f64::from(tan) * along) / f64::from(self.thickness);
-        let f = (level - level.floor()) as f32;
-        let hard = self.hard.clamp(0.0, 1.0);
-        let edge = (0.5 * hard).clamp(1e-3, 0.1);
-        smoothstep((f - (1.0 - hard)) / edge + 0.5) * smoothstep((1.0 - f) / edge + 0.5)
-    }
-
-    fn check(&self, talus: f32) -> Result<(), String> {
-        let ok = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
-        if !ok(self.thickness, 0.0, 1e5)
-            || !ok(self.hard, 0.0, 1.0)
-            || !ok(self.dip, 0.0, 60.0)
-            || !self.azimuth.is_finite()
-            || (self.any() && !ok(self.cliff, talus, 89.0))
-        {
-            return Err(format!(
-                "strata: expected a thickness of 0 to 100000 m, a hard share of 0 to 1, a dip of 0 to 60°, a finite azimuth and a cliff of talus ({talus}°) to 89°, got {self:?}"
-            ));
-        }
-        Ok(())
-    }
-
-    fn params(&self, h: &mut StableHasher) {
-        for v in [
-            self.thickness,
-            self.hard,
-            self.dip,
-            self.azimuth,
-            self.cliff,
-        ] {
-            h.write_u32(v.to_bits());
-        }
-    }
-}
 
 impl Thermal {
     /// The halo in samples a region needs for its interior to match its
@@ -811,7 +740,7 @@ pub fn scree(e: &Erosion) -> Field<f32> {
 
 /// sin and cos of `degrees` by their series, the angle first brought
 /// into -180..180 (only `+ - * /`, so every host gives the same bits).
-fn sin_cos_degrees(degrees: f32) -> (f32, f32) {
+pub(crate) fn sin_cos_degrees(degrees: f32) -> (f32, f32) {
     let d = degrees - 360.0 * (degrees / 360.0 + 0.5).floor();
     let x = d * (std::f32::consts::PI / 180.0);
     let x2 = x * x;
@@ -828,7 +757,7 @@ fn sin_cos_degrees(degrees: f32) -> (f32, f32) {
 }
 
 /// tan of `degrees` (0 to 89).
-fn tan_degrees(degrees: f32) -> f32 {
+pub(crate) fn tan_degrees(degrees: f32) -> f32 {
     let (sin, cos) = sin_cos_degrees(degrees);
     sin / cos
 }

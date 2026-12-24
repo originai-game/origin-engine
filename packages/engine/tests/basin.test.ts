@@ -505,8 +505,8 @@ test("the ground stays behind the rock of a fall's banks", () => {
 });
 
 test("bedded faces keep their layer, indexed normals and UVs separate from the heightfield", () => {
-  const b = must(og.procgen.basin({ columns, rows, size, stages: [
-    { kind: "thermal", iterations: 2, strata: { thickness: 1.6, dip: 9 } },
+  const b = must(og.procgen.basin({ columns, rows, size, strata: { thickness: 1.6, dip: 9 }, stages: [
+    { kind: "thermal", iterations: 2 },
     { kind: "cliffs", slope: 42, height: 3, layer: 2 },
   ] }, heights));
   expect(b.scree?.length).toBe(heights.length);

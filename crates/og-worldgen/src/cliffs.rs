@@ -46,6 +46,7 @@
 
 mod blocks;
 
+use crate::strata::Strata;
 use crate::{Field, Lattice};
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use og_core::hash::{mix64, unit24_of64};
@@ -77,6 +78,8 @@ pub struct Cliffs {
     pub layer: Option<u32>,
     pub apron: Option<u32>,
     pub rock: Rock,
+    /// How the beds lie, and which rock of the pile is hard.
+    pub strata: Strata,
     pub seed: u32,
 }
 
@@ -411,51 +414,57 @@ pub struct Built {
 /// massive ones, each package its own scale (0.4 to 1.6), each bed 0.2 to
 /// 2.2 times [`Cliffs::bed`] within it. An even spacing drew a cliff as a
 /// stack of pancakes.
-struct Strata {
+struct Beds {
     /// The bottom of each bed from the first, its thickness, hard share
     /// and stand.
     beds: Vec<(f32, f32, f32, f32)>,
     first: i64,
 }
 
-impl Strata {
+impl Beds {
     const ORIGIN: f32 = -512.0;
 
-    fn new(p: &Cliffs, lo: f32, hi: f32) -> Strata {
+    fn new(p: &Cliffs, lo: f32, hi: f32) -> Beds {
         let unit = |k: i64, salt: u64| {
             unit24_of64(mix64((k as u64) ^ mix64(salt ^ u64::from(p.seed) << 8)))
         };
-        let mut y = Self::ORIGIN;
-        let mut k = 0i64;
-        let mut beds = Vec::new();
-        let mut first = 0;
-        while y < hi.max(Self::ORIGIN) {
-            // A package a few beds long: its own scale, the beds in it
-            // log-normal about it (`e^(1.5 z)`, z from the sum of two
-            // uniforms, so most beds near the scale, a few thin or massive).
+        // A package a few beds long: its own scale, the beds in it
+        // log-normal about it (`e^(1.5 z)`, z from the sum of two
+        // uniforms, so most beds near the scale, a few thin or massive).
+        let thick = |k: i64| {
             let package = 0.4 + 1.2 * unit(k.div_euclid(4), 6);
             let z = unit(k, 1) + unit(k, 7) - 1.0;
-            let thick =
-                (p.bed * package * og_core::math::exp(1.5 * z)).clamp(0.2 * p.bed, 2.2 * p.bed);
-            if y + thick >= lo {
-                if beds.is_empty() {
-                    first = k;
-                }
-                // A third of the beds weak throughout, the rest a varied
-                // resistant cap.
-                let hard = if unit(k, 2) < 0.3 {
-                    0.0
-                } else {
-                    (p.hard * (0.6 + 0.8 * unit(k, 3))).clamp(0.1, 0.9)
-                };
-                // How far it stands: some beds barely, a few as overhangs.
-                let stand = 0.2 + 1.5 * unit(k, 4) * unit(k, 4).sqrt();
-                beds.push((y, thick, hard, stand));
-            }
+            (p.bed * package * og_core::math::exp(1.5 * z)).clamp(0.2 * p.bed, 2.2 * p.bed)
+        };
+        let mut y = Self::ORIGIN;
+        let mut k = 0i64;
+        while y > lo {
+            k -= 1;
+            y -= thick(k);
+        }
+        while y + thick(k) < lo {
+            y += thick(k);
+            k += 1;
+        }
+        let first = k;
+        let mut beds = Vec::new();
+        while y < hi {
+            let thick = thick(k);
+            // A third of the beds weak throughout, the rest a varied
+            // resistant cap; none stands out of the pile's soft rock.
+            let soft = p.strata.any() && p.strata.hard_at(f64::from(y + 0.5 * thick)) < 0.5;
+            let hard = if soft || unit(k, 2) < 0.3 {
+                0.0
+            } else {
+                (p.hard * (0.6 + 0.8 * unit(k, 3))).clamp(0.1, 0.9)
+            };
+            // How far it stands: some beds barely, a few as overhangs.
+            let stand = 0.2 + 1.5 * unit(k, 4) * unit(k, 4).sqrt();
+            beds.push((y, thick, hard, stand));
             y += thick;
             k += 1;
         }
-        Strata { beds, first }
+        Beds { beds, first }
     }
 }
 
@@ -704,11 +713,40 @@ fn face(
     // Its crest is where its topmost whole blocks end.
     let lowest = (0..n).map(|i| ends[i][1]).fold(f32::MAX, f32::min) - 1.0;
     let highest = (0..n).map(|i| ends[i][3]).fold(f32::MIN, f32::max) + p.bed;
+    // The rock is parted by heights in the pile, where its beds are level,
+    // and stands by heights in the world: so much lower at each station.
+    let place = |i: usize| stations[i].0.map(f64::from);
+    let bend: Vec<f32> = (0..n)
+        .map(|i| p.strata.bend(place(i)[0], place(i)[1]) as f32)
+        .collect();
+    let bend_at = |s: f32| {
+        let (i, t) = station(s);
+        bend[i] + (bend[i + 1] - bend[i]) * t
+    };
+    let block = |i: usize| p.strata.block(place(i)[0], place(i)[1]);
+    let mut faults = vec![(0.0, p.strata.sunk(block(0)))];
+    for i in 1..n {
+        if block(i) != block(i - 1) {
+            let s = 0.5 * (stations[i - 1].3 + stations[i].3);
+            faults.push((s, p.strata.sunk(block(i))));
+        }
+    }
     let arm = blocks::Arm {
         from: 0.0,
         to: length,
         salt: 0,
+        faults,
     };
+    let pile = [
+        (0..n)
+            .map(|i| ends[i][1] + bend[i])
+            .fold(f32::MAX, f32::min)
+            - 1.0,
+        (0..n)
+            .map(|i| ends[i][3] + bend[i])
+            .fold(f32::MIN, f32::max)
+            + p.bed,
+    ];
     // The rock does not end at the hill's old brow. Its top beds have gone,
     // more of them here and fewer there, and towards either end one after
     // another until the last lies in the slope: with the ground
@@ -739,9 +777,9 @@ fn face(
         .collect();
     let top_at = |s: f32| {
         let (i, t) = station(s);
-        tops[i] + (tops[i + 1] - tops[i]) * t
+        tops[i] + (tops[i + 1] - tops[i]) * t + bend_at(s)
     };
-    let mut rock: Vec<_> = blocks::part(p, salt, &[arm], [lowest, highest])
+    let mut rock: Vec<_> = blocks::part(p, salt, std::slice::from_ref(&arm), pile)
         .into_iter()
         .flat_map(|b| b.stepped(p, &top_at))
         .filter(|b| b.middle()[1] < top_at(b.middle()[0]))
@@ -792,6 +830,7 @@ fn face(
         }
     }
     let sheet = |s: f32, y: f32| {
+        let y = y - bend_at(s);
         let (i, t) = station(s);
         let v = ((y - lowest) / tread).clamp(0.0, (rows - 1) as f32);
         let j = (v as usize).min(rows - 2);
@@ -1055,6 +1094,10 @@ fn face(
             walls[i] = 90.0 - p.batter;
         }
     }
+    // What the rock is drawn by is its height in the pile, across faults too.
+    for [s, y] in &mut m.uvs {
+        *y += arm.sunk(*s);
+    }
     Some(m)
 }
 
@@ -1126,6 +1169,7 @@ pub fn headwall(
             swell: 0.57 * rock.swell,
             ..rock
         },
+        strata: Strata::default(),
     };
     let columns = ((2. * reach / p.step).ceil() as usize)
         .clamp(32, MAX_STATIONS)
@@ -1314,7 +1358,12 @@ pub fn headwall(
         }
     };
     // The channel's own rock, then each bank's, counted away from the water.
-    let arm = |from: f32, to: f32, salt: u64| blocks::Arm { from, to, salt };
+    let arm = |from: f32, to: f32, salt: u64| blocks::Arm {
+        from,
+        to,
+        salt,
+        faults: Vec::new(),
+    };
     let floor = (0..=columns)
         .map(|i| ends(station(i), &rounded[i]).0)
         .fold(f32::MAX, f32::min);
