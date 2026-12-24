@@ -1794,9 +1794,14 @@ pub(crate) fn pack_scene_morphs(scene: &RenderScene, len: u32) -> Vec<[f32; 4]> 
     out
 }
 
+/// How many headers each vertex of `m` has.
+fn morph_headers(m: &MorphTargets) -> usize {
+    1 + usize::from(m.positions.len() > skin::NARROW_TARGETS)
+}
+
 /// Number of `vec4` entries [`pack_morphs`] appends for `m`.
 fn packed_morph_len(m: &MorphTargets, vertices: usize) -> usize {
-    let mut len = vertices;
+    let mut len = vertices * morph_headers(m);
     for v in 0..vertices {
         for (t, positions) in m.positions.iter().enumerate() {
             let dp = positions[v];
@@ -1810,23 +1815,30 @@ fn packed_morph_len(m: &MorphTargets, vertices: usize) -> usize {
 }
 
 /// Appends a mesh's morph targets to the morph deltas in their sparse form
-/// (`skin.rs`, the palette buffer's layout): `vertices` headers (first
-/// entry, entries), then each vertex's entries for the targets that move
-/// it, (position delta, target) and (normal delta, 0).
+/// (`skin.rs`, the palette buffer's layout): each vertex's headers (its first
+/// entry and the targets that move it), then its entries for those targets,
+/// the position delta and the normal delta.
 fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
     let base = out.len();
-    out.resize(base + vertices, [0.0; 4]);
+    let headers = morph_headers(m);
+    out.resize(base + vertices * headers, [0.0; 4]);
     for v in 0..vertices {
         let first = out.len();
+        let mut moving = Vec::new();
         for (t, positions) in m.positions.iter().enumerate() {
             let dp = positions[v];
             let dn = m.normals.as_ref().map_or(Vec3::ZERO, |ns| ns[t][v]);
             if dp != Vec3::ZERO || dn != Vec3::ZERO {
-                out.push(dp.extend(t as f32).to_array());
+                moving.push(t);
+                out.push(dp.extend(0.0).to_array());
                 out.push(dn.extend(0.0).to_array());
             }
         }
-        out[base + v] = [first as f32, ((out.len() - first) / 2) as f32, 0.0, 0.0];
+        let [a, b, c, d, e, f] = skin::target_words(moving.into_iter());
+        out[base + v * headers] = [first as f32, a, b, c];
+        if headers == 2 {
+            out[base + v * headers + 1] = [d, e, f, 0.0];
+        }
     }
 }
 
@@ -1860,8 +1872,8 @@ mod tests {
         for (h, lift) in [(second, 2.0), (third, 3.0)] {
             let (first_delta, targets) = ranges[h.index()];
             assert_eq!(targets, 1);
-            let [entry, count, ..] = packed[first_delta as usize];
-            assert_eq!(count, 1.0);
+            let [entry, moving, ..] = packed[first_delta as usize];
+            assert_eq!(moving, 1.0, "its first target alone");
             assert_eq!(packed[entry as usize][1], lift);
         }
     }

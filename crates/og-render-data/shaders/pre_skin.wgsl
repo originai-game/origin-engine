@@ -74,24 +74,45 @@ fn cofactor3(m: mat3x3<f32>) -> mat3x3<f32> {
   );
 }
 
-fn eval_morph(pos: vec3<f32>, norm: vec3<f32>, vi: u32, weights_slot: u32) -> array<vec3<f32>, 2> {
-  var p = pos;
-  var n = norm;
+struct Morphed {
+  position: vec3<f32>,
+  normal: vec3<f32>,
+};
+
+// `add_targets` of `skin_storage.wgsl`, from the joints' buffer.
+fn add_targets(m: ptr<function, Morphed>, has: vec3<u32>, on: vec3<u32>, target_first: u32, first: u32, slot: u32) -> u32 {
+  var at = first;
+  for (var i = 0u; i < 3u; i++) {
+    var live = has[i] & on[i];
+    while (live != 0u) {
+      let bit = firstTrailingBit(live);
+      live &= live - 1u;
+      let entry = at + 2u * countOneBits(has[i] & ((1u << bit) - 1u));
+      let w = read_weight(slot, target_first + i * 24u + bit);
+      (*m).position += read_morph(entry).xyz * w;
+      (*m).normal += read_morph(entry + 1u).xyz * w;
+    }
+    at += 2u * countOneBits(has[i]);
+  }
+  return at;
+}
+
+fn eval_morph(pos: vec3<f32>, norm: vec3<f32>, vi: u32, weights_slot: u32) -> Morphed {
+  var m = Morphed(pos, norm);
   if (params.morph.y > 0u && weights_slot > 0u) {
     let slot = weights_slot - 1u;
-    let h = read_morph(params.morph.x + vi);
-    let first = u32(h.x);
-    let count = u32(h.y);
-    for (var k = 0u; k < count; k++) {
-      let d = read_morph(first + k * 2u);
-      let w = read_weight(slot, u32(d.w));
-      if (w != 0.0) {
-        p += d.xyz * w;
-        n += read_morph(first + k * 2u + 1u).xyz * w;
-      }
+    let wide = params.morph.y > 72u;
+    let at = params.morph.x + vi * select(1u, 2u, wide);
+    let h = read_morph(at);
+    let on = joints_buf[slot * 4u];
+    let next = add_targets(&m, vec3<u32>(h.yzw), vec3<u32>(on.xyz), 0u, u32(h.x), slot + 1u);
+    if (wide) {
+      let h2 = read_morph(at + 1u);
+      let on2 = joints_buf[slot * 4u + 1u];
+      _ = add_targets(&m, vec3<u32>(h2.xyz), vec3<u32>(on2.xyz), 72u, next, slot + 1u);
     }
   }
-  return array<vec3<f32>, 2>(p, n);
+  return m;
 }
 
 @compute @workgroup_size(64, 1, 1)
@@ -126,8 +147,8 @@ fn cs_pre_skin(@builtin(global_invocation_id) id: vec3<u32>) {
   let mn = eval_morph(pos, norm, vi, params.morph.z);
   let m = eval_skin(joints, weights, params.head.y, params.head.z);
   let m3 = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
-  let posed_pos = (m * vec4<f32>(mn[0], 1.0)).xyz;
-  let posed_norm = safe_normalize(cofactor3(m3) * mn[1], mn[1]);
+  let posed_pos = (m * vec4<f32>(mn.position, 1.0)).xyz;
+  let posed_norm = safe_normalize(cofactor3(m3) * mn.normal, mn.normal);
   let tan_len2 = dot(tan.xyz, tan.xyz);
   var posed_tan = vec3<f32>(1.0, 0.0, 0.0);
   var posed_tan_w = 0.0;
@@ -158,13 +179,13 @@ fn cs_pre_skin(@builtin(global_invocation_id) id: vec3<u32>) {
     var prev_world: vec3<f32>;
     if (weighted) {
       let pm = eval_skin(joints, weights, params.head.y + read_section, params.head.z);
-      prev_world = (pm * vec4<f32>(prev_mn[0], 1.0)).xyz;
+      prev_world = (pm * vec4<f32>(prev_mn.position, 1.0)).xyz;
     } else if (params.head.z > 0u) {
       let pm = read_mat(params.head.y + read_section);
-      prev_world = (pm * vec4<f32>(prev_mn[0], 1.0)).xyz;
+      prev_world = (pm * vec4<f32>(prev_mn.position, 1.0)).xyz;
     } else {
       let inst = mat4x4<f32>(params.model0, params.model1, params.model2, params.model3);
-      prev_world = (inst * vec4<f32>(prev_mn[0], 1.0)).xyz;
+      prev_world = (inst * vec4<f32>(prev_mn.position, 1.0)).xyz;
     }
     let prev_base = (params.head.w + out_section + vi / 2u) * 4u + (vi % 2u) * 2u;
     textureStore(palette_out, vec2<i32>(data_at(prev_base)), vec4<f32>(prev_world, 0.0));

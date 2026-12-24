@@ -17,9 +17,11 @@
 //!      `palette.y` its count);
 //!    - then the blendshape weights of each skinned instance whose mesh has
 //!      morph targets and whose weights are not all zero, in draw order:
-//!      [`weight_slots`] of its targets, 16 weights a slot in column-major
-//!      order (target `t` at slot `t / 16`, column `(t % 16) / 4`, row
-//!      `t % 4`); its `morph0.x` is its first slot plus one (0: none);
+//!      [`weight_slots`] of its targets, first a slot naming the targets
+//!      whose weight is not zero ([`target_words`], three words a column),
+//!      then 16 weights a slot in column-major order (target `t` at slot
+//!      `t / 16`, column `(t % 16) / 4`, row `t % 4`); its `morph0.x` is
+//!      its first slot plus one (0: none);
 //!    - with them, in the same draw order, the vertices of each skinned
 //!      instance with [`SkinnedInstance::deformed`] (a simulated garment):
 //!      [`deformed_slots`], two vertices a slot (columns 0 and 1 the even
@@ -64,9 +66,12 @@
 //!
 //! The morph deltas (binding 1, `array<vec4<f32>>`) are static per mesh:
 //! from the mesh's base (`palette.z`), one header per vertex (x: its first
-//! entry, y: its entries; exact f32 indices), then each vertex's entries,
-//! two slots each, only for the targets that move it: (position delta,
-//! target) and (normal delta, 0). `palette.w` is the mesh's target count
+//! entry, an exact f32 index; yzw: the targets that move it, the first three
+//! [`target_words`]), two where the mesh has over [`NARROW_TARGETS`] (the
+//! second's xyz: the other three), then each vertex's entries, two slots
+//! each, only for those targets, in their order: the position delta and the
+//! normal delta. A vertex reads the entries of the targets that both move it
+//! and have a weight, and no other. `palette.w` is the mesh's target count
 //! (0: no morph targets).
 
 use crate::scene::{MaterialHandle, MeshHandle};
@@ -313,11 +318,30 @@ pub(crate) fn moved_box(m: &Mat4, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
 /// device's 128 MiB storage binding. The buffer grows to what a frame uses.
 pub const MAX_JOINTS: usize = 1 << 20;
 
-/// The palette slots of `targets` blendshape weights: 16 to a slot.
+/// The most targets one header of the morph deltas names (`skin_storage.wgsl`
+/// and `pre_skin.wgsl` hold it too).
+pub(crate) const NARROW_TARGETS: usize = 72;
+
+/// A set of blendshape targets as f32s: 24 to a word, which an f32 holds
+/// exactly.
+pub(crate) fn target_words(targets: impl Iterator<Item = usize>) -> [f32; 6] {
+    let mut words = [0u32; 6];
+    for t in targets {
+        words[t / 24] |= 1 << (t % 24);
+    }
+    words.map(|w| w as f32)
+}
+
+/// The palette slots of `targets` blendshape weights: which are not zero,
+/// then the weights, 16 to a slot.
 pub(crate) fn weight_slots(weights: &[f32], targets: usize) -> Vec<[[f32; 4]; 4]> {
-    let mut slots = vec![[[0.0; 4]; 4]; targets.div_ceil(16)];
-    for (t, &w) in weights.iter().take(targets).enumerate() {
-        slots[t / 16][(t % 16) / 4][t % 4] = w;
+    let mut slots = vec![[[0.0; 4]; 4]; 1 + targets.div_ceil(16)];
+    let weights = &weights[..targets.min(weights.len())];
+    let on = target_words((0..weights.len()).filter(|&t| weights[t] != 0.0));
+    slots[0][0][..3].copy_from_slice(&on[..3]);
+    slots[0][1][..3].copy_from_slice(&on[3..]);
+    for (t, &w) in weights.iter().enumerate() {
+        slots[1 + t / 16][(t % 16) / 4][t % 4] = w;
     }
     slots
 }
