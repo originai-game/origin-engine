@@ -37,6 +37,11 @@ pub struct GroomDesc {
     pub flow: Option<Float32Array>,
     /// Positive length multiplier per vertex. Sampled at each guide root, before curl. Explicit edges override it.
     pub lengths: Option<Float32Array>,
+    /// Colour of the hairs' tips, linear r g b per scalp vertex: agouti fur, dark guard hairs, bleached ends. Hairs differ at random in how light they are, each the same at its root and its tip. Omit for hairs of one colour.
+    pub tipColors: Option<Float32Array>,
+    /// Where along a hair its root's colour starts to turn into that of tipColors, which it reaches at its end (0 is the root, below 1). Unused without tipColors.
+    #[og::default(0.5)]
+    pub tipStart: f32,
     /// Optional density per scalp vertex. Zero excludes a region.
     pub density: Option<Float32Array>,
     /// Authored roots in guide order: triangle number, weight of its second vertex, weight of its third. Omit to sample by density. Visible hairs always sample the painted surface.

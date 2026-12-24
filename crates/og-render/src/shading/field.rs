@@ -581,6 +581,8 @@ mod tests {
             comb: Vec3::ZERO,
             flow: vec![],
             lengths: vec![],
+            tip_colors: vec![],
+            tip_start: 0.0,
             density: vec![],
             roots: vec![],
             edges: vec![],
