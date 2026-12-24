@@ -627,36 +627,26 @@ fn info(index: usize, t: &LoadedTerrain) -> TerrainInfo {
     }
 }
 
-/// `og.terrain.load`.
-pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
-    let id = og_bundle::runtime::asset_id(path).to_string();
-    // The runtime bundle an asset comes from; None for the boot bundle's.
-    let bundle_of = |asset: &str| {
-        let a = eng.assets.borrow();
-        a.source(asset, None)
-            .ok()
-            .filter(|&b| a.default_bundle != Some(b))
-    };
-    let known = eng.render.borrow().terrain.by_id.get(&id).copied();
-    if let Some(i) = known {
-        // Its bundle released and opened again: the open one owns it now.
-        let bundle = bundle_of(&id);
-        let mut rs = eng.render.borrow_mut();
-        let t = &mut rs.terrain.loaded[i];
-        if bundle.is_some() {
-            t.bundle = bundle;
-        }
-        return Ok(info(i, t));
-    }
+/// The runtime bundle an asset comes from; `None` for the boot bundle's.
+fn bundle_of(eng: &Engine, asset: &str) -> Option<usize> {
+    let a = eng.assets.borrow();
+    (a.source(asset, None).ok()).filter(|&b| a.default_bundle != Some(b))
+}
+
+fn decode(eng: &Engine, id: &str) -> Result<og_bundle::runtime::CookedTerrain, String> {
+    let assets = eng.assets.borrow();
+    let (bytes, bundle) = assets.blob(id)?;
+    bundle.terrain(id, bytes.bytes()).map_err(|e| e.to_string())
+}
+
+/// `cooked`'s layers with their textures, through og.load.texture's cache,
+/// and the textures as [`LoadedTerrain::owned`] has them.
+#[allow(clippy::type_complexity)]
+fn cooked_layers(
+    eng: &Engine,
+    cooked: &og_bundle::runtime::CookedTerrain,
+) -> Result<(Vec<TerrainLayer>, Vec<(String, Option<usize>)>), String> {
     let mut owned = Vec::new();
-    let cooked = {
-        let assets = eng.assets.borrow();
-        let (bytes, bundle) = assets.blob(&id)?;
-        bundle
-            .terrain(&id, bytes.bytes())
-            .map_err(|e| e.to_string())?
-    };
-    // The layers' textures, through og.load.texture's cache.
     let mut layers = Vec::with_capacity(cooked.layers.len());
     for l in &cooked.layers {
         let mut layer = l.layer;
@@ -666,16 +656,66 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         ] {
             if let Some(n) = name {
                 let i = crate::world::assets::load_texture(eng, n)
-                    .map_err(|e| format!("{id}: layer texture {e}"))?;
+                    .map_err(|e| format!("{}: layer texture {e}", cooked.id))?;
                 *slot = eng.render.borrow().textures.get(i).copied();
                 let asset = og_bundle::runtime::asset_id(n).to_string();
-                owned.push((asset.clone(), bundle_of(&asset)));
+                owned.push((asset.clone(), bundle_of(eng, &asset)));
             }
         }
         layers.push(layer);
     }
     owned.sort();
     owned.dedup();
+    Ok((layers, owned))
+}
+
+/// Terrain `i` after a re-cook changed its file (`og dev`): its layers and
+/// their blend are the file's now, those og.terrain.setLayer wrote too. Its
+/// ground stands as it was loaded, since the world's edits and bodies lie on
+/// it; the error says when that changed as well.
+pub(crate) fn refresh(eng: &Engine, i: usize) -> Result<(), String> {
+    let old = eng.render.borrow().terrain.loaded[i].cooked.clone();
+    let Some(old) = old else { return Ok(()) };
+    let new = decode(eng, &old.id)?;
+    let restart = "start the game again to see it";
+    if new.layers.len() != old.layers.len() {
+        return Err(format!("its number of layers changed; {restart}"));
+    }
+    let same = new.same_ground(&old);
+    let (layers, owned) = cooked_layers(eng, &new)?;
+    {
+        let mut rs = eng.render.borrow_mut();
+        let t = &mut rs.terrain.loaded[i];
+        t.layers = layers;
+        t.height_blend = new.height_blend;
+        // What it drew with stays its own, to be freed with it.
+        t.owned.extend(owned);
+        t.owned.sort();
+        t.owned.dedup();
+    }
+    ground::set(eng, i)?;
+    match same {
+        true => Ok(()),
+        false => Err(format!("its ground changed; {restart}")),
+    }
+}
+
+/// `og.terrain.load`.
+pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
+    let id = og_bundle::runtime::asset_id(path).to_string();
+    let known = eng.render.borrow().terrain.by_id.get(&id).copied();
+    if let Some(i) = known {
+        // Its bundle released and opened again: the open one owns it now.
+        let bundle = bundle_of(eng, &id);
+        let mut rs = eng.render.borrow_mut();
+        let t = &mut rs.terrain.loaded[i];
+        if bundle.is_some() {
+            t.bundle = bundle;
+        }
+        return Ok(info(i, t));
+    }
+    let cooked = decode(eng, &id)?;
+    let (layers, owned) = cooked_layers(eng, &cooked)?;
     let index = eng.render.borrow().terrain.loaded.len();
     // Physics needs ONLY the height field (zero control-map LZ4 decompression).
     let field = if cooked.collision {
@@ -720,7 +760,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         collision: cooked.collision,
         generation: next_generation(),
         semantics,
-        bundle: bundle_of(&id),
+        bundle: bundle_of(eng, &id),
         owned,
     };
     let value = info(index, &t);

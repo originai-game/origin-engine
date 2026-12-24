@@ -687,7 +687,8 @@ pub(crate) mod og_blob_bytes {
 /// open bundle's manifest is read again (whatever is loaded: timelines
 /// refresh against it too), and each glTF whose cooked outputs
 /// changed (the model or its `#` textures, by hash) loads again into its own
-/// asset index, so Model components keep their handle and draw the edit.
+/// asset index, so Model components keep their handle and draw the edit. A
+/// terrain whose file changed takes its layers (`bind::terrain::refresh`).
 /// The old version's meshes and materials stay in the render scene, unused.
 /// A manifest the host cannot read at once (a web fetch in flight) keeps its
 /// bundle as it was. Answers the ids loaded again, and why any failed.
@@ -759,6 +760,18 @@ pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
             .map(|(owner, id, h)| (h, owner, id.to_string(), outputs(&assets, id, owner)))
             .collect()
     };
+    let terrains: Vec<(usize, usize, String, Vec<u64>)> = {
+        let (rs, assets) = (eng.render.borrow(), eng.assets.borrow());
+        let cooked = rs.terrain.loaded.iter();
+        cooked
+            .filter_map(|(i, t)| {
+                let id = t.cooked.as_ref()?.id.clone();
+                let owner = t.bundle.or(assets.default_bundle)?;
+                let was = outputs(&assets, &id, owner);
+                Some((i, owner, id, was))
+            })
+            .collect()
+    };
     // Every manifest is read again, models or not: timelines and the
     // other assets read again after this compare against it.
     {
@@ -824,6 +837,16 @@ pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
             .contains_key(&handle(index));
         match add_gltf(eng, &id, owner, Some(index), shared) {
             Ok(_) => loaded.push(id),
+            Err(e) => failed.push(format!("{id}: {e}")),
+        }
+    }
+    for (index, owner, id, before) in terrains {
+        let now = outputs(&eng.assets.borrow(), &id, owner);
+        if now.is_empty() || now == before {
+            continue;
+        }
+        match crate::bind::terrain::refresh(eng, index) {
+            Ok(()) => loaded.push(id),
             Err(e) => failed.push(format!("{id}: {e}")),
         }
     }
