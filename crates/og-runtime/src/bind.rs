@@ -184,4 +184,5 @@ pub mod exports {
         og_load_video, og_load_video_info, og_video_buffering, og_video_capabilities,
         og_video_set_quality,
     };
+    pub use super::wind::og_atmosphere_wind_at;
 }

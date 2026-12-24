@@ -1370,6 +1370,17 @@ pub struct WindMotor {
     pub bandWidth: f32,
 }
 
+/// Where the air moves at a world point now, and how fast (m/s): og.Wind with og.Weather's, in the gust passing there, plus every og.WindMotor in reach. It is what pushes a cloth or a rope hanging there. For the howl a listener hears rise and fall, a sail's pull, an arrow's drift, a flame that leans. Inside a system, declare what the world has of og.Wind, og.WindState, og.Weather, og.WindMotor, og.Transform and og.Parent among its reads.
+#[og::aliases("wind at point, sample wind, gust strength, wind speed here, Unreal GetWindParameters")]
+#[og::returns("0 0 0 in still air. Refused inside a system that did not declare a record it needs, by its name.")]
+pub fn windAt(
+    /// The world.
+    world: World,
+    /// The point, in world space, in metres (a 2D world's gusts cross x and y).
+    point: Vector3,
+) -> Result<Vector3> {
+}
+
 /// The DayNight clock at the current tick, in hours from 0 to 24 (its start when the cycle is off): start plus og.Time.elapsed times speed, in f64, so it compares exactly with an hour a game keeps in a JavaScript number. For lamps that light at dusk and shops that close at night. Inside a system, declare og.DayNight among its reads: undeclared, the read is refused, logged once, and answers NaN.
 pub fn timeOfDay(
     /// The world.
