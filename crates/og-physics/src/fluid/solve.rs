@@ -3,6 +3,7 @@
 //! Lane partitioning changes scheduling, never a floating-point reduction.
 
 use super::pairs::{Neighbours, Pairs, PairsScratch};
+use super::walls::{self, Backing, Wall};
 use crate::xpbd::Solids;
 use og_core::glam::{Vec2, Vec3};
 use std::ops::{Add, AddAssign, Div, Index, IndexMut, Mul, MulAssign, Sub, SubAssign};
@@ -211,6 +212,11 @@ pub(crate) struct FluidScratch<V> {
     verlet_positions: Vec<V>,
     pairs_scratch: PairsScratch<V>,
     neighbours: Neighbours,
+    weight: Vec<f32>,
+    walls: Vec<Wall>,
+    walls_at: Vec<usize>,
+    backing: [Backing; GROUP_SIZE],
+    sought: Vec<V>,
 }
 
 impl<V> Default for FluidScratch<V> {
@@ -232,6 +238,11 @@ impl<V> Default for FluidScratch<V> {
             verlet_positions: Vec::new(),
             pairs_scratch: PairsScratch::default(),
             neighbours: Neighbours::default(),
+            weight: Vec::new(),
+            walls: Vec::new(),
+            walls_at: Vec::new(),
+            backing: Default::default(),
+            sought: Vec::new(),
         }
     }
 }
@@ -284,6 +295,11 @@ pub(crate) fn step<V: Point>(
         verlet_positions,
         pairs_scratch,
         neighbours,
+        weight,
+        walls,
+        walls_at,
+        backing,
+        sought,
     } = scratch;
     owner.clear();
     owner.reserve(total_n.saturating_sub(owner.capacity()));
@@ -306,6 +322,7 @@ pub(crate) fn step<V: Point>(
     let n = positions.len();
     mass.resize(n, 0.0);
     rest.resize(n, 0.0);
+    weight.resize(n, 0.0);
     lambda.resize(n, 0.0);
     delta.resize(n, V::ZERO);
     viscosity_weight.resize(n, 0.0);
@@ -320,10 +337,12 @@ pub(crate) fn step<V: Point>(
     // weighs on a body is that times its density, in the unit of
     // og.Collider.density. Without pressure it is alone in its radius.
     let mut volume = [0.0f32; GROUP_SIZE];
-    for (volume, b) in volume.iter_mut().zip(bodies.iter()) {
-        let spacing = rest_spacing(h, b.rule.rest_density, V::AXES);
-        *volume = (0..V::AXES).map(|_| spacing).product();
+    for ((volume, backing), b) in volume.iter_mut().zip(backing.iter_mut()).zip(bodies.iter()) {
+        let spacing = rest_spacing(1.0, b.rule.rest_density, V::AXES);
+        *volume = (0..V::AXES).map(|_| spacing * h).product();
+        backing.build(V::AXES, spacing);
     }
+    let mut movers = Vec::new();
     // Exact Verlet neighbour list: built with skin radius `h_skin` and rebuilt
     // whenever any particle moves further than half the skin margin, so every
     // pair within `< h` is guaranteed present in exact index order.
@@ -352,6 +371,12 @@ pub(crate) fn step<V: Point>(
             // target alone: every neighbour is expelled to the kernel edge,
             // eliminating the overlap needed for a liquid interface to mix.
             rest[i] = prop(i, |r| r.rest_density) * m;
+            let held = if grouped {
+                mix[i].iter().zip(&volume).map(|(w, v)| w * v).sum()
+            } else {
+                volume[0]
+            };
+            weight[i] = m * held;
         }
         previous.clear();
         previous.extend_from_slice(positions);
@@ -361,6 +386,30 @@ pub(crate) fn step<V: Point>(
             velocities[i] += (gravity * prop(i, |r| r.gravity_scale) + field) * ds;
             positions[i] += velocities[i] * ds;
         }
+        let sides = |i: usize| {
+            let b = &bodies[owner[i]];
+            (b.centre, b.rule.bounds * 0.5)
+        };
+        walls::find(
+            positions,
+            depth,
+            h_skin,
+            ds,
+            sides,
+            solids,
+            &mut movers,
+            walls,
+        );
+        walls_at.clear();
+        walls_at.resize(n + 1, 0);
+        for w in walls.iter() {
+            walls_at[w.particle + 1] += 1;
+        }
+        for i in 0..n {
+            walls_at[i + 1] += walls_at[i];
+        }
+        sought.clear();
+        sought.extend_from_slice(positions);
         let mut verlet_valid = false;
         for iteration in 0..iterations {
             let need_rebuild = !verlet_valid
@@ -408,6 +457,20 @@ pub(crate) fn step<V: Point>(
                         by_slope += g.world(0.0).dot(slope.world(0.0)) / mass[j];
                         by_pull += g.length_squared() / mass[j];
                     }
+                    for w in &walls[walls_at[i]..walls_at[i + 1]] {
+                        let gap = w.gap(positions[i].world(depth), &movers, ds);
+                        let b = backing[owner[i]].at(gap / h);
+                        rho += mass[i] * b.count;
+                        let share = mass[i] / rest[i] / h;
+                        let out = V::of_world(w.normal);
+                        grad_i += out * (-b.pull * share);
+                        slope_i += out * (-b.fall * share);
+                        if let Some(m) = w.mover {
+                            let give = w.give * movers[m].sharing.max(1.0) * weight[i] / mass[i];
+                            by_slope += b.pull * b.fall * share * share * give;
+                            by_pull += b.pull * b.pull * share * share * give;
+                        }
+                    }
                     by_slope += grad_i.world(0.0).dot(slope_i.world(0.0)) / mass[i];
                     by_pull += grad_i.length_squared() / mass[i];
                     let denom = by_slope.max(by_pull);
@@ -453,12 +516,35 @@ pub(crate) fn step<V: Point>(
                     }
                 }
             });
+            for w in walls.iter_mut() {
+                let i = w.particle;
+                w.step = 0.0;
+                if lambda[i] != 0.0 {
+                    let gap = w.gap(positions[i].world(depth), &movers, ds);
+                    let pull = backing[owner[i]].at(gap / h).pull;
+                    // Twice: the fluid it stands for is pressed as hard.
+                    w.step = -2.0 * lambda[i] * pull / (h * rest[i]);
+                    delta[i] += V::of_world(w.normal * w.step);
+                }
+            }
+            for w in walls.iter_mut().filter(|w| w.step != 0.0) {
+                w.push += w.step;
+                if let Some(m) = w.mover {
+                    movers[m].push(w.point, w.normal * (-w.step * weight[w.particle] / ds));
+                }
+            }
             for i in 0..n {
                 positions[i] += delta[i];
             }
         }
         for i in 0..n {
             velocities[i] = (positions[i] - previous[i]) / ds;
+        }
+        for w in walls.iter().filter(|w| w.push != 0.0) {
+            if let Some(m) = w.mover {
+                let impulse = w.normal * (-w.push * weight[w.particle] / ds);
+                solids.reaction(movers[m].entity, w.point, impulse, Vec3::ZERO);
+            }
         }
         let need_rebuild = !verlet_valid
             || positions
@@ -565,34 +651,49 @@ pub(crate) fn step<V: Point>(
             });
         }
         crate::lanes::for_each_chunk(positions, velocities, V::grain(), |at, ps, vs| {
-            let len = ps.len();
-            let mut world_p: Vec<Vec3> = ps.iter().map(|p| p.world(depth)).collect();
-            let mut world_v: Vec<Vec3> = vs.iter().map(|v| v.world(0.0)).collect();
-            let mut radii: Vec<f32> = (0..len)
-                .map(|k| contact_radius(bodies[owner[at + k]].rule.radius))
-                .collect();
-            let from: Vec<Vec3> = previous[at..at + len]
-                .iter()
-                .map(|p| p.world(depth))
-                .collect();
-            let weights: Vec<f32> = (at..at + len)
-                .map(|i| {
-                    let held = if grouped {
-                        mix[i].iter().zip(&volume).map(|(w, v)| w * v).sum()
-                    } else {
-                        volume[0]
-                    };
-                    mass[i] * held
+            // Only a particle that saw a solid, or has gone further than it
+            // looked, can meet one.
+            let near: Vec<usize> = (0..ps.len())
+                .filter(|&k| {
+                    let i = at + k;
+                    let saw = |w: &Wall| w.solid;
+                    let safe = h_skin - contact_radius(h) - walls::SLACK;
+                    walls[walls_at[i]..walls_at[i + 1]].iter().any(saw)
+                        || (ps[k] - sought[i]).length_squared() >= safe * safe
+                        || (previous[i] - sought[i]).length_squared() >= safe * safe
                 })
                 .collect();
-            solids.sweep_points(&from, &mut world_p);
-            solids.collide_points_batch(&mut world_p, &mut world_v, &radii, &weights, 0.04, ds);
-            radii.clear();
-            for k in 0..len {
-                let i = at + k;
-                let b = &bodies[owner[i]];
-                let mut p = V::of_world(world_p[k]);
-                let mut v = V::of_world(world_v[k]);
+            if !near.is_empty() {
+                let mut world_p: Vec<Vec3> = near.iter().map(|&k| ps[k].world(depth)).collect();
+                let mut world_v: Vec<Vec3> = near.iter().map(|&k| vs[k].world(0.0)).collect();
+                let of = |f: &dyn Fn(usize) -> f32| -> Vec<f32> {
+                    near.iter().map(|&k| f(at + k)).collect()
+                };
+                let radii = of(&|i| contact_radius(bodies[owner[i]].rule.radius));
+                // What a particle strikes a body with, less the lighter the
+                // body is against all that share it.
+                let weights = of(&|i| {
+                    let give = walls[walls_at[i]..walls_at[i + 1]]
+                        .iter()
+                        .filter_map(|w| Some(w.give * movers[w.mover?].sharing.max(1.0)))
+                        .fold(0.0, f32::max);
+                    weight[i] / (1.0 + weight[i] * give)
+                });
+                let from: Vec<Vec3> = near
+                    .iter()
+                    .map(|&k| previous[at + k].world(depth))
+                    .collect();
+                solids.sweep_points(&from, &mut world_p);
+                solids.collide_points_batch(&mut world_p, &mut world_v, &radii, &weights, 0.04, ds);
+                for ((&k, p), v) in near.iter().zip(&world_p).zip(&world_v) {
+                    ps[k] = V::of_world(*p);
+                    vs[k] = V::of_world(*v);
+                }
+            }
+            for k in 0..ps.len() {
+                let b = &bodies[owner[at + k]];
+                let mut p = ps[k];
+                let mut v = vs[k];
                 let half = b.rule.bounds * 0.5;
                 for axis in 0..V::AXES {
                     if half[axis] <= 0.0 {
