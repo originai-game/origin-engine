@@ -67,8 +67,8 @@ impl Grains {
                 (2..=4, true) => 2000,
                 (5, true) => 4000,
                 (6, true) => 6000,
-                // Still behind one thread at 8,192 bodies.
-                (_, true) => NEVER,
+                (7, true) => 8000,
+                (_, true) => 12_000,
             },
             pool_bodies_2d: match (threads, web) {
                 (0 | 1, _) => NEVER,
@@ -76,7 +76,8 @@ impl Grains {
                 (5..=6, false) => 6000,
                 (_, false) => 8000,
                 (2..=4, true) => 8000,
-                // Never seen to pay.
+                (5, true) => 12_000,
+                // Eight are still behind one thread at 12,288 bodies.
                 (_, true) => NEVER,
             },
             pairs: 2048,
