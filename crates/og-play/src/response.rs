@@ -18,6 +18,9 @@ pub struct ContactResponse {
     /// A surface tag the other side has (0: any).
     #[reflect(name = "otherSurfaceTag")]
     pub other_surface_tag: u32,
+    /// The least water over the contact.
+    #[reflect(name = "waterDepth", min = 0, tunable)]
+    pub water_depth: f32,
     /// What its force is.
     #[reflect(variants = ["impulse", "approach", "slip"])]
     pub by: u32,
@@ -57,6 +60,7 @@ impl Default for ContactResponse {
             kind: 0,
             surface_tag: 0,
             other_surface_tag: 0,
+            water_depth: 0.0,
             by: BY_IMPULSE,
             weakest: 0.0,
             strongest: 1.0,
@@ -84,23 +88,26 @@ pub const BY_SLIP: u32 = 2;
 pub struct Touch {
     pub kind: u32,
     pub tags: [u32; 2],
+    pub water_depth: f32,
     pub impulse: f32,
     pub approach: f32,
     pub slip: f32,
 }
 
 impl ContactResponse {
-    /// How closely it names the contact's surfaces, whichever side they are
-    /// on: 2 for both, 1 for one, 0 for any; `None` when it is not for it.
-    fn names(&self, touch: &Touch) -> Option<u32> {
-        if self.kind != touch.kind {
+    /// How closely it names the contact: first the water it asks for, then
+    /// the surfaces, whichever side they are on (2 for both, 1 for one, 0 for
+    /// any); `None` when it is not for it.
+    fn names(&self, touch: &Touch) -> Option<(f32, u32)> {
+        let water = self.water_depth.max(0.0);
+        if self.kind != touch.kind || touch.water_depth < water {
             return None;
         }
         let fits = |own: u32, tag: u32| own == 0 || own == tag;
         let (a, b) = (self.surface_tag, self.other_surface_tag);
         let [s, t] = touch.tags;
         ((fits(a, s) && fits(b, t)) || (fits(a, t) && fits(b, s)))
-            .then(|| u32::from(a != 0) + u32::from(b != 0))
+            .then(|| (water, u32::from(a != 0) + u32::from(b != 0)))
     }
 
     /// The contact's force between `weakest` (0) and `strongest` (1),
@@ -128,15 +135,15 @@ pub fn between(ends: Vec2, share: f32) -> f32 {
 }
 
 /// Which of `responses` answer `touch`, each with the force's share: those
-/// that name its surfaces most closely, and of them those it is hard enough for.
+/// that name its water and surfaces most closely, and of them those it is hard enough for.
 pub fn answers(responses: &[ContactResponse], touch: &Touch) -> Vec<(usize, f32)> {
-    let named: Vec<Option<u32>> = responses.iter().map(|r| r.names(touch)).collect();
-    let closest = named.iter().copied().max().flatten();
-    if closest.is_none() {
+    let named: Vec<_> = responses.iter().map(|r| r.names(touch)).collect();
+    let by_water = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+    let Some(closest) = named.iter().copied().flatten().max_by(by_water) else {
         return Vec::new();
-    }
+    };
     (0..responses.len())
-        .filter(|&i| named[i] == closest)
+        .filter(|&i| named[i] == Some(closest))
         .filter_map(|i| Some((i, responses[i].share(touch)?)))
         .collect()
 }
@@ -149,6 +156,7 @@ mod tests {
         Touch {
             kind: 0,
             tags,
+            water_depth: 0.0,
             impulse,
             approach: -3.0,
             slip: 0.5,
@@ -191,5 +199,29 @@ mod tests {
         let found = answers(&[other], &touch([0, 0], 0.0));
         assert_eq!(found, [(0, 1.0 / 64.0)]);
         assert_eq!(between(Vec2::new(0.2, 1.0), 0.25), 0.4);
+    }
+
+    #[test]
+    fn water_over_a_contact_answers_before_the_ground_under_it() {
+        let of = |surface_tag, water_depth| ContactResponse {
+            surface_tag,
+            water_depth,
+            ..ContactResponse::default()
+        };
+        // Mud; a puddle and wading on any ground; a puddle on stone (1).
+        let all = [of(2, 0.0), of(0, 0.01), of(0, 0.2), of(1, 0.01)];
+        let who = |tag, water_depth| -> Vec<usize> {
+            let wet = Touch {
+                water_depth,
+                ..touch([0, tag], 5.0)
+            };
+            answers(&all, &wet).iter().map(|a| a.0).collect()
+        };
+        assert_eq!(who(2, 0.0), [0]);
+        assert_eq!(who(2, 0.009), [0]);
+        assert_eq!(who(2, 0.01), [1]);
+        assert_eq!(who(1, 0.1), [3]);
+        assert_eq!(who(1, 0.2), [2]);
+        assert!(who(1, 0.0).is_empty());
     }
 }
