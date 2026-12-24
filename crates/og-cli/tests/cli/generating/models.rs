@@ -514,13 +514,19 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
     let mut hands = Vec::new();
     for (id, height) in [("base/tall", 1.95), ("base/short", 1.5)] {
         let model = bundle.load_model(id).unwrap();
-        // The face takes the painted maps; the hands, without uvs, its colour.
+        // The head and the hands each take painted maps.
         let named = |name: &str| model.materials.iter().find(|m| m.name == name).unwrap();
-        let face = named("person-skin");
-        assert!(face.base_color_texture.is_some() && face.normal_texture.is_some());
-        assert!(face.metallic_roughness_texture.is_some());
-        assert!(named("person-hands").base_color_texture.is_none());
-        hands.push(named("person-hands").base_color);
+        let painted = |name: &str| {
+            let m = named(name);
+            assert!(m.normal_texture.is_some() && m.metallic_roughness_texture.is_some());
+            let map = &model.textures[m.base_color_texture.expect(name)].id;
+            bundle.load_texture(map).unwrap().to_texture_data().unwrap()
+        };
+        painted("person-skin");
+        let rgba = painted("person-hands").rgba;
+        let texels = rgba.as_chunks::<4>().0;
+        let sum = |c: usize| texels.iter().map(|t| u64::from(t[c])).sum::<u64>();
+        hands.push([0, 1, 2].map(|c| sum(c) / texels.len() as u64));
         // The brows are hairs of the skin's hair colour.
         assert!(named("person-brows").base_color[0] < 0.05);
         assert!(model.min.y.abs() < 0.002, "{id} stands at {}", model.min.y);
@@ -632,7 +638,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
     }
 
     let (deep, pale) = (hands[0], hands[1]);
-    assert!((0..3).all(|i| 2.0 * deep[i] < pale[i]), "{hands:?}");
+    assert!((0..3).all(|i| 3 * deep[i] < 2 * pale[i]), "{hands:?}");
 
     write("short", "{height:1.5,face:'nobody'}");
     let out = cook().output().unwrap();

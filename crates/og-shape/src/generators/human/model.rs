@@ -68,7 +68,7 @@ fn place(names: &[String], name: &str) -> usize {
 
 /// The names the generator reads: joints, sets of the body's vertices, sets
 /// of the head's and expressions.
-const JOINTS: [&str; 16] = [
+const JOINTS: [&str; 21] = [
     "hips",
     "spine_1",
     "spine_3",
@@ -85,7 +85,21 @@ const JOINTS: [&str; 16] = [
     "left_knee",
     "left_foot",
     "right_foot",
+    "left_elbow",
+    "right_elbow",
+    "left_hand",
+    "right_hand",
+    "right_knee",
 ];
+/// Each hand's fingers, four joints to one.
+pub(super) const FINGERS: [&str; 5] = ["thumb", "index", "middle", "ring", "pinky"];
+fn fingers() -> impl Iterator<Item = String> {
+    ["left", "right"].into_iter().flat_map(|side| {
+        FINGERS
+            .into_iter()
+            .flat_map(move |f| (1..=4).map(move |i| format!("{side}_hand_{f}_{i}")))
+    })
+}
 const GROUPS: [&str; 8] = [
     "skin",
     "skin_exterior",
@@ -149,7 +163,12 @@ pub struct Model {
     pub tall: Vec<f64>,
     /// Metres of bust, waist, hip and thigh per unit of each body mode.
     pub girth_slopes: [Vec<f64>; 4],
+    /// Which way each joint's back faces at rest: a hand's, an elbow's tip, a
+    /// kneecap on the left side, the opposite on the right.
+    pub joint_backs: Vec<DVec3>,
     pub triangles: Vec<[u32; 3]>,
+    /// The uvs of [`Model::body_faces`]' corners.
+    pub body_uvs: Vec<[f32; 2]>,
     pub groups: Groups,
     /// The head's vertices in the body, its triangles over them and their
     /// uvs by corner.
@@ -185,11 +204,11 @@ impl Model {
             ("head vertex group", &self.head_groups.names, &HEAD_GROUPS),
             ("expression", &self.shape_names, &EXPRESSIONS),
         ] {
-            let missing: Vec<&str> = read
-                .iter()
-                .filter(|r| !have.iter().any(|h| h == *r))
-                .copied()
-                .collect();
+            let mut missing: Vec<String> = read.iter().map(|r| r.to_string()).collect();
+            if kind == "joint" {
+                missing.extend(fingers());
+            }
+            missing.retain(|r| !have.contains(r));
             if !missing.is_empty() {
                 return Err(format!(
                     "the human model has no {kind} {}",
@@ -224,6 +243,7 @@ impl Model {
             (self.joint_modes.len() == j * modes, "joint modes"),
             (self.tall.len() == SKELETON, "height modes"),
             (self.girth_slopes.iter().all(|g| g.len() == BODY), "girths"),
+            (self.joint_backs.len() == j, "joint backs"),
             (under(&self.triangles, v), "triangles"),
             (self.groups.bits.len() == v, "groups"),
             (self.head.iter().all(|&i| (i as usize) < v), "head"),
@@ -273,7 +293,22 @@ impl Model {
                 return Err(format!("the human model's {name} do not fit the rest"));
             }
         }
+        // Every array fits by now, so the faces can be read.
+        if self.body_uvs.len() != 3 * self.body_faces().count() {
+            return Err("the human model's body uvs do not fit the rest".into());
+        }
         Ok(())
+    }
+
+    /// The skin's faces below the head's.
+    pub(super) fn body_faces(&self) -> impl Iterator<Item = [u32; 3]> {
+        let (skin, head) = (self.groups.mask("skin"), self.groups.mask("head"));
+        self.triangles.iter().copied().filter(move |t| {
+            let g = t
+                .iter()
+                .fold(u64::MAX, |g, &i| g & self.groups.bits[i as usize]);
+            g & skin != 0 && g & head == 0
+        })
     }
 
     pub(super) fn positions(&self, coefficients: &[f64]) -> Vec<DVec3> {
