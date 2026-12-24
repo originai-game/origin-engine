@@ -61,6 +61,7 @@ struct Write {
 @group(0) @binding(7) var<storage, read_write> previous: array<vec4<f32>>;
 
 const POINTS: u32 = 16u;
+const CONTACTS: u32 = 17u;
 const ASLEEP: u32 = 1u;
 const GONE: u32 = 2u;
 // Still for this many ticks (below SLEEP_V and SLEEP_W), a body sleeps.
@@ -141,8 +142,8 @@ fn near_at(k: u32) -> u32 {
   return near[k];
 }
 
-// The body's point `p` out of what is near, as seen from its middle, which was
-// at `middle`: through a face between the two it is put back over that face,
+// The body's point `p` out of what is near, as seen from `middle`, which is
+// clear of it: through a face between the two it is put back over that face,
 // however thin the solid or far the step. On its own a point past a plank is
 // in the open, one past half its thickness leaves it by the far side, and one
 // deep behind a mesh's faces is in no solid (`push_collider`).
@@ -236,16 +237,22 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
       let gyro = -h * inv_inertia(b, q, cross(w, iw));
       w = w + clamp(gyro, vec3<f32>(-10.0), vec3<f32>(10.0));
       q = normalize(q + 0.5 * h * qmul(vec4<f32>(w, 0.0), q));
-      // Contacts: each hull point pushed out of the colliders.
-      var normals: array<vec4<f32>, 16>;
-      var arms: array<vec3<f32>, 16>;
-      var pre_vn: array<f32, 16>;
-      for (var k = 0u; k < n_points; k++) {
+      // Contacts: its middle, as seen from where it was, then each hull point
+      // as seen from there, pushed out of the colliders.
+      var normals: array<vec4<f32>, CONTACTS>;
+      var arms: array<vec3<f32>, CONTACTS>;
+      var pre_vn: array<f32, CONTACTS>;
+      for (var k = 0u; k <= n_points; k++) {
         normals[k] = vec4<f32>(0.0);
-        let local = hull[i * POINTS + k].xyz * b.scale.xyz;
+        var local = vec3<f32>(0.0);
+        var seen = x_prev;
+        if (k > 0u) {
+          local = hull[i * POINTS + k - 1u].xyz * b.scale.xyz;
+          seen = x;
+        }
         let r = qrot(q, local);
         let p = x + r;
-        let hit = push_near(x_prev, p);
+        let hit = push_near(seen, p);
         if (!hit.hit) { continue; }
         let n = hit.n;
         let depth = dot(hit.p - p, n);
@@ -281,7 +288,7 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
       if (dq.w < 0.0) { w = -w; }
       // Dynamic friction and restitution at each contact: separate normal
       // and tangential impulses so each uses its own effective mass.
-      for (var k = 0u; k < n_points; k++) {
+      for (var k = 0u; k <= n_points; k++) {
         let c = normals[k];
         if (c.w <= 0.0) { continue; }
         let n = c.xyz;
