@@ -1556,6 +1556,7 @@ pub(super) fn run(
             commands: all,
             live: None,
             resync: true,
+            after: None,
         }
     } else {
         TickPacket {
@@ -1563,6 +1564,7 @@ pub(super) fn run(
             commands,
             live: None,
             resync: false,
+            after: None,
         }
     };
     // `live` is sorted above. A source that starts this tick has its playhead

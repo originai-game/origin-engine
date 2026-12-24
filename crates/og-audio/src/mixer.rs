@@ -8,7 +8,8 @@
 //!   command lands on the sample its tick starts at. A driven mixer (the web
 //!   Worker, the null and capture sinks) is rendered exactly up to the
 //!   world's tick, so commands are never late and the PCM is a function of
-//!   the command stream. A free mixer (cpal) is pulled by the device: a
+//!   the command stream; when a restore turns the ticks back or on, theirs
+//!   follow the audio there is. A free mixer (cpal) is pulled by the device: a
 //!   command more than `MAX_LATE` late or `MAX_AHEAD` early re-anchors.
 //! - **Voices**: resampling at `pitch × source rate / output rate`, by a
 //!   Kaiser-windowed sinc (`resample.rs`; `og.Audio.resampler` sinc, the
@@ -897,6 +898,11 @@ impl Mixer {
         };
         if self.anchor.is_none() {
             self.anchor = Some((packet.tick, self.frame + latency));
+        }
+        if let (Clock::Driven, Some(tick)) = (self.desc.clock, packet.after) {
+            let end = self.frame_of_tick(tick).unwrap_or(self.frame);
+            self.anchor = Some((packet.tick, end.max(self.frame)));
+            self.stats.reanchors += 1;
         }
         let mut at = self.frame_of_tick(packet.tick).unwrap_or(self.frame);
         if let Clock::Free { .. } = self.desc.clock {
