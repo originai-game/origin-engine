@@ -81,6 +81,22 @@ impl Rays<'_> {
         }
         None
     }
+
+    /// Where a surface that passed over `at` in the last step took it, and
+    /// the normal out of that surface: a floor that rose past what lay on it.
+    /// `None` where none did, or `at` was already in the collider or behind
+    /// its faces. For a system of the tick, after the step.
+    pub fn passed(&self, at: Vec3, filter: &QueryFilter) -> Option<(Vec3, Vec3)> {
+        #[cfg(feature = "dim3")]
+        if let Some(q) = self.sim3 {
+            return q.passed(at, filter);
+        }
+        #[cfg(feature = "dim2")]
+        if let Some(q) = self.sim2 {
+            return q.passed(at, filter);
+        }
+        None
+    }
 }
 
 impl PhysicsQuery {

@@ -394,8 +394,8 @@ pub use particles::{
     EmitterHandle, EmitterShape, MAX_CURVE_KEYS, MAX_SUB_EMITTERS, ParticleAlign, ParticleClock,
     ParticleCollision, ParticleEmitter, ParticleEvent, ParticleEventKind, ParticleHistory,
     ParticleNoise, ParticleRender, ParticleSimulation, ParticleState, ParticleSystem, ParticleTick,
-    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SolidRay, Solids, SpriteSheet, Stand,
-    SubEmitter, SubTrigger, mesh_points,
+    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SolidPass, SolidRay, Solids,
+    SpriteSheet, Stand, SubEmitter, SubTrigger, mesh_points,
 };
 pub use points::Points;
 pub use post_custom::{MAX_CUSTOM_POSTS, PostHandle, PostShader, example_crt, post_module_source};

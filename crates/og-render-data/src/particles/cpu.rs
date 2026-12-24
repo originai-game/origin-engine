@@ -327,13 +327,20 @@ pub(super) fn scaled_by(m: &Mat4) -> Vec3 {
 /// outward normal there.
 pub type SolidRay<'a> = dyn Fn(Vec3, Vec3) -> Option<(f32, Vec3)> + 'a;
 
+/// Where a solid's surface that moved in this tick and passed over a point
+/// took it, and the outward normal there.
+pub type SolidPass<'a> = dyn Fn(Vec3) -> Option<(Vec3, Vec3)> + 'a;
+
 /// What simulated particles bounce off.
 #[derive(Clone, Copy)]
 pub enum Solids<'a> {
     /// The shapes a renderer knows.
     Shapes(&'a [SceneCollider]),
     /// The host's simulation (og-runtime's og.particles casts og.physics' rays).
-    Rays(&'a SolidRay<'a>),
+    Rays {
+        enters: &'a SolidRay<'a>,
+        passed: &'a SolidPass<'a>,
+    },
 }
 
 impl<'a> From<&'a [SceneCollider]> for Solids<'a> {
@@ -396,7 +403,10 @@ fn met(ray: &SolidRay<'_>, from: Vec3, step: Vec3, skin: f32) -> Option<(f32, Ve
 /// [`Solids`] made ready once per step batch.
 enum PreparedSolids<'a> {
     Shapes(Prepared<'a>),
-    Rays(&'a SolidRay<'a>),
+    Rays {
+        enters: &'a SolidRay<'a>,
+        passed: &'a SolidPass<'a>,
+    },
 }
 
 /// A [`SceneCollider`] with its inverse transform and unit normal precomputed
@@ -1139,8 +1149,8 @@ fn collide(
 ) -> (bool, bool) {
     let first = match solids {
         PreparedSolids::Shapes(colliders) => first_entered(colliders, before, *pos, *vel),
-        PreparedSolids::Rays(ray) => {
-            met(ray, before, *pos - before, skin(before)).filter(|(_, n)| vel.dot(*n) < 0.0)
+        PreparedSolids::Rays { enters, .. } => {
+            met(enters, before, *pos - before, skin(before)).filter(|(_, n)| vel.dot(*n) < 0.0)
         }
     };
     let Some((t, n)) = first else {
@@ -1161,18 +1171,33 @@ fn collide(
                 }
             }
         }
-        PreparedSolids::Rays(ray) => {
+        PreparedSolids::Rays { enters, .. } => {
             // Small steps are summed before a far position rounds them.
             let skin = skin(before);
             let from = before + (way + n * skin);
             *pos = from
-                + match met(ray, from, rest, skin) {
+                + match met(enters, from, rest, skin) {
                     Some((t, n)) => rest * t + n * skin,
                     None => rest,
                 };
         }
     }
     (true, -vn > IMPACT_SPEED)
+}
+
+/// Puts a live particle a surface passed over on that surface; `local`: where
+/// a local-space particle's space sits in the world.
+fn carry(passed: &SolidPass<'_>, p: &mut ParticleState, local: Option<Mat4>) {
+    if !p.alive() || local.is_some_and(|m| m.determinant() == 0.0) {
+        return;
+    }
+    let at = Vec3::from_slice(&p.pos_age[..3]);
+    let at = local.map_or(at, |m| m.transform_point3(at));
+    if let Some((to, n)) = passed(at) {
+        let to = to + n * skin(to);
+        let to = local.map_or(to, |m| m.inverse().transform_point3(to));
+        p.pos_age = to.extend(p.pos_age[3]).to_array();
+    }
 }
 
 /// The earliest of `colliders` a step from `before` to `pos` enters from
@@ -1912,8 +1937,25 @@ impl CpuParticles {
                 PreparedSolids::Shapes(Prepared::of(shapes))
             }
             Solids::Shapes(_) => PreparedSolids::Shapes(Prepared::of(&[])),
-            Solids::Rays(ray) => PreparedSolids::Rays(ray),
+            Solids::Rays { enters, passed } => PreparedSolids::Rays { enters, passed },
         };
+        // What a moving surface passed over goes with it, before the tick's
+        // step and whatever time that takes: a held system stays on its lift.
+        if let PreparedSolids::Rays { passed, .. } = &solids
+            && !reset
+            && self.last_tick.is_some_and(|last| last + 1 == sys.tick)
+        {
+            if e.collision.is_some() {
+                let place = local.then_some(sys.transform);
+                self.slots.iter_mut().for_each(|p| carry(passed, p, place));
+            }
+            for &(k, _, ce) in &firing {
+                if ce.collision.is_some() {
+                    let slots = &mut self.children[k].slots;
+                    slots.iter_mut().for_each(|p| carry(passed, p, None));
+                }
+            }
+        }
         let mut fired: Vec<ParticleEvent> = Vec::new();
         for step in &steps {
             let dt = step.dt;
