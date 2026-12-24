@@ -216,6 +216,20 @@ fn build(
                 "e-boards" => boards,
                 other => return Err(format!("{m} is made of {other:?}")),
             };
+            // Temporary (`OG_TMP_MESH=shared|unshared`): the towers by whole
+            // meshes, the same triangles, corners shared or each its own.
+            let mode = std::env::var("OG_TMP_MESH").unwrap_or_default();
+            if mode == "shared" || mode == "unshared" {
+                let mut d = scene.mesh(mesh).expect("just added").clone();
+                d.generate_tangents();
+                if mode == "unshared" {
+                    d.vertices = d.indices.iter().map(|&i| d.vertices[i as usize]).collect();
+                    d.indices = (0..d.indices.len() as u32).collect();
+                }
+                let mesh = scene.add_mesh(d);
+                parts.push((mesh, look, own));
+                continue;
+            }
             if !scene.meshlet_drawable(mesh, look) {
                 return Err(format!("a part of {m} has no clusters to draw"));
             }
