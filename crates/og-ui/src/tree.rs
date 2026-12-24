@@ -193,6 +193,8 @@ pub struct Tree {
     /// a plate under it. A text's own `text-shadow-*` replaces it.
     scene_halo: TextShadows,
     paint: bool,
+    /// A text drawn last waits for a glyph ([`Tree::settle_texts`]).
+    unfinished: bool,
     /// Device safe-area insets (top, right, bottom, left), which
     /// `env(safe-area-inset-*)` and `*-safe-*` read ([`Tree::set_insets`]).
     safe_insets: [f32; 4],
@@ -589,6 +591,7 @@ impl Tree {
             free_els: Vec::new(),
             arena: Arena::new(),
             paint: true,
+            unfinished: false,
             safe_insets: [0.0; 4],
             hud_insets: [0.0; 4],
             containers: Vec::new(),
@@ -1319,6 +1322,28 @@ impl Tree {
             }
         }
         (laid_out, painted)
+    }
+
+    /// Paints what was presented last again with every glyph its texts wait
+    /// for, for a picture that is kept: a text that begins to scale sharpens
+    /// over the frames that follow, and a capture has none. No time passes.
+    /// False when no text waited.
+    pub fn settle_texts(
+        &mut self,
+        fonts: &mut Collection,
+        atlas: &mut Atlas,
+        icons: &IconAtlas,
+    ) -> bool {
+        // Ops since then are the next frame's.
+        if !self.unfinished || self.arena.is_dirty() {
+            return false;
+        }
+        self.texts.whole = true;
+        self.paint = false;
+        self.repaint(fonts, atlas, icons);
+        self.texts.whole = false;
+        self.paints += 1;
+        true
     }
 
     /// Computes live visibility for active/declared modal roots directly from layout &

@@ -8,7 +8,8 @@
 
 use crate::support::Batch;
 use og_api::wire::{UiEventKind, UiHostTag};
-use og_draw::glyphs::Atlas;
+use og_draw::glyphs::{Atlas, GlyphTier};
+use og_draw::paint::PaintKind;
 use og_ui::icons::IconAtlas;
 use og_ui::tree::{
     AnchorTarget, Cue, CursorPad, CursorPointer, Sighting, SoundTable, Tree, TreeCheckpoint,
@@ -87,6 +88,50 @@ fn pack_tree() -> Tree {
     };
     t.set_resolver(Box::new(og_ui::classes::ClassesResolver::new(classes, env)));
     t
+}
+
+/// How many glyphs were drawn from a distance field, of how many.
+fn sharp(tree: &Tree) -> (usize, usize) {
+    let glyphs = tree
+        .drawn
+        .quads
+        .iter()
+        .filter(|q| q.kind == PaintKind::Raster as u32);
+    let (mut fields, mut all) = (0, 0);
+    for q in glyphs {
+        all += 1;
+        fields += usize::from(q.a == GlyphTier::Field as u32);
+    }
+    (fields, all)
+}
+
+#[test]
+fn a_kept_picture_has_every_glyph_a_scaling_text_waits_for() {
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    let rest = "position:absolute;left:0;top:0;font-size:32px";
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::Text);
+    b.style(1, rest);
+    b.text(2, "Warden of ash");
+    b.insert(1, 2);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    atlas.advance();
+    let mut b = Batch::default();
+    b.style(1, &format!("{rest};scale:1.5;transform-origin:0 0"));
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    atlas.advance();
+    let (fields, all) = sharp(&tree);
+    assert!(all > 0 && fields < all, "{fields} of {all}");
+    assert!(tree.settle_texts(&mut fonts, &mut atlas, &icons));
+    assert_eq!(sharp(&tree), (all, all));
+    // Nothing waits any more, so what is presented is not painted twice.
+    assert!(!tree.settle_texts(&mut fonts, &mut atlas, &icons));
 }
 
 #[test]
