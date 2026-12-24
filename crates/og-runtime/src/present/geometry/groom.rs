@@ -3,7 +3,7 @@
 
 use super::*;
 use og_core::capsule::Capsule;
-use og_render::{Groom, GroomForces, GroomStyle, Scalp};
+use og_render::{Groom, GroomFit, GroomForces, GroomStyle, Scalp};
 
 /// `values` as points, refused unless it holds whole ones.
 fn points(values: &[f32], key: &str) -> Result<Vec<Vec3>, String> {
@@ -171,4 +171,46 @@ pub fn og_groom_guides(world: u32, geometry: f64) -> Result<Vec<f32>, String> {
         .iter()
         .flat_map(|p| p.to_array())
         .collect())
+}
+
+pub fn og_groom_fit(world: u32, desc: Option<&[u8]>) -> Result<wire::GroomFitted, String> {
+    let d: wire::GroomFit = wire::decode(desc, "desc")?;
+    let (uvs, rest) = d.uvs.as_chunks::<2>();
+    if !rest.is_empty() {
+        return Err("uvs needs u v per entry".into());
+    }
+    let uvs: Vec<Vec2> = uvs.iter().map(|&p| p.into()).collect();
+    let was = points(&d.positions, "positions")?;
+    let mut others = optional(&d.points, "points")?;
+    let (roots, edges) = (optional(&d.roots, "roots")?, optional(&d.edges, "edges")?);
+    if !was
+        .iter()
+        .chain(&others)
+        .chain(&edges)
+        .all(|p| p.is_finite())
+        || d.indices.iter().any(|&i| i as usize >= was.len())
+    {
+        return Err("the style must be finite, its indices within its positions".into());
+    }
+    let eng = engine(world)?;
+    let rs = eng.render.borrow();
+    let onto = index_of(d.onto as f64)
+        .and_then(|i| rs.geometries.get(i))
+        .and_then(|h| rs.scene.mesh(*h))
+        .ok_or_else(|| format!("onto {} is not a geometry", d.onto))?;
+    let place = d.place.unwrap_or(Mat4::IDENTITY);
+    let fit = GroomFit::new(&points(&d.skin, "skin")?, &uvs, onto, place)?;
+    let is: Vec<Vec3> = was.iter().map(|&p| fit.carry(p)).collect();
+    let edges = if edges.is_empty() {
+        edges
+    } else {
+        fit.edges([&was, &is], &d.indices, &roots, &edges)?
+    };
+    others.iter_mut().for_each(|p| *p = fit.carry(*p));
+    let flat = |v: Vec<Vec3>| v.iter().flat_map(|p| p.to_array()).collect();
+    Ok(wire::GroomFitted {
+        positions: flat(is),
+        edges: flat(edges),
+        points: flat(others),
+    })
 }

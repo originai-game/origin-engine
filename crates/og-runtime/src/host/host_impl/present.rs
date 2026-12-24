@@ -44,6 +44,9 @@ macro_rules! __og_host_bindings_present {
                     positions.as_deref(),
                 ))
             }
+            fn og_groom_fit(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_groom_fit(world, desc.as_deref()))
+            }
             fn og_groom_guides(&self, world: u32, geometry: f64) -> Self::Bytes {
                 $crate::host_impl::answer_f32s::<Self>($crate::og_groom_guides(world, geometry))
             }

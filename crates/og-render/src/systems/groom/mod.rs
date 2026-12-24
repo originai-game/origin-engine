@@ -6,11 +6,13 @@
 //! frame's for motion vectors. Nothing is read back.
 
 mod density;
+mod fit;
 mod grow;
 mod solve;
 pub(crate) mod strands;
 
 pub(crate) use density::{CoatAt, keep_largest};
+pub use fit::GroomFit;
 pub use grow::{GroomStyle, Scalp};
 pub use solve::{Groom, GroomForces};
 pub use strands::StrandCoat;

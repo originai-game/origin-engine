@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { og, type BufferGeometryDesc, type Entity, type GroomDesc, type GroomStep, type World } from "@origingame/engine";
+import { mat4, og, type BufferGeometryDesc, type Entity, type GroomDesc, type GroomStep, type World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
 
@@ -187,4 +187,52 @@ test("invalid scalps, styles and motion are refused without changing the coat", 
   expect(g.guides()).toEqual(before);
   must(og.render.destroyGeometry(world, g.coat));
   expect(og.groom.guides(world, g.coat).ok).toBe(false);
+});
+
+test("a style moves onto another skin of the same layout, its guides ending where its tie goes", () => {
+  // A square of skin laid out as it lies, and one half as wide again that
+  // stands 2 m up, where the style's space is.
+  const skin: number[] = [], uvs: number[] = [], wide: number[] = [];
+  const indices: number[] = [];
+  for (let j = 0; j < 21; j++)
+    for (let i = 0; i < 21; i++) {
+      const [x, y] = [i * 0.005 - 0.05, j * 0.005 - 0.05];
+      skin.push(x, y, 0);
+      uvs.push(i / 20, j / 20);
+      wide.push(1.5 * x, y + 2, 0.01);
+      const a = j * 21 + i;
+      if (i < 20 && j < 20) indices.push(a, a + 1, a + 22, a, a + 22, a + 21);
+    }
+  const onto = must(
+    og.render.bufferGeometry(world, { positions: new Float32Array(wide), uvs: new Float32Array(uvs), indices: new Uint32Array(indices) }),
+  );
+  // The first corner is held twice, as at a seam.
+  const positions = new Float32Array([-0.02, -0.01, 0, 0.02, -0.01, 0, 0.01, 0.02, 0, -0.02, -0.01, 0]);
+  const roots = new Float32Array([0, 0, 0]);
+  const desc = {
+    skin: new Float32Array(skin),
+    uvs: new Float32Array(uvs),
+    onto,
+    place: mat4.compose({ x: 0, y: 2, z: 0 }, { x: 0, y: 0, z: 0, w: 1 }, { x: 1, y: 1, z: 1 }),
+    positions,
+    indices: new Uint32Array([0, 1, 2]),
+    roots,
+    edges: new Float32Array([0, 0, 0.005, 0.02, 0, 0, 0.02, 0, 0]),
+    points: new Float32Array([0.02, -0.01, 0.005]),
+  };
+  const is = must(og.groom.fit(world, desc));
+  const near = (got: ArrayLike<number>, want: number[]) =>
+    want.forEach((x, i) => expect(Math.abs(got[i]! - x)).toBeLessThan(2e-4));
+  near(is.positions, [-0.03, -0.01, 0.01, 0.03, -0.01, 0.01, 0.015, 0.02, 0.01]);
+  expect(is.positions.slice(9)).toEqual(is.positions.slice(0, 3));
+  near(is.points, [0.03, -0.01, 0.015]);
+  const own = { guides: 1, strands: 1, segments: 3, roots, edges: is.edges };
+  const g = grow({ positions: is.positions, indices: desc.indices }, own).guides();
+  near(g.slice(0, 3), [-0.03, -0.01, 0.01]);
+  near(g.slice(-3), Array.from(is.points));
+
+  const { edges: _, ...scalp } = desc;
+  expect(must(og.groom.fit(world, scalp)).edges.length).toBe(0);
+  const other = og.groom.fit(world, { ...desc, uvs: desc.uvs.map((x) => x + 3) });
+  expect(other.ok ? "" : other.reason).toContain("not laid out");
 });

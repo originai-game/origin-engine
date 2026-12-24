@@ -51,6 +51,21 @@ pub(crate) struct Root {
 }
 
 impl Root {
+    /// The root a style names: the triangle's number and the weights of its
+    /// second and third vertices.
+    pub fn authored(indices: &[u32], r: Vec3) -> Result<Self, String> {
+        let corners = (r.x >= 0.0 && r.x.fract() == 0.0)
+            .then(|| indices.as_chunks::<3>().0.get(r.x as usize))
+            .flatten()
+            .filter(|_| r.y >= 0.0 && r.z >= 0.0 && r.y + r.z <= 1.0)
+            .ok_or("roots names a triangle or weights outside the scalp")?;
+        Ok(Root {
+            corners: *corners,
+            u: r.y,
+            v: r.z,
+        })
+    }
+
     pub fn mix<T>(&self, at: impl Fn(usize) -> T) -> T
     where
         T: std::ops::Mul<f32, Output = T> + std::ops::Add<Output = T>,
@@ -252,21 +267,6 @@ fn validate(style: &GroomStyle, vertices: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// An authored root: the triangle's number and the weights of its second
-/// and third vertices.
-fn authored(scalp: &Scalp, r: Vec3) -> Result<Root, String> {
-    let corners = (r.x >= 0.0 && r.x.fract() == 0.0)
-        .then(|| scalp.indices.as_chunks::<3>().0.get(r.x as usize))
-        .flatten()
-        .filter(|_| r.y >= 0.0 && r.z >= 0.0 && r.y + r.z <= 1.0)
-        .ok_or("roots names a triangle or weights outside the scalp")?;
-    Ok(Root {
-        corners: *corners,
-        u: r.y,
-        v: r.z,
-    })
-}
-
 impl Groom {
     /// Grows a coat on `scalp`, at rest.
     pub fn new(scalp: &Scalp, style: &GroomStyle) -> Result<Groom, String> {
@@ -283,7 +283,7 @@ impl Groom {
         let mut edges = Vec::with_capacity((style.guides * style.segments) as usize);
         for g in 0..style.guides as usize {
             let root = match style.roots.get(g) {
-                Some(&r) => authored(scalp, r)?,
+                Some(&r) => Root::authored(&scalp.indices, r)?,
                 None => sampler.sample(&mut random),
             };
             roots.push(root);

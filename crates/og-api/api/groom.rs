@@ -1,6 +1,6 @@
 //! Hair and fur on an animated triangle surface. og.groom.create grows a coat and gives a Geometry: put it on an og.Mesh with a double-sided material that has hair, and call og.groom.step each tick. The renderer draws the strands around the simulated guides and turns them towards the eye.
 //! A coat is for looks: it is not world state, so no snapshot carries it. Call og.groom.reset after og.WorldRestored.
-#![og::module(groom, core(create, step, GroomDesc, GroomStep))]
+#![og::module(groom, core(create, step, fit, GroomDesc, GroomStep, GroomFit))]
 
 /// How to grow a coat. The scalp, guide curves and all motion are in the same space, in metres. The scalp triangles face outwards.
 #[og::desc]
@@ -110,6 +110,52 @@ pub fn step(
     /// Surface motion and forces.
     input: GroomStep,
 ) -> Result<Void> {
+}
+
+/// A style to move onto another skin with the same texture layout: another head, as all of file.model's humans share one. Its points are in one space, in metres, such as the head bone's.
+#[og::desc]
+pub struct GroomFit {
+    /// Points of the skin the style was made on, xyz: about one in every 5 mm of a head, over all the style covers and lies near.
+    pub skin: Float32Array,
+    /// The texture coordinates of those points, u v.
+    pub uvs: Float32Array,
+    /// The skin to move it onto, at rest: of og.load.gltfInfo's `parts` the one with the head's skin.
+    pub onto: Geometry,
+    /// Where the style's space is in that geometry's: for a coat an og.BoneAttachment holds, the bone's rest matrix (og.anim.getNodeMatrix before the first tick). Null where they are one.
+    pub place: Option<Matrix4>,
+    /// The scalp's vertices.
+    pub positions: Float32Array,
+    /// The scalp's triangles.
+    pub indices: Uint32Array,
+    /// GroomDesc.roots, with `edges`.
+    pub roots: Option<Float32Array>,
+    /// GroomDesc.edges. Omit for a coat grown without them.
+    pub edges: Option<Float32Array>,
+    /// Other points to move along, xyz: a hair tie, the ends of capsules. What hangs from a tie, such as a tail with a scalp of its own, is not on the skin: move its whole scalp as far as its tie goes.
+    pub points: Option<Float32Array>,
+}
+
+/// A style on its new skin. All else of it stays: the scalp's indices, roots, density and lengths.
+pub struct GroomFitted {
+    /// The scalp's vertices, for og.groom.create.
+    pub positions: Float32Array,
+    /// GroomDesc.edges on that scalp; empty without edges.
+    pub edges: Float32Array,
+    /// The other points.
+    pub points: Float32Array,
+}
+
+/// Move a style onto another skin, once, before og.groom.create: every point goes as the skin near it differs, so hair that lay on one head lies on the other and a tie stays at its gathered tips.
+#[og::aliases("fit hair to a head, hairstyle for another character, wig, wrap deformer")]
+#[og::returns(
+    "Refused for numbers that are not finite or lists that do not fit each other, or where the geometry holds less than half of the texture coordinates."
+)]
+pub fn fit(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// The style and both skins.
+    desc: GroomFit,
+) -> Result<GroomFitted> {
 }
 
 /// Return to the rest pose on the surface and discard velocity, e.g. after teleporting or og.WorldRestored.
