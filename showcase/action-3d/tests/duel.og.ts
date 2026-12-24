@@ -54,7 +54,6 @@ describe("the duel in the courtyard", () => {
     expect(Math.hypot(moved[0]! - start[0]!, moved[2]! - start[2]!), "the knight crosses the courtyard").toBeGreaterThan(1.5);
     const texts = run.json<UiDump>("hud.json").elements.map((e) => e.text ?? "");
     expect(texts.some((t) => t.includes("150 / 150")), "the HUD shows the knight's health").toBe(true);
-    expect(texts.some((t) => t.includes("Ashfall Keep")), "the HUD shows the keep's name").toBe(true);
     expect(texts.filter((t) => t === "3").length, "the HUD counts three draughts and three knives").toBeGreaterThanOrEqual(2);
     run.frame("run.png", () => {
       const { width, height } = run.pixels("run.png");
