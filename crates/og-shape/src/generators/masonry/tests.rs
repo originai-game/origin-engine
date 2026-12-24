@@ -189,7 +189,7 @@ fn a_body_meets_the_wall_where_it_is_drawn() {
 
 #[test]
 fn a_break_leaves_no_stone_without_support() {
-    // Broken far below the arch's crown: it cannot stand.
+    // Broken far below the arch's crown: its middle cannot stand.
     let broken =
         [[0.0, 4.8], [1.6, 4.4], [2.6, 1.9], [4.4, 2.4], [6.0, 4.0]].map(DVec2::from_array);
     for seed in 0..6 {
@@ -203,7 +203,10 @@ fn a_break_leaves_no_stone_without_support() {
             let [a, b, d] = t.map(|i| Vec3::from_array(c.positions[i as usize]));
             let n = (b - a).cross(d - a);
             let mid = (a + b + d) / 3.0;
-            if n.y >= -0.9 * n.length() || mid.y < 0.05 {
+            // What its springers balance of the arch hangs over the gate.
+            let arch = (GATE.s[0]..GATE.s[1]).contains(&f64::from(mid.x))
+                && f64::from(mid.y) >= GATE.y[1] - GATE.rise;
+            if n.y >= -0.9 * n.length() || mid.y < 0.05 || arch {
                 continue;
             }
             let under = hit(c, mid + Vec3::Y * 0.01, Vec3::NEG_Y);
