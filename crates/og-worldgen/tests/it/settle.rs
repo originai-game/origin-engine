@@ -425,3 +425,91 @@ fn a_road_never_doubles_back() {
         assert!(line.stations.iter().any(near), "misses {p:?}");
     }
 }
+
+/// An entrance whose approach clears the landmark right on a router node,
+/// as one on whole metres does: two of the road's points are one place.
+#[test]
+fn an_approach_that_ends_on_a_node_is_laid() {
+    use og_worldgen::{Field, Lattice, Region};
+    let mut roads = hillside_roads();
+    roads.points = vec![[20.0, 20.0]];
+    roads.sites = None;
+    roads.network.cost.step = 1;
+    let half = roads.section.half();
+    // 3.5 m of section and 0.5 m of clearance: 4 m out, two samples.
+    assert_eq!(half, 3.5);
+    roads.landmarks = vec![Landmark {
+        footprint: vec![[90.0, 90.0], [120.0, 90.0], [120.0, 120.0], [90.0, 120.0]],
+        clearance: 0.5,
+        entrances: vec![Entrance {
+            at: [100.0, 90.0],
+            facing: [0.0, -1.0],
+        }],
+    }];
+    let mut field = Field {
+        region: Region {
+            start: [0, 0],
+            size: [81, 81],
+            halo: 0,
+        },
+        data: vec![0.0; 81 * 81],
+    };
+    let done = roads
+        .run(&Lattice { spacing: [2.0; 2] }, &mut field, None, None)
+        .unwrap();
+    let at = |s: &og_worldgen::spline::Station| {
+        (s.at[0] - 100.0).abs() < 1e-3 && (s.at[2] - 90.0).abs() < 1e-3
+    };
+    let mut ends = done.roads.iter().flat_map(|r| {
+        let s = &r.line.stations;
+        [&s[0], &s[s.len() - 1]]
+    });
+    assert!(ends.any(at), "no road ends at the door");
+}
+
+/// Points given twice are one, and a bridge stays between the points it was
+/// given: also where two differ by less than the curve's own numbers do.
+#[test]
+fn a_bridge_keeps_its_place_past_points_given_twice() {
+    use og_timeline::PathKind;
+    use og_worldgen::corridor::Grader;
+    use og_worldgen::spline::Profile;
+    use og_worldgen::{Field, Lattice, Region};
+    let region = Region {
+        start: [0, 0],
+        size: [81, 81],
+        halo: 0,
+    };
+    let mut field = Field {
+        region,
+        data: vec![0.0; 81 * 81],
+    };
+    let lattice = Lattice { spacing: [2.0; 2] };
+    let road = og_worldgen::road::Road {
+        points: [10.0, 40.0, 40.0, 60.0, 60.000_000_1, 90.0, 120.0]
+            .map(|x| [x, 0.0, 50.0])
+            .to_vec(),
+        bridges: vec![[4, 5]],
+        fords: vec![[1, 3], [5, 6]],
+        ends: [0, 1],
+    };
+    let laid = Grader::new(&lattice, region)
+        .lay(
+            &mut field,
+            &road,
+            PathKind::CatmullRom,
+            &Profile::default(),
+            &hillside_roads().section,
+        )
+        .unwrap()
+        .unwrap();
+    // Metres from the road's start, at x = 10.
+    let near = |got: &[[f64; 2]], want: &[[f64; 2]]| {
+        assert_eq!(got.len(), want.len(), "{got:?}");
+        for (g, w) in got.iter().flatten().zip(want.iter().flatten()) {
+            assert!((g - w).abs() < 0.05, "{got:?}, not {want:?}");
+        }
+    };
+    near(&laid.bridges, &[[50.0, 80.0]]);
+    near(&laid.fords, &[[30.0, 50.0], [80.0, 110.0]]);
+}
