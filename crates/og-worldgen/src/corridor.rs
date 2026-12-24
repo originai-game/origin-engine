@@ -769,7 +769,7 @@ impl<'a> Grader<'a> {
     ) -> Result<Option<Laid>, String> {
         let lattice = self.lattice;
         let mut road = road.clone();
-        road.points.dedup();
+        road.join_repeats();
         if road.points.len() < 2 {
             return Ok(None);
         }

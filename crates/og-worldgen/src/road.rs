@@ -130,6 +130,30 @@ pub struct Road {
     pub ends: [u32; 2],
 }
 
+impl Road {
+    /// Joins each point at the place of the one before it (in the f32 its
+    /// curve is made in) to that one, its bridges and fords kept between
+    /// the points they were between.
+    pub(crate) fn join_repeats(&mut self) {
+        let place = |p: &[f64; 3]| [p[0] as f32, p[2] as f32];
+        let mut to = Vec::with_capacity(self.points.len());
+        let mut kept: Vec<[f64; 3]> = Vec::with_capacity(self.points.len());
+        for p in &self.points {
+            if kept.last().is_none_or(|q| place(q) != place(p)) {
+                kept.push(*p);
+            }
+            to.push(kept.len() - 1);
+        }
+        self.points = kept;
+        for ranges in [&mut self.bridges, &mut self.fords] {
+            for i in ranges.iter_mut().flatten() {
+                *i = to[*i];
+            }
+            ranges.retain(|[a, b]| a < b);
+        }
+    }
+}
+
 /// The moves of a k-ring of `reach`: every offset with no shorter move
 /// along it, by angle from +x.
 fn moves(reach: u32) -> Vec<(i32, i32)> {
@@ -952,7 +976,8 @@ fn route_network(
 /// Puts points on `road`'s straight stretches until the spline through them
 /// keeps the room its router kept: a spline swings out past its bends.
 fn clear(g: &Grid, road: &mut Road) -> Result<(), String> {
-    if g.t.landmarks.is_empty() {
+    road.join_repeats();
+    if g.t.landmarks.is_empty() || road.points.len() < 2 {
         return Ok(());
     }
     let flat = |p: [f64; 3]| [p[0], p[2]];
