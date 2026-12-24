@@ -652,18 +652,9 @@ pub(crate) fn insert_model(
     // The colliders the cook baked (`collider true`), by Geometry handle.
     let mut baked: Vec<(u64, Vec<u8>)> = Vec::new();
     for &(mesh, material, _) in &parts.parts {
-        if !rs.geometries.contains(&mesh) {
-            rs.geometries.push(mesh);
-        }
-        if !rs.materials.contains(&material) {
-            rs.materials.push(material);
-        }
-        let g = rs.geometries.iter().position(|m| *m == mesh).unwrap_or(0);
-        let m = rs
-            .materials
-            .iter()
-            .position(|x| *x == material)
-            .unwrap_or(0);
+        let g = (rs.geometries.position(&mesh)).unwrap_or_else(|| rs.geometries.put(None, mesh));
+        let m =
+            (rs.materials.position(&material)).unwrap_or_else(|| rs.materials.put(None, material));
         if !geometries.contains(&handle(g)) {
             geometries.push(handle(g));
             let bake = prim_meshes

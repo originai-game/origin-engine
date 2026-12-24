@@ -30,8 +30,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<u64, String> {
     };
     let index = {
         let mut rs = eng.render.borrow_mut();
-        rs.terrain.instance_sets.push(Some(Arc::new(set.clone())));
-        let index = rs.terrain.instance_sets.len() - 1;
+        let index = (rs.terrain.instance_sets).put(None, Some(Arc::new(set.clone())));
         rs.terrain.instance_ids.insert(id, index);
         if let Some(b) = owner {
             rs.terrain.instance_bundles.insert(index, b);
@@ -101,10 +100,10 @@ fn created(eng: &Engine, set: f64, call: &str) -> Result<usize, String> {
 pub fn og_terrain_create_instances(world: u32, instances: &[u8]) -> Result<f64, String> {
     let eng = engine(world)?;
     let set = decode(instances)?;
-    let index = eng.render.borrow().terrain.instance_sets.len();
+    let index = eng.render.borrow().terrain.instance_sets.next();
     register(&eng, handle(index), &set)?;
     let mut rs = eng.render.borrow_mut();
-    rs.terrain.instance_sets.push(Some(Arc::new(set)));
+    rs.terrain.instance_sets.put(None, Some(Arc::new(set)));
     rs.terrain.instance_created.insert(index);
     eng.assets.borrow_mut().made(
         "InstanceSet",

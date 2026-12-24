@@ -253,13 +253,11 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     rs.scene.world.scatters.clear();
     rs.scene.world.grass.clear();
     rs.ids.grass.clear();
-    // A freed set's slot holds the empty set every freed slot shares.
-    let empty = rs.terrain.no_instances.clone();
     rs.scene.world.instance_sets = rs
         .terrain
         .instance_sets
         .iter()
-        .map(|s| s.clone().unwrap_or_else(|| empty.clone()))
+        .filter_map(|(i, s)| Some((i, s.clone()?)))
         .collect();
     rs.terrain.scatter_issues.clear();
     let reader = crate::bind::physics_ext::Reader::World(world);

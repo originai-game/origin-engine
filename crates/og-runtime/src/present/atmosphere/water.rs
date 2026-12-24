@@ -296,7 +296,7 @@ fn bodies(
     m: Mat4,
     heights: Option<WaterHeights>,
     scene: &mut og_render::RenderScene,
-    geometries: &[og_render::MeshHandle],
+    geometries: &crate::world::assets::Slots<og_render::MeshHandle>,
     terrains: &mut crate::bind::terrain::TerrainState,
 ) {
     let w = &row.water;

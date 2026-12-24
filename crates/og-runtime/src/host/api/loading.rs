@@ -436,14 +436,12 @@ pub fn og_load_gltf_info(world: u32, asset: f64) -> Result<crate::host::wire::Gl
                     .map(|(mesh, material, transform)| wire::GltfPart {
                         geometry: assets::handle(
                             rs.geometries
-                                .iter()
-                                .position(|m| m == mesh)
+                                .position(mesh)
                                 .expect("registered model geometry"),
                         ),
                         material: assets::handle(
                             rs.materials
-                                .iter()
-                                .position(|m| m == material)
+                                .position(material)
                                 .expect("registered model material"),
                         ),
                         transform: *transform,

@@ -249,7 +249,7 @@ fn live_meshes(world: u32) -> usize {
     let rs = eng.render.borrow();
     rs.geometries
         .iter()
-        .filter(|m| rs.scene.contains_mesh(**m))
+        .filter(|(_, m)| rs.scene.contains_mesh(**m))
         .count()
 }
 
@@ -258,7 +258,7 @@ fn live_materials(world: u32) -> usize {
     let rs = eng.render.borrow();
     rs.materials
         .iter()
-        .filter(|m| rs.scene.contains_material(**m))
+        .filter(|(_, m)| rs.scene.contains_material(**m))
         .count()
 }
 
@@ -373,7 +373,8 @@ fn a_mesh_naming_a_destroyed_geometry_draws_nothing() {
 
 fn live_targets(world: u32) -> usize {
     let eng = crate::engine::engine(world).unwrap();
-    eng.render.borrow().views.targets.iter().flatten().count()
+    let rs = eng.render.borrow();
+    rs.views.targets.iter().filter(|(_, t)| t.is_some()).count()
 }
 
 #[test]

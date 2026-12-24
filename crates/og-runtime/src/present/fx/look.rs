@@ -319,7 +319,7 @@ pub(super) fn stylise(
     s: Option<&record::Stylise>,
     m: Option<&record::MaterialStyle>,
     palettes: &[(String, Option<og_render::PaletteHandle>)],
-    textures: &[og_render::TextureHandle],
+    textures: &crate::world::assets::Slots<og_render::TextureHandle>,
 ) -> og_render::Stylise {
     let rgb = |c: &wire::Color| [c.r, c.g, c.b];
     let texture =

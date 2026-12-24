@@ -27,6 +27,7 @@ mod free_tests;
 pub(crate) mod models;
 mod recovery;
 mod release;
+mod slots;
 mod sound;
 mod spawn;
 mod textures;
@@ -43,6 +44,7 @@ pub(crate) use release::release_bundle;
 // The terrain frees itself with its bundle by the same search.
 pub(crate) use release::resolve_releases;
 pub(crate) use release::{Naming, naming, refuse_named};
+pub(crate) use slots::Slots;
 pub(crate) use sound::*;
 pub(crate) use spawn::*;
 pub(crate) use textures::*;

@@ -408,7 +408,7 @@ pub(super) fn append_scatters<'a>(
 
         // 1. Cooked instance set scatter.
         if let Some(inst_ref) = sd.instances {
-            if let Some(set) = scene.world.instance_sets.get(inst_ref.set) {
+            if let Some(set) = scene.world.instance_sets.get(&inst_ref.set) {
                 let mut emitted = 0usize;
                 for inst in &set.instances {
                     if inst.kind != inst_ref.kind {

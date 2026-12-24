@@ -89,16 +89,13 @@ pub(crate) struct Ui {
     /// The render state's textures by Texture handle index, as of this
     /// frame: what the tree's images resolve their sources against (the
     /// tree paints while the render state is borrowed).
-    textures: Rc<RefCell<Vec<og_render::TextureHandle>>>,
+    textures: Rc<RefCell<Slots<SizedTexture>>>,
     materials: Rc<RefCell<super::ui_draw::MaterialAssets>>,
     /// Pack resources by canonical ID; scheme and state selection lives in classes.
     pack_materials: BTreeMap<String, u64>,
     pack_effects: BTreeMap<String, u64>,
     /// Unscaled UI clock, also advanced when the retained paint is unchanged.
     pub(crate) time: f32,
-    /// Each of `textures`' size in texels (0 unknown): `object-*` fits an
-    /// image's source by it.
-    texture_sizes: Rc<RefCell<Vec<[f32; 2]>>>,
     /// Monotonic revision bumped whenever `textures` or any texture dimension changes.
     texture_sizes_rev: u64,
     /// Monotonic revision bumped when `UiInputSnapshot::touch_zones` changes.
@@ -136,11 +133,16 @@ pub(crate) struct Ui {
 mod checkpoint;
 mod probe;
 mod style;
+use crate::world::assets::Slots;
 pub(crate) use checkpoint::{
     cover, cursor, node_rect, set_virtual_cursor, sighting, virtual_cursor,
 };
 pub use probe::CheckPaint;
 use style::{Resolved, TextureSize};
+
+/// A texture and its size in texels (0 unknown): `object-*` fits an image's
+/// source by it.
+type SizedTexture = (og_render::TextureHandle, [f32; 2]);
 pub(crate) use style::{durations, glyph_of, pack_compiled_theme, pack_images, skin};
 
 /// Engine `engine`'s UI frame, as og.ui.begin recorded it last; the
@@ -242,7 +244,6 @@ impl Ui {
             pack_materials: BTreeMap::new(),
             pack_effects: BTreeMap::new(),
             time: 0.0,
-            texture_sizes: Rc::default(),
             texture_sizes_rev: 0,
             control_zones_rev: 0,
             last_zones_hash: 0,
@@ -268,13 +269,10 @@ impl Ui {
         tree.set_container_thresholds(self.container_widths.clone());
         // An image's source is a Texture handle (`og.load.texture`, a
         // video player's texture).
-        let (textures, sizes) = (self.textures.clone(), self.texture_sizes.clone());
+        let textures = self.textures.clone();
         tree.set_textures(Box::new(move |handle| {
             crate::world::assets::index_of(handle)
-                .and_then(|i| {
-                    let slot = textures.borrow().get(i)?.slot();
-                    Some((slot, sizes.borrow().get(i).copied().unwrap_or_default()))
-                })
+                .and_then(|i| textures.borrow().get(i).map(|(t, size)| (t.slot(), *size)))
                 .unwrap_or_default()
         }));
         let materials = self.materials.clone();
@@ -470,7 +468,7 @@ impl Ui {
             &og_ui::icons::IconAtlas,
         ),
         view: Option<og_ui::view::WorldView>,
-        (textures, size_of): (&[og_render::TextureHandle], &TextureSize<'_>),
+        (textures, size_of): (&Slots<og_render::TextureHandle>, &TextureSize<'_>),
         (time, tick): (f64, u64),
         tps: u32,
         effects: &dyn Fn(f64) -> Option<og_ui::tree::EffectSource>,
@@ -505,26 +503,16 @@ impl Ui {
         };
         // Zero-allocation texture handle/size change check gated by `texture_sizes_rev`:
         // steady frames allocate nothing and skip `repaint_images()`.
+        let sized = |&h: &og_render::TextureHandle| -> SizedTexture {
+            let size = size_of(h).map_or([0.0; 2], |(w, h)| [w as f32, h as f32]);
+            (h, size)
+        };
         let textures_changed = {
-            let prev_handles = self.textures.borrow();
-            let prev_sizes = self.texture_sizes.borrow();
-            *prev_handles != textures
-                || prev_sizes.len() != textures.len()
-                || textures.iter().enumerate().any(|(i, &h)| {
-                    let cur = size_of(h).map_or([0.0; 2], |(w, h)| [w as f32, h as f32]);
-                    prev_sizes[i] != cur
-                })
+            let now = textures.iter().map(|(i, h)| (i, sized(h)));
+            !now.eq(self.textures.borrow().iter().map(|(i, t)| (i, *t)))
         };
         if textures_changed {
-            let mut t = self.textures.borrow_mut();
-            t.clear();
-            t.extend_from_slice(textures);
-            let mut sizes = self.texture_sizes.borrow_mut();
-            sizes.clear();
-            sizes.reserve(textures.len());
-            for &h in textures {
-                sizes.push(size_of(h).map_or([0.0; 2], |(w, h)| [w as f32, h as f32]));
-            }
+            *self.textures.borrow_mut() = textures.map(sized);
             self.texture_sizes_rev = self.texture_sizes_rev.wrapping_add(1);
             tree.repaint_images();
         }

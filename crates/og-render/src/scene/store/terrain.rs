@@ -335,7 +335,7 @@ impl RenderScene {
             .map(|l| l.size);
         let to_terrain = t.transform.inverse();
         let over = |inst: &crate::ScatterInstances| {
-            let (Some(size), Some(set)) = (size, self.world.instance_sets.get(inst.set)) else {
+            let (Some(size), Some(set)) = (size, self.world.instance_sets.get(&inst.set)) else {
                 return false;
             };
             let Some((lo, hi)) = set.extent() else {

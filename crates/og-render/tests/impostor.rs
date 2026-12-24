@@ -24,7 +24,8 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     scene.frame.camera.projection = Projection::Perspective { fov_y_degrees: 90. };
     let mesh = scene.add_mesh(shapes::cuboid(Vec3::ONE));
     let material = scene.add_standard_material(StandardMaterial::basic(Vec3::ONE));
-    scene.world.instance_sets.push(
+    scene.world.instance_sets.insert(
+        0,
         InstanceSet {
             origin: [0.; 3],
             instances: [(1., 0.5), (3., 2.)]
@@ -127,8 +128,8 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     }
 
     scene.world.scatters.pop();
-    let short = scene.world.instance_sets[0].instances[0];
-    let tall = scene.world.instance_sets[0].instances[1];
+    let short = scene.world.instance_sets[&0].instances[0];
+    let tall = scene.world.instance_sets[&0].instances[1];
     // The tall copy's sphere spans the right edge in both views. At z=4
     // its 0.25 m half-width and depth put the last corner at x=4.5.
     assert!(scene.set_mesh_foliage(
@@ -139,11 +140,12 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
             ..Default::default()
         })
     ));
-    scene.world.instance_sets[0] = InstanceSet {
+    let set = InstanceSet {
         origin: [0.; 3],
         instances: vec![tall],
     }
     .into();
+    scene.world.instance_sets.insert(0, set);
     for (x, visible) in [(4.4, 1), (4.6, 0), (4.4, 1)] {
         scene.world.scatters[0]
             .instances
@@ -164,11 +166,12 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     assert!(scene.set_mesh_foliage(mesh, None));
 
     // One spatial cell, one more copy than a workgroup can compact.
-    scene.world.instance_sets[0] = InstanceSet {
+    let set = InstanceSet {
         origin: [0.; 3],
         instances: vec![short; 1025],
     }
     .into();
+    scene.world.instance_sets.insert(0, set);
     scene.frame.camera.position.z = 10.;
     let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
     renderer.finish_stats(&mut stats);

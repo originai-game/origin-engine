@@ -86,8 +86,7 @@ pub(super) fn add_image(eng: &Engine, d: Decoded, pixel: bool, linear: bool) -> 
         rs.scene
             .set_texture_filter(handle, og_render::TextureFilter::Nearest);
     }
-    rs.textures.push(handle);
-    rs.textures.len() - 1
+    rs.textures.put(None, handle)
 }
 
 /// `og.load.imagePixels`: the game's texels as an uncooked image, ready at

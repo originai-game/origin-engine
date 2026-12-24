@@ -46,7 +46,7 @@ impl ViewLayouts {
 #[derive(Default)]
 pub(crate) struct ViewState {
     /// Render targets by RenderTarget handle index; `None` once destroyed.
-    pub targets: Vec<Option<og_render::RenderTargetHandle>>,
+    pub targets: crate::world::assets::Slots<Option<og_render::RenderTargetHandle>>,
     /// Post passes by Post handle index, and the asset each came from.
     pub posts: Vec<og_render::PostHandle>,
     pub post_paths: BTreeMap<String, usize>,
@@ -85,17 +85,12 @@ pub fn og_render_render_target(
             format,
             depth,
         });
-        rs.textures.push(t.color);
-        let texture = handle(rs.textures.len() - 1);
+        let texture = handle(rs.textures.put(None, t.color));
         let depth_texture = match t.depth {
-            Some(d) => {
-                rs.textures.push(d);
-                handle(rs.textures.len() - 1)
-            }
+            Some(d) => handle(rs.textures.put(None, d)),
             None => 0,
         };
-        rs.views.targets.push(Some(t));
-        let target = handle(rs.views.targets.len() - 1);
+        let target = handle(rs.views.targets.put(None, Some(t)));
         let mut assets = eng.assets.borrow_mut();
         let given = [desc.unwrap_or_default()];
         assets.made("RenderTarget", target, "og.render.renderTarget", &given);
@@ -136,7 +131,7 @@ pub fn og_render_destroy_render_target(world: u32, target: f64) -> Result<(), St
             .ok_or_else(unknown)?;
         let textures: Vec<u64> = std::iter::once(t.color)
             .chain(t.depth)
-            .filter_map(|x| rs.textures.iter().position(|&y| y == x))
+            .filter_map(|x| rs.textures.position(&x))
             .map(handle)
             .collect();
         (t, textures)

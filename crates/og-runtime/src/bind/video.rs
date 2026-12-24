@@ -611,11 +611,11 @@ fn assign<'a>(
             (Frames::Stream(_), Some(s)) => Frames::Stream(StreamView::new(scene, s)),
             (Frames::Stream(_), None) => unreachable!("a stream's views have its source"),
         };
-        textures.push(match &view {
+        let shown = match &view {
             Frames::Clip(f) => f.texture(),
             Frames::Stream(sv) => sv.texture,
-        });
-        let h = assets::handle(textures.len() - 1);
+        };
+        let h = assets::handle(textures.put(None, shown));
         v.views.push((h, view));
         taken.insert(h);
         out[k] = h;

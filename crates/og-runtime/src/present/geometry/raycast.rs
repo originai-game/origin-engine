@@ -67,7 +67,9 @@ pub(super) fn drawn(
     out.clear();
     h.capture(world);
     let meshes = match &rs.draw.mesh {
-        Some(layout) if kept.still(world, &layout.schema, rs.geometries.len()) => kept.list.clone(),
+        Some(layout) if kept.still(world, &layout.schema, rs.geometries.puts()) => {
+            kept.list.clone()
+        }
         Some(layout) => {
             let mut list = Vec::new();
             for r in crate::present::extract::mesh_rows(world, layout) {
@@ -120,14 +122,14 @@ pub(super) fn drawn(
 /// The parts of the og.Model `rows`, in their order.
 pub(super) fn parts(
     models: &IdMap<u64, Parts>,
-    geometries: &[MeshHandle],
+    geometries: &crate::world::assets::Slots<MeshHandle>,
     rows: &[ModelRow],
 ) -> Vec<Drawn> {
     // Each part's geometry index through a map (its first position, as
     // a search gave): a search per part made this read parts × geometries
     // (Daguanyuan, native: a 8.7 ms tick, 1.8 ms after).
-    let mut geometry_of = std::collections::HashMap::with_capacity(geometries.len());
-    for (i, g) in geometries.iter().enumerate() {
+    let mut geometry_of = std::collections::HashMap::new();
+    for (i, g) in geometries.iter() {
         geometry_of.entry(*g).or_insert(i);
     }
     let mut out = Vec::new();
@@ -310,7 +312,7 @@ pub(crate) fn blocked(
     g: &mut GeoState,
     scene: &og_render::RenderScene,
     models: &IdMap<u64, Parts>,
-    geometries: &[MeshHandle],
+    geometries: &crate::world::assets::Slots<MeshHandle>,
     (from, to): (Vec3, Vec3),
     skip: Option<u64>,
 ) -> bool {

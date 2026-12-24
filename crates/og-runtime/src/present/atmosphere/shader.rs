@@ -62,8 +62,7 @@ pub fn og_render_shader_material(
         )?;
         let handle = rs.scene.add_standard_material(m);
         rs.scene.set_material_shader(handle, Some(s));
-        rs.materials.push(handle);
-        let handle = crate::host::api::material_handle(rs.materials.len() - 1);
+        let handle = crate::host::api::material_handle(rs.materials.put(None, handle));
         let identity = crate::host::api::material_identity(&eng.assets.borrow(), given);
         eng.assets.borrow_mut().made(
             "Material",

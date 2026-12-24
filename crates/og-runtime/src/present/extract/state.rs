@@ -218,9 +218,9 @@ pub(crate) struct RenderState {
     pub quality_sources: Option<(&'static str, Option<og_render::QualityPreset>)>,
     pub backend: Option<Box<dyn RenderBackend>>,
     /// Material handles (`og.render.standardMaterial`, glTF materials) by index.
-    pub materials: Vec<MaterialHandle>,
+    pub materials: crate::world::assets::Slots<MaterialHandle>,
     /// Geometry handles (glTF primitives) by index.
-    pub geometries: Vec<MeshHandle>,
+    pub geometries: crate::world::assets::Slots<MeshHandle>,
     /// Visual convex planes by geometry, and the box they bound, rebuilt
     /// only when its mesh changes.
     pub convex_planes: BTreeMap<u64, (MeshHandle, u64, crate::bind::stands::Bounded)>,
@@ -292,7 +292,7 @@ pub(crate) struct RenderState {
     /// and ribbons queued during the current tick.
     pub fx: crate::present::fx::FxState,
     /// Textures by Texture handle index (`og.load.texture`).
-    pub textures: Vec<og_render::TextureHandle>,
+    pub textures: crate::world::assets::Slots<og_render::TextureHandle>,
     /// Texture arrays by TextureArray handle index (`og.load.textureArray`).
     pub texture_arrays: Vec<crate::world::assets::LoadedArray>,
     /// Videos by Video handle index (`og.load.video`), and og.VideoPlayer's layout.
@@ -650,8 +650,8 @@ impl RenderState {
             scene: RenderScene::new(),
             quality_sources: None,
             backend: None,
-            materials: Vec::new(),
-            geometries: Vec::new(),
+            materials: Default::default(),
+            geometries: Default::default(),
             convex_planes: BTreeMap::new(),
             trimesh_bvhs: BTreeMap::new(),
             collider_stands: Default::default(),
@@ -677,7 +677,7 @@ impl RenderState {
             capture_ms: 0.0,
             shot_camera: None,
             fx: crate::present::fx::FxState::default(),
-            textures: Vec::new(),
+            textures: Default::default(),
             texture_arrays: Vec::new(),
             videos: Vec::new(),
             video_bundles: BTreeMap::new(),
@@ -1077,9 +1077,8 @@ mod tests {
                 code: String::new(),
                 params: vec![param],
             });
-            let m = handle(rs.materials.len()) as f64;
+            let m = handle(rs.materials.put(None, mat)) as f64;
             let p = handle(rs.views.posts.len()) as f64;
-            rs.materials.push(mat);
             rs.views.posts.push(post);
             (mat, post, m, p)
         };
@@ -1148,9 +1147,7 @@ mod tests {
                 rgba: vec![255; 8 * 8 * 4],
                 ..crate::world::stream::placeholder()
             });
-            let handle = crate::world::assets::handle(rs.textures.len());
-            rs.textures.push(tex);
-            handle
+            crate::world::assets::handle(rs.textures.put(None, tex))
         };
         dispatch_in_flight(cell, 10);
         let textured = input(serde_json::json!({ "texture": texture }));

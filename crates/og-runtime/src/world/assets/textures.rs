@@ -232,8 +232,7 @@ pub(crate) fn load_texture(eng: &Engine, path: &str) -> Result<usize, String> {
         if let Some(b) = owner {
             rs.decoded.bundles.insert(handle, b);
         }
-        rs.textures.push(handle);
-        let i = rs.textures.len() - 1;
+        let i = rs.textures.put(None, handle);
         drop(rs);
         eng.assets
             .borrow_mut()
@@ -257,8 +256,7 @@ pub(crate) fn load_texture(eng: &Engine, path: &str) -> Result<usize, String> {
         rs.scene
             .set_texture_filter(handle, og_render::TextureFilter::Nearest);
     }
-    rs.textures.push(handle);
-    let i = rs.textures.len() - 1;
+    let i = rs.textures.put(None, handle);
     drop(rs);
     eng.assets
         .borrow_mut()
