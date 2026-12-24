@@ -27,6 +27,8 @@ describe("crossing the island", () => {
   });
 
   test("sprints to the hearth, glides on the chase camera, and steps the weather into the sea gale", async () => {
+    // The gale's gusts pass the camera one after another: its sound is read ten times a second.
+    const heard = Array.from({ length: 20 }, (_, i) => ({ at: (3.9 + i / 10).toFixed(1), file: `wind-${i}.json` }));
     const run = await runPlaytest({
       runs: 2,
       invariants: ["entity:explorer:og.Transform.position.y>-15", "state:stamina>=0", "state:stamina<=100"],
@@ -70,10 +72,8 @@ describe("crossing the island", () => {
         ...[3.5, 3.6, 3.7].flatMap((t) => [`${t}:key_down:KeyR`, `${t + 0.04}:key_up:KeyR`]),
         "3.8:expect:state:weatherKind==gale",
         "3.8:expect:state:galeDrawn==1",
-        // The gale is heard: the wind's band has risen over an octave with its speed, and the rain falls.
-        "3.8:expect:state:windBand>1200",
-        "3.8:expect:state:windVolume>1",
         "3.8:expect:state:rainVolume>0",
+        ...heard.map(({ at, file }) => `${at}:get:air/wind.og.AudioSource.volume:${file}`),
         "6.0:expect:state:strikes>=1",
         "6.1:quit",
       ].join(";"),
@@ -84,6 +84,9 @@ describe("crossing the island", () => {
     expect(run.json<{ value: boolean }>("plant.json").value).toBe(true);
     expect(run.json<{ value: boolean }>("hold.json").value).toBe(true);
     expect(run.hashes[0], "crossing the island replays to the same world").toBe(run.hashes[1]);
+    const levels = heard.map(({ file }) => run.json<{ value: number }>(file).value);
+    expect(Math.max(...levels), "a gust of the gale is loud").toBeGreaterThan(1.2);
+    expect(Math.min(...levels), "between gusts the gale drops").toBeLessThan(0.95);
     expect(ui.elements.some((e) => (e.text ?? "").includes("Gliding")), "the HUD marks the glide").toBe(true);
     expect(ui.elements.some((e) => (e.text ?? "").includes("1 / 3")), "the HUD counts the found shrine").toBe(true);
     run.frame("glide.png", () => {
