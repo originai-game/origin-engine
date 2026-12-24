@@ -589,6 +589,64 @@ pub fn conform(
     Ok(())
 }
 
+/// The line of `road`: straight between its points, or a curve through them
+/// (Catmull-Rom by the square root of their distances: unlike one by their
+/// count, it never swings out past a short stretch after a long one and
+/// doubles back). A bridge runs straight, the road coming onto it in line.
+pub(crate) fn curve(road: &Road, kind: PathKind) -> Result<Curve, String> {
+    let points: Vec<Vec3> = road
+        .points
+        .iter()
+        .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
+        .collect();
+    let open = |points, kind| {
+        Curve::new(PathDesc {
+            points,
+            closed: false,
+            kind,
+            tension: 0.5,
+        })
+    };
+    if kind != PathKind::CatmullRom || points.len() < 2 {
+        return open(points, kind);
+    }
+    let last = points.len() - 1;
+    let ahead = |i: usize| points[i + 1] - points[i];
+    let deck = |i: usize| road.bridges.iter().any(|&[a, b]| (a..b).contains(&i));
+    // Point `i`'s handle into a stretch `length` metres long.
+    let handle = |i: usize, length: f32| -> Vec3 {
+        if i == 0 || (i < last && deck(i)) {
+            return ahead(i).normalize_or_zero() * (length / 3.0);
+        }
+        if i == last || deck(i - 1) {
+            return ahead(i - 1).normalize_or_zero() * (length / 3.0);
+        }
+        let (a, b) = (ahead(i - 1), ahead(i));
+        // The curve's derivative over knots `p` and `q` apart.
+        let (p, q) = (a.length().sqrt(), b.length().sqrt());
+        (a * (q / p) + b * (p / q)) / (p + q) * (length.sqrt() / 3.0)
+    };
+    let mut handles = vec![points[0]];
+    for i in 0..last {
+        let length = ahead(i).length();
+        handles.extend([
+            points[i] + handle(i, length),
+            points[i + 1] - handle(i + 1, length),
+            points[i + 1],
+        ]);
+    }
+    open(handles, PathKind::Bezier)
+}
+
+/// How far along `curve` each of the `points` it runs through lies.
+pub(crate) fn distances(curve: &Curve, points: &[[f64; 3]]) -> Vec<f64> {
+    points
+        .iter()
+        .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
+        .map(|p| f64::from(curve.nearest(p).t) * f64::from(curve.length()))
+        .collect()
+}
+
 // ── grader ───────────────────────────────────────────────────────────────
 
 /// A laid corridor: its stations and the distance ranges along it that
@@ -710,26 +768,14 @@ impl<'a> Grader<'a> {
         section: &Section,
     ) -> Result<Option<Laid>, String> {
         let lattice = self.lattice;
-        let mut points: Vec<Vec3> = road
-            .points
-            .iter()
-            .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
-            .collect();
-        points.dedup();
-        if points.len() < 2 {
+        let mut road = road.clone();
+        road.points.dedup();
+        if road.points.len() < 2 {
             return Ok(None);
         }
-        let curve = Curve::new(PathDesc {
-            points: points.clone(),
-            closed: false,
-            kind,
-            tension: 0.5,
-        })?;
+        let curve = curve(&road, kind)?;
         // Each point's distance along the curve, for its crossings.
-        let along: Vec<f64> = points
-            .iter()
-            .map(|&p| f64::from(curve.nearest(p).t) * f64::from(curve.length()))
-            .collect();
+        let along = distances(&curve, &road.points);
         let ranges = |list: &[[usize; 2]]| -> Vec<[f64; 2]> {
             list.iter()
                 .filter(|[a, b]| *b < along.len() && a < b)
