@@ -170,6 +170,9 @@ pub(crate) struct Shared {
     /// Whether the world has og.SurfaceContact, so that a step says which pairs
     /// already bore on each other ([`crate::tick::StepOut::pressed`]).
     pub contacts_heard: bool,
+    /// The last tick's og.Contact events, in order, for the step to take
+    /// ([`crate::tick::StepOut::touched`]); empty between ticks.
+    pub touched: Vec<crate::Contact>,
     /// The feet that came down this tick before physics ran, which its
     /// contacts tell ([`PhysicsSystem::tell_steps`]); empty between ticks.
     pub footfalls: Footfalls,

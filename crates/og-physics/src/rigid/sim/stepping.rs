@@ -36,9 +36,43 @@ fn motions_now(w: &rp::PhysicsWorld) -> Motions {
 /// velocity as the first of those substeps began.
 type Carried = BTreeMap<(u64, u64), (f32, Vec3)>;
 
-/// What the step's readout needs to report a hit: the motions before the
-/// last substep and what the earlier ones carried.
+/// Which solid pairs' hits the tick tells: those that were not touching at
+/// the end of the last one and, where og.SurfaceContact is heard, those that
+/// touched without bearing on each other. The rest only go on touching.
+#[derive(Clone, Copy)]
+pub(super) struct Told<'a> {
+    /// The last tick's og.Contact events, in order.
+    touched: &'a [Contact],
+    /// The pairs that bore on each other, in order, where that is heard.
+    pressed: Option<&'a [(u64, u64)]>,
+}
+
+impl Told<'_> {
+    fn tells(&self, a: u64, b: u64) -> bool {
+        let contact = Contact { a, b, sensor: 0 };
+        self.touched.binary_search(&contact).is_err()
+            || (self.pressed).is_some_and(|p| p.binary_search(&(a, b)).is_err())
+    }
+
+    /// [`Self::tells`] of pairs asked in order: what is before one is dropped.
+    pub(super) fn tells_next(&mut self, a: u64, b: u64) -> bool {
+        fn holds<T: Ord>(rest: &mut &[T], x: &T) -> bool {
+            while let [first, after @ ..] = *rest
+                && first < x
+            {
+                *rest = after;
+            }
+            rest.first() == Some(x)
+        }
+        !holds(&mut self.touched, &Contact { a, b, sensor: 0 })
+            || (self.pressed.as_mut()).is_some_and(|p| !holds(p, &(a, b)))
+    }
+}
+
+/// What the step's readout needs to report a hit: the pairs to report, the
+/// motions before the last substep and what the earlier ones carried.
 pub(super) struct Hits<'a> {
+    pub(super) told: &'a Told<'a>,
     pub(super) motions: &'a Motions,
     pub(super) carried: &'a Carried,
 }
@@ -82,6 +116,37 @@ pub(super) fn hit(
     (impulse, at(c1) - at(&colliders[pair.collider2]))
 }
 
+/// A touching pair as og.CollisionStarted has it, its surfaces unnamed:
+/// `velocity` is collider 1's relative to collider 2.
+pub(super) fn collision(
+    pair: &rp::ContactPair,
+    colliders: &rp::ColliderSet,
+    impulse: f32,
+    velocity: Vec3,
+) -> CollisionStarted {
+    let (c1, c2) = (&colliders[pair.collider1], &colliders[pair.collider2]);
+    let (e1, e2) = (entity_of(c1).to_bits(), entity_of(c2).to_bits());
+    let (mut point, mut normal) = (Vec3::ZERO, Vec3::ZERO);
+    if let Some((manifold, contact)) = pair.find_deepest_contact() {
+        point = unv(c1.position().transform_point(contact.local_p1));
+        normal = unv(manifold.data.normal);
+    }
+    let (a, b, normal, relative_velocity) = if e1 < e2 {
+        (e1, e2, normal, velocity)
+    } else {
+        (e2, e1, -normal, -velocity)
+    };
+    CollisionStarted {
+        a,
+        b,
+        point,
+        normal,
+        impulse,
+        relative_velocity,
+        ..Default::default()
+    }
+}
+
 /// The entity pairs the last step's solver held apart, in order: read from
 /// what the narrow phase keeps, which a save holds too.
 fn pressed(w: &rp::PhysicsWorld) -> Vec<(u64, u64)> {
@@ -98,13 +163,14 @@ fn pressed(w: &rp::PhysicsWorld) -> Vec<(u64, u64)> {
     pairs
 }
 
-/// After a substep but the last: each touching solid pair's impulse added
-/// to what it carried, its first relative velocity kept; also records every
-/// active solid contact into `seen` (keyed by canonical entity pair) so
-/// transient impacts that separate before the final substep still fire
-/// CollisionStarted + CollisionEnded.
+/// After a substep but the last, for the pairs `told` tells: each touching
+/// solid pair's impulse added to what it carried, its first relative velocity
+/// kept; also records the contact into `seen` (keyed by canonical entity
+/// pair) so transient impacts that separate before the final substep still
+/// fire CollisionStarted + CollisionEnded.
 fn carry(
     sim: &Sim,
+    told: &Told<'_>,
     motions: &Motions,
     carried: &mut Carried,
     seen: &mut BTreeMap<(u64, u64), CollisionStarted>,
@@ -115,6 +181,11 @@ fn carry(
         if !pair.has_any_active_contact() {
             continue;
         }
+        let (c1, c2) = (&w.colliders[pair.collider1], &w.colliders[pair.collider2]);
+        let (e1, e2) = (entity_of(c1).to_bits(), entity_of(c2).to_bits());
+        if !told.tells(e1.min(e2), e1.max(e2)) {
+            continue;
+        }
         let (impulse, velocity) = hit(pair, &w.colliders, &w.bodies, motions);
         let key = pair_key(pair);
         let entry = match carried.get(&key) {
@@ -123,42 +194,20 @@ fn carry(
         };
         next.insert(key, entry);
 
-        let (c1, c2) = (&w.colliders[pair.collider1], &w.colliders[pair.collider2]);
-        let (e1, e2) = (entity_of(c1).to_bits(), entity_of(c2).to_bits());
         if e1 == e2 {
             continue;
         }
-        let (mut point, mut normal) = (Vec3::ZERO, Vec3::ZERO);
-        if let Some((manifold, contact)) = pair.find_deepest_contact() {
-            point = unv(c1.position().transform_point(contact.local_p1));
-            normal = unv(manifold.data.normal);
-        }
-        let (a, b, normal, rel_vel) = if e1 < e2 {
-            (e1, e2, normal, velocity)
-        } else {
-            (e2, e1, -normal, -velocity)
-        };
-        match seen.get_mut(&(a, b)) {
+        let one = collision(pair, &w.colliders, impulse, velocity);
+        match seen.get_mut(&(one.a, one.b)) {
             Some(prev) => {
                 if impulse > prev.impulse {
-                    prev.point = point;
-                    prev.normal = normal;
+                    prev.point = one.point;
+                    prev.normal = one.normal;
                 }
                 prev.impulse += impulse;
             }
             None => {
-                seen.insert(
-                    (a, b),
-                    CollisionStarted {
-                        a,
-                        b,
-                        point,
-                        normal,
-                        impulse,
-                        relative_velocity: rel_vel,
-                        ..Default::default()
-                    },
-                );
+                seen.insert((one.a, one.b), one);
             }
         }
     }
@@ -480,9 +529,12 @@ fn step_here(
     let mut out = StepOut::default();
     let mut laps = Laps::start();
     sim.grounds = shared.grounds.clone();
-    if shared.contacts_heard {
-        out.pressed = pressed(&sim.world);
-    }
+    let pressed = shared.contacts_heard.then(|| pressed(&sim.world));
+    let touched = std::mem::take(&mut shared.touched);
+    let told = Told {
+        touched: &touched,
+        pressed: pressed.as_deref(),
+    };
     let asleep = sleep::asleep(sim);
     let mut movers = passed::on_bodies(&sim.world);
     let mut handles = sync(settings, dt, scene, shared, sim)?;
@@ -608,7 +660,7 @@ fn step_here(
         }
         ext::break_joints(sim, solver_dt, &mut out);
         if k + 1 < substeps {
-            carry(sim, &motions, &mut carried, &mut substep_seen);
+            carry(sim, &told, &motions, &mut carried, &mut substep_seen);
         }
     }
     super::vehicle_readback(scene, sim, &mut out);
@@ -619,19 +671,24 @@ fn step_here(
     }
 
     let hits = Hits {
+        told: &told,
         motions: &motions,
         carried: &carried,
     };
-    let (touching, moved) = after_step(settings, scene, sim, &handles, &had_force, &hits, split);
+    let (touching, started, moved) =
+        after_step(settings, scene, sim, &handles, &had_force, &hits, split);
     if !substep_seen.is_empty() {
         for ((a, b), cs) in substep_seen {
             let probe = Contact { a, b, sensor: 0 };
-            if touching.binary_search_by_key(&probe, |t| t.0).is_err() {
+            if touching.binary_search(&probe).is_err() {
                 out.transient_started.push(cs);
             }
         }
     }
     out.touching = touching;
+    out.started = started;
+    out.touched = touched;
+    out.pressed = pressed.unwrap_or_default();
     for (slot, rigid) in out.moved.iter_mut().zip(moved) {
         if slot.is_none() {
             *slot = rigid;
