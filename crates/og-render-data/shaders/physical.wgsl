@@ -1138,7 +1138,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     coat_spec_scale = material.flags.z * kept * specular_occlusion(c_dot_v, around.occlusion.ambient, s.coat_roughness);
   }
   let paths = foliage_pigment(s.albedo, s.translucency);
-  let front_light = around.irradiance * paths.reflected * around.occlusion.ambient;
+  let front_light = around.irradiance * paths.reflected * open_to(around.occlusion.ambient, paths.reflected);
   var ibl_diffuse = kd_ibl * kept * diffuse_sum(front_light, rear_diffuse(s, at, paths).rgb,
     paths.reflected * around.occlusion.bounce, material.flags.z);
   let r_base = normalize(mix(reflect(-v, bent), bent, s.roughness * s.roughness));

@@ -60,6 +60,19 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
   return o;
 }
 
+// What a diffuse surface of `albedo` keeps of the light round it where `open`
+// of it is open: what hides the rest is lit too and of much the same colour,
+// and gives some back (Jimenez et al., "Practical Realtime Strategies for
+// Accurate Indirect Occlusion", 2016). Screen-space GI brings that light as
+// `ScreenOcclusion.bounce`, and post AO of the three.js era darkens on its own.
+fn open_to(open: f32, albedo: vec3<f32>) -> vec3<f32> {
+  if ((fx.ao.w > 0.5 && fx.ao.w < 1.5) || fx.ao.z > 0.0) { return vec3<f32>(open); }
+  let a = 2.0404 * albedo - 0.3324;
+  let b = 0.6417 - 4.7951 * albedo;
+  let c = 2.7552 * albedo + 0.6903;
+  return max(vec3<f32>(open), ((open * a + b) * open + c) * open);
+}
+
 // One tile of the field's light on the screen (probe_light.wgsl): the
 // texture coordinate in it of half-size texel coordinate `at`.
 fn probe_tile(tile: vec2<f32>, at: vec2<f32>, half_size: vec2<f32>) -> vec2<f32> {
