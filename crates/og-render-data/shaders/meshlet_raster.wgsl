@@ -117,7 +117,7 @@ fn triangle(k: u32, tri: u32) -> Tri {
   t.hidden = look_hidden(instances[e.x * 4u + 3u]);
   let size = vec2<f32>(meshlet_draw.size.xy);
   for (var j = 0u; j < 3u; j++) {
-    let local = indices[c.x + tri * 3u + j];
+    let local = indices[c.x + tri * 3u + j] & 0xffffffu;
     let world = model * vec4<f32>(raster_position(f.y, local, c.w, c.z, e.x, model), 1.0);
     let clip = raster_retro(mul_point(meshlet_draw.view_proj, world));
     if (clip.w <= 1e-6 || clip.z > clip.w) { return t; }

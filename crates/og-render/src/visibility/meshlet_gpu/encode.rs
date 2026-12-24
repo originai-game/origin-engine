@@ -378,6 +378,22 @@ impl MeshletGpu {
             });
             self.cull_groups = Some((bound, view, sizes_key, [inst_group, cluster_group]));
         }
+        let camera_rows = rows.iter().take_while(|r| r.view == 0).count() as u32;
+        self.reuse.prepare(
+            device,
+            queue,
+            reuse::Lists {
+                rows: camera_rows,
+                items: camera_slots,
+                draws: &self.draws,
+                batches: &self.batches,
+                list: &self.items,
+                clusters: &pools.clusters.buffer,
+                corners: &pools.indices.buffer,
+            },
+            reuse_bytes(),
+            self.max_binding,
+        );
         self.frame = draws;
         self.ensure_groups(device, batches, (&gc.instances, previous), vertices);
         if let Some(o) = &occlusion {
@@ -481,6 +497,7 @@ impl MeshletGpu {
             drop(pass);
             dispatch(&mut encoder, PARAMS_SLOT);
         }
+        self.reuse.encode(&mut encoder);
         if let Some(word) = gc.meshlet_triangles_word() {
             encoder.copy_buffer_to_buffer(
                 &self.draws,
@@ -528,4 +545,15 @@ impl MeshletGpu {
         }
         Some(encoder.finish())
     }
+}
+
+/// Temporary: the bytes the camera's index list may take (`OG_TMP_REUSE` MiB, 0 off).
+fn reuse_bytes() -> u64 {
+    static MIB: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
+        std::env::var("OG_TMP_REUSE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    });
+    *MIB << 20
 }

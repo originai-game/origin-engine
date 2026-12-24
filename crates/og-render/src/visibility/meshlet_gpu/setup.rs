@@ -189,6 +189,7 @@ impl MeshletGpu {
             cluster_layout,
             cull,
             compact,
+            reuse: reuse::Reuse::new(device),
             draw_layout,
             lit: HashMap::new(),
             prepass: HashMap::new(),
@@ -412,6 +413,10 @@ impl MeshletGpu {
                 .as_ref()
                 .map_or(0u64, |rows| rows.len().div_ceil(4) as u64);
 
+            let Some(corners) = reuse::corners(c, source.vertices.len()) else {
+                continue;
+            };
+
             let old_m_end = pools.meshes.ranges.end;
             let old_c_end = pools.clusters.ranges.end;
             let old_i_end = pools.indices.ranges.end;
@@ -528,7 +533,7 @@ impl MeshletGpu {
 
             let mesh_bytes = bytemuck::cast_slice(&mesh_rows);
             let cluster_bytes = bytemuck::cast_slice(&cluster_rows);
-            let index_bytes = bytemuck::cast_slice(&c.indices);
+            let index_bytes = bytemuck::cast_slice(&corners);
             pools.meshes.write_bytes(queue, m_base, mesh_bytes);
             pools.clusters.write_bytes(queue, c_base, cluster_bytes);
             pools.indices.write_bytes(queue, i_base, index_bytes);

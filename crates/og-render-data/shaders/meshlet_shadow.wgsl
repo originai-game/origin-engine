@@ -44,7 +44,7 @@ fn meshlet_corner(vi: u32, ii: u32) -> MeshletCorner {
     return r;
   }
   r.ok = true;
-  r.index = meshlet_indices[c.x + vi];
+  r.index = meshlet_indices[c.x + vi] & 0xffffffu;
   let t0 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u]);
   let t1 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u + 1u]);
   let t2 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u + 2u]);
