@@ -272,6 +272,14 @@ impl<'a> Grid<'a> {
             .fold(f64::INFINITY, f64::min)
     }
 
+    /// `p` about the terrain's centre, as its author gives places.
+    fn local(&self, p: [f64; 2]) -> [f64; 2] {
+        let r = self.t.height.region;
+        let [a, b] = [[0, 0], [r.columns() - 1, r.rows() - 1]]
+            .map(|[c, r]| self.t.lattice.position(self.t.height.region.index(c, r)));
+        [0, 1].map(|k| p[k] - (a[k] + b[k]) * 0.5)
+    }
+
     /// Whether a road may run straight between two nodes `len` metres apart.
     fn open(&self, a: usize, b: usize, len: f64) -> bool {
         self.room.get(a).is_none_or(|&r| r >= len)
@@ -975,35 +983,60 @@ fn route_network(
 
 /// Puts points on `road`'s straight stretches until the spline through them
 /// keeps the room its router kept: a spline swings out past its bends.
+/// Refused where its section still lies on a footprint after that.
 fn clear(g: &Grid, road: &mut Road) -> Result<(), String> {
     road.join_repeats();
     if g.t.landmarks.is_empty() || road.points.len() < 2 {
         return Ok(());
     }
     let flat = |p: [f64; 3]| [p[0], p[2]];
-    for _ in 0..8 {
+    for tries in 0.. {
         let curve = curve(road, PathKind::CatmullRom)?;
-        let length = f64::from(curve.length());
-        let at = |d: f64| {
-            let p = curve.sample_distance(d as f32).position;
-            [f64::from(p.x), f64::from(p.z)]
-        };
         let along = distances(&curve, &road.points);
-        let tight: Vec<usize> = (0..road.points.len() - 1)
-            .filter(|&i| {
-                let (a, b) = (flat(road.points[i]), flat(road.points[i + 1]));
-                // What the straight stretch keeps, an approach's none.
-                let keep = g.room(a, b).min(0.0) - CLOSE;
-                let n = ((along[i + 1] - along[i]) / CLOSE).ceil().max(1.0) as usize;
-                (0..=n).any(|k| {
-                    let d = along[i] + (along[i + 1] - along[i]) * k as f64 / n as f64;
-                    let p = at(d.min(length));
-                    g.room(p, p) < keep
-                })
-            })
-            .collect();
-        if tight.is_empty() {
-            return Ok(());
+        let mut tight = Vec::new();
+        for i in 0..road.points.len() - 1 {
+            let (a, b) = (flat(road.points[i]), flat(road.points[i + 1]));
+            // What each landmark asks of the curve here: its section off the
+            // footprint, and out of the clearance but for a little; on an
+            // approach, what the straight stretch keeps.
+            let asks: Vec<(f64, f64)> =
+                g.t.landmarks
+                    .iter()
+                    .map(|m| {
+                        let (clearance, straight) = (f64::from(m.clearance), m.along(a, b));
+                        let room = g.half + (clearance - CLOSE).max(0.0);
+                        if straight < g.half + clearance - 1e-6 {
+                            let least = straight - CLOSE;
+                            (g.half.min(least), room.min(least))
+                        } else {
+                            (g.half, room)
+                        }
+                    })
+                    .collect();
+            let n = ((along[i + 1] - along[i]) / CLOSE).ceil().max(1.0) as usize;
+            let mut over = false;
+            for k in 0..=n {
+                let d = along[i] + (along[i + 1] - along[i]) * k as f64 / n as f64;
+                let p = curve.sample_distance(d as f32).position;
+                let p = [f64::from(p.x), f64::from(p.z)];
+                for (k, (m, (on, room))) in g.t.landmarks.iter().zip(&asks).enumerate() {
+                    let d = m.distance(p);
+                    over |= d < room - SLACK;
+                    if tries == TRIES && d < on - 2.0 * SLACK {
+                        let [x, z] = g.local(p);
+                        return Err(format!(
+                            "a road bending round landmarks[{k}] lies {:.2} m over its footprint near ({x:.0}, {z:.0}) (raise its clearance)",
+                            on - d
+                        ));
+                    }
+                }
+            }
+            if over {
+                tight.push(i);
+            }
+        }
+        if tight.is_empty() || tries == TRIES {
+            break;
         }
         for &i in tight.iter().rev() {
             let (a, b) = (road.points[i], road.points[i + 1]);
@@ -1014,12 +1047,18 @@ fn clear(g: &Grid, road: &mut Road) -> Result<(), String> {
                 r[1] += usize::from(r[1] > i);
             }
         }
+        road.join_repeats();
     }
     Ok(())
 }
 
-/// Metres a road's spline may stray into the room it keeps.
+/// Metres a road's spline may stray into a landmark's clearance.
 const CLOSE: f64 = 0.25;
+/// Metres its section may stray past what it is held to: a curve comes ever
+/// nearer the straight stretches it is made of, never onto them.
+const SLACK: f64 = 0.01;
+/// How often a stretch is halved.
+const TRIES: u32 = 8;
 
 /// Every pair of points, shortest first (ties by index).
 fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
