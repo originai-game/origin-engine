@@ -1,9 +1,12 @@
 //! `og.procgen.machine`: gears placed by their meshes run together, and
-//! what cannot stand or turn is refused by name.
+//! what cannot stand or turn is refused by name. Its speeds and ends are
+//! what joints take, so a motor runs it as it was laid out.
 
 use og_api::wire::{self, MachineDesc, MachineResult};
-use og_core::glam::{DVec2, Vec2};
+use og_core::glam::{DVec2, Vec2, Vec3};
+use og_ecs::{Entity, World, WorldDesc};
 use og_generation::og_procgen_machine;
+use og_physics::*;
 
 fn build(d: &MachineDesc) -> Result<MachineResult, String> {
     og_procgen_machine(Some(&wire::encode_value(d)))
@@ -263,6 +266,130 @@ fn a_machine_stops_where_its_first_rack_ends() {
         ends.iter().zip(&want).all(|(a, b)| apart(a, b) < 1e-9),
         "{ends:?}"
     );
+}
+
+/// `m` as bodies on a fixed frame: each rotor on a hinge and each slider on
+/// a slide, all following shaft 0's hinge, which a motor turns at `speed`.
+fn driven(m: &MachineResult, speed: f32) -> (World, Vec<Entity>) {
+    let mut w = World::new(&WorldDesc::default()).unwrap();
+    w.register::<Transform>().unwrap();
+    let still = Physics {
+        gravity: Vec3::ZERO,
+        ..Physics::default()
+    };
+    install(&mut w, still).unwrap();
+    let mut part = |at: Vec3, body: RigidBody, joint: Option<Joint>| {
+        // The joints alone hold the parts: the shapes touch nothing.
+        let shape = Collider {
+            sensor: true,
+            ..Collider::cuboid(Vec3::splat(0.1))
+        };
+        let e = w.spawn((Transform::at(at), body, shape)).unwrap();
+        if let Some(joint) = joint {
+            w.insert(e, joint).unwrap();
+        }
+        e
+    };
+    let frame = part(Vec3::ZERO, RigidBody::fixed(), None);
+    let body = RigidBody {
+        can_sleep: false,
+        mass: 1.0,
+        ..RigidBody::dynamic()
+    };
+    let on = |at: Vec3, axis: Vec3, kind: u32| Joint {
+        kind,
+        axis,
+        other: frame.to_bits(),
+        other_anchor: at,
+        multibody: true,
+        ..Joint::default()
+    };
+    let mut parts: Vec<Entity> = Vec::new();
+    for r in &m.rotors {
+        let hinge = on(r.position, Vec3::Z, JOINT_REVOLUTE);
+        let joint = match parts.first() {
+            None => Joint {
+                motor: MOTOR_VELOCITY,
+                motor_target: speed,
+                motor_stiffness: 200.0,
+                motor_max_force: 20.0,
+                ..hinge
+            },
+            Some(first) => Joint {
+                follow: first.to_bits(),
+                ratio: r.speed as f32,
+                ..hinge
+            },
+        };
+        parts.push(part(r.position, body, Some(joint)));
+    }
+    for s in &m.sliders {
+        let joint = Joint {
+            follow: parts[0].to_bits(),
+            ratio: s.speed as f32,
+            limits: true,
+            min: s.min as f32,
+            max: s.max as f32,
+            ..on(s.position, s.axis, JOINT_PRISMATIC)
+        };
+        parts.push(part(s.position, body, Some(joint)));
+    }
+    (w, parts)
+}
+
+#[test]
+fn a_motor_runs_the_train_and_its_racks_in_mesh_until_the_first_rack_ends() {
+    let mut d = train(&[24, 48, 30], 20.0);
+    d.backlash = 0.0004;
+    // One way the first rack ends first, the other way the second.
+    d.racks = vec![rack(1, -60.0, -0.05, 0.2), rack(2, 90.0, -0.12, 0.09)];
+    let m = build(&d).unwrap();
+    let outlines: Vec<Vec<[DVec2; 2]>> = (0..3)
+        .map(|i| outline(&m, i))
+        .chain(m.sliders.iter().map(|s| sides(&s.parts[0].mesh)))
+        .collect();
+    // 24 teeth of 4 mm: the train's pitch line runs 48 mm a radian.
+    for (speed, slid) in [(1.0f32, [-0.05f64, 0.05]), (-1.0, [0.12, -0.12])] {
+        let (mut w, parts) = driven(&m, speed);
+        for tick in 0..=400 {
+            w.step().unwrap();
+            if tick % 25 != 0 {
+                continue;
+            }
+            let poses: Vec<(DVec2, DVec2)> = (parts.iter())
+                .map(|e| {
+                    let t = w.get::<Transform>(*e).unwrap();
+                    let x = (t.quaternion * Vec3::X).as_dvec3().truncate();
+                    (t.position.as_dvec3().truncate(), x.normalize())
+                })
+                .collect();
+            let clear = |a: usize, b: usize| {
+                let ((at, turn), (to, back)) = (poses[a], poses[b]);
+                (outlines[a].iter().flat_map(|[p, q]| [*p, p.midpoint(*q)]))
+                    .map(|p| back.conjugate_rotate(at + turn.rotate(p) - to))
+                    .map(|p| outside(&outlines[b], p))
+                    .fold(f64::MAX, f64::min)
+            };
+            for (a, b) in [(0, 1), (1, 2), (1, 3), (2, 4)] {
+                let g = clear(a, b).min(clear(b, a));
+                assert!(
+                    g > -1.5e-5 && g < 2e-5 + d.backlash,
+                    "at {speed}, parts {a} and {b} at tick {tick}: {g}"
+                );
+            }
+        }
+        // It stands where that rack ends, the motor still pushing.
+        let turned = f64::from(speed) * slid[0].abs() / 0.048;
+        let want = [turned, -turned / 2.0, turned * 0.8, slid[0], slid[1]];
+        let at = parts.iter().map(|e| w.get::<Joint>(*e).unwrap().value);
+        for (k, (at, want)) in at.zip(want).enumerate() {
+            let near = if k < 3 { 5e-3 } else { 2e-4 };
+            assert!(
+                (f64::from(at) - want).abs() < near,
+                "at {speed}, part {k} stands at {at}, not {want}"
+            );
+        }
+    }
 }
 
 #[test]
