@@ -1,5 +1,5 @@
 //! `geometry-machine`: a two-stage reduction from og.procgen.machine, its
-//! shafts in bearings between two bolted plates, turning.
+//! shafts in bearings between two bolted plates, sliding a rack to and fro.
 
 use crate::registry::GfxScene;
 use crate::stage::{kit, light};
@@ -11,8 +11,16 @@ use std::sync::OnceLock;
 /// How large the machine stands.
 const SCALE: f32 = 6.0;
 
-/// Each rotor's middle and speed, and the instances that turn with it.
-static ROTORS: OnceLock<Vec<(Vec3, f32, std::ops::Range<usize>)>> = OnceLock::new();
+/// What moves: each rotor's or slider's place, the turn or slide shaft 0
+/// gives it and its instances.
+static MOVERS: OnceLock<Vec<(Vec3, Move, std::ops::Range<usize>)>> = OnceLock::new();
+/// How far shaft 0 turns either way.
+static REACH: OnceLock<f32> = OnceLock::new();
+
+enum Move {
+    Turn(f32),
+    Slide(Vec3),
+}
 
 fn desc() -> wire::MachineDesc {
     let gear = |shaft, at, teeth| wire::MachineGear {
@@ -63,6 +71,13 @@ fn desc() -> wire::MachineDesc {
                 angle: -15.0,
             },
         ],
+        racks: vec![wire::MachineRack {
+            gear: 3,
+            angle: -90.0,
+            min: -0.05,
+            max: 0.05,
+            back: 0.006,
+        }],
         bearings: (0..3)
             .flat_map(|shaft| {
                 [0.0, 0.08].map(|at| wire::MachineBearing {
@@ -114,20 +129,20 @@ pub(super) fn machine(g: &mut GfxScene) -> Result<(), String> {
             ..Default::default()
         }))
     };
-    let mut rotors = Vec::new();
-    for r in &m.rotors {
+    let mut movers = Vec::new();
+    let rotors = (m.rotors.iter()).map(|r| (r.position, Move::Turn(r.speed as f32), &r.parts));
+    let sliders =
+        (m.sliders.iter()).map(|s| (s.position, Move::Slide(s.axis * s.speed as f32), &s.parts));
+    for (at, way, parts) in rotors.chain(sliders) {
         let first = scene.objects.instances.len();
-        for p in &r.parts {
+        for p in parts {
             let look = if p.label == "gear" { brass } else { steel };
             let h = mesh(&mut scene, p);
-            scene.add_instance(h, look, place() * Mat4::from_translation(r.position));
+            scene.add_instance(h, look, place() * Mat4::from_translation(at));
         }
-        rotors.push((
-            r.position,
-            r.speed as f32,
-            first..scene.objects.instances.len(),
-        ));
+        movers.push((at, way, first..scene.objects.instances.len()));
     }
+    let _ = REACH.set((m.sliders[0].max / m.sliders[0].speed).abs() as f32);
     for p in &m.frame {
         let look = if p.label == "plate" { dark } else { steel };
         // The front plate stays off, to show the gears and its bearings.
@@ -143,7 +158,7 @@ pub(super) fn machine(g: &mut GfxScene) -> Result<(), String> {
         let h = mesh(&mut scene, &p);
         scene.add_instance(h, look, place());
     }
-    let _ = ROTORS.set(rotors);
+    let _ = MOVERS.set(movers);
     let floor = kit::surface_tinted(&mut scene, "stone", [0.8, 0.8, 0.8]);
     let slab = scene.add_mesh(kit::slab(Vec2::splat(-6.0), Vec2::splat(6.0), 0.0, 1.0));
     scene.add_instance(slab, floor, Mat4::IDENTITY);
@@ -158,10 +173,16 @@ pub(super) fn machine(g: &mut GfxScene) -> Result<(), String> {
     };
     g.scene = scene;
     g.update = Some(|scene, tick| {
-        for (at, speed, range) in ROTORS.get().into_iter().flatten() {
-            let turn = Mat4::from_rotation_z(tick as f32 * 0.02 * speed);
+        let reach = *REACH.get().unwrap_or(&1.0);
+        let angle = reach * (tick as f32 * 0.02 / reach).sin();
+        for (at, way, range) in MOVERS.get().into_iter().flatten() {
+            let moved = match way {
+                Move::Turn(speed) => Mat4::from_rotation_z(angle * speed),
+                Move::Slide(way) => Mat4::from_translation(*way * angle),
+            };
             for i in range.clone() {
-                scene.objects.instances[i].transform = place() * Mat4::from_translation(*at) * turn;
+                scene.objects.instances[i].transform =
+                    place() * Mat4::from_translation(*at) * moved;
             }
         }
     });
