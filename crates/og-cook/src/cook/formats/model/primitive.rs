@@ -681,6 +681,10 @@ fn cook_bvh(
 /// level's (a feature simplified away). The runtime draws the level while
 /// this error projects to less than a pixel (og-render's `lod`).
 ///
+/// A piece the level drops whole (a chip lying by a wall) counts no more
+/// than its own size: the frame loses the piece, however far the nearest
+/// surface that stays.
+///
 /// Exact, measured as a Hausdorff distance is (Taha and Hanbury 2015): a
 /// corner at a corner of the other mesh lies on it (the simplifier keeps
 /// the full mesh's positions, so most do), and a corner's search stops at
@@ -697,16 +701,20 @@ pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32]) -> f32 
         indices: indices.to_vec(),
     };
     let bits = |i: u32| pos[i as usize].map(f32::to_bits);
-    let farthest = |corners: &[u32], other: &[u32], bvh: &og_render_data::geometry::Bvh| {
+    let farthest = |corners: &[u32],
+                    other: &[u32],
+                    bvh: &og_render_data::geometry::Bvh,
+                    most: &dyn Fn(u32) -> f32| {
         let on: std::collections::HashSet<[u32; 3]> = other.iter().map(|&i| bits(i)).collect();
         let mut seen = vec![false; pos.len()];
         let mut worst = 0.0f32;
         for &i in corners {
             if !std::mem::replace(&mut seen[i as usize], true)
                 && !on.contains(&bits(i))
+                && most(i) > worst
                 && let Some(d) = bvh.distance_above(Vec3::from(pos[i as usize]), worst)
             {
-                worst = worst.max(d);
+                worst = worst.max(d.min(most(i)));
             }
         }
         worst
@@ -715,7 +723,61 @@ pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32]) -> f32 
         og_render_data::geometry::Bvh::build(&mesh(full)),
         og_render_data::geometry::Bvh::build(&mesh(level)),
     );
-    farthest(level, full, &full_bvh).max(farthest(full, level, &level_bvh))
+    let dropped = dropped_pieces(pos, full, level);
+    let size = |i: u32| dropped.get(&bits(i)).copied().unwrap_or(f32::INFINITY);
+    farthest(level, full, &full_bvh, &|_| f32::INFINITY)
+        .max(farthest(full, level, &level_bvh, &size))
+}
+
+/// The size (its box's diagonal) of each piece of `full` that `level` has
+/// no corner of, by the positions of its corners. A piece is the triangles
+/// joined by shared positions.
+fn dropped_pieces(
+    pos: &[[f32; 3]],
+    full: &[u32],
+    level: &[u32],
+) -> std::collections::HashMap<[u32; 3], f32> {
+    fn root(parents: &mut [u32], mut i: u32) -> u32 {
+        while parents[i as usize] != i {
+            parents[i as usize] = parents[parents[i as usize] as usize];
+            i = parents[i as usize];
+        }
+        i
+    }
+    let bits = |i: u32| pos[i as usize].map(f32::to_bits);
+    let mut points = std::collections::HashMap::new();
+    let mut parents: Vec<u32> = Vec::new();
+    for tri in full.as_chunks::<3>().0 {
+        let ids = tri.map(|i| {
+            *points.entry(bits(i)).or_insert_with(|| {
+                parents.push(parents.len() as u32);
+                parents.len() as u32 - 1
+            })
+        });
+        let a = root(&mut parents, ids[0]);
+        for &id in &ids[1..] {
+            let b = root(&mut parents, id);
+            parents[b as usize] = a;
+        }
+    }
+    let mut kept = vec![false; parents.len()];
+    for &i in level {
+        if let Some(&p) = points.get(&bits(i)) {
+            kept[root(&mut parents, p) as usize] = true;
+        }
+    }
+    let mut boxes = vec![(Vec3::INFINITY, Vec3::NEG_INFINITY); parents.len()];
+    for (p, &id) in &points {
+        let (at, b) = (Vec3::from(p.map(f32::from_bits)), root(&mut parents, id));
+        let b = &mut boxes[b as usize];
+        *b = (b.0.min(at), b.1.max(at));
+    }
+    (points.into_iter())
+        .filter_map(|(p, id)| {
+            let r = root(&mut parents, id) as usize;
+            (!kept[r]).then(|| (p, (boxes[r].1 - boxes[r].0).length()))
+        })
+        .collect()
 }
 
 /// How far a simplified level's corner may turn from its face before it
@@ -2162,6 +2224,28 @@ pub(super) fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_piece_counts_by_its_size_and_a_cut_feature_by_its_distance() {
+        // A 4 m floor, a 3 cm by 4 cm chip 0.3 m over it, and a spike of the
+        // floor's own reaching 0.5 m up.
+        let pos = [
+            [0., 0., 0.],
+            [4., 0., 0.],
+            [0., 0., 4.],
+            [1., 0.3, 1.],
+            [1.03, 0.3, 1.],
+            [1., 0.3, 1.04],
+            [0.5, 0.5, 0.5],
+        ];
+        let (floor, chip, spike) = ([0, 1, 2], [3, 4, 5], [0, 6, 1]);
+        let error = |full: &[[u32; 3]], level: &[[u32; 3]]| {
+            level_error(&pos, full.as_flattened(), level.as_flattened())
+        };
+        assert!((error(&[floor, chip], &[floor]) - 0.05).abs() < 1e-5);
+        assert!((error(&[floor, spike], &[floor]) - 0.5).abs() < 1e-5);
+        assert!((error(&[floor, chip, spike], &[floor]) - 0.5).abs() < 1e-5);
+    }
 
     #[test]
     fn thinning_keeps_whole_cards_with_flexible_tips() {
