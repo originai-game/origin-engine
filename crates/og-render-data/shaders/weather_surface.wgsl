@@ -133,16 +133,10 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
     let top = draws + left;
     if (top <= 0.0) { continue; }
     let h = p.y - e.x;
-    // Only the ground the ragged line can cross takes its noise: under the water is wet, well over it dry.
-    if (h >= 1.3 * top) { continue; }
-    if (h <= 0.0) {
-      o = vec2<f32>(max(o.x, SHORE_SOAK), max(o.y, shore_bared(h, film)));
-      continue;
-    }
     let uneven = shore_ragged(p) * 0.6;
     let frayed = h + uneven * (draws + SHORE_DRYING * left);
     o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * draws + (1.0 - SHORE_DRYING) * left, top, frayed)));
-    o.y = max(o.y, 1.0 - smoothstep(0.6 * film, film, h + uneven * draws));
+    o.y = max(o.y, (1.0 - smoothstep(0.6 * film, film, h + uneven * draws)) * shore_bared(h, film));
   }
   // The rivers' banks, reach by reach: by the reach's water (within its bank's reach of the water's edge), above its
   // bed and under its wet height over the water's level beside it. Where the frame left reaches out, the wet fades
@@ -408,11 +402,14 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   let drained = 1.0 - relief_film * lying;
   // (Each scale fades to its mean where a pixel covers half its 4 or 1.5 cm
   // patches: unfiltered, the far ground took them in aliased blotches.)
-  let m1 = mix(0.5, weather_noise(p.xz * 23.0 + 5.0), 1.0 - smoothstep(0.01, 0.022, footprint));
-  let m2 = mix(0.5, weather_noise(p.xz * 67.0 + 9.0), 1.0 - smoothstep(0.004, 0.008, footprint));
-  let mottle = smoothstep(0.3, 0.7, m1 * 0.6 + m2 * 0.4);
   // (A shore is soaked through: its sand is not drying in patches.)
-  let soaked = max(wet * mix(1.0, mix(0.3, 1.0, mottle), drained * (1.0 - puddle)), surf_wet * (1.0 - snow));
+  var soaked = surf_wet * (1.0 - snow);
+  if (wet > soaked) {
+    let m1 = mix(0.5, weather_noise(p.xz * 23.0 + 5.0), 1.0 - smoothstep(0.01, 0.022, footprint));
+    let m2 = mix(0.5, weather_noise(p.xz * 67.0 + 9.0), 1.0 - smoothstep(0.004, 0.008, footprint));
+    let mottle = smoothstep(0.3, 0.7, m1 * 0.6 + m2 * 0.4);
+    soaked = max(wet * mix(1.0, mix(0.3, 1.0, mottle), drained * (1.0 - puddle)), soaked);
+  }
   o.s.albedo *= mix(1.0, 0.3, soaked * porosity);
   o.s.roughness = mix(o.s.roughness, max(o.s.roughness * 0.5, 0.1), wet * wet * (1.0 - porosity));
   o.s.roughness = mix(o.s.roughness, max(o.s.roughness * 0.75, 0.4), wet * wet * porosity);
