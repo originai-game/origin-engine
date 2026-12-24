@@ -738,8 +738,13 @@ export function each<T>(source: () => readonly T[] | null | undefined, render: (
   });
 }
 
-/** Props from several sources, later ones winning, read through (getters kept). */
-export function merge(...sources: unknown[]): Record<string, unknown> {
+/**
+ * Props from several sources, later ones winning, read through (getters kept).
+ * A function gives its source: it runs again when what it read changes, and
+ * only what reads the props follows it.
+ */
+export function merge(...from: unknown[]): Record<string, unknown> {
+  const sources = from.map((s) => (typeof s === "function" ? createMemo(s as () => unknown) : s));
   const read = (s: unknown) => (typeof s === "function" ? (s as () => unknown)() : s) as Record<string, unknown> | null | undefined;
   return new Proxy(Object.create(null), {
     get(_, name) {

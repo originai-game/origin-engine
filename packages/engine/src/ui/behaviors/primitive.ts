@@ -14,7 +14,7 @@ import { type ChangeSource, withSource } from "./change.ts";
 
 /** Wraps a reactive host-prop builder into a tracked Proxy so `<View {...fn()} />` updates live under `spread()`. */
 export function reactiveProps<T extends object>(read: () => T): T {
-  return merge(createMemo(read)) as T;
+  return merge(read) as T;
 }
 
 /** A primitive's state: read it by calling it (tracked), `peek` untracked, `set` a patch. */

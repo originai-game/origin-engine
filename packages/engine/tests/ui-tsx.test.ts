@@ -15,7 +15,7 @@ import { compileJsx } from "../src/node/build.ts";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type GameToken } from "../src/runtime.ts";
 import { mount, renderers } from "../src/ui/index.ts";
-import { Renderer, bindProp, prop, spread } from "../src/ui/rt.ts";
+import { Renderer, bindProp, component, insert, merge, prop, spread } from "../src/ui/rt.ts";
 import { createRoot, createSignal } from "../src/ui/signals.ts";
 import { UiReactor } from "../src/ui/reactive.ts";
 import { hot } from "../src/ui/hot.ts";
@@ -70,6 +70,35 @@ test("Effect snapshots named params and switch lists across bindings and spreads
     expect(controls()).toContainEqual(["solo", '["flash"]']);
     revision.set(2);
     expect(ui.pending).toBe(false);
+  } finally {
+    dispose();
+    ui.disposeAll();
+  }
+});
+
+test("a component whose spread props change is updated, not made again", () => {
+  const ops: UiOp[] = [];
+  const ui = new Renderer(bytes => {
+    ops.push(...decodeUiPatch(bytes).ops);
+    return reply([]);
+  }, {} as World);
+  const views = createSignal([{ label: "ready" }, { label: "3 s" }]);
+  const Slot = (props: Record<string, unknown>) => {
+    const node = ui.element("view");
+    bindProp(node, "label", () => props.label);
+    return node;
+  };
+  const dispose = createRoot(stop => {
+    // What <View>{[0, 1].map((i) => <Slot {...views()[i]} />)}</View> compiles to.
+    insert(ui.element("view"), () => [0, 1].map(i => component(Slot, merge(() => views()[i]))));
+    return stop;
+  });
+  try {
+    ui.flush();
+    ops.length = 0;
+    views.set([{ label: "ready" }, { label: "2 s" }]);
+    ui.flush();
+    expect(ops).toEqual([{ op: "setProp", id: expect.any(Number), name: "label", value: "2 s" }]);
   } finally {
     dispose();
     ui.disposeAll();
