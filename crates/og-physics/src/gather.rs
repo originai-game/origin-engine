@@ -179,6 +179,18 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
+    /// The water height fields and lines with their world positions, in
+    /// entity order: the places [`crate::water::at`] reads.
+    pub(crate) fn water_places(&self) -> Vec<(u64, Vec3)> {
+        let fields = self.surfaces.iter().map(|s| (s.0.to_bits(), s.1));
+        let mut places: Vec<_> = fields
+            .chain(self.lines.iter().map(|l| (l.0.to_bits(), l.1)))
+            .collect();
+        og_core::sort::sort_by_key(&mut places, |p| p.0);
+        places.dedup_by_key(|p| p.0);
+        places
+    }
+
     /// Nothing for physics to step: no body, collider, joint, controller
     /// or any of the components it simulates beyond them.
     pub(crate) fn is_empty(&self) -> bool {

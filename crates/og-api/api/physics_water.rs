@@ -142,7 +142,7 @@ pub struct Buoyancy {
     pub submerged: f32,
 }
 
-/// Something crossed a water surface (an og.Water, og.WaterSurface or og.WaterLine): for splash particles and sounds. Read the next tick.
+/// Something crossed a water surface (an og.Water, og.WaterSurface or og.WaterLine): for the rules of the game (og.SurfaceContact is for its sounds and particles). Read the next tick.
 #[og::event]
 pub struct Splash {
     /// The water's entity.

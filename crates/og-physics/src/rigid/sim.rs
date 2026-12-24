@@ -152,8 +152,14 @@ impl Sim {
     }
 
     /// Names the surfaces of the collisions that `began`, after the step:
-    /// only these are asked, never every touching pair.
-    pub(crate) fn struck(&self, began: &mut [CollisionStarted]) {
+    /// only these are asked, never every touching pair. With the `waters`,
+    /// returns them as og.SurfaceContact has them.
+    pub(crate) fn struck(
+        &self,
+        began: &mut [CollisionStarted],
+        scene: &Scene,
+        waters: Option<&[crate::WaterBody]>,
+    ) -> Vec<crate::SurfaceContact> {
         let compounds = self.ext.compounds.iter();
         let parents: BTreeMap<u64, u64> = compounds
             .flat_map(|(body, kids)| kids.iter().map(|k| (k.entity, *body)))
@@ -166,6 +172,44 @@ impl Sim {
             c.surface_tag_a = self.tag(c.a, body(c.a), c.point, c.normal);
             c.surface_tag_b = self.tag(c.b, body(c.b), c.point, -c.normal);
         }
+        let Some(waters) = waters else {
+            return Vec::new();
+        };
+        let waters = if DIM == 3 { waters } else { &[] };
+        let places = scene.water_places();
+        let moves = |e: u64| {
+            let tracked = self.bodies.get(&body(e));
+            tracked
+                .and_then(|b| self.world.bodies.get(b.handle))
+                .is_some_and(|b| b.is_dynamic())
+        };
+        let contact = |c: &CollisionStarted| {
+            // CollisionStarted's normal and velocity are a's, towards b.
+            let a = (c.a, c.surface_tag_a);
+            let b = (c.b, c.surface_tag_b);
+            let (own, other, normal, velocity) = match moves(c.b) && !moves(c.a) {
+                true => (b, a, c.normal, -c.relative_velocity),
+                false => (a, b, -c.normal, c.relative_velocity),
+            };
+            let along = velocity.dot(normal);
+            let (surfaces, lines) = (&self.surfaces, &self.lines);
+            let water = crate::water::at(waters, surfaces, lines, &places, c.point, scene.seconds);
+            crate::SurfaceContact {
+                kind: crate::SURFACE_IMPACT,
+                entity: own.0,
+                other: other.0,
+                point: c.point,
+                normal,
+                approach: -along,
+                slip: velocity - normal * along,
+                impulse: c.impulse,
+                surface_tag: own.1,
+                other_surface_tag: other.1,
+                water_depth: water.map_or(0.0, |w| w.depth),
+                ..Default::default()
+            }
+        };
+        began.iter().map(contact).collect()
     }
 
     pub(crate) fn surface_tag_of_entity(&self, entity: Entity) -> u32 {

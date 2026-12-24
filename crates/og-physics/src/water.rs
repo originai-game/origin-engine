@@ -48,6 +48,7 @@ pub(crate) struct Floater {
     pub max: Vec3,
     pub centre: Vec3,
     pub velocity: Vec3,
+    pub mass: f32,
     /// Dynamic bodies float and slow down; kinematic ones (characters) only splash.
     pub dynamic: bool,
     /// It floats by its own hull (og.Buoyancy): the water takes its splash

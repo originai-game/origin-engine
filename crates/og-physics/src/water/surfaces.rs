@@ -108,6 +108,7 @@ fn floaters(
             max,
             centre,
             velocity: flat(velocity),
+            mass: rb.mass(),
             dynamic,
             hull: moving && floats,
             triangles,
@@ -167,6 +168,7 @@ fn floaters(
             max,
             centre,
             velocity: flat(velocity / mass),
+            mass,
             dynamic: false,
             hull: true,
             triangles,
@@ -274,6 +276,36 @@ pub(crate) fn water(
             entity: c.entity,
             point: c.point,
             speed: c.speed,
+        });
+    }
+    if out.splashes.is_empty() {
+        return Ok(wet.cuts);
+    }
+    let places = scene.water_places();
+    let by_entity: BTreeMap<u64, _> = list.iter().map(|f| (f.entity, f)).collect();
+    for s in &out.splashes {
+        let Some(f) = by_entity.get(&s.entity) else {
+            continue;
+        };
+        // Just under the surface, where the water that was crossed answers.
+        let under = s.point - Vec3::Y * 1e-3;
+        let (surfaces, lines) = (&sim.surfaces, &sim.lines);
+        let at = crate::water::at(waters, surfaces, lines, &places, under, scene.seconds)
+            .filter(|w| w.water == s.water);
+        let normal = at.map_or(Vec3::Y, |w| w.normal);
+        let velocity = f.velocity - at.map_or(Vec3::ZERO, |w| w.velocity);
+        let along = velocity.dot(normal);
+        out.wet.push(crate::SurfaceContact {
+            kind: crate::SURFACE_SPLASH,
+            entity: s.entity,
+            other: s.water,
+            point: s.point,
+            normal,
+            approach: -along,
+            slip: velocity - normal * along,
+            impulse: f.mass * along.abs(),
+            surface_tag: sim.surface_tag_of_entity(Entity::from_bits(s.entity)),
+            ..Default::default()
         });
     }
     Ok(wet.cuts)

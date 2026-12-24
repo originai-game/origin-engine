@@ -59,7 +59,7 @@ if (which === "node") {
   await loadWebHost(glue, readFileSync(join(dir, "origin-engine_bg.wasm")));
 }
 
-const Tally = defineResource("PhTally", { entered: u32(), started: u32(), inside: u32(), sensor: Entity() });
+const Tally = defineResource("PhTally", { entered: u32(), started: u32(), contacts: u32(), inside: u32(), sensor: Entity() });
 const PaddleTag = defineComponent("PhPaddle", { lane: u32() });
 
 /** The paddle sweeps back and forth along x: velocity only, no trigonometry. */
@@ -72,7 +72,7 @@ const Paddle = defineSystem("PhPaddleMove", { reads: [PaddleTag], writes: [og.Ve
 });
 
 /** Counts the events physics sent last tick, read inside a system, and adds up the sensor's contents every tick. */
-const Count = defineSystem("PhCount", { reads: [og.SensorEntered, og.CollisionStarted, og.Contact], writes: [Tally] }, (_q, _t, world) => {
+const Count = defineSystem("PhCount", { reads: [og.SensorEntered, og.CollisionStarted, og.Contact, og.SurfaceContact], writes: [Tally] }, (_q, _t, world) => {
   const t = world.resource(Tally);
   if (!t.ok) return;
   const inside = og.physics.sensorContents(world, t.value.sensor);
@@ -80,6 +80,8 @@ const Count = defineSystem("PhCount", { reads: [og.SensorEntered, og.CollisionSt
   t.value.inside += inside.value.length;
   const entered = world.events(og.SensorEntered).length;
   const started = world.events(og.CollisionStarted).length;
+  const contacts = world.events(og.SurfaceContact).reduce((n, c) => n + 1 + c.merged, 0);
+  if (contacts) t.value.contacts += contacts;
   if (entered) t.value.entered += entered;
   if (started) t.value.started += started;
 });
@@ -155,7 +157,7 @@ console.log(
     hashAtLoad,
     entities: dump.entities,
     body63: body.ok ? body.value.position : null,
-    tally: tally.ok ? { entered: tally.value.entered, started: tally.value.started, inside: tally.value.inside } : null,
+    tally: tally.ok ? { entered: tally.value.entered, started: tally.value.started, contacts: tally.value.contacts, inside: tally.value.inside } : null,
     advanceMs: +ms.toFixed(2),
     ...(snapshot ? { snapshot: snapshot.value } : {}),
     ...(lanesReport ? { lanes: decodeWire(lanesReport(engine.id)) } : {}),

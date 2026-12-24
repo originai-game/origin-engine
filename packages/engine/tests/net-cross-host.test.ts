@@ -39,7 +39,7 @@ type Peer = {
   tick: number;
   confirmedHash: string | null;
   status: { running: boolean; peer: number; startTick: number | null; desync: number | null; rollbacks: number };
-  facts: { orders0: number; orders1: number; lastTick: number };
+  facts: { orders0: number; orders1: number; lastTick: number; contacts: number };
 };
 
 async function session(hosts: [string, string], room: string, extra: string[] = [], shaping: string[] = []): Promise<Peer[]> {
@@ -84,6 +84,8 @@ function expectOneWorld(peers: Peer[]): void {
     expect(p.status.desync).toBeNull();
     // Orders at ticks 100 to 380 act inputDelayTicks (2) ticks on: the last at 382.
     expect(p.facts).toMatchObject({ orders0: 30, orders1: 30, lastTick: 382 });
+    // Every order drops a ball, which lands at least once.
+    expect(p.facts.contacts).toBeGreaterThanOrEqual(60);
     expect(p.confirmedHash).not.toBeNull();
   }
   expect(peers[1]!.confirmedHash).toBe(peers[0]!.confirmedHash);
@@ -93,4 +95,10 @@ test.skipIf(NO_WASM !== null)("a native and a web peer play one lockstep session
   const peers = await session(["node", "web"], "xh-lockstep");
   expectOneWorld(peers);
   expect(peers.map((p) => p.host)).toEqual(["node", "web"]);
+}, 300_000);
+
+test.skipIf(NO_WASM !== null)("a native and a web peer that roll back through a poor line confirm one world", async () => {
+  const peers = await session(["node", "web"], "xh-rollback", ["--rollback", "8"], ["--latency", "60", "--jitter", "20", "--loss", "2"]);
+  expectOneWorld(peers);
+  expect(Math.max(...peers.map((p) => p.status.rollbacks))).toBeGreaterThan(0);
 }, 300_000);

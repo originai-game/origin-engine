@@ -106,7 +106,7 @@ impl Default for WaterLine {
 }
 
 /// Something crossed a water surface (an og.Water, og.WaterSurface or
-/// og.WaterLine): for splash particles and sounds. Read the next tick.
+/// og.WaterLine), for the rules of the game. Read the next tick.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.Splash")]
 pub struct Splash {

@@ -110,7 +110,7 @@ pub struct HurtVolume {
     pub multiplier: f32,
 }
 
-/// A hit volume struck a target for the first time in its owner's swing, sent the tick it met it, in hit volume entity order, then where along its sweep, then target. A fact: what it does (damage, a stagger, a spark) is the game's.
+/// A hit volume struck a target for the first time in its owner's swing, sent the tick it met it, in hit volume entity order, then where along its sweep, then target. A fact: what it does (damage, a stagger) is the game's.
 #[og::aliases("hit detected, on hit, attack landed, OnTriggerEnter hitbox")]
 #[og::event]
 pub struct HitEvent {

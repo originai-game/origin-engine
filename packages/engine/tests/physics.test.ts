@@ -122,6 +122,48 @@ const Jumper = defineSystem("PhysicsJumper", { reads: [og.CharacterEvent], write
   }
 });
 
+test("a game that reads og.SurfaceContact hears each hit and splash once, in a restored engine too", () => {
+  const heard: string[] = [];
+  const Hear = defineSystem("PtHearContacts", { reads: [og.SurfaceContact] }, (_q, time, world) => {
+    for (const c of world.events(og.SurfaceContact)) {
+      heard.push(`${time.tick} ${c.kind} ${c.phase} ${c.surfaceTag}/${c.otherSurfaceTag} ${c.impulse} ${c.point.y}`);
+    }
+  });
+  const game = og.game({
+    systems: [Hear],
+    start(world: World) {
+      const floor = must(world.spawn({ name: "floor", position: { x: 0, y: -0.5, z: 0 } }));
+      must(world.insert(floor, og.Collider, { shape: "box", size: { x: 60, y: 1, z: 60 }, surfaceTag: 9 }));
+      const pool = must(world.spawn({ name: "pool", position: { x: 0, y: 2, z: -12 } }));
+      must(world.insert(pool, og.WaterSurface, { resolution: 32, size: 8, depth: 2, buoyancy: 0, drag: 0 }));
+      for (const [name, z, surfaceTag] of [["dry", 0, 1], ["wet", -12, 2]] as const) {
+        const ball = must(world.spawn({ name, position: { x: 0, y: 4, z } }));
+        must(world.insert(ball, og.RigidBody, { mass: 5 }));
+        must(world.insert(ball, og.Collider, { shape: "sphere", radius: 0.3, surfaceTag }));
+      }
+    },
+  });
+  const engine = start(game);
+  must(engine.advance(30));
+  const save = must(engine.world.snapshot());
+  const before = heard.length;
+  must(engine.advance(60));
+  expect(heard.map((h) => h.split(" ").slice(1, 4).join(" ")).sort()).toEqual([
+    "impact began 1/9",
+    "impact began 2/9",
+    "splash began 2/0",
+  ]);
+  expect(must(engine.world.resource(og.SurfaceContacts)).limit).toBe(64);
+  const rest = heard.slice(before);
+  expect(rest.length).toBeGreaterThan(0);
+  for (const again of [engine, start(game)]) {
+    heard.length = 0;
+    must(again.world.restore(save));
+    must(again.advance(60));
+    expect(heard).toEqual(rest);
+  }
+});
+
 test("a world with every feature hashes the same twice and after a restore", () => {
   const run = (profile: "2d" | "3d") => {
     const engine = start(og.game({ resources: [Jumps], systems: [Jumper], start: profile === "2d" ? world2d : world3d }), formed(profile));
