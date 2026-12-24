@@ -216,6 +216,31 @@ pub(crate) fn surface_height(
     Some(level + waves)
 }
 
+/// The surface of `body` as it lies at the lens at `at` (the frame's xz;
+/// `BodyBlock::lens` in water_surface.wgsl): over a mesh its level there and
+/// its slopes along x and z; then how far from the eye it is drawn as the tick
+/// has it, without the relief only the renderer knows: past the triangles the
+/// near plane can cut, whose edges are `cell` metres in a clipmap.
+pub(super) fn lens(body: &WaterBody, at: Vec2, cell: f32) -> [f32; 4] {
+    let cell = match &body.form {
+        WaterForm::River(r) => super::river::cell(&r.course),
+        _ => cell,
+    };
+    let near = 1.5 * cell + 0.1;
+    if super::prepare::clip_drawn(body) {
+        return [0.0, 0.0, 0.0, near];
+    }
+    let Some(level) = rest_height(body, at) else {
+        return [0.0, 0.0, 0.0, near];
+    };
+    let along = |axis: Vec2| {
+        let [a, b] = [-1.0, 1.0].map(|way| rest_height(body, at + axis * (way * cell)));
+        let run = cell * (u8::from(a.is_some()) + u8::from(b.is_some())) as f32;
+        (b.unwrap_or(level) - a.unwrap_or(level)) / run.max(1e-3)
+    };
+    [level, along(Vec2::X), along(Vec2::Y), near]
+}
+
 /// Wet surface before the ocean spectrum, for local wind stress.
 pub(super) fn rest_height(body: &WaterBody, at: Vec2) -> Option<f32> {
     let (up, p0) = (

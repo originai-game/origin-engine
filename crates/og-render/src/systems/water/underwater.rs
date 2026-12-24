@@ -86,9 +86,13 @@ impl Underwater {
     /// The view under `body` from `eye` (the frame's coordinates), its
     /// sun's share drawn as shafts: the same light the waves focus into the
     /// caustics, so it takes the caustics' strength.
-    pub(crate) fn of(body: &WaterBody, eye: Vec3) -> Underwater {
+    pub(crate) fn of(body: &WaterBody, eye: Vec3, seconds: f64, origin: Vec3) -> Underwater {
+        let at = Vec2::new(eye.x, eye.z);
         Underwater {
-            surface: surface_near(body, eye).0,
+            // The surface over the eye, as the waterline has it: the light is
+            // the same on both sides of the frame that hands over.
+            surface: surface_height(body, at, seconds, origin)
+                .unwrap_or_else(|| surface_near(body, eye).0),
             scattering: body.optics.scattering.max(Vec3::ZERO),
             extinction: body.optics.extinction().max(Vec3::splat(1e-4)),
             seen: body.optics.seen_extinction().max(1e-4),

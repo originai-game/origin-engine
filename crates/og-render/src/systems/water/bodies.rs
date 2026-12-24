@@ -53,7 +53,7 @@ impl WaterRenderer {
         body: &WaterBody,
         waves: BodyWaves,
         look: &BodyLook,
-        (planar, traced, level, within): (bool, bool, f32, bool),
+        (planar, traced, lens, within): (bool, bool, [f32; 4], bool),
         foam: super::foam::FoamGpu,
         mesh_buffers: &dyn Fn(
             crate::MeshHandle,
@@ -116,7 +116,7 @@ impl WaterRenderer {
             }),
         };
         let gpu = WaterGpu {
-            body: body_gpu(body, &waves.gpu, look, planar, traced, level, within),
+            body: body_gpu(body, &waves.gpu, look, planar, traced, lens, within),
             waves: waves.gpu,
             foam,
             form,
