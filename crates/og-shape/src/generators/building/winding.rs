@@ -268,11 +268,9 @@ impl Winding {
                 .any(|s| avoid.iter().any(|q| furnish::overlap(s, q)))
     }
 
-    /// The first place in `room` it fits: its middle by a corner, along an
-    /// edge (the longest first) or in the room's own middle, its start as
-    /// near facing the room as may be. The first from which flights go `on`
-    /// round one middle for the most of `storeys` more: one that has to
-    /// start elsewhere leaves two wells in a floor, which may cut it in two.
+    /// Offers `take` each place in `room` it fits, until it takes one: its
+    /// middle by a corner, along an edge (the longest first) or in the
+    /// room's own middle, its start as near facing the room as may be.
     pub fn place(
         st: &Stairs,
         sp: &Spiral,
@@ -280,9 +278,9 @@ impl Winding {
         wall: f64,
         heights: [f64; 3],
         avoid: &[[DVec2; 4]],
-        (on, storeys): (&dyn Fn(&Winding) -> usize, usize),
-    ) -> Result<Winding, String> {
-        let mut best: Option<(usize, Winding)> = None;
+        take: &mut dyn FnMut(Winding) -> bool,
+    ) -> Result<(), String> {
+        let mut fitted = false;
         let mut w = Winding::of(st, sp, heights)?;
         let room = face::offset(room, wall / 2.0).unwrap_or_else(|| room.to_vec());
         let (n, r) = (room.len(), w.r[1] + 0.01);
@@ -322,26 +320,23 @@ impl Winding {
                 for &turn in turns {
                     (w.middle, w.turn) = (m, turn);
                     w.from = first + f64::from(k) * TAU / f64::from(WAYS) + turn * w.rest / 2.0;
-                    if !w.fits(&room, above, avoid) {
-                        continue;
-                    }
-                    let n = on(&w);
-                    if n >= storeys {
-                        return Ok(w);
-                    }
-                    if best.as_ref().is_none_or(|(m, _)| n > *m) {
-                        best = Some((n, w.clone()));
+                    if w.fits(&room, above, avoid) {
+                        fitted = true;
+                        if take(w.clone()) {
+                            return Ok(());
+                        }
                     }
                 }
             }
         }
-        best.map(|(_, w)| w).ok_or_else(|| {
-            format!(
-                "stairs winding {:.2} m across fit nowhere in room {} clear of its doors",
-                2.0 * w.r[1],
-                st.room
-            )
-        })
+        if fitted {
+            return Ok(());
+        }
+        Err(format!(
+            "stairs winding {:.2} m across fit nowhere in room {} clear of its doors",
+            2.0 * w.r[1],
+            st.room
+        ))
     }
 
     /// The flight that goes on from the landing this one arrives on; None

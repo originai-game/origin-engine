@@ -233,6 +233,20 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
     };
     let one = [1.0];
     let three = [2.0, 1.5, 1.0];
+    let open = |width| {
+        Some(Stairs {
+            room: 0,
+            width,
+            riser: 0.19,
+            tread: 0.27,
+            spiral: spiral(0.9, true, Turn::Either),
+        })
+    };
+    let low = |w, d, width| {
+        let mut b = building(house(w, d), false, &three, open(width));
+        b.storeys.iter_mut().for_each(|s| s.height = 2.9);
+        b
+    };
     let cases = [
         (
             "a tower's post",
@@ -273,6 +287,9 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
             "a house's straight flights",
             building(house(11.0, 9.0), false, &three, stairs(None)),
         ),
+        // Partitions stand close by both wells.
+        ("a well as wide as its room", low(9.6, 8.32, 0.9)),
+        ("a well by a door", low(11.2, 9.44, 1.2)),
     ];
     // As wide as a navmesh of the default settings needs: og.nav.bake's
     // and file.navmesh's.
@@ -322,27 +339,26 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
                 .filter(|p| mesh.nearest(*p, reach).is_some())
                 .collect();
             assert!(stands.len() > 3, "{what}: room {} has no floor", r.room);
-            for (i, to) in stands.iter().enumerate() {
-                let path = mesh.find_path(start, *to, reach).unwrap();
+            let path = |to: &Vec3| mesh.find_path(start, *to, reach).unwrap();
+            // A well may cut off the corner behind it, but no more.
+            let missed: Vec<&Vec3> = stands.iter().filter(|p| !path(p).complete).collect();
+            assert!(
+                missed.len() < 2,
+                "{what}: no way to {missed:?} in storey {}'s room {}",
+                r.storey,
+                r.room
+            );
+            let mut way = path(&stands[0]).points;
+            assert!(way[way.len() - 1].distance(stands[0]) < 0.3);
+            for _ in 0..2 {
+                let got = walk(&ground, &way);
+                let end = way[way.len() - 1];
                 assert!(
-                    path.complete,
-                    "{what}: no way to {to} in storey {}'s room {}",
-                    r.storey, r.room
+                    got.distance(end) < 0.3,
+                    "{what}: walking to room {} it stopped at {got}, not {end}",
+                    r.room
                 );
-                if i > 0 {
-                    continue;
-                }
-                let mut way = path.points;
-                for _ in 0..2 {
-                    let got = walk(&ground, &way);
-                    let end = way[way.len() - 1];
-                    assert!(
-                        got.distance(end) < 0.3,
-                        "{what}: walking to room {} it stopped at {got}, not {end}",
-                        r.room
-                    );
-                    way.reverse();
-                }
+                way.reverse();
             }
         }
     }
@@ -359,4 +375,25 @@ fn no_path_leads_up_without_stairs() {
     assert!(inside.complete, "the door leads in");
     let up = mesh.find_path(start, Vec3::Y * 3.2, reach);
     assert!(!up.unwrap().complete);
+}
+
+#[test]
+fn stairs_that_leave_a_room_no_way_in_are_refused() {
+    let house = [(-4.0, 3.6), (4.0, 3.6), (4.0, -3.6), (-4.0, -3.6)]
+        .map(|(x, z)| DVec2::new(x, z))
+        .to_vec();
+    let wide = Stairs {
+        room: 0,
+        width: 1.2,
+        riser: 0.19,
+        tread: 0.27,
+        spiral: spiral(0.15, false, Turn::Either),
+    };
+    let mut b = building(house, false, &[2.0, 1.5, 1.0], Some(wide));
+    b.storeys.iter_mut().for_each(|s| s.height = 4.2);
+    let why = build(&b).unwrap_err();
+    assert!(
+        why.contains("storey 1: the stairs leave no way to room 0"),
+        "{why}"
+    );
 }

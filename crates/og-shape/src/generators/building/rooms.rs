@@ -21,6 +21,7 @@
 use glam::DVec2;
 use og_core::hash::splitmix64;
 
+use super::{PASSAGE, furnish, rect};
 use crate::generators::grammar::face;
 
 /// A cut: the line `p · g = c` from `a` to `b`, the rooms either side.
@@ -57,7 +58,8 @@ fn area(poly: &[DVec2]) -> f64 {
 
 /// Plans `poly` (counter-clockwise) into rooms weighted `weights`, cut
 /// square to `front`, every cut `wall / 2` clear of each `keep` rectangle;
-/// each door `door` wide in a partition `wall` thick.
+/// each door `door` wide in a partition `wall` thick, where `stairs` leave
+/// its passage free, if anywhere.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan(
     poly: &[DVec2],
@@ -67,6 +69,7 @@ pub(super) fn plan(
     door: f64,
     loops: f64,
     keep: &[[DVec2; 4]],
+    stairs: &[[DVec2; 4]],
     seed: u64,
 ) -> Result<Plan, String> {
     if weights.is_empty() {
@@ -100,16 +103,23 @@ pub(super) fn plan(
             ));
         }
     }
-    // A door on each cut: the pair sharing the most of it, then the others
-    // by chance.
+    // A door on each cut: the pair sharing the most of it (of those whose
+    // door the stairs leave free, if any), then the others by chance.
     for k in 0..p.cuts.len() {
         let mut pairs: Vec<(f64, f64, usize, usize)> = Vec::new();
+        let mut blocked = Vec::new();
         for &l in &p.cuts[k].low {
             for &h in &p.cuts[k].high {
-                if let Some((len, mid)) = shared(&p.cuts[k], &p.rooms[l], &p.rooms[h], wall, door) {
-                    pairs.push((len, mid, l, h));
+                if let Some((len, mid, free)) =
+                    shared(&p.cuts[k], [&p.rooms[l], &p.rooms[h]], wall, door, stairs)
+                {
+                    let to = if free { &mut pairs } else { &mut blocked };
+                    to.push((len, mid, l, h));
                 }
             }
+        }
+        if pairs.is_empty() {
+            pairs = blocked;
         }
         let Some(best) = pairs
             .iter()
@@ -264,8 +274,15 @@ fn split(
 }
 
 /// The longest stretch of `cut` both rooms lie along, shortened by half a
-/// wall at each end, and its middle along the cut, when a door fits.
-fn shared(cut: &Cut, l: &[DVec2], h: &[DVec2], wall: f64, door: f64) -> Option<(f64, f64)> {
+/// wall at each end, when a door fits; the nearest place to its middle
+/// `stairs` leave a door's passage free, along the cut, and whether they do.
+fn shared(
+    cut: &Cut,
+    [l, h]: [&[DVec2]; 2],
+    wall: f64,
+    door: f64,
+    stairs: &[[DVec2; 4]],
+) -> Option<(f64, f64, bool)> {
     let t = cut.g.perp();
     let base = cut.a.dot(t);
     let along = |poly: &[DVec2]| -> Vec<(f64, f64)> {
@@ -291,7 +308,19 @@ fn shared(cut: &Cut, l: &[DVec2], h: &[DVec2], wall: f64, door: f64) -> Option<(
             }
         }
     }
-    best
+    let (len, mid) = best?;
+    let e = (cut.b - cut.a).normalize();
+    let free = |at: f64| {
+        let depth = wall / 2.0 + PASSAGE;
+        let a = cut.a + e * (at - door / 2.0) - e.perp() * depth;
+        let way = rect(a, e, door, 2.0 * depth);
+        !stairs.iter().any(|q| furnish::overlap(&way, q))
+    };
+    let steps = ((len - door) / 2.0 / 0.02 + 1e-9) as usize;
+    let place = std::iter::once(0.0)
+        .chain((1..=steps).flat_map(|j| [j as f64 * 0.02, -(j as f64) * 0.02]))
+        .find(|d| free(mid + d));
+    Some((len, mid + place.unwrap_or(0.0), place.is_some()))
 }
 
 /// What a room is for, read from its storey's plan ([`roles`]).

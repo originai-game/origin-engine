@@ -31,26 +31,33 @@ pub(super) enum Flight {
 }
 
 impl Flight {
-    /// A flight climbing in `room` to the floor `above`, over `heights`
-    /// (its floor, the floor above and the ceiling under that), clear of
-    /// `avoid`; the room's partitions are `wall` thick. `on` says how many
-    /// of the `storeys` more to climb flights go on from one it is given.
+    /// Offers `take` each place a flight climbing in `room` to the floor
+    /// `above` fits, over `heights` (its floor, the floor above and the
+    /// ceiling under that), clear of `avoid`, until it takes one; the
+    /// room's partitions are `wall` thick.
     pub fn place(
         st: &Stairs,
         [room, above]: [&[DVec2]; 2],
         wall: f64,
         heights: [f64; 3],
         avoid: &[[DVec2; 4]],
-        (on, storeys): (&dyn Fn(&Flight) -> usize, usize),
-    ) -> Result<Flight, String> {
+        take: &mut dyn FnMut(Flight) -> bool,
+    ) -> Result<(), String> {
         match &st.spiral {
             Some(sp) => {
-                let on = |w: &Winding| on(&Flight::Winding(w.clone()));
-                Winding::place(st, sp, [room, above], wall, heights, avoid, (&on, storeys))
-                    .map(Flight::Winding)
+                let take = &mut |w| take(Flight::Winding(w));
+                Winding::place(st, sp, [room, above], wall, heights, avoid, take)
             }
             None => {
-                straight(st, room, above, wall, heights[0], heights[1], avoid).map(Flight::Straight)
+                let take = &mut |s| take(Flight::Straight(s));
+                straight(
+                    st,
+                    [room, above],
+                    wall,
+                    [heights[0], heights[1]],
+                    avoid,
+                    take,
+                )
             }
         }
     }
@@ -226,20 +233,21 @@ fn overlaps(p: &[DVec2; 4], q: &[DVec2; 4]) -> bool {
     furnish::overlap(p, q)
 }
 
-/// A flight in `room` from `floor` to `up`: along one of the room's edges
-/// (the longest first), from either end, with a landing ([`deep`])
-/// before its first step inside the room and one past its last inside the
-/// floor `above`; neither it nor its landings overlap `avoid` (the doors'
-/// passages, the halls, the well and landing of the flight below).
+/// Offers `take` flights in `room` from `floor` to `up`, until it takes one:
+/// along one of the room's edges (the longest first), from either end, with
+/// a landing ([`deep`]) before its first step inside the room and one past
+/// its last inside the floor `above`; neither it nor its landings overlap
+/// `avoid` (the doors' passages, the halls, the well and landing of the
+/// flight below).
 pub(super) fn straight(
     st: &Stairs,
-    room: &[DVec2],
-    above: &[DVec2],
+    [room, above]: [&[DVec2]; 2],
     wall: f64,
-    floor: f64,
-    up: f64,
+    [floor, up]: [f64; 2],
     avoid: &[[DVec2; 4]],
-) -> Result<Straight, String> {
+    take: &mut dyn FnMut(Straight) -> bool,
+) -> Result<(), String> {
+    let mut fitted = false;
     let width = positive(st.width, "the stairs' width")?;
     let riser = positive(st.riser, "the stairs' riser")?;
     let tread = positive(st.tread, "the stairs' tread")?;
@@ -306,10 +314,16 @@ pub(super) fn straight(
                         .map(|r| fix(*r))
                         .any(|r| [body, start, top].iter().any(|x| overlaps(x, &r)))
                 {
-                    return Ok(Straight { rect: body, ..fl });
+                    fitted = true;
+                    if take(Straight { rect: body, ..fl }) {
+                        return Ok(());
+                    }
                 }
             }
         }
+    }
+    if fitted {
+        return Ok(());
     }
     Err(format!(
         "stairs {width} m wide and {run:.2} m long with {landing} m landings fit along no wall of room {} clear of its doors and the stairs below",
