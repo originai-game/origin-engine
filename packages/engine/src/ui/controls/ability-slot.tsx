@@ -102,7 +102,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
       data-cooling={left() > 0}
       data-unaffordable={props.unaffordable === true}
       data-dim={dim() || undefined}
-      class={`group/part flex-col items-center flex-none gap-y-1 ${props.onPress ? "pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus active:translate-y-px" : "pointer-events-none"} ${props.class ?? ""}`}
+      class={`group/part z-0 flex-col items-center flex-none gap-y-1 ${props.onPress ? "pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus active:translate-y-px" : "pointer-events-none"} ${props.class ?? ""}`}
     >
       <Socket part={props.part ?? "slot"} look={look()} width={props.size ?? 48} over={count()}>
         {inside()}
