@@ -6,6 +6,7 @@ use glam::DVec2;
 
 use super::acc::{Acc, SOLID, at, dir};
 use super::furnish::{self, PATH};
+use super::winding::{Spiral, Winding};
 use super::{LANDING, positive, rooms, trim};
 use crate::generators::grammar::face;
 
@@ -16,13 +17,160 @@ pub struct Stairs {
     pub width: f64,
     /// The most a step rises.
     pub riser: f64,
+    /// A tread's depth, at the middle of the width where they wind.
     pub tread: f64,
+    /// What they wind round; None: straight along a wall.
+    pub spiral: Option<Spiral>,
+}
+
+/// The flight from one storey up to the next, where it stands.
+#[derive(Clone)]
+pub(super) enum Flight {
+    Straight(Straight),
+    Winding(Winding),
+}
+
+impl Flight {
+    /// A flight climbing in `room` to the floor `above`, over `heights`
+    /// (its floor, the floor above and the ceiling under that), clear of
+    /// `avoid`; the room's partitions are `wall` thick.
+    pub fn place(
+        st: &Stairs,
+        [room, above]: [&[DVec2]; 2],
+        wall: f64,
+        heights: [f64; 3],
+        avoid: &[[DVec2; 4]],
+    ) -> Result<Flight, String> {
+        match &st.spiral {
+            Some(sp) => {
+                Winding::place(st, sp, [room, above], wall, heights, avoid).map(Flight::Winding)
+            }
+            None => {
+                straight(st, room, above, wall, heights[0], heights[1], avoid).map(Flight::Straight)
+            }
+        }
+    }
+
+    /// The flight that goes on from where this one arrives, in the storey
+    /// `inner`, clear of `keep` (this one's own well and landing excepted);
+    /// None when it does not fit there.
+    pub fn on(
+        &self,
+        st: &Stairs,
+        [inner, above]: [&[DVec2]; 2],
+        heights: [f64; 3],
+        keep: &[[DVec2; 4]],
+    ) -> Result<Option<Flight>, String> {
+        match (self, &st.spiral) {
+            (Flight::Winding(w), Some(sp)) => {
+                let own = [w.open(), w.landing()].concat();
+                let avoid: Vec<_> = thick(keep).filter(|q| !own.contains(q)).collect();
+                Ok((w.on(st, sp, [inner, above], heights, &avoid)?).map(Flight::Winding))
+            }
+            (Flight::Straight(s), None) => {
+                let on = straight_on(st, s, inner, above, heights[0], heights[1], keep)?;
+                Ok(on.map(Flight::Straight))
+            }
+            _ => unreachable!("a building's flights are of one kind"),
+        }
+    }
+
+    /// The plan of its steps, of the landings before and past them, and of
+    /// its well in the floor above, as convex quadrilaterals.
+    pub fn steps(&self) -> Vec<[DVec2; 4]> {
+        match self {
+            Flight::Straight(s) => vec![s.rect],
+            Flight::Winding(w) => w.steps(),
+        }
+    }
+
+    pub fn start(&self) -> Vec<[DVec2; 4]> {
+        match self {
+            Flight::Straight(s) => vec![s.start()],
+            Flight::Winding(w) => w.start(),
+        }
+    }
+
+    pub fn landing(&self) -> Vec<[DVec2; 4]> {
+        match self {
+            Flight::Straight(s) => vec![s.landing()],
+            Flight::Winding(w) => w.landing(),
+        }
+    }
+
+    pub fn open(&self) -> Vec<[DVec2; 4]> {
+        match self {
+            Flight::Straight(s) => vec![s.rect],
+            Flight::Winding(w) => w.open(),
+        }
+    }
+
+    /// The outline of its well.
+    pub fn well(&self) -> Vec<DVec2> {
+        match self {
+            Flight::Straight(s) => s.rect.to_vec(),
+            Flight::Winding(w) => w.well(),
+        }
+    }
+
+    pub fn middle(&self) -> DVec2 {
+        match self {
+            Flight::Straight(s) => (s.rect[0] + s.rect[1] + s.rect[2] + s.rect[3]) / 4.0,
+            Flight::Winding(w) => w.middle(),
+        }
+    }
+
+    /// Lays it in `room`, with its well's rim from `ceiling` up to the
+    /// floor above and the rails round it, `outer` that storey's walls and
+    /// `next` the flight that goes on from there.
+    pub fn lay(
+        &self,
+        acc: &mut Acc,
+        room: Option<&[DVec2]>,
+        [ceiling, up]: [f64; 2],
+        outer: &[DVec2],
+        next: Option<&Flight>,
+    ) {
+        match self {
+            Flight::Straight(s) => {
+                straight_steps(acc, s);
+                if let Some(room) = room {
+                    straight_trim(acc, s, room);
+                }
+                straight_rim(acc, s, ceiling, up, outer);
+            }
+            Flight::Winding(w) => {
+                let next = next.and_then(|n| match n {
+                    Flight::Winding(n) => w.leads_to(n).then_some(n),
+                    Flight::Straight(_) => None,
+                });
+                w.lay(acc, room.unwrap_or(outer), next.is_some());
+                w.rim(acc, up, outer, next);
+            }
+        }
+    }
+}
+
+/// The rectangles of `keep` a body needs room in: a window's strip along
+/// its wall is not one.
+pub(super) fn thick(keep: &[[DVec2; 4]]) -> impl Iterator<Item = [DVec2; 4]> {
+    keep.iter().copied().filter(|r| r[0].distance(r[3]) > 0.1)
+}
+
+/// Whether `x` lies along one of `outer`'s edges, within 10 cm.
+pub(super) fn walled(outer: &[DVec2], x: DVec2) -> bool {
+    let m = outer.len();
+    (0..m).any(|j| {
+        let (a, b) = (outer[j], outer[(j + 1) % m]);
+        let t = b - a;
+        (t.perp_dot(x - a) / t.length()).abs() <= 0.1
+    })
 }
 
 /// A straight flight of stairs: its plan rectangle (the start's two
 /// corners, then the end's), its direction up, its steps.
 #[derive(Clone)]
-pub(super) struct Flight {
+pub(super) struct Straight {
     pub rect: [DVec2; 4],
     pub a: DVec2,
     pub e: DVec2,
@@ -34,7 +182,7 @@ pub(super) struct Flight {
     pub floor: f64,
 }
 
-impl Flight {
+impl Straight {
     /// Where it ends, on the floor above.
     pub fn end(&self) -> DVec2 {
         self.a + self.e * ((self.steps - 1) as f64 * self.tread)
@@ -73,7 +221,7 @@ fn overlaps(p: &[DVec2; 4], q: &[DVec2; 4]) -> bool {
 /// before its first step inside the room and one past its last inside the
 /// floor `above`; neither it nor its landings overlap `avoid` (the doors'
 /// passages, the halls, the well and landing of the flight below).
-pub(super) fn flight(
+pub(super) fn straight(
     st: &Stairs,
     room: &[DVec2],
     above: &[DVec2],
@@ -81,7 +229,7 @@ pub(super) fn flight(
     floor: f64,
     up: f64,
     avoid: &[[DVec2; 4]],
-) -> Result<Flight, String> {
+) -> Result<Straight, String> {
     let width = positive(st.width, "the stairs' width")?;
     let riser = positive(st.riser, "the stairs' riser")?;
     let tread = positive(st.tread, "the stairs' tread")?;
@@ -113,7 +261,7 @@ pub(super) fn flight(
         for j in 0..=k {
             for (corner, d) in [(p, e), (q, -e)] {
                 let a = corner + d * (LANDING + j as f64 * 0.1);
-                let fl = Flight {
+                let fl = Straight {
                     rect: [a, a + d * run, a + d * run + side * width, a + side * width],
                     a,
                     e: d,
@@ -147,7 +295,7 @@ pub(super) fn flight(
                         .map(|r| fix(*r))
                         .any(|r| [body, start, top].iter().any(|x| overlaps(x, &r)))
                 {
-                    return Ok(Flight { rect: body, ..fl });
+                    return Ok(Straight { rect: body, ..fl });
                 }
             }
         }
@@ -163,15 +311,15 @@ pub(super) fn flight(
 /// one below ends so both share one landing; None when neither side fits
 /// inside `inner` and the floor `above`, clear of `keep` (the well below
 /// and its landing excepted).
-pub(super) fn beside(
+pub(super) fn straight_on(
     st: &Stairs,
-    below: &Flight,
+    below: &Straight,
     inner: &[DVec2],
     above: &[DVec2],
     floor: f64,
     up: f64,
     keep: &[[DVec2; 4]],
-) -> Result<Option<Flight>, String> {
+) -> Result<Option<Straight>, String> {
     let width = positive(st.width, "the stairs' width")?;
     let riser = positive(st.riser, "the stairs' riser")?;
     let tread = positive(st.tread, "the stairs' tread")?;
@@ -208,7 +356,7 @@ pub(super) fn beside(
             -e.perp()
         };
         let a = if side.dot(s) > 0.0 { a } else { a + s * width };
-        let fl = Flight {
+        let fl = Straight {
             rect: [a, a + e * run, a + e * run + side * width, a + side * width],
             a,
             e,
@@ -230,7 +378,7 @@ pub(super) fn beside(
                 .filter(|r| !own.contains(r))
                 .any(|r| [body, start, top].iter().any(|x| overlaps(x, &r)))
         {
-            return Ok(Some(Flight { rect: body, ..fl }));
+            return Ok(Some(Straight { rect: body, ..fl }));
         }
     }
     Ok(None)
@@ -240,7 +388,13 @@ pub(super) fn beside(
 /// floor), and a rail [`RAIL`] high along each side of it a fall opens
 /// onto (all but the end the flight arrives at, and any along `outer`,
 /// the storey's outer walls).
-pub(super) fn well(acc: &mut Acc, fl: &Flight, ceiling: f64, floor: f64, outer: &[DVec2]) {
+pub(super) fn straight_rim(
+    acc: &mut Acc,
+    fl: &Straight,
+    ceiling: f64,
+    floor: f64,
+    outer: &[DVec2],
+) {
     let r = fl.rect;
     let end = fl.end();
     let mid = (r[0] + r[2]) / 2.0;
@@ -271,18 +425,7 @@ pub(super) fn well(acc: &mut Acc, fl: &Flight, ceiling: f64, floor: f64, outer: 
             );
         }
         let arrives = (((p + q) / 2.0) - end).dot(fl.e).abs() < 1e-6;
-        let walled = {
-            let m = outer.len();
-            let on = |x: DVec2| {
-                (0..m).any(|j| {
-                    let (a, b) = (outer[j], outer[(j + 1) % m]);
-                    let t = b - a;
-                    (t.perp_dot(x - a) / t.length()).abs() <= 0.1
-                })
-            };
-            on(p) && on(q)
-        };
-        if arrives || walled {
+        if arrives || (walled(outer, p) && walled(outer, q)) {
             continue;
         }
         let half = RAIL_WIDTH / 2.0;
@@ -308,7 +451,7 @@ pub(super) const RAIL_WIDTH: f64 = 0.05;
 
 /// A flight's steps, each a block down to the floor, and the riser up
 /// to the floor above at its end.
-pub(super) fn stair(acc: &mut Acc, fl: &Flight) {
+pub(super) fn straight_steps(acc: &mut Acc, fl: &Straight) {
     for j in 1..fl.steps {
         let (d0, d1) = ((j - 1) as f64 * fl.tread, j as f64 * fl.tread);
         let q = [
@@ -348,7 +491,7 @@ pub(super) fn stair(acc: &mut Acc, fl: &Flight) {
 /// Draw only within the reserved flight, never over either landing. `side`
 /// points away from the backing wall (or previous well on a return), even
 /// when the flight climbs in the reverse direction along the wall.
-pub(super) fn stair_trim(acc: &mut Acc, fl: &Flight, room: &[DVec2]) {
+pub(super) fn straight_trim(acc: &mut Acc, fl: &Straight, room: &[DVec2]) {
     let run = (fl.steps - 1) as f64 * fl.tread;
     let pitch = fl.rise / fl.tread;
     // Treat a side within 10 cm of a wall as closed, as for a well.
