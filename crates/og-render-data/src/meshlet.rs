@@ -56,36 +56,47 @@ pub struct Cluster {
     pub cone_axis: Vec3,
     pub cone_cutoff: f32,
     /// Selection per cluster ([`selected`]): its error and its parents',
-    /// in the mesh's units, both projected from the sphere
-    /// `error_center`/`error_radius`, and the group it was simplified with.
-    /// The cook's per-level chain gives every cluster of a level the same
-    /// values (the level's error, the next level's, the mesh's sphere, the
-    /// level as the group); a cluster DAG gives each its own.
+    /// in the mesh's units, each projected from its own sphere. The cook's
+    /// per-level chain gives every cluster of a level the same values (the
+    /// level's error, the next level's, the mesh's sphere twice); in a
+    /// cluster DAG they are those of the group that made it and of the
+    /// group it was simplified in.
     pub error: f32,
     pub parent_error: f32,
     pub error_center: Vec3,
     pub error_radius: f32,
-    pub group: u32,
+    pub parent_center: Vec3,
+    pub parent_radius: f32,
+    /// Its place among what an instance draws: no two clusters selected
+    /// together share one, and all are under level 0's cluster count (a
+    /// chain's: the level's).
+    pub slot: u32,
 }
 
-/// Whether a cluster is drawn at its detail: its error, projected at
-/// `pixels_per_unit` ([`crate::lod::pixels_per_unit`] of its error sphere,
-/// the instance's scale folded in) times `bias`, stays under
-/// [`crate::lod::LOD_PIXEL_ERROR`] and its parents' does not. In the
-/// per-level chain exactly one level passes, the one [`crate::lod::select`]
-/// picks (without hysteresis). An error of 0 projects to 0 at any distance.
-pub fn selected(error: f32, parent_error: f32, pixels_per_unit: f32, bias: f32) -> bool {
-    let screen = |e: f32| {
-        if e <= 0.0 {
-            0.0
-        } else if bias <= 0.0 || !pixels_per_unit.is_finite() {
-            f32::INFINITY
-        } else {
-            e * pixels_per_unit * bias
-        }
+/// Whether a DAG's cluster is drawn: its error, projected at the pixels per
+/// unit `at` gives of a sphere ([`crate::lod::pixels_per_unit`], the
+/// instance's scale folded in) times `bias`, stays under
+/// [`crate::lod::LOD_PIXEL_ERROR`] and its parents' does not
+/// (lod.wgsl `lod_shows`). A group's error is at least, and its sphere
+/// holds, those of the groups below it, so the clusters selected cover the
+/// surface once. An error of 0 projects to 0 at any distance.
+pub fn selected(c: &Cluster, at: impl Fn(Vec3, f32) -> f32, bias: f32) -> bool {
+    let shows = |error: f32, center: Vec3, radius: f32| {
+        let unit = at(center, radius);
+        error > 0.0
+            && (bias <= 0.0
+                || !unit.is_finite()
+                || error * unit * bias >= crate::lod::LOD_PIXEL_ERROR)
     };
-    let t = crate::lod::LOD_PIXEL_ERROR;
-    screen(error) < t && screen(parent_error) >= t
+    !shows(c.error, c.error_center, c.error_radius)
+        && shows(c.parent_error, c.parent_center, c.parent_radius)
+}
+
+/// The clusters of a mesh cut at one `error` everywhere: a whole level.
+pub fn cut(clusters: &[Cluster], error: f32) -> impl Iterator<Item = &Cluster> {
+    clusters
+        .iter()
+        .filter(move |c| c.error <= error && c.parent_error > error)
 }
 
 /// One level of detail of a clustered mesh.
@@ -97,6 +108,9 @@ pub struct ClusterLevel {
     /// Its largest distance from level 0, both ways, in the mesh's units
     /// (0 for level 0): `lod.rs`.
     pub error: f32,
+    /// The indices the mesh draws at this error everywhere ([`cut`]): the
+    /// level's own `count` in a chain.
+    pub drawn: u32,
     /// Its range of [`MeshClusters::clusters`], covering its indices in order.
     pub clusters: std::ops::Range<u32>,
 }
@@ -104,7 +118,11 @@ pub struct ClusterLevel {
 /// A mesh's levels and their clusters, as the cook made them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeshClusters {
+    /// A chain's levels, or a DAG's clusters by the round that made them.
     pub levels: Vec<ClusterLevel>,
+    /// Whether each cluster is selected on its own ([`selected`]) rather
+    /// than a level for the whole mesh ([`crate::lod::select`]).
+    pub dag: bool,
     pub clusters: Vec<Cluster>,
     /// Every level's triangles, level 0 first, indexing the mesh's
     /// vertices (the mesh's own indices are level 0's alone: every pass
@@ -143,7 +161,24 @@ impl MeshClusters {
                 return Err(format!("level {l}: its clusters cover {at} of {end}"));
             }
         }
+        let slots = self.slots();
+        if self.dag && self.clusters.iter().any(|c| c.slot >= slots) {
+            return Err(format!("a cluster's slot is past the mesh's {slots}"));
+        }
         Ok(())
+    }
+
+    /// The most clusters one instance draws.
+    pub fn slots(&self) -> u32 {
+        let own = self
+            .levels
+            .iter()
+            .map(|l| l.clusters.end - l.clusters.start);
+        if self.dag {
+            own.take(1).sum()
+        } else {
+            own.max().unwrap_or(0)
+        }
     }
 
     /// Every level's error, level 0 first ([`crate::lod::select`]'s chain).

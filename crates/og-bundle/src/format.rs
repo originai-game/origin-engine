@@ -268,6 +268,9 @@ pub mod attr {
     /// Prefix before the vertex stream (including any UV reference header):
     /// count u32, then [base vertex u32, position f32 x 3] per exception.
     pub const EXACT_POSITIONS: u32 = 32;
+    /// The clusters are a directed acyclic graph, not a chain of whole
+    /// levels ([`super::ClusterRow`], [`super::LodRow`]).
+    pub const CLUSTER_DAG: u32 = 64;
 }
 
 /// The unit normal of an octahedral snorm pair as the vertex stream holds it.
@@ -389,6 +392,12 @@ row!(
 
 row!(
     /// One level of detail: a range of a primitive's decoded indices.
+    ///
+    /// With `attr::CLUSTER_DAG` the rows after the first split the coarser
+    /// clusters by the round that made them, each with its indices, and
+    /// `error` is where the primitive is cut as a whole for a device
+    /// without the meshlet path: the clusters of any row with an error no
+    /// larger and a parent's that is.
     LodRow, "og.ModelLod" {
         index_first: u32,
         index_count: u32,
@@ -422,17 +431,20 @@ row!(
     /// `dot(normalize(center - eye), cone_axis) >= cone_cutoff + radius /
     /// distance`; a `cone_cutoff` of 1 never culls).
     ///
-    /// The error fields state selection per cluster, so a cluster DAG
-    /// (Nanite's) needs no other format: a cluster is drawn when its
-    /// `error`, projected from the sphere `error_center`/`error_radius`,
-    /// stays under a pixel and its `parent_error`, projected from the same
-    /// sphere, does not (og-render's `meshlet::selected`). The cook writes
-    /// the per-level chain in that form: every cluster of level k has the
-    /// level's error (the largest of levels 0 to k), the next level's as
-    /// its parent's (`f32::MAX` for the coarsest), the primitive's bounding
-    /// sphere and `group` k, so exactly one level is drawn, the one
-    /// og-render's `lod::select` picks. A DAG writes each cluster's own
-    /// error and group and its parents' error and bounds.
+    /// Each part of a mesh is drawn at the detail its own place on the
+    /// screen asks for: a cluster is drawn while its `error`, projected from
+    /// its error sphere, stays under a pixel and its `parent_error`,
+    /// projected from its parents' sphere, does not (og-render's
+    /// `meshlet::selected`). With `attr::CLUSTER_DAG` the clusters are a
+    /// directed acyclic graph (og-cook's `model::dag`): every cluster made
+    /// by one group has the group's error and sphere, and so have the
+    /// clusters it was made from as their parents', so what a view selects
+    /// covers the surface once. Without it they are a chain of whole
+    /// levels: every cluster of level k has the level's error (the largest
+    /// of levels 0 to k), the next level's as its parents' and the
+    /// primitive's bounding sphere as both. Where nothing coarser stands in
+    /// for a cluster `parent_error` is `f32::MAX`. The full mesh's clusters
+    /// have the primitive's bounding sphere as their own.
     ClusterRow, "og.ModelCluster" {
         index_first: u32,
         triangle_count: u32,
@@ -444,8 +456,12 @@ row!(
         parent_error: f32,
         error_center_x: f32, error_center_y: f32, error_center_z: f32,
         error_radius: f32,
-        /// The group it was simplified with (a DAG's), the level index here.
-        group: u32,
+        parent_center_x: f32, parent_center_y: f32, parent_center_z: f32,
+        parent_radius: f32,
+        /// Its place among what an instance draws, under the full mesh's
+        /// cluster count: no two clusters a view selects together share
+        /// one. In a chain its index in its level.
+        slot: u32,
     }
 );
 

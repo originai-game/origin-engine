@@ -100,7 +100,8 @@ impl MeshletView {
 }
 
 /// The triangles of `taken`'s instances inside the camera's `planes`, at
-/// the levels the cull draws them (`shaders/lod.wgsl`), counted no further
+/// the levels the cull draws them (`shaders/lod.wgsl`; a DAG as a whole at
+/// its nearest point's, the most it draws), counted no further
 /// than `enough`: a count of the work, from at most [`SAMPLES`] instances
 /// a batch. `sphere(k)` is sorted instance `k`'s world sphere and
 /// `picked(k)` the level its caller picked; `radius(mesh)` the mesh's own.
@@ -153,7 +154,7 @@ pub(crate) fn triangles_in_view(
                 },
                 |l| usize::from(l).min(n - 1),
             );
-            seen += u64::from(c.levels[level].count / 3);
+            seen += u64::from(c.levels[level].drawn / 3);
         }
         sum += seen * u64::from(b.count) / u64::from(samples);
         if sum >= enough {

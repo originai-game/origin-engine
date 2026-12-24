@@ -14,7 +14,6 @@ use std::path::Path;
 
 pub mod asset;
 mod blob;
-#[cfg(test)]
 mod dag;
 pub(crate) mod ext;
 mod impostor;

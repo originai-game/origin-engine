@@ -13,7 +13,7 @@ impl MeshletGpu {
         let (_, _, items, _, _) = plan(
             batches,
             [(taken, soft)],
-            |m| pools.slots.get(&m).copied(),
+            |m| pools.slots.get(&m).map(|s| (s.0, s.1)),
             |_| false,
             |_| soft,
         );
@@ -82,7 +82,7 @@ impl MeshletGpu {
         let (rows, mut draws, items, workgroups, list) = plan(
             batches,
             views.iter().map(|v| (v.taken.as_slice(), v.lit)),
-            |m| pools.slots.get(&m).copied(),
+            |m| pools.slots.get(&m).map(|s| (s.0, s.1)),
             |b| b.faces == Side::Front.into(),
             |b| {
                 soft_on
@@ -94,6 +94,10 @@ impl MeshletGpu {
         if rows.is_empty() || items as u64 * 8 > self.max_binding {
             return None;
         }
+        let max_chunks_raw: u64 = (draws.iter())
+            .map(|d| &batches[d.batch as usize])
+            .map(|b| u64::from(b.count) * u64::from(pools.slots[&b.mesh].2))
+            .sum();
         draws.retain(|d| {
             let b = &batches[d.batch as usize];
             b.foliage || b.reaches(tested(&views[d.view as usize].planes))
@@ -101,10 +105,6 @@ impl MeshletGpu {
         let slots = rows
             .last()
             .map_or(0, |r| r.first_item + r.instances * r.most);
-        let max_chunks_raw: u64 = rows
-            .iter()
-            .map(|r| u64::from(r.instances) * u64::from(r.most.div_ceil(64)))
-            .sum();
         let chunks_bytes = (max_chunks_raw.max(1) * 32).min(self.max_binding);
         let max_chunks = (chunks_bytes / 32) as u32;
         if grow(

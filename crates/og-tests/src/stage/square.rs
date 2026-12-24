@@ -347,8 +347,10 @@ fn one_level(data: &og_render::MeshData) -> og_render::meshlet::MeshClusters {
             first: 0,
             count: data.indices.len() as u32,
             error: 0.0,
+            drawn: data.indices.len() as u32,
             clusters: 0..clusters.len() as u32,
         }],
+        dag: false,
         clusters,
         indices: data.indices.clone(),
     }

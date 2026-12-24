@@ -129,10 +129,11 @@ fn tested(planes: &[Vec4]) -> &[Vec4] {
     &planes[..planes.len().min(VIEW_PLANES)]
 }
 
-/// vec4 rows per mesh in the mesh table: its sphere, its level count, then
-/// one per level (`meshlet_cull.wgsl` `MESH_ROWS`).
-const MESH_ROWS: usize = 10;
-const MAX_LEVELS: usize = MESH_ROWS - 2;
+/// vec4 rows per mesh in the mesh table: its sphere, its level count, one
+/// per level, then the levels' errors (`meshlet_cull.wgsl` `MESH_ROWS`,
+/// meshlet_compact.wgsl).
+const MESH_ROWS: usize = 2 + MAX_LEVELS + MAX_LEVELS / 4;
+const MAX_LEVELS: usize = 8;
 /// vec4s per cluster in the cluster pool.
 const CLUSTER_ROWS: usize = 3;
 /// A batch's work items start at a multiple of this (8-byte items: a
@@ -188,8 +189,8 @@ pub(crate) struct BatchRow {
     pub flags: u32,
     /// Its view: 0 the camera, then the frame's shadow views.
     pub view: u32,
-    /// Its mesh's most clusters at any level: the stride of an
-    /// instance's cluster slots (`meshlet_cull.wgsl` `vis`).
+    /// The most clusters an instance of its mesh draws: the stride of its
+    /// cluster slots (`meshlet_cull.wgsl` `vis`).
     pub most: u32,
 }
 
@@ -225,10 +226,22 @@ pub(crate) const SOFT_CAP: u32 = 1 << 16;
 /// One mesh's rows in the mesh table.
 type MeshRows = [[u32; 4]; MESH_ROWS];
 
+/// The clusters `c` takes in the pool: a DAG's are followed by as many
+/// again, what each is selected by.
+pub(crate) fn pool_clusters(c: &MeshClusters) -> usize {
+    c.clusters.len() * if c.dag { 2 } else { 1 }
+}
+
 /// The mesh table's rows and the cluster pool's for one mesh, its
 /// clusters' first indices offset by `index_base`, its levels' first
 /// clusters by `cluster_base`, its vertices at `vertex_base` of the vertex
 /// pool; `None` past [`MAX_LEVELS`] levels.
+///
+/// A level's row is its first cluster, its count and its error; in a DAG
+/// the least error of its clusters and the largest of their parents', so
+/// an instance skips a level none of whose clusters it can draw. The second
+/// row's w is then the radius, about the mesh's centre, that holds every
+/// error sphere (0: a chain).
 pub(crate) fn pool_rows(
     c: &MeshClusters,
     index_base: u32,
@@ -247,16 +260,30 @@ pub(crate) fn pool_rows(
         bits(first.error_center.z),
         bits(first.error_radius),
     ];
-    mesh[1] = [c.levels.len() as u32, vertex_base, 0, 0];
+    let holds = c.clusters.iter().filter(|_| c.dag).fold(0.0f32, |r, cl| {
+        r.max(first.error_center.distance(cl.error_center) + cl.error_radius)
+            .max(first.error_center.distance(cl.parent_center) + cl.parent_radius)
+    });
+    // (Past the rounding of the distances compared with it.)
+    mesh[1] = [c.levels.len() as u32, vertex_base, 0, bits(holds * 1.0001)];
     for (k, l) in c.levels.iter().enumerate() {
+        let own = &c.clusters[l.clusters.start as usize..l.clusters.end as usize];
+        let (least, most) = if c.dag {
+            own.iter().fold((f32::MAX, 0.0f32), |(least, most), cl| {
+                (least.min(cl.error), most.max(cl.parent_error))
+            })
+        } else {
+            (l.error, 0.0)
+        };
         mesh[2 + k] = [
             cluster_base + l.clusters.start,
-            l.clusters.end - l.clusters.start,
-            bits(l.error),
-            0,
+            own.len() as u32,
+            bits(least),
+            bits(most),
         ];
+        mesh[2 + MAX_LEVELS + k / 4][k % 4] = bits(l.error);
     }
-    let mut rows = Vec::with_capacity(c.clusters.len() * CLUSTER_ROWS);
+    let mut rows = Vec::with_capacity(pool_clusters(c) * CLUSTER_ROWS);
     for (k, l) in c.levels.iter().enumerate() {
         for cl in &c.clusters[l.clusters.start as usize..l.clusters.end as usize] {
             rows.push([index_base + cl.first, cl.triangles, k as u32, 0]);
@@ -273,6 +300,14 @@ pub(crate) fn pool_rows(
                 bits(cl.cone_cutoff),
             ]);
         }
+    }
+    for cl in c.clusters.iter().filter(|_| c.dag) {
+        let sphere = |c: Vec3, r: f32| [bits(c.x), bits(c.y), bits(c.z), bits(r)];
+        rows.extend([
+            sphere(cl.error_center, cl.error_radius),
+            sphere(cl.parent_center, cl.parent_radius),
+            [bits(cl.error), bits(cl.parent_error), cl.slot, 0],
+        ]);
     }
     Some((mesh, rows))
 }
@@ -295,9 +330,9 @@ struct PoolEntry {
 /// [`crate::gpu::ranges::GrowableSlab`]s.
 struct Pools {
     entries: HashMap<usize, PoolEntry>,
-    /// Per mesh index: its slot in the mesh table and its most clusters at
-    /// any level.
-    slots: HashMap<usize, (u32, u32)>,
+    /// Per mesh index: its slot in the mesh table, the most clusters an
+    /// instance draws and the most chunks of 64 it has tested.
+    slots: HashMap<usize, (u32, u32, u32)>,
     meshes: crate::gpu::ranges::GrowableSlab,
     clusters: crate::gpu::ranges::GrowableSlab,
     indices: crate::gpu::ranges::GrowableSlab,
@@ -318,6 +353,7 @@ impl Pools {
 /// Points the cluster rows of a foliage mesh (`rows`, [`pool_rows`]'s) at
 /// its region of the vertex pool, `region` vec4s from the pool's start:
 /// each cluster's first row's w is the region plus one (0: no foliage).
+/// `rows` ends with the clusters (no DAG's selection).
 /// The region is [`crate::meshlet::MeshFoliage::pool_rows`].
 pub(crate) fn pool_foliage(rows: &mut [[u32; 4]], region: u32) {
     for r in rows.iter_mut().step_by(CLUSTER_ROWS) {
