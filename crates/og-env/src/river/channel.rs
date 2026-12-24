@@ -13,6 +13,13 @@ use std::sync::Arc;
 /// the ground it drains from.
 const FILM: f32 = 1e-3;
 
+/// How much of a surface of its own a column of `depth` has. It comes and goes
+/// over a few films: all at once, a bank that drained would jump to what
+/// stands beside it.
+fn surfaced(depth: f32) -> f32 {
+    ((depth - FILM) / (3.0 * FILM)).clamp(0.0, 1.0)
+}
+
 /// A bed's drag at the least, a smooth channel's under a metre of water, and
 /// at the most, a boulder cascade's (Manning's 0.018 and 0.32 s/m^⅓).
 const DRAG: [f32; 2] = [0.003, 1.0];
@@ -46,8 +53,13 @@ pub(super) struct Reading {
     depth: f32,
     velocity: Vec2,
     /// The surface over the reach's datum on terrain, elsewhere over the
-    /// course's own. None on ground with no water near.
-    rise: Option<f32>,
+    /// course's own, and how much of one it is: 0 on ground with no water
+    /// near.
+    rise: (f32, f32),
+    /// How far a surface beside it goes down to its bed where it has none of
+    /// its own. Not at a wall: no water gets into one, however high it stands
+    /// beside it, so a dry one has not drained.
+    ground: f32,
 }
 
 pub(super) fn solve(river: &River, bed: Option<&dyn Fn(Vec3) -> f32>) -> Vec<Channel> {
@@ -563,44 +575,56 @@ impl Channel {
     /// out of it, or meets a lower bed the front has yet to reach. Read as
     /// a surface, the rock's own height would tilt the pool against it.
     /// A bank is a wall from the course's own level up: water standing higher
-    /// covers what of it is lower. None where no water is near.
-    fn stage(&self, i: usize) -> Option<f32> {
+    /// covers what of it is lower. With it how much of a surface it is, 0 where
+    /// no water is near.
+    fn stage(&self, i: usize) -> (f32, f32) {
         let cells = &self.grid.cells;
         let cell = self.water(i);
-        if cell.depth > FILM {
-            return Some(cell.bed + cell.depth);
+        let level = cell.bed + cell.depth;
+        let own = surfaced(cell.depth);
+        if own == 1.0 {
+            return (level, 1.0);
         }
         let (mut sum, mut wet) = (0.0, 0.0);
         for j in self.mesh.beside(i, 8) {
             let near = cells[j];
-            if near.depth > FILM {
-                sum += near.bed + near.depth;
-                wet += 1.0;
-            }
+            let share = surfaced(near.depth);
+            sum += share * (near.bed + near.depth);
+            wet += share;
+        }
+        if wet == 0.0 {
+            return (level, own);
         }
         let most = if self.grid.is_wall(i) {
             f32::INFINITY
         } else {
-            cell.bed + cell.depth
+            level
         };
-        (wet > 0.0).then(|| (sum / wet).min(most))
+        let beside = (1.0 - own) * wet.min(1.0);
+        let share = own + beside;
+        (
+            (own * level + beside * (sum / wet).min(most)) / share,
+            share,
+        )
     }
 
     /// What cell `i` reads as.
     pub(super) fn reading(&self, i: usize) -> Reading {
         let cell = self.water(i);
+        // Terrain channels solve the entire stage. Adding only a
+        // depth correction to the analytic centreline reintroduces
+        // its straight steps between cells, even in a level pool.
+        let rise = if self.terrain {
+            self.stage(i)
+        } else {
+            (cell.depth - self.initial_depth[i], 1.0)
+        };
         Reading {
             bed: cell.bed,
             depth: cell.depth,
             velocity: cell.velocity(),
-            // Terrain channels solve the entire stage. Adding only a
-            // depth correction to the analytic centreline reintroduces
-            // its straight steps between cells, even in a level pool.
-            rise: if self.terrain {
-                self.stage(i)
-            } else {
-                Some(cell.depth - self.initial_depth[i])
-            },
+            rise,
+            ground: if self.grid.is_wall(i) { rise.1 } else { 1.0 },
         }
     }
 
@@ -625,6 +649,10 @@ impl Channel {
         let mut weight = 0.0;
         let mut rise = 0.0;
         let mut column = 0.0;
+        let mut stands = 0.0;
+        let mut floor = 0.0;
+        let mut grad_stands = Vec2::ZERO;
+        let mut grad_floor = Vec2::ZERO;
         let mut grad_weight = Vec2::ZERO;
         let mut grad_rise = Vec2::ZERO;
         let mut velocity = Vec2::ZERO;
@@ -632,13 +660,17 @@ impl Channel {
             let cell = read(i);
             total += w;
             ground += w * cell.bed;
+            stands += w * cell.ground;
+            floor += w * cell.ground * cell.bed;
+            grad_stands += grad * cell.ground;
+            grad_floor += grad * cell.ground * cell.bed;
             column += w * cell.depth;
             velocity += w * cell.velocity;
-            let Some(dh) = cell.rise else { continue };
-            grad_weight += grad;
-            grad_rise += grad * dh;
-            weight += w;
-            rise += w * dh;
+            let (dh, share) = cell.rise;
+            grad_weight += grad * share;
+            grad_rise += grad * share * dh;
+            weight += w * share;
+            rise += w * share * dh;
         }
         if self.terrain && weight == 0.0 {
             let ground = if total > 0.0 {
@@ -663,7 +695,18 @@ impl Channel {
             }
             // Differentiate the same interpolant, including the changing
             // weight where one or more neighbours are solid banks.
-            water.slope += (grad_rise - grad_weight * (rise / weight)) / weight;
+            let rise = rise / weight;
+            water.slope += (grad_rise - grad_weight * rise) / weight;
+            // Away from the water the surface goes down to the ground as less
+            // of what is read has any, and is gone where nothing has.
+            let (share, floor) = (weight / stands, floor / stands);
+            if self.terrain && share < 1.0 && floor < rise {
+                let grad_share = (grad_weight - grad_stands * share) / stands;
+                let grad_floor = (grad_floor - grad_stands * floor) / stands;
+                water.level = datum + floor + share * (rise - floor);
+                water.slope =
+                    water.slope * share + grad_floor * (1.0 - share) + grad_share * (rise - floor);
+            }
             water.velocity = if water.depth > 0.0 {
                 velocity / total
             } else {
@@ -1194,5 +1237,101 @@ fn a_wall_thinner_than_a_cell_stands_in_the_water() {
         assert!((flow / critical - 1.).abs() < 0.15, "{flow} of {critical}");
         let (flow, level) = past(&wall(at, 0., -0.2, 0.));
         assert!(level > still + 0.15 && flow < 0.7 * open, "{flow} {level}");
+    }
+}
+
+/// As a river drains off the bars in its bed and comes back over them, its
+/// surface sinks into the ground and rises out of it: it never jumps there.
+#[test]
+fn a_surface_does_not_jump_as_its_bed_dries_and_floods() {
+    use super::Station;
+    let stations = [(0., 0.), (40., -0.8)].map(|(x, y)| Station {
+        at: Vec3::new(x, y, 0.),
+        width: 8.,
+        depth: 1.,
+        speed: 1.5,
+        white: 0.,
+        flow: None,
+    });
+    let wave = |x: f32| 0.5 + 0.5 * og_core::math::sin(x);
+    let ground = |p: Vec2| -1. - 0.02 * p.x + 0.7 * wave(1.3 * p.x) * wave(0.9 * p.y);
+    let mut river = River::over_bed(&stations, Some(&|p: Vec3| ground(p.xz()))).unwrap();
+    let inlet: Vec<(usize, Cell)> = (river.channels[0].inlet.iter())
+        .map(|&(i, _)| (i, river.channels[0].grid.cells[i]))
+        .collect();
+    let points: Vec<Vec2> = (0..1000)
+        .map(|k| Vec2::new(3. + (k % 50) as f32 * 0.68, (k / 50) as f32 * 0.39 - 3.8))
+        .collect();
+    let over = |river: &River| -> Vec<f32> {
+        (points.iter())
+            .map(|p| river.at(*p).unwrap().level - ground(*p))
+            .collect()
+    };
+    let mut was = over(&river);
+    let mut dried = 0;
+    for (comes, ticks) in [(false, 5400), (true, 1200)] {
+        for (i, held) in &inlet {
+            let cell = &mut river.channels[0].grid.cells[*i];
+            *cell = if comes {
+                *held
+            } else {
+                Cell {
+                    bed: held.bed,
+                    ..Cell::default()
+                }
+            };
+        }
+        for tick in 0..ticks {
+            river.advance(1. / 60.);
+            let now = over(&river);
+            for ((p, was), now) in points.iter().zip(&was).zip(&now) {
+                // As far as it is seen, over the ground.
+                let jump = (now.max(0.) - was.max(0.)).abs();
+                assert!(jump < 0.04, "{was} to {now} at {p}, {tick}, {comes}");
+            }
+            was = now;
+        }
+        dried = dried.max(was.iter().filter(|over| **over <= 0.).count());
+    }
+    assert!(dried > 100 && was.iter().all(|over| *over > 0.), "{dried}");
+}
+
+/// Water dammed over its course's own level stands level against a bank that
+/// is lower than it, and does not run down onto it.
+#[test]
+fn a_risen_pool_is_level_against_its_banks() {
+    use super::Station;
+    let stations = [0., 40.].map(|x| Station {
+        at: Vec3::new(x, 0., 0.),
+        width: 8.,
+        depth: 1.,
+        speed: 1.5,
+        white: 0.,
+        flow: None,
+    });
+    let bed = |p: Vec3| {
+        if p.z > 2. {
+            0.05
+        } else if (p.x - 30.).abs() < 0.5 {
+            0.1
+        } else {
+            -1.
+        }
+    };
+    let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+    for _ in 0..1800 {
+        river.advance(1. / 60.);
+    }
+    for x in [15., 20., 25.] {
+        let pool = river.at(Vec2::new(x, 0.)).unwrap().level;
+        assert!(pool > 0.3, "{pool}");
+        for k in 0..40 {
+            let z = 1.5 + 0.05 * k as f32;
+            let water = river.at(Vec2::new(x, z)).unwrap();
+            assert!(
+                water.dry.is_some() || (water.level - pool).abs() < 0.02,
+                "{pool} at {x}, {z}: {water:?}"
+            );
+        }
     }
 }
