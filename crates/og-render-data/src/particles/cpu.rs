@@ -307,6 +307,32 @@ pub enum SceneCollider {
     },
 }
 
+/// What a simulated particle's step from one point to another first enters
+/// from outside, by the host's own rays: how far along it (0 to 1) and the
+/// outward normal there.
+pub type SolidRay<'a> = dyn Fn(Vec3, Vec3) -> Option<(f32, Vec3)> + 'a;
+
+/// What simulated particles bounce off.
+#[derive(Clone, Copy)]
+pub enum Solids<'a> {
+    /// The shapes a renderer knows.
+    Shapes(&'a [SceneCollider]),
+    /// The host's simulation (og-runtime's og.particles casts og.physics' rays).
+    Rays(&'a SolidRay<'a>),
+}
+
+impl<'a> From<&'a [SceneCollider]> for Solids<'a> {
+    fn from(shapes: &'a [SceneCollider]) -> Self {
+        Solids::Shapes(shapes)
+    }
+}
+
+impl<'a, const N: usize> From<&'a [SceneCollider; N]> for Solids<'a> {
+    fn from(shapes: &'a [SceneCollider; N]) -> Self {
+        Solids::Shapes(shapes)
+    }
+}
+
 /// How one of the scene's colliders moves as a rigid shape (og-render's
 /// `RenderScene::world.collider_motion`): the point `p` of it moves at
 /// `linear + angular × (p - about)`. A collider without one is at rest.
@@ -330,6 +356,17 @@ const SHELL: f32 = 0.03;
 fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
     let q = p.clamp(lo, hi);
     (p - q).length_squared()
+}
+
+/// How far off a surface a ray found a particle is held (m): a step that
+/// starts there meets the surface again, where one that starts on it may
+/// start past it by rounding.
+const SKIN: f32 = 1e-3;
+
+/// [`Solids`] made ready once per step batch.
+enum PreparedSolids<'a> {
+    Shapes(Vec<PreparedCollider<'a>>),
+    Rays(&'a SolidRay<'a>),
 }
 
 /// A [`SceneCollider`] with its inverse transform and unit normal precomputed
@@ -1010,23 +1047,63 @@ impl<'a> PreparedCollider<'a> {
 /// `bounce_off_colliders` in particles_sim.wgsl follows): the earliest
 /// collider the segment from `before` to `pos` enters from outside bounces
 /// it (one it started inside lets it leave, the others still meet it), then
-/// it is pushed out of any collider it did not start inside.
+/// it is held out of any collider it did not start inside.
 fn collide(
-    colliders: &[PreparedCollider<'_>],
+    solids: &PreparedSolids<'_>,
     c: ParticleCollision,
     before: Vec3,
     pos: &mut Vec3,
     vel: &mut Vec3,
     dt: f32,
 ) -> (bool, bool) {
+    let first = match solids {
+        PreparedSolids::Shapes(colliders) => first_entered(colliders, before, *pos, *vel),
+        PreparedSolids::Rays(ray) => ray(before, *pos).filter(|(_, n)| vel.dot(*n) < 0.0),
+    };
+    let Some((t, n)) = first else {
+        return (false, false);
+    };
+    let vn = vel.dot(n);
+    let normal_part = n * vn;
+    *vel = (*vel - normal_part) * (1.0 - c.friction) - normal_part * c.bounce;
+    let hit_p = before + (*pos - before) * t;
+    let rest = *vel * (dt * (1.0 - t));
+    *pos = hit_p + rest;
+    match solids {
+        PreparedSolids::Shapes(colliders) => {
+            for other in colliders {
+                if let Some(pushed) = other.push_out(*pos) {
+                    *pos = pushed;
+                }
+            }
+        }
+        PreparedSolids::Rays(ray) => {
+            let from = hit_p + n * SKIN;
+            *pos = match ray(from, from + rest) {
+                Some((t, n)) => from + rest * t + n * SKIN,
+                None => from + rest,
+            };
+        }
+    }
+    (true, -vn > IMPACT_SPEED)
+}
+
+/// The earliest of `colliders` a step from `before` to `pos` enters from
+/// outside against its velocity `vel`: how far along it, and its normal.
+fn first_entered(
+    colliders: &[PreparedCollider<'_>],
+    before: Vec3,
+    pos: Vec3,
+    vel: Vec3,
+) -> Option<(f32, Vec3)> {
     let mut best: Option<(f32, Vec3)> = None;
     for collider in colliders {
         if collider.hit(before, before).is_some() {
             continue;
         }
         let hit = collider
-            .sweep(before, *pos)
-            .or_else(|| collider.hit(before, *pos).map(|n| (1.0, n)));
+            .sweep(before, pos)
+            .or_else(|| collider.hit(before, pos).map(|n| (1.0, n)));
         let Some((t, n)) = hit else {
             continue;
         };
@@ -1034,20 +1111,7 @@ fn collide(
             best = Some((t, n));
         }
     }
-    let Some((t, n)) = best else {
-        return (false, false);
-    };
-    let vn = vel.dot(n);
-    let normal_part = n * vn;
-    *vel = (*vel - normal_part) * (1.0 - c.friction) - normal_part * c.bounce;
-    let hit_p = before + (*pos - before) * t;
-    *pos = hit_p + *vel * (dt * (1.0 - t));
-    for other in colliders {
-        if let Some(pushed) = other.push_out(*pos) {
-            *pos = pushed;
-        }
-    }
-    (true, -vn > IMPACT_SPEED)
+    best
 }
 
 /// The turbulence's lattice at the render origin `origin` for noise of
@@ -1412,7 +1476,7 @@ fn integrate(
     dt: f32,
     time: f32,
     seed: u32,
-    colliders: &[PreparedCollider<'_>],
+    solids: &PreparedSolids<'_>,
     origin: Vec3,
     air: &Carry<'_>,
     fields: &Forces,
@@ -1451,11 +1515,11 @@ fn integrate(
     pos += vel * (dt * e.speed_over_life.as_ref().map_or(1.0, |c| c.eval(t)));
     let (touched, impact) = match (e.collision, local) {
         (None, _) => (false, false),
-        (Some(c), None) => collide(colliders, c, before, &mut pos, &mut vel, dt),
+        (Some(c), None) => collide(solids, c, before, &mut pos, &mut vel, dt),
         (Some(c), Some(world)) if world.determinant() != 0.0 => {
             let (mut at, mut v) = (world.transform_point3(pos), world.transform_vector3(vel));
             let met = collide(
-                colliders,
+                solids,
                 c,
                 world.transform_point3(before),
                 &mut at,
@@ -1638,7 +1702,7 @@ fn placed(
 
 impl CpuParticles {
     /// Steps the system to `sys.tick`; returns the ticks simulated.
-    /// `colliders`: what its particles bounce off (empty: nothing). `subs`:
+    /// `solids`: what its particles bounce off. `subs`:
     /// the emitters of `e.sub_emitters`, in order (`None`: not fired).
     /// `events`: where to report every birth, death and collision of the
     /// system's own particles (not its sub-emitters'), in slot order per
@@ -1646,33 +1710,33 @@ impl CpuParticles {
     /// replay of the ticks before `sys.tick`). `fields`: the og.ForceFields, placed in the particles' world
     /// space (relative to [`Self::origin`]).
     #[allow(clippy::too_many_arguments)]
-    pub fn advance(
+    pub fn advance<'s>(
         &mut self,
         e: &ParticleEmitter,
         sys: &ParticleSystem,
         tick_rate: f32,
         points: &[[f32; 4]],
-        colliders: &[SceneCollider],
+        solids: impl Into<Solids<'s>>,
         subs: &[Option<&ParticleEmitter>],
         events: Option<&mut Vec<ParticleEvent>>,
         history: Option<&ParticleHistory>,
         fields: &Forces,
     ) -> u32 {
         self.advance_scaled(
-            e, sys, tick_rate, points, colliders, subs, events, history, fields, 1.0,
+            e, sys, tick_rate, points, solids, subs, events, history, fields, 1.0,
         )
     }
 
     /// Like [`Self::advance`], with an additional renderer quality emission
     /// thinning factor (`quality_thinning`, 0..1) applied without cloning `e`.
     #[allow(clippy::too_many_arguments)]
-    pub fn advance_scaled(
+    pub fn advance_scaled<'s>(
         &mut self,
         e: &ParticleEmitter,
         sys: &ParticleSystem,
         tick_rate: f32,
         points: &[[f32; 4]],
-        colliders: &[SceneCollider],
+        solids: impl Into<Solids<'s>>,
         subs: &[Option<&ParticleEmitter>],
         mut events: Option<&mut Vec<ParticleEvent>>,
         history: Option<&ParticleHistory>,
@@ -1755,10 +1819,12 @@ impl CpuParticles {
         let own_origin = if local { Vec3::ZERO } else { self.origin };
         let needs_colliders =
             e.collision.is_some() || firing.iter().any(|&(_, _, ce)| ce.collision.is_some());
-        let prepared_colliders: Vec<PreparedCollider<'_>> = if needs_colliders {
-            colliders.iter().map(PreparedCollider::of).collect()
-        } else {
-            Vec::new()
+        let solids = match solids.into() {
+            Solids::Shapes(shapes) if needs_colliders => {
+                PreparedSolids::Shapes(shapes.iter().map(PreparedCollider::of).collect())
+            }
+            Solids::Shapes(_) => PreparedSolids::Shapes(Vec::new()),
+            Solids::Rays(ray) => PreparedSolids::Rays(ray),
         };
         let mut fired: Vec<ParticleEvent> = Vec::new();
         for step in &steps {
@@ -1818,19 +1884,8 @@ impl CpuParticles {
                     }
                     None if p.alive() => {
                         let hit = integrate(
-                            e,
-                            &pulls,
-                            axis,
-                            p,
-                            dt,
-                            step.time,
-                            seed,
-                            &prepared_colliders,
-                            own_origin,
-                            &air,
-                            fields,
-                            fscale,
-                            placement,
+                            e, &pulls, axis, p, dt, step.time, seed, &solids, own_origin, &air,
+                            fields, fscale, placement,
                         );
                         if let Some(path) = path
                             && samples.1 > 0
@@ -1882,7 +1937,7 @@ impl CpuParticles {
                         dt,
                         step.time,
                         cseed,
-                        &prepared_colliders,
+                        &solids,
                         self.origin,
                         &c_air,
                         fields,

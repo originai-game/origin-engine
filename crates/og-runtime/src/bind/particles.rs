@@ -9,6 +9,9 @@
 //! the world hash carry. The renderer then draws that simulation as it
 //! stands (`RenderScene::hosted_particles`): nothing it draws feeds back.
 //!
+//! It bounces off what og.physics' rays meet: every enabled solid
+//! og.Collider, terrains and meshes included.
+//!
 //! og.ParticleEvent is registered lazily (`crate::engine::lazy`): a world that
 //! never names it has neither the system nor the state block, and its
 //! particle systems are the renderer's alone, as before.
@@ -22,12 +25,20 @@ use og_ecs::{Entity, QueryDesc, SchemaId, StateBlock, SystemContext, SystemDesc,
 use og_render::particles::{MESH_SAMPLE_POINTS, MeshSamples};
 use og_render::{
     CpuParticles, ParticleClock, ParticleEmitter, ParticleEvent, ParticleEventKind, ParticleState,
-    ParticleSystem, SceneCollider, SimulationSpace,
+    ParticleSystem, SimulationSpace, Solids,
 };
 use serde_json::json;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+
+/// What particles bounce off: every solid collider that is on some layer.
+const SOLID: og_physics::QueryFilter = og_physics::QueryFilter {
+    mask: u32::MAX,
+    include_sensors: false,
+    exclude: None,
+    kind_flags: 0,
+};
 
 pub(crate) const SYSTEM: &str = "og.particles";
 pub(crate) const EVENT: &str = "og.ParticleEvent";
@@ -156,17 +167,6 @@ struct TransformSlots {
     scale: Slot,
 }
 
-struct ColliderSlots {
-    shape: Slot,
-    size: Slot,
-    radius: Slot,
-    height: Slot,
-    offset: Slot,
-    quaternion: Slot,
-    sensor: Slot,
-    layers: Slot,
-}
-
 /// The records the system reads, with field slots pre-resolved once at enable.
 struct Records {
     engine: u32,
@@ -175,7 +175,6 @@ struct Records {
     systems: (SchemaId, Layout, SystemSlots),
     transform: (SchemaId, Layout, TransformSlots),
     parent: Option<(SchemaId, Layout, Slot)>,
-    collider: Option<(SchemaId, Layout, ColliderSlots)>,
     event: (SchemaId, Layout),
 }
 
@@ -209,21 +208,6 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
             let slot = Slot::of(&l, "entity");
             (id, l, slot)
         });
-    let collider = layout(world, "og.Collider", RecordKind::Component)
-        .ok()
-        .map(|(id, l)| {
-            let slots = ColliderSlots {
-                shape: Slot::of(&l, "shape"),
-                size: Slot::of(&l, "size"),
-                radius: Slot::of(&l, "radius"),
-                height: Slot::of(&l, "height"),
-                offset: Slot::of(&l, "offset"),
-                quaternion: Slot::of(&l, "quaternion"),
-                sensor: Slot::of(&l, "sensor"),
-                layers: Slot::of(&l, "layers"),
-            };
-            (id, l, slots)
-        });
     let pair = |name: &str, a, b| -> og_core::Result<_> {
         let (id, l) = layout(world, name, RecordKind::Component)?;
         let slots = (Slot::of(&l, a), Slot::of(&l, b));
@@ -236,7 +220,6 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         systems: (sys_id, sys_l, sys_slots),
         transform: (tr_id, tr_l, tr_slots),
         parent,
-        collider,
         event: layout(world, EVENT, RecordKind::Event)?,
     };
     let mut reads: Vec<_> = [
@@ -253,17 +236,12 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         read: vec![SYSTEMS.to_string()],
         ..QueryDesc::default()
     }];
-    for (name, present) in [
-        ("og.Parent", r.parent.is_some()),
-        ("og.Collider", r.collider.is_some()),
-    ] {
-        if present {
-            reads.push(name.to_string());
-            queries.push(QueryDesc {
-                read: vec![name.to_string()],
-                ..QueryDesc::default()
-            });
-        }
+    if r.parent.is_some() {
+        reads.push("og.Parent".to_string());
+        queries.push(QueryDesc {
+            read: vec!["og.Parent".to_string()],
+            ..QueryDesc::default()
+        });
     }
     let state = mount.modules.particles.0.clone();
     lock(&state).systems.clear();
@@ -435,72 +413,6 @@ impl Places<'_> {
     }
 }
 
-/// The solid, nonzero-layer boxes, spheres, capsules and cylinders of
-/// og.Collider, as the renderer's CPU path places them
-/// (`extract::frame::colliders`; a terrain's height field is the renderer's alone).
-fn colliders(
-    ctx: &SystemContext<'_>,
-    places: &Places<'_>,
-    query: usize,
-) -> og_core::Result<Vec<SceneCollider>> {
-    let Some((id, l, s)) = &places.r.collider else {
-        return Ok(Vec::new());
-    };
-    let mut out = Vec::new();
-    for a in ctx.query(query)? {
-        for &e in a.entities() {
-            let bytes = ctx.get_bytes(e, *id)?;
-            let row = Row::new(l, &bytes);
-            if row.flag(&s.sensor).unwrap_or(false) || row.uint(&s.layers) == Some(0) {
-                continue;
-            }
-            let world = places.world(ctx, e);
-            let m = world
-                * Mat4::from_rotation_translation(
-                    row_quat(&row, &s.quaternion),
-                    row_vec3(&row, &s.offset, Vec3::ZERO),
-                );
-            let scale = world.to_scale_rotation_translation().0.abs().max_element();
-            let shape_name = row.text(&s.shape);
-            let shape = shape_name
-                .as_deref()
-                .unwrap_or_else(|| match row.uint(&s.shape) {
-                    None | Some(0) => "box",
-                    Some(1) => "sphere",
-                    Some(2) => "capsule",
-                    Some(3) => "cylinder",
-                    _ => "",
-                });
-            let collider = match shape {
-                "box" => SceneCollider::Box {
-                    transform: m,
-                    half_extents: row_vec3(&row, &s.size, Vec3::ONE) * 0.5,
-                },
-                "sphere" => SceneCollider::Sphere {
-                    center: m.transform_point3(Vec3::ZERO),
-                    radius: row.num(&s.radius).map_or(0.5, |x| x as f32) * scale,
-                },
-                "capsule" => {
-                    let half = row.num(&s.height).map_or(1.0, |x| x as f32) * 0.5;
-                    SceneCollider::Capsule {
-                        a: m.transform_point3(Vec3::new(0.0, -half, 0.0)),
-                        b: m.transform_point3(Vec3::new(0.0, half, 0.0)),
-                        radius: row.num(&s.radius).map_or(0.5, |x| x as f32) * scale,
-                    }
-                }
-                "cylinder" => SceneCollider::Cylinder {
-                    transform: m,
-                    radius: row.num(&s.radius).map_or(0.5, |x| x as f32),
-                    half_height: row.num(&s.height).map_or(1.0, |x| x as f32) * 0.5,
-                },
-                _ => continue,
-            };
-            out.push(collider);
-        }
-    }
-    Ok(out)
-}
-
 fn kind_name(k: ParticleEventKind) -> &'static str {
     match k {
         ParticleEventKind::Birth => "birth",
@@ -529,10 +441,9 @@ fn system(
     // The tick this one completes: what a frame drawn after it shows.
     let tick = time.tick + 1;
     let groups = ctx.time_groups();
-    let mut next = 1;
     let mut parents = IdMap::new();
     if let Some((id, l, slot)) = &r.parent {
-        for a in ctx.query(next)? {
+        for a in ctx.query(1)? {
             for &e in a.entities() {
                 let bytes = ctx.get_bytes(e, *id)?;
                 let p = Row::new(l, &bytes).uint(slot).unwrap_or(0);
@@ -541,13 +452,16 @@ fn system(
                 }
             }
         }
-        next += 1;
     }
     let places = Places { r, parents };
     let mut hosted = lock(state);
     let Hosted { emitters, systems } = &mut *hosted;
     let mut live = Vec::new();
-    let mut solid: Option<Vec<SceneCollider>> = None;
+    // The simulation as this tick's step left it.
+    let physics = crate::engine::engine(r.engine)
+        .ok()
+        .and_then(|eng| eng.state.borrow().physics.clone())
+        .and_then(|p| p.tick_query().ok());
     let mut surface = Vec::new();
     let mut events = Vec::new();
     // The tick's force fields (`forces::before_tick`), read once.
@@ -601,15 +515,9 @@ fn system(
             hue,
             layer: None,
         };
-        let sub_collides = def.subs.iter().flatten().any(|ce| ce.collision.is_some());
-        let colliders: &[SceneCollider] = if em.collision.is_some() || sub_collides {
-            if solid.is_none() {
-                solid = Some(colliders(ctx, &places, next)?);
-            }
-            solid.as_deref().unwrap_or_default()
-        } else {
-            &[]
-        };
+        let collides = std::iter::once(em)
+            .chain(def.subs.iter().flatten())
+            .any(|e| e.collision.is_some());
         let subs: Vec<Option<&ParticleEmitter>> = def.subs.iter().map(Option::as_ref).collect();
         let hosted = systems.entry(e.to_bits()).or_default();
         hosted.world = em.space == SimulationSpace::World;
@@ -631,17 +539,24 @@ fn system(
         } else {
             &def.points
         };
-        cpu.advance(
-            em,
-            &sys,
-            tick_rate,
-            points,
-            colliders,
-            &subs,
-            Some(&mut fired),
-            None,
-            pull,
-        );
+        let mut step = |solids: Solids<'_>| {
+            cpu.advance(
+                em,
+                &sys,
+                tick_rate,
+                points,
+                solids,
+                &subs,
+                Some(&mut fired),
+                None,
+                pull,
+            )
+        };
+        match physics.as_ref().filter(|_| collides) {
+            Some(physics) => physics
+                .with_rays(|rays| step(Solids::Rays(&|from, to| rays.enters(from, to, &SOLID)))),
+            None => step(Solids::Shapes(&[])),
+        };
         events.extend(
             fired
                 .into_iter()
@@ -902,6 +817,114 @@ impl StateBlock for Block {
             if let Some(m) = &mut h.cpu.prev_transform {
                 m.w_axis += (d.as_vec3()).extend(0.0);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::wire::{ToJson, WireValue, encode_value};
+    use crate::*;
+    use og_render::{ParticleCollision, ParticleEmitter, ParticleEventKind, RenderScene};
+    use serde_json::{Value, json};
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    struct NoHooks;
+    impl Hooks for NoHooks {
+        fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+        fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+            Fetch::Failed(path.into())
+        }
+    }
+
+    fn wire(v: Value) -> Vec<u8> {
+        encode_value(&WireValue::from(v))
+    }
+
+    /// Where sparks falling from 4 m up first strike, over a terrain at 0,
+    /// `over` 2 m up between them.
+    fn strikes(over: Option<Value>) -> Vec<f64> {
+        set_hooks(Rc::new(NoHooks));
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+        let world = og_engine_create(game, &wire(json!({}))).unwrap();
+        let spawn = |y: f64, name: &str, value: Value| {
+            let desc = json!({ "position": { "x": 0.3, "y": y, "z": 0.2 } });
+            let e = og_world_spawn(world, Some(&wire(desc))).unwrap() as f64;
+            og_world_insert(world, e, name.into(), Some(&wire(value))).unwrap();
+        };
+        let field = json!({
+            "size": { "x": 8, "y": 8 }, "columns": 5, "rows": 5, "heights": vec![0.0; 25],
+        });
+        let ground = og_terrain_create(world, Some(&wire(field))).unwrap();
+        let shape = json!({ "shape": "heightfield", "mesh": ground.geometry });
+        spawn(0.0, "og.Collider", shape);
+        if let Some(over) = over {
+            spawn(2.0, "og.Collider", over);
+        }
+        const EMITTER: usize = 5;
+        let emitter = ParticleEmitter {
+            max_particles: 32,
+            rate: 30.0,
+            lifetime: [3.0, 3.0],
+            speed: [0.0, 0.0],
+            gravity: glam::Vec3::new(0.0, -9.0, 0.0),
+            collision: Some(ParticleCollision::default()),
+            events: vec![ParticleEventKind::Collision],
+            ..Default::default()
+        };
+        let eng = crate::engine::engine(world).unwrap();
+        let definition = super::Definition {
+            handle: RenderScene::new().add_emitter(emitter.clone()),
+            emitter,
+            subs: Vec::new(),
+            points: Vec::new(),
+        };
+        super::lock(&super::shared(&eng))
+            .emitters
+            .insert(EMITTER, Arc::new(definition));
+        let handle = crate::world::assets::handle(EMITTER);
+        spawn(4.0, "og.ParticleSystem", json!({ "emitter": handle }));
+        let struck = || og_world_events(world, "og.ParticleEvent".into());
+        struck();
+        for _ in 0..120 {
+            let answer = og_engine_advance(world, 1);
+            assert!(answer.ok, "{answer:?}");
+            let heights: Vec<f64> = struck()
+                .iter()
+                .map(|e| e.to_json()["position"]["y"].as_f64().unwrap())
+                .collect();
+            if !heights.is_empty() {
+                return heights;
+            }
+        }
+        Vec::new()
+    }
+
+    #[test]
+    fn a_gameplay_particle_strikes_what_a_ray_would() {
+        let slab = |more: Value| {
+            let mut c = json!({ "shape": "box", "size": { "x": 2, "y": 0.5, "z": 2 } });
+            c.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            Some(c)
+        };
+        for (what, over, height) in [
+            ("a terrain", None, 0.0),
+            ("a solid box", slab(json!({})), 2.25),
+            ("a disabled box", slab(json!({ "enabled": false })), 0.0),
+            ("a sensor", slab(json!({ "sensor": true })), 0.0),
+            ("a box on no layer", slab(json!({ "layers": 0 })), 0.0),
+        ] {
+            let struck = strikes(over);
+            assert!(
+                !struck.is_empty() && struck.iter().all(|y| (y - height).abs() < 0.2),
+                "{what}: struck at {struck:?}, not {height}"
+            );
         }
     }
 }
