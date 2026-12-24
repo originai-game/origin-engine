@@ -118,6 +118,41 @@ test("a cut refuses patterns without a solid and an invalid frame", () => {
   expect(og.procgen.surface({ pattern: "stone", cut: { v: { x: 1, y: 0, z: 0 } } }).ok).toBe(false);
 });
 
+test("granite's crystals and sandstone's beds keep their metres whatever the repeat", () => {
+  // How far apart two texels lie before they differ, along v, in metres.
+  const reach = (pattern: "granite" | "sandstone", metres: number, grain: number) => {
+    const side = 512 * metres, { albedo } = bake({ pattern, side, seed: 29, grain, relief: 0, size: { x: metres, y: metres } });
+    const at = (x: number, y: number) => albedo[4 * (y % side * side + x) + 1]!;
+    let mean = 0, square = 0;
+    for (let i = 1; i < albedo.length; i += 4) { mean += albedo[i]!; square += albedo[i]! ** 2; }
+    mean /= side * side;
+    const variance = square / (side * side) - mean * mean;
+    for (let step = 1; step < side / 2; step++) {
+      let sum = 0;
+      for (let y = 0; y < side; y += 5) for (let x = 0; x < side; x += 5) sum += (at(x, y) - mean) * (at(x, y + step) - mean);
+      if (sum / Math.ceil(side / 5) ** 2 < 0.3 * variance) return step * metres / side;
+    }
+    throw new Error("never differs");
+  };
+  for (const [pattern, grain] of [["granite", 0.016], ["sandstone", 0.06]] as const) {
+    const small = reach(pattern, 0.5, grain), large = reach(pattern, 1, grain);
+    expect(large / small).toBeGreaterThan(0.8);
+    expect(large / small).toBeLessThan(1.25);
+    expect(reach(pattern, 0.5, grain * 2) / small).toBeGreaterThan(1.35);
+  }
+});
+
+test("a grain finer than a texel averages to one colour, and only stone of grains takes one", () => {
+  const spread = (grain: number) => {
+    const { albedo } = bake({ pattern: "granite", side: 128, seed: 29, grain, size: { x: 2, y: 2 }, relief: 0 });
+    const v = albedo.filter((_, i) => i % 4 === 1), mean = v.reduce((a, b) => a + b, 0) / v.length;
+    return Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length);
+  };
+  expect(spread(0.002)).toBeLessThan(0.6 * spread(0.08));
+  for (const d of [{ pattern: "granite", grain: -1 }, { pattern: "granite", grain: 0.6 }, { pattern: "wood", grain: 0.01 }, { pattern: "stone", grain: 0.01, cut: {} }] as const)
+    expect(og.procgen.surface(d).ok).toBe(false);
+});
+
 test("moss weathering changes exposed tips without tinting the low mat", () => {
   const desc = { pattern: "moss", side: 128, seed: 413 } as const;
   const fresh = bake({ ...desc, weathering: 0 }).albedo;
