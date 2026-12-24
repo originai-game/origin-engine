@@ -82,17 +82,17 @@ impl Recipe {
             f64::from(self.extent()[1]) * 0.5,
         ];
         let mut roads = Vec::new();
-        let sections = self.steps.iter().filter_map(|s| match s {
-            Step::Roads(r) => Some(&r.section),
+        let sections = self.steps.iter().enumerate().filter_map(|(k, s)| match s {
+            Step::Roads(r) => Some((k, &r.section)),
             _ => None,
         });
-        for (_, section) in out.roads.iter().zip(sections) {
+        for (_, (step, section)) in out.roads.iter().zip(sections) {
             let (Some(Layer::Table(lines)), Some(Layer::F32(laid))) =
                 (layers.next(), layers.next())
             else {
                 return Err("a roads stage's lines or heights are missing".into());
             };
-            for mut road in crate::terrain::Road::from_table(&lines, section) {
+            for mut road in crate::terrain::Road::from_table(&lines, section, step) {
                 road.carry(
                     half,
                     Ground::new(&lattice, &laid),

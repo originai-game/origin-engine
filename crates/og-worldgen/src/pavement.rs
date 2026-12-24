@@ -20,7 +20,21 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Metres a road's sides and underside reach below its line: past any
 /// clearance its section leaves under it, so the ground buries them and
 /// they close the solid a collider and a bridge's deck need.
-const UNDERSIDE: f32 = 1.0;
+const UNDERSIDE: f64 = 1.0;
+
+/// What stands under a road's bridges, as far as cutting the road into
+/// stretches and sweeping its decks goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Works {
+    /// How deep a deck is under its line.
+    pub deck: f64,
+    /// How far they stand out past a deck's sides, and past its ends into
+    /// the banks.
+    pub side: f64,
+    pub end: f64,
+    /// Distances along the road a bridge may be cut at: its piers' middles.
+    pub cuts: Vec<f64>,
+}
 
 /// A laid road: its line, the distance ranges along it that are bridges,
 /// and its section, in the lattice's metres.
@@ -29,6 +43,8 @@ pub struct Road {
     pub line: Line,
     pub bridges: Vec<[f64; 2]>,
     pub section: Section,
+    /// What its bridges stand on; without, each is a bare deck.
+    pub works: Option<Works>,
 }
 
 impl Road {
@@ -54,7 +70,13 @@ impl Road {
             ),
             bridges,
             section,
+            works: None,
         })
+    }
+
+    /// Metres from its line to its decks' sides.
+    pub fn deck(&self) -> f64 {
+        self.section.laid(true).last().map_or(0.0, |(_, b)| b[1])
     }
 
     /// `[from, to]` from station to station.
@@ -64,6 +86,25 @@ impl Road {
         at.extend(self.line.stations.iter().map(|s| s.distance).filter(within));
         at.push(to);
         at.windows(2).map(|w| [w[0], w[1]]).collect()
+    }
+
+    /// Its bridges, each cut at as few of its piers as leave no piece longer
+    /// than `longest`, where its piers allow.
+    fn pieces(&self, longest: f64) -> Vec<[f64; 2]> {
+        let mut out = Vec::new();
+        for [start, to] in self.spans(true, [0.0, self.line.length()]) {
+            let cuts = self.works.iter().flat_map(|w| &w.cuts).copied();
+            let (mut from, mut last) = (start, None);
+            for at in cuts.filter(|&c| c > start && c < to).chain([to]) {
+                if let Some(cut) = last.filter(|_| at - from > longest) {
+                    out.push([from, cut]);
+                    from = cut;
+                }
+                last = Some(at);
+            }
+            out.push([from, to]);
+        }
+        out
     }
 
     /// The stretches of `[from, to]` on bridges, or off them.
@@ -147,7 +188,7 @@ pub struct Stretch {
     /// Its road, and the distances along it.
     pub road: usize,
     pub range: [f64; 2],
-    /// It is a bridge, whole.
+    /// It is a bridge, whole or from pier to pier.
     pub bridge: bool,
     /// The tiles it stands with: the one it lies in, or every one a bridge
     /// touches.
@@ -295,8 +336,8 @@ impl Pavement {
     }
 
     /// Every road in stretches: off its bridges cut at the stations where it
-    /// passes from tile to tile, none longer than a tile's side, each bridge
-    /// one.
+    /// passes from tile to tile, none longer than a tile's side; a bridge cut
+    /// at as few of its piers as leave it no longer than that.
     pub fn stretches(&self, tiles: &Tiles) -> Vec<Stretch> {
         let longest = tiles.side[0].min(tiles.side[1]);
         let mut out: Vec<Stretch> = Vec::new();
@@ -322,8 +363,8 @@ impl Pavement {
                 }
                 out.extend(run);
             }
-            let half = road.section.laid(true).last().map_or(0.0, |(_, b)| b[1]);
-            for range in road.spans(true, whole) {
+            let half = road.deck() + road.works.as_ref().map_or(0.0, |w| w.side.max(w.end));
+            for range in road.pieces(longest) {
                 let mut touched = BTreeSet::new();
                 for [a, b] in road.steps(range) {
                     let (a, b) = (road.line.at(a).at, road.line.at(b).at);
@@ -346,18 +387,21 @@ impl Pavement {
     }
 
     /// The least and greatest x and z of the ground [`Self::sweep`] reads
-    /// under `s`: its section's width about its stations and the one either
-    /// side.
+    /// under `s`, or a bridge's works stand on: its section's width about its
+    /// stations and the one either side.
     pub fn footing(&self, s: &Stretch) -> [[f64; 2]; 2] {
-        let Road { line, section, .. } = &self.roads[s.road];
+        let road = &self.roads[s.road];
+        let Road { line, section, .. } = road;
+        let works = (road.works.as_ref()).map_or(0.0, |w| road.deck() + w.side + w.end);
+        let half = if s.bridge { works } else { section.half() };
         let first = line.stations.partition_point(|q| q.distance < s.range[0]);
         let end = line.stations.partition_point(|q| q.distance <= s.range[1]);
         let rows = first.saturating_sub(1)..(end + 1).min(line.stations.len());
         let mut out = [[f64::MAX; 2], [f64::MIN; 2]];
         for q in &line.stations[rows] {
             for (k, v) in [q.at[0], q.at[2]].into_iter().enumerate() {
-                out[0][k] = out[0][k].min(v - section.half());
-                out[1][k] = out[1][k].max(v + section.half());
+                out[0][k] = out[0][k].min(v - half);
+                out[1][k] = out[1][k].max(v + half);
             }
         }
         out
@@ -408,12 +452,18 @@ impl Pavement {
             line,
             bridges,
             section,
+            works,
         } = &self.roads[i];
         let mut out = Vec::new();
         for bridge in [false, true] {
             // Off bridges the parts laid on the ground, on them the parts
             // laid on bridges: each band from where the part inside it ends.
             let ranges = self.roads[i].spans(bridge, [from, to]);
+            let deck = works
+                .as_ref()
+                .filter(|_| bridge)
+                .map_or(UNDERSIDE, |w| w.deck);
+            let under = -deck as f32;
             let bands: Vec<_> = section.laid(bridge).collect();
             // The outermost part swept.
             let edge = bands
@@ -444,10 +494,10 @@ impl Pavement {
                     let mut profile = top;
                     profile.extend([
                         r,
-                        [r[0], -UNDERSIDE],
-                        [r[0], -UNDERSIDE],
-                        [l[0], -UNDERSIDE],
-                        [l[0], -UNDERSIDE],
+                        [r[0], under],
+                        [r[0], under],
+                        [l[0], under],
+                        [l[0], under],
                         l,
                     ]);
                     // The section's outermost edge on the ground meets the
@@ -456,7 +506,7 @@ impl Pavement {
                     // over it as a step at a grazing view.
                     let grounded: Vec<bool> = profile
                         .iter()
-                        .map(|q| !bridge && (q[0].abs() - edge).abs() < 1e-4 && q[1] > -UNDERSIDE)
+                        .map(|q| !bridge && (q[0].abs() - edge).abs() < 1e-4 && q[1] > under)
                         .collect();
                     for &[from, to] in ranges.iter().filter(|[a, b]| b - a >= 0.01) {
                         let swept = spline::raised(
