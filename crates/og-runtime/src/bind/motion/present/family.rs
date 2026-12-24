@@ -455,7 +455,10 @@ pub(crate) fn step(
         if let Some((handle, asset)) = &asset
             && k.retarget.as_ref().is_none_or(|(h, _)| h != handle)
         {
-            let r = Retarget::new(k.file.skeleton(), asset, &family.bones).map(Arc::new);
+            let r = Retarget::new(k.file.skeleton(), asset, &family.bones).map(|mut rt| {
+                rt.relax_hands(asset, family.hand_relax);
+                Arc::new(rt)
+            });
             k.retarget = Some((*handle, r));
         }
         // A body is drawn at its own size: its mesh is shrunk to it below.

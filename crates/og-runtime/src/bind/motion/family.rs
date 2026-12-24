@@ -192,6 +192,7 @@ pub fn og_motion_set_family(world: u32, entity: f64, desc: Option<&[u8]>) -> Res
                     model,
                     rig,
                     bones,
+                    hand_relax: d.hand_relax,
                     preview,
                     // Queued clips stay named; a new skeleton refuses
                     // them when they play ([`present::family`] draws none).

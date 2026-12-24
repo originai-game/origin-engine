@@ -201,6 +201,8 @@ pub(crate) struct Family {
     pub rig: String,
     /// (joint, bone) pairs for the retarget.
     pub bones: Vec<(String, String)>,
+    #[serde(default)]
+    pub hand_relax: f32,
     pub preview: bool,
     /// The clips play goals name; a goal's `pose` indexes this.
     pub clips: Vec<String>,

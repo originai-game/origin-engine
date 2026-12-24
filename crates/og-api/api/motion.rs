@@ -250,6 +250,11 @@ pub struct MotionFamilyDesc {
     pub rig: String,
     /// `joint=bone` pairs naming the og.Skeleton's bone for a joint of the family where the names differ (`FrontFoot.L=IKFrontLeg.L`); other joints find the bone of the same name, compared without case, punctuation or a `prefix:`.
     pub bones: List<String>,
+    /// Relax unmapped humanoid fingers toward the palm (1: relaxed, 0: bind pose). A finger with any mapped joint keeps its authored motion.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub handRelax: f32,
     /// Also draw the family's skeleton as lines between its joints (development builds), over a mesh too. An agent without og.Skeleton is always drawn this way.
     pub preview: bool,
 }

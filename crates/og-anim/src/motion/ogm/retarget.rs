@@ -11,7 +11,7 @@
 //! a bone the character keeps elsewhere, such as an IK paw under the
 //! armature) it is placed where its joint is, scaled by the ratio of the
 //! two roots' rest heights. Nodes without a joint keep their rest
-//! transforms under their parents.
+//! transforms under their parents unless given a relaxed finger pose.
 
 use og_core::glam::{Mat3 as GMat3, Quat, Vec3};
 
@@ -168,6 +168,7 @@ pub struct Retarget {
     /// carries that joint's frame to the node's aligned rest frame,
     /// and whether it is placed where its joint is.
     joints: Vec<Option<(usize, Quat, bool)>>,
+    fingers: Vec<(usize, Quat)>,
     /// Target root height over source root height, at rest.
     scale: f32,
     matched: usize,
@@ -274,9 +275,72 @@ impl Retarget {
         };
         Ok(Retarget {
             joints,
+            fingers: Vec::new(),
             scale,
             matched,
         })
+    }
+
+    /// Curl undriven fingers towards the palm. Compute local rotations once,
+    /// from the bind geometry rather than an exporter's choice of local axes.
+    pub fn relax_hands(&mut self, target: &SkeletonAsset, amount: f32) {
+        self.fingers.clear();
+        if amount <= 0. {
+            return;
+        }
+        let map = crate::HumanoidMap::detect(target);
+        let rest = target.model_space(&target.rest_pose());
+        for (side, sign) in [("left", 1.), ("right", -1.)] {
+            let role = |part| map.node(&format!("{side}{part}"));
+            let (Some(hand), Some(index), Some(little)) =
+                (role("Hand"), role("IndexProximal"), role("LittleProximal"))
+            else {
+                continue;
+            };
+            if self.joints[hand as usize].is_none() {
+                continue;
+            }
+            let pos = |n: u32| rest[n as usize].translation;
+            let across = (pos(little) - pos(index)) * sign;
+            let along = (pos(index) + pos(little)) * 0.5 - pos(hand);
+            let Some(palm) = across.cross(along).try_normalize() else {
+                continue;
+            };
+            let first = crate::human_bone(&format!("{side}ThumbMetacarpal")).unwrap();
+            let fingers = map.nodes[first..first + 15].as_chunks::<3>().0;
+            for (digit, chain) in fingers.iter().enumerate() {
+                // A partial capture owns its entire finger, including gaps.
+                if chain
+                    .iter()
+                    .any(|&n| n == NONE || self.joints[n as usize].is_some())
+                {
+                    continue;
+                }
+                let direction = pos(chain[1]) - pos(chain[0]);
+                let Some(axis) = direction.cross(palm).try_normalize() else {
+                    continue;
+                };
+                let angles = if digit == 0 {
+                    [5., 10., 8.]
+                } else {
+                    [14., 23., 10.]
+                };
+                let weight = if digit == 0 {
+                    1.
+                } else {
+                    0.7 + 0.15 * digit as f32
+                };
+                for (&node, angle) in chain.iter().zip(angles) {
+                    let i = node as usize;
+                    let local = rest[i].rotation.conjugate() * axis;
+                    let curl = og_core::math::quat_from_axis_angle(
+                        local,
+                        (angle * weight * amount).to_radians(),
+                    );
+                    self.fingers.push((i, target.nodes[i].rest.rotation * curl));
+                }
+            }
+        }
     }
 
     /// Source joints that drive a node.
@@ -300,6 +364,9 @@ impl Retarget {
     ) {
         out.clear();
         out.extend(target.nodes.iter().map(|n| n.rest));
+        for &(i, rotation) in &self.fingers {
+            out[i].rotation = rotation;
+        }
         let mut model: Vec<Trs> = Vec::with_capacity(out.len());
         for (i, node) in target.nodes.iter().enumerate() {
             let parent = (node.parent != NONE).then(|| model[node.parent as usize]);
@@ -349,6 +416,54 @@ mod tests {
             }],
             styles: styles.iter().map(|n| n.to_string()).collect(),
             footlock_release_m: 0.22,
+        }
+    }
+
+    #[test]
+    fn relaxed_hands_mirror_and_leave_captured_fingers_alone() {
+        for (side, sign) in [("Left", 1.), ("Right", -1.)] {
+            let name = |part: &str| format!("{side}Hand{part}");
+            let source = Skeleton {
+                names: vec![name(""), name("Index2")],
+                parents: vec![-1, 0],
+                offsets: vec![[0.; 3]; 2],
+                rest: vec![ID; 2],
+            };
+            let mut target = SkeletonAsset::default();
+            for (part, parent, z) in [
+                ("", NONE, 0.),
+                ("Index1", 0, 0.3),
+                ("Index2", 1, 0.),
+                ("Index3", 2, 0.),
+                ("Pinky1", 0, -0.3),
+                ("Pinky2", 4, 0.),
+                ("Pinky3", 5, 0.),
+            ] {
+                target.nodes.push(crate::SkeletonNode {
+                    name: name(part),
+                    parent,
+                    mesh: NONE,
+                    rest: Trs::new(Vec3::new(sign, 0., z), Quat::IDENTITY, Vec3::ONE),
+                });
+            }
+            let mut map = Retarget::new(&source, &target, &[]).unwrap();
+            let draw = |map: &Retarget| {
+                let mut out = vec![];
+                map.apply(
+                    &target,
+                    &[[0.; 3]; 2],
+                    &[ID, [[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]]],
+                    &mut out,
+                );
+                out
+            };
+            let bind = draw(&map);
+            map.relax_hands(&target, 1.);
+            let curled = draw(&map);
+            assert_eq!(bind[..4], curled[..4]);
+            assert!(target.model_space(&curled)[6].translation.y < -0.5);
+            map.relax_hands(&target, 0.);
+            assert_eq!(bind, draw(&map));
         }
     }
 
