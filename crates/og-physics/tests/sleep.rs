@@ -332,6 +332,42 @@ fn a_box_in_steady_wind_or_a_steady_field_sleeps_until_it_changes() {
     }
 }
 
+/// A character that weighs on what it stands on.
+fn heavy() -> CharacterController {
+    CharacterController {
+        mass: 60.0,
+        ..CharacterController::default()
+    }
+}
+
+/// The weight on a plank stays the same as a character walks along it; only
+/// its torque changes.
+#[test]
+fn a_load_that_moves_along_a_body_wakes_it() {
+    let (mut w, _p) = sleepy(PROFILE_3D);
+    let plank = Collider::cuboid(Vec3::new(8.0, 0.4, 2.0));
+    let heavy_plank = RigidBody {
+        mass: 200.0,
+        ..RigidBody::dynamic()
+    };
+    let e = spawn_body(&mut w, at(0.0, 0.2, 0.0), heavy_plank, plank);
+    let c = w
+        .spawn((at(0.0, 1.32, 0.0), Collider::capsule(0.25, 1.2), heavy()))
+        .unwrap();
+    assert!(settles(&mut w, e, 400));
+    let walking = CharacterController {
+        movement: Vec3::X * 0.5,
+        ..w.get::<CharacterController>(c).unwrap()
+    };
+    w.insert(c, walking).unwrap();
+    // 0.5% of the plank's weight at its radius of gyration, 2.38 m, is what
+    // the character's weight turns it by 3.96 cm further on: the fifth tick
+    // of 8.3 mm.
+    assert_eq!(wakes(&mut w, e, 60, |_| {}), Some(4));
+    let now = w.get::<CharacterController>(c).unwrap();
+    assert!(now.grounded && now.ground_body == e.to_bits());
+}
+
 /// Two worlds, one whose box slept 600 ticks and one whose box may not
 /// sleep: woken, the first moves on as the second does.
 #[test]
@@ -362,6 +398,32 @@ fn a_body_woken_after_long_sleep_does_not_jump() {
         assert!(jump < 0.01, "profile {profile}: {jump} m/s");
         assert!((a.angular - b.angular).length() < 0.01);
     }
+}
+
+#[test]
+fn a_box_a_character_stands_on_sleeps_until_the_character_leaves() {
+    let (mut w, _p) = sleepy(PROFILE_3D);
+    let crated = RigidBody {
+        mass: 100.0,
+        ..RigidBody::dynamic()
+    };
+    let lower = spawn_body(&mut w, at(0.0, 0.5, 0.0), crated, cube());
+    let e = spawn_body(&mut w, at(0.0, 1.5, 0.0), crated, cube());
+    let c = w
+        .spawn((at(0.0, 2.92, 0.0), Collider::capsule(0.25, 1.2), heavy()))
+        .unwrap();
+    assert!(settles(&mut w, e, 400));
+    let slept = w.snapshot();
+    w.despawn(c).unwrap();
+    assert_eq!(wakes(&mut w, e, 3, |_| {}), Some(0));
+    assert!(!sleeps(&w, lower));
+
+    // The box beneath goes: what stood on it falls.
+    w.restore(&slept).unwrap();
+    w.despawn(lower).unwrap();
+    assert!(wakes(&mut w, e, 3, |_| {}).is_some());
+    run(&mut w, 60);
+    assert!(transform(&w, e).position.y < 0.6);
 }
 
 /// Everything a sleeping body is under at once, saved and restored asleep.
@@ -476,6 +538,27 @@ fn a_box_tied_to_a_rope_sleeps_until_the_rope_pulls() {
     });
     assert!(woke.is_some());
     assert!(transform(&w, e).position.y < 0.6);
+}
+
+/// A character pushes by its own impulses, never through the solver: one
+/// that only stands near a box, its height off by a rounding each tick,
+/// leaves it asleep, and one that walks into it wakes it.
+#[test]
+fn a_box_beside_a_standing_character_sleeps() {
+    let (mut w, _p) = sleepy(PROFILE_3D);
+    let e = spawn_body(&mut w, at(0.8, 0.5, 0.0), RigidBody::dynamic(), cube());
+    let c = w
+        .spawn((at(0.0, 0.92, 0.0), Collider::capsule(0.25, 1.2), heavy()))
+        .unwrap();
+    assert!(settles(&mut w, e, 400));
+    let walker = CharacterController {
+        movement: Vec3::X * 2.0,
+        ..w.get::<CharacterController>(c).unwrap()
+    };
+    w.insert(c, walker).unwrap();
+    let start = transform(&w, e).position.x;
+    run(&mut w, 60);
+    assert!(transform(&w, e).position.x > start + 0.05);
 }
 
 #[test]
