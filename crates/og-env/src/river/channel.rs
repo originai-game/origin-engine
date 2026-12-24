@@ -1231,101 +1231,58 @@ fn a_wall_thinner_than_a_cell_stands_in_the_water() {
     }
 }
 
+/// As a river drains off the bars in its bed and comes back over them, its
+/// surface sinks into the ground and rises out of it: it never jumps there.
 #[test]
-#[ignore]
-fn dry_probe() {
+fn a_surface_does_not_jump_as_its_bed_dries_and_floods() {
     use super::Station;
-    let at = |x: f32, y: f32| Station {
+    let stations = [(0., 0.), (40., -0.8)].map(|(x, y)| Station {
         at: Vec3::new(x, y, 0.),
         width: 8.,
         depth: 1.,
         speed: 1.5,
         white: 0.,
         flow: None,
-    };
-    let s = [at(0., 0.), at(40., -0.8)];
-    // Bars across half the bed stand 0.7 m over its floor.
-    let ground = |x: f32, z: f32| {
-        -1. - 0.02 * x
-            + 0.7
-                * (0.5 + 0.5 * og_core::math::sin(1.3 * x))
-                * (0.5 + 0.5 * og_core::math::sin(0.9 * z))
-    };
-    let bed = |p: Vec3| ground(p.x, p.z);
-    let mut r = River::over_bed(&s, Some(&bed)).unwrap();
-    let ends: Vec<usize> = r.channels[0].inlet.iter().map(|e| e.0).collect();
-    let held: Vec<Cell> = ends.iter().map(|&i| r.channels[0].grid.cells[i]).collect();
-    let points: Vec<Vec2> = (0..4000)
-        .map(|k| {
-            Vec2::new(
-                3. + (k % 100) as f32 * 0.34,
-                -3.8 + (k / 100) as f32 * 0.195,
-            )
-        })
+    });
+    let wave = |x: f32| 0.5 + 0.5 * og_core::math::sin(x);
+    let ground = |p: Vec2| -1. - 0.02 * p.x + 0.7 * wave(1.3 * p.x) * wave(0.9 * p.y);
+    let mut river = River::over_bed(&stations, Some(&|p: Vec3| ground(p.xz()))).unwrap();
+    let inlet: Vec<(usize, Cell)> = (river.channels[0].inlet.iter())
+        .map(|&(i, _)| (i, river.channels[0].grid.cells[i]))
         .collect();
-    let mut was: Vec<_> = points.iter().map(|p| r.at(*p).unwrap()).collect();
-    for (phase, on) in [("runs", true), ("cut", false), ("back", true)] {
-        for (k, &i) in ends.iter().enumerate() {
-            r.channels[0].grid.cells[i] = if on {
-                held[k]
+    let points: Vec<Vec2> = (0..1000)
+        .map(|k| Vec2::new(3. + (k % 50) as f32 * 0.68, (k / 50) as f32 * 0.39 - 3.8))
+        .collect();
+    let over = |river: &River| -> Vec<f32> {
+        (points.iter())
+            .map(|p| river.at(*p).unwrap().level - ground(*p))
+            .collect()
+    };
+    let mut was = over(&river);
+    let mut dried = 0;
+    for (comes, ticks) in [(false, 5400), (true, 1200)] {
+        for (i, held) in &inlet {
+            let cell = &mut river.channels[0].grid.cells[*i];
+            *cell = if comes {
+                *held
             } else {
                 Cell {
-                    bed: held[k].bed,
-                    ..Default::default()
+                    bed: held.bed,
+                    ..Cell::default()
                 }
             };
         }
-        r.channels[0].still = None;
-        // Seen: the surface stands over the ground.
-        let mut worst = (0f32, String::new());
-        let mut appear = (0f32, String::new());
-        let mut gone = (0f32, String::new());
-        for tick in 0..5400 {
-            r.advance(1. / 60.);
-            for (p, was) in points.iter().zip(&mut was) {
-                let now = r.at(*p).unwrap();
-                let g = ground(p.x, p.y);
-                let (a, b) = (was.level - g, now.level - g);
-                if tick > 1 && a > 0.0 && b > 0.0 && (b - a).abs() > worst.0 {
-                    worst = (
-                        (b - a).abs(),
-                        format!(
-                            "t{tick} {p} {a:.4}->{b:.4} depth {:.4}->{:.4}",
-                            was.depth, now.depth
-                        ),
-                    );
-                }
-                if tick > 1 && a <= 0.0 && b > appear.0 {
-                    appear = (b, format!("t{tick} {p} {a:.4}->{b:.4}"));
-                }
-                if tick > 1 && b <= 0.0 && a > gone.0 {
-                    gone = (a, format!("t{tick} {p} {a:.4}->{b:.4}"));
-                }
-                *was = now;
+        for tick in 0..ticks {
+            river.advance(1. / 60.);
+            let now = over(&river);
+            for ((p, was), now) in points.iter().zip(&was).zip(&now) {
+                // As far as it is seen, over the ground.
+                let jump = (now.max(0.) - was.max(0.)).abs();
+                assert!(jump < 0.04, "{was} to {now} at {p}, {tick}, {comes}");
             }
-            if tick % 1350 == 1349 {
-                let over = |w: &super::RiverPoint, p: &Vec2| w.level - ground(p.x, p.y);
-                let shown = was
-                    .iter()
-                    .zip(&points)
-                    .filter(|(w, p)| over(w, p) > 0.)
-                    .count();
-                let preset = was
-                    .iter()
-                    .zip(&points)
-                    .filter(|(w, p)| over(w, p) > 0. && (w.level + 0.02 * p.x).abs() < 0.02)
-                    .count();
-                println!(
-                    "{phase} {}s: surface over ground at {shown}/4000, at preset level {preset}, dry {}, mean depth {:.3}",
-                    (tick + 1) / 60,
-                    was.iter().filter(|w| w.dry.is_some()).count(),
-                    was.iter().map(|w| w.depth).sum::<f32>() / 4000.
-                );
-            }
+            was = now;
         }
-        println!(
-            "{phase} worst step {:.4} {}\n{phase} worst appearing {:.4} {}\n{phase} worst vanishing {:.4} {}",
-            worst.0, worst.1, appear.0, appear.1, gone.0, gone.1
-        );
+        dried = dried.max(was.iter().filter(|over| **over <= 0.).count());
     }
+    assert!(dried > 100 && was.iter().all(|over| *over > 0.), "{dried}");
 }
