@@ -139,11 +139,15 @@ impl Grid {
     /// The grid's buffer in words: a node's four values in two words each,
     /// for a fall the outstanding discharge and a pool mass per node, then
     /// the solid field (visual_fluid.wgsl `write_solids`), six words a
-    /// node, from the word returned second.
+    /// node, from the word returned second; last the order its live
+    /// particles are taken in (`order_live`): their number, one a block of
+    /// 4 cells cubed, and their slots.
     fn words(&self, fall: bool) -> (u64, u32) {
         let cells = self.cells();
         let solid = if fall { cells * 9 + 1 } else { cells * 8 };
-        (u64::from(solid) + u64::from(cells) * 6, solid)
+        let blocks: u32 = self.dims.iter().map(|d| d.div_ceil(4)).product();
+        let order = 1 + u64::from(blocks) + u64::from(self.n);
+        (u64::from(solid) + u64::from(cells) * 6 + order, solid)
     }
 }
 
@@ -433,7 +437,7 @@ fn secondary_pool_fits_the_reserved_instances() {
 
 // ---- GPU ----------------------------------------------------------------------
 
-const ENTRIES: [&str; 11] = [
+const ENTRIES: [&str; 14] = [
     "spawn",
     "clear_grid",
     "p2g_1",
@@ -445,6 +449,9 @@ const ENTRIES: [&str; 11] = [
     "draw",
     "write_solids",
     "join_solids",
+    "count_live",
+    "rank_blocks",
+    "order_live",
 ];
 
 /// One fluid's buffers and clock.
@@ -779,6 +786,9 @@ impl VisualFluids {
             }
             for _ in 0..job.plan.steps {
                 run(0, particles);
+                run(11, particles);
+                run(12, 1);
+                run(13, particles);
                 for _ in 0..g.substeps {
                     run(1, cells);
                     run(2, particles);
