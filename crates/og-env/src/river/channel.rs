@@ -1180,64 +1180,38 @@ mod probe {
 
     #[test]
     #[ignore]
-    fn sill() {
-        for t in [0.1f32, 0.3, 0.6, 1.0] {
-            for top in [0.5f32, 0.8] {
-                let q: Vec<String> = (0..5)
-                    .map(|k| {
-                        let x0 = 16. + 0.1 * k as f32 + 0.03;
-                        let bed = |p: Vec3| {
-                            if (p.x - x0).abs() < 0.5 * t {
-                                top - 1.
-                            } else {
-                                -1.
-                            }
-                        };
-                        let mut r = River::over_bed(&stations(1.5), Some(&bed)).unwrap();
-                        for _ in 0..1200 {
-                            r.advance(1. / 60.);
-                        }
-                        let q = mean(&mut r, 32.);
-                        let up = r.at(Vec2::new(x0 - 2., 0.)).unwrap().level + 1.;
-                        let down = r.at(Vec2::new(x0 + 2., 0.)).unwrap().level + 1.;
-                        format!(
-                            "{q:.3} ({up:.2}/{down:.2}) weir {:.2}",
-                            1.705 * 8. * (up - top).powf(1.5)
-                        )
-                    })
-                    .collect();
-                println!("sill {top} thick {t}: {q:?}");
+    fn real() {
+        let text = std::fs::read_to_string(std::env::var("RD").unwrap()).unwrap();
+        let mut stations = Vec::new();
+        let mut beds = std::collections::HashMap::new();
+        for line in text.lines() {
+            let w: Vec<&str> = line.split_whitespace().collect();
+            if w[0] == "S" {
+                let v: Vec<f32> = w[1..].iter().map(|x| x.parse().unwrap()).collect();
+                stations.push(Station { at: Vec3::new(v[0], v[1], v[2]), width: v[3], speed: v[4], white: v[5], depth: v[6], flow: (v[7] >= 0.).then_some(v[7]) });
+            } else {
+                let v: Vec<u32> = w[1..5].iter().map(|x| x.parse().unwrap()).collect();
+                beds.insert([v[0], v[1], v[2]], f32::from_bits(v[3]));
             }
         }
-    }
-
-    #[test]
-    #[ignore]
-    fn builds() {
-        let s: Vec<Station> = (0..60)
-            .map(|i| {
-                let x = 8. * i as f32;
-                Station {
-                    at: Vec3::new(x, -0.01 * x, 12. * (0.02 * x).sin()),
-                    width: 14.,
-                    depth: 1.2,
-                    speed: 1.8,
-                    white: 0.,
-                    flow: None,
-                }
-            })
-            .collect();
-        let bed = |p: Vec3| {
-            -1.2 - 0.01 * p.x + 1.3 * (1.7 * p.x).sin().powi(8) * (1.3 * p.z).cos().powi(8)
-        };
-        for _ in 0..4 {
-            let t = std::time::Instant::now();
-            let r = River::over_bed(&s, Some(&bed)).unwrap();
-            println!(
-                "built in {:.1} ms, {} cells",
-                t.elapsed().as_secs_f64() * 1e3,
-                r.channels[0].grid.cells.len()
-            );
+        let missed = std::cell::Cell::new(0);
+        let bed = |p: Vec3| *beds.get(&[p.x.to_bits(), p.y.to_bits(), p.z.to_bits()]).unwrap_or_else(|| { missed.set(missed.get() + 1); &-1e3 });
+        let t = std::time::Instant::now();
+        let mut r = River::over_bed(&stations, Some(&bed)).unwrap();
+        println!("REAL built {:.1} ms missed {}", t.elapsed().as_secs_f64() * 1e3, missed.get());
+        let t = std::time::Instant::now();
+        for _ in 0..2400 { r.advance(1. / 60.); }
+        println!("REAL tick {:.3} ms", t.elapsed().as_secs_f64() * 1e3 / 2400.);
+        let mut q = vec![0f32; r.falls().len()];
+        for _ in 0..600 { r.advance(1. / 60.); for (q, f) in q.iter_mut().zip(r.falls()) { *q += r.outflow(f.point).map_or(0., |o| o.0) / 600.; } }
+        println!("REAL falls {q:?}");
+        for i in 0..stations.len() - 1 {
+            let (a, b) = (stations[i].at, stations[i + 1].at);
+            let n = (b - a).xz().normalize_or_zero().perp();
+            for k in -4..=4 {
+                let p = a.xz().lerp(b.xz(), 0.5) + n * (k as f32 / 9. * stations[i].width);
+                if let Some(w) = r.at(p) { println!("P {i} {k} {} {} {} {}", w.level, w.depth, w.velocity.x, w.velocity.y); }
+            }
         }
     }
 }
