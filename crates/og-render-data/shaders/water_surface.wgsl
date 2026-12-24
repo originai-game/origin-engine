@@ -624,7 +624,8 @@ struct MarkedOut {
 @fragment
 fn fs_marked(in: WaterOut, @builtin(front_facing) front: bool) -> MarkedOut {
   let below = seen_from_below(in, front);
-  let s = water_shade(in, below);
+  var s = water_shade(in, below);
+  s.color = unexposed(select(vec3<f32>(0.8, 0.0, 0.0), vec3<f32>(0.0, 0.3, 0.0), front) + vec3<f32>(0.0, 0.0, 0.5 * s.mark.r));
   if (through_open_end(below)) { discard; }
   return MarkedOut(vec4<f32>(s.color, 1.0), vec4<f32>(s.mark, 0.0, 0.0));
 }
