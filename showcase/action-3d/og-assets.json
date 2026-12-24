@@ -587,15 +587,105 @@
       "visibility": "public"
     },
     {
-      "path": "assets/ui/knight-portrait.png",
-      "sha256": "c7f0c2ee3d3663a9fe05814c6fd01a90e8ce2c9b77ac8bc5438153dd9cd71794",
-      "size": 139975,
+      "path": "assets/ui/skin/blood.png",
+      "sha256": "8d5e015f59e3d8579e0f79bd7dd0bc04e99e1d48729f897ed5b876aeca267733",
+      "size": 38169,
       "visibility": "public"
     },
     {
-      "path": "assets/ui/revenant-portrait.png",
-      "sha256": "fff7a086823fc004dc22a7001633b7628a72920d5602ec74631e3932674d7743",
-      "size": 137180,
+      "path": "assets/ui/skin/boss.png",
+      "sha256": "f43391b2a2ef14644ee6289a155c56098a2d3c2f370f9b14eb5cf229fdf027a1",
+      "size": 603929,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/combo.png",
+      "sha256": "ac5cd790c082d2b4b7f539c9e3f5e6afdf69cc21b7e8ba7761996adf29b97bd0",
+      "size": 245219,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/divider.png",
+      "sha256": "5da3cff945493523c9c53d4bbad409eddd3c03fd311e23ef6ab9161d7a4c4643",
+      "size": 47318,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/flask.png",
+      "sha256": "0a5b95a106d3e5618a10f2a2032672e34563a88287f51095f6699953aa4caf10",
+      "size": 44712,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/gate.png",
+      "sha256": "a9688f56c043603c4f2caae5df729a9672e345783b978c9ce2b7d297648595f9",
+      "size": 1745906,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/icon-kindle.png",
+      "sha256": "85980fbfc0ba89aedfacffc49044a063a7bf2a6b8c102a5e514dd947fe22716a",
+      "size": 32234,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/icon-lock.png",
+      "sha256": "362a382288c24683504f6293d4d0f53044e7a81c652e1881c5496b4a05447468",
+      "size": 33274,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/keycap.png",
+      "sha256": "8948fada718d72decbc9d2e22f9c0c084dd2286be39134e3448d967d6b28e234",
+      "size": 37021,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/knives.png",
+      "sha256": "8f4dd80c407ada6d663ad81a0c334d5044e2efac59480ebec6a14fe47632e8ab",
+      "size": 36700,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/order-lit.png",
+      "sha256": "b28e74058f4493bf255b8265182e45ab9af80bed78b5e449d2f5793e06c06dae",
+      "size": 275472,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/order.png",
+      "sha256": "faa205faa97327c67f5b25449642ac6359fa2d8c3ff80aa21ab51201b726ecd4",
+      "size": 253125,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/portrait.png",
+      "sha256": "101bdd6f9a001c8b8bb226c7cfc6572b0cfb6524722b6bc38b473023bee43256",
+      "size": 158979,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/socket-round.png",
+      "sha256": "6245ae79ea95795e84a0949c0ea4f7996a7cfc596c2f4fe037d94a43e068d00d",
+      "size": 70801,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/socket-square.png",
+      "sha256": "8168ecd6ba54c795d7ee630bf04f3f58b44ef01799a0f538e107425976747a55",
+      "size": 79005,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/stamina.png",
+      "sha256": "d7b6f6f051e9e04fda9b412ad816a108caa2994e7587cfeed23f220efaf16fe2",
+      "size": 41599,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/vitals.png",
+      "sha256": "5d4f47aeae9419850e0fa5f78a997559d366b12ab68dd14bdd798dc3d88723ec",
+      "size": 467046,
       "visibility": "public"
     },
     {

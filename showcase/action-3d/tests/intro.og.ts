@@ -43,12 +43,12 @@ describe("the opening", () => {
     expect(second, "the second caption").toContain("Break the revenant, and the gate is yours.");
     for (const caption of [first, second]) {
       expect(caption).not.toContain("Keep Revenant");
-      expect(caption).not.toContain("Flask");
+      expect(caption, "no vitals under a caption").not.toContain("150 / 150");
     }
     const duel = run.json<UiDump>("duel.json").elements.map((e) => e.text);
     expect(duel).toContain("Keep Revenant");
     expect(duel).toContain("Roaring");
-    expect(duel).toContain("Flask");
+    expect(duel, "the knight's vitals").toContain("150 / 150");
     expect(duel).not.toContain("The Keep");
     const heard = run.wav("courtyard.wav");
     expect(heard.frames, "two seconds heard").toBe(heard.rate * 2);
