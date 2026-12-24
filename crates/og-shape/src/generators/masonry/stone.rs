@@ -118,8 +118,8 @@ enum Kind {
     Side(usize),
     /// An eased edge between two planes, shaded round from one to the other.
     Worn([usize; 2]),
-    /// A fresh break.
-    Broken,
+    /// A fresh break: a chip's, or a snapped end along a side.
+    Broken(Option<usize>),
 }
 
 /// A flat face of a stone in the wall's own space (along it, up, out of
@@ -272,6 +272,10 @@ pub(super) fn stone(
         });
     }
     let planes = &planes[..];
+    let snapped = |i: usize| {
+        let x = planes[i].n.x;
+        i < n && ((b.snapped[0] && x < -0.5) || (b.snapped[1] && x > 0.5))
+    };
     let end = |front: bool| n + usize::from(front);
     // Where an end stands at a point of the outline.
     let depth = |front: bool, p: DVec2| {
@@ -291,7 +295,11 @@ pub(super) fn stone(
                     a.extend(b.d[1]),
                 ],
                 n: planes[i].n,
-                kind: Kind::Side(i),
+                kind: if snapped(i) {
+                    Kind::Broken(Some(i))
+                } else {
+                    Kind::Side(i)
+                },
             }
         })
         .collect();
@@ -311,6 +319,27 @@ pub(super) fn stone(
         }
     }
 
+    // A snapped end parts along a few planes, each leaning its own way.
+    let mut parted: Vec<Vec<Plane>> = Vec::new();
+    for i in (0..n).filter(|&i| snapped(i)) {
+        let mut by = vec![planes[i]];
+        let (a, c) = (q[i], q[(i + 1) % n]);
+        let e = (c - a).normalize().extend(0.0);
+        let deep = b.d[1] - b.d[0];
+        for g in 0..4u64 {
+            let d = |k: u64| draw(0x6000 + (i as u64) * 32 + g * 8 + k);
+            let lean = |k: u64| (0.35 + 0.55 * d(k)) * if (g >> k) & 1 == 0 { 1.0 } else { -1.0 };
+            let at = a.lerp(c, 0.25 + 0.5 * d(2));
+            let plane = Plane {
+                p: at.extend(b.d[0] + deep * (0.25 + 0.5 * d(3))),
+                n: (planes[i].n + e * lean(0) * 0.7 + DVec3::Z * lean(1)).normalize(),
+            };
+            cut(&mut solid, &plane, Kind::Broken(Some(i)));
+            by.push(plane);
+        }
+        parted.push(by);
+    }
+
     if ease > 0.0 {
         let worn = |k: u64| {
             let w = draw(k);
@@ -321,7 +350,7 @@ pub(super) fn stone(
                 continue;
             }
             let into = if front { -1.0 } else { 1.0 };
-            for i in 0..n {
+            for i in (0..n).filter(|&i| !snapped(i)) {
                 let (a, c) = (q[i], q[(i + 1) % n]);
                 let k = 0x1000 + (i as u64) * 4 + 0x800 * u64::from(front);
                 let within = (a + c) / 2.0 - planes[i].n.truncate() * worn(k);
@@ -344,7 +373,8 @@ pub(super) fn stone(
             let j = (i + n - 1) % n;
             let seen = b.shown == [true; 2]
                 || !matches!(b.ends[usize::from(q[i].x > middle.x)], End::Joint);
-            if !seen {
+            // A break's edges are fresh.
+            if !seen || snapped(i) || snapped(j) {
                 continue;
             }
             let e = (planes[i].n + planes[j].n).normalize();
@@ -359,7 +389,7 @@ pub(super) fn stone(
 
     // A corner breaks off along two planes, one shallower than the other.
     let odds = if b.torn { m.chip.max(0.6) } else { m.chip };
-    let grown = if b.torn { 1.6 } else { 1.0 };
+    let (grown, most) = if b.torn { (2.2, 0.35) } else { (1.0, 0.25) };
     for front in [false, true] {
         if !b.shown[usize::from(front)] {
             continue;
@@ -369,7 +399,7 @@ pub(super) fn stone(
             let k = 0x5000 + (i as u64) * 16 + 0x800 * u64::from(front);
             let (c, back, on) = (q[i], q[(i + n - 1) % n] - q[i], q[(i + 1) % n] - q[i]);
             let chip = m.chip_size * grown * (0.35 + 0.65 * draw(k + 1));
-            let chip = chip.min(0.25 * small);
+            let chip = chip.min(most * small);
             if draw(k) >= odds || chip < 2.0 * ease {
                 continue;
             }
@@ -392,7 +422,7 @@ pub(super) fn stone(
                     inside,
                 );
                 if let Some(p) = plane {
-                    cut(&mut solid, &p, Kind::Broken);
+                    cut(&mut solid, &p, Kind::Broken(None));
                 }
             }
         }
@@ -409,8 +439,10 @@ pub(super) fn stone(
     let centre = (hi + lo) / 2.0;
     let fade = (0.5 * (b.d[1] - b.d[0])).min(0.5 * m.course);
     let relief = m.relief.min(0.1 * small);
+    let fine = relief > 0.0 || !parted.is_empty();
+    let rugged = (0.22 * m.course).min(0.3 * small);
     let dip = |p: DVec3| -> DVec3 {
-        if relief <= 0.0 {
+        if !fine {
             return p;
         }
         let wave = |k: u64| noise(b.seed ^ k, p / (0.45 * m.course));
@@ -424,11 +456,19 @@ pub(super) fn stone(
                 z += way * relief * share * wave(0x51 + u64::from(front));
             }
         }
-        DVec3::new(
+        let mut out = DVec3::new(
             p.x - from.x * relief * wave(0x53),
             p.y - from.y * relief * wave(0x54),
             z,
-        )
+        );
+        // A snapped end is hollow and humped, fading into the stone.
+        for by in &parted {
+            let under = by.iter().map(|b| b.over(p)).fold(f64::MIN, f64::max);
+            let share = (1.0 + under / (2.0 * rugged)).clamp(0.0, 1.0);
+            let deep = 0.6 * wave(0x55) + 0.4 * noise(b.seed ^ 0x56, p / (0.3 * m.course));
+            out -= by[0].n * rugged * share * deep;
+        }
+        out
     };
     let at = |p: DVec3| {
         let p = dip(p);
@@ -437,13 +477,16 @@ pub(super) fn stone(
     // The planes that part its facets: the wall's bends, and a grid fine
     // enough for its relief. Facets that share an edge are cut alike.
     let mut on: Vec<(DVec3, f64)> = bends.iter().map(|s| (DVec3::X, *s)).collect();
-    if relief > 0.0 {
+    if fine {
         let (low, high) = (lo.extend(b.d[0]), hi.extend(b.d[1]));
-        for (axis, step) in [
-            (DVec3::X, 0.27 * m.course),
-            (DVec3::Y, 0.27 * m.course),
-            (DVec3::Z, 0.5 * m.course),
-        ] {
+        // A break is rougher than a dressed face.
+        let steps = if parted.is_empty() {
+            [0.27, 0.27, 0.5]
+        } else {
+            [0.18; 3]
+        };
+        for (axis, step) in DVec3::AXES.into_iter().zip(steps) {
+            let step = step * m.course;
             let (a, z) = (low.dot(axis), high.dot(axis));
             let n = ((z - a) / step).round().clamp(1.0, 64.0) as usize;
             on.extend((1..n).map(|k| (axis, a + (z - a) * k as f64 / n as f64)));
@@ -457,6 +500,7 @@ pub(super) fn stone(
         }
         let side = match f.kind {
             Kind::Side(i) => Some(i),
+            Kind::Broken(side) => side,
             Kind::Worn([i, j]) if j < n => Some(i),
             _ => None,
         };
@@ -469,7 +513,7 @@ pub(super) fn stone(
                 None => p.truncate(),
             }
         };
-        let mesh = if f.kind == Kind::Broken {
+        let mesh = if matches!(f.kind, Kind::Broken(_)) {
             &mut *bare
         } else {
             &mut *whole
@@ -506,7 +550,7 @@ pub(super) fn stone(
                             .find(|&&k| planes[k].over(p).abs() < 10.0 * SAME)
                             .map_or(flat, |&k| bent(planes[k].n, p, mid, &at)),
                         // A break is faceted.
-                        Kind::Broken => flat,
+                        Kind::Broken(_) => flat,
                         _ => bent(f.n, p, mid, &at),
                     };
                     vertex(mesh, at(p), nn, tex(p))

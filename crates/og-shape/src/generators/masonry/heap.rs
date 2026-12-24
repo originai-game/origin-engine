@@ -30,6 +30,8 @@ struct Lying {
     /// How far it reaches round its middle.
     round: f64,
     size: DVec3,
+    /// Which of [`PIECES`] it is.
+    piece: usize,
     seed: u64,
 }
 
@@ -226,6 +228,7 @@ pub fn heap(
                 at,
                 round,
                 size,
+                piece,
                 seed: h,
             });
         }
@@ -454,6 +457,8 @@ pub fn heap(
             shown: [true; 2],
             ends: [End::Free; 2],
             torn: true,
+            // A piece shows where it broke from its stone.
+            snapped: [l.piece > 0, l.piece > 1],
             seed: l.seed,
         };
         stone::prism(&mut out.collision, &block.outline, block.d, &[], &place);

@@ -10,8 +10,9 @@
 //! - **Openings**: a flat head under a lintel or an arc of wedges
 //!   (voussoirs) on radial joints, its springers cut into the courses. No
 //!   stone and no collision ever stands inside an opening's clear outline.
-//! - **The break**: above a profile the stones are gone, whole ones, and so
-//!   is every stone left without support; an arch that lost its crown falls
+//! - **The break**: above a profile the stones are gone, those it crosses
+//!   whole or snapped where it does, and so is every stone left without
+//!   support; an arch that lost its crown falls
 //!   with all it carried.
 //! - **The heap** (`heap.rs`): what fell, as stones and earth at the foot.
 //! - **The core** behind the joints and the **collision** are the same
@@ -27,7 +28,7 @@ mod stone;
 
 pub use heap::{Lost, heap};
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{DVec2, DVec3};
 use og_core::hash::{mix64, splitmix64};
@@ -60,6 +61,9 @@ pub struct Masonry {
     /// The chance a stone's corner has broken off, and the most it lost.
     pub chip: f64,
     pub chip_size: f64,
+    /// The chance a stone the break crosses snaps there, 0 to 1; else it is
+    /// gone or stands whole.
+    pub snap: f64,
     /// How much darker than the lightest the darkest stone is, 0 to 1 (its
     /// vertex colours, linear, for its material to multiply).
     pub tone: f64,
@@ -79,6 +83,7 @@ impl Masonry {
         for (name, v) in [
             ("vary", self.vary),
             ("chip", self.chip),
+            ("snap", self.snap),
             ("tone", self.tone),
         ] {
             if !(0.0..=1.0).contains(&v) {
@@ -460,6 +465,8 @@ struct Block {
     ends: [End; 2],
     /// Stands at a break: its corners are gone sooner.
     torn: bool,
+    /// Which of its ends along the wall have snapped off.
+    snapped: [bool; 2],
     seed: u64,
 }
 
@@ -724,7 +731,7 @@ pub fn lay(
 
     // A broken wall is laid twice: whole, to find what falls of it, then
     // without that.
-    let mut down: BTreeSet<Id> = BTreeSet::new();
+    let mut ruin = Ruin::default();
     let mut lost = Vec::new();
     let mut weigh = !f.broken.is_empty();
     let (blocks, standing) = loop {
@@ -883,13 +890,18 @@ pub fn lay(
                         corner: [si == 0 && k == 0, si + 1 == spans.len() && k + 1 == n],
                     }));
                 }
-                for (from, to) in runs(&down, [row, si, 0], js.len() + 1) {
+                let outer = |k: usize| ruin.shape(span, &js, [row, si, 0, k]);
+                for (from, to) in runs(&ruin, [row, si, 0], js.len() + 1) {
                     let part = Span {
-                        lo: edge(from),
-                        hi: edge(to),
+                        lo: outer(from).lo,
+                        hi: outer(to - 1).hi,
                         ends: [
-                            if from == 0 { span.ends[0] } else { End::Free },
-                            if to == js.len() + 1 {
+                            if from == 0 && !outer(from).snapped[0] {
+                                span.ends[0]
+                            } else {
+                                End::Free
+                            },
+                            if to == js.len() + 1 && !outer(to - 1).snapped[1] {
                                 span.ends[1]
                             } else {
                                 End::Free
@@ -939,8 +951,7 @@ pub fn lay(
                             &mut blocks,
                             m,
                             y,
-                            edge(k),
-                            edge(k + 1),
+                            outer(k),
                             ends,
                             [-depth, 0.0],
                             [through, true],
@@ -957,7 +968,8 @@ pub fn lay(
                             m,
                             y,
                             &inside,
-                            &ij,
+                            &|k| ruin.shape(&inside, &ij, [row, si, 1, k]),
+                            ij.len() + 1,
                             (0, ij.len() + 1),
                             thickness,
                             false,
@@ -982,13 +994,18 @@ pub fn lay(
                             corner: [si == 0 && k == 0, si + 1 == spans.len() && k + 1 == n],
                         }));
                     }
-                    for (from, to) in runs(&down, [row, si, 1], ij.len() + 1) {
+                    let own = |k: usize| ruin.shape(&inside, &ij, [row, si, 1, k]);
+                    for (from, to) in runs(&ruin, [row, si, 1], ij.len() + 1) {
                         let part = Span {
-                            lo: self::edge(&inside, &ij, from),
-                            hi: self::edge(&inside, &ij, to),
+                            lo: own(from).lo,
+                            hi: own(to - 1).hi,
                             ends: [
-                                if from == 0 { inside.ends[0] } else { End::Free },
-                                if to == ij.len() + 1 {
+                                if from == 0 && !own(from).snapped[0] {
+                                    inside.ends[0]
+                                } else {
+                                    End::Free
+                                },
+                                if to == ij.len() + 1 && !own(to - 1).snapped[1] {
                                     inside.ends[1]
                                 } else {
                                     End::Free
@@ -1003,7 +1020,8 @@ pub fn lay(
                             m,
                             y,
                             &inside,
-                            &ij,
+                            &own,
+                            ij.len() + 1,
                             (from, to),
                             thickness,
                             true,
@@ -1020,7 +1038,7 @@ pub fn lay(
         if !weigh {
             break (blocks, standing);
         }
-        (down, lost) = fallen(f, &plain, &cells, &holes, thickness, levels[0], m, seed);
+        (ruin, lost) = fallen(f, &plain, &mut cells, &holes, thickness, levels[0], m, seed);
         weigh = false;
     };
     let mut blocks = blocks;
@@ -1105,7 +1123,7 @@ pub fn lay(
     for (k, h) in holes.iter().enumerate().filter(|(_, h)| !h.open) {
         let hs = mix64(seed ^ (k as u64 + 1).wrapping_mul(0xa076_1d64_78bd_642f));
         let wedges = head(h, m);
-        let lost = |i: usize| down.contains(&[HEAD, k, 0, i]);
+        let lost = |i: usize| ruin.down.contains(&[HEAD, k, 0, i]);
         for (i, wedge) in wedges.iter().enumerate().filter(|(i, _)| !lost(*i)) {
             let torn = lost(i + 1) || i.checked_sub(1).is_some_and(lost);
             let lo = wedge.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
@@ -1136,6 +1154,7 @@ pub fn lay(
                 shown: [true; 2],
                 ends: [End::Joint; 2],
                 torn,
+                snapped: [false; 2],
                 seed: mix64(hs ^ i as u64),
             };
             if b.outline.len() >= 3 {
@@ -1196,7 +1215,7 @@ pub fn lay(
             let bends = plain.bends(s.lo[0].min(s.lo[1]), s.hi[0].max(s.hi[1]));
             // The tip along an arc's back ends with its stone once the
             // wedges that hid it have fallen.
-            let tips = !(s.ends.contains(&End::Back) && down.iter().any(|d| d[0] == HEAD));
+            let tips = !(s.ends.contains(&End::Back) && ruin.down.iter().any(|d| d[0] == HEAD));
             let body = outline(y, s.lo, s.hi, [0.0; 2], [0.0; 2], tips);
             if body.len() >= 3 {
                 stone::prism(&mut out.collision, &body, s.d, &bends, &solid_place);
@@ -1274,18 +1293,54 @@ struct Cell {
     corner: [bool; 2],
 }
 
-/// The stones the break takes, and those that then fall ([`support`]).
+/// What a break did to a wall's stones.
+#[derive(Default)]
+struct Ruin {
+    down: BTreeSet<Id>,
+    /// The stones that snapped: at which end, and its new edge there.
+    snapped: BTreeMap<Id, (usize, [f64; 2])>,
+}
+
+/// A stone's ends at its bottom and top, and which have snapped off.
+#[derive(Clone, Copy)]
+struct Shape {
+    lo: [f64; 2],
+    hi: [f64; 2],
+    snapped: [bool; 2],
+}
+
+impl Ruin {
+    fn shape(&self, span: &Span, joints: &[f64], id: Id) -> Shape {
+        let mut out = Shape {
+            lo: edge(span, joints, id[3]),
+            hi: edge(span, joints, id[3] + 1),
+            snapped: [false; 2],
+        };
+        if let Some(&(end, at)) = self.snapped.get(&id) {
+            *(if end == 0 { &mut out.lo } else { &mut out.hi }) = at;
+            out.snapped[end] = true;
+        }
+        out
+    }
+
+    fn snapped(&self, id: Id, end: usize) -> bool {
+        self.snapped.get(&id).is_some_and(|s| s.0 == end)
+    }
+}
+
+/// The stones the break takes or snaps, and those that then fall
+/// ([`support`]).
 #[allow(clippy::too_many_arguments)]
 fn fallen(
     f: &Face,
     plain: &Path,
-    cells: &[Cell],
+    cells: &mut [Cell],
     holes: &[Hole],
     thickness: f64,
     ground: f64,
     m: &Masonry,
     seed: u64,
-) -> (BTreeSet<Id>, Vec<Lost>) {
+) -> (Ruin, Vec<Lost>) {
     let length = plain.length();
     let round = f.closed.then_some(length);
     let shifts: &[f64] = if f.closed { &[-1.0, 0.0, 1.0] } else { &[0.0] };
@@ -1309,6 +1364,63 @@ fn fallen(
         let d = [a[0].max(b[0]), a[1].min(b[1])];
         (d[1] - d[0] > 1e-6).then_some(d)
     };
+    let draw = |id: Id, k: u64| {
+        unit(mix64(
+            seed ^ k << 52
+                ^ (id[0] as u64) << 40
+                ^ (id[1] as u64) << 28
+                ^ (id[2] as u64) << 24
+                ^ id[3] as u64,
+        ))
+    };
+    // How much farther up than the profile a stone still holds.
+    let jag = |c: &Cell| 1.2 * (draw(c.id, 0) - 0.5) * (c.y[1] - c.y[0]);
+
+    // A stone the profile crosses snaps there, leaning as the profile does.
+    let mut snapped: BTreeMap<Id, (usize, [f64; 2])> = BTreeMap::new();
+    let mut off: Vec<Lost> = Vec::new();
+    for c in cells.iter_mut() {
+        let corner = (0..2).any(|e| c.corner[e] && !f.closed && f.corners[e].is_some());
+        if corner || draw(c.id, 1) >= m.snap {
+            continue;
+        }
+        let high = c.y[1] - c.y[0];
+        let y = (c.y[0] + c.y[1]) / 2.0;
+        let stands = |s: f64| tall(s, y - jag(c));
+        let (a, b) = ((c.lo[0] + c.lo[1]) / 2.0, (c.hi[0] + c.hi[1]) / 2.0);
+        let (up, gone, end) = match (stands(a), stands(b)) {
+            (true, false) => (a, b, 1),
+            (false, true) => (b, a, 0),
+            _ => continue,
+        };
+        let (mut p, mut q) = (up, gone);
+        for _ in 0..24 {
+            let mid = (p + q) / 2.0;
+            *(if stands(mid) { &mut p } else { &mut q }) = mid;
+        }
+        let way = if gone > up { 1.0 } else { -1.0 };
+        let fall =
+            profile(&f.broken, p - way * 0.1, round) - profile(&f.broken, p + way * 0.1, round);
+        let lean = (0.2 * high / fall.max(1e-6)).clamp(0.15 * high, 0.4 * high);
+        let at = [p + way * lean / 2.0, p - way * lean / 2.0];
+        // What would be left as a blade, thin for its height at either of
+        // its faces, does not hold.
+        let least = 0.6 * high;
+        let ends = |d: f64| [c.lo, c.hi].map(|e| plain.at((e[0] + e[1]) / 2.0, d));
+        if (0..2).any(|k| (at[k] - c.lo[k]).min(c.hi[k] - at[k]) < 0.1 * high)
+            || (c.d.iter()).any(|&d| plain.at(p, d).distance(ends(d)[1 - end]) < least)
+        {
+            continue;
+        }
+        off.push(Lost {
+            s: (p + gone) / 2.0,
+            y: y - ground,
+            size: [(gone - p).abs(), high, c.d[1] - c.d[0]],
+        });
+        *(if end == 0 { &mut c.lo } else { &mut c.hi }) = at;
+        snapped.insert(c.id, (end, at));
+    }
+    let cells = &*cells;
     let through = [-thickness, 0.0];
     let mut rows: Vec<Vec<usize>> = Vec::new();
     for (i, c) in cells.iter().enumerate() {
@@ -1353,13 +1465,7 @@ fn fallen(
                 0.0,
             ));
         } else {
-            let draw = unit(mix64(
-                seed ^ (c.id[0] as u64) << 40
-                    ^ (c.id[1] as u64) << 28
-                    ^ (c.id[2] as u64) << 24
-                    ^ c.id[3] as u64,
-            ));
-            gone.push(!tall(s, y - 1.2 * (draw - 0.5) * (c.y[1] - c.y[0])));
+            gone.push(!snapped.contains_key(&c.id) && !tall(s, y - jag(c)));
             if c.id[0] == 0 {
                 beds.push(bed(None, own, c.d, 0.0));
             }
@@ -1459,21 +1565,25 @@ fn fallen(
         }
     }
     let up = support::standing(&stones, &gone, FRICTION);
-    let lost = (sizes.iter().zip(&up))
+    let mut lost: Vec<Lost> = (sizes.iter().zip(&up))
         .filter_map(|(l, up)| (!up).then_some(*l))
         .collect();
+    lost.extend(off);
     let down = (ids.into_iter().zip(up))
         .filter_map(|(id, up)| (!up).then_some(id))
         .collect();
-    (down, lost)
+    (Ruin { down, snapped }, lost)
 }
 
-/// The runs of a stretch's `n` stones that stand.
-fn runs(down: &BTreeSet<Id>, [row, si, leaf]: [usize; 3], n: usize) -> Vec<(usize, usize)> {
+/// The runs of a stretch's `n` stones that stand, parted where one snapped.
+fn runs(ruin: &Ruin, [row, si, leaf]: [usize; 3], n: usize) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = Vec::new();
-    for i in (0..n).filter(|&i| !down.contains(&[row, si, leaf, i])) {
+    let id = |i: usize| [row, si, leaf, i];
+    for i in (0..n).filter(|&i| !ruin.down.contains(&id(i))) {
         match out.last_mut() {
-            Some(r) if r.1 == i => r.1 = i + 1,
+            Some(r) if r.1 == i && !ruin.snapped(id(i), 0) && !ruin.snapped(id(i - 1), 1) => {
+                r.1 = i + 1;
+            }
             _ => out.push((i, i + 1)),
         }
     }
@@ -1487,7 +1597,8 @@ fn leaf(
     m: &Masonry,
     y: [f64; 2],
     inside: &Span,
-    joints: &[f64],
+    shape: &dyn Fn(usize) -> Shape,
+    n: usize,
     run: (usize, usize),
     thickness: f64,
     broken: bool,
@@ -1497,15 +1608,17 @@ fn leaf(
     if long(0) < 0.1 * m.length && long(1) < 0.1 * m.length {
         return;
     }
-    let n = joints.len() + 1;
     for k in run.0..run.1 {
+        let own = shape(k);
         let ends = [
             match k {
+                _ if own.snapped[0] => End::Free,
                 0 => inside.ends[0],
                 k if k == run.0 => End::Free,
                 _ => End::Joint,
             },
             match k + 1 {
+                _ if own.snapped[1] => End::Free,
                 k if k == n => inside.ends[1],
                 k if k == run.1 => End::Free,
                 _ => End::Joint,
@@ -1520,8 +1633,7 @@ fn leaf(
             blocks,
             m,
             y,
-            edge(inside, joints, k),
-            edge(inside, joints, k + 1),
+            own,
             ends,
             [-thickness, depth - thickness],
             [true, false],
@@ -1537,8 +1649,7 @@ fn push(
     blocks: &mut Vec<Block>,
     m: &Masonry,
     y: [f64; 2],
-    lo: [f64; 2],
-    hi: [f64; 2],
+    Shape { lo, hi, snapped }: Shape,
     ends: [End; 2],
     d: [f64; 2],
     shown: [bool; 2],
@@ -1565,6 +1676,7 @@ fn push(
         shown,
         ends,
         torn,
+        snapped,
         seed,
     });
 }
@@ -1723,6 +1835,7 @@ fn rubble(
                         shown: [true; 2],
                         ends: [End::Joint; 2],
                         torn: true,
+                        snapped: [false; 2],
                         seed: h,
                     });
                 }
