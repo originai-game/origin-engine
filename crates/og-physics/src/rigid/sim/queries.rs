@@ -1,4 +1,5 @@
 use super::super::contact;
+use super::super::sweep::sweeps;
 use super::*;
 
 fn hook_ignores(hooks: &IdMap<u64, ContactHook>, a: u64, b: u64) -> bool {
@@ -300,12 +301,7 @@ impl Sim {
         if !f.include_sensors {
             filter = filter.exclude_sensors();
         }
-        let pipeline = self.world.broad_phase.as_query_pipeline(
-            self.world.narrow_phase.query_dispatcher(),
-            &self.world.bodies,
-            &self.world.colliders,
-            filter,
-        );
+        let pipeline = sweeps(&self.world, filter);
         run(&pipeline)
     }
 
@@ -551,12 +547,7 @@ impl Sim {
             if !d.filter.include_sensors {
                 filter = filter.exclude_sensors();
             }
-            let pipeline = self.world.broad_phase.as_query_pipeline(
-                self.world.narrow_phase.query_dispatcher(),
-                &self.world.bodies,
-                &self.world.colliders,
-                filter,
-            );
+            let pipeline = sweeps(&self.world, filter);
             let Some((h, hit)) = pipeline.cast_shape(&at, v(dir), shape.as_ref(), options) else {
                 break;
             };

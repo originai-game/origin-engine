@@ -1,6 +1,7 @@
 //! Independent wheel dynamics. Contacts are cast against current collider poses
 //! (including frame zero), then solved sequentially against both bodies.
 use super::sim::{Sim, USER_DATA_HEIGHTFIELD_BIT};
+use super::sweep::Sweeps;
 use super::{rp, unv, v};
 use crate::gather::Scene;
 use crate::schema::*;
@@ -9,7 +10,7 @@ use crate::{StepOut, WheelPose};
 use og_core::Result;
 use og_core::glam::{Quat, Vec2, Vec3};
 use og_core::math::{atan2, cos, exp, quat_from_axis_angle, sin, sin_cos};
-use rapier3d::parry::query::{ShapeCastOptions, cast_shapes};
+use rapier3d::parry::query::{QueryDispatcher as _, ShapeCastOptions};
 use rp::BoundingVolume as _;
 use serde::{Deserialize, Serialize};
 
@@ -236,28 +237,27 @@ fn cast(
                         h.normal,
                     )
                 }),
-            Some(shape) => cast_shapes(
-                &pos,
-                rp::Vector::ZERO,
-                c.shape(),
-                &start,
-                down,
-                shape,
-                ShapeCastOptions {
-                    max_time_of_impact: max,
-                    compute_impact_geometry_on_penetration: true,
-                    ..Default::default()
-                },
-            )
-            .ok()
-            .flatten()
-            .map(|h| {
-                (
-                    h.time_of_impact,
-                    pos.transform_point(h.witness1),
-                    pos.rotation * h.normal1,
+            Some(shape) => Sweeps
+                .cast_shapes(
+                    &pos.inv_mul(&start),
+                    pos.rotation.inverse() * down,
+                    c.shape(),
+                    shape,
+                    ShapeCastOptions {
+                        max_time_of_impact: max,
+                        compute_impact_geometry_on_penetration: true,
+                        ..Default::default()
+                    },
                 )
-            }),
+                .ok()
+                .flatten()
+                .map(|h| {
+                    (
+                        h.time_of_impact,
+                        pos.transform_point(h.witness1),
+                        pos.rotation * h.normal1,
+                    )
+                }),
         };
         let Some((length, point, normal)) = hit else {
             continue;
