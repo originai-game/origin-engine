@@ -64,22 +64,22 @@ struct Weathered {
   lying: f32,
 };
 
-fn shore_mask_at(ix: i32, iz: i32) -> f32 {
-  let cx = clamp(ix, 0, 63);
-  let cz = clamp(iz, 0, 63);
-  let k = u32(cz * 64 + cx);
-  let word = frame.shore_mask[k >> 5u][(k >> 3u) & 3u];
-  let nibble = (word >> ((k & 7u) * 4u)) & 15u;
-  return f32(nibble) * (1.0 / 15.0);
+// The seabed sea's beach at one texel of its mask: x the square root of its slope (0 where the sea does not reach),
+// y how much of the swash rises there.
+fn shore_beach_at(ix: i32, iz: i32) -> vec2<f32> {
+  let k = u32(clamp(iz, 0, 63) * 64 + clamp(ix, 0, 63));
+  let beach = frame.shore_mask[k >> 3u][(k >> 1u) & 3u] >> ((k & 1u) * 16u);
+  return vec2<f32>(vec2<u32>(beach & 255u, (beach >> 8u) & 255u)) / 255.0;
 }
 
-fn shore_coastal(xz: vec2<f32>, area: vec4<f32>) -> f32 {
+// The same at `xz` of its rectangle, bilinear.
+fn shore_beach(xz: vec2<f32>, area: vec4<f32>) -> vec2<f32> {
   let span = max(area.zw - area.xy, vec2<f32>(1e-4));
   let uv = clamp((xz - area.xy) / span, vec2<f32>(0.0), vec2<f32>(1.0)) * 63.0;
   let i = vec2<i32>(floor(uv));
   let f = uv - floor(uv);
-  let a = mix(shore_mask_at(i.x, i.y), shore_mask_at(i.x + 1, i.y), f.x);
-  let b = mix(shore_mask_at(i.x, i.y + 1), shore_mask_at(i.x + 1, i.y + 1), f.x);
+  let a = mix(shore_beach_at(i.x, i.y), shore_beach_at(i.x + 1, i.y), f.x);
+  let b = mix(shore_beach_at(i.x, i.y + 1), shore_beach_at(i.x + 1, i.y + 1), f.x);
   return mix(a, b, f.y);
 }
 
@@ -99,6 +99,9 @@ const SHORE_BANK_FILM: f32 = 0.015;
 // How far down the wall under a lip the water seeps from its bed (m).
 const SHORE_SEEP: f32 = 0.5;
 
+// How thin the water at the swash's edge is as its bed takes on the film's gloss (m).
+const SHORE_EDGE: f32 = 0.02;
+
 // How far off its mean height a shore's wet line lies at `p` (-0.5..0.5).
 fn shore_ragged(p: vec3<f32>) -> f32 {
   return weather_fbm((p.xz + frame.origin.xz) * 0.35) - 0.5;
@@ -111,9 +114,23 @@ fn shore_bared(h: f32, film: f32) -> f32 {
   return smoothstep(-0.5 * deep, -0.25 * deep, h);
 }
 
+// How much of a beach of `slope` at `at` (m from its seabed's first sample), `h` over its sea's rest level, the swash
+// has bared now: its level is the one the water is drawn at (water_waves.wgsl swash_at), so the film begins where the
+// water ends. `rises` is how much of the swash rises there, `film` how high the trains' mean group runs up it.
+fn swash_bared(at: vec2<f32>, h: f32, slope: f32, rises: f32, film: f32) -> f32 {
+  // Their highest group runs 1.3 times as high at most, and back down a fifth of that.
+  if (h > 1.3 * film) { return 1.0; }
+  if (h < -0.26 * film - SHORE_EDGE) { return 0.0; }
+  let trains = frame.shore_trains;
+  let wg = train_wander(at);
+  let level = rises * swash_run_up(slope, 2.0 * trains.y * wg.y, trains.x) * swash_level(trains.z + wg.x);
+  return smoothstep(-SHORE_EDGE, 0.0, h - level);
+}
+
 // How wet the water's shores leave `p` (frame coordinates; water/shore.rs shores): x how soaked (0..1), y how much of
 // the swash's film glosses it (0..1), z how far it lies under the water (0..1). Each shore wets what stands above its
-// rest level by less than its wet height, raggedly, the film the lower part; the seabed sea's by its mask's local share (none inland of its water),
+// rest level by less than its wet height, raggedly, the film the lower part; the seabed sea's by its beach's slope there
+// (none inland of its water), its film down to where its swash stands now,
 // the others' within their rectangle, a river's by each reach of its course (frame.river_shores).
 // A river's bank is damp raggedly at the size of the damp band itself, and by the relief of its own ground (`cavity`):
 // the hollows between its stones are wet, and hold the film, above where their crests are dry.
@@ -124,12 +141,17 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec3<f32> {
     if (e.w <= 0.0) { break; }
     let a = frame.shores[2u * i + 1u];
     if (any(p.xz < a.xy) || any(p.xz > a.zw)) { continue; }
-    var share = 1.0;
-    if (e.w < 1.5) { share = shore_coastal(p.xz, a); }
-    // (What it left as it fell is wet along its whole shore, however low its swash runs up there.)
-    let film = e.z * share;
+    var film = e.z;
+    var left = e.y - SHORE_DAMP_OVER_FILM * e.z;
+    var beach = vec2<f32>(0.0);
+    let masked = e.w < 1.5;
+    if (masked) {
+      beach = shore_beach(p.xz, a);
+      film = swash_run_up(beach.x * beach.x, 2.0 * frame.shore_trains.y, frame.shore_trains.x);
+      // (What it left as it fell is wet along its whole shore, however low its swash runs up there.)
+      left *= min(10.0 * beach.x, 1.0);
+    }
     let draws = SHORE_DAMP_OVER_FILM * film;
-    let left = (e.y - SHORE_DAMP_OVER_FILM * e.z) * min(4.0 * share, 1.0);
     let top = draws + left;
     if (top <= 0.0) { continue; }
     let h = p.y - e.x;
@@ -137,7 +159,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec3<f32> {
     let frayed = h + uneven * (draws + SHORE_DRYING * left);
     o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * draws + (1.0 - SHORE_DRYING) * left, top, frayed)));
     let under = 1.0 - smoothstep(0.6 * film, max(film, 1e-4), h + uneven * draws);
-    let bared = shore_bared(h, film);
+    var bared = 1.0;
+    if (masked) { bared = swash_bared(p.xz - a.xy, h, beach.x * beach.x, beach.y, film); } else { bared = shore_bared(h, film); }
     o = max(o, under * vec3<f32>(1.0, bared, 1.0 - bared));
   }
   // The rivers' banks, reach by reach: by the reach's water (within its bank's reach of the water's edge), above its

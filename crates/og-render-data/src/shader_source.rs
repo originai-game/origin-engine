@@ -93,10 +93,14 @@ pub const LIGHTING_WGSL: &str = concat!(
 pub const WEATHER_RAIN_WGSL: &str = wgsl!("weather_rain.wgsl");
 /// Rain, puddles, snow and dust on lit surfaces (weather.rs): what the
 /// weather lays on them (weather_layers.wgsl: snow, sand), then what lays
-/// those and the rest on a surface (weather_surface.wgsl), after
+/// those and the rest on a surface (weather_surface.wgsl, with the swash
+/// on its beaches, water_swash.wgsl), after
 /// lighting.wgsl, in the standard, physical and terrain lit modules.
-pub const WEATHER_SURFACE_WGSL: &str =
-    concat!(wgsl!("weather_layers.wgsl"), wgsl!("weather_surface.wgsl"));
+pub const WEATHER_SURFACE_WGSL: &str = concat!(
+    wgsl!("weather_layers.wgsl"),
+    wgsl!("water_swash.wgsl"),
+    wgsl!("weather_surface.wgsl")
+);
 
 /// The local lights' shadows (shadow_local.wgsl), rect lights and cookies
 /// (area.rs), after lighting.wgsl and the light tables.
