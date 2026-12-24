@@ -220,15 +220,19 @@ fn a_created_terrain_is_freed_once_nothing_names_it() {
 
 /// An instance in og.procgen.place's layout: upright, unscaled, of `kind`.
 fn instance(x: f32, z: f32, kind: u16) -> Vec<u8> {
+    placed(Vec3::new(x, 0.0, z), glam::Quat::IDENTITY, Vec3::ONE, kind)
+}
+
+fn placed(at: Vec3, turn: glam::Quat, scale: Vec3, kind: u16) -> Vec<u8> {
     let mut b = Vec::with_capacity(32);
-    for p in [x, 0.0, z] {
+    for p in at.to_array() {
         b.extend_from_slice(&p.to_le_bytes());
     }
-    for q in [0i16, 0, 0, 32767] {
-        b.extend_from_slice(&q.to_le_bytes());
+    for q in turn.to_array() {
+        b.extend_from_slice(&((q * 32767.0).round() as i16).to_le_bytes());
     }
-    for _ in 0..3 {
-        b.extend_from_slice(&og_core::half::f32_to_f16(1.0).to_le_bytes());
+    for s in scale.to_array() {
+        b.extend_from_slice(&og_core::half::f32_to_f16(s).to_le_bytes());
     }
     b.extend_from_slice(&kind.to_le_bytes());
     b.extend_from_slice(&0u32.to_le_bytes());
@@ -291,7 +295,7 @@ fn instances_made_at_run_time_are_replaced_and_freed() {
 /// A still frame makes no stand again.
 #[test]
 fn instanced_colliders_are_as_solid_to_the_renderer_as_to_physics() {
-    use og_render::{Instance, SceneCollider};
+    use og_render::SceneCollider;
     let world = make_engine();
     let turn = |axis: Vec3, by: f32| og_core::math::quat_from_axis_angle(axis.normalize(), by);
     let json_quat = |q: glam::Quat| json!({ "x": q.x, "y": q.y, "z": q.z, "w": q.w });
@@ -313,7 +317,7 @@ fn instanced_colliders_are_as_solid_to_the_renderer_as_to_physics() {
             let k = k as f32;
             let scale = Vec3::new(0.6 + 0.05 * k, 1.4 - 0.03 * k, 0.8);
             let q = turn(Vec3::new(1.0, 2.0, k), 0.3 * k);
-            bytemuck::bytes_of(&Instance::new(at, q, scale, kind, 0)).to_vec()
+            placed(at, q, scale, kind)
         })
         .collect();
     let set = og_terrain_create_instances(world, &wire(json!(bytes))).unwrap();
@@ -407,8 +411,8 @@ fn instanced_colliders_are_as_solid_to_the_renderer_as_to_physics() {
         assert!(Arc::ptr_eq(stand, again), "a still stand is made again");
     }
     // Other instances, another stand.
-    let lone = Instance::new(Vec3::X * 50.0, glam::Quat::IDENTITY, Vec3::ONE, 1, 0);
-    og_terrain_update_instances(world, set, &wire(json!(bytemuck::bytes_of(&lone)))).unwrap();
+    let lone = placed(Vec3::X * 50.0, glam::Quat::IDENTITY, Vec3::ONE, 1);
+    og_terrain_update_instances(world, set, &wire(json!(lone))).unwrap();
     tick(world);
     let met = extracted();
     assert_eq!(met.len(), 1);

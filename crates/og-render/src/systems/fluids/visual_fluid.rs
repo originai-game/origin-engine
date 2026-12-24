@@ -661,9 +661,7 @@ impl VisualFluids {
             let solids = colliders
                 .iter()
                 .chain(slots.iter().flat_map(|slot| &slot.fluid.solids));
-            self.colliders
-                .write(device, queue, solids, motion, &bounds)
-                .expect("the colliders about the fluids fit a buffer")
+            self.colliders.write(device, queue, solids, motion, &bounds)
         } else {
             (vec![u32::MAX; slots.len()], 0)
         };
