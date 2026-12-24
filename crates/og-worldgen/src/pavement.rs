@@ -12,7 +12,7 @@
 //! other parts where any other road's carriageway or an earlier road's
 //! section does, each along that edge.
 
-use crate::corridor::Section;
+use crate::corridor::{Section, smoothstep};
 use crate::ground::Ground;
 use crate::spline::{self, Line, Ribbon, Station};
 use std::collections::{BTreeMap, BTreeSet};
@@ -91,6 +91,7 @@ impl Road {
 /// Every road's carriageway off its bridges, for a junction: how far a
 /// point lies outside another road's carriageway (its section's first
 /// part) or its whole section.
+#[derive(Clone, Debug, Default)]
 pub struct Pavement {
     roads: Vec<Road>,
     /// Segments `(road, first station)` by 16 m cell.
@@ -98,6 +99,29 @@ pub struct Pavement {
 }
 
 const CELL: f64 = 16.0;
+
+/// A segment of a road about a point.
+struct Near {
+    road: usize,
+    /// Metres from the point to the nearest place on it, and, beyond the
+    /// road's own end, how far past that end.
+    off: f64,
+    past: f64,
+    /// That place's height, and its x and z.
+    level: f64,
+    at: [f64; 2],
+}
+
+impl Near {
+    /// Metres the point lies outside a band `radius` either side of the
+    /// road, which ends square.
+    fn outside(&self, radius: f64) -> f64 {
+        (self.off - radius).max(if self.past > 0.0 { self.past } else { f64::MIN })
+    }
+}
+
+/// Two roads further apart in height than this pass over one another.
+const LEVEL: f64 = 1.5;
 
 /// Which band of a road [`Pavement::outside`] measures from.
 #[derive(Clone, Copy)]
@@ -152,39 +176,118 @@ impl Tiles {
 
 impl Pavement {
     pub fn new(roads: Vec<Road>) -> Pavement {
-        let mut cells: BTreeMap<(i64, i64), Vec<(usize, usize)>> = BTreeMap::new();
-        for (
-            i,
-            Road {
-                line,
-                bridges,
-                section,
-            },
-        ) in roads.iter().enumerate()
-        {
-            let outer = section.half();
-            for k in 0..line.stations.len().saturating_sub(1) {
-                let (a, b) = (&line.stations[k], &line.stations[k + 1]);
-                let mid = (a.distance + b.distance) * 0.5;
-                if bridges.iter().any(|r| mid >= r[0] && mid <= r[1]) {
-                    continue;
-                }
-                let cell = |v: f64| (v / CELL).floor() as i64;
-                // Every cell within a cell of the band: a point there
-                // finds each segment it lies within CELL of the band of,
-                // so an edge crossing the band's edge (far shorter than a
-                // cell) has its distance at both ends.
-                let pad = outer + CELL;
-                let (x0, x1) = (a.at[0].min(b.at[0]) - pad, a.at[0].max(b.at[0]) + pad);
-                let (z0, z1) = (a.at[2].min(b.at[2]) - pad, a.at[2].max(b.at[2]) + pad);
-                for cx in cell(x0)..=cell(x1) {
-                    for cz in cell(z0)..=cell(z1) {
-                        cells.entry((cx, cz)).or_default().push((i, k));
-                    }
+        let mut out = Pavement::default();
+        for road in roads {
+            out.add(road);
+        }
+        out
+    }
+
+    /// Lays `road` after the others.
+    pub fn add(&mut self, road: Road) {
+        let i = self.roads.len();
+        let outer = road.section.half();
+        for (k, w) in road.line.stations.windows(2).enumerate() {
+            let (a, b) = (&w[0], &w[1]);
+            let mid = (a.distance + b.distance) * 0.5;
+            if road.bridges.iter().any(|r| mid >= r[0] && mid <= r[1]) {
+                continue;
+            }
+            let cell = |v: f64| (v / CELL).floor() as i64;
+            // Every cell within a cell of the band: a point there finds each
+            // segment it lies within CELL of the band of, so an edge crossing
+            // the band's edge (far shorter than a cell) has its distance at
+            // both ends.
+            let pad = outer + CELL;
+            let (x0, x1) = (a.at[0].min(b.at[0]) - pad, a.at[0].max(b.at[0]) + pad);
+            let (z0, z1) = (a.at[2].min(b.at[2]) - pad, a.at[2].max(b.at[2]) + pad);
+            for cx in cell(x0)..=cell(x1) {
+                for cz in cell(z0)..=cell(z1) {
+                    self.cells.entry((cx, cz)).or_default().push((i, k));
                 }
             }
         }
-        Pavement { roads, cells }
+        self.roads.push(road);
+    }
+
+    /// How road `i`, `level` high at the point of its line nearest `(x, z)`,
+    /// comes down or up to the earlier road it meets there: the share of the
+    /// way (1 along the edge of that road's carriageway, 0 from twice its own
+    /// half width off), that road's height, and its carriageway's edge over
+    /// it.
+    pub(crate) fn meeting(
+        &self,
+        i: usize,
+        [x, z]: [f64; 2],
+        level: f64,
+        half: f64,
+    ) -> Option<[f64; 3]> {
+        let over = (2.0 * half).min(CELL);
+        let all = || {
+            (self.near([x, z]))
+                .filter(|n| n.road < i && (n.level - level).abs() < LEVEL)
+                .map(|n| (n.outside(self.roads[n.road].section.inner()), n))
+        };
+        let (best, first) = all().min_by(|a, b| a.0.total_cmp(&b.0))?;
+        if best >= over {
+            return None;
+        }
+        // Where two legs of a road at two heights are about as near, a height
+        // between them: the nearest's alone along its own edge.
+        let ease = 0.01 + 0.2 * best.max(0.0);
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for (off, n) in all().filter(|n| n.0 < over) {
+            let k = (off - best) / ease;
+            let w = 1.0 / (1.0 + k * k * k * k);
+            sum += (n.level - first.level) * w;
+            weight += w;
+        }
+        let top = self.roads[first.road].section.graded().next();
+        Some([
+            smoothstep(1.0 - best.max(0.0) / over),
+            first.level + sum / weight,
+            f64::from(top.map_or(0.0, |(p, _)| p.top[1])),
+        ])
+    }
+
+    /// The place on the lines nearest `(x, z)` whose carriageway it lies on.
+    pub(crate) fn onto(&self, at: [f64; 2]) -> Option<[f64; 2]> {
+        (self.near(at))
+            .filter(|n| n.outside(self.roads[n.road].section.inner()) <= 0.0)
+            .min_by(|a, b| a.off.total_cmp(&b.off))
+            .map(|n| n.at)
+    }
+
+    /// The roads' segments off their bridges about `(x, z)`.
+    fn near(&self, [x, z]: [f64; 2]) -> impl Iterator<Item = Near> {
+        let key = ((x / CELL).floor() as i64, (z / CELL).floor() as i64);
+        let here = self.cells.get(&key).into_iter().flatten();
+        here.map(move |&(road, k)| {
+            let s = &self.roads[road].line.stations;
+            let (a, b) = (s[k].at, s[k + 1].at);
+            let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+            let len2 = dx * dx + dz * dz;
+            let along = if len2 > 0.0 {
+                ((x - a[0]) * dx + (z - a[2]) * dz) / len2
+            } else {
+                0.0
+            };
+            let t = along.clamp(0.0, 1.0);
+            let at = [a[0] + dx * t, a[2] + dz * t];
+            let (px, pz) = (at[0] - x, at[1] - z);
+            let end = (along < 0.0 && k == 0) || (along > 1.0 && k + 2 == s.len());
+            Near {
+                road,
+                off: (px * px + pz * pz).sqrt(),
+                past: if end {
+                    (along - t).abs() * len2.sqrt()
+                } else {
+                    0.0
+                },
+                level: a[1] + (b[1] - a[1]) * t,
+                at,
+            }
+        })
     }
 
     pub fn roads(&self) -> &[Road] {
@@ -267,30 +370,28 @@ impl Pavement {
     /// distance is affine, so a triangle cut where it crosses 0 is cut
     /// along the band's edge.
     pub fn outside(&self, [x, y, z]: [f64; 3], band: Band, which: impl Fn(usize) -> bool) -> f64 {
-        let key = ((x / CELL).floor() as i64, (z / CELL).floor() as i64);
         let mut best = CELL;
-        for &(i, k) in self.cells.get(&key).into_iter().flatten() {
-            if !which(i) {
-                continue;
+        for n in self.near([x, z]) {
+            if which(n.road) && (y - n.level).abs() < LEVEL {
+                best = best.min(n.outside(band.of(&self.roads[n.road].section)));
             }
-            let Road { line, section, .. } = &self.roads[i];
-            let radius = band.of(section);
-            let (a, b) = (&line.stations[k], &line.stations[k + 1]);
-            let (dx, dz) = (b.at[0] - a.at[0], b.at[2] - a.at[2]);
-            let len2 = dx * dx + dz * dz;
-            let t = if len2 > 0.0 {
-                (((x - a.at[0]) * dx + (z - a.at[2]) * dz) / len2).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let level = a.at[1] + (b.at[1] - a.at[1]) * t;
-            if (y - level).abs() >= 1.5 {
-                continue;
-            }
-            let (px, pz) = (a.at[0] + dx * t - x, a.at[2] + dz * t - z);
-            best = best.min((px * px + pz * pz).sqrt() - radius);
         }
         best
+    }
+
+    /// How far road `i`'s mesh is raised at `(x, z)`, `off` its line there and
+    /// that `level` high, to meet the earlier roads: its carriageway's top
+    /// (`deck`) to the edge of theirs, any other part as its line comes to
+    /// theirs.
+    fn raise(&self, i: usize, deck: bool, at: [f64; 2], level: f64, off: f64) -> f64 {
+        let section = &self.roads[i].section;
+        let Some([share, theirs, edge]) = self.meeting(i, at, level, section.half()) else {
+            return 0.0;
+        };
+        let top = section.graded().next().map_or([0.0; 2], |(p, _)| p.top);
+        let t = (off / section.inner().max(1e-9)).min(1.0);
+        let mine = f64::from(top[0]) + f64::from(top[1] - top[0]) * t;
+        share * (theirs - level + if deck { edge - mine } else { 0.0 })
     }
 
     /// Road `i` swept over the stretch `[from, to]` of its line: for each of
@@ -358,7 +459,7 @@ impl Pavement {
                         .map(|q| !bridge && (q[0].abs() - edge).abs() < 1e-4 && q[1] > -UNDERSIDE)
                         .collect();
                     for &[from, to] in ranges.iter().filter(|[a, b]| b - a >= 0.01) {
-                        let swept = spline::ribbon(
+                        let swept = spline::raised(
                             line,
                             &Ribbon {
                                 profile: profile.clone(),
@@ -383,6 +484,7 @@ impl Pavement {
                                 ],
                             },
                             Some(ground),
+                            &|at, level, off| self.raise(i, first, at, level, off),
                         )
                         .map_err(|e| format!("road {i}, part `{}`: {e}", part.name))?;
                         let mesh = if bridge {

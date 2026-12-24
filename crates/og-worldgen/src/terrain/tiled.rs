@@ -31,6 +31,7 @@ use super::{Generated, Input, Materials, Plot, Recipe, Road, Step, Waters};
 use crate::analyse::atan_degrees;
 use crate::corridor::{Banks, Bed, banks};
 use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
+use crate::pavement::Pavement;
 use crate::region::{Field, Lattice, Region};
 use crate::simulate::{Fluvial, FluvialBlocks, Thermal};
 use og_core::hash::StableHasher;
@@ -159,7 +160,7 @@ pub struct Macro {
     pub roads: Vec<Road>,
     /// Those roads' beds, which the detail level grades again at its own
     /// spacing.
-    beds: Arc<[RoadBed]>,
+    beds: Arc<RoadBeds>,
     /// The sites the macro roads steps chose: x, z and score.
     pub sites: Vec<[f32; 3]>,
     /// The plots the macro plots steps laid.
@@ -192,47 +193,58 @@ struct Pad {
     bounds: [[f64; 2]; 2],
 }
 
-/// A road to grade on the fine lattice, in lattice metres from the world's
+/// The roads to grade on the fine lattice, in lattice metres from the world's
 /// -x, -z corner.
-#[derive(Clone, Debug)]
-struct RoadBed {
-    road: crate::pavement::Road,
-    /// Its banks on the macro level's ground.
-    banks: Vec<Banks>,
-    /// Its stations' lowest and highest x and z.
-    bounds: [[f64; 2]; 2],
+#[derive(Clone, Debug, Default)]
+struct RoadBeds {
+    roads: Pavement,
+    /// Each road's banks on the macro level's ground, and its stations'
+    /// lowest and highest x and z.
+    beds: Vec<(Vec<Banks>, [[f64; 2]; 2])>,
 }
 
-impl RoadBed {
-    /// Its bed on `lattice`, wide enough that no triangle under its section
-    /// leaves it.
-    fn bed(&self, lattice: &Lattice) -> Bed<'_> {
-        let [dx, dz] = lattice.spacing;
-        Bed {
-            line: &self.road.line,
-            section: &self.road.section,
-            skip: &self.road.bridges,
-            banks: &self.banks,
-            wide: (dx * dx + dz * dz).sqrt(),
-            past: self.road.section.fade(dx.max(dz)),
-        }
-    }
-
-    fn new(road: &Road, half: [f64; 2], ground: crate::ground::Ground) -> Option<RoadBed> {
+impl RoadBeds {
+    fn add(&mut self, road: &Road, half: [f64; 2], ground: crate::ground::Ground) {
         let stations: Vec<_> = (road.stations.iter())
             .map(|s| s.map(f64::from))
             .map(|[x, y, z, d]| [x + half[0], y, z + half[1], d])
             .collect();
         let bridges = road.bridges.iter().map(|b| b.map(f64::from)).collect();
-        let road = crate::pavement::Road::new(&stations, bridges, road.section.clone())?;
+        let Some(road) = crate::pavement::Road::new(&stations, bridges, road.section.clone())
+        else {
+            return;
+        };
         let end = |f: fn(f64, f64) -> f64, from: f64| {
             [0, 2].map(|k| stations.iter().map(|s| s[k]).fold(from, f))
         };
-        Some(RoadBed {
-            banks: banks(ground, &road.line, &road.section),
-            bounds: [end(f64::min, f64::MAX), end(f64::max, f64::MIN)],
-            road,
-        })
+        self.beds.push((
+            banks(ground, &road.line, &road.section),
+            [end(f64::min, f64::MAX), end(f64::max, f64::MIN)],
+        ));
+        self.roads.add(road);
+    }
+
+    /// The beds on `lattice` that reach the box from `lo` to `hi`, each wide
+    /// enough that no triangle under its section leaves it.
+    fn near(&self, lattice: &Lattice, lo: [f64; 2], hi: [f64; 2]) -> Vec<Bed<'_>> {
+        let [dx, dz] = lattice.spacing;
+        let roads = self.roads.roads().iter().zip(&self.beds).enumerate();
+        roads
+            .filter_map(|(i, (road, (banks, [from, to])))| {
+                let bed = Bed {
+                    line: &road.line,
+                    section: &road.section,
+                    skip: &road.bridges,
+                    banks,
+                    wide: (dx * dx + dz * dz).sqrt(),
+                    past: road.section.fade(dx.max(dz)),
+                    after: Some((&self.roads, i)),
+                };
+                let band = bed.band();
+                let near = (0..2).all(|k| from[k] - band <= hi[k] && to[k] + band >= lo[k]);
+                near.then_some(bed)
+            })
+            .collect()
     }
 }
 
@@ -466,7 +478,7 @@ impl Tiled {
         };
         let mut graded = Vec::new();
         let mut roads = Vec::new();
-        let mut beds = Vec::new();
+        let mut beds = RoadBeds::default();
         let half = self.extent().map(|v| f64::from(v) * 0.5);
         let lattice = m.lattice();
         let ground = crate::ground::Ground::new(&lattice, &heights);
@@ -484,7 +496,7 @@ impl Tiled {
             for mut road in Road::from_table(&lines, section) {
                 let laid = crate::ground::Ground::new(&lattice, &laid);
                 road.carry(half, laid, ground);
-                beds.extend(RoadBed::new(&road, half, ground));
+                beds.add(&road, half, ground);
                 roads.push(road);
             }
         }
@@ -632,7 +644,7 @@ impl Tiled {
             overlay: overlay.into(),
             pads: pads.into(),
             roads,
-            beds: beds.into(),
+            beds: Arc::new(beds),
             sites,
             plots,
             water,
@@ -1259,20 +1271,14 @@ impl SourceStage {
     fn pave(&self, lattice: &Lattice, region: Region, sourced: &mut [Sourced]) {
         let lo = lattice.position(region.index(0, 0));
         let hi = lattice.position(region.index(region.columns() - 1, region.rows() - 1));
-        let beds = self.m.beds.iter().map(|b| (b, b.bed(lattice)));
-        let mut near = beds
-            .filter(|(b, bed)| {
-                let [from, to] = b.bounds;
-                (0..2).all(|k| from[k] - bed.band() <= hi[k] && to[k] + bed.band() >= lo[k])
-            })
-            .peekable();
-        if near.peek().is_none() {
+        let near = self.m.beds.near(lattice, lo, hi);
+        if near.is_empty() {
             return;
         }
         let field = |data| Field { region, data };
         let mut heights = field(sourced.iter().map(|s| s.height).collect());
         let mut weight = field(vec![0.0; region.len()]);
-        for (_, bed) in near {
+        for bed in near {
             let mut from = field(vec![f32::INFINITY; region.len()]);
             bed.grade(lattice, &mut heights, Some(&mut weight), Some(&mut from));
             let level = (bed.section.half() + bed.wide) as f32;
