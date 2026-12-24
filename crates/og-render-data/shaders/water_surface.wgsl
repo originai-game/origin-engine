@@ -604,7 +604,7 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
 
   // 7. The air between the surface and the eye, into the frame's exposure (which holds a glint within the half-float
   // target's range: stored as infinity, the bloom and the temporal resolve would spread it as NaN).
-  return WaterShade(apply_fog(color, p), held * vec2<f32>(a * FOAM_REACTIVE, luma(exposed(lit_spec))));
+  return WaterShade(unexposed(vec3<f32>(0.6 * foam_s.cover, 0.6 * f.opacity, clamp(pw.footprint, 0.0, 0.6))), vec2<f32>(1.0));
 }
 
 @fragment
