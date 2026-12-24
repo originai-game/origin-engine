@@ -82,6 +82,14 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 &[GraphTarget::Ao],
             );
         }
+        FramePass::WaterLight => {
+            g.pass(
+                key,
+                PassKind::Compute,
+                &[GraphTarget::LinDepth, GraphTarget::UnderDepth],
+                &[GraphTarget::WaterLight],
+            );
+        }
         _ => unreachable!("{p:?} is not an AO pass"),
     }
 }

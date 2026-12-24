@@ -89,6 +89,13 @@ pub(crate) const PASSES: &[PassDesc] = &[
         name: "probe-light",
         needs: Caps::COMPUTE.union(PREPASS),
     },
+    PassDesc {
+        pass: FramePass::WaterLight,
+        name: "water-light",
+        needs: Caps::COMPUTE
+            .union(PREPASS)
+            .union(WaterPrepassPass::DESC.needs),
+    },
     ParticlesPass::DESC,
     PuffDepthPass::DESC,
     ProbesPass::DESC,
@@ -218,6 +225,8 @@ pub(crate) struct PassDecisions<'a> {
     pub contact: bool,
     /// The irradiance field gathered on the screen (`post/probe_light.rs`).
     pub probe_light: bool,
+    /// The same on the water's surface, in a frame with its prepass.
+    pub water_light: bool,
     pub particles: bool,
     /// The puffs' optical depth towards the sun (pass_puff_depth.rs).
     pub puff_depth: bool,
@@ -343,6 +352,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     if d.prepass && d.water_prepass {
         push(FramePass::WaterPrepass);
+        if d.water_light {
+            push(FramePass::WaterLight);
+        }
     }
     if d.particles {
         push(FramePass::Particles);

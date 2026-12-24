@@ -26,6 +26,7 @@ struct Bindings {
     motion: Option<motion::Motion>,
     contact: Option<contact_shadows::ContactShadows>,
     probe_light: Option<probe_light::ProbeLightBind>,
+    water_light: Option<probe_light::ProbeLightBind>,
     gi_denoise: Option<gi_denoise::GiDenoiseBind>,
     temporal: temporal::Temporal,
     exposure: exposure::Exposure,
@@ -62,10 +63,23 @@ impl Bindings {
                     &probe_light::ProbeLightInputs {
                         fx: &cx.passes.fx_buffer,
                         depth: cx.depth(),
-                        gbuffer: cx.gbuffer(),
+                        surface: cx.gbuffer(),
                         field: cx.field,
                         sampler: &cx.passes.sampler,
-                        out: [2, 3].map(|layer| cx.view(GraphTarget::AoLayer(layer))),
+                        out: &[2, 3].map(|layer| cx.view(GraphTarget::AoLayer(layer))),
+                    },
+                )
+            }),
+            water_light: cx.has(FramePass::WaterLight).then(|| {
+                cx.passes.water_light.bind(
+                    cx.device,
+                    &probe_light::ProbeLightInputs {
+                        fx: &cx.passes.fx_buffer,
+                        depth: cx.depth(),
+                        surface: cx.view(GraphTarget::UnderDepth),
+                        field: cx.field,
+                        sampler: &cx.passes.sampler,
+                        out: &[cx.view(GraphTarget::WaterLight)],
                     },
                 )
             }),
@@ -118,6 +132,10 @@ impl Bindings {
         if pass == FramePass::ProbeLight {
             let bind = self.probe_light.as_ref().expect("probe light bound");
             return Some(cx.passes.probe_light.encode(encoder, bind));
+        }
+        if pass == FramePass::WaterLight {
+            let bind = self.water_light.as_ref().expect("water light bound");
+            return Some(cx.passes.water_light.encode(encoder, bind));
         }
         if pass == FramePass::GiDenoise {
             let bind = self.gi_denoise.as_ref().expect("gi denoise bound");

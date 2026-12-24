@@ -157,6 +157,9 @@ pub enum FramePass {
     /// The irradiance field gathered for the prepass's surfaces
     /// (`probe_light.rs`, compute) into layers two and three of `ao`.
     ProbeLight,
+    /// The same for the water's surface, after its prepass, into a texture
+    /// of its own (`water-light`).
+    WaterLight,
     /// The particle simulation (compute).
     Particles,
     /// The puffs drawn from the sun, for the light they take from each
@@ -458,6 +461,7 @@ impl FramePass {
             FramePass::AoUpsample => "ao-upsample".into(),
             FramePass::Contact => "contact".into(),
             FramePass::ProbeLight => "probe-light".into(),
+            FramePass::WaterLight => "water-light".into(),
             FramePass::Particles => "particles".into(),
             FramePass::PuffDepth => "puff-depth".into(),
             FramePass::Light2d => "lights-2d".into(),

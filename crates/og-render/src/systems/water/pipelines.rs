@@ -43,6 +43,7 @@ fn surface_parts() -> String {
         wgsl!("water_clipmap.wgsl"),
         wgsl!("water_white.wgsl"),
         wgsl!("water_foam.wgsl"),
+        wgsl!("water_gather.wgsl"),
         wgsl!("water_lamps.wgsl"),
         wgsl!("water_optics.wgsl"),
         wgsl!("water_reflect.wgsl"),
@@ -97,8 +98,10 @@ impl Geometry {
 /// See the module documentation.
 pub(crate) struct WaterPipelines {
     /// The main pass's, by [`Geometry`]: at the frame's samples, then made
-    /// [`MARKED`], with the reactive target beside the HDR one (`fs_marked`).
-    pub lit: [[Lit; 2]; 2],
+    /// [`MARKED`], with the reactive target beside the HDR one (`fs_marked`);
+    /// each gathering the field's light itself, then reading what the screen
+    /// gathered (water_gather.wgsl).
+    pub lit: [[[Lit; 2]; 2]; 2],
     /// The prepass's (clip, mesh): one sample, the prepass's four targets,
     /// tested against a copy of its depth and writing that.
     pub prepass: [Deferred<wgpu::RenderPipeline>; 2],
@@ -131,12 +134,13 @@ impl WaterPipelines {
             bind_group_layouts: &[Some(frame_layout), Some(layout)],
             immediate_size: 0,
         });
-        let lit = |label: &'static str, geometry: Geometry, samples: u32| {
+        let lit = |label: &'static str, geometry: Geometry, samples: u32, gathered: bool| {
             let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
             let declared = module.declared;
             Variants::new(declared, move |features| {
                 let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
-                let constants = features.constants(declared);
+                let mut constants = features.constants(declared);
+                constants.push(("OG_WATER_GATHERED", f64::from(gathered)));
                 Sampled::anywhere(samples, move |samples| {
                     let marked = samples & MARKED != 0;
                     crate::hdr_pipeline_with(
@@ -261,8 +265,10 @@ impl WaterPipelines {
             )
         };
         WaterPipelines {
-            lit: [("water", Geometry::Clip), ("water mesh", Geometry::Mesh)]
-                .map(|(label, g)| [samples, 1 | MARKED].map(|s| lit(label, g, s))),
+            lit: [("water", Geometry::Clip), ("water mesh", Geometry::Mesh)].map(|(label, g)| {
+                [samples, 1 | MARKED]
+                    .map(|s| [false, true].map(|gathered| lit(label, g, s, gathered)))
+            }),
             prepass,
             stress: stress(false),
             plunge: stress(true),
@@ -323,14 +329,20 @@ impl WaterPipelines {
     }
 
     /// The main pass's surface pipeline of `geometry`; `marked`: in its part
-    /// with the reactive target.
-    pub fn lit(&self, geometry: Geometry, marked: bool) -> &Lit {
-        &self.lit[geometry as usize][usize::from(marked)]
+    /// with the reactive target; `gathered`: reading the light the screen
+    /// gathered.
+    pub fn lit(&self, geometry: Geometry, marked: bool, gathered: bool) -> &Lit {
+        &self.lit[geometry as usize][usize::from(marked)][usize::from(gathered)]
     }
 
     /// Draw at `samples` per pixel from now on.
     pub fn set_samples(&self, samples: u32) {
-        for p in self.lit.iter().flat_map(|[plain, _]| plain.each()) {
+        for p in self
+            .lit
+            .iter()
+            .flat_map(|[plain, _]| plain)
+            .flat_map(Lit::each)
+        {
             p.set_samples(samples);
         }
         for p in [&self.curtain, &self.mist]

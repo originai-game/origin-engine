@@ -22,6 +22,7 @@ pub(super) type WaterBindKey = (
     Option<wgpu::TextureView>,
     Option<wgpu::TextureView>,
     Option<wgpu::TextureView>,
+    Option<wgpu::TextureView>,
 );
 
 /// A body's slot: its uniform buffer, og.WaterSurface's heights, and cached bind group.

@@ -407,6 +407,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if has(FramePass::WaterPrepass) {
                 reads.push(GraphTarget::UnderDepth);
             }
+            if has(FramePass::WaterLight) {
+                reads.push(GraphTarget::WaterLight);
+            }
             if shares_prepass_depth(prepass, cfg.samples) {
                 reads.push(GraphTarget::Depth);
             }
