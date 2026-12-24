@@ -2,7 +2,7 @@
 //! desired move, then find support. Based on the constraint-plane approach in
 //! Jolt CharacterVirtual (MIT); no simulation state lives outside components.
 
-use super::{contact, flat, rp, unv, v};
+use super::{Contact, contact, flat, rp, unv, v};
 use crate::{ContactHook, gather::Scene};
 use og_core::glam::Vec3;
 
@@ -48,6 +48,28 @@ pub(crate) fn collider_entity(c: &rp::Collider) -> u64 {
 pub(crate) fn collider_body(c: &rp::Collider) -> u64 {
     let body = ((c.user_data & !super::sim::USER_DATA_HEIGHTFIELD_BIT) >> 64) as u64;
     if body == 0 { collider_entity(c) } else { body }
+}
+
+/// How deep `shape` at `at` is in `c`. For a capsule barely touching a face,
+/// EPA can answer with the solid's far face, metres deep: one deeper than its
+/// radius whose core is still outside is measured from the core instead.
+fn overlap(at: &rp::Pose, shape: &dyn rp::Shape, c: &rp::Collider) -> Option<Contact> {
+    let near = |shape: &dyn rp::Shape, prediction| {
+        contact(at, shape, c.position(), c.shape(), prediction)
+            .ok()
+            .flatten()
+    };
+    let found = near(shape, 0.0)?;
+    if let Some(capsule) = shape.as_capsule()
+        && -found.dist > capsule.radius
+        && let Some(mut core) = near(&capsule.segment, 2.0 * capsule.radius)
+        && core.dist > 1e-3 * capsule.radius
+    {
+        core.dist -= capsule.radius;
+        core.point1 += core.normal1 * capsule.radius;
+        return Some(core);
+    }
+    Some(found)
 }
 
 impl Mover<'_> {
@@ -174,7 +196,7 @@ impl Mover<'_> {
                 if !self.allowed(c) || self.one_way(c) != Vec3::ZERO {
                     continue;
                 }
-                if let Ok(Some(p)) = contact(&at, self.shape, c.position(), c.shape(), 0.0)
+                if let Some(p) = overlap(&at, self.shape, c)
                     && p.dist < -1e-5
                 {
                     corrections.push((h, -unv(p.normal1), unv(p.point2), -p.dist));
@@ -202,12 +224,9 @@ impl Mover<'_> {
         out.crushed = self.qp.intersect_shape(at, self.shape).any(|(_, c)| {
             self.allowed(c)
                 && self.one_way(c) == Vec3::ZERO
-                && contact(&at, self.shape, c.position(), c.shape(), 0.0)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|p| {
-                        p.dist < -1e-5 && normals.iter().any(|n| n.dot(-unv(p.normal1)) < -0.95)
-                    })
+                && overlap(&at, self.shape, c).is_some_and(|p| {
+                    p.dist < -1e-5 && normals.iter().any(|n| n.dot(-unv(p.normal1)) < -0.95)
+                })
         });
     }
 
