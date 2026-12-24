@@ -330,10 +330,10 @@ impl ShoreTrains {
 pub const SURGING: f32 = 2.3;
 
 /// The most Green's law grows the trains ([`ShoreTrains::growth`]).
-const GREEN_MAX: f32 = 2.5;
+pub(crate) const GREEN_MAX: f32 = 2.5;
 
 /// The most the trains' groups swell their height by ([`ShoreTrains::wander`]).
-const GROUP_MAX: f32 = 1.3;
+pub(crate) const GROUP_MAX: f32 = 1.3;
 
 /// How far a breaking crest pitches forward ([`ShoreTrains::pitch`]): its
 /// forward sweep over its orbit's.
