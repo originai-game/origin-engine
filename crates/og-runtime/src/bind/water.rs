@@ -265,7 +265,8 @@ impl ModuleState {
         self.currents.read(bed)
     }
 
-    pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32) {
+    /// Runs the rivers on by `dt`, their banks drying in `dry_time` seconds.
+    pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32, dry_time: f32) {
         let mut next: Vec<Arc<River>> = Vec::new();
         let mut targets = std::collections::BTreeMap::new();
         // Where one runs into another it ends as that stood a tick ago,
@@ -300,6 +301,7 @@ impl ModuleState {
                     river.end_at(level);
                 }
                 river.advance(dt);
+                river.soak(dt, dry_time);
                 next.push(course.clone());
             }
         }

@@ -1,5 +1,5 @@
-//! Hydraulic state lives in the simulation snapshot. Cells and water in flight
-//! travel with a save; terrain and river geometry belong to their assets.
+//! Hydraulic state lives in the simulation snapshot. Cells, water in flight and
+//! how high the banks are wet travel with a save; terrain and river geometry belong to their assets.
 use glam::Vec3;
 use og_core::bytes::{ByteReader, ByteWriter};
 use og_ecs::StateBlock;
@@ -22,7 +22,7 @@ type Parcel = (usize, f32, [f32; 3]);
 
 enum Flow {
     Live(Arc<River>),
-    Saved(Vec3, u64, Vec<[f32; 4]>, Vec<Parcel>),
+    Saved(Vec3, u64, Vec<[f32; 4]>, Vec<Parcel>, Vec<f32>),
 }
 
 fn signature(r: &River) -> u64 {
@@ -45,11 +45,11 @@ impl Currents {
         for flow in &state.rivers {
             match flow {
                 Flow::Live(r) if r.same_course(bed) => return r.clone(),
-                Flow::Saved(origin, key, cells, airborne)
+                Flow::Saved(origin, key, cells, airborne, banks)
                     if *origin == bed.points()[0] && *key == signature(bed) =>
                 {
                     let mut r = (**bed).clone();
-                    if r.restore_columns(cells, airborne) {
+                    if r.restore_columns(cells, airborne, banks) {
                         return Arc::new(r);
                     }
                 }
@@ -111,6 +111,13 @@ fn write_parcels(w: &mut ByteWriter<'_>, parcels: impl Iterator<Item = Parcel> +
     }
 }
 
+fn write_banks(w: &mut ByteWriter<'_>, banks: &[f32]) {
+    w.length(banks.len());
+    for &height in banks {
+        w.f32(height);
+    }
+}
+
 impl StateBlock for Currents {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
@@ -131,8 +138,9 @@ impl StateBlock for Currents {
                         w.f32(value);
                     }
                     write_parcels(&mut w, r.airborne());
+                    write_banks(&mut w, r.wet_banks());
                 }
-                Flow::Saved(origin, key, cells, parcels) => {
+                Flow::Saved(origin, key, cells, parcels, banks) => {
                     w.vec3(*origin);
                     w.u64(*key);
                     w.length(cells.len());
@@ -140,6 +148,7 @@ impl StateBlock for Currents {
                         w.f32(*value);
                     }
                     write_parcels(&mut w, parcels.iter().copied());
+                    write_banks(&mut w, banks);
                 }
             }
         }
@@ -176,7 +185,15 @@ impl StateBlock for Currents {
                 }
                 airborne.push((reach, time, values));
             }
-            rivers.push(Flow::Saved(origin, key, cells, airborne));
+            let mut banks = Vec::new();
+            for _ in 0..r.count(4)? {
+                let height = r.f32()?;
+                if !height.is_finite() {
+                    return Err(r.error("invalid wet bank"));
+                }
+                banks.push(height);
+            }
+            rivers.push(Flow::Saved(origin, key, cells, airborne, banks));
         }
         r.finish()?;
         Ok(Box::new(rivers))
@@ -227,7 +244,7 @@ fn river_drag_is_applied_once_to_a_shared_course_and_replays_after_restore() {
             depth: 3.,
             shape: WaterShape::River(water.current(&bed)),
         });
-        water.advance(&mut bodies, 1. / 60.);
+        water.advance(&mut bodies, 1. / 60., 60.);
         let before = water.current(&bed);
         let mut expected = (*before).clone();
         expected.apply_impulse(drag[0].point, drag[0].impulse);
@@ -278,7 +295,7 @@ fn a_tributary_ends_as_the_river_it_joins_stands() {
                 depth: 1.,
                 shape: WaterShape::River(water.current(bed)),
             });
-            water.advance(&mut bodies, 1. / 60.);
+            water.advance(&mut bodies, 1. / 60., 60.);
         }
         [&main, &side].map(|bed| water.current(bed))
     };

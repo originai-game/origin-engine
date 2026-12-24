@@ -148,7 +148,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let slack = max(1.0 - (at.x * at.x) / (water.z * water.z), 0.0);
   let head = water.w * slack * slack;
   let film = SHORE_BANK_FILM + head;
-  let damp = SHORE_BANK_DAMP + 2.0 * head;
+  // Where the water stood higher the bank dries from the top down, its film long gone.
+  let damp = SHORE_BANK_DAMP + 2.0 * head + wet.z;
   // The bank's wet thins out from the water's edge to its reach, and up from the water to the driest it draws it.
   let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z));
   // Under the water its bed is wet. A lip is where the bed ends: past it stands the wall the water falls clear of.

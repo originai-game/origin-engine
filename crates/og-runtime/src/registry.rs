@@ -526,10 +526,13 @@ pub(crate) const LAZY: &[Lazy] = &[
         },
     },
     // R4: the weather's simulated state and its strikes; og.weather writes
-    // and sends them. Naming either registers both.
+    // and sends them, and og.physics.env dries the rivers' banks by it. Naming either registers both.
     Lazy {
         name: crate::bind::weather::STATE,
-        enable: |w, _| crate::bind::weather::enable(w, crate::bind::weather::STATE),
+        enable: |w, _| {
+            crate::bind::weather::enable(w, crate::bind::weather::STATE)?;
+            crate::bind::physics_ext::enable_env(w, crate::bind::weather::STATE)
+        },
     },
     Lazy {
         name: crate::bind::weather::STRIKE,
