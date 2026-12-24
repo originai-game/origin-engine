@@ -732,7 +732,7 @@ pub struct WeatherState {
     #[og::unit(s)]
     #[og::tunable]
     pub soakTime: f32,
-    /// Seconds for soaked ground to dry once the rain stops.
+    /// Seconds for soaked ground to dry once the rain stops, and for the banks and shores that water stood on to dry once it has fallen.
     #[og::default(300)]
     #[og::min(0.1)]
     #[og::unit(s)]

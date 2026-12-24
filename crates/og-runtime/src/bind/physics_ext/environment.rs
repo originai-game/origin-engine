@@ -497,6 +497,7 @@ const ENV_LAZY: &[&str] = &[
     "og.Wind",
     "og.Weather",
     crate::bind::wind::STATE,
+    crate::bind::weather::STATE,
     "og.WindMotor",
     "og.ForceField",
     "og.Volume",
@@ -538,7 +539,17 @@ pub(crate) fn schedule_env(
             let r = Reader::System(ctx);
             if ctx.id_by_name("og.Water").is_ok() {
                 let mut bodies = waters(&eng, &r).unwrap_or_default();
-                eng.modules.water.advance(&mut bodies, ctx.scaled_dt());
+                let weather = eng
+                    .state
+                    .borrow()
+                    .layouts
+                    .get(crate::bind::weather::STATE)
+                    .cloned();
+                let ground = r.declared_resource::<record::WeatherState>(weather.as_ref());
+                let ground = ground.unwrap_or_default().unwrap_or_default();
+                let dry_time = ground.dry_time;
+                let dt = ctx.scaled_dt();
+                eng.modules.water.advance(&mut bodies, dt, dry_time);
                 physics.set_waters(bodies);
             }
             crate::bind::wind::sync_env(&eng, Some(&physics), &r);

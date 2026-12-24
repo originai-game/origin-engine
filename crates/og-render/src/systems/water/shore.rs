@@ -103,7 +103,8 @@ fn masked_sea(bodies: &[WaterBody]) -> Option<(usize, &WaterShore)> {
 
 /// The shores the frame wets (`FrameUniform::shores`): for each of the
 /// [`SHORES`] bodies nearest `eye` (frame) but rivers, its rest level, its
-/// wet and film heights over it and its gate, then its xz rectangle (the
+/// wet height over it (with what is still wet from when it stood higher), its
+/// film's and its gate, then its xz rectangle (the
 /// seabed's for the masked sea). Zero rows past them.
 pub(crate) fn shores(
     bodies: &[WaterBody],
@@ -132,7 +133,7 @@ pub(crate) fn shores(
             (
                 off,
                 [
-                    [at.y, film * DAMP_OVER_FILM, film, gate],
+                    [at.y, film * DAMP_OVER_FILM + b.soaked, film, gate],
                     [lo.x, lo.y, hi.x, hi.y],
                 ],
             )
@@ -207,7 +208,7 @@ fn reaches_of(course: &River) -> Vec<Reach> {
                 found.push([
                     [lip.x, lip.z, foot.x, foot.z],
                     [still, still, 0.5 * widths[a + 1], head],
-                    [depths[a + 1], 0.0, 0.0, 0.0],
+                    [depths[a + 1], 0.0, course.soaked(a + 1), 0.0],
                 ]);
             }
             a += 1;
@@ -216,7 +217,8 @@ fn reaches_of(course: &River) -> Vec<Reach> {
         let film = LAP + run_up(speeds[a]);
         let mut b = a + 1;
         while b + 1 < points.len() && !lips.contains(&b) {
-            let alike = (LAP + run_up(speeds[b + 1]) - film).abs() <= 0.25 * film
+            let alike = (course.soaked(b + 1) - course.soaked(a)).abs() <= 0.25 * film
+                && (LAP + run_up(speeds[b + 1]) - film).abs() <= 0.25 * film
                 && (widths[b + 1] - widths[a]).abs() <= REACH_BEND;
             let (across, bend) = off(a, b + 1);
             if !alike || across > REACH_BEND || bend > 0.25 * film {
@@ -234,7 +236,12 @@ fn reaches_of(course: &River) -> Vec<Reach> {
                 0.5 * over(widths) + off(a, b).0,
                 run_up(over(speeds)),
             ],
-            [over(depths), f32::from(lips.contains(&b)), 0.0, 0.0],
+            [
+                over(depths),
+                f32::from(lips.contains(&b)),
+                (a..=b).map(|i| course.soaked(i)).fold(0.0, f32::max),
+                0.0,
+            ],
         ]);
         a = b;
     }
@@ -271,8 +278,9 @@ fn reaches(course: &Arc<River>) -> Arc<[Reach]> {
 /// water's level at both, half its width (with what its points stand off
 /// its line) and how high its middle runs up what stands in it
 /// ([`run_up`], less to the banks as the current is); the water's depth,
-/// whether it ends at a fall's lip (1), nothing, and how far from the eye the nearest reach left
-/// out is (0: none is), before which the wet fades out. Zero rows past
+/// whether it ends at a fall's lip (1), how high over it the banks are still
+/// wet from when it stood higher, and how far from the eye the nearest reach
+/// left out is (0: none is), before which the wet fades out. Zero rows past
 /// them.
 pub(crate) fn river_shores(bodies: &[WaterBody], eye: Vec3) -> [[f32; 4]; 3 * RIVER_SHORES] {
     let mut found: Vec<(f32, Reach)> = Vec::new();

@@ -86,6 +86,8 @@ fn shore_coastal(xz: vec2<f32>, area: vec4<f32>) -> f32 {
 // How soaked a shore's damp band is (a porous surface's albedo times mix(1, 0.3, it): damp sand about half as bright
 // as dry); under the swash's film it is soaked through.
 const SHORE_SOAK: f32 = 0.7;
+// The damp sand's height over the swash's film's (water/shore.rs DAMP_OVER_FILM).
+const SHORE_DAMP_OVER_FILM: f32 = 2.0;
 // How far past a river's edge its bank is wet (m): the water it throws and what the bank draws up reach no farther.
 const SHORE_BANK: f32 = 1.5;
 // How high above a river its bank is damp and how high its film glosses it, where the stream has slowed to nothing (m):
@@ -115,7 +117,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
     if (any(p.xz < a.xy) || any(p.xz > a.zw)) { continue; }
     var share = 1.0;
     if (e.w < 1.5) { share = shore_coastal(p.xz, a); }
-    let top = e.y * share;
+    // (What it left as it fell is wet along its whole shore, however low its swash runs up there.)
+    let top = SHORE_DAMP_OVER_FILM * e.z * share + (e.y - SHORE_DAMP_OVER_FILM * e.z) * min(4.0 * share, 1.0);
     if (top <= 0.0) { continue; }
     let h = p.y - e.x + shore_ragged(p) * 0.6 * top;
     o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * top, top, h)));
@@ -148,7 +151,8 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec2<f32> {
   let slack = max(1.0 - (at.x * at.x) / (water.z * water.z), 0.0);
   let head = water.w * slack * slack;
   let film = SHORE_BANK_FILM + head;
-  let damp = SHORE_BANK_DAMP + 2.0 * head;
+  // Where the water stood higher the bank dries from the top down, its film long gone.
+  let damp = SHORE_BANK_DAMP + 2.0 * head + wet.z;
   // The bank's wet thins out from the water's edge to its reach, and up from the water to the driest it draws it.
   let near = held * (1.0 - smoothstep(0.5 * SHORE_BANK, SHORE_BANK, at.x - water.z));
   // Under the water its bed is wet. A lip is where the bed ends: past it stands the wall the water falls clear of.

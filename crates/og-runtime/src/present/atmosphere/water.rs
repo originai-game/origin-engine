@@ -182,6 +182,7 @@ fn body(w: &record::Water, transform: Mat4, optics: WaterOptics, form: WaterForm
         },
         underwater: w.underwater,
         disturbance: w.disturbance.max(0.0),
+        soaked: 0.0,
         form,
         heights: None,
         wakes: None,
@@ -244,8 +245,13 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             let m = h.world_of(row.entity);
             let start = scene.world.water.len();
             bodies(&ctx, row, m, heights, scene, geometries, terrain);
-            for b in &mut scene.world.water[start..] {
+            let state = crate::engine::engine(engine).ok();
+            for (sub_id, b) in scene.world.water[start..].iter_mut().enumerate() {
                 b.wakes.clone_from(&wakes);
+                // In the order the tick's bodies have them (`waters_cached`).
+                b.soaked = state.as_ref().map_or(0.0, |eng| {
+                    eng.modules.water.soaked(row.entity, sub_id as u32)
+                });
             }
             ids.water.resize(scene.world.water.len(), row.entity);
         }
