@@ -517,8 +517,11 @@ pub(super) fn furnish(
                         if rule.at == FurnishAt::Ceiling {
                             let (lo, hi) = (floor_poly.iter().map(|p| (*p - centre).dot(t)))
                                 .fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s), b.max(s)));
-                            cands.extend((0..rule.count).map(|j| {
-                                let s = (f64::from(j) + 0.5) / f64::from(rule.count);
+                            // No more than hang side by side.
+                            let most = ((hi - lo) / rule.main.width) as u32;
+                            let places = rule.count.min(most);
+                            cands.extend((0..places).map(|j| {
+                                let s = (f64::from(j) + 0.5) / f64::from(places);
                                 let c = centre + t * (lo + (hi - lo) * s);
                                 let half = DVec2::new(hw, hd);
                                 (Rect { c, t, half }, nrm)
