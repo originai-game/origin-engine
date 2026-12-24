@@ -1,9 +1,15 @@
 //! What water sends back of the light that enters it (water_light.wgsl),
 //! against a path trace of a flat body over a black bed: photons followed
 //! through the same absorption, scattering and phase function, refracted
-//! and reflected at the surface by Fresnel's equations.
+//! and reflected at the surface by Fresnel's equations; and that a surface is
+//! lit where it lies, not where the water it hides does.
 
+use glam::{Mat4, Vec2, Vec3};
 use og_render::wgpu::{self, util::DeviceExt};
+use og_render::{
+    Background, Camera, LakeForm, LakeOutline, Material, RenderDesc, RenderScene, RenderTarget,
+    Renderer, WaterBody, WaterForm, WaterOptics, shapes,
+};
 
 /// Absorption and scattering (1/m), the sun's and the view's cosines from
 /// the vertical in the air, the azimuth's cosine between the sun and the way
@@ -158,5 +164,71 @@ fn water_returns_the_light_a_path_trace_does() {
         .zip(&TRACED_WITHIN)
     {
         agree(case, &got[..3], &case[4..7], 1.8);
+    }
+}
+
+/// Water under a roof, looked at along its surface, before water in the open
+/// 2 m lower: it is as dark whichever of the two is drawn last.
+#[test]
+#[ignore = "requires GPU"]
+fn water_is_lit_as_itself_and_not_as_the_water_behind_it() {
+    const SIDE: u32 = 128;
+    let shown = |near_first: bool| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 2.8, 4.0),
+            target: Vec3::new(0.0, 2.0, -4.0),
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::splat(0.5));
+        scene.lighting.light.intensity = 0.0;
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        let dull = scene.add_material(Material {
+            base_color: [0.1, 0.1, 0.1, 1.0],
+            ..Default::default()
+        });
+        let roof = scene.add_mesh(shapes::cuboid(Vec3::new(40.0, 1.0, 24.0)));
+        scene.add_instance(roof, dull, Mat4::from_translation(Vec3::new(0.0, 4.0, 4.0)));
+        let lake = |at: Vec3, size: Vec2| WaterBody {
+            transform: Mat4::from_translation(at),
+            optics: WaterOptics {
+                absorption: Vec3::ZERO,
+                scattering: Vec3::splat(5.0),
+            },
+            form: WaterForm::Lake(LakeForm {
+                outline: LakeOutline::Rect(size),
+                exposure: 0.0,
+            }),
+            ..Default::default()
+        };
+        let near = lake(Vec3::new(0.0, 2.0, 0.0), Vec2::new(30.0, 12.0));
+        let far = lake(Vec3::new(0.0, 0.0, -40.0), Vec2::new(80.0, 60.0));
+        scene.world.water = if near_first {
+            vec![near, far]
+        } else {
+            vec![far, near]
+        };
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIDE,
+            height: SIDE,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for _ in 0..48 {
+            scene.frame.tick += 1;
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        }
+        renderer.read_offscreen().unwrap().pixels
+    };
+    let (first, last) = (shown(true), shown(false));
+    let row = |image: &[u8], y: u32| image[((y * SIDE + SIDE / 2) * 4 + 1) as usize];
+    for y in 0..SIDE {
+        let (a, b) = (row(&first, y), row(&last, y));
+        assert!(
+            a.abs_diff(b) <= 3,
+            "row {y}: {a} drawn first, {b} drawn last"
+        );
     }
 }

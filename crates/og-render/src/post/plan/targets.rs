@@ -637,4 +637,16 @@ fn under_depth(g: &mut RenderGraph, cx: &PlanCx) {
             ),
         );
     }
+    if cx.has(FramePass::WaterLight) {
+        g.transient(
+            GraphTarget::WaterLight,
+            desc(
+                cfg.width,
+                cfg.height,
+                crate::ssgi::GI_FORMAT,
+                1,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            ),
+        );
+    }
 }

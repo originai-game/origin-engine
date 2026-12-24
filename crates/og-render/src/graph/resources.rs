@@ -55,6 +55,8 @@ pub enum GraphTarget {
     UnderDepth,
     /// The depth the water's prepass is tested against and writes.
     WaterDepth,
+    /// The irradiance field gathered on the water's surface.
+    WaterLight,
     // AO / GI
     AoRaw,
     AoBlur,
@@ -160,6 +162,7 @@ impl GraphTarget {
             Self::ObjectSpace => "object-space".into(),
             Self::UnderDepth => "under-depth".into(),
             Self::WaterDepth => "water-depth".into(),
+            Self::WaterLight => "water-light".into(),
             Self::AoRaw => "ao.raw".into(),
             Self::AoBlur => "ao.blur".into(),
             Self::Ao => "ao".into(),
