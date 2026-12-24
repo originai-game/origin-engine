@@ -58,7 +58,10 @@ fn physical_vertex(model: mat4x4<f32>, v: VertexIn) -> PhysicalOut {
 @vertex
 fn vs_physical(@builtin(instance_index) instance: u32, v: VertexIn, i: InstanceIn, k: InstanceFxIn) -> PhysicalOut {
   var p = physical_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
-  p.look = k.look;
+  let worn = worn_vertex(k.look, p.world_pos.y, p.tangent.w, false, metre_step(i.m0));
+  p.look = worn.look;
+  p.tangent.w = worn.hand;
+  p.moves = worn.moves;
   p.volume_id = instance * 2u + 1u;
   return p;
 }
@@ -77,9 +80,12 @@ fn vs_physical_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIn
     mv = morph_vertex(v, vi, i);
   }
   var p = physical_vertex(model, mv);
-  p.look = i.look;
+  let worn = worn_vertex(i.look, p.world_pos.y, p.tangent.w, true, rest_step(i.look, i.m0, i.palette.x));
+  p.look = worn.look;
+  p.tangent.w = worn.hand;
+  p.moves = worn.moves;
+  p.local_pos = worn_at(i.look, v.position, p.local_pos);
   p.volume_id = u32(i.morph0.w) * 2u;
-  p.moves = 1u;
   return p;
 }
 
@@ -917,7 +923,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // The decals' normal maps over the surface's own (apply_decals).
   n = decal_shading_normal(n, decal_normal, decal_coverage);
   s = material_wear(s, in.uv, geo_n, in.world_pos, length(fwidthFine(in.world_pos)));
-  let weathered = weather_surface_at(s, n, geo_n, in.world_pos, select(0.2 + 0.6 * maps.b, 0.5, material.flags.y < 0.0), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
+  wear_own(in.look, in.tangent.w, in.moves, in.local_pos);
+  let weathered = weather_surface_at(s, n, geo_n, in.world_pos, select(0.2 + 0.6 * maps.b, 0.5, material.flags.y < 0.0), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u));
   s = weathered.s;
   n = weathered.n;
   // Specular antialiasing by the geometric normal's change (lighting.wgsl

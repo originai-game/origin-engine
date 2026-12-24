@@ -205,7 +205,7 @@ impl<'a> Reader<'a> {
         l.read(&bytes).map(Some)
     }
 
-    fn time(&self) -> og_core::Time {
+    pub(crate) fn time(&self) -> og_core::Time {
         match self.split() {
             Ok(w) => w.time(),
             Err(c) => c.time(),
@@ -214,7 +214,7 @@ impl<'a> Reader<'a> {
 
     /// An entity's world position: its og.Transform after its parents'
     /// (including parent scale, matching `Hierarchy::world_of`).
-    fn position(&self, e: Entity) -> Option<Vec3> {
+    pub(crate) fn position(&self, e: Entity) -> Option<Vec3> {
         self.pose(e).map(|(at, _, _)| at)
     }
 
@@ -504,14 +504,36 @@ const ENV_LAZY: &[&str] = &[
     crate::world::origin::RESOURCE,
 ];
 
-/// Grants a lazily registered environment record to [`ENV_SYSTEM`].
+/// Grants a lazily registered environment record to [`ENV_SYSTEM`] and to
+/// og.weathered, which asks the same air and water after the step.
 pub(crate) fn enable_env(world: &mut World, name: &str) -> og_core::Result<()> {
-    match world.grant(ENV_SYSTEM, &[name]) {
+    for system in [ENV_SYSTEM, crate::bind::weathered::SYSTEM] {
+        grant_mounted(world, system, name)?;
+    }
+    Ok(())
+}
+
+/// Grants `name` to `system`, if the world has mounted it.
+pub(crate) fn grant_mounted(world: &mut World, system: &str, name: &str) -> og_core::Result<()> {
+    match world.grant(system, &[name]) {
         Err(e) if e.kind() == og_core::ErrorKind::NotFound && !e.reason().contains("type") => {
             Ok(())
         }
         r => r,
     }
+}
+
+/// What [`ENV_SYSTEM`] reads of a world as it is assembled.
+pub(crate) fn env_reads(world: &World) -> og_ecs::SystemDesc {
+    let mut desc = og_ecs::SystemDesc::new(ENV_SYSTEM);
+    desc.reads.push("og.Transform".into());
+    desc.reads.push("og.Parent".into());
+    for &name in ENV_LAZY {
+        if world.id_by_name(name).is_ok() {
+            desc.reads.push(name.into());
+        }
+    }
+    desc
 }
 
 /// Schedules [`ENV_SYSTEM`] right before `og.physics`: gathers og.Water (and
@@ -522,14 +544,7 @@ pub(crate) fn schedule_env(
     engine_id: u32,
     physics: &PhysicsSystem,
 ) -> Result<(), String> {
-    let mut desc = og_ecs::SystemDesc::new(ENV_SYSTEM);
-    desc.reads.push("og.Transform".into());
-    desc.reads.push("og.Parent".into());
-    for &name in ENV_LAZY {
-        if world.id_by_name(name).is_ok() {
-            desc.reads.push(name.into());
-        }
-    }
+    let desc = env_reads(world);
     let physics = physics.clone();
     world
         .add_system(desc, move |ctx| {
@@ -621,6 +636,45 @@ pub fn og_physics_water_height(world: u32, e: f64, x: f64, z: f64) -> Result<f32
     })()
 }
 
+/// The world y of the water's surface over each of `points`, where one lies
+/// in it ([`og_physics_water`]'s answer).
+pub(crate) fn water_over(
+    eng: &Engine,
+    r: &Reader<'_>,
+    p: &og_physics::PhysicsSystem,
+    points: impl ExactSizeIterator<Item = Vec3>,
+) -> Result<Vec<Option<f32>>, String> {
+    if points.len() == 0 {
+        return Ok(Vec::new());
+    }
+    let (bodies, places, seconds) = water_now(eng, r, p)?;
+    Ok(points
+        .map(|at| p.water_at(&bodies, &places, at, seconds).map(|w| w.height))
+        .collect())
+}
+
+type WaterNow = (
+    std::sync::Arc<Vec<og_physics::WaterBody>>,
+    Vec<(u64, Vec3)>,
+    f64,
+);
+
+/// Every water as `r` reads it: the bodies, the stepped surfaces' places and
+/// the clock their waves are at.
+fn water_now(
+    eng: &Engine,
+    r: &Reader<'_>,
+    p: &og_physics::PhysicsSystem,
+) -> Result<WaterNow, String> {
+    let bodies = waters_cached(eng, r)?;
+    let places = p
+        .water_fields()
+        .into_iter()
+        .filter_map(|e| Some((e, r.position(Entity::from_bits(e))?)))
+        .collect();
+    Ok((bodies, places, r.time().elapsed()))
+}
+
 /// `og.physics.water`: the water whose surface stands highest over the
 /// point, as [`og_physics::PhysicsSystem::water_at`] answers: every
 /// og.Water as [`waters_cached`] reads it and every og.WaterSurface and
@@ -638,13 +692,7 @@ pub fn og_physics_water(
             return Err("point is not finite".to_string());
         }
         let r = Reader::of(&eng, world)?;
-        let bodies = waters_cached(&eng, &r)?;
-        let places: Vec<(u64, Vec3)> = p
-            .water_fields()
-            .into_iter()
-            .filter_map(|e| Some((e, r.position(Entity::from_bits(e))?)))
-            .collect();
-        let seconds = r.time().elapsed();
+        let (bodies, places, seconds) = water_now(&eng, &r, &p)?;
         Ok(p.water_at(&bodies, &places, point, seconds)
             .map(|w| crate::wire::WaterPoint {
                 water: w.water,

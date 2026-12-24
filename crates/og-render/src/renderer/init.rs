@@ -608,6 +608,13 @@ impl Renderer {
             shadow_size,
             cascades,
         });
+        let worn = og_gpu::data_texture::DataTexture::new(
+            &device,
+            "worn things",
+            wgpu::TextureFormat::Rgba32Float,
+            1,
+            wgpu::TextureUsages::COPY_DST,
+        );
         // Uniform buffers (init/uniforms.rs).
         let UniformBuffersOutputs {
             frame_buffer,
@@ -1027,6 +1034,7 @@ impl Renderer {
             lights: Box::new(Lights::new(
                 (frame_buffer, light_tables),
                 (ltc, caustic_grid),
+                worn,
                 (lightmaps, field),
                 (ibl, reflections),
                 (fx_buffer, decal_buffers),

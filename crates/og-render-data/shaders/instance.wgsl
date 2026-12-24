@@ -55,6 +55,13 @@ fn look_layer(look: vec4<u32>) -> u32 {
   return look.x & 65535u;
 }
 
+// The record of what lies on an instance of itself, counted from 1 (pbr.wgsl
+// `worn_vertex`; instances.rs `fx_bits`): 0 for one that is as wet, snowed on
+// and dusty as the weather leaves the place it stands.
+fn look_worn(look: vec4<u32>) -> u32 {
+  return (look.z >> 24u) | ((look.w >> 24u) << 8u);
+}
+
 // A normal's world direction: through the inverse transpose of the model's
 // upper 3x3 (its cofactor matrix, flipped for a mirroring transform), so a
 // non-uniform scale bends normals the right way. Every vertex stage takes

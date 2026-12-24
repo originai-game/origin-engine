@@ -99,6 +99,7 @@ export function startExplorer(world: World): void {
   // The controller balances gravity at density × submerged = 1, near the waist.
   world.insert(explorer, og.Buoyancy, { waterDensity: 1.85, drag: 6 });
   world.insert(explorer, og.CoverPusher, { radius: 0.6, height: 1.7, strength: 0.8 });
+  world.insert(explorer, og.Weathered, {});
   world.insert(explorer, og.NavAgent, { drive: false, radius: 0.34, speed: EXPLORER_TUNING.sprintSpeed });
   // The island's folk see the explorer (og.Perception of another team).
   world.insert(explorer, og.Perceivable, { team: 1, eyeHeight: 1.4 });

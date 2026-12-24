@@ -50,6 +50,12 @@ impl Renderer {
             // The irradiance field's moments (field_moments.rs): its live
             // probes' visibility, a bilinear read each.
             field_moments::layout_entry(4, wgpu::ShaderStages::FRAGMENT),
+            // What lies on things of themselves (`SceneObjects::worn`): the
+            // vertex stage's alone, whose texture slots are free.
+            wgpu::BindGroupLayoutEntry {
+                visibility: wgpu::ShaderStages::VERTEX,
+                ..texture_entry(5, false, wgpu::TextureViewDimension::D2)
+            },
             wgpu::BindGroupLayoutEntry {
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ..sampler_entry(6, wgpu::SamplerBindingType::Filtering)

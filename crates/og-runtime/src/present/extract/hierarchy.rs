@@ -547,17 +547,19 @@ impl Hierarchy {
 
     /// Whether `e` is `ancestor` or under it through og.Parent (bits).
     pub(crate) fn descends(&self, e: u64, ancestor: u64) -> bool {
+        self.nearest(e, |x| (x == ancestor).then_some(())).is_some()
+    }
+
+    /// What `of` answers first of `e` and then its parents, going up.
+    pub(crate) fn nearest<T>(&self, e: u64, of: impl Fn(u64) -> Option<T>) -> Option<T> {
         let mut cur = e;
         for _ in 0..=256 {
-            if cur == ancestor {
-                return true;
+            if let Some(found) = of(cur) {
+                return Some(found);
             }
-            match self.parent.get(&cur) {
-                Some(&p) => cur = p,
-                None => return false,
-            }
+            cur = *self.parent.get(&cur)?;
         }
-        false
+        None
     }
 
     /// The world matrix of an entity's parent (the identity for a root).

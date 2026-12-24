@@ -8,12 +8,14 @@ mod lights;
 mod models;
 mod occlusion;
 mod origin;
+mod weathered;
 
 use colliders::*;
 pub(crate) use colliders::{ColliderHistory, SolidMesh};
 use debris::*;
 use lights::*;
 use models::*;
+pub(crate) use occlusion::Touch;
 pub(crate) use origin::*;
 
 /// The render target's size, (1, 1) without a renderer.
@@ -57,6 +59,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     settings(world, rs, &b, view.exposure);
     let mut keys = std::mem::take(&mut rs.extract_keys);
     keys.clear();
+    weathered::name(world, rs, &mut h);
     models(world, rs, &mut h, &b, &mut keys);
     meshes(world, rs, &mut h, &mut keys);
     let rigid = keys.len();
@@ -67,23 +70,24 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     lights(world, rs, &mut h);
     let (vp, tick) = effects(world, rs, &mut h, &mut keys);
     rs.scene.frame.sightlines = Default::default();
-    let mut cur_fades = std::mem::take(&mut rs.occlusion_fades_scratch);
-    cur_fades.clear();
+    let mut touched = std::mem::take(&mut rs.touched_scratch);
+    touched.clear();
+    weathered::apply(rs, &h, &keys[..rigid], &mut touched);
     if rs.review.is_none() {
-        occlusion::apply(world, rs, &mut h, &keys[..rigid], &mut cur_fades);
+        occlusion::apply(world, rs, &mut h, &keys[..rigid], &mut touched);
     }
     texts(rs, b.fresh, vp);
     finish(world, rs, h, &b, &view, &keys, vp, tick);
-    occlusion::clamp_kept_for_fades(
+    occlusion::clamp_kept_for_touched(
         &mut rs.scene.objects.kept,
         &mut rs.scene.objects.dirty_instances,
-        rs.occlusion_fades_list,
-        &rs.occlusion_fades,
-        &cur_fades,
+        rs.touched_list,
+        &rs.touched,
+        &touched,
     );
-    rs.occlusion_fades_list = rs.scene.objects.kept.list;
-    std::mem::swap(&mut rs.occlusion_fades, &mut cur_fades);
-    rs.occlusion_fades_scratch = cur_fades;
+    rs.touched_list = rs.scene.objects.kept.list;
+    std::mem::swap(&mut rs.touched, &mut touched);
+    rs.touched_scratch = touched;
     rs.extract_keys = keys;
 }
 

@@ -554,7 +554,15 @@ pub(crate) const LAZY: &[Lazy] = &[
     },
     Lazy {
         name: crate::bind::forms::WEATHER,
-        enable: |w, _| crate::bind::weather::enable(w, crate::bind::forms::WEATHER),
+        enable: |w, _| {
+            crate::bind::weather::enable(w, crate::bind::forms::WEATHER)?;
+            crate::bind::weathered::enable(w, crate::bind::forms::WEATHER)
+        },
+    },
+    // What lies on a thing of itself; og.weathered writes it.
+    Lazy {
+        name: crate::bind::weathered::NAME,
+        enable: |w, _| crate::bind::weathered::enable(w, crate::bind::weathered::NAME),
     },
     // The time of year; og.season writes the date it draws and reads.
     Lazy {

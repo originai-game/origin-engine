@@ -301,6 +301,126 @@ test("a point is as open to the rain as the rays up its fall meet no collider", 
   engine.destroy();
 });
 
+test("what carries og.Weathered soaks in the rain and in water, whitens in snow, gathers dust, and loses each again", () => {
+  const made = () => {
+    const engine = start(og.game({}));
+    const { world } = engine;
+    box(world, "floor", { x: 0, y: -0.5, z: 0 }, { x: 200, y: 1, z: 200 });
+    box(world, "roof", { x: 0, y: 4, z: 0 }, { x: 8, y: 0.2, z: 8 });
+    const pool = must(world.spawn({ position: { x: 40, y: 0.9, z: 0 } }));
+    must(world.insert(pool, og.WaterSurface, { resolution: 32, size: 8, depth: 2, buoyancy: 0, drag: 0 }));
+    for (const [name, x] of [["out", 20], ["under", 0], ["wader", 40]] as const) {
+      const e = must(world.spawn({ name, position: { x, y: 0, z: 0 } }));
+      must(world.insert(e, og.RigidBody, { kind: "kinematic" }));
+      must(world.insert(e, og.Collider, { shape: "capsule", radius: 0.3, height: 1.2, offset: { x: 0, y: 0.9, z: 0 } }));
+      must(world.insert(e, og.Weathered, { soakTime: 2, dryTime: 4, snowTime: 2, meltTime: 4, shakeTime: 2, dustTime: 2, washTime: 4 }));
+    }
+    return engine;
+  };
+  type Made = ReturnType<typeof made>;
+  const on = ({ world }: Made, name: string) => {
+    const { wetness, rain, dipped, line, snow, dust } = must(world.get(world.find(name)!, og.Weathered));
+    return { wetness, rain, dipped, line, snow, dust };
+  };
+  const all = (engine: Made) => ["out", "under", "wader"].map(n => on(engine, n));
+  const sky = ({ world }: Made, kind: "clear" | "rain" | "snow" | "sandstorm") =>
+    Object.assign(must(world.resource(og.Weather)), { kind, intensity: 1, change: 0 });
+  const move = ({ world }: Made, name: string, position: { x: number; y: number; z: number }) =>
+    must(world.set(world.find(name)!, og.Transform, { position }));
+  const none = { wetness: 0, rain: 0, dipped: 0, line: 0, snow: 0, dust: 0 };
+
+  const engine = made();
+  // A clear sky: only the wader is wet, to half its 1.8 m, as when last asked, a quarter of a second ago at most.
+  must(engine.advance(30));
+  expect(on(engine, "out")).toEqual(none);
+  expect(on(engine, "wader").line).toBeCloseTo(0.9, 2);
+  expect(on(engine, "wader").wetness).toBeGreaterThan(0.46);
+  expect(on(engine, "wader").wetness).toBeLessThanOrEqual(0.5 + 1e-6);
+  // Out of the water, carried off and up: it keeps its line and dries.
+  move(engine, "wader", { x: 1, y: 2, z: 0 });
+  must(engine.advance(120));
+  expect(on(engine, "wader").line).toBeCloseTo(0.9, 2);
+  expect(on(engine, "wader").dipped).toBeGreaterThan(0.43);
+  expect(on(engine, "wader").dipped).toBeLessThan(0.51);
+
+  // Rain at 4 mm an hour soaks what it reaches in its soakTime.
+  sky(engine, "rain");
+  must(engine.advance(75));
+  const before = on(engine, "out").rain;
+  expect(before).toBeGreaterThan(0.1);
+  must(engine.advance(30));
+  expect(on(engine, "out").rain - before).toBeCloseTo(0.25, 2);
+  expect(on(engine, "under")).toEqual(none);
+  must(engine.advance(120));
+  expect(on(engine, "out").wetness).toBe(1);
+  // In from the rain it dries in its dryTime, though it rains on outside.
+  move(engine, "out", { x: -2, y: 0, z: 0 });
+  must(engine.advance(60 + 240));
+  expect(on(engine, "out").wetness).toBe(0);
+
+  // Snow whitens what it reaches; the roof keeps it off.
+  move(engine, "out", { x: 20, y: 0, z: 0 });
+  sky(engine, "snow");
+  must(engine.advance(240));
+  expect(on(engine, "out")).toMatchObject({ snow: 1, dust: 0 });
+  expect(on(engine, "under")).toEqual(none);
+  // Under the roof, away from its edges the flakes slant in at, it melts by its warmth alone (5 of the 10 °C meltTime is for: half in 4 s), and wets.
+  move(engine, "out", { x: 0, y: 0, z: 1 });
+  must(engine.advance(60 + 240));
+  expect(on(engine, "out").snow).toBeGreaterThan(0.36);
+  expect(on(engine, "out").snow).toBeLessThan(0.51);
+  expect(on(engine, "out").rain).toBeGreaterThan(0.25);
+  // Running shakes off what standing still for as long would have kept.
+  move(engine, "out", { x: 2, y: 0, z: 1 });
+  const kept = on(engine, "out").snow, runner = engine.world.find("out")!;
+  must(engine.world.insert(runner, og.Velocity, { linear: { x: 0, y: 0, z: -5 } }));
+  must(engine.advance(30));
+  must(engine.world.remove(runner, og.Velocity));
+  expect(kept - on(engine, "out").snow).toBeGreaterThan(0.2);
+
+  // Blowing dust settles, less under the roof; rain washes it off.
+  move(engine, "out", { x: 20, y: 0, z: 0 });
+  sky(engine, "sandstorm");
+  must(engine.advance(90));
+  expect(on(engine, "out").dust).toBe(1);
+  expect(on(engine, "under").dust).toBeGreaterThan(0);
+  sky(engine, "rain");
+  must(engine.advance(60 + 240));
+  expect(on(engine, "out").dust).toBe(0);
+  expect(on(engine, "under").dust).toBeGreaterThan(0);
+  engine.destroy();
+
+  // The same after a rollback, from a save in another world, and played again from the start.
+  const play = (e: Made) => {
+    must(e.advance(20));
+    move(e, "wader", { x: 24, y: 0, z: 0 });
+    sky(e, "sandstorm");
+    must(e.advance(50));
+    sky(e, "snow");
+    must(e.advance(70));
+    sky(e, "rain");
+  };
+  const first = made();
+  play(first);
+  const snap = first.probe.snapshot() as { id: string };
+  const save = must(first.world.snapshot());
+  must(first.advance(20));
+  const after = all(first);
+  for (const key of ["rain", "dipped", "line", "snow", "dust"] as const) expect(after[2]![key]).toBeGreaterThan(0);
+  first.probe.restore(snap.id);
+  must(first.advance(20));
+  expect(all(first)).toEqual(after);
+  const second = made();
+  must(second.world.restore(save));
+  must(second.advance(20));
+  expect(all(second)).toEqual(after);
+  const third = made();
+  play(third);
+  must(third.advance(20));
+  expect(all(third)).toEqual(after);
+  for (const e of [first, second, third]) e.destroy();
+});
+
 test("a world with every feature hashes the same twice and after a restore", () => {
   const run = (profile: "2d" | "3d") => {
     const engine = start(og.game({ resources: [Jumps], systems: [Jumper], start: profile === "2d" ? world2d : world3d }), formed(profile));

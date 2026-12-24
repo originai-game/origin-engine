@@ -33,9 +33,12 @@ pub(crate) const NO_RECEIVE_SHADOWS_BIT: u32 = 1 << 24;
 ///   flag (`0` = receives shadows, `1` = unshadowed).
 /// - `fx_packed`: `[0..8]` flash amount (`unorm8`, full 8-bit precision even
 ///   during fade), `[8..16]` outline group (`0` = none, `1..=255`), `[16..24]`
-///   hidden fade steps (`0..=255`), `[24]` cross-fade out flag.
-/// - `flash_rgb`: flash colour `8:8:8` in low 24 bits.
-/// - `tint_rgb`: tint distance from white `8:8:8` in low 24 bits (`0` = white).
+///   hidden fade steps (`0..=255`), `[24]` cross-fade out flag, `[25..28]`
+///   sightlines.
+/// - `flash_rgb`: flash colour `8:8:8` in low 24 bits; above, the low byte of
+///   [`crate::InstanceFx::worn`].
+/// - `tint_rgb`: tint distance from white `8:8:8` in low 24 bits (`0` = white);
+///   above, the high byte of [`crate::InstanceFx::worn`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct GpuTransform {
@@ -74,7 +77,8 @@ pub(crate) fn fx_bits(fx: &crate::InstanceFx) -> [u32; 3] {
     let hidden = fx.hidden_bits() & 0x1FF;
     let fx_packed = flash_q | (group << 8) | (hidden << 16) | (u32::from(fx.sightlines) << 25);
     let tint_rgb = pack_rgb(Vec3::ONE - fx.tint.clamp(Vec3::ZERO, Vec3::ONE));
-    [fx_packed, flash_rgb, tint_rgb]
+    let [low, high] = fx.worn.to_le_bytes().map(u32::from);
+    [fx_packed, flash_rgb | (low << 24), tint_rgb | (high << 24)]
 }
 
 /// Whether an instance with this [`GpuTransform::fx_packed`] casts
@@ -142,6 +146,12 @@ pub(crate) struct Run {
     /// draws with the pipelines that keep the discard and off the cluster
     /// path (`batches.rs`). Whole instances never share a run with them.
     pub reveal: bool,
+    /// What the weather left on its instances is their own
+    /// ([`crate::InstanceFx::worn`]) and lies by the place on the instance:
+    /// they draw with the full vertex stages, off the cluster path, the
+    /// bindless and the lean ones and the baked light, and from no quantised
+    /// vertices, whose places are not the mesh's.
+    pub worn: bool,
     /// Its instances' three.js layer mask ([`RenderScene::instance_layers`]):
     /// a camera draws the run when the masks share a bit (`views.rs`).
     pub layers: u32,
@@ -236,6 +246,7 @@ struct BinKey {
     material: usize,
     cast: bool,
     reveal: bool,
+    worn: bool,
     layers: u32,
     mirrored: bool,
     is_static: bool,
@@ -247,6 +258,7 @@ fn run_key(r: &Run) -> BinKey {
         material: r.material,
         cast: r.cast,
         reveal: r.reveal,
+        worn: r.worn,
         layers: r.layers,
         mirrored: r.mirrored,
         is_static: r.is_static,
@@ -476,20 +488,16 @@ pub(crate) fn reaches(reach: Option<(Vec3, Vec3)>, planes: &[glam::Vec4]) -> boo
     })
 }
 
-/// A run's [`Run::dequant`]: none for one fading in, which draws its
-/// mesh's f32 vertices (the compact shadow pipeline has no fragment to
-/// cut).
+/// A run's [`Run::dequant`]: none for one fading in (the compact shadow
+/// pipeline has no fragment to cut) or carrying its own weather
+/// ([`Run::worn`]), which draw their mesh's f32 vertices.
 fn run_dequant(
     dequant: &impl Fn(usize, usize) -> Option<Mat4>,
     mesh: usize,
     material: usize,
-    reveal: bool,
+    whole: bool,
 ) -> Option<Mat4> {
-    if reveal {
-        None
-    } else {
-        dequant(mesh, material)
-    }
+    if whole { None } else { dequant(mesh, material) }
 }
 
 /// Whether an instance is fading in ([`Run::reveal`]).
@@ -506,12 +514,14 @@ fn hidden(inst: &Instance) -> bool {
 
 /// What an instance's key holds of its flags: bit 0 that it casts
 /// shadows, bit 1 that it is fading in, bit 2 that it is still hidden,
-/// bit 3 that it sits in the leading static partition (`i < static_count`).
+/// bit 3 that it sits in the leading static partition (`i < static_count`),
+/// bit 4 that what the weather left on it is its own.
 fn run_flags(inst: &Instance, is_static: bool) -> u8 {
     u8::from(inst.cast_shadows)
         | (u8::from(revealing(inst)) << 1)
         | (u8::from(hidden(inst)) << 2)
         | (u8::from(is_static) << 3)
+        | (u8::from(inst.fx.worn != 0) << 4)
 }
 
 /// What a still hidden instance will draw with once its fade starts: the
@@ -559,7 +569,7 @@ fn same_fx(a: &crate::InstanceFx, b: &crate::InstanceFx) -> bool {
             f.tint.z.to_bits(),
             f.outline,
             f.reveal.to_bits(),
-            u32::from(f.sightlines) | (u32::from(f.fade_out) << 8),
+            u32::from(f.sightlines) | (u32::from(f.fade_out) << 8) | (u32::from(f.worn) << 9),
         ]
     };
     fx(a) == fx(b)
@@ -841,7 +851,7 @@ impl SortedInstances {
             && self.runs.iter().all(|r| {
                 same_dequant(
                     r.dequant,
-                    run_dequant(&dequant, r.mesh, r.material, r.reveal),
+                    run_dequant(&dequant, r.mesh, r.material, r.reveal || r.worn),
                 ) && r.array == array(r.material)
             })
             && self.transforms.len() == self.order.len()
@@ -1017,7 +1027,7 @@ impl SortedInstances {
                 inst.mesh,
                 drawn(scene, &self.params_moved, inst.material.index()),
                 !inst.cast_shadows,
-                revealing(inst),
+                (revealing(inst), inst.fx.worn != 0),
                 layers(i),
                 mirrors(&inst.transform),
                 !(i < static_count),
@@ -1039,11 +1049,12 @@ impl SortedInstances {
         self.slots.resize(instances.len(), u32::MAX);
         for &i in &order {
             let inst = &instances[i];
-            let (mesh, material, cast, reveal, mask, mirrored, is_static) = (
+            let (mesh, material, cast, reveal, worn, mask, mirrored, is_static) = (
                 inst.mesh.index(),
                 drawn(scene, &self.params_moved, inst.material.index()),
                 inst.cast_shadows,
                 revealing(inst),
+                inst.fx.worn != 0,
                 layers(i),
                 mirrors(&inst.transform),
                 i < static_count,
@@ -1076,6 +1087,7 @@ impl SortedInstances {
                         && r.material == material
                         && r.cast == cast
                         && r.reveal == reveal
+                        && r.worn == worn
                         && r.layers == mask
                         && r.mirrored == mirrored
                         && r.is_static == is_static =>
@@ -1090,11 +1102,12 @@ impl SortedInstances {
                         material,
                         cast,
                         reveal,
+                        worn,
                         layers: mask,
                         first: self.order.len() as u32,
                         count: 1,
                         capacity: 1,
-                        dequant: run_dequant(dequant, mesh, material, reveal),
+                        dequant: run_dequant(dequant, mesh, material, reveal || worn),
                         array: array(material),
                         mirrored,
                         is_static,
@@ -1269,11 +1282,12 @@ impl SortedInstances {
                 material: key.material,
                 cast: key.cast,
                 reveal: key.reveal,
+                worn: key.worn,
                 layers: key.layers,
                 first: new_first,
                 count: 1,
                 capacity: actual_cap,
-                dequant: run_dequant(dequant, key.mesh, key.material, key.reveal),
+                dequant: run_dequant(dequant, key.mesh, key.material, key.reveal || key.worn),
                 array: array(key.material),
                 mirrored: key.mirrored,
                 is_static: key.is_static,
@@ -1416,6 +1430,7 @@ impl SortedInstances {
                 material: new_mat,
                 cast: inst.cast_shadows,
                 reveal: revealing(inst),
+                worn: inst.fx.worn != 0,
                 layers: crate::views::layer_of(layers, i),
                 mirrored: mirrors(&inst.transform),
                 is_static: i < static_count,
@@ -1530,6 +1545,7 @@ impl SortedInstances {
                     material: new_mat,
                     cast: inst.cast_shadows,
                     reveal: revealing(inst),
+                    worn: inst.fx.worn != 0,
                     layers: crate::views::layer_of(layers, i),
                     mirrored: mirrors(&inst.transform),
                     is_static: i < static_count,
@@ -1871,6 +1887,7 @@ mod tests {
             reveal: 0.35,
             fade_out: true,
             sightlines: 5,
+            worn: 0x1234,
         };
         let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&fx);
         // Full 8-bit flash precision preserved even with fade + outline active!
@@ -1879,9 +1896,10 @@ mod tests {
         let hidden = (fx_packed >> 16) & 0x1FF;
         assert_eq!(hidden, fx.hidden_bits());
         assert_ne!(hidden & 256, 0); // fade_out cross bit preserved
-        assert_eq!(fx_packed >> 25, 5);
-        assert_eq!(flash_rgb, (255 << 16) | (128 << 8));
-        assert_ne!(tint_rgb, 0);
+        assert_eq!((fx_packed >> 25) & 7, 5);
+        assert_eq!(flash_rgb & 0xFF_FFFF, (255 << 16) | (128 << 8));
+        assert_ne!(tint_rgb & 0xFF_FFFF, 0);
+        assert_eq!((flash_rgb >> 24, tint_rgb >> 24), (0x34, 0x12));
     }
 
     #[test]

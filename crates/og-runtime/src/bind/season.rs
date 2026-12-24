@@ -41,7 +41,8 @@ pub(crate) fn install(world: &mut World, layouts: &BTreeMap<String, Layout>) -> 
 
 /// The lazy record's grant: og.season writes the drawn date.
 pub(crate) fn enable(world: &mut World) -> og_core::Result<()> {
-    world.grant(SYSTEM, &[STATE])
+    world.grant(SYSTEM, &[STATE])?;
+    crate::bind::weathered::enable(world, STATE)
 }
 
 fn run(ctx: &mut SystemContext<'_>, state: &Layout) -> og_core::Result<()> {
@@ -150,8 +151,15 @@ fn day_hours(d: &record::DayNight, time: &og_core::Time) -> Option<f32> {
 /// og.Season and og.DayNight's hour in `world`, read between ticks: `None`
 /// for a world that never named og.Season.
 pub(crate) fn of_world(world: &World, layouts: &BTreeMap<String, Layout>) -> Option<SeasonInfo> {
-    let time = world.time();
-    let reader = crate::bind::physics_ext::Reader::World(world);
+    read(&crate::bind::physics_ext::Reader::World(world), layouts)
+}
+
+/// [`of_world`] as `reader` reads them.
+pub(crate) fn read(
+    reader: &crate::bind::physics_ext::Reader<'_>,
+    layouts: &BTreeMap<String, Layout>,
+) -> Option<SeasonInfo> {
+    let time = reader.time();
     let s = reader.typed_resource::<record::Season>(layouts.get(STATE))?;
     let hours = reader
         .typed_resource::<record::DayNight>(layouts.get(DAY_NIGHT))

@@ -549,6 +549,7 @@ export function startOutpost(world: World): void {
     } else {
       must(world.insert(unit, og.Skeleton, { asset: commandoAnim.skeleton, rootMotion: "off" }));
       must(world.insert(unit, og.AnimationGraph, { asset: commandoGraph }));
+      must(world.insert(unit, og.Weathered, {}));
       for (const bone of ["LeftFoot", "RightFoot"]) {
         const foot = must(world.spawn({ name: `commando-${i}/${bone}`, parent: unit }));
         must(world.insert(foot, og.FootLock, { skeleton: unit, bone, groundReach: 0.3, pelvisDrop: 0.08, maxDistance: 0.2, maxPlantSpeed: 1.4, release: 0.06 }));

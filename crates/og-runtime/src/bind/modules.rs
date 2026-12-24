@@ -195,6 +195,8 @@ pub(crate) fn mount_back(
             }
         })
         .map_err(err)?;
+    let reads = crate::bind::physics_ext::env_reads(world);
+    crate::bind::weathered::schedule(world, engine_id, &physics, reads)?;
     late(world)?;
     crate::present::feel::install_camera(world, engine_id, feel, feel_records, &physics)?;
     let feed = ui_world::Feed::of(world);

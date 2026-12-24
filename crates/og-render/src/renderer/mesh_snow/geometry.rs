@@ -146,6 +146,7 @@ impl Shell {
                 || instance.fx.reveal < 1.0
                 || instance.fx.sightlines != 0
                 || instance.sway != 0.0
+                || instance.fx.worn != 0
                 || objects.instance_layers.get(k).copied().unwrap_or(1) & scene.frame.camera_layers
                     == 0
                 || scene.mesh_simulated(instance.mesh.index())

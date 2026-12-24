@@ -151,6 +151,7 @@ impl Renderer {
                 && batch.shader.is_none()
                 && !batch.dissolve
                 && !batch.reveal
+                && !batch.worn
                 && self.rw.cache.materials[batch.material].bindless_ok
                 && bt.bind_group().is_some()
                 && bt

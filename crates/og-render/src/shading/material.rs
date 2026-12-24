@@ -443,14 +443,14 @@ pub(crate) struct ArrayMaps {
     pub layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
     pub module: wgpu::ShaderModule,
     pub shadow_module: wgpu::ShaderModule,
-    /// By `(PbrKey, shadow_filter_index)` so changing `shadow_filter` never clears.
+    /// By `(PbrKey, shadow_filter_index, Batch::own_weather)` so changing `shadow_filter` never clears.
     pub lit: std::collections::HashMap<
-        (crate::PbrKey, usize),
+        (crate::PbrKey, usize, bool),
         crate::deferred::Deferred<wgpu::RenderPipeline>,
     >,
-    /// By (side, skinned, dissolve).
+    /// By (side, skinned, dissolve, `Batch::own_weather`).
     pub prepass: std::collections::HashMap<
-        (crate::Faces, bool, bool),
+        (crate::Faces, bool, bool, bool),
         crate::deferred::Deferred<wgpu::RenderPipeline>,
     >,
     /// Unskinned casters by (side, cutting texels: `Batch::shadow_cut`)

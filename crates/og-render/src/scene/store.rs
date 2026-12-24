@@ -94,6 +94,7 @@ impl RenderScene {
                 instances: Vec::new(),
                 instance_layers: Vec::new(),
                 instance_levels: Vec::new(),
+                worn: Vec::new(),
                 previous_transforms: Vec::new(),
                 kept: Default::default(),
                 dirty_instances: Vec::new(),

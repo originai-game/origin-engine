@@ -49,17 +49,22 @@ impl Renderer {
                 .iter()
                 .map(|b| {
                     let hooked = b.shader.and_then(|sh| {
-                        self.rw
-                            .cache
-                            .hook_prepass_pipelines
-                            .get(&(sh, b.faces, true))
+                        self.rw.cache.hook_prepass_pipelines.get(&(
+                            sh,
+                            b.faces,
+                            true,
+                            b.own_weather(true),
+                        ))
                     });
                     let array = self
                         .lit
                         .array_maps
                         .as_ref()
                         .filter(|_| b.array)
-                        .and_then(|a| a.prepass.get(&(b.faces, true, b.lit_discard(1))));
+                        .and_then(|a| {
+                            a.prepass
+                                .get(&(b.faces, true, b.lit_discard(1), b.own_weather(true)))
+                        });
                     hooked
                         .or(array)
                         .map(|p| p.get())

@@ -69,6 +69,7 @@ impl Renderer {
                     shader: m.shader,
                     lean: false,
                     reveal: false,
+                    worn: false,
                     compact: false,
                     array: m.array.is_some(),
                     foliage: false,

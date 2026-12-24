@@ -428,6 +428,7 @@ mod tests {
             lean: false,
             dissolve: false,
             reveal: false,
+            worn: false,
             compact: false,
             array: false,
             foliage: false,

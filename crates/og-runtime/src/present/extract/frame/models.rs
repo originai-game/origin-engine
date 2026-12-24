@@ -107,6 +107,7 @@ pub(super) fn models(
                             reveal: 1.0,
                             fade_out: false,
                             sightlines: 0,
+                            worn: 0,
                         },
                         cast: on(&cast, true),
                         receive: on(&receive, true),
@@ -147,6 +148,7 @@ pub(super) fn models(
                         matrix: Mat4::IDENTITY,
                         posed: false,
                         crowd: false,
+                        worn: false,
                         is_static: row_static,
                     };
                     Some((parts, row))
@@ -254,6 +256,7 @@ pub(super) fn models(
             r.matrix = h.world_of(r.entity);
             r.posed = posed.contains(&r.entity);
             r.crowd = crowds.contains_key(&r.entity);
+            r.worn = !r.is_static && weathered::of(&rs.worn_named, h, r.entity) != 0;
             (parts, r)
         })
         .unzip();
@@ -631,7 +634,7 @@ pub(super) fn models(
                     // clusters hold every level, the same as the part's
                     // meshes, and its fade in or across levels is dithered
                     // there as anywhere (`InstanceFx::reveal`).
-                    let meshlet = rs.scene.meshlet_drawable(mesh, material);
+                    let meshlet = !r.worn && rs.scene.meshlet_drawable(mesh, material);
                     if meshlet {
                         let at = rs.scene.objects.instances.len();
                         rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);

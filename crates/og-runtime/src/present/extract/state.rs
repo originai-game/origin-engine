@@ -427,12 +427,16 @@ pub(crate) struct RenderState {
     pub sweeps: crate::present::vfx::Sweeps,
     /// The presentation checkpoints kept for probe snapshots (`crate::present::presentation`).
     pub checkpoints: crate::present::presentation::Checkpoints,
-    /// `KeptInstances::list` that `occlusion_fades` corresponds to (0: none).
-    pub occlusion_fades_list: u64,
-    /// Sorted `(instance_index, sightlines_mask)` faded by `occlusion::apply` last frame.
-    pub occlusion_fades: Vec<(u32, u8)>,
-    /// Reusable scratch for this frame's sorted occlusion fades.
-    pub occlusion_fades_scratch: Vec<(u32, u8)>,
+    /// The entities with an og.Weathered of their own this frame, and one more
+    /// than each one's place in `SceneObjects::worn` (`weathered::name`).
+    pub worn_named: IdMap<u64, u16>,
+    /// `KeptInstances::list` that `touched` corresponds to (0: none).
+    pub touched_list: u64,
+    /// The instances, sorted, that last frame's passes over the finished
+    /// list changed (`occlusion::apply`, `weathered::apply`), and to what.
+    pub touched: Vec<(u32, super::frame::Touch)>,
+    /// Reusable scratch for this frame's.
+    pub touched_scratch: Vec<(u32, super::frame::Touch)>,
     /// Reusable scratch for `(entity, part)` instance keys during extraction.
     pub extract_keys: Vec<(u64, u32)>,
     /// Empty swap-in `RenderScene` held while `self.scene` is owned by a
@@ -739,9 +743,10 @@ impl RenderState {
             particle_history: IdMap::new(),
             sweeps: Default::default(),
             checkpoints: Default::default(),
-            occlusion_fades_list: 0,
-            occlusion_fades: Vec::new(),
-            occlusion_fades_scratch: Vec::new(),
+            worn_named: Default::default(),
+            touched_list: 0,
+            touched: Vec::new(),
+            touched_scratch: Vec::new(),
             extract_keys: Vec::new(),
             spare_scene: None,
             pending_frame: None,

@@ -40,6 +40,7 @@ pub(crate) mod vfx;
 pub(crate) mod video;
 pub(crate) mod water;
 pub(crate) mod weather;
+pub(crate) mod weathered;
 pub(crate) mod wind;
 
 /// What the hosts call of the bindings (`og_runtime::*`).
