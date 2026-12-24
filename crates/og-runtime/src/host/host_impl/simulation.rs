@@ -47,6 +47,16 @@ macro_rules! __og_host_bindings_simulation {
             fn og_physics_water(&self, world: u32, point: Self::Bytes) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_physics_water(world, &point))
             }
+            fn og_physics_breaking_water(
+                &self,
+                world: u32,
+                point: Self::Bytes,
+                radius: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_breaking_water(
+                    world, &point, radius,
+                ))
+            }
             fn og_physics_water_height(
                 &self,
                 world: u32,

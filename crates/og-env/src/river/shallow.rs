@@ -317,6 +317,18 @@ impl Grid {
         self.beds[i].area
     }
 
+    /// The power the bed takes from the water of cell `i`, over its density
+    /// (m⁵/s³).
+    pub(super) fn lost(&self, i: usize) -> f32 {
+        let speed = self.cells[i].velocity().length();
+        self.beds[i].drag * self.beds[i].area * speed * speed * speed
+    }
+
+    /// The middle of what of cell `i` holds water.
+    pub(super) fn middle(&self, i: usize) -> Vec2 {
+        self.beds[i].middle
+    }
+
     pub(super) fn is_outfall(&self, i: usize) -> bool {
         matches!(self.kinds.get(i), Some(Kind::Outfall(_)))
     }

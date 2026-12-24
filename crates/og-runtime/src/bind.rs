@@ -122,7 +122,7 @@ pub mod exports {
         og_physics_garment_points, og_physics_ragdoll_pose, og_physics_ragdoll_rig_from_skeleton,
         og_physics_resize_character, og_physics_rope_points, og_physics_set_ragdoll_rig,
         og_physics_soft_body_points, og_physics_stats, og_physics_vehicle_wheels, og_physics_water,
-        og_physics_water_height,
+        og_physics_water_height, og_physics_breaking_water,
     };
     pub use super::play::{
         og_play_attr_add_modifier, og_play_attr_base, og_play_attr_current, og_play_attr_define,
