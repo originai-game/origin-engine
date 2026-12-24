@@ -149,7 +149,12 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
     }
     let clod = scaled(7, x, y, 15);
     let chips = scaled(8, x, y, 47);
-    let [nx, ny] = k.cells(GRANITE, GRANITE);
+    let mut grains = k.cells(GRANITE, GRANITE);
+    if pattern == SurfacePattern::Sandstone {
+        // Its sand, not its beds: no finer than a texel shows.
+        grains = grains.map(|n| n.min(k.most.max(GRANITE)));
+    }
+    let [nx, ny] = grains;
     let grit = worley2_periodic(seed ^ 9, x * nx as f32, y * ny as f32, nx, ny);
     let mineral = (grit.cell >> 16) as f32 / 65535.;
     let fleck = (1. - smoothstep(0.09, 0.38, grit.f1)) * smoothstep(0.62, 0.94, mineral);
@@ -213,14 +218,26 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
         }
         SurfacePattern::Sandstone => {
             let bed = v + 0.062 / k.y * drift + 0.007 / k.y * clod;
+            // Beds are thick and thin, show in lenses that end, and lie in
+            // paler and rustier runs.
+            let count = k.cells(SANDSTONE, SANDSTONE)[1];
+            let run = |key, long, of: u32| noise(key, u, bed, long, (count / of).max(1));
+            let bed = bed + 1.1 / count as f32 * run(80, 1, 4);
             let beds = |n| wave(k.cells(n, n)[1] as f32 * bed);
             let layer = beds(SANDSTONE) + 0.43 * beds(23) + 0.21 * beds(55);
+            let layer = layer * smoothstep(-0.3, 0.5, run(81, 7, 2));
+            let pale = run(82, 2, 5);
             let soft = smoothstep(0.48, 1.18, layer);
             let cut = soft * (0.1 + 0.21 * age) + joint * age * 0.17;
-            let value = 0.99 + 0.14 * layer + 0.36 * fine - cut;
+            let sand = 0.16 * fine + 0.3 * (mineral - 0.5);
+            let value = 0.99 + 0.1 * layer + sand + 0.04 * pale - cut;
             return matte(
                 0.63 + 0.13 * clod + 0.12 * fine - cut,
-                [value, value - 0.09 * soft, value - 0.16 * soft],
+                [
+                    value - 0.015 * pale,
+                    value - 0.09 * soft,
+                    value - 0.16 * soft + 0.03 * pale,
+                ],
                 0.75 + 0.18 * fine + 0.1 * soft,
             );
         }
@@ -230,7 +247,8 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
             let value = 0.89 + 0.51 * quartz - 0.71 * mica + 0.34 * chips + 0.29 * fine;
             return matte(
                 0.55 + 0.06 * quartz + 0.12 * fine - (0.06 + age * 0.23) * seam,
-                [value + 0.13 * clod, value, value - 0.16 * clod],
+                // Feldspar is warm here and cool there; mica stays black.
+                [1. + 0.13 * clod, 1., 1. - 0.16 * clod].map(|t| t * value),
                 0.64 - 0.31 * mica - 0.14 * quartz + 0.12 * fine,
             );
         }
