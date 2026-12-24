@@ -114,7 +114,7 @@ fn model_and_materials_author_contracts() {
             "branch1":{"angle":45,"start":0.3,"gnarliness":0.1,"twist":0.2},"branch2":{},"branch3":{},
             "force":[0,1,0,0.01],"bark":{"color":[0.1,0.2,0.03],"roughness":0.8,"pattern":"plates"},
             "crown":{"shape":"umbrella","density":0.4,"competition":0.7},"material":"stone",
-            "leaves":{"shape":"blade","count":20,"rows":3,"size":0.2,"width":0.5,"sizeVariance":0.3,
+            "leaves":{"shape":"blade","count":20,"areaIndex":4,"rows":3,"size":0.2,"width":0.5,"sizeVariance":0.3,
                 "start":0.1,"end":0.8,"angle":30,"facing":0.6,"color":[0.1,0.3,0.02],"color2":[0.2,0.4,0.03],
                 "colorVariation":0.2,"translucency":0.5,"season":1,"seasonShift":3},
             "flowers":{"share":0.5,"count":4,"petals":7,"size":0.1,"width":0.2,"cup":25,"color":[1,0.2,0.4],

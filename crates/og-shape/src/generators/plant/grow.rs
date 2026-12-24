@@ -20,9 +20,14 @@
 //! Lane and Prusinkiewicz 2007's space colonisation, as a steer on the
 //! ez-tree rules rather than a replacement of them).
 
-use super::crown::{Envelope, Space};
-use super::desc::{CrownShape, Growth, LEVELS, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT};
+use super::PlantMesh;
+use super::crown::{Envelope, Space, ground};
+use super::desc::{
+    CrownShape, Growth, LEVELS, LeafShape, Leaves, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT,
+};
+use super::leaves::{Detail, grow_leaves};
 use super::skeleton::{Topology, inside};
+use super::textures::tuft_texture;
 
 use glam::{DQuat, DVec3};
 use og_core::math::double;
@@ -70,6 +75,127 @@ pub(super) struct Skeleton {
     pub leaves: Vec<Leaf>,
     pub flowers: Vec<Leaf>,
     pub envelope: Option<Envelope>,
+    /// [`super::CrownStats`]'s.
+    pub ground_area: f64,
+    pub leaf_area: f64,
+}
+
+/// A last limb: the leaves on it are this much of their size, and whether
+/// one of them grows at its end.
+struct Twig {
+    limb: usize,
+    scale: f64,
+    tip: bool,
+}
+
+/// The light in a crown and what its shade does to the leaves.
+#[derive(Clone, Copy)]
+struct Shade<'a> {
+    env: Option<&'a Envelope>,
+    space: Option<&'a Space>,
+    shell: f64,
+    competition: f64,
+}
+
+impl Shade<'_> {
+    /// The shell accounts for light from the sides; overhead foliage
+    /// attenuates the sky component even near the lower crown surface.
+    fn exposure(&self, o: DVec3) -> f64 {
+        match (self.env, self.space) {
+            (Some(e), Some(space)) => {
+                e.exposure(o, self.shell) * (1.0 - 0.5 * self.competition * (1.0 - space.sky(o)))
+            }
+            _ => 1.0,
+        }
+    }
+
+    /// The share of the leaves seeing `light` that the shade keeps.
+    fn keep(&self, light: f64) -> f64 {
+        if self.env.is_none() {
+            return 1.0;
+        }
+        1.0 - self.competition * 0.9 * (1.0 - light)
+    }
+}
+
+/// `count` leaves along the last limb `twig` of `limbs`, and one at its end
+/// when it bears one: each kept with the light reaching it.
+fn leaf_out(
+    lv: &Leaves,
+    twig: &Twig,
+    count: u32,
+    limbs: &[Limb],
+    shade: &Shade,
+    (rng, shading): (&mut Rng, &mut Rng),
+    leaves: &mut Vec<Leaf>,
+) {
+    let limb = &limbs[twig.limb];
+    let v = lv.size_variance.clamp(0.0, 1.0);
+    let mut leaf = |s: &Section, q: DQuat, at: f64, size: f64| {
+        let light = shade.exposure(s.origin);
+        if shade.env.is_none() || shading.next_f64() < shade.keep(light) {
+            leaves.push(Leaf {
+                origin: s.origin,
+                q,
+                size,
+                sway: limb.sway,
+                limb: twig.limb,
+                at,
+                exposure: light,
+            });
+        }
+    };
+    if twig.tip {
+        let end = limb.sections.last().expect("a section");
+        leaf(end, end.q, 1.0, lv.size * (1.0 + rng.range(-v, v)));
+    }
+    for (at, s, round) in spread(&limb.sections, count, (lv.start, lv.end), lv.rows, rng) {
+        let size = lv.size * twig.scale * (1.0 + rng.range(-v, v));
+        leaf(&s, leaving(s.q, round, lv.angle), at, size);
+    }
+}
+
+/// One side of a leaf of `p` one metre long (m²), as it is drawn: the mean
+/// of a few, since a botanical blade's margin varies.
+fn unit_leaf(p: &Plant, lv: &Leaves) -> f64 {
+    const FEW: usize = 16;
+    let still = Sway {
+        pivot: DVec3::ZERO,
+        stiffness: 0.0,
+    };
+    let few = Skeleton {
+        limbs: Vec::new(),
+        leaves: (0..FEW)
+            .map(|_| Leaf {
+                origin: DVec3::ZERO,
+                q: DQuat::IDENTITY,
+                size: 1.0,
+                sway: still,
+                limb: 0,
+                at: 0.0,
+                exposure: 1.0,
+            })
+            .collect(),
+        flowers: Vec::new(),
+        envelope: None,
+        ground_area: 0.0,
+        leaf_area: 0.0,
+    };
+    let mut drawn = PlantMesh::default();
+    grow_leaves(&mut drawn, p, &few, Detail::Full);
+    let at = |i: u32| glam::Vec3::from(drawn.leaves.positions[i as usize]).as_dvec3();
+    let whole: f64 = (drawn.leaves.indices.as_chunks::<3>().0.iter())
+        .map(|&[a, b, c]| 0.5 * (at(b) - at(a)).cross(at(c) - at(a)).length())
+        .sum();
+    // A tuft's cards are needles only where their texture is.
+    let covered = if lv.shape == LeafShape::Tuft && p.leaf_mesh.is_none() {
+        let texels = tuft_texture();
+        let texels = texels.as_chunks::<4>().0;
+        texels.iter().filter(|t| t[3] >= 128).count() as f64 / texels.len() as f64
+    } else {
+        1.0
+    };
+    whole * covered / FEW as f64
 }
 
 struct Bud {
@@ -226,7 +352,10 @@ fn counts(p: &Plant, topo: &Topology) -> (u64, u64) {
         at = at.saturating_mul(u64::from(level.children) + own);
         branches = branches.saturating_add(at);
     }
-    let per = p.leaves.map_or(0, |l| u64::from(l.count) + own)
+    // An area index is held to the limit where it is met.
+    let per = p
+        .leaves
+        .map_or(0, |l| l.area_index.map_or(u64::from(l.count) + own, |_| 0))
         + p.flowers
             .map_or(0, |f| (u64::from(f.count) + 1) * (u64::from(f.petals) + 1));
     if !p.branches.is_empty() {
@@ -244,7 +373,7 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
             "grows {branches} branches and {leaves} leaves and petals (at most {MAX_BRANCHES} and {MAX_LEAVES}): fewer children, levels or leaves"
         ));
     }
-    let free = run(p, topo, None);
+    let free = run(p, topo, None)?;
     // The crown: where the limbs past the trunk and the leaves reached,
     // from the foot of the lowest limb that leaves the trunk, round the
     // trunk's top (a trunk the wind bent carries its crown with it; the
@@ -285,7 +414,7 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
             .map(|l| (l.origin, 0.5 * width * l.size * l.size));
         let space = Space::new(&env, foliage);
         drop(free);
-        Ok(run(p, topo, Some((&env, space))))
+        run(p, topo, Some((&env, space)))
     } else {
         let mut s = free;
         let shell = 0.25 + 0.75 * p.crown.density;
@@ -303,7 +432,11 @@ const HANG: f64 = 1.4;
 
 /// One growth of `p`: as its levels say, or inside `env` competing for
 /// space ([`grow`]).
-fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skeleton {
+fn run(
+    p: &Plant,
+    topo: &Topology,
+    forecast: Option<(&Envelope, Space)>,
+) -> Result<Skeleton, String> {
     let levels = (p.levels as usize).min(LEVELS - 1);
     let competition = p.crown.competition.clamp(0.0, 1.0);
     let shell = 0.25 + 0.75 * p.crown.density.clamp(0.0, 1.0);
@@ -344,6 +477,7 @@ fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skel
         parent: None,
     });
     let mut limbs: Vec<Limb> = Vec::new();
+    let mut twigs: Vec<Twig> = Vec::new();
     let mut leaves: Vec<Leaf> = Vec::new();
     let mut flowers: Vec<Leaf> = Vec::new();
     while let Some(bud) = queue.pop_front() {
@@ -492,50 +626,35 @@ fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skel
                 bud.sway
             }
         };
-        // The shell accounts for light from the sides; overhead foliage
-        // attenuates the sky component even near the lower crown surface.
-        let exposure = |o: DVec3| match (env, &space) {
-            (Some(e), Some(space)) => {
-                e.exposure(o, shell) * (1.0 - 0.5 * competition * (1.0 - space.sky(o)))
-            }
-            _ => 1.0,
+        limbs.push(Limb {
+            sections,
+            segments: bud.segments,
+            base_radius: bud.radius,
+            sway: bud.sway,
+            level: bud.level,
+            parent: bud.parent,
+        });
+        let sections = &limbs[me].sections;
+        let shade = Shade {
+            env,
+            space: space.as_ref(),
+            shell,
+            competition,
         };
-        // A leaf in the crown's shade is kept with the light reaching it.
-        let lit = |light: f64, shading: &mut Rng| {
-            let keep = 1.0 - competition * 0.9 * (1.0 - light);
-            env.is_none() || shading.next_f64() < keep
-        };
-        if p.growth == Growth::Deciduous {
-            if !last_level && authored.is_none() {
-                queue.push_back(Bud {
-                    origin: end.0,
-                    q: end.1,
-                    length: p.level[bud.level + 1].length.max(0.0),
-                    radius: end.2,
-                    level: bud.level + 1,
-                    // Its parent's counts: it grows from its end ring.
-                    sections: bud.sections,
-                    segments: bud.segments,
-                    sway: child_sway(end.0, end.2),
-                    authored: None,
-                    parent: Some((me, end.2)),
-                });
-            } else if last_level && let Some(lv) = p.leaves.as_ref().filter(|lv| lv.end >= 1.0) {
-                let v = lv.size_variance.clamp(0.0, 1.0);
-                let size = lv.size * (1.0 + rng.range(-v, v));
-                let light = exposure(end.0);
-                if lit(light, &mut shading) {
-                    leaves.push(Leaf {
-                        origin: end.0,
-                        q: end.1,
-                        size,
-                        sway: bud.sway,
-                        limb: me,
-                        at: 1.0,
-                        exposure: light,
-                    });
-                }
-            }
+        if p.growth == Growth::Deciduous && !last_level && authored.is_none() {
+            queue.push_back(Bud {
+                origin: end.0,
+                q: end.1,
+                length: p.level[bud.level + 1].length.max(0.0),
+                radius: end.2,
+                level: bud.level + 1,
+                // Its parent's counts: it grows from its end ring.
+                sections: bud.sections,
+                segments: bud.segments,
+                sway: child_sway(end.0, end.2),
+                authored: None,
+                parent: Some((me, end.2)),
+            });
         }
         let parent_scale = if bud.level == 0 || l.length <= 1e-6 {
             1.0
@@ -543,31 +662,20 @@ fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skel
             (bud.length / l.length).clamp(0.08, 1.0)
         };
         if last_level {
-            if let Some(lv) = &p.leaves {
-                let v = lv.size_variance.clamp(0.0, 1.0);
-                let leaf_scale = if p.growth == Growth::Evergreen {
+            let twig = Twig {
+                limb: me,
+                scale: if p.growth == Growth::Evergreen {
                     0.65 + 0.35 * parent_scale
                 } else {
                     1.0
-                };
-                for (at, s, round) in
-                    spread(&sections, lv.count, (lv.start, lv.end), lv.rows, &mut rng)
-                {
-                    let size = lv.size * leaf_scale * (1.0 + rng.range(-v, v));
-                    let light = exposure(s.origin);
-                    if lit(light, &mut shading) {
-                        leaves.push(Leaf {
-                            origin: s.origin,
-                            q: leaving(s.q, round, lv.angle),
-                            size,
-                            sway: bud.sway,
-                            limb: me,
-                            at,
-                            exposure: light,
-                        });
-                    }
-                }
+                },
+                tip: p.growth == Growth::Deciduous && p.leaves.is_some_and(|lv| lv.end >= 1.0),
+            };
+            if let Some(lv) = p.leaves.as_ref().filter(|lv| lv.area_index.is_none()) {
+                let draws = (&mut rng, &mut shading);
+                leaf_out(lv, &twig, lv.count, &limbs, &shade, draws, &mut leaves);
             }
+            twigs.push(twig);
             if let Some(f) = &p.flowers {
                 if flowering.next_f64() < f.share {
                     flowers.push(Leaf {
@@ -577,10 +685,10 @@ fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skel
                         sway: bud.sway,
                         limb: me,
                         at: 1.0,
-                        exposure: exposure(end.0),
+                        exposure: shade.exposure(end.0),
                     });
                 }
-                for (at, s, round) in spread(&sections, f.count, (0.2, 1.0), 0, &mut flowering) {
+                for (at, s, round) in spread(sections, f.count, (0.2, 1.0), 0, &mut flowering) {
                     flowers.push(Leaf {
                         origin: s.origin,
                         q: leaving(s.q, round, 70.0),
@@ -588,14 +696,14 @@ fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skel
                         sway: bud.sway,
                         limb: me,
                         at,
-                        exposure: exposure(s.origin),
+                        exposure: shade.exposure(s.origin),
                     });
                 }
             }
         } else if let Some(i) = bud.authored {
             for &child in &topo.children[i] {
                 let b = &p.branches[child];
-                let at_parent = attachment_radius(&sections, b.path[0]);
+                let at_parent = attachment_radius(sections, b.path[0]);
                 queue.push_back(Bud {
                     origin: b.path[0],
                     q: DQuat::IDENTITY,
@@ -623,10 +731,10 @@ fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skel
             // leaving gaps between tiers instead of a cylindrical brush.
             let lateral = p.growth == Growth::Evergreen && bud.level == 1;
             let places = if whorled {
-                spread_whorls(&sections, child_count, per_whorl, (c.start, 1.0), &mut rng)
+                spread_whorls(sections, child_count, per_whorl, (c.start, 1.0), &mut rng)
             } else {
                 spread(
-                    &sections,
+                    sections,
                     child_count,
                     (c.start, 1.0),
                     if lateral { 2 } else { 0 },
@@ -713,21 +821,107 @@ fn run(p: &Plant, topo: &Topology, forecast: Option<(&Envelope, Space)>) -> Skel
                 });
             }
         }
-        limbs.push(Limb {
-            sections,
-            segments: bud.segments,
-            base_radius: bud.radius,
-            sway: bud.sway,
-            level: bud.level,
-            parent: bud.parent,
-        });
     }
-    Skeleton {
+    let (mut leaf_area, mut ground_area) = (0.0, 0.0);
+    if let Some(lv) = &p.leaves {
+        // How far a leaf reaches out from its twig.
+        let reach = lv.size * double::sin_cos(lv.angle * double::PI / 180.0).0.max(0.5);
+        let points: Vec<DVec3> = twigs
+            .iter()
+            .flat_map(|t| {
+                let sections = &limbs[t.limb].sections;
+                let length: f64 = (sections.windows(2))
+                    .map(|w| w[0].origin.distance(w[1].origin))
+                    .sum();
+                let part = lv.end - lv.start;
+                let steps = (2.0 * part * length / reach).ceil().clamp(1.0, 256.0) as u32;
+                (0..=steps).map(move |k| {
+                    let at = lv.start + part * f64::from(k) / f64::from(steps);
+                    along(sections, at).origin
+                })
+            })
+            .collect();
+        ground_area = ground(&points, reach);
+        let unit = unit_leaf(p, lv);
+        if let Some(index) = lv.area_index {
+            let shade = Shade {
+                env,
+                space: space.as_ref(),
+                shell,
+                competition,
+            };
+            // Drawn from its own sequence once the wood is grown, so how
+            // leafy a plant is asked to be reaches its limbs only as shade.
+            let mut rng = rng.fork("plant leaves");
+            let v = lv.size_variance;
+            let mean = unit * lv.size * lv.size * (1.0 + v * v / 3.0);
+            let counts = per_twig(
+                lv,
+                &twigs,
+                &limbs,
+                &shade,
+                index * ground_area / mean,
+                &mut rng,
+            );
+            let places: u64 = counts.iter().sum();
+            if places > MAX_LEAVES {
+                return Err(format!(
+                    "plant leaves area index {index} takes {places} leaves (at most {MAX_LEAVES}): larger leaves, a lower index or a smaller crown"
+                ));
+            }
+            for (twig, count) in twigs.iter().zip(counts) {
+                let tip = twig.tip && count > 0;
+                let count = count as u32 - u32::from(tip);
+                let twig = Twig { tip, ..*twig };
+                let draws = (&mut rng, &mut shading);
+                leaf_out(lv, &twig, count, &limbs, &shade, draws, &mut leaves);
+            }
+        }
+        leaf_area = unit * leaves.iter().fold(0.0, |a, l| a + l.size * l.size);
+    }
+    Ok(Skeleton {
         limbs,
         leaves,
         flowers,
         envelope: env.copied(),
+        ground_area,
+        leaf_area,
+    })
+}
+
+/// How many leaves each of `twigs` sets out for `wanted` of them, counted
+/// in leaves of the mean size, to be left once the shade has had its share:
+/// the same number on each, to within one.
+fn per_twig(
+    lv: &Leaves,
+    twigs: &[Twig],
+    limbs: &[Limb],
+    shade: &Shade,
+    wanted: f64,
+    rng: &mut Rng,
+) -> Vec<u64> {
+    // What a first leaf on every twig comes to, and each leaf after it.
+    let (mut first, mut further) = (0.0, 0.0);
+    for t in twigs {
+        let sections = &limbs[t.limb].sections;
+        let keep = |at: f64| shade.keep(shade.exposure(along(sections, at).origin));
+        let kept = [0.125, 0.375, 0.625, 0.875]
+            .map(|k| 0.25 * keep(lv.start + (lv.end - lv.start) * k))
+            .iter()
+            .sum::<f64>()
+            * t.scale
+            * t.scale;
+        first += if t.tip { keep(1.0) } else { kept };
+        further += kept;
     }
+    let each = if wanted <= first {
+        wanted / first.max(1e-9)
+    } else {
+        1.0 + (wanted - first) / further.max(1e-9)
+    };
+    let offset = rng.next_f64();
+    let upto = |i: usize| (i as f64 * each + offset).floor() as u64;
+    (0..twigs.len()).map(|i| upto(i + 1) - upto(i)).collect()
 }
 
 /// Authored forks can lie anywhere along a tapered segment, not just at
@@ -777,5 +971,61 @@ mod tests {
         assert!((radius - 0.35).abs() < 1e-12);
         assert!(!tree.leaves.is_empty());
         assert!(tree.leaves.iter().all(|l| l.sway.pivot == fork));
+    }
+
+    /// Ways this could fail: the shade drops leaves the count did not allow
+    /// for, the ground is the crown's box or hull and not its outline, the
+    /// area is not what the mesh draws, or a leaf's size sways the index.
+    #[test]
+    fn an_area_index_is_met_by_the_leaves_the_mesh_draws() {
+        let grown = |index: f64, size: f64, competition: f64, seed: u32| {
+            let mut p = Plant {
+                seed,
+                ..Plant::default()
+            };
+            p.crown.competition = competition;
+            let lv = p.leaves.as_mut().unwrap();
+            (lv.area_index, lv.size) = (Some(index), size);
+            crate::generators::plant::plant(&p, 1.0).unwrap()
+        };
+        for (index, size, competition, seed) in [
+            (4.0, 0.1, 0.6, 1),
+            (1.5, 0.1, 0.6, 2),
+            (4.0, 0.2, 1.0, 3),
+            (4.0, 0.1, 0.0, 4),
+        ] {
+            let tree = grown(index, size, competition, seed);
+            let crown = tree.crown.unwrap();
+            let met = crown.leaf_area / crown.ground_area;
+            assert!((met / index - 1.0).abs() < 0.05, "{met} for {index}");
+            let mesh = &tree.full.leaves;
+            let at = |i: u32| glam::Vec3::from(mesh.positions[i as usize]);
+            let drawn: f32 = (mesh.indices.as_chunks::<3>().0.iter())
+                .map(|&[a, b, c]| 0.5 * (at(b) - at(a)).cross(at(c) - at(a)).length())
+                .sum();
+            assert!((f64::from(drawn) / crown.leaf_area - 1.0).abs() < 0.01);
+        }
+        let mut p = Plant::default();
+        p.leaves.as_mut().unwrap().area_index = Some(20.0);
+        p.leaves.as_mut().unwrap().size = 0.01;
+        assert!(grow(&p, &skeleton::check(&p).unwrap()).is_err());
+    }
+
+    /// Two arms at right angles: their outline is an L, its hull a third
+    /// more; a ring of points closes round its middle.
+    #[test]
+    fn a_crowns_ground_is_its_outline() {
+        let arm = |d: DVec3| (0..=100).map(move |k| d * (0.1 * f64::from(k)));
+        let ell: Vec<DVec3> = arm(DVec3::X).chain(arm(DVec3::Z)).collect();
+        let area = ground(&ell, 0.5);
+        assert!((area - 20.0).abs() < 1.0, "{area}");
+        let ring: Vec<DVec3> = (0..200)
+            .map(|k| turn(DVec3::Y, f64::from(k) * double::TAU / 200.0) * (5.0 * DVec3::X))
+            .collect();
+        let area = ground(&ring, 0.5);
+        assert!(
+            (area / (double::PI * 5.5 * 5.5) - 1.0).abs() < 0.03,
+            "{area}"
+        );
     }
 }
