@@ -33,6 +33,7 @@ mod kinds;
 mod leaves;
 mod levels;
 mod masses;
+mod outline;
 mod raster;
 mod skeleton;
 mod textures;
@@ -41,7 +42,7 @@ mod wood;
 pub use clusters::{ATLAS_TEXELS, ATLAS_TILE, ATLAS_TILES};
 pub use desc::*;
 pub use kinds::{Kind, PlantLook};
-pub use textures::{BARK_TEXELS, TUFT_TEXELS, bark_texture, botanical_maps, tuft_texture};
+pub use textures::{BARK_TEXELS, bark_texture, botanical_maps, leaf_texture};
 pub use wood::BARK_TILE;
 
 use crate::generators::Mesh;
@@ -53,7 +54,7 @@ use glam::DVec3;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LeafKind {
     /// The plant's own leaves and flowers, in vertex colours (a tuft's
-    /// cards read [`tuft_texture`]).
+    /// cards and broad leaves are cut by [`leaf_texture`]).
     #[default]
     Leaves,
     /// Leaf-cluster cards reading the model's atlas

@@ -1,11 +1,12 @@
 //! The textures a plant draws with, painted here so the cook and
-//! og.procgen.plant draw the same: a veined blade for the leaf atlas,
+//! og.procgen.plant draw the same: veined blades for the leaf atlas,
 //! a pine branchlet's needles for
 //! [`super::LeafShape::Tuft`] cards ([`tuft_texture`]) and the bark
 //! ([`bark_texture`]: a colour and a normal map that tile, in one of five
 //! patterns). Rows from the top, RGBA8.
 
-use super::desc::{Bark, BarkPattern};
+use super::desc::{Bark, BarkPattern, LeafOutline, LeafShape, Plant};
+use super::outline::{Outline, VARIANTS};
 
 use og_core::math::double;
 use og_core::rng::Rng;
@@ -14,13 +15,21 @@ use og_core::rng::Rng;
 /// 1.5 mm across on a 40 cm card is two texels wide.
 pub const TUFT_TEXELS: u32 = 256;
 
+/// The side of the texture broad leaves are cut by, in texels.
+pub const LEAF_TEXELS: u32 = 256;
+
 /// The bark textures' side, in texels: [`super::BARK_TILE`] of wood.
 pub const BARK_TEXELS: u32 = 256;
 
 /// The left half carries a blade, the right half a petal. Cluster cards
 /// keep their baked colour and an averaged optical depth, never a cutout
 /// derived from the veins of a single leaf.
-pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u8>, Vec<u8>) {
+pub fn botanical_maps(p: &Plant, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u8>, Vec<u8>) {
+    let seed = p.seed;
+    let blade = p.leaves.map(|l| {
+        let shape = Outline::new(&l.outline, l.width, 0);
+        (l, shape)
+    });
     let (side, tile, x0, y0, mut color) = if let Some(mut a) = atlas {
         let [u, v, ..] = super::clusters::own_tile(None, &mut a);
         let n = super::ATLAS_TEXELS;
@@ -96,6 +105,18 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
             let i = 4 * ((y + y0) * side + x + x0) as usize;
             relief[(y * tile + x) as usize] = height;
             color[i..i + 3].copy_from_slice(&tint.map(|c| unorm(srgb(c))));
+            color[i + 3] = match &blade {
+                // The mesh runs to the envelope; the texture cuts the rest.
+                Some((l, shape)) if x < tile / 2 => {
+                    let along = ((t - 0.01) / 0.98).clamp(0., 1.);
+                    let edge = 0.5 * l.width * l.outline.envelope(along);
+                    cover(
+                        shape.inside((u / 0.96).clamp(-1., 1.) * edge, along),
+                        f64::from(tile / 2),
+                    )
+                }
+                _ => 255,
+            };
             finish[i] = unorm(depth);
             finish[i + 1] = unorm(rough + grain * 0.09);
         }
@@ -119,33 +140,72 @@ pub fn botanical_maps(seed: u32, atlas: Option<Vec<u8>>) -> (u32, Vec<u8>, Vec<u
     (side, color, finish, normal)
 }
 
-/// One broad leaf in the atlas. The blade's UVs run from stem (bottom)
-/// to tip. Side veins bend towards the tip and end at the teeth of the
-/// margin. Keep colour outside the cut for filtering at a distance.
-pub(super) fn blade_texture() -> Vec<u8> {
-    let n = super::ATLAS_TILE as usize;
-    let mut rgba = Vec::with_capacity(n * n * 4);
+/// How much of a leaf's square texel holds it: `inside` its outline in leaf
+/// lengths, on `n` texels a length.
+fn cover(inside: f64, n: f64) -> u8 {
+    unorm((0.5 + inside * n).clamp(0.0, 1.0))
+}
+
+/// A leaf variant's square in the texture, less the gutter that keeps its
+/// neighbours out of its mips: where `[across, along]` (0..1 each, along
+/// from the stem) of variant `v` lies in it, rows from the top.
+pub(super) fn variant_uv(v: u32, [across, along]: [f64; 2]) -> [f32; 2] {
+    const GUTTER: f64 = 4.0 / LEAF_TEXELS as f64;
+    let side = 1.0 / f64::from(VARIANTS);
+    let at =
+        |cell: u32, k: f64| (f64::from(cell) * side + GUTTER + k * (side - 2.0 * GUTTER)) as f32;
+    [at(v % VARIANTS, across), at(v / VARIANTS, 1.0 - along)]
+}
+
+/// The texture a plant's leaves are cut by when no atlas holds it: its side
+/// and RGBA8 texels. `None` for leaves that are their geometry alone.
+pub fn leaf_texture(p: &Plant) -> Option<(u32, Vec<u8>)> {
+    let lv = p.leaves.as_ref().filter(|_| p.leaf_mesh.is_none())?;
+    match lv.shape {
+        LeafShape::Tuft => Some((TUFT_TEXELS, tuft_texture())),
+        LeafShape::Blade => Some((LEAF_TEXELS, blade_texture(&lv.outline, lv.width))),
+        LeafShape::Needles | LeafShape::Shoot => None,
+    }
+}
+
+/// [`VARIANTS`]² broad leaves, each cut by its own [`Outline`] and veined
+/// to its lobes or teeth. Colour runs on outside the cut for filtering at a
+/// distance; the midrib is opaque and near white from stem to tip.
+fn blade_texture(o: &LeafOutline, width: f64) -> Vec<u8> {
+    let (n, cell) = (LEAF_TEXELS, LEAF_TEXELS / VARIANTS);
+    let shapes: Vec<Outline> = (0..VARIANTS * VARIANTS)
+        .map(|v| Outline::new(o, width, v))
+        .collect();
+    let veins = f64::from(match o.teeth {
+        0 => 8,
+        t if t > 12 => t.div_ceil(2),
+        t => t,
+    });
+    let mut rgba = Vec::with_capacity((n * n * 4) as usize);
     for y in 0..n {
-        let t = 1.0 - (y as f64 + 0.5) / n as f64;
-        // Round the blade's two shoulders inside its polygon. A hard
-        // minimum leaves both corners visible even through the teeth.
-        let join = |a: f64, b: f64| {
-            let overlap = (0.48 - (a - b).abs()).max(0.0);
-            a.min(b) - overlap * overlap / (4.0 * 0.48)
-        };
-        let width = join(join(3.0 * t, 1.06 - 0.48 * t), 2.3 * (1.0 - t));
         for x in 0..n {
-            let u = 2.0 * (x as f64 + 0.5) / n as f64 - 1.0;
-            let r = u.abs();
-            let phase = 9.0 * (t - 0.13 * r - 0.05 * r * r) + 0.16 * u;
-            let vein = (phase - phase.round()).abs();
-            let edge = width * (1.0 - 0.15 * vein);
-            let coverage = (0.5 + (edge - r) * n as f64 * 0.5).clamp(0.0, 1.0);
-            let rib = (1.0 - r / (0.035 - 0.025 * t)).max(0.0);
-            let side = (1.0 - vein / 0.09).max(0.0) * (1.0 - r);
-            let shade = 0.95 - 0.12 * r + 0.05 * rib + 0.09 * side;
+            let v = y / cell * VARIANTS + x / cell;
+            // The texel's place on the leaf, by the inverse of its corners.
+            let (lo, hi) = (variant_uv(v, [0.0, 1.0]), variant_uv(v, [1.0, 0.0]));
+            let along = |k: u32, a: f32, b: f32| {
+                ((f64::from(k) + 0.5) / f64::from(n) - f64::from(a)) / f64::from(b - a)
+            };
+            let u = 2.0 * along(x, lo[0], hi[0]) - 1.0;
+            let t = 1.0 - along(y, lo[1], hi[1]);
+            let (r, shape) = (u.abs(), &shapes[v as usize]);
+            let across = 0.5 * width * u;
+            let vein = shape.rib(across, t).map_or_else(
+                || {
+                    let phase = shape.vein(veins, across, t);
+                    (phase - phase.round()).abs() / 0.09
+                },
+                |d| d / 0.008,
+            );
+            let rib = (1.0 - r / (0.035 - 0.025 * t.clamp(0.0, 1.0))).max(0.0);
+            let side = (1.0 - vein).max(0.0) * (1.0 - r).max(0.0);
+            let shade = 0.95 - 0.12 * r.min(1.0) + 0.05 * rib + 0.09 * side;
             let c = unorm(srgb(shade.min(1.0)));
-            rgba.extend([c, c, c, unorm(coverage)]);
+            rgba.extend([c, c, c, cover(shape.inside(across, t), f64::from(cell))]);
         }
     }
     rgba
@@ -159,7 +219,7 @@ pub(super) fn blade_texture() -> Vec<u8> {
 /// The colour is near white, for the leaf's vertex colour to tint;
 /// uncovered texels carry a middling needle's, so filtering and mips
 /// keep the edge's colour.
-pub fn tuft_texture() -> Vec<u8> {
+pub(super) fn tuft_texture() -> Vec<u8> {
     let n = TUFT_TEXELS as usize;
     let size = n as f64;
     let mut rng = Rng::new(0x7f1e);

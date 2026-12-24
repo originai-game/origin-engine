@@ -1,6 +1,6 @@
 //! A `file.model` plant as glTF: og-shape grows it, and this writes its
 //! levels (`MSFT_lod`), its materials and the textures it paints: the
-//! bark's colour and normal maps, a tuft's needles, the leaf-cluster
+//! bark's colour and normal maps, the leaves' outlines, the leaf-cluster
 //! cards' atlas. The crown is drawn as leaves (and cards farther), or as
 //! solid masses when the project's look is faceted ([`Canopy`]).
 use super::*;
@@ -95,7 +95,7 @@ pub(super) fn cook(
         }
     };
     // The leaves: vertex colours on white, lit through from behind,
-    // following the year; a tuft's cut from its needles' texture.
+    // following the year; broad leaves and tufts cut by their texture.
     let leafy = |kind: LeafKind| {
         std::iter::once(&grown.full)
             .chain(&grown.levels)
@@ -121,9 +121,9 @@ pub(super) fn cook(
         None
     };
     // With cards the plant's own leaf material reads their atlas (the full
-    // level's leaves its own tile: a blade, needles or white) and draws
-    // every level, cut at half coverage; a named leaf material keeps the
-    // full level and the cards take a copy of it reading the atlas.
+    // level's leaves its own tile: broad leaves, needles or white) and draws
+    // every level, cut at half coverage; of a named leaf material a copy
+    // reads it, and the full level keeps the material unless broad.
     // Material `m` reading the atlas, as `at` (`m` itself, or a new one).
     let atlas_material =
         |m: usize, out: &mut Out<'_>, copy: Option<String>| -> Result<usize, String> {
@@ -155,40 +155,50 @@ pub(super) fn cook(
             });
             Ok(at)
         };
-    let tufts = look.leaf.is_none()
-        && desc.leaf_mesh.is_none()
-        && desc.leaves.is_some_and(|l| l.shape == LeafShape::Tuft);
+    // Broad leaves are cut by the texture the plant paints, so a named
+    // material draws them as a copy that reads it.
+    let broad =
+        desc.leaf_mesh.is_none() && desc.leaves.is_some_and(|l| l.shape == LeafShape::Blade);
+    if let (true, Some(m), Some(label)) = (broad, leaf, &look.leaf)
+        && !out.materials[m]["pbrMetallicRoughness"]["baseColorTexture"].is_null()
+    {
+        return Err(format!(
+            "plant '{name}': its leaves are cut by the texture it paints from leaves.outline, so '{label}' cannot bring a map: leave the map out, or give leafGeometry the leaf it fits"
+        ));
+    }
     let (full_leaf, cards) = match (leaf, grown.atlas.is_some()) {
         (Some(m), true) if look.leaf.is_none() => {
             let own = atlas_material(m, &mut out, None)?;
             (Some(own), Some(own))
         }
-        (Some(m), true) => (
-            Some(m),
-            Some(atlas_material(
-                m,
-                &mut out,
-                Some(format!("{name} leaf cards")),
-            )?),
-        ),
-        (Some(m), false) if tufts && leafy(LeafKind::Leaves) => {
-            let mut tuft = out.materials[m].clone();
-            tuft["name"] = format!("{name} needles").into();
-            tuft["alphaMode"] = "MASK".into();
-            tuft["alphaCutoff"] = 0.5.into();
-            out.materials[m] = tuft;
-            let side = og_shape::generators::plant::TUFT_TEXELS;
-            out.embedded.push(Embedded {
-                view: png(
-                    out.bin,
-                    &og_shape::generators::plant::tuft_texture(),
-                    side,
-                    "needle",
-                )?,
-                material: m,
-                slot: Slot::Colour,
-            });
-            (Some(m), None)
+        (Some(m), true) => {
+            let copy = atlas_material(m, &mut out, Some(format!("{name} leaf cards")))?;
+            (Some(if broad { copy } else { m }), Some(copy))
+        }
+        (Some(m), false) if (broad || look.leaf.is_none()) && leafy(LeafKind::Leaves) => {
+            match plant::leaf_texture(&desc) {
+                None => (Some(m), None),
+                Some((side, texels)) => {
+                    let mut c = out.materials[m].clone();
+                    c["alphaMode"] = "MASK".into();
+                    c["alphaCutoff"] = 0.5.into();
+                    let at = if look.leaf.is_some() {
+                        c["name"] = format!("{name} leaves").into();
+                        c["doubleSided"] = true.into();
+                        out.materials.push(c);
+                        out.materials.len() - 1
+                    } else {
+                        out.materials[m] = c;
+                        m
+                    };
+                    out.embedded.push(Embedded {
+                        view: png(out.bin, &texels, side, "leaf")?,
+                        material: at,
+                        slot: Slot::Colour,
+                    });
+                    (Some(at), None)
+                }
+            }
         }
         (m, _) => (m, None),
     };

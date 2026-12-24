@@ -215,7 +215,25 @@ test("botanical flowers keep wind anchors, separate petals from veins and preser
   const depth = (u:number) => rgba[4*(side*side/2+side*u)];
   expect(depth(0.25)).toBeGreaterThan(depth(0.125));
   expect(depth(0.25)).toBeGreaterThan(depth(0.75));
-  expect(b.textures.leaves!.rgba.every((x,i) => i%4 !== 3 || x === 255)).toBe(true);
+  // Leaves are cut to their outline, petals drawn whole beside them.
+  const cut = b.textures.leaves!;
+  const alpha = (from:number,to:number) => cut.rgba.filter((_,i) => i%4 === 3 && (i>>2)%cut.side >= from*cut.side && (i>>2)%cut.side < to*cut.side);
+  expect(alpha(0.5,1).every(x => x === 255)).toBe(true);
+  expect(alpha(0,0.5)).toContain(0);
+  expect(alpha(0,0.5)).toContain(255);
+});
+
+test("a plant's leaves are cut to the outline it is given, which only a blade takes", () => {
+  const leaves = (outline: object) => must(og.procgen.plant({ levels: 1, leaves: { count: 6, outline } })).textures.leaves!;
+  const held = (outline: object) => {
+    const { rgba } = leaves(outline);
+    return rgba.filter((x,i) => i%4 === 3 && x >= 128).length / (rgba.length/4);
+  };
+  const oak = { lobes: 4, lobeDepth: 0.4, lobeRound: 0.9, teeth: 0, widest: 0.6, tip: 0.15, base: 0.55 };
+  expect(held({ ...oak, lobeDepth: 0.8 })).toBeLessThan(0.95 * held(oak));
+  expect(held(oak)).toBeLessThan(0.95 * held({ ...oak, lobes: 0 }));
+  for (const plant of [{ leaves: { shape: "needles", outline: oak } }, { leaves: { outline: oak }, leafMesh: { positions: new Float32Array([0,0,0,1,0,0,0,1,0]) } }] as const)
+    expect(og.procgen.plant(plant).ok).toBe(false);
 });
 
 test("bad rules and over-budget recipes fail instead of thinning the landscape", () => {

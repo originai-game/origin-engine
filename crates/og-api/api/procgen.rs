@@ -3292,7 +3292,7 @@ pub enum PlantGrowth {
 
 /// Geometry built for each leaf. A custom leaf is `leafMesh`.
 pub enum PlantLeafShape {
-    /// Six-vertex cupped pointed leaf blade (no texture required).
+    /// A broad leaf, cupped along its midrib: six vertices round its `outline`, which PlantMeshResult.textures.leaves cuts (its alpha) and veins. Draw it with that map and alphaTest 0.5; without, the bare polygons show.
     blade,
     /// A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length.
     needles,
@@ -3474,6 +3474,60 @@ pub struct PlantLevelDesc {
     pub start: f32,
 }
 
+/// A broad leaf's outline: its lobes, teeth, tip and base. A plant paints four leaves by it, each a little unlike the others. An oak's is {lobes: 4, lobeDepth: 0.42, lobeRound: 0.9, veinAngle: 48, teeth: 0, widest: 0.62, tip: 0.15, base: 0.55}, a birch's {teeth: 14, toothDepth: 0.16, widest: 0.3, tip: 0.65}.
+#[og::desc]
+pub struct PlantLeafOutlineDesc {
+    /// Lobes to a side, besides the one at its tip; 0 an unlobed leaf.
+    #[og::max(12)]
+    pub lobes: u32,
+    /// How far the bays between lobes reach to the midrib (0..1).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub lobeDepth: f32,
+    /// How round a lobe's end is: 0 a point, 1 a half circle.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub lobeRound: f32,
+    /// The angle side veins leave the midrib at, and with them its lobes and teeth: smaller points them further to the tip.
+    #[og::default(50)]
+    #[og::min(15)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub veinAngle: f32,
+    /// Teeth to a side.
+    #[og::default(9)]
+    #[og::max(60)]
+    pub teeth: u32,
+    /// How deep teeth cut, as a share of the leaf's half width there.
+    #[og::default(0.12)]
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::unit(ratio)]
+    pub toothDepth: f32,
+    /// Where along it the leaf is widest, from its stem.
+    #[og::default(0.35)]
+    #[og::min(0.1)]
+    #[og::max(0.9)]
+    #[og::unit(ratio)]
+    pub widest: f32,
+    /// How it closes at its tip: 0 blunt, 1 drawn out.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub tip: f32,
+    /// How it closes at its stem: 0 blunt, 1 drawn out.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub base: f32,
+}
+
 /// Leaf foliage configuration on terminal branches.
 #[og::desc]
 pub struct PlantLeavesDesc {
@@ -3522,6 +3576,8 @@ pub struct PlantLeavesDesc {
     #[og::min(0.02)]
     #[og::max(4)]
     pub width: f32,
+    /// A blade's outline: lobes, teeth, tip and base. Refused with another `shape` or a `leafMesh`.
+    pub outline: PlantLeafOutlineDesc,
     /// Per-leaf random size variation share (0..1).
     #[og::default(0.35)]
     #[og::min(0)]
@@ -3747,7 +3803,7 @@ pub struct PlantTextures {
     pub bark: PlantImage,
     /// The bark's tangent-space normal map (linear), for the wood's normalMap.
     pub barkNormal: PlantImage,
-    /// What every level's leaves read (sRGB colour near white for their vertex colours to tint, alpha their coverage), for one leaf material's map with alphaTest 0.5 that draws them all: the leaf-cluster cards' atlas when the plant has cards (the full level's leaves read its own tile of it: a tuft's needles, else white), a tuft's needles without; null when its leaves read no texture (vertex colours alone).
+    /// What every level's leaves read (sRGB colour near white for their vertex colours to tint, alpha their coverage), for one leaf material's map with alphaTest 0.5 that draws them all: the leaf-cluster cards' atlas when the plant has cards (the full level's leaves read its own tile of it: broad leaves' outlines, a tuft's needles, else white), the outlines or needles alone without; null when its leaves read no texture (vertex colours alone).
     pub leaves: Option<PlantImage>,
 }
 

@@ -26,6 +26,7 @@ use super::desc::{
     CrownShape, Growth, LEVELS, LeafShape, Leaves, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT,
 };
 use super::leaves::{Detail, grow_leaves};
+use super::outline::{Outline, VARIANTS, hull};
 use super::skeleton::{Topology, inside};
 use super::textures::tuft_texture;
 
@@ -187,8 +188,18 @@ fn unit_leaf(p: &Plant, lv: &Leaves) -> f64 {
     let whole: f64 = (drawn.leaves.indices.as_chunks::<3>().0.iter())
         .map(|&[a, b, c]| 0.5 * (at(b) - at(a)).cross(at(c) - at(a)).length())
         .sum();
-    // A tuft's cards are needles only where their texture is.
-    let covered = if lv.shape == LeafShape::Tuft && p.leaf_mesh.is_none() {
+    // Where a texture cuts them they are leaf only inside it.
+    let covered = if lv.shape == LeafShape::Blade && p.leaf_mesh.is_none() {
+        let whole = if p.botanical {
+            let steps = (0..256).map(|k| lv.outline.envelope((f64::from(k) + 0.5) / 256.0));
+            steps.sum::<f64>() / 256.0
+        } else {
+            hull(&lv.outline, lv.width).area()
+        };
+        let variants = if p.botanical { 1 } else { VARIANTS * VARIANTS };
+        let area = |v| Outline::new(&lv.outline, lv.width, v).area();
+        (0..variants).map(area).sum::<f64>() / f64::from(variants) / whole
+    } else if lv.shape == LeafShape::Tuft && p.leaf_mesh.is_none() {
         let texels = tuft_texture();
         let texels = texels.as_chunks::<4>().0;
         texels.iter().filter(|t| t[3] >= 128).count() as f64 / texels.len() as f64
@@ -1037,12 +1048,44 @@ mod tests {
             let crown = tree.crown.unwrap();
             let met = crown.leaf_area / crown.ground_area;
             assert!((met / index - 1.0).abs() < 0.05, "{met} for {index}");
-            let mesh = &tree.full.leaves;
-            let at = |i: u32| glam::Vec3::from(mesh.positions[i as usize]);
-            let drawn: f32 = (mesh.indices.as_chunks::<3>().0.iter())
-                .map(|&[a, b, c]| 0.5 * (at(b) - at(a)).cross(at(c) - at(a)).length())
+            // What the mesh draws is what its texture leaves of it.
+            let (mesh, atlas) = (&tree.full.leaves, tree.atlas.as_ref().unwrap());
+            let side = crate::generators::plant::ATLAS_TEXELS as usize;
+            // How much of a triangle with these corners it leaves, at the
+            // middles of 48 x 48 equal parts; only a few differ.
+            let held = |uv: [glam::Vec2; 3]| {
+                const N: u32 = 48;
+                let within = (0..N)
+                    .flat_map(|i| (0..N).map(move |j| (i, j)))
+                    .filter(|&(i, j)| {
+                        let (a, b) = (i as f32 + 1.0 / 3.0, j as f32 + 1.0 / 3.0);
+                        let (a, b) = (a / N as f32, b / N as f32);
+                        let (a, b) = if i + j < N {
+                            (a, b)
+                        } else {
+                            (1.0 - a, 1.0 - b)
+                        };
+                        let p = (uv[0] + (uv[1] - uv[0]) * a + (uv[2] - uv[0]) * b) * side as f32;
+                        atlas[4 * (p.y as usize * side + p.x as usize) + 3] >= 128
+                    })
+                    .count();
+                within as f64 / f64::from(N * N)
+            };
+            let mut seen = std::collections::BTreeMap::new();
+            let drawn: f64 = (mesh.indices.as_chunks::<3>().0.iter())
+                .map(|t| {
+                    let at = t.map(|i| glam::Vec3::from(mesh.positions[i as usize]));
+                    let uv = t.map(|i| glam::Vec2::from(mesh.uvs[i as usize]));
+                    let key = uv.map(|p| p.to_array().map(f32::to_bits));
+                    let held = *seen.entry(key).or_insert_with(|| held(uv));
+                    f64::from(0.5 * (at[1] - at[0]).cross(at[2] - at[0]).length()) * held
+                })
                 .sum();
-            assert!((f64::from(drawn) / crown.leaf_area - 1.0).abs() < 0.01);
+            assert!(
+                (drawn / crown.leaf_area - 1.0).abs() < 0.03,
+                "{drawn} {}",
+                crown.leaf_area
+            );
         }
         let mut p = Plant::default();
         p.leaves.as_mut().unwrap().area_index = Some(20.0);

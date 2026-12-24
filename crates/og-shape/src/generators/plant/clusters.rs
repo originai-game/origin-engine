@@ -16,11 +16,11 @@
 //! silhouette, its gaps, its colour drift and its shade with one texture.
 
 use super::crown::Envelope;
-use super::desc::{LeafShape, Plant};
+use super::desc::Plant;
 use super::grow::{Leaf, Skeleton};
 use super::leaves::{DOME, FoliageSpans};
 use super::raster::{Corner, Cut, Target};
-use super::textures::{TUFT_TEXELS, blade_texture, srgb, tuft_texture, unorm};
+use super::textures::{botanical_maps, leaf_texture, srgb, unorm};
 use super::{LeafKind, PlantMesh, wind_of};
 use crate::generators::Mesh;
 
@@ -39,6 +39,9 @@ pub const ATLAS_TEXELS: u32 = ATLAS_TILES * ATLAS_TILE;
 const NEAR_TEMPLATES: usize = 12;
 const FAR_TEMPLATES: usize = 3;
 const OWN_TILE: usize = 15;
+/// How much of a limb a near card stands for (m), however many small
+/// leaves grow along it.
+const RUN: f64 = 0.35;
 /// Samples along each side of a texel.
 const SUPER: usize = 3;
 /// The tile's margin in texels, so filtering never reads a neighbour.
@@ -81,6 +84,8 @@ impl Cluster {
 pub(super) struct Cards {
     pub near: PlantMesh,
     pub far: PlantMesh,
+    /// The middle size of what one far card stands for (m).
+    pub bough: f64,
     pub atlas: Vec<u8>,
     /// Where the leaves' own texture lies in the atlas: (u0, v0, u1, v1).
     pub own: [f32; 4],
@@ -99,20 +104,23 @@ pub(super) fn cards(
         return None;
     }
     let env = sk.envelope.as_ref();
-    // Flowers share the full level's material. Do not cut their petals
-    // with a broad leaf's outline.
-    let texture = match (plant.leaf_mesh.as_ref(), plant.leaves.map(|l| l.shape)) {
-        (None, Some(LeafShape::Tuft)) => Some((tuft_texture(), TUFT_TEXELS)),
-        (None, Some(LeafShape::Blade)) if spans.flowers.is_empty() && !plant.botanical => {
-            Some((blade_texture(), ATLAS_TILE))
+    let texture = if plant.botanical {
+        // Their own colours are painted over the atlas afterwards: only
+        // the outline cuts them here.
+        let (side, mut rgba, ..) = botanical_maps(plant, None);
+        for texel in rgba.as_chunks_mut::<4>().0 {
+            texel[..3].fill(255);
         }
-        _ => None,
+        Some((side, rgba))
+    } else {
+        leaf_texture(plant)
     };
-    let cut = texture.as_ref().map(|(rgba, side)| Cut {
+    let cut = texture.as_ref().map(|(side, rgba)| Cut {
         side: *side as usize,
         rgba,
     });
-    // Near: runs of about a dozen leaves along each limb, carrying any flowers
+    // Near: runs of leaves along each limb, of about a dozen or [`RUN`]
+    // metres where they stand closer, carrying any flowers
     // attached to that segment of the limb.
     let mut by_limb: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
     for (i, l) in sk.leaves.iter().enumerate() {
@@ -126,7 +134,12 @@ pub(super) fn cards(
     for (&limb, leaves) in &by_limb {
         let mut leaves = leaves.clone();
         leaves.sort_by(|a, b| sk.leaves[*a].at.total_cmp(&sk.leaves[*b].at).then(a.cmp(b)));
-        let runs = leaves.len().div_ceil(12).max(1);
+        let sections = &sk.limbs[limb].sections;
+        let length: f64 = (sections.windows(2))
+            .map(|w| w[0].origin.distance(w[1].origin))
+            .sum();
+        let by_length = (length / RUN).ceil().max(1.0) as usize;
+        let runs = leaves.len().div_ceil(12).min(by_length).max(1);
         let per = leaves.len().div_ceil(runs);
         let chunks: Vec<Vec<usize>> = leaves.chunks(per).map(<[usize]>::to_vec).collect();
         let mut chunk_flowers: Vec<Vec<usize>> = vec![Vec::new(); chunks.len()];
@@ -176,6 +189,10 @@ pub(super) fn cards(
         .into_iter()
         .filter_map(|(ls, fs)| cluster(ls, fs, sk, spans, mesh, env))
         .collect();
+    let mut boughs: Vec<f64> = (far.iter())
+        .map(|c| (c.size()[0] * c.size()[1]).sqrt())
+        .collect();
+    boughs.sort_by(f64::total_cmp);
     let side = ATLAS_TEXELS as usize;
     let mut atlas = vec![0u8; side * side * 4];
     let near_t = templates(&near, NEAR_TEMPLATES);
@@ -199,6 +216,7 @@ pub(super) fn cards(
     Some(Cards {
         near: emit(&near, &near_t, &near_tiles, sk, env),
         far: emit(&far, &far_t, &far_tiles, sk, env),
+        bough: boughs.get(boughs.len() / 2).copied().unwrap_or(0.0),
         atlas,
         own,
     })
