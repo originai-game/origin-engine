@@ -98,12 +98,13 @@ pub(crate) struct WaterPipelines {
     pub stress: Deferred<wgpu::RenderPipeline>,
     pub plunge: Deferred<wgpu::RenderPipeline>,
     pub stress_layout: wgpu::BindGroupLayout,
-    /// The falls' curtains (culled back faces) and mist (instanced), and
-    /// the waterline (a full-screen triangle, untested): premultiplied over
-    /// the frame, writing no depth.
+    /// The falls' curtains (culled back faces) and mist (instanced),
+    /// premultiplied over the frame, writing no depth.
     pub curtain: Sampled<wgpu::RenderPipeline>,
     pub mist: Sampled<wgpu::RenderPipeline>,
-    pub waterline: Sampled<wgpu::RenderPipeline>,
+    /// The waterline (a full-screen triangle, untested): what it takes from
+    /// the frame, then what it adds.
+    pub waterline: [Sampled<wgpu::RenderPipeline>; 2],
 }
 
 impl WaterPipelines {
@@ -228,7 +229,8 @@ impl WaterPipelines {
                     fs: &'static str,
                     buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
                     cull: Option<wgpu::Face>,
-                    compare: wgpu::CompareFunction| {
+                    compare: wgpu::CompareFunction,
+                    blend: wgpu::BlendState| {
             crate::deferred_hdr(
                 device,
                 &pl,
@@ -246,7 +248,7 @@ impl WaterPipelines {
                     cull,
                     depth_write: false,
                     depth_compare: compare,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    blend: Some(blend),
                     samples,
                 },
             )
@@ -265,6 +267,7 @@ impl WaterPipelines {
                 &[Some(CURTAIN_LAYOUT), Some(PART_LAYOUT)],
                 Some(wgpu::Face::Back),
                 wgpu::CompareFunction::Greater,
+                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
             ),
             mist: over(
                 "water mist",
@@ -273,15 +276,42 @@ impl WaterPipelines {
                 &[Some(MIST_LAYOUT)],
                 None,
                 wgpu::CompareFunction::Greater,
+                wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
             ),
-            waterline: over(
-                "water waterline",
-                "vs_waterline",
-                "fs_waterline",
-                &[],
-                None,
-                wgpu::CompareFunction::Always,
-            ),
+            waterline: [
+                (
+                    "fs_waterline_through",
+                    wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::Src,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        // (The frame's own alpha stays.)
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    },
+                ),
+                // Its alpha is 0: added, and it keeps the frame's history.
+                (
+                    "fs_waterline",
+                    wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+                ),
+            ]
+            .map(|(fs, blend)| {
+                over(
+                    "water waterline",
+                    "vs_waterline",
+                    fs,
+                    &[],
+                    None,
+                    wgpu::CompareFunction::Always,
+                    blend,
+                )
+            }),
         }
     }
 
@@ -296,7 +326,10 @@ impl WaterPipelines {
         for p in self.lit.iter().flat_map(|[plain, _]| plain.each()) {
             p.set_samples(samples);
         }
-        for p in [&self.curtain, &self.mist, &self.waterline] {
+        for p in [&self.curtain, &self.mist]
+            .into_iter()
+            .chain(&self.waterline)
+        {
             p.set_samples(samples);
         }
     }
