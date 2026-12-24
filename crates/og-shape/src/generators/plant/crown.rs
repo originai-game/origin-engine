@@ -118,8 +118,27 @@ impl Envelope {
         }
     }
 
+    /// How far from `p` along the unit `dir` the surface lies (0 from
+    /// outside it).
+    pub fn reach(&self, p: DVec3, dir: DVec3) -> f64 {
+        let (mut inside, mut outside) = (0.0, self.height() + 2.0 * self.radius);
+        if self.depth(p) >= 1.0 {
+            return 0.0;
+        }
+        // Every shape is convex, so there is one crossing.
+        for _ in 0..24 {
+            let mid = 0.5 * (inside + outside);
+            if self.depth(p + dir * mid) < 1.0 {
+                inside = mid;
+            } else {
+                outside = mid;
+            }
+        }
+        inside
+    }
+
     /// The crown's heart: where radial dome normals fan out from.
-    fn heart(&self) -> DVec3 {
+    pub fn heart(&self) -> DVec3 {
         let c = match self.shape {
             CrownShape::Cone => 0.3,
             CrownShape::Column => 0.5,

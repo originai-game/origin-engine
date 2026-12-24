@@ -87,6 +87,9 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         wire::PlantCanopy::Masses => Canopy::Masses,
     };
     if let Some(k) = d.kind {
+        if d.crown.fill > 0.0 {
+            return Err("plant crown fill is not read with a kind, whose crown is its own: leave it 0 or describe the plant by levels".into());
+        }
         let (p, look): (Plant, PlantLook) = kind(k).plant();
         let fallback = wire::LeafSeason::default();
         return Ok((
@@ -163,6 +166,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             },
             density: f64::from(d.crown.density),
             competition: f64::from(d.crown.competition),
+            fill: f64::from(d.crown.fill),
         },
         bark: Bark {
             color: [d.bark.color.r, d.bark.color.g, d.bark.color.b],
