@@ -200,7 +200,7 @@ pub struct TextureOptions {
     /// Normal maps use RGB = X, alpha = Y.
     pub data_etc1s: bool,
     /// This texture is a cut-out, the base colour of an alpha-tested material (a glTF material's `alphaMode`
-    /// `MASK`), and the least alpha byte the material keeps: its mips are texture.rs `cutout_mips` and
+    /// `MASK`), and the least alpha byte the material keeps: its mips are og-render-data's `cutout_mips` and
     /// `keep_coverage`, so each level keeps at least the share of texels at or above the cut-off that the
     /// first has, where the encoder's own filter spreads a card's alpha into the transparent texels around it
     /// until minified levels fall under the cut-off. Set per texture by the cook (execute.rs), not a project

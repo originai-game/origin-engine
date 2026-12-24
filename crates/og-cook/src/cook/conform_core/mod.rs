@@ -5,10 +5,4 @@ pub mod materials;
 pub mod mesh;
 pub mod texture2d;
 
-/// A decoded RGBA8 image shared across conformance and cook pipelines.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
+pub use og_render_data::cutout::Image;

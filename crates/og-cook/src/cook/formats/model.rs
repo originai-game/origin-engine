@@ -48,7 +48,7 @@ pub struct TextureUse {
     pub kind: u32,
     /// The base colour of a material that tests its alpha (glTF
     /// `alphaMode` `MASK`): a cut-out, whose mips keep its coverage at the
-    /// material's cut-off (texture.rs `cutout_mips` and `keep_coverage`),
+    /// material's cut-off (og-render-data `cutout`),
     /// here the least texture alpha byte the material keeps ([`cuts_out`]);
     /// `None` for every other use. An image that a cut-out material and
     /// another material sample, or two cut-out materials whose cut-offs come
@@ -1196,7 +1196,7 @@ fn plan_model<'a>(
         let st = |word: &[u8]| {
             let mut parts: Vec<&[u8]> = vec![b"texture", tex_desc.as_bytes(), &image_hash, &kind];
             // A cut-out's mips are its own, kept at its cut-off
-            // (texture.rs `cutout_mips`, `keep_coverage`).
+            // (og-render-data `cutout`).
             if let Some(c) = &u.cutout {
                 parts.push(b"cutout");
                 parts.push(std::slice::from_ref(c));

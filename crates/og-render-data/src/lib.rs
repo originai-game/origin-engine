@@ -7,7 +7,8 @@
 //! - [`scene`]: meshes and vertices, textures and their sources, the
 //!   glTF-shaped [`Material`] and the resource handles (og-draw's).
 //! - [`texture`], [`texture_array`], [`targets`]: texture encodings,
-//!   pre-encoded uploads, texture arrays and render target textures.
+//!   pre-encoded uploads, texture arrays and render target textures;
+//!   [`cutout`]: the mips of alpha-tested ones.
 //! - [`material`]: [`StandardMaterial`], its uv transforms and physical
 //!   extensions; [`environment`]: prefiltered environment maps (and their
 //!   CPU bake, feature `bake`); [`light`]: the directional and local
@@ -36,6 +37,7 @@ pub mod camera;
 pub mod clusters;
 pub mod crown;
 pub mod custom;
+pub mod cutout;
 pub mod debug_view;
 pub mod effect;
 pub mod effects;
