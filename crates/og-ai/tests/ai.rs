@@ -254,3 +254,57 @@ fn two_runs_and_a_restored_snapshot_decide_the_same() {
         "the restored world decided differently"
     );
 }
+
+#[test]
+fn what_a_wall_hides_or_muffles_gives_way_to_what_is_farther_off_and_in_the_open() {
+    // A wall across x > 0 at z = 1, in front of the nearer one only.
+    let ray: SightRay = Arc::new(|o: Vec3, d: Vec3, max: f32, _: u32, _: Entity| {
+        let t = (1.0 - o.z) / d.z;
+        let hit = t > 0.0 && t < max && (o + d * t).x > 0.0;
+        hit.then_some((t, [Entity::from_bits(0xdead); 2]))
+    });
+    // Either may come first: in the grid, in the archetype, in the noises.
+    for nearer_first in [true, false] {
+        let mut world = World::new(&WorldDesc::default()).unwrap();
+        let desc = AiDesc {
+            plane: Plane::Xz,
+            ray: Some(ray.clone()),
+            sink: None,
+            behaviours: None,
+            hearing: None,
+        };
+        let ai = install(&mut world, &[], desc).unwrap();
+        let watch = Perception {
+            fov: 360.0,
+            sight: 20.0,
+            hearing: 20.0,
+            eye_height: 0.0,
+            wall_attenuation: 0.25,
+            ..Default::default()
+        };
+        let guard = (Transform::default(), AiAgent::default(), watch);
+        let guard = world.spawn(guard).unwrap();
+        let mut places = [Vec3::new(1.0, 0.0, 3.0), Vec3::new(-1.0, 0.0, 5.0)];
+        if !nearer_first {
+            places.reverse();
+        }
+        for position in places {
+            let at = Transform {
+                position,
+                ..Default::default()
+            };
+            world.spawn((at, Perceivable::default())).unwrap();
+            ai.noise(og_ai::Noise {
+                position,
+                loudness: 1.0,
+                source: 0,
+                tag: 0,
+            });
+        }
+        world.step().unwrap();
+        let p = world.get::<Perception>(guard).unwrap();
+        let open = Vec3::new(-1.0, 0.0, 5.0);
+        assert!(p.sees && p.heard);
+        assert_eq!((p.last_seen, p.heard_at), (open, open));
+    }
+}
