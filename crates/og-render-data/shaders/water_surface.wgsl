@@ -479,10 +479,11 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
   // From under the surface: Snell's window over the water's own light.
   if (dot(lie, v) < 0.0) {
-    let behind = unexposed(textureSampleLevel(scene_color, water_clamp, uv, 0.0).rgb);
     let body = water_deep(vec3<f32>(-v.x, max(-v.y, 0.0), -v.z), l, sun_e, sky_e);
-    let colour = water_window(p, n, v, behind, is_sky_depth(under_here), sun, unseen, body);
-    return WaterShade(apply_fog(colour, p), vec2<f32>(0.0));
+    let seen = water_window(p, n, v, is_sky_depth(under_here), sun, unseen, body);
+    // What stands over the water was drawn through the water between it and the eye.
+    let behind = textureSampleLevel(scene_color, water_clamp, uv, 0.0).rgb;
+    return WaterShade(mix(apply_fog(seen.light, p), behind, seen.behind), vec2<f32>(0.0));
   }
 
   // The facets turned from the eye at a grazing view are the ones it cannot see: the normal is bent to just face it

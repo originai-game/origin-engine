@@ -1,9 +1,9 @@
 //! A narrow spot still lights fog between the froxel columns' centre rays, and a lamp the water about it.
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use og_render::{
-    Background, Camera, Fog, LightDesc, LightKind, Projection, RenderDesc, RenderScene,
-    VolumetricMethod, WaterBody, WaterMedium, render_to_rgba,
+    Background, Camera, Fog, LightDesc, LightKind, Material, Projection, RenderDesc, RenderScene,
+    VolumetricMethod, WaterBody, WaterMedium, WaterOptics, render_to_rgba, shapes,
 };
 
 #[test]
@@ -199,4 +199,51 @@ fn a_lamp_glows_in_the_water_the_eye_is_in() {
             "{method:?}, fog {fog}: {edge} past its range"
         );
     }
+}
+
+/// What stands over the water is seen from under it through the water between
+/// the surface and the eye once, as what hangs just under the surface is.
+#[test]
+#[ignore = "requires GPU"]
+fn a_lamp_over_the_water_is_dimmed_by_the_water_under_it_once() {
+    const SIDE: u32 = 64;
+    let shown = |height: f32| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, -1.0, 0.0),
+            target: Vec3::new(0.0, 0.0, -0.1),
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+        scene.lighting.environment.intensity = 0.0;
+        scene.lighting.light.intensity = 0.0;
+        scene.look.post.bloom = None;
+        scene.look.post.gi = None;
+        scene.look.post.ssr = None;
+        scene.world.water.push(WaterBody {
+            optics: WaterOptics {
+                absorption: Vec3::ONE,
+                scattering: Vec3::ZERO,
+            },
+            ..Default::default()
+        });
+        let panel = scene.add_mesh(shapes::cuboid(Vec3::new(8.0, 0.02, 8.0)));
+        let glowing = scene.add_material(Material {
+            base_color: [0.0, 0.0, 0.0, 1.0],
+            emissive: [0.5; 3],
+            ..Default::default()
+        });
+        scene.add_instance(panel, glowing, Mat4::from_translation(Vec3::Y * height));
+        let desc = RenderDesc {
+            width: SIDE,
+            height: SIDE,
+            ..Default::default()
+        };
+        let image = render_to_rgba(&desc, &scene).expect("underwater frame");
+        image.pixels[((SIDE / 2 * SIDE + SIDE / 2) * 4 + 1) as usize]
+    };
+    let (over, under) = (shown(0.1), shown(-0.1));
+    assert!(under > 60, "{under} under the surface");
+    assert!(over > under / 5 * 4, "{over} over it, {under} under it");
 }
