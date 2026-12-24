@@ -268,7 +268,21 @@ impl ModuleState {
     pub(crate) fn advance(&self, bodies: &mut [og_physics::WaterBody], dt: f32) {
         let mut next: Vec<Arc<River>> = Vec::new();
         let mut targets = std::collections::BTreeMap::new();
-        for body in bodies {
+        // Where one runs into another it ends as that stood a tick ago,
+        // whichever of them comes first.
+        let rivers = bodies.iter().map(|body| match &body.shape {
+            og_physics::WaterShape::River(course) => Some(course),
+            _ => None,
+        });
+        let ends: Vec<Option<f32>> = (rivers.clone())
+            .map(|course| {
+                let course = course.filter(|course| course.evolves())?;
+                (rivers.clone().flatten())
+                    .filter(|other| !other.same_course(course))
+                    .find_map(|other| course.joins(other))
+            })
+            .collect();
+        for (body, end) in bodies.iter_mut().zip(ends) {
             let key = body.key();
             let og_physics::WaterShape::River(course) = &mut body.shape else {
                 continue;
@@ -281,7 +295,11 @@ impl ModuleState {
                 *course = next[i].clone();
             } else {
                 targets.insert(key, next.len());
-                Arc::make_mut(course).advance(dt);
+                let river = Arc::make_mut(course);
+                if let Some(level) = end {
+                    river.end_at(level);
+                }
+                river.advance(dt);
                 next.push(course.clone());
             }
         }

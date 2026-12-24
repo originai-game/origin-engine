@@ -410,6 +410,28 @@ impl River {
         }
     }
 
+    /// How high this river's end stands where it runs into `other`: as far
+    /// under or over that one's water as the courses have it. None where it
+    /// ends clear of it or `other` is dry there.
+    pub fn joins(&self, other: &River) -> Option<f32> {
+        let end = *self.points.last()?;
+        let water = other.at(end.xz()).filter(|water| water.dry.is_none())?;
+        let (i, course) = other.project(end.xz(), 0..other.points.len() - 1)?;
+        let under = end.y - course.level;
+        (under.abs() < other.depths[i]).then_some(water.level + under)
+    }
+
+    /// Hold the water at the river's end at `level`, as what it runs into
+    /// stands there.
+    pub fn end_at(&mut self, level: f32) {
+        let last = self.points.len() - 1;
+        if let Some(channel) = self.channels.last_mut()
+            && channel.segments.end == last
+        {
+            channel.end_at(level - self.points[channel.segments.start].y);
+        }
+    }
+
     /// Discharge measured across the lip during the latest physics step
     /// (m³/s) and its volume (m³) in equal-width strips from left to right.
     /// Unpaired ends have only the prescribed boundary condition.
