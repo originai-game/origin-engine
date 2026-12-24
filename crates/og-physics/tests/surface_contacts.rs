@@ -249,3 +249,52 @@ fn a_rebuilt_world_keeps_the_same_ones_of_a_row_that_lands_at_once() {
     assert_eq!(most, Some(10), "more land at once than the limit");
     assert_eq!(first, again);
 }
+
+/// Slowed until a ball rises centimetres a bounce, each landing is told in
+/// the tick that turns the ball back, as hard as it was.
+#[test]
+fn every_bounce_is_told_once_with_its_impulse_at_any_time_scale() {
+    for scale in [1.0, 0.5, 0.2, 0.05] {
+        let (mut w, _p) = listening(Physics::default());
+        floor(&mut w);
+        let bouncy = Collider {
+            restitution: 0.7,
+            ..Collider::sphere(0.3)
+        };
+        let ball = spawn_body(
+            &mut w,
+            at(0.0, 1.0, 0.0),
+            RigidBody {
+                mass: 2.0,
+                ..RigidBody::dynamic()
+            },
+            bouncy,
+        );
+        w.insert(ball, Velocity::default()).unwrap();
+        w.set_time_scale(scale).unwrap();
+        let mut bounces = 0;
+        for tick in 0..(75.0 / scale) as u32 {
+            let before = w.get::<Velocity>(ball).unwrap().linear.y;
+            w.step().unwrap();
+            let after = w.get::<Velocity>(ball).unwrap().linear.y;
+            let told = sent(&w);
+            let turned = before < -0.3 && after > before + 0.3;
+            if turned {
+                bounces += 1;
+                let [c] = told[..] else {
+                    panic!("x{scale}, tick {tick}: one bounce, {told:?}");
+                };
+                let expected = 2.0 * (after - before);
+                assert!(
+                    (c.impulse - expected).abs() < 0.2 * expected,
+                    "x{scale}: {c:?} for {expected} N s"
+                );
+                assert!((c.approach + before).abs() < 0.01, "x{scale}: {c:?}");
+            } else {
+                // The last few are too low to see turn, and no harder than that.
+                assert!(told.iter().all(|c| c.approach < 0.5), "x{scale}: {told:?}");
+            }
+        }
+        assert!(bounces >= 2, "x{scale}: {bounces}");
+    }
+}

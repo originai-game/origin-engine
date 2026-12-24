@@ -44,6 +44,10 @@ pub(crate) struct StepOut {
     /// separated before the final substep (emits Started + Ended when not
     /// already touching on the prior tick).
     pub transient_started: Vec<CollisionStarted>,
+    /// The solid pairs the solver held apart in the step before this one, in
+    /// order (`Shared::contacts_heard`). `touching` pairs may still be
+    /// centimetres apart; one that bears without having is a hit.
+    pub pressed: Vec<(u64, u64)>,
     /// The components a step writes back.
     pub controls: Vec<(Entity, ControlOut)>,
     /// Dynamic bodies receiving virtual-controller impulses this tick.
@@ -154,6 +158,7 @@ fn run_here(
             shared.pushes.clear();
             return Ok(Vec::new());
         }
+        shared.contacts_heard = surface_contacts_wanted(ctx);
         match settings.profile {
             #[cfg(feature = "dim3")]
             PROFILE_3D => {
@@ -331,24 +336,40 @@ fn run_here(
     for c in current {
         ctx.send(c)?;
     }
+    let mut hits: Vec<CollisionStarted> = Vec::new();
     let heard = surface_contacts_wanted(ctx);
+    if heard {
+        let solid = out.touching.iter().filter(|t| t.0.sensor == 0);
+        let bearing = solid.map(|t| &t.1).chain(&out.transient_started);
+        let new = |c: &&CollisionStarted| {
+            c.impulse > 0.0 && out.pressed.binary_search(&(c.a, c.b)).is_err()
+        };
+        hits.extend(bearing.filter(new));
+    }
     let mut contacts = out.wet;
-    if !began.is_empty() {
+    if !began.is_empty() || !hits.is_empty() {
         let shared = lock(shared);
-        let waters = heard.then_some(&shared.waters[..]);
         #[cfg(feature = "dim3")]
         if let Some(sim) = shared.sim3.as_deref() {
-            contacts.extend(lock(sim).struck(&mut began, &scene, waters));
+            let sim = lock(sim);
+            sim.name_surfaces(&mut began);
+            sim.name_surfaces(&mut hits);
+            contacts.extend(sim.surface_contacts(&hits, &scene, &shared.waters));
         }
         #[cfg(feature = "dim2")]
         if let Some(sim) = shared.sim2.as_deref() {
-            contacts.extend(lock(sim).struck(&mut began, &scene, waters));
+            let sim = lock(sim);
+            sim.name_surfaces(&mut began);
+            sim.name_surfaces(&mut hits);
+            contacts.extend(sim.surface_contacts(&hits, &scene, &[]));
         }
     }
     for c in began {
         ctx.send(c)?;
     }
     if heard {
+        // Bodies that come to rest on each other make no hit.
+        contacts.retain(|c| c.kind != SURFACE_IMPACT || c.approach > settings.rest_speed);
         send_surface_contacts(ctx, contacts)?;
     }
     laps.lap(stats::Phase::WriteBack);
