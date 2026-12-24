@@ -1580,6 +1580,59 @@ pub struct LandmarkDesc {
     pub entrances: List<LandmarkEntranceDesc>,
 }
 
+/// Stone bridges laid under a road's decks: arches between piers from bank to bank, end walls run on into the banks, and a parapet along either side, all in one masonry. As many arches as keep each no wider than `span`, all as wide; a crossing too short for one is a wall under the deck. They climb and bow with the deck.
+#[og::desc]
+pub struct StoneBridgeDesc {
+    /// The widest an arch spans.
+    #[og::default(6)]
+    #[og::min(0.5)]
+    #[og::unit(m)]
+    pub span: f64,
+    /// An arch's rise as a share of its span: 0.5 is half a circle.
+    #[og::default(0.35)]
+    #[og::min(0.02)]
+    #[og::max(0.5)]
+    #[og::unit(ratio)]
+    pub rise: f64,
+    /// A pier's thickness along the bridge, and how far each end wall stands out from its bank.
+    #[og::default(1.2)]
+    #[og::min(0.2)]
+    #[og::unit(m)]
+    pub pier: f64,
+    /// How deep an arch's wedges are, up the wall.
+    #[og::default(0.45)]
+    #[og::min(0.05)]
+    #[og::unit(m)]
+    pub ring: f64,
+    /// How deep the wall over an arch's wedges is, up to the deck.
+    #[og::default(0.3)]
+    #[og::min(0.05)]
+    #[og::unit(m)]
+    pub cover: f64,
+    /// How far its walls and parapets run on into the banks.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub abutment: f64,
+    /// How deep it stands under the lowest ground beneath it.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub footing: f64,
+    /// A parapet's height over the deck; 0: none.
+    #[og::default(0.9)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub parapet: f64,
+    /// A parapet's thickness, outside the deck.
+    #[og::default(0.35)]
+    #[og::min(0.05)]
+    #[og::unit(m)]
+    pub parapetWidth: f64,
+    /// How the stones are cut and laid.
+    pub masonry: MasonryDesc,
+}
+
 /// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. A road laid onto an earlier road's bed (a junction) takes that road's height there and eases back to its own grade over `smooth`, so roads meet at one level on the ground they graded. Rivers come from the drainage of the ground the roads are laid on, the sea from the terrain's sea level.
 #[og::desc]
 pub struct RoadsDesc {
@@ -1622,6 +1675,8 @@ pub struct RoadsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub camber: f32,
+    /// Lays its bridges in stone; absent, a bridge is its section's deck alone, a metre thick.
+    pub stoneBridge: Option<StoneBridgeDesc>,
 }
 
 /// What an EditShape outlines.
@@ -2244,17 +2299,17 @@ pub struct RoadStretch {
     /// Distance along the road it starts at.
     #[og::unit(m)]
     pub from: f32,
-    /// Distance along the road it ends at, at most a tile's side on.
+    /// Distance along the road it ends at, at most a tile's side on (a bridge: where its piers allow).
     #[og::unit(m)]
     pub to: f32,
-    /// Whether it is a bridge: whole, however many tiles it crosses.
+    /// Whether it is a bridge: whole, however many tiles it crosses, but a stone one longer than a tile's side, cut at piers.
     pub bridge: bool,
     /// The tiles it stands with: the one it lies in, or every tile a bridge touches (each answers the same bridge, so none is missing while its neighbours are not loaded).
     pub tiles: List<TileAddress>,
     /// Where its meshes stand: a tile's -x, -z corner, from the world's zero.
     #[og::unit(m)]
     pub position: Vector3,
-    /// Its section's parts, inside out.
+    /// Its section's parts, inside out, then a stone bridge's: stone, break (the fresh stone a chip lays bare) and mortar.
     pub parts: List<RoadPart>,
     /// The solid of all of them, about its position: a trimesh collider's and a navmesh bake's input.
     pub collision: BuildingShape,
@@ -2262,10 +2317,12 @@ pub struct RoadStretch {
 
 /// One part of a road stretch: give it a material by its name.
 pub struct RoadPart {
-    /// The CorridorPart's name.
+    /// The CorridorPart's name, or the stonework's.
     pub name: String,
     /// Its closed solid, about the stretch's position. Its uvs are metres: u across the part, v from the road's start (a material's mapRepeat is textures per metre).
     pub mesh: SplineMesh,
+    /// Linear r g b a per vertex, each stone a little darker or lighter, for og.render.bufferGeometry's colors; null: white.
+    pub colors: Option<Float32Array>,
 }
 
 /// What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. Terrain-local metres: x and z about the terrain's centre (its entity's origin, the og.Terrain's frame), y the height as the terrain draws it; the terrain's entity's og.Transform places them in the world.
@@ -2332,6 +2389,8 @@ pub struct TerrainRoad {
     pub fords: List<Vector2>,
     /// Its cross-section, as its roads stage gave it.
     pub section: CorridorSection,
+    /// How its bridges are laid in stone, as its roads stage gave it.
+    pub stoneBridge: Option<StoneBridgeDesc>,
 }
 
 /// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create).

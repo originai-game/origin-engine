@@ -329,6 +329,8 @@ input! {
         /// A material of the library, by name, for the parts of the roads'
         /// sections it sweeps, by the part's name; a part not named here
         /// is not swept, the graded ground its surface (a path's tread).
+        /// A stone bridge's (og.procgen.StoneBridgeDesc) are stone, which
+        /// must be named, break and mortar.
         parts: std::collections::BTreeMap<String, String>,
         /// og.procgen.splineAlong's desc for each road: `kind` is the
         /// scatter's kind (a draw or collide kind's copies join the

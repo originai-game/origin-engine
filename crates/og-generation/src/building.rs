@@ -22,26 +22,29 @@ fn furniture(f: &wire::BuildingFurniture) -> og_shape::generators::building::Fur
     }
 }
 
+pub(crate) fn masonry(m: &wire::MasonryDesc) -> og_shape::generators::masonry::Masonry {
+    og_shape::generators::masonry::Masonry {
+        course: m.course,
+        length: m.length,
+        vary: m.vary,
+        bed: m.bed,
+        joint: m.joint,
+        recess: m.recess,
+        ease: m.ease,
+        rough: m.rough,
+        relief: m.relief,
+        chip: m.chip,
+        chip_size: m.chip_size,
+        snap: m.snap,
+        bite: m.bite,
+        tone: m.tone,
+    }
+}
+
 fn stonework(s: &wire::StoneworkDesc) -> og_shape::generators::building::Stonework {
-    use og_shape::generators::{building, masonry};
-    let m = &s.masonry;
+    use og_shape::generators::building;
     building::Stonework {
-        laid: masonry::Masonry {
-            course: m.course,
-            length: m.length,
-            vary: m.vary,
-            bed: m.bed,
-            joint: m.joint,
-            recess: m.recess,
-            ease: m.ease,
-            rough: m.rough,
-            relief: m.relief,
-            chip: m.chip,
-            chip_size: m.chip_size,
-            snap: m.snap,
-            bite: m.bite,
-            tone: m.tone,
-        },
+        laid: masonry(&s.masonry),
         ring: s.ring,
         ruin: s.ruin.as_ref().map(|r| building::Ruin {
             broken: r.broken.iter().map(|p| p.as_dvec2()).collect(),

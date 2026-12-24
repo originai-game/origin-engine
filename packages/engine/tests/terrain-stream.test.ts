@@ -12,6 +12,8 @@
 // - a road between tiles is short a length, or its edges do not meet; or a
 //   bridge is missing from a tile it crosses, or a tile finer than the macro
 //   map stands over its road → "roads and bridges …"
+// - a long stone bridge is not cut at its piers, or a body does not get onto,
+//   along or off it, or through its parapet → "a character crosses …"
 // - players apart drop each other's tiles, or start their wait again → "two
 //   players apart …"
 // - a restored world's tile that is due before its game opens the stream is a
@@ -143,6 +145,63 @@ test("roads and bridges stand whole over the tiles they cross", () => {
       for (let i = 0; i < p.length; i += 3) if (n[i + 1]! > 0.5) over = Math.max(over, ground(p[i]! + o.x, p[i + 2]! + o.z) - p[i + 1]!);
   }
   expect(over).toBeLessThan(0.05);
+});
+
+test("a character crosses a stone bridge cut between tiles, and stops at its parapet", () => {
+  // A strait wider than a tile, one road over it.
+  const size = { x: 240, y: 120 }, columns = 49, rows = 25, side = 60;
+  const heights = Float32Array.from({ length: columns * rows }, (_, i) => {
+    const x = (i % columns) * 5 - 120, z = Math.floor(i / columns) * 5 - 60;
+    return 5 + 2 * Math.sin(x / 30) * Math.cos(z / 25) - 12 * Math.exp(-((x / 40) ** 4));
+  });
+  const world = { columns, rows, size, sea: -1, stages: [{ kind: "roads", points: [{ x: -110, y: -20 }, { x: 110, y: 15 }], cost: { grade: 0.12, bridge: 120 }, camber: 1.5, stoneBridge: { masonry: { course: 0.5, length: 1, relief: 0 } },
+    section: { parts: [{ name: "deck", width: 2, top: { x: 0.1, y: 0 } }] } }], detail: { tilesX: 4, tilesZ: 2, firstX: -2, firstZ: -1, samples: 31 } };
+  const e = start("scripted", og.game({ tick: 60, seed: 1 }));
+  try {
+    const w = e.world as unknown as World, pieces = new Map<number, { to: number; bridge: boolean; tiles: number }>();
+    let road: ReturnType<typeof tile>["settlement"]["roads"][number] | undefined;
+    const tile = (x: number, z: number) => must(og.procgen.terrainTile(world as never, x, z, heights));
+    for (let z = -1; z < 1; z++) for (let x = -2; x < 2; x++) {
+      const t = tile(x, z), info = must(og.terrain.create(w, { size: { x: side, y: side }, columns: 31, rows: 31, heights: t.heights }));
+      road = t.settlement.roads[0]!;
+      must(w.insert(must(w.spawn({ position: { x: (x + 0.5) * side, y: 0, z: (z + 0.5) * side } })), og.Collider, { shape: "heightfield", mesh: info.geometry }));
+      for (const s of t.roads) {
+        if (pieces.has(s.from)) continue;
+        pieces.set(s.from, { to: s.to, bridge: s.bridge, tiles: s.tiles.length });
+        must(w.insert(must(w.spawn({ position: s.position })), og.Collider, { shape: "trimesh", mesh: must(og.render.bufferGeometry(w, s.collision)) }));
+      }
+    }
+    const { stations, distances, bridges } = road!, [bridge] = bridges, laid = [...pieces.values()].filter(p => p.bridge);
+    expect(bridge!.y - bridge!.x).toBeGreaterThan(side);
+    expect(laid.length).toBeGreaterThan(1);
+    expect(Math.max(...[...pieces].map(([from, p]) => p.to - from))).toBeLessThanOrEqual(side + 0.01);
+    const at = (d: number) => {
+      const i = Math.max(1, distances.findIndex(q => q >= d)), [a, b] = [stations[i - 1]!, stations[i]!], k = (d - distances[i - 1]!) / (distances[i]! - distances[i - 1]!);
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+    };
+    const [from, to] = [bridge!.x - 10, bridge!.y + 10], hero = must(w.spawn({ position: { ...at(from), y: at(from).y + 1 } }));
+    must(w.insert(hero, og.Collider, { shape: "capsule", radius: 0.3, height: 1 }));
+    must(w.insert(hero, og.CharacterController, {}));
+    e.advance(30);
+    const where = () => must(w.get(hero, og.Transform)).position;
+    // 4 m/s along the line: on the deck's own height all the way.
+    for (let d = from; d < to; d += 4 / 60) {
+      const p = where(), aim = at(d + 0.5), dx = aim.x - p.x, dz = aim.z - p.z, l = Math.hypot(dx, dz);
+      must(w.set(hero, og.CharacterController, { move: { x: dx / l * 4, y: 0, z: dz / l * 4 } }));
+      e.advance(1);
+      const now = where(), line = at(d);
+      expect(must(w.get(hero, og.CharacterController)).grounded).toBeTrue();
+      expect(Math.hypot(now.x - line.x, now.z - line.z)).toBeLessThan(1);
+      expect(Math.abs(now.y - 0.8 - line.y - 0.1)).toBeLessThan(0.06);
+    }
+    // Straight at the parapet from the middle: its face stands on the deck's edge.
+    const mid = (bridge!.x + bridge!.y) / 2, [a, b] = [at(mid), at(mid + 1)], out = { x: -(b.z - a.z), z: b.x - a.x };
+    must(w.set(hero, og.Transform, { position: { ...a, y: a.y + 1 } }));
+    must(w.set(hero, og.CharacterController, { move: { x: out.x * 4, y: 0, z: out.z * 4 } }));
+    e.advance(120);
+    const p = where();
+    expect((p.x - a.x) * out.x + (p.z - a.z) * out.z + 0.3).toBeCloseTo(2, 1);
+  } finally { e.destroy(); }
 });
 
 test("two players apart are each given their ground, due as if alone", () => {

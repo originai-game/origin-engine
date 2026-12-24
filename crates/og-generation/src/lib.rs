@@ -6,6 +6,7 @@
 
 mod arch;
 mod bark;
+mod bridge;
 mod building;
 mod climb;
 mod coat;
@@ -36,6 +37,7 @@ mod weathering;
 
 pub use arch::og_procgen_arch;
 pub use bark::og_procgen_bark_relief;
+pub use bridge::{stone_bridge, stone_works};
 pub use building::{building_of, og_procgen_building, og_procgen_modular};
 pub use climb::og_procgen_climb;
 pub use coat::og_procgen_coat;
