@@ -18,6 +18,8 @@ mod lanes;
 mod parented;
 #[path = "../pile.rs"]
 mod pile;
+#[path = "../query_sync.rs"]
+mod query_sync;
 #[path = "../saves.rs"]
 mod saves;
 #[path = "../sleep.rs"]
