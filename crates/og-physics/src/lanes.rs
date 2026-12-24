@@ -53,30 +53,26 @@ pub struct Grains {
 }
 
 impl Grains {
-    /// The measured grains for a lanes pool of `threads` threads (M4 Pro;
-    /// the web's, in Bun, waking Workers costs more).
+    /// The measured grains for a lanes pool of `threads` threads (M4 Pro).
+    /// To six threads natively and in Chrome alike; the web's from seven in
+    /// Bun, beside busy processes.
     pub fn measured(threads: u32) -> Grains {
         const NEVER: usize = usize::MAX;
         let web = cfg!(target_arch = "wasm32");
         Grains {
             pool_bodies_3d: match (threads, web) {
                 (0 | 1, _) => NEVER,
-                (2..=4, false) => 500,
-                (5..=6, false) => 1500,
+                (2..=4, _) => 400,
+                (5..=6, _) => 500,
                 (_, false) => 2000,
-                (2..=4, true) => 2000,
-                (5, true) => 4000,
-                (6, true) => 6000,
                 (7, true) => 8000,
                 (_, true) => 12_000,
             },
             pool_bodies_2d: match (threads, web) {
                 (0 | 1, _) => NEVER,
-                (2..=4, false) => 4000,
-                (5..=6, false) => 6000,
+                (2..=4, _) => 1000,
+                (5..=6, _) => 2000,
                 (_, false) => 8000,
-                (2..=4, true) => 8000,
-                (5, true) => 12_000,
                 // Eight are still behind one thread at 12,288 bodies.
                 (_, true) => NEVER,
             },
