@@ -33,10 +33,21 @@ const GROUP_SHARE: f64 = 0.5;
 /// again among other neighbours.
 const GROUP_STALLED: f64 = 0.85;
 
-/// What a turned normal counts beside a moved point. The error a group is
-/// selected by is how far its surface moves, so the normals only decide
-/// between collapses that move it alike.
-const NORMAL_WEIGHT: f32 = 0.02;
+/// The share a group may keep for an error below the most allowed: more, and
+/// it is simplified again with a larger one.
+const GROUP_ENOUGH: f64 = 0.6;
+
+/// How much larger each error tried is than the one before, and than what
+/// the group shows already.
+const ERROR_STEP: f32 = 2.0;
+
+/// The first error tried for a group of the full mesh, as a share of its
+/// size.
+const ERROR_START: f32 = 1.0 / 1024.0;
+
+/// How many times what the simplifier says a group's error may be before
+/// another way of simplifying it is tried.
+const SAID: f32 = 4.0;
 
 /// What the clusters of one simplified group are selected by.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +78,14 @@ pub(crate) struct Dag {
 /// Position identity: seams part vertices, not points.
 fn point(p: [f32; 3]) -> [u32; 3] {
     p.map(|a| (a + 0.0).to_bits())
+}
+
+/// What parts a vertex from another at its point, but its normal.
+type Wedge = ([u32; 3], [u32; 2], [u32; 4], [u32; 2]);
+
+fn wedge(v: &FVertex) -> Wedge {
+    let bits = |a: f32| (a + 0.0).to_bits();
+    (point(v.p), v.uv.map(bits), v.c.map(bits), v.key)
 }
 
 /// Per edge between two points, how many more triangles walk it one way than
@@ -137,16 +156,8 @@ struct Simplified {
 impl Dag {
     /// `v`: the vertices as the runtime decodes them; `full`: the full
     /// mesh's triangles; `locks`: vertices that never move (empty: none);
-    /// `flat`: its normals are rebuilt from the faces of what is drawn;
     /// `max_error`: the most error, in the mesh's units, worth making.
-    pub(crate) fn build(
-        v: &[FVertex],
-        full: &[u32],
-        locks: &[bool],
-        flat: bool,
-        max_error: f32,
-    ) -> Dag {
-        let normal_weight = if flat { 0.0 } else { NORMAL_WEIGHT };
+    pub(crate) fn build(v: &[FVertex], full: &[u32], locks: &[bool], max_error: f32) -> Dag {
         let pos: Vec<[f32; 3]> = v.iter().map(|v| v.p).collect();
         // Per vertex, its point: the first vertex at its position.
         let mut first = HashMap::new();
@@ -158,6 +169,11 @@ impl Dag {
             .filter(|(_, n)| *n != 0)
             .flat_map(|((a, b), _)| [a, b])
             .collect();
+        // The vertices that differ in their normals alone.
+        let mut alike: HashMap<_, Vec<u32>> = HashMap::new();
+        for &i in full.iter().collect::<BTreeSet<_>>() {
+            alike.entry(wedge(&v[i as usize])).or_default().push(i);
+        }
         let mut dag = Dag::default();
         let mut samples: Vec<Vec<u32>> = Vec::new();
         let mut sampled = vec![false; v.len()];
@@ -179,6 +195,10 @@ impl Dag {
         let mut open: Vec<u32> = (0..dag.nodes.len() as u32).collect();
         let mut size = GROUP_CLUSTERS;
         let mut owner = vec![0u32; v.len()];
+        // Per group, those below it; per point, the groups that replaced a
+        // cluster drawing it.
+        let mut below_of: Vec<HashSet<u32>> = Vec::new();
+        let mut replaced: Vec<Vec<u32>> = vec![Vec::new(); v.len()];
         while open.len() > 1 {
             let grouped = partition(&dag.nodes, &open, &points, &pos, size);
             // A point two groups draw is held.
@@ -197,25 +217,23 @@ impl Dag {
                     }
                 }
             }
-            let held = |p: u32| owner[p as usize] == SHARED;
-            let made: Vec<Option<Simplified>> = grouped
-                .iter()
-                .map(|members| {
-                    simplify_group(
-                        v,
-                        &pos,
-                        &points,
-                        &dag.nodes,
-                        &samples,
-                        members,
-                        locks,
-                        &held,
-                        &border,
-                        normal_weight,
-                        max_error,
-                    )
-                })
-                .collect();
+            // So is one that a cluster replaced before draws, unless the
+            // group stands in for that cluster too: a view can draw it still.
+            let simplify = |members: &Vec<u32>| {
+                let within = below(&dag.nodes, &below_of, members);
+                let held = |p: u32| {
+                    owner[p as usize] == SHARED
+                        || replaced[p as usize].iter().any(|g| !within.contains(g))
+                };
+                let from = (members.iter())
+                    .filter_map(|&m| dag.nodes[m as usize].made)
+                    .fold(0.0f32, |e, g| e.max(dag.groups[g as usize].error));
+                simplify_group(
+                    v, &pos, &points, &alike, &dag.nodes, &samples, members, locks, &held, &border,
+                    from, max_error,
+                )
+            };
+            let made: Vec<Option<Simplified>> = grouped.iter().map(simplify).collect();
             // What this round's coarsest cut has dropped whole counts by its
             // size (`level_error`).
             let coarsest: Vec<u32> = grouped
@@ -228,46 +246,58 @@ impl Dag {
                 .flat_map(|n| n.indices.iter().copied())
                 .collect();
             let dropped = dropped_pieces(&pos, full, &coarsest);
+            let under = |m: &u32| dag.nodes[*m as usize].made.map(|g| dag.groups[g as usize]);
+            let error = |members: &[u32], s: &Simplified| {
+                let own = s.distances.iter().fold(0.0f32, |worst, &(p, d)| {
+                    let size = dropped.get(&pos[p as usize].map(f32::to_bits));
+                    worst.max(d.min(size.copied().unwrap_or(f32::INFINITY)))
+                });
+                (members.iter().filter_map(under)).fold(own, |e, g| e.max(g.error))
+            };
+            let made: Vec<Option<(Simplified, Group)>> = grouped
+                .iter()
+                .zip(made)
+                .map(|(members, first)| {
+                    let s = first?;
+                    let e = error(members, &s);
+                    if e > max_error {
+                        return None;
+                    }
+                    let (center, radius) = around(members.iter().map(|m| {
+                        under(m).map_or_else(
+                            || {
+                                let b = &dag.nodes[*m as usize].bounds;
+                                (Vec3::new(b.center_x, b.center_y, b.center_z), b.radius)
+                            },
+                            |g| (g.center, g.radius),
+                        )
+                    }));
+                    let group = Group {
+                        error: e,
+                        center,
+                        radius,
+                    };
+                    Some((s, group))
+                })
+                .collect();
             let mut next = Vec::new();
             let mut progress = false;
-            for (members, s) in grouped.iter().zip(made) {
-                let accepted = s.and_then(|s| {
-                    let below =
-                        |m: &u32| dag.nodes[*m as usize].made.map(|g| dag.groups[g as usize]);
-                    let own = s.distances.iter().fold(0.0f32, |worst, &(p, d)| {
-                        let size = dropped.get(&pos[p as usize].map(f32::to_bits));
-                        worst.max(d.min(size.copied().unwrap_or(f32::INFINITY)))
-                    });
-                    let error = members
-                        .iter()
-                        .filter_map(below)
-                        .fold(own, |e, g| e.max(g.error));
-                    (error <= max_error).then(|| {
-                        let (center, radius) = around(members.iter().map(|m| {
-                            below(m).map_or_else(
-                                || {
-                                    let b = &dag.nodes[*m as usize].bounds;
-                                    (Vec3::new(b.center_x, b.center_y, b.center_z), b.radius)
-                                },
-                                |g| (g.center, g.radius),
-                            )
-                        }));
-                        let group = Group {
-                            error,
-                            center,
-                            radius,
-                        };
-                        (s, group)
-                    })
-                });
+            for (members, accepted) in grouped.iter().zip(made) {
                 let Some((s, group)) = accepted else {
                     next.extend_from_slice(members);
                     continue;
                 };
                 progress = true;
+                below_of.push(below(&dag.nodes, &below_of, members));
                 let g = dag.groups.len() as u32;
                 dag.groups.push(group);
                 for m in s.members {
+                    for &i in &dag.nodes[m as usize].indices {
+                        let r = &mut replaced[points[i as usize] as usize];
+                        if r.last() != Some(&g) {
+                            r.push(g);
+                        }
+                    }
                     dag.nodes[m as usize].parent = Some(g);
                     samples[m as usize] = Vec::new();
                 }
@@ -387,6 +417,14 @@ impl Dag {
     }
 }
 
+/// The groups below the one that `members` make, `of` each group so far.
+fn below(nodes: &[Node], of: &[HashSet<u32>], members: &[u32]) -> HashSet<u32> {
+    (members.iter())
+        .filter_map(|&m| nodes[m as usize].made)
+        .flat_map(|g| of[g as usize].iter().copied().chain([g]))
+        .collect()
+}
+
 /// `indices` as clusters with their own index lists.
 fn cut(pos: &[[f32; 3]], indices: &[u32]) -> Vec<(Vec<u32>, ClusterRow)> {
     let (ordered, rows) = clusterize(pos, indices);
@@ -435,13 +473,14 @@ fn simplify_group(
     v: &[FVertex],
     pos: &[[f32; 3]],
     points: &[u32],
+    alike: &HashMap<Wedge, Vec<u32>>,
     nodes: &[Node],
     samples: &[Vec<u32>],
     members: &[u32],
     locks: &[bool],
     held: &impl Fn(u32) -> bool,
     border: &HashSet<u32>,
-    normal_weight: f32,
+    from: f32,
     max_error: f32,
 ) -> Option<Simplified> {
     let merged: Vec<u32> = members
@@ -449,63 +488,131 @@ fn simplify_group(
         .flat_map(|&m| nodes[m as usize].indices.iter().copied())
         .collect();
     let target = (merged.len() as f64 * GROUP_SHARE) as usize / 3 * 3;
-    // The simplifier's cost is its vertices': the group's alone.
-    let mut local = BTreeMap::new();
-    let mut sources = Vec::new();
-    let own: Vec<u32> = merged
-        .iter()
-        .map(|&i| {
-            *local.entry(i).or_insert_with(|| {
-                sources.push(i);
-                sources.len() as u32 - 1
-            })
-        })
-        .collect();
-    let vertices: Vec<FVertex> = sources.iter().map(|&i| v[i as usize]).collect();
-    let (lo, hi) = vertices
-        .iter()
-        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), v| {
-            (lo.min(Vec3::from(v.p)), hi.max(Vec3::from(v.p)))
+    let (lo, hi) = (merged.iter().map(|&i| Vec3::from(pos[i as usize])))
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p), hi.max(p))
         });
     let extent = (hi - lo).max_element();
     if extent <= 0.0 {
         return None;
     }
-    let mut stay: Vec<bool> = sources
-        .iter()
-        .map(|&i| held(points[i as usize]) || locks.get(i as usize).copied().unwrap_or(false))
-        .collect();
-    let mut reduced = Vec::new();
-    // A collapse beside a non-manifold edge can open the surface: its
-    // points are held too, and the group simplified again.
-    for attempt in 0..4 {
-        let (indices, _) = simplify_attributes(
-            &vertices,
-            &own,
-            target,
-            max_error / extent,
-            meshopt::SimplifyOptions::None,
-            &stay,
-            normal_weight,
-        );
-        reduced = indices
+    // From an error little over what the group shows already, up until it
+    // loses enough, so there is something to draw at the distances between.
+    let start = (from * ERROR_STEP).max(extent * ERROR_START);
+    let reduce = |welded: bool, across: bool| -> Option<(Vec<u32>, f32)> {
+        // The simplifier's cost is its vertices': the group's alone.
+        let mut local = BTreeMap::new();
+        let mut sources = Vec::new();
+        let own: Vec<u32> = merged
             .iter()
-            .map(|&i| sources[i as usize])
-            .collect::<Vec<_>>();
-        let gaps = opened(points, &merged, &reduced, held, border);
-        if gaps.is_empty() {
+            .map(|&i| {
+                let i = if welded {
+                    alike[&wedge(&v[i as usize])][0]
+                } else {
+                    i
+                };
+                *local.entry(i).or_insert_with(|| {
+                    sources.push(i);
+                    sources.len() as u32 - 1
+                })
+            })
+            .collect();
+        let vertices: Vec<FVertex> = sources.iter().map(|&i| v[i as usize]).collect();
+        let adapter = meshopt::VertexDataAdapter::new(
+            bytemuck::cast_slice(&vertices),
+            std::mem::size_of::<FVertex>(),
+            0,
+        )
+        .expect("positions lead the vertex");
+        let mut stay: Vec<bool> = sources
+            .iter()
+            .map(|&i| held(points[i as usize]) || locks.get(i as usize).copied().unwrap_or(false))
+            .collect();
+        let none = meshopt::SimplifyOptions::None;
+        let mut limit = start.min(max_error);
+        loop {
+            let bound = limit / extent;
+            let indices = if across {
+                simplify_attributes(&vertices, &own, target, bound, none, &stay, 0.0).0
+            } else {
+                meshopt::simplify_with_locks(&own, &adapter, &stay, target, bound, none, None)
+            };
+            let last = limit >= max_error;
+            let enough = if last { GROUP_STALLED } else { GROUP_ENOUGH };
+            if indices.is_empty() {
+                return None;
+            }
+            if indices.len() as f64 > own.len() as f64 * enough {
+                if last {
+                    return None;
+                }
+                limit = (limit * ERROR_STEP).min(max_error);
+                continue;
+            }
+            let reduced: Vec<u32> = indices.iter().map(|&i| sources[i as usize]).collect();
+            // A collapse beside a non-manifold edge can open the surface:
+            // its points are held too, and the group simplified again.
+            let gaps = opened(points, &merged, &reduced, held, border);
+            if gaps.is_empty() {
+                return Some((reduced, limit));
+            }
+            let mut more = false;
+            for (s, &i) in stay.iter_mut().zip(&sources) {
+                let gap = gaps.contains(&points[i as usize]);
+                more |= gap && !*s;
+                *s |= gap;
+            }
+            if !more {
+                return None;
+            }
+        }
+    };
+    // No way of simplifying is best everywhere, and what the simplifier
+    // says of its error can be a twentieth of it (a thin tube's open end
+    // slides along it): hard edges that do not hold it first, then ones
+    // that do, then collapses across the seams, until one's error is what
+    // it says; else the one whose is least.
+    let mut best: Option<(Simplified, f32)> = None;
+    for (welded, across) in [(true, false), (false, false), (true, true)] {
+        let Some((mut reduced, limit)) = reduce(welded, across) else {
+            continue;
+        };
+        if welded {
+            // Each corner takes the normal nearest its new face again.
+            for t in reduced.as_chunks_mut::<3>().0 {
+                let [a, b, c] = t.map(|i| Vec3::from(pos[i as usize]));
+                let face = (b - a).cross(c - a);
+                for i in t {
+                    let turn = |i: u32| Vec3::from(v[i as usize].n).dot(face);
+                    *i = (alike[&wedge(&v[*i as usize])].iter().copied())
+                        .reduce(|a, b| if turn(b) > turn(a) { b } else { a })
+                        .expect("the vertex itself");
+                }
+            }
+        }
+        let s = measure(pos, points, nodes, samples, members, reduced);
+        let worst = s.distances.iter().map(|d| d.1).fold(0.0, f32::max);
+        if best.as_ref().is_none_or(|b| worst < b.1) {
+            best = Some((s, worst));
+        }
+        if worst <= limit * SAID {
             break;
         }
-        if attempt == 3 {
-            return None;
-        }
-        for (s, &i) in stay.iter_mut().zip(&sources) {
-            *s |= gaps.contains(&points[i as usize]);
-        }
     }
-    if reduced.is_empty() || reduced.len() as f64 > merged.len() as f64 * GROUP_STALLED {
-        return None;
-    }
+    best.map(|b| b.0)
+}
+
+/// The clusters of `reduced`, which stands in for `members`, and how far the
+/// full mesh's points that those stood for are from it.
+#[allow(clippy::too_many_arguments)]
+fn measure(
+    pos: &[[f32; 3]],
+    points: &[u32],
+    nodes: &[Node],
+    samples: &[Vec<u32>],
+    members: &[u32],
+    reduced: Vec<u32>,
+) -> Simplified {
     let made: Vec<Node> = cut(pos, &reduced)
         .into_iter()
         .map(|(indices, bounds)| Node {
@@ -550,12 +657,12 @@ fn simplify_group(
         at[best.1].push(p);
         distances.push((p, best.0));
     }
-    Some(Simplified {
+    Simplified {
         members: members.to_vec(),
         nodes: made,
         samples: at,
         distances,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -607,7 +714,7 @@ mod tests {
     #[test]
     fn a_cut_seen_from_anywhere_covers_the_surface_once_without_a_crack() {
         let (v, full) = ball();
-        let dag = Dag::build(&v, &full, &[], false, 0.1);
+        let dag = Dag::build(&v, &full, &[], 0.1);
         dag.check(&v).unwrap();
         let mut first = HashMap::new();
         let points: Vec<u32> = (0..v.len() as u32)
@@ -651,7 +758,7 @@ mod tests {
     #[test]
     fn a_broken_dag_does_not_pass() {
         let (v, full) = ball();
-        let dag = Dag::build(&v, &full, &[], false, 0.1);
+        let dag = Dag::build(&v, &full, &[], 0.1);
         let made = dag.nodes.iter().position(|n| n.made.is_some()).unwrap();
         let mut hole = dag.clone();
         hole.nodes[made].indices.truncate(3);
