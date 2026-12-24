@@ -392,9 +392,10 @@ impl Grid {
     fn paces(&self, fast: impl Fn(usize) -> bool) -> [Pace; 2] {
         let mut quick: Vec<bool> = (0..self.cells.len()).map(&fast).collect();
         for face in &*self.faces {
-            let ends = [face.low as usize, face.high as usize];
-            if ends.iter().any(|&i| fast(i)) {
-                ends.map(|i| quick[i] = true);
+            let (low, high) = (face.low as usize, face.high as usize);
+            if fast(low) || fast(high) {
+                quick[low] = true;
+                quick[high] = true;
             }
         }
         let mut paces = [Pace::default(), Pace::default()];
