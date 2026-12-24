@@ -251,15 +251,9 @@ fn retain_live<T>(map: &mut IdMap<u64, T>, live: &[u64], mut gone: impl FnMut(&T
     });
 }
 
-/// Whether `runs` hold the entities `synced` held, run for run: an
-/// archetype whose og.Collider columns have the stamp they had lost and
-/// gained no row since, and neither run left a row out.
+/// Whether `runs` hold the entities `synced` held, run for run.
 fn same_statics(synced: &[StaticRun], runs: &[StaticRun]) -> bool {
-    synced.len() == runs.len()
-        && synced
-            .iter()
-            .zip(runs)
-            .all(|(a, b)| matches!((a.written, b.written), (Some(a), Some(b)) if a.1 == b.1))
+    synced.len() == runs.len() && synced.iter().zip(runs).all(|(a, b)| a.same_entities(b))
 }
 
 /// The static colliders of `scene` a sync has to read, each with the index
