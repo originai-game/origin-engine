@@ -163,6 +163,17 @@ fn check_racks(d: &MachineDesc) -> Result<(), String> {
                 r.min, r.max
             ));
         }
+        if let Some(g) = &r.guide {
+            positive(&format!("rack {i}'s guide's wall"), g.wall)?;
+            positive(&format!("rack {i}'s guide's length"), g.length)?;
+            if g.plate as usize >= d.plates.len() {
+                return Err(format!(
+                    "rack {i}'s guide is on plate {} of {}",
+                    g.plate,
+                    d.plates.len()
+                ));
+            }
+        }
         let teeth = (r.max - r.min) / (PI * d.gears[r.gear as usize].module);
         if teeth > 4096.0 {
             return Err(format!("rack {i} would have {teeth:.0} teeth, over 4096"));
@@ -284,9 +295,12 @@ fn layout(d: &MachineDesc) -> Result<Layout, String> {
     })
 }
 
-/// A rack where the machine stands unturned. Its own axes: x forwards, y
+/// A rack, or the guide of one, where the machine stands unturned. Its own axes: x forwards, y
 /// towards its gear, from the pitch point.
 struct Rack {
+    name: String,
+    /// The rack it guides.
+    guides: Option<usize>,
     gear: u32,
     at: DVec2,
     forwards: DVec2,
@@ -372,6 +386,8 @@ fn racks(d: &MachineDesc, l: &Layout) -> Result<(Vec<Rack>, [f64; 2]), String> {
         }
         outline.push(DVec2::new(ends[0], root));
         out.push(Rack {
+            name: format!("rack {i}"),
+            guides: None,
             gear: r.gear,
             at: l.at[shaft] + DVec2::new(c, s) * (pitch(g) + play(d, g)),
             forwards: DVec2::new(-s, c),
@@ -385,34 +401,147 @@ fn racks(d: &MachineDesc, l: &Layout) -> Result<(Vec<Rack>, [f64; 2]), String> {
     Ok((out, turn))
 }
 
+/// Rack `i`'s guide, if it has one, as a rack that stands still: the box
+/// round it, from the plate that carries it. Its outline is its section
+/// along the rack's own z and y.
+fn guide(d: &MachineDesc, i: usize, r: &Rack) -> Result<Option<Rack>, String> {
+    let Some(g) = &d.racks[i].guide else {
+        return Ok(None);
+    };
+    let p = &d.plates[g.plate as usize];
+    let [near, far] = span(p.at, p.thickness);
+    // The rack's near side to the plate, and the plate's to it.
+    let above = p.at > r.z[1];
+    let (side, face) = if above { (r.z[1], near) } else { (r.z[0], far) };
+    let way = if above { 1.0 } else { -1.0 };
+    let gap = (face - side) * way;
+    if gap < d.fit + EPS {
+        return Err(format!(
+            "rack {i}'s guide has no room for a side between the rack and plate {}, {gap:.4} m apart",
+            g.plate
+        ));
+    }
+    let root = r.low.y + d.racks[i].back;
+    let (floor, bed) = (r.low.y - d.fit - g.wall, r.low.y - d.fit);
+    let other = if above { r.z[0] } else { r.z[1] };
+    // From the free side to the plate.
+    let z = [
+        other - way * (d.fit + g.wall),
+        other - way * d.fit,
+        side + way * d.fit,
+        side + way * (d.fit + g.wall).min(gap),
+        face,
+    ];
+    let section = [
+        (z[0], floor),
+        (z[4], floor),
+        (z[4], bed),
+        (z[3], bed),
+        (z[3], root),
+        (z[2], root),
+        (z[2], bed),
+        (z[1], bed),
+        (z[1], root),
+        (z[0], root),
+    ]
+    .map(|(z, y)| DVec2::new(z, y));
+    let half = DVec2::X * g.length / 2.0;
+    let guide = Rack {
+        name: format!("rack {i}'s guide"),
+        guides: Some(i),
+        gear: r.gear,
+        at: r.at,
+        forwards: r.forwards,
+        speed: 0.0,
+        outline: section.to_vec(),
+        low: DVec2::Y * floor - half,
+        high: DVec2::Y * root + half,
+        z: [z[0].min(face), z[0].max(face)],
+    };
+    let through = |p: &wire::MachinePlate| meet(guide.z, span(p.at, p.thickness));
+    if let Some(k) = d.plates.iter().position(through) {
+        return Err(format!("rack {i}'s guide runs through plate {k}"));
+    }
+    // Where its floor meets the plate.
+    for (x, y) in [(-0.5, floor), (0.5, floor), (0.5, bed), (-0.5, bed)] {
+        let c = r.at + r.to_machine(DVec2::new(x * g.length, y));
+        if !within(&p.outline, c) {
+            return Err(format!(
+                "rack {i}'s guide reaches past plate {}'s edge",
+                g.plate
+            ));
+        }
+    }
+    Ok(Some(guide))
+}
+
+fn within(ring: &[Vec2], p: DVec2) -> bool {
+    let mut inside = false;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i].as_dvec2(), ring[(i + 1) % ring.len()].as_dvec2());
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+impl Rack {
+    /// A guide's section, as long as its box.
+    fn channel(&self) -> Mesh {
+        let mut shape: Vec<Vec2> = self.outline.iter().map(|p| p.as_vec2()).collect();
+        // Counter-clockwise whichever side its plate is on.
+        let area: f32 = (0..shape.len())
+            .map(|i| shape[i].perp_dot(shape[(i + 1) % shape.len()]))
+            .sum();
+        if area < 0.0 {
+            shape.reverse();
+        }
+        let holes = Vec::new();
+        // Its section's x, y and the way it runs: z, y and backwards.
+        let mut m = solid(&ShapePoints { shape, holes }, [self.low.x, self.high.x]);
+        let turn = |v: [f32; 3]| {
+            let [z, y, x] = v.map(f64::from);
+            self.to_machine(DVec2::new(-x, y)).extend(z)
+        };
+        for p in &mut m.positions {
+            *p = (self.at.extend(0.0) + turn(*p)).as_vec3().to_array();
+        }
+        (m.normals.iter_mut()).for_each(|n| *n = turn(*n).as_vec3().to_array());
+        m
+    }
+}
+
 /// How far a rack slides while shaft 0 turns between `turn`.
 fn slide(r: &Rack, turn: [f64; 2]) -> [f64; 2] {
     let [a, b] = turn.map(|t| t * r.speed);
     [a.min(b), a.max(b)]
 }
 
-/// No rack runs into another part while shaft 0 turns between `turn`. A plate
-/// in its way would be in its gear's.
+/// No rack runs into another part while shaft 0 turns between `turn`, nor
+/// any into the guides that follow the racks in `racks`. A plate in a rack's
+/// way would be in its gear's.
 fn racks_clear(d: &MachineDesc, l: &Layout, racks: &[Rack], turn: [f64; 2]) -> Result<(), String> {
     let all = rounds(d, l);
     for (i, r) in racks.iter().enumerate() {
+        let name = &r.name;
         let other = all.iter().filter(|o| o.gear != Some(r.gear));
         for o in other.filter(|o| meet(r.z, o.z)) {
             if r.off(o.at, [0.0, 0.0]) < o.radius - EPS {
-                return Err(format!("rack {i} and {} overlap", o.name));
+                return Err(format!("{name} and {} overlap", o.name));
             }
             let [back, on] = slide(r, turn);
             for (s, way) in [([back, 0.0], back), ([0.0, on], on)] {
                 if r.off(o.at, s) < o.radius - EPS {
                     return Err(format!(
-                        "rack {i} runs into {} on its way to {way:.4} m",
+                        "{name} runs into {} on its way to {way:.4} m",
                         o.name
                     ));
                 }
             }
         }
         for (j, o) in racks[..i].iter().enumerate() {
-            if !meet(r.z, o.z) {
+            if !meet(r.z, o.z) || r.guides == Some(j) {
                 continue;
             }
             // Two boxes are in one place while their shadows are on each
@@ -435,11 +564,12 @@ fn racks_clear(d: &MachineDesc, l: &Layout, racks: &[Rack], turn: [f64; 2]) -> R
             }
             if a < b {
                 return Err(match a <= 0.0 && b >= 0.0 {
-                    true => format!("racks {j} and {i} overlap"),
+                    true => format!("{} and {name} overlap", o.name),
                     false => {
                         let near = if a > 0.0 { a } else { b };
                         format!(
-                            "racks {j} and {i} run into each other with shaft 0 turned {:.1} degrees",
+                            "{} and {name} run into each other with shaft 0 turned {:.1} degrees",
+                            o.name,
                             near.to_degrees()
                         )
                     }
@@ -730,7 +860,7 @@ pub fn og_procgen_machine(desc_: Option<&[u8]>) -> Result<MachineResult, String>
     check(&d)?;
     check_racks(&d)?;
     let l = layout(&d)?;
-    let (racks, turn) = racks(&d, &l)?;
+    let (mut racks, turn) = racks(&d, &l)?;
     for (i, b) in d.bolts.iter().enumerate() {
         positive(&format!("bolt {i}'s radius"), b.radius)?;
         finite(&format!("bolt {i}'s place"), f64::from(b.at.x + b.at.y))?;
@@ -745,7 +875,14 @@ pub fn og_procgen_machine(desc_: Option<&[u8]>) -> Result<MachineResult, String>
         .map(|i| plate(&d, &l, i))
         .collect::<Result<Vec<_>, _>>()?;
     clear(&d, &l)?;
+    let mut guides = Vec::new();
+    for (i, r) in racks.iter().enumerate() {
+        guides.extend(guide(&d, i, r)?);
+    }
+    let count = racks.len();
+    racks.extend(guides);
     racks_clear(&d, &l, &racks, turn)?;
+    let guides = racks.split_off(count);
 
     let mut rotors = Vec::new();
     for (i, s) in d.shafts.iter().enumerate() {
@@ -834,11 +971,14 @@ pub fn og_procgen_machine(desc_: Option<&[u8]>) -> Result<MachineResult, String>
         append(&mut bolts, &tube(c, [0.0, HEAD * r], 6, [z1, z1 + 1.4 * r]));
         append(&mut bolts, &tube(c, [r, HEAD * r], 6, [z0 - 1.4 * r, z0]));
     }
+    let mut channels = Mesh::default();
+    (guides.iter()).for_each(|g| append(&mut channels, &g.channel()));
     for (label, m) in [
         ("plate", plate_mesh),
         ("ring", rings),
         ("ball", balls),
         ("bolt", bolts),
+        ("guide", channels),
     ] {
         if !m.indices.is_empty() {
             frame.push(part(label, &m));

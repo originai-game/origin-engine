@@ -77,6 +77,11 @@ fn desc() -> wire::MachineDesc {
             min: -0.05,
             max: 0.05,
             back: 0.006,
+            guide: Some(wire::MachineGuide {
+                plate: 0,
+                wall: 0.004,
+                length: 0.07,
+            }),
         }],
         bearings: (0..3)
             .flat_map(|shaft| {
