@@ -362,7 +362,31 @@ fn lit_place(model: mat4x4<f32>, position: vec3<f32>, normal: vec3<f32>, uv: vec
   return p;
 }
 
-fn lit_vertex(model: mat4x4<f32>, v: VertexIn) -> VertexOut {
+// A coat's ribbons are turned towards the eye as one of its instances sees it
+// (strands.wgsl): this one turns its vertex about the strand's middle to where
+// its own eye is. Only a strand's tangent has a w past 1, and is as long as
+// the strand is wide at its root.
+fn strand_turned(model: mat4x4<f32>, v: VertexIn) -> VertexIn {
+  if (v.tangent.w < 1.5) { return v; }
+  let width = length(v.tangent.xyz);
+  let across = v.tangent.xyz / max(width, 1e-20);
+  let side = select(-0.5, 0.5, v.uv.x > 0.5) * width * (1.0 - 0.95 * v.uv.y * v.uv.y);
+  let middle = v.position - across * side;
+  let along = cross(v.normal, across);
+  let eye = select(frame.view_pos.xyz - (model * vec4<f32>(middle, 1.0)).xyz, -frame.view_forward.xyz, frame.view_pos.w > 0.5);
+  let turned = cross(along, transpose(mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz)) * eye);
+  let size = length(turned);
+  if (size <= 1e-6 * length(eye)) { return v; }
+  var o = v;
+  let own = turned / size;
+  o.position = middle + own * side;
+  o.normal = cross(own, along);
+  o.tangent = vec4<f32>(own * width, v.tangent.w);
+  return o;
+}
+
+fn lit_vertex(model: mat4x4<f32>, drawn: VertexIn) -> VertexOut {
+  let v = strand_turned(model, drawn);
   let p = lit_place(model, v.position, v.normal, v.uv, v.color);
   var o: VertexOut;
   o.clip = p.clip;
@@ -489,6 +513,14 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
   return p;
 }
 
+// The prepass of a simulated surface, `before` where it was the frame before.
+fn prepass_surface(i: InstanceIn, prev: PrevIn, v: VertexIn, before: vec3<f32>) -> PrepassOut {
+  let model = instance_matrix(i.m0, i.m1, i.m2, i.m3);
+  // A strand was as far turned then.
+  let turned = strand_turned(model, v).position - v.position;
+  return prepass_vertex_from(model, instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3), v, before + turned, v.normal);
+}
+
 //#if !BINDLESS
 //#if !ARRAY_MAPS
 @vertex
@@ -502,7 +534,7 @@ fn vs_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn) -> Prep
 // Only simulated surfaces use this layout: never foliage or meshlets.
 @vertex
 fn vs_prepass_surface(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn, @location(9) before: vec3<f32>) -> PrepassOut {
-  var p = prepass_vertex_from(instance_matrix(i.m0,i.m1,i.m2,i.m3), instance_matrix(prev.p0,prev.p1,prev.p2,prev.p3), v, before, v.normal);
+  var p = prepass_surface(i, prev, v, before);
   p.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
   return worn_prepass(p, k.look, metre_step(i.m0));
 }
