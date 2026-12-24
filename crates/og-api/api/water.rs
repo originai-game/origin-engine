@@ -165,7 +165,7 @@ pub struct Lake {
     pub exposure: f32,
 }
 
-/// An og.Water's form: a river along a path (og.path; its heights the water's level), width across, its current speed mid-stream slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where the path drops steeper than 45 degrees the water falls: the renderer draws the curtain, the plunge pool, the mist and the spray. Needs an og.Water on the same entity.
+/// An og.Water's form: a river along a path (og.path; its heights the water's level), width across, its current speed mid-stream slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where the path drops steeper than 45 degrees the water falls: the renderer draws the curtain, the plunge pool, the mist and the spray. A dam or a sill in its bed holds it back wherever it is thicker than 1/32 of the width there (down to 1/128 where the river is short enough to be solved finer); a thinner one may leak. Needs an og.Water on the same entity.
 #[og::aliases("stream, creek, waterfall, rapids, canal")]
 #[og::component]
 #[og::split(world3d)]
@@ -193,7 +193,7 @@ pub struct River {
     pub mist: f32,
 }
 
-/// An og.Water's form: an og.Terrain's generated waters, each lake (its file's `water` stage), each river and its sea (its `sea` level, over the terrain as seabed) a body of its own form and of the medium below (og.Water's medium, absorption and scattering are not used), sharing the og.Water's foam, caustics, reflection, view from below and disturbance. The sea takes an og.Sea on the same entity (its defaults without one; the terrain is its seabed and, unless endless, its extent), the lakes an og.Lake's exposure and the rivers an og.River's mist.
+/// An og.Water's form: an og.Terrain's generated waters, each lake (its file's `water` stage), each river and its sea (its `sea` level, over the terrain as seabed) a body of its own form and of the medium below (og.Water's medium, absorption and scattering are not used), sharing the og.Water's foam, caustics, reflection, view from below and disturbance. The sea takes an og.Sea on the same entity (its defaults without one; the terrain is its seabed and, unless endless, its extent), the lakes an og.Lake's exposure and the rivers an og.River's mist; a wall in a river holds as og.River says.
 #[og::component]
 #[og::split(world3d)]
 pub struct TerrainWater {
