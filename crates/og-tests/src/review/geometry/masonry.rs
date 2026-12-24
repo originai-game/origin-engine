@@ -99,6 +99,7 @@ fn tower(radius: f64, gate: f64, broken: &[(f64, f64)]) -> Result<(Laid, Mesh), 
         relief: 0.01,
         chip: 0.22,
         chip_size: 0.075,
+        snap: 0.85,
         tone: 0.34,
     };
     let sides = 32;

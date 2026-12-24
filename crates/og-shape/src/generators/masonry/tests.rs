@@ -17,6 +17,7 @@ fn masonry() -> Masonry {
         relief: 0.008,
         chip: 0.15,
         chip_size: 0.06,
+        snap: 0.6,
         tone: 0.2,
     }
 }
@@ -294,7 +295,8 @@ fn a_foot_on_a_break_stands_where_it_is_drawn() {
     let broken =
         [[0.0, 4.6], [2.0, 4.2], [4.0, 3.4], [5.0, 1.6], [6.0, 2.2]].map(DVec2::from_array);
     let l = wall(&square(6.0), 1.1, 5.0, &[GATE], &broken, 9);
-    let (mut high, mut low) = (0.0f32, 0.0f32);
+    let (mut high, mut low) = (0.0f32, 0);
+    let worn = (m.recess + m.relief + m.chip_size) as f32;
     let (mut sum, mut seen) = (0.0, 0);
     for j in 0..40 {
         for k in 0..200 {
@@ -322,7 +324,7 @@ fn a_foot_on_a_break_stands_where_it_is_drawn() {
             }
             // Down a joint or past a worn corner is no foothold.
             if drawn - solid < 0.1 {
-                low = low.max(drawn - solid);
+                low += i32::from(drawn - solid > worn);
             }
         }
     }
@@ -331,10 +333,8 @@ fn a_foot_on_a_break_stands_where_it_is_drawn() {
     let mean = sum / f64::from(seen);
     assert!(mean.abs() < 0.015, "{mean} m off on the mean");
     assert!(high <= (RUBBLE * m.course) as f32, "{high} m over");
-    assert!(
-        low <= (m.recess + m.relief + m.chip_size) as f32,
-        "{low} m under"
-    );
+    // A corner at the break may have lost more than a chip.
+    assert!(low * 100 < seen, "{low} of {seen} footholds under {worn} m");
 }
 
 #[test]
@@ -466,4 +466,54 @@ fn a_heap_lies_beside_its_walls_not_in_them() {
             assert!(gap < 0.002, "{name}: a stone {gap} m up at {:?}", p[0]);
         }
     }
+}
+
+#[test]
+fn a_snapped_stone_leaves_what_it_did_not_lose() {
+    let m = masonry();
+    let mut f = Face {
+        points: vec![DVec2::ZERO, DVec2::new(12.0, 0.0)],
+        closed: false,
+        corners: [None; 2],
+        cuts: Vec::new(),
+        broken: Vec::new(),
+    };
+    // One stone deep: nothing loose lies on its break.
+    let thick = 0.12;
+    let volume = |f: &Face, snap: f64| {
+        let m = Masonry {
+            snap,
+            bed: 0.06,
+            recess: 0.01,
+            joint: 0.01,
+            chip_size: 0.02,
+            ..m
+        };
+        let levels = courses(std::slice::from_ref(f), [0.0, 5.0], &m, 2).unwrap();
+        let l = lay(f, thick, &levels, &m, 2).unwrap();
+        let lost: f64 = l.lost.iter().map(|l| l.size.iter().product::<f64>()).sum();
+        // Its courses end upright, a snapped stone leans.
+        let c = &l.collision;
+        let leaning = c.indices.as_chunks::<3>().0.iter().filter(|t| {
+            let [a, b, d] = t.map(|i| Vec3::from_array(c.positions[i as usize]));
+            let n = (b - a).cross(d - a).normalize();
+            n.x.abs() > 0.1 && n.y.abs() > 0.1
+        });
+        (l.collision.volume(), lost, leaning.count() / 2)
+    };
+    let (all, _, _) = volume(&f, 0.0);
+    f.broken = [[0.0, 4.8], [5.0, 1.0], [12.0, 4.0]]
+        .map(DVec2::from_array)
+        .to_vec();
+    let counts = [0.0, 1.0].map(|snap| {
+        let (stands, lost, n) = volume(&f, snap);
+        assert!(
+            ((stands + lost) / all - 1.0).abs() < 0.01,
+            "snap {snap}: {stands} m3 stand and {lost} fell of {all}"
+        );
+        n
+    });
+    assert_eq!(counts[0], 0);
+    // Ten courses and more are crossed on each slope.
+    assert!(counts[1] >= 8, "{} snapped", counts[1]);
 }
