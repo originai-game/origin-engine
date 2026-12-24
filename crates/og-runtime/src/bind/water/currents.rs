@@ -432,8 +432,15 @@ fn a_shore_the_tide_leaves_dries_and_a_save_keeps_it_wet() {
 fn a_river_given_a_lower_course_leaves_its_banks_wet() {
     let water = super::ModuleState::default();
     let course = |level: f32| {
-        let points = [0., 12., 24.].map(|x| Vec3::new(x, level, 0.));
-        Arc::new(River::new(&points, 4., 1.).unwrap())
+        let stations = [0., 12., 24.].map(|x| og_env::river::Station {
+            at: Vec3::new(x, level, 0.),
+            width: 4.,
+            depth: 1.,
+            speed: 1.,
+            white: 0.,
+            flow: None,
+        });
+        Arc::new(River::over_bed(&stations, Some(&|_| -2.)).unwrap())
     };
     let run = |bed: &Arc<River>, ticks: u32| {
         for _ in 0..ticks {
