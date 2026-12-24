@@ -18,17 +18,18 @@
 //! macro map, so the runtime makes one tile as the cook makes all of them.
 //!
 //! **Graded ground.** What the macro level laid keeps its shape through the
-//! detail: road beds and plot banks hold the macro heights, levelled pads
-//! their height, lakes their basin under their level, and each river's
-//! channel is carved again at the fine spacing from its macro centreline
-//! (a bowl to its water level, banks at a soil's angle of repose). The
-//! source's hold weight pulls every detail step back to them.
+//! detail: roads are graded again at the fine spacing, plot banks hold the
+//! macro heights, levelled pads their height, lakes their basin under their
+//! level, and each river's channel is carved again at the fine spacing from
+//! its macro centreline (a bowl to its water level, banks at a soil's angle
+//! of repose). The source's hold weight pulls every detail step back to them.
 
 use super::recipe::decode_waters;
 use super::recipe::{ClampStage, MaterialsStage, PAGES, ShoreStage, TerracesStage, compose, float};
 use super::water::{BANK_HOLD, Carve};
 use super::{Generated, Input, Materials, Plot, Recipe, Road, Step, Waters};
 use crate::analyse::atan_degrees;
+use crate::corridor::{Banks, Bed, banks};
 use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
 use crate::region::{Field, Lattice, Region};
 use crate::simulate::{Fluvial, FluvialBlocks, Thermal};
@@ -156,6 +157,9 @@ pub struct Macro {
     pads: Arc<[Pad]>,
     /// The roads the macro roads steps laid.
     pub roads: Vec<Road>,
+    /// Those roads' beds, which the detail level grades again at its own
+    /// spacing.
+    beds: Arc<[RoadBed]>,
     /// The sites the macro roads steps chose: x, z and score.
     pub sites: Vec<[f32; 3]>,
     /// The plots the macro plots steps laid.
@@ -186,6 +190,50 @@ struct Pad {
     bank: f64,
     /// Its footprint grown by its bank: lowest and highest x and z.
     bounds: [[f64; 2]; 2],
+}
+
+/// A road to grade on the fine lattice, in lattice metres from the world's
+/// -x, -z corner.
+#[derive(Clone, Debug)]
+struct RoadBed {
+    road: crate::pavement::Road,
+    /// Its banks on the macro level's ground.
+    banks: Vec<Banks>,
+    /// Its stations' lowest and highest x and z.
+    bounds: [[f64; 2]; 2],
+}
+
+impl RoadBed {
+    /// Its bed on `lattice`, wide enough that no triangle under its section
+    /// leaves it.
+    fn bed(&self, lattice: &Lattice) -> Bed<'_> {
+        let [dx, dz] = lattice.spacing;
+        Bed {
+            line: &self.road.line,
+            section: &self.road.section,
+            skip: &self.road.bridges,
+            banks: &self.banks,
+            wide: (dx * dx + dz * dz).sqrt(),
+            past: self.road.section.fade(dx.max(dz)),
+        }
+    }
+
+    fn new(road: &Road, half: [f64; 2], ground: crate::ground::Ground) -> Option<RoadBed> {
+        let stations: Vec<_> = (road.stations.iter())
+            .map(|s| s.map(f64::from))
+            .map(|[x, y, z, d]| [x + half[0], y, z + half[1], d])
+            .collect();
+        let bridges = road.bridges.iter().map(|b| b.map(f64::from)).collect();
+        let road = crate::pavement::Road::new(&stations, bridges, road.section.clone())?;
+        let end = |f: fn(f64, f64) -> f64, from: f64| {
+            [0, 2].map(|k| stations.iter().map(|s| s[k]).fold(from, f))
+        };
+        Some(RoadBed {
+            banks: banks(ground, &road.line, &road.section),
+            bounds: [end(f64::min, f64::MAX), end(f64::max, f64::MIN)],
+            road,
+        })
+    }
 }
 
 /// One tile of the detail level.
@@ -387,8 +435,8 @@ impl Tiled {
         let mut wanted = vec![out.heights];
         wanted.extend(&out.lengths);
         wanted.extend(out.gathered);
-        for (l, _, w) in &out.roads {
-            wanted.extend([*w, *l]);
+        for (l, h, w) in &out.roads {
+            wanted.extend([*w, *l, *h]);
         }
         wanted.extend(&out.sites);
         for (p, k) in &out.plots {
@@ -418,14 +466,27 @@ impl Tiled {
         };
         let mut graded = Vec::new();
         let mut roads = Vec::new();
-        for _ in &out.roads {
-            let (Some(Layer::F32(weight)), Some(Layer::Table(lines))) =
-                (layers.next(), layers.next())
+        let mut beds = Vec::new();
+        let half = self.extent().map(|v| f64::from(v) * 0.5);
+        let lattice = m.lattice();
+        let ground = crate::ground::Ground::new(&lattice, &heights);
+        let sections = m.steps.iter().filter_map(|s| match s {
+            Step::Roads(r) => Some(&r.section),
+            _ => None,
+        });
+        for (_, section) in out.roads.iter().zip(sections) {
+            let (Some(Layer::F32(weight)), Some(Layer::Table(lines)), Some(Layer::F32(laid))) =
+                (layers.next(), layers.next(), layers.next())
             else {
-                return Err("a macro roads stage's weight or lines are missing".into());
+                return Err("a macro roads stage's weight, lines or heights are missing".into());
             };
             graded.push(Arc::new(weight));
-            roads.extend(Road::from_table(&lines));
+            for mut road in Road::from_table(&lines, section) {
+                let laid = crate::ground::Ground::new(&lattice, &laid);
+                road.carry(half, laid, ground);
+                beds.extend(RoadBed::new(&road, half, ground));
+                roads.push(road);
+            }
         }
         let mut sites = Vec::new();
         for _ in &out.sites {
@@ -445,7 +506,6 @@ impl Tiled {
             Step::Plots { plots, .. } => Some(plots.level.then_some(f64::from(plots.bank))),
             _ => None,
         });
-        let half = self.extent().map(|v| f64::from(v) * 0.5);
         let mut plots = Vec::new();
         let mut pads = Vec::new();
         for (_, bank) in out.plots.iter().zip(banks) {
@@ -572,6 +632,7 @@ impl Tiled {
             overlay: overlay.into(),
             pads: pads.into(),
             roads,
+            beds: beds.into(),
             sites,
             plots,
             water,
@@ -1063,6 +1124,10 @@ struct Sourced {
     held: f32,
     /// Metres past the nearest river's waterline (under 0: in its water).
     edge: f32,
+    /// How much of `height` is a river's or a lake's bed (0 to 1).
+    bed: f32,
+    /// How much of it is a levelled pad's (1 on the pad, less on its bank).
+    pad: f32,
 }
 
 /// The detail noise and the two that push its domain.
@@ -1139,6 +1204,7 @@ impl SourceStage {
             held = held.max(upsample(w, u, v).clamp(0.0, 1.0));
         }
         h += (base - h) * held;
+        let mut level = 0.0f32;
         for pad in pads {
             let d = crate::settle::outside(&pad.footprint, p);
             if d > pad.bank {
@@ -1155,6 +1221,7 @@ impl SourceStage {
             if w > 0.0 && w >= held {
                 h += (pad.height - h) * w;
                 held = w;
+                level = w;
             }
         }
         // A lake's ground under its level.
@@ -1176,11 +1243,52 @@ impl SourceStage {
         // A point of the bed lies on a triangle whose corners stand up to a
         // cell's diagonal off it.
         let past = c.past_bed - apart;
+        let bed = smoothstep((BANK_HOLD - past) / BANK_HOLD);
         Sourced {
             under: [u, v],
             height: c.height,
-            held: held.max(smoothstep((BANK_HOLD - past) / BANK_HOLD)),
+            held: held.max(bed),
             edge: c.edge,
+            bed: bed.max(f32::from(u8::from(lake))),
+            pad: level,
+        }
+    }
+
+    /// Grades the roads' beds into `sourced`, the source over `region` (from
+    /// the world's corner): a macro cell may be wider than the road.
+    fn pave(&self, lattice: &Lattice, region: Region, sourced: &mut [Sourced]) {
+        let lo = lattice.position(region.index(0, 0));
+        let hi = lattice.position(region.index(region.columns() - 1, region.rows() - 1));
+        let beds = self.m.beds.iter().map(|b| (b, b.bed(lattice)));
+        let mut near = beds
+            .filter(|(b, bed)| {
+                let [from, to] = b.bounds;
+                (0..2).all(|k| from[k] - bed.band() <= hi[k] && to[k] + bed.band() >= lo[k])
+            })
+            .peekable();
+        if near.peek().is_none() {
+            return;
+        }
+        let field = |data| Field { region, data };
+        let mut heights = field(sourced.iter().map(|s| s.height).collect());
+        let mut weight = field(vec![0.0; region.len()]);
+        for (_, bed) in near {
+            let mut from = field(vec![f32::INFINITY; region.len()]);
+            bed.grade(lattice, &mut heights, Some(&mut weight), Some(&mut from));
+            let level = (bed.section.half() + bed.wide) as f32;
+            for (s, d) in sourced.iter_mut().zip(from.data) {
+                s.held = s.held.max(smoothstep(1.0 - (d - level) / bed.past as f32));
+            }
+        }
+        for ((s, h), road) in sourced.iter_mut().zip(heights.data).zip(weight.data) {
+            // A plot is laid after the roads: its pad holds, and its bank
+            // gives way to a road's section.
+            let pad = if s.pad < 1.0 {
+                s.pad * (1.0 - road)
+            } else {
+                1.0
+            };
+            s.height = h + (s.height - h) * s.bed.max(pad);
         }
     }
 }
@@ -1282,9 +1390,14 @@ impl Ground<'_> {
             let [lo, hi] = p.bounds;
             (lo[0]..=hi[0]).contains(&x) && (lo[1]..=hi[1]).contains(&z)
         });
-        self.source
-            .at(&self.lattice, index, &self.noise, pads)
-            .height
+        let mut one = [self.source.at(&self.lattice, index, &self.noise, pads)];
+        let region = Region {
+            start: self.source.local(index),
+            size: [1, 1],
+            halo: 0,
+        };
+        self.source.pave(&self.lattice, region, &mut one);
+        one[0].height
     }
 }
 
@@ -1370,36 +1483,41 @@ impl Stage for SourceStage {
             })
             .collect();
         let lines: Vec<usize> = (0..r.rows()).collect();
-        let sourced = og_lanes::map(og_lanes::Site::Worldgen, &lines, 8, |&row| {
-            (0..r.columns())
-                .map(|col| self.at(cx.lattice, r.index(col, row), &noise, pads.iter().copied()))
-                .collect::<Vec<_>>()
-        });
-        for line in sourced {
-            for Sourced {
-                under: [u, v],
-                height,
-                held,
-                edge,
-            } in line
-            {
-                heights.push(height);
-                hold.push(held);
-                if let (Some(macro_shore), Some(out)) = (&self.m.shore, &mut shore) {
-                    let wet = upsample(macro_shore, u, v).max(0.0).min(edge.max(0.0));
-                    out.push(wet);
-                }
-                if let (Some(macro_scree), Some(out)) = (&self.m.scree, &mut scree) {
-                    out.push(upsample(macro_scree, u, v).max(0.0));
-                }
-                let flow =
-                    |f: &Option<Arc<Field<f32>>>| f.as_ref().map(|g| upsample(g, u, v).max(0.0));
-                let all = flow(&self.m.gathered).unwrap_or(0.0);
-                gathered.push(all);
-                // Under a river's water its own; past it the ground's.
-                let own = flow(&self.m.beside).filter(|_| edge > 0.0);
-                cutting.push(own.map_or(all, |v| v.min(all)));
+        let sourced: Vec<Vec<Sourced>> =
+            og_lanes::map(og_lanes::Site::Worldgen, &lines, 8, |&row| {
+                (0..r.columns())
+                    .map(|col| self.at(cx.lattice, r.index(col, row), &noise, pads.iter().copied()))
+                    .collect::<Vec<_>>()
+            });
+        let mut sourced: Vec<Sourced> = sourced.into_iter().flatten().collect();
+        let from_corner = Region {
+            start: local(r.start),
+            ..r
+        };
+        self.pave(cx.lattice, from_corner, &mut sourced);
+        for Sourced {
+            under: [u, v],
+            height,
+            held,
+            edge,
+            ..
+        } in sourced
+        {
+            heights.push(height);
+            hold.push(held);
+            if let (Some(macro_shore), Some(out)) = (&self.m.shore, &mut shore) {
+                let wet = upsample(macro_shore, u, v).max(0.0).min(edge.max(0.0));
+                out.push(wet);
             }
+            if let (Some(macro_scree), Some(out)) = (&self.m.scree, &mut scree) {
+                out.push(upsample(macro_scree, u, v).max(0.0));
+            }
+            let flow = |f: &Option<Arc<Field<f32>>>| f.as_ref().map(|g| upsample(g, u, v).max(0.0));
+            let all = flow(&self.m.gathered).unwrap_or(0.0);
+            gathered.push(all);
+            // Under a river's water its own; past it the ground's.
+            let own = flow(&self.m.beside).filter(|_| edge > 0.0);
+            cutting.push(own.map_or(all, |v| v.min(all)));
         }
         let field = |data| Layer::F32(Field { region: r, data });
         let mut out = vec![field(heights), field(gathered), field(cutting), field(hold)];

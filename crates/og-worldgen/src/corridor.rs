@@ -293,16 +293,13 @@ fn project(line: &Line, k: usize, x: f64, z: f64) -> (f64, f64) {
 pub fn conform(
     lattice: &Lattice,
     heights: &mut Field<f32>,
-    mut weight: Option<&mut Field<f32>>,
-    mut distance: Option<&mut Field<f32>>,
+    weight: Option<&mut Field<f32>>,
+    distance: Option<&mut Field<f32>>,
     line: &Line,
     section: &Section,
     skip: &[[f64; 2]],
 ) -> Result<(), String> {
     section.check()?;
-    if line.stations.len() < 2 {
-        return Ok(());
-    }
     if weight.as_ref().is_some_and(|w| w.region != heights.region)
         || distance
             .as_ref()
@@ -310,25 +307,31 @@ pub fn conform(
     {
         return Err("a conform's weight and distance must be over the heights' region".into());
     }
-    let region = heights.region;
-    let (columns, rows) = (region.columns(), region.rows());
-    let first = region.index(0, 0);
+    let banks = banks(Ground::new(lattice, heights), line, section);
+    let bed = Bed {
+        line,
+        section,
+        skip,
+        banks: &banks,
+        wide: 0.0,
+        past: 0.0,
+    };
+    bed.grade(lattice, heights, weight, distance);
+    Ok(())
+}
+
+/// The bank gradients at a station, cut and fill, on its left and right.
+pub(crate) type Banks = [[f64; 2]; 2];
+
+/// Each station's bank gradients on `ground`: the section's, or steeper
+/// where the ground falls (or rises) away faster, so the bank meets the
+/// ground within the section's reach.
+pub(crate) fn banks(ground: Ground, line: &Line, section: &Section) -> Vec<Banks> {
     let s = &line.stations;
-    let cell = lattice.spacing[0].max(lattice.spacing[1]);
-    // The level zone is the bed and its shoulders, exactly: a surface mesh
-    // laid over it covers it, and the banks rise from its edge with a
-    // rounded toe, so no sample's triangle steps up inside it.
-    let half = section.inner();
-    let flat = section.half();
-    let (reach, round) = (f64::from(section.reach), f64::from(section.round));
-    let band = flat + reach + round;
+    let reach = f64::from(section.reach);
     let (cut, fill) = (f64::from(section.cut), f64::from(section.fill));
-    let fade = section.fade(cell);
-    // Each station's bank gradients, left and right: the section's, or
-    // steeper where the ground falls (or rises) away faster, so the bank
-    // meets the ground within `reach`.
-    let span = flat + reach;
-    let mut banks: Vec<[[f64; 2]; 2]> = s
+    let span = section.half() + reach;
+    let mut banks: Vec<Banks> = s
         .iter()
         .map(|st| {
             let right = st.right();
@@ -339,7 +342,7 @@ pub fn conform(
                 );
                 // The cone's run to `reach`, its rounded toe included.
                 let run = section.cone(reach, 1.0);
-                match crate::ground::value(lattice, heights, x, z) {
+                match ground.at(x, z) {
                     Some(At { height: g, .. }) if run > 0.0 => {
                         let rise = (f64::from(g) - section.base(st.at[1])) / run;
                         [cut.max(rise), fill.max(-rise)]
@@ -373,220 +376,295 @@ pub fn conform(
             }
         }
     }
-    // One sweep over each segment's box. A sample keeps its nearest
-    // segment (whose bed it lies on, within the level zone), and the
-    // envelope of every segment's banks: below each cut cone and above
-    // each fill cone, so between a switchback's legs, or inside a hairpin,
-    // the banks of both legs hold instead of the nearer one's ending in a
-    // cliff. Segments over a `skip` range (a bridge's span) bound nothing.
-    // Where another leg of the line (a switchback's, a hairpin's) lies
-    // within its level zone too, the two shoulders ramp from one bed to the
-    // other instead of meeting in a step.
-    struct Near {
-        d: f64,
-        k: u32,
-        t: f64,
-        hi: f64,
-        lo: f64,
-        /// The nearest other leg's distance and height there.
-        other: (f64, f64),
+    banks
+}
+
+/// A line's section to grade ground under.
+pub(crate) struct Bed<'a> {
+    pub line: &'a Line,
+    pub section: &'a Section,
+    /// Distance ranges it leaves the ground in.
+    pub skip: &'a [[f64; 2]],
+    pub banks: &'a [Banks],
+    /// Metres the bed is wider than the section either side. By a cell's
+    /// diagonal, every triangle under the section has its corners on it;
+    /// where two such beds overlap the lower holds, so that the ground
+    /// stands over neither's mesh.
+    pub wide: f64,
+    /// Metres past its level zone it writes a sample's distance.
+    pub past: f64,
+}
+
+impl Bed<'_> {
+    /// Metres from the line it changes the ground within.
+    pub fn band(&self) -> f64 {
+        let s = self.section;
+        s.half() + self.wide + f64::from(s.reach) + f64::from(s.round)
     }
-    let mut near: Vec<Near> = (0..columns * rows)
-        .map(|_| Near {
-            d: f64::INFINITY,
-            k: u32::MAX,
-            t: 0.0,
-            hi: f64::INFINITY,
-            lo: f64::NEG_INFINITY,
-            other: (f64::INFINITY, 0.0),
-        })
-        .collect();
-    let axis = |lo: f64, hi: f64, spacing: f64, first: i64, n: usize| {
-        let a = ((lo - band) / spacing).ceil() as i64 - first;
-        let b = ((hi + band) / spacing).floor() as i64 - first;
-        (a.max(0), b.min(n as i64 - 1))
-    };
-    let (mut c_lo, mut c_hi, mut r_lo, mut r_hi) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
-    let mut boxes = Vec::with_capacity(s.len());
-    for k in 0..s.len() - 1 {
-        let (a, b) = (&s[k], &s[k + 1]);
-        let (c0, c1) = axis(
-            a.at[0].min(b.at[0]),
-            a.at[0].max(b.at[0]),
-            lattice.spacing[0],
-            first[0],
-            columns,
-        );
-        let (r0, r1) = axis(
-            a.at[2].min(b.at[2]),
-            a.at[2].max(b.at[2]),
-            lattice.spacing[1],
-            first[1],
-            rows,
-        );
-        if c1 < c0 || r1 < r0 {
-            continue;
+
+    /// [`conform`], each sample a function of its place, its height and its
+    /// weight alone.
+    pub fn grade(
+        &self,
+        lattice: &Lattice,
+        heights: &mut Field<f32>,
+        mut weight: Option<&mut Field<f32>>,
+        mut distance: Option<&mut Field<f32>>,
+    ) {
+        let Bed {
+            line,
+            section,
+            skip,
+            banks,
+            wide,
+            past,
+        } = *self;
+        if line.stations.len() < 2 {
+            return;
         }
-        (c_lo, c_hi, r_lo, r_hi) = (c_lo.min(c0), c_hi.max(c1), r_lo.min(r0), r_hi.max(r1));
-        boxes.push((k, c0 as usize, c1 as usize, r0 as usize, r1 as usize));
-    }
-    // Each sample's nearest segment first, then what the others bound.
-    let along_of = |k: usize, t: f64| s[k].distance + (s[k + 1].distance - s[k].distance) * t;
-    for &(k, c0, c1, r0, r1) in &boxes {
-        for r in r0..=r1 {
-            for c in c0..=c1 {
-                let [x, z] = lattice.position(region.index(c, r));
-                let (t, d) = project(line, k, x, z);
-                let slot = &mut near[r * columns + c];
-                if d <= band && d < slot.d {
-                    (slot.d, slot.k, slot.t) = (d, k as u32, t);
+        let region = heights.region;
+        let (columns, rows) = (region.columns(), region.rows());
+        let first = region.index(0, 0);
+        let s = &line.stations;
+        let cell = lattice.spacing[0].max(lattice.spacing[1]);
+        // The level zone is the bed and its shoulders: a surface mesh laid over
+        // it covers it, and the banks rise from its edge with a rounded toe.
+        let half = section.inner() + wide;
+        let flat = section.half() + wide;
+        let reach = f64::from(section.reach);
+        let band = self.band();
+        let fade = section.fade(cell);
+        // A wide bed reaches under a bridge's ends, so that the triangles
+        // its deck lands on lie whole on it.
+        let bridged = |d: f64| {
+            let over = |[a, b]: &[f64; 2]| d >= a.min(*b) + wide && d <= a.max(*b) - wide;
+            skip.iter().any(over)
+        };
+        // One sweep over each segment's box. A sample keeps its nearest
+        // segment (whose bed it lies on, within the level zone), and the
+        // envelope of every segment's banks: below each cut cone and above
+        // each fill cone, so between a switchback's legs, or inside a hairpin,
+        // the banks of both legs hold instead of the nearer one's ending in a
+        // cliff. Segments over a `skip` range (a bridge's span) bound nothing.
+        // Where another leg of the line (a switchback's, a hairpin's) lies
+        // within its level zone too, the two shoulders ramp from one bed to the
+        // other instead of meeting in a step.
+        struct Near {
+            d: f64,
+            k: u32,
+            t: f64,
+            hi: f64,
+            lo: f64,
+            /// The nearest other leg's distance and height there.
+            other: (f64, f64),
+        }
+        let axis = |lo: f64, hi: f64, spacing: f64, first: i64, n: usize| {
+            let a = ((lo - band) / spacing).ceil() as i64 - first;
+            let b = ((hi + band) / spacing).floor() as i64 - first;
+            (a.max(0), b.min(n as i64 - 1))
+        };
+        let (mut c_lo, mut c_hi, mut r_lo, mut r_hi) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
+        let mut boxes = Vec::with_capacity(s.len());
+        for k in 0..s.len() - 1 {
+            let (a, b) = (&s[k], &s[k + 1]);
+            let (c0, c1) = axis(
+                a.at[0].min(b.at[0]),
+                a.at[0].max(b.at[0]),
+                lattice.spacing[0],
+                first[0],
+                columns,
+            );
+            let (r0, r1) = axis(
+                a.at[2].min(b.at[2]),
+                a.at[2].max(b.at[2]),
+                lattice.spacing[1],
+                first[1],
+                rows,
+            );
+            if c1 < c0 || r1 < r0 {
+                continue;
+            }
+            (c_lo, c_hi, r_lo, r_hi) = (c_lo.min(c0), c_hi.max(c1), r_lo.min(r0), r_hi.max(r1));
+            boxes.push((k, c0 as usize, c1 as usize, r0 as usize, r1 as usize));
+        }
+        if boxes.is_empty() {
+            return;
+        }
+        let (c_lo, c_hi) = (c_lo as usize, c_hi as usize);
+        let (r_lo, r_hi) = (r_lo as usize, r_hi as usize);
+        let across = c_hi - c_lo + 1;
+        let slot_at = |c: usize, r: usize| (r - r_lo) * across + c - c_lo;
+        let mut near: Vec<Near> = (0..across * (r_hi - r_lo + 1))
+            .map(|_| Near {
+                d: f64::INFINITY,
+                k: u32::MAX,
+                t: 0.0,
+                hi: f64::INFINITY,
+                lo: f64::NEG_INFINITY,
+                other: (f64::INFINITY, 0.0),
+            })
+            .collect();
+        // Each sample's nearest segment first, then what the others bound.
+        let along_of = |k: usize, t: f64| s[k].distance + (s[k + 1].distance - s[k].distance) * t;
+        for &(k, c0, c1, r0, r1) in &boxes {
+            for r in r0..=r1 {
+                for c in c0..=c1 {
+                    let [x, z] = lattice.position(region.index(c, r));
+                    let (t, d) = project(line, k, x, z);
+                    let slot = &mut near[slot_at(c, r)];
+                    if d <= band && d < slot.d {
+                        (slot.d, slot.k, slot.t) = (d, k as u32, t);
+                    }
                 }
             }
         }
-    }
-    // Another leg is this far along the line from the nearest point at
-    // least: the turn of a hairpin itself is one leg.
-    let apart = 4.0 * flat;
-    for &(k, c0, c1, r0, r1) in &boxes {
-        let (a, b) = (&s[k], &s[k + 1]);
-        for r in r0..=r1 {
-            for c in c0..=c1 {
-                let [x, z] = lattice.position(region.index(c, r));
-                let (t, d) = project(line, k, x, z);
-                if d > band {
-                    continue;
+        // Another leg is this far along the line from the nearest point at
+        // least: the turn of a hairpin itself is one leg.
+        let apart = 4.0 * flat;
+        for &(k, c0, c1, r0, r1) in &boxes {
+            let (a, b) = (&s[k], &s[k + 1]);
+            for r in r0..=r1 {
+                for c in c0..=c1 {
+                    let [x, z] = lattice.position(region.index(c, r));
+                    let (t, d) = project(line, k, x, z);
+                    if d > band {
+                        continue;
+                    }
+                    let at = r * columns + c;
+                    let slot = &mut near[slot_at(c, r)];
+                    let along = along_of(k, t);
+                    let target = a.at[1] + (b.at[1] - a.at[1]) * t;
+                    if d <= flat
+                        && d < slot.other.0
+                        && (along - along_of(slot.k as usize, slot.t)).abs() > apart
+                    {
+                        slot.other = (d, target);
+                    }
+                    let out = d - flat;
+                    if out <= 0.0 || bridged(along) {
+                        continue;
+                    }
+                    // A segment's banks end square at a station inside the
+                    // line, except in the wedge outside a bend, which no
+                    // segment's side covers: round there, they would reach
+                    // back past the neighbouring segment, across a drop in
+                    // the line (a waterfall's lip, a step) steeper than they
+                    // stand, and cut the ground beside it to the far level.
+                    let wedge = |j: usize, end: f64| {
+                        let (u, _) = project(line, j, x, z);
+                        u == end
+                    };
+                    if (t == 0.0 && k > 0 && !wedge(k - 1, 1.0))
+                        || (t == 1.0 && k + 2 < s.len() && !wedge(k + 1, 0.0))
+                    {
+                        continue;
+                    }
+                    let side = usize::from(
+                        (b.at[0] - a.at[0]) * (z - a.at[2]) - (b.at[2] - a.at[2]) * (x - a.at[0])
+                            > 0.0,
+                    );
+                    let lerp = |i: usize| {
+                        let (p, q) = (banks[k][side][i], banks[k + 1][side][i]);
+                        p + (q - p) * t
+                    };
+                    let g = f64::from(heights.data[at]);
+                    let keep = smoothstep((reach - out) / fade);
+                    let base = section.base(target);
+                    if section.lower {
+                        let up = base + section.cone(out, lerp(0));
+                        slot.hi = slot.hi.min(up + (g - up).max(0.0) * (1.0 - keep));
+                    }
+                    if section.raise {
+                        let down = base - section.cone(out, lerp(1));
+                        slot.lo = slot.lo.max(down - (down - g).max(0.0) * (1.0 - keep));
+                    }
                 }
+            }
+        }
+        for r in r_lo..=r_hi {
+            for c in c_lo..=c_hi {
                 let at = r * columns + c;
-                let slot = &mut near[at];
-                let along = along_of(k, t);
+                let Near {
+                    d,
+                    k,
+                    t,
+                    hi,
+                    lo,
+                    other,
+                } = near[slot_at(c, r)];
+                if k == u32::MAX {
+                    continue;
+                }
+                let (a, b) = (&s[k as usize], &s[k as usize + 1]);
+                if bridged(a.distance + (b.distance - a.distance) * t) {
+                    continue;
+                }
                 let target = a.at[1] + (b.at[1] - a.at[1]) * t;
-                if d <= flat
-                    && d < slot.other.0
-                    && (along - along_of(slot.k as usize, slot.t)).abs() > apart
-                {
-                    slot.other = (d, target);
-                }
-                let out = d - flat;
-                if out <= 0.0 || inside(skip, along).is_some() {
-                    continue;
-                }
-                // A segment's banks end square at a station inside the
-                // line, except in the wedge outside a bend, which no
-                // segment's side covers: round there, they would reach
-                // back past the neighbouring segment, across a drop in
-                // the line (a waterfall's lip, a step) steeper than they
-                // stand, and cut the ground beside it to the far level.
-                let wedge = |j: usize, end: f64| {
-                    let (u, _) = project(line, j, x, z);
-                    u == end
-                };
-                if (t == 0.0 && k > 0 && !wedge(k - 1, 1.0))
-                    || (t == 1.0 && k + 2 < s.len() && !wedge(k + 1, 0.0))
-                {
-                    continue;
-                }
-                let side = usize::from(
-                    (b.at[0] - a.at[0]) * (z - a.at[2]) - (b.at[2] - a.at[2]) * (x - a.at[0]) > 0.0,
-                );
-                let lerp = |i: usize| {
-                    let (p, q) = (banks[k][side][i], banks[k + 1][side][i]);
-                    p + (q - p) * t
-                };
                 let g = f64::from(heights.data[at]);
-                let keep = smoothstep((reach - out) / fade);
-                let base = section.base(target);
-                if section.lower {
-                    let up = base + section.cone(out, lerp(0));
-                    slot.hi = slot.hi.min(up + (g - up).max(0.0) * (1.0 - keep));
-                }
-                if section.raise {
-                    let down = base - section.cone(out, lerp(1));
-                    slot.lo = slot.lo.max(down - (down - g).max(0.0) * (1.0 - keep));
-                }
-            }
-        }
-    }
-    if c_hi < c_lo {
-        return Ok(());
-    }
-    for r in r_lo as usize..=r_hi as usize {
-        for c in c_lo as usize..=c_hi as usize {
-            let at = r * columns + c;
-            let Near {
-                d,
-                k,
-                t,
-                hi,
-                lo,
-                other,
-            } = near[at];
-            if k == u32::MAX {
-                continue;
-            }
-            let (a, b) = (&s[k as usize], &s[k as usize + 1]);
-            if inside(skip, a.distance + (b.distance - a.distance) * t).is_some() {
-                continue;
-            }
-            let target = a.at[1] + (b.at[1] - a.at[1]) * t;
-            let g = f64::from(heights.data[at]);
-            // An earlier line's bed and shoulder (a road this one joins)
-            // keep their ground: its banks give way to them, and where the
-            // beds overlap at a junction they meet halfway.
-            let earlier = weight.as_deref().map_or(0.0, |w| f64::from(w.data[at]));
-            let surface = if d <= flat {
-                let bed = if d <= half {
-                    section.bed(target, d)
+                // An earlier line's bed and shoulder (a road this one joins)
+                // keep their ground: its banks give way to them, and where the
+                // beds overlap at a junction they meet halfway.
+                let earlier = weight.as_deref().map_or(0.0, |w| f64::from(w.data[at]));
+                let surface = if d <= flat {
+                    let bed = if d <= half {
+                        section.bed(target, d)
+                    } else {
+                        // The shoulder ramps toward another leg's bed where
+                        // their level zones overlap: each bed's pull fades
+                        // across its zone, the other's from nothing at this
+                        // bed's edge to an even share midway.
+                        let zone = flat - half;
+                        let (e, eo) = (d - half, other.0 - half);
+                        let pull = |e: f64| (1.0 - e / zone).max(0.0);
+                        let w = if eo > 0.0 {
+                            pull(eo) * (e / eo).min(1.0)
+                        } else {
+                            0.0
+                        };
+                        let own = pull(e);
+                        let (mine, theirs) = (section.bed(target, d), section.bed(other.1, d));
+                        if own + w > 0.0 {
+                            (mine * own + theirs * w) / (own + w)
+                        } else {
+                            mine
+                        }
+                    };
+                    let bed = match (section.lower, section.raise) {
+                        (true, true) => bed,
+                        (true, false) => g.min(bed),
+                        (false, true) => g.max(bed),
+                        (false, false) => g,
+                    };
+                    if wide > 0.0 {
+                        bed + (g - bed).min(0.0) * earlier
+                    } else {
+                        bed + (g - bed) * earlier * 0.5
+                    }
                 } else {
-                    // The shoulder ramps toward another leg's bed where
-                    // their level zones overlap: each bed's pull fades
-                    // across its zone, the other's from nothing at this
-                    // bed's edge to an even share midway.
-                    let zone = flat - half;
-                    let (e, eo) = (d - half, other.0 - half);
-                    let pull = |e: f64| (1.0 - e / zone).max(0.0);
-                    let w = if eo > 0.0 {
-                        pull(eo) * (e / eo).min(1.0)
+                    let v = section.meet(g, hi, lo, section.base(target));
+                    v + (g - v) * earlier
+                };
+                heights.data[at] = surface as f32;
+                if let Some(w) = weight.as_deref_mut() {
+                    let v = if wide > 0.0 {
+                        (1.0 - (d - section.half()) / wide).clamp(0.0, 1.0)
+                    } else if d <= half {
+                        1.0
+                    } else if d < flat {
+                        1.0 - (d - half) / (flat - half)
                     } else {
                         0.0
                     };
-                    let own = pull(e);
-                    let (mine, theirs) = (section.bed(target, d), section.bed(other.1, d));
-                    if own + w > 0.0 {
-                        (mine * own + theirs * w) / (own + w)
-                    } else {
-                        mine
-                    }
-                };
-                let bed = match (section.lower, section.raise) {
-                    (true, true) => bed,
-                    (true, false) => g.min(bed),
-                    (false, true) => g.max(bed),
-                    (false, false) => g,
-                };
-                bed + (g - bed) * earlier * 0.5
-            } else {
-                let v = section.meet(g, hi, lo, section.base(target));
-                v + (g - v) * earlier
-            };
-            heights.data[at] = surface as f32;
-            if let Some(w) = weight.as_deref_mut() {
-                let v = if d <= half {
-                    1.0
-                } else if d < flat {
-                    1.0 - (d - half) / (flat - half)
-                } else {
-                    0.0
-                };
-                w.data[at] = w.data[at].max(v as f32);
-            }
-            if let Some(m) = distance.as_deref_mut()
-                && d <= flat
-            {
-                m.data[at] = m.data[at].min(d as f32);
+                    w.data[at] = w.data[at].max(v as f32);
+                }
+                if let Some(m) = distance.as_deref_mut()
+                    && d <= flat + past
+                {
+                    m.data[at] = m.data[at].min(d as f32);
+                }
             }
         }
     }
-    Ok(())
 }
 
 /// The line of `road`: straight between its points, or a curve through them
