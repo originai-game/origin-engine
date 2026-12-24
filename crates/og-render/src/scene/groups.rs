@@ -132,8 +132,9 @@ pub struct SceneWorld {
     /// the renderer from cached chunks.
     pub scatters: Vec<crate::ScatterDraw>,
     /// The instance sets scatters draw copies from
-    /// ([`crate::ScatterInstances::set`] indexes it).
-    pub instance_sets: Vec<std::sync::Arc<og_render_data::instances::InstanceSet>>,
+    /// ([`crate::ScatterInstances::set`] names one).
+    pub instance_sets:
+        std::collections::BTreeMap<usize, std::sync::Arc<og_render_data::instances::InstanceSet>>,
     /// Boxes nothing grows in (og.CoverClearing): no scattered copy
     /// whose root stands in one, no blade of grass.
     pub scatter_clearings: Vec<crate::ScatterClearing>,

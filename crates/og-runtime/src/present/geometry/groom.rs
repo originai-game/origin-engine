@@ -78,7 +78,7 @@ pub fn og_groom_create(
     let handle = add_geometry(world, mesh_of_desc(&surface)?, false)?;
     let eng = engine(world)?;
     let mut rs = eng.render.borrow_mut();
-    let index = rs.geometries.len() - 1;
+    let index = index_of(handle as f64).expect("just made");
     let mesh = rs.geometries[index];
     rs.scene.set_strands(mesh, &groom);
     rs.geo.grooms.insert(index, groom);

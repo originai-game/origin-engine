@@ -419,7 +419,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         let texture_handles: BTreeSet<u64> = rs
             .textures
             .iter()
-            .enumerate()
             .filter(|(_, h)| candidate_textures.contains(h))
             .map(|(i, _)| handle(i))
             .collect();

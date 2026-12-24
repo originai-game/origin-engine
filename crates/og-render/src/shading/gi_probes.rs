@@ -502,7 +502,7 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
         let Some(inst) = draws[crate::ScatterDraw::placed_by(draws, i)].instances else {
             continue;
         };
-        let Some(set) = scene.world.instance_sets.get(inst.set) else {
+        let Some(set) = scene.world.instance_sets.get(&inst.set) else {
             continue;
         };
         let (mesh, material) = scene.traced(draw.mesh, draw.material);
@@ -656,12 +656,12 @@ impl Standing {
         let key = Some((id, assets, standing_hash(scene)));
         let sets = &scene.world.instance_sets;
         let same = self.sets.len() == sets.len()
-            && (self.sets.iter().zip(sets)).all(|(a, b)| std::sync::Arc::ptr_eq(a, b));
+            && (self.sets.iter().zip(sets.values())).all(|(a, b)| std::sync::Arc::ptr_eq(a, b));
         if self.key == key && same {
             return false;
         }
         self.key = key;
-        self.sets.clone_from(sets);
+        self.sets = sets.values().cloned().collect();
         self.all = standing(scene, gi);
         self.near = None;
         true
@@ -732,7 +732,8 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert_eq!(gi.words[2][3], 0x5a8080 as f32);
 
     use og_render_data::instances::{Instance, InstanceSet};
-    scene.world.instance_sets.push(
+    scene.world.instance_sets.insert(
+        0,
         InstanceSet {
             origin: [5., 0., -2.],
             instances: [0, 1]
@@ -776,9 +777,9 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     let mut kept = Standing::default();
     assert!(kept.update(&scene, &mut gi, (1, 1)));
     assert!(!kept.update(&scene, &mut gi, (1, 1)));
-    let mut set = (*scene.world.instance_sets[0]).clone();
+    let mut set = (*scene.world.instance_sets[&0]).clone();
     set.instances[1].position = [2., 0., 0.];
-    scene.world.instance_sets[0] = set.into();
+    scene.world.instance_sets.insert(0, set.into());
     assert!(kept.update(&scene, &mut gi, (1, 1)));
     assert_eq!(kept.near(Vec3::ZERO)[0].transform.w_axis.x, 14.);
     for draw in &mut scene.world.scatters {

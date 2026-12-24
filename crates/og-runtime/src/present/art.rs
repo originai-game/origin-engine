@@ -169,6 +169,7 @@ pub(crate) fn frame(world: &World, rs: &mut RenderState) {
     let filters = rs
         .textures
         .iter()
+        .map(|(_, t)| t)
         .chain(rs.art.index_of.values())
         .copied()
         .chain(rs.feel.sway.values().map(|s| s.texture))

@@ -22,7 +22,7 @@ fn make(
     let handle = add_geometry(world, mesh, physics)?;
     let eng = engine(world)?;
     let mut rs = eng.render.borrow_mut();
-    let index = rs.geometries.len() - 1;
+    let index = index_of(handle as f64).expect("just made");
     let mesh = rs.geometries[index];
     let RenderState { geo: g, scene, .. } = &mut *rs;
     bvh_of(g, scene, mesh);

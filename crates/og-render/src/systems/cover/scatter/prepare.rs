@@ -463,7 +463,7 @@ impl ScatterRenderer {
             // they are drawn about (`at`), the frame they are placed in and
             // that frame's extent (a density map's).
             let (mut keys, s, at, frame, extent) = if let Some(inst) = d.instances {
-                let Some(set) = scene.world.instance_sets.get(inst.set) else {
+                let Some(set) = scene.world.instance_sets.get(&inst.set) else {
                     continue;
                 };
                 let s = placing[slots[si]].1;
@@ -1123,7 +1123,7 @@ impl ScatterRenderer {
         // address, and a chunk left under it would be drawn as that set's.
         let mut gone = Vec::new();
         self.instance_buckets.retain(|(ptr, _), (set, _)| {
-            let live = sets.iter().any(|s| Arc::ptr_eq(s, set));
+            let live = sets.values().any(|s| Arc::ptr_eq(s, set));
             if !live {
                 gone.push(*ptr as u64);
             }

@@ -177,8 +177,8 @@ struct Meshes {
     /// Per og.Mesh archetype in query order: its entities and its
     /// geometry, visible and layers columns as read.
     columns: Vec<(Vec<og_ecs::Entity>, [Vec<u8>; 3])>,
-    /// `RenderState::geometries`' length then (they are only appended).
-    geometries: usize,
+    /// How many `RenderState::geometries` had been put then.
+    geometries: u64,
     list: Rc<Vec<Drawn>>,
 }
 
@@ -186,7 +186,7 @@ impl Meshes {
     /// Whether the og.Mesh columns are as `columns` holds; else holds them
     /// now. False when they cannot be read by column (`mesh_rows`' JSON
     /// rows), so the rows are read every time.
-    fn still(&mut self, world: &World, schema: &str, geometries: usize) -> bool {
+    fn still(&mut self, world: &World, schema: &str, geometries: u64) -> bool {
         let id = world.id_by_name(schema).ok();
         let fields = ["geometry", "visible", "layers"]
             .map(|n| id.and_then(|id| world.field_by_id(id, n).ok()));
@@ -274,7 +274,7 @@ impl Record {
         &mut self,
         h: &mut Hierarchy,
         models: &IdMap<u64, Parts>,
-        geometries: &[MeshHandle],
+        geometries: &crate::world::assets::Slots<MeshHandle>,
     ) -> Rc<Vec<Target>> {
         if let Record::Drawn(meshes, rows) = self {
             let mut targets = compose(h, meshes);

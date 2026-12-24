@@ -698,7 +698,7 @@ fn in_use(rs: &super::extract::RenderState, held: Held, tick: u64) -> Option<&'s
             let sampled = rs
                 .materials
                 .iter()
-                .filter_map(|&m| rs.scene.standard_material(m))
+                .filter_map(|(_, &m)| rs.scene.standard_material(m))
                 .any(|m| m.mapArray == slot || m.normalMapArray == slot);
             sampled.then_some("a material samples it (mapArray, normalMapArray)")
         }

@@ -262,7 +262,7 @@ impl ProbeContent {
         // reaches the box, as an instance is.
         for s in &scene.world.scatters {
             let Some(inst) = s.instances else { continue };
-            let Some(set) = scene.world.instance_sets.get(inst.set) else {
+            let Some(set) = scene.world.instance_sets.get(&inst.set) else {
                 continue;
             };
             let model = inst.transform

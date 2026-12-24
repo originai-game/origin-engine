@@ -125,7 +125,7 @@ pub(crate) struct LoadedTerrain {
 /// The loaded terrains by load index. A freed terrain's slot stays empty,
 /// so a handle never comes to name another terrain.
 #[derive(Default)]
-pub(crate) struct Loaded(Vec<Option<Box<LoadedTerrain>>>);
+pub(crate) struct Loaded(crate::world::assets::Slots<Option<Box<LoadedTerrain>>>);
 
 impl Loaded {
     pub fn get(&self, i: usize) -> Option<&LoadedTerrain> {
@@ -136,25 +136,22 @@ impl Loaded {
         self.0.get_mut(i)?.as_deref_mut()
     }
 
-    /// The slots, freed ones included: the next load's index.
-    pub fn len(&self) -> usize {
-        self.0.len()
+    /// The next load's index.
+    pub fn next(&self) -> usize {
+        self.0.next()
     }
 
     /// The terrains loaded now, with their load indices.
     pub fn iter(&self) -> impl Iterator<Item = (usize, &LoadedTerrain)> {
-        self.0
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| Some((i, t.as_deref()?)))
+        self.0.iter().filter_map(|(i, t)| Some((i, t.as_deref()?)))
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut LoadedTerrain> {
-        self.0.iter_mut().filter_map(|t| t.as_deref_mut())
+        self.0.iter_mut().filter_map(|(_, t)| t.as_deref_mut())
     }
 
-    fn push(&mut self, t: LoadedTerrain) {
-        self.0.push(Some(Box::new(t)));
+    fn put(&mut self, number: Option<usize>, t: LoadedTerrain) {
+        self.0.put(number, Some(Box::new(t)));
     }
 
     fn take(&mut self, i: usize) -> Option<Box<LoadedTerrain>> {
@@ -208,13 +205,11 @@ pub(crate) struct TerrainState {
     /// handle index (a freed one's slot stays empty, so a handle never
     /// comes to name another set), and the cooked ones' indices by content
     /// ID.
-    pub instance_sets: Vec<Option<std::sync::Arc<og_render::InstanceSet>>>,
+    pub instance_sets: crate::world::assets::Slots<Option<std::sync::Arc<og_render::InstanceSet>>>,
     pub instance_ids: BTreeMap<String, usize>,
     pub instance_bundles: BTreeMap<usize, usize>,
     /// The sets og.terrain.createInstances made (handle indices).
     pub instance_created: BTreeSet<usize>,
-    /// What the renderer holds in a freed set's slot.
-    pub no_instances: std::sync::Arc<og_render::InstanceSet>,
     /// Generated terrains' rivers and lakes placed in the world
     /// (og.TerrainWater), for the tick and the frame.
     pub waters: crate::bind::terrain_water::Placed,
@@ -721,7 +716,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     }
     let cooked = decode(eng, &id)?;
     let (layers, owned) = cooked_layers(eng, &cooked)?;
-    let index = eng.render.borrow().terrain.loaded.len();
+    let index = eng.render.borrow().terrain.loaded.next();
     // Physics needs ONLY the height field (zero control-map LZ4 decompression).
     let field = if cooked.collision {
         let f = cooked.height_field().map_err(|e| e.to_string())?;
@@ -769,7 +764,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         owned,
     };
     let value = info(index, &t);
-    rs.terrain.loaded.push(t);
+    rs.terrain.loaded.put(None, t);
     rs.terrain.by_id.insert(id, index);
     drop(rs);
     ground::set(eng, index)?;
@@ -1067,7 +1062,7 @@ pub fn og_terrain_create(
         holes,
     };
     let initial_range = data.range();
-    let index = eng.render.borrow().terrain.loaded.len();
+    let index = eng.render.borrow().terrain.loaded.next();
     let id = format!("og.terrain.create#{index}");
     let ground = match d.ground {
         name if name.is_empty() => GroundId::Terrain(id.clone()),
@@ -1163,7 +1158,7 @@ pub fn og_terrain_create(
         rs.scene.set_terrain(render, field.clone());
     }
     let value = info(index, &t);
-    rs.terrain.loaded.push(t);
+    rs.terrain.loaded.put(None, t);
     rs.terrain.by_id.insert(id, index);
     drop(rs);
     ground::set(&eng, index)?;

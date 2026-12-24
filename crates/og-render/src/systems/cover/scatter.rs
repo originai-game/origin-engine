@@ -394,7 +394,7 @@ pub struct ScatterDraw {
 /// rules do nothing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScatterInstances {
-    /// An index into [`crate::RenderScene`]'s `world.instance_sets`.
+    /// Its key in [`crate::RenderScene`]'s `world.instance_sets`.
     pub set: usize,
     pub kind: u16,
     pub transform: Mat4,

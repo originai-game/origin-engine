@@ -201,7 +201,7 @@ pub fn og_terrain_unstamp(world: u32, data: f64, stamp: u32) -> Result<TerrainEd
 /// A layer texture's handle as og.load.texture answered it (0: none).
 fn texture_handle(rs: &RenderState, texture: Option<og_render::TextureHandle>) -> u64 {
     texture
-        .and_then(|t| rs.textures.iter().position(|h| *h == t))
+        .and_then(|t| rs.textures.position(&t))
         .map_or(0, handle)
 }
 

@@ -245,11 +245,11 @@ pub(super) fn load_video(eng: &Engine, path: &str) -> Result<VideoInfo, String> 
         )
     };
     let mut rs = eng.render.borrow_mut();
-    rs.textures.push(match &view {
+    let shown = match &view {
         Frames::Clip(f) => f.texture(),
         Frames::Stream(sv) => sv.texture,
-    });
-    let texture = assets::handle(rs.textures.len() - 1);
+    };
+    let texture = assets::handle(rs.textures.put(None, shown));
     let video = assets::handle(rs.videos.len());
     let info = VideoInfo {
         video,

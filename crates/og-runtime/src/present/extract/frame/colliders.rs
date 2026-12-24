@@ -130,7 +130,7 @@ impl ColliderHistory {
 /// Mesh `geometry`'s convex hull, and the box about it.
 fn hull(
     scene: &og_render::RenderScene,
-    geometries: &[og_render::MeshHandle],
+    geometries: &crate::world::assets::Slots<og_render::MeshHandle>,
     kept: &mut BTreeMap<u64, (og_render::MeshHandle, u64, Bounded)>,
     geometry: u64,
 ) -> Option<Bounded> {
@@ -177,7 +177,7 @@ fn hull(
 /// Mesh `geometry` as the solid behind its faces.
 fn solid_mesh(
     scene: &og_render::RenderScene,
-    geometries: &[og_render::MeshHandle],
+    geometries: &crate::world::assets::Slots<og_render::MeshHandle>,
     kept: &mut BTreeMap<u64, (og_render::MeshHandle, u64, SolidMesh)>,
     geometry: u64,
 ) -> Option<og_render::SceneCollider> {

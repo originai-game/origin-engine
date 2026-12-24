@@ -19,7 +19,7 @@ pub(crate) fn material(
     base: og_render::StandardMaterial,
     t: &wire::StandardMaterialDesc,
     desc: &wire::WireValue,
-    textures: &[og_render::TextureHandle],
+    textures: &crate::world::assets::Slots<og_render::TextureHandle>,
     arrays: &[super::assets::LoadedArray],
 ) -> Result<og_render::StandardMaterial, String> {
     let mut m = base;
@@ -378,8 +378,7 @@ pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u6
         )?;
         warn_color_normal_maps(&eng, &mut rs, "og.render.standardMaterial", &d);
         let handle = rs.scene.add_standard_material(m);
-        rs.materials.push(handle);
-        let handle = material_handle(rs.materials.len() - 1);
+        let handle = material_handle(rs.materials.put(None, handle));
         let identity = material_identity(&eng.assets.borrow(), raw);
         eng.assets.borrow_mut().made(
             "Material",
@@ -730,8 +729,7 @@ pub(crate) fn add_geometry(
     let handle = {
         let mut rs = eng.render.borrow_mut();
         let h = rs.scene.add_mesh(mesh.clone());
-        rs.geometries.push(h);
-        assets::handle(rs.geometries.len() - 1)
+        assets::handle(rs.geometries.put(None, h))
     };
     // Named by its vertices and indices, whichever call built them.
     eng.assets.borrow_mut().made(

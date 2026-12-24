@@ -186,7 +186,10 @@ impl Image {
 /// sheet's array (`None` while that array is not in the renderer).
 fn sheet_frame(
     feel: &Feel,
-    rs: (&[og_render::TextureHandle], &[super::assets::LoadedArray]),
+    rs: (
+        &crate::world::assets::Slots<og_render::TextureHandle>,
+        &[super::assets::LoadedArray],
+    ),
     sheet: u64,
     clip: u32,
     frame: u32,
@@ -216,7 +219,7 @@ fn sheet_frame(
 fn sprite_image(
     v: &impl Rec,
     s: &SpriteSlots,
-    textures: &[og_render::TextureHandle],
+    textures: &crate::world::assets::Slots<og_render::TextureHandle>,
     arrays: &[super::assets::LoadedArray],
 ) -> Option<Image> {
     let handle = |key: &Slot| v.num(key).and_then(super::assets::index_of);
