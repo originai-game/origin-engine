@@ -585,6 +585,9 @@ pub struct Texts {
     #[allow(clippy::vec_box)]
     spare: Vec<Box<Leaf>>,
     strikes: Strikes,
+    /// Every field a text wants is made as it paints, none left for the
+    /// frames after ([`crate::tree::Tree::settle_texts`]).
+    pub(crate) whole: bool,
     /// The paragraph direction and the locale (BCP 47) texts are laid out
     /// in, and a count of their changes.
     direction: Direction,
@@ -608,6 +611,7 @@ impl Default for Texts {
             // The tree's frames end at the atlas (`Atlas::advance`), and a
             // leaf missing a field paints again the next one.
             strikes: Strikes::new(),
+            whole: false,
             direction: Direction::Ltr,
             locale: String::new(),
             writing: 0,
@@ -1515,7 +1519,7 @@ impl Texts {
             }
         });
         let scale = look.scale;
-        let strikes = &mut self.strikes;
+        let (strikes, whole) = (&mut self.strikes, self.whole);
         let fonts = &*fonts;
         layout.runs(fonts, |run| {
             let strike = strikes.strike_pixel(atlas, &run, scale, !look.field, look.pixel_grid);
@@ -1527,6 +1531,7 @@ impl Texts {
             let rest = (look.field && strike.size() <= FIELD_OVER)
                 .then(|| strikes.strike_pixel(atlas, &run, scale, true, look.pixel_grid));
             let spread = match (rest, stood_in) {
+                _ if whole => Spread::Now,
                 (Some(_), true) => Spread::StoodIn,
                 (Some(_), false) => Spread::Made,
                 (None, _) => Spread::Missing,

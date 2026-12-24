@@ -464,6 +464,7 @@ impl Tree {
         let (vw, vh) = self.size;
         let screen = [0.0, 0.0, vw, vh];
         self.follow_caret();
+        self.unfinished = false;
         let p = &mut self.drawn;
         p.clear();
         (p.width, p.height) = (vw, vh);
@@ -2487,6 +2488,7 @@ impl Tree {
                 );
                 // A glyph the atlas had no room for draws next frame.
                 self.paint |= g.incomplete;
+                self.unfinished |= g.incomplete;
                 for &plot in self.texts.plots(leaf) {
                     if !self.plots.contains(&plot) {
                         self.plots.push(plot);

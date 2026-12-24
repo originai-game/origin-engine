@@ -37,7 +37,7 @@ pub(crate) fn frame(eng: &Engine) {
 /// Every stage's work due by the world's tick, for a frame that settles
 /// and a probe capture: the textures being prepared (natively waited for;
 /// the web cannot wait for its Worker), og.motion's results, every
-/// terrain tile and glyph the next draw wants, and each streamed video's
+/// terrain tile the next draw wants and glyph the UI's texts wait for, and each streamed video's
 /// frame (natively waited for as it is extracted). False while og.motion is
 /// still behind where it cannot wait (the web): no frame, ask again.
 pub(crate) fn settle(eng: &Engine) -> bool {
@@ -48,6 +48,11 @@ pub(crate) fn settle(eng: &Engine) -> bool {
     let mut rs = eng.render.borrow_mut();
     rs.terrain.settle = true;
     crate::bind::video::settle(&mut rs);
+    let rs = &mut *rs;
+    if let Some(ui) = &mut rs.ui {
+        let mut atlas = rs.scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
+        ui.settle(&mut rs.ui_faces, &mut atlas, &rs.ui_icons);
+    }
     true
 }
 

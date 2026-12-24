@@ -818,22 +818,44 @@ impl Ui {
         atlas.advance();
         let t2 = now();
         if painted {
-            // The tree's paint is a copy of the one it keeps: the overlay
-            // takes it, and the tree reuses the old one's capacity.
-            // Numbered here: after `widgets::emit` swaps, `self.paint` is
-            // the scene's older arena, whose generation is behind.
-            self.generation += 1;
-            std::mem::swap(&mut self.paint, &mut tree.drawn);
-            self.paint.generation = self.generation;
+            self.take_paint();
         }
         let allocated = allocations() - a0;
         self.spans.frame = t2 - t0;
         self.spans.commit = t1 - t0;
         self.spans.layout = t2 - t1;
         self.spans.allocations = allocated;
-        self.spans.elements = tree.len();
+        self.spans.elements = self.tree.as_ref().map_or(0, Tree::len);
         self.spans.ops_applied = std::mem::take(&mut self.pending_ops);
         warnings
+    }
+
+    /// The overlay takes the tree's paint, a copy of the one it keeps, and
+    /// the tree reuses the old one's capacity.
+    fn take_paint(&mut self) {
+        let Some(tree) = &mut self.tree else { return };
+        // Numbered here: after `widgets::emit` swaps, `self.paint` is
+        // the scene's older arena, whose generation is behind.
+        self.generation += 1;
+        std::mem::swap(&mut self.paint, &mut tree.drawn);
+        self.paint.generation = self.generation;
+    }
+
+    /// The presentation barrier's: the glyphs the UI's texts wait for are
+    /// made and the UI is painted with them ([`Tree::settle_texts`]).
+    pub(crate) fn settle(
+        &mut self,
+        faces: &mut super::faces::Faces,
+        atlas: &mut og_render::glyphs::Atlas,
+        icons: &og_ui::icons::IconAtlas,
+    ) {
+        let drew = self
+            .tree
+            .as_mut()
+            .is_some_and(|t| t.settle_texts(&mut faces.collection, atlas, icons));
+        if drew {
+            self.take_paint();
+        }
     }
 
     /// The UI events the pack gives a pack-wide sound (`hover`, `press`…).
