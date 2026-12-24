@@ -353,7 +353,7 @@ impl Channel {
         }
         // Not in a hollow the ground cuts off from the river: what rose there
         // would have no way out.
-        let faces = mesh.faces(&parts, &open);
+        let faces = mesh.faces(&open);
         let body = bodies(cells.len(), &faces);
         let mut areas = vec![0.0f32; cells.len()];
         for (i, &body) in body.iter().enumerate() {
