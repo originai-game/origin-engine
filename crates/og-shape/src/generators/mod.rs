@@ -26,6 +26,7 @@ pub mod human;
 pub mod lathe;
 #[cfg(feature = "authoring")]
 pub mod layout;
+pub mod masonry;
 pub mod merge;
 #[cfg(feature = "authoring")]
 pub mod path2;
