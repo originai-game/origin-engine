@@ -63,6 +63,15 @@ fn skin(n: vec3<f32>) -> f32 {
   return q.x + 2048.0 * q.y;
 }
 
+// How far a strand that follows its nearest guides by `weights` gathers to the
+// first at its tip: less the nearer the next one is, not at all halfway, or the
+// strands to either side would part there and bare the skin along every guide's
+// bounds. At a clump of 1 all of them do.
+fn gathers(weights: vec3<f32>) -> f32 {
+  let own = max((weights.x - weights.y) / (weights.x + weights.y), 1e-6);
+  return pose[1].x * own / (1.0 - pose[1].x * (1.0 - own));
+}
+
 // Writes the ribbon's two vertices at `here`, between its neighbours, and
 // returns the way across, kept on one side along the strand.
 fn emit(v: u32, before: vec3<f32>, here: vec3<f32>, after: vec3<f32>, t: f32, last: vec3<f32>, pigment: vec3<f32>, skin: f32) -> vec3<f32> {
@@ -104,6 +113,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
   let offset = guide(guides.x) - root;
   var radial = fx * sin(phase) + cross(fz, fx) * cos(phase);
   let turn = (1.5 + phase) / f32(n);
+  let clump = gathers(weights);
   let row = hair * 2u * (n + 1u);
 
   // The strand before the flyaway, and as drawn: the last two points.
@@ -113,7 +123,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
   var side = vec3<f32>(0.0);
   for (var j = 1u; j <= n; j++) {
     let t = f32(j) / f32(n);
-    let gather = pose[1].x * t;
+    let gather = clump * t;
     var at = root + offset * gather;
     for (var k = 0u; k < 3u; k++) {
       let share = weights[k] * (1.0 - gather) + select(0.0, gather, k == 0u);

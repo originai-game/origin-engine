@@ -23,7 +23,7 @@ pub struct GroomDesc {
     /// Diameter at the root.
     #[og::default(0.001)]
     pub width: f32,
-    /// How far the tips gather around their nearest guide (0 to 1).
+    /// How far the tips gather into a lock around their nearest guide (0 to 1): less the nearer a hair is to the next lock, so that no skin shows between them; at 1 every tip reaches its guide's.
     #[og::default(0.45)]
     pub clump: f32,
     /// Helix radius in metres.
