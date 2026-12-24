@@ -5,9 +5,9 @@ use glam::{Mat4, Vec3};
 use og_env::force::Forces;
 use og_render_data::{
     Attractor, Burst, CpuParticles, Curve, EffectRing, EmitterHandle, ParticleClock,
-    ParticleCollision, ParticleEmitter, ParticleHistory, ParticleSystem, ParticleTrail,
-    SceneCollider, SheetMode, SimulationSpace, SpriteSheet, SubEmitter, SubTrigger, VectorField,
-    appearance, effect_ring, live_spawns, trail_samples,
+    ParticleCollision, ParticleEmitter, ParticleEventKind, ParticleHistory, ParticleSystem,
+    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, Stand, SubEmitter,
+    SubTrigger, VectorField, appearance, effect_ring, live_spawns, trail_samples,
 };
 
 fn sys(tick: u64, start_tick: u64, stop_tick: Option<u64>, time_scale: f32) -> ParticleSystem {
@@ -827,6 +827,60 @@ fn mesh(faces: &[[Vec3; 3]]) -> SceneCollider {
         nodes: nodes.into(),
         order: order.into(),
     }
+}
+
+/// Particles bounce about a stand of boxes just as about as many boxes.
+#[test]
+fn particles_meet_a_stand_as_the_shapes_it_is_made_of() {
+    let forces = Forces::default();
+    let shape = SceneCollider::Box {
+        transform: Mat4::IDENTITY,
+        half_extents: Vec3::splat(0.5),
+    };
+    let places: Vec<Mat4> = (0..400)
+        .map(|k| {
+            let at = Vec3::new(
+                (k % 20) as f32 - 10.0,
+                -0.1 * (k % 7) as f32,
+                (k / 20) as f32 - 10.0,
+            );
+            Mat4::from_rotation_translation(glam::Quat::from_rotation_x(0.4 * k as f32), at * 1.7)
+        })
+        .collect();
+    let moved = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(0.7), Vec3::X);
+    let flat: Vec<_> = places.iter().map(|m| shape.placed(&(moved * *m))).collect();
+    let half = Vec3::splat(0.5);
+    let stand = Stand::new(shape, (-half, half), places).unwrap();
+    let stand = [SceneCollider::Stand {
+        transform: moved,
+        stand: std::sync::Arc::new(stand),
+    }];
+    let shower = ParticleEmitter {
+        max_particles: 600,
+        rate: 300.0,
+        lifetime: [2.0, 2.0],
+        speed: [3.0, 6.0],
+        gravity: Vec3::new(0.0, -10.0, 0.0),
+        collision: Some(ParticleCollision {
+            bounce: 0.5,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let start = Mat4::from_translation(Vec3::Y * 3.0);
+    let run = |colliders: &[SceneCollider]| {
+        let (mut cpu, mut events) = (CpuParticles::default(), Vec::new());
+        for t in 0..120 {
+            let s = ParticleSystem::new(15, EmitterHandle(0), start, 1, t);
+            let told = Some(&mut events);
+            cpu.advance(&shower, &s, 60.0, &[], colliders, &[], told, None, &forces);
+        }
+        let hit = ParticleEventKind::Collision;
+        (cpu.slots, events.iter().filter(|e| e.kind == hit).count())
+    };
+    let (a, b) = (run(&stand), run(&flat));
+    assert!(a.1 > 100, "{} hits", a.1);
+    assert_eq!(a, b);
 }
 
 /// A particle dropped on a sloping sheet of triangles comes down on it and

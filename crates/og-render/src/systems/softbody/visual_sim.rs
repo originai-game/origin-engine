@@ -833,7 +833,6 @@ impl VisualPipelines {
     ) -> Vec<u32> {
         self.colliders
             .write(device, queue, colliders, &[], bounds)
-            .expect("the colliders about the visual bodies fit a buffer")
             .0
     }
 
