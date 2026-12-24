@@ -45,9 +45,12 @@ pub(crate) fn cells_source() -> String {
 }
 
 /// The incident meter's share of what auto exposure meters this frame
-/// (`ExposureMeter::incident`; 0 without auto exposure).
-pub(crate) fn weight(scene: &crate::RenderScene) -> f32 {
+/// (`ExposureMeter::incident`; 0 without auto exposure, and with the eye
+/// `submerged`: the water between it and a surface takes most of that one's
+/// light and scatters its own in, which only the frame's meter sees).
+pub(crate) fn weight(scene: &crate::RenderScene, submerged: bool) -> f32 {
     match scene.frame.camera.exposure {
+        _ if submerged => 0.0,
         crate::Exposure::Auto { .. } => scene.look.post.exposure_meter.incident.clamp(0.0, 1.0),
         crate::Exposure::Manual { .. } => 0.0,
     }
