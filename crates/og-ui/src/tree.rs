@@ -193,7 +193,7 @@ pub struct Tree {
     /// a plate under it. A text's own `text-shadow-*` replaces it.
     scene_halo: TextShadows,
     paint: bool,
-    /// A text drawn last waits for a glyph ([`Tree::settle_texts`]).
+    /// A text drawn last waits for a glyph ([`Tree::settle`]).
     unfinished: bool,
     /// Device safe-area insets (top, right, bottom, left), which
     /// `env(safe-area-inset-*)` and `*-safe-*` read ([`Tree::set_insets`]).
@@ -1325,17 +1325,19 @@ impl Tree {
     }
 
     /// Paints what was presented last again with every glyph its texts wait
-    /// for, for a picture that is kept: a text that begins to scale sharpens
-    /// over the frames that follow, and a capture has none. No time passes.
-    /// False when no text waited.
-    pub fn settle_texts(
+    /// for, and when the images' textures changed since (`images`), for a
+    /// picture that is kept: a text that begins to scale sharpens over the
+    /// frames that follow, and a capture has none. No time passes. False
+    /// when nothing waited.
+    pub fn settle(
         &mut self,
+        images: bool,
         fonts: &mut Collection,
         atlas: &mut Atlas,
         icons: &IconAtlas,
     ) -> bool {
         // Ops since then are the next frame's.
-        if !self.unfinished || self.arena.is_dirty() {
+        if !(self.unfinished || images) || self.arena.is_dirty() {
             return false;
         }
         self.texts.whole = true;

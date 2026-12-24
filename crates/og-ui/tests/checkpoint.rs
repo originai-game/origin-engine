@@ -128,10 +128,10 @@ fn a_kept_picture_has_every_glyph_a_scaling_text_waits_for() {
     atlas.advance();
     let (fields, all) = sharp(&tree);
     assert!(all > 0 && fields < all, "{fields} of {all}");
-    assert!(tree.settle_texts(&mut fonts, &mut atlas, &icons));
+    assert!(tree.settle(false, &mut fonts, &mut atlas, &icons));
     assert_eq!(sharp(&tree), (all, all));
     // Nothing waits any more, so what is presented is not painted twice.
-    assert!(!tree.settle_texts(&mut fonts, &mut atlas, &icons));
+    assert!(!tree.settle(false, &mut fonts, &mut atlas, &icons));
 }
 
 #[test]

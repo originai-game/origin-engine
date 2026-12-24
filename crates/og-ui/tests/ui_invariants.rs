@@ -1264,3 +1264,57 @@ fn an_unknown_layer_is_warned_of() {
             .is_empty()
     );
 }
+
+/// A picture that is kept draws its images fitted to the textures that came
+/// since the tree was presented: a placeholder's square is not their shape.
+#[test]
+fn an_image_whose_texture_came_late_is_settled_to_its_proportions() {
+    let pack = Pack::new(&[Layer::default_pack()]);
+    let classes = Classes::from_compiled(&pack.compiled_theme(false));
+    let mut tree = Tree::new();
+    tree.resize(1000.0, 800.0);
+    tree.set_resolver(Box::new(ClassesResolver::new(
+        classes,
+        Env {
+            window: [1000.0, 800.0],
+            ..Env::default()
+        },
+    )));
+    let size = std::rc::Rc::new(std::cell::Cell::new([4.0; 2]));
+    let read = size.clone();
+    tree.set_textures(Box::new(move |h| (h as u32, read.get())));
+    tree.apply(&[
+        UiOp::Create(UiCreateOp {
+            id: 1,
+            tag: UiHostTag::Image,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 1,
+            text: "object-contain w-[400px] h-[200px]".into(),
+        }),
+        UiOp::SetProp(og_api::wire::UiPropOp {
+            id: 1,
+            name: "src".into(),
+            value: "7".into(),
+        }),
+        UiOp::Insert(UiInsertOp {
+            parent: 0,
+            child: 1,
+            before: u32::MAX,
+        }),
+    ])
+    .unwrap();
+    let (mut fonts, mut atlas) = (Collection::new(), Atlas::default());
+    let icons = IconAtlas::default();
+    let drawn = |tree: &Tree| {
+        let quads = &tree.drawn.quads;
+        let image = quads.iter().find(|q| q.kind == PaintKind::Image as u32);
+        image.unwrap().rect
+    };
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(drawn(&tree), [100.0, 0.0, 200.0, 200.0]);
+    size.set([800.0, 200.0]);
+    assert!(!tree.settle(false, &mut fonts, &mut atlas, &icons));
+    assert!(tree.settle(true, &mut fonts, &mut atlas, &icons));
+    assert_eq!(drawn(&tree), [0.0, 50.0, 400.0, 100.0]);
+}

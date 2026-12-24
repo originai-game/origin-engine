@@ -497,25 +497,11 @@ impl Ui {
         // frame's): the tree lays out in them.
         let frame = frame_of(engine);
         self.unit = frame.unit.max(1.0);
+        self.take_textures(textures, size_of);
         let Some(tree) = &mut self.tree else {
             atlas.advance();
             return warnings;
         };
-        // Zero-allocation texture handle/size change check gated by `texture_sizes_rev`:
-        // steady frames allocate nothing and skip `repaint_images()`.
-        let sized = |&h: &og_render::TextureHandle| -> SizedTexture {
-            let size = size_of(h).map_or([0.0; 2], |(w, h)| [w as f32, h as f32]);
-            (h, size)
-        };
-        let textures_changed = {
-            let now = textures.iter().map(|(i, h)| (i, sized(h)));
-            !now.eq(self.textures.borrow().iter().map(|(i, t)| (i, *t)))
-        };
-        if textures_changed {
-            *self.textures.borrow_mut() = textures.map(sized);
-            self.texture_sizes_rev = self.texture_sizes_rev.wrapping_add(1);
-            tree.repaint_images();
-        }
         let v = frame.viewport();
         layout_settings(tree, engine, &frame, settings.text_scale);
         tree.set_time(time, settings.reduced_motion);
@@ -841,18 +827,45 @@ impl Ui {
         self.paint.generation = self.generation;
     }
 
-    /// The presentation barrier's: the glyphs the UI's texts wait for are
-    /// made and the UI is painted with them ([`Tree::settle_texts`]).
+    /// The renderer's textures as they are now, for the tree to fit its
+    /// images to; whether one came, went or changed its size. A steady frame
+    /// allocates nothing here and paints nothing again.
+    fn take_textures(
+        &mut self,
+        textures: &Slots<og_render::TextureHandle>,
+        size_of: &TextureSize<'_>,
+    ) -> bool {
+        let sized = |&h: &og_render::TextureHandle| -> SizedTexture {
+            let size = size_of(h).map_or([0.0; 2], |(w, h)| [w as f32, h as f32]);
+            (h, size)
+        };
+        let now = textures.iter().map(|(i, h)| (i, sized(h)));
+        if now.eq(self.textures.borrow().iter().map(|(i, t)| (i, *t))) {
+            return false;
+        }
+        *self.textures.borrow_mut() = textures.map(sized);
+        self.texture_sizes_rev = self.texture_sizes_rev.wrapping_add(1);
+        if let Some(tree) = &mut self.tree {
+            tree.repaint_images();
+        }
+        true
+    }
+
+    /// The presentation barrier's: the UI is painted with the glyphs its
+    /// texts wait for, and its images fitted to the textures that came since
+    /// it was presented ([`Tree::settle`]).
     pub(crate) fn settle(
         &mut self,
         faces: &mut super::faces::Faces,
         atlas: &mut og_render::glyphs::Atlas,
         icons: &og_ui::icons::IconAtlas,
+        (textures, size_of): (&Slots<og_render::TextureHandle>, &TextureSize<'_>),
     ) {
+        let images = self.take_textures(textures, size_of);
         let drew = self
             .tree
             .as_mut()
-            .is_some_and(|t| t.settle_texts(&mut faces.collection, atlas, icons));
+            .is_some_and(|t| t.settle(images, &mut faces.collection, atlas, icons));
         if drew {
             self.take_paint();
         }
