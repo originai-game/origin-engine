@@ -385,7 +385,7 @@ impl Features {
                         .objects
                         .worn
                         .iter()
-                        .any(|w| w.snow > 0.0 || w.dust > 0.0),
+                        .any(|w| w.snow > 0.0 || w.dust > 0.0 || w.mud > 0.0),
             )
             .with(
                 Features::LOCAL_LIGHTS,

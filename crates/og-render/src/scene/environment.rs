@@ -105,24 +105,14 @@ pub struct Worn {
     pub dipped: f32,
     /// The line's height along the world's y, in the frame's coordinates.
     pub line: f32,
-    _pad: f32,
+    /// The mud's line's height, as `line`'s.
+    pub mud_line: f32,
     /// The snow on what faces up.
     pub snow: f32,
     pub dust: f32,
-    _room: [f32; 2],
-}
-
-impl Worn {
-    pub fn new([rain, dipped, line]: [f32; 3], snow: f32, dust: f32) -> Self {
-        Worn {
-            rain,
-            dipped,
-            line,
-            snow,
-            dust,
-            ..Default::default()
-        }
-    }
+    /// The mud under its line, and how wet it is.
+    pub mud: f32,
+    pub mud_wet: f32,
 }
 
 impl InstanceFx {

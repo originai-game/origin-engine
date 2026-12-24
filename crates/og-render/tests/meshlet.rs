@@ -437,16 +437,35 @@ fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
         })
     };
     let dry = [0.0, 8192.0].map(|y| balls(None, y));
-    for (what, [rain, dipped], snow, darker) in [
-        ("rain", [1.0, 0.0], 0.0, true),
-        ("water to its shoulders", [0.0, 1.0], 0.0, true),
-        ("snow", [0.0, 0.0], 1.0, false),
+    let none = og_render::Worn::default();
+    let (rain, water) = (
+        og_render::Worn { rain: 1.0, ..none },
+        og_render::Worn {
+            dipped: 1.0,
+            ..none
+        },
+    );
+    let (snow, mud) = (
+        og_render::Worn { snow: 1.0, ..none },
+        og_render::Worn {
+            mud: 1.0,
+            mud_wet: 1.0,
+            ..none
+        },
+    );
+    for (what, worn, darker) in [
+        ("rain", rain, true),
+        ("water to its shoulders", water, true),
+        ("snow", snow, false),
+        ("mud to its shoulders", mud, true),
     ] {
         let shares = |dry: [f64; 2], y: f32| {
-            let with = balls(
-                Some(og_render::Worn::new([rain, dipped, y + 0.5], snow, 0.0)),
-                y,
-            );
+            let lines = og_render::Worn {
+                line: y + 0.5,
+                mud_line: y + 0.5,
+                ..worn
+            };
+            let with = balls(Some(lines), y);
             [with[0] / dry[0], with[1] / dry[1]]
         };
         let (low, high) = (shares(dry[0], 0.0), shares(dry[1], 8192.0));

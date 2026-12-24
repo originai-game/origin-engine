@@ -301,7 +301,7 @@ test("a point is as open to the rain as the rays up its fall meet no collider", 
   engine.destroy();
 });
 
-test("what carries og.Weathered soaks in the rain and in water, whitens in snow, gathers dust, and loses each again", () => {
+test("what carries og.Weathered soaks in the rain and in water, whitens in snow, gathers dust and mud, and loses each again", () => {
   const made = () => {
     const engine = start(og.game({}));
     const { world } = engine;
@@ -319,15 +319,15 @@ test("what carries og.Weathered soaks in the rain and in water, whitens in snow,
   };
   type Made = ReturnType<typeof made>;
   const on = ({ world }: Made, name: string) => {
-    const { wetness, rain, dipped, line, snow, dust } = must(world.get(world.find(name)!, og.Weathered));
-    return { wetness, rain, dipped, line, snow, dust };
+    const { wetness, rain, dipped, line, snow, dust, mud, mudLine, mudWet } = must(world.get(world.find(name)!, og.Weathered));
+    return { wetness, rain, dipped, line, snow, dust, mud, mudLine, mudWet };
   };
   const all = (engine: Made) => ["out", "under", "wader"].map(n => on(engine, n));
   const sky = ({ world }: Made, kind: "clear" | "rain" | "snow" | "sandstorm") =>
     Object.assign(must(world.resource(og.Weather)), { kind, intensity: 1, change: 0 });
   const move = ({ world }: Made, name: string, position: { x: number; y: number; z: number }) =>
     must(world.set(world.find(name)!, og.Transform, { position }));
-  const none = { wetness: 0, rain: 0, dipped: 0, line: 0, snow: 0, dust: 0 };
+  const none = { wetness: 0, rain: 0, dipped: 0, line: 0, snow: 0, dust: 0, mud: 0, mudLine: 0, mudWet: 0 };
 
   const engine = made();
   // A clear sky: only the wader is wet, to half its 1.8 m, as when last asked, a quarter of a second ago at most.
@@ -389,6 +389,69 @@ test("what carries og.Weathered soaks in the rain and in water, whitens in snow,
   expect(on(engine, "out").dust).toBe(0);
   expect(on(engine, "under").dust).toBeGreaterThan(0);
   engine.destroy();
+
+  // Steps on wet ground of its mudTag muddy a walker, a runner higher, and wheels a car; dry ground and another tag's do not.
+  const track = start(og.game({}));
+  const ground = box(track.world, "ground", { x: 0, y: -0.5, z: 0 }, { x: 200, y: 1, z: 200 });
+  const tagged = (surfaceTag: number) => must(track.world.set(ground, og.Collider, { surfaceTag }));
+  const ford = must(track.world.spawn({ position: { x: 0, y: 0.5, z: 40 } }));
+  must(track.world.insert(ford, og.WaterSurface, { resolution: 32, size: 20, depth: 0.5, buoyancy: 0, drag: 0 }));
+  const goes = (name: string, z: number, speed: number) => {
+    const e = must(track.world.spawn({ name, position: { x: -20, y: 0.01, z } }));
+    must(track.world.insert(e, og.Collider, { shape: "capsule", radius: 0.3, height: 1.2, offset: { x: 0, y: 0.9, z: 0 } }));
+    must(track.world.insert(e, og.CharacterController, { move: { x: speed, y: 0, z: 0 }, stepLength: 0.7 }));
+    must(track.world.insert(e, og.Weathered, { mudTag: 7, mudDistance: 10, washTime: 2, dryTime: 2 }));
+  };
+  goes("walker", 0, 1.5);
+  goes("runner", 5, 5);
+  const car = must(track.world.spawn({ name: "car", position: { x: 0, y: 1, z: -10 } }));
+  must(track.world.insert(car, og.RigidBody, { mass: 800 }));
+  must(track.world.insert(car, og.Collider, { shape: "box", size: { x: 1.8, y: 0.6, z: 4 } }));
+  must(track.world.insert(car, og.Vehicle, { throttle: 0.6 }));
+  must(track.world.insert(car, og.Weathered, { base: -1, height: 1.6, mudTag: 7 }));
+  tagged(7);
+  const weather = must(track.world.resource(og.WeatherState));
+  weather.soakTime = 0.1;
+  weather.dryTime = 1e6;
+  must(track.advance(120));
+  expect(on(track, "walker")).toEqual(none);
+  tagged(3);
+  sky(track, "rain");
+  must(track.advance(30));
+  sky(track, "clear");
+  must(track.advance(30));
+  expect(weather.wetness).toBe(1);
+  expect(on(track, "walker")).toMatchObject({ mud: 0, mudLine: 0, mudWet: 0 });
+  tagged(7);
+  const clean = track.probe.snapshot() as { id: string };
+  must(track.advance(120));
+  const thrown = ["walker", "runner", "car"].map(n => on(track, n));
+  expect(thrown[2]!.mud).toBeGreaterThan(0.02);
+  const from = must(track.world.get(car, og.Transform)).position;
+  must(track.advance(1));
+  const to = must(track.world.get(car, og.Transform)).position;
+  // As high as wheels throw it at this speed, or a little under: the line follows as the car gains speed.
+  const reach = 0.15 + 0.12 * Math.hypot(to.x - from.x, to.z - from.z) * 60 - from.y;
+  expect(thrown[2]!.mudLine).toBeLessThan(reach + 0.02);
+  expect(thrown[2]!.mudLine).toBeGreaterThan(reach - 0.35);
+  track.probe.restore(clean.id);
+  must(track.advance(120));
+  expect(["walker", "runner", "car"].map(n => on(track, n))).toEqual(thrown);
+  expect(on(track, "walker").mud).toBeCloseTo(0.28, 1);
+  expect(on(track, "walker").mudLine).toBeCloseTo(0.33, 1);
+  expect(on(track, "walker").mudWet).toBeGreaterThan(0.8);
+  expect(on(track, "runner").mud).toBeGreaterThan(0.8);
+  expect(on(track, "runner").mudLine).toBeGreaterThan(0.6);
+  // It dries where it is and stays, until water to its line washes it off.
+  for (const n of ["walker", "runner"]) must(track.world.set(track.world.find(n)!, og.CharacterController, { move: { x: 0, y: 0, z: 0 } }));
+  must(track.advance(10));
+  const muddy = on(track, "runner").mud;
+  must(track.advance(150));
+  expect(on(track, "runner")).toMatchObject({ mud: muddy, mudWet: 0 });
+  must(track.world.set(track.world.find("runner")!, og.Transform, { position: { x: 0, y: 0.02, z: 40 } }));
+  must(track.advance(120));
+  expect(on(track, "runner")).toMatchObject({ mud: 0, mudLine: 0 });
+  track.destroy();
 
   // The same after a rollback, from a save in another world, and played again from the start.
   const play = (e: Made) => {
