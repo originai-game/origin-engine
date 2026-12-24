@@ -16,6 +16,7 @@
 //! | 9 | `water_repeat`: linear, repeating, mipped | V+F |
 //! | 10 | `water_clamp`: linear, clamped | V+F |
 //! | 11 | `clip_grid`: the clipmap's displaced points (rgba32float array) | V |
+//! | 12 | `water_gathered`: the irradiance field's light on the surface, gathered on the screen (filterable) | F |
 
 /// What a body's group binds besides its uniform.
 pub(crate) struct BodyViews<'a> {
@@ -29,6 +30,7 @@ pub(crate) struct BodyViews<'a> {
     pub disturbance: Option<&'a wgpu::TextureView>,
     pub heights: Option<&'a wgpu::TextureView>,
     pub clip_grid: Option<&'a wgpu::TextureView>,
+    pub gathered: Option<&'a wgpu::TextureView>,
 }
 
 /// The group's layout, its samplers and the textures bound in place of
@@ -38,8 +40,9 @@ pub(crate) struct WaterBinds {
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
     /// A filterable rgba16float texel (no planar reflection, no
-    /// disturbance) and a non-filterable one of each kind the group reads
-    /// with textureLoad: a form map, heights, a clip grid.
+    /// disturbance, no light gathered on the screen) and a non-filterable
+    /// one of each kind the group reads with textureLoad: a form map,
+    /// heights, a clip grid.
     color: wgpu::TextureView,
     form: wgpu::TextureView,
     heights: wgpu::TextureView,
@@ -149,6 +152,7 @@ impl WaterBinds {
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
                 entry(11, S::VERTEX, texture(false, true)),
+                entry(12, S::FRAGMENT, texture(true, false)),
             ],
         });
         let repeat = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -214,6 +218,7 @@ impl WaterBinds {
             Sampler(&self.repeat),
             Sampler(&self.clamp),
             TextureView(views.clip_grid.unwrap_or(&self.grid)),
+            TextureView(views.gathered.unwrap_or(&self.color)),
         ];
         let entries: Vec<wgpu::BindGroupEntry> = resources
             .into_iter()

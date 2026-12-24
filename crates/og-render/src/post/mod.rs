@@ -703,6 +703,8 @@ pub(crate) struct PostPasses {
     pub contact: contact::ContactPasses,
     /// The irradiance field gathered on the screen (`probe_light.rs`).
     pub probe_light: probe_light::ProbeLightPass,
+    /// The same on the water's surface.
+    pub water_light: probe_light::ProbeLightPass,
     /// The view depth's MIP chain's compute pass (`depth_mips.rs`).
     pub depth_mips: depth_mips::DepthMipsPass,
     /// Prefiltered colour MIP pyramid compute pass for SSGI (`depth_mips.rs`).

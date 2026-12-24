@@ -18,7 +18,12 @@
 //   layer 3: back g, back b / (the front's weight, the back's, the view
 //            depth, how far in depth the texel stands for), (oct normal)
 // The light is held in the frame's exposure (a night's is under a half
-// float's range). Prepended by fxpost_uniform.wgsl, line_geometry.wgsl,
+// float's range).
+//
+// The water's surface, drawn over those surfaces once they are gathered, has
+// a gather of its own (`cs_water_light`), into one layer of the same tiles:
+//   r, g / b, (the weight, 0, the view depth, its reach)
+// Prepended by fxpost_uniform.wgsl, line_geometry.wgsl,
 // gi_common.wgsl and gi_sample.wgsl.
 
 @group(0) @binding(0) var<uniform> fxp: FxPost;
@@ -29,6 +34,8 @@
 @group(0) @binding(5) var moments_sampler: sampler;
 @group(0) @binding(6) var out_front: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var out_back: texture_storage_2d<rgba16float, write>;
+// The view depth under the water, which `tex_depth` then holds.
+@group(0) @binding(8) var tex_under: texture_2d<f32>;
 
 // The share of the probes' spacing a texel's light stands for in depth.
 const PROBE_LIGHT_REACH: f32 = 0.25;
@@ -39,6 +46,34 @@ fn gi_moment_read(uv: vec2<f32>, layer: u32) -> vec2<f32> {
 
 fn held(c: vec4<f32>) -> vec4<f32> {
   return finite_half(c * fxp.exposure.x);
+}
+
+// The point a texel is gathered at and the direction from it to the eye.
+struct Seen {
+  p: vec3<f32>,
+  v: vec3<f32>,
+};
+
+// What the camera sees at view depth `d` in pixel `px`.
+fn seen_at(px: vec2<i32>, d: f32) -> Seen {
+  let uv = (vec2<f32>(px) + 0.5) * fxp.screen.zw;
+  let to_world = transpose(mat3x3<f32>(fxp.view[0].xyz, fxp.view[1].xyz, fxp.view[2].xyz));
+  let p = to_world * (view_point(fxp.inv_proj, uv, d) - fxp.view[3].xyz);
+  let axis = to_world * vec3<f32>(0.0, 0.0, 1.0);
+  let v = select(safe_normalize(-(to_world * fxp.view[3].xyz) - p, axis), axis, fxp.cam.y > 0.5);
+  return Seen(p, v);
+}
+
+// How far in depth the light gathered at `at`, `d` deep, for normal `n` stands for.
+fn light_reach(at: Seen, n: vec3<f32>, d: f32) -> f32 {
+  let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
+  let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
+  for (var c = 0u; c < entries; c++) {
+    let e = gi_entry(c, c < regions, at.p, n, at.v);
+    if (e.edge > 0.0) { return e.r0.w * PROBE_LIGHT_REACH; }
+  }
+  // Past every entry the light is the sky's, the same all round.
+  return d;
 }
 
 @compute @workgroup_size(8, 8)
@@ -69,24 +104,10 @@ fn cs_probe_light(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let packed = textureLoad(tex_gbuffer, px, 0).xy;
   let n = oct_decode(packed);
-  let uv = (vec2<f32>(px) + 0.5) * fxp.screen.zw;
-  let to_world = transpose(mat3x3<f32>(fxp.view[0].xyz, fxp.view[1].xyz, fxp.view[2].xyz));
-  let p = to_world * (view_point(fxp.inv_proj, uv, d) - fxp.view[3].xyz);
-  let axis = to_world * vec3<f32>(0.0, 0.0, 1.0);
-  let v = select(safe_normalize(-(to_world * fxp.view[3].xyz) - p, axis), axis, fxp.cam.y > 0.5);
-  let front = gi_gather(p, n, v, true);
-  let back = gi_gather(p, -n, -v, true);
-  // Past every entry the light is the sky's, the same all round.
-  var reach = d;
-  let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
-  let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
-  for (var c = 0u; c < entries; c++) {
-    let e = gi_entry(c, c < regions, p, n, v);
-    if (e.edge > 0.0) {
-      reach = e.r0.w * PROBE_LIGHT_REACH;
-      break;
-    }
-  }
+  let at = seen_at(px, d);
+  let front = gi_gather(at.p, n, at.v, true);
+  let back = gi_gather(at.p, -n, -at.v, true);
+  let reach = light_reach(at, n, d);
   textureStore(out_front, q, held(front.r));
   textureStore(out_front, q + right, held(front.g));
   textureStore(out_front, q + down, held(front.b));
@@ -95,4 +116,43 @@ fn cs_probe_light(@builtin(global_invocation_id) id: vec3<u32>) {
   textureStore(out_back, q + right, held(back.b));
   textureStore(out_back, q + down, vec4<f32>(front.w, back.w, d, reach));
   textureStore(out_back, q + down + right, vec4<f32>(packed, 0.0, 0.0));
+}
+
+// The depth of the water's surface in pixel `at`; below 0 where it has none.
+fn water_depth(at: vec2<i32>) -> f32 {
+  let z = textureLoad(tex_depth, at, 0).r;
+  return select(-1.0, z, z != textureLoad(tex_under, at, 0).r);
+}
+
+// The same for the water's surface, gathered for the level whatever its waves (water_gather.wgsl reads it).
+@compute @workgroup_size(8, 8)
+fn cs_water_light(@builtin(global_invocation_id) id: vec3<u32>) {
+  let half = vec2<i32>(textureDimensions(out_front)) / 2;
+  let q = vec2<i32>(id.xy);
+  if (any(q >= half)) { return; }
+  let right = vec2<i32>(half.x, 0);
+  let down = vec2<i32>(0, half.y);
+  let last = vec2<i32>(textureDimensions(tex_depth)) - 1;
+  let nearest = ((q.x ^ q.y) & 1) == 0;
+  var px = q * 2;
+  var d = -1.0;
+  for (var i = 0; i < 4; i++) {
+    let at = min(q * 2 + vec2<i32>(i & 1, i >> 1u), last);
+    let z = water_depth(at);
+    if (z >= 0.0 && (d < 0.0 || (z < d) == nearest)) {
+      d = z;
+      px = at;
+    }
+  }
+  if (d < 0.0) {
+    textureStore(out_front, q + down + right, vec4<f32>(0.0, 0.0, -1.0, 0.0));
+    return;
+  }
+  let at = seen_at(px, d);
+  let up = vec3<f32>(0.0, 1.0, 0.0);
+  let light = gi_gather(at.p, up, at.v, true);
+  textureStore(out_front, q, held(light.r));
+  textureStore(out_front, q + right, held(light.g));
+  textureStore(out_front, q + down, held(light.b));
+  textureStore(out_front, q + down + right, vec4<f32>(light.w, 0.0, d, light_reach(at, up, d)));
 }

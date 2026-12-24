@@ -53,6 +53,8 @@ pub enum GraphTarget {
     MotionDepth,
     ObjectSpace,
     UnderDepth,
+    /// The irradiance field gathered on the water's surface.
+    WaterLight,
     // AO / GI
     AoRaw,
     AoBlur,
@@ -157,6 +159,7 @@ impl GraphTarget {
             Self::MotionDepth => "motion-depth".into(),
             Self::ObjectSpace => "object-space".into(),
             Self::UnderDepth => "under-depth".into(),
+            Self::WaterLight => "water-light".into(),
             Self::AoRaw => "ao.raw".into(),
             Self::AoBlur => "ao.blur".into(),
             Self::Ao => "ao".into(),
