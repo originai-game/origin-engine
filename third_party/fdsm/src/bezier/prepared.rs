@@ -31,6 +31,8 @@ pub trait PreparedSegment {
     /// Returns the unsigned distance between `p` and the nearest
     /// point on the curve.
     fn distance(&self, p: Point) -> DistanceResult;
+    /// og (PATCHED.md): the control points, the curve's ends first and last.
+    fn control_points(&self) -> impl Iterator<Item = Point>;
 
     fn make_distance_result(&self, t: f64, p: Point) -> DistanceResult {
         let q = self.get(t.clamp(0.0, 1.0));
@@ -101,6 +103,10 @@ impl PreparedSegment for PreparedLinearSegment {
     fn distance(&self, p: Point) -> DistanceResult {
         let t = (p - self.p0).dot(&self.off) / self.off.dot(&self.off);
         self.make_distance_result(t, p)
+    }
+
+    fn control_points(&self) -> impl Iterator<Item = Point> {
+        [self.p0, self.p0 + self.off].into_iter()
     }
 
     fn direction_at(&self, _t: f64) -> Vect {
@@ -194,6 +200,10 @@ impl PreparedSegment for PreparedQuadraticSegment {
             }
         }
         d
+    }
+
+    fn control_points(&self) -> impl Iterator<Item = Point> {
+        self.points.into_iter()
     }
 
     fn direction_at(&self, t: f64) -> Vect {
@@ -345,6 +355,10 @@ impl PreparedSegment for PreparedCubicSegment {
         d
     }
 
+    fn control_points(&self) -> impl Iterator<Item = Point> {
+        self.points.into_iter()
+    }
+
     fn direction_at(&self, t: f64) -> Vect {
         (self.points[1] - self.points[0]) * 3.0
             + (self.points[2] - self.points[1] * 2.0 + self.points[0].coords) * (6.0 * t)
@@ -483,6 +497,55 @@ impl PreparedComponent {
         }
     }
 
+    /// og (PATCHED.md): puts into `out` the segments that can be the nearest
+    /// to a point within `radius` of `center`, in their order, so
+    /// [`PreparedComponent::distance`] of `out` there is that of `self`.
+    fn near(&self, center: Point, radius: f64, out: &mut PreparedComponent) {
+        // A curve is no farther than its nearer end.
+        let mut reach = f64::INFINITY;
+        fn ends<S: PreparedSegment>(segments: &[S], center: Point, reach: &mut f64) {
+            for s in segments {
+                let mut points = s.control_points();
+                let first = points.next().expect("a curve has two ends");
+                let last = points.last().expect("a curve has two ends");
+                *reach = reach
+                    .min(norm2(first - center))
+                    .min(norm2(last - center));
+            }
+        }
+        ends(&self.linears, center, &mut reach);
+        ends(&self.quads, center, &mut reach);
+        ends(&self.cubics, center, &mut reach);
+        // Nor nearer than its control points' box. The slack is far above
+        // what either distance is rounded by.
+        let reach = reach.sqrt() + 2.0 * radius + 1e-6;
+        let reach = reach * reach;
+        fn keep<S: PreparedSegment + Copy>(
+            segments: &[S],
+            center: Point,
+            reach: f64,
+            out: &mut Vec<S>,
+        ) {
+            out.clear();
+            out.extend(segments.iter().copied().filter(|s| {
+                let mut lo = Point::new(f64::INFINITY, f64::INFINITY);
+                let mut hi = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+                for p in s.control_points() {
+                    lo = Point::new(lo.x.min(p.x), lo.y.min(p.y));
+                    hi = Point::new(hi.x.max(p.x), hi.y.max(p.y));
+                }
+                let off = Vect::new(
+                    (lo.x - center.x).max(center.x - hi.x).max(0.0),
+                    (lo.y - center.y).max(center.y - hi.y).max(0.0),
+                );
+                norm2(off) <= reach
+            }));
+        }
+        keep(&self.linears, center, reach, &mut out.linears);
+        keep(&self.quads, center, reach, &mut out.quads);
+        keep(&self.cubics, center, reach, &mut out.cubics);
+    }
+
     /// Returns a [`TrackedDistanceAndOrthogonality`] describing the
     /// distance to the nearest segment in this shape.
     pub fn distance(&self, point: Point) -> TrackedDistanceAndOrthogonality {
@@ -552,6 +615,14 @@ impl PreparedColoredShape {
             c => unreachable!("invalid color for edge: {c:?}"),
         };
         self.components[idx].add_segment(&segment.segment);
+    }
+
+    /// og (PATCHED.md): puts into `out` the segments of each color that can
+    /// be its nearest to a point within `radius` of `center`.
+    pub(crate) fn near(&self, center: Point, radius: f64, out: &mut PreparedColoredShape) {
+        for (component, out) in self.components.iter().zip(&mut out.components) {
+            component.near(center, radius, out);
+        }
     }
 
     /// Returns a [`TrackedDistanceAndOrthogonality`] for each

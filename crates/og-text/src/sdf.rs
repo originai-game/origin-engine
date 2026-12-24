@@ -179,3 +179,46 @@ impl OutlinePen for ShapePen {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// fdsm's `generate_mtsdf` measures a tile's nearest segments only
+    /// (third_party/fdsm/PATCHED.md); its `generate_msdf` measures them all.
+    #[test]
+    fn a_tiled_field_is_the_field_of_every_segment() {
+        let mut pen = ShapePen::default();
+        // A round letter with a hole, a hairline a pixel from it, and an S
+        // of cubics: long and short segments of every order.
+        pen.move_to(8.0, 20.0);
+        pen.quad_to(8.0, 38.0, 22.0, 38.0);
+        pen.quad_to(36.0, 38.0, 36.0, 20.0);
+        pen.line_to(35.5, 8.25);
+        pen.quad_to(20.0, 3.0, 8.0, 20.0);
+        pen.move_to(16.0, 20.0);
+        pen.line_to(22.0, 12.0);
+        pen.line_to(28.0, 20.0);
+        pen.line_to(22.0, 31.0);
+        pen.move_to(37.0, 7.0);
+        pen.line_to(37.5, 39.0);
+        pen.line_to(38.0, 7.0);
+        pen.move_to(42.0, 10.0);
+        pen.curve_to(60.0, 4.0, 40.0, 40.0, 58.0, 36.0);
+        pen.curve_to(50.0, 44.0, 40.0, 30.0, 42.0, 10.0);
+        pen.close();
+        let shape = Shape::edge_coloring_simple(pen.shape, 0.03, 7).prepare();
+        // No multiple of the tile, so the last ones are cut.
+        let (w, h) = (67, 47);
+        let mut tiled: image::ImageBuffer<image::Rgba<f32>, Vec<f32>> =
+            image::ImageBuffer::new(w, h);
+        let mut whole: image::ImageBuffer<image::Rgb<f32>, Vec<f32>> =
+            image::ImageBuffer::new(w, h);
+        // A range past the field's size: no distance is clamped.
+        fdsm::generate::generate_mtsdf(&shape, 400.0, &mut tiled);
+        fdsm::generate::generate_msdf(&shape, 400.0, &mut whole);
+        for (t, w) in tiled.pixels().zip(whole.pixels()) {
+            assert_eq!(t.0[..3], w.0);
+        }
+    }
+}
