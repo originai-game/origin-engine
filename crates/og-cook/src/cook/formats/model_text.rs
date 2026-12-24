@@ -1,6 +1,7 @@
 //! Checked model inputs share the geometry kernels and one glTF writer.
 mod creature_model;
 mod human_model;
+mod human_wear;
 mod input;
 mod native;
 mod plant_input;

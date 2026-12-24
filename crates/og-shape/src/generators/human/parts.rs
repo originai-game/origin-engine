@@ -37,6 +37,9 @@ struct Cloud<'a> {
     /// What each adds to the normals, where that is not read off the rest
     /// surface it moves.
     normals: Option<Vec<Vec<DVec3>>>,
+    /// The whole surface, which lights the faces, where they are only what
+    /// shows of it.
+    whole: Option<&'a [[u32; 3]]>,
 }
 
 /// Faces of a cloud with a uv per corner as an indexed mesh: a vertex splits
@@ -70,7 +73,8 @@ fn part(
     }
     let pick = |v: &[DVec3]| -> Vec<DVec3> { from.iter().map(|&i| v[i]).collect() };
     let narrow = |v: Vec<DVec3>| v.iter().map(|p| p.as_vec3().to_array()).collect();
-    let normals = vertex_normals(of.rest, flat);
+    let whole = of.whole.map_or(flat, |w| w.as_flattened());
+    let normals = vertex_normals(of.rest, whole);
     let expressions = of
         .expressions
         .iter()
@@ -80,7 +84,7 @@ fn part(
                 Some(own) => pick(&own[e]),
                 None => {
                     let posed: Vec<DVec3> = of.rest.iter().zip(by).map(|(p, d)| *p + *d).collect();
-                    let mut turned = vertex_normals(&posed, flat);
+                    let mut turned = vertex_normals(&posed, whole);
                     turned.iter_mut().zip(&normals).for_each(|(a, b)| *a -= *b);
                     pick(&turned)
                 }
@@ -193,12 +197,19 @@ fn eye_uvs(at: &[DVec3], ball: &[usize], iris: &[usize]) -> Vec<[f64; 2]> {
         .collect()
 }
 
-pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit, bends: Vec<Shape>) -> Vec<Part> {
+pub(super) fn parts(
+    m: &Model,
+    s: &Shaped,
+    suit: &Suit,
+    bends: Vec<Shape>,
+    covered: &[bool],
+) -> Vec<Part> {
     let head: Vec<DVec3> = m.head.iter().map(|&i| s.positions[i as usize]).collect();
     let cloud = Cloud {
         rest: &head,
         expressions: s.expressions.clone(),
         normals: None,
+        whole: None,
     };
     let bound = |i: usize| {
         let i = m.head[i] as usize;
@@ -258,6 +269,7 @@ pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit, bends: Vec<Shape>) -> Ve
             rest: &rest,
             expressions: s.expressions.iter().map(|d| finer(d)).collect(),
             normals: None,
+            whole: None,
         };
         // A tooth is rigid: the jaw's drop is an expression, not a bone.
         let stiff = bound(first as usize);
@@ -268,14 +280,17 @@ pub(super) fn parts(m: &Model, s: &Shaped, suit: &Suit, bends: Vec<Shape>) -> Ve
     let (faces, uvs) = take(&|t| whole(t, tongue));
     out.push(part("tongue", &cloud, &faces, Some(&uvs), bound));
     out.push(brush(m, s, &head));
-    let below = |name, positions: &[DVec3], faces: &[[u32; 3]], shapes: Vec<Shape>| {
+    let below = |name, positions: &[DVec3], whole: &[[u32; 3]], shapes: Vec<Shape>| {
+        let shown = |t: &&[u32; 3]| !t.iter().all(|&i| covered.get(i as usize) == Some(&true));
+        let faces: Vec<[u32; 3]> = whole.iter().filter(shown).copied().collect();
         let (moved, turned) = shapes.into_iter().map(|s| (s.positions, s.normals)).unzip();
         let cloud = Cloud {
             rest: positions,
             expressions: moved,
             normals: Some(turned),
+            whole: Some(whole),
         };
-        part(name, &cloud, faces, None, |i| {
+        part(name, &cloud, &faces, None, |i| {
             (suit.joints[i], suit.weights[i])
         })
     };

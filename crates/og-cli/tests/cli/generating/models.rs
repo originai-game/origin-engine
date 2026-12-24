@@ -645,6 +645,146 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
 }
 
 #[test]
+fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
+    use glam::{Mat3, Mat4, Quat, Vec3};
+    use og_anim::cooked::{BundleAnim, CookedAnimation};
+    use og_cook::runtime::CookedModel;
+
+    let root = human_project("og-human-wear");
+    let tights = "{name:'tights',input:{kind:'bottom',desc:{hip:0,thigh:0,knee:0,hem:0.05,hang:0,waistBand:0}},materials:{cloth:'cloth'}}";
+    let shirt = "{name:'shirt',input:{kind:'top',desc:{}}}";
+    let shoes = "{name:'shoes',input:{kind:'shoes',desc:{sole:0.04}}}";
+    let builds = [
+        ("slight", "height:1.5,sex:1,weight:-1"),
+        ("stout", "height:1.9,sex:-1,weight:1"),
+    ];
+    for (name, who) in builds {
+        write_human(&root, name, &format!("{{{who}}}"));
+        let dressed = format!("{{{who},wear:[{tights},{shirt}]}}");
+        write_human(&root, &format!("{name}-dressed"), &dressed);
+    }
+    let shod = format!("{{height:1.7,wear:[{shoes}]}}");
+    write_human(&root, "shod", &shod);
+    let cook = || {
+        og().args(["cook", ".", "--json"])
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    let out = cook();
+    assert!(out.status.success(), "{}", text(&out));
+    let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    // A mesh's vertices and normals in a pose, bent by the shapes it weighs.
+    let posed =
+        |model: &CookedModel, body: &CookedAnimation, mesh: usize, turns: &[(&str, Quat)]| {
+            let rig = &body.skeleton;
+            let mut pose = rig.rest_pose();
+            for (bone, turn) in turns {
+                let node = rig.node(bone).unwrap() as usize;
+                pose[node].rotation = *turn * pose[node].rotation;
+            }
+            let mut palette = Vec::new();
+            rig.palette(0, &pose, &mut palette);
+            let mut weights = Vec::new();
+            rig.pose_shapes(&pose, |m, target, w| {
+                if m as usize == mesh && w > 0.0 {
+                    weights.push((target as usize, w));
+                }
+            });
+            let mut points = Vec::new();
+            for (p, part) in model.primitives.iter().enumerate() {
+                let skin = |s: &&og_anim::cooked::SkinStream| s.mesh == mesh && s.primitive == p;
+                let Some(skin) = body.skin_streams.iter().find(skin) else {
+                    continue;
+                };
+                let shapes = body.morphs.iter().find(|m| m.primitive == p);
+                for (i, v) in part.vertices.iter().enumerate() {
+                    let (mut at, mut normal) = (Vec3::from(v.position), Vec3::from(v.normal));
+                    for (own, &(k, w)) in shapes
+                        .iter()
+                        .flat_map(|s| weights.iter().map(move |w| (s, w)))
+                    {
+                        at += own.positions[k][i] * w;
+                        normal += own.normals.as_ref().unwrap()[k][i] * w;
+                    }
+                    let m = (0..4).fold(Mat4::ZERO, |m, c| {
+                        m + palette[skin.joints[i][c] as usize] * skin.weights[i][c]
+                    });
+                    let turned = (Mat3::from_mat4(m).inverse().transpose() * normal).normalize();
+                    points.push((Vec3::from(v.position), m.transform_point3(at), turned));
+                }
+            }
+            points
+        };
+    for (name, _) in builds {
+        let load = |id: &str| {
+            let id = format!("base/{id}");
+            (
+                bundle.load_model(&id).unwrap(),
+                bundle.load_animation(&id).unwrap(),
+            )
+        };
+        let ((bare, bare_rig), (worn, worn_rig)) = (load(name), load(&format!("{name}-dressed")));
+        // The first garment is mesh 3, and each weighs shapes of its own.
+        let weighed = |mesh: u32| {
+            worn_rig
+                .skeleton
+                .joint_shapes
+                .iter()
+                .any(|j| j.mesh == mesh)
+        };
+        assert!(weighed(1) && weighed(3) && weighed(4) && !weighed(5));
+        assert_eq!(worn_rig.skeleton.follows.len(), 2);
+        let drawn = |m: &CookedModel, rig: &CookedAnimation| -> usize {
+            let body = |s: &&og_anim::cooked::SkinStream| s.mesh == 1;
+            let of = rig.skin_streams.iter().filter(body);
+            of.map(|s| m.primitives[s.primitive].lods[0].count).sum()
+        };
+        // What it covers is not drawn.
+        assert!(drawn(&worn, &worn_rig) * 4 < drawn(&bare, &bare_rig) * 3);
+        let x = |degrees: f32| Quat::from_rotation_x(degrees.to_radians());
+        for turns in [
+            vec![],
+            vec![("LeftUpLeg", x(-40.0)), ("LeftLeg", x(60.0))],
+            vec![("LeftUpLeg", x(-100.0)), ("LeftLeg", x(115.0))],
+        ] {
+            let skin = posed(&bare, &bare_rig, 1, &turns);
+            let cloth = posed(&worn, &worn_rig, 3, &turns);
+            let rig = &worn_rig.skeleton;
+            let knee = rig.node("LeftLeg").unwrap() as usize;
+            let knee = rig.model_matrices(&rig.rest_pose())[knee].w_axis.truncate();
+            let near: Vec<_> = skin.iter().filter(|p| p.0.distance(knee) < 0.16).collect();
+            assert!(near.len() > 100);
+            let mut deepest = 0.0f32;
+            for (_, at, _) in &near {
+                let over = |p: &&(Vec3, Vec3, Vec3)| p.1.distance_squared(*at);
+                let c = cloth
+                    .iter()
+                    .min_by(|a, b| over(a).total_cmp(&over(b)))
+                    .unwrap();
+                deepest = deepest.max((*at - c.1).dot(c.2));
+            }
+            assert!(deepest < 0.006, "{name} {turns:?}: {deepest} out");
+        }
+    }
+    // Soles lift the person and stand on the ground.
+    let shod = bundle.load_model("base/shod").unwrap();
+    assert!(shod.min.y.abs() < 0.003, "soles at {}", shod.min.y);
+    assert!((shod.max.y - 1.74).abs() < 0.01, "{} tall", shod.max.y);
+
+    let wrong =
+        "{height:1.7,wear:[{name:'shoes',input:{kind:'shoes',desc:{}},materials:{heel:'cloth'}}]}";
+    write_human(&root, "shod", wrong);
+    let out = cook();
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains("no part 'heel'; it has upper"),
+        "{}",
+        text(&out)
+    );
+}
+
+#[test]
 fn a_seed_changes_a_humans_face_alone_and_its_lips_shut_and_part() {
     use glam::Vec3;
     use og_anim::cooked::BundleAnim;
