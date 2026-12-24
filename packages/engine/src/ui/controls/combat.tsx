@@ -14,7 +14,7 @@ export interface IconMeterProps {
   label: string;
   /** Each icon's width in CSS px (default 20). */
   size?: number | undefined;
-  /** The skin's part it is drawn with (default `icon-meter`): its class and frame are the ground behind the row, its piece `icon` each picture, `data-empty` once spent. */
+  /** The skin's part it is drawn with (default `icon-meter`): its class and frame are the ground behind the row, its piece `icon` each picture, `data-empty` once spent, or the picture of its piece `empty` instead. */
   part?: string | undefined;
   /** Additional Tailwind classes for the row, such as its gap or position. */
   class?: string | undefined;
@@ -36,7 +36,7 @@ export function IconMeter(props: IconMeterProps) {
       class={`flex-row items-center gap-x-1 pointer-events-none ${look().class} ${props.class ?? ""}`}
     >
       <For each={Array.from({ length: count() }, (_, i) => i)} key={(i) => i}>
-        {(i) => <Image hidden src={props.icon} data-empty={i() >= filled() || undefined} class={`object-contain ${look().piece("icon")}`} style={{ width: `${props.size ?? 20}px`, height: `${props.size ?? 20}px` }} />}
+        {(i) => <Image hidden src={(i() >= filled() ? look().image("empty") : undefined) ?? props.icon} data-empty={i() >= filled() || undefined} class={`object-contain ${look().piece(i() >= filled() && look().image("empty") ? "empty" : "icon")}`} style={{ width: `${props.size ?? 20}px`, height: `${props.size ?? 20}px` }} />}
       </For>
     </View>
   );
