@@ -89,8 +89,9 @@ export function Plate(props: PlateProps): UiChild {
   };
   /** The whole picture about the part shown; it fills the box when it is not sized. */
   const picture = () => (sized() ? { left: `${-shown()[0] * scale()}px`, top: `${-shown()[1] * scale()}px`, width: `${size()[0] * scale()}px`, height: `${size()[1] * scale()}px` } : undefined);
+  // z-0: the picture's and the openings' layers are its own, so a veil after it covers it whole.
   return provide(PlateContext, { look, scale, shown }, () => (
-    <View {...(props as HostProps)} part={undefined} class={`relative flex-none ${sized() ? "" : "size-full"} ${look().class} ${props.class ?? ""}`} style={box()}>
+    <View {...(props as HostProps)} part={undefined} class={`relative z-0 flex-none ${sized() ? "" : "size-full"} ${look().class} ${props.class ?? ""}`} style={box()}>
       <Show when={look().art}>
         <Image hidden src={look().art!.src} class={`absolute z-10 pointer-events-none ${sized() ? "" : "inset-0 size-full"}`} style={picture()} />
       </Show>
@@ -150,7 +151,7 @@ export function Socket(props: { part: string; look: PartLook; width: number; ove
     <Show
       when={props.look.art}
       fallback={
-        <View class="relative flex-none" style={{ width: `${props.width}px`, height: `${props.width}px` }}>
+        <View class="relative z-0 flex-none" style={{ width: `${props.width}px`, height: `${props.width}px` }}>
           <View frame={props.look.frame} class={`relative size-full overflow-hidden ${props.look.class}`}>{props.children}</View>
           {props.over}
         </View>
