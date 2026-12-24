@@ -601,7 +601,7 @@ pub struct TerrainStreamDesc {
     #[og::max(36000)]
     #[og::unit(ticks)]
     pub delayTicks: u32,
-    /// Bytes of tiles kept in memory once they are mounted or left behind: their heights, control, holes and settlement. 0 keeps none.
+    /// Bytes of tiles kept in memory once they are mounted or left behind: their heights, control, holes, settlement and roads. 0 keeps none.
     #[og::unit(bytes)]
     pub cacheBytes: u32,
 }

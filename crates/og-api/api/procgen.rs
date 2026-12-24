@@ -2210,6 +2210,39 @@ pub struct HeightmapResult {
     pub settlement: TerrainSettlement,
     /// One byte per cell (`(columns - 1) * (rows - 1)`, 1 cut out) from hole and fill edits, or null when no edit cut one: og.terrain.create's holes.
     pub holes: Option<Uint8Array>,
+    /// The lengths of road that stand with the tile, made (og.procgen.terrainTile; else empty: og.procgen.splineRibbon sweeps settlement.roads, and a scatter asset's `roads` cooks them).
+    pub roads: List<RoadStretch>,
+}
+
+/// A length of a road, swept from its section and ready to mount: an entity at `position` (plus the terrain entity's own) for each part, and one with a trimesh og.Collider of `collision`. Mount it once, by `road` and `from`, while any of `tiles` is mounted. Where two stretches of a road meet, their edges are the same points, normals and uvs. It lies on the ground as it was generated: a game that digs under a road moves or removes the stretch itself.
+pub struct RoadStretch {
+    /// The road: an index into settlement.roads, the same in every tile.
+    pub road: u32,
+    /// Distance along the road it starts at.
+    #[og::unit(m)]
+    pub from: f32,
+    /// Distance along the road it ends at, at most a tile's side on.
+    #[og::unit(m)]
+    pub to: f32,
+    /// Whether it is a bridge: whole, however many tiles it crosses.
+    pub bridge: bool,
+    /// The tiles it stands with: the one it lies in, or every tile a bridge touches (each answers the same bridge, so none is missing while its neighbours are not loaded).
+    pub tiles: List<TileAddress>,
+    /// Where its meshes stand: a tile's -x, -z corner, from the world's zero.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Its section's parts, inside out.
+    pub parts: List<RoadPart>,
+    /// The solid of all of them, about its position: a trimesh collider's and a navmesh bake's input.
+    pub collision: BuildingShape,
+}
+
+/// One part of a road stretch: give it a material by its name.
+pub struct RoadPart {
+    /// The CorridorPart's name.
+    pub name: String,
+    /// Its closed solid, about the stretch's position. Its uvs are metres: u across the part, v from the road's start (a material's mapRepeat is textures per metre).
+    pub mesh: SplineMesh,
 }
 
 /// What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. Terrain-local metres: x and z about the terrain's centre (its entity's origin, the og.Terrain's frame), y the height as the terrain draws it; the terrain's entity's og.Transform places them in the world.
@@ -2297,7 +2330,7 @@ pub fn heightmap(
 ) -> Result<HeightmapResult> {
 }
 
-/// Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's zero; neighbouring tiles share their edge samples bit for bit. Give og.terrain.create startX and startZ `x * (samples - 1)` and `z * (samples - 1)`, so what grows on the tiles is one world's. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are metres from the world's zero, as the tiles' are.
+/// Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's zero; neighbouring tiles share their edge samples bit for bit. Give og.terrain.create startX and startZ `x * (samples - 1)` and `z * (samples - 1)`, so what grows on the tiles is one world's. Its settlement's roads are the whole world's; `roads` holds the stretches of them that stand with this tile, as meshes; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are metres from the world's zero, as the tiles' are.
 ///
 /// A world's tiles agree only within one desc: the macro level is normalised and eroded over the whole extent, so adding tiles to it later moves the ground already made (detail.firstX and firstZ keep the noises in place, not the macro level). Fix the world's bounds before anyone builds in it, or make every tile again after growing it.
 #[og::aliases(

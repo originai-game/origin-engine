@@ -9,6 +9,9 @@
 // - a tile read from the disk, or kept in memory, is ready at another tick
 //   than one just made, or a restored world asks or answers otherwise →
 //   "what the disk holds changes no tick"
+// - a road between tiles is short a length, or its edges do not meet; or a
+//   bridge is missing from a tile it crosses, or a tile finer than the macro
+//   map stands over its road → "roads and bridges …"
 // - players apart drop each other's tiles, or start their wait again → "two
 //   players apart …"
 // - a restored world's tile that is due before its game opens the stream is a
@@ -74,6 +77,72 @@ test("a tile's sites lie on it, in metres from the world's zero", () => {
   const beside = sites(-9, 5);
   expect(beside.length).toBe(about.length);
   about.forEach((s, i) => { expect(beside[i]!.x).toBeCloseTo(s.x, 2); expect(beside[i]!.z).toBeCloseTo(s.z, 2); });
+});
+
+test("roads and bridges stand whole over the tiles they cross", () => {
+  // Hills with a strait across the middle, beside a tile's edge; the roads
+  // run over the world's zero, one joining another.
+  const size = { x: 480, y: 360 }, columns = 97, rows = 73, side = 120;
+  const heights = Float32Array.from({ length: columns * rows }, (_, i) => {
+    const x = (i % columns) * 5 - 240, z = Math.floor(i / columns) * 5 - 180;
+    return 6 + 4 * Math.sin(x / 40) * Math.cos(z / 33) - 14 * Math.exp(-(((x - 8) / 9) ** 2));
+  });
+  const world = { columns, rows, size, sea: -1, stages: [{ kind: "roads", points: [{ x: -210, y: -20 }, { x: 210, y: 10 }, { x: -100, y: 150 }, { x: 150, y: -150 }], cost: { grade: 0.12, bridge: 60 }, camber: 0.5,
+    section: { parts: [{ name: "deck", width: 2.5, top: { x: 0.1, y: 0 } }, { name: "verge", width: 1.5, on: "ground" }] } }], detail: { tilesX: 4, tilesZ: 3, firstX: -2, firstZ: -1, samples: 61 } };
+  type Stretch = ReturnType<typeof tile>["roads"][number];
+  const tile = (x: number, z: number, halo = 0) => must(og.procgen.terrainTile(world as never, x, z, heights, undefined, halo));
+  const stands = new Map<string, { at: string[]; made: Stretch }>();
+  let lengths: number[] = [];
+  for (let z = -1; z < 2; z++) for (let x = -2; x < 2; x++) {
+    const t = tile(x, z);
+    lengths = t.settlement.roads.map(r => r.distances[r.distances.length - 1]!);
+    for (const s of t.roads) {
+      const key = `${s.road} ${s.from}`, known = stands.get(key);
+      if (known) expect(s).toEqual(known.made);
+      stands.set(key, { at: [...known?.at ?? [], `${x},${z}`], made: s });
+    }
+  }
+  const all = [...stands.values()];
+  for (const { at, made } of all) expect(made.tiles.map(t => `${t.x},${t.z}`).sort()).toEqual(at.sort());
+  expect(all.some(s => s.made.bridge && s.at.length > 1)).toBeTrue();
+  expect(all.filter(s => !s.made.bridge).every(s => s.at.length === 1 && s.made.to - s.made.from <= side + 0.01)).toBeTrue();
+  // A stretch's corners at a distance along the road, in the world.
+  const edge = ({ position: o, parts }: Stretch, name: string, d: number) => {
+    const { positions: p, normals: n, uvs } = parts.find(q => q.name === name)!.mesh, out = new Set<string>();
+    for (let i = 0; i < uvs.length / 2; i++) if (Math.abs(uvs[i * 2 + 1]! - d) < 1e-3)
+      out.add([p[i * 3]! + o.x, p[i * 3 + 1]!, p[i * 3 + 2]! + o.z, n[i * 3]!, n[i * 3 + 1]!, n[i * 3 + 2]!, uvs[i * 2]!].map(v => v.toFixed(3)).join());
+    return [...out].sort();
+  };
+  let met = 0;
+  lengths.forEach((length, road) => {
+    const run = all.map(s => s.made).filter(s => s.road === road).sort((a, b) => a.from - b.from);
+    expect([run[0]!.from, run[run.length - 1]!.to]).toEqual([0, length]);
+    for (let k = 1; k < run.length; k++) {
+      const [a, b] = [run[k - 1]!, run[k]!];
+      expect(b.from).toBe(a.to);
+      if (a.bridge || b.bridge) continue;
+      for (const name of ["deck", "verge"]) if (a.parts.some(p => p.name === name) && b.parts.some(p => p.name === name)) {
+        expect(edge(b, name, a.to)).toEqual(edge(a, name, a.to));
+        met += edge(a, name, a.to).length;
+      }
+    }
+  });
+  expect(met).toBeGreaterThan(0);
+  // The ground its edges were laid on is made beside the tile, not answered.
+  const [bare, wide] = [tile(-1, 0), tile(-1, 0, 5)], across = 61 + 10;
+  for (let r = 0; r < 61; r++) expect(bare.heights.subarray(r * 61, (r + 1) * 61)).toEqual(wide.heights.slice((r + 5) * across + 5, (r + 5) * across + 66));
+  expect(bare.roads).toEqual(wide.roads);
+  // Tiles finer than the macro map: their ground still lies under the roads.
+  let over = -Infinity;
+  for (let z = -1; z < 2; z++) for (let x = -2; x < 2; x++) {
+    const t = tile(x, z, 8), ground = (px: number, pz: number) => {
+      const u = px / 2 - x * 60 + 8, v = pz / 2 - z * 60 + 8, c = Math.floor(u), r = Math.floor(v), at = (i: number, j: number) => t.heights[(r + j) * 77 + c + i]!;
+      return (at(0, 0) * (c + 1 - u) + at(1, 0) * (u - c)) * (r + 1 - v) + (at(0, 1) * (c + 1 - u) + at(1, 1) * (u - c)) * (v - r);
+    };
+    for (const { position: o, parts, bridge } of t.roads) for (const { positions: p, normals: n } of bridge ? [] : parts.map(q => q.mesh))
+      for (let i = 0; i < p.length; i += 3) if (n[i + 1]! > 0.5) over = Math.max(over, ground(p[i]! + o.x, p[i + 2]! + o.z) - p[i + 1]!);
+  }
+  expect(over).toBeLessThan(0.05);
 });
 
 test("two players apart are each given their ground, due as if alone", () => {
