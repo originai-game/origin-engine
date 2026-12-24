@@ -14,6 +14,9 @@
 //!   cut through the wall's thickness with its reveals, and placed as a
 //!   piece (the game's window or door model). Which facade a wall takes
 //!   is the last of the game's uses naming its storey and side.
+//! - **Stonework** (`stonework.rs`). The outer walls may be laid stone by
+//!   stone instead ([`super::masonry`]), openings arched, and broken down to
+//!   a line: the floors, rooms and roof that lay on what fell go with it.
 //! - **Roof.** Any of the roofs (`grammar::roof`) over the top storey's footprint
 //!   (the straight skeleton's, so any simple footprint), or flat with a
 //!   parapet.
@@ -59,6 +62,7 @@ pub mod modular;
 mod rooms;
 #[cfg(test)]
 mod stair_tests;
+mod stonework;
 mod trim;
 
 use glam::{DVec2, DVec3};
@@ -67,6 +71,7 @@ use og_core::math::double;
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
 pub use self::furnish::{Facing, Furnish, FurnishAt, Furniture, PATH, Satellite, Side};
 pub use self::rooms::{Role, STORE};
+pub use self::stonework::{Ruin, Stonework};
 pub use self::trim::{Course, Dressing, Fill, Quoins, Trim};
 use super::Mesh;
 use super::grammar::face::{self, EPS, Face, Uv};
@@ -142,6 +147,9 @@ pub struct Opening {
     pub height: f64,
     /// Its bottom above the storey's floor (0: a door).
     pub sill: f64,
+    /// Its head's rise from where it springs, an arc (0: flat): only in
+    /// [`Stonework`].
+    pub rise: f64,
     /// The piece placed in it (the game's model), at the bottom middle of
     /// the opening, facing out.
     pub kind: u32,
@@ -246,6 +254,8 @@ pub struct Building {
     pub storeys: Vec<Storey>,
     /// The outer walls' thickness.
     pub wall: f64,
+    /// Lays the outer walls of stones; none, flat panels.
+    pub stonework: Option<Stonework>,
     pub openings: Vec<Opening>,
     pub facades: Vec<Vec<FacadePart>>,
     pub uses: Vec<FacadeUse>,
@@ -510,6 +520,12 @@ pub fn build(b: &Building) -> Result<Built, String> {
         positive(o.width, &format!("opening {i}'s width"))?;
         positive(o.height, &format!("opening {i}'s height"))?;
         at_least_0(o.sill, &format!("opening {i}'s sill"))?;
+        at_least_0(o.rise, &format!("opening {i}'s rise"))?;
+        if o.rise > 0.0 && (b.stonework.is_none() || o.dressing.is_some()) {
+            return Err(format!(
+                "opening {i} is arched: only stonework arches one, without a dressing"
+            ));
+        }
         if o.sill > 0.0 && o.dressing.as_ref().is_some_and(|d| d.fill == Fill::Leaf) {
             return Err(format!(
                 "opening {i} has a sill: a leaf fills only a door (sill 0)"
@@ -536,6 +552,10 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 ));
             }
         }
+    }
+
+    if b.stonework.is_some() && !(b.courses.is_empty() && b.quoins.is_none()) {
+        return Err("stonework takes no courses or quoins".into());
     }
 
     // Massing: each storey's outer and inner footprint and heights.
@@ -589,7 +609,8 @@ pub fn build(b: &Building) -> Result<Built, String> {
     // lowest ground.
     let found = low.min(base) - depth;
     let u0 = perimeter(&fp);
-    for i in 0..fp.len() {
+    let panels = b.stonework.is_none();
+    for i in 0..if panels { fp.len() } else { 0 } {
         let (a, bq) = (fp[i], fp[(i + 1) % fp.len()]);
         let len = a.distance(bq);
         let e = (bq - a) / len;
@@ -607,9 +628,12 @@ pub fn build(b: &Building) -> Result<Built, String> {
     }
 
     // The facades first: every outer opening, storey by storey.
+    let walls: Vec<Vec<stonework::Wall>> = (laid.iter())
+        .map(|l| stonework::walls(&l.outer, !panels))
+        .collect();
     let mut facades: Vec<Vec<Vec<Hole>>> = Vec::with_capacity(laid.len());
     for (k, l) in laid.iter().enumerate() {
-        facades.push(facade(b, l, k)?);
+        facades.push(facade(b, l, &walls[k], k)?);
     }
     // Eaves never cut the top storey's openings: its walls go on up (a
     // knee wall) until the fascia's bottom at the overhang's edge clears
@@ -732,15 +756,29 @@ pub fn build(b: &Building) -> Result<Built, String> {
 
     out.top = top;
 
-    // Floors, ceilings and terraces.
-    for (k, l) in laid.iter().enumerate() {
+    // What a break left whole: a storey's floor, and what it encloses, up
+    // to the next floor or the roof.
+    let whole = base + b.stonework.as_ref().map_or(f64::INFINITY, Stonework::whole);
+    let floored = |k: usize| k == 0 || laid[k].floor <= whole;
+    let closed = |k: usize| laid.get(k + 1).map_or(top, |l| l.floor) <= whole;
+
+    // Floors, ceilings and terraces, up to the stones' dressed faces.
+    let lapped: Vec<Vec<DVec2>> = laid
+        .iter()
+        .map(|l| match &b.stonework {
+            Some(_) => face::offset(&l.outer, (wall - LAP).max(wall / 2.0)),
+            None => Some(l.inner.clone()),
+        })
+        .collect::<Option<_>>()
+        .ok_or("the walls leave no floor")?;
+    for (k, l) in laid.iter().enumerate().filter(|(k, _)| floored(*k)) {
         let hole: Vec<Vec<DVec3>> = match k.checked_sub(1).and_then(|j| flights[j].as_ref()) {
             Some(fl) => vec![fl.rect.iter().map(|q| at(*q, l.floor)).collect()],
             None => Vec::new(),
         };
         acc.poly(
             "floor",
-            &level(&l.inner, l.floor),
+            &level(&lapped[k], l.floor),
             &hole,
             DVec3::Y,
             &floor_uv,
@@ -750,14 +788,16 @@ pub fn build(b: &Building) -> Result<Built, String> {
             Some(fl) => vec![fl.rect.iter().map(|q| at(*q, l.ceiling)).collect()],
             None => Vec::new(),
         };
-        acc.poly(
-            "ceiling",
-            &level(&l.inner, l.ceiling),
-            &up,
-            -DVec3::Y,
-            &floor_uv,
-            SOLID,
-        );
+        if closed(k) {
+            acc.poly(
+                "ceiling",
+                &level(&lapped[k], l.ceiling),
+                &up,
+                -DVec3::Y,
+                &floor_uv,
+                SOLID,
+            );
+        }
         if k > 0 && b.storeys[k].inset > 0.0 {
             // The roof of the storey below round this one.
             let below = &laid[k - 1].outer;
@@ -781,30 +821,51 @@ pub fn build(b: &Building) -> Result<Built, String> {
     } else {
         0.0
     };
+    if let Some(st) = &b.stonework {
+        let stepped: Vec<bool> = (b.storeys.iter().enumerate())
+            .map(|(k, s)| k > 0 && s.inset > 0.0)
+            .collect();
+        let rises: Vec<f64> = b.openings.iter().map(|o| o.rise).collect();
+        let site = stonework::Site {
+            found,
+            base,
+            top: top + parapet,
+            wall,
+            ground: b.ground.as_ref(),
+            level: f.height,
+            seed: b.seed,
+        };
+        stonework::lay(&mut acc, st, &laid, &stepped, &facades, &rises, &site)?;
+    }
     let mut blockers: Vec<Vec<furnish::Blocker>> = laid.iter().map(|_| Vec::new()).collect();
     for (k, l) in laid.iter().enumerate() {
         let last = k + 1 == laid.len();
         let n = l.outer.len();
         let u = perimeter(&l.outer);
         let wall_top = l.floor + l.height + if last { parapet } else { 0.0 };
-        let mut wall_holes: Vec<Vec<[f64; 4]>> = Vec::with_capacity(n);
-        for i in 0..n {
-            let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
-            let len = a.distance(bq);
-            let e = (bq - a) / len;
-            let out_n = -e.perp();
-            let mut holes: Vec<[f64; 4]> = Vec::new();
-            {
-                for hole in &facades[k][i] {
-                    let (oi, h, mid) = (hole.opening, hole.h, hole.mid);
-                    let o = &b.openings[oi];
-                    holes.push(h);
-                    blockers[k].push(furnish::Blocker {
-                        a: a + e * h[0] - out_n * wall,
-                        b: a + e * h[1] - out_n * wall,
-                        sill: o.sill,
-                    });
-                    let foot = a + e * mid;
+        let own = stonework::round(&l.outer);
+        for (i, (w, hs)) in walls[k].iter().zip(&facades[k]).enumerate() {
+            for hole in hs {
+                let &Hole {
+                    opening: oi,
+                    h,
+                    mid,
+                    a,
+                    e,
+                } = hole;
+                let out_n = -e.perp();
+                let o = &b.openings[oi];
+                let holds = (b.stonework.as_ref())
+                    .is_none_or(|s| s.holds(w, hole, [stonework::round(&fp), own], base));
+                let door = o.sill == 0.0;
+                blockers[k].push(furnish::Blocker {
+                    a: a + e * h[0] - out_n * wall,
+                    b: a + e * h[1] - out_n * wall,
+                    sill: o.sill,
+                });
+                let foot = a + e * mid;
+                let mut leaf = None;
+                if holds {
                     out.pieces.push(Piece {
                         kind: o.kind,
                         position: at(foot, h[2]) - dir(out_n) * o.depth,
@@ -813,62 +874,76 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         height: o.height,
                         storey: k as u32,
                     });
-                    reveals(&mut acc, a, e, wall, h, o.sill == 0.0);
-                    let leaf = match &o.dressing {
-                        Some(dr) => trim::dress(&mut acc, a, e, wall, h, o.sill == 0.0, dr)
-                            .map_err(|e| format!("storey {k} wall {i}: opening {oi}: {e}"))?,
-                        None => None,
-                    };
-                    let room = match plans.get(k) {
-                        Some(p) if o.sill == 0.0 => {
-                            let inside = foot - out_n * (wall + 0.05);
-                            p.rooms
-                                .iter()
-                                .position(|r| rooms::inside(r, inside))
-                                .map_or(OUTSIDE, |r| r as u32)
-                        }
-                        _ => OUTSIDE,
-                    };
-                    if o.sill == 0.0 {
-                        out.doors.push(Door {
-                            storey: k as u32,
-                            rooms: [room, OUTSIDE],
-                            position: at(foot, l.floor),
-                            width: o.width,
-                            leaf: leaf.map(|lf| Leaf::of(lf, yaw(out_n))),
-                        });
-                        if k == 0 {
-                            steps(&mut acc, b, foot, e, out_n, o.width, l.floor, depth)
-                                .map_err(|e| format!("wall {i}: opening {oi}: {e}"))?;
-                        }
+                    if let Some(dr) = &o.dressing {
+                        leaf = trim::dress(&mut acc, a, e, wall, h, door, dr)
+                            .map_err(|e| format!("storey {k} wall {i}: opening {oi}: {e}"))?;
                     }
                 }
+                if panels {
+                    reveals(&mut acc, a, e, wall, h, door);
+                } else if door && floored(k) {
+                    threshold(&mut acc, a, e, wall, h, true);
+                }
+                if !door || !floored(k) {
+                    continue;
+                }
+                let inside = foot - out_n * (wall + 0.05);
+                let room = (plans.get(k).filter(|_| closed(k)))
+                    .and_then(|p| p.rooms.iter().position(|r| rooms::inside(r, inside)))
+                    .map_or(OUTSIDE, |r| r as u32);
+                out.doors.push(Door {
+                    storey: k as u32,
+                    rooms: [room, OUTSIDE],
+                    position: at(foot, l.floor),
+                    width: o.width,
+                    leaf: leaf.map(|lf| Leaf::of(lf, yaw(out_n))),
+                });
+                if k == 0 {
+                    steps(&mut acc, b, foot, e, out_n, o.width, l.floor, depth)
+                        .map_err(|e| format!("wall {i}: opening {oi}: {e}"))?;
+                }
             }
-            acc.panel(
-                "wall",
-                at(a, 0.0),
-                dir(e),
-                dir(out_n),
-                [0.0, len],
-                [l.floor, wall_top],
-                &holes,
-                [u[i], acc.datum],
-                SOLID,
-            );
-            // The inner face, from corner to corner of the inner polygon.
-            let (ia, ib) = (l.inner[i], l.inner[(i + 1) % n]);
-            let (sa, sb) = ((ia - a).dot(e), (ib - a).dot(e));
-            acc.panel(
-                "interior",
-                at(a - out_n * wall, 0.0),
-                dir(e),
-                dir(-out_n),
-                [sa, sb],
-                [l.floor, if last { wall_top } else { l.ceiling }],
-                &holes,
-                [u[i], acc.datum],
-                SOLID,
-            );
+        }
+        // A panelled storey's walls are its outline's edges.
+        let wall_holes: Vec<Vec<[f64; 4]>> = (facades[k].iter())
+            .map(|hs| hs.iter().map(|h| h.h).collect())
+            .collect();
+        for i in 0..n {
+            let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
+            let len = a.distance(bq);
+            let e = (bq - a) / len;
+            let out_n = -e.perp();
+            if panels {
+                let holes = &wall_holes[i][..];
+                acc.panel(
+                    "wall",
+                    at(a, 0.0),
+                    dir(e),
+                    dir(out_n),
+                    [0.0, len],
+                    [l.floor, wall_top],
+                    holes,
+                    [u[i], acc.datum],
+                    SOLID,
+                );
+                // The inner face, from corner to corner of the inner polygon.
+                let (ia, ib) = (l.inner[i], l.inner[(i + 1) % n]);
+                let (sa, sb) = ((ia - a).dot(e), (ib - a).dot(e));
+                acc.panel(
+                    "interior",
+                    at(a - out_n * wall, 0.0),
+                    dir(e),
+                    dir(-out_n),
+                    [sa, sb],
+                    [l.floor, if last { wall_top } else { l.ceiling }],
+                    holes,
+                    [u[i], acc.datum],
+                    SOLID,
+                );
+            }
+            if !closed(k) {
+                continue;
+            }
             if let Some(kind) = b.corner {
                 let prev = l.outer[(i + n - 1) % n];
                 let pe = (a - prev).normalize();
@@ -881,7 +956,6 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     storey: k as u32,
                 });
             }
-            wall_holes.push(holes);
         }
         for c in &b.courses {
             if (c.from as usize..=c.to as usize).contains(&k) {
@@ -900,7 +974,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
         if let Some(q) = &b.quoins {
             trim::quoins(&mut acc, &l.outer, [l.floor, l.floor + l.height], q);
         }
-        if last && parapet > 0.0 {
+        if last && parapet > 0.0 && panels {
             // The parapet's cap, or a coping standing out past both faces.
             let c = at_least_0(b.roof.coping, "the parapet's coping")?;
             let (o, i) = if c > 0.0 {
@@ -959,7 +1033,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
             .find(|d| d.storey == 0 && d.rooms[1] == OUTSIDE && d.rooms[0] != OUTSIDE)
             .map(|d| d.rooms[0] as usize);
         let mut roles = Vec::with_capacity(plans.len());
-        for (k, p) in plans.iter().enumerate() {
+        for (k, p) in plans.iter().enumerate().take_while(|(k, _)| closed(*k)) {
             let l = &laid[k];
             partitions(&mut acc, p, int.partition, door, l, k as u32, &mut out)?;
             // The well: the flight climbing from here, else the one arriving.
@@ -996,7 +1070,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
             roles.push(role);
         }
         // Then the furnishings, among the doors and stairs.
-        for (k, p) in plans.iter().enumerate() {
+        for (k, p) in plans.iter().enumerate().take_while(|(k, _)| closed(*k)) {
             let mut doorways = std::mem::take(&mut blockers[k]);
             for d in &p.doors {
                 let cut = &p.cuts[d.cut];
@@ -1040,8 +1114,13 @@ pub fn build(b: &Building) -> Result<Built, String> {
 
     // The roof.
     let tl = laid.last().expect("a storey");
-    if flat_roof {
-        let poly = if parapet > 0.0 { &tl.inner } else { &tl.outer };
+    if top > whole {
+        // Nothing is left to carry one.
+    } else if flat_roof {
+        let poly = match parapet > 0.0 {
+            true => &lapped[laid.len() - 1],
+            false => &tl.outer,
+        };
         acc.poly("roof", &level(poly, top), &[], DVec3::Y, &floor_uv, FLOOR);
     } else {
         let origin = DVec3::new(0.0, top, 0.0);
@@ -1087,24 +1166,32 @@ pub fn build(b: &Building) -> Result<Built, String> {
 }
 
 /// An outer opening laid on a wall: which, where along the wall
-/// (`[s0, s1, y0, y1]`) and its middle.
+/// (`[s0, s1, y0, y1]`), its middle, and the line along the wall there:
+/// where its `s` of 0 is and its way.
 struct Hole {
     opening: usize,
     h: [f64; 4],
     mid: f64,
+    a: DVec2,
+    e: DVec2,
 }
 
 /// Every outer opening of storey `k`, wall by wall: the facade its uses
 /// give each wall, split along it.
-fn facade(b: &Building, l: &Laid, k: usize) -> Result<Vec<Vec<Hole>>, String> {
+fn facade(
+    b: &Building,
+    l: &Laid,
+    walls: &[stonework::Wall],
+    k: usize,
+) -> Result<Vec<Vec<Hole>>, String> {
     let n = l.outer.len();
     let front_out = -(l.outer[1] - l.outer[0]).normalize().perp();
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
-        let len = a.distance(bq);
-        let out_n = -((bq - a) / len).perp();
-        let side = if i == 0 {
+    let mut out = Vec::with_capacity(walls.len());
+    for (i, w) in walls.iter().enumerate() {
+        let (a, bq) = (l.outer[w.edge], l.outer[(w.edge + 1) % n]);
+        let out_n = -(bq - a).normalize().perp();
+        let len = w.length();
+        let side = if w.edge == 0 {
             Sides::Front
         } else if out_n.dot(front_out) < -0.7 {
             Sides::Back
@@ -1144,8 +1231,11 @@ fn facade(b: &Building, l: &Laid, k: usize) -> Result<Vec<Vec<Hole>>, String> {
                     ));
                 }
                 let mid = (s0 + s1) / 2.0;
+                let (a, e) = w.line([mid - o.width / 2.0, mid + o.width / 2.0]);
                 holes.push(Hole {
                     opening: oi,
+                    a,
+                    e,
                     h: [
                         mid - o.width / 2.0,
                         mid + o.width / 2.0,
@@ -1167,6 +1257,8 @@ pub const LANDING: f64 = 1.1;
 /// Metres kept clear before a doorway (either side), the stairs' landings
 /// excepted.
 pub const PASSAGE: f64 = 0.85;
+/// How far floors run on into walls of stones, whose faces stand uneven.
+const LAP: f64 = 0.06;
 
 /// A plan rectangle from `a` along unit `e` for `len`, `d` to its left.
 fn rect(a: DVec2, e: DVec2, len: f64, d: f64) -> [DVec2; 4] {
@@ -1178,12 +1270,10 @@ fn rect(a: DVec2, e: DVec2, len: f64, d: f64) -> [DVec2; 4] {
 /// opening's span on the walls' inner face (a door's with a hall
 /// [`LANDING`] deep), and the stair well from below with its landing.
 fn keep_of(l: &Laid, holes: &[Vec<Hole>], wall: f64, below: Option<&Flight>) -> Vec<[DVec2; 4]> {
-    let n = l.outer.len();
     let mut keep = Vec::new();
-    for (i, hs) in holes.iter().enumerate() {
-        let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
-        let e = (bq - a).normalize();
+    for hs in holes {
         for h in hs {
+            let (a, e) = (h.a, h.e);
             let depth = if h.h[2] <= l.floor + 1e-9 {
                 LANDING
             } else {
@@ -1232,12 +1322,13 @@ fn reveals(acc: &mut Acc, a: DVec2, e: DVec2, wall: f64, h: [f64; 4], door: bool
         p(h[1], 0.0, h[3]),
     ];
     acc.poly("reveal", &head, &[], -DVec3::Y, &floor_uv, SOLID);
-    let sill = [
-        p(h[0], 0.0, h[2]),
-        p(h[1], 0.0, h[2]),
-        p(h[1], wall, h[2]),
-        p(h[0], wall, h[2]),
-    ];
+    threshold(acc, a, e, wall, h, door);
+}
+
+/// An opening's bottom through the wall: a door's is floor.
+fn threshold(acc: &mut Acc, a: DVec2, e: DVec2, wall: f64, h: [f64; 4], door: bool) {
+    let p = |s: f64, d: f64| at(a + e * s + e.perp() * d, h[2]);
+    let sill = [p(h[0], 0.0), p(h[1], 0.0), p(h[1], wall), p(h[0], wall)];
     acc.poly(
         if door { "floor" } else { "reveal" },
         &sill,
