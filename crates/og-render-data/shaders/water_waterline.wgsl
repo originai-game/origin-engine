@@ -30,16 +30,19 @@ const LINE_LAMP_TAPS: u32 = 8u;
 
 // The surface's height (world y) at frame point q as the vertices draw it: over the clipmap the rest point whose
 // displaced point lies over q (found as og_env::ocean::Ocean::surface finds it, at the finest level's spacing) with
-// og.WaterSurface's heights and the disturbance over it; over a mesh (a river, a lake's outline) its level at the eye
-// (body.clock.z, the tick's: extent.rs surface_height).
+// og.WaterSurface's heights over it; over a mesh (a river, a lake's outline) as it lies at the eye (extent.rs lens).
+// It is the tick's: the renderer's own relief stays off the lens (water_surface.wgsl off_lens).
 fn waterline_height(q: vec2<f32>) -> f32 {
-  if (water_is(FORM_RIVER) || water_is(FORM_LAKE_MESH)) { return water.body.clock.z; }
+  if (water_is(FORM_RIVER) || water_is(FORM_LAKE_MESH)) {
+    let lens = water.body.lens;
+    return lens.x + dot(lens.yz, q - frame.view_pos.xz);
+  }
   let cell = water.waves.levels[0].z;
   var rest = q;
   for (var i = 0; i < 6; i++) {
     rest = q - wave_vertex(rest, cell).d.xz;
   }
-  let lift = surface_height(body_local(rest)) + stir_at(rest).x;
+  let lift = surface_height(body_local(rest));
   return water.body.model[3].y + lift + wave_vertex(rest, cell).d.y;
 }
 
