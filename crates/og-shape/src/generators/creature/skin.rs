@@ -7,7 +7,7 @@ use super::desc::Creature;
 use super::field::{Field, Hit, Tiles, blob};
 use super::surface::Net;
 use super::{Capsule, Coat, Joint, Leg, Part};
-use crate::generators::finish;
+use crate::generators::{finish, scatter};
 use glam::{DVec2, DVec3};
 use og_core::math::double::{acos, atan2, cos, exp, sin};
 use og_core::rng::Rng;
@@ -468,41 +468,15 @@ fn pack(at: &[DVec2], from: &[(u32, usize)], charts: usize, cell: f64) -> Vec<[f
 
 /// Spreads `n` roots over the skin by its density.
 pub(super) fn plant(part: &mut Part, seed: u32, n: u32) {
-    let p = |i: u32| DVec3::from(part.mesh.positions[i as usize].map(f64::from));
-    let mut total = 0.0;
-    let sums: Vec<f64> = part
-        .mesh
-        .indices
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|t| {
-            let area = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).length();
-            let grown = |i: u32| {
-                let i = i as usize;
-                if part.coat.length[i] > 0.0 {
-                    f64::from(part.coat.density[i])
-                } else {
-                    0.0
-                }
-            };
-            total += area * (grown(t[0]) + grown(t[1]) + grown(t[2]));
-            total
-        })
-        .collect();
-    if total <= 0.0 {
-        return;
-    }
+    let grown = |i: usize| {
+        if part.coat.length[i] > 0.0 {
+            f64::from(part.coat.density[i])
+        } else {
+            0.0
+        }
+    };
     let mut rng = Rng::new(seed).fork("roots").fork(&part.name);
-    part.coat.roots = (0..n)
-        .map(|i| {
-            let at = (f64::from(i) + rng.next_f64()) / f64::from(n) * total;
-            let t = sums.partition_point(|&s| s <= at).min(sums.len() - 1);
-            let r = rng.next_f64().sqrt();
-            let s = rng.next_f64();
-            (t as u32, [(r * (1.0 - s)) as f32, (r * s) as f32])
-        })
-        .collect();
+    part.coat.roots = scatter(&part.mesh, grown, n, &mut rng);
 }
 
 fn segment(p: DVec3, a: DVec3, b: DVec3) -> (f64, f64) {
