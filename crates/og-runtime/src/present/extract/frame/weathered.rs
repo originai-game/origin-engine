@@ -65,6 +65,18 @@ fn soak(rs: &mut RenderState, h: &Hierarchy, keys: &[(u64, u32)]) {
     }
 }
 
+/// On the cloths and the soft bodies, the instances from `from` on, whose
+/// `keys` these are: made anew each frame, after what is rigid.
+pub(super) fn soft(rs: &mut RenderState, h: &Hierarchy, from: usize, keys: &[(u64, u32)]) {
+    if rs.worn_named.is_empty() {
+        return;
+    }
+    let made = rs.scene.objects.instances.iter_mut().skip(from);
+    for (inst, &(e, _)) in made.zip(keys) {
+        inst.fx.worn = of(&rs.worn_named, h, e);
+    }
+}
+
 pub(super) fn apply(
     rs: &mut RenderState,
     h: &Hierarchy,

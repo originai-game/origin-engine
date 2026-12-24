@@ -9,7 +9,7 @@
 
 use crate::bind::physics_ext::{Reader, grant_mounted, water_over};
 use crate::bind::weather::{Cover, STATE, offset, put};
-use crate::engine::engine;
+use crate::engine::{Engine, engine};
 use crate::host::codec::{Kind, Layout};
 use crate::host::wire::record;
 use glam::Vec3;
@@ -71,6 +71,22 @@ fn carrier<T, V>(r: &Reader<'_>, things: &[(u64, T, V)], e: u64) -> Option<usize
         }
     }
     None
+}
+
+/// Tells the next step how soaked each og.Cloth is that carries og.Weathered
+/// or hangs from what does.
+pub(crate) fn soak(eng: &Engine, physics: &PhysicsSystem, r: &Reader<'_>) -> Result<(), String> {
+    let layout = eng.state.borrow().layouts.get(NAME).cloned();
+    let mut things = Vec::new();
+    for (e, w) in r.typed_rows::<record::Weathered>(layout.as_ref())? {
+        things.push((e, (), w.wetness));
+    }
+    let cloths = physics.cloths().filter(|_| !things.is_empty());
+    physics.set_soaked(cloths.unwrap_or_default().into_iter().filter_map(|c| {
+        let wet = things[carrier(r, &things, c.to_bits())?].2;
+        (wet > 0.0).then_some((c, wet))
+    }));
+    Ok(())
 }
 
 /// Lets og.weathered at a record named only now.

@@ -682,6 +682,25 @@ impl PhysicsSystem {
         lock(&self.shared).waters = waters;
     }
 
+    /// The entities whose og.Cloth is stepped or held, in entity order.
+    pub fn cloths(&self) -> Option<Vec<Entity>> {
+        with_sim!(self.shared, |s| Some(
+            s.cloths.keys().map(|e| Entity::from_bits(*e)).collect()
+        ))
+    }
+
+    /// How soaked each cloth is that is not dry (0 to 1), for the next steps,
+    /// replacing the last ones: the water it holds weighs on it.
+    pub fn set_soaked(&self, soaked: impl IntoIterator<Item = (Entity, f32)>) {
+        lock(&self.shared).soaked = soaked.into_iter().map(|(e, w)| (e.to_bits(), w)).collect();
+    }
+
+    /// How soaked `cloth` was given to be, 0 dry.
+    pub fn soaked(&self, cloth: Entity) -> f32 {
+        let shared = lock(&self.shared);
+        shared.soaked.get(&cloth.to_bits()).copied().unwrap_or(0.0)
+    }
+
     /// Tells `steps`, feet that came down this tick before physics runs, with
     /// this tick's own contacts, their water depth filled in. The controllers
     /// among `footed` walk on feet told here, and tell no strides of their own, only their

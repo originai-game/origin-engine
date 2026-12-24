@@ -444,7 +444,9 @@ fn effects(
             .clone_from(&rs.particle_history);
     }
     // Cloth meshes are instances too: keyed for per-object motion.
+    let soft = keys.len();
     keys.extend(super::atmosphere::extract(world, rs, h));
+    weathered::soft(rs, h, soft, &keys[soft..]);
     // The fog of war, as this tick's start cast it.
     rs.scene.look.fog_of_war =
         crate::bind::sight::extract(world, rs.draw.engine, rs.draw.sight.as_ref());
