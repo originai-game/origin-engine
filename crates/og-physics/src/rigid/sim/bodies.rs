@@ -80,8 +80,8 @@ enum Plan {
         position: Option<rp::Pose>,
         velocity: Option<(rp::Vector, rp::AngVector)>,
     },
-    /// New, or its kind, mass/COM, collider shape/topology or scale changed:
-    /// built afresh.
+    /// New, or its kind, mass/COM, collider shape/topology or scale changed,
+    /// or it gained or lost its controller: built afresh.
     Build,
 }
 
@@ -153,15 +153,28 @@ fn body_params_differ(a: &RigidBody, b: &RigidBody) -> bool {
         || a.additional_solver_iterations != b.additional_solver_iterations
 }
 
+/// Whether the rapier body was built for a controller to place (`body_kind`
+/// in stepping.rs), not to move as its own kind does.
+fn walked(built: &rp::RigidBodySet, handle: rp::RigidBodyHandle) -> bool {
+    built
+        .get(handle)
+        .is_some_and(|rb| rb.body_type() == rp::RigidBodyType::KinematicPositionBased)
+}
+
 fn plan(
     b: &Body,
+    built: &rp::RigidBodySet,
     tracked: &IdMap<u64, Tracked>,
     compounds: &IdMap<u64, Vec<TrackedChild>>,
     stale: &BTreeSet<u64>,
 ) -> Plan {
     let key = b.entity.to_bits();
     match tracked.get(&key) {
-        Some(t) if same_body_topology(&t.body, &b.body) && t.scale == b.scale => {
+        Some(t)
+            if same_body_topology(&t.body, &b.body)
+                && t.scale == b.scale
+                && walked(built, t.handle) == b.control.is_some() =>
+        {
             let own_ok = match (&t.collider, &b.collider) {
                 (None, None) => true,
                 (Some(tc), Some(bc))
@@ -606,13 +619,13 @@ pub(super) fn sync<'s>(
     // then done in body order, so rapier sees its bodies touched, moved,
     // removed and inserted in the order one thread would.
     let plans = {
-        let tracked = &*tracked;
+        let (built, tracked) = (&w.bodies, &*tracked);
         let compounds = &*compounds;
         let stale = &stale;
         by_bodies(scene.bodies.len(), |r| {
             scene.bodies[r]
                 .iter()
-                .map(|b| plan(b, tracked, compounds, stale))
+                .map(|b| plan(b, built, tracked, compounds, stale))
                 .collect()
         })
     };
