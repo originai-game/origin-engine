@@ -336,3 +336,58 @@ fn a_foot_on_a_break_stands_where_it_is_drawn() {
         "{low} m under"
     );
 }
+
+#[test]
+fn a_heap_holds_what_the_wall_lost_and_leaves_the_gate_open() {
+    let ring = round(16, 4.0);
+    let mut f = faces(&ring, 0.7).remove(0).1;
+    f.cuts = vec![GATE];
+    f.broken = [[0.0, 3.6], [6.0, 3.8], [12.0, 1.4], [18.0, 2.6]]
+        .map(DVec2::from_array)
+        .to_vec();
+    let (m, thick) = (masonry(), 1.0);
+    let levels = courses(std::slice::from_ref(&f), [0.0, 4.0], &m, 3).unwrap();
+    let l = lay(&f, thick, &levels, &m, 3).unwrap();
+    // The ground falls away to one side.
+    let ground = |p: DVec2| 0.1 * p.x;
+    let whole = heap(&f, thick, &l.lost, 1.0, &ground, &m, 3).unwrap();
+    let part = heap(&f, thick, &l.lost, 0.3, &ground, &m, 3).unwrap();
+    let lost: f64 = l.lost.iter().map(|l| l.size.iter().product::<f64>()).sum();
+    for (h, left) in [(&whole, 1.0), (&part, 0.3)] {
+        // The earth's volume over the ground, column by column.
+        let mut earth = 0.0;
+        for t in h.core.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| Vec3::from_array(h.core.positions[i as usize]).as_dvec3());
+            let n = (b - a).cross(c - a);
+            assert!(n.y > 0.0, "the bank faces up");
+            let over: f64 = [a, b, c]
+                .iter()
+                .map(|p| p.y - ground(DVec2::new(p.x, -p.z)))
+                .sum();
+            earth += n.y / 2.0 * over / 3.0;
+        }
+        let stones = h.stones.volume() + h.breaks.volume();
+        let all = earth + stones;
+        assert!(
+            (all / (left * lost) - 1.0).abs() < 0.15,
+            "{all} m3 lie there of {}",
+            left * lost
+        );
+        // Through the gate along its middle, over the ground.
+        let at = |s: f64, d: f64| {
+            let p = Path::new(&f, [None, None]).unwrap().at(s, d);
+            Vec3::new(p.x as f32, 0.0, -p.y as f32)
+        };
+        let mid = (GATE.s[0] + GATE.s[1]) / 2.0;
+        let (a, b) = (at(mid, 1.5), at(mid, -2.0));
+        for k in 0..60 {
+            let p = a + (b - a) * (k as f32 / 60.0);
+            let floor = ground(DVec2::new(f64::from(p.x), f64::from(-p.z))) as f32;
+            let t = hit(&h.collision, p + Vec3::Y * 3.0, Vec3::NEG_Y);
+            assert!(
+                t.is_none_or(|t| 3.0 - t < floor + 0.01),
+                "in the way at {p}"
+            );
+        }
+    }
+}
