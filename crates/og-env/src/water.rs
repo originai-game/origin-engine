@@ -286,7 +286,9 @@ fn a_fall_and_the_surf_are_heard_by_the_power_they_lose() {
     let shore = Shore::new(Vec2::new(-64.0, -64.0), 2.0, 64, 64, &depth).unwrap();
     let ocean = Ocean::of(&crate::ocean::SeaState {
         wind: Vec2::new(0.0, 6.0),
-        ..Default::default()
+        fetch: 0.0,
+        swell: None,
+        choppiness: 0.5,
     });
     let sea = WaterShape::Sea {
         extent: None,
