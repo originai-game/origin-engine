@@ -144,8 +144,6 @@ pub(crate) struct Kin {
     drawn_once: bool,
     /// The palette and node matrices last drawn, for the ticks between draws.
     palette: Option<(Vec<Mat4>, Vec<Mat4>)>,
-    driven: Vec<og_anim::DrivenMorph>,
-    previous_driven: Vec<og_anim::DrivenMorph>,
     /// The drawn pose's box in its own frame (about the root joint,
     /// turned by its heading): centre offset and half extents, eased over
     /// [`BOX_EASE`] s, for og.FramingCamera.
@@ -153,20 +151,6 @@ pub(crate) struct Kin {
 }
 
 impl Kin {
-    pub(crate) fn apply_morphs(&self, out: &mut og_anim::AnimOutput, alpha: Option<f32>) {
-        // Only current component slots survive a held draw or a driver removal.
-        for m in &mut out.driven {
-            if let Some(now) = self.driven.iter().find(|d| d.same(m)) {
-                m.weight = now.weight;
-                if let Some(a) = alpha
-                    && let Some(old) = self.previous_driven.iter().find(|d| d.same(m))
-                {
-                    m.weight = old.weight + (m.weight - old.weight) * a;
-                }
-            }
-        }
-    }
-
     /// What the presentation hash and a checkpoint compare.
     pub(crate) fn digest(&self) -> String {
         format!(
@@ -452,7 +436,6 @@ pub(crate) fn step(
         k.tier = tiers.get(&a.entity).copied().unwrap_or(0);
         k.owed_draw += dt.max(0.0);
         let due = (tick.wrapping_add(a.entity)) % EVERY[k.tier as usize] == 0;
-        k.previous_driven.clone_from(&k.driven);
         if !due && k.drawn_once {
             // Not this tick: the last palette again.
             if let Some((palette, node)) = &k.palette {
@@ -486,7 +469,6 @@ pub(crate) fn step(
         // The draw: the og.Skeleton's palette, or lines.
         let mut drawn_on_skin = false;
         k.palette = None;
-        k.driven.clear();
         if let (Some((_, asset)), Some((handle, skin))) = (&asset, a.skeleton) {
             match &k.retarget {
                 Some((h, Ok(rt))) if *h == handle => {
@@ -497,14 +479,6 @@ pub(crate) fn step(
                         asset.follow(&mut local);
                     }
                     asset.apply_node_constraints(&mut local);
-                    if let Some(sys) = sys {
-                        sys.drive_pose(
-                            og_ecs::Entity::from_bits(a.entity),
-                            handle,
-                            &local,
-                            &mut k.driven,
-                        );
-                    }
                     let model = asset.model_space(&local);
                     let mut palette = Vec::new();
                     asset.palette(skin, &local, &mut palette);
@@ -610,8 +584,6 @@ fn start(eng: &Engine, a: &FamilySeen, family: &Family) -> Result<Kin, String> {
         owed_draw: 0.0,
         drawn_once: false,
         palette: None,
-        driven: Vec::new(),
-        previous_driven: Vec::new(),
         frame_box: None,
     })
 }

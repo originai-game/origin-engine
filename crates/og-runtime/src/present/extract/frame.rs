@@ -162,6 +162,7 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     scene.objects.deformed_vertices.clear();
     scene.objects.previous_deformed_vertices.clear();
     rs.fx.deformed_keys.clear();
+    rs.fx.driven_instances.clear();
     rs.fx.drawn_baked = std::mem::take(&mut rs.fx.baked_now);
     scene.sprite.sprite_order.clear();
     scene.sprite.sprite_fx.clear();

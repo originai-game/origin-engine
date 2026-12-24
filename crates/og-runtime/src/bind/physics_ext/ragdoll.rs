@@ -373,6 +373,7 @@ pub(crate) fn draw_ragdolls(
     };
     let snap_sq = interp.snap_sq();
     let layout = draw.atmo.ragdoll.as_ref();
+    let mut driven = Vec::new();
     for (e, v) in Reader::World(world)
         .typed_rows::<record::Ragdoll>(layout)
         .unwrap_or_default()
@@ -454,6 +455,14 @@ pub(crate) fn draw_ragdolls(
         for (j, &node) in skin.joints.iter().enumerate() {
             if let (Some(m), Some(ib)) = (matrices.get_mut(j), skin.inverse_bind.get(j)) {
                 *m = blended[node as usize] * *ib;
+            }
+        }
+        // The shapes follow the body as it lies, not the animation.
+        anim.drive_nodes(Entity::from_bits(e), kept.skeleton, &blended, &mut driven);
+        for &(_, at, mesh) in fx.driven_instances.iter().filter(|d| d.0 == e) {
+            let weights = &mut scene.objects.skinned_instances[at].morph_weights;
+            for d in driven.iter().filter(|d| d.mesh == mesh) {
+                weights[d.target as usize] = d.weight;
             }
         }
     }

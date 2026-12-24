@@ -23,7 +23,7 @@ mod bindings;
 mod bundles;
 mod closure;
 #[cfg(test)]
-mod free_tests;
+pub(crate) mod free_tests;
 pub(crate) mod models;
 mod recovery;
 mod release;

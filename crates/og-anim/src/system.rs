@@ -1318,12 +1318,14 @@ impl AnimationSystem {
         lock(&self.shared).outputs.get(&entity.to_bits()).cloned()
     }
 
-    /// Replace weights for a presentation-only pose without copying palettes or changing simulation.
-    pub fn drive_pose(
+    /// The pose-driven weights of a pose drawn in place of the simulation's,
+    /// from its node matrices, without copying palettes or changing
+    /// simulation.
+    pub fn drive_nodes(
         &self,
         entity: Entity,
         handle: u64,
-        local: &[Trs],
+        nodes: &[Mat4],
         out: &mut Vec<DrivenMorph>,
     ) {
         out.clear();
@@ -1335,9 +1337,21 @@ impl AnimationSystem {
             && let Some(asset) = sh
                 .skeletons
                 .get(&handle)
-                .filter(|a| a.nodes.len() == local.len())
+                .filter(|a| a.nodes.len() == nodes.len())
+            && (!s.drivers.is_empty() || !asset.joint_shapes.is_empty())
         {
-            morph::evaluate(asset, &s.drivers, local, out);
+            let turned: Vec<Quat> = nodes.iter().map(|m| basis(*m)).collect();
+            let local: Vec<Trs> = asset
+                .nodes
+                .iter()
+                .zip(&turned)
+                .map(|(n, q)| {
+                    let parent = turned.get(n.parent as usize).copied();
+                    let rotation = parent.unwrap_or(Quat::IDENTITY).conjugate() * *q;
+                    Trs { rotation, ..n.rest }
+                })
+                .collect();
+            morph::evaluate(asset, &s.drivers, &local, out);
         }
     }
 
@@ -1392,6 +1406,12 @@ impl AnimationSystem {
 }
 
 // ---- the tick ----------------------------------------------------------------
+
+/// A matrix's rotation, its scale left out.
+fn basis(m: Mat4) -> Quat {
+    let (_, rotation, _) = m.to_scale_rotation_translation();
+    unit(rotation)
+}
 
 fn entities(ctx: &SystemContext<'_>, q: usize) -> Result<Vec<Entity>> {
     let mut out = Vec::new();

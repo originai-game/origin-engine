@@ -720,7 +720,7 @@ fn a_sound_made_freed_and_made_again_holds_one() {
 }
 
 #[path = "../../../../../tests/temp.rs"]
-mod temp;
+pub(crate) mod temp;
 
 struct Files;
 impl Hooks for Files {
