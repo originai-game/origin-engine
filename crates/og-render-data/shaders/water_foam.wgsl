@@ -12,12 +12,12 @@
 // The foam's look is a micro-structure laid over the world and carried with the foam (two tiles of water_foam's last
 // layers, water_foam_micro.wgsl): the foam's mass stands where its relief rises over the cover's cut, round clumps where
 // it is young, drawn out along its drift as it ages and the windrows gather it, opened by its bubbles as they burst;
-// the thin film it leaves is opened by round holes that widen and meet as it thins, until shards are left of it. White water laid moments ago (a plunge
-// pool, a rapid, a hull's churn, a crest breaking) churns instead: domes of aerated water boiling up a metre or so
-// across, thick and bright on their crowns, thin in the hollows between them where the water shows, carried and drawn
-// out along the current and rising and bursting as they go; as it ages it settles into the clumps, which open into
-// drifting patches. Where a pixel spans the structure the foam is its cover alone, so a distant patch is as white as
-// the share of the pixel it covers.
+// the thin film it leaves is opened by round holes that widen and meet as it thins, until shards are left of it.
+// White water laid moments ago (a plunge pool, a rapid, a hull's churn, a crest breaking) churns instead: domes of
+// aerated water boiling up a metre or so across, thick and bright on their crowns, thin in the hollows between them
+// where the water shows, carried and drawn out along the current and rising and bursting as they go; as it ages it
+// settles into the clumps, which open into drifting patches. Where a pixel spans the structure the foam is its cover
+// alone, so a distant patch is as white as the share of the pixel it covers.
 //
 // Reads `water.waves`, `water.foam`, `water_foam` and `water_repeat` only, so the field's step includes it too.
 
@@ -279,7 +279,8 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   let layer = u32(water.foam.head.y);
   let tiles = water.foam.tiles;
   let fresh = exp(-max(s.age, 0.0) / FOAM_FRESH_AGE);
-  // How far a pixel spans the clumps (some half a metre across) and the film's holes (some decimetres): past them, the cover.
+  // How far a pixel spans the clumps (some half a metre across) and the film's holes (some decimetres): past them, the
+  // cover.
   let spans_mass = smoothstep(0.08, 0.5, footprint);
   let spans_film = smoothstep(0.03, 0.15, footprint);
 
@@ -299,39 +300,50 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
     relief = mix(relief, textureSampleLevel(water_foam, water_repeat, q, layer, foam_lod(tiles.x, footprint)).r, drawn);
   }
 
-  // The mass: where the relief stands over the cover's cut, softer the older, opened by its bubbles as they burst.
+  // What opens foam as its bubbles burst, the clumps as they age and the film they leave alike: the film tile's holes.
+  // Seen from close the tile is its own detail: small holes fray the edges, and the foam is the bubbles packed in it,
+  // their rims whiter than their tops.
+  let film = clamp(lace - 0.8 * cover, 0.0, 1.0);
+  let old = (1.0 - fresh) * (1.0 - spans_film);
+  var holed = vec2<f32>(0.5);
+  var packed = 1.0;
+  if (spans_film < 1.0 && max(film, cover * old) > 0.0) {
+    let at = p / tiles.y + water.foam.micro.zw;
+    let t = foam_taps(layer + 1u, at, tiles.y, flow, shares, footprint);
+    holed = (t.still * holds.x + t.a * holds.y + t.b * holds.z).rb;
+    let near = 1.0 - smoothstep(0.0015, 0.006, footprint);
+    if (near > 0.0) {
+      let turned = FOAM_FINE * flow / FOAM_FINER;
+      let d = foam_taps(layer + 1u, FOAM_FINE * at, tiles.y / FOAM_FINER, turned, shares, footprint);
+      let fine = d.still * holds.x + d.a * holds.y + d.b * holds.z;
+      holed.x += 0.2 * near * (fine.r - 0.5);
+      packed += near * (0.35 * fine.g - 0.45 * fine.a);
+    }
+  }
+
+  // The mass: where the relief stands over the cover's cut, holed the older, opened by its bubbles as they burst.
   // Even the densest foam keeps its hollows (a cover of 1 cuts at the relief's lowest sixth), and inside the mass
   // it is denser on the relief's crowns than over its hollows, where the water shows through. The last of it draws in
   // onto the crowns: none is left where the cover ends, and no edge shows there.
-  let soft = 0.15 + 0.15 * (1.0 - fresh);
-  let cut = 1.0 - 0.85 * cover + soft * (1.0 - smoothstep(0.0, 0.2, cover));
+  let soft = mix(0.15 + 0.15 * (1.0 - fresh), 0.1, old);
+  let cut = 1.0 - 0.85 * cover + (soft + 0.2 * old) * (1.0 - smoothstep(0.0, 0.2, cover));
+  let stood = relief + 0.4 * old * (holed.x - 0.5);
   let density = mix(0.55, 1.0, smoothstep(cut, cut + 0.4, relief));
-  var mass = smoothstep(cut - soft, cut + soft, relief) * mix(1.0, bubbles, 0.7 * (1.0 - fresh));
+  var mass = smoothstep(cut - soft, cut + soft, stood) * mix(1.0, bubbles, 0.7 * (1.0 - fresh));
+  mass *= mix(1.0, min(packed, 1.0), old);
   mass *= mix(density, 1.0, 0.4 * fresh);
   mass = mix(mass, cover * mix(0.9, 0.7, 1.0 - fresh), spans_mass);
 
-  // The film the mass leaves, holed as it thins, thinner here than there, gathered along the windrows' streaks. Seen
-  // from close its own tile is its detail: small holes fray its edges, and it is the bubbles packed in it, their rims
-  // whiter than their tops.
-  let film = clamp(lace - 0.8 * cover, 0.0, 1.0);
+  // The film the mass leaves, thinner here than there and towards its edges, gathered along the windrows' streaks: the
+  // less of it is left, the fainter that is.
   var skin = 0.0;
   if (film > 0.0) {
-    let at = p / tiles.y + water.foam.micro.zw;
-    let t = foam_taps(layer + 1u, at, tiles.y, flow, shares, footprint);
-    let n = t.still * holds.x + t.a * holds.y + t.b * holds.z;
-    let left = clamp(FOAM_LACE_COVER * film * (0.35 + 1.3 * n.b), 0.0, 1.0);
-    var stands = n.r - (1.0 - left);
-    var body = 1.0;
-    let near = 1.0 - smoothstep(0.0015, 0.006, footprint);
-    if (near > 0.0) {
-      let d = foam_taps(layer + 1u, FOAM_FINE * at, tiles.y / FOAM_FINER, FOAM_FINE * flow / FOAM_FINER, shares, footprint);
-      let fine = d.still * holds.x + d.a * holds.y + d.b * holds.z;
-      stands += 0.2 * near * (fine.r - 0.5);
-      body += near * (0.35 * fine.g - 0.45 * fine.a);
-    }
+    let left = clamp(FOAM_LACE_COVER * film * (0.35 + 1.3 * holed.y), 0.0, 1.0);
+    let stands = holed.x - (1.0 - left);
     let edge = 0.03 + 4.0 * footprint;
-    skin = smoothstep(-edge, edge, stands) * clamp(body * mix(0.7, 1.0, smoothstep(0.0, 0.35, stands)), 0.0, 1.0);
-    skin = mix(skin, left, spans_film) * mix(1.0, 1.6 * smoothstep(0.35, 0.75, relief), drawn) * FOAM_LACE_OPACITY;
+    skin = smoothstep(-edge, edge, stands) * min(packed * mix(0.5, 1.0, smoothstep(0.0, 0.35, stands)), 1.0);
+    skin = mix(skin, left, spans_film) * mix(1.0, 1.6 * smoothstep(0.35, 0.75, relief), drawn);
+    skin *= FOAM_LACE_OPACITY * mix(0.2, 1.0, smoothstep(0.0, 0.6, film));
   }
 
   var thick = mass * min(cover, 1.0) * (0.3 + 0.7 * fresh) * mix(density, 1.0, spans_mass);
