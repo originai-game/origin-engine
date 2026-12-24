@@ -776,6 +776,16 @@ fn all_hooks() -> rp::ActiveHooks {
         | rp::ActiveHooks::MODIFY_SOLVER_CONTACTS
 }
 
+/// The hooks `c` runs: every one when its entity or its body has an
+/// og.ContactHook in `hooks`.
+pub(super) fn hooks_of(c: &rp::Collider, hooks: &IdMap<u64, ContactHook>) -> rp::ActiveHooks {
+    if hooks.contains_key(&entity_of(c).to_bits()) || hooks.contains_key(&body_of(c).to_bits()) {
+        all_hooks()
+    } else {
+        rp::ActiveHooks::empty()
+    }
+}
+
 /// Turns the contact hooks on for the colliders of the entities (or their
 /// compound parent bodies) that have an og.ContactHook and off for the others.
 /// When a hook is added, removed or edited, wakes affected bodies and their
@@ -839,11 +849,7 @@ fn sync_hooks(scene: &Scene, sim: &mut Sim, added_colliders: &[rp::ColliderHandl
         };
         let ce = entity_of(c).to_bits();
         let cb = body_of(c).to_bits();
-        let want = if scene.hooks.get(&ce).is_some() || scene.hooks.get(&cb).is_some() {
-            all_hooks()
-        } else {
-            rp::ActiveHooks::empty()
-        };
+        let want = hooks_of(c, &scene.hooks);
         if c.active_hooks() != want {
             change.push((h, want));
         }

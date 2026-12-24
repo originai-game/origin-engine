@@ -157,13 +157,6 @@ fn plan(
     compounds: &IdMap<u64, Vec<TrackedChild>>,
     stale: &BTreeSet<u64>,
 ) -> Plan {
-    let stale_mesh = |c: &Collider| {
-        matches!(
-            c.shape,
-            SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES
-        ) && stale.contains(&c.mesh)
-            || c.instances != 0 && stale.contains(&c.instances)
-    };
     let key = b.entity.to_bits();
     match tracked.get(&key) {
         Some(t) if same_body_topology(&t.body, &b.body) && t.scale == b.scale => {
@@ -184,10 +177,10 @@ fn plan(
                         bc,
                     )
                 }
-                (Some(tc), Some(bc)) => same_collider_topology(tc, bc) && !stale_mesh(bc),
+                (Some(tc), Some(bc)) => same_collider_topology(tc, bc) && !remade(bc, stale),
                 _ => false,
             };
-            if !own_ok || b.children.iter().any(|c| stale_mesh(&c.collider)) {
+            if !own_ok || b.children.iter().any(|c| remade(&c.collider, stale)) {
                 return Plan::Build;
             }
             let (children_ok, patch_children) = compare_children(b, compounds.get(&key));
@@ -324,6 +317,196 @@ pub(super) fn patch_collider_in_place(
     Ok(())
 }
 
+/// Whether `c` is built from a mesh, field or instance set in `stale`.
+fn remade(c: &Collider, stale: &BTreeSet<u64>) -> bool {
+    matches!(
+        c.shape,
+        SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES
+    ) && stale.contains(&c.mesh)
+        || c.instances != 0 && stale.contains(&c.instances)
+}
+
+/// Brings static colliders in line with the scene, for the step ([`sync`])
+/// and for a query before it ([`Sim::sync_queries`]).
+pub(super) struct StaticSync<'a> {
+    pub(super) w: &'a mut rp::PhysicsWorld,
+    pub(super) tracked: &'a mut IdMap<u64, TrackedStatic>,
+    pub(super) fields: &'a mut IdMap<u64, Vec<rp::ColliderHandle>>,
+    /// The meshes, fields and instance sets registered anew.
+    pub(super) stale: &'a BTreeSet<u64>,
+    /// The chunks edited in each field of `stale` that kept its shape.
+    pub(super) edits: &'a IdMap<u64, BTreeSet<u32>>,
+    /// Colliders inserted, moved or patched.
+    pub(super) dirty: Vec<rp::ColliderHandle>,
+    /// Those inserted.
+    pub(super) added: Vec<rp::ColliderHandle>,
+}
+
+impl StaticSync<'_> {
+    /// Whether `s` is as it was last placed.
+    pub(super) fn holds(&self, s: &Static) -> bool {
+        self.tracked.get(&s.entity.to_bits()).is_some_and(|t| {
+            t.position == s.position
+                && t.quaternion == s.quaternion
+                && t.scale == s.scale
+                && t.collider == s.collider
+        })
+    }
+
+    /// Moves, patches or builds the colliders of `s`.
+    pub(super) fn place(&mut self, s: &Static, shared: &mut Shared) -> Result<()> {
+        let key = s.entity.to_bits();
+        let at = pose(s.position, s.quaternion) * local_pose(&s.collider, s.scale);
+        let stale = remade(&s.collider, self.stale);
+        let field = multi_field(&s.collider, shared);
+        let same_topo = |t: &TrackedStatic| {
+            same_collider_topology(&t.collider, &s.collider) && t.scale == s.scale
+        };
+        // A static field whose every change was a region edit rebuilds
+        // only the chunks the edits reached, in chunk order.
+        let partial = field.as_ref().and_then(|(_, chunk_count, has_stamps)| {
+            let handles = self.fields.get(&key)?;
+            let expected = chunk_count + usize::from(*has_stamps);
+            let edited = self.edits.get(&s.collider.mesh);
+            (handles.len() == expected && (!stale || (*chunk_count > 1 && edited.is_some())))
+                .then(|| edited.cloned().unwrap_or_default())
+        });
+        match self.tracked.get_mut(&key) {
+            Some(t) if same_topo(t) && (partial.is_some() || (field.is_none() && !stale)) => {
+                let moved = t.position != s.position || t.quaternion != s.quaternion;
+                let params_changed = t.collider != s.collider;
+                match (&field, self.fields.get_mut(&key)) {
+                    (Some((f, chunk_count, has_stamps)), Some(handles)) => {
+                        for k in partial.unwrap_or_default() {
+                            let h = &mut handles[k as usize];
+                            self.w.remove_collider(*h);
+                            let c =
+                                chunk_collider(&s.collider, f, k, s.scale, at, s.entity, shared)?;
+                            let inserted = self.w.colliders.insert(c);
+                            self.w.colliders[inserted].user_data |= USER_DATA_HEIGHTFIELD_BIT;
+                            *h = inserted;
+                            self.dirty.push(inserted);
+                            self.added.push(inserted);
+                        }
+                        t.handle = handles[0];
+                        if moved {
+                            for (k, &h) in handles[..*chunk_count].iter().enumerate() {
+                                let local = if *chunk_count > 1 {
+                                    at * pose(
+                                        crate::chunk_offset(f, s.scale, k as u32),
+                                        Quat::IDENTITY,
+                                    )
+                                } else {
+                                    at
+                                };
+                                self.w.colliders[h].set_position(local);
+                            }
+                            if *has_stamps {
+                                self.w.colliders[handles[*chunk_count]].set_position(at);
+                            }
+                            self.dirty.extend_from_slice(handles);
+                        }
+                        if params_changed {
+                            for &h in handles.iter() {
+                                patch_collider_in_place(
+                                    &mut self.w.colliders[h],
+                                    &s.collider,
+                                    s.entity,
+                                )?;
+                            }
+                            self.dirty.extend_from_slice(handles);
+                        }
+                    }
+                    _ => {
+                        if moved {
+                            self.w.colliders[t.handle].set_position(at);
+                            self.dirty.push(t.handle);
+                        }
+                        if params_changed {
+                            patch_collider_in_place(
+                                &mut self.w.colliders[t.handle],
+                                &s.collider,
+                                s.entity,
+                            )?;
+                            self.dirty.push(t.handle);
+                        }
+                    }
+                }
+                t.collider = s.collider;
+                t.position = s.position;
+                t.quaternion = s.quaternion;
+            }
+            _ => {
+                if let Some(t) = self.tracked.remove(&key) {
+                    self.w.remove_collider(t.handle);
+                }
+                if let Some(chunks) = self.fields.remove(&key) {
+                    for &h in &chunks[1..] {
+                        self.w.remove_collider(h);
+                    }
+                }
+                let handle = match &field {
+                    Some((f, chunk_count, has_stamps)) => {
+                        let mut handles =
+                            Vec::with_capacity(chunk_count + usize::from(*has_stamps));
+                        if *chunk_count > 1 {
+                            for k in 0..*chunk_count as u32 {
+                                let c = chunk_collider(
+                                    &s.collider,
+                                    f,
+                                    k,
+                                    s.scale,
+                                    at,
+                                    s.entity,
+                                    shared,
+                                )?;
+                                handles.push(self.w.colliders.insert(c));
+                            }
+                        } else {
+                            let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
+                            handles.push(self.w.colliders.insert(c));
+                        }
+                        if *has_stamps
+                            && let Some(c) =
+                                stamps_collider(&s.collider, s.scale, at, s.entity, shared)?
+                        {
+                            handles.push(self.w.colliders.insert(c));
+                        }
+                        let first = handles[0];
+                        self.dirty.extend_from_slice(&handles);
+                        self.added.extend_from_slice(&handles);
+                        if handles.len() > 1 {
+                            for &h in &handles {
+                                self.w.colliders[h].user_data |= USER_DATA_HEIGHTFIELD_BIT;
+                            }
+                            self.fields.insert(key, handles);
+                        }
+                        first
+                    }
+                    None => {
+                        let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
+                        let inserted = self.w.colliders.insert(c);
+                        self.dirty.push(inserted);
+                        self.added.push(inserted);
+                        inserted
+                    }
+                };
+                self.tracked.insert(
+                    key,
+                    TrackedStatic {
+                        handle,
+                        collider: s.collider,
+                        scale: s.scale,
+                        position: s.position,
+                        quaternion: s.quaternion,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Brings the persistent rapier world in line with `scene` (bodies and
 /// static colliders); returns each body's handle.
 ///
@@ -405,13 +588,6 @@ pub(super) fn sync<'s>(
 
     let stale = std::mem::take(&mut shared.stale_meshes);
     let edits = std::mem::take(&mut shared.field_edits);
-    let stale_mesh = |c: &Collider| {
-        matches!(
-            c.shape,
-            SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES
-        ) && stale.contains(&c.mesh)
-            || c.instances != 0 && stale.contains(&c.instances)
-    };
 
     // What to do to each body, decided by ranges of bodies on the lanes;
     // then done in body order, so rapier sees its bodies touched, moved,
@@ -576,6 +752,15 @@ pub(super) fn sync<'s>(
     // touched: every static is read then.
     let settled = stale.is_empty() && edits.is_empty();
     let mut runs = scene.static_runs.clone();
+    let mut statics = StaticSync {
+        w,
+        tracked: tracked_statics,
+        fields: &mut ext.fields,
+        stale: &stale,
+        edits: &edits,
+        dirty: Vec::new(),
+        added: Vec::new(),
+    };
     for (run, s) in unsynced(scene, &synced, settled) {
         if !exact(s) {
             runs[run].written = None;
@@ -586,168 +771,14 @@ pub(super) fn sync<'s>(
                 format!("entity {}: og.Transform must be finite", s.entity),
             ));
         }
-        let key = s.entity.to_bits();
-        if settled
-            && let Some(t) = tracked_statics.get(&key)
-            && t.position == s.position
-            && t.quaternion == s.quaternion
-            && t.scale == s.scale
-            && t.collider == s.collider
-        {
+        if settled && statics.holds(s) {
             continue;
         }
-        let at = pose(s.position, s.quaternion) * local_pose(&s.collider, s.scale);
-        let field = multi_field(&s.collider, shared);
-        let fields = &mut ext.fields;
-        let same_topo = |t: &TrackedStatic| {
-            same_collider_topology(&t.collider, &s.collider) && t.scale == s.scale
-        };
-        // A static field whose every change was a region edit rebuilds
-        // only the chunks the edits reached, in chunk order.
-        let partial = field.as_ref().and_then(|(_, chunk_count, has_stamps)| {
-            let handles = fields.get(&key)?;
-            let expected = chunk_count + usize::from(*has_stamps);
-            let edited = edits.get(&s.collider.mesh);
-            (handles.len() == expected
-                && (!stale_mesh(&s.collider) || (*chunk_count > 1 && edited.is_some())))
-            .then(|| edited.cloned().unwrap_or_default())
-        });
-        match tracked_statics.get_mut(&key) {
-            Some(t)
-                if same_topo(t)
-                    && (partial.is_some() || (field.is_none() && !stale_mesh(&s.collider))) =>
-            {
-                let moved = t.position != s.position || t.quaternion != s.quaternion;
-                let params_changed = t.collider != s.collider;
-                match (&field, fields.get_mut(&key)) {
-                    (Some((f, chunk_count, has_stamps)), Some(handles)) => {
-                        for k in partial.unwrap_or_default() {
-                            let h = &mut handles[k as usize];
-                            w.remove_collider(*h);
-                            let c =
-                                chunk_collider(&s.collider, f, k, s.scale, at, s.entity, shared)?;
-                            let inserted = w.colliders.insert(c);
-                            w.colliders[inserted].user_data |= USER_DATA_HEIGHTFIELD_BIT;
-                            *h = inserted;
-                            dirty_colliders.push(inserted);
-                            added_colliders.push(inserted);
-                        }
-                        t.handle = handles[0];
-                        if moved {
-                            for (k, &h) in handles[..*chunk_count].iter().enumerate() {
-                                let local = if *chunk_count > 1 {
-                                    at * pose(
-                                        crate::chunk_offset(f, s.scale, k as u32),
-                                        Quat::IDENTITY,
-                                    )
-                                } else {
-                                    at
-                                };
-                                w.colliders[h].set_position(local);
-                            }
-                            if *has_stamps {
-                                w.colliders[handles[*chunk_count]].set_position(at);
-                            }
-                            dirty_colliders.extend_from_slice(handles);
-                        }
-                        if params_changed {
-                            for &h in handles.iter() {
-                                patch_collider_in_place(
-                                    &mut w.colliders[h],
-                                    &s.collider,
-                                    s.entity,
-                                )?;
-                            }
-                            dirty_colliders.extend_from_slice(handles);
-                        }
-                    }
-                    _ => {
-                        if moved {
-                            w.colliders[t.handle].set_position(at);
-                            dirty_colliders.push(t.handle);
-                        }
-                        if params_changed {
-                            patch_collider_in_place(
-                                &mut w.colliders[t.handle],
-                                &s.collider,
-                                s.entity,
-                            )?;
-                            dirty_colliders.push(t.handle);
-                        }
-                    }
-                }
-                t.collider = s.collider;
-                t.position = s.position;
-                t.quaternion = s.quaternion;
-            }
-            _ => {
-                if let Some(t) = tracked_statics.remove(&key) {
-                    w.remove_collider(t.handle);
-                }
-                if let Some(chunks) = fields.remove(&key) {
-                    for &h in &chunks[1..] {
-                        w.remove_collider(h);
-                    }
-                }
-                let handle = match &field {
-                    Some((f, chunk_count, has_stamps)) => {
-                        let mut handles =
-                            Vec::with_capacity(chunk_count + usize::from(*has_stamps));
-                        if *chunk_count > 1 {
-                            for k in 0..*chunk_count as u32 {
-                                let c = chunk_collider(
-                                    &s.collider,
-                                    f,
-                                    k,
-                                    s.scale,
-                                    at,
-                                    s.entity,
-                                    shared,
-                                )?;
-                                handles.push(w.colliders.insert(c));
-                            }
-                        } else {
-                            let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
-                            handles.push(w.colliders.insert(c));
-                        }
-                        if *has_stamps
-                            && let Some(c) =
-                                stamps_collider(&s.collider, s.scale, at, s.entity, shared)?
-                        {
-                            handles.push(w.colliders.insert(c));
-                        }
-                        let first = handles[0];
-                        dirty_colliders.extend_from_slice(&handles);
-                        added_colliders.extend_from_slice(&handles);
-                        if handles.len() > 1 {
-                            for &h in &handles {
-                                w.colliders[h].user_data |= USER_DATA_HEIGHTFIELD_BIT;
-                            }
-                            fields.insert(key, handles);
-                        }
-                        first
-                    }
-                    None => {
-                        let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
-                        let inserted = w.colliders.insert(c);
-                        dirty_colliders.push(inserted);
-                        added_colliders.push(inserted);
-                        inserted
-                    }
-                };
-                tracked_statics.insert(
-                    key,
-                    TrackedStatic {
-                        handle,
-                        collider: s.collider,
-                        scale: s.scale,
-                        position: s.position,
-                        quaternion: s.quaternion,
-                    },
-                );
-            }
-        }
+        statics.place(s, shared)?;
     }
+    let StaticSync { dirty, added, .. } = statics;
+    dirty_colliders.extend(dirty);
+    added_colliders.extend(added);
 
     *static_runs = runs;
 
