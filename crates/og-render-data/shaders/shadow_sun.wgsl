@@ -63,10 +63,14 @@ struct CascadeAt {
   inside: bool,
 };
 
+// How far along its normal that receiver is pushed (m).
+fn cascade_past(c: u32, n_dot_l: f32) -> f32 {
+  return frame.cascade_bias[c].x * (0.5 + sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0)));
+}
+
 fn cascade_at(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> CascadeAt {
   let bias = frame.cascade_bias[c];
-  let sin_l = sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0));
-  let sp = frame.cascade_view_proj[c] * vec4<f32>(p + n * bias.x * (0.5 + sin_l), 1.0);
+  let sp = frame.cascade_view_proj[c] * vec4<f32>(p + n * cascade_past(c, n_dot_l), 1.0);
   var o: CascadeAt;
   o.uv = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5);
   o.depth = sp.z - bias.y;
