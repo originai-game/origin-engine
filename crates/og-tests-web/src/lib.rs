@@ -373,8 +373,9 @@ mod web {
             open.renderer.begin_capture().map_err(err)
         })?;
         // Poll until the copy lands, yielding to the browser between tries
-        // (the readback's map completes on its event loop).
-        for _ in 0..10_000 {
+        // (the readback's map completes on its event loop). About four minutes:
+        // a scene's first frames wait for a driver with an empty shader cache.
+        for _ in 0..60_000 {
             let done = OPEN.with(|o| {
                 let o = o.borrow();
                 let open = o.as_ref().ok_or_else(|| err("the scene was closed"))?;
@@ -389,7 +390,7 @@ mod web {
             }
             tick().await?;
         }
-        Err(err("capture: the copy did not land in 10000 polls"))
+        Err(err("capture: the copy did not land in 60000 polls"))
     }
 
     /// The open scene's GPU culling counts and buffer names after its last
