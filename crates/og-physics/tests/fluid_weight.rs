@@ -1,9 +1,11 @@
-//! A particle fluid weighs on a body as its volume does, in the unit of
-//! og.Collider.density, however finely it is cut into particles.
+//! A particle fluid comes to rest, weighs on a body as its volume does, in
+//! the unit of og.Collider.density, however finely it is cut into particles,
+//! and floats what is lighter than it.
 
 use crate::support;
 
 use og_core::glam::{Vec2, Vec3};
+use og_ecs::{Entity, World};
 use og_physics::*;
 use support::*;
 
@@ -73,6 +75,70 @@ fn a_fluid_weighs_what_its_volume_does_however_fine_its_particles() {
                     "profile {profile}, {count} of {radius} m at {density}: {n} N, not {expected}"
                 );
             }
+        }
+    }
+}
+
+/// 1.2 m of default fluid in a basin 2 m wide on the floor.
+fn pool(profile: u32, substeps: u32) -> (World, PhysicsSystem, Entity) {
+    let (mut w, p) = world(
+        Physics {
+            profile,
+            ..Physics::default()
+        },
+        1,
+    );
+    let floor = Collider::cuboid(Vec3::new(30.0, 1.0, 30.0));
+    spawn_static(&mut w, at(0.0, -0.5, 0.0), floor);
+    let place = at(0.0, 0.6, 0.0);
+    let e = if profile == PROFILE_3D {
+        let fluid = Fluid3D {
+            count: 1900,
+            size: Vec3::new(2.0, 1.2, 2.0),
+            bounds: Vec3::new(2.0, 0.0, 2.0),
+            substeps,
+            ..Fluid3D::default()
+        };
+        w.spawn((place, fluid))
+    } else {
+        let fluid = Fluid2D {
+            count: 190,
+            size: Vec2::new(2.0, 1.2),
+            bounds: Vec2::new(2.0, 0.0),
+            substeps,
+            ..Fluid2D::default()
+        };
+        w.spawn((place, fluid))
+    };
+    (w, p, e.unwrap())
+}
+
+fn particles(p: &PhysicsSystem, profile: u32, e: Entity) -> Vec<Vec3> {
+    if profile == PROFILE_3D {
+        return p.fluid3d_particles(e).unwrap();
+    }
+    let flat = p.fluid_particles(e).unwrap();
+    flat.iter().map(|p| p.extend(0.0)).collect()
+}
+
+/// A step that corrects the pressure too far feeds the fluid energy: it
+/// boils for ever, the harder the more substeps it takes.
+#[test]
+fn a_fluid_left_alone_comes_to_rest() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        for substeps in [1, 2, 8] {
+            let (mut w, p, e) = pool(profile, substeps);
+            run(&mut w, 300);
+            let before = particles(&p, profile, e);
+            run(&mut w, 1);
+            let after = particles(&p, profile, e);
+            let n = after.len() as f32;
+            let moved = before.iter().zip(&after).map(|(a, b)| (*b - *a) * 60.0);
+            let speed = (moved.map(Vec3::length_squared).sum::<f32>() / n).sqrt();
+            let top = after.iter().map(|p| p.y).fold(0.0, f32::max);
+            let case = format!("profile {profile}, {substeps} substeps");
+            assert!(speed < 0.2, "{case}: {speed} m/s");
+            assert!(top < 1.4, "{case}: up to {top} m");
         }
     }
 }
