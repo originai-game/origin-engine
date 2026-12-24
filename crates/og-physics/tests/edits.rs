@@ -1177,3 +1177,68 @@ fn local_frame_carries_airborne_controller_and_dynamic_body_deterministically() 
         box_p.x - train_p.x
     );
 }
+
+/// A body changes who moves it when a controller is put on it or taken off
+/// after physics has built it: the controller walks it, and its own kind
+/// takes over again, falling or going at its og.Velocity.
+#[test]
+fn a_controller_added_or_removed_later_takes_over_and_gives_back() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        for kind in [BODY_KINEMATIC, BODY_DYNAMIC] {
+            let (mut w, _) = world(
+                Physics {
+                    profile,
+                    ..Physics::default()
+                },
+                31,
+            );
+            floor(&mut w);
+            let actor = w
+                .spawn((
+                    at(0.0, 0.75, 0.0),
+                    RigidBody {
+                        kind,
+                        ..RigidBody::dynamic()
+                    },
+                    Collider::capsule(0.3, 0.8),
+                    Velocity::default(),
+                ))
+                .unwrap();
+            run(&mut w, 1);
+            w.insert(
+                actor,
+                CharacterController {
+                    movement: Vec3::X * 3.0,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            run(&mut w, 60);
+            let x = transform(&w, actor).position.x;
+            assert!((x - 3.0).abs() < 0.05, "{profile} {kind}: walked to {x}");
+
+            w.remove::<CharacterController>(actor).unwrap();
+            w.insert(
+                actor,
+                Velocity {
+                    linear: Vec3::Y * 6.0,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let y = transform(&w, actor).position.y;
+            run(&mut w, 30);
+            let rose = transform(&w, actor).position.y - y;
+            let expected = if kind == BODY_KINEMATIC {
+                3.0
+            } else {
+                // Half a second at 6 m/s against gravity.
+                3.0 - 0.5 * 9.81 * 0.25
+            };
+            assert!(
+                (rose - expected).abs() < 0.1,
+                "{profile} {kind}: rose {rose}, expected {expected}"
+            );
+        }
+    }
+}
