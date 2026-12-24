@@ -157,6 +157,44 @@ test("a gust blows two ropes apart, and a restore carries it on where it was", (
   engine.destroy();
 });
 
+test("the wind at a point is the gust passing there, and a system that did not declare it is refused", () => {
+  const heard: string[] = [];
+  const at = { x: 3, y: 2, z: -5 };
+  const Deaf = defineSystem("Deaf", { reads: [og.Transform] }, (_q, _time, world) => {
+    const r = og.atmosphere.windAt(world, at);
+    heard.push(r.ok ? "answered" : r.reason);
+  });
+  const engine = start(og.game({ systems: [Deaf] }));
+  const { world } = engine;
+  const wind = (p = at) => must(og.atmosphere.windAt(world, p));
+  expect(wind()).toEqual({ x: 0, y: 0, z: 0 });
+  Object.assign(must(world.resource(og.Wind)), { speed: 8, gust: 0 });
+  must(engine.advance(1));
+  expect(heard.at(-1)).toContain("og.Wind");
+  expect(wind()).toEqual({ x: 8, y: 0, z: 0 });
+  must(world.resource(og.Wind)).gust = 0.8;
+  const series = () => Array.from({ length: 60 }, () => {
+    must(engine.advance(10));
+    return wind().x;
+  });
+  const snap = engine.probe.snapshot() as { id: string };
+  const blown = series();
+  // It rises and falls about the mean as gusts pass, never past what gust allows.
+  expect(Math.max(...blown)).toBeGreaterThan(10);
+  expect(Math.min(...blown)).toBeLessThan(6);
+  expect(blown.every((v) => v >= 8 * 0.2 - 1e-3 && v <= 8 * 1.8 + 1e-3)).toBe(true);
+  engine.probe.restore(snap.id);
+  expect(series()).toEqual(blown);
+  const before = wind();
+  const fan = must(world.spawn({ position: { x: at.x, y: at.y - 1, z: at.z } }));
+  must(world.insert(fan, og.WindMotor, { radius: 4, strength: 16 }));
+  // A quarter of the way out: (1 - 1/4)^2 of its strength, straight up.
+  expect(wind().y).toBeCloseTo(9, 4);
+  expect(wind().x).toBeCloseTo(before.x, 4);
+  expect(og.atmosphere.windAt(world, { x: NaN, y: 0, z: 0 }).ok).toBe(false);
+  engine.destroy();
+});
+
 test("a world with every feature hashes the same twice and after a restore", () => {
   const run = (profile: "2d" | "3d") => {
     const engine = start(og.game({ resources: [Jumps], systems: [Jumper], start: profile === "2d" ? world2d : world3d }), formed(profile));

@@ -68,15 +68,43 @@ impl AirLayouts {
     }
 
     /// The world's wind, and how far it has come.
-    fn read(&self, r: &Reader<'_>) -> (WorldWind, record::WindState) {
+    fn read(&self, r: &Reader<'_>) -> Result<(WorldWind, record::WindState), String> {
         let wind = WorldWind::of(
-            r.typed_resource::<record::Wind>(self.wind.as_ref())
+            r.declared_resource::<record::Wind>(self.wind.as_ref())?
                 .as_ref(),
-            r.typed_resource::<record::Weather>(self.weather.as_ref())
+            r.declared_resource::<record::Weather>(self.weather.as_ref())?
                 .as_ref(),
         );
-        let state = r.typed_resource(self.state.as_ref()).unwrap_or_default();
-        (wind, state)
+        let state = r.declared_resource(self.state.as_ref())?;
+        Ok((wind, state.unwrap_or_default()))
+    }
+
+    /// The world's air: that wind in its gusts, and every og.WindMotor that
+    /// pushes where `pose` puts its entity (position, forward), in entity
+    /// order.
+    fn air(
+        &self,
+        r: &Reader<'_>,
+        mut pose: impl FnMut(u64) -> Result<Option<(Vec3, Vec3)>, String>,
+    ) -> Result<(WorldWind, record::WindState, Air), String> {
+        let (wind, state) = self.read(r)?;
+        let zero = r.zero(self.origin.as_ref())?;
+        let mut motors = Vec::new();
+        for (e, v) in r.typed_rows::<record::WindMotor>(self.motors.as_ref())? {
+            if v.strength == 0.0 || v.radius <= 0.0 {
+                continue;
+            }
+            if let Some((position, forward)) = pose(e)? {
+                motors.push(motor(&v, position, forward));
+            }
+        }
+        let air = Air {
+            wind: wind.velocity,
+            gusts: wind.gusts(&state, zero),
+            motors,
+            ..Default::default()
+        };
+        Ok((wind, state, air))
     }
 }
 
@@ -84,7 +112,7 @@ impl AirLayouts {
 /// reads the air, and only once a wind blows.
 pub(crate) fn before_tick(eng: &crate::engine::Engine, world: &mut World) {
     let layouts = AirLayouts::of(eng);
-    let (wind, was) = layouts.read(&Reader::World(world));
+    let (wind, was) = layouts.read(&Reader::World(world)).unwrap_or_default();
     let step = wind.velocity.as_dvec3() * world.time_scale().seconds(&world.time());
     let next = record::WindState {
         x: was.x + step.x,
@@ -201,25 +229,9 @@ pub(crate) fn sync_env(
     physics: Option<&og_physics::PhysicsSystem>,
     r: &crate::bind::physics_ext::Reader<'_>,
 ) {
-    let layouts = AirLayouts::of(eng);
-    let (wind, state) = layouts.read(r);
-    let zero = r.zero(layouts.origin.as_ref()).unwrap_or_default();
-    let motors = r
-        .typed_rows::<record::WindMotor>(layouts.motors.as_ref())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|(_, v)| v.strength != 0.0 && v.radius > 0.0)
-        .filter_map(|(e, v)| {
-            let (position, turn, _) = r.pose(og_ecs::Entity::from_bits(e))?;
-            Some(motor(&v, position, og_core::facing::camera_forward(turn)))
-        })
-        .collect();
-    let air = Air {
-        wind: wind.velocity,
-        gusts: wind.gusts(&state, zero),
-        motors,
-        ..Default::default()
-    };
+    let (_, _, air) = AirLayouts::of(eng)
+        .air(r, |e| Ok(tick_pose(r, e)))
+        .unwrap_or_default();
     let mut kept = eng
         .modules
         .air
@@ -232,6 +244,33 @@ pub(crate) fn sync_env(
     *kept = air;
 }
 
+/// Where a motor's entity stands in the tick, and where it faces.
+fn tick_pose(r: &Reader<'_>, e: u64) -> Option<(Vec3, Vec3)> {
+    let (position, turn, _) = r.pose(og_ecs::Entity::from_bits(e))?;
+    Some((position, og_core::facing::camera_forward(turn)))
+}
+
+/// `og.atmosphere.windAt`: the air at a point as the tick moves things in it,
+/// read from the world as it stands (what [`sync_env`] kept is the last
+/// tick's, and another world's after a restore).
+pub fn og_atmosphere_wind_at(world: u32, point: &[u8]) -> Result<Vec3, String> {
+    let point: Vec3 = crate::host::wire::decode(Some(point), "point")?;
+    if !point.is_finite() {
+        return Err("point is not finite".to_string());
+    }
+    let eng = crate::engine::engine(world)?;
+    let r = Reader::of(&eng, world)?;
+    let (_, _, mut air) = AirLayouts::of(&eng).air(&r, |e| {
+        tick_pose(&r, e).map(Some).ok_or_else(|| {
+            format!("og.WindMotor {e} has no og.Transform (or the running system does not read it)")
+        })
+    })?;
+    if eng.state.borrow().profile == og_physics::PROFILE_2D {
+        air.axis = Vec3::Z;
+    }
+    Ok(air.at(point))
+}
+
 /// The air a frame draws: og.Wind with og.Weather's, how far it has come, and
 /// every og.WindMotor where the frame's hierarchy places its entity, in entity
 /// order.
@@ -241,29 +280,16 @@ pub(crate) fn frame_air(
     h: &mut crate::present::extract::Hierarchy,
 ) -> (WorldWind, og_render::WindDrift, Air) {
     let r = Reader::World(world);
-    let (wind, state) = layouts.read(&r);
-    let motors = r
-        .typed_rows::<record::WindMotor>(layouts.motors.as_ref())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|(_, v)| v.strength != 0.0 && v.radius > 0.0)
-        .map(|(e, v)| {
+    let (wind, state, air) = layouts
+        .air(&r, |e| {
             let m = h.world_of(e);
-            motor(
-                &v,
+            Ok(Some((
                 m.transform_point3(Vec3::ZERO),
                 m.transform_vector3(og_core::facing::CAMERA_FORWARD)
                     .normalize_or_zero(),
-            )
+            )))
         })
-        .collect();
-    let zero = crate::world::origin::zero(world, layouts.origin.as_ref());
-    let air = Air {
-        wind: wind.velocity,
-        gusts: wind.gusts(&state, zero),
-        motors,
-        ..Default::default()
-    };
+        .unwrap_or_default();
     let drift = og_render::WindDrift {
         at: DVec2::new(state.x, state.z),
         step: DVec2::new(state.step_x, state.step_z),
