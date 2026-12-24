@@ -512,6 +512,7 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
     assert!(out.status.success(), "{}", text(&out));
     let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
     let mut hands = Vec::new();
+    let mut shoulders = Vec::new();
     for (id, height) in [("base/tall", 1.95), ("base/short", 1.5)] {
         let model = bundle.load_model(id).unwrap();
         // The head and the hands each take painted maps.
@@ -609,6 +610,9 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
             .iter()
             .map(|f| &*rig.nodes[f.source as usize].name);
         assert_eq!(lifted.collect::<Vec<_>>(), ["LeftArm", "RightArm"]);
+        let arm = rig.nodes.iter().position(|n| n.name == "LeftArm").unwrap();
+        let joint = rig.model_matrices(&rig.rest_pose())[arm].w_axis;
+        shoulders.push(2.0 * joint.x / height);
         // A forearm bends by a shape, and rest takes none.
         let weighed = |pose: &[og_anim::Trs]| {
             let mut sum = 0.0;
@@ -675,8 +679,10 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
                             shown[*i as usize] += (b - a).cross(c - a);
                         }
                     }
-                    let moved =
-                        (0..at.len()).filter(|&i| bent.positions[target][i].length_squared() > 0.0);
+                    // A vertex that no face kept is not drawn.
+                    let moved = (0..at.len()).filter(|&i| {
+                        shown[i] != Vec3::ZERO && bent.positions[target][i] != Vec3::ZERO
+                    });
                     let off = |&i: &usize| shown[i].normalize_or_zero().dot(lit[i]) < 0.8;
                     let (wrong, all) = (moved.clone().filter(off).count(), moved.count());
                     assert!(
@@ -693,6 +699,8 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         }
     }
 
+    // A heavy man's shoulders are wider for his height than a thin woman's.
+    assert!(shoulders[0] > shoulders[1] + 0.012, "{shoulders:?}");
     let (deep, pale) = (hands[0], hands[1]);
     assert!((0..3).all(|i| 3 * deep[i] < 2 * pale[i]), "{hands:?}");
 
@@ -839,11 +847,14 @@ fn clothes_fit_any_build_and_stay_over_the_body_as_it_bends() {
             let knee = rig.model_matrices(&rig.rest_pose())[knee].w_axis.truncate();
             let near: Vec<_> = skin.iter().filter(|p| p.0.distance(knee) < 0.16).collect();
             assert!(near.len() > 100);
+            // Each point against the cloth that covers it at rest: folded, a calf
+            // meets the thigh's, which is none of its own.
             let mut deepest = 0.0f32;
-            for (_, at, _) in &near {
+            for (rest, at, _) in &near {
                 let over = |p: &&(Vec3, Vec3, Vec3)| p.1.distance_squared(*at);
                 let c = cloth
                     .iter()
+                    .filter(|p| p.0.distance(*rest) < 0.04)
                     .min_by(|a, b| over(a).total_cmp(&over(b)))
                     .unwrap();
                 deepest = deepest.max((*at - c.1).dot(c.2));
