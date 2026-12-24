@@ -212,3 +212,37 @@ fn lifecycle_optional_nullable_outputs_preserve_absence_null_and_value() {
             .contains("frame.text")
     );
 }
+
+/// A desc's default for a nested desc names the fields that differ: the rest
+/// stay the nested desc's own, and so does a field a partial value leaves out.
+#[test]
+fn a_nested_descs_own_default_outlasts_a_partial_value() {
+    use og_api::wire::{MasonryDesc, StoneBridgeDesc};
+    let own = MasonryDesc::default();
+    assert!(own.relief > 0.0, "a wall's stones are weathered");
+    let read = |masonry: Option<V>| -> MasonryDesc {
+        let desc = V::Object(masonry.map(|m| ("masonry".into(), m)).into_iter().collect());
+        wire::decode::<StoneBridgeDesc>(Some(&wire::encode_value(&desc)), "bridge")
+            .unwrap()
+            .masonry
+    };
+    let smooth = MasonryDesc {
+        relief: 0.0,
+        ..own.clone()
+    };
+    assert_eq!(read(None), smooth);
+    assert_eq!(
+        read(Some(V::Object([("course".into(), V::Number(0.4))].into()))),
+        MasonryDesc {
+            course: 0.4,
+            ..smooth.clone()
+        }
+    );
+    assert_eq!(
+        read(Some(V::Object([("relief".into(), V::Number(0.03))].into()))),
+        MasonryDesc {
+            relief: 0.03,
+            ..smooth
+        }
+    );
+}

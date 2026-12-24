@@ -156,3 +156,46 @@ fn a_generated_settlement_cooks_its_world_semantics() {
         "a terrain that lays no settlement kept a #semantics"
     );
 }
+
+/// A road's stone bridge cooks with the scatter that lays the road: its
+/// stones are left unweathered unless the desc asks, whatever else of their
+/// masonry it gives, and its levels shade as the full mesh does.
+#[test]
+fn a_scatters_stone_bridge_cooks_with_levels_shaded_as_it_is() {
+    let cook = |masonry: &str| {
+        let root = crate::temp::TempDir::new("stone-bridge");
+        crate::init_project(&root);
+        for (file, text) in [
+            ("prefabs/post", "file.prefab({entity:{name:'post',components:{'og.Transform':{}}}})".to_string()),
+            ("materials/road", "file.materials({materials:['ground','stone','mortar'].map(name=>({name,labels:[name],tile:[2,2],surface:{color:[0.5,0.5,0.5]}}))})".to_string()),
+            ("terrain/land", format!("file.terrain({{source:{{kind:'heightfield',field:{{columns:121,rows:41,heights:Array.from({{length:121*41}},(_,i)=>4-8*Math.exp(-(((i%121-60)/18)**4)))}}}},\
+                generate:{{size:{{x:120,y:40}},columns:121,rows:41,sea:-1,stages:[{{kind:'roads',points:[{{x:-52,y:0}},{{x:52,y:0}}],cost:{{grade:0.12,bridge:120}},\
+                stoneBridge:{{masonry:{masonry}}},section:{{parts:[{{name:'deck',width:2.5}}]}}}}]}},tile:40}})")),
+            ("scatter/roads", "file.scatter({kinds:[{target:{kind:'prefab',asset:ref('base/prefabs/post')},role:'entity'}],project:ref('base/terrain/land'),layers:[],\
+                roads:{materials:ref('base/materials/road'),parts:{deck:'ground',stone:'stone',break:'stone',mortar:'mortar'}}})".to_string()),
+        ] {
+            let path = root.join(format!("content/{file}.ts"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("import {{file,ref}} from '@origingame/engine/author';export default {text};")).unwrap();
+        }
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let bundle = Bundle::open(&root.join("cooked")).unwrap();
+        let model = bundle.load_model("base/scatter/roads#roads").unwrap();
+        (root, bundle, model)
+    };
+    let (_root, bundle, bridge) = cook("{course:0.5}");
+    let (_other, _, asked) = cook("{course:0.5,relief:0}");
+    assert_eq!(bridge.primitives, asked.primitives);
+    let stones = (bridge.primitives.iter())
+        .max_by_key(|p| p.triangle_count(0))
+        .unwrap();
+    assert!(stones.lods.len() > 2, "{} levels", stones.lods.len());
+    for lod in 1..stones.lods.len() {
+        let [off] = levels::shading_off(&bundle, &bridge, stones, lod, [60.0]);
+        assert!(
+            off < 0.1,
+            "level {lod}: {off} of the area is shaded over 60 degrees off"
+        );
+    }
+}
