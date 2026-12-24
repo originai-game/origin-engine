@@ -187,6 +187,62 @@ fn typed_imports_capture_external_inputs_and_keep_canonical_identity() {
     assert!(!report.ok(), "external buffer escaped its owning module");
 }
 
+/// A generated prop replaced by a file and back: the licence and origin come
+/// and go with the file, on what the cook derives from it too.
+#[test]
+fn a_replaced_source_carries_its_licence_and_origin() {
+    let root = crate::temp::TempDir::new("provenance");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    let positions = [[0f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]];
+    std::fs::write(
+        root.join("assets/rock.bin"),
+        bytemuck::cast_slice(&positions),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("assets/rock.gltf"),
+        r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"buffers":[{"uri":"rock.bin","byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]}"#,
+    )
+    .unwrap();
+    let made = "file.model({kind:'geometry',desc:{items:[{name:'m',input:{kind:'material',desc:{}}},{name:'rock',input:{kind:'part',desc:{material:'m',geometry:{kind:'boxGeometry',desc:{}}}}}],options:{impostor:true}}})";
+    let taken = |licence: &str| {
+        format!(
+            "file.import({{kind:'model',source:'assets/rock.gltf',impostor:true,provenance:{{licence:'{licence}',source:'https://example.com/rock'}}}})"
+        )
+    };
+    for (declared, licence) in [
+        (made.to_string(), None),
+        (taken("CC0-1.0"), Some("CC0-1.0")),
+        (taken("CC-BY-4.0"), Some("CC-BY-4.0")),
+        (made.to_string(), None),
+    ] {
+        std::fs::write(
+            root.join("content/rock.ts"),
+            format!("import {{file}} from '@origingame/engine/author';export default {declared};"),
+        )
+        .unwrap();
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let index = og_cook::cook::assets::Index::read(&root).unwrap();
+        let rock: Vec<_> = index
+            .assets
+            .iter()
+            .filter(|a| a.id == "base/rock" || a.id.starts_with("base/rock#"))
+            .collect();
+        assert!(rock.iter().any(|a| a.id == "base/rock#impostor"));
+        for a in rock {
+            let p = a.provenance.as_ref();
+            assert_eq!(p.map(|p| p.licence.as_str()), licence, "{}", a.id);
+            assert_eq!(
+                p.map(|p| p.source.as_str()),
+                licence.map(|_| "https://example.com/rock")
+            );
+        }
+    }
+}
+
 /// A fractured model streams: its meshes go in the group's pack, while its
 /// `#fracture` (the chunks' hulls and bonds) stays in the boot bundle, so an
 /// og.Destructible placed before the group is resident collides as its

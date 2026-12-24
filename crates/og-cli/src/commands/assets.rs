@@ -173,11 +173,14 @@ impl Action for InspectAssetsAction {
             for a in &rows {
                 let _ = writeln!(
                     human,
-                    "{}\t{}\t{} bytes\t{}{}",
+                    "{}\t{}\t{} bytes\t{}{}{}",
                     a.id,
                     a.kind,
                     a.bytes,
                     a.group.as_deref().unwrap_or("boot"),
+                    a.provenance
+                        .as_ref()
+                        .map_or(String::new(), |p| format!("\t{}", p.licence)),
                     if reachable.contains(&a.id) {
                         ""
                     } else {
