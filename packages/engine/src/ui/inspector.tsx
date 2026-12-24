@@ -61,7 +61,7 @@ function Tool(props: { label: string; on?: boolean | undefined; quiet?: boolean 
   return (
     <Button
       size="sm"
-      variant={props.on ? "primary" : props.quiet ? "ghost-muted" : "neutral"}
+      part={props.on ? "button-primary" : props.quiet ? "button-quiet" : "button"}
       label={props.label}
       description={props.tip}
       disabled={props.disabled}
@@ -153,7 +153,7 @@ export function Inspector(props: InspectorProps) {
           <Tool label="Undo" disabled={!v().canUndo} tip="Undo the last edit (Ctrl+Z)" onPress={() => click("Undo")} />
           <Tool label="Redo" disabled={!v().canRedo} tip="Redo (Ctrl+Shift+Z)" onPress={() => click("Redo")} />
         </View>
-        <Tabs variant="underline" label="Inspector view" value={v().tab} onValueChange={(value) => changed("current", value)} class="flex-row flex-wrap">
+        <Tabs label="Inspector view" value={v().tab} onValueChange={(value) => changed("current", value)} class="flex-row flex-wrap">
           <For each={TABS}>
             {(tab) => (
               <Tab
@@ -180,11 +180,11 @@ export function Inspector(props: InspectorProps) {
               {(r, localIndex) => (
                 <View onLayout={tree.measure(() => tree.range().start + localIndex())} class="flex-row items-center gap-xs flex-none" style={{ paddingStart: `${r().depth}em` }}>
                   <Show when={r().fold !== "leaf"} fallback={<View class="size-icon flex-none" />}>
-                    <Button variant="ghost" size="sm" label={r().label} class="flex-none px-xs" onPress={() => click("Fold", r().id)}>
+                    <Button part="button-quiet" size="sm" label={r().label} class="flex-none px-xs" onPress={() => click("Fold", r().id)}>
                       <Chevron open={r().fold === "open"} />
                     </Button>
                   </Show>
-                  <Button variant="ghost" size="sm"
+                  <Button part="button-quiet" size="sm"
                     role="treeitem"
                     label={r().label}
                     selected={r().selected}
@@ -250,7 +250,7 @@ export function Inspector(props: InspectorProps) {
           <For each={v().sections} key={(s) => s.id}>
             {(s) => (
               <View class="flex-col gap-1 flex-none">
-                <Button variant="ghost" size="sm" label={s().name} expanded={s().open} class="justify-start bg-well" onPress={() => click("Section", s().id)}>
+                <Button part="button-quiet" size="sm" label={s().name} expanded={s().open} class="justify-start bg-well" onPress={() => click("Section", s().id)}>
                   <Chevron open={s().open} />
                   <Text class="flex-auto min-w-0 min-h-0 truncate">{s().name}</Text>
                 </Button>
@@ -277,7 +277,7 @@ export function Inspector(props: InspectorProps) {
                           <Select class="flex-auto" label={f().name} value={f().choice} options={f().options.map((value) => ({ value, label: value }))} onValueChange={(value) => changed("current", value, f().id)} />
                         </Show>
                         <Show when={f().editor === "link"}>
-                          <Button variant="ghost" size="sm" role="link" label={f().text} description="Select this entity" class="flex-auto justify-start text-info" onPress={() => click("Link", f().id)}>
+                          <Button part="button-quiet" size="sm" role="link" label={f().text} description="Select this entity" class="flex-auto justify-start text-info" onPress={() => click("Link", f().id)}>
                             <Text class="truncate">{f().text}</Text>
                           </Button>
                         </Show>

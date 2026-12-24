@@ -16,6 +16,7 @@ import {
   type ChangeReason,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { inSettingRow } from "./menu-page";
@@ -45,9 +46,6 @@ export interface FieldOptions {
   onSubmit?: ((e: UiEvent) => void) | undefined;
 }
 
-const INPUT_SURFACE =
-  "bg-transparent border-b border-tint/35 px-3 py-2 text-fg focus-within:border-accent focus-visible:border-accent aria-invalid:border-danger disabled:opacity-40 transition duration-100";
-
 /** Props accepted by `TextField`. */
 export interface TextFieldProps extends FieldOptions {
   /** Accessible label read by screen readers and probes. */
@@ -74,16 +72,10 @@ export interface TextFieldProps extends FieldOptions {
   autofocus?: boolean | undefined;
   /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** The skin's part it is drawn with (default `field`): its class and frame are the box typed in; its pieces are `label`, `required`, `icon`, `affix` (the prefix and suffix), `hint`, `error` and `count`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the field label text. */
-  labelClass?: string | undefined;
-  /** Additional Tailwind classes for the input box or `<Input>` surface. */
-  inputClass?: string | undefined;
-  /** Additional Tailwind classes for the validation error text. */
-  errorClass?: string | undefined;
-  /** Additional Tailwind classes for the helper description text. */
-  hintClass?: string | undefined;
 }
 
 /** Props accepted by `TextArea`. */
@@ -109,6 +101,7 @@ type ShellProps = TextAreaProps & {
 };
 
 function FieldShell(props: ShellProps): UiChild {
+  const look = usePart("field", () => props.part);
   const world = useWorld();
   const internal = createSignal(untrack(() => props.value ?? props.defaultValue ?? ""));
   const revealed = createSignal(false);
@@ -121,7 +114,6 @@ function FieldShell(props: ShellProps): UiChild {
   const invalid = () => props.invalid === true || hasError();
   const hasDescription = () => (props.description ?? "") !== "";
   const rowed = inSettingRow();
-  const surface = rowed ? INPUT_SURFACE : `${INPUT_SURFACE} text-sm`;
   const showFooter = () => hasError() || (!rowed && (hasDescription() || Boolean(props.maxLength)));
   const showReveal = () => !props.multiline && props.type === "password" && props.revealPassword !== false;
   const hasAffordances = () =>
@@ -191,9 +183,9 @@ function FieldShell(props: ShellProps): UiChild {
     >
       <Show when={!rowed}>
         <View class="flex-row items-baseline gap-1">
-          <Text class={`text-sm font-medium text-fg-soft leading-snug ${props.labelClass ?? ""}`}>{props.label}</Text>
+          <Text class={look().piece("label")}>{props.label}</Text>
           <Show when={required()}>
-            <Text class="text-danger font-bold" hidden>*</Text>
+            <Text class={look().piece("required")} hidden>*</Text>
           </Show>
         </View>
       </Show>
@@ -202,6 +194,7 @@ function FieldShell(props: ShellProps): UiChild {
         when={hasAffordances()}
         fallback={
           <Input
+            frame={look().frame}
             value={currentValue()}
             label={props.label}
             description={props.error || props.description}
@@ -218,20 +211,21 @@ function FieldShell(props: ShellProps): UiChild {
             required={required()}
             onChange={handleInputChange}
             onKey={props.multiline ? undefined : handleInputKey}
-            class={`w-full ${props.multiline ? "min-h-24" : "min-h-10"} ${surface} ${props.inputClass ?? ""}`}
+            class={`w-full ${props.multiline ? "min-h-24" : "min-h-10"} ${rowed ? "" : "text-sm"} ${look().class}`}
           />
         }
       >
         <View
           invalid={invalid() || undefined}
           disabled={disabled() || undefined}
-          class={`flex-row items-center gap-2 w-full min-h-10 ${surface} ${props.inputClass ?? ""}`}
+          frame={look().frame}
+          class={`flex-row items-center gap-2 w-full min-h-10 ${rowed ? "" : "text-sm"} ${look().class}`}
         >
           <Show when={props.leadingIcon}>
-            <Icon name={props.leadingIcon!} class="size-4 text-fg-subtle shrink-0" />
+            <Icon name={props.leadingIcon!} class={`size-4 shrink-0 ${look().piece("icon")}`} />
           </Show>
           <Show when={props.prefix}>
-            <Text class="text-sm text-fg-subtle whitespace-nowrap shrink-0">{props.prefix}</Text>
+            <Text class={`whitespace-nowrap shrink-0 ${look().piece("affix")}`}>{props.prefix}</Text>
           </Show>
           <Input
             value={currentValue()}
@@ -248,14 +242,14 @@ function FieldShell(props: ShellProps): UiChild {
             required={required()}
             onChange={handleInputChange}
             onKey={handleInputKey}
-            class="flex-1 min-w-0 bg-transparent border-0 p-0 min-h-0 text-sm text-fg focus-visible:outline-0"
+            class="flex-1 min-w-0 bg-transparent border-0 p-0 min-h-0 focus-visible:outline-0"
           />
           <Show when={props.suffix}>
-            <Text class="text-sm text-fg-subtle whitespace-nowrap shrink-0">{props.suffix}</Text>
+            <Text class={`whitespace-nowrap shrink-0 ${look().piece("affix")}`}>{props.suffix}</Text>
           </Show>
           <Show when={canClear()}>
             <Button
-              variant="ghost-muted"
+              part="button-quiet"
               size="sm"
               class="min-h-0 px-1 py-0.5"
               label={t("control.field.clear")}
@@ -266,7 +260,7 @@ function FieldShell(props: ShellProps): UiChild {
           </Show>
           <Show when={showReveal()}>
             <Button
-              variant="ghost-muted"
+              part="button-quiet"
               size="sm"
               class="min-h-0 px-1 py-0.5"
               label={revealed() ? t("control.field.hidePassword") : t("control.field.showPassword")}
@@ -277,7 +271,7 @@ function FieldShell(props: ShellProps): UiChild {
             </Button>
           </Show>
           <Show when={props.trailingIcon}>
-            <Icon name={props.trailingIcon!} class="size-4 text-fg-subtle shrink-0" />
+            <Icon name={props.trailingIcon!} class={`size-4 shrink-0 ${look().piece("icon")}`} />
           </Show>
         </View>
       </Show>
@@ -288,18 +282,18 @@ function FieldShell(props: ShellProps): UiChild {
             when={hasError()}
             fallback={
               <Show when={hasDescription()}>
-                <Text class={`flex-1 min-w-0 text-xs text-fg-subtle ${props.hintClass ?? ""}`}>{props.description}</Text>
+                <Text class={`flex-1 min-w-0 ${look().piece("hint")}`}>{props.description}</Text>
               </Show>
             }
           >
-            <Text role="alert" class={`flex-1 min-w-0 text-xs text-danger ${props.errorClass ?? ""}`}>
+            <Text role="alert" class={`flex-1 min-w-0 ${look().piece("error")}`}>
               {props.error}
             </Text>
           </Show>
           <Show when={props.maxLength && !rowed}>
             <Text
               data-over={currentValue().length >= (props.maxLength ?? 0) || undefined}
-              class="flex-none text-xs font-mono tabular-nums text-fg-subtle data-over:text-danger"
+              class={`flex-none ${look().piece("count")}`}
             >
               {`${formatNumber(currentValue().length)} / ${formatNumber(props.maxLength ?? 0)}`}
             </Text>

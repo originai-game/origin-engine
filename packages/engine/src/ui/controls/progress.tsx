@@ -1,16 +1,6 @@
-import { For, Show, Text, View, createEffect, createSignal, untrack, useClock } from "@origingame/engine/ui";
+import { For, Image, Show, Text, View, createEffect, createSignal, untrack, useClock, usePart } from "@origingame/engine/ui";
 
 export type ProgressSize = "sm" | "md" | "lg";
-/** What a bar's fill says: `accent` (the theme's accent), or a status colour of the theme. */
-export type ProgressTone = "accent" | "danger" | "warn" | "success" | "info";
-
-const FILL: Record<ProgressTone, string> = {
-  accent: "bg-accent",
-  danger: "bg-danger-strong",
-  warn: "bg-warn",
-  success: "bg-success",
-  info: "bg-info",
-};
 
 const TRACK_SIZE: Record<ProgressSize, string> = {
   sm: "h-1.5",
@@ -23,8 +13,8 @@ export interface ProgressProps {
   value: number;
   /** What `value` is full at (a hero's maximum health); 100 without it, so `value` is a percentage. */
   max?: number | undefined;
-  /** The fill's colour, from the theme: `accent` (the default), `danger` (health), `warn`, `success` (stamina) or `info` (mana, shield). `fillClass` draws any other fill. */
-  tone?: ProgressTone | undefined;
+  /** The skin's part it is drawn with (default `progress`; the plain look also has `progress-danger`, `progress-warn`, `progress-success` and `progress-info`). Its class is the channel; its pieces are `fill` (its picture is the liquid, drawn at the channel's full width), `edge` (the bright end of the fill), `trail`, `notch`, `rim` (over everything in the channel), `label` and `value`. The channel is `data-critical` at the last of it. */
+  part?: string | undefined;
   /** Shows an indeterminate animated bar instead of a fixed fraction. */
   indeterminate?: boolean | undefined;
   /** Control size token (`sm`, `md`, `lg`). */
@@ -35,20 +25,10 @@ export interface ProgressProps {
   trailValue?: number | undefined;
   /** Divides the track into this many equal cells by notches (2 to 20): pips of health, charges. */
   segments?: number | undefined;
-  /** The percentage of `max` at or under which the fill turns `danger` and pulses (25: the last quarter); never, without it. */
+  /** The percentage of `max` at or under which the channel is `data-critical`, which the plain look turns `danger` and pulses (25: the last quarter); never, without it. */
   critical?: number | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the progress track container. */
-  trackClass?: string | undefined;
-  /** Additional Tailwind classes for the progress bar fill element. */
-  fillClass?: string | undefined;
-  /** Additional Tailwind classes for the delayed damage/drain trail element. */
-  trailClass?: string | undefined;
-  /** Additional Tailwind classes for the visible label text when `showLabel` is set. */
-  labelClass?: string | undefined;
-  /** Additional Tailwind classes for the optional `valueText` readout. */
-  valueClass?: string | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
   /** Renders `label` visibly above the progress bar when true. */
@@ -67,7 +47,10 @@ const percentOf = (value: number, max: number | undefined) => clampPct(max !== u
  * Also known as: health bar, hp bar, boss bar, boss health bar, stamina bar, mana bar, shield bar, xp bar, posture bar, loading bar, cast bar, meter, trust meter, rev counter, tachometer, hearts, pips
  */
 export function Progress(props: ProgressProps) {
+  const look = usePart("progress", () => props.part);
   const size = () => props.size ?? "md";
+  // The liquid's picture stays the channel's width while the fill that uncovers it shortens.
+  const channel = createSignal(0);
   const percent = () => percentOf(props.value, props.max);
   const clock = useClock();
   const initial = untrack(percent);
@@ -150,28 +133,30 @@ export function Progress(props: ProgressProps) {
       valueNow={props.indeterminate ? undefined : percent()}
       busy={props.indeterminate}
       data-critical={isCritical() || undefined}
-      class={`relative overflow-hidden rounded-full bg-shade/60 border border-tint/10 shadow-sunk ${TRACK_SIZE[size()]} ${props.trackClass ?? ""} ${extraClass ?? ""}`}
+      onLayout={look().image("fill") ? (e) => channel.set(e.bounds?.width ?? 0) : undefined}
+      frame={look().frame}
+      class={`group/part relative overflow-hidden ${TRACK_SIZE[size()]} ${look().class} ${extraClass ?? ""}`}
     >
       <Show when={effectiveTrail() > 0}>
-        <View
-          class={`absolute inset-y-0 start-0 pointer-events-none transition-layout duration-150 ${props.trailClass ?? "bg-tint/35"}`}
-          style={{ width: `${effectiveTrail()}%` }}
-        />
+        <View class={`absolute inset-y-0 start-0 pointer-events-none ${look().piece("trail")}`} style={{ width: `${effectiveTrail()}%` }} />
       </Show>
       <View
-        class={`relative h-full rounded-full surface-rim transition-layout duration-150 ease-out data-empty:hidden ${props.indeterminate ? "w-1/3 animate-shimmer" : ""} ${props.fillClass ?? FILL[props.tone ?? "accent"]} ${isCritical() ? "bg-danger-strong animate-pulse" : ""}`}
+        class={`absolute inset-y-0 start-0 overflow-hidden data-empty:hidden ${look().piece("fill")} ${props.indeterminate ? "w-1/3 animate-shimmer" : ""}`}
         data-empty={!props.indeterminate && percent() <= 0}
         style={props.indeterminate ? undefined : { width: `${percent()}%` }}
-      />
-      <Show when={notchFractions().length > 0}>
-        <For each={notchFractions()} key={(x) => x}>
-          {(x) => (
-            <View
-              class="absolute inset-y-0 w-px pointer-events-none bg-shade/60"
-              style={{ start: `${x()}%` }}
-            />
-          )}
-        </For>
+      >
+        <Show when={look().image("fill")}>
+          <Image hidden src={look().image("fill")!} class="absolute start-0 inset-y-0 h-full max-w-none" style={{ width: `${channel()}px` }} />
+        </Show>
+        <Show when={look().piece("edge") && percent() < 100}>
+          <View class={`absolute end-0 inset-y-0 ${look().piece("edge")}`} />
+        </Show>
+      </View>
+      <For each={notchFractions()} key={(x) => x}>
+        {(x) => <View class={`absolute inset-y-0 pointer-events-none ${look().piece("notch")}`} style={{ start: `${x()}%` }} />}
+      </For>
+      <Show when={look().piece("rim")}>
+        <View class={`absolute inset-0 pointer-events-none ${look().piece("rim")}`} />
       </Show>
     </View>
   );
@@ -181,10 +166,10 @@ export function Progress(props: ProgressProps) {
       <View class={`flex-col gap-1 w-full ${props.class ?? ""}`}>
         <View class="flex-row items-center justify-between gap-2">
           <Show when={props.showLabel && props.label}>
-            <Text class={`text-xs font-medium text-fg-soft ${props.labelClass ?? ""}`}>{props.label}</Text>
+            <Text class={look().piece("label")}>{props.label}</Text>
           </Show>
           <Show when={props.valueText}>
-            <Text class={`ms-auto text-xs font-mono tabular-nums text-fg-muted ${props.valueClass ?? ""}`}>
+            <Text class={`ms-auto ${look().piece("value")}`}>
               {props.valueText}
             </Text>
           </Show>

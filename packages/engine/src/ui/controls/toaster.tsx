@@ -10,6 +10,7 @@ import {
   useClock,
   type ToastQueue,
   type UiChild,
+  usePart,
 } from "@origingame/engine/ui";
 import { SafeFrame } from "../layout/safe-frame";
 import { Button } from "./button";
@@ -33,14 +34,10 @@ export interface ToasterProps {
   label?: string | undefined;
   /** Show a dismiss action. Defaults to true for persistent notices. */
   dismissible?: boolean | undefined;
+  /** The skin's part it is drawn with (default `toast`): its class and frame are a notice's plate, its pieces `title`, `text` and one by each tone (`info`, `success`, `warning`, `error`). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the toast stack container. */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to each toast card. */
-  itemClass?: string | undefined;
-  /** Additional Tailwind classes applied to each toast title. */
-  titleClass?: string | undefined;
-  /** Additional Tailwind classes applied to each toast description. */
-  descriptionClass?: string | undefined;
 }
 
 const POSITION_CLASS: Record<ToasterPosition, string> = {
@@ -52,19 +49,13 @@ const POSITION_CLASS: Record<ToasterPosition, string> = {
   "bottom-end": "items-end justify-end",
 };
 
-const TONE_ACCENT: Record<string, string> = {
-  info: "border-s-2 border-s-info/80",
-  success: "border-s-2 border-s-success/80",
-  warning: "border-s-2 border-s-warn/80",
-  error: "border-s-2 border-s-danger/80",
-};
-
 /**
  * Deterministic toast notification host backed by `createToastQueue` with hover pause and zero idle tick work.
  *
  * Also known as: notification, toast, achievement popup, pickup notice, message feed, kill feed, banner notice
  */
 export function Toaster(props: ToasterProps): UiChild {
+  const look = usePart("toast", () => props.part);
   const clock = useClock();
 
   const now = () => {
@@ -96,25 +87,26 @@ export function Toaster(props: ToasterProps): UiChild {
                 <View
                   role="status"
                   data-tone={item().tone ?? "info"}
+                  frame={look().frame}
                   onPointerEnter={() => props.queue.pause(item().id, now())}
                   onPointerLeave={() => props.queue.resume(item().id, now())}
-                  class={`flex-row items-start gap-3 px-3.5 py-2 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/75 to-transparent text-shadow-soft text-fg pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:translate-y-2 exit:opacity-0 exit:translate-y-2 ${
-                    TONE_ACCENT[item().tone ?? ""] ?? ""
-                  } ${props.itemClass ?? ""}`}
+                  class={`flex-row items-start gap-3 pointer-events-auto ${look().class} ${
+                    look().piece(item().tone ?? "")
+                  }`}
                 >
                   <View class="flex-1 min-w-0 flex-col gap-0.5">
-                    <Text class={`text-sm font-semibold text-fg-strong ${props.titleClass ?? ""}`}>
+                    <Text class={`${look().piece("title")}`}>
                       {item().title}
                     </Text>
                     <Show when={item().description}>
-                      <Text class={`text-xs text-fg-muted leading-snug ${props.descriptionClass ?? ""}`}>
+                      <Text class={`${look().piece("text")}`}>
                         {item().description}
                       </Text>
                     </Show>
                   </View>
                   <Show when={item().action && item().onAction}>
                     <Button
-                      variant="outline"
+                      part="button-quiet"
                       size="sm"
                       class="min-h-0 px-2 py-1 text-xs shrink-0"
                       onPress={() => {
@@ -127,7 +119,7 @@ export function Toaster(props: ToasterProps): UiChild {
                   </Show>
                   <Show when={props.dismissible ?? ((item().duration ?? 5) <= 0)}>
                     <Button
-                      variant="ghost-muted"
+                      part="button-quiet"
                       size="sm"
                       label="Dismiss"
                       class="min-h-0 p-1 shrink-0"

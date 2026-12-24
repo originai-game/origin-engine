@@ -1,13 +1,12 @@
 import { og } from "@origingame/engine";
-import { For, Image, Show, Text, View, createEffect, createSignal, t, untrack, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { DamageNumbers, InputGlyph, Pressable, SafeFrame, Subtitles, TouchButton, TouchLayout, TouchPause, WorldAnchor } from "@origingame/engine/ui/controls";
+import { For, Show, Text, View, createEffect, createSignal, t, untrack, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
+import { AbilitySlot, DamageNumbers, InputGlyph, Opening, Plate, Pressable, Progress, SafeFrame, StatusGrid, Subtitles, TouchButton, TouchLayout, TouchPause, WorldAnchor } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
 import { Intro } from "./intro.ts";
-import { Channel, Plate, Socket, opening } from "./parts.tsx";
 import { REVENANT, Revenant } from "./revenant.ts";
 import { Sighted } from "./sight.ts";
-import { ART, BOSS, LIGHT, LIQUID, MOTION, TYPE, VITALS } from "./skin.ts";
+import { ICON } from "./skin.ts";
 import { Victory, bestTicks } from "./victory.ts";
 
 /** The knight's four moves as the HUD's sockets show them; `ability` names the og.Ability a socket reads its cost and its waits from. */
@@ -52,8 +51,13 @@ export function CombatHud(props: { onAgain?: () => void }) {
   const foe = useRecord("revenant-0", Revenant);
   const foeGuard = useRecord("revenant-0", og.Guard);
   const stamina = useRecord("knight/stamina", og.Stat);
-  const flask = useRecord("knight/flask", og.Ability);
-  const knives = useRecord("knight/knives", og.Ability);
+  // What is left of the draughts and the knives: charges that no wait brings back.
+  const pack = useRead((world) =>
+    ["knight/flask", "knight/knives"].map((name) => {
+      const ability = world.find(name);
+      return ability === null ? null : og.abilities.view(world, ability);
+    }),
+  );
   const arena = useResource(Arena);
   const captions = useRead((world) => og.timeline.captions(world));
   // Each socket's ability as the engine reads it: its cost against the stamina pool, its recharge and its charges.
@@ -76,13 +80,11 @@ export function CombatHud(props: { onAgain?: () => void }) {
   const short = () => viewport().height < 500;
   const bossWidth = () => Math.min(short() ? 340 : 536, viewport().width * (narrow() ? 0.94 : 0.5));
   const vitalsWidth = () => Math.min(touch() ? (short() ? 232 : 260) : 392, viewport().width * 0.62);
-  const bossAt = (name: keyof typeof BOSS.open) => opening(BOSS, BOSS.open[name], bossWidth());
-  const vitalsAt = (name: keyof typeof VITALS.open) => opening(VITALS, VITALS.open[name], vitalsWidth());
   // Six thumbs across have to fit a phone held upright.
   const thumbRow = () => `flex-row ${narrow() ? "gap-x-1.5" : "gap-x-3.5"}`;
-  const thumb = (action: string, label: string, icon: string, of?: ReturnType<typeof og.abilities.view> | null, count?: number) => (
+  const thumb = (part: "sign" | "item", action: string, label: string, icon: string, of?: ReturnType<typeof og.abilities.view> | null) => (
     <TouchButton action={action} label={label}>
-      <Socket shape="round" size={narrow() ? 64 : 78} icon={icon} name={label} of={of} count={count} inset={count !== undefined} />
+      <AbilitySlot part={part} size={narrow() ? 64 : 78} {...of} icon={icon} name={label} />
     </TouchButton>
   );
 
@@ -121,20 +123,15 @@ export function CombatHud(props: { onAgain?: () => void }) {
   return (
     <SafeFrame class="pointer-events-none">
       <DamageNumbers target={target()} value={foeHp()?.value} offset={[0, 2.55, 0]}
-        emphasize={(amount) => amount >= 25 || (hero()?.combo ?? 0) >= 3}
-        class={TYPE.damage} emphasisClass={TYPE.damageStrong} />
+        emphasize={(amount) => amount >= 25 || (hero()?.combo ?? 0) >= 3} />
 
       {/* The wake marker precedes the end of the final line. Leave that line alone. */}
-      <Subtitles
-        captions={captions()}
-        textClass="font-serif text-lg text-stone-50 text-shadow-lg"
-        speakerClass="font-title text-xs tracking-widest uppercase text-amber-200 text-shadow-md"
-      />
+      <Subtitles captions={captions()} />
       <Show when={intro()?.done && !captions()?.length}>
-        <View class={`absolute inset-x-0 top-0 h-32 ${LIGHT.top}`} />
-        <View class={`absolute inset-x-0 bottom-0 h-44 ${LIGHT.bottom}`} />
+        <View part="scene-top" class="absolute inset-x-0 top-0 h-32" />
+        <View part="scene-bottom" class="absolute inset-x-0 bottom-0 h-44" />
         <Show when={heroLow()}>
-          <View class={`absolute inset-0 ${LIGHT.dying}`} />
+          <View part="dying" class="absolute inset-0" />
         </Show>
         <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>
           <Show when={sighted()?.foeVisible && foe()?.phase !== "roar"}>
@@ -142,73 +139,58 @@ export function CombatHud(props: { onAgain?: () => void }) {
               <View class="size-2 rotate-45 border border-amber-100 bg-red-600 shadow-plate" />
             </WorldAnchor>
           </Show>
-          <Plate
-            art={BOSS}
-            obstacle
-            width={bossWidth()}
-            cue="recoil"
-            cueKey={foeVal()}
-            class={`${narrow() ? "absolute top-16 self-center" : "absolute top-1 self-center"} ${MOTION.fall} ${sighted()?.foeVisible ? "opacity-100" : "opacity-65"}`}
-          >
-            <Channel label={t("arena.foe.name")} value={foeVal()} max={foeMax()} at={bossAt("health")} liquid={ART.blood} edge={LIQUID.edge} trail notches={[0.25, 0.5, 0.75]} />
-            <Channel label={t("arena.posture")} value={staggerPct()} max={100} at={bossAt("posture")} fill={LIQUID.posture} />
-            <View class="absolute items-center justify-center" style={bossAt("name")}>
-              <Text class={`text-trim text-fit whitespace-nowrap ${short() || narrow() ? "text-xs" : "text-base"} ${TYPE.boss}`}>{t("arena.foe.name")}</Text>
-            </View>
+          <Plate part="boss" width={bossWidth()} data-anchor-obstacle cue="recoil" cueKey={foeVal()}
+            class={`${narrow() ? "absolute top-16 self-center" : "absolute top-1 self-center"} ${sighted()?.foeVisible ? "opacity-100" : "opacity-65"}`}>
+            <Opening name="health"><Progress part="blood" label={t("arena.foe.name")} value={foeVal()} max={foeMax()} segments={4} trail /></Opening>
+            <Opening name="posture"><Progress part="posture" label={t("arena.posture")} value={staggerPct()} /></Opening>
+            <Opening name="name" class="place-items-center">
+              <Text part="boss-name" class={`text-trim text-fit whitespace-nowrap ${short() || narrow() ? "text-xs" : "text-base"}`}>{t("arena.foe.name")}</Text>
+            </Opening>
             {/* What it is about to do; nothing while it only circles. */}
-            <View class="absolute items-center justify-start" style={bossAt("phase")}>
-              <Text live="polite" class={`text-trim ${TYPE.phase} transition-opacity duration-200 ${foePhase() === "" ? "opacity-0" : "opacity-100"}`}>{foePhase()}</Text>
-            </View>
+            <Opening name="phase" class="justify-items-center items-start">
+              <Text part="phase" live="polite" class={`text-trim ${foePhase() === "" ? "opacity-0" : "opacity-100"}`}>{foePhase()}</Text>
+            </Opening>
           </Plate>
         </Show>
 
         {/* The knight: his medallion, the blood and the breath he has left, and what is on him. */}
         <View class={`absolute flex-col ${touch() ? (narrow() ? "top-40 start-1" : "top-1 start-1") : "bottom-3 start-3 flex-col-reverse"}`}>
-          <Plate art={VITALS} width={vitalsWidth()} cue="shake" cueKey={hits()} class={MOTION.rise}>
-            <View class="absolute rounded-full overflow-hidden" style={vitalsAt("portrait")}>
-              <Image hidden src={ART.portrait} class="size-full object-cover" />
-              <View class={`absolute inset-0 rounded-full ${LIQUID.rim}`} />
-            </View>
-            <Channel label={t("arena.health")} value={heroVal()} max={heroMax()} at={vitalsAt("health")} liquid={ART.blood} edge={LIQUID.edge} trail />
-            <View class="absolute items-end justify-center pe-2" style={vitalsAt("health")}>
-              <Text class={`text-trim ${touch() ? "text-xs" : "text-sm"} ${TYPE.figure}`}>{`${heroVal()} / ${heroMax()}`}</Text>
-            </View>
-            <Show
-              when={hero()?.guarding}
-              fallback={<Channel label={t("arena.stamina")} value={staminaVal()} max={HERO_TUNING.stamina} at={vitalsAt("stamina")} liquid={ART.stamina} edge={LIQUID.staminaEdge} />}
-            >
-              <Channel label={t("arena.guard")} value={guard()?.poise ?? 0} max={guard()?.maxPoise ?? 1} at={vitalsAt("stamina")} fill={LIQUID.posture} trail />
-            </Show>
+          <Plate part="vitals" width={vitalsWidth()} cue="shake" cueKey={hits()}>
+            <Opening name="portrait"><Plate part="portrait" class="size-full" /></Opening>
+            <Opening name="health"><Progress part="blood" label={t("arena.health")} value={heroVal()} max={heroMax()} trail /></Opening>
+            <Opening name="health" class="items-center justify-items-end pe-2">
+              <Text part="figure" class={`text-trim ${touch() ? "text-xs" : "text-sm"}`}>{`${heroVal()} / ${heroMax()}`}</Text>
+            </Opening>
+            <Opening name="stamina">
+              <Show
+                when={hero()?.guarding}
+                fallback={<Progress part="breath" label={t("arena.stamina")} value={staminaVal()} max={HERO_TUNING.stamina} />}
+              >
+                <Progress part="posture" label={t("arena.guard")} value={guard()?.poise ?? 0} max={guard()?.maxPoise ?? 1} trail />
+              </Show>
+            </Opening>
           </Plate>
-          <View role="list" class="flex-row gap-x-1 ps-4">
-            <For each={effects() ?? []} key={(effect) => effect.id}>
-              {(effect) => (
-                <View role="listitem" class={MOTION.rise}>
-                  <Socket shape="square" size={46} icon={STATUS_ICONS[effect().kind] ?? ART.portrait} name={t(`arena.status.${effect().kind}`)}
-                    count={effect().remaining > 0 ? Math.ceil(effect().remaining) : undefined} />
-                </View>
-              )}
-            </For>
-          </View>
+          <StatusGrid class="gap-x-1 ps-4" size={46}
+            effects={(effects() ?? []).map(({ id, kind, remaining }) => ({ id, icon: STATUS_ICONS[kind] ?? ICON.portrait, name: t(`arena.status.${kind}`), stacks: Math.ceil(remaining) }))} />
         </View>
 
         <Show when={!touch()}>
           {/* The four signs, bottom centre */}
-          <View class={`absolute bottom-4 inset-x-0 flex-row items-end justify-center gap-x-1 ${MOTION.rise}`}>
+          <View part="cluster" class="absolute bottom-4 inset-x-0 flex-row items-end justify-center gap-x-1">
             {SIGN_SLOTS.map((slot, i) => (
-              <Socket shape="round" size={88} of={signs()?.[i]} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} />
+              <AbilitySlot part="sign" size={88} {...signs()?.[i]} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} />
             ))}
           </View>
 
           {/* The knight's moves, and over them the flask's draughts and the knives in hand */}
-          <View class={`absolute bottom-4 end-4 flex-col items-end gap-y-1 ${MOTION.rise}`}>
+          <View part="cluster" class="absolute bottom-4 end-4 flex-col items-end gap-y-1">
             <View class="flex-row gap-x-2 pe-2">
-              <Socket shape="round" size={72} inset action="flask" icon={ART.flask} name={t("arena.flask")} count={flask()?.charges ?? 0} />
-              <Socket shape="round" size={72} inset action="throw" icon={ART.knives} name={t("arena.knives")} count={knives()?.charges ?? 0} />
+              <AbilitySlot part="item" size={72} {...pack()?.[0]} action="flask" icon={ICON.flask} name={t("arena.flask")} />
+              <AbilitySlot part="item" size={72} {...pack()?.[1]} action="throw" icon={ICON.knives} name={t("arena.knives")} />
             </View>
             <View class="flex-row items-end gap-x-1">
               {ACTION_SLOTS.map((slot, i) => (
-                <Socket shape="square" size={80} of={slots()?.[i]} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} />
+                <AbilitySlot part="move" size={80} {...slots()?.[i]} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} />
               ))}
             </View>
           </View>
@@ -222,17 +204,17 @@ export function CombatHud(props: { onAgain?: () => void }) {
       <Show when={intro()?.done && !arena()?.defeat && !arena()?.victory}>
         <TouchLayout move="rig.move" look="rig.look">
           <View class={thumbRow()}>
-            {thumb("kindle", t("arena.hint.kindle"), ART.kindle)}
-            {SIGN_SLOTS.map((slot, i) => thumb(slot.action, t(slot.labelKey), slot.icon, signs()?.[i]))}
-            {thumb("lock", t("arena.hint.lock"), ART.lock)}
+            {thumb("sign", "kindle", t("arena.hint.kindle"), ICON.kindle)}
+            {SIGN_SLOTS.map((slot, i) => thumb("sign", slot.action, t(slot.labelKey), slot.icon, signs()?.[i]))}
+            {thumb("sign", "lock", t("arena.hint.lock"), ICON.lock)}
           </View>
           <View class={thumbRow()}>
-            {thumb("flask", t("arena.flask"), ART.flask, null, flask()?.charges ?? 0)}
-            {thumb("throw", t("arena.knives"), ART.knives, null, knives()?.charges ?? 0)}
-            {thumb("parry", t("arena.hint.parry"), ACTION_SLOTS[3].icon, slots()?.[3])}
+            {thumb("item", "flask", t("arena.flask"), ICON.flask, pack()?.[0])}
+            {thumb("item", "throw", t("arena.knives"), ICON.knives, pack()?.[1])}
+            {thumb("sign", "parry", t("arena.hint.parry"), ACTION_SLOTS[3].icon, slots()?.[3])}
           </View>
           <View class={thumbRow()}>
-            {ACTION_SLOTS.slice(0, 3).map((slot, i) => thumb(slot.action, t(slot.labelKey), slot.icon, slots()?.[i]))}
+            {ACTION_SLOTS.slice(0, 3).map((slot, i) => thumb("sign", slot.action, t(slot.labelKey), slot.icon, slots()?.[i]))}
           </View>
         </TouchLayout>
       </Show>
@@ -293,11 +275,10 @@ export function CombatHud(props: { onAgain?: () => void }) {
       </Show>
       <View class={narrow() ? "absolute top-3 end-3 flex-col-reverse items-end gap-y-2" : "absolute top-6 end-6 flex-row items-start gap-x-3"}>
         <Show when={intro()?.done && !captions()?.length && !arena()?.victory && !arena()?.defeat && (hero()?.combo ?? 0) > 0}>
-          <View cue="stamp" cueKey={hero()?.combo ?? 0} class="relative size-24 items-center justify-center gap-y-1.5">
-            <Image hidden src={ART.cloth} class="absolute inset-0 size-full" />
-            <Text class={`relative text-trim ${TYPE.combo}`}>{`${hero()?.combo ?? 0}×`}</Text>
-            <Text class={`relative text-trim ${TYPE.comboLabel}`}>{t("arena.combo")}</Text>
-          </View>
+          <Plate part="combo" width={96} cue="stamp" cueKey={hero()?.combo ?? 0}>
+            <Opening name="count" class="place-items-center"><Text part="combo-count" class="text-trim">{`${hero()?.combo ?? 0}×`}</Text></Opening>
+            <Opening name="word" class="place-items-center"><Text part="combo-word" class="text-trim">{t("arena.combo")}</Text></Opening>
+          </Plate>
         </Show>
         <TouchPause label={t("shell.pause")} />
       </View>

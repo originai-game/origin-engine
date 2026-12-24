@@ -5,12 +5,11 @@ import {
   Text,
   View,
   createEffect,
-  createMemo,
   createRadial,
   createSignal,
-  merge,
   untrack,
   type UiChild,
+  usePart,
 } from "@origingame/engine/ui";
 
 /** One selectable sector entry in a `RadialMenu`. */
@@ -55,14 +54,10 @@ export interface RadialMenuProps {
   id?: string | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** The skin's part it is drawn with (default `wheel`): its pieces are `ground`, `ring`, `rim`, `hub`, `seam` (between two entries), `lit` (behind the one pointed at), `item` (`data-highlighted:`), `label` and `title` (in the middle). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the outer wheel container. */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to the band the sectors stand on (its colour: `border-shade/70`). */
-  ringClass?: string | undefined;
-  /** Additional Tailwind classes applied to each sector's node (its icon and label). */
-  itemClass?: string | undefined;
-  /** Additional Tailwind classes applied to the centre, where the lit sector's label shows. */
-  centerClass?: string | undefined;
 }
 
 /** The hairline between two sectors, as a share of a turn. */
@@ -77,6 +72,7 @@ const SEAM = 0.004;
  * Also known as: action wheel, weapon wheel, emote wheel, pie menu, ring menu
  */
 export function RadialMenu(props: RadialMenuProps): UiChild {
+  const look = usePart("wheel", () => props.part);
   const highlighted = createSignal<number | null>(null);
 
   const setHighlighted = (index: number | null) => {
@@ -124,7 +120,7 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
     }
     const active = highlightedItem();
     return (
-      <Text class="text-sm font-semibold tracking-wide text-fg-strong text-center text-shadow-sm" style={{ maxWidth: `${wheelSize() - 2 * band() - 20}px` }}>
+      <Text class={`text-center ${look().piece("title")}`} style={{ maxWidth: `${wheelSize() - 2 * band() - 20}px` }}>
         {active ? active.label : ""}
       </Text>
     );
@@ -145,19 +141,19 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
         }}
         label={props.label}
         style={{ width: `${wheelSize()}px`, height: `${wheelSize()}px` }}
-        class={`relative flex items-center justify-center select-none rounded-full focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-150 ease-out starting:opacity-0 starting:scale-90 exit:opacity-0 exit:scale-90 ${props.class ?? ""}`}
+        class={`relative flex items-center justify-center select-none rounded-full ${look().class} ${props.class ?? ""}`}
       >
         {/* The band the sectors stand on over the blurred scene, its two rims, a hairline between sectors, and the lit sector's arc. */}
-        <View class="absolute inset-0 rounded-full backdrop-blur-md pointer-events-none" />
-        <View class={`absolute inset-0 rounded-full border-layer-1/85 shadow-overlay pointer-events-none ${props.ringClass ?? ""}`} style={{ borderWidth: `${band()}px` }} />
-        <View class="absolute inset-0 rounded-full border border-tint/30 pointer-events-none" />
-        <View class="absolute rounded-full border border-tint/25 bg-shade/30 pointer-events-none" style={{ left: `${band()}px`, top: `${band()}px`, width: `${wheelSize() - 2 * band()}px`, height: `${wheelSize() - 2 * band()}px` }} />
+        <View class={`absolute inset-0 rounded-full pointer-events-none ${look().piece("ground")}`} />
+        <View class={`absolute inset-0 rounded-full pointer-events-none ${look().piece("ring")}`} style={{ borderWidth: `${band()}px` }} />
+        <View class={`absolute inset-0 rounded-full pointer-events-none ${look().piece("rim")}`} />
+        <View class={`absolute rounded-full pointer-events-none ${look().piece("hub")}`} style={{ left: `${band()}px`, top: `${band()}px`, width: `${wheelSize() - 2 * band()}px`, height: `${wheelSize() - 2 * band()}px` }} />
         <For each={props.items} key={(it) => it.id}>
           {(_item, index) => (
             <View
               wipe={SEAM}
               wipeStart={(props.startAngle ?? 0) + (index() - 0.5) * step() - SEAM * Math.PI}
-              class="absolute inset-0 rounded-full border-tint/25 pointer-events-none"
+              class={`absolute inset-0 rounded-full pointer-events-none ${look().piece("seam")}`}
               style={{ borderWidth: `${band()}px` }}
             />
           )}
@@ -166,11 +162,11 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
           <View
             wipe={1 / Math.max(props.items.length, 1) - SEAM}
             wipeStart={(props.startAngle ?? 0) + ((highlighted() ?? 0) - 0.5) * step() + SEAM * Math.PI}
-            class="absolute inset-0 rounded-full border-accent pointer-events-none"
+            class={`absolute inset-0 rounded-full pointer-events-none ${look().piece("lit")}`}
             style={{ borderWidth: `${band()}px` }}
           />
         </Show>
-        <View class={`relative z-10 flex items-center justify-center px-2 pointer-events-none ${props.centerClass ?? ""}`}>
+        <View class={`relative z-10 flex items-center justify-center px-2 pointer-events-none`}>
           {renderCenter()}
         </View>
         <For each={props.items} key={(it) => it.id}>
@@ -183,12 +179,12 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
             const isActive = () => highlighted() === index();
             return (
               <View
-                {...merge(createMemo(() => radial.itemProps(index())))}
+                {...radial.itemProps(index())}
                 tabIndex={-1}
                 label={item().label}
                 disabled={item().disabled}
                 style={pos()}
-                class={`absolute -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1.5 min-w-14 min-h-14 text-fg-soft hover:text-fg-strong data-highlighted:text-accent-fg data-highlighted:text-shadow-none disabled:opacity-35 transition duration-100 ${props.itemClass ?? ""}`}
+                class={`absolute -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1.5 min-w-14 min-h-14 ${look().piece("item")}`}
               >
                 <Show
                   when={props.renderItem}
@@ -197,7 +193,7 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
                       <Show when={item().icon}>
                         <Icon name={item().icon!} class="size-6 shrink-0" />
                       </Show>
-                      <Text class="text-[11px] leading-tight font-semibold text-center" style={{ maxWidth: `${band() - 6}px` }}>{item().label}</Text>
+                      <Text class={`text-center ${look().piece("label")}`} style={{ maxWidth: `${band() - 6}px` }}>{item().label}</Text>
                     </>
                   }
                 >

@@ -1,4 +1,5 @@
 import {
+  Image,
   Show,
   Text,
   View,
@@ -6,10 +7,12 @@ import {
   createSignal,
   provide,
   useContext,
+  usePart,
   type HostProps,
   type UiChild,
   type UiEvent,
 } from "@origingame/engine/ui";
+import { StateFrames } from "./plate";
 
 /** Shared focus-wrapping options for `MenuList`. */
 export interface MenuListOptions {
@@ -23,10 +26,8 @@ export interface MenuListProps extends MenuListOptions, HostProps {
   label?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to every `MenuEntry` inside this list. */
-  itemClass?: string | undefined;
-  /** Draw the active row's decoration instead of the default cursor. Focus, selection and activation stay with MenuEntry. */
-  marker?: (id: string) => UiChild;
+  /** The skin's part its entries are drawn with (default `menu-entry`). */
+  part?: string | undefined;
   /** Child UI elements rendered inside this control. */
   children?: any;
 }
@@ -43,8 +44,8 @@ export interface MenuEntryProps extends HostProps {
   minor?: boolean | undefined;
   /** Styles this entry as a destructive action. */
   danger?: boolean | undefined;
-  /** Control size token (`md`, `lg`). */
-  size?: "md" | "lg" | undefined;
+  /** The skin's part this entry is drawn with, in place of its list's. Its class and frame are the row, `data-lit` while it is the one the player is at (also `data-minor`, `data-danger`); its pieces are `label`, `line`, and `mark` (a picture, if it has one) and `rule`, which show on the lit row and slide with `glide-*`. */
+  part?: string | undefined;
   /** Focuses this control automatically when mounted. */
   autofocus?: boolean | undefined;
   /** Disables interaction and applies disabled styling. */
@@ -58,8 +59,7 @@ export interface MenuEntryProps extends HostProps {
 interface MenuListCtx {
   current: () => string | null;
   take: (id: string) => void;
-  itemClass: () => string | undefined;
-  marker: () => MenuListProps["marker"];
+  part: () => string | undefined;
 }
 
 const MenuListContext = createContext<MenuListCtx | null>(null);
@@ -76,13 +76,13 @@ export function MenuList(props: MenuListProps): UiChild {
     take: (id: string) => {
       if (current() !== id) current.set(id);
     },
-    itemClass: () => props.itemClass,
-    marker: () => props.marker,
+    part: () => props.part,
   };
 
   return provide(MenuListContext, ctx, () => (
     <View
       {...(props as HostProps)}
+      part={undefined}
       role="menu"
       focusGroup={props.wrap ? "wrap" : "stop"}
       focusMemory
@@ -100,11 +100,14 @@ export function MenuList(props: MenuListProps): UiChild {
  */
 export function MenuEntry(props: MenuEntryProps): UiChild {
   const ctx = useContext(MenuListContext);
+  const look = usePart("menu-entry", () => props.part ?? ctx?.part());
   const isLit = () => ctx !== null && ctx.current() === props.id && props.disabled !== true;
 
   return (
     <View
       {...(props as HostProps)}
+      part={undefined}
+      frame={look().frame}
       role="button"
       agentId={props.id}
       name={props.id}
@@ -112,7 +115,9 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
       tabIndex={props.disabled ? undefined : (props.tabIndex ?? 0)}
       disabled={props.disabled}
       current={isLit() || undefined}
-      data-current={isLit() || undefined}
+      data-lit={isLit() || undefined}
+      data-minor={props.minor || undefined}
+      data-danger={props.danger || undefined}
       onFocus={(e) => {
         if (!props.disabled) ctx?.take(props.id);
         props.onFocus?.(e);
@@ -123,28 +128,21 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
       }}
       onPress={props.disabled ? undefined : props.onPress}
       focusCursor={ctx !== null}
-      class={`group/entry relative flex-row items-center min-h-11 ps-7 pe-2 py-2 font-medium text-shadow-soft ${props.minor ? "text-fg-muted" : "text-fg"} hover:text-fg-strong data-current:text-accent-ink disabled:opacity-35 transition duration-100 ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
+      class={`group/part relative flex-row items-center min-h-11 py-2 disabled:opacity-35 ${look().class} ${props.class ?? ""}`}
     >
-      <Show when={isLit()}>
-        <Show when={!ctx?.marker()} fallback={<View class="absolute inset-0 justify-center items-start pointer-events-none">{ctx?.marker()?.(props.id)}</View>}>
-          <View
-            class={`absolute start-0 size-2.5 rotate-45 pointer-events-none glide-menu transition-layout duration-150 ease-out ${
-              props.danger ? "bg-danger" : "bg-accent"
-            }`}
-          />
-          <View
-            class={`absolute start-7 bottom-0 end-0 h-px bg-gradient-to-r rtl:bg-gradient-to-l to-transparent pointer-events-none glide-menu-bar transition-layout duration-150 ease-out ${
-              props.danger ? "from-danger" : "from-accent"
-            }`}
-          />
+      <StateFrames look={look()} />
+      <Show when={isLit() && look().piece("mark")}>
+        <Show when={look().image("mark")} fallback={<View class={`absolute pointer-events-none ${look().piece("mark")}`} />}>
+          <Image hidden src={look().image("mark")!} class={`absolute pointer-events-none object-contain ${look().piece("mark")}`} />
         </Show>
       </Show>
+      <Show when={isLit() && look().piece("rule")}>
+        <View class={`absolute pointer-events-none ${look().piece("rule")}`} />
+      </Show>
       <View class="relative flex-1 min-w-0 flex-col gap-y-1.5">
-        <Text class={`tracking-wide text-trim ${props.size === "md" ? "text-base" : "text-lg"} ${props.danger ? "text-danger-soft" : ""}`}>
-          {props.label}
-        </Text>
+        <Text class={`text-trim ${look().piece("label")}`}>{props.label}</Text>
         <Show when={props.line}>
-          <Text class="text-xs text-fg-subtle truncate">{props.line}</Text>
+          <Text class={`truncate ${look().piece("line")}`}>{props.line}</Text>
         </Show>
       </View>
     </View>

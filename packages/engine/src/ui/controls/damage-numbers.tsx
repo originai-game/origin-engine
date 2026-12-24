@@ -1,5 +1,5 @@
 import type { Entity } from "@origingame/engine";
-import { For, Text, createEffect, createSignal, formatNumber, untrack, useClock } from "@origingame/engine/ui";
+import { For, Text, createEffect, createSignal, formatNumber, untrack, useClock, usePart } from "@origingame/engine/ui";
 import { WorldAnchor } from "./world-anchor";
 
 export interface DamageNumbersProps {
@@ -11,10 +11,10 @@ export interface DamageNumbersProps {
   offset?: readonly [number, number, number] | undefined;
   /** Decide which losses deserve emphasis, sampled only on a hit. */
   emphasize?: ((amount: number) => boolean) | undefined;
+  /** The skin's part it is drawn with (default `damage`): its pieces are `hit` and `strong` (the hits `emphasize` picks). */
+  part?: string | undefined;
   /** Additional classes for all numbers. */
   class?: string | undefined;
-  /** Additional classes for emphasized hits. */
-  emphasisClass?: string | undefined;
 }
 
 interface Hit {
@@ -35,6 +35,7 @@ interface Hit {
  * Also known as: damage popup, floating combat text, hit numbers, damage numbers
  */
 export function DamageNumbers(props: DamageNumbersProps) {
+  const look = usePart("damage", () => props.part);
   const clock = useClock();
   const hits = createSignal<readonly Hit[]>([]);
   let target: Entity | null | undefined;
@@ -67,7 +68,7 @@ export function DamageNumbers(props: DamageNumbersProps) {
       {(hit) => (
         <WorldAnchor target={props.target} offset={props.offset} anchorPin declutter="stack" priority={hit().id} class="-translate-x-1/2 -translate-y-full">
           <Text cue="pop" cueKey={hit().id}
-            class={`font-bold tabular-nums text-stroke-2 text-stroke-black/90 text-shadow-lg starting:translate-y-2 transition duration-200 ease-out ${hit().strong ? "text-3xl text-accent-ink" : "text-xl text-fg-strong"} ${props.class ?? ""} ${hit().strong ? props.emphasisClass ?? "" : ""}`}>
+            class={`${look().piece(hit().strong ? "strong" : "hit")} ${props.class ?? ""}`}>
             {`-${formatNumber(hit().amount)}`}
           </Text>
         </WorldAnchor>

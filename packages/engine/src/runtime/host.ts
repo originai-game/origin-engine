@@ -76,6 +76,8 @@ const uiRegistrationReads = new Set([
   "og_table_get", "og_table_name", "og_table_row", "og_table_rows", "og_table_missing",
   // The surface viewport SafeFrame and useViewport read as they mount.
   "og_ui_viewport",
+  // A skin's colours (setSkin): how the UI looks, which nothing simulated reads.
+  "og_ui_configure",
   // Render-side asset loads during UI mount (particles, textures, frames): kept by path, never mutate simulation state.
   "og_load_emitter", "og_load_texture", "og_load_texture_array",
   // Read-only gameplay & animation queries safe during UI mount.

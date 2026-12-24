@@ -1,5 +1,5 @@
 import type { TextSpan } from "@origingame/engine";
-import { For, Show, Text, View, useViewport, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { For, Show, Text, View, useViewport, usePart, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { Pressable } from "./pressable";
 import { RichText } from "./rich-text";
@@ -22,17 +22,6 @@ export interface DialogueChoice {
   kind?: string | undefined;
 }
 
-/** The colour of a reply's kind, by the theme's roles. */
-export type ChoiceTone = "accent" | "danger" | "warn" | "success" | "info";
-
-const INK: Record<ChoiceTone, string> = {
-  accent: "text-accent-ink",
-  danger: "text-danger",
-  warn: "text-warn",
-  success: "text-success",
-  info: "text-info",
-};
-
 export interface ChoiceListProps {
   /** The replies, as `og.story.view` or `og.flow.view` answers them; nothing draws without any. */
   choices: readonly DialogueChoice[] | undefined;
@@ -42,22 +31,19 @@ export interface ChoiceListProps {
   actions?: readonly string[] | undefined;
   /** The word before a row's words for its `kind` (`(kind) => t(`reply.${kind}`)`); none without it, or where it answers nothing. */
   kindLabel?: ((kind: string) => string | undefined) | undefined;
-  /** The colour of that word (`(kind) => (kind === "attack" ? "danger" : undefined)`); muted without it, or where it answers nothing. */
-  kindTone?: ((kind: string) => ChoiceTone | undefined) | undefined;
   /** The share of the choice timer left, 0 to 1 (`timer.ticksLeft / timer.ticksTotal`): a line draining over the rows; none without it. */
   timeLeft?: number | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** The skin's part it is drawn with (default `choice`): its class and frame are a reply's strip, with a frame for each state, `data-visited` once taken; its pieces are `text`, `reason`, `kind` and one for a kind of the game's own (`kind-lie`), `timer`, `time` and `time-short`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element (where it stands and how wide; it fills the room `DialogueBox` gives its children). */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to every row. */
-  itemClass?: string | undefined;
 }
 
 /**
  * The replies a conversation offers, as games show them: a stack of slim
- * strips, each a shade that starts at the key that picks it and fades out
- * toward the end of its words, so the scene shows between them. The strip
+ * strips, each starting at the key that picks it. The strip
  * under the pointer or the focus lights up; a reply that cannot be chosen is
  * pale and says why. The rows take the pointer, the keyboard and the
  * gamepad; the first that can be chosen has the focus. Give it to a
@@ -76,6 +62,7 @@ export interface ChoiceListProps {
  * Also known as: dialogue choices, dialogue options, reply list, response list, choice menu, branching choices, visual novel choices, dialogue wheel
  */
 export function ChoiceList(props: ChoiceListProps): UiChild {
+  const look = usePart("choice", () => props.part);
   const viewport = useViewport();
   const compact = () => viewport().height < 550 || viewport().width < 600;
   const rows = () => props.choices ?? [];
@@ -85,8 +72,8 @@ export function ChoiceList(props: ChoiceListProps): UiChild {
     <Show when={rows().length > 0}>
       <View role="menu" label={props.label} focusGroup="wrap" class={`w-full flex-col gap-y-2 pointer-events-auto ${props.class ?? ""}`}>
         <Show when={props.timeLeft !== undefined}>
-          <View role="progressbar" valueText={`${Math.round(left() * 100)}%`} class="h-0.5 w-full mb-1 bg-gradient-to-r from-tint/25 to-transparent">
-            <View class={`h-full ${left() < 0.25 ? "bg-danger" : "bg-accent"}`} style={{ width: `${left() * 100}%` }} />
+          <View role="progressbar" valueText={`${Math.round(left() * 100)}%`} class={`h-0.5 w-full mb-1 ${look().piece("timer")}`}>
+            <View class={`h-full ${look().piece(left() < 0.25 ? "time-short" : "time")}`} style={{ width: `${left() * 100}%` }} />
           </View>
         </Show>
         <For each={rows()} key={(c) => String(c.index)}>
@@ -97,20 +84,22 @@ export function ChoiceList(props: ChoiceListProps): UiChild {
               description={c().enabled === false ? c().reason : undefined}
               disabled={c().enabled === false}
               autofocus={c().index === first()}
-              data-visited={c().visited === true}
+              data-visited={c().visited === true || undefined}
               onPress={(e) => props.onChoose(c().index, e)}
-              class={`group/choice relative w-full flex-row items-center ${compact() ? "min-h-10 gap-x-2 px-3 py-1" : "min-h-12 gap-x-4 ps-5 pe-12 py-2.5"} rounded-s-full bg-gradient-to-r rtl:bg-gradient-to-l from-shade/85 via-shade/55 to-transparent hover:from-tint/30 hover:via-tint/12 focus-visible:from-tint/30 focus-visible:via-tint/12 disabled:opacity-45 transition duration-100 ${props.itemClass ?? ""}`}
+              part={props.part ?? "choice"}
+              data-compact={compact() || undefined}
+              class={`w-full flex-row items-center ${compact() ? "gap-x-2" : "gap-x-4"}`}
             >
-              <InputGlyph action={props.actions?.[at()]} keyLabel={String(at() + 1)} size="sm" variant="badge" disabled={c().enabled === false} />
+              <InputGlyph action={props.actions?.[at()]} keyLabel={String(at() + 1)} size="sm" part="key-badge" disabled={c().enabled === false} />
               <Show when={props.kindLabel?.(c().kind ?? "")}>
-                <Text class={`flex-none text-xs font-semibold uppercase tracking-widest text-trim ${INK[props.kindTone?.(c().kind ?? "") as ChoiceTone] ?? "text-fg-muted"}`}>
+                <Text class={`flex-none text-trim ${look().piece("kind")} ${look().piece(`kind-${c().kind ?? ""}`)}`}>
                   {props.kindLabel?.(c().kind ?? "")}
                 </Text>
               </Show>
               <View class="flex-1 min-w-0 flex-col">
-                <RichText text={c().text} attributes={c().spans} class={`${compact() ? "text-sm" : "text-xl"} leading-snug text-start ${c().visited ? "text-fg-muted" : "text-fg"}`} />
+                <RichText text={c().text} attributes={c().spans} class={`${compact() ? "text-sm" : "text-xl"} text-start ${look().piece("text")}`} />
                 <Show when={c().enabled === false && c().reason}>
-                  <Text class="text-sm text-fg-subtle text-start">{c().reason}</Text>
+                  <Text class={`text-start ${look().piece("reason")}`}>{c().reason}</Text>
                 </Show>
               </View>
             </Pressable>

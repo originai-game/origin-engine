@@ -1,5 +1,6 @@
 import type { Texture } from "@origingame/engine";
-import { For, Image, Show, Text, View } from "@origingame/engine/ui";
+import { For, Image, Show, Text, View, usePart } from "@origingame/engine/ui";
+import { Opening, Plate } from "./plate";
 import { Progress, type ProgressProps } from "./progress";
 
 export interface IconMeterProps {
@@ -11,14 +12,17 @@ export interface IconMeterProps {
   icon: Texture | string;
   /** Accessible name; the count is exposed without drawing duplicate digits. */
   label: string;
+  /** Each icon's width in CSS px (default 20). */
+  size?: number | undefined;
+  /** The skin's part it is drawn with (default `icon-meter`): its class and frame are the ground behind the row, its piece `icon` each picture, `data-empty` once spent. */
+  part?: string | undefined;
   /** Additional Tailwind classes for the row, such as its gap or position. */
   class?: string | undefined;
-  /** Additional Tailwind classes for each icon, such as its size or pixel filtering. */
-  iconClass?: string | undefined;
 }
 
 /** A discrete resource shown as hearts, charges or ammo pips. */
 export function IconMeter(props: IconMeterProps) {
+  const look = usePart("icon-meter", () => props.part);
   const count = () => (Number.isFinite(props.max) ? Math.min(20, Math.max(0, Math.floor(props.max))) : 0);
   const filled = () => (Number.isFinite(props.value) ? Math.min(count(), Math.max(0, Math.floor(props.value))) : 0);
   return (
@@ -28,10 +32,11 @@ export function IconMeter(props: IconMeterProps) {
       valueMin={0}
       valueMax={count()}
       valueNow={filled()}
-      class={`flex-row items-center gap-x-1 pointer-events-none ${props.class ?? ""}`}
+      frame={look().frame}
+      class={`flex-row items-center gap-x-1 pointer-events-none ${look().class} ${props.class ?? ""}`}
     >
       <For each={Array.from({ length: count() }, (_, i) => i)} key={(i) => i}>
-        {(i) => <Image hidden src={props.icon} class={`size-5 object-contain ${i() < filled() ? "" : "opacity-25"} ${props.iconClass ?? ""}`} />}
+        {(i) => <Image hidden src={props.icon} data-empty={i() >= filled() || undefined} class={`object-contain ${look().piece("icon")}`} style={{ width: `${props.size ?? 20}px`, height: `${props.size ?? 20}px` }} />}
       </For>
     </View>
   );
@@ -52,51 +57,53 @@ export interface BossBarProps {
   segments?: number | undefined;
   /** Hold lost health briefly behind the fill, then drain it. */
   trail?: boolean | undefined;
-  /** Additional Tailwind classes for the delayed damage trail. */
-  trailClass?: string | undefined;
-  /** Tailwind classes for the health fill in place of the danger colour. */
-  fillClass?: string | undefined;
-  /** Additional Tailwind classes for the health track. */
-  trackClass?: string | undefined;
   /** A second independent resource (posture, barrier or cast). */
   secondary?: ProgressProps | undefined;
+  /** How wide it is drawn, in CSS px, when its part has a picture. */
+  width?: number | undefined;
+  /** The skin's part it is drawn with (default `boss-bar`). Its class and frame are the header's ground and its pieces `portrait`, `name` and `phase`; a picture places them in its openings `portrait`, `name`, `phase`, `health` and `secondary`. */
+  part?: string | undefined;
+  /** The part of its health bar (default `progress-danger`). */
+  healthPart?: string | undefined;
   /** Additional Tailwind classes for the whole encounter header, including its width and placement. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the enemy's name. */
-  nameClass?: string | undefined;
-  /** Additional Tailwind classes for the phase callout. */
-  phaseClass?: string | undefined;
 }
 
 /** Encounter header with a phase callout, health and optional secondary meter. Mount while engaged. */
 export function BossBar(props: BossBarProps) {
+  const look = usePart("boss-bar", () => props.part);
+  const name = () => <Text class={look().piece("name")}>{props.name}</Text>;
+  const phase = () => <Text live="polite" class={look().piece("phase")}>{props.phase}</Text>;
+  const portrait = () => <Image hidden src={props.portrait!} class={`object-cover ${look().piece("portrait")}`} />;
+  const health = () => (
+    <Progress part={props.healthPart ?? "progress-danger"} label={props.name} value={props.value} max={props.max} segments={props.segments} trail={props.trail} />
+  );
   return (
-    <View class={`flex-row items-center gap-x-2 pointer-events-none ${props.class ?? ""}`}>
-      <Show when={props.portrait}>
-        <Image hidden src={props.portrait!} class="size-11 flex-none object-cover border border-tint/40" />
-      </Show>
-      <View class="flex-1 min-w-0 flex-col gap-y-1">
-        <View class="flex-row items-center justify-between gap-x-2">
-          <Text class={`text-sm font-bold text-fg text-shadow-md ${props.nameClass ?? ""}`}>{props.name}</Text>
-          <Text live="polite" class={`text-xs text-warn text-shadow-md ${props.phaseClass ?? ""}`}>
-            {props.phase}
-          </Text>
+    <Show
+      when={look().art}
+      fallback={
+        <View frame={look().frame} class={`flex-row items-center gap-x-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
+          <Show when={props.portrait}>{portrait()}</Show>
+          <View class="flex-1 min-w-0 flex-col gap-y-1">
+            <View class="flex-row items-center justify-between gap-x-2">
+              {name()}
+              {phase()}
+            </View>
+            {health()}
+            <Show when={props.secondary}>
+              <Progress size="sm" {...props.secondary!} />
+            </Show>
+          </View>
         </View>
-        <Progress
-          label={props.name}
-          value={props.value}
-          max={props.max}
-          segments={props.segments}
-          tone="danger"
-          trail={props.trail}
-          trailClass={props.trailClass}
-          trackClass={props.trackClass}
-          fillClass={props.fillClass}
-        />
-        <Show when={props.secondary}>
-          <Progress size="sm" {...props.secondary!} />
-        </Show>
-      </View>
-    </View>
+      }
+    >
+      <Plate part={props.part ?? "boss-bar"} width={props.width} class={`pointer-events-none ${props.class ?? ""}`}>
+        <Show when={props.portrait}><Opening name="portrait">{portrait()}</Opening></Show>
+        <Opening name="health">{health()}</Opening>
+        <Show when={props.secondary}><Opening name="secondary"><Progress size="sm" {...props.secondary!} /></Opening></Show>
+        <Opening name="name" class="place-items-center">{name()}</Opening>
+        <Opening name="phase" class="place-items-center">{phase()}</Opening>
+      </Plate>
+    </Show>
   );
 }

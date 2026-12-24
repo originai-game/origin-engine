@@ -1,5 +1,6 @@
 import type { Texture } from "@origingame/engine";
-import { For, Image, Show, Text, View, formatNumber } from "@origingame/engine/ui";
+import { For, Image, Show, Text, View, formatNumber, usePart } from "@origingame/engine/ui";
+import { Socket } from "./plate";
 
 /** One effect of a `StatusGrid`: a `StatusView` with the picture and name the game owns. */
 export interface StatusEffect {
@@ -13,7 +14,7 @@ export interface StatusEffect {
   stacks?: number | undefined;
   /** Seconds left, drawn under the picture; 0 lasts until it is removed and draws none. */
   remaining?: number | undefined;
-  /** A harmful effect: its frame takes the theme's `danger` colour, a helpful one `success`. */
+  /** A harmful effect, or a helpful one: `data-harmful` or `data-helpful` for the skin. */
   harmful?: boolean | undefined;
 }
 
@@ -26,8 +27,10 @@ export interface StatusGridProps {
   label?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for each effect's square (its size, corners and plate). */
-  cellClass?: string | undefined;
+  /** Each effect's width in CSS px (default 32). */
+  size?: number | undefined;
+  /** The skin's part each effect is drawn with (default `status`): its class and frame, or its picture with the opening `icon`, are the square; its pieces are `icon`, `stacks` and `time`. */
+  part?: string | undefined;
 }
 
 /**
@@ -43,21 +46,24 @@ export interface StatusGridProps {
  * Also known as: status effects, buff bar, debuff icons, buffs and debuffs, status icons, condition icons
  */
 export function StatusGrid(props: StatusGridProps) {
+  const look = usePart("status", () => props.part);
   return (
     <View role="list" label={props.label} class={`flex-row flex-wrap items-start gap-1.5 pointer-events-none ${props.class ?? ""}`}>
       <For each={props.effects} key={(e) => e.id}>
         {(e) => (
-          <View role="listitem" label={e().name} class={`items-center flex-none ${props.compact ? "flex-row gap-x-1" : "flex-col gap-y-0.5"}`}>
-            <View
-              class={`relative size-icon-xl overflow-hidden rounded-control bg-layer-2/90 border shadow-plate ${e().harmful === true ? "border-danger/70" : e().harmful === false ? "border-success/70" : "border-tint/20"} ${props.cellClass ?? ""}`}
+          <View role="listitem" label={e().name} data-harmful={e().harmful === true || undefined} data-helpful={e().harmful === false || undefined}
+            class={`group/part items-center flex-none ${props.compact ? "flex-row gap-x-1" : "flex-col gap-y-0.5"}`}>
+            <Socket part={props.part ?? "status"} look={look()} width={props.size ?? 32}
+              over={
+                <Show when={(e().stacks ?? 0) > 1}>
+                  <Text hidden class={`absolute z-20 ${look().piece("stacks")}`}>{formatNumber(e().stacks ?? 0)}</Text>
+                </Show>
+              }
             >
-              <Image src={e().icon} class="size-full object-cover" hidden />
-              <Show when={(e().stacks ?? 0) > 1}>
-                <Text class="absolute bottom-0 end-0.5 text-xs font-mono font-bold tabular-nums text-fg" hidden>{formatNumber(e().stacks ?? 0)}</Text>
-              </Show>
-            </View>
+              <Image hidden src={e().icon} class={look().piece("icon")} />
+            </Socket>
             <Show when={(e().remaining ?? 0) > 0}>
-              <Text class="text-xs font-mono tabular-nums text-fg-soft" hidden>{formatNumber(Math.ceil(e().remaining ?? 0))}</Text>
+              <Text hidden class={look().piece("time")}>{formatNumber(Math.ceil(e().remaining ?? 0))}</Text>
             </Show>
           </View>
         )}

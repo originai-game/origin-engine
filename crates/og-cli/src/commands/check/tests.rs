@@ -79,6 +79,39 @@ const hud = <>
 }
 
 #[test]
+fn a_part_the_skin_lacks_is_an_error_where_it_is_named() {
+    let check = |skin: &str| {
+        let files = [
+            (
+                "hud.tsx".into(),
+                r#"import { Text } from '@origingame/engine/ui';
+import { MenuList, KeyHints } from '@origingame/engine/ui/controls';
+import { Car } from './car.tsx';
+const hud = <><Text part="sign" /><MenuList part={cold() ? "order" : "ordr"} /><KeyHints keyPart="key-badge" /><Car part="wheel" /></>;"#
+                    .into(),
+            ),
+            ("skin.ts".into(), skin.into()),
+        ];
+        let mut report = empty_report();
+        parts::check_files(Path::new("."), &files, &mut report);
+        report.raw
+    };
+    let raw = check(
+        "import type { Skin } from '@origingame/engine/ui';
+        export const SKIN: Skin = { parts: { order: {}, 'sign': { pieces: {} } } };",
+    );
+    assert_eq!(raw.lines().count(), 1, "{raw}");
+    assert!(raw.starts_with("hud.tsx(4,"), "{raw}");
+    assert!(raw.contains("OG9108: the skin has no part `ordr`"), "{raw}");
+    // Parts taken in from elsewhere are not read, so none can be called missing.
+    let open = check(
+        "import type { Skin } from '@origingame/engine/ui';
+        export const SKIN: Skin = { parts: { ...shared } };",
+    );
+    assert_eq!(open, "");
+}
+
+#[test]
 fn icon_names_respect_custom_atlases_across_files() {
     let check = |icons: &str| {
         let files = [

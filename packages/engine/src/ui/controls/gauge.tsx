@@ -1,4 +1,4 @@
-import { Show, Text, View, formatNumber, type UiChild } from "@origingame/engine/ui";
+import { Show, Text, View, formatNumber, usePart, type UiChild } from "@origingame/engine/ui";
 
 /** Props accepted by `Gauge`. */
 export interface GaugeProps {
@@ -26,14 +26,10 @@ export interface GaugeProps {
   format?: ((value: number) => string) | undefined;
   /** Draws the dark disc behind the dial that keeps it readable over a bright scene (default `true`). */
   plate?: boolean | undefined;
+  /** The skin's part it is drawn with (default `gauge`): its class and frame are behind the dial; its pieces are `face`, `track`, `redline`, `fill`, `over` (the fill past the red line), `value`, `unit`, `detail` and `detail-label`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the dial (its diameter is `size-36`). */
   class?: string | undefined;
-  /** Additional Tailwind classes for the arc's track. */
-  trackClass?: string | undefined;
-  /** Additional Tailwind classes for the arc's fill (`border-accent`). */
-  fillClass?: string | undefined;
-  /** Classes for the figure, in place of its look (`text-4xl font-bold`). */
-  valueClass?: string | undefined;
   /** In place of the figure and the unit: the dial's own centre. */
   children?: UiChild;
 }
@@ -53,6 +49,7 @@ export interface GaugeProps {
  * Also known as: gauge, dial, speedometer, speedo, tachometer, rev counter, radial meter, arc meter, boost gauge
  */
 export function Gauge(props: GaugeProps): UiChild {
+  const look = usePart("gauge", () => props.part);
   const max = () => (Number.isFinite(props.max) && props.max > 0 ? props.max : 1);
   const share = () => (Number.isFinite(props.value) ? Math.min(1, Math.max(0, props.value / max())) : 0);
   const sweep = () => Math.min(360, Math.max(30, props.sweep ?? 270));
@@ -70,23 +67,24 @@ export function Gauge(props: GaugeProps): UiChild {
   return (
     <View
       role="meter"
+      frame={look().frame}
       label={props.label}
       valueText={props.valueText ?? `${figure()}${props.unit ? ` ${props.unit}` : ""}`}
       valueMin={0}
       valueMax={max()}
       valueNow={share() * max()}
-      class={`relative flex-none flex items-center justify-center size-36 pointer-events-none ${props.class ?? ""}`}
+      class={`relative flex-none flex items-center justify-center size-36 pointer-events-none ${look().class} ${props.class ?? ""}`}
     >
       <Show when={props.plate !== false}>
-        <View class="absolute inset-0 rounded-full bg-shade/55 backdrop-blur-sm" />
+        <View class={`absolute inset-0 ${look().piece("face")}`} />
       </Show>
-      <View wipe={turn()} wipeStart={start()} wipeRound class={`${ring} border-tint/20 ${props.trackClass ?? ""}`} style={{ borderWidth: `${thickness()}px` }} />
+      <View wipe={turn()} wipeStart={start()} wipeRound class={`${ring} ${look().piece("track")}`} style={{ borderWidth: `${thickness()}px` }} />
       <Show when={props.redline !== undefined && limit() < 1}>
         <View
           wipe={(1 - limit()) * turn()}
           wipeStart={start() + limit() * turn() * 2 * Math.PI}
           wipeRound
-          class={`${ring} border-danger/55`}
+          class={`${ring} ${look().piece("redline")}`}
           style={{ borderWidth: `${thickness()}px` }}
         />
       </Show>
@@ -95,23 +93,23 @@ export function Gauge(props: GaugeProps): UiChild {
           wipe={share() * turn()}
           wipeStart={start()}
           wipeRound
-          class={`${ring} ${over() ? "border-danger" : `border-accent ${props.fillClass ?? ""}`}`}
+          class={`${ring} ${look().piece(over() ? "over" : "fill")}`}
           style={{ borderWidth: `${thickness()}px` }}
         />
       </Show>
       <Show when={!own} fallback={<View class="relative flex items-center justify-center">{centre}</View>}>
         <View class="relative flex-col items-center gap-y-1.5">
-          <Text class={`font-mono tabular-nums text-trim text-fg-strong text-shadow-sm ${props.valueClass ?? "text-4xl font-bold"}`}>{figure()}</Text>
+          <Text class={`text-trim ${look().piece("value")}`}>{figure()}</Text>
           <Show when={props.unit}>
-            <Text class="text-[11px] font-semibold tracking-[0.12em] text-trim text-fg-muted">{props.unit}</Text>
+            <Text class={`text-trim ${look().piece("unit")}`}>{props.unit}</Text>
           </Show>
         </View>
       </Show>
       <Show when={props.detail !== undefined && props.detail !== ""}>
         <View class="absolute bottom-0 inset-x-0 flex-col items-center gap-y-1">
-          <Text class="font-mono text-xl font-bold tabular-nums text-trim text-accent-ink text-shadow-sm">{props.detail}</Text>
+          <Text class={`text-trim ${look().piece("detail")}`}>{props.detail}</Text>
           <Show when={props.detailLabel}>
-            <Text class="text-[10px] font-semibold tracking-[0.22em] uppercase text-trim text-fg-subtle">{props.detailLabel}</Text>
+            <Text class={`text-trim ${look().piece("detail-label")}`}>{props.detailLabel}</Text>
           </Show>
         </View>
       </Show>

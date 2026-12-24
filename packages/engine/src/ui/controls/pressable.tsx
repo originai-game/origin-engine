@@ -1,4 +1,5 @@
-import { View, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { View, usePart, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { StateFrames, useLit } from "./plate";
 
 export interface PressableProps extends HostProps {
   /** Disables interaction and applies disabled styling. */
@@ -23,6 +24,8 @@ export interface PressableProps extends HostProps {
   tabIndex?: number | undefined;
   /** Focuses this control automatically when mounted. */
   autofocus?: boolean | undefined;
+  /** The skin's part it is drawn with (default `pressable`, bare): its class and frame, with a frame for each state. A state is a variant on it (`data-lit:`, `data-pressed:`, `data-selected:`, `data-disabled:`) and in its children (`group-data-lit/part:`). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
   /** Fired when activated by pointer click, Enter, Space, or confirm action. */
@@ -46,24 +49,35 @@ export interface PressableProps extends HostProps {
 }
 
 /**
- * Bare interactive press target with zero visual chrome (no button plate, frame, padding, or min-height).
- * Use for slots, tiles, cards, world labels, and custom hit targets that supply their own visual surface.
+ * A press target with no look of its own: what a game's own controls are made of (slots, tiles, cards,
+ * world labels). Give it a `part` and it takes that part's frame and states like any control of the engine.
  * Receives pointer input inside passive `SafeFrame` and `WorldAnchor` containers.
  *
  * Also known as: custom button, clickable area, tap target, card button, choice row, slot
  */
 export function Pressable(props: PressableProps): UiChild {
+  const look = usePart("pressable", () => props.part);
+  const states = useLit(props);
   return (
     <View
       {...props}
+      {...states.handlers}
+      part={undefined}
+      frame={look().frame}
+      data-lit={states.lit() || undefined}
+      data-selected={props.selected || undefined}
+      data-disabled={props.disabled || undefined}
       agentId={props.id}
       role={props.role ?? "button"}
       tabIndex={props.disabled ? undefined : (props.tabIndex ?? 0)}
       disabled={props.disabled}
       pressed={props.pressed}
-      data-pressed={props.pressed}
+      data-pressed={props.pressed || undefined}
       onPress={props.disabled ? undefined : props.onPress}
-      class={`flex-none pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus/75 ${props.class ?? ""}`}
-    />
+      class={`group/part relative flex-none pointer-events-auto ${look().class} ${props.class ?? ""}`}
+    >
+      <StateFrames look={look()} />
+      {props.children}
+    </View>
   );
 }

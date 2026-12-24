@@ -1,4 +1,4 @@
-import { Show, Text, View } from "@origingame/engine/ui";
+import { Show, Text, View, usePart } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { RadialProgress } from "./radial-progress";
 
@@ -13,10 +13,8 @@ export interface PromptProps {
   hold?: number | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the label. */
-  labelClass?: string | undefined;
-  /** Additional Tailwind classes for the hold ring's fill. */
-  ringClass?: string | undefined;
+  /** The skin's part it is drawn with (default `prompt`): its class and frame are the plate behind it, its piece `label` the words. The hold ring is the part `ring`. */
+  part?: string | undefined;
 }
 
 /**
@@ -36,18 +34,19 @@ export interface PromptProps {
  * Also known as: interaction prompt, interact prompt, use prompt, press to interact, hold to interact, press E, pickup prompt, talk prompt, continue prompt
  */
 export function Prompt(props: PromptProps) {
+  const look = usePart("prompt", () => props.part);
   const share = () => {
     const h = props.hold;
     return h !== undefined && Number.isFinite(h) ? Math.min(Math.max(h, 0), 1) : 0;
   };
   return (
-    <View role="status" label={props.label} class={`flex-row items-center gap-x-2 pointer-events-none ${props.class ?? ""}`}>
+    <View role="status" label={props.label} frame={look().frame} class={`flex-row items-center gap-x-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
       <Show when={props.hold !== undefined} fallback={<InputGlyph action={props.action} keyLabel={props.keyLabel} size="md" />}>
-        <RadialProgress value={share()} max={1} size="sm" thickness={3} class="size-prompt-key" fillClass={props.ringClass}>
-          <InputGlyph action={props.action} keyLabel={props.keyLabel} size="sm" variant="badge" pressed={share() > 0} />
+        <RadialProgress value={share()} max={1} size="sm" thickness={3} class="size-prompt-key">
+          <InputGlyph action={props.action} keyLabel={props.keyLabel} size="sm" part="key-badge" pressed={share() > 0} />
         </RadialProgress>
       </Show>
-      <Text class={`text-sm font-semibold text-fg ${props.labelClass ?? ""}`}>{props.label}</Text>
+      <Text class={look().piece("label")}>{props.label}</Text>
     </View>
   );
 }

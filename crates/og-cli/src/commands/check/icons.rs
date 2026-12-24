@@ -28,7 +28,11 @@ fn default_names() -> Option<HashSet<String>> {
         .collect()
 }
 
-fn component<'a>(name: &JSXElementName<'a>, sem: &Semantic<'a>) -> Option<&'a str> {
+/// The module and the export a JSX tag's name was imported from.
+pub(super) fn imported<'a>(
+    name: &JSXElementName<'a>,
+    sem: &Semantic<'a>,
+) -> Option<(&'a str, &'a str)> {
     let (id, member) = match name {
         JSXElementName::IdentifierReference(id) => (id, None),
         JSXElementName::MemberExpression(m) => {
@@ -52,7 +56,11 @@ fn component<'a>(name: &JSXElementName<'a>, sem: &Semantic<'a>) -> Option<&'a st
     let AstKind::ImportDeclaration(import) = sem.nodes().parent_kind(decl) else {
         return None;
     };
-    let module = import.source.value.as_str()?;
+    Some((import.source.value.as_str()?, export))
+}
+
+fn component<'a>(name: &JSXElementName<'a>, sem: &Semantic<'a>) -> Option<&'a str> {
+    let (module, export) = imported(name, sem)?;
     match module {
         "@origingame/engine/ui" if export == "Icon" => Some(export),
         "@origingame/engine/ui/controls" => Some(export),
@@ -63,7 +71,10 @@ fn component<'a>(name: &JSXElementName<'a>, sem: &Semantic<'a>) -> Option<&'a st
 
 /// Follow same-file const bindings, including the items array passed to a
 /// RadialMenu. Stop at mutable values, destructuring and cyclic aliases.
-fn resolve<'a>(mut e: &'a Expression<'a>, sem: &Semantic<'a>) -> Option<&'a Expression<'a>> {
+pub(super) fn resolve<'a>(
+    mut e: &'a Expression<'a>,
+    sem: &Semantic<'a>,
+) -> Option<&'a Expression<'a>> {
     for _ in 0..32 {
         let Expression::Identifier(id) = e.get_inner_expression() else {
             return Some(e.get_inner_expression());
@@ -86,7 +97,7 @@ fn resolve<'a>(mut e: &'a Expression<'a>, sem: &Semantic<'a>) -> Option<&'a Expr
     None
 }
 
-fn literal<'a>(e: &'a Expression<'a>) -> Option<(u32, &'a str)> {
+pub(super) fn literal<'a>(e: &'a Expression<'a>) -> Option<(u32, &'a str)> {
     match e {
         Expression::StringLiteral(s) => Some((s.span.start + 1, s.value.as_str()?)),
         Expression::TemplateLiteral(t) => Some((t.span.start + 1, t.single_quasi()?.as_str()?)),

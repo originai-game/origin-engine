@@ -17,6 +17,7 @@ import {
   type Placement,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
 
 let nextTooltipId = 0;
@@ -43,15 +44,12 @@ export interface TooltipOptions {
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
-const FRAME_CLASS =
-  "rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/92 border border-tint/15 surface-rim px-3 py-2 text-xs text-fg shadow-plate";
-
-const ARROW_BASE =
-  "absolute size-2 rotate-45 bg-layer-1/92 border border-tint/15 pointer-events-none hidden " +
-  "group-data-side-top/tooltip:flex group-data-side-top/tooltip:top-full group-data-side-top/tooltip:left-1/2 group-data-side-top/tooltip:-translate-x-1/2 group-data-side-top/tooltip:-translate-y-1/2 group-data-side-top/tooltip:border-t-transparent group-data-side-top/tooltip:border-l-transparent " +
-  "group-data-side-bottom/tooltip:flex group-data-side-bottom/tooltip:bottom-full group-data-side-bottom/tooltip:left-1/2 group-data-side-bottom/tooltip:-translate-x-1/2 group-data-side-bottom/tooltip:translate-y-1/2 group-data-side-bottom/tooltip:border-b-transparent group-data-side-bottom/tooltip:border-r-transparent " +
-  "group-data-side-left/tooltip:flex group-data-side-left/tooltip:left-full group-data-side-left/tooltip:top-1/2 group-data-side-left/tooltip:-translate-x-1/2 group-data-side-left/tooltip:-translate-y-1/2 group-data-side-left/tooltip:border-l-transparent group-data-side-left/tooltip:border-b-transparent " +
-  "group-data-side-right/tooltip:flex group-data-side-right/tooltip:right-full group-data-side-right/tooltip:top-1/2 group-data-side-right/tooltip:translate-x-1/2 group-data-side-right/tooltip:-translate-y-1/2 group-data-side-right/tooltip:border-r-transparent group-data-side-right/tooltip:border-t-transparent";
+const ARROW =
+  "absolute pointer-events-none hidden " +
+  "group-data-side-top/part:flex group-data-side-top/part:top-full group-data-side-top/part:left-1/2 group-data-side-top/part:-translate-x-1/2 group-data-side-top/part:-translate-y-1/2 " +
+  "group-data-side-bottom/part:flex group-data-side-bottom/part:bottom-full group-data-side-bottom/part:left-1/2 group-data-side-bottom/part:-translate-x-1/2 group-data-side-bottom/part:translate-y-1/2 " +
+  "group-data-side-left/part:flex group-data-side-left/part:left-full group-data-side-left/part:top-1/2 group-data-side-left/part:-translate-x-1/2 group-data-side-left/part:-translate-y-1/2 " +
+  "group-data-side-right/part:flex group-data-side-right/part:right-full group-data-side-right/part:top-1/2 group-data-side-right/part:translate-x-1/2 group-data-side-right/part:-translate-y-1/2";
 
 /** Props accepted by `Tooltip`. */
 export interface TooltipProps extends TooltipOptions {
@@ -63,12 +61,10 @@ export interface TooltipProps extends TooltipOptions {
   compare?: UiChild | (() => UiChild) | undefined;
   /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** The skin's part it is drawn with (default `tooltip`): its class and frame are the bubble, its piece `arrow` the point on it (none without it). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the tooltip trigger wrapper. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the floating tooltip bubble surface. */
-  contentClass?: string | undefined;
-  /** Additional Tailwind classes for the directional tooltip arrow. */
-  arrowClass?: string | undefined;
   /** Child UI elements rendered as the tooltip trigger. */
   children?: any;
 }
@@ -79,6 +75,7 @@ export interface TooltipProps extends TooltipOptions {
  * Also known as: hover text, hover hint, item tooltip
  */
 export function Tooltip(props: TooltipProps): UiChild {
+  const look = usePart("tooltip", () => props.part);
   const world = useWorld();
   const clock = useClock();
   const instanceId = untrack(() => props.id ?? `tooltip-${++nextTooltipId}`);
@@ -184,34 +181,27 @@ export function Tooltip(props: TooltipProps): UiChild {
             role="tooltip"
             data-interactive={isInteractive() || undefined}
             data-pinned={props.pinned === true || undefined}
-            class={
-              hasCompare()
-                ? `group/tooltip relative z-50 overflow-visible max-w-[680px] flex-row items-start gap-2 transition duration-100 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 ${
-                    isInteractive() ? "pointer-events-auto" : "pointer-events-none"
-                  } ${props.contentClass ?? ""}`
-                : `group/tooltip relative z-50 overflow-visible ${FRAME_CLASS} transition duration-100 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 ${
-                    isInteractive() ? "pointer-events-auto" : "pointer-events-none"
-                  } ${props.contentClass ?? ""}`
-            }
+            frame={hasCompare() ? undefined : look().frame}
+            class={`group/part relative z-50 overflow-visible ${hasCompare() ? "max-w-[680px] flex-row items-start gap-2" : look().class} ${isInteractive() ? "pointer-events-auto" : "pointer-events-none"}`}
           >
             <Show
               when={hasCompare()}
               fallback={
                 <>
-                  <Show when={props.arrow !== false}>
-                    <View class={`${ARROW_BASE} ${props.arrowClass ?? ""}`} />
+                  <Show when={props.arrow !== false && look().piece("arrow")}>
+                    <View class={`${ARROW} ${look().piece("arrow")}`} />
                   </Show>
                   {renderContent()}
                 </>
               }
             >
-              <View class={`relative ${FRAME_CLASS}`}>
-                <Show when={props.arrow !== false}>
-                  <View class={`${ARROW_BASE} ${props.arrowClass ?? ""}`} />
+              <View frame={look().frame} class={`relative ${look().class}`}>
+                <Show when={props.arrow !== false && look().piece("arrow")}>
+                  <View class={`${ARROW} ${look().piece("arrow")}`} />
                 </Show>
                 {renderContent()}
               </View>
-              <View class={`relative ${FRAME_CLASS}`}>{renderCompare()}</View>
+              <View frame={look().frame} class={`relative ${look().class}`}>{renderCompare()}</View>
             </Show>
           </View>
         </Portal>

@@ -4,7 +4,7 @@
 // that holds the world; the garage's picks; and the race's results. The UI's
 // fonts and locale.
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { For, Show, Text, View, formatDuration, mount, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
+import { For, Show, Text, View, formatDuration, mount, setSkin, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
 import { BindingList, MenuEntry, MenuGroup, MenuList, MenuPage, Pressable, Readout, Screen, Select, SettingRow, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { Hud } from "./hud.tsx";
 import { must } from "./must.ts";
@@ -14,6 +14,7 @@ import { Drive } from "./car.ts";
 import { Records } from "./records.ts";
 import { saveControls } from "./controls.ts";
 import { newGame } from "./session.ts";
+import { SKIN } from "./skin.ts";
 import { carIds, tuning } from "./tuning.ts";
 import "../content/strings/game.en.ts";
 import "../content/strings/game.zh-CN.ts";
@@ -74,11 +75,6 @@ export function startUi(world: World): void {
     // The built-in pages' headings wear the paddock's face, not the theme's serif.
     titleFont: must(og.load.font(world, "base/fonts/InstrumentSans-Regular")),
     monoFont: must(og.load.font(world, "base/fonts/PTMono-Regular")),
-    // The paddock's skin: ivory inks on warm charcoal, for the HUD and every built-in control alike.
-    theme: {
-      colors: { "fg-strong": "#fbf8f0", fg: "#f4efe3", "fg-soft": "#e2dccd", "fg-muted": "#c4bdae", "fg-subtle": "#a8a294", "layer-1": "#17171c", shade: "#0b0d12", accent: "#f4efe3", "accent-hover": "#fbf8f0", "accent-active": "#e2dccd" },
-      radius: { panel: 10 },
-    },
   });
   og.i18n.setLocale(world, "en");
   screens.start(world);
@@ -164,17 +160,6 @@ function PitBoard(props: { car: string }) {
   );
 }
 
-function rallyMarker() {
-  return (
-    <View class="flex-row gap-x-1 rotate-12">
-      <View class="h-5 w-1.5 bg-accent-ink" />
-      <View class="h-5 w-1 bg-accent-ink" />
-    </View>
-  );
-}
-
-const rallyRow = "font-bold uppercase text-fg-strong data-current:bg-gradient-to-r data-current:from-shade/85 data-current:to-transparent";
-
 function Title(props: { world: World; stores: MenuStores }) {
   const { world, stores: s } = props;
   const best = useStore(s.best);
@@ -193,7 +178,7 @@ function Title(props: { world: World; stores: MenuStores }) {
           </Text>
           <Text class="text-sm text-fg-muted">{best() > 0 ? t("menu.best", { time: formatDuration(best(), "stopwatch"), car: t(`cars.${bestCar()}`) }) : t("menu.noBest")}</Text>
         </View>
-        <MenuList wrap label={t("game.title")} marker={rallyMarker} itemClass={rallyRow}>
+        <MenuList wrap label={t("game.title")} part="order">
           <MenuEntry id="race" label={t("menu.race")} autofocus onPress={() => screens.request(world, "push", "cars")} />
           <MenuEntry id="free-drive" label={t("menu.freeDrive")} onPress={() => screens.request(world, "go", "playing")} />
           <MenuEntry id="garage" label={t("menu.garage")} onPress={() => ask("garage", "enter")} />
@@ -276,7 +261,7 @@ function GarageMenu(props: { world: World; stores: MenuStores }) {
             <Text class={kicker}>{t("garage.title")}</Text>
             <Text role="heading" level={1} class={`${heading} ${compact() ? "text-2xl" : "text-5xl"} leading-none`}>{ready() ? t(`cars.${picked()}`) : t("garage.loading")}</Text>
           </View>
-          <MenuEntry id="garage-back" label={t("garage.back")} size="md" minor class="w-52" autofocus={!ready()} onPress={() => ask("garage", "leave")} />
+          <MenuEntry id="garage-back" label={t("garage.back")} minor class="w-52" autofocus={!ready()} onPress={() => ask("garage", "leave")} />
         </View>
         <Show when={ready()}>
           <View role="group" label={t("garage.title")} focusGroup="wrap" class="flex-row gap-x-2 max-w-2xl">
@@ -319,13 +304,13 @@ function Results(props: { world: World; stores: MenuStores }) {
           <Text role="heading" level={1} class={`${heading} ${compact() ? "text-2xl" : "text-5xl"} leading-none`}>{result()}</Text>
         </View>
         <View class="flex-row items-start gap-x-6">
-          <Readout class={place() === 1 ? "" : "mt-4"} label={t("results.you")} value={formatDuration(total(), "stopwatch")} size={compact() ? "md" : "lg"} note={t("results.bestLap", { time: formatDuration(raceBest(), "stopwatch") })} noteTone="accent" />
+          <Readout class={place() === 1 ? "" : "mt-4"} label={t("results.you")} value={formatDuration(total(), "stopwatch")} size={compact() ? "md" : "lg"} note={t("results.bestLap", { time: formatDuration(raceBest(), "stopwatch") })} noteKind="record" />
           <Readout class={place() === 1 ? "mt-4" : ""} label={t("results.rival")} value={rivalTotal() > 0 ? formatDuration(rivalTotal(), "stopwatch") : t("results.dnf")} size="sm" />
         </View>
         <Show when={rank() > 0}>
           <Text class={kicker}>{t("results.rank", { rank: rank() })}</Text>
         </Show>
-        <MenuList wrap label={result()} marker={rallyMarker} itemClass={rallyRow}>
+        <MenuList wrap label={result()} part="order">
           <MenuEntry id="again" label={t("results.again")} autofocus onPress={() => ask("again")} />
           <MenuEntry id="title" label={t("results.toTitle")} onPress={() => ask("newgame")} />
         </MenuList>
@@ -344,7 +329,7 @@ function PitStop() {
       <PitBoard car={(racing() ? race()?.car : garage()?.car) ?? "roadster"} />
       <Text role="heading" level={1} class={`${heading} text-4xl leading-none`}>{t("shell.paused")}</Text>
       <View class="flex-row items-center gap-x-4">
-        <Readout label={racing() ? t("hud.place", { place: race()!.place }) : t("menu.freeDrive")} value={`${Math.round(drive()?.kmh ?? 0)} km/h`} size="sm" tone="accent" />
+        <Readout label={racing() ? t("hud.place", { place: race()!.place }) : t("menu.freeDrive")} value={`${Math.round(drive()?.kmh ?? 0)} km/h`} size="sm" part="readout-accent" />
         <Show when={racing()}>
           <Readout label={t("menu.race")} value={formatDuration(race()!.clock, "stopwatch")} size="sm" />
         </Show>
@@ -354,6 +339,7 @@ function PitStop() {
 }
 
 export function mountUi(world: World): void {
+  setSkin(world, SKIN);
   const play = () => screens.request(world, "go", "playing");
   const toTitle = () => og.input.intent(world, UiAction, { action: "newgame", value: "" });
   const s = stores(world);
@@ -377,7 +363,7 @@ export function mountUi(world: World): void {
       <Screen stack={screens} name="paused" class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}
         backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/95 via-shade/30 to-transparent" />}>
         <PitStop />
-        <MenuList wrap label={t("shell.paused")} marker={rallyMarker} itemClass={rallyRow}>
+        <MenuList wrap label={t("shell.paused")} part="order">
           <MenuEntry id="resume" label={t("shell.resume")} autofocus onPress={play} />
           <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} onPress={toTitle} />
         </MenuList>

@@ -1,15 +1,12 @@
 import { og, type World } from "@origingame/engine";
-import { Image, Path, Show, Text, View, createSignal, mount, t, useRead, useResource } from "@origingame/engine/ui";
+import { Image, Show, Text, View, createSignal, mount, setSkin, t, useRead, useResource } from "@origingame/engine/ui";
 import { Confirm, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { ExploreHud } from "./hud.tsx";
 import { Keeping, foundJournal, startJournal } from "./journal.ts";
 import { newJourney } from "./restart.ts";
 import { Expedition } from "./shrines.ts";
+import { SKIN } from "./skin.ts";
 import "../content/strings/game.en.ts";
-
-function windRose() {
-  return <Path d="M 10 0 L 12 8 L 20 10 L 12 12 L 10 20 L 8 12 L 0 10 L 8 8 Z M 10 4 L 10 10 L 16 10 L 10 10 L 10 16 L 10 10 L 4 10 L 10 10 Z" viewBox={[20, 20]} class="size-5 fill-amber-100 stroke-cyan-200 stroke-[0.6]" />;
-}
 
 /** The screens: the title, play, and the pause menu that holds the world on Escape or the gamepad's Start. */
 export const screens = defineScreenStack<string>({
@@ -25,16 +22,13 @@ export const screens = defineScreenStack<string>({
 });
 
 export function startUi(world: World) {
-  // The reach's skin: sea-glass cyan for what the player acts on, the deep water for scrims and panels.
-  og.ui.configure(world, {
-    unitScale: 0,
-    theme: { colors: { accent: "#67e8f9", "accent-hover": "#a5f3fc", "accent-active": "#22d3ee", "accent-fg": "#04202a", "accent-ink": "#a5f3fc", shade: "#061018", "layer-1": "#0a1924" } },
-  });
+  og.ui.configure(world, { unitScale: 0 });
   og.i18n.setLocale(world, "en");
   screens.start(world);
 }
 
 export function mountUi(world: World) {
+  setSkin(world, SKIN);
   const play = () => screens.request(world, "go", "playing");
   const toTitle = () => screens.request(world, "go", "title");
 
@@ -93,7 +87,7 @@ export function mountUi(world: World) {
               <Show when={keeping()?.readFailed}>
                 <Text class="text-sm text-amber-100 text-shadow-md">{t("world.readFailed")}</Text>
               </Show>
-              <MenuList label={t("world.title")} class="w-64" marker={windRose}>
+              <MenuList label={t("world.title")} class="w-64">
                 <MenuEntry id="embark" autofocus disabled={!keeping()?.looked && !keeping()?.readFailed}
                   onPress={() => keeping()?.readFailed ? startJournal(world) : play()}
                   label={keeping()?.readFailed ? t("world.retry") : !keeping()?.looked ? t("world.reading") : journal() ? t("shell.continue") : t("shell.newGame")} />
@@ -107,10 +101,10 @@ export function mountUi(world: World) {
               <Text role="heading" level={1} class="font-title text-4xl leading-none tracking-[0.14em] uppercase text-fg-strong text-shadow-lg">{t("world.title")}</Text>
               <Text class="font-title text-amber-100">{t("world.journal", { kindled: expedition()?.kindledCount ?? 0 })}</Text>
             </View>
-            <MenuList wrap label={t("shell.paused")} marker={windRose} class={replacing() ? "opacity-0" : ""}>
-              <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-              <MenuEntry id="new-journey" label={t("world.newJourney")} size="md" minor disabled={!keeping()?.looked} onPress={() => replacing.set(true)} />
-              <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
+            <MenuList wrap label={t("shell.paused")} part="pause-entry" class={replacing() ? "opacity-0" : ""}>
+              <MenuEntry id="resume" label={t("shell.resume")} autofocus onPress={play} />
+              <MenuEntry id="new-journey" label={t("world.newJourney")} minor disabled={!keeping()?.looked} onPress={() => replacing.set(true)} />
+              <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} danger minor onPress={toTitle} />
             </MenuList>
             <Confirm id="replace-journal" open={replacing()} danger question={t("world.replace")} detail={t("world.replaceDetail")}
               confirmLabel={t("world.newJourney")} cancelLabel={t("shell.cancel")}

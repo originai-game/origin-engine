@@ -15,7 +15,9 @@ import {
   type HostProps,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
+import { StateFrames, useLit } from "./plate";
 import { inSettingRow } from "./menu-page";
 
 /** Shared checked and validation state options for `Checkbox`. */
@@ -44,14 +46,10 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
   label?: string | undefined;
   /** Accessible description read after the label. */
   description?: string | undefined;
+  /** The skin's part it is drawn with (default `checkbox`): its class and frame are the row, `data-selected` when ticked; its pieces are `label`, `box` (`checked:`, `indeterminate:`), `check` and `dash`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the square checkbox indicator box. */
-  boxClass?: string | undefined;
-  /** Additional Tailwind classes for the checkmark icon or mixed dash. */
-  checkClass?: string | undefined;
-  /** Additional Tailwind classes for auto-wrapped text labels. */
-  labelClass?: string | undefined;
   /** Child UI elements rendered inside this control. */
   children?: any;
 }
@@ -62,6 +60,8 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
  * Also known as: tick box, check box, option tick
  */
 export function Checkbox(props: CheckboxProps): UiChild {
+  const look = usePart("checkbox", () => props.part);
+  const states = useLit(props as HostProps);
   const world = useWorld();
   const internal = createSignal(untrack(() => props.checked ?? props.defaultChecked ?? false));
 
@@ -106,7 +106,7 @@ export function Checkbox(props: CheckboxProps): UiChild {
     // Without children its `label` is its text, except in a SettingRow, which draws the name itself.
     const ch = props.children ?? (rowed ? undefined : props.label);
     return typeof ch === "string" || typeof ch === "number" ? (
-      <Text class={`text-trim ${props.labelClass ?? ""}`}>{String(ch)}</Text>
+      <Text class={`text-trim ${look().piece("label")}`}>{String(ch)}</Text>
     ) : (
       ch
     );
@@ -115,6 +115,12 @@ export function Checkbox(props: CheckboxProps): UiChild {
   return (
     <View
       {...(props as HostProps)}
+      {...states.handlers}
+      part={undefined}
+      frame={look().frame}
+      data-lit={states.lit() || undefined}
+      data-selected={checkedState() === true || undefined}
+      data-disabled={disabled() || undefined}
       role="checkbox"
       agentId={props.id}
       agentActions="setChecked toggle"
@@ -129,22 +135,23 @@ export function Checkbox(props: CheckboxProps): UiChild {
         props.onPress?.(e);
         toggle({ reason: "press", source: "input", event: e });
       }}
-      class={`flex-none group/checkbox flex-row items-center justify-between gap-4 min-h-10 py-1.5 px-3 rounded-control text-base font-medium text-fg hover:bg-tint/5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.class ?? ""}`}
+      class={`flex-none group/part relative flex-row items-center justify-between gap-4 min-h-10 ${look().class} ${props.class ?? ""}`}
     >
+      <StateFrames look={look()} />
       {renderChildren()}
       <View
         checked={checkedState()}
         disabled={disabled()}
         invalid={invalid() || undefined}
         hidden
-        class={`flex items-center justify-center size-5 shrink-0 border border-fg-muted checked:bg-accent checked:border-accent indeterminate:bg-accent indeterminate:border-accent aria-invalid:border-danger transition duration-100 ${props.boxClass ?? ""}`}
+        class={`flex items-center justify-center shrink-0 ${look().piece("box")}`}
       >
         <Show when={checkedState() === "mixed"}>
-          <View class={`w-2.5 h-0.5 rounded-full bg-accent-fg transition duration-150 starting:scale-50 ${props.checkClass ?? ""}`} />
+          <View class={`${look().piece("dash")}`} />
         </Show>
         <Show when={checkedState() === true}>
-          <View class="flex items-center justify-center text-accent-fg transition duration-150 starting:scale-50">
-            <Icon name="check" class={`size-3.5 text-accent-fg ${props.checkClass ?? ""}`} />
+          <View class="flex items-center justify-center transition duration-150 starting:scale-50">
+            <Icon name="check" class={`${look().piece("check")}`} />
           </View>
         </Show>
       </View>

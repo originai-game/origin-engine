@@ -13,7 +13,9 @@ import {
   type HostProps,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
+import { StateFrames, useLit } from "./plate";
 import { inSettingRow } from "./menu-page";
 import "./switch.en.strings.ts";
 
@@ -39,14 +41,10 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
   label?: string | undefined;
   /** Accessible description read after the label. */
   description?: string | undefined;
+  /** The skin's part it is drawn with (default `switch`): its class and frame are the row, `data-selected` when on; its pieces are `label`, `word` (On, Off), `mark` and `core` (inside the mark). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional classes for the state marker's outline. */
-  trackClass?: string | undefined;
-  /** Additional classes for the marker's lit core. */
-  thumbClass?: string | undefined;
-  /** Additional Tailwind classes for the switch label text. */
-  labelClass?: string | undefined;
   /** Text label displayed when the switch is on. */
   onLabel?: string | undefined;
   /** Text label displayed when the switch is off. */
@@ -56,11 +54,13 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
 }
 
 /**
- * Accessible binary toggle switch control with full `HostProps` forwarding and sub-part styling hooks.
+ * Accessible binary toggle switch control with full `HostProps` forwarding.
  *
  * Also known as: toggle, on off switch, setting toggle
  */
 export function Switch(props: SwitchProps): UiChild {
+  const look = usePart("switch", () => props.part);
+  const states = useLit(props as HostProps);
   const world = useWorld();
   const internal = createSignal(untrack(() => props.checked ?? props.defaultChecked ?? false));
   const isChecked = () => (props.checked !== undefined ? props.checked : internal());
@@ -97,7 +97,7 @@ export function Switch(props: SwitchProps): UiChild {
     // Without children its `label` is its text, except in a SettingRow, which draws the name itself.
     const ch = props.children ?? (rowed ? undefined : props.label);
     return typeof ch === "string" || typeof ch === "number" ? (
-      <Text class={`text-trim ${props.labelClass ?? ""}`}>{String(ch)}</Text>
+      <Text class={`text-trim ${look().piece("label")}`}>{String(ch)}</Text>
     ) : (
       ch
     );
@@ -106,6 +106,12 @@ export function Switch(props: SwitchProps): UiChild {
   return (
     <View
       {...(props as HostProps)}
+      {...states.handlers}
+      part={undefined}
+      frame={look().frame}
+      data-lit={states.lit() || undefined}
+      data-selected={isChecked() || undefined}
+      data-disabled={disabled() || undefined}
       role="switch"
       agentId={props.id}
       agentActions="setChecked toggle"
@@ -119,13 +125,14 @@ export function Switch(props: SwitchProps): UiChild {
         props.onPress?.(e);
         toggle({ reason: "press", source: "input", event: e });
       }}
-      class={`flex-none group/switch flex-row items-center justify-between gap-6 min-h-10 py-1.5 px-3 rounded-control text-base font-medium text-fg hover:bg-tint/5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.class ?? ""}`}
+      class={`flex-none group/part relative flex-row items-center justify-between gap-6 min-h-10 ${look().class} ${props.class ?? ""}`}
     >
+      <StateFrames look={look()} />
       {renderChildren()}
       <View class="flex-row items-center gap-2 shrink-0">
-        <Text class={`text-sm uppercase tracking-wider text-trim ${isChecked() ? "text-accent-ink" : "text-fg-muted"}`} hidden>{word()}</Text>
-        <View hidden class={`size-3 rotate-45 items-center justify-center border ${isChecked() ? "border-accent" : "border-fg-muted"} ${props.trackClass ?? ""}`}>
-          <View class={`size-1.5 bg-accent ${isChecked() ? "" : "opacity-0"} ${props.thumbClass ?? ""}`} />
+        <Text class={`text-trim ${look().piece("word")}`} hidden>{word()}</Text>
+        <View hidden class={`items-center justify-center ${look().piece("mark")}`}>
+          <View class={look().piece("core")} />
         </View>
       </View>
     </View>

@@ -1,4 +1,4 @@
-import { Show, Text, View, type UiChild } from "@origingame/engine/ui";
+import { Show, Text, View, usePart, type UiChild } from "@origingame/engine/ui";
 
 /** Preset diameter size for `RadialProgress`. */
 export type RadialProgressSize = "sm" | "md" | "lg";
@@ -31,14 +31,10 @@ export interface RadialProgressProps {
   label?: string | undefined;
   /** Human-readable value text announced to screen readers and probes. */
   valueText?: string | undefined;
+  /** The skin's part it is drawn with (default `ring`): its class and frame are behind the ring; its pieces are `track`, `fill` and `label`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the outer ring container. */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to the background track ring. */
-  trackClass?: string | undefined;
-  /** Additional Tailwind classes applied to the GPU-wiped active progress arc. */
-  fillClass?: string | undefined;
-  /** Additional Tailwind classes applied to auto-wrapped center label text. */
-  labelClass?: string | undefined;
   /** Optional center content (countdown number, icon, percentage). */
   children?: any;
 }
@@ -49,6 +45,7 @@ export interface RadialProgressProps {
  * Also known as: cooldown ring, hold ring, countdown ring, circular progress, timer ring, gauge
  */
 export function RadialProgress(props: RadialProgressProps): UiChild {
+  const look = usePart("ring", () => props.part);
   const max = () => {
     const m = props.max ?? 100;
     return Number.isFinite(m) && m > 0 ? m : 100;
@@ -67,7 +64,7 @@ export function RadialProgress(props: RadialProgressProps): UiChild {
     const ch = props.children;
     if (ch === undefined || ch === null || ch === false) return null;
     return typeof ch === "string" || typeof ch === "number" ? (
-      <Text class={`text-xs font-mono font-semibold tabular-nums text-fg text-trim ${props.labelClass ?? ""}`}>
+      <Text class={`text-trim ${look().piece("label")}`}>
         {String(ch)}
       </Text>
     ) : (
@@ -78,16 +75,17 @@ export function RadialProgress(props: RadialProgressProps): UiChild {
   return (
     <View
       role="progressbar"
+      frame={look().frame}
       label={props.label}
       valueText={props.valueText}
       valueMin={0}
       valueMax={max()}
       valueNow={clampedValue()}
-      class={`relative flex items-center justify-center shrink-0 ${SIZE_CLASS[props.size ?? "md"]} ${props.class ?? ""}`}
+      class={`relative flex items-center justify-center shrink-0 ${SIZE_CLASS[props.size ?? "md"]} ${look().class} ${props.class ?? ""}`}
     >
       <Show when={props.showTrack !== false}>
         <View
-          class={`absolute inset-0 rounded-full border-tint/15 pointer-events-none ${props.trackClass ?? ""}`}
+          class={`absolute inset-0 rounded-full pointer-events-none ${look().piece("track")}`}
           style={{ borderWidth: `${thickness()}px` }}
         />
       </Show>
@@ -97,7 +95,7 @@ export function RadialProgress(props: RadialProgressProps): UiChild {
           wipeStart={((props.startAngle ?? 0) * Math.PI) / 180}
           wipeCcw={props.ccw === true}
           wipeRound={props.roundCap !== false}
-          class={`absolute inset-0 rounded-full border-accent pointer-events-none ${props.fillClass ?? ""}`}
+          class={`absolute inset-0 rounded-full pointer-events-none ${look().piece("fill")}`}
           style={{ borderWidth: `${thickness()}px` }}
         />
       </Show>

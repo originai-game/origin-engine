@@ -45,6 +45,7 @@ use std::time::Instant;
 mod content;
 mod fields;
 mod icons;
+mod parts;
 pub mod system_access;
 mod tsgo;
 mod ui;
@@ -378,6 +379,7 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
     unknown_classes(p, report);
     missing_tables(&p.root, &cached_sources, report);
     icons::check_files(&p.root, &cached_sources, report);
+    parts::check_files(&p.root, &cached_sources, report);
     crate::ui_data::check_files(&p.root, &cached_sources, report);
     crate::ui_styles::check_files(&p.root, &cached_sources, report);
     fields::check(p, report);

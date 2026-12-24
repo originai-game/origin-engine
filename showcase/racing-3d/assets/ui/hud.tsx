@@ -20,14 +20,14 @@ export function Hud(props: HudProps) {
     <View class={`absolute inset-0 justify-end items-end pointer-events-none ${small() ? "pr-hud-3 pb-hud-3" : "pr-hud-6 pb-hud-6"}`}>
       <View class={small() ? "flex-col items-center gap-y-1" : "flex-row items-end gap-x-3"}>
         <Show when={props.gear}>
-          <Gauge class={small() ? "size-16" : "size-24"} value={props.revs ?? 0} max={1} redline={0.9} thickness={small() ? 3 : 5} label={props.gearLabel} valueText={props.gear} fillClass="border-accent-ink">
+          <Gauge class={small() ? "size-16" : "size-24"} value={props.revs ?? 0} max={1} redline={0.9} thickness={small() ? 3 : 5} label={props.gearLabel} valueText={props.gear}>
             <View class="flex-col items-center gap-y-1.5">
               <Text class={`font-mono font-bold tabular-nums text-trim text-fg-strong text-shadow-sm ${small() ? "text-xl" : "text-3xl"}`}>{props.gear}</Text>
               <Text class="text-[10px] font-semibold tracking-[0.2em] uppercase text-trim text-fg-muted">{props.gearLabel}</Text>
             </View>
           </Gauge>
         </Show>
-        <Gauge class={small() ? "size-24" : ""} fillClass="border-accent-ink" valueClass={small() ? "text-3xl font-bold" : undefined} thickness={small() ? 4 : 6} value={props.kmh} max={240} unit="km/h" />
+        <Gauge class={small() ? "size-24" : ""} thickness={small() ? 4 : 6} value={props.kmh} max={240} unit="km/h" />
       </View>
     </View>
   );

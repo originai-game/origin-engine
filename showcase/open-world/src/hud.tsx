@@ -57,8 +57,8 @@ export function ExploreHud() {
     return ((h % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   };
 
-  // The shrines on the compass and the minimap: unfound ones in the warning colour, found ones green, kindled ones spent.
-  const markers = (): MapMarker[] => (shrines() ?? []).map((s) => ({ id: s.id, x: s.x, z: s.z, tone: s.kindled ? "muted" : s.discovered ? "success" : "warn", pinned: true }));
+  // The shrines on the compass and the minimap: the skin tells unfound, found and kindled apart.
+  const markers = (): MapMarker[] => (shrines() ?? []).map((s) => ({ id: s.id, x: s.x, z: s.z, kind: s.kindled ? "kindled" : s.discovered ? "found" : "unfound", pinned: true }));
 
   const nearestShrineDist = () => {
     const px = transform()?.position.x ?? 0;
@@ -99,7 +99,6 @@ export function ExploreHud() {
       <QuestTracker
         class={chart()?.open ? "absolute top-4 start-4 w-[40%] z-10" : "absolute top-5 start-5 w-[28%]"}
         currentOnly={!chart()?.open}
-        titleClass="font-title text-base text-amber-100"
         heading={chart()?.open ? t("world.objectives") : undefined}
         quest={{
           title: t("world.quest.title"),
@@ -159,7 +158,6 @@ export function ExploreHud() {
             action="use"
             label={t(prompt()?.label ?? "world.hint.use")}
             hold={(prompt()?.hold ?? 0) > 0 ? (interactor()?.progress ?? 0) / (prompt()?.hold ?? 1) : undefined}
-            labelClass="uppercase tracking-wider"
           />
         </View>
       </Show>
@@ -195,7 +193,7 @@ export function ExploreHud() {
 
       {/* Bottom-start: explorer portrait & stamina gauge */}
       <HudRail edge="bottom" class={touch() ? "bottom-40" : ""} endMinWidth={480} end={() => !touch() && (
-        <KeyHints class="justify-end" variant="badge" hints={[
+        <KeyHints class="justify-end" keyPart="key-badge" hints={[
           { action: "sprint", label: t("world.hint.sprint") },
           { action: "jump", label: t("world.hint.jump") },
           { action: "chart", label: t("world.hint.chart") },
@@ -227,8 +225,8 @@ export function ExploreHud() {
             max={staminaMax()}
             size="sm"
             label={t("world.stamina")}
-            class="w-full h-1.5 bg-black/50 border border-white/25 shadow-plate"
-            fillClass="bg-gradient-to-r from-cyan-400 to-emerald-300"
+            part="stamina"
+            class="w-full"
           />
         </View>
       </View>

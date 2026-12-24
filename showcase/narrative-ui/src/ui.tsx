@@ -1,10 +1,11 @@
 import { og, defineSystem, type World } from "@origingame/engine";
-import { Image, Show, Text, View, mount, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
+import { Image, Show, Text, View, mount, setSkin, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
 import { Confirm, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { Cutscene, setCutscenePaused } from "./cutscene.ts";
 import { NarrativeHud } from "./hud.tsx";
 import { savedCaseStore } from "./save.ts";
 import { SettingsPage } from "./settings.tsx";
+import { SKIN } from "./skin.ts";
 import { Investigation, StudyChoice, StudyRequest } from "./state.ts";
 import { setFlowPaused } from "./story.ts";
 
@@ -43,8 +44,7 @@ export function request(world: World, action: string, value = ""): void {
 }
 
 export function startUi(world: World): void {
-  // The study's skin: the scrims take the room's dark, the panels its walnut.
-  og.ui.configure(world, { unitScale: 0, theme: { radius: { panel: 2, control: 2 }, colors: { shade: "#090604", "layer-1": "#120c08", fg: "#fffbeb", "fg-strong": "#fffbeb", "fg-soft": "#fef3c7", "fg-muted": "#fde68a", "accent-ink": "#fcd34d" } } });
+  og.ui.configure(world, { unitScale: 0 });
   screens.start(world);
 }
 
@@ -104,6 +104,7 @@ function Imprint(props: { title: string; compact: boolean }) {
 }
 
 export function mountUi(world: World): void {
+  setSkin(world, SKIN);
   const ui = narrativeUiStores(world);
   const savedCase = savedCaseStore(world);
   const play = () => screens.request(world, "go", "playing");
@@ -151,24 +152,24 @@ export function mountUi(world: World): void {
             <View class="w-[62%] max-w-xl mb-6">
               <Imprint title={t("study.title")} compact={compact()} />
             </View>
-            <MenuList wrap label={t("study.title")} class="flex-row w-full items-start gap-x-2" itemClass="font-serif ps-5">
-              <MenuEntry id="new-investigation" label={t("shell.newGame")} class="w-52" size="md" autofocus onPress={play} />
+            <MenuList wrap label={t("study.title")} class="flex-row w-full items-start gap-x-2" part="tab-order">
+              <MenuEntry id="new-investigation" label={t("shell.newGame")} class="w-52" autofocus onPress={play} />
               <Show when={saved() !== null}>
-                <MenuEntry id="continue-case" label={t("shell.continue")} class="w-64" size="md" onPress={() => request(world, "continue")}
+                <MenuEntry id="continue-case" label={t("shell.continue")} class="w-64" onPress={() => request(world, "continue")}
                   line={t("shell.continue.about", { clues: saved()?.clues ?? 0, node: t(`story.node.${(saved()?.node ?? "arrival").replace(/_.*$/, "")}`) })} />
               </Show>
-              <MenuEntry id="title-settings" label={t("shell.settings")} class="w-32" size="md" onPress={() => ui.settingsOpen.set(true)} />
+              <MenuEntry id="title-settings" label={t("shell.settings")} class="w-32" onPress={() => ui.settingsOpen.set(true)} />
             </MenuList>
           </Screen>
 
           <Screen stack={screens} name="paused" class="flex-col justify-center items-start ps-[7%] gap-y-3" onBack={play}
             backdrop={() => <View class="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/95 via-shade/75 to-shade/20" />}>
             <Imprint title={t(`story.node.${(investigation()?.currentNode ?? "arrival").replace(/_.*$/, "")}`)} compact={compact()} />
-            <MenuList wrap label={t("shell.paused")} itemClass="font-serif">
-              <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-              <MenuEntry id="settings" label={t("shell.settings")} size="md" onPress={() => ui.settingsOpen.set(true)} />
-              <MenuEntry id="rewind" label={t("shell.rewind")} size="md" onPress={() => { request(world, "rewind"); play(); }} />
-              <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={() => ui.quitOpen.set(true)} />
+            <MenuList wrap label={t("shell.paused")}>
+              <MenuEntry id="resume" label={t("shell.resume")} autofocus onPress={play} />
+              <MenuEntry id="settings" label={t("shell.settings")} onPress={() => ui.settingsOpen.set(true)} />
+              <MenuEntry id="rewind" label={t("shell.rewind")} onPress={() => { request(world, "rewind"); play(); }} />
+              <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} danger minor onPress={() => ui.quitOpen.set(true)} />
             </MenuList>
           </Screen>
           <Confirm

@@ -1,4 +1,4 @@
-import { For, Show, Text, View } from "@origingame/engine/ui";
+import { For, Show, Text, View, usePart } from "@origingame/engine/ui";
 
 /** One caption of `Subtitles`: the fields of a `TimelineCaption` it draws. */
 export interface SubtitleCaption {
@@ -15,12 +15,10 @@ export interface SubtitleCaption {
 export interface SubtitlesProps {
   /** The captions showing now, as `og.timeline.captions` answers them. */
   captions: readonly SubtitleCaption[] | undefined;
+  /** The skin's part it is drawn with (default `subtitles`): its class and frame are a caption's ground, its pieces `speaker` and `text`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to each of the two bands (top and bottom): where they stand and how wide their lines run. */
   class?: string | undefined;
-  /** Classes for a caption's words, in place of their size and colour (`text-base text-fg`). */
-  textClass?: string | undefined;
-  /** Classes for a speaker's name, in place of its look (`text-xs font-semibold uppercase tracking-wider text-fg-muted`). */
-  speakerClass?: string | undefined;
 }
 
 /**
@@ -39,6 +37,7 @@ export interface SubtitlesProps {
  * Also known as: subtitles, captions, closed captions, cutscene text, countdown call, voice line text
  */
 export function Subtitles(props: SubtitlesProps) {
+  const look = usePart("subtitles", () => props.part);
   const at = (top: boolean) => (props.captions ?? []).filter((c) => (c.position === "top") === top);
   const band = (top: boolean) => (
     <Show when={at(top).length > 0}>
@@ -48,11 +47,11 @@ export function Subtitles(props: SubtitlesProps) {
       >
         <For each={at(top)} key={(c) => c.id}>
           {(c) => (
-            <View class="flex-col items-center gap-y-0.5 max-w-pane-lg">
+            <View frame={look().frame} class={`flex-col items-center gap-y-0.5 max-w-pane-lg ${look().class}`}>
               <Show when={c().speaker}>
-                <Text class={props.speakerClass ?? "text-xs font-semibold uppercase tracking-wider text-fg-muted"}>{c().speaker}</Text>
+                <Text class={look().piece("speaker")}>{c().speaker}</Text>
               </Show>
-              <Text class={`text-center ${props.textClass ?? "text-base text-fg"}`}>{c().text}</Text>
+              <Text class={`text-center ${look().piece("text")}`}>{c().text}</Text>
             </View>
           )}
         </For>

@@ -77,6 +77,8 @@ export interface UiFrame {
 export interface HostProps {
   /** Its Tailwind utility classes (`flex gap-2 text-fg`). `og api list --kind class` lists the theme's names and the engine's own utilities; `og check` reports any class that does not resolve. */
   class?: string | undefined;
+  /** Draws it with this part of the game's skin (`setSkin`): the part's classes, under its own, and its frame. How a component of the game's own takes the skin's look. */
+  part?: string | undefined;
   /** Direct nine-slice / three-slice frame box model on this element. */
   frame?: UiFrame | null | undefined;
   /** A custom UI material (`og.load.uiMaterial`) drawn as its box's fill, with its parameters. */
