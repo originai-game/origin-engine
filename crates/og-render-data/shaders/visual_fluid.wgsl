@@ -1124,9 +1124,12 @@ const CROWDING: f32 = 165.0;
 // Sauter mean radius over the largest.
 const CROWN_WIDEST: f32 = 0.24;
 const CROWN_SAUTER: f32 = 0.472;
-// How long a parcel of drops flies at most (s), and one of bubbles.
+// How long a parcel of drops flies at most (s), and one of bubbles lasts as
+// foam once it has risen to the surface. The water may hold it down for
+// BUBBLE_DIVE before that: it rises 0.3 m a second.
 const SPLASH_LIFE: f32 = 2.0;
 const BUBBLE_LIFE: f32 = 0.8;
+const BUBBLE_DIVE: f32 = 4.0;
 // What its drops leave the strike with apart from the parcel (m/s), so how
 // fast it opens as it flies.
 const SPLASH_SPREAD: f32 = 0.3;
@@ -1153,15 +1156,14 @@ fn carrier(pos: vec3f) -> vec4f {
 
 // Fixed solver steps in SI units. Linear drag for suspended mist and
 // buoyant bubbles; quadratic air drag for drops (Cd ~ 0.5). A drop sticks
-// on striking a solid.
+// on striking a solid, and a bubble slides along it.
 fn advance_drop(s: Secondary) -> Secondary {
     var p = s;
     let dt = DT * word(METRE_SPEED) * word(H);
     let gravity = vec(GRAVITY) / word(ACCEL_SCALE);
     for (var k = 0u; k < head[SUBSTEPS]; k++) {
-        p.remaining -= dt;
-        if p.remaining <= 0.0 { return Secondary(); }
         let bubble = p.radius < 0.0;
+        var spent = dt;
         let fine = is_mist(p.radius);
         let before = to_world(p.position);
         var a = select(gravity, -gravity, bubble) + vf_field_acceleration(before);
@@ -1181,6 +1183,7 @@ fn advance_drop(s: Secondary) -> Secondary {
             immersed = water.w >= 0.25;
             if bubble {
                 if water.w < 0.1 { return Secondary(); }
+                if water.w > 0.6 { spent *= BUBBLE_LIFE / BUBBLE_DIVE; }
                 flow = water.xyz;
                 // A gas pocket rises in filled cells. At the interface
                 // it becomes foam: follow the moving half-density surface
@@ -1192,8 +1195,15 @@ fn advance_drop(s: Secondary) -> Secondary {
         let side = side_of(in_grid(p.position));
         p.position += (p.velocity + v) * (0.5 * dt / word(H));
         p.velocity = v;
+        p.remaining -= spent;
+        if p.remaining <= 0.0 { return Secondary(); }
+        let wall = solid(in_grid(p.position), 0.0, side);
+        if wall.d < 0.0 {
+            if !bubble { return Secondary(); }
+            p.position -= wall.d * wall.n;
+            p.velocity -= min(dot(p.velocity, wall.n), 0.0) * wall.n;
+        }
         let after = to_world(p.position);
-        if solid(in_grid(p.position), 0.0, side).d < 0.0 { return Secondary(); }
         // The same interface as g2p. Fast re-entry entrains air.
         let wet = immersed || (head[SINKING] != 0u && after.y <= word(SINK_MAX + 1u));
         if bubble && !wet && head[COUNT] == 0u { return Secondary(); }
