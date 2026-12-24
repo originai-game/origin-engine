@@ -61,6 +61,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     keys.clear();
     weathered::name(world, rs, &mut h);
     models(world, rs, &mut h, &b, &mut keys);
+    super::geometry::grow_coats(rs);
     meshes(world, rs, &mut h, &mut keys);
     let rigid = keys.len();
     // The authored environment before the lights (a map drawn as the sky

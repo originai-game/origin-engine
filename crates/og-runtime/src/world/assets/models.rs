@@ -452,7 +452,7 @@ pub(crate) fn insert_model(
     let material_base = rs.scene.material_count();
     // Unstreamed models share identical textures and meshes with those
     // loaded before (a streamed one swaps its own stand-ins in place).
-    let (parts, prim_meshes) = {
+    let (mut parts, prim_meshes) = {
         let rs = &mut *rs;
         let shared = bundle
             .filter(|_| shared)
@@ -632,6 +632,22 @@ pub(crate) fn insert_model(
             })
         }
     };
+    // Its hair, after the parts with levels and copies: a mesh each, which
+    // grows once it is drawn (`present::geometry::grow_coats`).
+    let first_coat = parts.parts.len();
+    let world = model.node_world();
+    for c in std::mem::take(&mut model.coats) {
+        let mesh = rs.scene.add_mesh(og_render::MeshData::default());
+        let material = parts.materials[c.material];
+        parts.parts.push((mesh, material, world[c.node]));
+        parts.nodes.push(c.node);
+        parts.node_offsets.push(glam::Mat4::IDENTITY);
+        parts.shown.push(true);
+        for v in &mut parts.variants {
+            v.push(material);
+        }
+        rs.geo.ungrown.insert(mesh, c);
+    }
     let stand_in = group.as_ref().map(|_| {
         let meshes: Vec<_> = prim_meshes
             .iter()
@@ -700,8 +716,7 @@ pub(crate) fn insert_model(
     // none. A model loaded with the game is drawn in the loading frames.
     if group.is_some() {
         rs.scene.objects.prepare.extend(
-            parts
-                .parts
+            parts.parts[..first_coat]
                 .iter()
                 .map(|&(mesh, material, _)| (mesh, material)),
         );
@@ -710,7 +725,7 @@ pub(crate) fn insert_model(
     // partly hidden for the fade (`present::extract::frame::models`): the
     // pipelines of every level start now, so no turn of its level waits.
     if let Some(l) = &lods {
-        for (k, &(mesh, material, _)) in parts.parts.iter().enumerate() {
+        for (k, &(mesh, material, _)) in parts.parts[..first_coat].iter().enumerate() {
             if group.is_none() {
                 rs.scene.objects.prepare.push((mesh, material));
             }
@@ -744,6 +759,7 @@ pub(crate) fn insert_model(
             part_offsets: parts.node_offsets,
             part_shown: parts.shown,
             part_variants: parts.variants,
+            first_coat,
             lod_sources,
         },
     );

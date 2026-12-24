@@ -125,12 +125,14 @@ input!(Human {
     features: Option<Features>,
     /// Skin painted for this person alone, over `materials.skin`, which carries no maps. It grows the brows too. Hands, and brows, without a material of their own are painted too, brows in its hair's colour.
     skin: Option<Skin>,
+    /// Hair combed over this head from its own hairline, drawn with the model and turning with its head. It is short: it keeps its shape and nothing swings. Absent, the scalp is the skin's clipped hair alone.
+    hair: Option<Hair>,
     /// How far down the suit reaches; the skin past it is drawn.
     suit: Option<Suit>,
     /// What they have on, the innermost first; shoes go under trousers wherever they are named. Each garment is a mesh of its own, fitted to this body, and bends with it; what it covers is not drawn.
     #[serde(default)]
     wear: Vec<wear::Garment>,
-    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body. `hands` is all skin the suit leaves bare below the neck. Skin, teeth, gums and tongue share one uv layout, hands have their own, an eye's map has its pupil in the middle, and the others take colours alone.
+    /// Materials declared above it, by part: skin, eyes, teeth, gums, tongue, lashes and, with `skin`, brows on the head, suit and hands on the body, and `hair`, in the skin's hair colour without one. `hands` is all skin the suit leaves bare below the neck. Skin, teeth, gums and tongue share one uv layout, hands have their own, an eye's map has its pupil in the middle, and the others take colours alone.
     #[serde(default)]
     materials: BTreeMap<String, String>,
 });
@@ -183,6 +185,55 @@ input!(Skin {
     /// The maps' side: 256 to 4096 by doubling; 4096 for a close-up. Default 2048.
     #[schemars(range(min = 256, max = 4096))]
     texels: Option<u32>,
+});
+
+input!(Hair {
+    /// Of the hair on top. Below 0.005 only the skin's clipped hair is left. Default 0.06.
+    #[schemars(range(min = 0, max = 0.09), extend("x-og-unit" = "m"))]
+    length: Option<f64>,
+    /// The length at the sides and the nape, as a share of `length`. Default 0.4.
+    #[schemars(range(min = 0, max = 1))]
+    sides: Option<f64>,
+    /// The length at the forehead, as a share of `length`. Default 0.6.
+    #[schemars(range(min = 0, max = 1))]
+    fringe: Option<f64>,
+    /// 0 ends all hair at one height, 1 leaves it all as long. Default 0.5.
+    #[schemars(range(min = 0, max = 1))]
+    layers: Option<f64>,
+    /// Where it parts at the forehead, from the person's right (-1) to their left (1). Absent, it does not part.
+    #[schemars(range(min = -1, max = 1))]
+    part: Option<f64>,
+    /// The way the hair in front goes: -1 forward, 1 back. Default -0.35.
+    #[schemars(range(min = -1, max = 1))]
+    sweep: Option<f64>,
+    /// How far it stands off the scalp. Default 0.3.
+    #[schemars(range(min = 0, max = 1))]
+    volume: Option<f64>,
+    /// A curl's radius. Default 0, straight.
+    #[schemars(range(min = 0, max = 0.03), extend("x-og-unit" = "m"))]
+    curl: Option<f64>,
+    /// How much of a hair one turn of a curl takes. Default 0.08.
+    #[schemars(range(min = 0.03, max = 0.3), extend("x-og-unit" = "m"))]
+    wave: Option<f64>,
+    /// Where it grows, for the clipped hair painted on the scalp too.
+    hairline: Option<Hairline>,
+    /// Hairs drawn, wider the fewer there are. Default as many as the length asks for, about 28000.
+    #[schemars(range(min = 1000, max = 60000))]
+    strands: Option<u32>,
+    /// Another seed lays every lock anew. Default 1.
+    seed: Option<u32>,
+});
+
+input!(Hairline {
+    /// At the forehead: 1 a finger and a half higher than usual, -1 as far lower. Default 0.
+    #[schemars(range(min = -1, max = 1))]
+    height: Option<f64>,
+    /// How far it draws back at the temples. Default 0.2.
+    #[schemars(range(min = 0, max = 1))]
+    temples: Option<f64>,
+    /// At the nape, as `height`. Default 0.
+    #[schemars(range(min = -1, max = 1))]
+    nape: Option<f64>,
 });
 
 input!(Features {

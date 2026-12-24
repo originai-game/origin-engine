@@ -74,6 +74,7 @@ pub(super) fn models(
             let (visible, lod_bias, asset) = (slot("visible"), slot("lodBias"), slot("asset"));
             let (flash, flash_color, tint) = (slot("flash"), slot("flashColor"), slot("tint"));
             let (cast, receive) = (slot("castShadow"), slot("receiveShadow"));
+            let hair = slot("hair");
             let is_static = slot("static");
             let variant = slot("variant");
             let sway = slot("sway");
@@ -111,6 +112,7 @@ pub(super) fn models(
                         },
                         cast: on(&cast, true),
                         receive: on(&receive, true),
+                        hair: on(&hair, true),
                     };
                     let row_static = on(&is_static, false);
                     // A static model with a bake draws its lightmapped parts.
@@ -603,7 +605,11 @@ pub(super) fn models(
                 .get(&asset)
                 .map(|i| &i.part_shown)
                 .filter(|s| s.len() == parts.len());
-            for (k, &(mesh, material, local)) in parts.iter().enumerate() {
+            let bald = match rs.fx.models.get(&asset) {
+                Some(i) if !look.hair => i.first_coat.min(parts.len()),
+                _ => parts.len(),
+            };
+            for (k, &(mesh, material, local)) in parts[..bald].iter().enumerate() {
                 if shown.is_some_and(|s| !s[k]) {
                     continue;
                 }

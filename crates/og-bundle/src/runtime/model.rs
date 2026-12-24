@@ -383,6 +383,32 @@ pub struct CookedLight {
     pub cone: [f32; 2],
 }
 
+/// A coat of hair on a node of the model ([`crate::format::CoatRow`]), at
+/// rest in the node's space.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CookedCoat {
+    /// Its node in [`CookedModel::nodes`].
+    pub node: usize,
+    pub material: usize,
+    /// The scalp, and how densely each vertex of it is grown.
+    pub positions: Vec<Vec3>,
+    pub indices: Vec<u32>,
+    pub density: Vec<f32>,
+    /// Per curve its triangle, and the shares of that one's second and third
+    /// corners.
+    pub roots: Vec<Vec3>,
+    /// `segments` edges a curve, in its triangle's frame.
+    pub edges: Vec<Vec3>,
+    /// The body under it, which light does not come through.
+    pub capsules: Vec<Capsule>,
+    pub segments: u32,
+    pub strands: u32,
+    pub seed: u32,
+    pub length: f32,
+    pub width: f32,
+    pub clump: f32,
+}
+
 /// A texture a model uses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextureRef {
@@ -438,6 +464,8 @@ pub struct CookedModel {
     pub skipped_skins: u32,
     /// `KHR_lights_punctual`: spawned with the model (og-runtime).
     pub lights: Vec<CookedLight>,
+    /// The hair that grows on it, drawn with its parts (og-runtime).
+    pub coats: Vec<CookedCoat>,
     /// `EXT_mesh_gpu_instancing`: per node with instances, their
     /// transforms in the node's space (the node draws only these).
     pub instances: BTreeMap<usize, Vec<Mat4>>,
@@ -558,6 +586,13 @@ impl CookedModel {
             .unwrap_or_default()
             .first()
             .copied();
+        // Optional: only a model with hair has them.
+        let coat_rows = table::<CoatRow>(blob, "coats").unwrap_or_default();
+        let coat_data = if coat_rows.is_empty() {
+            Default::default()
+        } else {
+            blob.table::<f32>("coat_data", 0)?
+        };
         // Optional: only a model with foliage has them.
         let foliage_rows = table::<FoliageRow>(blob, "foliage_rows").unwrap_or_default();
         let foliage_bytes: &[u8] = if foliage_rows.is_empty() {
@@ -1111,6 +1146,48 @@ impl CookedModel {
                 cone: [l.inner_cone, l.outer_cone],
             });
         }
+        let mut coats = Vec::with_capacity(coat_rows.len());
+        for c in &coat_rows {
+            if c.node as usize >= model_nodes.len() || c.material as usize >= mats.len() {
+                return Err(bad("coat node or material out of range".into()));
+            }
+            let mut rest = coat_data.get(c.first as usize..).unwrap_or_default();
+            let mut take = |n: u64| {
+                let (own, after) = usize::try_from(n)
+                    .ok()
+                    .and_then(|n| rest.split_at_checked(n))
+                    .ok_or_else(|| bad("coat data out of range".into()))?;
+                rest = after;
+                Ok::<_, LoadError>(own)
+            };
+            let points = |v: &[f32]| v.as_chunks::<3>().0.iter().map(|&p| p.into()).collect();
+            let (vertices, curves) = (u64::from(c.vertices), u64::from(c.curves));
+            coats.push(CookedCoat {
+                node: c.node as usize,
+                material: c.material as usize,
+                positions: points(take(3 * vertices)?),
+                density: take(vertices)?.to_vec(),
+                indices: (take(3 * u64::from(c.triangles))?.iter())
+                    .map(|&i| i as u32)
+                    .collect(),
+                roots: points(take(3 * curves)?),
+                edges: points(take((3 * curves).saturating_mul(u64::from(c.segments)))?),
+                capsules: (take(7 * u64::from(c.capsules))?.as_chunks::<7>().0.iter())
+                    .map(|&[ax, ay, az, bx, by, bz, radius]| Capsule {
+                        a: Vec3::new(ax, ay, az),
+                        b: Vec3::new(bx, by, bz),
+                        radius_a: radius,
+                        radius_b: radius,
+                    })
+                    .collect(),
+                segments: c.segments,
+                strands: c.strands,
+                seed: c.seed,
+                length: c.length,
+                width: c.width,
+                clump: c.clump,
+            });
+        }
         let mut instances: BTreeMap<usize, Vec<Mat4>> = BTreeMap::new();
         for i in &instance_rows {
             if i.node as usize >= model_nodes.len() {
@@ -1179,6 +1256,7 @@ impl CookedModel {
         Ok(CookedModel {
             impostor,
             lights,
+            coats,
             instances,
             variants,
             variant_materials,

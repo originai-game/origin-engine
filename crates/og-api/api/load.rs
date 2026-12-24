@@ -220,6 +220,9 @@ pub struct Model {
     /// Whether it is drawn, as Mesh.visible: false skips every draw of this instance (its meshes, its shadows) while it keeps its transform, its animation and its physics, so a ghost car or a pickup waiting to respawn is hidden without moving it away.
     #[og::default(true)]
     pub visible: bool,
+    /// Whether the hair a file.model human grows is drawn, on this instance only: false under a helmet or a hood.
+    #[og::default(true)]
+    pub hair: bool,
     /// This instance's level of detail bias, multiplied with RenderSettings.lodBias: the renderer draws the coarsest cooked level whose error covers less than a pixel at the model's distance. Above 1 keeps detail farther, below 1 drops it sooner; 0 always draws the full mesh.
     #[og::default(1)]
     #[og::min(0)]
