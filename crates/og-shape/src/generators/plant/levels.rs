@@ -3,9 +3,9 @@
 //!
 //! - a realistic crown ([`Canopy::Leaves`]): every leaf; then, of
 //!   botanical ones, every leaf on fewer cells ([`Detail::Bent`]); then near
-//!   leaf-cluster cards on the wood without its last level of twigs, at
-//!   half its sections and sides; then far cards on the trunk and its
-//!   limbs alone, at a quarter. The cook bakes the impostor past them.
+//!   leaf-cluster cards on all the wood at half its sections and sides;
+//!   then far cards on the trunk and its limbs alone, at a quarter. The
+//!   cook bakes the impostor past them.
 //! - a faceted crown ([`Canopy::Masses`]): masses of up to 40 hull points
 //!   on the wood to its first level of limbs; then masses of up to 14 on
 //!   the trunk and its limbs at half their sides.
@@ -63,12 +63,13 @@ pub(super) fn chain(
     match p.canopy {
         Canopy::Leaves => {
             if let Some(c) = cards(sk, spans, leaves, p) {
-                let twigs = deepest.max(1);
                 // Calibrate near and far card errors to stay strictly ordered
                 // below the impostor switch so crossed cluster cards actually
                 // bridge full geometry to the octahedral card.
                 let leaf = p.leaves.map_or(0.2, |l| l.size * l.width.min(1.0));
-                let mut near = wood_of(sk, |l| l < twigs, 2, 0.5);
+                // Its last twigs are about a pixel wide where it takes over:
+                // cards alone would turn a twiggy crown plain green there.
+                let mut near = wood_of(sk, |_| true, 2, 0.5);
                 near.take_leaves(c.near);
                 near.error = (0.32 * leaf).clamp(0.022, 0.072);
                 // Each terminal frond is already in the cards. Do not

@@ -3847,7 +3847,7 @@ pub struct PlantMeshResult {
     pub leafCount: u32,
     /// Total flower count generated.
     pub flowerCount: u32,
-    /// Its coarser levels, finest first, as a file.model plant cooks them: of a botanical plant every leaf on fewer triangles, its veins left to textures.leafNormal; then leaf-cluster cards on fewer limbs, then far cards on the trunk and its limbs (fewer masses for a masses canopy); draw each past the distance where its leaves cover a pixel.
+    /// Its coarser levels, finest first, as a file.model plant cooks them: of a botanical plant every leaf on fewer triangles, its veins left to textures.leafNormal; then leaf-cluster cards on coarser wood, then far cards on the trunk and its limbs (fewer masses for a masses canopy); draw each past the distance where its leaves cover a pixel.
     pub levels: List<PlantMeshLevel>,
 }
 

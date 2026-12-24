@@ -239,6 +239,8 @@ mod tests {
         assert_eq!(shoots.full.wood, cards.full.wood);
         assert_eq!(shoots.full.leaf_count, cards.full.leaf_count);
         assert!(!shoots.levels.is_empty() && shoots.atlas.is_some());
+        // The first cards keep every twig; from there on they are too thin to see.
+        assert_eq!(shoots.levels[0].branches, shoots.full.branches);
         let anchors = |m: &PlantMesh| {
             let mut joints = m.leaf_wind.clone();
             joints.dedup();
