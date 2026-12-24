@@ -4701,3 +4701,99 @@ pub fn weathering(
     desc: WeatheringDesc,
 ) -> Result<WeatheringResult> {
 }
+
+/// A surface to climb, where from and how. y is up.
+#[og::desc]
+pub struct ClimbDesc {
+    /// x y z per vertex of what is climbed, and of the ground it stands on if a root starts there.
+    #[og::unit(m)]
+    pub positions: Float32Array,
+    /// Triangles, counter-clockwise seen from outside.
+    pub indices: Uint32Array,
+    /// How well it does at each vertex, 0 to 1; it makes for more and does not grow at 0. Empty: 1 everywhere. og.procgen.weathering's damp or sun, or a mask that keeps doors clear.
+    pub favour: Float32Array,
+    /// Where each plant starts: the nearest place on the surface.
+    #[og::unit(m)]
+    pub roots: List<Vector3>,
+    /// Which ways its stems turn.
+    pub seed: u32,
+    /// How far a stem reaches from its root, along itself: its age in length.
+    #[og::default(6)]
+    #[og::min(0.01)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub length: f32,
+    /// How thick a stem is at its root, thinning to a tenth.
+    #[og::default(0.012)]
+    #[og::min(0.0003)]
+    #[og::max(1)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Between two rings of a stem: how closely it follows the surface. What is narrower it steps over.
+    #[og::default(0.08)]
+    #[og::min(0.005)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub step: f32,
+    /// How strongly it makes for the top: 0 it creeps any way, 1 straight up.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub rise: f32,
+    /// How much it strays.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub wander: f32,
+    /// Between two forks along a stem: the shorter, the fuller it covers.
+    #[og::default(0.7)]
+    #[og::min(0.01)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub fork: f32,
+    /// How near two stems come. A stem with no way left stops.
+    #[og::default(0.12)]
+    #[og::min(0.005)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub spacing: f32,
+    /// Between two leafy shoots along a stem.
+    #[og::default(0.12)]
+    #[og::min(0.005)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub shoots: f32,
+    /// How long those shoots are, standing off the surface; 0: bare stems.
+    #[og::default(0.12)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub shoot: f32,
+}
+
+/// One climbing plant, ready to grow.
+pub struct ClimbPlant {
+    /// Its stems and shoots, for PlantDesc.branches: og.procgen.plant puts wood on them all and leaves and flowers on the shoots. Empty where its root found no surface or no way on.
+    pub branches: List<PlantBranchDesc>,
+}
+
+/// What og.procgen.climb grew.
+pub struct ClimbResult {
+    /// A plant per root, in their order.
+    pub plants: List<ClimbPlant>,
+}
+
+/// Grow the stems of climbing plants over a mesh: ivy up a wall, a creeper over a boulder, roots down a temple. Stems turn corners, go over edges, fork and keep clear of each other. Hand each plant's branches to og.procgen.plant with leaves of the species' own.
+#[og::aliases(
+    "ivy, vines, climbing plant, creeper, liana, overgrown building, ivy generator, roots over ruins"
+)]
+#[og::returns(
+    "Refused for a mesh that is empty or not finite, indices out of range, favour of another length, more than 256 roots, or a value outside its range."
+)]
+pub fn climb(
+    /// The surface, the roots and the habit.
+    desc: ClimbDesc,
+) -> Result<ClimbResult> {
+}

@@ -18,6 +18,7 @@
 pub mod analyse;
 pub mod classify;
 pub mod cliffs;
+pub mod climb;
 pub mod corridor;
 pub mod edit;
 pub mod graph;
