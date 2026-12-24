@@ -84,6 +84,10 @@ name = "ogm_case"
 required-features = ["motion"]
 
 [[example]]
+name = "embodied_bench"
+required-features = ["motion"]
+
+[[example]]
 name = "embodied_case"
 required-features = ["motion"]
 
