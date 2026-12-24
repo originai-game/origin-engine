@@ -1,4 +1,5 @@
 use super::*;
+use crate::live_synth::MAX_SOUNDING_LAYERS;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where entities are in the world this tick: each child's `og.Parent`
@@ -725,6 +726,8 @@ struct Sounding {
     is_virtual: bool,
     /// Its source's `virtualize`.
     virtualize: bool,
+    /// The layers it takes: a live synth's ([`MAX_SOUNDING_LAYERS`]), else 0.
+    layers: usize,
     /// The play that makes it heard again at its playhead (the tick's start).
     play: Command,
     direction: Vec3,
@@ -739,6 +742,8 @@ struct Fresh {
     frames: u64,
     /// Seconds into the tick it starts at.
     delay: f64,
+    /// As [`Sounding::layers`].
+    layers: usize,
     /// Past the cap with `virtualize`: it starts virtual (its playhead runs, unheard).
     is_virtual: bool,
 }
@@ -838,6 +843,7 @@ pub(super) fn run(
     let attached = link.attached();
     // What the games pushed into live streams since their rings were full.
     bank.pump_streams(attached);
+    let turned = link.synths.step(&bank, link.tick_rate);
     let mut stream = *ctx.resource::<AudioStream>()?;
     let audio = *ctx.resource::<Audio>()?;
     let tick_rate = stream.tick_rate.max(1);
@@ -1131,6 +1137,11 @@ pub(super) fn run(
         if w.direction != p.direction && heard {
             commands.push(hrtf_command(tick, p.voice, w.direction));
         }
+        if heard && let Some(moved) = turned.get(&p.sound) {
+            commands.extend(
+                (moved.iter()).map(|&(l, k, v)| super::synths::turned(tick, p.voice, l, k, v)),
+            );
+        }
         let play = voice_command(Op::Play, tick, p.voice, p.sound, &w, p.cursor);
         if resync && heard {
             snapshot.push(voice_command(
@@ -1144,6 +1155,7 @@ pub(super) fn run(
             if w.direction != Vec3::ZERO {
                 snapshot.push(hrtf_command(tick, p.voice, w.direction));
             }
+            (link.synths).set_up(&bank, (tick, p.voice, p.sound), &mut snapshot);
         }
         let (cursor, done) = advance_in(&bank, s.sound, p.cursor, rate, tick_rate, &w, frames);
         if done {
@@ -1169,6 +1181,7 @@ pub(super) fn run(
             gain: w.gain,
             is_virtual: p.is_virtual,
             virtualize: s.virtualize,
+            layers: bank.synth_layers(s.sound),
             play,
             direction: w.direction,
         });
@@ -1233,15 +1246,22 @@ pub(super) fn run(
             rate,
             frames,
             delay,
+            layers: bank.synth_layers(s.sound),
             is_virtual: false,
         });
     }
 
-    // The voice cap: the lowest standing is culled (or goes virtual, with
+    // The voice cap, and the live synths' layers under theirs: the lowest standing is culled (or goes virtual, with
     // `virtualize`), playing or not yet started; a virtual voice back
     // within the cap is heard again from its playhead.
     let cap = audio.max_voices.max(1) as usize;
-    if sounding.len() + fresh.len() > cap || sounding.iter().any(|v| v.is_virtual) {
+    let layers = (sounding.iter().map(|v| v.layers))
+        .chain(fresh.iter().map(|f| f.layers))
+        .sum::<usize>();
+    if sounding.len() + fresh.len() > cap
+        || layers > MAX_SOUNDING_LAYERS
+        || sounding.iter().any(|v| v.is_virtual)
+    {
         // (standing, index into sounding, index into fresh)
         let mut all: Vec<(Standing, Option<usize>, Option<usize>)> = Vec::new();
         for (i, v) in sounding.iter().enumerate() {
@@ -1260,8 +1280,15 @@ pub(super) fn run(
         }
         og_core::sort::sort_by_key(&mut all, |a| std::cmp::Reverse(a.0));
         let mut cull_fresh = vec![false; fresh.len()];
-        for (rank, (_, playing, starting)) in all.into_iter().enumerate() {
-            let within = rank < cap;
+        let (mut kept, mut sounding_layers) = (0, 0);
+        for (_, playing, starting) in all {
+            let layers =
+                playing.map_or(0, |i| sounding[i].layers) + starting.map_or(0, |i| fresh[i].layers);
+            let within = kept < cap && sounding_layers + layers <= MAX_SOUNDING_LAYERS;
+            if within {
+                kept += 1;
+                sounding_layers += layers;
+            }
             if let Some(i) = playing {
                 let v = &sounding[i];
                 let set_virtual = |ctx: &SystemContext<'_>, is_virtual: bool| -> Result<()> {
@@ -1280,6 +1307,12 @@ pub(super) fn run(
                         if resync {
                             snapshot.push(h);
                         }
+                    }
+                    let mut knobs = Vec::new();
+                    (link.synths).set_up(&bank, (tick, v.voice, v.play.sound), &mut knobs);
+                    commands.extend_from_slice(&knobs);
+                    if resync {
+                        snapshot.extend_from_slice(&knobs);
                     }
                     live.push(v.voice);
                     set_virtual(ctx, false)?;
@@ -1351,6 +1384,7 @@ pub(super) fn run(
         rate,
         frames,
         delay,
+        layers: _,
         is_virtual,
     } in fresh
     {
@@ -1392,6 +1426,8 @@ pub(super) fn run(
         if w.direction != Vec3::ZERO {
             started.push(hrtf_command(tick, voice, w.direction));
         }
+        link.synths.begin(&bank, s.sound, link.tick_rate);
+        (link.synths).set_up(&bank, (tick, voice, s.sound), &mut started);
         if !is_virtual {
             commands.extend_from_slice(&started);
             if resync {

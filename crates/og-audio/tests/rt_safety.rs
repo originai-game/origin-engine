@@ -119,6 +119,24 @@ fn rt_callback_1000_iterations_zero_alloc_zero_lock() {
         },))
         .unwrap();
 
+    // A live synth of every layer it may have, a knob on its way.
+    let synth = link.bank().insert_synth(
+        "synth",
+        og_audio::live_synth::LiveSynth {
+            layers: vec![
+                og_audio::live_synth::Layer {
+                    source: og_audio::live_synth::Source::Bubbles,
+                    ..Default::default()
+                };
+                og_audio::live_synth::MAX_LAYERS
+            ],
+            ..Default::default()
+        },
+    );
+    link.turn_synth(synth, (7, og_audio::live_synth::knob::RATE, 90.0), None)
+        .unwrap();
+    world.spawn((AudioSource::new(synth),)).unwrap();
+
     let (sim_tx, rt_ep, _decode_ep, _telemetry) = AudioRtBus::split(link.atomic_stats());
     let mut mixer = Mixer::for_rt(
         &link,

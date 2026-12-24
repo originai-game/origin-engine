@@ -568,96 +568,139 @@ pub fn og_audio_create_stream(world: u32, desc: Option<&[u8]>) -> Result<u64, St
 
 /// `og.audio.createLiveSynth`: a live synth in the bank, listed among the
 /// loaded sounds (its frames are 0: it has no samples and no end).
-pub fn og_audio_create_live_synth(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
-    use og_audio::live_synth::{Filter, LfoShape, LiveSynthDesc, param};
-    use og_audio::synth::Wave;
+pub fn og_audio_create_live_synth(world: u32, desc: &[u8]) -> Result<u64, String> {
+    use og_audio::live_synth::{
+        Filter, Layer, LfoShape, LiveSynth, MAX_GLIDE, MAX_HARMONICS, MAX_LAYERS, Source, clamped,
+        knob,
+    };
     let eng = engine(world)?;
-    let d: wire::LiveSynthDesc = wire::decode(desc, "desc")?;
-    let mut params = [0.0; param::COUNT];
-    for (i, name, value) in [
-        (param::FREQUENCY, "frequency", d.frequency),
-        (param::CUTOFF, "cutoff", d.cutoff),
-        (param::RESONANCE, "resonance", d.resonance),
-        (param::NOISE, "noise", d.noise),
-        (param::LFO_RATE, "lfoRate", d.lfo_rate),
-        (param::LFO_CUTOFF, "lfoCutoff", d.lfo_cutoff),
-        (param::LFO_GAIN, "lfoGain", d.lfo_gain),
-        (param::GLIDE, "glide", d.glide),
-    ] {
-        if !value.is_finite() {
-            return Err(format!("desc.{name} must be finite"));
-        }
-        params[i] = value;
+    let d: wire::LiveSynthDesc = wire::decode(Some(desc), "desc")?;
+    if d.layers.is_empty() || d.layers.len() > MAX_LAYERS {
+        return Err(format!(
+            "desc.layers has {} layers: 1 to {MAX_LAYERS}",
+            d.layers.len()
+        ));
     }
-    let patch = LiveSynthDesc {
-        wave: match d.wave {
-            wire::LiveSynthWave::Sine => Wave::Sine,
-            wire::LiveSynthWave::Triangle => Wave::Triangle,
-            wire::LiveSynthWave::Saw => Wave::Saw,
-            wire::LiveSynthWave::Square => Wave::Square,
-            wire::LiveSynthWave::Noise => Wave::Noise,
-        },
-        filter: match d.filter {
-            wire::LiveSynthFilter::Lowpass => Filter::Lowpass,
-            wire::LiveSynthFilter::Bandpass => Filter::Bandpass,
-            wire::LiveSynthFilter::Highpass => Filter::Highpass,
-        },
-        lfo_shape: match d.lfo {
-            wire::LiveSynthLfo::Sine => LfoShape::Sine,
-            wire::LiveSynthLfo::Random => LfoShape::Random,
-        },
-        params,
+    let glide = d.glide.unwrap_or(LiveSynth::default().glide);
+    if !glide.is_finite() {
+        return Err("desc.glide must be finite".into());
+    }
+    let mut layers = Vec::with_capacity(d.layers.len());
+    for (n, l) in d.layers.into_iter().enumerate() {
+        let mut knobs = [0.0; knob::COUNT];
+        for (i, name, value) in [
+            (knob::VOLUME, "volume", l.volume),
+            (knob::FREQUENCY, "frequency", l.frequency),
+            (knob::CUTOFF, "cutoff", l.cutoff),
+            (knob::RESONANCE, "resonance", l.resonance),
+            (knob::NOISE, "noise", l.noise),
+            (knob::LFO_RATE, "lfoRate", l.lfo_rate),
+            (knob::LFO_CUTOFF, "lfoCutoff", l.lfo_cutoff),
+            (knob::LFO_GAIN, "lfoGain", l.lfo_gain),
+            (knob::TILT, "tilt", l.tilt),
+            (knob::RATE, "rate", l.rate),
+            (knob::SPREAD, "spread", l.spread),
+            (knob::RISE, "rise", l.rise),
+        ] {
+            if !value.is_finite() {
+                return Err(format!("desc.layers[{n}].{name} must be finite"));
+            }
+            knobs[i] = clamped(i, value);
+        }
+        if l.harmonics.len() > MAX_HARMONICS || l.harmonics.iter().any(|v| !v.is_finite()) {
+            return Err(format!(
+                "desc.layers[{n}].harmonics needs at most {MAX_HARMONICS} finite levels"
+            ));
+        }
+        let mut harmonics = Layer::default().harmonics;
+        if !l.harmonics.is_empty() {
+            harmonics = [0.0; MAX_HARMONICS];
+            harmonics[..l.harmonics.len()].copy_from_slice(&l.harmonics);
+        }
+        layers.push(Layer {
+            source: match l.source {
+                wire::LiveSynthSource::Sine => Source::Sine,
+                wire::LiveSynthSource::Triangle => Source::Triangle,
+                wire::LiveSynthSource::Saw => Source::Saw,
+                wire::LiveSynthSource::Square => Source::Square,
+                wire::LiveSynthSource::Noise => Source::Noise,
+                wire::LiveSynthSource::Harmonics => Source::Harmonics,
+                wire::LiveSynthSource::Bubbles => Source::Bubbles,
+            },
+            filter: match l.filter {
+                wire::LiveSynthFilter::Lowpass => Filter::Lowpass,
+                wire::LiveSynthFilter::Bandpass => Filter::Bandpass,
+                wire::LiveSynthFilter::Highpass => Filter::Highpass,
+            },
+            lfo_shape: match l.lfo {
+                wire::LiveSynthLfo::Sine => LfoShape::Sine,
+                wire::LiveSynthLfo::Random => LfoShape::Random,
+            },
+            harmonics,
+            knobs,
+        });
+    }
+    let patch = LiveSynth {
+        layers,
+        glide: glide.clamp(0.0, MAX_GLIDE),
     };
     let link = og_audio::link(eng.id).ok_or("this engine has no audio")?;
     let id = format!(
         "og.audio.createLiveSynth#{}",
         eng.assets.borrow().sounds.len()
     );
-    let handle = link.bank().insert_synth(&id, &patch);
+    let handle = link.bank().insert_synth(&id, patch);
     list_sound(&eng, id, og_audio::synth::RATE, 1, 0, handle);
-    eng.assets.borrow_mut().made(
-        "Sound",
-        handle,
-        "og.audio.createLiveSynth",
-        &[desc.unwrap_or_default()],
-    );
+    eng.assets
+        .borrow_mut()
+        .made("Sound", handle, "og.audio.createLiveSynth", &[desc]);
     Ok(handle)
 }
 
-/// `og.audio.setLiveSynth`: the knobs given, each to its atomic.
+/// `og.audio.setLiveSynth`: the knobs given, on their way in the world.
 pub fn og_audio_set_live_synth(
     world: u32,
     sound: f64,
     params: Option<&[u8]>,
 ) -> Result<(), String> {
-    use og_audio::live_synth::param;
+    use og_audio::live_synth::knob;
     let eng = engine(world)?;
     let d: wire::LiveSynthParams = wire::decode(params, "params")?;
     let link = og_audio::link(eng.id).ok_or("this engine has no audio")?;
-    let synth = link
-        .bank()
-        .get(sound as u64)
-        .and_then(|s| s.live_synth().cloned())
-        .ok_or_else(|| format!("{sound} is not a live synth (og.audio.createLiveSynth)"))?;
+    let data = link.bank().get(sound as u64);
+    let layers = (data.as_ref().and_then(|s| s.live_synth()))
+        .ok_or_else(|| format!("{sound} is not a live synth (og.audio.createLiveSynth)"))?
+        .layers
+        .len();
+    if d.layer as usize >= layers {
+        return Err(format!(
+            "params.layer {} of a live synth with {layers} (from 0)",
+            d.layer
+        ));
+    }
     let knobs = [
-        (param::FREQUENCY, "frequency", d.frequency),
-        (param::CUTOFF, "cutoff", d.cutoff),
-        (param::RESONANCE, "resonance", d.resonance),
-        (param::NOISE, "noise", d.noise),
-        (param::LFO_RATE, "lfoRate", d.lfo_rate),
-        (param::LFO_CUTOFF, "lfoCutoff", d.lfo_cutoff),
-        (param::LFO_GAIN, "lfoGain", d.lfo_gain),
-        (param::GLIDE, "glide", d.glide),
+        (knob::VOLUME, "volume", d.volume),
+        (knob::FREQUENCY, "frequency", d.frequency),
+        (knob::CUTOFF, "cutoff", d.cutoff),
+        (knob::RESONANCE, "resonance", d.resonance),
+        (knob::NOISE, "noise", d.noise),
+        (knob::LFO_RATE, "lfoRate", d.lfo_rate),
+        (knob::LFO_CUTOFF, "lfoCutoff", d.lfo_cutoff),
+        (knob::LFO_GAIN, "lfoGain", d.lfo_gain),
+        (knob::TILT, "tilt", d.tilt),
+        (knob::RATE, "rate", d.rate),
+        (knob::SPREAD, "spread", d.spread),
+        (knob::RISE, "rise", d.rise),
     ];
-    if let Some((_, name, _)) = knobs
-        .iter()
-        .find(|(_, _, v)| v.is_some_and(|v| !v.is_finite()))
+    if let Some(name) = (knobs.iter().map(|&(_, name, v)| (name, v)))
+        .chain([("glide", d.glide)])
+        .find_map(|(name, v)| v.is_some_and(|v| !v.is_finite()).then_some(name))
     {
         return Err(format!("params.{name} must be finite"));
     }
     for (i, _, value) in knobs {
         if let Some(value) = value {
-            synth.set(i, value);
+            link.turn_synth(sound as u64, (d.layer as usize, i, value), d.glide)?;
         }
     }
     Ok(())
