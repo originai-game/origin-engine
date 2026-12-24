@@ -641,6 +641,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/ui/skin/knob.png",
+      "sha256": "203a8530ff20678db73595f32080b14f025e940239f1ca988d37d0699fb2ac55",
+      "size": 40373,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/skin/order-lit.png",
       "sha256": "b28e74058f4493bf255b8265182e45ab9af80bed78b5e449d2f5793e06c06dae",
       "size": 275472,

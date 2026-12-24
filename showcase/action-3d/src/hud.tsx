@@ -199,7 +199,7 @@ export function CombatHud(props: { onAgain?: () => void }) {
 
       {/* A held skip finger must not land on a newly mounted combat button. */}
       <Show when={touch() && !intro()?.done}>
-        <TouchButton action="skip" label={t("arena.hint.skip")} class="absolute start-4 top-4" />
+        <TouchButton action="skip" label={t("arena.hint.skip")} class="absolute start-4 top-4 w-40 h-14" />
       </Show>
       <Show when={intro()?.done && !arena()?.defeat && !arena()?.victory}>
         <TouchLayout move="rig.move" look="rig.look">
@@ -262,7 +262,7 @@ export function CombatHud(props: { onAgain?: () => void }) {
               <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
             </Show>
             <Show when={arena()?.defeat ?? false}>
-              <Show when={!touch()} fallback={<TouchButton action="retry" label={t("arena.retry")} class="w-32" />}>
+              <Show when={!touch()} fallback={<TouchButton action="retry" label={t("arena.retry")} class="w-64 h-14" />}>
                 <View class="flex-row items-center gap-x-2">
                   <InputGlyph action="retry" size="sm" />
                   <Text part="hint">{t("arena.retry")}</Text>
