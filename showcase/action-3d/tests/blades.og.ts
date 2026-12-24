@@ -55,6 +55,9 @@ describe("blades", () => {
         "3.00:expect:state:swings==3",
         "3.00:expect:state:moves==57",
         "3.00:get:wall-east.Struck:wall.json",
+        "3.00:expect:state:swordOnStone==3",
+        "3.00:get:strike/stone.og.ContactResponse:answer.json",
+        "3.00:get:strike/stone.og.AudioEvent:sound.json",
         "3.05:quit",
       ]),
     });
@@ -64,5 +67,9 @@ describe("blades", () => {
     const wall = run.json<Get<{ swing: number; hits: number }>>("wall.json").value;
     expect(wall.hits, "the wall is struck once a swing, in every swing").toBe(3);
     expect(wall.swing, "the last swing that struck it (stored plus one) is the third").toBe(3 + 1);
+    // The stone answers each strike with one burst of sparks and one ring.
+    const answer = run.json<Get<{ answered: number; effects: number }>>("answer.json").value;
+    expect([answer.answered, answer.effects]).toEqual([3, 3]);
+    expect(run.json<Get<{ played: number }>>("sound.json").value.played).toBe(3);
   });
 });

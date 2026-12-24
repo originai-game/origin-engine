@@ -13,11 +13,11 @@ use crate::engine::lazy::Lazy;
 use crate::engine::{Engine, Mount};
 use crate::host::codec::Layout;
 use crate::{
-    bind::agents, bind::destruction, bind::destruction2d, bind::flow, bind::forces, bind::i18n,
-    bind::mind, bind::modules, bind::motion, bind::net, bind::particles, bind::play, bind::shared,
-    bind::sight, bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx, bind::video,
-    bind::water, bind::wind, engine::invariants, host::platform, host::server, present::loading,
-    world::origin, world::scenes, world::stream, world::tiles,
+    bind::agents, bind::contact_response, bind::destruction, bind::destruction2d, bind::flow,
+    bind::forces, bind::i18n, bind::mind, bind::modules, bind::motion, bind::net, bind::particles,
+    bind::play, bind::shared, bind::sight, bind::story, bind::table, bind::terrain, bind::timeline,
+    bind::vfx, bind::video, bind::water, bind::wind, engine::invariants, host::platform,
+    host::server, present::loading, world::origin, world::scenes, world::stream, world::tiles,
 };
 use og_core::Reflect;
 use og_ecs::World;
@@ -725,6 +725,11 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: og_physics::SurfaceContacts::NAME,
         enable: enable_surface_contacts,
     },
+    // og.contactResponses answers those (NEEDS).
+    Lazy {
+        name: contact_response::COMPONENT,
+        enable: contact_response::enable,
+    },
 ];
 
 /// The records of og.systems.interact (IDL `interact`), which ships in
@@ -797,6 +802,17 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
 pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
     (&crate::bind::flow::RECORDS, &[crate::bind::video::PLAYER]),
     (&["og.Sea", "og.TerrainWater"], &["og.Terrain"]),
+    (
+        &[contact_response::COMPONENT],
+        &[
+            og_physics::SurfaceContact::NAME,
+            og_physics::SurfaceContacts::NAME,
+            crate::bind::vfx::COMPONENT,
+            crate::bind::vfx::EVENT,
+            crate::bind::vfx::PART,
+            crate::bind::vfx::ENDED,
+        ],
+    ),
 ];
 
 fn enable_surface_contacts(world: &mut World, _: Mount<'_>) -> og_core::Result<()> {

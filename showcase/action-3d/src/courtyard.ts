@@ -12,11 +12,9 @@ export const LAYER_BODIES = 2;
 export const LAYER_RAGDOLLS = 4;
 export const LAYER_PROPS = 8;
 
-/** Surface tags (og.Collider.surfaceTag) og.play.surfaceResolve answers for. */
+/** Surface tags (og.Collider.surfaceTag) an og.ContactResponse answers for. */
 export const SURFACE_STONE = 1;
 export const SURFACE_WOOD = 2;
-/** The surface event kind of a blade striking the courtyard (og.play.surfaceDefine). */
-export const STRIKE = 1;
 
 /** Where the corner columns and braziers stand (x, z). */
 export const COLUMNS: readonly (readonly [number, number])[] = [[-9.2, -9.2], [9.2, -9.2], [-9.2, 9.2], [9.2, 9.2]];
@@ -43,8 +41,13 @@ export function stoneMaps(world: World, prefix: "flagstone" | "stone-brick", til
 
 export function buildCourtyard(world: World): void {
   // A blade rings off stone in sparks and splinters wood, and both carry to the revenant's ears.
-  must(og.play.surfaceDefine(world, SURFACE_STONE, STRIKE, { vfx: "base/vfx/cinematic-realism/impact", sound: "base/sounds/hit-armor", loudness: 1.2 }));
-  must(og.play.surfaceDefine(world, SURFACE_WOOD, STRIKE, { vfx: "base/vfx/cinematic-realism/impact-wood", sound: "base/sounds/hit-heavy", loudness: 0.8 }));
+  const answer = (name: string, surfaceTag: number, vfx: string, sound: string, loudness: number) => {
+    const e = must(world.spawn({ name, bare: true }));
+    must(world.insert(e, og.AudioEvent, { sounds: [must(og.load.sound(world, `base/sounds/${sound}`))], volume: 0.6 }));
+    must(world.insert(e, og.ContactResponse, { kind: "strike", surfaceTag, vfx: must(og.load.vfx(world, `base/vfx/cinematic-realism/${vfx}`)), scale: { x: 0.6, y: 0.6 }, loudness: { x: loudness, y: loudness } }));
+  };
+  answer("strike/stone", SURFACE_STONE, "impact", "hit-armor", 1.2);
+  answer("strike/wood", SURFACE_WOOD, "impact-wood", "hit-heavy", 0.8);
 
   const floorMat = must(og.render.standardMaterial(world, {
     ...stoneMaps(world, "flagstone", { x: 9, y: 9 }),

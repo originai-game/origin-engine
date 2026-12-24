@@ -788,7 +788,7 @@ test("a guarded strike is reported where it meets og.Guard.volume", () => {
   engine.destroy();
 });
 
-test("Wave 3: og.play tags/attrs/smart-objects/EQS/tickets/surfaces/facts/rules and og.inventory equip", () => {
+test("Wave 3: og.play tags/attrs/smart-objects/EQS/tickets/facts/rules and og.inventory equip", () => {
   const engine = start(
     og.game({
       systems: [...og.systems.inventory],
@@ -805,8 +805,6 @@ test("Wave 3: og.play tags/attrs/smart-objects/EQS/tickets/surfaces/facts/rules 
           tag: "Affordance.Bench",
           slots: [{ offset: { x: 0, y: 0, z: 0 }, forward: { x: 0, y: 0, z: 1 }, requiredTags: ["Role.Hero"], blockedTags: [] }],
         }));
-        must(og.play.surfaceDefine(world, 0, 1, { vfx: "vfx/dust", sound: "sfx/step_default", decal: "", loudness: 1 }));
-        must(og.play.surfaceDefine(world, 7, 1, { vfx: "vfx/sparks", sound: "sfx/step_metal", decal: "decals/scuff", loudness: 4 }));
         must(og.play.factSet(world, 0 as Entity, "weather", "rain"));
         must(og.play.factSet(world, hero, "hpPct", 20));
         must(og.play.ruleAdd(world, {
@@ -881,8 +879,6 @@ test("Wave 3: og.play tags/attrs/smart-objects/EQS/tickets/surfaces/facts/rules 
   expect(must(og.play.ticketRelease(w, hero, bench))).toBeTrue();
   expect(must(og.play.ticketRequest(w, hero, sword, 1, 1, 2))).toBeTrue();
 
-  expect(og.play.surfaceResolve(w, 7, 1)?.sound).toBe("sfx/step_metal");
-  expect(og.play.surfaceResolve(w, 99, 1)?.sound).toBe("sfx/step_default");
   expect(og.play.ruleMatch(w, hero, "bark_hurt")?.response).toBe("hurt_critical_rain");
 
   // Snapshot + restore preserves og.play state.

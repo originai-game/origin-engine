@@ -23,7 +23,7 @@ const WATCH: u32 = 1;
 /// A system that reads og.VfxEnded, recorded as `ended`.
 const WATCH_END: u32 = 2;
 
-fn project() -> &'static Path {
+pub(crate) fn project() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))

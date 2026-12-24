@@ -5,7 +5,8 @@
 // by the tick alone, so a lockstep and a rollback session play the same
 // inputs; Apply counts each order once, by the seat that gave it, and Drop
 // lets a ball fall where it points: Hear folds every og.SurfaceContact the balls make
-// into the world, so its hash tells peers that heard others or in another order.
+// into the world, so its hash tells peers that heard others or in another order,
+// and an og.ContactResponse answers each with a click.
 import { og, defineComponent, defineResource, defineSystem, f32, u32 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 
@@ -20,7 +21,7 @@ const Cursor = defineComponent("Cursor", { player: u32(), tick: u32(), x: f32(),
 const Order = defineComponent("Order", { player: u32(), unit: u32(), x: f32(), y: f32() });
 /** A unit, owned by a seat, walking to its target. */
 const Unit = defineComponent("Unit", { owner: u32(), index: u32(), x: f32(), y: f32(), tx: f32(), ty: f32() });
-const Tally = defineResource("Tally", { orders0: u32(), orders1: u32(), lastTick: u32(), cursor: f32(), contacts: u32(), heard: f32() });
+const Tally = defineResource("Tally", { orders0: u32(), orders1: u32(), lastTick: u32(), cursor: f32(), contacts: u32(), told: u32(), heard: f32() });
 
 const Give = defineSystem("Give", { reads: [og.Lockstep] }, (_q, time, world) => {
   const lock = must(world.resource(og.Lockstep));
@@ -78,6 +79,7 @@ const Hear = defineSystem("Hear", { reads: [og.SurfaceContact], writes: [Tally] 
   const tally = must(world.resource(Tally));
   for (const c of world.events(og.SurfaceContact)) {
     tally.contacts += 1 + c.merged;
+    tally.told++;
     tally.heard = tally.heard * 0.5 + c.impulse + c.point.x + c.surfaceTag;
   }
 });
@@ -85,6 +87,10 @@ const Hear = defineSystem("Hear", { reads: [og.SurfaceContact], writes: [Tally] 
 function start(world: World): void {
   const ground = must(world.spawn({ name: "ground", position: { x: 0, y: -0.5, z: 0 } }));
   must(world.insert(ground, og.Collider, { shape: "box", size: { x: 80, y: 1, z: 80 } }));
+  const click = must(og.audio.createSound(world, { samples: new Float32Array(480).fill(0.25), rate: 48000, channels: 1 }));
+  const answer = must(world.spawn({ name: "answer" }));
+  must(world.insert(answer, og.AudioEvent, { sounds: [click], pitchJitter: 2 }));
+  must(world.insert(answer, og.ContactResponse, { by: "approach", strongest: 6, volume: { x: 0.2, y: 1 } }));
   must(og.net.shape(world, { input: Cursor, command: Order, maxCommands: 4 }));
   const lock = must(world.resource(og.Lockstep));
   lock.enabled = true;
@@ -114,6 +120,9 @@ export default og.game({
   },
   facts: (world) => {
     const t = must(world.resource(Tally));
-    return { orders0: t.orders0, orders1: t.orders1, lastTick: t.lastTick, cursor: t.cursor, contacts: t.contacts };
+    const answer = world.find("answer")!;
+    const { answered } = must(world.get(answer, og.ContactResponse));
+    const { played } = must(world.get(answer, og.AudioEvent));
+    return { orders0: t.orders0, orders1: t.orders1, lastTick: t.lastTick, cursor: t.cursor, contacts: t.contacts, told: t.told, answered, played };
   },
 });

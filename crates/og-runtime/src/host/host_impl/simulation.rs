@@ -426,32 +426,6 @@ macro_rules! __og_host_bindings_simulation {
                     world, target, attacker,
                 ))
             }
-            fn og_play_surface_define(
-                &self,
-                world: u32,
-                surface_tag: u32,
-                event_kind: u32,
-                response: Option<Self::Bytes>,
-            ) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_play_surface_define(
-                    world,
-                    surface_tag,
-                    event_kind,
-                    response.as_deref(),
-                ))
-            }
-            fn og_play_surface_resolve(
-                &self,
-                world: u32,
-                surface_tag: u32,
-                event_kind: u32,
-            ) -> Self::Bytes {
-                $crate::host_impl::value::<Self, _>($crate::og_play_surface_resolve(
-                    world,
-                    surface_tag,
-                    event_kind,
-                ))
-            }
             fn og_play_fact_set(
                 &self,
                 world: u32,

@@ -40,6 +40,10 @@ const must = (r: { ok: boolean; reason?: string }, what: string) => {
   if (!r.ok) throw new Error(`${what}: ${r.reason}`);
 };
 must(engine.advance(0), "start");
+// What a player hears: the plays the native host's audio sink is sent.
+const opened = host === "node" ? (await import("../../src/node/audio.ts")).openAudio(engine.id) : null;
+if (opened && !opened.ok) throw new Error(opened.reason);
+const sink = opened?.ok ? opened.value : null;
 if (rollback) must(engine.command("rollback", [rollback]), "rollback");
 
 // A free lobby advances while another host loads. Wait for both hosts,
@@ -84,6 +88,7 @@ for (let i = 0; ; i++) {
   const before = tick;
   const taken = engine.advance(1);
   must(taken, `tick ${tick}`);
+  sink?.pump();
   tick = (taken as { value: number }).value;
   const s = status();
   // In rollback the world reaches --ticks on predicted inputs: it goes on until that tick is final here and every peer has this one's inputs for it.
@@ -99,6 +104,6 @@ for (let i = 0; i < 50; i++) {
   await sleep(10);
 }
 const facts = (engine.probe.state() as { facts?: unknown }).facts ?? null;
-process.stdout.write(JSON.stringify({ host, tick, confirmedHash: finalHash(ticks), status: status(), facts }) + "\n");
+process.stdout.write(JSON.stringify({ host, tick, confirmedHash: finalHash(ticks), status: status(), facts, plays: sink?.stats().plays ?? null }) + "\n");
 socket.close();
 process.exit(0);

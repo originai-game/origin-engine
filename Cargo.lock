@@ -3351,6 +3351,7 @@ dependencies = [
  "og-idl",
  "og-input",
  "og-physics",
+ "og-play",
  "og-records",
  "og-tween",
  "proptest",
