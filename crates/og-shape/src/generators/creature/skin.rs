@@ -252,12 +252,7 @@ fn unroll(h: &Hit, end: f64) -> (f64, f64, f64) {
 
 /// Binds a net to the skeleton and lays its uvs out: a chart per limb, cut
 /// along the side its `up` turns from.
-pub(super) fn bind(
-    name: &str,
-    field: &Field<'_>,
-    net: &Net,
-    cell: f64,
-) -> Result<Part, String> {
+pub(super) fn bind(name: &str, field: &Field<'_>, net: &Net, cell: f64) -> Result<Part, String> {
     let mut bound: Vec<Bound> = Vec::with_capacity(net.points.len());
     // The limb (or, past them, the loose ellipsoid) each vertex is on most.
     let mut most: Vec<usize> = Vec::with_capacity(net.points.len());
