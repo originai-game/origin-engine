@@ -574,6 +574,10 @@ pub struct TerrainChanges {
 #[og::handle]
 pub struct TerrainStream;
 
+/// A TerrainStream handle field (0 is none): a stream og.terrain.stream answered.
+#[og::column(array = Uint32Array, stride = 2, value = TerrainStream)]
+pub struct TerrainStream;
+
 /// A tiled world to stream.
 #[og::desc]
 pub struct TerrainStreamDesc {
