@@ -144,6 +144,18 @@ fn grad_noise2(p: vec2<f32>, seed: u32) -> f32 {
   return grad_noise2_periodic(p, vec2<i32>(0), seed);
 }
 
+// The normal distribution's cumulative share at x (a tanh fit, within 2e-4).
+fn normal_share(x: f32) -> f32 {
+  return 0.5 + 0.5 * tanh(0.7978846 * (x + 0.044715 * x * x * x));
+}
+
+// Where that share is `q`, 0 to 1 (Abramowitz and Stegun 26.2.23, within 4.5e-4).
+fn normal_quantile(q: f32) -> f32 {
+  let t = sqrt(-2.0 * log(clamp(min(q, 1.0 - q), 1e-12, 0.5)));
+  let x = t - (2.515517 + t * (0.802853 + t * 0.010328)) / (1.0 + t * (1.432788 + t * (0.189269 + t * 0.001308)));
+  return select(x, -x, q < 0.5);
+}
+
 // The tone of what grows at world point `at` (x, z): lighter or darker by
 // up to a third of `amount` in patches `size` metres across, the noise
 // turned so its lattice does not run along the world's axes. The blades

@@ -72,17 +72,12 @@ fn foam_voronoi(uv: vec2<f32>, period: i32, seed: u32, small: f32, large: f32) -
   return vec3<f32>(d1, d2, r1);
 }
 
-// The normal distribution's cumulative share at x (a tanh fit, within 2e-4).
-fn foam_normal_share(x: f32) -> f32 {
-  return 0.5 + 0.5 * tanh(0.7978846 * (x + 0.044715 * x * x * x));
-}
-
 // The relief of the foam's mass at `uv`: noise some seven clumps a tile, warped by a coarser noise so its clumps run
 // ragged, spread evenly over 0..1.
 fn foam_relief(uv: vec2<f32>) -> f32 {
   let w = vec2<f32>(foam_fbm(uv, 3, 3, 11u), foam_fbm(uv + vec2<f32>(0.31, 0.67), 3, 3, 17u));
   let h = foam_fbm(uv + w * 0.12, 7, 5, 23u);
-  return foam_normal_share(h / 0.2);
+  return normal_share(h / 0.2);
 }
 
 // Bubbles: 1 in the foam, 0 inside a bubble.
