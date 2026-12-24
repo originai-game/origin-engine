@@ -141,6 +141,11 @@ pub struct Leaves {
     /// Leaves along each last-level branch (a deciduous one adds one at
     /// its end, where they grow that far).
     pub count: u32,
+    /// How many square metres of leaf stand over each square metre of the
+    /// crown's ground (0..20; a broadleaf in full leaf has 4 to 6). Given,
+    /// it says how many leaves grow in place of `count`: as many on every
+    /// last-level branch as make it up of the leaves the shade keeps.
+    pub area_index: Option<f64>,
     /// The part of the branch they grow along (0..1 each): 0 to 0.2 is a
     /// rosette at a stem's foot, 0.5 to 1 leaves a bough's inner half bare.
     pub start: f64,
@@ -268,6 +273,7 @@ impl Default for Leaves {
         Leaves {
             shape: LeafShape::Blade,
             count: 24,
+            area_index: None,
             start: 0.1,
             end: 1.0,
             angle: 45.0,
@@ -398,6 +404,7 @@ impl Plant {
         range("bark roughness", f64::from(self.bark.roughness), 0.0, 1.0)?;
         if let Some(l) = &self.leaves {
             range("leaves count", f64::from(l.count), 0.0, 2000.0)?;
+            range("leaves area index", l.area_index.unwrap_or(0.0), 0.0, 20.0)?;
             range("leaves start", l.start, 0.0, 1.0)?;
             range("leaves end", l.end, l.start, 1.0)?;
             range("leaves angle", l.angle, 0.0, 175.0)?;

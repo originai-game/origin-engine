@@ -125,6 +125,9 @@ input!(Leaves {
     shape: Option<LeafShape>,
     #[schemars(range(max = 2000))]
     count: Option<u32>,
+    /// Leaf area over the crown's ground area; replaces `count`.
+    #[schemars(range(min = 0, max = 20))]
+    area_index: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
     start: Option<f64>,
     #[schemars(range(min = 0, max = 1))]

@@ -3478,6 +3478,8 @@ pub struct PlantLeavesDesc {
     #[og::default(24)]
     #[og::max(2000)]
     pub count: u32,
+    /// Leaf area index (0 to 20), PlantCrown's leafArea over its groundArea: how leafy the plant is, whatever its leaves' size. Given, the engine works out the leaves per terminal branch and `count` is not read. A broadleaf in full leaf has 4 to 6, an open or young one 1 to 3. Smaller leaves at the same index are more leaves. Absent: `count`.
+    pub areaIndex: Option<f32>,
     /// Start fraction along terminal branch (0..1).
     #[og::default(0.1)]
     #[og::min(0)]
@@ -3752,6 +3754,10 @@ pub struct PlantCrown {
     pub halfExtent: Vector3,
     /// Linear mean colour of its leaves before lighting.
     pub albedo: Color,
+    /// One side of all its full level's leaves, in square metres. 0 for a bare crown.
+    pub leafArea: f32,
+    /// The ground its leaves stand over, in square metres: inside their real outline seen straight from above, its bays left out. leafArea over it is the leaf area index. 0 for a bare crown.
+    pub groundArea: f32,
     /// Typical leaf reach as a fraction of the box ellipsoid's radius, in six bands from straight down to straight up.
     pub reach: Float32Array,
     /// Extinction of light passing through the crown, per metre.

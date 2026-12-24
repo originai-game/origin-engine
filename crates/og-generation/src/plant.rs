@@ -184,6 +184,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 wire::PlantLeafShape::Shoot => LeafShape::Shoot,
             },
             count: l.count,
+            area_index: l.area_index.map(f64::from),
             start: f64::from(l.start),
             end: f64::from(l.end),
             angle: f64::from(l.angle),
@@ -272,7 +273,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         None => tufts.then(|| image(plant::TUFT_TEXELS, plant::tuft_texture())),
     };
     let full = &grown.full;
-    let crown = grown.crown.map(|_| {
+    let crown = grown.crown.map(|stats| {
         use og_core::glam::Vec3;
         let centre = og_render_data::meshlet::canopy_center(
             full.leaf_wind
@@ -312,6 +313,8 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
             reach: fit.reach.0.to_vec(),
             extinction: fit.extinction,
             albedo: colour(albedo),
+            leaf_area: stats.leaf_area as f32,
+            ground_area: stats.ground_area as f32,
         }
     });
     Ok(wire::PlantMeshResult {
