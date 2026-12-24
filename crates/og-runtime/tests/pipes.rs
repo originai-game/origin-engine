@@ -311,6 +311,34 @@ fn a_run_is_laid_and_says_where_nothing_holds_it() {
 }
 
 #[test]
+fn a_run_goes_straight_from_a_port_outside_to_where_runs_may_go() {
+    let mut d = plant();
+    d.obstacles.clear();
+    d.min.y = 2.0;
+    d.runs = vec![run(
+        port([1.0, 0.8, 3.0], Vec3::Y),
+        port([7.0, 1.4, 4.0], Vec3::Y),
+        0.05,
+        0.15,
+    )];
+    d.runs[0].spacing = 20.0;
+    let r = lay(&d).unwrap();
+    check(&d, &r);
+    let way = &r.runs[0].way;
+    let last = way.len() - 1;
+    assert!(way[1..last].iter().all(|p| p.y >= 2.0), "{way:?}");
+    // It is kept, but not once runs may go no lower than above it.
+    d.runs[0].way = way.clone();
+    assert!(lay(&d).unwrap().runs[0].kept);
+    d.min.y = 2.5;
+    let r = lay(&d).unwrap();
+    assert!(!r.runs[0].kept && r.runs[0].way[1].y >= 2.5);
+    // Beside where runs may go, straight up leads nowhere.
+    d.min.x = 1.5;
+    assert!(lay(&d).unwrap_err().contains("run 0 finds no way"));
+}
+
+#[test]
 fn a_run_goes_by_the_lane_where_that_is_cheaper() {
     let mut d = plant();
     d.obstacles.truncate(4);

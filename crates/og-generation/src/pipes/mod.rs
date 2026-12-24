@@ -32,9 +32,18 @@ fn runs(d: &PipesDesc) -> Result<Vec<Run>, String> {
                 .ok_or_else(|| format!("run {i}'s {which} leaves along x, y or z, not {}", p.out))
         };
         let radius = size(&format!("run {i}'s radius"), r.radius, 1e-4)?;
+        let at = [r.from.at.as_dvec3(), r.to.at.as_dvec3()];
+        let out_by = [port(&r.from, "start")?, port(&r.to, "end")?];
         let run = Run {
-            at: [r.from.at.as_dvec3(), r.to.at.as_dvec3()],
-            out: [port(&r.from, "start")?, port(&r.to, "end")?],
+            at,
+            out: out_by,
+            far: std::array::from_fn(|k| {
+                let least = match out_by[k] % 2 {
+                    0 => d.min,
+                    _ => d.max,
+                };
+                (least.as_dvec3() - at[k]).dot(way(out_by[k])).max(0.0)
+            }),
             radius,
             bend: size(&format!("run {i}'s bend"), r.bend, radius)?,
             clear: size(&format!("run {i}'s room"), r.clear, 0.0)?,

@@ -4460,7 +4460,7 @@ pub struct PipeRun {
 /// Runs, what they go round and what holds them.
 #[og::desc]
 pub struct PipesDesc {
-    /// The least corner of where their middles may go.
+    /// The least corner of where their middles may go. From a port outside a run goes straight in: above the doors' height, runs leave the way under them free however low the machines are.
     #[og::unit(m)]
     pub min: Vector3,
     /// The greatest corner.

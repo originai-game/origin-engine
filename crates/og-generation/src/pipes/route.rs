@@ -127,6 +127,8 @@ pub(super) fn chords(corner: DVec3, d: DVec3, e: DVec3, bend: f64) -> [[DVec3; 2
 pub(super) struct Run {
     pub at: [DVec3; 2],
     pub out: [usize; 2],
+    /// How far it goes straight from each port to where runs may turn.
+    pub far: [f64; 2],
     pub radius: f64,
     pub bend: f64,
     pub clear: f64,
@@ -172,11 +174,12 @@ impl Run {
     }
 
     /// The obstacles, the first `solid` of `blocks`, whose room port `k` is
-    /// in, and the first corner past the straight that leads out of it.
+    /// in, and the first corner past the straight that leads out of it and
+    /// in to where runs may turn.
     fn stub(&self, k: usize, blocks: &[Block], solid: usize) -> (Vec<usize>, DVec3) {
         let (at, out) = (self.at[k], way(self.out[k]));
         let mut home = Vec::new();
-        let mut far = self.bend;
+        let mut far = self.bend.max(self.far[k]);
         for (i, b) in blocks[..solid].iter().enumerate() {
             let long = 2.0 * (b.half.length() + self.grow(b)) + self.bend;
             if b.hit(at - out * EPS, at + out * EPS, self.grow(b))
