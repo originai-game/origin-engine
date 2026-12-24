@@ -398,11 +398,45 @@ pub struct BuildingRoof {
     pub coping: f64,
 }
 
-/// A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack); the floor's hole above it has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.
+/// Which way winding stairs climb, seen from above.
+pub enum BuildingTurn {
+    /// Whichever fits, clockwise first.
+    either,
+    /// To the right going up.
+    clockwise,
+    /// To the left going up.
+    counterclockwise,
+}
+
+/// What stairs wind round: a newel post, or with `open` a well as wide as the game likes (a tower's stairs along its wall round an open middle).
+#[og::desc]
+pub struct BuildingSpiral {
+    /// Metres from the middle to the steps' inner ends: a post's radius, or an open well's. Round a thinner post the same treads turn further a storey, so they are cut shorter to leave the headroom.
+    #[og::default(0.3)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub newel: f64,
+    /// Whether the middle is open, a rail round it, instead of a post.
+    pub open: bool,
+    /// Which way they climb.
+    pub turn: BuildingTurn,
+    /// Metres a step reaches below the one before it.
+    #[og::default(0.12)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub thickness: f64,
+    /// The least height over every step, under the turn or the floor above it. The floor above is open over the steps that leave less under it, and from 0.4 m before them.
+    #[og::default(1.95)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub headroom: f64,
+}
+
+/// Stairs from each storey up to the next. Straight, a flight has a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack). With `spiral` they wind round one middle from the bottom storey to the top, each storey's flight going on from the landing the one below arrives on. The floor's hole above has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.
 pub struct BuildingStairs {
-    /// The room they climb in, its index in BuildingInterior.rooms.
+    /// The room they climb in, its index in BuildingInterior.rooms; winding stairs go on from there at the same place on every storey.
     pub room: u32,
-    /// Its width.
+    /// Their width.
     #[og::default(1)]
     #[og::min(0.001)]
     #[og::unit(m)]
@@ -412,11 +446,13 @@ pub struct BuildingStairs {
     #[og::min(0.001)]
     #[og::unit(m)]
     pub riser: f64,
-    /// Its tread.
+    /// A tread's depth, at the middle of the width where they wind.
     #[og::default(0.28)]
     #[og::min(0.001)]
     #[og::unit(m)]
     pub tread: f64,
+    /// What they wind round; absent, they climb straight along a wall.
+    pub spiral: Option<BuildingSpiral>,
 }
 
 /// Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below.
@@ -722,10 +758,10 @@ pub struct BuildingResult {
 
 /// Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs, furnishing hooks the game's rules fill. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
 #[og::aliases(
-    "procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot, stone wall, masonry, round tower, arch, gate, ruin, broken wall, castle"
+    "procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot, spiral stairs, staircase, stone wall, masonry, round tower, arch, gate, ruin, broken wall, castle"
 )]
 #[og::returns(
-    "Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, stairs that fit along no wall of their room, an arched opening outside stonework, or one that leaves no wall beside it."
+    "Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, stairs that fit nowhere in their room or leave too little height over a turn, an arched opening outside stonework, or one that leaves no wall beside it."
 )]
 pub fn building(
     /// The plot, the ground, the massing, the facades, the roof and the interior.

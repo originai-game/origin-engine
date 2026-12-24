@@ -50,6 +50,8 @@ mod flow_acceptance;
 mod framing_camera;
 #[path = "../hidden_cover_model.rs"]
 mod hidden_cover_model;
+#[path = "../interiors.rs"]
+mod interiors;
 #[path = "../lines_color.rs"]
 mod lines_color;
 #[path = "../mid_tick_save.rs"]

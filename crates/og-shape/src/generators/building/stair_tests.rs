@@ -1,15 +1,16 @@
 use super::stairs::*;
 use super::*;
 
-fn stairs(width: f64, depth: f64) -> (Flight, [DVec2; 4]) {
+fn stairs(width: f64, depth: f64) -> (Straight, [DVec2; 4]) {
     let room = rect(DVec2::ZERO, DVec2::X, 8.0, depth);
     let st = Stairs {
         room: 0,
         width,
         riser: 0.2,
         tread: 0.25,
+        spiral: None,
     };
-    let fl = flight(&st, &room, &room, 0.1, 3.0, 6.0, &[]).unwrap();
+    let fl = straight(&st, &room, &room, 0.1, 3.0, 6.0, &[]).unwrap();
     (fl, room)
 }
 
@@ -18,7 +19,7 @@ fn stair_trim_stays_on_the_flight_in_both_directions() {
     let (mut fl, room) = stairs(0.95, 4.0);
     for _ in 0..2 {
         let mut acc = Acc::default();
-        stair_trim(&mut acc, &fl, &room);
+        straight_trim(&mut acc, &fl, &room);
         assert_eq!(acc.collision, Mesh::default());
         assert_eq!(acc.walkable, Mesh::default());
         let run = fl.end().distance(fl.a);
@@ -48,7 +49,7 @@ fn stair_trim_stays_on_the_flight_in_both_directions() {
 fn narrow_or_walled_stairs_keep_nosings_without_a_rail() {
     for (fl, room) in [stairs(PATH, 4.0), stairs(0.95, 1.06)] {
         let mut acc = Acc::default();
-        stair_trim(&mut acc, &fl, &room);
+        straight_trim(&mut acc, &fl, &room);
         assert!(!acc.parts.contains_key("rail"));
         for j in 1..fl.steps {
             let y = fl.floor + j as f64 * fl.rise;

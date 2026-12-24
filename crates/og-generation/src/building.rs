@@ -100,6 +100,17 @@ pub fn building_of(
                 width: s.width,
                 riser: s.riser,
                 tread: s.tread,
+                spiral: s.spiral.as_ref().map(|sp| b::Spiral {
+                    newel: sp.newel,
+                    open: sp.open,
+                    turn: match sp.turn {
+                        wire::BuildingTurn::Either => b::Turn::Either,
+                        wire::BuildingTurn::Clockwise => b::Turn::Clockwise,
+                        wire::BuildingTurn::Counterclockwise => b::Turn::Counterclockwise,
+                    },
+                    thickness: sp.thickness,
+                    headroom: sp.headroom,
+                }),
             }),
             furnish: i
                 .furnish

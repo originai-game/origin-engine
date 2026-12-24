@@ -65,6 +65,7 @@ mod stair_tests;
 mod stairs;
 mod stonework;
 mod trim;
+mod winding;
 
 use glam::{DVec2, DVec3};
 use og_core::math::double;
@@ -72,10 +73,11 @@ use og_core::math::double;
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
 pub use self::furnish::{Facing, Furnish, FurnishAt, Furniture, PATH, Satellite, Side};
 pub use self::rooms::{Role, STORE};
-use self::stairs::{Flight, beside, flight, stair, stair_trim, well};
+use self::stairs::{Flight, thick};
 pub use self::stairs::{RAIL, Stairs};
 pub use self::stonework::{Ruin, Stonework};
 pub use self::trim::{Course, Dressing, Fill, Quoins, Trim};
+pub use self::winding::{Spiral, Turn};
 use super::Mesh;
 use super::grammar::face::{self, EPS, Face, Uv};
 use super::grammar::roof::{self, Pitch};
@@ -677,6 +679,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
             }
             st => st.as_ref(),
         };
+        let heights = |k: usize| [laid[k].floor, laid[k + 1].floor, laid[k].ceiling];
         for k in 0..laid.len() {
             let l = &laid[k];
             let below = k.checked_sub(1).and_then(|j| flights[j].clone());
@@ -687,17 +690,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
             // landing, planned before the rooms so no partition crosses it.
             let stacked = match (up, &below) {
                 (Some(st), Some(fb)) => {
-                    let fl = beside(
-                        st,
-                        fb,
-                        &l.inner,
-                        &laid[k + 1].inner,
-                        l.floor,
-                        laid[k + 1].floor,
-                        &keep,
-                    )?;
+                    let fl = fb.on(st, [&l.inner, &laid[k + 1].inner], heights(k), &keep)?;
                     if let Some(fl) = &fl {
-                        keep.extend([fl.rect, fl.start(), fl.landing()]);
+                        keep.extend([fl.steps(), fl.start(), fl.landing()].concat());
                     }
                     fl
                 }
@@ -716,11 +711,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
             .map_err(|e| format!("storey {k}: {e}"))?;
             if let Some(st) = up {
                 // The doors' passages and the outer doors' halls.
-                let mut avoid: Vec<[DVec2; 4]> = keep
-                    .iter()
-                    .copied()
-                    .filter(|r| r[0].distance(r[3]) > 0.1)
-                    .collect();
+                let mut avoid: Vec<[DVec2; 4]> = thick(&keep).collect();
                 for d in &p.doors {
                     let cut = &p.cuts[d.cut];
                     let along = (cut.b - cut.a).normalize();
@@ -730,13 +721,11 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 }
                 let fl = match stacked {
                     Some(fl) => fl,
-                    None => flight(
+                    None => Flight::place(
                         st,
-                        &p.rooms[st.room],
-                        &laid[k + 1].inner,
+                        [&p.rooms[st.room], &laid[k + 1].inner],
                         pw,
-                        l.floor,
-                        laid[k + 1].floor,
+                        heights(k),
                         &avoid,
                     )
                     .map_err(|e| format!("storey {k}: {e}"))?,
@@ -766,7 +755,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
         .ok_or("the walls leave no floor")?;
     for (k, l) in laid.iter().enumerate().filter(|(k, _)| floored(*k)) {
         let hole: Vec<Vec<DVec3>> = match k.checked_sub(1).and_then(|j| flights[j].as_ref()) {
-            Some(fl) => vec![fl.rect.iter().map(|q| at(*q, l.floor)).collect()],
+            Some(fl) => vec![level(&fl.well(), l.floor)],
             None => Vec::new(),
         };
         acc.poly(
@@ -778,7 +767,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
             FLOOR,
         );
         let up: Vec<Vec<DVec3>> = match flights[k].as_ref() {
-            Some(fl) => vec![fl.rect.iter().map(|q| at(*q, l.ceiling)).collect()],
+            Some(fl) => vec![level(&fl.well(), l.ceiling)],
             None => Vec::new(),
         };
         if closed(k) {
@@ -1034,7 +1023,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 .as_ref()
                 .or_else(|| k.checked_sub(1).and_then(|j| flights[j].as_ref()))
                 .and_then(|f| {
-                    let mid = (f.rect[0] + f.rect[1] + f.rect[2] + f.rect[3]) / 4.0;
+                    let mid = f.middle();
                     p.rooms.iter().position(|r| rooms::inside(r, mid))
                 });
             let role = rooms::roles(&p.rooms, k == 0, hall.filter(|_| k == 0), holder);
@@ -1048,16 +1037,12 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 });
             }
             if let Some(fl) = &flights[k] {
-                stair(&mut acc, fl);
-                if let Some(room) = holder {
-                    stair_trim(&mut acc, fl, &p.rooms[room]);
-                }
-                well(
+                fl.lay(
                     &mut acc,
-                    fl,
-                    l.ceiling,
-                    laid[k + 1].floor,
+                    holder.map(|r| &p.rooms[r][..]),
+                    [l.ceiling, laid[k + 1].floor],
                     &laid[k + 1].inner,
+                    flights[k + 1].as_ref().filter(|_| closed(k + 1)),
                 );
             }
             roles.push(role);
@@ -1079,12 +1064,12 @@ pub fn build(b: &Building) -> Result<Built, String> {
             // from below arrives on.
             let (mut stairs, mut landings) = (Vec::new(), Vec::new());
             if let Some(f) = &flights[k] {
-                stairs.push(f.rect);
-                landings.push(f.start());
+                stairs.extend(f.steps());
+                landings.extend(f.start());
             }
             if let Some(f) = k.checked_sub(1).and_then(|j| flights[j].as_ref()) {
-                stairs.push(f.rect);
-                landings.push(f.landing());
+                stairs.extend(f.open());
+                landings.extend(f.landing());
             }
             out.pieces.extend(
                 furnish::furnish(
@@ -1282,8 +1267,8 @@ fn keep_of(l: &Laid, holes: &[Vec<Hole>], wall: f64, below: Option<&Flight>) -> 
         }
     }
     if let Some(fl) = below {
-        keep.push(fl.rect);
-        keep.push(fl.landing());
+        keep.extend(fl.open());
+        keep.extend(fl.landing());
     }
     keep
 }
