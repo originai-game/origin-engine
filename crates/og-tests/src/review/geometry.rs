@@ -25,4 +25,5 @@ pub const SCENES: &[SceneDef] = &[
 pub const NATIVE: &[SceneDef] = &[
     SceneDef::new("geometry-lod", lod::lod_levels),
     SceneDef::new("geometry-stonework", stonework::stonework).variants(stonework::VARIANTS),
+    SceneDef::new("geometry-tower", stonework::tower).variants(stonework::TOWER_VARIANTS),
 ];
