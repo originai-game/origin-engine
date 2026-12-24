@@ -173,6 +173,8 @@ test("invalid scalps, styles and motion are refused without changing the coat", 
   const refused = (surface: BufferGeometryDesc, desc: GroomDesc) => expect(og.groom.create(world, surface, desc).ok).toBe(false);
   refused(scalp, { flow: new Float32Array(3) });
   refused(scalp, { lengths: new Float32Array(6) });
+  refused(scalp, { tips: new Float32Array(6) });
+  refused(scalp, { tips: new Float32Array(18), tipped: 1 });
   refused({ ...scalp, colors: new Float32Array(12) }, {});
   refused(scalp, { guides: 1, roots: new Float32Array([0, 0.8, 0.3]) });
   refused(scalp, { guides: 1, roots: new Float32Array([2, 0, 0]) });

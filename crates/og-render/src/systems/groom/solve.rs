@@ -669,6 +669,8 @@ mod tests {
             comb: Vec3::ZERO,
             flow: vec![],
             lengths: vec![],
+            tips: vec![],
+            tipped: 0.0,
             density: vec![],
             roots: vec![Vec3::new(0.0, 0.0, 0.0)],
             edges: vec![Vec3::new(0.0, 0.0, length / segments as f32); segments as usize],

@@ -4,7 +4,8 @@
 // a tapered ribbon turned towards the eye. One invocation a strand.
 struct Vertex { pn: vec4<f32>, nuv: vec4<f32>, color: vec4<f32>, tangent: vec4<f32> }
 
-// Four words (strands, segments), then 20 a strand (`StrandCoat::words`).
+// Four words (strands, segments, where the tips' colour starts), then 20 a
+// strand (`StrandCoat::words`).
 @group(0) @binding(0) var<storage, read> coat: array<u32>;
 // The eye and the width; the clump, the contacts, the points and the guides'
 // points; the points; two rows a contact (`pose`).
@@ -63,15 +64,24 @@ fn skin(n: vec3<f32>) -> f32 {
   return q.x + 2048.0 * q.y;
 }
 
+// strands.rs `Hair::colour`.
+fn tinted(root: vec3<f32>, tip: vec3<f32>, there: f32) -> vec3<f32> {
+  let a = log(clamp(root, vec3<f32>(1e-5), vec3<f32>(1.0)));
+  let b = log(clamp(tip, vec3<f32>(1e-5), vec3<f32>(1.0)));
+  return exp(-sqrt(mix(a * a, b * b, there)));
+}
+
 // Writes the ribbon's two vertices at `here`, between its neighbours, and
 // returns the way across, kept on one side along the strand.
-fn emit(v: u32, before: vec3<f32>, here: vec3<f32>, after: vec3<f32>, t: f32, last: vec3<f32>, pigment: vec3<f32>, skin: f32) -> vec3<f32> {
+fn emit(v: u32, before: vec3<f32>, here: vec3<f32>, after: vec3<f32>, t: f32, last: vec3<f32>, pigment: vec3<f32>, tip: vec3<f32>, skin: f32) -> vec3<f32> {
   let along = unit(after - before, vec3<f32>(0.0, 1.0, 0.0));
   var side = unit(cross(along, pose[0].xyz - here), perpendicular(along));
   if (dot(last, side) < 0.0) { side = -side; }
   let normal = cross(side, along);
   let half_width = side * (0.5 * pose[0].w * (1.0 - 0.95 * t * t));
-  let color = vec4<f32>(pigment, 1.0);
+  var color = vec4<f32>(pigment, 1.0);
+  let tipped = number(2u);
+  if (t > tipped) { color = vec4<f32>(tinted(pigment, tip, (t - tipped) / (1.0 - tipped)), 1.0); }
   // As long as the strand is wide (shadow.wgsl).
   let across = vec4<f32>(side * pose[0].w, 1.0 + skin);
   output[v] = Vertex(vec4<f32>(here - half_width, normal.x), vec4<f32>(normal.yz, 0.0, t), color, across);
@@ -96,6 +106,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
   let phase = number(w + 12u);
   let flyaway = number(w + 13u);
   let pigment = vec3<f32>(number(w + 14u), number(w + 15u), number(w + 16u));
+  let tip = vec3<f32>(unpack2x16float(coat[w + 18u]), unpack2x16float(coat[w + 19u]).x);
 
   let root = a * (1.0 - u - v) + b * u + c * v;
   let fx = unit(b - a, vec3<f32>(0.0));
@@ -129,9 +140,9 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
       radial = radial * cos(turn) + cross(axis, radial) * sin(turn);
     }
     let next = outside(at + radial * (pose[0].w * t * flyaway), 0.5 * pose[0].w);
-    side = emit(row + 2u * (j - 1u), before, here, next, f32(j - 1u) / f32(n), side, pigment, out);
+    side = emit(row + 2u * (j - 1u), before, here, next, f32(j - 1u) / f32(n), side, pigment, tip, out);
     before = here;
     here = next;
   }
-  side = emit(row + 2u * n, before, here, here, 1.0, side, pigment, out);
+  side = emit(row + 2u * n, before, here, here, 1.0, side, pigment, tip, out);
 }

@@ -54,6 +54,8 @@ fn style_of(d: wire::GroomDesc) -> Result<GroomStyle, String> {
         comb: d.comb.unwrap_or(Vec3::ZERO),
         flow: optional(&d.flow, "flow")?,
         lengths: d.lengths.unwrap_or_default(),
+        tips: optional(&d.tips, "tips")?,
+        tipped: d.tipped,
         density: d.density.unwrap_or_default(),
         roots: optional(&d.roots, "roots")?,
         edges: optional(&d.edges, "edges")?,
