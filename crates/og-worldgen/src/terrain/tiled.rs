@@ -959,6 +959,7 @@ impl Tiled {
             sites: m.sites.clone(),
             plots: m.plots.clone(),
             cliffs: Vec::new(),
+            found: Vec::new(),
             shore,
             scree,
             aprons: None,
