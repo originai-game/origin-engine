@@ -16,8 +16,15 @@ impl World {
     fn write_columns(&self, running: Option<&str>, mode: SnapshotMode) -> Vec<u8> {
         let in_system = running.is_some();
         let sim_only = mode == SnapshotMode::SimOnly;
-        let include_type =
-            |id: SchemaId| -> bool { !sim_only || self.registry.info(id).scope == StateScope::Sim };
+        let in_scope =
+            |i: usize| -> bool { !sim_only || self.registry.types[i].scope == StateScope::Sim };
+        // What an entity carries goes with it whatever its scope: an entity
+        // brought back without it would be another entity.
+        let mut included: Vec<bool> = (0..self.registry.len()).map(in_scope).collect();
+        let carried = (self.archetypes.iter()).flat_map(|a| a.types.iter().copied());
+        for id in carried.chain(self.tags.iter_sets().map(|(id, _)| id)) {
+            included[id.0 as usize] = true;
+        }
         let resume = running.or_else(|| {
             self.resume
                 .and_then(|k| k.checked_sub(1))
@@ -32,20 +39,12 @@ impl World {
 
         let mut type_map: Vec<Option<usize>> = Vec::with_capacity(self.registry.len());
         let mut included_types = 0usize;
-        for (i, t) in self.registry.types.iter().enumerate() {
-            if !sim_only || t.scope == StateScope::Sim {
-                type_map.push(Some(included_types));
-                included_types += 1;
-            } else {
-                let _ = i;
-                type_map.push(None);
-            }
+        for &kept in &included {
+            type_map.push(kept.then_some(included_types));
+            included_types += usize::from(kept);
         }
         w.length(included_types);
-        for t in &self.registry.types {
-            if sim_only && t.scope != StateScope::Sim {
-                continue;
-            }
+        for (t, _) in (self.registry.types.iter().zip(&included)).filter(|(_, kept)| **kept) {
             w.sized(t.schema.name.as_bytes());
             w.u64(t.layout_hash);
             w.u8(t.scope as u8);
@@ -92,8 +91,7 @@ impl World {
 
         w.length(self.archetypes.len());
         for arch in &self.archetypes {
-            let kept_count = arch.types.iter().filter(|&&id| include_type(id)).count();
-            w.length(kept_count);
+            w.length(arch.types.len());
             for &id in &arch.types {
                 if let Some(mapped) = type_map[id.0 as usize] {
                     w.length(mapped);
@@ -103,10 +101,7 @@ impl World {
             for e in &arch.entities {
                 w.u64(e.to_bits());
             }
-            for (pos, &id) in arch.types.iter().enumerate() {
-                if !include_type(id) {
-                    continue;
-                }
+            for pos in 0..arch.types.len() {
                 for c_idx in arch.columns_of(pos) {
                     let col = arch.columns[c_idx]
                         .try_borrow()
@@ -117,12 +112,8 @@ impl World {
         }
 
         let present: Vec<(usize, usize)> = (0..self.resources.len())
-            .filter_map(|i| {
-                self.resources[i]
-                    .is_some()
-                    .then(|| type_map[i].map(|m| (i, m)))
-                    .flatten()
-            })
+            .filter(|&i| in_scope(i) && self.resources[i].is_some())
+            .filter_map(|i| Some((i, type_map[i]?)))
             .collect();
         w.length(present.len());
         for (i, mapped) in present {
@@ -139,6 +130,7 @@ impl World {
         }
 
         let queues: Vec<(usize, usize)> = (0..self.events.len())
+            .filter(|&i| in_scope(i))
             .filter_map(|i| {
                 let mapped = type_map[i]?;
                 let q = self.events[i]
@@ -310,9 +302,9 @@ impl World {
     }
 
     /// Snapshots the world filtered by [`SnapshotMode`]: `Full` keeps every
-    /// scope (equivalent to [`Self::snapshot`]); `SimOnly` retains only
-    /// [`StateScope::Sim`] types, columns, resources, events, tags, and blocks
-    /// for rollback and lockstep.
+    /// scope (equivalent to [`Self::snapshot`]); `SimOnly` retains the
+    /// [`StateScope::Sim`] resources, events and blocks, and every entity with
+    /// all it carries, for rollback and lockstep.
     pub fn snapshot_with_mode(&self, mode: SnapshotMode) -> Vec<u8> {
         self.write_columns(None, mode)
     }
