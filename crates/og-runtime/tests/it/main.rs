@@ -64,6 +64,8 @@ mod model_animation;
 mod motion_goals;
 #[path = "../no_renderer.rs"]
 mod no_renderer;
+#[path = "../pipes.rs"]
+mod pipes;
 #[path = "../play_candidates.rs"]
 mod play_candidates;
 #[path = "../query_after_restore.rs"]

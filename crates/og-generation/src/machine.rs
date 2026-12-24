@@ -774,7 +774,7 @@ fn circle(c: DVec2, r: f64, n: u32, hole: bool) -> Vec<Vec2> {
 }
 
 /// `outline` with its holes, solid over `z`.
-fn solid(outline: &ShapePoints, z: [f64; 2]) -> Mesh {
+pub(crate) fn solid(outline: &ShapePoints, z: [f64; 2]) -> Mesh {
     let ring = |v: &[Vec2]| v.iter().map(|p| p.as_dvec2()).collect::<Vec<_>>();
     let s = shape::ShapePoints {
         points: ring(&outline.shape),
@@ -794,7 +794,7 @@ fn solid(outline: &ShapePoints, z: [f64; 2]) -> Mesh {
 }
 
 /// A tube about `c`, or with no bore a rod, over `z`.
-fn tube(c: DVec2, [bore, radius]: [f64; 2], sides: u32, z: [f64; 2]) -> Mesh {
+pub(crate) fn tube(c: DVec2, [bore, radius]: [f64; 2], sides: u32, z: [f64; 2]) -> Mesh {
     let holes = match bore > 0.0 {
         true => vec![circle(c, bore, sides, true)],
         false => Vec::new(),
@@ -835,7 +835,7 @@ fn ball(c: DVec3, r: f64) -> Mesh {
     m
 }
 
-fn append(to: &mut Mesh, m: &Mesh) {
+pub(crate) fn append(to: &mut Mesh, m: &Mesh) {
     let first = to.positions.len() as u32;
     to.positions.extend(&m.positions);
     to.normals.extend(&m.normals);
@@ -843,7 +843,7 @@ fn append(to: &mut Mesh, m: &Mesh) {
     to.indices.extend(m.indices.iter().map(|i| first + i));
 }
 
-fn part(label: &str, m: &Mesh) -> wire::MachinePart {
+pub(crate) fn part(label: &str, m: &Mesh) -> wire::MachinePart {
     wire::MachinePart {
         label: label.into(),
         mesh: wire::SplineMesh {

@@ -18,6 +18,7 @@ mod landscape;
 mod machine;
 mod noise;
 mod outcrop;
+mod pipes;
 mod place;
 mod plant;
 mod riparian;
@@ -50,6 +51,7 @@ pub use noise::{
     og_procgen_worley,
 };
 pub use outcrop::og_procgen_outcrop;
+pub use pipes::og_procgen_pipes;
 pub use place::{og_procgen_place, place_edits};
 pub use plant::og_procgen_plant;
 pub use riparian::og_procgen_riparian;
