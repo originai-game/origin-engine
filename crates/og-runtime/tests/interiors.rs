@@ -657,3 +657,39 @@ fn a_group_without_a_place_says_what_is_in_its_way() {
     let left = why(&full);
     assert!(left.iter().any(|u| u.4 == Unfit::Group), "{left:?}");
 }
+
+#[test]
+fn a_count_past_what_fits_places_what_fits_and_tells_the_rest() {
+    let q = [(-3.0, 3.0), (3.0, 3.0), (3.0, -3.0), (-3.0, -3.0)];
+    let stood = |at| {
+        let mut desc = building(
+            q.map(|(x, z)| DVec2::new(x, z)).to_vec(),
+            false,
+            &[1.0],
+            None,
+        );
+        desc.storeys.truncate(1);
+        desc.interior.as_mut().unwrap().furnish = vec![Furnish {
+            roles: Vec::new(),
+            from: 0,
+            to: 0,
+            at,
+            main: thing(1, [0.4, 0.4, 0.5], 0.0, 0.0),
+            satellites: Vec::new(),
+            count: u32::MAX,
+            clear: 0.0,
+        }];
+        let built = build(&desc).unwrap();
+        let stood = built.pieces.iter().filter(|p| p.kind == 1).count() as u32;
+        let [left] = built.unplaced[..] else {
+            panic!("{:?}", built.unplaced)
+        };
+        assert_eq!(left.groups, u32::MAX - stood, "{at:?}");
+        stood
+    };
+    // 5.4 m between the walls.
+    assert_eq!(stood(FurnishAt::Ceiling), 13);
+    for at in [FurnishAt::Wall, FurnishAt::Corner, FurnishAt::Middle] {
+        assert!(stood(at) > 0, "{at:?}");
+    }
+}

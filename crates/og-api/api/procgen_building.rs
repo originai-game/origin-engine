@@ -503,7 +503,7 @@ pub enum BuildingFurnishAt {
     corner,
     /// In the open, square to the room's longest wall and `clear` from every wall, nearest the room's middle first.
     middle,
-    /// Hung from the ceiling, its satellites too: `count` of them evenly along the room's longest wall and midway across it, each only where it keeps `clear`.
+    /// Hung from the ceiling, its satellites too: `count` of them, but no more than fit side by side, evenly along the room's longest wall and midway across it, each only where it keeps `clear`.
     ceiling,
 }
 
