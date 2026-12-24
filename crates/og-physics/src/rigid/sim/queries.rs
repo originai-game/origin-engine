@@ -101,14 +101,59 @@ impl Sim {
         Ok(sim)
     }
 
-    /// Incrementally syncs static colliders (as [`StaticSync`] places them),
-    /// newly spawned bodies, and moved fixed bodies into Rapier's query BVH so
-    /// same-tick raycasts/overlaps see ECS edits immediately WITHOUT consuming
-    /// existing kinematic pose deltas.
+    /// Whether `scene` has an edit [`Self::sync_queries`] would take in.
+    pub(crate) fn behind(&self, scene: &Scene) -> bool {
+        let fixed_moved = |b: &Body, t: &Tracked| {
+            b.body.kind == BODY_STATIC && b.placed_elsewhere(t.position, t.quaternion)
+        };
+        self.statics.len() != scene.statics.len()
+            || self.bodies.len() != scene.bodies.len()
+            || scene.statics.iter().any(|s| !holds(&self.statics, s))
+            || scene.bodies.iter().any(|b| {
+                self.bodies
+                    .get(&b.entity.to_bits())
+                    .is_none_or(|t| fixed_moved(b, t))
+            })
+    }
+
+    /// A copy with what queries read of this simulation, and no more.
+    pub(crate) fn for_queries(&self) -> Sim {
+        let mut world = rp::PhysicsWorld::default();
+        world.integration_parameters = self.world.integration_parameters;
+        world.islands = self.world.islands.clone();
+        world.broad_phase = self.world.broad_phase.clone();
+        world.bodies = self.world.bodies.clone();
+        world.colliders = self.world.colliders.clone();
+        Sim {
+            world,
+            bodies: self.bodies.clone(),
+            statics: self.statics.clone(),
+            ext: SimExt {
+                compounds: self.ext.compounds.clone(),
+                fields: self.ext.fields.clone(),
+                last_hooks: self.ext.last_hooks.clone(),
+                ..SimExt::default()
+            },
+            ..Sim::default()
+        }
+    }
+
+    /// Brings a copy of the simulation ([`Self::for_queries`]) in line with
+    /// `scene`: static colliders (as [`StaticSync`] places them), new bodies,
+    /// moved fixed ones, and what is gone.
     pub(crate) fn sync_queries(&mut self, scene: &Scene, shared: &mut Shared) -> Result<()> {
         let mut changed = false;
         let w = &mut self.world;
-        // 1. Remove statics that disappeared from the scene.
+        // 1. Remove what disappeared from the scene.
+        let live_bodies: BTreeSet<u64> = scene.bodies.iter().map(|b| b.entity.to_bits()).collect();
+        self.bodies.retain(|key, t| {
+            let live = live_bodies.contains(key);
+            if !live {
+                w.remove_body(t.handle);
+                changed = true;
+            }
+            live
+        });
         let live_statics: BTreeSet<u64> =
             scene.statics.iter().map(|s| s.entity.to_bits()).collect();
         let gone_statics: Vec<u64> = self
@@ -145,14 +190,11 @@ impl Sim {
             if !s.position.is_finite() || !s.quaternion.is_finite() || !s.scale.is_finite() {
                 continue;
             }
-            if !statics.holds(s) {
+            if !holds(statics.tracked, s) {
                 statics.place(s, shared)?;
             }
         }
-        let StaticSync {
-            dirty, mut added, ..
-        } = statics;
-        changed |= !dirty.is_empty();
+        changed |= !statics.dirty.is_empty();
         // 3. Insert newly spawned bodies and update moved Fixed bodies (never touch Kinematic Tracked.position!).
         for b in &scene.bodies {
             let key = b.entity.to_bits();
@@ -168,7 +210,6 @@ impl Sim {
                 }
             } else {
                 let handle = insert_body(w, b, shared)?;
-                added.extend_from_slice(w.bodies[handle].colliders());
                 if !b.children.is_empty() {
                     let children = b.children.iter().map(TrackedChild::of).collect();
                     self.ext.compounds.insert(key, children);
@@ -186,14 +227,6 @@ impl Sim {
                     },
                 );
                 changed = true;
-            }
-        }
-        // The step hooks the colliders it inserts and those of the hooks that
-        // changed since the last: these are neither.
-        for h in added {
-            let hooks = hooks_of(&w.colliders[h], &self.ext.last_hooks);
-            if !hooks.is_empty() {
-                w.colliders[h].set_active_hooks(hooks);
             }
         }
         if changed {

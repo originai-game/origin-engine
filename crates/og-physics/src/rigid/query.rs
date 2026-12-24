@@ -1,8 +1,11 @@
 use super::*;
 
-/// Scene queries over the authoritative physics simulation.
+/// Scene queries over the authoritative physics simulation as it is when
+/// asked, or while the world has edits since its step over [`Ahead`].
 pub struct PhysicsQuery {
     pub(super) shared: Arc<Mutex<Shared>>,
+    /// Whether it sees those edits.
+    pub(super) ahead: bool,
 }
 
 // Clone only the simulation handle under Shared. Shape lookup is likewise
@@ -10,21 +13,17 @@ pub struct PhysicsQuery {
 // A world with nothing to simulate has no simulation: nothing is found.
 macro_rules! query_sim {
     ($self:ident, |$q:ident $(, $shape:ident = ($desc:expr))?| $run:expr) => {{
-        #[cfg(feature = "dim3")]
-        let sim3 = lock(&$self.shared).sim3.clone();
-        #[cfg(feature = "dim2")]
-        let sim2 = lock(&$self.shared).sim2.clone();
-        let grounds = lock(&$self.shared).grounds.clone();
+        let (sims, grounds) = $self.sims();
         outside(|| {
             #[cfg(feature = "dim3")]
-            if let Some(sim) = sim3 {
+            if let Some(sim) = sims.sim3 {
                 $(let $shape = dim3::query_shape($desc, &mut lock(&$self.shared))?;)?
                 let mut $q = lock(&sim);
                 $q.grounds = grounds;
                 return $run;
             }
             #[cfg(feature = "dim2")]
-            if let Some(sim) = sim2 {
+            if let Some(sim) = sims.sim2 {
                 $(let $shape = dim2::query_shape($desc, &mut lock(&$self.shared))?;)?
                 let mut $q = lock(&sim);
                 $q.grounds = grounds;
@@ -85,6 +84,18 @@ impl Rays<'_> {
 }
 
 impl PhysicsQuery {
+    fn sims(&self) -> (Sims, Arc<IdMap<u64, GroundTag>>) {
+        let shared = lock(&self.shared);
+        let ahead = shared.ahead.as_ref().filter(|_| self.ahead);
+        let sims = ahead.map(|a| a.sims.clone()).unwrap_or_else(|| Sims {
+            #[cfg(feature = "dim3")]
+            sim3: shared.sim3.clone(),
+            #[cfg(feature = "dim2")]
+            sim2: shared.sim2.clone(),
+        });
+        (sims, shared.grounds.clone())
+    }
+
     /// The nearest collider along a ray.
     pub fn raycast(&self, desc: &RaycastDesc) -> Result<Option<RaycastHit>> {
         outside(|| self.with_rays(|rays| rays.cast(desc)))
@@ -94,20 +105,15 @@ impl PhysicsQuery {
     /// lock, and from several lanes at once. No other query, nor a step, may
     /// be made inside `run`.
     pub fn with_rays<R>(&self, run: impl FnOnce(&Rays<'_>) -> R) -> R {
+        let (sims, grounds) = self.sims();
         #[cfg(feature = "dim3")]
-        let sim3 = lock(&self.shared).sim3.clone();
-        #[cfg(feature = "dim2")]
-        let sim2 = lock(&self.shared).sim2.clone();
-        let grounds = lock(&self.shared).grounds.clone();
-        // Neither is locked before both are taken from the shared state.
-        #[cfg(feature = "dim3")]
-        let sim3 = sim3.as_ref().map(|s| {
+        let sim3 = sims.sim3.as_ref().map(|s| {
             let mut sim = lock(s);
             sim.grounds = grounds.clone();
             sim
         });
         #[cfg(feature = "dim2")]
-        let sim2 = sim2.as_ref().map(|s| {
+        let sim2 = sims.sim2.as_ref().map(|s| {
             let mut sim = lock(s);
             sim.grounds = grounds;
             sim
