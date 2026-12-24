@@ -545,8 +545,9 @@ pub(crate) fn schedule_env(
                     .layouts
                     .get(crate::bind::weather::STATE)
                     .cloned();
-                let ground = r.declared_resource::<record::WeatherState>(weather.as_ref())?;
-                let dry_time = ground.unwrap_or_default().dry_time;
+                let ground = r.declared_resource::<record::WeatherState>(weather.as_ref());
+                let ground = ground.unwrap_or_default().unwrap_or_default();
+                let dry_time = ground.dry_time;
                 let dt = ctx.scaled_dt();
                 eng.modules.water.advance(&mut bodies, dt, dry_time);
                 physics.set_waters(bodies);
