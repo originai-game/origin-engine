@@ -119,12 +119,18 @@ pub struct GroundCover {
     #[og::unit(deg)]
     #[og::tunable]
     pub tilt: f32,
-    /// How deep each copy is set into the ground, as a share of its height scale times one plus the ground's gradient.
+    /// How deep each copy is set into the ground at scale 1, as PlaceLayer.sink.
     #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
+    #[og::max(64)]
+    #[og::unit(m)]
     #[og::tunable]
     pub sink: f32,
+    /// How far out its foot reaches at scale 1, as PlaceLayer.girth.
+    #[og::min(0)]
+    #[og::max(64)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub girth: f32,
     /// How far copies lean with the ground: 0 upright, 1 along its normal.
     #[og::min(0)]
     #[og::max(1)]

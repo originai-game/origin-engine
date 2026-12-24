@@ -67,10 +67,21 @@ fn cover_shape(k: u32, rec: vec4<u32>) -> CoverShaped {
     q = p / sqrt(dot(p, p));
   }
   let sink = bitcast<f32>(rule.look.w);
+  var y = -sink * scale.y * (1.0 + sqrt(gx * gx + gz * gz));
+  let girth = bitcast<f32>(rule.place.w);
+  if (girth > 0.0) {
+    let v = vec3<f32>(
+      2.0 * (q.x * q.y - q.w * q.z),
+      1.0 - 2.0 * (q.x * q.x + q.z * q.z),
+      2.0 * (q.y * q.z + q.w * q.x));
+    let n = vec3<f32>(-gx, 1.0, -gz);
+    let across = n - dot(n, v) * v;
+    y -= girth * max(scale.x, scale.z) * sqrt(dot(across, across));
+  }
   var o: CoverShaped;
   o.at = vec3<f32>(
     f32(x - cover_job.own.x) / 256.0,
-    -sink * scale.y * (1.0 + sqrt(gx * gx + gz * gz)),
+    y,
     f32(z - cover_job.own.y) / 256.0);
   o.rotation = q;
   o.scale = scale;

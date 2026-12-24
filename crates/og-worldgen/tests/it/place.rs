@@ -56,6 +56,7 @@ fn layers() -> Vec<place::Layer> {
             jitter: 0.0,
             tilt: 0.0,
             sink: 0.0,
+            girth: 0.0,
         },
         place::Layer {
             kind: 1,
@@ -85,6 +86,7 @@ fn layers() -> Vec<place::Layer> {
             jitter: 0.0,
             tilt: 0.0,
             sink: 0.0,
+            girth: 0.0,
         },
     ]
 }
@@ -305,6 +307,60 @@ fn tiles_with_a_halo_place_and_edit_what_one_region_does_and_keep_their_spacing(
                 _ => 2.5,
             };
             assert!(d >= least, "{a:?} and {b:?} are {d} m apart");
+        }
+    }
+}
+
+/// A stone's foot, a disc `girth` out from its middle and `sink` up its own
+/// axis, lies in a slope all the way round, and no deeper than it needs.
+#[test]
+fn a_foot_lies_in_the_slope_all_round() {
+    use og_core::glam::{Quat, Vec3};
+    let region = Region {
+        start: [0, 0],
+        size: [33, 33],
+        halo: 0,
+    };
+    let lattice = Lattice {
+        spacing: [1.0, 1.0],
+    };
+    for (gx, gz) in [(0.0, 0.0), (0.5, 0.0), (-0.4, 0.9)] {
+        let height = Field::from_fn(region, |x, z| gx * x as f32 + gz * z as f32);
+        let ground = place::Ground {
+            lattice,
+            region,
+            height: Some(&height),
+            fields: &[],
+        };
+        for (align, tilt) in [(0.0, 0.0), (0.7, 0.0), (1.0, 0.0), (0.3, 0.5)] {
+            let girth = 0.6;
+            let layer = place::Layer {
+                radius: [3.0, 3.0],
+                rounds: 4,
+                scale: [0.7, 2.4],
+                align,
+                tilt,
+                girth,
+                ..place::Layer::default()
+            };
+            let placed = place::place(&ground, &[layer]).unwrap();
+            assert!(placed.len() > 20);
+            for p in &placed {
+                let turn = Quat::from_array(p.rotation);
+                let over = (0..256)
+                    .map(|k| {
+                        let (sin, cos) =
+                            og_core::math::sin_cos(k as f32 * std::f32::consts::TAU / 256.0);
+                        let rim = turn * (Vec3::new(cos, 0.0, sin) * girth * p.scale[0]);
+                        let [x, z] = [p.at[0] as f32 + rim.x, p.at[2] as f32 + rim.z];
+                        p.at[1] as f32 + rim.y - (gx * x + gz * z)
+                    })
+                    .fold(f32::MIN, f32::max);
+                assert!(
+                    over.abs() < 5e-3,
+                    "slope {gx} {gz}, align {align}, tilt {tilt}: its rim stands {over} m over the ground"
+                );
+            }
         }
     }
 }

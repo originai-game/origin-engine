@@ -86,8 +86,23 @@ pub fn shape(rule: &Rule, ground: &Ground, r: &Rasters, c: &Copy) -> Shaped {
         q = p.map(|v| v / len);
     }
     let grade = (gx * gx + gz * gz).sqrt();
+    let mut y = -s.sink * scale[1] * (1.0 + grade);
+    if s.girth > 0.0 {
+        // Its foot is a disc square to the copy's own up, `v`; the ground's
+        // plane falls away from it at most by the part of (-gx, 1, -gz)
+        // across `v`.
+        let v = [
+            2.0 * (q[0] * q[1] - q[3] * q[2]),
+            1.0 - 2.0 * (q[0] * q[0] + q[2] * q[2]),
+            2.0 * (q[1] * q[2] + q[3] * q[0]),
+        ];
+        let d = v[1] - gx * v[0] - gz * v[2];
+        let a = [-gx - d * v[0], 1.0 - d * v[1], -gz - d * v[2]];
+        let fall = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+        y -= s.girth * scale[0].max(scale[2]) * fall;
+    }
     Shaped {
-        y: -s.sink * scale[1] * (1.0 + grade),
+        y,
         rotation: q,
         scale,
     }

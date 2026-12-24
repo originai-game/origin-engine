@@ -566,6 +566,7 @@ fn cover_placement(
         jitter: v.scale_jitter,
         tilt: v.tilt.to_radians(),
         sink: v.sink,
+        girth: v.girth,
         tint: [v.color_variation, v.hue_variation],
         align: v.align,
         seed: v.seed,

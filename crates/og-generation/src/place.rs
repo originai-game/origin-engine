@@ -196,6 +196,7 @@ pub(crate) fn place_sites(
             jitter: l.scale_jitter,
             tilt: l.tilt.to_radians(),
             sink: l.sink,
+            girth: l.girth,
         });
     }
     let refs: Vec<&Field<f32>> = fields.iter().collect();

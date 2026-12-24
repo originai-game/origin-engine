@@ -42,7 +42,7 @@ pub struct RuleGpu {
     /// Its grid's first cell (x, z) and cells along x and z.
     pub grid: [i32; 4],
     /// Its first cell in the cell buffer, its canopy (Q16), its edge scale
-    /// (f32 bits).
+    /// and its girth (f32 bits).
     pub place: [u32; 4],
     /// The depths of water it grows in, least and most (height units).
     pub depth: [i32; 4],
@@ -363,7 +363,7 @@ pub fn job(
                 cells as u32,
                 r.canopy.min(crate::fixed::ONE),
                 r.shape.edge_scale.clamp(0.0, 1.0).to_bits(),
-                0,
+                r.shape.girth.to_bits(),
             ],
             depth: [r.depth[0], r.depth[1], 0, 0],
             shade: r.shade.unwrap_or_default(),

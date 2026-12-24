@@ -213,21 +213,63 @@ pub fn compute_normals(vertices: &mut [Vertex], indices: &[u32]) {
     }
 }
 
-/// What og.render.geometryInfo reports: counts and bounds.
+/// What og.render.geometryInfo reports: counts, bounds and
+/// how it lies on the ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GeometryInfo {
     pub vertices: u32,
     pub triangles: u32,
     pub min: Vec3,
     pub max: Vec3,
+    /// The least height over y = 0 at which its outline has reached
+    /// [`BEDDED`] of its widest on every bearing.
+    pub bed: f32,
+    /// Its widest reach from the y axis.
+    pub girth: f32,
 }
+
+/// The share of its widest a shape's outline must reach where the ground
+/// meets it: a boulder's sides bulge a little past its foot.
+const BEDDED: f32 = 0.85;
 
 pub fn info(mesh: &MeshData) -> GeometryInfo {
     let (min, max) = mesh.bounds().unwrap_or((Vec3::ZERO, Vec3::ZERO));
+    let (bed, girth) = lies(mesh);
     GeometryInfo {
         vertices: mesh.vertices.len() as u32,
         triangles: (mesh.indices.len() / 3) as u32,
         min,
         max,
+        bed,
+        girth,
     }
+}
+
+/// [`GeometryInfo`]'s `bed` and `girth`, over sixteen bearings.
+fn lies(mesh: &MeshData) -> (f32, f32) {
+    let points: Vec<Vec3> = mesh.vertices.iter().map(|v| v.position.into()).collect();
+    let girth = (points.iter()).map(|p| p.x.hypot(p.z)).fold(0.0, f32::max);
+    let mut bed = 0f32;
+    for k in 0..16 {
+        let (sin, cos) = og_core::math::sin_cos(k as f32 * std::f32::consts::TAU / 16.0);
+        let out = |p: Vec3| p.x * cos + p.z * sin;
+        let wide = points.iter().map(|&p| out(p)).fold(0.0, f32::max) * BEDDED;
+        let mut low = f32::INFINITY;
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| points[i as usize]);
+            for (p, q) in [(a, b), (b, c), (c, a)] {
+                let (u, v) = (out(p), out(q));
+                if u >= wide {
+                    low = low.min(p.y);
+                }
+                if (u >= wide) != (v >= wide) {
+                    low = low.min(p.y + (q.y - p.y) * (wide - u) / (v - u));
+                }
+            }
+        }
+        if low.is_finite() {
+            bed = bed.max(low);
+        }
+    }
+    (bed, girth)
 }

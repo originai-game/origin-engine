@@ -88,6 +88,16 @@ test("sprite stacks keep atlas holes, row order and part transforms in their dra
   engine.destroy();
 });
 
+test("a geometry says how deep it lies: where its outline nears its widest, not where it is widest", () => {
+  const engine = must(createEngine(og.game({})));
+  // Half a metre across at its foot, a metre at its top: 85% of that is 0.7 of the way up.
+  const geometry = must(og.render.cylinderGeometry(engine.world, { radiusTop: 1, radiusBottom: 0.5, height: 2 }));
+  const info = must(og.render.geometryInfo(engine.world, geometry));
+  expect(info.girth).toBeCloseTo(1, 5);
+  expect(info.bed).toBeCloseTo(-1 + 0.7 * 2, 5);
+  engine.destroy();
+});
+
 /** Renders a game for `ticks` and captures it. */
 function frameOf(game: unknown, ticks = 1): Image {
   const engine = start(game);
