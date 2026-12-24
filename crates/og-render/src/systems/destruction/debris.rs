@@ -28,6 +28,9 @@ use crate::RenderScene;
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod hits;
+
 /// The most pieces at once (the bodies buffer's size).
 pub const MAX_DEBRIS: usize = 2048;
 /// The most hull points a piece collides at.
