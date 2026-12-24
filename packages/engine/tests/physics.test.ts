@@ -343,3 +343,23 @@ test("a system's ray meets the tick's starting colliders, whatever the system de
   expect(seen).toEqual({ bare: [false, false, true], all: [false, false, true] });
   engine.destroy();
 });
+
+test("a body whose velocity overflows is named in the engine's log, once", () => {
+  let thrown = 0;
+  const Throw = defineSystem("PhThrow", { writes: [og.RigidBody] }, (_q, time, world) => {
+    if (time.tick === 5) must(og.physics.applyImpulse(world, thrown as never, { x: 1e38, y: 0, z: 0 }));
+  });
+  const engine = start(og.game({
+    systems: [Throw],
+    start(world: World) {
+      const light = box(world, "light", { x: 0, y: 5, z: 0 }, { x: 1, y: 1, z: 1 });
+      world.insert(light, og.RigidBody, { mass: 0.01 });
+      thrown = light as unknown as number;
+    },
+  }));
+  must(engine.advance(60));
+  const told = engine.takeLog().filter((l) => l.warning && l.text.startsWith("og.physics:"));
+  expect(told.length).toBe(1);
+  expect(told[0]!.text).toContain("became infinite or NaN");
+  engine.destroy();
+});

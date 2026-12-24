@@ -656,6 +656,7 @@ fn step_here(
         } else {
             sim.world.step_with_events(&Hooks(&scene.hooks), &());
         }
+        warn_of_overflow(&sim.world, tick, shared);
         // Clear per-substep user forces/torques so they never leak across
         // substeps, ticks, or saved snapshots.
         for &h in &forced_bodies {
@@ -736,6 +737,42 @@ fn step_here(
     laps.lap(Phase::Joints);
     out.laps = Some(laps);
     Ok(out)
+}
+
+/// Tells the author which bodies and colliders rapier disabled in the step
+/// it just ran because their state was no longer finite. Rapier keeps the
+/// list until its next step.
+fn warn_of_overflow(w: &rp::PhysicsWorld, tick: u64, shared: &mut Shared) {
+    let mut warn = |entity: Entity, what: &str| {
+        if shared.warned.insert(entity.to_bits()) {
+            shared
+                .warnings
+                .push(format!("og.physics: at tick {tick}, {what}"));
+        }
+    };
+    let list = w.quarantine();
+    for rb in list.bodies().iter().filter_map(|&h| w.bodies.get(h)) {
+        let entity = Entity::from_bits(rb.user_data as u64);
+        warn(
+            entity,
+            &format!(
+                "the position or velocity of entity {entity} became infinite or NaN. Its body \
+                 was stopped where it last was and no longer moves or collides. Look for a force, \
+                 impulse or velocity too large for its mass. To bring it back, set its \
+                 og.RigidBody.enabled false for a tick, then true"
+            ),
+        );
+    }
+    for c in list.colliders().iter().filter_map(|&h| w.colliders.get(h)) {
+        let entity = entity_of(c);
+        warn(
+            entity,
+            &format!(
+                "the collider of entity {entity} had an infinite or NaN size or position and no \
+                 longer collides. Look at its og.Collider sizes and its scale"
+            ),
+        );
+    }
 }
 
 /// Refresh broad-phase bounds only for colliders inserted/modified this tick

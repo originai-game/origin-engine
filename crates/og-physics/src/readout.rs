@@ -502,6 +502,15 @@ impl PhysicsSystem {
         None
     }
 
+    /// Warnings since the last call, each entity named once.
+    pub fn take_warnings(&self) -> Vec<String> {
+        std::mem::take(&mut lock(&self.shared).warnings)
+    }
+
+    pub fn has_warnings(&self) -> bool {
+        !lock(&self.shared).warnings.is_empty()
+    }
+
     /// What the last step cost, phase by phase, and which phases ran on the
     /// lanes pool ([`PhysicsStats`]); the default before the first step.
     /// Timings are wall clock, never world state.

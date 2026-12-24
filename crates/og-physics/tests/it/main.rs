@@ -16,6 +16,8 @@ mod heightfield_rays;
 mod joints;
 #[path = "../lanes.rs"]
 mod lanes;
+#[path = "../non_finite.rs"]
+mod non_finite;
 #[path = "../parented.rs"]
 mod parented;
 #[path = "../pile.rs"]
