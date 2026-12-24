@@ -129,13 +129,28 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
   // and an interpolated normal is neither (its faces turned to a low sun
   // shadowed themselves in squares of shadow texels).
   let n_shade = cover_lifted_normal(terrain_tilt(point, look.normal, in.relief.zw), dl, dpx, dpy);
-  return terrain_shade(in.clip.xy, p, first, 1.0, cover, n_shade, roughness, n_geo, n_face, look.height, p);
+  return terrain_shade(in.clip.xy, p, shade_step(p), first, 1.0, cover, n_shade, roughness, n_geo, n_face, look.height, p);
+}
+
+// What terrain_shade reads of the pixels round a fragment: its point's
+// change across the pixel and the length of it the weather's patterns fade
+// by (weather_surface.wgsl weather_surface_grad).
+struct ShadeStep {
+  dpx: vec3<f32>,
+  dpy: vec3<f32>,
+  footprint: f32,
+};
+
+// Of a drawn surface at `p`, whose neighbours on the screen are its own.
+fn shade_step(p: vec3<f32>) -> ShadeStep {
+  return ShadeStep(dpdx(p), dpdy(p), length(fwidthFine(p)));
 }
 
 // The terrain's shading of a fragment at world `p` (the ground or one of
 // its stamps): its layers' albedo, shading normal and roughness under
 // the sun's cascades, the local lights and image-based light, caustics
 // and fog, with the frame's diagnostic views.
+// `step`: its change across the pixel (`shade_step`).
 // `reads`: the resident tile of the point of the ground whose horizon it
 // reads (`resident_from`); `ground`: how much of the fragment is that ground (1 for the
 // terrain; a stamp's blend share, its own face not being one); `n_geo`
@@ -145,21 +160,21 @@ fn ground_lit(in: TerrainOut, s: vec2<f32>, first: Resident) -> vec4<f32> {
 // wall shadowed itself in a dark strip along its foot); `stands` the
 // fragment in the terrain's space, whose sky a stamp's own faces see
 // (`stamp_sky`; unread for the ground).
-fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, stands: vec3<f32>) -> vec4<f32> {
+fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, step: ShadeStep, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, stands: vec3<f32>) -> vec4<f32> {
   var n = normalize(normal - vec3<f32>(cover.slope.x, 0.0, cover.slope.y) * max(normal.y, 0.0));
   var s: Surface;
   s.albedo = cover.albedo;
   s.metallic = 0.0;
   s.roughness = clamp(roughness, 0.04, 1.0);
   s.f0 = vec3<f32>(0.04);
-  let dpx = dpdx(p);
-  let dpy = dpdy(p);
+  let dpx = step.dpx;
+  let dpy = step.dpy;
   let decaled = surface_decals(s, n, n_geo, clip, p, dpx, dpy);
   s = decaled.s;
   n = decaled.n;
   let decal_emissive = decaled.emissive;
   // The weather on the ground, its hollows (the layers' relief) first.
-  let weathered = weather_surface_at(s, n, n_geo, p, terrain_cavity(height), 1.0, WEATHER_GROUND);
+  let weathered = weather_surface_grad(s, n, n_geo, p, terrain_cavity(height), 1.0, WEATHER_GROUND, step.footprint, 0.0);
   s = weathered.s;
   n = weathered.n;
   // Where something walked through the lying snow or sand: packed darker,
