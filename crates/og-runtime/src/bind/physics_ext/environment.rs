@@ -501,6 +501,7 @@ const ENV_LAZY: &[&str] = &[
     "og.WindMotor",
     "og.ForceField",
     "og.Volume",
+    crate::bind::weathered::NAME,
     crate::world::origin::RESOURCE,
 ];
 
@@ -569,6 +570,10 @@ pub(crate) fn schedule_env(
             }
             crate::bind::wind::sync_env(&eng, Some(&physics), &r);
             crate::bind::forces::sync_env(&eng, Some(&physics), &r);
+            if ctx.id_by_name(crate::bind::weathered::NAME).is_ok() {
+                crate::bind::weathered::soak(&eng, &physics, &r)
+                    .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e))?;
+            }
             Ok(())
         })
         .map(|_| ())

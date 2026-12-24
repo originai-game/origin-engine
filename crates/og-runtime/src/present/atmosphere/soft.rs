@@ -116,7 +116,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
         let Some(c) = physics.cloth_points(Entity::from_bits(e)) else {
             continue;
         };
-        let mesh = cloth_mesh(c.columns, c.rows, &c.points);
+        let mesh = cloth_mesh(c.columns, c.rows, row.spacing, &c.points);
         let handle = match atmo.cloths.get(&e) {
             Some(&handle) => handle,
             None => {
@@ -150,7 +150,11 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
                 gust: row.gust,
                 drag: row.drag,
                 lift: row.lift,
-                density: row.density.max(1e-4),
+                density: og_physics::soaked_density(
+                    row.density,
+                    physics.soaked(Entity::from_bits(e)),
+                )
+                .max(1e-4),
                 radius: row.radius,
                 friction: row.friction,
                 thickness: row.thickness,
@@ -252,8 +256,9 @@ fn soft_mesh(points: &[Vec3], indices: &[u32]) -> MeshData {
     }
 }
 
-/// A coarse `columns` x `rows` grid of world points and UVs.
-fn cloth_mesh(columns: u32, rows: u32, points: &[Vec3]) -> MeshData {
+/// A coarse `columns` x `rows` grid of world points and UVs, with how many
+/// metres the UVs run over laid flat in the tangents (surface.wgsl).
+fn cloth_mesh(columns: u32, rows: u32, spacing: f32, points: &[Vec3]) -> MeshData {
     let (w, ht) = (columns.max(2) as usize, rows.max(2) as usize);
     if points.len() < w * ht {
         return MeshData {
@@ -262,11 +267,12 @@ fn cloth_mesh(columns: u32, rows: u32, points: &[Vec3]) -> MeshData {
         };
     }
     let at = |x: usize, y: usize| points[y * w + x];
+    let size = [(w - 1) as f32 * spacing, (ht - 1) as f32 * spacing];
     let mut vertices = Vec::with_capacity(w * ht);
     for y in 0..ht {
         for x in 0..w {
             vertices.push(Vertex {
-                tangent: [0.0; 4],
+                tangent: [size[0], size[1], 0.0, 0.0],
                 position: at(x, y).to_array(),
                 normal: [0.0; 3],
                 uv: [x as f32 / (w - 1) as f32, y as f32 / (ht - 1) as f32],

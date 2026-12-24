@@ -404,6 +404,7 @@ fn vs(v: VertexIn, i: InstanceIn, k: InstanceFxIn) -> VertexOut {
   o.look = worn.look;
   o.tangent.w = worn.hand;
   o.moves = worn.moves;
+  o.local_pos = sheet_place(k.look, v, o.local_pos);
   return o;
 }
 //#endif
@@ -425,6 +426,15 @@ fn morph_vertex(v: VertexIn, vi: u32, i: SkinnedInstanceIn) -> VertexIn {
 fn rest_step(look: vec4<u32>, m0: vec3<f32>, palette: f32) -> u32 {
   if (!OG_WORN || look_worn(look) == 0u) { return 0u; }
   return metre_step(m0 * length(joint_matrix(u32(palette))[0].xyz));
+}
+
+// Where a vertex's patterns are read: on a sheet of cloth (surface.wgsl
+// `refine`) along its uv in metres, so what lies on it goes with it as it
+// blows; elsewhere at its `place`.
+fn sheet_place(look: vec4<u32>, v: VertexIn, place: vec3<f32>) -> vec3<f32> {
+  let size = length(v.tangent.xyz) - 2.0;
+  if (!OG_WORN || look_worn(look) == 0u || size <= 0.0) { return place; }
+  return vec3<f32>(v.uv * vec2<f32>(size, abs(v.tangent.w) - 1.0), 0.0);
 }
 
 // Where a skinned vertex's patterns are read: of an instance with a record
@@ -517,6 +527,7 @@ fn vs_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn) -> Prep
 fn vs_prepass_surface(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn, @location(9) before: vec3<f32>) -> PrepassOut {
   var p = prepass_vertex_from(instance_matrix(i.m0,i.m1,i.m2,i.m3), instance_matrix(prev.p0,prev.p1,prev.p2,prev.p3), v, before, v.normal);
   p.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
+  p.local_pos = sheet_place(k.look, v, p.local_pos);
   return worn_prepass(p, k.look, metre_step(i.m0));
 }
 

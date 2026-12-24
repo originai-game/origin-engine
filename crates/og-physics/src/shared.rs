@@ -222,6 +222,10 @@ pub(crate) struct Shared {
     /// as the tick started ([`PhysicsSystem::set_waters`]; derived from the
     /// world's components, not world state).
     pub waters: Vec<WaterBody>,
+    /// How soaked each og.Cloth is, 0 dry to 1, that is not dry, as the host
+    /// read it when the tick started ([`PhysicsSystem::set_soaked`]; derived
+    /// from the world's components, not world state here).
+    pub soaked: IdMap<u64, f32>,
     /// The world's air the next steps move things through: og.Wind and
     /// the og.WindMotors as the host read them when the tick started
     /// ([`PhysicsSystem::set_air`]; derived from the world's components,

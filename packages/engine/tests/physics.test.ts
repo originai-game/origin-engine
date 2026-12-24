@@ -484,6 +484,32 @@ test("what carries og.Weathered soaks in the rain and in water, whitens in snow,
   for (const e of [first, second, third]) e.destroy();
 });
 
+test("a soaked og.Cloth weighs more: the same wind lifts it less, its own or its parent's water, and again after a restore", () => {
+  const engine = start(og.game({}));
+  const { world } = engine;
+  const pole = must(world.spawn({ position: { x: 0, y: 0, z: 6 } }));
+  must(world.insert(pole, og.Weathered, { rain: 1, dryTime: 1e6 }));
+  const flags = [0, 3, 6].map(z => {
+    const e = must(world.spawn(z === 6 ? { position: { x: 0, y: 5, z: 0 }, parent: pole } : { position: { x: 0, y: 5, z } }));
+    must(world.insert(e, og.Cloth, { columns: 4, rows: 8, pins: PIN_TOP, density: 0.3, drag: 0.5, gust: 0, wind: { x: 0, y: 0, z: 4 } }));
+    if (z === 3) must(world.insert(e, og.Weathered, { rain: 1, dryTime: 1e6 }));
+    return e;
+  });
+  // How far each hangs under its pole, as its lowest point.
+  const hangs = () => flags.map(e => 5 - Math.min(...must(og.physics.clothPoints(world, e)).map(p => p.y)));
+  must(engine.advance(200));
+  const snap = engine.probe.snapshot() as { id: string };
+  must(engine.advance(100));
+  const [dry, soaked, hung] = hangs();
+  expect(soaked!).toBeGreaterThan(dry! + 0.05);
+  expect(hung!).toBeCloseTo(soaked!, 1);
+  const before = hangs();
+  engine.probe.restore(snap.id);
+  must(engine.advance(100));
+  expect(hangs()).toEqual(before);
+  engine.destroy();
+});
+
 test("a world with every feature hashes the same twice and after a restore", () => {
   const run = (profile: "2d" | "3d") => {
     const engine = start(og.game({ resources: [Jumps], systems: [Jumper], start: profile === "2d" ? world2d : world3d }), formed(profile));

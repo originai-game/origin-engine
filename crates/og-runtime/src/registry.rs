@@ -564,7 +564,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::bind::weathered::NAME,
         enable: |w, _| {
             crate::bind::weathered::enable(w, og_physics::SurfaceContact::NAME)?;
-            crate::bind::weathered::enable(w, crate::bind::weathered::NAME)
+            crate::bind::physics_ext::enable_env(w, crate::bind::weathered::NAME)
         },
     },
     // The time of year; og.season writes the date it draws and reads.
