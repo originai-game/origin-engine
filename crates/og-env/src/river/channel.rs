@@ -643,6 +643,8 @@ impl Channel {
         let mut weight = 0.0;
         let mut rise = 0.0;
         let mut column = 0.0;
+        let mut grad_total = Vec2::ZERO;
+        let mut grad_ground = Vec2::ZERO;
         let mut grad_weight = Vec2::ZERO;
         let mut grad_rise = Vec2::ZERO;
         let mut velocity = Vec2::ZERO;
@@ -650,6 +652,8 @@ impl Channel {
             let cell = read(i);
             total += w;
             ground += w * cell.bed;
+            grad_total += grad;
+            grad_ground += grad * cell.bed;
             column += w * cell.depth;
             velocity += w * cell.velocity;
             let (dh, share) = cell.rise;
@@ -681,7 +685,19 @@ impl Channel {
             }
             // Differentiate the same interpolant, including the changing
             // weight where one or more neighbours are solid banks.
-            water.slope += (grad_rise - grad_weight * (rise / weight)) / weight;
+            let rise = rise / weight;
+            water.slope += (grad_rise - grad_weight * rise) / weight;
+            // Away from the water the surface goes down to the ground as less
+            // of what is read has any, and is gone where nothing has.
+            let (share, ground) = (weight / total, ground / total);
+            if self.terrain && share < 1.0 && ground < rise {
+                let grad_share = (grad_weight - grad_total * share) / total;
+                let grad_ground = (grad_ground - grad_total * ground) / total;
+                water.level = datum + ground + share * (rise - ground);
+                water.slope = water.slope * share
+                    + grad_ground * (1.0 - share)
+                    + grad_share * (rise - ground);
+            }
             water.velocity = if water.depth > 0.0 {
                 velocity / total
             } else {
