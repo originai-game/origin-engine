@@ -11,7 +11,7 @@ import {
   parseWasmManifest,
 } from "../src/web/capabilities.ts";
 import { probeSharedWasmMemory, runParallelBootDag } from "../src/web/dag-boot.ts";
-import { LANES_POOL_DEADLINE_MS } from "../src/web/host.ts";
+import { LANES_POOL_DEADLINE_MS, loadWebHost } from "../src/web/host.ts";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_ROOT = resolve(PKG_ROOT, "../..");
@@ -165,4 +165,17 @@ describe("Track 3A: 4-track Parallel DAG Web Boot", () => {
     const ok = probeSharedWasmMemory();
     expect(typeof ok).toBe("boolean");
   });
+});
+
+test("a browser without WebAssembly SIMD is told so before the module is compiled", async () => {
+  const validate = WebAssembly.validate;
+  let compiled = false;
+  WebAssembly.validate = () => false;
+  try {
+    const glue = { default: async () => ((compiled = true), { memory: new WebAssembly.Memory({ initial: 1 }) }), og_web_init() {} };
+    await expect(loadWebHost(glue)).rejects.toThrow("does not support WebAssembly SIMD");
+    expect(compiled).toBe(false);
+  } finally {
+    WebAssembly.validate = validate;
+  }
 });

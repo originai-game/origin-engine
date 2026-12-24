@@ -7,6 +7,12 @@ rustflags = ["-Zthreads=4"]
 [target.'cfg(target_os = "linux")']
 rustflags = ["-Zthreads=4", "-C", "link-arg=-fuse-ld=mold"]
 
+# Every browser with WebGPU has SIMD; one without is refused by name
+# (packages/engine/src/web/host.ts). A target's flags replace the build's, so
+# they are written again, and scripts/wasm-lanes.sh has the lanes modules'.
+[target.wasm32-unknown-unknown]
+rustflags = ["-Zthreads=4", "-C", "target-feature=+simd128"]
+
 # rust-lld selects its lld-link frontend for MSVC. Unverified on studio-win.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"
