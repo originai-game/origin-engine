@@ -3,7 +3,8 @@
 // loaded on WebGPU.
 //
 // Per archetype and backend it records the first-frame time (the shell's
-// `og:first-frame` mark, ms since navigation), the tier the engine reports,
+// `og:first-frame` mark, ms since the page's first byte: a new Chrome may hold
+// its first request for seconds before it is sent), the tier the engine reports,
 // and a frame after a real tap on the play gate. On the runner over WebGPU
 // it also: streams the wasm and cooked/ slowly so the boot can be seen, and
 // screenshots the splash (genesis) and a progress frame with its real value
@@ -177,9 +178,10 @@ async function load(page: Page): Promise<{ firstFrame: number; ready: number; ti
   await page.until("window.__runtime_probe__", 60_000);
   const firstFrame = await page.until<number>("performance.getEntriesByName('og:first-frame')[0]?.startTime", 30_000);
   const ready = await page.eval<number>("performance.getEntriesByName('og:ready')[0]?.startTime ?? 0");
+  const served = await page.eval<number>("performance.getEntriesByType('navigation')[0].responseStart");
   const hello = await page.eval<{ tier: string }>("__runtime_probe__.hello()");
   const lanes = await page.eval<Lanes>("__runtime_probe__.lanes");
-  return { firstFrame: Math.round(firstFrame), ready: Math.round(ready), tier: hello.tier, lanes };
+  return { firstFrame: Math.round(firstFrame - served), ready: Math.round(ready - served), tier: hello.tier, lanes };
 }
 
 try {
@@ -206,7 +208,7 @@ try {
       try {
         const t = await load(page);
         check(t.tier === backend, `${label}: the engine reports tier ${backend}`, t);
-        check(t.firstFrame > 0 && t.firstFrame < 10_000, `${label}: first frame at ${t.firstFrame} ms after navigation`, t);
+        check(t.firstFrame > 0 && t.firstFrame < 10_000, `${label}: first frame ${t.firstFrame} ms after the page's first byte`, t);
         const gate = await page.eval<boolean>("!document.getElementById('og-gate').hidden");
         check(gate, `${label}: the play gate is up after the first frame`);
         const gateShot = save(`${game}-${backend}-gate.png`, await page.screenshot());
