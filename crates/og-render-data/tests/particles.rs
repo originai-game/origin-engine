@@ -5,9 +5,9 @@ use glam::{Mat4, Vec3};
 use og_env::force::Forces;
 use og_render_data::{
     Attractor, Burst, CpuParticles, Curve, EffectRing, EmitterHandle, ParticleClock,
-    ParticleCollision, ParticleEmitter, ParticleHistory, ParticleSystem, ParticleTrail,
-    SceneCollider, SheetMode, SimulationSpace, SpriteSheet, Stand, SubEmitter, SubTrigger,
-    VectorField, appearance, effect_ring, live_spawns, trail_samples,
+    ParticleCollision, ParticleEmitter, ParticleEventKind, ParticleHistory, ParticleSystem,
+    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, Stand, SubEmitter,
+    SubTrigger, VectorField, appearance, effect_ring, live_spawns, trail_samples,
 };
 
 fn sys(tick: u64, start_tick: u64, stop_tick: Option<u64>, time_scale: f32) -> ParticleSystem {
