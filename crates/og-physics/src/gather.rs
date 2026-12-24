@@ -110,7 +110,7 @@ pub(crate) struct Static {
 
 /// The statics one archetype gave a scene, with what says whether they are
 /// the ones it gave before.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StaticRun {
     /// How many of [`Scene::statics`], after the runs before this one.
     pub len: usize,
@@ -120,6 +120,10 @@ pub(crate) struct StaticRun {
     /// stamps and the length of an earlier one is that run, static for
     /// static. `None` when nothing says so.
     pub written: Option<(u64, u64)>,
+    /// The entities of a run with a row under a parent or a bone. Which of
+    /// its rows are static, and where, no stamp of the archetype's own says:
+    /// it is read every time. `None` for every other run.
+    pub linked: Option<Vec<Entity>>,
     /// True when `gather` pushed `len` rows into `Scene::statics`; false when
     /// skipped because the previous sync already matched this clean run.
     pub present: bool,
@@ -129,6 +133,18 @@ impl StaticRun {
     #[inline]
     pub(crate) fn same_content(&self, other: &StaticRun) -> bool {
         self.len == other.len && self.written == other.written
+    }
+
+    /// Whether the run holds the entities `other` held: an archetype whose
+    /// og.Collider columns have the stamp they had lost and gained no row.
+    pub(crate) fn same_entities(&self, other: &StaticRun) -> bool {
+        match (&self.linked, &other.linked) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => {
+                matches!((self.written, other.written), (Some(a), Some(b)) if a.1 == b.1)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -543,55 +559,61 @@ pub(crate) fn gather<'w>(
             }
         }
     }
-    let mut joined = false;
-    let unparented = !any_parent && frames.is_empty();
     let static_archs: Vec<ArchetypeView<'_>> = q(Q_STATIC_COLLIDERS)?.collect();
-    // Skip clean static archetypes only when every static archetype keeps its
-    // exact synced collider stamp and length (so `sync` skips `retain_live`)
-    // and no parent/bone transform can redirect a static row.
-    let can_skip_clean = unparented
-        && synced_statics.is_some_and(|synced| {
-            static_archs.len() == synced.len()
-                && static_archs.iter().zip(synced).all(|(a, prev)| {
-                    prev.written.is_some()
-                        && a.len() == prev.len
-                        && a.written(ids.collider) == prev.written.map(|w| w.1)
+    // The archetypes with a row that a parent or a bone may place or join to a body.
+    let linked: Vec<bool> = static_archs
+        .iter()
+        .map(|a| {
+            let framed = |e: &Entity| frames.contains_key(&e.to_bits());
+            (any_parent && a.has(ids.parent.component))
+                || (!frames.is_empty() && a.entities().iter().any(framed))
+        })
+        .collect();
+    // A clean archetype is passed over only while no static is gone (`sync`
+    // then looks for none): every other one holds the entities it did.
+    let mut skip = synced_statics.filter(|synced| {
+        static_archs.len() == synced.len()
+            && static_archs
+                .iter()
+                .zip(&linked)
+                .zip(*synced)
+                .all(|((a, linked), prev)| {
+                    if *linked {
+                        prev.linked.is_some()
+                    } else {
+                        prev.written.is_some()
+                            && a.len() == prev.len
+                            && a.written(ids.collider) == prev.written.map(|w| w.1)
+                    }
                 })
-        });
-    for (at, a) in static_archs.into_iter().enumerate() {
+    });
+    let mut joined = false;
+    let mut at = 0;
+    while at < static_archs.len() {
+        let a = &static_archs[at];
         let stamps = a.written(ids.transform).zip(a.written(ids.collider));
-        if can_skip_clean
-            && let Some(synced) = synced_statics
+        if !linked[at]
+            && let Some(synced) = skip
             && stamps.is_some()
             && stamps == synced[at].written
         {
             scene.static_runs.push(StaticRun {
                 len: a.len(),
                 written: stamps,
-                present: false,
+                ..StaticRun::default()
             });
+            at += 1;
             continue;
         }
         let position = a.read::<Vec3>(ids.t_position)?;
         let quaternion = a.read::<Quat>(ids.t_quaternion)?;
         let scale = a.read::<Vec3>(ids.t_scale)?;
-        let rows = ids.colliders(&mut kept.static_colliders, at, &a)?;
+        let rows = ids.colliders(&mut kept.static_colliders, at, a)?;
         let first = scene.statics.len();
         scene.statics.reserve(a.len());
-        let mut any_in_arch_parented = false;
-        if unparented {
-            for (row, (e, collider)) in a.entities().iter().zip(rows.iter().copied()).enumerate() {
-                scene.statics.push(Static {
-                    entity: *e,
-                    position: position[row],
-                    quaternion: quaternion[row],
-                    scale: scale[row],
-                    collider,
-                });
-            }
-        } else {
-            for (row, (e, collider)) in a.entities().iter().zip(rows.iter().copied()).enumerate() {
-                let own = (position[row], quaternion[row], scale[row]);
+        for (row, (e, collider)) in a.entities().iter().zip(rows.iter().copied()).enumerate() {
+            let mut own = (position[row], quaternion[row], scale[row]);
+            if linked[at] {
                 if any_parent
                     && let Some((i, (p, r, s))) =
                         ancestor_body(*e, own, &parents, &joinable, get, ids, frames)
@@ -607,34 +629,41 @@ pub(crate) fn gather<'w>(
                     joined = true;
                     continue;
                 }
-                let own = if (any_parent && parent_of(*e).is_some())
+                if parent_of(*e).is_some()
                     || og_ecs::transform::under_parent_frame(*e, frames, parent_of)
                 {
-                    any_in_arch_parented = true;
                     let (s, r, p) =
                         og_ecs::transform::world_matrix(*e, frames, parent_of, transform_of)
                             .to_scale_rotation_translation();
-                    (p, crate::unit(r), s)
-                } else {
-                    own
-                };
-                scene.statics.push(Static {
-                    entity: *e,
-                    position: own.0,
-                    quaternion: own.1,
-                    scale: own.2,
-                    collider,
-                });
+                    own = (p, crate::unit(r), s);
+                }
             }
+            scene.statics.push(Static {
+                entity: *e,
+                position: own.0,
+                quaternion: own.1,
+                scale: own.2,
+                collider,
+            });
         }
-        let len = scene.statics.len() - first;
-        scene.static_runs.push(StaticRun {
-            len,
-            written: (len == a.len() && !any_in_arch_parented)
-                .then_some(stamps)
-                .flatten(),
+        let statics = &scene.statics[first..];
+        let run = StaticRun {
+            len: statics.len(),
+            written: stamps.filter(|_| !linked[at]),
+            linked: linked[at].then(|| statics.iter().map(|s| s.entity).collect()),
             present: true,
-        });
+        };
+        if linked[at] && skip.is_some_and(|synced| !run.same_entities(&synced[at])) {
+            // One left or joined: from the start, with every static.
+            skip = None;
+            scene.statics.clear();
+            scene.static_runs.clear();
+            scene.bodies.iter_mut().for_each(|b| b.children.clear());
+            at = 0;
+            continue;
+        }
+        scene.static_runs.push(run);
+        at += 1;
     }
     if joined {
         for b in &mut scene.bodies {

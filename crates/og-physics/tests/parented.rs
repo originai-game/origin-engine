@@ -5,8 +5,12 @@
 
 use crate::support;
 
-use og_core::glam::Vec3;
+use og_core::IdMap;
+use og_core::glam::{Mat4, Quat, Vec3};
+use og_ecs::transform::ParentFrameSource;
+use og_ecs::{Entity, World};
 use og_physics::*;
+use std::sync::{Arc, Mutex};
 use support::*;
 
 /// A default car at full throttle on flat ground, at the top level or under
@@ -132,4 +136,129 @@ fn a_hinge_between_parented_bodies_reads_as_a_top_level_one() {
         "how each panel is turned"
     );
     assert_eq!(child.1, free.1, "each hinge's value");
+}
+
+/// Posed bones by hand: a count of their edits, and the frame of each child.
+#[derive(Clone, Default)]
+struct Bones(Arc<Mutex<(u64, IdMap<u64, Mat4>)>>);
+
+impl ParentFrameSource for Bones {
+    fn serial(&self) -> u64 {
+        self.0.lock().unwrap().0
+    }
+
+    fn frames(&self, _: &World) -> og_core::Result<IdMap<u64, Mat4>> {
+        Ok(self.0.lock().unwrap().1.clone())
+    }
+}
+
+/// The world hash after each tick of a level under random edits: statics
+/// spawned, removed, moved, reshaped, hung from a plain entity, a body or a
+/// bone, let go, and made bodies. With `rewritten` every static is written
+/// over with what it holds before each tick, so that none can be passed over.
+fn edited(profile: u32, seed: u32, rewritten: bool) -> Vec<u64> {
+    let settings = Physics {
+        profile,
+        ..Default::default()
+    };
+    let (mut w, p) = world(settings, seed);
+    let bones = Bones::default();
+    w.set_parent_frames(Vec::new(), bones.clone());
+    let mut state = seed;
+    let mut pick = move |n: u32| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 12) % n
+    };
+    let floor = spawn_static(
+        &mut w,
+        at(0.0, -0.5, 0.0),
+        Collider::cuboid(Vec3::new(60.0, 1.0, 60.0)),
+    );
+    let root = w.spawn((at(0.0, 0.0, 4.0),)).unwrap();
+    let bodies: Vec<Entity> = (0..4)
+        .map(|i| {
+            let t = at(i as f32 * 2.0 - 3.0, 4.0, 0.0);
+            spawn_body(&mut w, t, RigidBody::dynamic(), Collider::sphere(0.4))
+        })
+        .collect();
+    let mut statics: Vec<Entity> = (0..12)
+        .map(|i| spawn_static(&mut w, at(i as f32 - 6.0, 0.3, 0.0), Collider::sphere(0.4)))
+        .collect();
+    let mut hashes = Vec::new();
+    for tick in 0..240 {
+        // Half the ticks are quiet: what is skipped is skipped in those.
+        for _ in 0..pick(4).saturating_sub(1) {
+            let at_random = pick(statics.len() as u32) as usize;
+            let e = statics[at_random];
+            let place = at(pick(12) as f32 - 6.0, pick(5) as f32 * 0.5, 0.0);
+            let hang = |w: &mut World, from: Entity| {
+                let entity = from.to_bits();
+                w.insert(e, Parent { entity }).unwrap();
+            };
+            let framed = |e: Entity| bones.0.lock().unwrap().1.contains_key(&e.to_bits());
+            match pick(10) {
+                0 => statics.push(spawn_static(&mut w, place, Collider::sphere(0.4))),
+                1 if statics.len() > 4 => {
+                    statics.swap_remove(at_random);
+                    w.despawn(e).unwrap();
+                }
+                2 => w.insert(e, place).unwrap(),
+                3 => {
+                    let radius = 0.2 + pick(3) as f32 * 0.1;
+                    w.insert(e, Collider::sphere(radius)).unwrap();
+                }
+                4 => hang(&mut w, root),
+                5 => hang(&mut w, bodies[pick(4) as usize]),
+                6 => {
+                    let _ = w.remove::<Parent>(e);
+                }
+                7 => w.insert(root, at(0.0, pick(4) as f32 * 0.25, 0.0)).unwrap(),
+                8 => {
+                    let mut bones = bones.0.lock().unwrap();
+                    bones.0 += 1;
+                    if bones.1.remove(&e.to_bits()).is_none() {
+                        let turn = Quat::from_xyzw(0.0, 0.0, 0.6, 0.8);
+                        let m = Mat4::from_rotation_translation(turn, place.position);
+                        bones.1.insert(e.to_bits(), m);
+                    }
+                }
+                9 if statics.len() > 4 && !framed(e) && w.get::<Parent>(e).is_err() => {
+                    statics.swap_remove(at_random);
+                    w.insert(e, RigidBody::dynamic()).unwrap();
+                }
+                _ => {}
+            }
+        }
+        if rewritten {
+            for &e in statics.iter().chain([&floor]) {
+                let (t, c) = (transform(&w, e), w.get::<Collider>(e).unwrap());
+                w.insert(e, t).unwrap();
+                w.insert(e, c).unwrap();
+            }
+        }
+        run(&mut w, 1);
+        hashes.push(w.world_hash());
+        if tick % 20 == 0 {
+            // Each is where its transform, its parents and its bone put it.
+            let query = p.query(&w).unwrap();
+            for &e in &statics {
+                let point = w.matrix_world(e).unwrap().w_axis.truncate();
+                let filter = QueryFilter::default();
+                let found = query.overlap_point(&PointOverlapDesc { point, filter });
+                assert!(found.unwrap().contains(&e), "tick {tick}: {e} at {point}");
+            }
+        }
+    }
+    hashes
+}
+
+#[test]
+fn statics_passed_over_beside_linked_ones_are_as_if_read_every_tick() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        for seed in 1..=4 {
+            let (kept, read) = (edited(profile, seed, false), edited(profile, seed, true));
+            let parted = kept.iter().zip(&read).position(|(a, b)| a != b);
+            assert_eq!(parted, None, "{profile}D, seed {seed}: parted at this tick");
+        }
+    }
 }
