@@ -108,6 +108,65 @@ fn apply_position(b: Body, x: ptr<function, vec3<f32>>, q: ptr<function, vec4<f3
   *q = normalize(*q + 0.5 * qmul(vec4<f32>(w, 0.0), *q));
 }
 
+// The colliders a body may meet: those of its list within reach of it. Where
+// it lies only the GPU knows, so its list holds all that is near anywhere it
+// may go: hundreds of rocks, of which it lies on two.
+const NEAR: u32 = 32u;
+var<private> near: array<u32, NEAR>;
+// How many, and the word its list's own begin at when they are more than
+// `near` holds (0: they are in it).
+var<private> near_list: vec2<u32>;
+
+fn find_near(list: u32, at: vec3<f32>, reach: f32) {
+  let l = collider_list(list);
+  var n = 0u;
+  for (var k = 0u; k < l.x; k++) {
+    let r = bitcast<u32>(collider_word(l.y + k));
+    let kind = bitcast<u32>(collider_record(r, 0u).x);
+    // Ground is under all of it, and a mesh has a tree of its own.
+    let wide = kind == 0u || kind == 4u || kind == 7u;
+    if (!wide && !push_collider(r, at, reach).hit) { continue; }
+    if (n == NEAR) {
+      near_list = l;
+      return;
+    }
+    near[n] = r;
+    n++;
+  }
+  near_list = vec2<u32>(n, 0u);
+}
+
+fn near_at(k: u32) -> u32 {
+  if (near_list.y != 0u) { return bitcast<u32>(collider_word(near_list.y + k)); }
+  return near[k];
+}
+
+// The body's point `p` out of what is near, as seen from its middle, which was
+// at `middle`: through a face between the two it is put back over that face,
+// however thin the solid or far the step. On its own a point past a plank is
+// in the open, one past half its thickness leaves it by the far side, and one
+// deep behind a mesh's faces is in no solid (`push_collider`).
+fn push_near(middle: vec3<f32>, p: vec3<f32>) -> Pushed {
+  var out = Pushed(p, vec3<f32>(0.0), false, vec3<f32>(0.0));
+  for (var k = 0u; k < near_list.x; k++) {
+    let r = near_at(k);
+    var h = push_collider(r, out.p, 0.0);
+    let way = out.p - middle;
+    let kind = bitcast<u32>(collider_record(r, 0u).x);
+    // Ground has no far side, and what is pushed back towards the middle is
+    // on the near one.
+    if (kind != 0u && kind != 4u && (!h.hit || dot(h.n, way) > 0.0)) {
+      let entry = sweep_collider(r, middle, out.p);
+      if (entry.hit && dot(entry.n, way) < 0.0 && !push_collider(r, middle, 0.0).inside) {
+        let over = dot(middle + way * entry.t - out.p, entry.n);
+        h = Hit(out.p + entry.n * over, entry.n, true, true);
+      }
+    }
+    if (h.hit) { out = Pushed(h.p, h.n, true, vec3<f32>(0.0)); }
+  }
+  return out;
+}
+
 fn step_body(i: u32, ticks: u32, first_seen: bool) {
   var b = bodies[i];
   var x = b.pos.xyz;
@@ -123,15 +182,19 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
   let gravity = vec3<f32>(0.0, -params.step.x, 0.0);
   let friction = b.pos.w;
   let restitution = b.vel.w;
-  // Wake sleeping bodies if their supporting collider was removed or moved.
+  var size = 0.0;
+  for (var k = 0u; k < n_points; k++) { size = max(size, length(hull[i * POINTS + k].xyz * b.scale.xyz)); }
+  // Wake a sleeping body its ground has left, or has risen into.
   if (((flags & GONE) == 0u) && ((flags & ASLEEP) != 0u) && (ticks > 0u)) {
+    find_near(list, x, size + 0.02);
     var supported = false;
     for (var k = 0u; k < n_points; k++) {
       let local = hull[i * POINTS + k].xyz * b.scale.xyz;
       let p = x + qrot(q, local) - vec3<f32>(0.0, 0.02, 0.0);
-      if (push_out(p, 0.0, list).hit) {
-        supported = true;
-        break;
+      let under = push_near(x, p);
+      if (under.hit) {
+        supported = dot(under.p - p, under.n) < 0.022;
+        if (!supported) { break; }
       }
     }
     if (!supported) {
@@ -139,8 +202,30 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
       still = 0.0;
     }
   }
+  // What stands about it stands where it is now in every tick: on the first it
+  // is taken along by what has swept over it (`carry` in particles/cpu.rs), its
+  // middle or any of its points.
+  if (!first_seen && ticks > 0u && (flags & GONE) == 0u && colliders_move()) {
+    find_near(list, x, size + COLLIDER_CARRY);
+    var most = vec3<f32>(0.0);
+    for (var k = 0u; k <= n_points; k++) {
+      var p = x;
+      if (k < n_points) { p += qrot(q, hull[i * POINTS + k].xyz * b.scale.xyz); }
+      var c = Carry(p, vec3<f32>(0.0), 0.0);
+      for (var j = 0u; j < near_list.x; j++) { c = carry_past(near_at(j), p, params.step.y * f32(ticks), c); }
+      let by = carry_end(p, c) - p;
+      if (dot(by, by) > dot(most, most)) { most = by; }
+    }
+    if (any(most != vec3<f32>(0.0))) {
+      x += most;
+      flags = flags & (~ASLEEP);
+      still = 0.0;
+    }
+  }
   for (var t = 0u; t < ticks; t++) {
     if ((flags & (ASLEEP | GONE)) != 0u) { break; }
+    // As far as it gets in the tick, and its size again for what turns it.
+    find_near(list, x, 2.0 * size + (length(v) + length(w) * size + params.step.x * params.step.y) * params.step.y);
     for (var s = 0u; s < substeps; s++) {
       let x_prev = x;
       let q_prev = q;
@@ -160,7 +245,7 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
         let local = hull[i * POINTS + k].xyz * b.scale.xyz;
         let r = qrot(q, local);
         let p = x + r;
-        let hit = push_out(p, 0.0, list);
+        let hit = push_near(x_prev, p);
         if (!hit.hit) { continue; }
         let n = hit.n;
         let depth = dot(hit.p - p, n);
