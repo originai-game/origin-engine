@@ -134,6 +134,23 @@ test("a shape combed under gravity hangs as it was combed, and falls freely with
   must(world.despawn(entity));
 });
 
+test("a head that falls lets go of the hair it held up", () => {
+  const edges = Array.from({ length: 8 }, (_, i) => [0.04 * Math.sin((i * Math.PI) / 8), 0.04 * Math.cos((i * Math.PI) / 8), 0]).flat();
+  const surface = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) };
+  const entity = must(world.spawn());
+  const g = grow(surface, { guides: 1, strands: 1, segments: 8, drag: 0, roots: new Float32Array([0, 0, 0]), edges: new Float32Array(edges), hang: { x: 0, y: -9.81, z: 0 } });
+  for (let i = 0; i < 300; i++) g.step(1 / 60, { entity });
+  const held = g.guides()[25]!;
+  const fallen = (t: number) => 0.5 * 9.81 * t ** 2;
+  for (let i = 1; i <= 12; i++) {
+    must(world.set(entity, og.Transform, { position: { x: 0, y: -fallen(i / 60), z: 0 } }));
+    g.step(1 / 60, { entity });
+  }
+  // A hold that stayed would throw the tip up as far as the head has fallen.
+  expect(g.guides()[25]! - held).toBeLessThan(0.6 * fallen(12 / 60));
+  must(world.despawn(entity));
+});
+
 test("a coat on an entity blows in the world's wind, one in its scalp's space only in its own", () => {
   const made = createEngine(og.game({ systems: [] }) as unknown as GameToken);
   const own = must(made);
