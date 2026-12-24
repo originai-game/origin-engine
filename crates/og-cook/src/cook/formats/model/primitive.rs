@@ -683,13 +683,15 @@ fn cook_bvh(
 ///
 /// A piece the level drops whole (a chip lying by a wall) counts no more
 /// than its own size: the frame loses the piece, however far the nearest
-/// surface that stays.
+/// surface that stays. Pieces dropped side by side (a heap) count as one
+/// ([`dropped_pieces`]). An `aggregate`'s always count by their distance:
+/// a crown shows each leaf no other covers.
 ///
 /// Exact, measured as a Hausdorff distance is (Taha and Hanbury 2015): a
 /// corner at a corner of the other mesh lies on it (the simplifier keeps
 /// the full mesh's positions, so most do), and a corner's search stops at
 /// the first triangle no farther than the largest distance so far.
-pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32]) -> f32 {
+pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32], aggregate: bool) -> f32 {
     let mesh = |indices: &[u32]| og_render_data::MeshData {
         vertices: pos
             .iter()
@@ -723,15 +725,20 @@ pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32]) -> f32 
         og_render_data::geometry::Bvh::build(&mesh(full)),
         og_render_data::geometry::Bvh::build(&mesh(level)),
     );
-    let dropped = dropped_pieces(pos, full, level);
+    let dropped = if aggregate {
+        Default::default()
+    } else {
+        dropped_pieces(pos, full, level)
+    };
     let size = |i: u32| dropped.get(&bits(i)).copied().unwrap_or(f32::INFINITY);
     farthest(level, full, &full_bvh, &|_| f32::INFINITY)
         .max(farthest(full, level, &level_bvh, &size))
 }
 
-/// The size (its box's diagonal) of each piece of `full` that `level` has
-/// no corner of, by the positions of its corners. A piece is the triangles
-/// joined by shared positions.
+/// By the positions of its corners, the size (its box's diagonal) of each
+/// piece of `full` that `level` has no corner of. A piece is the triangles
+/// joined by shared positions; dropped ones no farther apart than the
+/// larger is wide are one, chained, so a heap has the heap's size.
 fn dropped_pieces(
     pos: &[[f32; 3]],
     full: &[u32],
@@ -766,16 +773,43 @@ fn dropped_pieces(
             kept[root(&mut parents, p) as usize] = true;
         }
     }
-    let mut boxes = vec![(Vec3::INFINITY, Vec3::NEG_INFINITY); parents.len()];
-    for (p, &id) in &points {
-        let (at, b) = (Vec3::from(p.map(f32::from_bits)), root(&mut parents, id));
-        let b = &mut boxes[b as usize];
-        *b = (b.0.min(at), b.1.max(at));
+    points.retain(|_, id| {
+        *id = root(&mut parents, *id);
+        !kept[*id as usize]
+    });
+    let boxes = |parents: &mut [u32]| {
+        let mut boxes = std::collections::BTreeMap::new();
+        for (p, &id) in &points {
+            let at = Vec3::from(p.map(f32::from_bits));
+            let b =
+                (boxes.entry(root(parents, id))).or_insert((Vec3::INFINITY, Vec3::NEG_INFINITY));
+            *b = (b.0.min(at), b.1.max(at));
+        }
+        boxes
+    };
+    // Swept along x, each box as far past its sides as it is wide.
+    let mut pieces: Vec<(u32, Vec3, Vec3, f32)> = (boxes(&mut parents).into_iter())
+        .map(|(id, (lo, hi))| (id, lo, hi, (hi - lo).length()))
+        .collect();
+    og_core::sort::sort_by(&mut pieces, |a, b| (a.1.x - a.3).total_cmp(&(b.1.x - b.3)));
+    let mut open: Vec<(u32, Vec3, Vec3, f32)> = Vec::new();
+    for piece in pieces {
+        let (id, lo, hi, size) = piece;
+        open.retain(|o| o.2.x + o.3 >= lo.x - size);
+        for o in &open {
+            let gap = (lo - o.2).max(o.1 - hi).max(Vec3::ZERO).length();
+            if gap <= size.max(o.3) {
+                let (a, b) = (root(&mut parents, o.0), root(&mut parents, id));
+                parents[b as usize] = a;
+            }
+        }
+        open.push(piece);
     }
+    let heaps = boxes(&mut parents);
     (points.into_iter())
-        .filter_map(|(p, id)| {
-            let r = root(&mut parents, id) as usize;
-            (!kept[r]).then(|| (p, (boxes[r].1 - boxes[r].0).length()))
+        .map(|(p, id)| {
+            let (lo, hi) = heaps[&root(&mut parents, id)];
+            (p, (hi - lo).length())
         })
         .collect()
 }
@@ -1604,7 +1638,7 @@ pub(super) fn prepare(
                 if reduced.len() >= 3
                     && (reduced.len() <= target || footprint && reduced.len() <= previous / 2)
                 {
-                    let measured = level_error(&pos, &lod0, &reduced);
+                    let measured = level_error(&pos, &lod0, &reduced, false);
                     if footprint && measured > scale.max_element() * opts.lod_max_error {
                         break;
                     }
@@ -1700,7 +1734,7 @@ pub(super) fn prepare(
                     if flat { 0.0 } else { 0.5 },
                 );
                 if reduced.len() >= 3 && reduced.len() < simplified.len() {
-                    error = level_error(&pos, &lod0, &reduced);
+                    error = level_error(&pos, &lod0, &reduced, pieces.is_some());
                     simplified = reduced;
                     refacet = flat;
                 }
@@ -1821,7 +1855,7 @@ pub(super) fn prepare(
         for k in 1..=pieces.levels() {
             let moved = pieces.error(k - 1);
             if k < simplified {
-                let error = level_error(&before, &lod0, &levels[k].0);
+                let error = level_error(&before, &lod0, &levels[k].0, true);
                 if error <= moved / og_render_data::lod::LOD_THINNED_PIXELS {
                     measured.insert(k, error);
                     thinned.push(None);
@@ -1877,7 +1911,7 @@ pub(super) fn prepare(
             (None, None) => measured
                 .get(&k)
                 .copied()
-                .unwrap_or_else(|| level_error(&pos_all, &lod0, &l.0)),
+                .unwrap_or_else(|| level_error(&pos_all, &lod0, &l.0, pieces.is_some())),
         }
         .max(texture_errors.get(&k).copied().unwrap_or(0.0));
     }
@@ -2240,11 +2274,35 @@ mod tests {
         ];
         let (floor, chip, spike) = ([0, 1, 2], [3, 4, 5], [0, 6, 1]);
         let error = |full: &[[u32; 3]], level: &[[u32; 3]]| {
-            level_error(&pos, full.as_flattened(), level.as_flattened())
+            level_error(&pos, full.as_flattened(), level.as_flattened(), false)
         };
         assert!((error(&[floor, chip], &[floor]) - 0.05).abs() < 1e-5);
         assert!((error(&[floor, spike], &[floor]) - 0.5).abs() < 1e-5);
         assert!((error(&[floor, chip, spike], &[floor]) - 0.5).abs() < 1e-5);
+        let aggregate = level_error(&pos, [floor, chip].as_flattened(), &floor, true);
+        assert!((aggregate - 0.3).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_heap_dropped_whole_counts_by_the_heaps_size() {
+        // A floor, and 1 m over it rows of 3 cm by 4 cm chips, 7 by `wide`
+        // of them, `gap` metres between one and the next.
+        let error = |wide: usize, gap: f32| {
+            let mut pos = vec![[0., 0., 0.], [9., 0., 0.], [0., 0., 9.]];
+            for i in 0..7 * wide {
+                let x = 1. + (i % 7) as f32 * (0.03 + gap);
+                let z = 1. + (i / 7) as f32 * (0.04 + gap);
+                pos.extend([[x, 1., z], [x + 0.03, 1., z], [x, 1., z + 0.04]]);
+            }
+            let full: Vec<u32> = (0..pos.len() as u32).collect();
+            level_error(&pos, &full, &full[..3], false)
+        };
+        // Chips nearer than a chip's size are a heap 0.48 m by 0.21 m; a
+        // little farther apart each lies on its own.
+        assert!((error(3, 0.045) - 0.48f32.hypot(0.21)).abs() < 1e-4);
+        assert!((error(3, 0.055) - 0.05).abs() < 1e-4);
+        // No heap counts more than its distance.
+        assert!((error(30, 0.045) - 1.0).abs() < 1e-5);
     }
 
     #[test]

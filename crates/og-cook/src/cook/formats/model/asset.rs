@@ -441,7 +441,7 @@ pub fn inspect(
                     };
                     let a = add(&full)?;
                     let b = add(&p)?;
-                    primitive::level_error(&positions, &a, &b)
+                    primitive::level_error(&positions, &a, &b, false)
                 };
                 parts.push(json!({
                     "mesh": mesh.index(), "sourceMesh": mi, "primitive": full.index(), "triangles": n,
