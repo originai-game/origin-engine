@@ -235,17 +235,24 @@ pub(crate) fn build(
                         &mut bin,
                     )?;
                 }
+                let mut worn = Vec::with_capacity(h.wear.len());
+                for (d, w) in h.wear.iter().zip(&grown.worn) {
+                    let known = &material_index;
+                    worn.push(super::human_wear::look(name, d, w, known, &mut materials)?);
+                }
                 super::human_model::pose_table(&grown, first, meshes.len(), &mut poses);
-                for mesh in super::human_model::meshes(name, &grown, &look, &mut bin)? {
+                for mesh in super::human_model::meshes(name, &grown, &look, &worn, &mut bin)? {
                     let mut n = serde_json::json!({ "name": mesh["name"] });
                     n["mesh"] = meshes.len().into();
                     n["skin"] = (skins.len() - 1).into();
                     meshes.push(mesh);
                     add_node(n, None, &mut nodes, &mut children, &mut roots);
                 }
+                let worn = grown.worn.iter().flat_map(|w| &w.parts);
                 drawn += grown
                     .parts
                     .iter()
+                    .chain(worn)
                     .map(|p| p.mesh.triangle_count())
                     .sum::<usize>();
             }

@@ -19,6 +19,7 @@ mod shape;
 mod skeleton;
 mod skin;
 mod suit;
+mod wear;
 
 pub use bend::{Bend, COLLARBONE, Samples};
 pub use brows::brows;
@@ -26,6 +27,7 @@ pub use model::{Groups, Model, Modes};
 pub use parts::{Expression, Part};
 pub use skeleton::Bone;
 pub use skin::{Donor, Layer, Painted, Skin, skin};
+pub use wear::{Bottom, Garment, GarmentKind, Neck, Shoes, Top, Worn};
 
 use glam::DVec3;
 
@@ -62,6 +64,8 @@ pub struct Human {
     pub face: Option<String>,
     /// Moves the head, or the named face, off its own look.
     pub features: Option<Features>,
+    /// What they have on over the suit, the innermost first.
+    pub wear: Vec<Garment>,
 }
 
 /// A person in the model's rest pose, standing on y = 0.
@@ -69,6 +73,8 @@ pub struct Human {
 pub struct Grown {
     /// The head's surfaces, which take expressions, then the body's.
     pub parts: Vec<Part>,
+    /// In `Human::wear`'s order.
+    pub worn: Vec<Worn>,
     /// The names of the parts' expressions, in their order.
     pub expressions: Vec<String>,
     /// The joints that weigh the suit's shapes as they bend.
@@ -147,8 +153,10 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
     for (&i, p) in m.head.iter().zip(&face.at) {
         positions[i as usize] = *p;
     }
-    // The suit's soles touch the ground.
-    let low = positions.iter().map(|p| p.y).fold(f64::INFINITY, f64::min) - suit::LIFT;
+    // The suit's soles touch the ground, or those of the shoes on them do.
+    let low = positions.iter().map(|p| p.y).fold(f64::INFINITY, f64::min)
+        - suit::LIFT
+        - wear::lift(&h.wear);
     for p in positions.iter_mut().chain(&mut joints) {
         p.y -= low;
     }
@@ -172,8 +180,10 @@ pub fn human(m: &Model, h: &Human) -> Result<Grown, String> {
         (&suit.joints, &suit.weights),
         &suit.neckline,
     )?;
+    let (worn, hidden) = wear::dress(m, &shaped, &suit, &h.wear)?;
     Ok(Grown {
-        parts: parts::parts(m, &shaped, &suit, shapes),
+        worn,
+        parts: parts::parts(m, &shaped, &suit, shapes, &hidden),
         expressions: face.names,
         bends,
         bones: shaped.bones,
