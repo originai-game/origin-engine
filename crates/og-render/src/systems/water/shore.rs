@@ -35,8 +35,8 @@ pub(super) fn sea_shore(body: &WaterBody) -> Option<&WaterShore> {
 }
 
 /// The seabed's texture: per sample its depth, distance, the distance's
-/// gradient ([`pack_gradient`]) and the beach's slope, rgba32float (read with
-/// textureLoad and filtered in water_waves.wgsl `shore_between`, as
+/// gradient ([`pack_gradient`]), the beach's slope and the trains' reach
+/// ([`pack_beach`]), rgba32float (read with textureLoad and filtered in water_waves.wgsl `shore_between`, as
 /// `Shore::sample` filters them, so both read the same).
 pub(super) fn shore_texture(
     device: &wgpu::Device,
@@ -60,8 +60,11 @@ pub(super) fn shore_texture(
         texture_binding_view_dimension: None,
     });
     if field.columns * field.rows > 0 {
-        let texels: Vec<[f32; 4]> = (field.texels.iter().zip(&field.slopes))
-            .map(|(v, &slope)| [v.x, v.y, pack_gradient(v.zw()), slope])
+        let texels: Vec<[f32; 4]> = (field.texels.iter())
+            .zip(field.slopes.iter().zip(&field.reaches))
+            .map(|(v, (&slope, &reach))| {
+                [v.x, v.y, pack_gradient(v.zw()), pack_beach(slope, reach)]
+            })
             .collect();
         crate::traffic::write_texture(
             queue,
@@ -83,6 +86,14 @@ pub(super) fn shore_texture(
 fn pack_gradient(g: Vec2) -> f32 {
     let of = |v: f32| ((v.clamp(-1.0, 1.0) + 1.0) * 2047.0).round();
     of(g.x) + 4096.0 * of(g.y)
+}
+
+/// A beach's slope (0 to 1) and the trains' reach (m, to
+/// [`og_env::shore::REACH_MOST`]), each to 1/4095 of its most, as one whole
+/// number a float holds exactly (water_waves.wgsl `shore_beach`).
+fn pack_beach(slope: f32, reach: f32) -> f32 {
+    let of = |v: f32| (v.clamp(0.0, 1.0) * 4095.0).round();
+    of(slope) + 4096.0 * of(reach / og_env::shore::REACH_MOST)
 }
 
 use crate::frame::{RIVER_SHORES, SHORES};
