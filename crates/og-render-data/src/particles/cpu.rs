@@ -1072,23 +1072,97 @@ impl<'a> PreparedCollider<'a> {
     }
 }
 
+impl PreparedCollider<'_> {
+    /// Where a particle at `p` inside this collider leaves it, and the
+    /// outward normal there: by the nearest face, or if that is a box's or a
+    /// hull's and leads into another solid, as beside the seam of two that
+    /// make one floor, by the nearest within [`SUNK`] that is `clear`
+    /// (`exit_collider` in particles_sim.wgsl).
+    fn exit(&self, p: Vec3, clear: impl Fn(Vec3) -> bool) -> Option<(Vec3, Vec3)> {
+        let n = self.hit(p, p)?;
+        let mut best = (self.push_out(p).unwrap_or(p), n);
+        let mut least = SUNK;
+        // A face by its outward normal and how deep `p` is under it.
+        let mut face = |n: Vec3, deep: f32| {
+            if deep < least && clear(p + n * (deep + CLEAR)) {
+                least = deep;
+                best = (p + n * deep, n);
+            }
+        };
+        match self {
+            PreparedCollider::Box {
+                inv,
+                inv_t,
+                half_extents,
+                axes,
+                ..
+            } => {
+                let l = inv.transform_point3(p);
+                for k in 0..3 {
+                    let side = if l[k] >= 0.0 { 1.0 } else { -1.0 };
+                    let n = inv_t.transform_vector3(Vec3::AXES[k] * side);
+                    let deep = (half_extents[k] - l[k].abs()) * axes[k];
+                    face(n.normalize_or(Vec3::Y), deep);
+                }
+            }
+            PreparedCollider::Solid {
+                shape: SceneCollider::Convex { planes, .. },
+                inv,
+                inv_t,
+                ..
+            } => {
+                let l = inv.transform_point3(p);
+                for plane in planes.iter() {
+                    let n = inv_t.transform_vector3(plane.truncate());
+                    let long = n.length().max(1e-12);
+                    face(n / long, (plane.w - plane.truncate().dot(l)) / long);
+                }
+            }
+            _ => {}
+        }
+        Some(best)
+    }
+}
+
+/// A particle no deeper in a collider than this (m) has sunk into it: as deep
+/// as a mesh is solid and its shell in front.
+const SUNK: f32 = 2.0 * SHELL;
+/// How far off a face (m) it has to be clear of other solids to lead out.
+const CLEAR: f32 = 1e-3;
+
 /// The collision response of a step from `before` to `pos` (the contract
 /// `bounce_off_colliders` in particles_sim.wgsl follows): the earliest
 /// collider the segment from `before` to `pos` enters from outside bounces
 /// it (one it started inside lets it leave, the others still meet it), then
-/// it is pushed out of any collider it did not start inside.
+/// it is pushed out of any collider it did not start inside. One it has only
+/// sunk into, by a rounding or because it rose, meets it where it stands: let
+/// go, it would fall through its ground.
 fn collide(
     colliders: &Prepared<'_>,
     c: ParticleCollision,
-    before: Vec3,
+    mut before: Vec3,
     pos: &mut Vec3,
     vel: &mut Vec3,
     dt: f32,
 ) -> (bool, bool) {
     let mut best: Option<(f32, Vec3)> = None;
-    let near = colliders.near(before, *pos);
+    // Those a sunk one may be put out into as well.
+    let reach = Vec3::splat(2.0 * SUNK);
+    let near = colliders.near(before.min(*pos) - reach, before.max(*pos) + reach);
+    let clear = |p: Vec3| {
+        let mut all = colliders.each.iter().chain(&near);
+        all.all(|c| c.hit(p, p).is_none())
+    };
     for collider in colliders.each.iter().chain(&near) {
-        if collider.hit(before, before).is_some() {
+        if let Some((at, n)) = collider.exit(before, clear) {
+            let out = at - before;
+            if out.length_squared() <= SUNK * SUNK {
+                before += out;
+                *pos += out;
+                if vel.dot(n) < 0.0 && best.is_none_or(|(t, _)| t > 0.0) {
+                    best = Some((0.0, n));
+                }
+            }
             continue;
         }
         let hit = collider
@@ -1517,28 +1591,7 @@ fn integrate(
     let before = pos;
     let t = (p.pos_age[3] / p.vel_life[3].max(1e-6)).clamp(0.0, 1.0);
     pos += vel * (dt * e.speed_over_life.as_ref().map_or(1.0, |c| c.eval(t)));
-    let (touched, impact) = match (e.collision, local) {
-        (None, _) => (false, false),
-        (Some(c), None) => collide(colliders, c, before, &mut pos, &mut vel, dt),
-        (Some(c), Some(world)) if world.determinant() != 0.0 => {
-            let (mut at, mut v) = (world.transform_point3(pos), world.transform_vector3(vel));
-            let met = collide(
-                colliders,
-                c,
-                world.transform_point3(before),
-                &mut at,
-                &mut v,
-                dt,
-            );
-            if met.0 {
-                let back = world.inverse();
-                (pos, vel) = (back.transform_point3(at), back.transform_vector3(v));
-            }
-            met
-        }
-        // A space folded flat is drawn nowhere: nothing to meet.
-        (Some(_), Some(_)) => (false, false),
-    };
+    let (touched, impact) = meet(e, colliders, before, &mut pos, &mut vel, dt, local);
     // One that dies on a hit dies on ANY inward contact (matching GPU `hit`),
     // even below IMPACT_SPEED; only impacts fire collision events/sub-emitters.
     let age = if touched && e.collision.is_some_and(|c| c.die) {
@@ -1547,6 +1600,58 @@ fn integrate(
         p.pos_age[3] + dt
     };
     p.pos_age = pos.extend(age).to_array();
+    p.vel_life = vel.extend(p.vel_life[3]).to_array();
+    impact
+}
+
+/// [`collide`] for a particle of `e`, `local` its space's placement in the
+/// world.
+fn meet(
+    e: &ParticleEmitter,
+    colliders: &Prepared<'_>,
+    before: Vec3,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    dt: f32,
+    local: Option<Mat4>,
+) -> (bool, bool) {
+    match (e.collision, local) {
+        (None, _) => (false, false),
+        (Some(c), None) => collide(colliders, c, before, pos, vel, dt),
+        (Some(c), Some(world)) if world.determinant() != 0.0 => {
+            let mut at = world.transform_point3(*pos);
+            let mut v = world.transform_vector3(*vel);
+            let from = world.transform_point3(before);
+            let to = at;
+            let met = collide(colliders, c, from, &mut at, &mut v, dt);
+            if met.0 || at != to {
+                let back = world.inverse();
+                (*pos, *vel) = (back.transform_point3(at), back.transform_vector3(v));
+            }
+            met
+        }
+        // A space folded flat is drawn nowhere: nothing to meet.
+        (Some(_), Some(_)) => (false, false),
+    }
+}
+
+/// What a particle met on the way it has come since it was born within the
+/// step. Returns as [`integrate`].
+fn arrive(
+    e: &ParticleEmitter,
+    p: &mut ParticleState,
+    colliders: &Prepared<'_>,
+    local: Option<Mat4>,
+) -> bool {
+    let mut pos = Vec3::from_slice(&p.pos_age[..3]);
+    let mut vel = Vec3::from_slice(&p.vel_life[..3]);
+    let age = p.pos_age[3];
+    let born = pos - vel * age;
+    let (touched, impact) = meet(e, colliders, born, &mut pos, &mut vel, age, local);
+    let dies = touched && e.collision.is_some_and(|c| c.die);
+    p.pos_age = pos
+        .extend(if dies { p.vel_life[3] } else { age })
+        .to_array();
     p.vel_life = vel.extend(p.vel_life[3]).to_array();
     impact
 }
@@ -1869,6 +1974,8 @@ impl CpuParticles {
                         if !p.alive() {
                             continue;
                         }
+                        let age = p.pos_age[3];
+                        let hit = age > 0.0 && arrive(e, p, &prepared_colliders, placement);
                         // Its path starts where it is born.
                         if let Some(path) = path {
                             path.fill([p.pos_age[0], p.pos_age[1], p.pos_age[2], 0.0]);
@@ -1876,8 +1983,14 @@ impl CpuParticles {
                         if births {
                             report(ParticleEventKind::Birth, n, p);
                         }
+                        if hit && hits {
+                            report(ParticleEventKind::Collision, n, p);
+                        }
+                        if !p.alive() && deaths {
+                            report(ParticleEventKind::Death, n, p);
+                        }
                         if lives {
-                            living.push(placed(p, (0.0, p.pos_age[3]), local, step.transform));
+                            living.push(placed(p, (0.0, age), local, step.transform));
                         }
                     }
                     None if p.alive() => {
