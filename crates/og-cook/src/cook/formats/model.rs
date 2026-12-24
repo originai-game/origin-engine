@@ -14,6 +14,7 @@ use std::path::Path;
 
 pub mod asset;
 mod blob;
+pub(crate) mod coats;
 pub(crate) mod ext;
 mod impostor;
 pub mod issues;

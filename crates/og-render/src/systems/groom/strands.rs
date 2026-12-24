@@ -89,6 +89,15 @@ impl Hair {
 pub(crate) struct StrandDraw {
     pub coat: Arc<StrandCoat>,
     pub capsules: Vec<Capsule>,
+    /// Whether the strands lie over the contacts as they are.
+    pub rests: bool,
+}
+
+impl StrandDraw {
+    /// The contacts its strands stay out of.
+    fn obstacles(&self) -> &[Capsule] {
+        if self.rests { &[] } else { &self.capsules }
+    }
 }
 
 impl StrandCoat {
@@ -184,7 +193,7 @@ pub(crate) fn eye(camera: &crate::Camera, transform: &Mat4) -> Vec3 {
 
 /// A frame's rows as strands.wgsl reads them.
 fn pose(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> Vec<[f32; 4]> {
-    let StrandDraw { coat, capsules } = draw;
+    let (coat, capsules) = (&draw.coat, draw.obstacles());
     let mut rows = Vec::with_capacity(2 + mesh.vertices.len() + 2 * capsules.len());
     rows.push(eye.extend(coat.width).to_array());
     rows.push([
@@ -214,7 +223,7 @@ fn gathers(clump: f32, weights: [f32; 3]) -> f32 {
 /// strands.wgsl on the CPU, for a device without compute: it counts no strands
 /// (density.rs), so they darken towards their roots instead.
 pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData {
-    let StrandDraw { coat, capsules } = draw;
+    let (coat, capsules) = (&draw.coat, draw.obstacles());
     let points: Vec<Vec3> = mesh.vertices.iter().map(|v| v.position.into()).collect();
     let (guides, surface) = points.split_at(coat.guide_points());
     let n = coat.segments as usize;
@@ -382,7 +391,7 @@ impl StrandPipelines {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             },
         );
-        let rows = 2 + mesh.vertices.len() + 2 * draw.capsules.len();
+        let rows = 2 + mesh.vertices.len() + 2 * draw.obstacles().len();
         let (pose, group) = self.pose(device, &words, output, rows);
         StrandMesh {
             coat: draw.coat.clone(),
@@ -527,6 +536,7 @@ mod tests {
         let draw = StrandDraw {
             coat: groom.coat().clone(),
             capsules: groom.capsules().to_vec(),
+            rests: groom.rests(),
         };
         ribbons(&draw, &points(groom.guides(), groom.surface()), eye)
     }

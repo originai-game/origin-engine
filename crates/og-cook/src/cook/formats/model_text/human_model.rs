@@ -7,9 +7,11 @@ use super::skinned::bind;
 use super::*;
 use crate::cook::formats::anim::pose_shapes::{Follow, Joint, PoseShapes};
 use crate::cook::formats::human_model::model;
+use crate::cook::formats::model::coats::{Coat, Coats};
 use crate::cook::source_schemas::world::model as input;
 use og_shape::generators::human::{
-    COLLARBONE, Cut, Features, Girths, Grown, Human, Part, Samples, Skin, brows, human, skin,
+    COLLARBONE, Cut, Features, Girths, Grown, Hair, Hairline, Human, Part, Samples, Skin, brows,
+    hair, human, skin,
 };
 
 pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
@@ -37,14 +39,25 @@ pub(super) fn grow(name: &str, d: &input::Human) -> Result<Grown, String> {
     let mut grown = human(model()?, &who).map_err(|e| format!("human '{name}': {e}"))?;
     if let Some(s) = &d.skin {
         let on = grown.parts.iter().find(|p| p.name == "skin");
-        let hairs = on.and_then(|on| brows(on, &own_skin(s)));
+        let hairs = on.and_then(|on| brows(on, &own_skin(d, s)));
         grown.parts.extend(hairs);
     }
     Ok(grown)
 }
 
+/// Where the item's hair grows, on the scalp and in the paint under it.
+fn hairline(d: &input::Human) -> Hairline {
+    let usual = Hairline::default();
+    let own = d.hair.as_ref().and_then(|h| h.hairline.as_ref());
+    own.map_or(usual, |l| Hairline {
+        height: l.height.unwrap_or(usual.height),
+        temples: l.temples.unwrap_or(usual.temples),
+        nape: l.nape.unwrap_or(usual.nape),
+    })
+}
+
 /// What the item says of the skin, the rest as usual.
-fn own_skin(d: &input::Skin) -> Skin {
+fn own_skin(person: &input::Human, d: &input::Skin) -> Skin {
     let usual = Skin::default();
     Skin {
         tone: d.tone.unwrap_or(usual.tone),
@@ -57,7 +70,7 @@ fn own_skin(d: &input::Skin) -> Skin {
         hair: d.hair.unwrap_or(usual.hair),
         brows: d.brows.unwrap_or(usual.brows),
         scalp: d.scalp.unwrap_or(usual.scalp),
-        hairline: usual.hairline,
+        hairline: hairline(person),
         beard: d.beard.unwrap_or(usual.beard),
         seed: d.seed.unwrap_or(usual.seed),
         texels: d.texels.unwrap_or(usual.texels),
@@ -74,8 +87,10 @@ pub(super) fn look(
     d.materials
         .iter()
         .map(|(part, m)| {
-            if !grown.parts.iter().any(|p| p.name == part) {
-                let known: Vec<&str> = grown.parts.iter().map(|p| p.name).collect();
+            let coat = d.hair.as_ref().map(|_| "hair");
+            let known = || grown.parts.iter().map(|p| p.name).chain(coat);
+            if !known().any(|p| p == part) {
+                let known: Vec<&str> = known().collect();
                 return Err(format!(
                     "human '{name}' has no part '{part}'; it has {}",
                     known.join(", ")
@@ -95,12 +110,15 @@ pub(super) fn look(
 pub(super) fn paint(
     name: &str,
     grown: &Grown,
-    d: &input::Skin,
+    person: &input::Human,
     look: &mut BTreeMap<String, usize>,
     materials: &mut Vec<serde_json::Value>,
     embedded: &mut Vec<Embedded>,
     bin: &mut Bin,
 ) -> Result<(), String> {
+    let Some(d) = &person.skin else {
+        return Ok(());
+    };
     let Some(&from) = look.get("skin") else {
         return Err(format!(
             "human '{name}' paints its skin but names no material for it"
@@ -123,7 +141,7 @@ pub(super) fn paint(
             "human '{name}' paints its skin; its material carries no maps of its own"
         ));
     }
-    let whose = own_skin(d);
+    let whose = own_skin(person, d);
     let painted = skin(model()?, &whose).map_err(|e| format!("human '{name}': {e}"))?;
     if grown.parts.iter().any(|p| p.name == "brows") && !look.contains_key("brows") {
         let [r, g, b] = whose.hair;
@@ -185,6 +203,91 @@ pub(super) fn thin(
         }
         materials[*from]["extras"]["ogMaterial"]["minWidth"] = HAIR_PIXELS.into();
     }
+}
+
+/// Grows the item's hair on the person whose bones are the nodes from `node`
+/// on, in the skin's hair colour where it has no material of its own.
+pub(super) fn coats(
+    name: &str,
+    d: &input::Human,
+    grown: &Grown,
+    node: usize,
+    look: &BTreeMap<String, usize>,
+    materials: &mut Vec<serde_json::Value>,
+    (table, data): &mut (Coats, Vec<f32>),
+) -> Result<(), String> {
+    let Some(h) = &d.hair else {
+        return Ok(());
+    };
+    let usual = Hair::default();
+    let style = Hair {
+        hairline: hairline(d),
+        part: h.part,
+        sweep: h.sweep.unwrap_or(usual.sweep),
+        length: h.length.unwrap_or(usual.length),
+        sides: h.sides.unwrap_or(usual.sides),
+        fringe: h.fringe.unwrap_or(usual.fringe),
+        layers: h.layers.unwrap_or(usual.layers),
+        curl: h.curl.unwrap_or(usual.curl),
+        wave: h.wave.unwrap_or(usual.wave),
+        volume: h.volume.unwrap_or(usual.volume),
+        tie: None,
+        strands: h.strands,
+        seed: h.seed.unwrap_or(usual.seed),
+    };
+    let styled = hair(grown, &style).map_err(|e| format!("human '{name}': {e}"))?;
+    if styled.coats.is_empty() {
+        return Ok(());
+    }
+    let head = grown.bones.iter().position(|b| b.name == "Head");
+    let head = head.ok_or_else(|| format!("human '{name}' has no head"))?;
+    // The body under it, in the head's space.
+    let mut capsules = Vec::new();
+    for c in &styled.contacts {
+        let Some(bone) = grown.bones.iter().find(|b| b.name == c.bone) else {
+            continue;
+        };
+        let to = bone.head - grown.bones[head].head;
+        capsules.extend((c.a + to).as_vec3().to_array());
+        capsules.extend((c.b + to).as_vec3().to_array());
+        capsules.push(c.radius as f32);
+    }
+    let material = look.get("hair").copied().unwrap_or_else(|| {
+        let [r, g, b] = (d.skin.as_ref()).map_or(Skin::default().hair, |s| own_skin(d, s).hair);
+        materials.push(serde_json::json!({
+            "name": format!("{name}-hair"),
+            "doubleSided": true,
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [r, g, b, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.34
+            },
+            "extras": { "ogMaterial": { "hair": 1.0 } }
+        }));
+        materials.len() - 1
+    });
+    for c in &styled.coats {
+        table.coats.push(Coat {
+            node: node + head,
+            material: material as u32,
+            first: data.len() as u32,
+            vertices: c.positions.len() as u32,
+            triangles: (c.indices.len() / 3) as u32,
+            curves: c.roots.len() as u32,
+            segments: c.segments,
+            capsules: (capsules.len() / 7) as u32,
+            strands: c.strands,
+            seed: style.seed,
+            length: c.length as f32,
+            width: c.width as f32,
+            clump: c.clump as f32,
+        });
+        data.extend(c.positions.as_flattened());
+        data.extend(&c.density);
+        data.extend(c.indices.iter().map(|i| *i as f32));
+        data.extend((c.roots.iter()).flat_map(|(t, [u, v])| [*t as f32, *u, *v]));
+        data.extend(c.edges.as_flattened());
+        data.extend(&capsules);
+    }
+    Ok(())
 }
 
 /// Adds the person's table of what follows and shapes its pose: its bones are

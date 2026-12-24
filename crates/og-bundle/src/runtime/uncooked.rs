@@ -960,6 +960,7 @@ impl UncookedGltf {
             skipped_skins: list(&self.json, "skins").len() as u32,
             skin_binds: self.skin_binds,
             lights: Vec::new(),
+            coats: Vec::new(),
             instances: BTreeMap::new(),
             variants: Vec::new(),
             variant_materials: Vec::new(),

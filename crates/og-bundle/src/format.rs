@@ -14,7 +14,7 @@
 //!
 //! | blob | root | sections |
 //! |---|---|---|
-//! | model (`og.Model`) | [`ModelMeta`] | `primitives` [`PrimitiveRow`], `lods` [`LodRow`], `clusters` [`ClusterRow`] (each level's meshlets), `meshes` [`MeshRow`], `materials` [`MaterialRow`], `textures` [`TextureRefRow`], `nodes` [`NodeRow`], `scenes` [`SceneRow`], `roots` (u32 node indices), `strings`, `vertices`, `indices`, `bvh_nodes` ([`BvhNodeRow`] rows, zlib) and `bvh_tris` (u32, zlib): each primitive's raycast BVH, og-render's `Bvh`, unless `raycast false`; `colliders` (optional, `collider true|convex|vhacd`: the primitive count, each one's u32 offset and length after the header, then og-physics' hash-validated `bake_collider` bytes over LOD 0); `lights` [`LightRow`] (`KHR_lights_punctual`), `instances` [`InstanceRow`] (`EXT_mesh_gpu_instancing`), `variants` [`VariantRow`] and `variant_mappings` [`VariantMappingRow`] (`KHR_materials_variants`); `impostors` (optional, `impostor true`) [`ImpostorRow`] and `impostor_materials` (optional) [`ImpostorMaterialRow`]; `skin_binds` (optional) [`NodeBindRow`]; `shape` (optional: a model with triangles) [`ShapeRow`]; `foliage_rows` (optional) [`FoliageRow`] and `foliage` (their meshopt streams) |
+//! | model (`og.Model`) | [`ModelMeta`] | `primitives` [`PrimitiveRow`], `lods` [`LodRow`], `clusters` [`ClusterRow`] (each level's meshlets), `meshes` [`MeshRow`], `materials` [`MaterialRow`], `textures` [`TextureRefRow`], `nodes` [`NodeRow`], `scenes` [`SceneRow`], `roots` (u32 node indices), `strings`, `vertices`, `indices`, `bvh_nodes` ([`BvhNodeRow`] rows, zlib) and `bvh_tris` (u32, zlib): each primitive's raycast BVH, og-render's `Bvh`, unless `raycast false`; `colliders` (optional, `collider true|convex|vhacd`: the primitive count, each one's u32 offset and length after the header, then og-physics' hash-validated `bake_collider` bytes over LOD 0); `lights` [`LightRow`] (`KHR_lights_punctual`), `instances` [`InstanceRow`] (`EXT_mesh_gpu_instancing`), `variants` [`VariantRow`] and `variant_mappings` [`VariantMappingRow`] (`KHR_materials_variants`); `impostors` (optional, `impostor true`) [`ImpostorRow`] and `impostor_materials` (optional) [`ImpostorMaterialRow`]; `skin_binds` (optional) [`NodeBindRow`]; `shape` (optional: a model with triangles) [`ShapeRow`]; `coats` (optional: a model with hair) [`CoatRow`] and `coat_data` (f32); `foliage_rows` (optional) [`FoliageRow`] and `foliage` (their meshopt streams) |
 //! | texture (`og.Texture`; a PNG, JPEG, KTX2, WebP, TGA, PSD or DDS source, a glTF's image, a texture array's layer) | [`TextureMeta`] | `ktx2` (a KTX2 file); `mips` (a streamed tail's whole chain), `orientation` (its source's EXIF orientation, a u32 2 to 8, the texels as stored; absent: upright) |
 //! | texture array (`og.TextureArray`, a `file['texture-array']` declaration) | [`TextureArrayMeta`] | `layers` [`ArrayLayerRow`] (each layer's `og.Texture` id, `<id>#layer<n>`), `strings` |
 //! | video (`og.Video`, a `file.video` TS declaration cooked by ffmpeg) | [`VideoMeta`] | none: a clip's frames are the texture array `<id>#frames`, a stream's the `og.VideoStream` `<id>#stream` with its poster `<id>#poster`; its sound `<id>#audio` |
@@ -763,6 +763,33 @@ row!(
 );
 
 row!(
+    /// A coat of hair on a node, in the node's space (`OG_coats`): its scalp,
+    /// the curves its hairs follow and how they are drawn. Its numbers lie in
+    /// `coat_data` from `first` on: the scalp's positions (3 a vertex), its
+    /// density (1), its triangles' corners (3), per curve its triangle and
+    /// the shares of that one's second and third corners (3), `segments`
+    /// edges a curve in its triangle's frame (3 each), then per capsule of
+    /// the body under it both ends and the radius (7).
+    CoatRow, "og.ModelCoat" {
+        node: u32,
+        material: u32,
+        first: u32,
+        vertices: u32,
+        triangles: u32,
+        curves: u32,
+        segments: u32,
+        capsules: u32,
+        strands: u32,
+        seed: u32,
+        /// The longest hair and a hair's width at its root, in metres.
+        length: f32,
+        width: f32,
+        /// How far tips gather into locks, 0..1.
+        clump: f32,
+    }
+);
+
+row!(
     /// One `EXT_mesh_gpu_instancing` instance of a node's mesh, in the
     /// node's space: the node draws its mesh once per row, never at its own
     /// transform alone. Rows of one node are consecutive, in its order.
@@ -808,6 +835,7 @@ impl BlobKind for Model {
             SceneRow::schema(),
             BvhNodeRow::schema(),
             LightRow::schema(),
+            CoatRow::schema(),
             InstanceRow::schema(),
             VariantRow::schema(),
             VariantMappingRow::schema(),

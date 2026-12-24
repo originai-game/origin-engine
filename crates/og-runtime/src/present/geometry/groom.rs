@@ -67,6 +67,50 @@ fn style_of(d: wire::GroomDesc) -> Result<GroomStyle, String> {
     })
 }
 
+/// Grows the hair of the models a renderer draws for the first time. It is
+/// combed as it hangs already, and nothing steps it.
+pub(crate) fn grow_coats(rs: &mut RenderState) {
+    if rs.geo.ungrown.is_empty() || rs.backend.is_none() {
+        return;
+    }
+    let RenderState {
+        geo, scene, notes, ..
+    } = rs;
+    let drawn: Vec<_> = (scene.objects.instances.iter())
+        .filter_map(|i| geo.ungrown.remove_entry(&i.mesh))
+        .collect();
+    for (mesh, c) in drawn {
+        let scalp = Scalp {
+            positions: c.positions,
+            indices: c.indices,
+            colors: Vec::new(),
+        };
+        let grown = style_of(wire::GroomDesc::default()).and_then(|usual| {
+            let style = GroomStyle {
+                seed: c.seed,
+                guides: c.roots.len() as u32,
+                strands: c.strands,
+                segments: c.segments,
+                length: c.length,
+                width: c.width,
+                clump: c.clump,
+                density: c.density,
+                roots: c.roots,
+                edges: c.edges,
+                ..usual
+            };
+            Groom::new(&scalp, &style)
+        });
+        match grown {
+            Ok(mut groom) => {
+                groom.rest_on(c.capsules);
+                scene.set_strands(mesh, &groom);
+            }
+            Err(e) => notes.push(format!("a model's hair is not drawn: {e}")),
+        }
+    }
+}
+
 pub fn og_groom_create(
     world: u32,
     scalp: Option<&[u8]>,

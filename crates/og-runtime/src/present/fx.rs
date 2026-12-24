@@ -162,6 +162,8 @@ pub(crate) struct ModelInfo {
     /// Per `KHR_materials_variants` variant, each part's material
     /// (`ModelParts::variants`): og.Model.variant draws with these.
     pub part_variants: Vec<Vec<og_render::MaterialHandle>>,
+    /// The first of its parts that is a coat of hair; the rest are too.
+    pub first_coat: usize,
     /// A skinned model's coarser levels by primitive (empty for a model
     /// without skins): each level's mesh and, per vertex of it, the full
     /// mesh's vertex it is (`CookedPrimitive::lod_sources`), which gives

@@ -54,6 +54,8 @@ pub struct Groom {
     separation: Option<Separation>,
     /// The contacts where the last step left them, in the scalp's space.
     capsules: Vec<Capsule>,
+    /// Whether they only keep light off a coat that nothing steps.
+    rests: bool,
     /// The scalp's space in the world at the last step.
     frame: Option<DMat4>,
     last_dt: f32,
@@ -115,6 +117,7 @@ impl Groom {
             surface,
             drag: style.drag,
             capsules: Vec::new(),
+            rests: false,
             frame: None,
             last_dt: 0.0,
             given: None,
@@ -159,6 +162,18 @@ impl Groom {
 
     pub fn capsules(&self) -> &[Capsule] {
         &self.capsules
+    }
+
+    /// Lies over `capsules` as it is, for a coat nothing steps: they keep
+    /// light off it, and move none of its strands.
+    pub fn rest_on(&mut self, capsules: Vec<Capsule>) {
+        self.capsules = capsules;
+        self.rests = true;
+    }
+
+    /// Whether the coat lies over its contacts as it is.
+    pub(crate) fn rests(&self) -> bool {
+        self.rests
     }
 
     /// Moves the scalp and turns the rest edges with it. Changes nothing

@@ -232,6 +232,7 @@ impl RenderScene {
         self.mesh_strands[handle.index()] = Some(crate::strands::StrandDraw {
             coat: groom.coat().clone(),
             capsules: groom.capsules().to_vec(),
+            rests: groom.rests(),
         });
         true
     }

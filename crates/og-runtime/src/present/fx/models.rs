@@ -207,12 +207,14 @@ fn lip_weights(
 }
 
 /// One og.Model's own look and shadow flags, carried by each of its
-/// instances: its tint and flash, `castShadow` and `receiveShadow`.
+/// instances: its tint and flash, `castShadow` and `receiveShadow`, and
+/// whether its hair is drawn.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ModelLook {
     pub fx: og_render::InstanceFx,
     pub cast: bool,
     pub receive: bool,
+    pub hair: bool,
 }
 
 // Cache only within the extraction: a streamed replacement can reuse a handle.
@@ -395,11 +397,12 @@ pub(crate) fn posed_model(
     let skin = &fx.skins[&info.id];
     let meshes = skin.meshes.as_deref().unwrap_or(&[]);
     let mut identity = None;
+    let bald = info.first_coat;
     // Parts and nodes line up unless the parts are not the model's own
     // (a bake's lightmapped parts): then every part is drawn.
     let nodes = (info.part_nodes.len() == parts.len()).then_some(&info.part_nodes);
     for (k, &(mesh, material, local)) in parts.iter().enumerate() {
-        if nodes.is_some_and(|n| out.drawn.get(n[k]) == Some(&false)) {
+        if nodes.is_some_and(|n| out.drawn.get(n[k]) == Some(&false)) || !look.hair && k >= bald {
             continue;
         }
         let p = info.primitive(mesh);
@@ -906,6 +909,7 @@ pub(crate) fn crowd_model(
     // parts (og-render's crowd.rs: culled, compacted and drawn on the GPU),
     // each with the model's coarser levels, drawn where their error shows
     // under a pixel; its rigid parts as instances.
+    let bald = info.first_coat;
     let has_skinned = parts.iter().any(|&(mesh, ..)| {
         meshes
             .get(info.primitive(mesh))
@@ -1024,6 +1028,7 @@ pub(crate) fn crowd_model(
         let p = info.primitive(mesh);
         match meshes.get(p).copied().flatten() {
             Some(_) => {}
+            None if !look.hair && k >= bald => {}
             None => {
                 scene.objects.instances.push(og_render::Instance {
                     mesh,
