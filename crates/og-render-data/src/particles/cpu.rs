@@ -1072,6 +1072,56 @@ impl<'a> PreparedCollider<'a> {
     }
 }
 
+impl PreparedCollider<'_> {
+    /// Where a particle at `p` inside this collider and going at `vel` leaves
+    /// it, and the outward normal there: by the nearest face, or of a box's or
+    /// a hull's no farther than [`SUNK`] the one it goes against most. Beside
+    /// a seam of two that make one floor the nearest leads into the seam
+    /// (`exit_collider` in particles_sim.wgsl).
+    fn exit(&self, p: Vec3, vel: Vec3) -> Option<(Vec3, Vec3)> {
+        let n = self.hit(p, p)?;
+        let mut best = (self.push_out(p).unwrap_or(p), n);
+        // A face by its outward normal and how deep `p` is under it.
+        let mut face = |n: Vec3, deep: f32| {
+            if deep <= SUNK && vel.dot(n) < vel.dot(best.1) {
+                best = (p + n * deep, n);
+            }
+        };
+        match self {
+            PreparedCollider::Box {
+                inv,
+                inv_t,
+                half_extents,
+                axes,
+                ..
+            } => {
+                let l = inv.transform_point3(p);
+                for k in 0..3 {
+                    let side = if l[k] >= 0.0 { 1.0 } else { -1.0 };
+                    let n = inv_t.transform_vector3(Vec3::AXES[k] * side);
+                    let deep = (half_extents[k] - l[k].abs()) * axes[k];
+                    face(n.normalize_or(Vec3::Y), deep);
+                }
+            }
+            PreparedCollider::Solid {
+                shape: SceneCollider::Convex { planes, .. },
+                inv,
+                inv_t,
+                ..
+            } => {
+                let l = inv.transform_point3(p);
+                for plane in planes.iter() {
+                    let n = inv_t.transform_vector3(plane.truncate());
+                    let long = n.length().max(1e-12);
+                    face(n / long, (plane.w - plane.truncate().dot(l)) / long);
+                }
+            }
+            _ => {}
+        }
+        Some(best)
+    }
+}
+
 /// A particle no deeper in a collider than this (m) has sunk into it: as deep
 /// as a mesh is solid and its shell in front.
 const SUNK: f32 = 2.0 * SHELL;
@@ -1094,8 +1144,8 @@ fn collide(
     let mut best: Option<(f32, Vec3)> = None;
     let near = colliders.near(before, *pos);
     for collider in colliders.each.iter().chain(&near) {
-        if let Some(n) = collider.hit(before, before) {
-            let out = collider.push_out(before).unwrap_or(before) - before;
+        if let Some((at, n)) = collider.exit(before, *vel) {
+            let out = at - before;
             if out.length_squared() <= SUNK * SUNK {
                 before += out;
                 *pos += out;
@@ -1562,8 +1612,9 @@ fn meet(
             let mut at = world.transform_point3(*pos);
             let mut v = world.transform_vector3(*vel);
             let from = world.transform_point3(before);
+            let to = at;
             let met = collide(colliders, c, from, &mut at, &mut v, dt);
-            if met.0 {
+            if met.0 || at != to {
                 let back = world.inverse();
                 (*pos, *vel) = (back.transform_point3(at), back.transform_vector3(v));
             }
@@ -1587,13 +1638,11 @@ fn arrive(
     let age = p.pos_age[3];
     let born = pos - vel * age;
     let (touched, impact) = meet(e, colliders, born, &mut pos, &mut vel, age, local);
-    if touched {
-        let dies = e.collision.is_some_and(|c| c.die);
-        p.pos_age = pos
-            .extend(if dies { p.vel_life[3] } else { age })
-            .to_array();
-        p.vel_life = vel.extend(p.vel_life[3]).to_array();
-    }
+    let dies = touched && e.collision.is_some_and(|c| c.die);
+    p.pos_age = pos
+        .extend(if dies { p.vel_life[3] } else { age })
+        .to_array();
+    p.vel_life = vel.extend(p.vel_life[3]).to_array();
     impact
 }
 

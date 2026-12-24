@@ -339,6 +339,42 @@ fn box_entry_normal(r: u32, start: vec3<f32>) -> vec3<f32> {
 // `SUNK` in particles/cpu.rs.
 const SUNK: f32 = 2.0 * MESH_SHELL;
 
+// Where a particle at `p` inside the collider of record `r` and going at
+// `vel` leaves it (`exit` in particles/cpu.rs): by the nearest face, or of a
+// box's or a hull's no farther than SUNK the one it goes against most.
+fn exit_collider(r: u32, p: vec3<f32>, vel: vec3<f32>) -> Hit {
+  var h = push_collider(r, p, 0.0);
+  if (!h.inside) { return h; }
+  let head = collider_record(r, 0u);
+  let kind = bitcast<u32>(head.x);
+  if (kind == 3u) {
+    let d = p - collider_record(r, 1u).xyz;
+    for (var k = 0u; k < 3u; k++) {
+      let axis = collider_record(r, 2u + k);
+      let q = dot(d, axis.xyz);
+      let n = axis.xyz * select(-1.0, 1.0, q >= 0.0);
+      let deep = axis.w - abs(q);
+      if (deep <= SUNK && dot(vel, n) < dot(vel, h.n)) { h = Hit(p + n * deep, n, true, true); }
+    }
+  } else if (kind == 6u) {
+    let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
+    let p4 = vec4<f32>(p, 1.0);
+    let l = vec3<f32>(dot(m0, p4), dot(m1, p4), dot(m2, p4));
+    let count = bitcast<u32>(head.z);
+    let base = bitcast<u32>(head.y);
+    for (var j = 0u; j < count; j++) {
+      let at = base + j * 4u;
+      let plane = vec4<f32>(collider_word(at), collider_word(at + 1u), collider_word(at + 2u), collider_word(at + 3u));
+      let wn = m0.xyz * plane.x + m1.xyz * plane.y + m2.xyz * plane.z;
+      let long = max(length(wn), 1e-12);
+      let deep = (plane.w - dot(plane.xyz, l)) / long;
+      let n = wn / long;
+      if (deep <= SUNK && dot(vel, n) < dot(vel, h.n)) { h = Hit(p + n * deep, n, true, true); }
+    }
+  }
+  return h;
+}
+
 struct Bounce {
   pos: vec3<f32>,
   vel: vec3<f32>,
@@ -362,7 +398,7 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, start: vec3<f32>, end: vec3<f
   for (var k = 0u; k < l.x; k++) {
     let r = bitcast<u32>(collider_word(l.y + k));
     let kind = bitcast<u32>(collider_record(r, 0u).x);
-    let sunk = push_collider(r, before, 0.0);
+    let sunk = exit_collider(r, before, vel);
     if (sunk.inside) {
       let out = sunk.p - before;
       if (dot(out, out) <= SUNK * SUNK) {
@@ -471,9 +507,9 @@ fn meet(ei: u32, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> 
   } else {
     b = bounce_off_depth(col, w_before, w_pos, w_vel, dt);
   }
-  if (!b.touched) { return still; }
+  if (!b.touched && all(b.pos == w_pos)) { return still; }
   let back = affine_inverse(m);
-  return Bounce((back * vec4<f32>(b.pos, 1.0)).xyz, (back * vec4<f32>(b.vel, 0.0)).xyz, true, b.impact);
+  return Bounce((back * vec4<f32>(b.pos, 1.0)).xyz, (back * vec4<f32>(b.vel, 0.0)).xyz, b.touched, b.impact);
 }
 
 // `arrive` in particles/cpu.rs: what a particle met on the way it has come
@@ -482,9 +518,8 @@ fn arrive(ei: u32, p: Particle) -> StepOut {
   let age = p.pos_age.w;
   let vel = p.vel_life.xyz;
   let b = meet(ei, p.pos_age.xyz - vel * age, p.pos_age.xyz, vel, age);
-  if (!b.touched) { return StepOut(p, false); }
   var o = p;
-  o.pos_age = vec4<f32>(b.pos, select(age, p.vel_life.w, sim_entries[ei].counts.w > 0.5));
+  o.pos_age = vec4<f32>(b.pos, select(age, p.vel_life.w, b.touched && sim_entries[ei].counts.w > 0.5));
   o.vel_life = vec4<f32>(b.vel, p.vel_life.w);
   return StepOut(o, b.impact);
 }
