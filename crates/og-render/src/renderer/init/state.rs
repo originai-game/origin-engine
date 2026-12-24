@@ -16,6 +16,7 @@ impl Visibility {
             culling_counts: false,
             records: cfg!(not(feature = "publish")).then(Default::default),
             lean: false,
+            clusters_occlude: false,
         }
     }
 }

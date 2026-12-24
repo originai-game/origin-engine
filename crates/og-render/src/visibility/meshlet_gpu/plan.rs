@@ -107,6 +107,73 @@ impl MeshletView {
     }
 }
 
+/// The triangles of `taken`'s instances inside the camera's `planes`, at
+/// the levels the cull draws them (`shaders/lod.wgsl`), counted no further
+/// than `enough`: a count of the work, from at most [`SAMPLES`] instances
+/// a batch. `sphere(k)` is sorted instance `k`'s world sphere and
+/// `picked(k)` the level its caller picked; `radius(mesh)` the mesh's own.
+/// Nothing is sampled where every triangle together is fewer than `least`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn triangles_in_view(
+    scene: &RenderScene,
+    batches: &[Batch],
+    taken: &[u32],
+    planes: &[Vec4],
+    height: u32,
+    (least, enough): (u64, u64),
+    sphere: impl Fn(usize) -> (Vec3, f32),
+    picked: impl Fn(usize) -> Option<u8>,
+    radius: impl Fn(usize) -> f32,
+) -> u64 {
+    let camera = &scene.frame.camera;
+    let drawn = || {
+        taken.iter().filter_map(|&b| {
+            let b = &batches[b as usize];
+            let c = scene.mesh_clusters_all()[b.mesh].as_deref()?;
+            (b.count > 0 && b.layers & scene.frame.camera_layers != 0).then_some((b, c))
+        })
+    };
+    let whole = |b: &Batch, c: &MeshClusters| u64::from(b.count) * u64::from(c.levels[0].count / 3);
+    if drawn().map(|(b, c)| whole(b, c)).sum::<u64>() < least {
+        return 0;
+    }
+    let mut sum = 0;
+    for (b, c) in drawn().filter(|(b, _)| b.reaches(planes)) {
+        let mut errors = [0.0; MAX_LEVELS];
+        let n = c.levels.len().min(MAX_LEVELS);
+        for (e, l) in errors.iter_mut().zip(&c.levels) {
+            *e = l.error;
+        }
+        let samples = b.count.min(SAMPLES);
+        let mut seen = 0;
+        for s in 0..samples {
+            let k = b.first as usize
+                + (u64::from(s) * u64::from(b.count) / u64::from(samples)) as usize;
+            let (center, r) = sphere(k);
+            if crate::meshlet::outside(planes, center, r) {
+                continue;
+            }
+            let level = picked(k).map_or_else(
+                || {
+                    let unit = crate::lod::pixels_per_unit(camera, center, r, height as f32);
+                    let scale = r / radius(b.mesh).max(1e-6);
+                    crate::lod::select(&errors[..n], unit * scale, scene.objects.lod_bias, None)
+                },
+                |l| usize::from(l).min(n - 1),
+            );
+            seen += u64::from(c.levels[level].count / 3);
+        }
+        sum += seen * u64::from(b.count) / u64::from(samples);
+        if sum >= enough {
+            break;
+        }
+    }
+    sum
+}
+
+/// The most instances of a batch [`triangles_in_view`] looks at.
+const SAMPLES: u32 = 16;
+
 /// The levels callers picked per sorted slot (`u8::MAX`: none), four
 /// slots a row of the views buffer (meshlet_cull.wgsl `params.lod`).
 pub(crate) fn level_rows(levels: &[u8]) -> Vec<[f32; 4]> {

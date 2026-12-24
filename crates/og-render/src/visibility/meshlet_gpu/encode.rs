@@ -37,7 +37,8 @@ impl MeshletGpu {
     /// after GPU culling's commands, reading the sorted instances it
     /// uploaded (`gc`), and makes the frame's draw groups (`previous`, the
     /// previous transforms at the same slots; `vertices(mesh)`, a mesh's
-    /// f32 vertices). With GPU culling's pyramid this frame the camera's
+    /// f32 vertices). With a pyramid this frame
+    /// ([`crate::cull_gpu::GpuCulling::cluster_occlusion`]) the camera's
     /// clusters are culled in two phases: those visible last frame first,
     /// drawn into the occluders' depth (the batches `occluder` names), the
     /// pyramid built again, then the rest tested against it. `view_proj`
@@ -61,13 +62,15 @@ impl MeshletGpu {
         dither: u32,
         vertices: impl Fn(usize) -> wgpu::BufferBinding<'a>,
         occluder: impl Fn(&Batch) -> bool,
+        visibility_buffer: bool,
     ) -> Option<wgpu::CommandBuffer> {
         self.frame.clear();
         let pools = self.pools.as_mut()?;
         // Direct-pull tile-classified VisBuffer uses 9 fragment storage buffers
         // in `fs_meshlet_resolve`; devices below 10 fall back cleanly to the
         // hardware meshlet path.
-        let soft_on = scene.objects.visibility_buffer
+        let soft_on = visibility_buffer
+            && scene.objects.visibility_buffer
             && device.limits().max_storage_buffers_in_fragment_stage >= 10
             && matches!(
                 scene.frame.camera.projection,
@@ -228,8 +231,7 @@ impl MeshletGpu {
             .chain([[0; 4]; 3])
             .collect();
         crate::traffic::write_buffer(queue, &self.draws, 0, bytemuck::cast_slice(&draw_args));
-        let pyramid = gc.pyramid();
-        let depth = gc.occluder_depth().filter(|_| pyramid.is_some());
+        let occlusion = gc.cluster_occlusion();
         let soft_count_word = rows.len() as u32 * 4;
         let triangles_word = soft_count_word + 1;
         let chunk_indirect_word = soft_count_word + 4;
@@ -243,7 +245,12 @@ impl MeshletGpu {
                 picked as u32 as f32,
                 scene.frame.camera.near,
             ],
-            sizes: [width, height, pyramid.map_or(0, |p| p.1), rows.len() as u32],
+            sizes: [
+                width,
+                height,
+                occlusion.as_ref().map_or(0, |o| o.levels),
+                rows.len() as u32,
+            ],
             phase: [phase, read as u32, write as u32, workgroups],
             soft: match list {
                 Some((first, cap)) => [first, cap, soft_count_word, triangles_word],
@@ -251,7 +258,7 @@ impl MeshletGpu {
             },
             chunks: [chunk_indirect_word, max_chunks, 0, self.levels_n],
         };
-        let (first, second) = if depth.is_some() { (1, 2) } else { (0, 0) };
+        let (first, second) = if occlusion.is_some() { (1, 2) } else { (0, 0) };
         let mut both = vec![0u8; PARAMS_SLOT as usize + std::mem::size_of::<Params>()];
         both[..std::mem::size_of::<Params>()].copy_from_slice(bytemuck::bytes_of(&params(first)));
         both[PARAMS_SLOT as usize..].copy_from_slice(bytemuck::bytes_of(&params(second)));
@@ -302,7 +309,7 @@ impl MeshletGpu {
             self.chunks.clone(),
             self.levels.clone(),
         ];
-        let view = pyramid.map(|p| p.0.clone());
+        let view = occlusion.as_ref().map(|o| o.pyramid.clone());
         let sizes_key = (selected_bytes, chunks_bytes);
         if self
             .cull_groups
@@ -373,6 +380,15 @@ impl MeshletGpu {
         }
         self.frame = draws;
         self.ensure_groups(device, batches, (&gc.instances, previous), vertices);
+        if let Some(o) = &occlusion {
+            let faces: Vec<Faces> = (self.frame.iter())
+                .filter(|d| d.view == 0)
+                .map(|d| &batches[d.batch as usize])
+                .filter(|b| occluder(b))
+                .map(|b| b.faces)
+                .collect();
+            self.depth_ready(device, faces, o.samples);
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("meshlet cull"),
         });
@@ -417,25 +433,15 @@ impl MeshletGpu {
             self.compact.encode(&mut pass, slots);
         };
         dispatch(&mut encoder, 0);
-        if let Some((depth, samples)) = depth {
-            for d in self.frame.iter().filter(|d| d.view == 0) {
-                let b = &batches[d.batch as usize];
-                if occluder(b) {
-                    let key = (b.faces, samples);
-                    if !self.depth_pipelines.contains_key(&key) {
-                        let pipeline = self.depth_pipeline(device, b.faces, samples);
-                        self.depth_pipelines.insert(key, pipeline);
-                    }
-                }
-            }
+        if let Some(o) = occlusion {
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("meshlet early depth"),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: depth,
+                        view: o.depth,
                         depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
+                            load: o.load,
                             store: wgpu::StoreOp::Store,
                         }),
                         stencil_ops: None,
@@ -447,10 +453,12 @@ impl MeshletGpu {
                 pass.set_bind_group(0, &self.depth_group, &[]);
                 for d in self.frame.iter().filter(|d| d.view == 0) {
                     let b = &batches[d.batch as usize];
+                    // Clusters left out while their pipeline compiles
+                    // hide nothing yet, and are drawn all the same.
                     let (Some(pipeline), Some((_, group))) = (
                         self.depth_pipelines
-                            .get(&(b.faces, samples))
-                            .and_then(|p| p.get()),
+                            .get(&(b.faces, o.samples))
+                            .and_then(|p| p.poll()),
                         self.mesh_groups.get(&b.mesh),
                     ) else {
                         continue;

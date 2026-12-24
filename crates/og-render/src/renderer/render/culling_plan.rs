@@ -14,6 +14,9 @@ pub(super) struct PlanCullingInputs<'a> {
     pub shelter_redraw: bool,
     pub ground_redraw: bool,
     pub sorted: u32,
+    pub spheres: &'a [(Vec3, f32)],
+    pub submission: &'a [u32],
+    pub view_frustum: &'a Frustum,
     pub skinned_n: u32,
     pub crowd_gpu: bool,
     pub object_space: bool,
@@ -42,6 +45,50 @@ pub(super) struct PlanCullingOutputs {
 }
 
 impl Renderer {
+    /// Decides whether a lean frame's clusters are tested for occlusion
+    /// ([`CLUSTER_OCCLUSION_TRIANGLES`]). What that draws with is made from
+    /// the lower bound on, in the background, and it starts only when made.
+    fn plan_cluster_occlusion(
+        &mut self,
+        scene: &RenderScene,
+        batches: &[Batch],
+        taken: &[u32],
+        (spheres, submission): (&[(Vec3, f32)], &[u32]),
+        view_frustum: &Frustum,
+    ) {
+        let v = &mut self.rw.visibility;
+        let was = std::mem::take(&mut v.clusters_occlude);
+        let (Some(gc), Some(m)) = (v.gpu_cull.as_mut(), v.meshlet.as_mut()) else {
+            return;
+        };
+        if !v.lean || taken.is_empty() {
+            return;
+        }
+        let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
+        let bound = CLUSTER_OCCLUSION_TRIANGLES;
+        let picked = &scene.objects.instance_levels;
+        let triangles = meshlet_gpu::triangles_in_view(
+            scene,
+            batches,
+            taken,
+            cull_gpu::tested(view_frustum.planes()),
+            self.height,
+            (bound.start, bound.end),
+            |k| spheres[k],
+            |k| (picked.get(submission[k] as usize).copied()).filter(|&l| l != u8::MAX),
+            |mesh| meshes[mesh].bounds.map_or(0.0, |(_, e)| e.length()),
+        );
+        if triangles < bound.start {
+            return;
+        }
+        let faces = (taken.iter().map(|&b| &batches[b as usize]))
+            .filter(|b| materials[b.material].occluder)
+            .map(|b| b.faces);
+        let ready = m.depth_ready(&self.device, faces, 1)
+            && gc.pyramid_ready(&self.device, (self.width, self.height));
+        v.clusters_occlude = was || (ready && triangles >= bound.end);
+    }
+
     /// Decides how the frame culls: GPU or CPU, and what the meshlet path takes.
     #[allow(clippy::too_many_lines)]
     pub(super) fn plan_culling(
@@ -54,6 +101,9 @@ impl Renderer {
             shelter_redraw,
             ground_redraw,
             sorted,
+            spheres,
+            submission,
+            view_frustum,
             skinned_n,
             crowd_gpu,
             object_space,
@@ -204,6 +254,13 @@ impl Renderer {
             }
             meshlet_taken.clear();
         }
+        self.plan_cluster_occlusion(
+            scene,
+            batches,
+            &meshlet_taken,
+            (spheres, submission),
+            view_frustum,
+        );
         // Under GPU culling every skinned batch is the camera's list, each
         // drawing what the camera pass kept (`draw_skinned`'s `cull_pass`); the
         // instance regions are as long as both kinds together.

@@ -249,6 +249,7 @@ impl GpuCulling {
                 .create_view(&Default::default()),
             primed: false,
             occlusion: false,
+            clusters_occlude: false,
             readbacks,
             latest: None,
             seen: None,
