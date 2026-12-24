@@ -225,6 +225,7 @@ pub(crate) fn build(
                 if let Some(skin) = &h.skin {
                     super::human_model::paint(
                         name,
+                        &grown,
                         skin,
                         &mut look,
                         &mut materials,

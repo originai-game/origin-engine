@@ -520,6 +520,8 @@ fn a_human_cooks_to_measure_and_says_so_without_its_model() {
         assert!(face.metallic_roughness_texture.is_some());
         assert!(named("person-hands").base_color_texture.is_none());
         hands.push(named("person-hands").base_color);
+        // The brows are hairs of the skin's hair colour.
+        assert!(named("person-brows").base_color[0] < 0.05);
         assert!(model.min.y.abs() < 0.002, "{id} stands at {}", model.min.y);
         assert!(
             (model.max.y - height).abs() < 0.01,

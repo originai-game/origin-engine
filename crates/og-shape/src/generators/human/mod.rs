@@ -7,6 +7,7 @@
 //! controls keeps one topology, one uv layout and one set of weights. That
 //! layout is what [`skin()`] paints over.
 
+mod brows;
 mod contact;
 mod lashes;
 mod measure;
@@ -18,6 +19,7 @@ mod skeleton;
 mod skin;
 mod suit;
 
+pub use brows::brows;
 pub use model::{Groups, Model, Modes};
 pub use parts::{Expression, Part};
 pub use skeleton::Bone;

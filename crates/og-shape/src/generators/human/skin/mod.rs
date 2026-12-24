@@ -12,6 +12,7 @@ mod plane;
 
 use super::Model;
 use glam::{DVec2, DVec3, Vec3};
+pub(super) use hair::strokes;
 use og_core::math::double::{exp, ln, pow};
 use og_core::noise::perlin2;
 use og_core::rng::Rng;
