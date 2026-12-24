@@ -84,7 +84,7 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
         .collect();
     let centre = eye.iter().sum::<DVec3>() / eye.len().max(1) as f64;
     let mut rng = Rng::new(if side > 0.0 { 78 } else { 76 });
-    for (line, top, count) in [(&upper, true, 150), (&lower, false, 70)] {
+    for (line, top, count) in [(&upper, true, 150), (&lower, false, 96)] {
         let mut along = vec![0.0];
         for w in line.windows(2) {
             along.push(along[along.len() - 1] + rest[w[0]].distance(rest[w[1]]));
@@ -103,10 +103,14 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
             let mut p = root(t);
             // A spread like a bell's: the sum of three even draws.
             let stray: f64 = (0..3).map(|_| rng.range(-0.1, 0.1)).sum();
-            let fan = (t - 0.42) * 1.15 + 0.10 * sin(h * 0.9) + stray;
+            let mut fan = (t - 0.42) * 1.15 + 0.10 * sin(h * 0.9) + stray;
+            if !top {
+                // The lower lid's hairs meet at their tips, in threes.
+                fan = (t - 0.42) * 1.15 + 0.3 * stray + 0.09 * (1.0 - h % 3.0);
+            }
             let away = (p - centre).normalize_or_zero();
             let full = sin(PI * (t * 0.86 + 0.07)).clamp(0.0, 1.0);
-            let long = if top { 0.0074 } else { 0.0036 }
+            let long = if top { 0.0074 } else { 0.0042 }
                 * pow(full, 0.55)
                 * (0.72 + 0.45 * t)
                 * rng.range(0.68, 1.08);
@@ -114,7 +118,7 @@ pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Str
                 + DVec3::X * (side * fan)
                 + DVec3::new(0.0, if top { -0.12 } else { -0.42 }, 0.12))
             .normalize_or_zero();
-            let curl = DVec3::Y * if top { 1.25 } else { -0.25 };
+            let curl = DVec3::Y * if top { 1.25 } else { 0.6 };
             if top {
                 p += away * 0.0002;
             }
