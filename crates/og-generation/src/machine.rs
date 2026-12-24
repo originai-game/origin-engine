@@ -1,11 +1,13 @@
-//! `og.procgen.machine`: shafts along +z with the gears, bearings, plates and
-//! bolts on them, from one set of sizes. A mesh of two gears sets how far
+//! `og.procgen.machine`: shafts along +z with the gears, racks, bearings,
+//! plates and bolts on them, from one set of sizes. A mesh of two gears sets how far
 //! their shafts stand apart, how the teeth are turned to interleave and how
 //! fast one drives the other; a shaft's radius sets every bore and hole it
 //! goes through. What cannot be built is refused by the parts' names.
 
 use crate::gear;
-use og_api::wire::{self, GearDesc, MachineDesc, MachineResult, MachineRotor, ShapePoints};
+use og_api::wire::{
+    self, GearDesc, MachineDesc, MachineResult, MachineRotor, MachineSlider, ShapePoints,
+};
 use og_core::glam::{DVec2, DVec3, Vec2};
 use og_core::math::double;
 use og_shape::generators::extrude::{Extrude, extrude};
@@ -143,6 +145,32 @@ fn check(d: &MachineDesc) -> Result<(), String> {
     Ok(())
 }
 
+fn check_racks(d: &MachineDesc) -> Result<(), String> {
+    for (i, r) in d.racks.iter().enumerate() {
+        if r.gear as usize >= d.gears.len() {
+            return Err(format!(
+                "rack {i} is on gear {} of {}",
+                r.gear,
+                d.gears.len()
+            ));
+        }
+        finite(&format!("rack {i}'s angle"), r.angle)?;
+        positive(&format!("rack {i}'s back"), r.back)?;
+        let range = r.min.is_finite() && r.max.is_finite() && r.min <= 0.0 && r.max >= 0.0;
+        if !range || r.max - r.min < EPS {
+            return Err(format!(
+                "rack {i} slides from 0 or less to 0 or more, not from {} to {} m",
+                r.min, r.max
+            ));
+        }
+        let teeth = (r.max - r.min) / (PI * d.gears[r.gear as usize].module);
+        if teeth > 4096.0 {
+            return Err(format!("rack {i} would have {teeth:.0} teeth, over 4096"));
+        }
+    }
+    Ok(())
+}
+
 fn desc(g: &wire::MachineGear, bore: f64) -> GearDesc {
     GearDesc {
         teeth: g.teeth,
@@ -156,8 +184,13 @@ fn desc(g: &wire::MachineGear, bore: f64) -> GearDesc {
 /// How far apart the shafts of two gears that mesh stand: their pitch radii,
 /// and what leaves the backlash between their flanks.
 fn apart(d: &MachineDesc, a: &wire::MachineGear, b: &wire::MachineGear) -> f64 {
-    let (s, c) = double::sin_cos(a.pressure.to_radians());
-    pitch(a) + pitch(b) + d.backlash * c / (2.0 * s)
+    pitch(a) + pitch(b) + play(d, a)
+}
+
+/// How far teeth of `g`'s pressure angle are drawn apart for the backlash.
+fn play(d: &MachineDesc, g: &wire::MachineGear) -> f64 {
+    let (s, c) = double::sin_cos(g.pressure.to_radians());
+    d.backlash * c / (2.0 * s)
 }
 
 /// `x` less its nearest whole number.
@@ -249,6 +282,172 @@ fn layout(d: &MachineDesc) -> Result<Layout, String> {
             .map(|(p, g)| p.unwrap_or(0.0).rem_euclid(TAU / f64::from(g.teeth)))
             .collect(),
     })
+}
+
+/// A rack where the machine stands unturned. Its own axes: x forwards, y
+/// towards its gear, from the pitch point.
+struct Rack {
+    gear: u32,
+    at: DVec2,
+    forwards: DVec2,
+    /// Metres a radian of shaft 0's.
+    speed: f64,
+    /// Its outline and that one's box.
+    outline: Vec<DVec2>,
+    low: DVec2,
+    high: DVec2,
+    z: [f64; 2],
+}
+
+impl Rack {
+    fn to_machine(&self, p: DVec2) -> DVec2 {
+        self.forwards * p.x + self.forwards.perp() * p.y
+    }
+
+    fn middle(&self) -> DVec2 {
+        self.at + self.to_machine((self.low + self.high) / 2.0)
+    }
+
+    /// Half its box's shadow on the unit `axis`.
+    fn half(&self, axis: DVec2) -> f64 {
+        let h = (self.high - self.low) / 2.0;
+        h.x * self.forwards.dot(axis).abs() + h.y * self.forwards.perp().dot(axis).abs()
+    }
+
+    /// How far a point is from its box over all it slides between `s`.
+    fn off(&self, p: DVec2, s: [f64; 2]) -> f64 {
+        let q = p - self.at;
+        let q = DVec2::new(q.dot(self.forwards), q.dot(self.forwards.perp()));
+        q.distance(q.clamp(self.low + DVec2::X * s[0], self.high + DVec2::X * s[1]))
+    }
+}
+
+/// The racks, and how far shaft 0 turns before one of them comes to its end.
+fn racks(d: &MachineDesc, l: &Layout) -> Result<(Vec<Rack>, [f64; 2]), String> {
+    let mut turn = [f64::NEG_INFINITY, f64::INFINITY];
+    let mut out = Vec::new();
+    for (i, r) in d.racks.iter().enumerate() {
+        let g = &d.gears[r.gear as usize];
+        let shaft = g.shaft as usize;
+        let speed = pitch(g) * l.speed[shaft];
+        if speed == 0.0 {
+            return Err(format!(
+                "rack {i} is on gear {}, whose shaft {shaft} shaft 0 does not drive",
+                r.gear
+            ));
+        }
+        let ends = [r.min / speed, r.max / speed];
+        turn[0] = turn[0].max(ends[0].min(ends[1]));
+        turn[1] = turn[1].min(ends[0].max(ends[1]));
+
+        let line = r.angle.to_radians();
+        let (s, c) = double::sin_cos(line);
+        let (sin, cos) = double::sin_cos(g.pressure.to_radians());
+        let (m, slope) = (g.module, sin / cos);
+        let step = PI * m;
+        // Its teeth stand in the gear's gaps on the line between them, and
+        // it has all that touch the gear anywhere in its travel: flanks
+        // touch up to the height of a tooth off the pitch line.
+        let first = 0.5 - (line - l.phase[r.gear as usize]) / (TAU / f64::from(g.teeth));
+        let reach = m / slope + step / 2.0;
+        let from = ((-r.max - reach) / step - first).ceil();
+        let to = ((reach - r.min) / step - first).floor();
+        let middle = |k: f64| (first + k) * step;
+        let (root, back) = (-1.25 * m, -1.25 * m - r.back);
+        let ends = [middle(from) - step / 2.0, middle(to) + step / 2.0];
+        let mut outline = vec![
+            DVec2::new(ends[0], back),
+            DVec2::new(ends[1], back),
+            DVec2::new(ends[1], root),
+        ];
+        for k in (0..=(to - from) as u32).rev() {
+            let x = middle(from + f64::from(k));
+            let half = |y: f64| step / 4.0 - y * slope;
+            outline.extend([
+                DVec2::new(x + half(root), root),
+                DVec2::new(x + half(m), m),
+                DVec2::new(x - half(m), m),
+                DVec2::new(x - half(root), root),
+            ]);
+        }
+        outline.push(DVec2::new(ends[0], root));
+        out.push(Rack {
+            gear: r.gear,
+            at: l.at[shaft] + DVec2::new(c, s) * (pitch(g) + play(d, g)),
+            forwards: DVec2::new(-s, c),
+            speed,
+            outline,
+            low: DVec2::new(ends[0], back),
+            high: DVec2::new(ends[1], m),
+            z: span(g.at, g.width),
+        });
+    }
+    Ok((out, turn))
+}
+
+/// How far a rack slides while shaft 0 turns between `turn`.
+fn slide(r: &Rack, turn: [f64; 2]) -> [f64; 2] {
+    let [a, b] = turn.map(|t| t * r.speed);
+    [a.min(b), a.max(b)]
+}
+
+/// No rack runs into another part while shaft 0 turns between `turn`. A plate
+/// in its way would be in its gear's.
+fn racks_clear(d: &MachineDesc, l: &Layout, racks: &[Rack], turn: [f64; 2]) -> Result<(), String> {
+    let all = rounds(d, l);
+    for (i, r) in racks.iter().enumerate() {
+        let other = all.iter().filter(|o| o.gear != Some(r.gear));
+        for o in other.filter(|o| meet(r.z, o.z)) {
+            if r.off(o.at, [0.0, 0.0]) < o.radius - EPS {
+                return Err(format!("rack {i} and {} overlap", o.name));
+            }
+            let [back, on] = slide(r, turn);
+            for (s, way) in [([back, 0.0], back), ([0.0, on], on)] {
+                if r.off(o.at, s) < o.radius - EPS {
+                    return Err(format!(
+                        "rack {i} runs into {} on its way to {way:.4} m",
+                        o.name
+                    ));
+                }
+            }
+        }
+        for (j, o) in racks[..i].iter().enumerate() {
+            if !meet(r.z, o.z) {
+                continue;
+            }
+            // Two boxes are in one place while their shadows are on each
+            // of their axes, over one stretch of the turn for each.
+            let (gap, way) = (
+                r.middle() - o.middle(),
+                r.forwards * r.speed - o.forwards * o.speed,
+            );
+            let [mut a, mut b] = turn;
+            for u in [r, o].iter().flat_map(|r| [r.forwards, r.forwards.perp()]) {
+                let (x, v) = (gap.dot(u), way.dot(u));
+                let reach = r.half(u) + o.half(u) - EPS;
+                if v.abs() > EPS * EPS {
+                    let ends = [(-reach - x) / v, (reach - x) / v];
+                    a = a.max(ends[0].min(ends[1]));
+                    b = b.min(ends[0].max(ends[1]));
+                } else if x.abs() >= reach {
+                    b = f64::NEG_INFINITY;
+                }
+            }
+            if a < b {
+                return Err(match a <= 0.0 && b >= 0.0 {
+                    true => format!("racks {j} and {i} overlap"),
+                    false => {
+                        let near = if a > 0.0 { a } else { b };
+                        format!(
+                            "racks {j} and {i} run into each other with shaft 0 turned {:.1} degrees",
+                            near.to_degrees()
+                        )
+                    }
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A round solid of a machine: whose it is, its middle, radius and span.
@@ -529,7 +728,9 @@ fn part(label: &str, m: &Mesh) -> wire::MachinePart {
 pub fn og_procgen_machine(desc_: Option<&[u8]>) -> Result<MachineResult, String> {
     let d: MachineDesc = wire::decode(desc_, "desc")?;
     check(&d)?;
+    check_racks(&d)?;
     let l = layout(&d)?;
+    let (racks, turn) = racks(&d, &l)?;
     for (i, b) in d.bolts.iter().enumerate() {
         positive(&format!("bolt {i}'s radius"), b.radius)?;
         finite(&format!("bolt {i}'s place"), f64::from(b.at.x + b.at.y))?;
@@ -544,6 +745,7 @@ pub fn og_procgen_machine(desc_: Option<&[u8]>) -> Result<MachineResult, String>
         .map(|i| plate(&d, &l, i))
         .collect::<Result<Vec<_>, _>>()?;
     clear(&d, &l)?;
+    racks_clear(&d, &l, &racks, turn)?;
 
     let mut rotors = Vec::new();
     for (i, s) in d.shafts.iter().enumerate() {
@@ -572,6 +774,24 @@ pub fn og_procgen_machine(desc_: Option<&[u8]>) -> Result<MachineResult, String>
             parts,
         });
     }
+
+    let sliders = (racks.iter())
+        .map(|r| {
+            let [min, max] = slide(r, turn);
+            let shape = (r.outline.iter())
+                .map(|p| r.to_machine(*p).as_vec2())
+                .collect();
+            let holes = Vec::new();
+            MachineSlider {
+                position: r.at.extend(0.0).as_vec3(),
+                axis: r.forwards.extend(0.0).as_vec3(),
+                speed: r.speed,
+                min,
+                max,
+                parts: vec![part("rack", &solid(&ShapePoints { shape, holes }, r.z))],
+            }
+        })
+        .collect();
 
     let mut frame = Vec::new();
     let mut plate_mesh = Mesh::default();
@@ -624,5 +844,9 @@ pub fn og_procgen_machine(desc_: Option<&[u8]>) -> Result<MachineResult, String>
             frame.push(part(label, &m));
         }
     }
-    Ok(MachineResult { rotors, frame })
+    Ok(MachineResult {
+        rotors,
+        sliders,
+        frame,
+    })
 }
