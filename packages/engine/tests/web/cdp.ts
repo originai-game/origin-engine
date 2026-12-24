@@ -83,6 +83,12 @@ export async function waitFor<T>(read: () => T, what: string, timeoutMs = 30_000
 }
 
 type Pending = { resolve(v: unknown): void; reject(e: Error): void };
+type Thrown = { text?: string; exception?: { description?: string; value?: unknown } };
+
+/** What was thrown: an Error's description, or the value itself (wasm throws strings). */
+function thrown(d: Thrown): string {
+  return d.exception?.description ?? (d.exception?.value === undefined ? (d.text ?? "an exception") : String(d.exception.value));
+}
 
 /** The device an `--android [serial]` run attaches to, when the arguments ask for one. */
 export function androidOf(argv: string[] = process.argv): { serial: string | null } | undefined {
@@ -331,8 +337,8 @@ export class Page {
         const args = (params["args"] as Array<{ value?: unknown; description?: string }>) ?? [];
         log.push(`${params["type"]}: ${args.map((a) => (a.value !== undefined ? String(a.value) : (a.description ?? ""))).join(" ")}`);
       } else if (method === "Runtime.exceptionThrown") {
-        const d = params["exceptionDetails"] as { text?: string; exception?: { description?: string } };
-        log.push(`exception: ${d.exception?.description ?? d.text}`);
+        const d = params["exceptionDetails"] as Thrown;
+        log.push(`exception: ${thrown(d)}`);
       } else if (method === "Target.attachedToTarget") {
         const info = params["targetInfo"] as { url: string; type: string };
         const child = params["sessionId"] as string;
@@ -372,24 +378,24 @@ export class Page {
       if (!context) throw new Error(`no frame at ${part} (attached: ${[...this.children.values()].join(", ") || "none"})`);
       return this.eval<T>(expression, context);
     }
-    const r = await this.#browser.send<{ result: { value?: T }; exceptionDetails?: { text: string; exception?: { description?: string } } }>(
+    const r = await this.#browser.send<{ result: { value?: T }; exceptionDetails?: Thrown }>(
       "Runtime.evaluate",
       { expression, awaitPromise: true, returnByValue: true },
       session,
     );
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    if (r.exceptionDetails) throw new Error(thrown(r.exceptionDetails));
     return r.result.value as T;
   }
 
   /** Evaluate an expression (awaiting a Promise) in the page, or in a frame's context. */
   async eval<T = unknown>(expression: string, contextId?: number): Promise<T> {
-    const r = await this.send<{ result: { value?: T }; exceptionDetails?: { text: string; exception?: { description?: string } } }>("Runtime.evaluate", {
+    const r = await this.send<{ result: { value?: T }; exceptionDetails?: Thrown }>("Runtime.evaluate", {
       expression,
       awaitPromise: true,
       returnByValue: true,
       ...(contextId ? { contextId } : {}),
     });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    if (r.exceptionDetails) throw new Error(thrown(r.exceptionDetails));
     return r.result.value as T;
   }
 
