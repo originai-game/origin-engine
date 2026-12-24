@@ -4973,12 +4973,12 @@ pub struct WeatheringResult {
     pub moss: Float32Array,
 }
 
-/// Age a mesh where it stands: sun bleaches what it reaches, water rusts what stays damp and streaks what it runs down, moss takes what is damp, lit and shaded. Rooms stay as built. The same desc ages the same on every host; bake it in the cook or once when the world is made, as a vertex costs some eighty rays.
+/// Age a mesh where it stands: sun bleaches what it reaches, water rusts what stays damp and streaks what it runs down, moss takes what is damp, lit and shaded. Rooms stay as built. The same desc ages the same on every host; bake it in the cook or once when the world is made, as each place on it costs some eighty rays, which vertices there that face alike share.
 #[og::aliases(
     "weathering, aging, rust, patina, moss, dirt streaks, water stains, bleaching, decay, ruins, abandoned, exposure, ambient exposure, runoff, grime"
 )]
 #[og::returns(
-    "Refused for a mesh that is empty, not finite or past a million vertices once split, normals, uvs or bared of another length, indices out of range, a value outside its range, or shelters gone at more than eight different times."
+    "Refused for a mesh that is empty, not finite, past four million vertices once split or past a million places to look out from (age it in parts, the others as shelters), normals, uvs or bared of another length, indices out of range, a value outside its range, or shelters gone at more than eight different times."
 )]
 pub fn weathering(
     /// The mesh, its climate and its age.

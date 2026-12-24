@@ -1,6 +1,6 @@
 use og_api::wire::{self, WeatheringDesc, WeatheringResult};
 use og_core::glam::{Vec2, Vec3};
-use og_worldgen::weathering::{MOST, Shelter, Surface, Weathering, weather};
+use og_worldgen::weathering::{Shelter, Surface, VERTICES, VIEWS, Weathering, weather};
 
 /// The mesh's triangles, if they name vertices it has and those are places.
 pub(crate) fn mesh(
@@ -15,9 +15,9 @@ pub(crate) fn mesh(
             "{what} needs positions of x y z and indices of whole triangles"
         ));
     }
-    if at.len() > MOST || indices.iter().any(|&i| i as usize >= at.len()) {
+    if at.len() > VERTICES || indices.iter().any(|&i| i as usize >= at.len()) {
         return Err(format!(
-            "{what}: indices name vertices from 0 to {}, at most {MOST}",
+            "{what}: indices name vertices from 0 to {}, at most {VERTICES}",
             at.len() - 1
         ));
     }
@@ -115,9 +115,10 @@ pub fn og_procgen_weathering(desc: Option<&[u8]>) -> Result<WeatheringResult, St
         bared,
     };
     if d.step > 0.0 {
-        surface = surface
-            .split(d.step)
-            .ok_or_else(|| format!("desc.step {} splits the mesh past {MOST} vertices", d.step))?;
+        surface = surface.split(d.step).ok_or_else(|| {
+            let step = d.step;
+            format!("desc.step {step} splits the mesh past {VERTICES} vertices")
+        })?;
     }
     let out = weather(
         &surface,
@@ -138,7 +139,10 @@ pub fn og_procgen_weathering(desc: Option<&[u8]>) -> Result<WeatheringResult, St
             patch: d.patch,
             patchiness: d.patchiness,
         },
-    );
+    )
+    .map_err(|n| {
+        format!("desc has {n} places to look out from, past {VIEWS}: age it in parts, the others as shelters")
+    })?;
     let tints = [
         (&out.fade, d.tints.fade),
         (&out.rust, d.tints.rust),

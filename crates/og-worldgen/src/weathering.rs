@@ -72,8 +72,10 @@ pub struct Weathered {
     pub moss: Vec<f32>,
 }
 
-/// The most vertices a surface is split into.
-pub const MOST: usize = 1 << 20;
+/// The most vertices of a surface, split or not.
+pub const VERTICES: usize = 1 << 22;
+/// The most of its places [`weather`] looks out from, some eighty rays each.
+pub const VIEWS: usize = 1 << 20;
 /// How far off the surface a ray starts (m).
 const OFF: f32 = 0.004;
 /// Vertices a task takes.
@@ -85,8 +87,18 @@ impl Surface {
     /// Cuts its faces along the planes of a grid `step` wide from the
     /// world's zero. Where an edge is cut depends on its ends alone, so the
     /// two sides of a crease are cut alike and no seam opens. `None` past
-    /// [`MOST`] vertices.
+    /// [`VERTICES`].
     pub fn split(mut self, step: f32) -> Option<Surface> {
+        let area = |t: &[u32; 3]| {
+            let [a, b, c] = t.map(|v| self.positions[v as usize]);
+            0.5 * f64::from((b - a).cross(c - a).length())
+        };
+        // A cell of the grid holds at most 1.3 of its sides' area of a plane.
+        let cells = self.triangles.iter().map(area).sum::<f64>()
+            / (1.3 * f64::from(step) * f64::from(step));
+        if cells > VERTICES as f64 {
+            return None;
+        }
         let mut faces: Vec<Vec<u32>> = self.triangles.iter().map(|t| t.to_vec()).collect();
         for axis in 0..3 {
             let mut cuts: BTreeMap<[u32; 2], u32> = BTreeMap::new();
@@ -134,7 +146,7 @@ impl Surface {
                             over.push(cut);
                         }
                     }
-                    if self.positions.len() > MOST {
+                    if self.positions.len() > VERTICES {
                         return None;
                     }
                     all.push(under);
@@ -242,6 +254,51 @@ fn skies() -> [Vec3; 12] {
     })
 }
 
+/// Members of `keys` that are alike: each one's group, and the first member
+/// of each group, both in the order they first appear.
+fn alike<K: Ord>(keys: &[K]) -> (Vec<usize>, Vec<usize>) {
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    order.sort_unstable_by(|&a, &b| keys[a].cmp(&keys[b]).then(a.cmp(&b)));
+    // The first of its group, until the groups are numbered.
+    let mut group = vec![0; keys.len()];
+    for run in order.chunk_by(|&a, &b| keys[a] == keys[b]) {
+        for &k in run {
+            group[k] = run[0];
+        }
+    }
+    let mut first = Vec::new();
+    for k in 0..keys.len() {
+        group[k] = if group[k] == k {
+            first.push(k);
+            first.len() - 1
+        } else {
+            group[group[k]]
+        };
+    }
+    (group, first)
+}
+
+fn place(p: Vec3) -> [u32; 3] {
+    p.to_array().map(|v| (v + 0.0).to_bits())
+}
+
+/// What the surface looks out from. Vertices at one place that face within
+/// two degrees of each other, as those of faces that meet there do, share a
+/// view: they see the same.
+struct Views {
+    of: Vec<usize>,
+    /// A vertex of each.
+    from: Vec<usize>,
+}
+
+fn views(s: &Surface) -> Views {
+    let keys: Vec<_> = (s.positions.iter().zip(&s.normals))
+        .map(|(&p, n)| (place(p), n.to_array().map(|v| (32.0 * v).round() as i8)))
+        .collect();
+    let (of, from) = alike(&keys);
+    Views { of, from }
+}
+
 /// The mesh as water sees it: one node a place, whatever its vertices.
 struct Slopes {
     node: Vec<usize>,
@@ -288,31 +345,22 @@ struct Sides {
     runs: bool,
 }
 
-fn slopes(s: &Surface) -> Slopes {
+fn slopes(s: &Surface, views: &Views) -> Slopes {
     let own = Solid::new(
         (s.triangles.iter())
             .map(|t| t.map(|v| s.positions[v as usize]))
             .collect(),
     );
-    let vertices: Vec<usize> = (0..s.positions.len()).collect();
-    let inside = og_lanes::map(og_lanes::Site::Worldgen, &vertices, GRAIN, |&v| {
+    let inside = og_lanes::map(og_lanes::Site::Worldgen, &views.from, GRAIN, |&v| {
         buried(&own, s, s.positions[v] + OFF * s.normals[v], s.normals[v])
     });
-    let key = |p: Vec3| p.to_array().map(|v| (v + 0.0).to_bits());
-    let mut places: BTreeMap<[u32; 3], usize> = BTreeMap::new();
-    let mut at = Vec::new();
-    let node: Vec<usize> = (s.positions.iter())
-        .map(|&p| {
-            *places.entry(key(p)).or_insert_with(|| {
-                at.push(p);
-                at.len() - 1
-            })
-        })
-        .collect();
+    let places: Vec<_> = s.positions.iter().map(|&p| place(p)).collect();
+    let (node, first) = alike(&places);
+    let at: Vec<Vec3> = first.iter().map(|&v| s.positions[v]).collect();
     let count = at.len();
     let mut covered = vec![true; count];
-    for (&k, &inside) in node.iter().zip(&inside) {
-        covered[k] &= inside;
+    for (&v, &inside) in views.from.iter().zip(&inside) {
+        covered[node[v]] &= inside;
     }
     let mut dams = vec![false; count];
     let mut area = vec![0.0f32; count];
@@ -485,7 +533,13 @@ struct Reach {
     runoff: Vec<f32>,
 }
 
-fn reach(s: &Surface, slopes: &Slopes, w: &Weathering, shelters: &[&Shelter]) -> Reach {
+fn reach(
+    s: &Surface,
+    views: &Views,
+    slopes: &Slopes,
+    w: &Weathering,
+    shelters: &[&Shelter],
+) -> Reach {
     let own = |t: &[u32; 3]| t.map(|v| s.positions[v as usize]);
     let mut corners: Vec<[Vec3; 3]> = s.triangles.iter().map(own).collect();
     corners.extend(shelters.iter().flat_map(|s| &s.corners));
@@ -493,8 +547,7 @@ fn reach(s: &Surface, slopes: &Slopes, w: &Weathering, shelters: &[&Shelter]) ->
     let (suns, rains, skies) = (suns(w), rains(w), skies());
     // The year's sun on open level ground.
     let full: f32 = suns.iter().map(|(way, light)| way.y * light).sum();
-    let vertices: Vec<usize> = (0..s.positions.len()).collect();
-    let felt = og_lanes::map(og_lanes::Site::Worldgen, &vertices, GRAIN, |&v| {
+    let felt = og_lanes::map(og_lanes::Site::Worldgen, &views.from, GRAIN, |&v| {
         let normal = s.normals[v];
         let from = s.positions[v] + OFF * normal;
         let lit = |way: Vec3| {
@@ -519,7 +572,7 @@ fn reach(s: &Surface, slopes: &Slopes, w: &Weathering, shelters: &[&Shelter]) ->
         let [a, b, c] = own(t);
         let size = 0.5 * (b - a).cross(c - a).length() / 3.0;
         for &v in t {
-            caught[slopes.node[v as usize]] += size * felt[v as usize][1];
+            caught[slopes.node[v as usize]] += size * felt[views.of[v as usize]][1];
         }
     }
     // Downhill, and then again for what has dripped from there.
@@ -568,16 +621,21 @@ fn reach(s: &Surface, slopes: &Slopes, w: &Weathering, shelters: &[&Shelter]) ->
     };
     let spread: Vec<f32> = (0..slopes.at.len()).map(spread).collect();
     Reach {
-        sun: felt.iter().map(|f| f[0]).collect(),
-        rain: felt.iter().map(|f| f[1]).collect(),
-        sky: felt.iter().map(|f| f[2]).collect(),
+        sun: views.of.iter().map(|&k| felt[k][0]).collect(),
+        rain: views.of.iter().map(|&k| felt[k][1]).collect(),
+        sky: views.of.iter().map(|&k| felt[k][2]).collect(),
         runoff: slopes.node.iter().map(|&k| spread[k]).collect(),
     }
 }
 
-/// Ages `s` among `shelters` as `w` says.
-pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Weathered {
-    let slopes = slopes(s);
+/// Ages `s` among `shelters` as `w` says. `Err` is how many places it would
+/// look out from, past [`VIEWS`].
+pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Result<Weathered, usize> {
+    let views = views(s);
+    if views.from.len() > VIEWS {
+        return Err(views.from.len());
+    }
+    let slopes = slopes(s, &views);
     let count = s.positions.len();
     // From the present back, a stretch between each two losses of shelter.
     let mut turns: Vec<f32> = (shelters.iter().map(|s| s.gone))
@@ -595,7 +653,7 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Weathered {
             break;
         }
         let stood: Vec<&Shelter> = shelters.iter().filter(|s| s.gone <= since).collect();
-        let felt = reach(s, &slopes, w, &stood);
+        let felt = reach(s, &views, &slopes, w, &stood);
         let damp: Vec<f32> = (0..count)
             .map(|v| {
                 let above = (s.positions[v].y - w.ground).max(0.0);
@@ -652,7 +710,12 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Weathered {
         let patch = smoothstep(takes - 0.2, takes + 0.2, done) * smoothstep(0.0, 0.05, done);
         done + (patch - done) * w.patchiness
     };
-    let all = |what: usize| (0..count).map(|v| done(v, what)).collect();
+    let vertices: Vec<usize> = (0..count).collect();
+    let all = |what: usize| {
+        og_lanes::map(og_lanes::Site::Worldgen, &vertices, GRAIN, |&v| {
+            done(v, what)
+        })
+    };
     [out.fade, out.rust, out.stain, out.moss] = [all(0), all(1), all(2), all(3)];
-    out
+    Ok(out)
 }
