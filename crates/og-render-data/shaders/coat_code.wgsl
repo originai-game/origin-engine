@@ -28,6 +28,19 @@ fn own_of(v: f32) -> vec3<f32> {
   return 16.0 * root * root;
 }
 
+// A grid's sides in cells, each a multiple of 4 and 192 at most (density.rs
+// `Fitted::sides`).
+const COAT_LONGEST: f32 = 192.0;
+
+fn coat_sides(v: f32) -> vec3<f32> {
+  let q = floor(vec3<f32>(v, v / 64.0, v / 4096.0));
+  return 4.0 * (q - 64.0 * vec3<f32>(q.yz, 0.0));
+}
+
+// How many cells a block of a grid is across: what hides the ways out of it
+// is found block by block.
+fn coat_bunch(sides: vec3<f32>) -> f32 { return select(2.0, 4.0, max(sides.x, max(sides.y, sides.z)) > 96.0); }
+
 // The middle of an eighth of all ways.
 fn eighth(e: u32) -> vec3<f32> {
   return (vec3<f32>(vec3<u32>(e, e >> 1u, e >> 2u) & vec3<u32>(1u)) * 2.0 - 1.0) / sqrt(3.0);

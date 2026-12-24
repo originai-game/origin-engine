@@ -19,11 +19,12 @@
 //! ([`Sides`]). Where even the coarsest do not fit, the coats that look
 //! largest keep theirs ([`keep_largest`]) and the rest are lit as if no hair
 //! were round them. A grid is no finer than the screen shows ([`shown`]), so
-//! hair far off costs little to move: it leaves the rest of its room unused. A
-//! grid's cell grows in steps with the coat, so hair that moves does not
-//! shimmer.
+//! hair far off costs little to move: it leaves the rest of its room unused.
+//! The cells are laid along each axis as the coat reaches along it ([`Fitted`]):
+//! a pelt a hand thick would leave nearly all of a cube empty. A grid's cell
+//! grows in steps with the coat, so hair that moves does not shimmer.
 
-use super::strands::{StrandMesh, StrandPipelines};
+use super::strands::{StrandCoat, StrandMesh, StrandPipelines};
 use crate::field::Field;
 use crate::{Deferred, traffic};
 use glam::{IVec3, Mat4, Vec3};
@@ -85,9 +86,10 @@ impl CoatAt<'_> {
     }
 }
 
-/// The sides in cells of what is kept for `coats` coats drawn `instances`
+/// The sides in cells of the cubes kept for `coats` coats drawn `instances`
 /// times: a coat's grid, and an instance's of the sun and of the irradiance
-/// field's light. The first two are multiples of 8.
+/// field's light. The first two are multiples of 8, and hold as many cells
+/// however those are laid ([`Fitted`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Sides {
     coat: usize,
@@ -146,13 +148,14 @@ impl Sides {
 /// coarsest.
 const CELL_PIXELS: f32 = 3.0;
 
-/// The side of the grid of a coat that covers `pixels` across, `most` at most;
+/// The side of the cube whose cells a coat that covers `pixels` across is
+/// given, `most` at most, where that lays `along` cells down its longest axis;
 /// it `held` one before, which it keeps until it looks a fifth smaller.
-fn shown(most: usize, pixels: f32, held: Option<usize>) -> usize {
+fn shown(most: usize, pixels: f32, held: Option<usize>, along: impl Fn(usize) -> f32) -> usize {
     let mut side = most;
     while side > Sides::LEAST.coat {
         let keep = if held == Some(side) { 0.8 } else { 1.0 };
-        if pixels >= keep * CELL_PIXELS * side as f32 {
+        if pixels >= keep * CELL_PIXELS * along(side) {
             break;
         }
         side /= 2;
@@ -174,13 +177,125 @@ fn records(side: usize) -> usize {
     side.pow(3) + side.pow(3) / 8
 }
 
-/// The shares the blocks of a grid of 64 are sheltered in.
-const SHARES: u32 = 8;
+/// The most shares the blocks of a grid are sheltered in, and the most frames
+/// that takes.
+const SHARES: u32 = 12;
+const SHELTER_FRAMES: u32 = 8;
 
-/// What a grid's cells tell of its blocks: how many hold skin, then whether
+/// What a grid's cells tell of its `blocks`: how many hold skin, then whether
 /// each holds a strand (strands_density.wgsl `told`).
-fn told_bytes(side: usize) -> usize {
-    (4 + side.pow(3) / 2).next_multiple_of(16)
+fn told_bytes(blocks: usize) -> usize {
+    (4 + 4 * blocks).next_multiple_of(16)
+}
+
+/// The most cells a grid has along an axis (coat_code.wgsl `COAT_LONGEST`).
+const LONGEST: usize = 192;
+
+/// A coat's grid: its corner, its cell (m) and its sides in cells, multiples
+/// of 4 (coat_code.wgsl `coat_sides`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fitted {
+    corner: Vec3,
+    cell: f32,
+    sides: [usize; 3],
+}
+
+/// `sides` in one number a float holds exactly.
+fn packed([x, y, z]: [usize; 3]) -> f32 {
+    ((x + 64 * y + 4096 * z) / 4) as f32
+}
+
+/// The sides that hold a box of half extent `half` in cells of `cell`: one to
+/// spare on each side, one for the corner's rounding, and a little room for
+/// hair to swing in.
+fn holding(half: Vec3, cell: f32) -> [usize; 3] {
+    let side = |half: f32| ((2.0 * half / cell + 3.0) / 0.94 - 1e-3).ceil() as usize;
+    half.to_array().map(|h| side(h).next_multiple_of(4).max(8))
+}
+
+/// The finest cell a coat needs: a twelfth of its strands' length, as short
+/// hair lies that much thinner on the skin and a lamp's light is followed cell
+/// by cell. Two strands grow in each at least, or the skin would let light
+/// through between them.
+fn finest_cell(coat: &StrandCoat) -> f32 {
+    (coat.length / 12.0).max((2.0 * coat.skin).sqrt())
+}
+
+/// The cell of a cube of `side` round a box of half extent `half`.
+fn cube_cell(half: Vec3, side: usize) -> f32 {
+    2.0 * half.max_element().max(1e-4) / (0.94 * side as f32 - 3.0)
+}
+
+/// The finest cell, of eight steps an octave and `finest` at least, whose grid
+/// round a box of half extent `half` has no more than a cube of `side` has.
+fn cell_for(half: Vec3, side: usize, finest: f32) -> f32 {
+    let fits = |step: i32| {
+        let sides = holding(half, (step as f32 / 8.0).exp2());
+        sides.iter().all(|n| *n <= LONGEST) && sides.iter().product::<usize>() <= side.pow(3)
+    };
+    // Never coarser than the cube, which always fits.
+    let coarsest = (8.0 * cube_cell(half, side).log2()).ceil() as i32;
+    let mut step = coarsest;
+    while step > coarsest - 32 && fits(step - 1) && ((step - 1) as f32 / 8.0).exp2() >= finest {
+        step -= 1;
+    }
+    (step as f32 / 8.0).exp2()
+}
+
+impl Fitted {
+    /// The grid of no more cells than a cube of `side` round the box `bounds`
+    /// (centre, half extent): `held`, while it holds the box and its cell
+    /// is no coarser than a cube's. Hair that has left its grid is given room to
+    /// swing on, and keeps that it had.
+    fn new((centre, half): (Vec3, Vec3), side: usize, finest: f32, held: Option<Self>) -> Self {
+        let (mut centre, mut half) = (centre, half);
+        if let Some(held) = held {
+            let most = Vec3::from_array(held.sides.map(|n| n as f32)) - 0.5;
+            let lo = (centre - half - held.corner) / held.cell;
+            let hi = (centre + half - held.corner) / held.cell;
+            half += 0.1 * half.max_element();
+            let coarsest = 1.2 * cube_cell(half, side);
+            if lo.min_element() >= 0.5 && hi.cmple(most).all() && held.cell < coarsest {
+                return held;
+            }
+            let lo = (centre - half).min(held.corner + held.cell);
+            let hi = (centre + half).max(held.corner + (most - 0.5) * held.cell);
+            if cell_for(0.5 * (hi - lo), side, finest) < coarsest {
+                (centre, half) = (0.5 * (lo + hi), 0.5 * (hi - lo));
+            }
+        }
+        let cell = cell_for(half, side, finest);
+        let sides = holding(half, cell);
+        let across = Vec3::from_array(sides.map(|n| n as f32));
+        let corner = (centre / cell - 0.5 * across).round() * cell;
+        Self {
+            corner,
+            cell,
+            sides,
+        }
+    }
+
+    fn cells(&self) -> usize {
+        self.sides.iter().product()
+    }
+
+    /// Its blocks along each axis (coat_code.wgsl `coat_bunch`).
+    fn blocks(&self) -> [usize; 3] {
+        let longest = self.sides.into_iter().max().unwrap_or(0);
+        self.sides.map(|n| n / if longest > 96 { 4 } else { 2 })
+    }
+
+    /// The sides of a grid over the same box of no more cells than a cube of
+    /// `side`.
+    fn coarser(&self, side: usize) -> [usize; 3] {
+        let mut sides = self.sides;
+        let mut share = 1.0;
+        while sides.iter().product::<usize>() > side.pow(3) {
+            share *= 0.95;
+            sides = (self.sides).map(|n| ((n as f32 * share) as usize / 4 * 4).max(4));
+        }
+        sides
+    }
 }
 
 fn buckets(instances: usize) -> usize {
@@ -266,13 +381,13 @@ fn bucket(c: IVec3, buckets: usize) -> usize {
 struct Placed {
     transform: Mat4,
     bounds: (Vec3, Vec3),
-    /// The grid's corner and cell, its first record and its side.
+    /// The grid's corner and cell, its first record and its sides.
     grid: [f32; 6],
     /// The hairs a light crosses in one of its strands.
     hairs: f32,
     /// Its contacts' first row among all and how many it has.
     contacts: (usize, usize),
-    /// Its sunlight's first record and side, and its gathered light's.
+    /// Its sunlight's first record and sides, and its gathered light's and side.
     lit: [f32; 4],
 }
 
@@ -330,10 +445,10 @@ fn table(placed: &[Placed], contacts: &[[f32; 4]]) -> Vec<[f32; 4]> {
     for p in placed {
         let inverse = p.transform.inverse();
         rows.extend([0, 1, 2].map(|i| inverse.row(i).to_array()));
-        let [x, y, z, cell, first, side] = p.grid;
+        let [x, y, z, cell, first, sides] = p.grid;
         rows.push([x, y, z, cell]);
         let scale = p.transform.determinant().abs().cbrt();
-        rows.push([first, side, scale, p.hairs]);
+        rows.push([first, sides, scale, p.hairs]);
         let (centre, half) = p.bounds;
         let (at, count) = p.contacts;
         rows.push(
@@ -397,6 +512,9 @@ struct LitFrame {
 /// A coat's grid, laid out in the field's buffer.
 struct Laid {
     slot: usize,
+    /// The side of the cube whose cells it has, and how they are laid.
+    side: usize,
+    grid: Fitted,
     rows: Vec<[f32; 4]>,
     /// Its skin.
     skins: wgpu::Buffer,
@@ -612,14 +730,14 @@ impl Light {
             return;
         };
         let sunlight = f.instances * f.sides.sunlight();
-        // Four cells of the sun an invocation, 64 invocations a group.
-        let [sun, light] = [f.sides.sun as u32, f.sides.light as u32].map(|side| side / 4);
+        let light = f.sides.light as u32 / 4;
         let many = f.instances as u32;
         let passes = [
             (
                 self.moved.take(),
                 &self.follow_sun,
-                [sun.div_ceil(4), sun, sun * many],
+                // Four cells an invocation, 64 invocations a group.
+                [f.sides.sunlight() as u32 / 64, many, 1],
                 f.at,
                 sunlight,
             ),
@@ -654,29 +772,6 @@ fn boxed(bounds: (Vec3, Vec3), m: Mat4) -> (Vec3, Vec3) {
         + m.y_axis.truncate().abs() * bounds.1.y
         + m.z_axis.truncate().abs() * bounds.1.z;
     (m.transform_point3(bounds.0), half)
-}
-
-/// The corner and the cell of the grid of `side` cells that holds the box
-/// `bounds` (centre, half extent): `held`, while it does and is no coarser
-/// than it need be, else the cell one of eight steps an octave, the corner on
-/// a whole cell.
-fn grid((centre, half): (Vec3, Vec3), side: usize, held: Option<(Vec3, f32)>) -> (Vec3, f32) {
-    let widest = half.max_element().max(1e-4);
-    let side = side as f32;
-    // A cell to spare on each side, one for the corner's rounding, and room
-    // for hair to swing in.
-    let step = (8.0 * (2.0 * widest / (0.94 * side - 3.0)).log2()).ceil();
-    let cell = (step / 8.0).exp2();
-    if let Some((corner, held)) = held {
-        let lo = (centre - half - corner) / held;
-        let hi = (centre + half - corner) / held;
-        let holds = lo.min_element() >= 0.5 && hi.max_element() <= side - 0.5;
-        if holds && held < 1.2 * cell {
-            return (corner, held);
-        }
-    }
-    let corner = (centre / cell - 0.5 * side).round();
-    (corner * cell, cell)
 }
 
 impl StrandPipelines {
@@ -739,9 +834,7 @@ impl StrandPipelines {
         let mut placed = Vec::with_capacity(instances);
         let mut contacts = Vec::with_capacity(2 * capsules);
         let mut kept = std::mem::take(&mut d.coats);
-        let held: Vec<_> = (kept.iter())
-            .map(|l| (l.slot, l.rows[1][3], l.rows[0]))
-            .collect();
+        let held: Vec<_> = kept.iter().map(|l| (l.slot, l.side, l.grid)).collect();
         let made = |label, size: usize| {
             let descriptor = wgpu::BufferDescriptor {
                 label: Some(label),
@@ -755,7 +848,8 @@ impl StrandPipelines {
         };
         let fits = d.scratch.as_ref().is_some_and(|s| s.0 == sides.coat);
         if !fits {
-            let size = sides.coat.pow(3) * 32 + told_bytes(sides.coat);
+            let cells = sides.coat.pow(3);
+            let size = cells * 32 + told_bytes(cells / 8);
             d.scratch = Some((sides.coat, made("strands crossings", size)));
         }
         if !fits || d.laid.0 != field.remade() {
@@ -763,11 +857,16 @@ impl StrandPipelines {
         }
         for (k, coat) in coats.iter().enumerate() {
             let was = held.iter().find(|h| h.0 == coat.slot);
-            let held = was.map(|h| h.1 as usize);
-            let side = shown(sides.coat, coat.covers(camera, height), held);
-            let fits = was.filter(|h| h.1 == side as f32);
-            let fits = fits.map(|h| (Vec3::from_slice(&h.2), h.2[3]));
-            let (corner, cell) = grid(coat.bounds, side, fits);
+            let finest = finest_cell(&coat.mesh.coat);
+            let widest = 2.0 * coat.bounds.1.max_element();
+            let pixels = coat.covers(camera, height);
+            let side = shown(sides.coat, pixels, was.map(|h| h.1), |side| {
+                widest / cell_for(coat.bounds.1, side, finest)
+            });
+            let held = was.filter(|h| h.1 == side).map(|h| h.2);
+            let grid = Fitted::new(coat.bounds, side, finest, held);
+            let (corner, cell) = (grid.corner, grid.cell);
+            let sunlit = grid.coarser(sides.sun.min(side));
             let first = (grids + k * records(sides.coat)) as f32;
             let own = (contacts.len(), coat.capsules.len());
             for c in coat.capsules {
@@ -779,12 +878,19 @@ impl StrandPipelines {
                 placed.push(Placed {
                     transform,
                     bounds: coat.bounds,
-                    grid: [corner.x, corner.y, corner.z, cell, first, side as f32],
+                    grid: [
+                        corner.x,
+                        corner.y,
+                        corner.z,
+                        cell,
+                        first,
+                        packed(grid.sides),
+                    ],
                     hairs: (coat.mesh.coat.width * HAIRS_PER_METRE).max(1.0),
                     contacts: own,
                     lit: [
                         (lit + i * sides.sunlight()) as f32,
-                        sides.sun.min(side) as f32,
+                        packed(sunlit),
                         (lit + instances * sides.sunlight() + i * sides.gathered()) as f32,
                         if side < 32 { 4.0 } else { sides.light as f32 },
                     ],
@@ -795,7 +901,7 @@ impl StrandPipelines {
             let segments = coat.mesh.coat.segments as f32;
             let rows = vec![
                 corner.extend(cell).to_array(),
-                [first, hairs as f32, segments, side as f32],
+                [first, hairs as f32, segments, packed(grid.sides)],
                 [
                     coat.mesh.coat.skin,
                     (at + FIRST_CONTACT + own.0) as f32,
@@ -820,7 +926,8 @@ impl StrandPipelines {
                 },
             );
             let crossings = &d.scratch.as_ref().expect("made above").1;
-            let skins = made("strands skin", 16 + 4 * side.pow(3) + told_bytes(side));
+            let blocks = grid.blocks().iter().product();
+            let skins = made("strands skin", 16 + 32 * blocks + told_bytes(blocks));
             let entries: Vec<_> = (0..)
                 .zip([&buffer, output, crossings, &field.buffer, &skins])
                 .map(|(binding, b)| wgpu::BindGroupEntry {
@@ -835,6 +942,8 @@ impl StrandPipelines {
             });
             d.coats.push(Laid {
                 slot: coat.slot,
+                side,
+                grid,
                 rows,
                 output: output.clone(),
                 group,
@@ -871,53 +980,54 @@ impl StrandPipelines {
         let d = &self.density;
         for laid in &d.coats {
             let (_, crossings) = d.scratch.as_ref().expect("made with the coat's group");
-            let side = laid.rows[1][3] as usize;
-            let groups = side as u32 / 8;
+            let [x, y, z] = laid.grid.sides.map(|n| (n as u32).div_ceil(8));
+            let [bx, by, bz] = laid.grid.blocks().map(|n| (n as u32).div_ceil(4));
             let run = |encoder: &mut crate::Encoder, passes: &[(usize, [u32; 3])]| {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("strands density"),
                     timestamp_writes: None,
                 });
                 pass.set_bind_group(0, &laid.group, &[]);
-                for &(at, [x, y, z]) in passes {
+                for &(at, groups) in passes {
                     pass.set_pipeline(d.passes[at].wait());
-                    pass.dispatch_workgroups(x, y, z);
+                    pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
                 }
             };
             let pose = strands[laid.slot].as_ref().map_or(0, |s| s.drawn.get());
             let was = laid.filled.replace(pose);
-            let mut shares = 1;
+            let mut shares = bz.div_ceil(SHELTER_FRAMES);
             if was != pose {
                 d.light.moved.set(true);
-                let (cells, told) = (side.pow(3), told_bytes(side));
+                let cells = laid.grid.cells();
+                let blocks = laid.grid.blocks().iter().product();
+                let told = told_bytes(blocks);
                 encoder.clear_buffer(crossings, 0, Some((cells * 32 + told) as u64));
-                let sweep = [groups, groups, 1];
                 run(
                     encoder,
                     &[
                         (0, [laid.groups.min(65535), laid.groups.div_ceil(65535), 1]),
-                        (1, sweep),
-                        (2, sweep),
-                        (3, sweep),
-                        (4, [groups; 3]),
+                        (1, [y, z, 1]),
+                        (2, [x, z, 1]),
+                        (3, [x, y, 1]),
+                        (4, [bx, by, bz]),
                     ],
                 );
-                let at = [cells * 32, 16 + 4 * cells].map(|b| b as u64);
+                let at = [cells * 32, 16 + 32 * blocks].map(|b| b as u64);
                 encoder.copy_buffer_to_buffer(crossings, at[0], &laid.skins, at[1], told as u64);
-                laid.due.set(groups);
+                laid.due.set(bz);
                 if was == 0 && laid.new {
-                    let blocks = (laid.rows[1][0] as u64 + cells as u64) * 16;
+                    let at = (laid.rows[1][0] as u64 + cells as u64) * 16;
                     let field = &d.light.frame.as_ref().expect("of the coats laid").field;
-                    encoder.clear_buffer(field, blocks, Some(2 * cells as u64));
+                    encoder.clear_buffer(field, at, Some(16 * blocks as u64));
                 } else if was == 0 {
-                    shares = groups;
+                    shares = bz;
                 }
             }
             for _ in 0..shares.min(laid.due.get()) {
                 let share = laid.next.get();
                 encoder.copy_buffer_to_buffer(&d.shares, u64::from(share) * 4, &laid.skins, 0, 4);
-                run(encoder, &[(5, [groups, groups, 1])]);
-                laid.next.set((share + 1) % groups);
+                run(encoder, &[(5, [bx, by, 1])]);
+                laid.next.set((share + 1) % bz);
                 laid.due.set(laid.due.get() - 1);
             }
         }
@@ -938,33 +1048,66 @@ mod tests {
         for k in 0..400 {
             let away = 1.0 + 0.05 * (200 - i32::abs(k - 200)) as f32;
             let trembles = if k % 2 == 0 { 1.03 } else { 0.97 };
-            let side = shown(64, 700.0 / away * trembles, held);
+            let side = shown(64, 700.0 / away * trembles, held, |side| side as f32);
             if held != Some(side) {
                 sides.push(side);
             }
             held = Some(side);
         }
         assert_eq!(sides, [64, 32, 16, 32, 64]);
-        assert_eq!(shown(16, 1e9, Some(64)), 16);
-        assert_eq!(shown(64, 0.0, None), Sides::LEAST.coat);
+        assert_eq!(shown(16, 1e9, Some(64), |side| side as f32), 16);
+        assert_eq!(shown(64, 0.0, None, |side| side as f32), Sides::LEAST.coat);
     }
 
+    /// Whatever its shape, a coat lies whole in its grid, which takes no more
+    /// room than is kept for it, nor does its sun's.
     #[test]
     fn a_grid_holds_the_whole_coat() {
-        for k in 0..64 {
-            let k = k as f32;
+        for (k, shape) in (0..96).flat_map(|k| {
+            let shapes = [[0.12, 0.31, 0.08], [0.4, 0.2, 0.004], [0.01, 0.9, 0.02]];
+            shapes.map(|s| (k as f32, Vec3::from_array(s)))
+        }) {
             let centre = Vec3::new(0.02 * k, -0.1, 0.31 * k);
-            let half = Vec3::new(0.12, 0.31, 0.08) * (0.1 + 0.37 * k);
+            let half = shape * (0.1 + 0.37 * k);
             for coats in [1, 9, 65, 513] {
                 let side = Sides::fitting([coats, coats], usize::MAX).coat;
-                let (corner, cell) = grid((centre, half), side, None);
-                // Half a cell in from the faces: a strand there is counted whole.
-                let lo = (centre - half - corner) / cell;
-                let hi = (centre + half - corner) / cell;
-                assert!(lo.min_element() >= 0.5, "{lo}");
-                assert!(hi.max_element() <= side as f32 - 0.5, "{hi}");
+                let still = Fitted::new((centre, half), side, 0.0, None);
+                let swung = (centre + 0.4 * half.y, half + 0.1 * half.y);
+                let moved = Fitted::new(swung, side, 0.0, Some(still));
+                for (grid, (centre, half)) in [(still, (centre, half)), (moved, swung)] {
+                    // Half a cell in from the faces: a strand there is counted whole.
+                    let most = Vec3::from_array(grid.sides.map(|n| n as f32)) - 0.5;
+                    let lo = (centre - half - grid.corner) / grid.cell;
+                    let hi = (centre + half - grid.corner) / grid.cell;
+                    assert!(lo.min_element() >= 0.5, "{lo}");
+                    assert!(hi.cmple(most).all(), "{hi} of {grid:?}");
+                    assert!(grid.cells() <= side.pow(3), "{grid:?}");
+                    let sun: usize = grid.coarser(8).iter().product();
+                    assert!(sun <= 512, "{grid:?}");
+                }
             }
         }
+    }
+
+    /// The cells kept for a coat are spent on it: a pelt's are far finer than
+    /// a cube's round it, and hair that swings to and fro keeps the grid it
+    /// has after the first swing.
+    #[test]
+    fn cells_follow_a_coats_shape() {
+        let pelt = Vec3::new(0.42, 0.22, 0.037);
+        let cube = cube_cell(pelt, 64);
+        assert!(cell_for(pelt, 64, 0.0) < 0.45 * cube);
+        assert!(cell_for(pelt, 64, 0.01) >= 0.01);
+        let mut held = None;
+        let mut laid = 0;
+        for k in 0..600 {
+            let swing = (k as f32 * 0.1).sin();
+            let half = Vec3::new(0.05 + 0.1 * swing.abs(), 0.3 - 0.05 * swing.abs(), 0.05);
+            let grid = Fitted::new((Vec3::X * (0.1 * swing), half), 64, 0.0, held);
+            laid += usize::from(k > 63 && held != Some(grid));
+            held = Some(grid);
+        }
+        assert_eq!(laid, 0);
     }
 
     /// However little a device binds at once and however many coats there are,

@@ -20,8 +20,8 @@ fn coat_local(row: u32, p: vec4<f32>) -> vec3<f32> {
 // those of the tetrahedron the point is in, and its share of each.
 struct Corners { at: array<vec3<u32>, 4>, share: vec4<f32> };
 
-fn coat_corners(g: vec3<f32>, side: f32) -> Corners {
-  let base = clamp(floor(g), vec3<f32>(0.0), vec3<f32>(side - 2.0));
+fn coat_corners(g: vec3<f32>, sides: vec3<f32>) -> Corners {
+  let base = clamp(floor(g), vec3<f32>(0.0), sides - 2.0);
   let f = clamp(g - base, vec3<f32>(0.0), vec3<f32>(1.0));
   // Along the axis it is furthest on, then the next, then the last.
   let most = select(select(vec3<u32>(0u, 0u, 1u), vec3<u32>(0u, 1u, 0u), f.y >= f.z), vec3<u32>(1u, 0u, 0u), f.x >= f.y && f.x >= f.z);
@@ -41,24 +41,25 @@ fn coat_around(row: u32, p: vec3<f32>) -> Around {
   let lo = coat_row(row, 3u);
   let info = coat_row(row, 4u);
   let first = u32(info.x);
-  let side = u32(info.y);
-  let g = (coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / lo.w - 0.5;
+  let sides = coat_sides(info.y);
+  let n = vec3<u32>(sides);
+  let g = (coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / lo.w;
   var o: Around;
-  let cells = coat_corners(g, info.y);
+  let cells = coat_corners(g - 0.5, sides);
   for (var c = 0u; c < 4u; c++) {
     let at = cells.at[c];
-    let two = probe_data.v[first + (at.z * side + at.y) * side + at.x].xy;
+    let two = probe_data.v[first + (at.z * n.y + at.y) * n.x + at.x].xy;
     o.up += shares_of(two.x) * cells.share[c];
     o.down += shares_of(two.y) * cells.share[c];
   }
   o.up = counts_of(o.up);
   o.down = counts_of(o.down);
-  // Blocks of eight cells.
-  let blocks = coat_corners(0.5 * g - 0.25, 0.5 * info.y);
-  let half = side / 2u;
+  let bunch = coat_bunch(sides);
+  let blocks = coat_corners(g / bunch - 0.5, sides / bunch);
+  let m = vec3<u32>(sides / bunch);
   for (var c = 0u; c < 4u; c++) {
     let at = blocks.at[c];
-    let two = probe_data.v[first + side * side * side + (at.z * half + at.y) * half + at.x];
+    let two = probe_data.v[first + n.x * n.y * n.z + (at.z * m.y + at.y) * m.x + at.x];
     let odd = floor(two / 4096.0);
     o.odd += odd * (blocks.share[c] / 4095.0);
     o.even += (two - 4096.0 * odd) * (blocks.share[c] / 4095.0);
@@ -100,7 +101,7 @@ fn coat_turned(o: Around, row: u32, onto: u32) -> Around {
 // leaves the box round the strands.
 struct CoatRay {
   first: u32,             // its cells
-  side: u32,
+  sides: vec3<u32>,
   axis: u32,
   here: f32,
   start: f32,
@@ -123,7 +124,7 @@ fn coat_ray_in(row: u32, q: vec3<f32>, way: vec3<f32>, far: f32) -> CoatRay {
   let info = coat_row(row, 4u);
   var o: CoatRay;
   o.first = u32(info.x);
-  o.side = u32(info.y);
+  o.sides = vec3<u32>(coat_sides(info.y));
   o.way = way;
   let size = abs(way);
   if (size.y > size.x) { o.axis = 1u; }
@@ -149,12 +150,12 @@ fn coat_ray_in(row: u32, q: vec3<f32>, way: vec3<f32>, far: f32) -> CoatRay {
 fn coat_slice(r: CoatRay, i: f32) -> vec2<f32> {
   let b = (r.axis + 1u) % 3u;
   let c = (r.axis + 2u) % 3u;
-  let most_cell = f32(r.side) - 1.0;
+  let most_cell = vec3<f32>(r.sides) - 1.0;
   let at = r.g + r.slope * (i - r.here);
-  let base = clamp(floor(at), vec3<f32>(0.0), vec3<f32>(most_cell - 1.0));
+  let base = clamp(floor(at), vec3<f32>(0.0), most_cell - 1.0);
   let f = clamp(at - base, vec3<f32>(0.0), vec3<f32>(1.0));
   var corner = vec3<u32>(base);
-  corner[r.axis] = u32(clamp(round(at[r.axis]), 0.0, most_cell));
+  corner[r.axis] = u32(clamp(round(at[r.axis]), 0.0, most_cell[r.axis]));
   var own = vec3<f32>(0.0);
   var under = 0.0;
   // Between three of the slice's cells, as in `coat_corners`.
@@ -162,7 +163,7 @@ fn coat_slice(r: CoatRay, i: f32) -> vec2<f32> {
   let least = min(f[b], f[c]);
   let parts = vec3<f32>(1.0 - most, most - least, least);
   for (var n = 0u; n < 3u; n++) {
-    let cell = probe_data.v[r.first + (corner.z * r.side + corner.y) * r.side + corner.x].zw;
+    let cell = probe_data.v[r.first + (corner.z * r.sides.y + corner.y) * r.sides.x + corner.x].zw;
     own += own_of(cell.x) * parts[n];
     under += cell.y * parts[n];
     corner[select(c, b, (f[b] >= f[c]) == (n == 0u))] += 1u;

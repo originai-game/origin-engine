@@ -33,6 +33,8 @@ pub struct StrandCoat {
     pub(crate) stray: f32,
     /// The skin each strand stands for (m²).
     pub(crate) skin: f32,
+    /// How long its strands are, before what the author's map makes of it (m).
+    pub(crate) length: f32,
     pub(crate) hairs: Vec<Hair>,
 }
 

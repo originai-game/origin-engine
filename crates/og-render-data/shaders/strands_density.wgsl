@@ -5,7 +5,7 @@
 // field's probes, where coat_grid.wgsl reads them. The skin the strands grow from
 // is counted beside them, each root for its share of it, with its way out;
 // `shelter` then takes how much of each eighth of all ways the skin and the
-// coat's contacts hide, for every block of eight cells.
+// coat's contacts hide, for every block of cells.
 
 struct Vertex { pn: vec4<f32>, nuv: vec4<f32>, color: vec4<f32>, tangent: vec4<f32> }
 
@@ -17,7 +17,7 @@ const ROOT: f32 = 1024.0;
 const COUNTS: u32 = 8u;
 
 // The grid's corner and its cell (m); its first record, the strands, their
-// segments and the grid's side in cells; the skin a strand stands for (m²),
+// segments and the grid's sides (`coat_sides`); the skin a strand stands for (m²),
 // its contacts' first row in `field`, how many it has, and of how many strands
 // one is counted for all.
 @group(0) @binding(0) var<storage, read> coat: array<vec4<f32>>;
@@ -34,8 +34,9 @@ const COUNTS: u32 = 8u;
 // cells.
 @group(0) @binding(4) var<storage, read_write> skins: array<vec4<u32>>;
 
-fn side() -> u32 { return u32(coat[1].w); }
-fn cell_of(c: vec3<u32>) -> u32 { return (c.z * side() + c.y) * side() + c.x; }
+fn sides() -> vec3<u32> { return vec3<u32>(coat_sides(coat[1].w)); }
+fn cell_of(c: vec3<u32>) -> u32 { return (c.z * sides().y + c.y) * sides().x + c.x; }
+fn cells() -> u32 { return sides().x * sides().y * sides().z; }
 
 // Shares `crossed` among the eight cells round `p`, in the three counts from
 // `first` of each.
@@ -46,7 +47,7 @@ fn spread(p: vec3<f32>, crossed: vec3<f32>, first: u32) {
   for (var k = 0u; k < 8u; k++) {
     let o = vec3<f32>(f32(k & 1u), f32((k >> 1u) & 1u), f32(k >> 2u));
     let at = base + o;
-    if (any(at < vec3<f32>(0.0)) || any(at >= vec3<f32>(coat[1].w))) { continue; }
+    if (any(at < vec3<f32>(0.0)) || any(at >= coat_sides(coat[1].w))) { continue; }
     let w = mix(vec3<f32>(1.0) - f, f, o);
     let parts = bitcast<vec3<u32>>(vec3<i32>(round(crossed * (w.x * w.y * w.z * PARTS))));
     let i = COUNTS * cell_of(vec3<u32>(at)) + first;
@@ -64,7 +65,7 @@ fn sink(p: vec3<f32>, out: vec3<f32>) {
   for (var k = 0u; k < 8u; k++) {
     let o = vec3<f32>(f32(k & 1u), f32((k >> 1u) & 1u), f32(k >> 2u));
     let at = base + o;
-    if (any(at < vec3<f32>(0.0)) || any(at >= vec3<f32>(coat[1].w))) { continue; }
+    if (any(at < vec3<f32>(0.0)) || any(at >= coat_sides(coat[1].w))) { continue; }
     let w = mix(vec3<f32>(1.0) - f, f, o);
     let near = w.x * w.y * w.z * ROOT;
     let i = COUNTS * cell_of(vec3<u32>(at)) + 6u;
@@ -151,7 +152,9 @@ fn sweep(line: vec2<u32>, axis: u32) {
   let first = u32(coat[1].x);
   var above = 0.0;
   var below = 0.0;
-  let n = side();
+  let n = sides()[axis];
+  let across = select(select(sides().xy, sides().xz, axis == 1u), sides().yz, axis == 0u);
+  if (any(line >= across)) { return; }
   for (var i = 0u; i < n; i++) {
     let high = cell_on(line, n - 1u - i, axis);
     past(first + high, 0u, axis, above);
@@ -174,18 +177,22 @@ fn sweep_y(@builtin(global_invocation_id) id: vec3<u32>) { sweep(id.xy, 1u); }
 @compute @workgroup_size(8, 8)
 fn sweep_z(@builtin(global_invocation_id) id: vec3<u32>) { sweep(id.xy, 2u); }
 
-fn block_of(b: vec3<u32>) -> u32 { return (b.z * (side() / 2u) + b.y) * (side() / 2u) + b.x; }
-fn past_cells() -> u32 { return COUNTS * side() * side() * side(); }
+fn bunch() -> u32 { return u32(coat_bunch(coat_sides(coat[1].w))); }
+fn blocks() -> vec3<u32> { return sides() / bunch(); }
+fn block_of(b: vec3<u32>) -> u32 { return (b.z * blocks().y + b.y) * blocks().x + b.x; }
+fn past_cells() -> u32 { return COUNTS * cells(); }
 
 @compute @workgroup_size(4, 4, 4)
 fn find_skin(@builtin(global_invocation_id) id: vec3<u32>) {
+  let n = bunch();
+  if (any(id >= blocks())) { return; }
   var out = vec3<f32>(0.0);
   var middle = vec3<f32>(0.0);
   var held = 0.0;
   var strands = 0u;
-  for (var k = 0u; k < 8u; k++) {
-    let o = vec3<u32>(k & 1u, (k >> 1u) & 1u, k >> 2u);
-    let cell = cell_of(2u * id + o);
+  for (var k = 0u; k < n * n * n; k++) {
+    let o = vec3<u32>(k % n, k / n % n, k / (n * n));
+    let cell = cell_of(n * id + o);
     for (var a = 0u; a < 3u; a++) { strands |= atomicLoad(&crossings[COUNTS * cell + a]); }
     out += vec3<f32>(skin_in(cell, 0u), skin_in(cell, 1u), skin_in(cell, 2u));
     // By the roots near it, which spread as their skin does.
@@ -194,23 +201,23 @@ fn find_skin(@builtin(global_invocation_id) id: vec3<u32>) {
     held += roots;
   }
   atomicStore(&crossings[past_cells() + 1u + block_of(id)], strands);
-  // Of a block's face, which is four cells'.
-  let area = 0.25 * length(out);
+  // Of a block's face.
+  let area = length(out) / f32(n * n);
   if (area < 1e-3) { return; }
   let i = 1u + 2u * atomicAdd(&crossings[past_cells()], 1u);
-  skins[i] = bitcast<vec4<u32>>(vec4<f32>(vec3<f32>(id) + 0.5 * middle / held, area / radians(180.0)));
+  skins[i] = bitcast<vec4<u32>>(vec4<f32>(vec3<f32>(id) + middle / (held * f32(n)), area / radians(180.0)));
   skins[i + 1u] = bitcast<vec4<u32>>(vec4<f32>(normalize(out), 0.0));
 }
 
 fn told(i: u32) -> u32 {
-  let blocks = side() * side() * side() / 8u;
-  return skins[1u + 2u * blocks + i / 4u][i % 4u];
+  let all = blocks().x * blocks().y * blocks().z;
+  return skins[1u + 2u * all + i / 4u][i % 4u];
 }
 
 // Whether a strand is near enough the block to read it (coat_grid.wgsl
 // `coat_open`).
 fn near_strands(block: vec3<u32>) -> bool {
-  let most = vec3<i32>(i32(side() / 2u) - 1);
+  let most = vec3<i32>(blocks()) - 1;
   for (var k = 0; k < 27; k++) {
     let b = vec3<i32>(block) + vec3<i32>(k % 3, (k / 3) % 3, k / 9) - 1;
     if (any(b < vec3<i32>(0)) || any(b > most)) { continue; }
@@ -227,8 +234,9 @@ fn near_strands(block: vec3<u32>) -> bool {
 // the skin's edge casts no line on the hair that hangs past it.
 @compute @workgroup_size(4, 4, 4)
 fn shelter(@builtin(global_invocation_id) on: vec3<u32>) {
-  let share = (skins[0].x + on.x / 4u + on.y / 4u) % (side() / 8u);
+  let share = (skins[0].x + on.x / 4u + on.y / 4u) % ((blocks().z + 3u) / 4u);
   let id = vec3<u32>(on.xy, on.z + 4u * share);
+  if (any(id >= blocks())) { return; }
   let at = vec3<f32>(id) + 0.5;
   var hidden: array<f32, 8>;
   var flat: array<f32, 8>;
@@ -261,7 +269,7 @@ fn shelter(@builtin(global_invocation_id) on: vec3<u32>) {
       }
       for (var e = 0u; e < 8u; e++) { hidden[e] += filled * share[e] / all; }
     }
-    let p = coat[0].xyz + at * (2.0 * coat[0].w);
+    let p = coat[0].xyz + at * (f32(bunch()) * coat[0].w);
     let first = u32(coat[2].y);
     for (var k = 0u; k < u32(coat[2].z); k++) {
       let a = field[first + 2u * k];
@@ -280,5 +288,5 @@ fn shelter(@builtin(global_invocation_id) on: vec3<u32>) {
   // Two in one whole number a float holds exactly (coat_grid.wgsl `coat_open`).
   var two: vec4<f32>;
   for (var k = 0u; k < 4u; k++) { two[k] = round(4095.0 * (1.0 - open[2u * k])) + 4096.0 * round(4095.0 * (1.0 - open[2u * k + 1u])); }
-  field[u32(coat[1].x) + side() * side() * side() + block_of(id)] = two;
+  field[u32(coat[1].x) + cells() + block_of(id)] = two;
 }

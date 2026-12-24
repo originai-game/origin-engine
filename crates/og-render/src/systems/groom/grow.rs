@@ -405,6 +405,7 @@ fn weave(
     let stray = 8.5 * style.width;
     StrandCoat {
         skin: sampler.skin() / style.strands as f32,
+        length: style.length,
         guides: style.guides,
         segments: style.segments,
         width: style.width,
