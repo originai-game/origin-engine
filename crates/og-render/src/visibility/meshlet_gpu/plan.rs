@@ -22,8 +22,8 @@ pub(crate) fn takes(scene: &RenderScene, b: &Batch, clustered: bool, lightmapped
 
 /// One view of the frame's dispatch: its planes, the batches it takes
 /// (indices into the frame's batches) and the eye its levels are picked
-/// from. The first is the camera's; a shadow view (not `lit`) carries the
-/// camera's eye and never culls by the normal cone.
+/// from. The first is the camera's; a shadow view (not `lit`) has its
+/// light's and never culls by the normal cone.
 #[derive(Clone, Debug)]
 pub(crate) struct MeshletView {
     pub planes: Vec<Vec4>,
@@ -76,33 +76,25 @@ impl MeshletView {
         }
     }
 
-    /// A shadow pass's view of `taken` within `planes`: selects cluster LOD by
-    /// the shadow map's own texel density (`shadow_view_proj`, `shadow_size`),
-    /// capped by the main camera's density so shadows never oversubdivide.
+    /// A shadow pass's view of `taken` within `planes`: its detail is what
+    /// the shadow map itself resolves (`shadow_view_proj`, `shadow_size`),
+    /// an error under one of its texels, wherever the camera stands.
     pub fn shadow(
-        camera: &MeshletView,
         planes: &[Vec4],
         taken: Vec<u32>,
         shadow_view_proj: Mat4,
         shadow_size: u32,
     ) -> Self {
-        let shadow_per_unit =
-            0.5 * shadow_size.max(1) as f32 * shadow_view_proj.row(1).truncate().length();
-        let perspective = shadow_view_proj.row(3).truncate().length() > 1e-6;
-        let per_unit = if perspective {
-            shadow_per_unit.min(camera.per_unit)
-        } else {
-            // Orthographic cascade / map: shadow_per_unit is texels per world
-            // metre across the whole slice (capped at camera.per_unit).
-            shadow_per_unit.max(1e-3).min(camera.per_unit)
-        };
+        // The light stands where the map's x, y and w are all zero.
+        let [x, y, w] = [0, 1, 3].map(|r| shadow_view_proj.row(r));
+        let across = glam::Mat3::from_cols(x.truncate(), y.truncate(), w.truncate()).transpose();
+        let eye = across.inverse() * -Vec3::new(x.w, y.w, w.w);
+        let seen = Self::seen(planes, taken, eye, shadow_view_proj, shadow_size.max(1));
         MeshletView {
-            planes: planes.to_vec(),
-            taken,
-            eye: camera.eye,
-            per_unit,
-            perspective,
+            // (A parallel light has no place, and needs none.)
+            eye: if seen.perspective { eye } else { Vec3::ZERO },
             lit: false,
+            ..seen
         }
     }
 }
