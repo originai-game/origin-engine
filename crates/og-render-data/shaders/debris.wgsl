@@ -144,25 +144,26 @@ fn near_at(k: u32) -> u32 {
 
 // The body's point `p` out of what is near, as seen from `middle`, which is
 // clear of it: through a face between the two it is put back over that face,
-// however thin the solid or far the step. On its own a point past a plank is
-// in the open, one past half its thickness leaves it by the far side, and one
-// deep behind a mesh's faces is in no solid (`push_collider`).
+// however thin the solid or far the step. By the nearest face, a point past a
+// plank is in the open, one past half its thickness leaves it by the far side,
+// one by the seam of two rocks is pushed into the seam, and one deep behind a
+// mesh's faces is in no solid (`push_collider`).
 fn push_near(middle: vec3<f32>, p: vec3<f32>) -> Pushed {
   var out = Pushed(p, vec3<f32>(0.0), false, vec3<f32>(0.0));
   for (var k = 0u; k < near_list.x; k++) {
     let r = near_at(k);
-    var h = push_collider(r, out.p, 0.0);
-    let way = out.p - middle;
     let kind = bitcast<u32>(collider_record(r, 0u).x);
-    // Ground has no far side, and what is pushed back towards the middle is
-    // on the near one.
-    if (kind != 0u && kind != 4u && (!h.hit || dot(h.n, way) > 0.0)) {
+    let way = out.p - middle;
+    // Ground has no far side.
+    if (kind != 0u && kind != 4u) {
       let entry = sweep_collider(r, middle, out.p);
       if (entry.hit && dot(entry.n, way) < 0.0 && !push_collider(r, middle, 0.0).inside) {
-        let over = dot(middle + way * entry.t - out.p, entry.n);
-        h = Hit(out.p + entry.n * over, entry.n, true, true);
+        let over = dot(middle + way * entry.t - out.p, entry.n) + select(0.0, MESH_SHELL, kind == 7u);
+        out = Pushed(out.p + entry.n * over, entry.n, true, vec3<f32>(0.0));
+        continue;
       }
     }
+    let h = push_collider(r, out.p, 0.0);
     if (h.hit) { out = Pushed(h.p, h.n, true, vec3<f32>(0.0)); }
   }
   return out;
