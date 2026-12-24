@@ -84,6 +84,8 @@ pub struct Grid {
     beds: Arc<[Bed]>,
     faces: Arc<[Face]>,
     kinds: Vec<Kind>,
+    /// All of them.
+    whole: Arc<Pace>,
     ways: Arc<[Way]>,
     /// From the middle of each face's cells to it, along the axis it faces.
     reaches: Arc<[[f32; 2]]>,
@@ -153,7 +155,7 @@ struct Work {
 }
 
 /// Cells that step together, and the edges that are worked out as they do.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Pace {
     cells: Vec<u32>,
     faces: Vec<u32>,
@@ -169,6 +171,7 @@ impl Grid {
             owed: vec![0.0; beds.len()],
             beds: beds.into(),
             faces: faces.into(),
+            whole: Arc::default(),
             ways: Arc::default(),
             reaches: Arc::default(),
             banks: Arc::default(),
@@ -337,7 +340,7 @@ impl Grid {
         }
         let g = gravity.max(0.0);
         let mut work = Work::default();
-        self.steepen(&self.whole(), &mut work);
+        self.steepen(&self.whole, &mut work);
         // How often the fastest wave crosses a cell in a second.
         let rate = |grid: &Self, work: &Work, i: usize| {
             let speed = work.velocity[i].abs().max_element() + (g * grid.cells[i].depth).sqrt();
@@ -350,14 +353,20 @@ impl Grid {
         if most == 0.0 || !most.is_finite() {
             return (out, false);
         }
-        let [slow, fast] = self.paces(|i| rates[i] * dt > CROSSED);
+        let paces;
+        let (slow, fast) = if most * dt > CROSSED {
+            paces = self.paces(|i| rates[i] * dt > CROSSED);
+            (&paces[0], &paces[1])
+        } else {
+            (&*self.whole.clone(), &Pace::default())
+        };
         work.changes.resize(self.cells.len(), Change::default());
-        self.pass(&slow, g, dt, &mut work, &mut out);
+        self.pass(slow, g, dt, &mut work, &mut out);
         let mut moved = false;
         let mut remaining = dt;
         for _ in 0..64 {
             if remaining < dt {
-                self.steepen(&fast, &mut work);
+                self.steepen(fast, &mut work);
             }
             let most = (fast.cells.iter())
                 .map(|&i| rate(self, &work, i as usize))
@@ -368,23 +377,16 @@ impl Grid {
             // Each of four sides exports at most speed * depth. Recompute
             // the bound after each update, keeping even a wet front positive.
             let sub_dt = remaining.min(CROSSED / most);
-            self.pass(&fast, g, sub_dt, &mut work, &mut out);
-            moved |= self.settle(&fast, sub_dt, &mut work);
+            self.pass(fast, g, sub_dt, &mut work, &mut out);
+            moved |= self.settle(fast, sub_dt, &mut work);
             remaining -= sub_dt;
             if remaining <= 0.0 {
                 break;
             }
         }
-        moved |= self.settle(&slow, dt, &mut work);
+        moved |= self.settle(slow, dt, &mut work);
         self.share();
         (out, moved)
-    }
-
-    fn whole(&self) -> Pace {
-        Pace {
-            cells: (0..self.cells.len() as u32).collect(),
-            faces: (0..self.faces.len() as u32).collect(),
-        }
     }
 
     /// The cells that take one step, and those that take more, with the ones
@@ -451,12 +453,12 @@ impl Grid {
     /// The force on each cell's water but its bed's drag, over the water's
     /// density (m⁴/s²).
     pub fn pull(&self, gravity: f32) -> Vec<Vec2> {
-        let whole = self.whole();
+        let whole = &self.whole;
         let mut work = Work::default();
-        self.steepen(&whole, &mut work);
+        self.steepen(whole, &mut work);
         work.changes.resize(self.cells.len(), Change::default());
         self.clone()
-            .pass(&whole, gravity, 1.0, &mut work, &mut Transfer::default());
+            .pass(whole, gravity, 1.0, &mut work, &mut Transfer::default());
         work.changes.iter().map(|c| c.momentum).collect()
     }
 
@@ -605,6 +607,10 @@ impl Grid {
                 }
             }
         }
+        self.whole = Arc::new(Pace {
+            cells: (0..self.cells.len() as u32).collect(),
+            faces: (0..self.faces.len() as u32).collect(),
+        });
         self.ways = self
             .faces
             .iter()
