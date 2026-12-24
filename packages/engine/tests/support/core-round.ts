@@ -319,6 +319,21 @@ if (which === "startup") {
     ...f32s(machine.sliders.flatMap((s) => [s.position.x, s.position.y, s.axis.x, s.axis.y, s.speed, s.min, s.max])),
     ...[...[...machine.rotors, ...machine.sliders].flatMap((r) => r.parts), ...machine.frame].flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...u32s(p.mesh.indices)]),
   ];
+  // A pipe over a wall, held from the floor, and one that keeps clear of it.
+  const pipesDesc = {
+    max: { x: 3, y: 2, z: 2 }, obstacles: [
+      { position: { x: 1.5, y: -0.1, z: 1 }, size: { x: 3, y: 0.2, z: 2 }, holds: true },
+      { position: { x: 1.5, y: 0.5, z: 1 }, quaternion: { x: 0, y: 0.1, z: 0, w: Math.sqrt(0.99) }, size: { x: 0.2, y: 1, z: 1.6 }, clear: 0.1 },
+    ],
+    runs: [1, 1.3].map((z) => ({ from: { at: { x: 0.3, y: 0, z } }, to: { at: { x: 2.7, y: 0.4, z }, out: { x: -1, y: 0, z: 0 } }, spacing: 1.5 })),
+    reach: 2,
+  };
+  const pipes = must(og.procgen.pipes(pipesDesc));
+  if (pipes.runs.length !== 2 || pipes.runs.some((r) => r.way.length < 4 || r.supports.length === 0 || r.parts.length !== 2)) throw new Error("the pipes pin must bend two runs round a wall and hold them");
+  const pipeBytes = pipes.runs.flatMap((r) => [
+    ...f32s([...r.way, ...r.supports.flatMap((s) => [s.at, s.foot])].flatMap((p) => [p.x, p.y, p.z])), ...f32s([r.length]),
+    ...r.parts.flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...u32s(p.mesh.indices)]),
+  ]);
   // A modular kit over two stacked BSP levels joined by a flight: the
   // first room cell over a room cell, with a room cell ahead below, becomes
   // the flight's foot.
@@ -399,6 +414,7 @@ if (which === "startup") {
     building: fnv(buildings.flat()),
     windingStairs: fnv(winding.flat()),
     machine: fnv(machineBytes),
+    pipes: fnv(pipeBytes),
     modular: fnv(modularBytes),
     plantBroadleaf: fnv(plants[0]!),
     plantConifer: fnv(plants[1]!),

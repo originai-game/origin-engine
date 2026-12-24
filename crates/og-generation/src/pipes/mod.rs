@@ -1,0 +1,463 @@
+//! `og.procgen.pipes`: pipes, ducts and cables from port to port, round
+//! what stands in their way and clear of each other, held by supports.
+
+mod route;
+
+use crate::machine::{append, part, solid, tube};
+use og_api::wire::{self, PipeSupport, PipeWay, PipesDesc, PipesResult, ShapePoints};
+use og_core::glam::{DMat3, DVec2, DVec3, Vec3};
+use og_core::math::double;
+use og_shape::generators::Mesh;
+use route::{Block, EPS, Region, Run, chords, way, way_of};
+use std::f64::consts::{FRAC_PI_2, TAU};
+
+/// Rings round a bend.
+const RINGS: u32 = 8;
+
+fn size(name: &str, v: f64, least: f64) -> Result<f64, String> {
+    match v.is_finite() && v >= least {
+        true => Ok(v),
+        false => Err(format!("{name} is at least {least}, not {v}")),
+    }
+}
+
+fn runs(d: &PipesDesc) -> Result<Vec<Run>, String> {
+    let mut out: Vec<Run> = Vec::new();
+    for (i, r) in d.runs.iter().enumerate() {
+        let port = |p: &wire::PipePort, which: &str| {
+            if !p.at.is_finite() {
+                return Err(format!("run {i}'s {which} is not at a finite place"));
+            }
+            way_of(p.out.as_dvec3())
+                .ok_or_else(|| format!("run {i}'s {which} leaves along x, y or z, not {}", p.out))
+        };
+        let radius = size(&format!("run {i}'s radius"), r.radius, 1e-4)?;
+        let run = Run {
+            at: [r.from.at.as_dvec3(), r.to.at.as_dvec3()],
+            out: [port(&r.from, "start")?, port(&r.to, "end")?],
+            radius,
+            bend: size(&format!("run {i}'s bend"), r.bend, radius)?,
+            clear: size(&format!("run {i}'s room"), r.clear, 0.0)?,
+        };
+        size(&format!("run {i}'s spacing"), r.spacing, 0.0)?;
+        for (j, o) in out.iter().enumerate() {
+            let need = run.radius + o.radius + run.clear.max(o.clear);
+            let near = (run.at.iter().flat_map(|a| o.at.map(|b| a.distance(b))))
+                .fold(f64::INFINITY, f64::min);
+            if near < need - EPS {
+                return Err(format!(
+                    "runs {j} and {i} end {near:.3} m apart, nearer than the {need:.3} m their radii and room take"
+                ));
+            }
+        }
+        out.push(run);
+    }
+    Ok(out)
+}
+
+fn obstacles(d: &PipesDesc) -> Result<Vec<Block>, String> {
+    (d.obstacles.iter().enumerate())
+        .map(|(i, o)| {
+            size(&format!("obstacle {i}'s room"), o.clear, 0.0)?;
+            let q = o.quaternion.as_dquat();
+            let fine = o.position.is_finite() && q.is_finite() && q.length() > EPS;
+            if !fine || !(o.size.min_element() > 0.0 && o.size.is_finite()) {
+                return Err(format!("obstacle {i} is not a box with a size and a place"));
+            }
+            Ok(Block {
+                at: o.position.as_dvec3(),
+                axes: DMat3::from_quat(q.normalize()),
+                half: o.size.as_dvec3() / 2.0,
+                clear: o.clear,
+                rod: None,
+            })
+        })
+        .collect()
+}
+
+fn region(d: &PipesDesc) -> Result<Region, String> {
+    let (min, max) = (d.min.as_dvec3(), d.max.as_dvec3());
+    if !(min.is_finite() && max.is_finite() && min.cmple(max).all()) {
+        return Err(format!(
+            "runs go from min to max, not {} to {}",
+            d.min, d.max
+        ));
+    }
+    let lanes = (d.lanes.iter().enumerate())
+        .map(|(i, l)| match (0.05..=1.0).contains(&l.cost) {
+            true => Ok((l.min.as_dvec3(), l.max.as_dvec3(), l.cost)),
+            false => Err(format!("a metre in lane {i} costs 0.05..1, not {}", l.cost)),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Region {
+        min,
+        max,
+        cell: size("the lines' spacing", d.cell, 1e-3)?,
+        turn: size("a bend's cost", d.turn, 0.0)?,
+        lanes,
+    })
+}
+
+/// What a run fills: its straights between corners, then its bends, which
+/// cut those.
+fn filled(run: &Run, corners: &[DVec3]) -> Vec<Block> {
+    let straights = (corners.windows(2)).map(|c| Block::rod([c[0], c[1]], run.radius, run.clear));
+    let bends = corners.windows(3).flat_map(|c| {
+        let (d, e) = ((c[1] - c[0]).normalize(), (c[2] - c[1]).normalize());
+        chords(c[1], d, e, run.bend).map(|c| Block::rod(c, run.radius, run.clear))
+    });
+    straights.chain(bends).collect()
+}
+
+/// Every run's corners, and whether they are those it had: those that still
+/// hold first, then the others in their order. One that finds no way past
+/// the others goes before them.
+fn lay(d: &PipesDesc, runs: &[Run], solid: Vec<Block>) -> Result<Vec<(Vec<DVec3>, bool)>, String> {
+    let region = region(d)?;
+    let n = solid.len();
+    let mut blocks = solid;
+    let mut ways: Vec<Option<(Vec<DVec3>, bool)>> = vec![None; runs.len()];
+    for (i, r) in runs.iter().enumerate() {
+        let had: Vec<DVec3> = d.runs[i].way.iter().map(|p| p.as_dvec3()).collect();
+        if r.holds(&had, &blocks, n) {
+            blocks.extend(filled(r, &had));
+            ways[i] = Some((had, true));
+        }
+    }
+    let mut order: Vec<usize> = (0..runs.len()).filter(|i| ways[*i].is_none()).collect();
+    let mut kept = blocks.len();
+    let mut tries = 0;
+    'all: loop {
+        blocks.truncate(kept);
+        for k in 0..order.len() {
+            let i = order[k];
+            if let Some(way) = region.lay(&runs[i], &blocks, n)? {
+                blocks.extend(filled(&runs[i], &way));
+                ways[i] = Some((way, false));
+                continue;
+            }
+            let name = |p: usize| format!("{:.2}", runs[i].at[p].as_vec3());
+            if k == 0 && kept == n || region.lay(&runs[i], &blocks[..n], n)?.is_none() {
+                return Err(format!(
+                    "run {i} finds no way from {} to {} clear of the obstacles, with room to bend",
+                    name(0),
+                    name(1)
+                ));
+            }
+            tries += 1;
+            if tries > runs.len() {
+                return Err(format!(
+                    "the other runs leave run {i} no way from {} to {}",
+                    name(0),
+                    name(1)
+                ));
+            }
+            if k == 0 {
+                // What was kept is in its way: lay all anew.
+                order.extend((0..runs.len()).filter(|j| matches!(ways[*j], Some((_, true)))));
+                ways.fill(None);
+                kept = n;
+            } else {
+                order.remove(k);
+                order.insert(0, i);
+            }
+            continue 'all;
+        }
+        return Ok(ways.into_iter().map(|w| w.expect("laid")).collect());
+    }
+}
+
+/// A straight of a run's middle: its ends, its way and how far along the run
+/// it starts. Between two bends it may have no length.
+struct Straight {
+    a: DVec3,
+    b: DVec3,
+    along: DVec3,
+    s: f64,
+}
+
+/// A run's middle, bent round its corners: straights and quarter turns.
+struct Middle {
+    straights: Vec<Straight>,
+    bend: f64,
+    length: f64,
+}
+
+impl Middle {
+    fn of(corners: &[DVec3], bend: f64) -> Middle {
+        let n = corners.len();
+        let (mut straights, mut s) = (Vec::new(), 0.0);
+        for i in 1..n {
+            let along = (corners[i] - corners[i - 1]).normalize();
+            let a = corners[i - 1] + if i > 1 { along * bend } else { DVec3::ZERO };
+            let b = corners[i] - if i + 1 < n { along * bend } else { DVec3::ZERO };
+            straights.push(Straight { a, b, along, s });
+            s += a.distance(b) + if i + 1 < n { bend * FRAC_PI_2 } else { 0.0 };
+        }
+        Middle {
+            straights,
+            bend,
+            length: s,
+        }
+    }
+
+    /// The run as a tube, its uvs in metres.
+    fn mesh(&self, radius: f64, sides: u32) -> Mesh {
+        let mut m = Mesh::default();
+        let mut ring = |at: DVec3, along: DVec3, up: DVec3, s: f64| {
+            let side = along.cross(up);
+            for k in 0..=sides {
+                let a = TAU * f64::from(k) / f64::from(sides);
+                let (sn, c) = double::sin_cos(a);
+                let n = up * c + side * sn;
+                m.positions.push((at + n * radius).as_vec3().to_array());
+                m.normals.push(n.as_vec3().to_array());
+                m.uvs.push([(a * radius) as f32, s as f32]);
+            }
+        };
+        let mut up = self.straights[0].along.any_orthonormal_vector();
+        for (i, r) in self.straights.iter().enumerate() {
+            let end = r.s + r.a.distance(r.b);
+            ring(r.a, r.along, up, r.s);
+            ring(r.b, r.along, up, end);
+            let Some(next) = self.straights.get(i + 1).map(|n| n.along) else {
+                break;
+            };
+            let (hinge, bent) = (r.along.cross(next), up.dot(next));
+            let flat = hinge * up.dot(hinge);
+            for k in 1..=RINGS {
+                let angle = FRAC_PI_2 * f64::from(k) / f64::from(RINGS);
+                let (sn, c) = double::sin_cos(angle);
+                up = flat + (next * c - r.along * sn) * bent;
+                // The next straight starts with the last.
+                if k < RINGS {
+                    let at = r.b + (r.along * sn + next * (1.0 - c)) * self.bend;
+                    ring(at, r.along * c + next * sn, up, end + self.bend * angle);
+                }
+            }
+        }
+        let w = sides + 1;
+        for r in 0..m.positions.len() as u32 / w - 1 {
+            for k in 0..sides {
+                let a = r * w + k;
+                m.indices.extend([a, a + 1, a + w + 1, a, a + w + 1, a + w]);
+            }
+        }
+        m
+    }
+}
+
+/// What may hold a run up, and what its supports go clear of.
+struct Hold<'a> {
+    d: &'a PipesDesc,
+    solid: &'a [Block],
+    /// All that is filled, with its run and its place in [`filled`].
+    laid: &'a [(usize, usize, Block)],
+}
+
+impl Hold<'_> {
+    /// Run `i`'s supports: from its start, each as far on as one can stand
+    /// clear of `rods`, all supports' so far.
+    fn supports(
+        &self,
+        i: usize,
+        m: &Middle,
+        rods: &mut Vec<Block>,
+    ) -> Result<Vec<Support>, String> {
+        let most = self.d.runs[i].spacing;
+        let (mut out, mut last): (Vec<Support>, f64) = (Vec::new(), 0.0);
+        while most > 0.0 && m.length - last > most + EPS {
+            // Evenly spaced places, and the ends of straights between them.
+            let ends = (m.straights.iter()).flat_map(|r| [r.s, r.s + r.a.distance(r.b)]);
+            let mut places: Vec<f64> = (0..32)
+                .map(|k| last + most * (1.0 - f64::from(k) / 32.0))
+                .chain(ends.filter(|s| *s > last + EPS && *s < last + most))
+                .collect();
+            places.sort_by(|a, b| b.total_cmp(a));
+            let found = places.into_iter().find_map(|s| {
+                let (n, r) = (m.straights.iter().enumerate()).rfind(|(_, r)| r.s <= s + EPS)?;
+                (s - r.s <= r.a.distance(r.b) + EPS)
+                    .then(|| {
+                        self.stand(
+                            [i, n, m.straights.len()],
+                            r.a + r.along * (s - r.s),
+                            r.along,
+                            rods,
+                        )
+                    })?
+                    .map(|x| (s, x))
+            });
+            let Some((s, x)) = found else {
+                let past = (m.straights.iter())
+                    .rfind(|r| r.s <= last)
+                    .map_or(DVec3::ZERO, |r| {
+                        r.a + r.along * (last - r.s).min(r.a.distance(r.b))
+                    });
+                return Err(format!(
+                    "nothing within {} m holds run {i} up over the {most} m after {:.2}",
+                    self.d.reach,
+                    past.as_vec3()
+                ));
+            };
+            rods.push(Block::rod([x.at, x.foot], self.d.strut / 2.0, 0.0));
+            out.push(x);
+            last = s;
+        }
+        Ok(out)
+    }
+
+    /// The shortest support for straight `n` of run `i` at `at`.
+    fn stand(
+        &self,
+        [i, n, straights]: [usize; 3],
+        at: DVec3,
+        along: DVec3,
+        rods: &[Block],
+    ) -> Option<Support> {
+        let (radius, thick) = (self.d.runs[i].radius, self.d.strut / 2.0);
+        // Its own bends run on from its straights' ends.
+        let mut best: Option<(f64, Support)> = None;
+        // From below first, then from above and from the sides.
+        for u in [3, 2, 0, 1, 4, 5].map(way) {
+            if u.dot(along).abs() > 0.5 {
+                continue;
+            }
+            for (k, b) in self.solid.iter().enumerate() {
+                if !self.d.obstacles[k].holds {
+                    continue;
+                }
+                let Some([t, _]) = b.hit(at, at + u * self.d.reach, 0.0) else {
+                    continue;
+                };
+                let far = t * self.d.reach;
+                let foot = at + u * far;
+                let square = (0..3).any(|k| b.axes.col(k).dot(u).abs() > 0.999);
+                if !square || far <= radius || best.as_ref().is_some_and(|(x, _)| *x <= far + EPS) {
+                    continue;
+                }
+                let from = at + u * radius;
+                let others = (self.solid.iter().enumerate())
+                    .filter(|(j, _)| *j != k)
+                    .map(|(_, b)| b)
+                    .chain(
+                        (self.laid.iter())
+                            .filter(|l| l.0 != i || l.1 != n && l.1 < straights)
+                            .map(|l| &l.2),
+                    )
+                    .chain(rods);
+                // What is level with the foot beside it, but for rounding, is
+                // not in its way.
+                let end = foot - u * (thick + 1e-4).min(far - radius);
+                if { others }.all(|o| o.hit(from, end, thick).is_none()) {
+                    best = Some((far, Support { at, foot, along }));
+                }
+            }
+        }
+        best.map(|(_, s)| s)
+    }
+}
+
+/// Where a support holds a run, where it stands and the run's way there.
+struct Support {
+    at: DVec3,
+    foot: DVec3,
+    along: DVec3,
+}
+
+impl Support {
+    /// A clamp round the run, a rod and the plate it stands on.
+    fn mesh(&self, radius: f64, strut: f64, sides: u32) -> Mesh {
+        let up = (self.at - self.foot).normalize();
+        let square = |half: f64, z: [f64; 2]| {
+            let shape = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .map(|(x, y): (f64, f64)| (DVec2::new(x, y) * half).as_vec2())
+                .to_vec();
+            solid(
+                &ShapePoints {
+                    shape,
+                    holes: Vec::new(),
+                },
+                z,
+            )
+        };
+        let band = strut / 2.0;
+        let ring = tube(DVec2::ZERO, [radius, radius + band], sides, [-strut, strut]);
+        let mut m = Mesh::default();
+        append(&mut m, &stood(ring, self.at, self.along));
+        let far = self.at.distance(self.foot);
+        let rod = square(strut / 2.0, [band, (far - radius - band / 2.0).max(band)]);
+        append(&mut m, &stood(rod, self.foot, up));
+        append(
+            &mut m,
+            &stood(square(2.0 * strut, [0.0, band]), self.foot, up),
+        );
+        m
+    }
+}
+
+/// `m` from `at`, its z along `up`, which is along an axis.
+fn stood(mut m: Mesh, at: DVec3, up: DVec3) -> Mesh {
+    let x = up.any_orthonormal_vector();
+    let turn = DMat3::from_cols(x, up.cross(x), up);
+    for p in &mut m.positions {
+        *p = (at + turn * Vec3::from_array(*p).as_dvec3())
+            .as_vec3()
+            .to_array();
+    }
+    for n in &mut m.normals {
+        *n = (turn * Vec3::from_array(*n).as_dvec3())
+            .as_vec3()
+            .to_array();
+    }
+    m
+}
+
+pub fn og_procgen_pipes(desc: Option<&[u8]>) -> Result<PipesResult, String> {
+    let d: PipesDesc = wire::decode(desc, "desc")?;
+    size("a support's reach", d.reach, 1e-3)?;
+    size("a support's rod", d.strut, 1e-4)?;
+    if !(3..=64).contains(&d.sides) {
+        return Err(format!("a run has 3 to 64 sides, not {}", d.sides));
+    }
+    let runs = runs(&d)?;
+    let ways = lay(&d, &runs, obstacles(&d)?)?;
+    let solid = obstacles(&d)?;
+    let laid: Vec<(usize, usize, Block)> = (runs.iter().zip(&ways).enumerate())
+        .flat_map(|(i, (r, w))| {
+            (filled(r, &w.0).into_iter().enumerate()).map(move |(n, b)| (i, n, b))
+        })
+        .collect();
+    let hold = Hold {
+        d: &d,
+        solid: &solid,
+        laid: &laid,
+    };
+    let mut rods = Vec::new();
+    let runs = (runs.iter().zip(&ways).enumerate())
+        .map(|(i, (r, (way, kept)))| {
+            let m = Middle::of(way, r.bend);
+            let supports = hold.supports(i, &m, &mut rods)?;
+            let mut parts = vec![part("pipe", &m.mesh(r.radius, d.sides))];
+            let mut held = Mesh::default();
+            for s in &supports {
+                append(&mut held, &s.mesh(r.radius, d.strut, d.sides));
+            }
+            if !held.indices.is_empty() {
+                parts.push(part("support", &held));
+            }
+            Ok(PipeWay {
+                way: way.iter().map(|p| p.as_vec3()).collect(),
+                kept: *kept,
+                length: m.length,
+                supports: (supports.iter())
+                    .map(|s| PipeSupport {
+                        at: s.at.as_vec3(),
+                        foot: s.foot.as_vec3(),
+                    })
+                    .collect(),
+                parts,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    Ok(PipesResult { runs })
+}

@@ -4322,7 +4322,7 @@ pub struct MachineDesc {
     pub backlash: f64,
 }
 
-/// One label's triangles: shaft or gear on a rotor; rack on a slider; plate, ring, ball, bolt or guide on the frame.
+/// One label's triangles: shaft or gear on a rotor; rack on a slider; plate, ring, ball, bolt or guide on the frame; pipe or support of a PipeWay.
 pub struct MachinePart {
     /// The label.
     pub label: String,
@@ -4379,6 +4379,164 @@ pub fn machine(
     /// The shafts and what stands on them.
     desc: MachineDesc,
 ) -> Result<MachineResult> {
+}
+
+/// Where a run ends, on a machine, a wall or in the air.
+#[og::desc]
+pub struct PipePort {
+    /// The middle of its end.
+    #[og::unit(m)]
+    pub at: Vector3,
+    /// The way it leaves by: along x, y or z, either way.
+    #[og::default(0, 1, 0)]
+    pub out: Vector3,
+}
+
+/// A solid box runs go round.
+#[og::desc]
+pub struct PipeObstacle {
+    /// Its middle.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Its rotation.
+    pub quaternion: Quaternion,
+    /// Its size.
+    #[og::default(1, 1, 1)]
+    #[og::unit(m)]
+    pub size: Vector3,
+    /// Room kept free round it, as to walk by or service it. A run that ends within goes straight through.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub clear: f64,
+    /// Whether supports may stand on it, as on a wall, a floor or a beam.
+    pub holds: bool,
+}
+
+/// A box in which runs would rather go: a rack, a tray, a shaft.
+#[og::desc]
+pub struct PipeLane {
+    /// Its least corner.
+    #[og::unit(m)]
+    pub min: Vector3,
+    /// Its greatest corner.
+    #[og::unit(m)]
+    pub max: Vector3,
+    /// What a metre in it counts as, against 1 outside.
+    #[og::default(0.3)]
+    #[og::min(0.05)]
+    #[og::max(1)]
+    pub cost: f64,
+}
+
+/// A pipe, duct or cable from one port to another, by way of straights along x, y and z.
+#[og::desc]
+pub struct PipeRun {
+    /// Its one end.
+    pub from: PipePort,
+    /// Its other end.
+    pub to: PipePort,
+    /// Its radius.
+    #[og::default(0.05)]
+    #[og::unit(m)]
+    pub radius: f64,
+    /// The radius its middle bends by, at least `radius`.
+    #[og::default(0.15)]
+    #[og::unit(m)]
+    pub bend: f64,
+    /// Room kept free round it. Between two things the larger of both rooms is kept.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub clear: f64,
+    /// The most between two supports, or a support and an end; 0 needs none.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacing: f64,
+    /// The way it went, from PipeWay.way: kept while it still joins its ports clear of everything, so what changes elsewhere leaves it be.
+    #[og::unit(m)]
+    pub way: List<Vector3>,
+}
+
+/// Runs, what they go round and what holds them.
+#[og::desc]
+pub struct PipesDesc {
+    /// The least corner of where their middles may go.
+    #[og::unit(m)]
+    pub min: Vector3,
+    /// The greatest corner.
+    #[og::unit(m)]
+    pub max: Vector3,
+    /// The spacing of the lines they may take, besides those through their ports.
+    #[og::default(0.1)]
+    #[og::unit(m)]
+    pub cell: f64,
+    /// The metres a bend counts as: more goes further for fewer bends.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub turn: f64,
+    /// What they go round.
+    pub obstacles: List<PipeObstacle>,
+    /// Where they would rather go.
+    pub lanes: List<PipeLane>,
+    /// The runs. The first take their way first.
+    pub runs: List<PipeRun>,
+    /// The longest a support is, from a run's middle to where it stands.
+    #[og::default(1)]
+    #[og::unit(m)]
+    pub reach: f64,
+    /// How thick a support's rod is.
+    #[og::default(0.02)]
+    #[og::unit(m)]
+    pub strut: f64,
+    /// Sides of a run's round.
+    #[og::default(16)]
+    #[og::min(3)]
+    #[og::max(64)]
+    pub sides: u32,
+}
+
+/// What holds a run up at one place.
+pub struct PipeSupport {
+    /// The run's middle there.
+    #[og::unit(m)]
+    pub at: Vector3,
+    /// Where it stands on an obstacle that holds.
+    #[og::unit(m)]
+    pub foot: Vector3,
+}
+
+/// A run's way and shape.
+pub struct PipeWay {
+    /// Its ends and the corners between them, before they are bent round. Write them to PipeRun.way to keep them.
+    #[og::unit(m)]
+    pub way: List<Vector3>,
+    /// Whether PipeRun.way was kept.
+    pub kept: bool,
+    /// Its length along its middle.
+    #[og::unit(m)]
+    pub length: f64,
+    /// Its supports, from its start.
+    pub supports: List<PipeSupport>,
+    /// Its meshes, labelled pipe and support.
+    pub parts: List<MachinePart>,
+}
+
+/// What og.procgen.pipes laid.
+pub struct PipesResult {
+    /// One for each run, in their order.
+    pub runs: List<PipeWay>,
+}
+
+/// Lay pipes, ducts and cables between ports: round obstacles and the room kept free by them, clear of each other, with room for every bend, along lanes where that is shorter by their cost, and held by supports. When a machine moves, pass each run's last way: only the runs it stands in the way of, or that end on it, are laid anew.
+#[og::aliases("pipe routing, cable tray, ductwork, conduit, wiring, plumbing, pipe rack, pipe support, hanger")]
+#[og::returns(
+    "Refused, naming the run, for a port that does not leave along an axis, faces into an obstacle or stands nearer another run's than their radii and room; a run with no way clear of the obstacles or of the other runs; one that nothing within reach holds; or more than 2 million crossings of lines: a wider cell has fewer."
+)]
+pub fn pipes(
+    /// The runs and their surroundings.
+    desc: PipesDesc,
+) -> Result<PipesResult> {
 }
 
 /// A grooming stroke on a body in its rest pose. Paint from root toward tip.
