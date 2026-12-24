@@ -38,6 +38,7 @@ impl Renderer {
         }: AdapterPlanInputs<'_>,
     ) -> AdapterPlanOutputs {
         let adapter_info = adapter.get_info();
+        let software = is_software_adapter(adapter_info.device_type, &adapter_info.name);
         let tier = Tier::for_device(desc.tier, &adapter_info, adapter.features());
         // What the adapter has, less what the caller treats as absent,
         // under the tier's ceiling (caps.rs): every decision below about
@@ -147,14 +148,20 @@ impl Renderer {
             caps = caps.without(Caps::RG11B10_RENDERABLE);
         }
         let caps = caps & tier.ceiling();
+        let caps = if software { software_caps(caps) } else { caps };
         let adapter_features = caps.features(adapter_features);
         let flags = caps.downlevel(adapter_flags);
         // GPU culling and the meshlet path: compute dispatches and indirect draws.
         let indirect = caps.contains(Caps::INDIRECT | Caps::COMPUTE);
         // Compatibility mode multisamples no rgba16float target (the HDR
         // target, gpuweb's compatibility-mode proposal §22).
-        let msaa_ok = supports_msaa(adapter) && tier != Tier::Compat;
-        let antialias = match desc.antialias {
+        let msaa_ok = supports_msaa(adapter) && tier != Tier::Compat && !software;
+        let requested_aa = if software {
+            software_antialias(desc.antialias)
+        } else {
+            desc.antialias
+        };
+        let antialias = match requested_aa {
             Antialias::Off => Antialias::Off,
             Antialias::Taa => Antialias::Taa,
             Antialias::Fxaa => Antialias::Fxaa,
@@ -173,7 +180,17 @@ impl Renderer {
         let shadow_size = desc
             .shadow_map_size
             .clamp(64, limits.max_texture_dimension_2d.max(64));
+        let shadow_size = if software {
+            shadow_size.min(SOFTWARE_SHADOW_SIZE)
+        } else {
+            shadow_size
+        };
         let cascades = desc.shadow_cascades.clamp(1, MAX_CASCADES);
+        let cascades = if software {
+            cascades.min(SOFTWARE_SHADOW_CASCADES)
+        } else {
+            cascades
+        };
         use crate::texture::TextureFormatsChoice;
         let (mut features, texture_formats) =
             TextureFormats::choose(adapter_features, desc.texture_compression);
@@ -232,7 +249,11 @@ impl Renderer {
             msaa_samples: samples,
             shadow_map_size: shadow_size,
             shadow_cascades: cascades,
-            shadowed_lights: MAX_SHADOWED_LIGHTS as u32,
+            shadowed_lights: if software {
+                SOFTWARE_SHADOWED_LIGHTS
+            } else {
+                MAX_SHADOWED_LIGHTS as u32
+            },
             texture_formats,
             pipeline_cache: false,
             max_texture_size: limits.max_texture_dimension_2d,
@@ -243,13 +264,17 @@ impl Renderer {
             },
             volumetric_lights: 0,
             sprite_anisotropy: if flags.contains(wgpu::DownlevelFlags::ANISOTROPIC_FILTERING)
-                && !is_software_adapter(adapter_info.device_type, &adapter_info.name)
+                && !software
             {
                 SPRITE_ANISOTROPY
             } else {
                 1
             },
-            planar_reflections: desc.planar_reflections.clamp(1, MAX_PLANAR_REFLECTIONS),
+            planar_reflections: if software {
+                1
+            } else {
+                desc.planar_reflections.clamp(1, MAX_PLANAR_REFLECTIONS)
+            },
             without: desc.without,
             transparency: Transparency::Weighted,
             gpu_crowds: crowd_indirect,
@@ -258,7 +283,11 @@ impl Renderer {
             caps,
             adapter_features: adapter.features(),
             tier,
-            reflection_probes: reflection_atlas::layer_cap(tier),
+            reflection_probes: if software {
+                reflection_atlas::layer_cap(Tier::Gl)
+            } else {
+                reflection_atlas::layer_cap(tier)
+            },
         };
         info.volumetric_lights = volumetric::lights(info.volumetric);
         log::info!(

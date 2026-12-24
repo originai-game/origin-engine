@@ -26,7 +26,8 @@ if (import.meta.main) {
 // skipped, never passed on CPU rendering; OG_RENDERER=none also skips them.
 function unavailable(): string | null {
   if (import.meta.main) return null;
-  const env = { ...process.env };
+  const expected = ["none", "off"].includes(process.env.OG_RENDERER?.trim().toLowerCase() ?? "");
+  const env = { ...process.env, OG_RENDERER: expected ? "none" : "hardware" };
   const probe = Bun.spawnSync(["bun", fileURLToPath(import.meta.url)], { stdout: "pipe", stderr: "pipe", env });
   if (probe.exitCode !== 0) throw new Error(new TextDecoder().decode(probe.stderr));
   const result: { ok: boolean; reason?: string } = JSON.parse(new TextDecoder().decode(probe.stdout));
@@ -39,6 +40,6 @@ export const gpuError = unavailable();
 export const gpuUnavailable = gpuError !== null;
 export const gpuTest = test.skipIf(gpuUnavailable);
 if (gpuError) {
-  const expected = process.env.OG_RENDERER?.trim().toLowerCase() === "none";
+  const expected = ["none", "off"].includes(process.env.OG_RENDERER?.trim().toLowerCase() ?? "");
   process.stderr.write(`WARNING ${expected ? "" : "unexpected "}missing GPU: ${gpuError}; GPU tests are registered as skipped, never passed\n`);
 }

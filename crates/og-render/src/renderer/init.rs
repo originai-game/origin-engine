@@ -32,17 +32,49 @@ pub async fn request_adapter(
     desc: &RenderDesc,
     surface: Option<&wgpu::Surface<'_>>,
 ) -> Result<wgpu::Adapter, RenderError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let mode = renderer_mode();
+    let force_fallback = {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            mode == RendererMode::Software && surface.is_none()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            false
+        }
+    };
     let options = wgpu::RequestAdapterOptions {
         power_preference: power_preference(desc),
-        force_fallback_adapter: false,
+        force_fallback_adapter: force_fallback,
         compatible_surface: surface,
         ..Default::default()
     };
     #[cfg(not(target_arch = "wasm32"))]
-    return instance
-        .request_adapter(&options)
-        .await
-        .map_err(|e| RenderError::NoAdapter(format!("{:?}: {e}", desc.backend)));
+    {
+        match instance.request_adapter(&options).await {
+            Ok(adapter) => Ok(adapter),
+            Err(first_err) => {
+                if !force_fallback
+                    && surface.is_none()
+                    && mode == RendererMode::Auto
+                    && desc.allow_software
+                {
+                    let fallback_options = wgpu::RequestAdapterOptions {
+                        force_fallback_adapter: true,
+                        ..options
+                    };
+                    if let Ok(adapter) = instance.request_adapter(&fallback_options).await {
+                        return Ok(adapter);
+                    }
+                }
+                Err(RenderError::NoAdapter(format!(
+                    "{:?}: {first_err}",
+                    desc.backend
+                )))
+            }
+        }
+    }
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -246,7 +278,17 @@ impl Renderer {
         if renderer_disabled() {
             return Err(disabled_error());
         }
-        if self.lost().is_some() || self.desc != *desc {
+        let force_software_switch = {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                renderer_mode() == RendererMode::Software && !self.info.software()
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                false
+            }
+        };
+        if self.lost().is_some() || self.desc != *desc || force_software_switch {
             return Self::new(desc).await;
         }
         let mut fresh = Self::from_adapter(
@@ -405,12 +447,15 @@ impl Renderer {
         {
             let info = adapter.get_info();
             if is_software_adapter(info.device_type, &info.name)
-                && !(desc.allow_software
-                    && surface.is_none()
-                    && info.backend == wgpu::Backend::Vulkan)
+                && !software_adapter_allowed(
+                    renderer_mode(),
+                    desc.allow_software,
+                    surface.is_some(),
+                    info.backend,
+                )
             {
                 return Err(RenderError::NoAdapter(format!(
-                    "no hardware GPU: only the software adapter '{}' is available. Run on a machine with a GPU, or set {RENDERER_SWITCH}=none for simulation only",
+                    "no hardware GPU: only the software adapter '{}' is available. Run on a machine with a GPU, set {RENDERER_SWITCH}=software for CPU rendering, or set {RENDERER_SWITCH}=none for simulation only",
                     info.name
                 )));
             }
@@ -642,7 +687,7 @@ impl Renderer {
             frame_layout: &frame_layout,
             off,
             samples,
-            pcss: info.tier == Tier::Full,
+            pcss: info.tier == Tier::Full && !info.software(),
         });
         let volumetric = volumetric::Volumetric::new(
             &device,
@@ -702,7 +747,11 @@ impl Renderer {
             &frame_layout,
             &sprite_layout,
             &off.leave_out(fluid_shared_source()),
-            desc.particles,
+            if caps.contains(Caps::COMPUTE) {
+                desc.particles
+            } else {
+                ParticleSimulation::Cpu
+            },
             samples,
         );
         let lights_2d =
@@ -861,10 +910,15 @@ impl Renderer {
             shadow_shader,
         );
         // The default quality's reflection atlas: the first frame fits it
-        // to its own (frame_resources.rs `fit_reflection_atlas`).
+        // to its own (frame_resources.rs `fit_reflection_atlas`). On a
+        // software adapter start minimal so 2D/lightweight scenes avoid large
+        // upfront cubemap allocations.
         let reflections = {
-            let (probes, size) =
-                reflection_atlas::ReflectionAtlas::fit(&crate::RenderQuality::default(), &info);
+            let (probes, size) = if info.software() {
+                (1, reflection_atlas::MIN_SIZE)
+            } else {
+                reflection_atlas::ReflectionAtlas::fit(&crate::RenderQuality::default(), &info)
+            };
             reflection_atlas::ReflectionAtlas::new(&device, probes, size)
         };
         let field = field::Field::new(&device, &queue, info.caps.contains(Caps::COMPUTE));

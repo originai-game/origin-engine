@@ -62,7 +62,7 @@ impl Renderer {
         // The features the renderer is made without are in none of the
         // modules that carry their code (pipeline_features.rs).
         let off = info.without.features();
-        let pcss = info.tier == Tier::Full;
+        let pcss = info.tier == Tier::Full && !info.software();
         let pbr = if meshlet_gpu::shares_pbr(info) {
             meshlet_gpu::lit_source(planar)
         } else {

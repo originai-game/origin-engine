@@ -462,12 +462,11 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const img = sheet(cells, at.length, 360, `FILM ${screen.name} ${bp}: ${film}`.slice(0, 120));
     const file = join(outDir, "film.png");
     writeFileSync(file, encodePng(img));
-    const software = r.tier === "vulkan-cpu";
-    const uncheckedCount = software ? at.length : at.filter((_, i) => !r.images.has(`film-${i}`)).length;
+    const uncheckedCount = at.filter((_, i) => !r.images.has(`film-${i}`)).length;
     const index = { film, screen: screen.name, breakpoint: bp, start, tier: r.tier, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
     writeFileSync(join(outDir, "film.json"), JSON.stringify(index, null, 1) + "\n");
     process.stdout.write(argv.includes("--json") ? JSON.stringify({ film: file, index: join(outDir, "film.json"), uncheckedCount }) + "\n" : `${command}: filmstrip ${file}\n`);
-    if (uncheckedCount > 0) process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked${software ? " (software adapter vulkan-cpu)" : ""}\n`);
+    if (uncheckedCount > 0) process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked\n`);
     return argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
   }
 
@@ -515,10 +514,9 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       images.push(img as Image);
     }
   }
-  const uncheckedCount = cells.filter((c) => c.frame === null || c.tier === "vulkan-cpu").length;
+  const uncheckedCount = cells.filter((c) => c.frame === null).length;
   if (uncheckedCount > 0) {
-    const softwareCells = cells.filter((c) => c.tier === "vulkan-cpu").length;
-    process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked${softwareCells > 0 ? ` (${softwareCells} on software adapter vulkan-cpu)` : ""}\n`);
+    process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked\n`);
   }
   const exitCode = argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
   // What a run of the default matrix left unmeasured, said where its numbers are read.

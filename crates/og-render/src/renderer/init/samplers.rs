@@ -73,15 +73,20 @@ impl Renderer {
         });
         // The default quality's cascades and far static view and room for
         // two point lights' views; a frame that asks for more makes it
-        // again (`fit_shadow_atlas`).
-        let shadow_atlas = ShadowAtlas::new(
-            device,
-            shadow_size,
-            cascades.min(crate::RenderQuality::default().shadow_cascades),
-            false,
-            crate::RenderQuality::default().far_shadows,
-            12,
-        );
+        // again (`fit_shadow_atlas`). On a software adapter start minimal so
+        // 2D and lightweight scenes avoid allocating large shadow arrays.
+        let shadow_atlas = if info.software() {
+            ShadowAtlas::new(device, shadow_size, 1, false, false, 0)
+        } else {
+            ShadowAtlas::new(
+                device,
+                shadow_size,
+                cascades.min(crate::RenderQuality::default().shadow_cascades),
+                false,
+                crate::RenderQuality::default().far_shadows,
+                12,
+            )
+        };
         SamplersAndShadowMapsOutputs {
             material_sampler,
             sprite_sampler,

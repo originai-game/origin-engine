@@ -458,10 +458,21 @@ impl Action for TestAction {
                 std::fs::hard_link(addon, &pinned_addon).ok()?;
                 Some((pinned_bin, pinned_addon))
             });
+            let lavapipe_threads =
+                (jobs > 1 && playtests.len() > 1 && std::env::var_os("LP_NUM_THREADS").is_none())
+                    .then(|| {
+                        let cpus = std::thread::available_parallelism()
+                            .map(std::num::NonZeroUsize::get)
+                            .unwrap_or(1);
+                        (cpus / jobs).max(1).to_string()
+                    });
             let command = |i: usize, t: &PathBuf| {
                 let mut cmd = project::bun(&package, "src/node/playtest-run.ts");
                 if jobs > 1 && playtests.len() > 1 {
                     cmd.env("OG_PLAYTEST_GPU_LOCK", bundle.with_file_name("gpu.lock"));
+                }
+                if let Some(threads) = &lavapipe_threads {
+                    cmd.env("LP_NUM_THREADS", threads);
                 }
                 cmd.env_remove("OG_GATE_PLAYTESTS")
                     .env_remove("OG_GATE_PREVIOUS_PLAYTESTS");

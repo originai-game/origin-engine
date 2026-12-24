@@ -10,6 +10,12 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub const SHADOW_SIZE: u32 = 2048;
 /// The cascade size the [`RenderDesc::mobile`] preset uses (a quarter of the memory).
 pub const MOBILE_SHADOW_SIZE: u32 = 1024;
+/// The cascade size ceiling on a CPU software rasterizer (`vulkan-cpu`).
+pub const SOFTWARE_SHADOW_SIZE: u32 = 512;
+/// The cascade count ceiling on a CPU software rasterizer (`vulkan-cpu`).
+pub const SOFTWARE_SHADOW_CASCADES: u32 = 2;
+/// The local shadowed light cap on a CPU software rasterizer (`vulkan-cpu`).
+pub const SOFTWARE_SHADOWED_LIGHTS: u32 = 4;
 /// The most cascades the directional light can have.
 pub const MAX_CASCADES: u32 = CASCADES as u32;
 /// The format of the offscreen target when [`RenderDesc::output_format`] is unset.
@@ -341,7 +347,8 @@ pub struct RenderDesc {
     pub width: u32,
     pub height: u32,
     pub backend: Backend,
-    /// An offline recording can use software Vulkan. Never enable this for GPU checks.
+    /// Allows headless offscreen software Vulkan rendering when no hardware
+    /// GPU is available (still refused under `OG_RENDERER=hardware`).
     pub allow_software: bool,
     /// The output (offscreen, surface or caller view) format. `None` picks
     /// [`DEFAULT_OUTPUT_FORMAT`] offscreen and the surface's preference on a surface.
@@ -622,24 +629,113 @@ impl RenderInfo {
     }
 }
 
-/// The environment switch that takes the renderer away: `OG_RENDERER=none`
-/// makes every [`Renderer::new`] and [`Renderer::with_surface`] answer
-/// [`RenderError::NoAdapter`], as on a machine with no usable adapter (the
-/// platform's `engine` and `probe` sandboxes), so the
-/// no-renderer path is testable where a GPU is present.
-/// Software rasterizers are always refused natively. Read
-/// natively only; the web always has its canvas's adapter.
+/// The environment switch controlling native adapter selection:
+/// - `auto` (default): prefer a hardware GPU; allow a software Vulkan adapter
+///   for headless offscreen rendering when `RenderDesc::allow_software` is set.
+/// - `software` / `cpu`: force/allow a software Vulkan adapter for headless
+///   offscreen rendering.
+/// - `hardware` / `gpu`: strictly require a hardware GPU and refuse software
+///   adapters even when `RenderDesc::allow_software` is set.
+/// - `none` / `off`: disable rendering completely (simulation only).
+///
+/// Read natively only; the web always has its canvas's adapter.
 pub const RENDERER_SWITCH: &str = "OG_RENDERER";
 
-/// Whether [`RENDERER_SWITCH`] is `none` in this process's environment.
-pub fn renderer_disabled() -> bool {
+/// Native renderer selection policy parsed from [`RENDERER_SWITCH`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RendererMode {
+    /// Prefer a hardware GPU; fall back to software Vulkan offscreen when
+    /// `RenderDesc::allow_software` is set.
+    #[default]
+    Auto,
+    /// Allow and request a software Vulkan adapter for headless offscreen runs.
+    Software,
+    /// Strictly require a hardware GPU and refuse software adapters.
+    Hardware,
+    /// Disable rendering completely (simulation only).
+    None,
+}
+
+/// Parses an [`RENDERER_SWITCH`] value into a [`RendererMode`].
+pub fn parse_renderer_mode(raw: Option<&str>) -> RendererMode {
+    let Some(v) = raw.map(str::trim) else {
+        return RendererMode::Auto;
+    };
+    if v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("off") {
+        RendererMode::None
+    } else if v.eq_ignore_ascii_case("software") || v.eq_ignore_ascii_case("cpu") {
+        RendererMode::Software
+    } else if v.eq_ignore_ascii_case("hardware") || v.eq_ignore_ascii_case("gpu") {
+        RendererMode::Hardware
+    } else {
+        RendererMode::Auto
+    }
+}
+
+/// The active [`RendererMode`] for this process (`Auto` on wasm32).
+pub fn renderer_mode() -> RendererMode {
     #[cfg(target_arch = "wasm32")]
     {
-        false
+        RendererMode::Auto
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::env::var(RENDERER_SWITCH).is_ok_and(|v| v.trim().eq_ignore_ascii_case("none"))
+        parse_renderer_mode(std::env::var(RENDERER_SWITCH).ok().as_deref())
+    }
+}
+
+/// Whether [`RENDERER_SWITCH`] disables rendering (`none` / `off`).
+pub fn renderer_disabled() -> bool {
+    renderer_mode() == RendererMode::None
+}
+
+/// Whether a software rasterizer adapter is permitted under `mode` and the
+/// requested render target configuration.
+pub fn software_adapter_allowed(
+    mode: RendererMode,
+    allow_software: bool,
+    has_surface: bool,
+    backend: wgpu::Backend,
+) -> bool {
+    if has_surface || backend != wgpu::Backend::Vulkan {
+        return false;
+    }
+    match mode {
+        RendererMode::Hardware | RendererMode::None => false,
+        RendererMode::Software => true,
+        RendererMode::Auto => allow_software,
+    }
+}
+
+/// Strips heavy GPU-driven capabilities on a CPU software rasterizer while
+/// preserving MRT, independent blending, RG32 render targets, and parallel
+/// pipeline compilation so 2D/UI/lightweight 3D scenes render fast via existing
+/// CPU fallback paths.
+pub fn software_caps(caps: Caps) -> Caps {
+    caps.without(
+        Caps::COMPUTE
+            | Caps::INDIRECT
+            | Caps::INDIRECT_FIRST_INSTANCE
+            | Caps::FRAGMENT_STORAGE
+            | Caps::VERTEX_STORAGE
+            | Caps::TIMESTAMPS
+            | Caps::HIGH_BINDING_SLOTS
+            | Caps::SHADER_F16
+            | Caps::SUBGROUP
+            | Caps::MULTI_DRAW_INDIRECT_COUNT
+            | Caps::BINDLESS_TEXTURES
+            | Caps::RG32_STORAGE,
+    )
+}
+
+/// Resolves antialiasing on a CPU software rasterizer: downgrades default,
+/// temporal, and multisampled modes to `Off` so captures render in a single
+/// sample and a single frame without TAA warmup, while keeping explicit
+/// single-pass post AA (`Fxaa`, `Smaa`).
+pub fn software_antialias(asked: Antialias) -> Antialias {
+    match asked {
+        Antialias::Tier | Antialias::Taa | Antialias::Msaa4 | Antialias::SmaaT2x => Antialias::Off,
+        other => other,
     }
 }
 

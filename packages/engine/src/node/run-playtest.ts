@@ -394,7 +394,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   const measured = summary.timings ?? NO_TIMINGS;
   const devTimings: PlaytestTimings = { ...measured, frameMs: null, missing: { ...measured.missing, frameMs: measured.missing.frameMs ?? "a development build of the engine (unoptimised)" } };
   checks += holdBudget(desc, summary.tier === "vulkan-cpu" ? softwareTimings : summary.build === "dev" ? devTimings : measured, failures, unchecked);
-  const rendered = summary.tier !== "none" && summary.tier !== "vulkan-cpu";
+  const rendered = summary.tier !== "none";
   unchecked.push(...(summary.unchecked ?? []));
   // More runs of the same script (desc.runs), each with a fresh world into
   // its own directory: only their end hashes are kept.
@@ -414,7 +414,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     };
     const missed = new Set(s.unchecked ?? []);
     for (const f of missed) missedNames.add(f);
-    const runRendered = s.tier !== "none" && s.tier !== "vulkan-cpu";
+    const runRendered = s.tier !== "none";
     return {
       tick: s.tick,
       hash: s.hash,

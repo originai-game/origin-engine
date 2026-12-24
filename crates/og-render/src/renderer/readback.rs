@@ -481,29 +481,36 @@ impl Renderer {
         self.forget_frames();
         self.temporal.phase_base = self.temporal.frame_index;
         self.post.forget_exposure();
-        let jitter = if self.info.antialias.temporal() {
-            frame::jitter_phases((self.width, self.height), self.history_size())
+        let (jitter, screen, probes) = if self.info.software() {
+            // Software captures draw a single frame without multi-frame
+            // temporal/probe warmup loops (which would multiply CPU cost 48x).
+            (1, 1, 0)
         } else {
-            1
+            let jitter = if self.info.antialias.temporal() {
+                frame::jitter_phases((self.width, self.height), self.history_size())
+            } else {
+                1
+            };
+            let mut screen = if self.info.antialias.temporal() {
+                // Exponential TAA at weight 0.1 needs 44 updates for <1%
+                // startup influence, not just its eight jitter positions.
+                1 + (0.01_f32.ln() / (1.0 - post::taa_weight(true)).ln()).ceil() as u64
+            } else {
+                1
+            };
+            if self.frame_ssr(scene).is_some()
+                || (scene.frame.quality.global_illumination
+                    && scene.frame.quality.ssgi
+                    && scene.look.post.gi.is_some_and(|g| g.intensity > 0.0))
+            {
+                screen = screen.max(CAPTURE_WARMUP);
+            }
+            let probes = self
+                .frame_gi_probes(scene)
+                .map_or(0, |(_, r)| gi_probes::capture_frames(r));
+            let screen = screen.div_ceil(jitter) * jitter;
+            (jitter, screen, probes)
         };
-        let mut screen = if self.info.antialias.temporal() {
-            // Exponential TAA at weight 0.1 needs 44 updates for <1%
-            // startup influence, not just its eight jitter positions.
-            1 + (0.01_f32.ln() / (1.0 - post::taa_weight(true)).ln()).ceil() as u64
-        } else {
-            1
-        };
-        if self.frame_ssr(scene).is_some()
-            || (scene.frame.quality.global_illumination
-                && scene.frame.quality.ssgi
-                && scene.look.post.gi.is_some_and(|g| g.intensity > 0.0))
-        {
-            screen = screen.max(CAPTURE_WARMUP);
-        }
-        let probes = self
-            .frame_gi_probes(scene)
-            .map_or(0, |(_, r)| gi_probes::capture_frames(r));
-        let screen = screen.div_ceil(jitter) * jitter;
         if let Some(t) = self.world.terrain.get_mut() {
             t.settled = true;
         }

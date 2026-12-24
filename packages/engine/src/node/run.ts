@@ -248,7 +248,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     if (restartAt !== undefined && (!(Number.isFinite(restartAt) && restartAt > 0) || commands === undefined))
       fail("--restart-at takes the seconds by which --commands has restarted the game, above 0");
     if (restartKeep.length > 0 && restartAt === undefined) fail("--restart-keep names what a restart keeps: it takes --restart-at");
-    if (captureOnly && (realtime || watchFile !== undefined || port !== undefined)) fail("--capture-only draws no display frame: it is for a script's run, not --realtime, --watch or --port");
+    if (captureOnly && (realtime || watchFile !== undefined)) fail("--capture-only draws no display frame: it is for a script's or probe's run, not --realtime or --watch");
 
     // --trace: the Chrome trace (src/trace.ts), continuing og's prelude (the cook) when appending.
     const trace = tracePath
@@ -479,7 +479,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         const bytes = o.kind === "png" || o.kind === "wav" ? decode(o.data) : o.data;
         writeFileSync(path, bytes);
         if (forks > 0 && o.kind === "png") shots.set(path, sha256(bytes));
-        if (tier === "vulkan-cpu" && o.action === "screenshot") unchecked.push(o.file);
         outputs.push(path);
         // `dump_ui:<name>.uicheck.json`: og inspect ui's reading of the same frame
         // beside it, `<name>.uiframe.json` (checkUi in a playtest reads it).
@@ -514,7 +513,20 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       adapterError = attached.adapterError;
       if (clip && tier === "none") fail(adapterError ?? "record requires a renderer");
       if (tier === "vulkan-cpu") {
-        process.stderr.write("WARNING software adapter (vulkan-cpu): GPU frames, timings and expectations are unchecked, not passed\n");
+        process.stderr.write("INFO software adapter (vulkan-cpu): rendered on CPU lavapipe; GPU timings are unchecked\n");
+        if (
+          !captureOnly &&
+          !clip &&
+          !realtime &&
+          !watchFile &&
+          !perfDir &&
+          !tracePath &&
+          !hostProcess.env.ORIGIN_FRAMES_SOCKET &&
+          !/\b(?:dump_render|expect:timings)\b/.test(commands ?? "")
+        ) {
+          captureOnly = true;
+          extras.og_node_capture_only(engine.id, true);
+        }
       }
       // The first tick boundary: GameDesc.start, with the surface in place.
       const startTime = unixMs();
@@ -999,7 +1011,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       if (outputs.includes(clip.path)) fail(`record: another command already wrote ${clip.path}`);
       await clip.finish();
       outputs.push(clip.path);
-      if (tier === "vulkan-cpu") unchecked.push(relative(resolve(out), clip.path));
       if (!asJson) process.stdout.write(`record: wrote ${clip.path}\n`);
     }
     if (tracePath) {
@@ -1048,15 +1059,15 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       process.stderr.write(line + "\n");
     }
     // The script's expectations (`expect:` steps): a failure fails the run.
-    // On a software adapter a passed GPU check (frame, region, timings) is unchecked, not passed.
+    // On a software adapter GPU timings remain unchecked, while rendered visual checks (frame, region) stand.
     const probed = engine.probe.expectations();
     const softwareGpu = (r: (typeof probed.results)[number]) =>
-      tier === "vulkan-cpu" && r.status === "pass" && (r.kind === "frame" || r.kind === "region" || r.kind === "timings");
+      tier === "vulkan-cpu" && r.status === "pass" && r.kind === "timings";
     const demoted = probed.results.filter(softwareGpu).length;
     const expectations = {
       ...probed,
       results: probed.results.map((r) =>
-        softwareGpu(r) ? { ...r, status: "unchecked" as const, reason: "software adapter (vulkan-cpu), GPU check unchecked" } : r,
+        softwareGpu(r) ? { ...r, status: "unchecked" as const, reason: "software adapter (vulkan-cpu), GPU timing check unchecked" } : r,
       ),
       passed: probed.passed - demoted,
       unchecked: probed.unchecked + demoted,

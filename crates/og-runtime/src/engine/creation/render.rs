@@ -43,8 +43,8 @@ pub fn render_desc(id: u32, base: og_render::RenderDesc) -> og_render::RenderDes
     // A NaN reads as left out.
     let number = |v: f32, or: f32| if v.is_nan() { or } else { v };
     let mut desc = base;
-    desc.allow_software =
-        engine(id).is_ok_and(|e| e.render.borrow().display.kind == crate::FrameKind::Recorded);
+    desc.allow_software = base.allow_software
+        || engine(id).is_ok_and(|e| e.render.borrow().display.kind == crate::FrameKind::Recorded);
     desc.output = match options.output {
         DisplayOutput::Best => og_render::DisplayOutput::Best,
         DisplayOutput::Wide => og_render::DisplayOutput::Wide,

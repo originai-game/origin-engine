@@ -123,7 +123,7 @@ export function attachRenderer(
   if (attached.ok) return { ok: true, value: attached.value!, adapterError: null };
   const reason = attached.reason ?? "no renderer";
   if (!reason.startsWith("no GPU adapter:")) return { ok: false, reason };
-  const expected = process.env.OG_RENDERER?.trim().toLowerCase() === "none";
+  const expected = ["none", "off"].includes(process.env.OG_RENDERER?.trim().toLowerCase() ?? "");
   process.stderr.write(`WARNING ${expected ? "" : "unexpected "}missing GPU: ${reason}; GPU checks are skipped/unchecked, not passed\n`);
   return { ok: true, value: "none", adapterError: reason };
 }

@@ -422,19 +422,29 @@ impl RenderBackend for OffscreenBackend {
 /// Without a renderer (no usable adapter, or `OG_RENDERER=none`) the answer
 /// is a refusal naming why, and the play surface is still `width`×`height`
 /// (the viewport a renderer of that size would give, so the UI lays out and
-/// the simulation runs exactly as with one). The engine draws on a GPU only:
-/// a run that asked for a renderer fails on a
-/// refused adapter (`attachRenderer` in packages/engine's node/index.ts);
-/// only `OG_RENDERER=none` runs on without one, where a `screenshot` step
-/// notes its frame unchecked and `capture` answers null.
+/// the simulation runs exactly as with one). Headless offscreen runs
+/// (without `ORIGIN_FRAMES_SOCKET`) permit software Vulkan fallback under
+/// `OG_RENDERER=auto` or `software`, while `OG_RENDERER=hardware` strictly
+/// requires a hardware GPU and `OG_RENDERER=none` skips rendering completely.
 #[napi(js_name = "og_node_attach_offscreen")]
 pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) -> Buffer {
     let _env = EnvScope::enter(&env);
+    // A window that draws this process's frames (Origin Desktop's
+    // Preview): the renderer outputs the format its slots copy from and
+    // requires a hardware GPU.
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    let frames_socket =
+        std::env::var_os(og_render::shared_frames::SOCKET_ENV).filter(|p| !p.is_empty());
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    let allow_software = frames_socket.is_none();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    let allow_software = true;
     let desc = og_runtime::render_desc(
         engine,
         og_render::RenderDesc {
             width: width.max(1),
             height: height.max(1),
+            allow_software,
             // OG_GFX_CULLING=cpu culls on the CPU, as og-gfx does: lanes.test.ts
             // needs the CPU cull, which GPU culling skips.
             without_downlevel: if std::env::var("OG_GFX_CULLING").is_ok_and(|v| v == "cpu") {
@@ -466,11 +476,6 @@ pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) 
         _ => std::env::var_os("HOME")
             .map(|h| std::path::PathBuf::from(h).join(".cache/origin-engine/pipelines")),
     });
-    // A window that draws this process's frames (Origin Desktop's
-    // Preview): the renderer outputs the format its slots copy from.
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    let frames_socket =
-        std::env::var_os(og_render::shared_frames::SOCKET_ENV).filter(|p| !p.is_empty());
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     let desc = og_render::RenderDesc {
         output_format: match frames_socket {
