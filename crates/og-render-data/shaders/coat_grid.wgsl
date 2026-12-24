@@ -146,7 +146,7 @@ fn coat_ray_in(row: u32, q: vec3<f32>, way: vec3<f32>, far: f32) -> CoatRay {
 }
 
 // The strands the ray crosses in the whole of slice `i`, and how far under
-// the skin it is there (cells; -1: none near).
+// the skin it is there (cells; COAT_NO_SKIN: none near).
 fn coat_slice(r: CoatRay, i: f32) -> vec2<f32> {
   let b = (r.axis + 1u) % 3u;
   let c = (r.axis + 2u) % 3u;
@@ -157,7 +157,10 @@ fn coat_slice(r: CoatRay, i: f32) -> vec2<f32> {
   var corner = vec3<u32>(base);
   corner[r.axis] = u32(clamp(round(at[r.axis]), 0.0, most_cell[r.axis]));
   var own = vec3<f32>(0.0);
+  // Only cells near the skin tell how far it is: those further in know no more
+  // of it than those out in the hair.
   var under = 0.0;
+  var told = 0.0;
   // Between three of the slice's cells, as in `coat_corners`.
   let most = max(f[b], f[c]);
   let least = min(f[b], f[c]);
@@ -165,12 +168,26 @@ fn coat_slice(r: CoatRay, i: f32) -> vec2<f32> {
   for (var n = 0u; n < 3u; n++) {
     let cell = probe_data.v[r.first + (corner.z * r.sides.y + corner.y) * r.sides.x + corner.x].zw;
     own += own_of(cell.x) * parts[n];
-    under += cell.y * parts[n];
+    let tells = parts[n] * step(0.5 * COAT_NO_SKIN, cell.y);
+    under += cell.y * tells;
+    told += tells;
     corner[select(c, b, (f[b] >= f[c]) == (n == 0u))] += 1u;
   }
   // Exact for strands along an axis: a light down hanging hair crosses few, but
   // as the sine of the angle between them, not its square.
-  return vec2<f32>(length(r.way * own) / abs(r.way[r.axis]), under);
+  return vec2<f32>(length(r.way * own) / abs(r.way[r.axis]), select(COAT_NO_SKIN, under / told, told > 1e-4));
+}
+
+// How far under the skin a ray is in a slice told to be `under` it, after the two
+// slices of `before` (the nearer first), which it moves on. The cells that know
+// the skin are one or two deep, so a ray straight through it may have just one
+// slice hardly under it before none tells: there it goes on as it came.
+fn coat_sinks(before: ptr<function, vec2<f32>>, under: f32) -> f32 {
+  let near = (*before).x;
+  let grown = near - (*before).y;
+  *before = vec2<f32>(under, near);
+  let goes_on = under == COAT_NO_SKIN && near > 0.5 * COAT_NO_SKIN && grown > 0.0 && grown < 2.0;
+  return select(under, near + grown, goes_on);
 }
 
 // A cell knows the skin's place to about this much of itself.

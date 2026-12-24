@@ -113,17 +113,19 @@ fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far
     let clear = max(r.start - r.here, 1.5);
     let end = r.end - r.here;
     let past = min(missed / r.metres, end);
+    var before_skin = vec2<f32>(COAT_NO_SKIN);
     for (var j = 0u; j < r.sides[r.axis]; j++) {
       let i = first + f32(j);
       let ahead = i - r.here;
       if (ahead >= end + 1.0 || coat_spent(o.x) || o.z >= COAT_UNDER) { break; }
       let slice = coat_slice(r, i);
+      let under = coat_sinks(&before_skin, slice.y);
       if (slice.x > 0.02) { o.y = max(o.y, min(ahead + 0.5, end) * r.metres); }
       let before = coat_share(clear - ahead);
       o.x += slice.x * max(coat_share(end - ahead) - before, 0.0);
       near += slice.x * max(coat_share(past - ahead) - before, 0.0);
       // The slice nearest `p` may lie behind it.
-      if (i > r.here) { o.z = max(o.z, slice.y); }
+      if (i > r.here) { o.z = max(o.z, under); }
     }
   }
   let missed_all = coat_missed(o.x);

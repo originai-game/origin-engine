@@ -13,6 +13,9 @@ struct Vertex { pn: vec4<f32>, nuv: vec4<f32>, color: vec4<f32>, tangent: vec4<f
 const PARTS: f32 = 65536.0;
 // And a root's nearness to a cell in this many.
 const ROOT: f32 = 1024.0;
+// Skin goes on past the last roots, under short hair that lies over it: such a
+// strand tells of it along its way, for this share of a root.
+const SKIN_TOLD: f32 = 0.0625;
 // The counts a cell has.
 const COUNTS: u32 = 8u;
 
@@ -57,8 +60,9 @@ fn spread(p: vec3<f32>, crossed: vec3<f32>, first: u32) {
   }
 }
 
-// Tells the eight cells round the root `p` how far under its skin they are.
-fn sink(p: vec3<f32>, out: vec3<f32>) {
+// Tells the eight cells round `p`, on the skin, how far under it they are, as
+// `share` of a root.
+fn sink(p: vec3<f32>, out: vec3<f32>, share: f32) {
   let g = (p - coat[0].xyz) / coat[0].w - 0.5;
   let base = floor(g);
   let f = g - base;
@@ -67,7 +71,7 @@ fn sink(p: vec3<f32>, out: vec3<f32>) {
     let at = base + o;
     if (any(at < vec3<f32>(0.0)) || any(at >= coat_sides(coat[1].w))) { continue; }
     let w = mix(vec3<f32>(1.0) - f, f, o);
-    let near = w.x * w.y * w.z * ROOT;
+    let near = w.x * w.y * w.z * ROOT * share;
     let i = COUNTS * cell_of(vec3<u32>(at)) + 6u;
     atomicAdd(&crossings[i], u32(round(near)));
     atomicAdd(&crossings[i + 1u], bitcast<u32>(i32(round(dot(f - o, out) * near))));
@@ -94,7 +98,14 @@ fn deposit(@builtin(global_invocation_id) id: vec3<u32>) {
   let out = way_out(u32(vertices[row].tangent.w) - 1u);
   let root = 0.5 * (left + right);
   spread(root, out * (every * coat[2].x / (cell * cell)), 3u);
-  sink(root, out);
+  sink(root, out, 1.0);
+  // The skin is taken for that of a ball as wide as the grid. It falls a cell
+  // from the plane at the root in as many cells as the root of its width: a
+  // longer strand may hang clear of it.
+  let end = row + 2u * segments;
+  let n = coat_sides(coat[1].w);
+  let wide = max(n.x, max(n.y, n.z)) * cell;
+  let short = distance(0.5 * (vertices[end].pn.xyz + vertices[end + 1u].pn.xyz), root) < sqrt(wide * cell);
   for (var j = 1u; j <= segments; j++) {
     let l = vertices[row + 2u * j].pn.xyz;
     let r = vertices[row + 2u * j + 1u].pn.xyz;
@@ -111,7 +122,13 @@ fn deposit(@builtin(global_invocation_id) id: vec3<u32>) {
     // The strand's shadow along each axis over a cell's face.
     let crossed = sqrt(max(vec3<f32>(1.0) - along * along, vec3<f32>(0.0))) * (every * size / f32(steps) * width / (cell * cell));
     for (var s = 0u; s < steps; s++) {
-      spread(mix(a, b, (f32(s) + 0.5) / f32(steps)), crossed, 0u);
+      let p = mix(a, b, (f32(s) + 0.5) / f32(steps));
+      spread(p, crossed, 0u);
+      if (!short) { continue; }
+      let up = dot(p - root, out);
+      let aside = p - root - out * up;
+      let over = up + dot(aside, aside) / wide;
+      if (abs(over) < cell) { sink(p - out * over, normalize(out + aside * (2.0 / wide)), SKIN_TOLD); }
     }
   }
 }
@@ -130,11 +147,10 @@ fn skin_in(cell: u32, axis: u32) -> f32 {
   return f32(bitcast<i32>(atomicLoad(&crossings[COUNTS * cell + 3u + axis]))) / PARTS;
 }
 
-// How far under the skin a cell's middle is, in cells; above it if there is
-// none near.
+// How far under the skin a cell's middle is, in cells.
 fn depth_in(cell: u32) -> f32 {
   let roots = atomicLoad(&crossings[COUNTS * cell + 6u]);
-  if (roots == 0u) { return -1.0; }
+  if (roots == 0u) { return COAT_NO_SKIN; }
   return f32(bitcast<i32>(atomicLoad(&crossings[COUNTS * cell + 7u]))) / f32(roots);
 }
 
