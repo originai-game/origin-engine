@@ -1445,6 +1445,16 @@ fn a_tributary_meets_the_river_it_joins_at_its_level() {
             "{z}: {joined} {water}"
         );
     }
+    // Once that one has dried up it runs out at its own level again, not held
+    // back by water that is gone.
+    let dry: Vec<_> = main.columns().map(|_| [0.; 4]).collect();
+    assert!(main.restore_columns(&dry, &[]));
+    for _ in 0..1800 {
+        side.end_at(side.joins(&main).unwrap());
+        side.advance(1. / 60.);
+    }
+    let level = side.at(Vec2::new(20., 0.5)).unwrap().level;
+    assert!((level + 0.03).abs() < 0.03, "{level}");
     // One that passes well over it does not join it.
     let over = course(&[(20., 6., 30.), (20., 6., 0.)], 4.);
     assert!(River::stations(&over).unwrap().joins(&main).is_none());
