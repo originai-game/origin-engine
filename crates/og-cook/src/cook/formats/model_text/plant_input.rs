@@ -149,6 +149,9 @@ pub(super) fn plant(
         if end < start {
             return Err("plant.leaves.end is before start".into());
         }
+        if d.count.is_some() && d.area_index.is_some() {
+            return Err("plant.leaves.count is not read with areaIndex: write one of them".into());
+        }
         p.leaves = Some(Leaves {
             shape: match d.shape {
                 Some(input::LeafShape::Needles) => LeafShape::Needles,
