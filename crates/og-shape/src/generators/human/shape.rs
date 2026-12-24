@@ -111,11 +111,23 @@ fn nearest_rotation(correlation: DMat3) -> Option<DMat3> {
     (r.is_finite() && r.determinant() > 0.0).then_some(r)
 }
 
-/// How much of a head laid over the body's shows at a height: nothing below
-/// the neck, fading in above it.
-fn above_neck(y: f64, neck: f64) -> f64 {
-    let w = ((y - (neck - 0.015)) / 0.085).clamp(0.0, 1.0);
-    w * w * (3.0 - 2.0 * w)
+/// How much of a head laid over the body's shows at each of the head's
+/// vertices: nothing below the neck, fading in above it. The head's patch
+/// reaches out over the shoulders, higher than the neck's root; they stay the
+/// body's, as far as the neck does not move them.
+fn above_neck(m: &Model, positions: &[DVec3], joints: &[DVec3]) -> Vec<f64> {
+    let neck = m.joint("neck");
+    let carried: Vec<bool> = m.rig_controls.iter().map(|&c| m.under(c, neck)).collect();
+    let each = m.head.iter().map(|&i| {
+        let i = i as usize;
+        let share: f64 = (0..4)
+            .filter(|&k| carried[m.bones[i][k] as usize])
+            .map(|k| f64::from(m.weights[i][k]))
+            .sum();
+        let w = ((positions[i].y - (joints[neck].y - 0.015)) / 0.085).clamp(0.0, 1.0);
+        w * w * (3.0 - 2.0 * w) * share
+    });
+    each.collect()
 }
 
 /// The eyes' joints move to where the eyes are.
@@ -140,10 +152,9 @@ fn seat_eyes(m: &Model, positions: &[DVec3], joints: &mut [DVec3]) {
 pub(super) fn sex_face(m: &Model, h: &Human, positions: &mut [DVec3], joints: &mut [DVec3]) {
     let mut by = vec![DVec3::ZERO; m.head.len()];
     m.woman.add(0, h.sex, &mut by);
-    let neck = joints[m.joint("neck")].y;
-    for (&at, d) in m.head.iter().zip(by) {
-        let p = &mut positions[at as usize];
-        *p += d * above_neck(p.y, neck);
+    let shows = above_neck(m, positions, joints);
+    for ((&at, d), w) in m.head.iter().zip(by).zip(shows) {
+        positions[at as usize] += d * w;
     }
     seat_eyes(m, positions, joints);
 }
@@ -176,9 +187,8 @@ pub(super) fn lay_face(
     let scaled = turn.transpose() * correlation;
     let scale = ((scaled.x_axis.x + scaled.y_axis.y + scaled.z_axis.z) / spread).clamp(0.93, 1.03);
     let turn = turn * scale;
-    let neck = joints[m.joint("neck")].y;
-    for ((&at, own), f) in m.head.iter().zip(&own).zip(face) {
-        let w = above_neck(own.y, neck);
+    let shows = above_neck(m, positions, joints);
+    for (((&at, own), f), w) in m.head.iter().zip(&own).zip(face).zip(shows) {
         positions[at as usize] = *own + (turn * (*f - from) + to - *own) * w;
     }
     seat_eyes(m, positions, joints);
