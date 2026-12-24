@@ -332,7 +332,16 @@ pub fn heap(
             let plan = DVec2::new(p.x, p.z);
             DVec3::new(p.x, ground(plan) + drawn(p.y), -p.z)
         };
-        let g3: Vec<[DVec3; ACROSS]> = g.iter().map(|r| r.map(at)).collect();
+        let g3: Vec<[DVec3; ACROSS]> = (g.iter().zip(&stations))
+            .map(|(r, &s)| {
+                let mut on = r.map(at);
+                // Its edge in the wall is as high as at the wall's face: the
+                // ground within may be the other side's.
+                let face = path.at(s, if outer { UNDER } else { -thickness - UNDER });
+                on[0].y = ground(face) + drawn(r[0].y);
+                on
+            })
+            .collect();
         for (i, r) in g3.iter().enumerate() {
             for (k, p) in r.iter().enumerate() {
                 let round = |j: usize| if f.closed { j % n } else { j };
@@ -351,9 +360,9 @@ pub fn heap(
                 let nn = if nn.y < 0.0 { -nn } else { nn };
                 out.core.positions.push(p.as_vec3().to_array());
                 out.core.normals.push(nn.as_vec3().to_array());
-                let u = stations[i];
-                let v = r[0].distance(*p);
-                out.core.uvs.push([u as f32, v as f32]);
+                // As the ground it lies on: no seam at a corner or round a
+                // ring, and it is never steep.
+                out.core.uvs.push([p.x as f32, p.z as f32]);
             }
         }
         for i in 0..n {
