@@ -85,6 +85,42 @@ pub(super) fn run(
     })
 }
 
+/// The water over `steps` in a tick time stands still in, which gathers no
+/// scene: the waters are as the last step left them, where they are now.
+fn wade_stopped(ctx: &SystemContext<'_>, shared: &Mutex<Shared>, steps: &mut [SurfaceContact]) {
+    if steps.is_empty() {
+        return;
+    }
+    let seconds = ctx.time().elapsed();
+    // Asked for with nothing locked: what poses the parents reads physics.
+    let places = |fields: Vec<u64>| -> Vec<(u64, Vec3)> {
+        let place = |e| {
+            let m = ctx.matrix_world(Entity::from_bits(e)).ok()?;
+            Some((e, m.w_axis.truncate()))
+        };
+        fields.into_iter().filter_map(place).collect()
+    };
+    #[cfg(feature = "dim3")]
+    {
+        let sim = lock(shared).sim3.clone();
+        if let Some(sim) = sim {
+            let fields = lock(&sim).water_fields();
+            let places = places(fields);
+            let shared = lock(shared);
+            lock(&sim).wade(steps, &places, &shared.waters, seconds);
+        }
+    }
+    #[cfg(feature = "dim2")]
+    {
+        let sim = lock(shared).sim2.clone();
+        if let Some(sim) = sim {
+            let fields = lock(&sim).water_fields();
+            let places = places(fields);
+            lock(&sim).wade(steps, &places, &[], seconds);
+        }
+    }
+}
+
 fn run_here(
     ctx: &mut SystemContext<'_>,
     ids: &Ids,
@@ -98,7 +134,9 @@ fn run_here(
     let footfalls = std::mem::take(&mut lock(shared).footfalls);
     if dt <= 0.0 {
         // A creature posed every few ticks may step now for those before.
-        send_surface_contacts(ctx, footfalls.steps)?;
+        let mut steps = footfalls.steps;
+        wade_stopped(ctx, shared, &mut steps);
+        send_surface_contacts(ctx, steps)?;
         for c in ctx.events::<Contact>()? {
             ctx.send(c)?;
         }
@@ -361,7 +399,8 @@ fn run_here(
             sim.name_surfaces(&mut began);
             sim.name_surfaces(&mut hits);
             contacts.extend(sim.surface_contacts(&hits));
-            sim.wade(&mut contacts, &scene, &shared.waters);
+            let places = scene.water_places();
+            sim.wade(&mut contacts, &places, &shared.waters, scene.seconds);
         }
         #[cfg(feature = "dim2")]
         if let Some(sim) = shared.sim2.as_deref() {
@@ -369,7 +408,7 @@ fn run_here(
             sim.name_surfaces(&mut began);
             sim.name_surfaces(&mut hits);
             contacts.extend(sim.surface_contacts(&hits));
-            sim.wade(&mut contacts, &scene, &[]);
+            sim.wade(&mut contacts, &scene.water_places(), &[], scene.seconds);
         }
     }
     for c in began {

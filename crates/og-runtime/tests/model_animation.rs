@@ -1637,6 +1637,28 @@ fn a_gaits_feet_tell_each_landing_once_with_what_they_land_on() {
         "{told:?}"
     );
 
+    // Posed every few ticks, it lands in ones time stands still in too, and
+    // the puddle is as deep then.
+    let (mut w, walker, feet) = build();
+    let start = Transform::at(Vec3::new(0.0, height(MUD), MUD + 0.5));
+    w.insert(walker, start).unwrap();
+    let mut slow = w.get::<Skeleton>(walker).unwrap();
+    slow.update_every = 4;
+    w.insert(walker, slow).unwrap();
+    let mut stopped = 0;
+    for tick in 0..300 {
+        let still = tick > 30 && tick % 3 != 0;
+        if still {
+            w.hit_stop(1).unwrap();
+        }
+        let (told, _) = walk(&mut w, walker, feet, 1.2, 1);
+        for c in told {
+            assert!(c.water_depth > 0.05, "tick {tick}, still {still}: {c:?}");
+            stopped += u32::from(still);
+        }
+    }
+    assert!(stopped > 2, "{stopped} steps while time stood still");
+
     // Saved in mid stride, it goes on with the same steps.
     let (mut w, walker, feet) = build();
     walk(&mut w, walker, feet, 1.2, 97);
