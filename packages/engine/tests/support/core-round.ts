@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type BuildingDesc, type BuildingRoof, type CaveDesc, type FractureDesc, type ModularDesc, type PlaceDesc, type PlaceEdit, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
+import { og, type BuildingDesc, type BuildingResult, type BuildingRoof, type CaveDesc, type FractureDesc, type ModularDesc, type PlaceDesc, type PlaceEdit, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -260,8 +260,16 @@ if (which === "startup") {
     subdivide: pin.terrainVolume.subdivide, step: pin.terrainVolume.step, volumes: pin.terrainVolume.volumes,
   }));
   if (carved.cut === 0 || carved.indices.length === 0) throw new Error("the terrain volume pin must carve the terrain");
-  // A building on a slope under every roof kind: its meshes, colliders,
-  // walkable floors, pieces, rooms and doors.
+  // A building's meshes, colliders, walkable floors, pieces, rooms and doors.
+  const buildingBytes = (b: BuildingResult): number[] => [
+    ...b.parts.flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...f32s(p.mesh.uvs), ...u32s(p.mesh.indices)]),
+    ...f32s(b.collision.positions), ...u32s(b.collision.indices), ...f32s(b.walkable.positions), ...u32s(b.walkable.indices),
+    ...b.pieces.flatMap((p) => [...u32s([p.kind, p.storey]), ...f32s([p.position.x, p.position.y, p.position.z, p.yaw, p.width, p.height])]),
+    ...b.rooms.flatMap((r) => [...u32s([r.storey, r.room]), ...new TextEncoder().encode(r.role), ...f32s([r.floor, ...r.polygon.flatMap((q) => [q.x, q.y])])]),
+    ...b.doors.flatMap((d) => [...u32s([d.storey, d.a, d.b]), ...f32s([d.position.x, d.position.y, d.position.z, d.width])]),
+    ...f32s([b.floor, b.top]),
+  ];
+  // One on a slope under every roof kind.
   const bg = pin.building.ground;
   const buildingGround = {
     spacingX: bg.spacing, spacingZ: bg.spacing, startX: bg.startX, startZ: bg.startZ, columns: bg.columns, rows: bg.rows,
@@ -278,14 +286,23 @@ if (which === "startup") {
     if (!b.pieces.some((p) => p.kind === 5) || !b.pieces.some((p) => p.kind === 8)) {
       throw new Error("the building pin must furnish its rooms");
     }
-    return [
-      ...b.parts.flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...f32s(p.mesh.uvs), ...u32s(p.mesh.indices)]),
-      ...f32s(b.collision.positions), ...u32s(b.collision.indices), ...f32s(b.walkable.positions), ...u32s(b.walkable.indices),
-      ...b.pieces.flatMap((p) => [...u32s([p.kind, p.storey]), ...f32s([p.position.x, p.position.y, p.position.z, p.yaw, p.width, p.height])]),
-      ...b.rooms.flatMap((r) => [...u32s([r.storey, r.room]), ...new TextEncoder().encode(r.role), ...f32s([r.floor, ...r.polygon.flatMap((q) => [q.x, q.y])])]),
-      ...b.doors.flatMap((d) => [...u32s([d.storey, d.a, d.b]), ...f32s([d.position.x, d.position.y, d.position.z, d.width])]),
-      ...f32s([b.floor, b.top]),
-    ];
+    return buildingBytes(b);
+  });
+  // A round tower of stones, its stairs winding round a post and round an
+  // open middle.
+  const winding = [{ newel: 0.3 }, { newel: 1.6, open: true, turn: "counterclockwise" as const }].map((spiral) => {
+    const b = must(og.procgen.building({
+      ...pin.building.desc,
+      footprint: Array.from({ length: 16 }, (_, i) => {
+        const a = (Math.PI * (2 * i - 1)) / 16;
+        return { x: Math.round(3700 * Math.sin(a)) / 1000, y: Math.round(3700 * Math.cos(a)) / 1000 };
+      }),
+      storeys: [0, 0.2, 0.2].map((slab) => ({ height: 3.2, inset: 0, slab })),
+      stonework: { masonry: { course: 0.4, length: 0.8 } }, wall: 0.6, facades: [], uses: [], roof: { kind: "flat" },
+      interior: { rooms: [1], partition: 0.12, door: 2, loops: 0, furnish: [], stairs: { room: 0, spiral } },
+    } as unknown as BuildingDesc));
+    if (!b.parts.some((p) => p.label === "stairs")) throw new Error("the tower pin must lay its stairs");
+    return buildingBytes(b);
   });
   // A modular kit over two stacked BSP levels joined by a flight: the
   // first room cell over a room cell, with a room cell ahead below, becomes
@@ -365,6 +382,7 @@ if (which === "startup") {
     heightmapEdited: fnv([...f32s(sculpted.heights), ...(sculpted.control ?? []), ...(sculpted.holes ?? [])]),
     terrainVolume: fnv([...f32s(carved.positions), ...f32s(carved.normals), ...u32s(carved.indices), ...carved.holes, ...u32s([carved.cut])]),
     building: fnv(buildings.flat()),
+    windingStairs: fnv(winding.flat()),
     modular: fnv(modularBytes),
     plantBroadleaf: fnv(plants[0]!),
     plantConifer: fnv(plants[1]!),
