@@ -121,3 +121,18 @@ impl GpuCopy {
             + self.buffers.iter().map(wgpu::Buffer::size).sum::<u64>()
     }
 }
+
+/// Freed at once. A browser keeps the memory of what is only dropped until it
+/// collects garbage, which the bytes on the GPU do not hurry: the copies
+/// outgrew the bound on what is kept of them. Whoever drops a copy has
+/// submitted what reads and writes it.
+impl Drop for GpuCopy {
+    fn drop(&mut self) {
+        for t in &self.textures {
+            t.destroy();
+        }
+        for b in &self.buffers {
+            b.destroy();
+        }
+    }
+}
