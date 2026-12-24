@@ -77,6 +77,12 @@ impl Block {
         (span[0] < span[1]).then_some(span)
     }
 
+    /// How far `p` is from the box.
+    pub fn off(&self, p: DVec3) -> f64 {
+        let q = self.axes.mul_transpose_vec3(p - self.at);
+        q.distance(q.clamp(-self.half, self.half))
+    }
+
     /// The round of a run from `a` to `b`.
     pub fn rod([a, b]: [DVec3; 2], radius: f64, clear: f64) -> Block {
         Block {

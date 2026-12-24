@@ -4,7 +4,7 @@
 mod route;
 
 use crate::machine::{append, part, solid, tube};
-use og_api::wire::{self, PipeSupport, PipeWay, PipesDesc, PipesResult, ShapePoints};
+use og_api::wire::{self, PipeSpan, PipeSupport, PipeWay, PipesDesc, PipesResult, ShapePoints};
 use og_core::glam::{DMat3, DVec2, DVec3, Vec3};
 use og_core::math::double;
 use og_shape::generators::Mesh;
@@ -201,6 +201,20 @@ impl Middle {
         }
     }
 
+    /// The place `s` along it.
+    fn at(&self, s: f64) -> DVec3 {
+        let i = (self.straights.iter()).rposition(|r| r.s <= s).unwrap_or(0);
+        let r = &self.straights[i];
+        let past = s - r.s - r.a.distance(r.b);
+        match self.straights.get(i + 1) {
+            Some(next) if past > 0.0 => {
+                let (sn, c) = double::sin_cos(past / self.bend);
+                r.b + (r.along * sn + next.along * (1.0 - c)) * self.bend
+            }
+            _ => r.a + r.along * (s - r.s),
+        }
+    }
+
     /// The run as a tube, its uvs in metres.
     fn mesh(&self, radius: f64, sides: u32) -> Mesh {
         let mut m = Mesh::default();
@@ -256,54 +270,72 @@ struct Hold<'a> {
 }
 
 impl Hold<'_> {
-    /// Run `i`'s supports: from its start, each as far on as one can stand
-    /// clear of `rods`, all supports' so far.
+    /// Run `i`'s supports, from its start each as far on as one can stand
+    /// clear of `rods`, all supports' so far, and the spans over the most
+    /// where none can.
     fn supports(
         &self,
         i: usize,
         m: &Middle,
         rods: &mut Vec<Block>,
-    ) -> Result<Vec<Support>, String> {
+    ) -> (Vec<Support>, Vec<PipeSpan>) {
         let most = self.d.runs[i].spacing;
-        let (mut out, mut last): (Vec<Support>, f64) = (Vec::new(), 0.0);
+        let (mut out, mut unheld): (Vec<Support>, Vec<PipeSpan>) = (Vec::new(), Vec::new());
+        // Evenly spaced places, and the ends of the straights.
+        let ends: Vec<f64> = (m.straights.iter())
+            .flat_map(|r| [r.s, r.s + r.a.distance(r.b)])
+            .collect();
+        let mut last = 0.0;
         while most > 0.0 && m.length - last > most + EPS {
-            // Evenly spaced places, and the ends of straights between them.
-            let ends = (m.straights.iter()).flat_map(|r| [r.s, r.s + r.a.distance(r.b)]);
+            let stand = |s: f64| {
+                let (n, r) = (m.straights.iter().enumerate()).rfind(|(_, r)| r.s <= s + EPS)?;
+                (s - r.s <= r.a.distance(r.b) + EPS).then(|| {
+                    let ids = [i, n, m.straights.len()];
+                    self.stand(ids, r.a + r.along * (s - r.s), r.along, rods)
+                })?
+            };
             let mut places: Vec<f64> = (0..32)
                 .map(|k| last + most * (1.0 - f64::from(k) / 32.0))
-                .chain(ends.filter(|s| *s > last + EPS && *s < last + most))
+                .chain((ends.iter().copied()).filter(|s| *s < last + most))
+                // Two clamps need their room, and closer they hold nothing.
+                .filter(|s| *s > last + 2.0 * self.d.strut)
                 .collect();
             places.sort_by(|a, b| b.total_cmp(a));
-            let found = places.into_iter().find_map(|s| {
-                let (n, r) = (m.straights.iter().enumerate()).rfind(|(_, r)| r.s <= s + EPS)?;
-                (s - r.s <= r.a.distance(r.b) + EPS)
-                    .then(|| {
-                        self.stand(
-                            [i, n, m.straights.len()],
-                            r.a + r.along * (s - r.s),
-                            r.along,
-                            rods,
-                        )
-                    })?
-                    .map(|x| (s, x))
-            });
+            let mut found = places.into_iter().find_map(|s| Some((s, stand(s)?)));
+            if found.is_none() {
+                // Past the most: the first place it is held again.
+                let steps = ((m.length - last) / most * 32.0) as u32;
+                let mut places: Vec<f64> = (33..=steps)
+                    .map(|k| last + most * f64::from(k) / 32.0)
+                    .chain((ends.iter().copied()).filter(|s| *s > last + most))
+                    .filter(|s| *s < m.length - EPS)
+                    .collect();
+                places.sort_by(f64::total_cmp);
+                found = places.into_iter().find_map(|s| Some((s, stand(s)?)));
+                let to = found.as_ref().map_or(m.length, |f| f.0);
+                unheld.push(PipeSpan {
+                    from: m.at(last).as_vec3(),
+                    to: m.at(to).as_vec3(),
+                    length: to - last,
+                    nearest: self.nearest(m.at((last + to) / 2.0)),
+                });
+            }
             let Some((s, x)) = found else {
-                let past = (m.straights.iter())
-                    .rfind(|r| r.s <= last)
-                    .map_or(DVec3::ZERO, |r| {
-                        r.a + r.along * (last - r.s).min(r.a.distance(r.b))
-                    });
-                return Err(format!(
-                    "nothing within {} m holds run {i} up over the {most} m after {:.2}",
-                    self.d.reach,
-                    past.as_vec3()
-                ));
+                break;
             };
             rods.push(Block::rod([x.at, x.foot], self.d.strut / 2.0, 0.0));
             out.push(x);
             last = s;
         }
-        Ok(out)
+        (out, unheld)
+    }
+
+    /// How far `p` is from what holds.
+    fn nearest(&self, p: DVec3) -> Option<f64> {
+        (self.solid.iter().zip(&self.d.obstacles))
+            .filter(|(_, o)| o.holds)
+            .map(|(b, _)| b.off(p))
+            .min_by(f64::total_cmp)
     }
 
     /// The shortest support for straight `n` of run `i` at `at`.
@@ -436,7 +468,7 @@ pub fn og_procgen_pipes(desc: Option<&[u8]>) -> Result<PipesResult, String> {
     let runs = (runs.iter().zip(&ways).enumerate())
         .map(|(i, (r, (way, kept)))| {
             let m = Middle::of(way, r.bend);
-            let supports = hold.supports(i, &m, &mut rods)?;
+            let (supports, unheld) = hold.supports(i, &m, &mut rods);
             let mut parts = vec![part("pipe", &m.mesh(r.radius, d.sides))];
             let mut held = Mesh::default();
             for s in &supports {
@@ -445,7 +477,7 @@ pub fn og_procgen_pipes(desc: Option<&[u8]>) -> Result<PipesResult, String> {
             if !held.indices.is_empty() {
                 parts.push(part("support", &held));
             }
-            Ok(PipeWay {
+            PipeWay {
                 way: way.iter().map(|p| p.as_vec3()).collect(),
                 kept: *kept,
                 length: m.length,
@@ -455,9 +487,10 @@ pub fn og_procgen_pipes(desc: Option<&[u8]>) -> Result<PipesResult, String> {
                         foot: s.foot.as_vec3(),
                     })
                     .collect(),
+                unheld,
                 parts,
-            })
+            }
         })
-        .collect::<Result<_, String>>()?;
+        .collect();
     Ok(PipesResult { runs })
 }

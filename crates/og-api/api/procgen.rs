@@ -4300,7 +4300,7 @@ pub struct PipeRun {
     #[og::min(0)]
     #[og::unit(m)]
     pub clear: f64,
-    /// The most between two supports, or a support and an end; 0 needs none.
+    /// The most between two supports, or a support and an end; 0 needs none. PipeWay.unheld lists where that cannot be kept.
     #[og::min(0)]
     #[og::unit(m)]
     pub spacing: f64,
@@ -4358,6 +4358,22 @@ pub struct PipeSupport {
     pub foot: Vector3,
 }
 
+/// A stretch of a run longer than its spacing that nothing holds up.
+pub struct PipeSpan {
+    /// Where it starts: at a support or the run's start.
+    #[og::unit(m)]
+    pub from: Vector3,
+    /// Where it ends: at a support or the run's end.
+    #[og::unit(m)]
+    pub to: Vector3,
+    /// Its length along the run's middle.
+    #[og::unit(m)]
+    pub length: f64,
+    /// From halfway along it to the nearest obstacle that holds: over `reach`, a longer support or a beam nearer by would hold it; under, something is in the way or the face there is not square to a support. Null when no obstacle holds.
+    #[og::unit(m)]
+    pub nearest: Option<f64>,
+}
+
 /// A run's way and shape.
 pub struct PipeWay {
     /// Its ends and the corners between them, before they are bent round. Write them to PipeRun.way to keep them.
@@ -4370,6 +4386,8 @@ pub struct PipeWay {
     pub length: f64,
     /// Its supports, from its start.
     pub supports: List<PipeSupport>,
+    /// The spans no support could be put on; empty when it is held all along.
+    pub unheld: List<PipeSpan>,
     /// Its meshes, labelled pipe and support.
     pub parts: List<MachinePart>,
 }
@@ -4380,10 +4398,10 @@ pub struct PipesResult {
     pub runs: List<PipeWay>,
 }
 
-/// Lay pipes, ducts and cables between ports: round obstacles and the room kept free by them, clear of each other, with room for every bend, along lanes where that is shorter by their cost, and held by supports. When a machine moves, pass each run's last way: only the runs it stands in the way of, or that end on it, are laid anew.
+/// Lay pipes, ducts and cables between ports: round obstacles and the room kept free by them, clear of each other, with room for every bend, along lanes where that is shorter by their cost, and held by supports, naming the spans where none can stand. When a machine moves, pass each run's last way: only the runs it stands in the way of, or that end on it, are laid anew.
 #[og::aliases("pipe routing, cable tray, ductwork, conduit, wiring, plumbing, pipe rack, pipe support, hanger")]
 #[og::returns(
-    "Refused, naming the run, for a port that does not leave along an axis, faces into an obstacle or stands nearer another run's than their radii and room; a run with no way clear of the obstacles or of the other runs; one that nothing within reach holds; or more than 2 million crossings of lines: a wider cell has fewer."
+    "Refused, naming the run, for a port that does not leave along an axis, faces into an obstacle or stands nearer another run's than their radii and room; a run with no way clear of the obstacles or of the other runs; or more than 2 million crossings of lines: a wider cell has fewer."
 )]
 pub fn pipes(
     /// The runs and their surroundings.

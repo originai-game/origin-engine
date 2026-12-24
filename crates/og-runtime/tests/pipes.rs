@@ -1,5 +1,6 @@
 //! `og.procgen.pipes`: every run joins its ports with room for its bends,
-//! clear of what it goes round and of the others, held often enough; and
+//! clear of what it goes round and of the others, held often enough or
+//! saying where not; and
 //! what changes elsewhere leaves it be.
 
 use og_api::wire::{self, PipeObstacle, PipePort, PipeRun, PipesDesc, PipesResult};
@@ -185,13 +186,21 @@ fn check(d: &PipesDesc, r: &PipesResult) {
         at.extend(r.runs[i].supports.iter().map(|s| along(s.at)));
         at.push(along(way[last]));
         assert!((at[at.len() - 1] - r.runs[i].length).abs() < 0.03);
+        let mut unheld = r.runs[i].unheld.iter().peekable();
         for s in at.windows(2) {
             let gap = s[1] - s[0];
-            assert!(
-                gap > -1e-9 && gap < run.spacing + 0.04,
-                "run {i} hangs over {gap} m: {at:?}"
-            );
+            assert!(gap > -1e-9, "{at:?}");
+            let Some(u) = unheld.next_if(|u| (along(u.from) - s[0]).abs() < 0.03) else {
+                assert!(gap < run.spacing + 0.04, "run {i} hangs over {gap} m");
+                continue;
+            };
+            assert!((along(u.to) - s[1]).abs() < 0.03 && u.length > run.spacing);
+            assert!((u.length - gap).abs() < 0.04);
         }
+        assert!(
+            unheld.next().is_none(),
+            "run {i} has a span between no supports"
+        );
         for s in &r.runs[i].supports {
             let stands =
                 (d.obstacles.iter()).any(|o| o.holds && from_box(o, s.foot.as_dvec3()) < 1e-4);
@@ -263,6 +272,45 @@ fn runs_join_their_ports_clear_of_all_and_held() {
 }
 
 #[test]
+fn a_run_is_laid_and_says_where_nothing_holds_it() {
+    let mut d = plant();
+    d.reach = 1.2;
+    // A floor with a gap from 3 m to 6 m.
+    d.obstacles = vec![
+        solid([1.5, -0.1, 3.0], [3.0, 0.2, 6.0], 0.0, true),
+        solid([7.0, -0.1, 3.0], [2.0, 0.2, 6.0], 0.0, true),
+    ];
+    d.runs = vec![run(
+        port([0.2, 1.0, 3.0], Vec3::X),
+        port([7.8, 1.0, 3.0], -Vec3::X),
+        0.05,
+        0.15,
+    )];
+    let r = lay(&d).unwrap();
+    check(&d, &r);
+    let [u] = &r.runs[0].unheld[..] else {
+        panic!("{:?}", r.runs[0].unheld)
+    };
+    assert!(u.from.x > 2.9 && u.from.x <= 3.0 && u.to.x >= 6.0 && u.to.x < 6.1);
+    // From halfway, down and along to the floor's edge.
+    let half = f64::from(u.to.x - u.from.x) / 2.0;
+    let want = (1.0 + half * half).sqrt();
+    assert!((u.nearest.unwrap() - want).abs() < 0.05, "{:?}", u.nearest);
+    // A support as long as it takes, but not where the floor is not.
+    d.runs[0].spacing = 3.2;
+    let r = lay(&d).unwrap();
+    check(&d, &r);
+    assert!(r.runs[0].unheld.is_empty());
+    // Nothing holds at all.
+    d.obstacles.iter_mut().for_each(|o| o.holds = false);
+    let r = lay(&d).unwrap();
+    let w = &r.runs[0];
+    assert!(w.supports.is_empty() && w.parts.len() == 1 && w.unheld.len() == 1);
+    assert_eq!((w.unheld[0].from, w.unheld[0].to), (w.way[0], w.way[1]));
+    assert!(w.unheld[0].nearest.is_none());
+}
+
+#[test]
 fn a_run_goes_by_the_lane_where_that_is_cheaper() {
     let mut d = plant();
     d.obstacles.truncate(4);
@@ -324,7 +372,7 @@ fn only_what_a_change_touches_is_laid_anew() {
 #[test]
 fn what_cannot_be_laid_is_refused_by_name() {
     type Break = fn(&mut PipesDesc);
-    let cases: [(&str, Break); 6] = [
+    let cases: [(&str, Break); 5] = [
         ("run 1's start leaves along x, y or z", |d| {
             d.runs[1].from.out = Vec3::new(1.0, 1.0, 0.0)
         }),
@@ -342,9 +390,6 @@ fn what_cannot_be_laid_is_refused_by_name() {
             d.obstacles.truncate(12);
         }),
         ("run 3's bend is at least", |d| d.runs[3].bend = 0.01),
-        ("holds run 0 up", |d| {
-            d.obstacles.iter_mut().for_each(|o| o.holds = false)
-        }),
         ("million times in the region", |d| d.cell = 0.02),
     ];
     for (want, spoil) in cases {
