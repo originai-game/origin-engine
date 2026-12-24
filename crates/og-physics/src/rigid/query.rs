@@ -81,6 +81,22 @@ impl Rays<'_> {
         }
         None
     }
+
+    /// How deep `at` is in a collider `filter` keeps that holds it no deeper
+    /// than `max`, and the normal out of the nearest surface there: what a
+    /// surface that rose took in. Under a height field is in it; behind a
+    /// mesh's faces is in the mesh.
+    pub fn sunk(&self, at: Vec3, max: f32, filter: &QueryFilter) -> Option<(f32, Vec3)> {
+        #[cfg(feature = "dim3")]
+        if let Some(q) = self.sim3 {
+            return q.sunk(at, max, filter);
+        }
+        #[cfg(feature = "dim2")]
+        if let Some(q) = self.sim2 {
+            return q.sunk(at, max, filter);
+        }
+        None
+    }
 }
 
 impl PhysicsQuery {

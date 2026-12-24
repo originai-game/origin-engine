@@ -358,6 +358,39 @@ impl Sim {
         }
     }
 
+    /// How deep `at` is in a collider that holds it no deeper than `max`, and
+    /// the normal out of the nearest surface there; of several the deepest. A
+    /// height field holds what is under it.
+    pub(crate) fn sunk(&self, at: Vec3, max: f32, f: &QueryFilter) -> Option<(f32, Vec3)> {
+        if !at.is_finite() {
+            return None;
+        }
+        let p = v(at);
+        let near = rp::Aabb::from_half_extents(p, rp::Vector::splat(max));
+        let mut deepest: Option<(f32, Vec3)> = None;
+        self.with(f, |q| {
+            for (_, c) in q.intersect_aabb_conservative(near) {
+                let (shape, pose) = (c.shape(), c.position());
+                let Some(on) = shape.project_point_with_max_dist(pose, p, false, max) else {
+                    continue;
+                };
+                let inside = match shape.as_heightfield() {
+                    Some(field) => {
+                        let up = rp::Ray::new(pose.inverse_transform_point(p), rp::Vector::Y);
+                        super::super::field_ray(field, &up, f32::MAX).is_some()
+                    }
+                    None => on.is_inside,
+                };
+                let out = unv(on.point - p);
+                let depth = out.length();
+                if inside && depth > 0.0 && depth <= max && deepest.is_none_or(|(d, _)| depth > d) {
+                    deepest = Some((depth, out / depth));
+                }
+            }
+        });
+        deepest
+    }
+
     /// The nearest collider along `ray` within `max`, but for those of `skip`.
     fn first_hit(
         &self,

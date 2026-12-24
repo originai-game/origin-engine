@@ -277,3 +277,75 @@ fn a_ray_down_onto_a_level_field_turned_and_stretched_hits_it() {
         }
     }
 }
+
+#[test]
+fn a_point_just_under_a_surface_is_as_deep_as_its_nearest_face_is_far() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let (mut w, p) = world(
+            Physics {
+                profile,
+                ..Physics::default()
+            },
+            3,
+        );
+        // Height fields and a mesh that rise 1 m a metre along x, 100 m
+        // apart, and a box with its top at 0 on a slab with its top at -0.02.
+        let (n, side) = (9u32, 8.0f32);
+        let at_sample = |i: u32| i as f32 * side / (n - 1) as f32 - side / 2.0;
+        let field = HeightfieldDesc {
+            columns: n,
+            rows: n,
+            size: Vec2::splat(side),
+            heights: (0..n * n).map(|i| at_sample(i % n)).collect(),
+            holes: None,
+            stamps: Default::default(),
+        };
+        p.set_heightfield(7, field).unwrap();
+        let s = side / 2.0;
+        let slope = MeshDesc {
+            positions: vec![
+                Vec3::new(-s, -s, -s),
+                Vec3::new(s, s, -s),
+                Vec3::new(-s, -s, s),
+                Vec3::new(s, s, s),
+            ],
+            indices: vec![[0, 2, 1], [1, 2, 3]],
+        };
+        p.set_mesh(8, slope).unwrap();
+        let solid = |shape: u32, mesh: u64| Collider {
+            shape,
+            mesh,
+            ..Collider::default()
+        };
+        spawn_static(&mut w, at(0.0, 0.0, 0.0), solid(SHAPE_HEIGHTFIELD, 7));
+        let mut slopes = vec![0.0];
+        if profile == PROFILE_3D {
+            spawn_static(&mut w, at(100.0, 0.0, 0.0), solid(SHAPE_TRIMESH, 8));
+            slopes.push(100.0);
+        }
+        let slab = Collider::cuboid(Vec3::new(4.0, 1.0, 4.0));
+        spawn_static(&mut w, at(200.0, -0.5, 0.0), slab);
+        spawn_static(&mut w, at(200.0, -0.52, 0.0), slab);
+        w.step().unwrap();
+        let sunk = |x: f32, y: f32| {
+            let q = p.query(&w).unwrap();
+            q.with_rays(|r| r.sunk(Vec3::new(x, y, 0.0), 0.05, &QueryFilter::default()))
+        };
+        let near = |found: Option<(f32, Vec3)>, depth: f32, normal: Vec3| {
+            found.is_some_and(|(d, n)| (d - depth).abs() < 1e-3 && n.distance(normal) < 0.02)
+        };
+        let up = Vec3::new(-1.0, 1.0, 0.0).normalize();
+        for x in slopes {
+            let what = format!("{profile}D, at {x}");
+            // 6 cm straight down is 4.2 cm off the face, 9 cm is 6.4.
+            let found = sunk(x + 0.3, 0.3 - 0.06);
+            assert!(near(found, 0.06 / 2f32.sqrt(), up), "{what}: {found:?}");
+            assert_eq!(sunk(x + 0.3, 0.3 - 0.09), None, "{what}, deep");
+            assert_eq!(sunk(x + 0.3, 0.3 + 0.01), None, "{what}, over it");
+        }
+        let found = sunk(200.3, -0.03);
+        assert!(near(found, 0.03, Vec3::Y), "{profile}D, a box: {found:?}");
+        assert_eq!(sunk(200.3, 0.01), None, "{profile}D, over the box");
+        assert_eq!(sunk(200.3, -0.3), None, "{profile}D, deep in the box");
+    }
+}

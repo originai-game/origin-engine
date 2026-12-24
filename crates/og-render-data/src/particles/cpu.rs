@@ -327,13 +327,20 @@ pub(super) fn scaled_by(m: &Mat4) -> Vec3 {
 /// outward normal there.
 pub type SolidRay<'a> = dyn Fn(Vec3, Vec3) -> Option<(f32, Vec3)> + 'a;
 
+/// How deep a point is in a solid that holds it no deeper than the given
+/// depth (m), and the outward normal of the nearest surface there.
+pub type SolidDepth<'a> = dyn Fn(Vec3, f32) -> Option<(f32, Vec3)> + 'a;
+
 /// What simulated particles bounce off.
 #[derive(Clone, Copy)]
 pub enum Solids<'a> {
     /// The shapes a renderer knows.
     Shapes(&'a [SceneCollider]),
     /// The host's simulation (og-runtime's og.particles casts og.physics' rays).
-    Rays(&'a SolidRay<'a>),
+    Rays {
+        enters: &'a SolidRay<'a>,
+        sunk: &'a SolidDepth<'a>,
+    },
 }
 
 impl<'a> From<&'a [SceneCollider]> for Solids<'a> {
@@ -373,6 +380,11 @@ fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
     (p - q).length_squared()
 }
 
+/// How deep in a solid a particle still counts as on its surface, which rose
+/// over it (m): at 60 ticks a second, one that rises 3 m/s. One deeper in was
+/// born there and leaves freely.
+const SUNK: f32 = 0.05;
+
 /// How far off a surface a ray found a particle at `at` is held (m): a step
 /// that starts there meets the surface again, where one that starts on it may
 /// start past it by rounding. A millimetre, and from 2 km out what the few
@@ -396,7 +408,10 @@ fn met(ray: &SolidRay<'_>, from: Vec3, step: Vec3, skin: f32) -> Option<(f32, Ve
 /// [`Solids`] made ready once per step batch.
 enum PreparedSolids<'a> {
     Shapes(Prepared<'a>),
-    Rays(&'a SolidRay<'a>),
+    Rays {
+        enters: &'a SolidRay<'a>,
+        sunk: &'a SolidDepth<'a>,
+    },
 }
 
 /// A [`SceneCollider`] with its inverse transform and unit normal precomputed
@@ -1128,7 +1143,8 @@ impl<'a> PreparedCollider<'a> {
 /// `bounce_off_colliders` in particles_sim.wgsl follows): the earliest
 /// collider the segment from `before` to `pos` enters from outside bounces
 /// it (one it started inside lets it leave, the others still meet it), then
-/// it is held out of any collider it did not start inside.
+/// it is held out of any collider it did not start inside. With the host's
+/// rays, a step that starts no deeper than [`SUNK`] starts on the surface.
 fn collide(
     solids: &PreparedSolids<'_>,
     c: ParticleCollision,
@@ -1137,10 +1153,16 @@ fn collide(
     vel: &mut Vec3,
     dt: f32,
 ) -> (bool, bool) {
+    let mut before = before;
     let first = match solids {
         PreparedSolids::Shapes(colliders) => first_entered(colliders, before, *pos, *vel),
-        PreparedSolids::Rays(ray) => {
-            met(ray, before, *pos - before, skin(before)).filter(|(_, n)| vel.dot(*n) < 0.0)
+        PreparedSolids::Rays { enters, sunk } => {
+            let way = *pos - before;
+            if let Some((depth, n)) = sunk(before, SUNK) {
+                before += n * (depth + skin(before));
+                *pos = before + way;
+            }
+            met(enters, before, way, skin(before)).filter(|(_, n)| vel.dot(*n) < 0.0)
         }
     };
     let Some((t, n)) = first else {
@@ -1161,12 +1183,12 @@ fn collide(
                 }
             }
         }
-        PreparedSolids::Rays(ray) => {
+        PreparedSolids::Rays { enters, .. } => {
             // Small steps are summed before a far position rounds them.
             let skin = skin(before);
             let from = before + (way + n * skin);
             *pos = from
-                + match met(ray, from, rest, skin) {
+                + match met(enters, from, rest, skin) {
                     Some((t, n)) => rest * t + n * skin,
                     None => rest,
                 };
@@ -1912,7 +1934,7 @@ impl CpuParticles {
                 PreparedSolids::Shapes(Prepared::of(shapes))
             }
             Solids::Shapes(_) => PreparedSolids::Shapes(Prepared::of(&[])),
-            Solids::Rays(ray) => PreparedSolids::Rays(ray),
+            Solids::Rays { enters, sunk } => PreparedSolids::Rays { enters, sunk },
         };
         let mut fired: Vec<ParticleEvent> = Vec::new();
         for step in &steps {

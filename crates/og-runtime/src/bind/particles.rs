@@ -553,8 +553,12 @@ fn system(
             )
         };
         match physics.as_ref().filter(|_| collides) {
-            Some(physics) => physics
-                .with_rays(|rays| step(Solids::Rays(&|from, to| rays.enters(from, to, &SOLID)))),
+            Some(physics) => physics.with_rays(|rays| {
+                step(Solids::Rays {
+                    enters: &|from, to| rays.enters(from, to, &SOLID),
+                    sunk: &|at, max| rays.sunk(at, max, &SOLID),
+                })
+            }),
             None => step(Solids::Shapes(&[])),
         };
         events.extend(

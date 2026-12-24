@@ -1116,7 +1116,10 @@ fn particles_stay_on_a_slope_however_far_out_it_is() {
         for tick in 0..900 {
             let mut s = sys(tick, 0, None, 1.0);
             s.transform = Mat4::from_translation(Vec3::new(far, 1.5, far));
-            let solids = Solids::Rays(&ray);
+            let solids = Solids::Rays {
+                enters: &ray,
+                sunk: &|_, _| None,
+            };
             cpu.advance(
                 &e,
                 &s,
@@ -1133,4 +1136,61 @@ fn particles_stay_on_a_slope_however_far_out_it_is() {
         let under = at.filter(|p| above(Vec3::from_slice(&p.pos_age[..3])) < 0.0);
         assert_eq!(under.count(), 0, "{far} m out");
     }
+}
+
+#[test]
+fn ground_that_rises_carries_its_particles_and_lets_out_those_born_in_it() {
+    // Ground up to y = 0 that rises 2 cm a tick for 30 ticks once they lie on
+    // it, and an emitter over it or 20 cm in it.
+    let under = |emitter: f32, speed: f32| {
+        let e = ParticleEmitter {
+            max_particles: 200,
+            rate: 12000.0,
+            lifetime: [9.0, 9.0],
+            speed: [speed, speed],
+            gravity: Vec3::Y * -9.0,
+            collision: Some(ParticleCollision::default()),
+            ..Default::default()
+        };
+        let mut cpu = CpuParticles::default();
+        let mut top = 0.0;
+        for tick in 0..300u64 {
+            top = 0.02 * tick.saturating_sub(200).min(30) as f32;
+            let ray = |from: Vec3, to: Vec3| {
+                let (a, b) = (from.y - top, to.y - top);
+                (a > 0.0 && b < 0.0).then_some((a / (a - b), Vec3::Y))
+            };
+            let sunk = |at: Vec3, max: f32| {
+                let depth = top - at.y;
+                (depth > 0.0 && depth <= max).then_some((depth, Vec3::Y))
+            };
+            let mut s = sys(tick, 0, Some(1), 1.0);
+            s.transform = Mat4::from_translation(Vec3::Y * emitter);
+            cpu.advance(
+                &e,
+                &s,
+                60.0,
+                &[],
+                Solids::Rays {
+                    enters: &ray,
+                    sunk: &sunk,
+                },
+                &[],
+                None,
+                None,
+                &Forces::default(),
+            );
+        }
+        let at = cpu.slots.iter().filter(|p| p.alive());
+        let under = at.clone().filter(|p| p.pos_age[1] < top).count();
+        (at.count(), under)
+    };
+    assert_eq!(under(1.0, 1.0), (200, 0), "over the ground");
+    let (all, still) = under(-0.2, 6.0);
+    assert!(
+        all == 200 && still < all / 2,
+        "{still} of {all} born in the ground stayed in it"
+    );
+    // Too slow to leave: they fall on through, not up to the surface.
+    assert_eq!(under(-0.2, 0.0), (200, 200), "deep in the ground");
 }
