@@ -120,6 +120,7 @@ fn island_desc() -> og_api::wire::TerrainDesc {
         seed: 11,
         sea: Some(0.0),
         noise: None,
+        strata: Default::default(),
         detail: None,
         stages: vec![
             TerrainStage::Erosion(FluvialErosionDesc {

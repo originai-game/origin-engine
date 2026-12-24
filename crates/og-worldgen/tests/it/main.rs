@@ -330,6 +330,7 @@ fn a_bent_wall_reads_steep_ground_and_leaves_its_top_level() {
             &vec![false; region.len()],
             Default::default(),
             &Cliffs {
+                strata: Default::default(),
                 slope: 50.,
                 height: 3.,
                 step: 0.5,
@@ -426,6 +427,7 @@ fn cliff_lips_stop_at_the_local_crest() {
         &vec![false; region.len()],
         Default::default(),
         &Cliffs {
+            strata: Default::default(),
             slope: 54.0,
             height: 6.0,
             step: 1.0,
@@ -478,6 +480,7 @@ fn a_cliff_grows_no_fin_where_its_ledge_steepens() {
         &vec![false; region.len()],
         Default::default(),
         &Cliffs {
+            strata: Default::default(),
             slope: 50.0,
             height: 4.0,
             step: 0.4,
@@ -534,6 +537,7 @@ fn a_narrow_ridge_between_cliffs_stays_whole() {
             &vec![false; region.len()],
             Default::default(),
             &Cliffs {
+                strata: Default::default(),
                 slope: 50.0,
                 height: 4.0,
                 step: 0.4,
@@ -589,6 +593,7 @@ fn a_crests_cover_ends_with_the_terrain() {
         &vec![false; region.len()],
         Default::default(),
         &Cliffs {
+            strata: Default::default(),
             slope: 50.0,
             height: 4.0,
             step: 0.4,
@@ -639,6 +644,7 @@ fn a_scarp_behind_a_crest_is_not_level() {
         &vec![false; region.len()],
         Default::default(),
         &Cliffs {
+            strata: Default::default(),
             slope: 55.0,
             height: 4.0,
             step: 0.4,
@@ -710,6 +716,7 @@ fn a_cliffs_rock_follows_its_numbers() {
             &vec![false; region.len()],
             Default::default(),
             &Cliffs {
+                strata: Default::default(),
                 slope: 50.0,
                 height: 4.0,
                 step: 0.5,
@@ -809,6 +816,146 @@ fn a_cliffs_rock_follows_its_numbers() {
     assert!(swollen > 1.2 * flat, "swell: {flat} to {swollen}");
 }
 
+/// A straight scarp along z whose beds dip along it: the rock is drawn by its
+/// height in the pile, stands out where the pile is hard, and steps at faults.
+#[test]
+fn a_cliffs_beds_lie_as_the_strata_do() {
+    use og_worldgen::cliffs::{Cliffs, Rock, cliffs};
+    use og_worldgen::strata::Strata;
+    let region = Region {
+        start: [0, 0],
+        size: [97, 241],
+        halo: 0,
+    };
+    // Each vertex: how far along the strike, how far out, how high it stands
+    // and how high in the pile it says it is.
+    let wall = |strata: Strata| -> Vec<[f32; 4]> {
+        let mut field = og_worldgen::Field::from_fn(region, |c, _| {
+            14. * (1. - ((c as f32 * 0.5 - 20.) / 5.).clamp(0., 1.))
+        });
+        let built = cliffs(
+            &Lattice { spacing: [0.5; 2] },
+            &mut field,
+            &vec![false; region.len()],
+            Default::default(),
+            &Cliffs {
+                slope: 50.,
+                height: 4.,
+                step: 0.5,
+                relief: 1.,
+                bed: 0.8,
+                hard: 0.6,
+                joint: 2.,
+                batter: 0.,
+                talus: 0.,
+                layer: None,
+                apron: None,
+                // Square blocks, so a place in the pile has one height.
+                rock: Rock {
+                    fracture: 0.,
+                    disorder: 0.,
+                    wear: 0.,
+                    etch: 0.,
+                    swell: 0.,
+                    ..Rock::default()
+                },
+                strata,
+                seed: 3,
+            },
+        )
+        .unwrap();
+        let all = built
+            .faces
+            .iter()
+            .flat_map(|m| m.positions.iter().zip(&m.uvs));
+        all.map(|(p, uv)| [p[2], p[0], p[1], uv[1]])
+            // Clear of the ends, the foot and the crest.
+            .filter(|v| (25. ..95.).contains(&v[0]) && (2. ..9.).contains(&v[2]))
+            .collect()
+    };
+    let dipping = Strata {
+        thickness: 5.,
+        hard: 0.5,
+        dip: 12.,
+        // Down towards +z, the way the scarp runs.
+        azimuth: 90.,
+        cliff: 80.,
+        ..Strata::default()
+    };
+    let at = wall(dipping);
+    assert!(at.len() > 1000, "{} vertices", at.len());
+    let tan = 12f32.to_radians().tan();
+    for [z, _, y, pile] in &at {
+        assert!(
+            (pile - (y + tan * z)).abs() < 0.15,
+            "{pile} at {y} up, {z} along"
+        );
+    }
+    // The upper half of every five metres of the pile is hard. How far back
+    // the rock stands from where it would in a pile alike throughout:
+    let mean = |at: &[[f32; 4]], hard: bool| {
+        let of = at.iter().filter(|[z, _, y, _]| {
+            let f = ((y + tan * z) / 5.).rem_euclid(1.);
+            if hard {
+                (0.6..0.9).contains(&f)
+            } else {
+                (0.1..0.4).contains(&f)
+            }
+        });
+        let (sum, n) = of.fold((0., 0), |(sum, n), v| (sum + v[1], n + 1));
+        sum / n as f32
+    };
+    let even = wall(Strata {
+        thickness: 0.,
+        ..dipping
+    });
+    let back = [true, false].map(|hard| mean(&even, hard) - mean(&at, hard));
+    // A hard bed goes back a little too: it reaches no further out than what
+    // it rests on can bear.
+    let [hard, soft] = back;
+    assert!(soft > 0.1 && soft > 1.5 * hard, "hard {hard}, soft {soft}");
+
+    // Level beds broken by faults: all of a block has sunk alike, and its
+    // neighbours by something else, never more than the throw between them.
+    let broken = wall(Strata {
+        dip: 0.,
+        faults: 15.,
+        throw: 3.,
+        ..dipping
+    });
+    let mut sunk: Vec<[f32; 2]> = broken.iter().map(|v| [v[0], v[3] - v[2]]).collect();
+    sunk.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    // The middle one of every two metres of the strike.
+    let steps: Vec<f32> = (13..47)
+        .map(|k| {
+            let from = 2. * k as f32;
+            let mut on: Vec<f32> = (sunk.iter())
+                .filter(|v| (from..from + 2.).contains(&v[0]))
+                .map(|v| v[1])
+                .collect();
+            on.sort_by(f32::total_cmp);
+            on[on.len() / 2]
+        })
+        .collect();
+    let faults = steps
+        .windows(2)
+        .filter(|w| (w[1] - w[0]).abs() > 0.5)
+        .count();
+    let still = steps
+        .windows(2)
+        .filter(|w| (w[1] - w[0]).abs() < 0.05)
+        .count();
+    assert!(
+        (2..=8).contains(&faults),
+        "{faults} faults in 68 m: {steps:?}"
+    );
+    assert!(faults + still >= steps.len() - 3, "{steps:?}");
+    assert!(
+        steps.windows(2).all(|w| (w[1] - w[0]).abs() < 3.1),
+        "{steps:?}"
+    );
+}
+
 /// Stages one after another give a terrain several rocks. Each cliff goes
 /// whole to one of them, the first that asks, so there are as many as one
 /// stage would make, and of one rock they are the same to the bit.
@@ -830,6 +977,7 @@ fn cliffs_stages_share_out_the_cliffs_whole() {
         })
         .collect();
     let rock = |fracture: f32| Cliffs {
+        strata: Default::default(),
         slope: 50.0,
         height: 4.0,
         step: 0.5,
@@ -928,6 +1076,7 @@ fn a_crest_carries_no_pillar_and_its_hill_no_step() {
             &vec![false; region.len()],
             Default::default(),
             &Cliffs {
+                strata: Default::default(),
                 slope: 50.0,
                 height: 4.0,
                 step: 0.5,
@@ -1009,6 +1158,7 @@ fn a_cliff_steps_down_to_its_ends() {
                 &vec![false; region.len()],
                 Default::default(),
                 &Cliffs {
+                    strata: Default::default(),
                     slope: 50.0,
                     height: 4.0,
                     step: 0.5,
@@ -1092,6 +1242,7 @@ fn a_crest_below_the_ground_behind_stays_level() {
             &vec![false; region.len()],
             Default::default(),
             &Cliffs {
+                strata: Default::default(),
                 slope: 50.0,
                 height: 4.0,
                 step: 0.5,
@@ -1413,7 +1564,8 @@ mod graph {
     /// blocks give the same bits with lanes on and off.
     #[test]
     fn eroded_tiles_share_their_edges_with_lanes_on_and_off() {
-        use og_worldgen::simulate::{Fluvial, FluvialBlocks, Strata, Thermal};
+        use og_worldgen::simulate::{Fluvial, FluvialBlocks, Thermal};
+        use og_worldgen::strata::Strata;
         let (lattice, noise, _) = setup();
         let mut g = Graph::new();
         let a = g.add(Source(noise), &[]).unwrap();
@@ -1458,6 +1610,11 @@ mod graph {
                 dip: 12.0,
                 azimuth: 30.0,
                 cliff: 80.0,
+                fold: 5.0,
+                fold_length: 90.0,
+                faults: 40.0,
+                throw: 3.0,
+                ..Strata::default()
             },
             ..Thermal::default()
         };

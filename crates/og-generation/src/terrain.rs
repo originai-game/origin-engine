@@ -47,13 +47,21 @@ pub fn terrain_recipe(
     {
         return Err("preserve weights are given but no stage is a preserve stage".into());
     }
+    // The macro level counts from the world's corner, its tiles from zero.
+    let corner = d.detail.as_ref().map_or([0.0; 2], |t| {
+        [
+            f64::from(t.first_x) * f64::from(d.size.x) / f64::from(t.tiles_x.max(1)),
+            f64::from(t.first_z) * f64::from(d.size.y) / f64::from(t.tiles_z.max(1)),
+        ]
+    });
+    let laid = strata(d, corner);
     let steps = d
         .stages
         .iter()
         .map(|s| match s {
             wire::TerrainStage::Erosion(e) => Step::Erosion(fluvial(e)),
             wire::TerrainStage::Gullies(t) => Step::Gullies(gullies(t)),
-            wire::TerrainStage::Thermal(t) => Step::Thermal(thermal(t)),
+            wire::TerrainStage::Thermal(t) => Step::Thermal(thermal(t, laid)),
             wire::TerrainStage::Terraces(t) => Step::Terraces {
                 base: t.base,
                 step: t.step,
@@ -89,6 +97,7 @@ pub fn terrain_recipe(
                     layer: c.layer,
                     apron: c.apron,
                     rock: rock(c),
+                    strata: laid,
                     seed: d.seed,
                 },
                 c.mask.as_ref().map(crate::edit::edit_mask),
@@ -230,18 +239,33 @@ fn gullies(t: &wire::GulliesDesc) -> og_worldgen::terrain::Gullies {
     }
 }
 
-fn thermal(t: &wire::ThermalErosionDesc) -> og_worldgen::simulate::Thermal {
+/// The terrain's bedrock, for a lattice whose zero stands at `origin`.
+fn strata(d: &wire::TerrainDesc, origin: [f64; 2]) -> og_worldgen::strata::Strata {
+    let s = &d.strata;
+    og_worldgen::strata::Strata {
+        thickness: s.thickness,
+        hard: s.hard,
+        dip: s.dip,
+        azimuth: s.azimuth,
+        cliff: s.cliff,
+        fold: s.fold,
+        fold_length: s.fold_length,
+        faults: s.faults,
+        throw: s.throw,
+        seed: d.seed,
+        origin,
+    }
+}
+
+fn thermal(
+    t: &wire::ThermalErosionDesc,
+    strata: og_worldgen::strata::Strata,
+) -> og_worldgen::simulate::Thermal {
     og_worldgen::simulate::Thermal {
         talus: t.talus,
         iterations: t.iterations,
         rate: t.rate,
-        strata: og_worldgen::simulate::Strata {
-            thickness: t.strata.thickness,
-            hard: t.strata.hard,
-            dip: t.strata.dip,
-            azimuth: t.strata.azimuth,
-            cliff: t.strata.cliff,
-        },
+        strata,
     }
 }
 
@@ -328,7 +352,9 @@ pub fn terrain_tiled(
         .map(|s| match s {
             wire::TerrainDetailStage::Erosion(e) => DetailStep::Erosion(fluvial(e)),
             wire::TerrainDetailStage::Gullies(t) => DetailStep::Gullies(gullies(t)),
-            wire::TerrainDetailStage::Thermal(t) => DetailStep::Thermal(thermal(t)),
+            wire::TerrainDetailStage::Thermal(t) => {
+                DetailStep::Thermal(thermal(t, strata(d, [0.0; 2])))
+            }
             wire::TerrainDetailStage::Terraces(t) => DetailStep::Terraces {
                 base: t.base,
                 step: t.step,

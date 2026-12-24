@@ -9,7 +9,7 @@
 //! No row or column of a grid crosses a face, so a sound wall costs few
 //! triangles; its long edges are then cut and the whole worn out of true.
 
-use super::{CliffMesh, Cliffs, Strata, smooth, value};
+use super::{Beds, CliffMesh, Cliffs, smooth, value};
 use og_core::glam::{Vec2, Vec3};
 use og_core::hash::{mix64, unit24_of64};
 use og_core::noise::perlin3;
@@ -34,6 +34,17 @@ pub(super) struct Arm {
     pub from: f32,
     pub to: f32,
     pub salt: u64,
+    /// Where along the strike a fault crosses it, in order, and how far the
+    /// beds past it have sunk.
+    pub faults: Vec<(f32, f32)>,
+}
+
+impl Arm {
+    /// How far the beds have sunk at `s` along the strike (m).
+    pub(super) fn sunk(&self, s: f32) -> f32 {
+        let past = self.faults.partition_point(|f| f.0 <= s);
+        past.checked_sub(1).map_or(0.0, |k| self.faults[k].1)
+    }
 }
 
 /// Places in the partition, in 1/1024 m: neighbours share them exactly.
@@ -1047,7 +1058,11 @@ fn fill(indices: &mut Vec<u32>, first: u32, at: &[Place], mut ring: Vec<usize>) 
 
 /// Parts the wall along `arms`, between heights `span`, into blocks.
 pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<Block> {
-    let strata = Strata::new(p, span[0] - 2.0 * p.bed, span[1] + 2.0 * p.bed);
+    let most = (arms.iter())
+        .flat_map(|a| &a.faults)
+        .fold(0.0, |most: f32, f| most.max(f.1.abs()));
+    let reach = 2.0 * p.bed + most;
+    let strata = Beds::new(p, span[0] - reach, span[1] + reach);
     let salt = mix64(salt ^ u64::from(p.seed));
     let fine = |v: f32| (v * FINE).round() as i32;
     let floor = fine(span[0]);
@@ -1065,17 +1080,27 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
             if length - end < 0.6 * p.joint {
                 end = length;
             }
+            // A fault is a joint, and a new section stands past it.
+            let across = (arm.faults.iter())
+                .map(|f| (f.0 - arm.from) * way)
+                .filter(|&f| f > at + 1e-3 && f < end)
+                .fold(f32::MAX, f32::min);
+            let broken = across < end;
+            if broken {
+                end = across;
+            }
             if left == 0 {
                 section += 1;
                 left = 1 + (3.0 * unit(id, 3)) as u32;
             }
-            left -= 1;
+            left = if broken { 0 } else { left - 1 };
             let sid = mix64(salt ^ 0x5ec ^ section << 20);
             let ahead = if section % 2 == 0 { 0.75 } else { 0.0 } + 0.75 * unit(sid, 4);
             let ends = [arm.from + way * at, arm.from + way * end];
             let (lo, hi) = (fine(ends[0].min(ends[1])), fine(ends[0].max(ends[1])));
             // The beds of two sections step across the fault between them.
-            let throw = (unit(sid, 5) - 0.5) * 0.7 * p.bed;
+            let middle = arm.from + way * 0.5 * (at + end);
+            let throw = (unit(sid, 5) - 0.5) * 0.7 * p.bed - arm.sunk(middle);
             let mut row = floor;
             let mut under = f32::MAX;
             for (j, &(bottom, thick, hard, stand)) in strata.beds.iter().enumerate() {
@@ -1741,12 +1766,14 @@ mod tests {
                     disorder,
                     ..Rock::default()
                 },
+                strata: Default::default(),
                 seed: 9,
             };
             let arm = Arm {
                 from: 0.0,
                 to: 300.0,
                 salt: 0,
+                faults: Vec::new(),
             };
             let blocks = part(&p, 3, &[arm], [0.0, 20.0]);
             let found: Vec<(f32, f32, bool)> = (blocks.iter())
