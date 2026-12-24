@@ -210,6 +210,11 @@ struct Pace {
     rate: f32,
 }
 
+/// How much of the way a measured speed or turn closes in `dt` seconds.
+pub(super) fn settles(dt: f32) -> f32 {
+    1.0 - exp(-dt / SETTLE)
+}
+
 fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -854,7 +859,7 @@ fn walk(
             ..gait
         };
     } else if dt > 0.0 {
-        let k = 1.0 - exp(-dt / SETTLE);
+        let k = settles(dt);
         let was = gait.velocity;
         gait.velocity += (moved / dt - was) * k;
         gait.turn += (wrap_angle(heading - gait.heading) / dt - gait.turn) * k;
