@@ -48,6 +48,9 @@ pub(crate) struct WaterFrame<'a> {
     pub blur_mips: u32,
     /// The view depth of what lies under the surfaces (`under-depth`).
     pub under_depth: &'a wgpu::TextureView,
+    /// The irradiance field's light on the surfaces, where the frame
+    /// gathered it on the screen (post/probe_light.rs `Surfaces::Water`).
+    pub gathered: Option<&'a wgpu::TextureView>,
     /// The bodies drawn with this frame's planar reflections and their
     /// textures.
     pub planar: &'a [(usize, &'a wgpu::TextureView)],
@@ -173,17 +176,21 @@ impl WaterRenderer {
 
     /// Starts compiling the pipelines `bodies` draw with on worker threads
     /// (deferred.rs). `features`: the frame's (pipeline_features.rs);
-    /// `marked`: its main pass draws them with the reactive target.
+    /// `marked`: its main pass draws them with the reactive target;
+    /// `gathered`: with the light the screen gathered.
     pub(crate) fn start(
         &self,
         bodies: &[WaterBody],
         features: Features,
         prepass: bool,
         marked: bool,
+        gathered: bool,
     ) {
         use crate::{deferred::Start, post::reactive::cell};
         let start = |geometry| {
-            self.pipelines.lit(geometry, marked).start(features);
+            self.pipelines
+                .lit(geometry, marked, gathered)
+                .start(features);
             if prepass {
                 self.pipelines.prepass[geometry as usize].start();
             }
@@ -215,9 +222,10 @@ impl WaterRenderer {
     pub(crate) fn warm(&self, features: Features, marked: bool) -> bool {
         use crate::post::reactive::cell;
         let p = &self.pipelines;
+        let gathered = self.compute && features.contains(Features::GI);
         crate::deferred::warm_one(&[
-            p.lit(Geometry::Clip, marked).full_for(features),
-            p.lit(Geometry::Mesh, marked).full_for(features),
+            p.lit(Geometry::Clip, marked, gathered).full_for(features),
+            p.lit(Geometry::Mesh, marked, gathered).full_for(features),
             &p.prepass[Geometry::Clip as usize],
             &p.prepass[Geometry::Mesh as usize],
             cell(&p.curtain, marked),
@@ -400,6 +408,7 @@ impl WaterRenderer {
                 stir_view.cloned(),
                 slot.heights.as_ref().map(|h| h.2.clone()),
                 prepared.clip_grid.clone(),
+                frame.gathered.cloned(),
             );
             let uniform = &slot.uniform;
             let heights = slot.heights.as_ref().map(|h| &h.2);
@@ -420,6 +429,7 @@ impl WaterRenderer {
                             disturbance: stir_view,
                             heights,
                             clip_grid: prepared.clip_grid.as_ref(),
+                            gathered: frame.gathered,
                         },
                     )
                 })
@@ -495,6 +505,7 @@ impl WaterRenderer {
                     stir_view.cloned(),
                     heights.cloned(),
                     p.clip_grid.clone(),
+                    None,
                 );
                 let group = cache
                     .get_or_insert_with(key, || {
@@ -511,6 +522,7 @@ impl WaterRenderer {
                                 disturbance: stir_view,
                                 heights,
                                 clip_grid: p.clip_grid.as_ref(),
+                                gathered: None,
                             },
                         )
                     })

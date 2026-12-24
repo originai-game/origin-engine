@@ -88,6 +88,7 @@ impl Renderer {
                             .graph
                             .try_view(GraphTarget::UnderDepth)
                             .unwrap_or(&self.post.far_depth),
+                        gathered: self.graph.try_view(GraphTarget::WaterLight),
                         planar: &reflection_views,
                         traced,
                         motion: [cam.view_proj, prev_view_proj],
