@@ -22,7 +22,7 @@ use og_text::layout::{
     Alignment, Decorations, FontFeature, Inline, LineHeight, OverflowWrap, Span, Style, Text,
     feature,
 };
-use og_text::strike::{Form, Strikes};
+use og_text::strike::{Form, Spread, Strikes};
 
 /// Above this many device pixels an em a glyph draws from its distance
 /// field: one raster would take a plot of its own.
@@ -607,7 +607,7 @@ impl Default for Texts {
             spare: Vec::new(),
             // The tree's frames end at the atlas (`Atlas::advance`), and a
             // leaf missing a field paints again the next one.
-            strikes: Strikes::budgeted(og_text::strike::FIELDS_A_FRAME),
+            strikes: Strikes::new(),
             direction: Direction::Ltr,
             locale: String::new(),
             writing: 0,
@@ -1414,6 +1414,8 @@ impl Texts {
             return leaf;
         }
         painted.look.ink = look.ink;
+        // Whether coverage stood in for this text's fields the last frame.
+        let stood_in = leaf.incomplete && leaf.painted.is_some_and(|p| p.look.field);
         leaf.fill.clear();
         leaf.fill_ink.clear();
         leaf.fill_char.clear();
@@ -1518,6 +1520,17 @@ impl Texts {
         layout.runs(fonts, |run| {
             let strike = strikes.strike_pixel(atlas, &run, scale, !look.field, look.pixel_grid);
             let field = (look.field || strike.size() > FIELD_OVER) && look.pixel_grid == 0;
+            // A field not made yet draws its coverage for now, under the
+            // transform as it is, unless that is a plot's worth: the text at
+            // rest's own rasters, so the frame a text begins to scale makes
+            // nothing the text at rest would not.
+            let rest = (look.field && strike.size() <= FIELD_OVER)
+                .then(|| strikes.strike_pixel(atlas, &run, scale, true, look.pixel_grid));
+            let spread = match (rest, stood_in) {
+                (Some(_), true) => Spread::StoodIn,
+                (Some(_), false) => Spread::Made,
+                (None, _) => Spread::Missing,
+            };
             // Field pixels to CSS px, and what a field's edge moves out by
             // for a bold the face lacks.
             let em = run.size / og_text::sdf::EM_PX;
@@ -1579,18 +1592,14 @@ impl Texts {
                     };
                     let field_slot = match raster {
                         Some(_) => None,
-                        None => strikes.field(fonts, atlas, &strike, run.coords, g.id),
+                        None => strikes.field(fonts, atlas, &strike, run.coords, g.id, spread),
                     };
-                    // A field not made yet (this frame's fields are spent)
-                    // draws its coverage at the run's size for now, under
-                    // the transform as it is, unless that is a plot's worth.
-                    let raster = match (raster, field_slot) {
-                        (None, None) if look.field && strike.size() <= FIELD_OVER => {
+                    let raster = match (raster, field_slot, &rest) {
+                        (None, None, Some(rest)) => {
                             *incomplete = true;
-                            strikes
-                                .glyph(fonts, atlas, &strike, run.coords, g.id, bin, form, look.ink)
+                            strikes.glyph(fonts, atlas, rest, run.coords, g.id, bin, form, look.ink)
                         }
-                        (r, _) => r,
+                        (r, ..) => r,
                     };
                     let slot: GlyphSlot;
                     let (rect, tier, p) = match raster {

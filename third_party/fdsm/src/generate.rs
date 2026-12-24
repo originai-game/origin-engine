@@ -158,5 +158,23 @@ pub fn generate_mtsdf<P: Primitive, I: GenericImage<Pixel = Rgba<P>>>(
 ) where
     Rgba<P>: Pixel,
 {
-    generate(|point| sampler_mtsdf(shape, range, point), dest)
+    // og (PATCHED.md): a tile's pixels share the few segments that can be
+    // nearest to them, instead of each pixel measuring every segment.
+    const TILE: u32 = 4;
+    let mut near = PreparedColoredShape::default();
+    for ty in (0..dest.height()).step_by(TILE as usize) {
+        for tx in (0..dest.width()).step_by(TILE as usize) {
+            let half = 0.5 * f64::from(TILE);
+            let center = Point::new(f64::from(tx) + half, f64::from(ty) + half);
+            // The pixels' centers lie half a pixel inside the tile.
+            let radius = (half - 0.5) * std::f64::consts::SQRT_2;
+            shape.near(center, radius, &mut near);
+            for y in ty..(ty + TILE).min(dest.height()) {
+                for x in tx..(tx + TILE).min(dest.width()) {
+                    let point = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
+                    dest.put_pixel(x, y, sampler_mtsdf(&near, range, point));
+                }
+            }
+        }
+    }
 }

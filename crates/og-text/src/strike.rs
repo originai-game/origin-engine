@@ -114,11 +114,34 @@ impl HinterLru {
     }
 }
 
-/// The most distance fields a budgeted [`Strikes`] makes in one frame of
-/// the atlas ([`Atlas::frame`]): a field takes a millisecond or more, so a
-/// first frame of new text under a transform (a CJK menu opening) spreads
-/// them over the frames that follow instead of stalling one.
-pub const FIELDS_A_FRAME: u32 = 8;
+/// The most distance fields one frame of the atlas ([`Atlas::frame`])
+/// makes for a painter that spreads them ([`Strikes::field`]). A field
+/// takes a millisecond or several, a rich CJK glyph the most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spread {
+    /// All of them now: the text is drawn once, whole.
+    Now,
+    /// The painter has nothing else to draw for the glyph, so a new text
+    /// gets most of its fields at once.
+    Missing,
+    /// The painter draws the glyph's coverage until its field is there, so
+    /// a text that scales costs a frame one field and sharpens over
+    /// several.
+    StoodIn,
+    /// None: only a field the atlas holds already.
+    Made,
+}
+
+impl Spread {
+    fn a_frame(self) -> u32 {
+        match self {
+            Spread::Now => u32::MAX,
+            Spread::Missing => 8,
+            Spread::StoodIn => 1,
+            Spread::Made => 0,
+        }
+    }
+}
 
 /// The glyph kinds a face keeps before they are read again.
 const KINDS: usize = 1 << 14;
@@ -153,9 +176,6 @@ pub struct Strikes {
     hinters: HinterLru,
     /// By face file (its address) and face index.
     faces: HashMap<(usize, u32), FaceKinds>,
-    /// The most fields made an atlas frame ([`Strikes::budgeted`]); `None`
-    /// no limit.
-    field_budget: Option<u32>,
     /// The atlas and its frame the fields made so far were made in.
     fields: ((u64, u64), u32),
     coords: Vec<NormalizedCoord>,
@@ -169,17 +189,6 @@ pub struct Strikes {
 impl Strikes {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// One that makes at most `fields` distance fields a frame of the
-    /// atlas it puts them in, for a caller that ends each frame
-    /// ([`Atlas::advance`]) and paints again a text a field was missing
-    /// from.
-    pub fn budgeted(fields: u32) -> Self {
-        Strikes {
-            field_budget: Some(fields),
-            ..Self::default()
-        }
     }
 
     /// `run`'s strike at `scale` device pixels a CSS px, hinted (text
@@ -454,9 +463,8 @@ impl Strikes {
     /// ([`crate::sdf::field`]: [`crate::sdf::EM_PX`] field pixels an em),
     /// made when the atlas lacks it. Synthetic bold and slant are the
     /// painter's (a grown threshold, a transform). `None` when the face has
-    /// no outline for it, or this frame made its budget's fields already
-    /// ([`Strikes::budgeted`]) or the atlas has no room: ask again next
-    /// frame.
+    /// no outline for it, or this frame made as many as `spread` lets it or
+    /// the atlas has no room: ask again next frame.
     pub fn field(
         &mut self,
         fonts: &Collection,
@@ -464,22 +472,21 @@ impl Strikes {
         strike: &Strike,
         coords: &[i16],
         id: u32,
+        spread: Spread,
     ) -> Option<GlyphSlot> {
         let mut key = GlyphKey::new(GlyphTier::Field, strike.face.0, strike.key.index, id, 0);
         key.location = strike.key.location;
         if let Some(slot) = atlas.get(&key) {
             return Some(slot);
         }
-        if let Some(budget) = self.field_budget {
-            let now = (atlas.id(), atlas.frame());
-            if self.fields.0 != now {
-                self.fields = (now, 0);
-            }
-            if self.fields.1 >= budget {
-                return None;
-            }
-            self.fields.1 += 1;
+        let now = (atlas.id(), atlas.frame());
+        if self.fields.0 != now {
+            self.fields = (now, 0);
         }
+        if self.fields.1 >= spread.a_frame() {
+            return None;
+        }
+        self.fields.1 += 1;
         let font = FontRef::from_index(fonts.file(strike.face), strike.key.index).ok()?;
         self.coords.clear();
         self.coords
@@ -629,7 +636,7 @@ fn lay(
                     .map(|(tier, s)| (tier, s, run.size))
             } else {
                 strikes
-                    .field(fonts, atlas, &strike, run.coords, g.id)
+                    .field(fonts, atlas, &strike, run.coords, g.id, Spread::Now)
                     .map(|s| (GlyphTier::Field, s, crate::sdf::EM_PX))
             };
             let Some((tier, s, px)) = found else {
