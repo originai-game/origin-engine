@@ -3911,6 +3911,9 @@ pub struct SurfaceDesc {
     /// Width and height of one repeat in metres.
     #[og::default(0.5, 0.5)]
     pub size: Vector2,
+    /// Metres across a crystal of granite, a few millimetres in most stone, or the thickness of a bed of sandstone; no other pattern takes it. Zero stretches the structure with size: 83 crystals or 9 beds a repeat. A finer grain is steeper at the same relief. What is finer than a texel averages into even colour.
+    #[og::unit(m)]
+    pub grain: f32,
     /// Peak-to-valley scale in metres for the normal map. Use the same displacement on a terrain layer. Zero gives a flat normal.
     #[og::default(0.01)]
     pub relief: f32,

@@ -6,6 +6,11 @@ use og_core::math::{sin, smoothstep};
 use og_core::noise::{perlin2_periodic, worley2_periodic};
 use std::f32::consts::TAU;
 
+/// Crystals of granite and beds of sandstone in a repeat of no given grain.
+const GRANITE: u32 = 83;
+const SANDSTONE: u32 = 9;
+
+#[derive(Default)]
 struct Grain {
     height: f32,
     tint: [f32; 3],
@@ -13,14 +18,37 @@ struct Grain {
     metal: f32,
 }
 
-fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32) -> Grain {
+/// How many times finer than its natural share of a repeat a structure is.
+#[derive(Clone, Copy)]
+struct Fineness {
+    x: f32,
+    y: f32,
+    /// The most cells of the finest octave: two texels each.
+    most: u32,
+}
+
+impl Fineness {
+    /// More cells, never the same ones again: a finer grain does not repeat
+    /// inside the tile.
+    fn cells(self, nx: u32, ny: u32) -> [u32; 2] {
+        [(nx, self.x), (ny, self.y)].map(|(n, k)| ((n as f32 * k).round() as u32).max(1))
+    }
+}
+
+fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Fineness) -> Grain {
     let noise = |key, x, y, nx: u32, ny: u32| {
         perlin2_periodic(seed ^ key, x * nx as f32, y * ny as f32, nx, ny)
     };
-    let drift = noise(1, u, v, 4, 3);
-    let x = u + 0.035 * drift;
-    let y = v + 0.035 * noise(2, u, v, 3, 5);
-    let fine = noise(3, x, y, 137, 137);
+    let scaled = |key, x, y, n: u32| {
+        let [nx, ny] = k.cells(n, n);
+        noise(key, x, y, nx, ny)
+    };
+    // Beds stay as long as they were however thin they get.
+    let drift = noise(1, u, v, 4, k.cells(3, 3)[1]);
+    let x = u + 0.035 / k.x * drift;
+    let y = v + 0.035 / k.y * noise(2, u, v, 3, 5);
+    let [nx, ny] = k.cells(137, 137).map(|n| n.min(k.most.max(137)));
+    let fine = noise(3, x, y, nx, ny);
     let matte = |height, tint, roughness| Grain {
         height,
         tint,
@@ -119,20 +147,26 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32) -> Grain
             roughness: 0.55 - 0.12 * fibre + 0.09 * fine + 0.2 * age,
         };
     }
-    let clod = noise(7, x, y, 15, 15);
-    let chips = noise(8, x, y, 47, 47);
-    let grit = worley2_periodic(seed ^ 9, x * 83., y * 83., 83, 83);
+    let clod = scaled(7, x, y, 15);
+    let chips = scaled(8, x, y, 47);
+    let [nx, ny] = k.cells(GRANITE, GRANITE);
+    let grit = worley2_periodic(seed ^ 9, x * nx as f32, y * ny as f32, nx, ny);
     let mineral = (grit.cell >> 16) as f32 / 65535.;
     let fleck = (1. - smoothstep(0.09, 0.38, grit.f1)) * smoothstep(0.62, 0.94, mineral);
     let rock = pattern == SurfacePattern::Stone;
     let cells = if rock { 7 } else { 23 };
+    let [nx, ny] = if pattern == SurfacePattern::Granite {
+        k.cells(cells, cells)
+    } else {
+        [cells; 2]
+    };
     let warp = 0.008 * chips + 0.002 * fine;
     let patch = worley2_periodic(
         seed ^ 10,
-        (x + warp) * cells as f32,
-        (y - warp) * cells as f32,
-        cells,
-        cells,
+        (x + warp / k.x) * nx as f32,
+        (y - warp / k.y) * ny as f32,
+        nx,
+        ny,
     );
     let seam = 1. - smoothstep(0., if rock { 0.045 } else { 0.21 }, patch.edge());
     let joint = 1. - smoothstep(0., 0.06, patch.edge());
@@ -178,8 +212,9 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32) -> Grain
             );
         }
         SurfacePattern::Sandstone => {
-            let bed = v + 0.062 * drift + 0.007 * clod;
-            let layer = wave(9. * bed) + 0.43 * wave(23. * bed) + 0.21 * wave(55. * bed);
+            let bed = v + 0.062 / k.y * drift + 0.007 / k.y * clod;
+            let beds = |n| wave(k.cells(n, n)[1] as f32 * bed);
+            let layer = beds(SANDSTONE) + 0.43 * beds(23) + 0.21 * beds(55);
             let soft = smoothstep(0.48, 1.18, layer);
             let cut = soft * (0.1 + 0.21 * age) + joint * age * 0.17;
             let value = 0.99 + 0.14 * layer + 0.36 * fine - cut;
@@ -290,6 +325,43 @@ fn byte(x: f32) -> u8 {
     (x * 255.).round() as u8
 }
 
+/// How fine `d.grain` makes the pattern, and the samples along a texel's side
+/// that average what is finer than two texels.
+fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
+    let most = d.side / 2;
+    if d.grain == 0. {
+        return Ok((Fineness { x: 1., y: 1., most }, 1));
+    }
+    // Cells along a repeat, and the finest part of one to resolve.
+    let (cells, part) = match d.pattern {
+        SurfacePattern::Granite => (GRANITE, 1.),
+        SurfacePattern::Sandstone => (SANDSTONE, SANDSTONE as f32 / 55.),
+        _ => {
+            return Err(
+                "grain sizes granite's crystals and sandstone's beds, no other pattern".into(),
+            );
+        }
+    };
+    if d.cut.is_some() || !d.grain.is_finite() || d.grain < 0. || d.grain > d.size.min_element() {
+        return Err("grain is metres, 0 to the shorter side of size, and not for a cut".into());
+    }
+    let texel = d.size / d.side as f32;
+    // Below half a texel only the mean is left to see.
+    let grain = d.grain.max(0.5 * texel.max_element());
+    let k = d.size / (cells as f32 * grain);
+    let taps = (2. * texel.max_element() / (grain * part))
+        .ceil()
+        .clamp(1., 4.) as usize;
+    Ok((
+        Fineness {
+            x: k.x,
+            y: k.y,
+            most,
+        },
+        taps,
+    ))
+}
+
 pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
     let d: SurfaceDesc = wire::decode(desc, "desc")?;
     let base = [d.color.r, d.color.g, d.color.b];
@@ -307,6 +379,7 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
     {
         return Err("surface needs side 32..2048, positive size, nonnegative relief, bands 0 or 2..32 and colour, weathering and moisture in 0..1".into());
     }
+    let (fineness, taps) = fineness(&d)?;
     let n = d.side as usize;
     let cut = d
         .cut
@@ -318,13 +391,25 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
     let mut albedo = Vec::with_capacity(n * n * 4);
     let mut normal = Vec::with_capacity(n * n * 4);
     let mut orm = Vec::with_capacity(n * n * 4);
-    let uv = |i: usize| (i as f32 + 0.5) / n as f32;
+    let uv = |i: usize, tap: usize| (i as f32 + (tap as f32 + 0.5) / taps as f32) / n as f32;
     for y in 0..n {
         for x in 0..n {
             let grain = if let Some(section) = &cut {
                 solid::sample(&d, section.point(x as f64, y as f64))
             } else {
-                sample(d.pattern, d.seed, uv(x), uv(y), d.weathering)
+                let mut mean = Grain::default();
+                let share = 1. / (taps * taps) as f32;
+                for tap in 0..taps * taps {
+                    let (u, v) = (uv(x, tap % taps), uv(y, tap / taps));
+                    let g = sample(d.pattern, d.seed, u, v, d.weathering, fineness);
+                    mean.height += share * g.height;
+                    mean.roughness += share * g.roughness;
+                    mean.metal += share * g.metal;
+                    for (sum, t) in mean.tint.iter_mut().zip(g.tint) {
+                        *sum += share * t;
+                    }
+                }
+                mean
             };
             let h = grain.height.clamp(0., 1.);
             let wet = smoothstep(0., 1., d.moisture * (2. - h));
