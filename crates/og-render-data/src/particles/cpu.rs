@@ -462,7 +462,7 @@ impl<'a> Prepared<'a> {
         a: Vec3,
         b: Vec3,
     ) -> Vec<PreparedCollider<'a>> {
-        (stand.near(inv, a.min(b), a.max(b)))
+        (stand.near(inv, a.min(b), a.max(b)).into_iter())
             .map(|k| {
                 let at = stand.shape().placed(&(*transform * stand.place(k)));
                 PreparedCollider::of(stand.shape(), &at)
