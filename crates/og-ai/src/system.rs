@@ -682,6 +682,14 @@ fn run(
                             {
                                 continue;
                             }
+                            // The ray last: only a nearer one than the best
+                            // is worth asking whether a wall hides it.
+                            let nearer = best.is_none_or(|(bd, be, _)| {
+                                dist < bd || (dist == bd && t.e.to_bits() < be.to_bits())
+                            });
+                            if !nearer {
+                                continue;
+                            }
                             if p.occlude
                                 && dist > 1e-4
                                 && let Some(ray) = &desc.ray
@@ -691,11 +699,7 @@ fn run(
                             {
                                 continue;
                             }
-                            if best.is_none_or(|(bd, be, _)| {
-                                dist < bd || (dist == bd && t.e.to_bits() < be.to_bits())
-                            }) {
-                                best = Some((dist, t.e, t.pos));
-                            }
+                            best = Some((dist, t.e, t.pos));
                         }
                     }
                 }
@@ -760,6 +764,21 @@ fn run(
                 }
                 let delta = nz.position - eye;
                 let d = nz.position.distance(pos);
+                // Heard at `loudness`, and over the loudest so far: by perceived
+                // loudness (`loudness / max(d, 0.1)`), ties to the nearer.
+                let perceived = |loudness: f32| {
+                    let perceived = loudness / d.max(0.1);
+                    (loudness > 0.0
+                        && d <= p.hearing * loudness
+                        && loudest.is_none_or(|(lp, ld, _, _)| {
+                            perceived > lp || (perceived == lp && d < ld)
+                        }))
+                    .then_some(perceived)
+                };
+                // A wall only muffles: what is not heard without one needs no ray.
+                if perceived(nz.loudness).is_none() {
+                    continue;
+                }
                 let mut effective_loudness = nz.loudness;
                 if p.occlude
                     && wall_atten < 1.0
@@ -772,15 +791,8 @@ fn run(
                 {
                     effective_loudness *= wall_atten;
                 }
-                if effective_loudness > 0.0 && d <= p.hearing * effective_loudness {
-                    // Select by perceived loudness (`loudness / max(d, 0.1)`), breaking
-                    // ties by shorter distance.
-                    let perceived = effective_loudness / d.max(0.1);
-                    if loudest
-                        .is_none_or(|(lp, ld, _, _)| perceived > lp || (perceived == lp && d < ld))
-                    {
-                        loudest = Some((perceived, d, nz.position, nz.source));
-                    }
+                if let Some(perceived) = perceived(effective_loudness) {
+                    loudest = Some((perceived, d, nz.position, nz.source));
                 }
             }
             if let Some((_, _, at, src)) = loudest {
