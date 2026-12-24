@@ -571,18 +571,90 @@ fn spawn(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
+// ---- The live particles in order ----------------------------------------------------------------------------------
+//
+// A slot is any particle's, so in the order of the slots neighbours in the water are strangers in memory, the live
+// ones ever thinner among the free as slots are used again: every group of lanes the device runs at once holds a few
+// and takes as long as a full one, each writing to another end of the grid. So once a tick the live ones are listed
+// block of cells by block (a counting sort), and the steps go down the list. A particle keeps its slot, and the grid's
+// sums are of integers: the water is the same in any order.
+
+const BLOCK: i32 = 4;
+// After the solids in the grid's buffer: how many live, each block's count of them, and their slots in order.
+fn live_word() -> u32 { return solid_word(cell_count()); }
+fn blocks() -> vec3<i32> { return (dims() + BLOCK - 1) / BLOCK; }
+fn block_count() -> u32 { let b = blocks(); return u32(b.x * b.y * b.z); }
+fn block_word(p: vec3<f32>) -> u32 {
+    let b = blocks();
+    let at = clamp(vec3<i32>(p) / BLOCK, vec3<i32>(0), b - 1);
+    return live_word() + 1u + u32((at.x * b.y + at.y) * b.z + at.z);
+}
+fn listed(k: u32) -> u32 { return live_word() + 1u + block_count() + k; }
+
+// The slot of the `k`-th particle a step takes, or none.
+const NO_SLOT: u32 = 0xffffffffu;
+fn live_slot(k: u32) -> u32 {
+    if k >= u32(atomicLoad(&cells[live_word()])) { return NO_SLOT; }
+    return u32(atomicLoad(&cells[listed(k)]));
+}
+
+@compute @workgroup_size(64)
+fn count_live(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= head[N] { return; }
+    let p = particles[id.x].position;
+    if p.w != 0.0 { atomicAdd(&cells[block_word(p.xyz)], 1); }
+}
+
+// Each block's count to where its first is listed. One group does it, a lane a run of blocks.
+const RANKS: u32 = 128u;
+var<workgroup> run_sum: array<i32, RANKS>;
+@compute @workgroup_size(RANKS)
+fn rank_blocks(@builtin(local_invocation_index) lane: u32) {
+    let blocks = block_count();
+    let run = (blocks + RANKS - 1u) / RANKS;
+    let first = live_word() + 1u;
+    let end = min((lane + 1u) * run, blocks);
+    var sum = 0;
+    for (var b = lane * run; b < end; b++) { sum += atomicLoad(&cells[first + b]); }
+    run_sum[lane] = sum;
+    workgroupBarrier();
+    if lane == 0u {
+        var before = 0;
+        for (var k = 0u; k < RANKS; k++) {
+            let here = run_sum[k];
+            run_sum[k] = before;
+            before += here;
+        }
+        atomicStore(&cells[live_word()], before);
+    }
+    workgroupBarrier();
+    var at = run_sum[lane];
+    for (var b = lane * run; b < end; b++) { at += atomicExchange(&cells[first + b], at); }
+}
+
+@compute @workgroup_size(64)
+fn order_live(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= head[N] { return; }
+    let p = particles[id.x].position;
+    if p.w == 0.0 { return; }
+    atomicStore(&cells[listed(u32(atomicAdd(&cells[block_word(p.xyz)], 1)))], i32(id.x));
+}
+
 @compute @workgroup_size(64)
 fn clear_grid(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= cell_count() { return; }
     for (var k = 0u; k < 8u; k++) { atomicStore(&cells[id.x * 8u + k], 0); }
     if head[LIP] != 0u { atomicStore(&cells[pool_mass(id.x)], 0); }
+    // The blocks' counts too, for the next tick's order.
+    if id.x < block_count() { atomicStore(&cells[live_word() + 1u + id.x], 0); }
 }
 
 // Particle to grid, first half: mass and momentum (with the affine C).
 @compute @workgroup_size(64)
 fn p2g_1(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= head[N] { return; }
-    let p = particles[id.x];
+    let i = live_slot(id.x);
+    if i == NO_SLOT { return; }
+    let p = particles[i];
     if p.position.w == 0.0 { return; }
     let cell_idx = floor(p.position.xyz);
     let w = weights(p.position.xyz - (cell_idx + 0.5));
@@ -611,8 +683,9 @@ fn p2g_1(@builtin(global_invocation_id) id: vec3<u32>) {
 // momentum.
 @compute @workgroup_size(64)
 fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= head[N] { return; }
-    let p = particles[id.x];
+    let i = live_slot(id.x);
+    if i == NO_SLOT { return; }
+    let p = particles[i];
     if p.position.w == 0.0 { return; }
     let cell_idx = floor(p.position.xyz);
     let w = weights(p.position.xyz - (cell_idx + 0.5));
@@ -639,7 +712,7 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
     // Against a solid the water is as dense as beside it, and has no surface.
     density /= max(1.0 - beyond_leaf.w, 0.1);
     gradient += density * beyond_leaf.xyz;
-    particles[id.x].v.w = density / word(REST_DENSITY);
+    particles[i].v.w = density / word(REST_DENSITY);
     let volume = 1.0 / max(density, 1e-4);
     var pressure = max(0.0, word(STIFFNESS) * (pow(density / word(REST_DENSITY), 5.0) - 1.0));
     if p.position.w < 0.0 {
@@ -770,8 +843,8 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
 // sink, an open container's edge).
 @compute @workgroup_size(64)
 fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
-    let i = id.x;
-    if i >= head[N] { return; }
+    let i = live_slot(id.x);
+    if i == NO_SLOT { return; }
     var p = particles[i];
     if p.position.w == 0.0 { return; }
     let cell_idx = floor(p.position.xyz);
