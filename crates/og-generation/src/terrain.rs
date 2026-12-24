@@ -132,6 +132,7 @@ pub fn terrain_recipe(
                     .iter()
                     .map(|p| p.iter().map(|q| [f64::from(q.x), f64::from(q.y)]).collect())
                     .collect(),
+                landmarks: r.landmarks.iter().map(landmark).collect(),
                 network: og_worldgen::road::Network {
                     cost: og_worldgen::road::Cost {
                         step: r.cost.step,
@@ -187,6 +188,22 @@ pub fn terrain_recipe(
     };
     recipe.check()?;
     Ok(recipe)
+}
+
+fn landmark(m: &wire::LandmarkDesc) -> og_worldgen::landmark::Landmark {
+    let at = |v: &Vec2| [f64::from(v.x), f64::from(v.y)];
+    og_worldgen::landmark::Landmark {
+        footprint: m.footprint.iter().map(at).collect(),
+        clearance: m.clearance,
+        entrances: m
+            .entrances
+            .iter()
+            .map(|e| og_worldgen::landmark::Entrance {
+                at: at(&e.position),
+                facing: at(&e.facing),
+            })
+            .collect(),
+    }
 }
 
 fn fluvial(e: &wire::FluvialErosionDesc) -> og_worldgen::simulate::Fluvial {

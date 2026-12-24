@@ -111,12 +111,14 @@ pub fn distance(lattice: &Lattice, wet: &Field<bool>) -> Field<f32> {
     }
 }
 
-/// The sites `s` picks over `height`, with `wet` where the water is.
+/// The sites `s` picks over `height`, with `wet` where the water is, where
+/// `open` lets one stand.
 pub fn sites(
     lattice: &Lattice,
     height: &Field<f32>,
     wet: Option<&Field<bool>>,
     s: &Sites,
+    open: &dyn Fn([f64; 2]) -> bool,
 ) -> Result<Vec<Site>, String> {
     s.check()?;
     let region = height.region;
@@ -185,7 +187,7 @@ pub fn sites(
             let (dx, dz) = (o.at[0] - at[0], o.at[1] - at[1]);
             dx * dx + dz * dz < spacing * spacing
         });
-        if !near {
+        if !near && open(at) {
             out.push(Site { at, score });
         }
     }
@@ -374,13 +376,14 @@ fn unit(h: &mut u64) -> f32 {
 
 /// Lays plots along `roads` near `sites` over `height` (levelled in place
 /// with `p.level`). `blocked` marks where no plot may stand: roads and
-/// water. Answers the plots and a mask (1 inside a plot).
+/// water; each stands off every one of `landmarks` by its clearance. Answers the plots and a mask (1 inside a plot).
 pub fn plots(
     lattice: &Lattice,
     height: &mut Field<f32>,
     blocked: &Field<bool>,
     roads: &[Line],
     sites: &[Site],
+    landmarks: &[crate::landmark::Landmark],
     p: &Plots,
 ) -> Result<(Vec<Plot>, Field<f32>), String> {
     p.check()?;
@@ -447,6 +450,9 @@ pub fn plots(
                 }
                 let at = samples(lattice, height, &quad, 0.0);
                 let ok = !at.is_empty()
+                    && landmarks
+                        .iter()
+                        .all(|m| m.apart(&quad) >= f64::from(m.clearance))
                     && at.iter().all(|&(c, r)| {
                         let i = r * cols + c;
                         !taken[i] && !blocked.data[i]

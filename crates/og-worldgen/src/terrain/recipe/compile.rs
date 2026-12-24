@@ -90,6 +90,7 @@ impl Recipe {
         let mut cut: Option<[Port; 3]> = None;
         // The latest roads step's blocked field, lines and sites.
         let mut laid: Option<[Port; 3]> = None;
+        let mut landmarks = Vec::new();
         // The latest thermal step's scree.
         let mut scree: Option<Port> = None;
         let mut ridges = None;
@@ -260,6 +261,8 @@ impl Recipe {
                         .iter()
                         .map(|p| p.iter().map(shift).collect())
                         .collect();
+                    r.landmarks = r.landmarks.iter().map(|m| m.shifted(half)).collect();
+                    landmarks.clone_from(&r.landmarks);
                     r.sea = sea;
                     let wet = r.ford_at > 0.0 || r.deep_at > 0.0;
                     let gathered = if wet {
@@ -296,7 +299,14 @@ impl Recipe {
                 Step::Plots { plots: p, layer } => {
                     let [b, l, s] = laid.ok_or("plots: list a roads step before them")?;
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
-                    let at = g.add(PlotsStage { plots: *p, half }, &[heights, b, l, s])?;
+                    let at = g.add(
+                        PlotsStage {
+                            plots: *p,
+                            landmarks: landmarks.clone(),
+                            half,
+                        },
+                        &[heights, b, l, s],
+                    )?;
                     let w = g.port(at, "mask")?;
                     plots.push((g.port(at, "plots")?, w));
                     if let Some(l) = layer {
