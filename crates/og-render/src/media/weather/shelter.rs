@@ -1,7 +1,29 @@
 //! The weather occlusion map: where a roof keeps the rain and snow off.
 
-use super::SurfaceWeather;
+use crate::scene::SceneAtmosphere;
 use glam::{DVec3, Vec3};
+
+/// What roofs keep off, and how far round the eye they are looked at.
+#[derive(Clone, Copy)]
+pub(crate) struct Shelter {
+    /// The side of the detailed map's square, in metres.
+    pub side: f32,
+    /// Which way it falls.
+    pub fall: Vec3,
+}
+
+impl SceneAtmosphere {
+    /// The shelter this scene draws: what lies on its surfaces is laid by it,
+    /// and what falls is kept off by it whether any of it lies or not.
+    pub(crate) fn shelter(&self) -> Option<Shelter> {
+        let (side, fall) = match (&self.surface_weather, self.falling) {
+            (Some(w), _) => (w.shelter, w.fall),
+            (None, Some(fall)) => (super::SurfaceWeather::default().shelter, fall),
+            (None, None) => return None,
+        };
+        (side > 0.0).then_some(Shelter { side, fall })
+    }
+}
 
 /// How far above and below the camera's cell the shelter map reaches, in
 /// metres along the fall.
@@ -36,26 +58,23 @@ pub(crate) fn drip_edge_texels(side: f32, texels: f32) -> f32 {
 const BLURS: f32 = 30.0;
 
 /// The weather occlusion map's view (the R4 shelter): an orthographic
-/// projection looking along `w.fall` over the `w.shelter` square around
+/// projection looking along its fall over its square around
 /// `camera` (frame coordinates). It moves only when the camera leaves its
 /// cell, and then by whole cells along its own axes from the centre `last`
 /// (world), so that however the fall slants every texel stays on the line it
-/// was on. `None` without shelter. Its depth is what the
+/// was on. Its depth is what the
 /// shadow pass writes for a directional cascade (clip z), and a surface is
 /// sheltered where something nearer the sky along the fall was drawn.
 /// Returns the view projection and its centre.
 pub(crate) fn shelter_view(
-    w: &SurfaceWeather,
+    s: &Shelter,
     camera: Vec3,
     origin: Vec3,
     last: Option<DVec3>,
-) -> Option<(glam::Mat4, DVec3)> {
-    if w.shelter <= 0.0 {
-        return None;
-    }
-    let side = w.shelter.clamp(4.0, 1024.0);
+) -> (glam::Mat4, DVec3) {
+    let side = s.side.clamp(4.0, 1024.0);
     let cell = f64::from(side / SHELTER_CELLS);
-    let d = w.fall.normalize_or(Vec3::NEG_Y);
+    let d = s.fall.normalize_or(Vec3::NEG_Y);
     let up = if d.y.abs() > 0.9 { Vec3::Z } else { Vec3::Y };
     let world = camera.as_dvec3() + origin.as_dvec3();
     let snapped = || ((world / cell).floor() + 0.5) * cell;
@@ -75,7 +94,7 @@ pub(crate) fn shelter_view(
     let h = side * 0.5;
     let proj =
         glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.0, 2.0 * SHELTER_REACH);
-    Some((proj * view, centre))
+    (proj * view, centre)
 }
 
 #[cfg(test)]
@@ -84,10 +103,13 @@ mod tests {
 
     #[test]
     fn outer_map_covers_distant_roofs_at_the_same_depth_across_a_snap() {
-        let weather = SurfaceWeather::default();
+        let rain = Shelter {
+            side: 64.0,
+            fall: Vec3::NEG_Y,
+        };
         for z in [-0.1, 0.1] {
             let eye = Vec3::new(0.0, 2.0, z);
-            let (near, _) = shelter_view(&weather, eye, Vec3::ZERO, None).unwrap();
+            let (near, _) = shelter_view(&rain, eye, Vec3::ZERO, None);
             let roof = Vec3::new(0.0, 5.0, -80.0);
             let close = near.transform_point3(roof);
             let far = outer_shelter(near).transform_point3(roof);
@@ -101,22 +123,16 @@ mod tests {
     fn what_the_map_is_filtered_over_stays_on_the_ground_as_the_eye_walks() {
         for fall in [Vec3::NEG_Y, Vec3::new(0.7, -1.0, 0.3)] {
             let texels = 4096.0;
-            let (weather, stone) = (
-                SurfaceWeather {
-                    fall,
-                    ..SurfaceWeather::default()
-                },
-                Vec3::new(3.1, 0.2, -5.7),
-            );
+            let (rain, stone) = (Shelter { side: 64.0, fall }, Vec3::new(3.1, 0.2, -5.7));
             let mut last = None;
             let mut first: Option<glam::Vec2> = None;
             for n in 0..200 {
                 let eye = Vec3::new(1.0 + 0.125 * n as f32, 0.0, 20.0 - 0.25 * n as f32);
-                let (view, centre) = shelter_view(&weather, eye, Vec3::ZERO, last).unwrap();
+                let (view, centre) = shelter_view(&rain, eye, Vec3::ZERO, last);
                 last = Some(centre);
                 let at = view.transform_point3(stone);
                 // A whole number of times the widest blur's spacing off where it was.
-                let spacing = 10.0 * drip_edge_texels(weather.shelter, texels) / 3.0;
+                let spacing = 10.0 * drip_edge_texels(rain.side, texels) / 3.0;
                 let at = glam::Vec2::new(at.x, at.y) * 0.5 * texels / spacing;
                 let moved = at - *first.get_or_insert(at);
                 assert!(
@@ -124,7 +140,7 @@ mod tests {
                     "{fall}, {n}: {moved}"
                 );
                 // It stays while the eye does.
-                let (_, still) = shelter_view(&weather, eye, Vec3::ZERO, last).unwrap();
+                let (_, still) = shelter_view(&rain, eye, Vec3::ZERO, last);
                 assert_eq!(still, centre, "{fall}, {n}");
             }
         }

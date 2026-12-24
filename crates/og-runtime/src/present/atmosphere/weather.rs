@@ -150,7 +150,8 @@ pub(super) fn extract(
 /// and the latest lightning strike for 0.6 s after its tick (a double
 /// flash in the clouds and over the land, a bolt from the cloud base to
 /// the ground). The surfaces lie under `falling`, the weather now (its
-/// rain ripples the puddles, the shelter looks along its fall). A pure
+/// rain ripples the puddles, the shelter looks along its fall); roofs keep
+/// it off in a world without og.WeatherState too. A pure
 /// function of the world's state.
 fn lightning_and_surfaces(
     world: &World,
@@ -160,6 +161,7 @@ fn lightning_and_surfaces(
     falling: Option<&og_render::WeatherLook>,
 ) {
     scene.atmosphere.surface_weather = None;
+    scene.atmosphere.falling = falling.and_then(|look| look.falling());
     let Some(st) = read_resource::<record::WeatherState>(world, layouts.weather_state.as_ref())
     else {
         return;

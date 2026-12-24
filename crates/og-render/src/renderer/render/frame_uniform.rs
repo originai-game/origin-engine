@@ -320,11 +320,7 @@ impl Renderer {
             shelter.as_ref().zip(self.shadows.atlas.shelter_layer())
         {
             let side = self.info.shadow_map_size as f32;
-            let w = scene
-                .atmosphere
-                .surface_weather
-                .as_ref()
-                .expect("filtered above");
+            let s = scene.atmosphere.shelter().expect("filtered above");
             uniform.atmosphere.shelter = [
                 view_proj.x_axis.to_array(),
                 view_proj.y_axis.to_array(),
@@ -332,7 +328,7 @@ impl Renderer {
                 view_proj.w_axis.to_array(),
                 [
                     layer as f32 + 1.0,
-                    weather::drip_edge_texels(w.shelter, side),
+                    weather::drip_edge_texels(s.side, side),
                     side,
                     // 5 cm along the fall, in the map's depth.
                     0.05 / (2.0 * weather::SHELTER_REACH),

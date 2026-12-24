@@ -120,6 +120,7 @@ pub fn add_weather_of(
         .atmosphere
         .surface_weather
         .map(|lying| lying.under(&look));
+    scene.atmosphere.falling = look.falling();
     for (i, p) in look.precipitation.iter().enumerate() {
         let emitter = scene.add_emitter(p.emitter.clone());
         scene.effects.particles.push(og_render::ParticleSystem::new(

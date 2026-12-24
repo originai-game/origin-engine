@@ -19,10 +19,7 @@ impl Renderer {
         }
         // Only the weather on surfaces reads it (RenderDesc::without).
         let shelter = !self.info.without.contains(LitFeatures::SURFACE_WEATHER)
-            && scene
-                .atmosphere
-                .surface_weather
-                .is_some_and(|w| w.shelter > 0.0);
+            && scene.atmosphere.shelter().is_some();
         let cascades = self.frame_cascades(scene);
         let far = scene.frame.quality.far_shadows;
         // Every shadowed light of the scene's, within the frame's budget.

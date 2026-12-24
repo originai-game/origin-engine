@@ -69,6 +69,10 @@ pub struct SceneAtmosphere {
     pub aurora: Option<crate::Aurora>,
     /// Rain, puddles and snow on the lit surfaces (`None`: dry).
     pub surface_weather: Option<crate::SurfaceWeather>,
+    /// Which way rain or snow falls in a scene without
+    /// [`Self::surface_weather`] (`None`: none falls): roofs keep it off
+    /// there as they do everywhere, and its surfaces stay dry.
+    pub falling: Option<Vec3>,
     /// The wind that sways the scattered copies (`None` or strength 0:
     /// still).
     pub wind: Option<crate::Wind>,

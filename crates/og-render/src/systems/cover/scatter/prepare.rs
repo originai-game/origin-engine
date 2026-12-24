@@ -413,10 +413,7 @@ impl ScatterRenderer {
             }
         }
         let has_other_views = !scene.world.water.is_empty()
-            || scene
-                .atmosphere
-                .surface_weather
-                .is_some_and(|w| w.shelter > 0.0)
+            || scene.atmosphere.shelter().is_some()
             || !scene.lighting.reflection_probes.is_empty()
             || !scene.frame.views.is_empty();
         // How far from the camera a caster's shadow can land in view: the
