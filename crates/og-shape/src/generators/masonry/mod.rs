@@ -74,6 +74,12 @@ pub struct Masonry {
     /// How much darker than the lightest the darkest stone is, 0 to 1 (its
     /// vertex colours, linear, for its material to multiply).
     pub tone: f64,
+    /// How far apart in warmth two stones may be, 0 to 1: the share of red
+    /// one gains and of blue it loses over the other.
+    pub hue: f64,
+    /// The most a stone's texture, its bedding, leans off level either way,
+    /// in degrees.
+    pub turn: f64,
 }
 
 impl Masonry {
@@ -92,10 +98,17 @@ impl Masonry {
             ("chip", self.chip),
             ("snap", self.snap),
             ("tone", self.tone),
+            ("hue", self.hue),
         ] {
             if !(0.0..=1.0).contains(&v) {
                 return Err(format!("masonry: {name} is 0 to 1, not {v}"));
             }
+        }
+        if !(0.0..=90.0).contains(&self.turn) {
+            return Err(format!(
+                "masonry: turn is 0 to 90 degrees, not {}",
+                self.turn
+            ));
         }
         if !(self.bite.is_finite() && self.bite >= 0.0) {
             return Err(format!("masonry: bite is 0 or more, not {}", self.bite));
@@ -1415,8 +1428,7 @@ pub fn lay(
 fn tint(l: &mut Laid, seed: u64, m: &Masonry) {
     let draw = |k: u64| unit(mix64(seed ^ k));
     let light = 1.0 - m.tone * draw(0x71);
-    // A little warmer or cooler with it.
-    let warm = 0.12 * m.tone * (draw(0x72) - 0.5);
+    let warm = m.hue * (draw(0x72) - 0.5);
     let c = [light * (1.0 + warm), light, light * (1.0 - warm), 1.0].map(|v| v.min(1.0) as f32);
     for mesh in [&mut l.stones, &mut l.breaks] {
         mesh.colors.resize(mesh.positions.len(), c);

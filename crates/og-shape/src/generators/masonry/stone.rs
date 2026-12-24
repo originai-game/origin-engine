@@ -231,6 +231,9 @@ pub(super) fn stone(
 ) {
     let draw = |k: u64| unit(mix64(b.seed ^ k.wrapping_mul(0x9e37_79b9_7f4a_7c15)));
     let uv = DVec2::new(draw(1), draw(2)) * 7.0;
+    // Its bed leans its own way.
+    let lean = (m.turn * (2.0 * draw(0x22) - 1.0)).to_radians();
+    let level = DVec2::new(double::cos(lean), double::sin(lean));
     let q = &b.outline;
     let n = q.len();
     let (lo, hi) = q
@@ -511,13 +514,18 @@ pub(super) fn stone(
             _ => None,
         };
         let tex = |p: DVec3| {
-            uv + match side {
+            uv + level.rotate(match side {
                 Some(i) => {
                     let e = (q[(i + 1) % n] - q[i]).normalize();
-                    DVec2::new(starts[i] + (p.truncate() - q[i]).dot(e), p.z)
+                    if e.y.abs() > e.x.abs() {
+                        // Up its end the beds stay level, as on its face.
+                        DVec2::new(p.z, p.y)
+                    } else {
+                        DVec2::new(starts[i] + (p.truncate() - q[i]).dot(e), p.z)
+                    }
                 }
                 None => p.truncate(),
-            }
+            })
         };
         let mesh = if matches!(f.kind, Kind::Broken(_)) {
             &mut *bare

@@ -102,6 +102,8 @@ fn tower(radius: f64, gate: f64, broken: &[(f64, f64)]) -> Result<(Laid, Mesh), 
         snap: 0.85,
         bite: 0.9,
         tone: 0.34,
+        hue: 0.04,
+        turn: 2.0,
     };
     let sides = 32;
     let ring: Vec<DVec2> = (0..sides)

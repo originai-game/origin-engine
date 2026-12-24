@@ -20,6 +20,8 @@ fn masonry() -> Masonry {
         snap: 0.6,
         bite: 0.5,
         tone: 0.2,
+        hue: 0.03,
+        turn: 2.0,
     }
 }
 
@@ -545,4 +547,46 @@ fn a_snapped_stone_leaves_what_it_did_not_lose() {
     assert_eq!(counts[0], 0);
     // Ten courses and more are crossed on each slope.
     assert!(counts[1] >= 8, "{} snapped", counts[1]);
+}
+
+#[test]
+fn a_stone_s_beds_lie_level_on_every_upright_face_but_for_its_own_lean() {
+    // How far each upright triangle's lines of equal v lean off level.
+    let leans = |turn: f64| -> Vec<f64> {
+        let m = Masonry {
+            relief: 0.0,
+            turn,
+            ..masonry()
+        };
+        let mut faces: Vec<Face> = faces(&square(6.0), 0.7).into_iter().map(|f| f.1).collect();
+        faces[0].cuts = vec![Cut { rise: 0.0, ..GATE }];
+        let levels = courses(&faces, [0.0, 3.6], &m, 5).unwrap();
+        let mut out = Vec::new();
+        for f in &faces {
+            let l = lay(f, 0.6, &levels, &m, 5).unwrap().stones;
+            for t in l.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| Vec3::from_array(l.positions[i as usize]).as_dvec3());
+                let [ta, tb, tc] = t.map(|i| f64::from(l.uvs[i as usize][1]));
+                let n = (b - a).cross(c - a);
+                if n.length() < 1e-4 || n.normalize().y.abs() > 0.02 {
+                    continue;
+                }
+                let along = DVec3::Y.cross(n).normalize();
+                // v over the face: g.x along it, g.y up it.
+                let e = [b - a, c - a].map(|e| DVec2::new(e.dot(along), e.y));
+                let (db, dc) = (tb - ta, tc - ta);
+                let det = e[0].perp_dot(e[1]);
+                let g = DVec2::new(db * e[1].y - dc * e[0].y, dc * e[0].x - db * e[1].x) / det;
+                out.push(double::atan2(g.x, -g.y).to_degrees());
+            }
+        }
+        out
+    };
+    let level = leans(0.0);
+    assert!(level.len() > 500);
+    // A float's rounding on the smallest facets.
+    assert!(level.iter().all(|d| d.abs() < 0.5));
+    let own = leans(12.0);
+    assert!(own.iter().all(|d| d.abs() < 12.5));
+    assert!(own.iter().any(|d| *d > 9.0) && own.iter().any(|d| *d < -9.0));
 }
