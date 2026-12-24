@@ -576,6 +576,18 @@ macro_rules! __og_host_bindings_present {
             fn og_atmosphere_wind_at(&self, world: u32, point: Self::Bytes) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_atmosphere_wind_at(world, &point))
             }
+            fn og_atmosphere_exposure_at(
+                &self,
+                world: u32,
+                point: Self::Bytes,
+                filter: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_atmosphere_exposure_at(
+                    world,
+                    &point,
+                    filter.as_deref(),
+                ))
+            }
             fn og_atmosphere_cloud_form(&self, kind: String) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_atmosphere_cloud_form(kind))
             }

@@ -46,6 +46,16 @@ impl Fall {
     }
 }
 
+/// The way (unit) shelter is looked for against what settles at `velocity`
+/// ([`Fall::velocity`]): slanted by the wind at most 45 degrees, since what
+/// drifts flatter eddies round a roof, not under it. The drawn shelter map
+/// and og.atmosphere.exposureAt both look along it.
+pub fn shelter_fall(velocity: Vec3) -> Vec3 {
+    let down = (-velocity.y).max(0.0);
+    let drift = Vec3::new(velocity.x, 0.0, velocity.z).clamp_length_max(down);
+    (drift - Vec3::Y * down).normalize_or(Vec3::NEG_Y)
+}
+
 /// Rain at `rate` mm an hour: its median drop's diameter in millimetres
 /// (Marshall and Palmer, 1948) and that drop's terminal speed in m/s
 /// (Atlas, Srivastava and Sekhon, 1973): 1.2 mm falling 4.7 m/s at 4 mm an

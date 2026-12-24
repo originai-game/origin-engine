@@ -180,8 +180,7 @@ impl DrawnWeather {
 
     /// The velocity what falls settles at on `wind`, in m/s
     /// ([`Fall::velocity`]), over the two weathers drawn by their shares;
-    /// straight down when nothing falls. What shelters from the weather
-    /// stands against it.
+    /// straight down when nothing falls.
     pub fn velocity(&self, wind: Vec3) -> Vec3 {
         let v = [&self.kind, &self.fading_kind]
             .into_iter()
