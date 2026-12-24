@@ -87,8 +87,8 @@ const FOAM_WHITE_COVER: f32 = 0.7;
 // The age the moment's foam is taken to have (s), and how long a foam stays fresh (s): its clumps round and dense.
 const FOAM_NOW_AGE: f32 = 2.0;
 const FOAM_FRESH_AGE: f32 = 1.5;
-// The micro-structure carried along a river's current: two phases this many seconds long (a whole share of the
-// water's clock's fold), crossfaded (Vlachos 2010).
+// The micro-structure carried along a river's current: a flow map this many seconds long (water_waves.wgsl
+// `flow_phase`: a whole share of the clock's fold).
 const FOAM_FLOW_PERIOD: f32 = 2.0;
 // The currents (m/s) from which on it is carried, and by which wholly.
 const FOAM_CARRIED: vec2<f32> = vec2<f32>(0.01, 0.4);
@@ -203,7 +203,7 @@ struct FoamTaps {
 // gives way to them over FOAM_CARRIED, not at a line across the water where the current sets in.
 fn foam_shares(flow: vec2<f32>) -> vec3<f32> {
   let carried = smoothstep(FOAM_CARRIED.x, FOAM_CARRIED.y, length(flow));
-  let w = 1.0 - abs(2.0 * fract(water.waves.clock.x / FOAM_FLOW_PERIOD) - 1.0);
+  let w = flow_phase(0u, FOAM_FLOW_PERIOD).share;
   return vec3<f32>(1.0 - carried, carried * w, carried * (1.0 - w));
 }
 
@@ -213,12 +213,12 @@ fn foam_taps(layer: u32, uv: vec2<f32>, tile: f32, flow: vec2<f32>, shares: vec3
   var t = FoamTaps(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
   if (shares.x > 0.0) { t.still = textureSampleLevel(water_foam, water_repeat, uv, layer, lod); }
   if (shares.x >= 1.0) { return t; }
-  let phase = fract(water.waves.clock.x / FOAM_FLOW_PERIOD);
-  let shift = flow * (FOAM_FLOW_PERIOD / tile);
+  let a = flow_phase(0u, FOAM_FLOW_PERIOD);
+  let b = flow_phase(1u, FOAM_FLOW_PERIOD);
   // From half a period behind to half a period ahead: a current that shears draws the tile out the further it is
   // carried, so each phase lies undrawn where it is the whole of the foam and is drawn out most where it is none.
-  t.a = textureSampleLevel(water_foam, water_repeat, uv - shift * (phase - 0.5), layer, lod);
-  t.b = textureSampleLevel(water_foam, water_repeat, uv - shift * (fract(phase + 0.5) - 0.5) + vec2<f32>(0.5), layer, lod);
+  t.a = textureSampleLevel(water_foam, water_repeat, uv + (a.jump - flow * a.age) / tile, layer, lod);
+  t.b = textureSampleLevel(water_foam, water_repeat, uv + (b.jump - flow * b.age) / tile, layer, lod);
   return t;
 }
 
@@ -256,11 +256,9 @@ fn foam_boil(p: vec2<f32>, footprint: f32) -> vec3<f32> {
   let tile = water.foam.tiles.x * FOAM_BOIL_SCALE;
   let lod = foam_lod(tile, footprint);
   let t = water.waves.clock.x;
-  let phase = fract(t / FOAM_FLOW_PERIOD);
-  let w = 1.0 - abs(2.0 * phase - 1.0);
-  let a = foam_boil_at(p, t, layer, tile, lod);
-  let b = foam_boil_at(p + vec2<f32>(17.3, 9.1), t, layer, tile, lod);
-  return a * w + b * (1.0 - w);
+  let a = flow_phase(0u, FOAM_FLOW_PERIOD);
+  let b = flow_phase(1u, FOAM_FLOW_PERIOD);
+  return foam_boil_at(p + a.jump, t, layer, tile, lod) * a.share + foam_boil_at(p + b.jump, t, layer, tile, lod) * b.share;
 }
 
 // The foam `s` as it looks at frame point `p` for a pixel `footprint` metres across, on water flowing at `flow` (m/s).
