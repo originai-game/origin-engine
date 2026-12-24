@@ -2,12 +2,16 @@
 //!
 //! A garment of cloth takes the body's own surface, so its bones, its shapes
 //! and the skin it hides are the body's: it is laid over the body and what is
-//! already worn ([`fit`]), then cut out, banded and hemmed ([`cloth`]).
+//! already worn ([`fit`]), then cut out, banded and hemmed ([`cloth`]). As the
+//! body bends it stays over what is under it ([`layer`]), and what hangs round
+//! the trunk falls over it ([`drape`]).
 //! Footwear is built round the foot ([`shoe`]). Every measure is a share of
 //! the wearer, so one description fits anyone.
 
 mod cloth;
+mod drape;
 mod fit;
+mod layer;
 mod shoe;
 
 use super::bend::Bend;
@@ -217,8 +221,7 @@ pub(super) fn dress(
             p.hide(&laid.hidden);
         }
         hide(&laid.hidden);
-        pieces.push(laid.piece);
-        body.over = laid.over;
+        pieces.push(laid.worn_by(&mut body));
     }
     out.extend(pieces.into_iter().map(|p| p.finish(&body)));
     out.sort_by_key(|w| wear.iter().position(|g| g.name == w.name));

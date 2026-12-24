@@ -24,6 +24,17 @@ const SMOOTH: usize = 40;
 /// Shorter pushes are left out, in metres.
 const LEAST: f64 = 5e-5;
 
+/// Where a thigh's shapes are sampled: degrees forward and out.
+pub(super) const THIGHS: [(f64, f64); 7] = [
+    (45.0, 0.0),
+    (90.0, 0.0),
+    (120.0, 0.0),
+    (-25.0, 0.0),
+    (0.0, 45.0),
+    (80.0, 45.0),
+    (110.0, 25.0),
+];
+
 /// What of a joint's pose its shapes are sampled over.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Samples {
@@ -146,6 +157,10 @@ struct Skinned<'a> {
 /// A pose: the turns of some bones about their own heads.
 type Turns = Vec<(usize, DQuat)>;
 
+/// Moves what a shape aims at in its pose: the shape's number, where the pose
+/// takes each bone as a rotation and a translation, and the surface.
+pub(super) type Settle<'a> = &'a dyn Fn(usize, &[(DQuat, DVec3)], &mut [DVec3]);
+
 impl Skinned<'_> {
     /// Each vertex's centre of rotation: the mean, by area, of the faces
     /// that share its bones as it does.
@@ -237,7 +252,13 @@ impl Skinned<'_> {
     /// What must be added at rest for skinning to reach the target in the
     /// pose, `flat` the share of the smoothed surface and `keep` that of the
     /// whole push at each vertex, `smoothed` the relaxed rest surface.
-    fn shape(&self, turns: &Turns, smoothed: &[DVec3], flat: &[f64], keep: &[f64]) -> Shape {
+    fn shape(
+        &self,
+        turns: &Turns,
+        smoothed: &[DVec3],
+        (flat, keep): (&[f64], &[f64]),
+        (number, settle): (usize, Settle<'_>),
+    ) -> Shape {
         let pose = self.pose(turns);
         let blends: Vec<(DMat3, DVec3, DQuat)> = self
             .shares
@@ -281,19 +302,27 @@ impl Skinned<'_> {
             self.relax(&mut vector);
             self.relax(&mut scalar);
         }
+        let mut targets: Vec<DVec3> = (0..skinned.len())
+            .map(|i| {
+                if self.near[i].is_empty() {
+                    return skinned[i];
+                }
+                let q = DQuat::from_xyzw(vector[i].x, vector[i].y, vector[i].z, scalar[i].x);
+                let laid = base[i] + q.normalize() * (self.rest[i] - smoothed[i]);
+                centred[i].lerp(laid, flat[i])
+            })
+            .collect();
+        settle(number, &pose, &mut targets);
         let positions: Vec<DVec3> = (0..skinned.len())
             .map(|i| {
                 if keep[i] == 0.0 || self.near[i].is_empty() {
                     return DVec3::ZERO;
                 }
-                let q = DQuat::from_xyzw(vector[i].x, vector[i].y, vector[i].z, scalar[i].x);
-                let laid = base[i] + q.normalize() * (self.rest[i] - smoothed[i]);
-                let target = centred[i].lerp(laid, flat[i]);
                 // Damped, so a nearly flat blend of turns never throws a
                 // vertex far.
                 let m = blends[i].0;
                 let square = m.transpose() * m + DMat3::from_diagonal(DVec3::splat(0.005));
-                let d = square.inverse() * (m.transpose() * (target - skinned[i])) * keep[i];
+                let d = square.inverse() * (m.transpose() * (targets[i] - skinned[i])) * keep[i];
                 if d.length() < LEAST { DVec3::ZERO } else { d }
             })
             .collect();
@@ -331,12 +360,16 @@ fn about(axis: DVec3, angle: f64) -> DQuat {
 }
 
 /// The shapes of a surface skinned to `bones`, and the joints that weigh
-/// them. `open` are the vertices of its neckline, which no shape moves.
+/// them. `open` are the vertices of its neckline, which no shape moves,
+/// `thighs` the poses of a thigh to sample, and `settle` has the last word on
+/// where each shape takes the rest.
 pub(super) fn bends(
     bones: &[Bone],
     (rest, faces): (&[DVec3], &[[u32; 3]]),
     (joints, weights): (&[[u16; 4]], &[[f32; 4]]),
     open: &[usize],
+    thighs: &[(f64, f64)],
+    settle: Settle<'_>,
 ) -> Result<(Vec<Bend>, Vec<Shape>), String> {
     let shares = joints.iter().zip(weights).map(|(j, w)| {
         let mut sum: BTreeMap<usize, f64> = BTreeMap::new();
@@ -384,7 +417,10 @@ pub(super) fn bends(
     let (mut out, mut shapes) = (Vec::new(), Vec::new());
     let mut add = |bone: usize, samples: Samples, poses: Vec<Turns>| {
         let first = shapes.len();
-        let made = poses.iter().map(|t| body.shape(t, &smoothed, &flat, &keep));
+        let made = poses
+            .iter()
+            .enumerate()
+            .map(|(k, t)| body.shape(t, &smoothed, (&flat, &keep), (first + k, settle)));
         shapes.extend(made);
         out.push(Bend {
             bone,
@@ -430,21 +466,13 @@ pub(super) fn bends(
         let at = poses.iter().map(|t| t[1].1 * rest).collect();
         add(arm, Samples::Directions { rest, at }, poses);
         let rest = (knee - hip).normalize();
-        // Degrees forward and out.
-        let at = [
-            (45.0, 0.0),
-            (90.0, 0.0),
-            (120.0, 0.0),
-            (-25.0, 0.0),
-            (0.0, 45.0),
-            (80.0, 45.0),
-            (110.0, 25.0),
-        ]
-        .map(|(forward, out)| {
-            let (f, o) = (to_radians(forward), to_radians(out));
-            DVec3::new(x * sin(o), -cos(o) * cos(f), cos(o) * sin(f))
-        })
-        .to_vec();
+        let at = thighs
+            .iter()
+            .map(|&(forward, out)| {
+                let (f, o) = (to_radians(forward), to_radians(out));
+                DVec3::new(x * sin(o), -cos(o) * cos(f), cos(o) * sin(f))
+            })
+            .collect::<Vec<_>>();
         let poses = at.iter().map(|d| vec![(thigh, swing(rest, *d))]).collect();
         add(thigh, Samples::Directions { rest, at }, poses);
     }
