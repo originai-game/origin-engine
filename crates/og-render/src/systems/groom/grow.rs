@@ -31,6 +31,9 @@ pub struct GroomStyle {
     pub comb: Vec3,
     pub flow: Vec<Vec3>,
     pub lengths: Vec<f32>,
+    /// Linear, one per vertex or none.
+    pub tip_colors: Vec<Vec3>,
+    pub tip_start: f32,
     pub density: Vec<f32>,
     pub roots: Vec<Vec3>,
     pub edges: Vec<Vec3>,
@@ -213,6 +216,9 @@ fn validate(style: &GroomStyle, vertices: usize) -> Result<(), String> {
                 .into(),
         );
     }
+    if !(0.0..1.0).contains(&s.tip_start) {
+        return Err("tipStart must be at least 0 and below 1".into());
+    }
     let per_vertex = |name: &str, len: usize, valid: bool| {
         if len != 0 && (len != vertices || !valid) {
             return Err(format!(
@@ -222,6 +228,11 @@ fn validate(style: &GroomStyle, vertices: usize) -> Result<(), String> {
         Ok(())
     };
     per_vertex("flow", s.flow.len(), s.flow.iter().all(|f| f.is_finite()))?;
+    per_vertex(
+        "tipColors",
+        s.tip_colors.len(),
+        s.tip_colors.iter().all(|c| c.is_finite()),
+    )?;
     per_vertex(
         "lengths",
         s.lengths.len(),
@@ -383,6 +394,11 @@ fn weave(
             phase: (random.next() * TAU) as f32,
             flyaway: if shade < 0.66 { 8.0 } else { 1.8 },
             pigment: pigment * shade,
+            tip: if style.tip_colors.is_empty() {
+                Vec3::ZERO
+            } else {
+                root.mix(|i| style.tip_colors[i]) * shade
+            },
         });
     }
     // The furthest `Hair::flyaway`, and half the ribbon.
@@ -393,6 +409,12 @@ fn weave(
         segments: style.segments,
         width: style.width,
         clump: style.clump,
+        // Past every strand's end without tips.
+        tip_start: if style.tip_colors.is_empty() {
+            1.0
+        } else {
+            style.tip_start
+        },
         // A strand leaves its guides by its root's distance from theirs,
         // twice where it gathers, more on a stretched scalp.
         margin: 3.0 * reach + stray,

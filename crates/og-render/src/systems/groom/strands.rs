@@ -10,6 +10,7 @@ use crate::mesh::history::History;
 use crate::{Deferred, MeshData, Vertex};
 use glam::{Mat4, Vec3};
 use og_core::capsule::Capsule;
+use og_core::half::f32_to_f16;
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -23,6 +24,9 @@ pub struct StrandCoat {
     pub(crate) segments: u32,
     pub(crate) width: f32,
     pub(crate) clump: f32,
+    /// Where along a strand its pigment starts to turn into its tip's; 1 for
+    /// a coat of strands of one colour.
+    pub(crate) tip_start: f32,
     /// How far a strand may lie from the guides' and the scalp's box.
     pub(crate) margin: f32,
     /// How far of that it strays by itself.
@@ -46,6 +50,35 @@ pub(crate) struct Hair {
     /// How far it strays from the lock at its tip, in widths.
     pub flyaway: f32,
     pub pigment: Vec3,
+    pub tip: Vec3,
+}
+
+impl Hair {
+    /// Its colour at `t` along it: past `start` the root's pigment gives way
+    /// evenly to the tip's. Pigment absorbs by the square of its colour's
+    /// logarithm (coat.wgsl `coat_absorbs`); a mean of the colours themselves
+    /// would hide dark tips, which the strand's taper leaves little width.
+    /// Light takes that of the material's colour times this one, so under a
+    /// material that is not white only the way between the two ends is
+    /// approximate.
+    fn colour(&self, t: f32, start: f32) -> Vec3 {
+        if t <= start {
+            return self.pigment;
+        }
+        // A light strand's shade takes its colour past 1, which absorbs none.
+        let most = self.pigment.max(self.tip).max_element().max(1.0);
+        let pigment = |c: Vec3| {
+            (c / most).map(|c| {
+                let depth = og_core::math::ln(c.clamp(1e-5, 1.0));
+                depth * depth
+            })
+        };
+        let there = (t - start) / (1.0 - start);
+        pigment(self.pigment)
+            .lerp(pigment(self.tip), there)
+            .map(|p| og_core::math::exp(-p.sqrt()))
+            * most
+    }
 }
 
 /// What the scene draws a strands mesh from beside its points
@@ -76,7 +109,12 @@ impl StrandCoat {
 
     /// The coat as strands.wgsl reads it.
     fn words(&self) -> Vec<u32> {
-        let mut out = vec![self.hairs.len() as u32, self.segments, 0, 0];
+        let mut out = vec![
+            self.hairs.len() as u32,
+            self.segments,
+            self.tip_start.to_bits(),
+            0,
+        ];
         let stride = self.segments + 1;
         for h in &self.hairs {
             out.extend(h.root.corners);
@@ -85,7 +123,8 @@ impl StrandCoat {
             out.extend(h.weights.map(f32::to_bits));
             out.extend([h.cut, h.phase, h.flyaway].map(f32::to_bits));
             out.extend(h.pigment.to_array().map(f32::to_bits));
-            out.extend([0; 3]);
+            let [r, g, b] = h.tip.to_array().map(|c| u32::from(f32_to_f16(c)));
+            out.extend([0, r | g << 16, b]);
         }
         out
     }
@@ -218,7 +257,7 @@ pub(crate) fn ribbons(draw: &StrandDraw, mesh: &MeshData, eye: Vec3) -> MeshData
             }
             last = side;
             let half = side * (0.5 * coat.width * (1.0 - 0.95 * t * t));
-            let color = (h.pigment * (0.34 + 0.66 * t.sqrt())).extend(1.0);
+            let color = (h.colour(t, coat.tip_start) * (0.34 + 0.66 * t.sqrt())).extend(1.0);
             for (u, p) in [(0.0, line[j] - half), (1.0, line[j] + half)] {
                 vertices.push(Vertex {
                     position: p.to_array(),
@@ -463,6 +502,8 @@ mod tests {
             comb: Vec3::ZERO,
             flow: vec![],
             lengths: vec![],
+            tip_colors: vec![],
+            tip_start: 0.5,
             density: vec![],
             roots: vec![],
             edges: vec![],
@@ -505,6 +546,59 @@ mod tests {
             let [r, g, b, _] = front.vertices[v].color;
             assert!((g / (r + g + b) - root.x).abs() < 1e-4);
             assert!((b / (r + g + b) - root.y).abs() < 1e-4);
+        }
+    }
+
+    /// A strand keeps its root's colour up to `tip_start` and ends in its tip's,
+    /// as light or dark as its root is.
+    #[test]
+    fn strands_turn_into_the_colour_of_their_tips() {
+        let (root, tip) = (Vec3::new(0.4, 0.2, 0.02), Vec3::new(0.02, 0.2, 0.6));
+        let scalp = Scalp {
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+            indices: vec![0, 1, 2],
+            colors: vec![root; 3],
+        };
+        let tipped = GroomStyle {
+            tip_colors: vec![tip; 3],
+            ..style(3, 40, 4)
+        };
+        let mesh = draw(&Groom::new(&scalp, &tipped).unwrap(), Vec3::Z);
+        for strand in mesh.vertices.chunks(10) {
+            // The CPU's strands darken towards their roots (`ribbons`).
+            let at = |j: usize| {
+                let v = &strand[2 * j];
+                Vec3::from_slice(&v.color) / (0.34 + 0.66 * v.uv[1].sqrt())
+            };
+            let shade = at(0).y / root.y;
+            assert!(at(2).abs_diff_eq(root * shade, 1e-5));
+            assert!(at(4).abs_diff_eq(tip * shade, 1e-5));
+            let half = at(3);
+            assert!(half.x < 0.5 * at(2).x && half.x > at(4).x);
+            assert!((half.y - at(2).y).abs() < 1e-5);
+            assert!(half.z < at(4).z && half.z > at(2).z);
+        }
+
+        // Colours past 1 neither jump where the change starts nor end short.
+        let (root, tip) = (Vec3::new(1.5, 1.2, 0.3), Vec3::new(0.02, 1.4, 1.8));
+        let scalp = Scalp {
+            colors: vec![root; 3],
+            ..scalp
+        };
+        let bright = GroomStyle {
+            tip_colors: vec![tip; 3],
+            tip_start: 0.499_999_9,
+            ..tipped
+        };
+        let mesh = draw(&Groom::new(&scalp, &bright).unwrap(), Vec3::Z);
+        for strand in mesh.vertices.chunks(10) {
+            let at = |j: usize| {
+                let v = &strand[2 * j];
+                Vec3::from_slice(&v.color) / (0.34 + 0.66 * v.uv[1].sqrt())
+            };
+            let shade = at(0).x / root.x;
+            assert!(at(2).abs_diff_eq(root * shade, 0.01));
+            assert!(at(4).abs_diff_eq(tip * shade, 1e-4));
         }
     }
 
