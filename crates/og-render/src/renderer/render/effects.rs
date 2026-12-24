@@ -30,6 +30,8 @@ pub(super) struct FrameEffects {
     /// The camera's opaque surfaces read the field's light from the screen
     /// (`post/probe_light.rs`).
     pub probe_light: bool,
+    /// The water in the prepass reads it so too.
+    pub water_light: bool,
     pub bent: bool,
     pub outline: bool,
     /// The widest outline the frame can draw, in pixels.
@@ -182,12 +184,12 @@ impl Renderer {
         // The field's light for the camera's opaque surfaces, gathered on
         // the screen. It follows the AO's targets rather than ask for a
         // prepass of its own: without one the fragments gather.
-        let probe_light = post_fx.gi.is_some_and(|g| g.intensity > 0.0)
-            && has_3d_geometry
+        let field = post_fx.gi.is_some_and(|g| g.intensity > 0.0)
             && scene.frame.quality.global_illumination
-            && !self.info.without.contains(LitFeatures::GI)
-            && (ao_target || contact)
-            && self.runs(FramePass::ProbeLight);
+            && !self.info.without.contains(LitFeatures::GI);
+        let water_light = field && !scene_water.is_empty() && self.runs(FramePass::WaterLight);
+        let probe_light =
+            field && has_3d_geometry && (ao_target || contact) && self.runs(FramePass::ProbeLight);
         // GTAO's bent normals for the field's gather (fxpost.wgsl
         // `fs_gtao_bent`): the AO layer holds them in gba, where screen
         // GI's bounce would be, so screen GI takes their place. Contact
@@ -349,6 +351,7 @@ impl Renderer {
                 ao_target: false,
                 contact: false,
                 probe_light: false,
+                water_light: false,
                 bent: false,
                 outline: false,
                 outline_widest: 0.0,
@@ -380,6 +383,7 @@ impl Renderer {
             ao_target,
             contact,
             probe_light,
+            water_light,
             bent,
             outline,
             outline_widest,
