@@ -13,6 +13,7 @@ mod plane;
 
 use super::Model;
 use glam::{DVec2, DVec3, Vec3};
+pub use hair::Hairline;
 pub(super) use hair::strokes;
 use og_core::math::double::{exp, ln, pow};
 use og_core::noise::perlin2;
@@ -79,6 +80,8 @@ pub struct Skin {
     pub brows: f64,
     /// How dense the clipped hair on the scalp is, 0..1.
     pub scalp: f64,
+    /// Where the clipped hair ends.
+    pub hairline: Hairline,
     /// How dense and long the stubble is, 0..1.
     pub beard: f64,
     pub seed: u32,
@@ -99,6 +102,7 @@ impl Default for Skin {
             hair: [0.018, 0.012, 0.009],
             brows: 1.0,
             scalp: 0.8,
+            hairline: Hairline::default(),
             beard: 0.0,
             seed: 1,
             texels: 2048,

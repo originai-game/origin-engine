@@ -10,6 +10,7 @@
 mod bend;
 mod brows;
 mod contact;
+mod hair;
 mod lashes;
 mod measure;
 mod model;
@@ -23,10 +24,11 @@ mod wear;
 
 pub use bend::{Bend, COLLARBONE, Samples};
 pub use brows::brows;
+pub use hair::{Coat, Contact, Hair, Styled, Tie, hair};
 pub use model::{Groups, Model, Modes};
 pub use parts::{Expression, Part};
 pub use skeleton::Bone;
-pub use skin::{Donor, Layer, Maps, Painted, Skin, skin};
+pub use skin::{Donor, Hairline, Layer, Maps, Painted, Skin, skin};
 pub use wear::{Bottom, Garment, GarmentKind, Neck, Shoes, Top, Worn};
 
 use glam::DVec3;
