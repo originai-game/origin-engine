@@ -52,7 +52,12 @@ const COLLIDERS: &str = wgsl!("scene_colliders.wgsl");
 
 /// The solver's source: the colliders, then the fluid.
 pub(crate) fn source() -> String {
-    format!("{COLLIDERS}\n{WGSL}")
+    let w = match std::env::var("OG_DIAG_VF").as_deref() {
+        Ok("base") => { let x = WGSL.replacen("fn live_slot(k: u32) -> u32 {", "fn live_slot(k: u32) -> u32 { if k < head[N] { return k; } else { return NO_SLOT; }", 1); assert!(x != WGSL); x }
+        Ok("append") => { let x = WGSL.replacen("fn block_word(p: vec3<f32>) -> u32 {", "fn block_word(p: vec3<f32>) -> u32 { if p.x > -9.0 { return live_word() + 1u; }", 1); assert!(x != WGSL); x }
+        _ => WGSL.to_string(),
+    };
+    format!("{COLLIDERS}\n{w}")
 }
 
 // Matches the extra instances reserved by fluid3d.rs. Three vectors per
@@ -456,6 +461,7 @@ const ENTRIES: [&str; 14] = [
 
 /// One fluid's buffers and clock.
 struct Sim {
+    dump_buffer: wgpu::Buffer,
     grid: Grid,
     shape: VisualFluid,
     head: wgpu::Buffer,
@@ -786,9 +792,11 @@ impl VisualFluids {
             }
             for _ in 0..job.plan.steps {
                 run(0, particles);
+                if std::env::var("OG_DIAG_VF").as_deref() != Ok("base") {
                 run(11, particles);
                 run(12, 1);
                 run(13, particles);
+                }
                 for _ in 0..g.substeps {
                     run(1, cells);
                     run(2, particles);
@@ -802,6 +810,35 @@ impl VisualFluids {
                 run(7, 1);
             }
             run(8, particles);
+        }
+        drop(pass);
+        let Ok(dir) = std::env::var("OG_FLUID_DUMP") else { return };
+        let every: u32 = std::env::var("OG_FLUID_DUMP_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
+        for job in &self.jobs {
+            let sim = &self.sims[&job.key];
+            let clock = sim.emission.ticks;
+            if sim.shape.lip.is_none() || job.plan.steps == 0 || clock % every != 0 {
+                continue;
+            }
+            let parts = [&sim.head, &sim.particles, &sim.secondary];
+            let sizes = parts.map(|b| b.size());
+            let read = sim.dump_buffer.clone();
+            let mut at = 0;
+            for (b, size) in parts.into_iter().zip(sizes) {
+                encoder.copy_buffer_to_buffer(b, 0, &read, at, size);
+                at += size;
+            }
+            let mapped = read.clone();
+            let file = format!("{dir}/{:016x}-{clock:05}.bin", job.key);
+            encoder.map_buffer_on_submit(&read, wgpu::MapMode::Read, .., move |result| {
+                if result.is_ok() && let Ok(data) = mapped.slice(..).get_mapped_range() {
+                    let mut out: Vec<u8> = sizes.iter().flat_map(|s| ((s / 4) as u32).to_le_bytes()).collect();
+                    out.extend_from_slice(&data);
+                    std::fs::write(&file, out).expect("fluid dump");
+                    drop(data);
+                    mapped.unmap();
+                }
+            });
         }
     }
 }
@@ -841,7 +878,7 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
             &wgpu::BufferDescriptor {
                 label: Some(label),
                 size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             },
         )
@@ -855,7 +892,7 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
             &wgpu::BufferDescriptor {
                 label: Some("visual fluid particles"),
                 size: u64::from(grid.n) * CONTACT_LAYOUT.array_stride,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             },
         ),
@@ -877,6 +914,17 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
                 usage: wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::COPY_DST
                     | wgpu::BufferUsages::VERTEX,
+                mapped_at_creation: false,
+            },
+        ),
+        dump_buffer: crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("fluid dump"),
+                size: h::LEN as u64 * 4
+                    + u64::from(grid.n) * CONTACT_LAYOUT.array_stride
+                    + u64::from(secondary_count(f.lip.is_some(), grid.n).max(1)) * SECONDARY_STRIDE,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             },
         ),
