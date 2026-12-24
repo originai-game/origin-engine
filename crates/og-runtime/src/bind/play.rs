@@ -3,8 +3,7 @@
 //! - `og.play.candidates` (O(N log N) cone/LOS query with optional `limit`)
 //! - `og.play.entitiesWith` (unbounded deterministic entity listing respecting system read/write declarations)
 //! - Gameplay Tags (`TagStore`), Attributes & Modifiers (`AttributeStore`), Smart Objects (`SmartObjectStore`),
-//!   Tactical EQS + Attack Tickets (`TicketPool`), Surface Response Matrix (`SurfaceMatrix`),
-//!   and Unified `WorldFacts` + Valve-style specificity `ResponseRules`.
+//!   Tactical EQS + Attack Tickets (`TicketPool`), and unified `WorldFacts` + Valve-style specificity `ResponseRules`.
 //!
 //! All state lives in the `og.play` `StateBlock` (attached lazily on first `HitVolume` registration
 //! or mutating `og.play.*` call, preserving byte-identical snapshots when unused or when only swings are used).
@@ -28,7 +27,6 @@ use og_play::facts::{Criterion, CriterionOp, FactValue, ResponseRule, WorldFacts
 use og_play::hits::{Colliders, Hit, Hurt, Swings, Volume};
 use og_play::shape::{Pose, Shape};
 use og_play::smart_object::{SmartObject, SmartObjectStore, SmartSlot};
-use og_play::surface::{SurfaceMatrix, SurfaceResponse};
 use og_play::tactics::{EqsGenerator, EqsQuery, TicketPool, run_eqs};
 use og_play::tags::TagStore;
 use std::any::Any;
@@ -47,7 +45,6 @@ const TAG_TAGS: u16 = 1;
 const TAG_ATTRS: u16 = 2;
 const TAG_SMART: u16 = 3;
 const TAG_TICKETS: u16 = 4;
-const TAG_SURFACES: u16 = 5;
 const TAG_FACTS: u16 = 6;
 
 const ENTITY_SEC_TAGS: u16 = 1;
@@ -63,7 +60,6 @@ pub(crate) struct PlayState {
     pub attrs: AttributeStore,
     pub smart: SmartObjectStore,
     pub tickets: TicketPool,
-    pub surfaces: SurfaceMatrix,
     pub facts: WorldFacts,
 }
 
@@ -74,7 +70,6 @@ impl PlayState {
             && self.attrs.is_empty()
             && self.smart.is_empty()
             && self.tickets.is_empty()
-            && self.surfaces.is_empty()
             && self.facts.is_empty()
     }
 
@@ -101,11 +96,6 @@ impl PlayState {
             self.tickets.encode(&mut ByteWriter::new(&mut b));
             sections.push((TAG_TICKETS, b));
         }
-        if !self.surfaces.is_empty() {
-            let mut b = Vec::new();
-            self.surfaces.encode(&mut ByteWriter::new(&mut b));
-            sections.push((TAG_SURFACES, b));
-        }
         if !self.facts.is_empty() {
             let mut b = Vec::new();
             self.facts.encode(&mut ByteWriter::new(&mut b));
@@ -129,7 +119,6 @@ impl PlayState {
                 TAG_ATTRS => out.attrs = AttributeStore::decode(&mut r)?,
                 TAG_SMART => out.smart = SmartObjectStore::decode(&mut r)?,
                 TAG_TICKETS => out.tickets = TicketPool::decode(&mut r)?,
-                TAG_SURFACES => out.surfaces = SurfaceMatrix::decode(&mut r)?,
                 TAG_FACTS => out.facts = WorldFacts::decode(&mut r)?,
                 other => {
                     return Err(invalid(format!(
@@ -693,7 +682,7 @@ fn run(
     Ok(())
 }
 
-/// The `og.play` state block: swings, tags, attributes, smart objects, tickets, surfaces, facts.
+/// The `og.play` state block: swings, tags, attributes, smart objects, tickets, facts.
 /// With the module's `attached`, which it clears when the world drops it (a
 /// restore to before its first use), so the next use adds it again.
 struct Block(Shared, Arc<AtomicBool>);
@@ -1400,51 +1389,6 @@ pub fn og_play_ticket_release(world: u32, target: f64, attacker: f64) -> Result<
     Ok(lock(&eng.modules.play.state)
         .tickets
         .release(handle(target), handle(attacker)))
-}
-
-// ── Surface Response Matrix ──────────────────────────────────────────────────
-
-pub fn og_play_surface_define(
-    world: u32,
-    surface_tag: u32,
-    event_kind: u32,
-    response: Option<&[u8]>,
-) -> Result<(), String> {
-    let eng = engine(world)?;
-    let r: wire::SurfaceResponse = wire::decode(response, "response")?;
-    if !r.loudness.is_finite() || r.loudness < 0.0 {
-        return Err("response.loudness must be finite and non-negative".into());
-    }
-    lock(&eng.modules.play.state).surfaces.define(
-        surface_tag,
-        event_kind,
-        SurfaceResponse {
-            vfx: r.vfx,
-            sound: r.sound,
-            decal: r.decal,
-            loudness: r.loudness,
-        },
-    );
-    ensure_block(&eng, world);
-    Ok(())
-}
-
-pub fn og_play_surface_resolve(
-    world: u32,
-    surface_tag: u32,
-    event_kind: u32,
-) -> Option<wire::SurfaceResponse> {
-    engine(world).ok().and_then(|eng| {
-        lock(&eng.modules.play.state)
-            .surfaces
-            .resolve(surface_tag, event_kind)
-            .map(|r| wire::SurfaceResponse {
-                vfx: r.vfx.clone(),
-                sound: r.sound.clone(),
-                decal: r.decal.clone(),
-                loudness: r.loudness,
-            })
-    })
 }
 
 // ── WorldFacts & Response Rules ──────────────────────────────────────────────

@@ -1,16 +1,16 @@
 // The duel's outcome and its weight: every blow og.combat lands stops time
-// for a moment, sparks and shakes the pad; a blade that meets the courtyard
-// answers as its surface does; a parry rings; a death throws the body into
-// its ragdoll and decides victory or defeat. Strikes are counted: the sword's
-// swept volume meets each target (the revenant, stone, a crate) once a swing,
-// a strike inside its target's i-frames takes nothing, the revenant dies once.
-// A heavy swing's blow on the revenant cracks the flagstones under it
-// (og.vfx, content/fx/hit.ts); its thud and the pad's jolt come on the
-// effect's "impact" event.
+// for a moment, sparks and shakes the pad; a parry rings; a death throws the
+// body into its ragdoll and decides victory or defeat. A blade that meets the
+// courtyard is answered by its og.ContactResponse (courtyard.ts). Strikes are
+// counted: the sword's swept volume meets each target (the revenant, stone, a
+// crate) once a swing, a strike inside its target's i-frames takes nothing,
+// the revenant dies once. A heavy swing's blow on the revenant cracks the
+// flagstones under it (og.vfx, content/fx/hit.ts); its thud and the pad's jolt
+// come on the effect's "impact" event.
 import { bool, defineComponent, defineResource, defineSystem, f32, math, og, u32, type Vector3, type World } from "@origingame/engine";
 import { sound } from "./audio.ts";
 import { fall } from "./bodies.ts";
-import { STRIKE, SURFACE_STONE } from "./courtyard.ts";
+import { SURFACE_STONE } from "./courtyard.ts";
 import { must } from "./must.ts";
 
 /** On what the knight's sword struck: its last swing there, plus one, and how often. */
@@ -102,14 +102,6 @@ export const Duel = defineSystem(
       og.assert.always(arena.impacts <= arena.cracks, "each crack lands once");
       og.assert.reachable("a heavy blow cracks the flagstones");
       must(og.input.rumble(world, { low: 0.5, high: 0.5, ms: 160 }));
-    }
-    for (const hit of world.events(og.HitEvent)) {
-      const answer = hit.hurt === 0 ? og.play.surfaceResolve(world, hit.surfaceTag, STRIKE) : null;
-      if (answer === null) continue;
-      const { vfx = "", sound: cue = "", loudness = 0 } = answer;
-      if (vfx !== "") must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, vfx)), position: hit.point, scale: 0.6, seed: world.tick }));
-      if (cue !== "") must(og.audio.playFeedback(world, must(og.load.sound(world, cue)), { volume: 0.6 }));
-      if (loudness > 0) must(og.ai.noise(world, { position: hit.point, loudness, source: hit.owner }));
     }
     for (const p of world.events(og.Parried)) {
       arena.parries += 1;

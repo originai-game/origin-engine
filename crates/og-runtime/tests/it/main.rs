@@ -34,6 +34,8 @@ mod camera_zone_projection;
 mod cell_bound_row;
 #[path = "../cjk_default_pack.rs"]
 mod cjk_default_pack;
+#[path = "../contact_response.rs"]
+mod contact_response;
 #[path = "../declared_weather.rs"]
 mod declared_weather;
 #[path = "../default_look.rs"]

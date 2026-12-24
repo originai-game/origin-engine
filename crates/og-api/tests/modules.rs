@@ -30,7 +30,9 @@ fn idl_schema(decl: &RecordDecl) -> Schema {
                         "Matrix4" => FieldType::Mat4,
                         "Entity" | "Geometry" | "Material" | "Asset" | "Sound"
                         | "SkeletonAsset" | "ClipAsset" | "GraphAsset" | "FlipbookSheet"
-                        | "Tween" | "TilemapAsset" | "Rig2D" | "InstanceSet" => FieldType::U64,
+                        | "Tween" | "VfxAsset" | "TilemapAsset" | "Rig2D" | "InstanceSet" => {
+                            FieldType::U64
+                        }
                         // Event text: og-anim's marker names and bone names are str64.
                         "String" | "str" => FieldType::Str(64),
                         other => panic!(
@@ -148,6 +150,7 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_physics::CollisionEnded>(&mut failures);
     check::<og_physics::SurfaceContact>(&mut failures);
     check::<og_physics::SurfaceContacts>(&mut failures);
+    check::<og_play::response::ContactResponse>(&mut failures);
     check::<og_physics::SensorEntered>(&mut failures);
     check::<og_physics::SensorExited>(&mut failures);
     check::<og_physics::Contact>(&mut failures);

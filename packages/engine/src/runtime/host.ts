@@ -82,7 +82,7 @@ const uiRegistrationReads = new Set([
   "og_anim_morph_index",
   "og_play_entities_with", "og_play_tag_has", "og_play_tag_has_all", "og_play_tag_has_any",
   "og_play_tags", "og_play_attr_get", "og_play_attr_current", "og_play_attr_base",
-  "og_play_surface_resolve", "og_play_fact_get", "og_play_rule_match", "og_play_smart_find",
+  "og_play_fact_get", "og_play_rule_match", "og_play_smart_find",
 ]);
 
 /**

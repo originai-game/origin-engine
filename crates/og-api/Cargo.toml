@@ -28,6 +28,7 @@ og-tween = { path = "../og-tween" }
 og-input = { path = "../og-input" }
 og-physics = { path = "../og-physics" }
 og-audio = { path = "../og-audio" }
+og-play = { path = "../og-play" }
 proptest = { workspace = true }
 
 [[test]]

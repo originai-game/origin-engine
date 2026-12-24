@@ -14,6 +14,7 @@
 //! | [`shape`] | [`shape::Shape`], a volume's shape; [`shape::Pose`]; [`shape::Motion`], the screw between two poses |
 //! | [`contact`] | [`contact::touch`]: whether two placed solids overlap, and where |
 //! | [`hits`] | [`hits::Swings`]: hit volumes swept between ticks against hurt volumes and colliders, each target once a swing |
+//! | [`response`] | [`response::ContactResponse`]: which contacts an answer is for and how force becomes loudness and size |
 //! | [`candidates`] | [`candidates::candidates`]: what is in range and in a cone, nearest first |
 
 pub mod attributes;
@@ -21,9 +22,9 @@ pub mod candidates;
 pub mod contact;
 pub mod facts;
 pub mod hits;
+pub mod response;
 pub mod shape;
 pub mod smart_object;
-pub mod surface;
 pub mod tactics;
 pub mod tags;
 
@@ -338,21 +339,7 @@ mod tests {
         assert!(pool.release(10, 1));
         assert!(pool.request(10, 3, 2, 1, 5));
 
-        // 5. Surface Matrix
-        let mut surfaces = surface::SurfaceMatrix::default();
-        surfaces.define(
-            3,
-            1,
-            surface::SurfaceResponse {
-                vfx: "fx/sparks".into(),
-                sound: "sfx/metal_hit".into(),
-                decal: "decals/scratch".into(),
-                loudness: 0.9,
-            },
-        );
-        assert_eq!(surfaces.resolve(3, 1).unwrap().sound, "sfx/metal_hit");
-
-        // 6. WorldFacts + Valve-style specificity ResponseRules
+        // 5. WorldFacts + Valve-style specificity ResponseRules
         let mut facts = facts::WorldFacts::default();
         facts.set(0, "weather", facts::FactValue::Text("rain".into()));
         facts.set(7, "hp", facts::FactValue::Num(15.0));
@@ -399,7 +386,6 @@ mod tests {
             attrs.encode(&mut w);
             smart.encode(&mut w);
             pool.encode(&mut w);
-            surfaces.encode(&mut w);
             facts.encode(&mut w);
         }
         let mut r = ByteReader::new(&buf, "play");
@@ -410,7 +396,6 @@ mod tests {
             smart
         );
         assert_eq!(tactics::TicketPool::decode(&mut r).unwrap(), pool);
-        assert_eq!(surface::SurfaceMatrix::decode(&mut r).unwrap(), surfaces);
         assert_eq!(facts::WorldFacts::decode(&mut r).unwrap(), facts);
         r.finish().unwrap();
     }

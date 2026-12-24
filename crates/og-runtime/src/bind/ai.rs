@@ -225,17 +225,28 @@ pub fn og_ai_restart(world: u32, entity: f64) -> Result<(), String> {
     }
 }
 
+/// A noise agents may hear next tick.
+pub(crate) fn noise(
+    world: u32,
+    position: glam::Vec3,
+    loudness: f32,
+    source: u64,
+    tag: u32,
+) -> Result<(), String> {
+    let s = system(world).ok_or("this world has no og.ai")?;
+    s.noise(og_ai::Noise {
+        position,
+        loudness: loudness.clamp(0.0, 100.0),
+        source,
+        tag,
+    });
+    Ok(())
+}
+
 pub fn og_ai_noise(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let d: crate::host::wire::NoiseDesc = crate::host::wire::decode(desc, "desc")?;
-        let s = system(world).ok_or("this world has no og.ai")?;
-        s.noise(og_ai::Noise {
-            position: d.position,
-            loudness: d.loudness.clamp(0.0, 100.0),
-            source: d.source,
-            tag: d.tag,
-        });
-        Ok(())
+        noise(world, d.position, d.loudness, d.source, d.tag)
     })();
     match r {
         Ok(()) => Ok(()),

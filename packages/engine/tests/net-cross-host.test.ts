@@ -39,7 +39,9 @@ type Peer = {
   tick: number;
   confirmedHash: string | null;
   status: { running: boolean; peer: number; startTick: number | null; desync: number | null; rollbacks: number };
-  facts: { orders0: number; orders1: number; lastTick: number; contacts: number };
+  facts: { orders0: number; orders1: number; lastTick: number; contacts: number; told: number; answered: number; played: number };
+  /** Sounds the native host started. */
+  plays: number | null;
 };
 
 async function session(hosts: [string, string], room: string, extra: string[] = [], shaping: string[] = []): Promise<Peer[]> {
@@ -86,6 +88,11 @@ function expectOneWorld(peers: Peer[]): void {
     expect(p.facts).toMatchObject({ orders0: 30, orders1: 30, lastTick: 382 });
     // Every order drops a ball, which lands at least once.
     expect(p.facts.contacts).toBeGreaterThanOrEqual(60);
+    // Each contact is answered once, by one sound.
+    expect(p.facts.answered).toBe(p.facts.told);
+    expect(p.facts.played).toBe(p.facts.told);
+    // A ball lands long after its order is in, so no rollback plays one again or for nothing.
+    if (p.plays !== null) expect(p.plays).toBe(p.facts.told);
     expect(p.confirmedHash).not.toBeNull();
   }
   expect(peers[1]!.confirmedHash).toBe(peers[0]!.confirmedHash);

@@ -37,6 +37,8 @@ export interface AudioStats {
   /** FNV-1a of every packet received, hex (null and capture). */
   readonly receivedHash?: string;
   readonly packets?: number;
+  /** Sounds it was told to start (null and capture). */
+  readonly plays?: number;
   readonly resyncs?: number;
   readonly device?: string;
   /** QOA frames the bank's decode thread decoded beside the tick (og-audio decode.rs). */

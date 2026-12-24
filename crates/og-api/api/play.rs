@@ -642,45 +642,6 @@ pub fn ticketRelease(
 ) -> Result<bool> {
 }
 
-// ── Surface Response Matrix ──────────────────────────────────────────────────
-
-/// Surface response entry returned by `og.play.surfaceResolve`.
-#[og::desc]
-pub struct SurfaceResponse {
-    /// VFX asset path or id.
-    pub vfx: String,
-    /// Sound asset path or id.
-    pub sound: String,
-    /// Decal asset path or id.
-    pub decal: String,
-    /// Optional AI noise loudness (0 = silent).
-    pub loudness: f32,
-}
-
-/// Register a surface response for `(surfaceTag, eventKind)`.
-pub fn surfaceDefine(
-    /// The world.
-    world: World,
-    /// Physics collider `surfaceTag` (0 registers the fallback).
-    surfaceTag: u32,
-    /// Game-defined event kind id (e.g. footstep, slash, impact).
-    eventKind: u32,
-    /// Response assets and loudness.
-    response: SurfaceResponse,
-) -> Result<Void> {
-}
-
-/// Resolve `(surfaceTag, eventKind)` (falling back to `(0, eventKind)`), or null if undefined.
-pub fn surfaceResolve(
-    /// The world.
-    world: World,
-    /// Physics collider `surfaceTag`.
-    surfaceTag: u32,
-    /// Game-defined event kind id.
-    eventKind: u32,
-) -> Option<SurfaceResponse> {
-}
-
 // ── WorldFacts & Response Rules ──────────────────────────────────────────────
 
 /// Comparison operator for a `FactCriterion`.
