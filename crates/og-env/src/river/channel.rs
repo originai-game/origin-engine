@@ -215,9 +215,10 @@ impl Channel {
         // not with a pool that never empties.
         let known = river.flows[a..=b].iter().all(Option::is_some);
         let source = a == 0 && known;
+        let parts: Vec<_> = (0..mesh.len()).map(|i| mesh.part(i, &open)).collect();
         for (i, held) in held.iter_mut().enumerate() {
             let size = mesh.size(i);
-            let part = mesh.part(i, &open);
+            let part = parts[i];
             let at = part.map_or_else(
                 || mesh.within(i, &|p| column(p + river.grid_origin).is_some()),
                 |p| p.at,
@@ -352,7 +353,7 @@ impl Channel {
         }
         // Not in a hollow the ground cuts off from the river: what rose there
         // would have no way out.
-        let faces = mesh.faces(&open);
+        let faces = mesh.faces(&parts, &open);
         let body = bodies(cells.len(), &faces);
         let mut areas = vec![0.0f32; cells.len()];
         for (i, &body) in body.iter().enumerate() {
@@ -1139,5 +1140,59 @@ fn water_does_not_rise_in_a_hollow_cut_off_from_the_river() {
         let [stream, hollow] = [0., 3.4].map(|z| river.at(Vec2::new(x, z)).unwrap());
         assert!(stream.velocity.x > 0.1, "{x}: {stream:?}");
         assert!(hollow.level < 0.1 - 0.02 * x, "{x}: {hollow:?}");
+    }
+}
+
+/// A dam, a gap in one and a sill across the bed, each a fifth of a cell
+/// thick and wherever in the cells it falls, do what they would do at any
+/// thickness.
+#[test]
+fn a_wall_thinner_than_a_cell_stands_in_the_water() {
+    use super::Station;
+    let stations = [0., 40.].map(|x| Station {
+        at: Vec3::new(x, 0., 0.),
+        width: 8.,
+        depth: 1.,
+        speed: 1.5,
+        white: 0.,
+        flow: None,
+    });
+    // What passes 32 m down (m³/s), and the level above the wall.
+    let past = |bed: &dyn Fn(Vec3) -> f32| {
+        let mut river = River::over_bed(&stations, Some(bed)).unwrap();
+        let mut flow = 0.;
+        for tick in 0..1500 {
+            river.advance(1. / 60.);
+            if tick >= 1200 {
+                for k in 0..80 {
+                    let water = river.at(Vec2::new(32., 0.1 * k as f32 - 3.95)).unwrap();
+                    flow += water.velocity.x * water.depth * 0.1 / 300.;
+                }
+            }
+        }
+        (flow, river.at(Vec2::new(14., 0.)).unwrap().level)
+    };
+    let wall = |at: f32, turn: f32, top: f32, gap: f32| {
+        move |p: Vec3| {
+            let off = (p.x - at) * og_core::math::cos(turn) + p.z * og_core::math::sin(turn);
+            if off.abs() < 0.05 && p.z.abs() >= 0.5 * gap {
+                top
+            } else {
+                -1.
+            }
+        }
+    };
+    let (open, still) = past(&|_| -1.);
+    for (at, turn) in [(16.03, 0.), (16.23, 0.), (16.13, 0.3), (16.33, 0.7)] {
+        let (flow, _) = past(&wall(at, turn, 2., 0.));
+        assert!(flow.abs() < 0.01 * open, "{flow} of {open} at {at}, {turn}");
+    }
+    for at in [16.03, 16.23] {
+        // Critical in the gap, under the head above it.
+        let (flow, level) = past(&wall(at, 0., 2., 1.6));
+        let critical = 1.705 * 1.6 * og_core::math::pow(level + 1., 1.5);
+        assert!((flow / critical - 1.).abs() < 0.15, "{flow} of {critical}");
+        let (flow, level) = past(&wall(at, 0., -0.2, 0.));
+        assert!(level > still + 0.15 && flow < 0.7 * open, "{flow} {level}");
     }
 }
