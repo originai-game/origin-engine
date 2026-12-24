@@ -1443,3 +1443,32 @@ fn scratch_error() {
         println!("{rb}+{rs} ends {re}: {n} cells {ms:.2} ms lip {q:.3}{said}");
     }
 }
+
+#[test]
+fn scratch_plain() {
+    use super::Station;
+    let width = 4.0f32;
+    let stations: Vec<_> = (0..=60).map(|k| Station {
+        at: Vec3::new(4. * k as f32, 20.0 - 0.016 * k as f32, 0.),
+        width, depth: 0.4, speed: 1.2, white: 0., flow: Some(0.8),
+    }).collect();
+    let bed = |p: Vec3| p.y - 0.4 + (p.z.abs() / 2.).powi(4) * 0.4;
+    for rb in ["10", "1500", "4000", "400000"] {
+        // SAFETY: one thread.
+        unsafe { std::env::set_var("RB", rb); }
+        let mut river = River::over_bed(&stations, Some(&bed)).unwrap();
+        println!("cells {}", river.channels[0].mesh.len());
+        for tick in 1..=7200 {
+            river.advance(1. / 60.);
+            if [1, 600, 3600, 7200].contains(&tick) {
+                let mut said = String::new();
+                for x in [60., 120., 122., 180.] {
+                    let row: Vec<_> = (0..19).map(|j| river.at(Vec2::new(x, -1.8 + 0.2 * j as f32)).unwrap()).collect();
+                    let q: f32 = row.iter().map(|w| w.velocity.x * w.depth * 0.2).sum();
+                    said += &format!(" | x{x} q {q:.2} level {:.3} u {:.2} {:.2} {:.2} {:.2} {:.2}", row[9].level - 20. + 0.004 * x, row[1].velocity.x, row[5].velocity.x, row[9].velocity.x, row[13].velocity.x, row[17].velocity.x);
+                }
+                println!("  t{} {said}", tick / 60);
+            }
+        }
+    }
+}
