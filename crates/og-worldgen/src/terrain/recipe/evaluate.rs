@@ -23,6 +23,7 @@ impl Recipe {
         wanted.extend(out.plots.iter().map(|p| p.0));
         wanted.extend(out.water.iter().flatten());
         wanted.extend(out.cliffs.iter().flat_map(|c| c.0));
+        wanted.extend(&out.found);
         wanted.extend(out.shore);
         wanted.extend(out.scree);
         wanted.extend(&out.aprons);
@@ -163,6 +164,13 @@ impl Recipe {
                     }),
             );
         }
+        let mut found = Vec::new();
+        for _ in &out.found {
+            let Some(Layer::F32(f)) = layers.next() else {
+                return Err("the ground a cliffs stage found is missing".into());
+            };
+            found.push(f.data);
+        }
         let shore = match out.shore {
             Some(_) => match layers.next() {
                 Some(Layer::F32(f)) => Some(f.data),
@@ -230,6 +238,7 @@ impl Recipe {
             plots,
             water,
             cliffs,
+            found,
             holes,
             shore,
             scree,

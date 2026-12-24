@@ -183,6 +183,8 @@ pub struct Outputs {
     /// Each cliffs step's faces' vertices and triangles (tables) and the
     /// layer they are drawn with.
     pub cliffs: Vec<([Port; 2], Option<u32>, f32)>,
+    /// The ground each cliffs step with a mask reads it on.
+    pub found: Vec<Port>,
     /// The water step's metres to the nearest water (0 in it).
     pub shore: Option<Port>,
     /// The latest thermal step's scree.

@@ -510,6 +510,7 @@ impl TerrainTiles {
             sites,
             plots,
             cliffs: Vec::new(),
+            found: Vec::new(),
             holes: None,
             shore: None,
             scree: None,
@@ -602,7 +603,7 @@ fn generate(
         Some(t) => (t.run(store, &mut |_, _| {})?, t.columns(), t.rows()),
         None => (recipe.run(store, &mut |_, _| {})?, d.columns, d.rows),
     };
-    let rock = sills(d, out.water.as_ref(), columns, &mut out.heights)?;
+    let rock = sills(d, out.water.as_ref(), columns, &out.found, &mut out.heights)?;
     out.cliffs.extend(rock);
     Ok((out, columns, rows))
 }
@@ -774,11 +775,13 @@ fn rock(c: &wire::CliffsDesc) -> og_worldgen::cliffs::Rock {
 /// more, steeper than 45°) exposes a jointed headwall with a split crest, and
 /// `heights` step down behind its rock on the banks, or their ramp from one
 /// sample to the next would stand out through it. The headwall is of the rock
-/// of the first cliffs stage whose mask holds its lip by half.
+/// of the first cliffs stage whose mask holds its lip by half, read as that
+/// stage read it: on `found`, the ground each one with a mask found.
 pub fn sills(
     d: &og_api::wire::TerrainDesc,
     waters: Option<&og_worldgen::terrain::Waters>,
     columns: u32,
+    found: &[Vec<f32>],
     heights: &mut [f32],
 ) -> Result<Vec<og_worldgen::cliffs::CliffMesh>, String> {
     use og_core::glam::{DVec3, Mat3, Quat, Vec2, Vec3};
@@ -803,25 +806,31 @@ pub fn sills(
     let lattice = og_worldgen::Lattice {
         spacing: cell.to_array().map(f64::from),
     };
-    let ground = og_worldgen::Field {
-        region: og_worldgen::Region {
-            start: [0, 0],
-            size: [columns, rows],
-            halo: 0,
-        },
-        data: heights.to_vec(),
+    let region = og_worldgen::Region {
+        start: [0, 0],
+        size: [columns, rows],
+        halo: 0,
     };
     let middle = [d.size.x, d.size.y].map(|v| 0.5 * f64::from(v));
-    let rocks: Vec<_> = (d.stages.iter())
+    let mut found = found.iter();
+    let rocks = (d.stages.iter())
         .filter_map(|s| match s {
             wire::TerrainStage::Cliffs(c) => Some(c),
             _ => None,
         })
         .map(|c| {
-            let mask = c.mask.as_ref().map(crate::edit::edit_mask);
-            (rock(c), mask.map(|m| m.over(&lattice, middle, &ground)))
+            let Some(mask) = &c.mask else {
+                return Ok((rock(c), None));
+            };
+            let data = found.next().ok_or("a cliffs stage's ground is missing")?;
+            let ground = og_worldgen::Field {
+                region,
+                data: data.clone(),
+            };
+            let mask = crate::edit::edit_mask(mask);
+            Ok((rock(c), Some(mask.over(&lattice, middle, &ground))))
         })
-        .collect();
+        .collect::<Result<Vec<_>, String>>()?;
     let rock_at = |q: Vec2| {
         let at = (q / cell).round().max(Vec2::ZERO).as_uvec2();
         let [c, r] = [at.x.min(columns - 1), at.y.min(rows - 1)].map(|v| v as usize);
@@ -987,7 +996,13 @@ mod tests {
             }],
             ..Default::default()
         };
+        // The ground its cliffs stages found: a ramp down across the lip.
+        let found: Vec<f32> = (0..columns * columns)
+            .map(|i| (17.0 - 0.5 * (i % columns) as f32).clamp(0.0, 6.0))
+            .collect();
         let wall = |stages: Vec<wire::CliffsDesc>| {
+            let masked = stages.iter().filter(|c| c.mask.is_some()).count();
+            let found = vec![found.clone(); masked];
             let water = wire::TerrainWaterDesc {
                 rock: Some(3),
                 ..Default::default()
@@ -999,7 +1014,7 @@ mod tests {
                     .collect(),
                 ..Default::default()
             };
-            sills(&d, Some(&waters), columns, &mut heights.clone()).unwrap()
+            sills(&d, Some(&waters), columns, &found, &mut heights.clone()).unwrap()
         };
         let etched = |etch: f32, x: Option<f32>| wire::CliffsDesc {
             etch,
@@ -1023,5 +1038,17 @@ mod tests {
         assert!(wall(vec![etched(0.0, Some(-9.0)), etched(0.8, None)]) == deep);
         assert!(wall(vec![etched(0.0, Some(-9.0))]) == plain);
         assert!(wall(vec![etched(0.8, Some(2.0)), etched(0.0, None)]) == deep);
+        // The stage found a slope of 45 degrees where it cut the scarp, so a
+        // mask up to 70 holds the lip and one from 70 does not.
+        let sloped = |min: f32, max: f32| wire::CliffsDesc {
+            mask: Some(wire::EditMaskDesc {
+                min_slope: min,
+                max_slope: max,
+                ..Default::default()
+            }),
+            ..etched(0.8, None)
+        };
+        assert!(wall(vec![sloped(0.0, 70.0)]) == deep);
+        assert!(wall(vec![sloped(70.0, 90.0)]) == plain);
     }
 }

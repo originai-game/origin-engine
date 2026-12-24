@@ -95,6 +95,8 @@ impl Recipe {
         let mut ridges = None;
         // Every cliffs step's aprons.
         let mut aprons: Vec<Port> = Vec::new();
+        // The ground each cliffs step with a mask reads it on.
+        let mut masked: Vec<Port> = Vec::new();
         // The slope of the cliffs whose look the materials decide.
         let mut walls: Option<Port> = None;
         let sea = self.sea;
@@ -211,6 +213,7 @@ impl Recipe {
                         taken = union(&mut g, Some(already), taken)?;
                     }
                     let found = before.map_or(heights, |c| c[1]);
+                    masked.extend(mask.is_some().then_some(found));
                     cut = Some([g.port(at, "heights")?, found, taken]);
                     cliffs.push((
                         [g.port(at, "vertices")?, g.port(at, "triangles")?],
@@ -446,6 +449,7 @@ impl Recipe {
                 shore,
                 scree,
                 aprons,
+                found: masked,
                 gathered: Some(gathered),
                 holes,
                 volumes,

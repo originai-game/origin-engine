@@ -239,6 +239,8 @@ pub struct Generated {
     /// The faces its cliffs stages built, in the lattice's frame (sample 0
     /// at 0).
     pub cliffs: Vec<crate::cliffs::CliffMesh>,
+    /// The ground each cliffs stage with a mask read it on, in stage order.
+    pub found: Vec<Vec<f32>>,
     /// One byte per cell (`(columns - 1)` × `(rows - 1)`), non-zero cut
     /// out: the recipe's holes with its edits' cuts and fills.
     pub holes: Option<Vec<u8>>,
