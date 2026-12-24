@@ -95,7 +95,7 @@ pub(crate) fn oblique(proj: Mat4, view: Mat4, n: Vec3, at: Vec3, lift: f32) -> M
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::systems::water::{RiverForm, bounds};
+    use crate::systems::water::{RiverForm, extent::bounds};
     use std::sync::Arc;
 
     fn river_body(points: &[Vec3]) -> WaterBody {

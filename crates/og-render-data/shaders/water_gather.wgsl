@@ -18,8 +18,9 @@ fn gathered_tile(tile: vec2<f32>, at: vec2<f32>, half_size: vec2<f32>) -> vec2<f
 
 // The light gathered round pixel `frag` for a surface `d` deep: blended over the four texels round it where all lie on
 // its surface (within their reach of its depth); else, across an edge (a crest before the trough behind it, a hull, a
-// pier), the one of those that do with the largest share; and where none does, the one nearest in depth. A pixel's own
-// texel always holds water, so it never lacks one; the open sky's light where the prepass drew no water about it.
+// pier), the one of those that do with the largest share; and where none does, the one nearest in depth. The four
+// hold the pixel and all those next to it, so one of them has water wherever the prepass drew any there; with several
+// samples a pixel, a sliver none of whose neighbours' centres meet water takes the open sky's light.
 fn gathered_at(frag: vec2<f32>, d: f32) -> GiSample {
   let size = floor(vec2<f32>(textureDimensions(water_gathered)) * 0.5);
   let at = clamp(frag * 0.5 - 0.5, vec2<f32>(0.0), size - 1.0);

@@ -48,7 +48,6 @@ impl Renderer {
         scene_water: &[crate::WaterBody],
         &camera: &Camera,
         cam: &frame::CameraFrame,
-        view_frustum: &Frustum,
         &aspect: &f32,
     ) -> (
         Option<crate::volumetric::Medium>,
@@ -146,8 +145,7 @@ impl Renderer {
                     .iter()
                     .map(|w| {
                         let (n, at, _, _) = water::surface(w);
-                        let (lo, hi) = water::bounds(w);
-                        let seen = view_frustum.intersects_box(lo, hi);
+                        let seen = water::in_view(w, cam.view_proj);
                         (seen, (camera.position - at).dot(n) > 0.0)
                     })
                     .collect();

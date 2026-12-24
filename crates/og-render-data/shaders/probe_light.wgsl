@@ -124,9 +124,7 @@ fn water_depth(at: vec2<i32>) -> f32 {
   return select(-1.0, z, z != textureLoad(tex_under, at, 0).r);
 }
 
-// The same for the water's surface, gathered for the level whatever its waves (water_gather.wgsl reads it). A texel
-// takes one of its pixels' surfaces, the nearest or the farthest by turns, and one without water the nearest in the
-// pixels round it: with several samples a pixel, the water also covers pixels whose centre misses it.
+// The same for the water's surface, gathered for the level whatever its waves (water_gather.wgsl reads it).
 @compute @workgroup_size(8, 8)
 fn cs_water_light(@builtin(global_invocation_id) id: vec3<u32>) {
   let half = vec2<i32>(textureDimensions(out_front)) / 2;
@@ -144,18 +142,6 @@ fn cs_water_light(@builtin(global_invocation_id) id: vec3<u32>) {
     if (z >= 0.0 && (d < 0.0 || (z < d) == nearest)) {
       d = z;
       px = at;
-    }
-  }
-  if (d < 0.0) {
-    for (var i = 0; i < 16; i++) {
-      let o = vec2<i32>(i & 3, i >> 2u) - 1;
-      if (all(o >= vec2<i32>(0)) && all(o <= vec2<i32>(1))) { continue; }
-      let at = clamp(q * 2 + o, vec2<i32>(0), last);
-      let z = water_depth(at);
-      if (z >= 0.0 && (d < 0.0 || z < d)) {
-        d = z;
-        px = at;
-      }
     }
   }
   if (d < 0.0) {
