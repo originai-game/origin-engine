@@ -247,6 +247,51 @@ fn river_drag_is_applied_once_to_a_shared_course_and_replays_after_restore() {
     assert_eq!(water.current(&bed), expected);
 }
 
+/// A tributary rises with the river it joins, whichever of them is first.
+#[test]
+fn a_tributary_ends_as_the_river_it_joins_stands() {
+    use glam::Vec2;
+    use og_env::river::Station;
+    use og_physics::{WaterBody, WaterShape};
+    let course = |points: [Vec3; 2], bed: &dyn Fn(Vec3) -> f32| {
+        let stations = points.map(|at| Station {
+            at,
+            width: 4.,
+            depth: 1.,
+            speed: 1.,
+            white: 0.,
+            flow: None,
+        });
+        Arc::new(River::over_bed(&stations, Some(bed)).unwrap())
+    };
+    // The one it joins is dammed below where they meet.
+    let dam = |p: Vec3| if (p.x - 16.).abs() < 1. { 0.1 } else { -1. };
+    let main = course([Vec3::ZERO, Vec3::X * 24.], &dam);
+    let side = course([Vec3::new(10., 0., 16.), Vec3::X * 10.], &|_| -1.);
+    let run = |order: [&Arc<River>; 2]| {
+        let water = super::ModuleState::default();
+        for _ in 0..600 {
+            let mut bodies = order.map(|bed| WaterBody {
+                entity: 3,
+                sub_id: u32::from(Arc::ptr_eq(bed, &side)),
+                position: Vec3::ZERO,
+                depth: 1.,
+                shape: WaterShape::River(water.current(bed)),
+            });
+            water.advance(&mut bodies, 1. / 60.);
+        }
+        [&main, &side].map(|bed| water.current(bed))
+    };
+    let [joined, mouth] = run([&main, &side]);
+    assert_eq!(run([&side, &main]), [joined.clone(), mouth.clone()]);
+    let at = Vec2::new(10., 1.);
+    let [joined, mouth] = [joined, mouth].map(|river| river.at(at).unwrap().level);
+    assert!(
+        joined > 0.1 && (mouth - joined).abs() < 0.03,
+        "{mouth} {joined}"
+    );
+}
+
 #[test]
 fn restore_resumes_at_the_saved_discharge() {
     let bed = Arc::new(
