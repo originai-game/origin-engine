@@ -524,7 +524,7 @@ impl Renderer {
                     if let Some(water) = water {
                         stats.draw_calls +=
                             self.world.water.get().map_or(Default::default(), |x| {
-                                x.draw(&mut pass, water, self.frame_features, false)
+                                x.draw(&mut pass, water, self.frame_features, false, false)
                                     + x.draw_over(&mut pass, water, false)
                             });
                     }

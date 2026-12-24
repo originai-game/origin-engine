@@ -487,7 +487,7 @@ fn water_shade(in: WaterOut, below: bool) -> WaterShade {
   var sun = 1.0;
   if (frame.light_dir.w > 0.5) { sun = light_visibility(SUN_LIGHT, p, up, OFF_SURFACE); }
   let sun_e = frame.light_color.rgb * sun;
-  let gi = gi_sample_at(p, up);
+  let gi = water_gather(px, p);
   let at_up = ShadeAt(p, up, up, v, px, false, false, false);
   let sky_e = surface_irradiance(at_up, up, gi);
   let unseen = 0.5 * (cov.x + cov.y);

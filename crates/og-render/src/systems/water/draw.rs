@@ -119,17 +119,19 @@ impl WaterRenderer {
     /// Draws the opaque bodies (group 0:
     /// the frame's or a probe face's);
     /// `marked`: in the main pass's part with the reactive target
-    /// (post/reactive.rs). Returns the draw calls.
+    /// (post/reactive.rs); `gathered`: with the light the screen gathered
+    /// for them ([`super::WaterFrame::gathered`]). Returns the draw calls.
     pub(crate) fn draw(
         &self,
         pass: &mut wgpu::RenderPass,
         draws: &[WaterDraw],
         features: Features,
         marked: bool,
+        gathered: bool,
     ) -> u32 {
         let mut calls = 0;
         for d in draws {
-            let lit = self.pipelines.lit(d.shape.geometry(), marked);
+            let lit = self.pipelines.lit(d.shape.geometry(), marked, gathered);
             let Some(pipeline) = lit.get(features) else {
                 continue;
             };

@@ -363,6 +363,10 @@ impl Renderer {
             !quality.contact_shadows || !self.reach.world || self.post.contact.ahead(),
             !depth_mips || self.post.depth_mips.ahead(),
             !quality.global_illumination || post.gi.is_none() || self.post.probe_light.ahead(),
+            !quality.global_illumination
+                || post.gi.is_none()
+                || scene.world.water.is_empty()
+                || self.post.water_light.ahead(),
             self.frame_ssr(scene).is_none() || self.ssr.ahead(),
             self.particles.gpu.ahead(scene),
         ];
