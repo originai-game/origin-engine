@@ -211,13 +211,14 @@ impl Sim {
     /// Fills in how deep each of `contacts` lies under water; a splash is at
     /// its surface. A bed and the ground drawn over it differ by a hair, so
     /// what lies just under a bed is as deep as the water a little above it.
+    /// `places` as [`crate::water::at`] takes them.
     pub(crate) fn wade(
         &self,
         contacts: &mut [crate::SurfaceContact],
-        scene: &Scene,
+        places: &[(u64, Vec3)],
         waters: &[crate::WaterBody],
+        seconds: f64,
     ) {
-        let places = scene.water_places();
         let (surfaces, lines) = (&self.surfaces, &self.lines);
         for c in contacts {
             if c.kind == crate::SURFACE_SPLASH {
@@ -225,10 +226,18 @@ impl Sim {
             }
             let over = [0.0, 0.01, 0.04].into_iter().find_map(|up| {
                 let at = c.point + Vec3::Y * up;
-                crate::water::at(waters, surfaces, lines, &places, at, scene.seconds)
+                crate::water::at(waters, surfaces, lines, places, at, seconds)
             });
             c.water_depth = over.map_or(0.0, |w| w.height - c.point.y);
         }
+    }
+
+    /// The entities whose og.WaterSurface or og.WaterLine has stepped, in
+    /// entity order.
+    pub(crate) fn water_fields(&self) -> Vec<u64> {
+        let fields = self.surfaces.keys().chain(self.lines.keys());
+        let fields: Vec<u64> = fields.copied().collect();
+        og_core::sort::set(fields).into_iter().collect()
     }
 
     pub(crate) fn surface_tag_of_entity(&self, entity: Entity) -> u32 {
