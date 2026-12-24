@@ -91,11 +91,26 @@ fn grounds() -> Vec<(&'static str, SceneCollider)> {
     ]
 }
 
+/// How far the ground stands over its place at `tick`: it arrives there a
+/// tick after what is thrown at it, and from the second second lifts.
+fn risen(tick: u64) -> f32 {
+    match tick {
+        0 => -0.5,
+        t => (t.saturating_sub(60) as f32 * 0.01).min(0.3),
+    }
+}
+
+fn standing(ground: &SceneCollider, rise: f32) -> SceneCollider {
+    ground.placed(&Mat4::from_translation(Vec3::Y * rise))
+}
+
 /// Of `points`, how many are more than `slack` under the ground's top, and
 /// the deepest.
-fn under(points: &[Vec3], slack: f32) -> (usize, f32) {
+fn under(points: &[Vec3], rise: f32, slack: f32) -> (usize, f32) {
     let inv = slab_at().inverse();
-    let deep = points.iter().map(|p| -inv.transform_point3(*p).y);
+    let deep = points
+        .iter()
+        .map(|p| -inv.transform_point3(*p - Vec3::Y * rise).y);
     (
         deep.clone().filter(|d| *d > slack).count(),
         deep.fold(f32::MIN, f32::max),
@@ -111,7 +126,7 @@ fn over(n: u32, gap: f32, high: f32) -> impl Iterator<Item = Vec3> {
 }
 
 /// The renderer, and the pipelines every throw shares.
-struct Device(crate::Renderer, DebrisLayer, VisualPipelines);
+struct Device(crate::Renderer, DebrisLayer, VisualPipelines, u64);
 
 fn output(device: &wgpu::Device, vec4s: u64) -> wgpu::Buffer {
     use wgpu::BufferUsages as U;
@@ -152,7 +167,6 @@ impl Device {
     /// Where 5 cm chips thrown straight down at `speed` are after `ticks`.
     fn debris(&mut self, ground: &SceneCollider, speed: f32, ticks: u64) -> Vec<Vec3> {
         let mut scene = crate::RenderScene::new();
-        scene.world.colliders = vec![ground.clone()];
         let r = 0.025;
         let points: Vec<Vec3> = (0..8)
             .map(|k| Vec3::new((k & 1) as f32, (k >> 1 & 1) as f32, (k >> 2) as f32) * 2.0 - 1.0)
@@ -179,6 +193,7 @@ impl Device {
         let instances = output(self.0.device(), n as u64 * 4);
         for tick in 0..=ticks {
             scene.frame.tick = tick;
+            scene.world.colliders = vec![standing(ground, risen(tick))];
             let target = Target {
                 instances: &instances,
                 previous: None,
@@ -264,9 +279,67 @@ impl Device {
     }
 }
 
-/// Where the CPU's sparks thrown down at `speed` are after a second.
-fn sparks(ground: &SceneCollider, speed: f32) -> Vec<Vec3> {
-    let e = ParticleEmitter {
+impl Device {
+    /// Where the GPU's sparks thrown down at `speed` are after `ticks`.
+    fn sparks(&mut self, ground: &SceneCollider, speed: f32, ticks: u64) -> Vec<Vec3> {
+        self.3 += 1;
+        let mut scene = crate::RenderScene::new();
+        let emitter = scene.add_emitter(shower(speed));
+        for tick in 0..=ticks {
+            scene.frame.tick = tick;
+            scene.world.colliders = vec![standing(ground, risen(tick))];
+            scene.effects.particles = vec![crate::ParticleSystem::new(
+                self.3,
+                emitter,
+                downward(),
+                1,
+                tick,
+            )];
+            self.0
+                .render(&scene, &crate::RenderTarget::Offscreen)
+                .unwrap();
+        }
+        alive(&self.0.read_particles(self.3).unwrap())
+    }
+}
+
+/// Where water let fall `drop` onto the ground is after `ticks`.
+fn water(ground: &SceneCollider, drop: f32, ticks: u64) -> Vec<Vec3> {
+    let fluid = crate::VisualFluid {
+        key: 1,
+        count: 20_000,
+        centre: Vec3::Y * (drop + 0.15),
+        size: Vec3::new(0.9, 0.3, 0.9),
+        bounds: Vec3::new(1.0, 2.0 * drop + 2.0, 1.0),
+        cell: 0.05,
+        max_count: 20_000,
+        ..Default::default()
+    };
+    crate::systems::fluids::visual_fluid::parcels_after(
+        fluid,
+        ticks,
+        |_| Vec3::ZERO,
+        |tick| (vec![standing(ground, risen(tick))], Vec::new()),
+    )
+    .iter()
+    .map(|p| Vec3::new(p[0], p[1], p[2]))
+    .collect()
+}
+
+fn alive(slots: &[crate::ParticleState]) -> Vec<Vec3> {
+    slots
+        .iter()
+        .filter(|p| p.vel_life[3] > 0.0)
+        .map(|p| Vec3::from_slice(&p.pos_age))
+        .collect()
+}
+
+fn downward() -> Mat4 {
+    Mat4::from_rotation_translation(Quat::from_rotation_x(std::f32::consts::PI), Vec3::Y)
+}
+
+fn shower(speed: f32) -> ParticleEmitter {
+    ParticleEmitter {
         max_particles: 400,
         rate: 400.0,
         lifetime: [5.0, 5.0],
@@ -278,29 +351,27 @@ fn sparks(ground: &SceneCollider, speed: f32) -> Vec<Vec3> {
             ..Default::default()
         }),
         ..Default::default()
-    };
-    let at = Mat4::from_rotation_translation(Quat::from_rotation_x(std::f32::consts::PI), Vec3::Y);
+    }
+}
+
+/// Where the CPU's sparks thrown down at `speed` are after a second.
+fn cpu_sparks(ground: &SceneCollider, speed: f32, ticks: u64) -> Vec<Vec3> {
     let mut cpu = crate::particles::CpuParticles::default();
-    for t in 0..60 {
-        let s = crate::ParticleSystem::new(15, crate::EmitterHandle(0), at, 1, t);
-        let colliders = std::slice::from_ref(ground);
+    for t in 0..=ticks {
+        let s = crate::ParticleSystem::new(15, crate::EmitterHandle(0), downward(), 1, t);
         cpu.advance(
-            &e,
+            &shower(speed),
             &s,
             60.0,
             &[],
-            colliders,
+            &[standing(ground, risen(t))],
             &[],
             None,
             None,
             &Default::default(),
         );
     }
-    cpu.slots
-        .iter()
-        .filter(|p| p.vel_life[3] > 0.0)
-        .map(|p| Vec3::from_slice(&p.pos_age))
-        .collect()
+    alive(&cpu.slots)
 }
 
 #[test]
@@ -308,30 +379,54 @@ fn sparks(ground: &SceneCollider, speed: f32) -> Vec<Vec3> {
 fn nothing_goes_through_solid_ground() {
     let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
     let visual = VisualPipelines::new(renderer.device());
-    let mut gpu = Device(renderer, DebrisLayer::default(), visual);
+    let mut gpu = Device(renderer, DebrisLayer::default(), visual, 0);
+    let say = |what: &str, name: &str, how: f32, rise: f32, at: &[Vec3]| {
+        let (n, deep) = under(at, rise, 0.02);
+        println!(
+            "{what:10} {name:11} {how:4}: {n:5} of {} under, deepest {deep:.3}",
+            at.len()
+        );
+    };
     for (name, ground) in grounds() {
-        for speed in [0.0, 6.0, 15.0, 30.0, 55.0] {
-            let at = gpu.debris(&ground, speed, 60);
-            let (n, deep) = under(&at, 0.02);
-            println!(
-                "debris  {name:11} {speed:4} m/s: {n:3} of {} under, deepest {deep:.3}",
-                at.len()
-            );
+        for ticks in [60, 100] {
+            println!("-- {name} after {ticks} ticks");
+            let rise = risen(ticks);
+            for speed in [0.0, 6.0, 15.0, 30.0, 55.0] {
+                say(
+                    "debris",
+                    name,
+                    speed,
+                    rise,
+                    &gpu.debris(&ground, speed, ticks),
+                );
+            }
+            for speed in [6.0, 30.0, 60.0] {
+                say(
+                    "cpu sparks",
+                    name,
+                    speed,
+                    rise,
+                    &cpu_sparks(&ground, speed, ticks),
+                );
+                say(
+                    "gpu sparks",
+                    name,
+                    speed,
+                    rise,
+                    &gpu.sparks(&ground, speed, ticks),
+                );
+            }
+            for drop in [0.5, 4.0] {
+                say("water", name, drop, rise, &water(&ground, drop, ticks));
+            }
         }
         for (drop, sub, radius) in [(1.0, 16, 0.02), (3.0, 16, 0.02), (4.0, 4, 0.01)] {
-            let at = gpu.cloth(&ground, drop, sub, radius);
-            let (n, deep) = under(&at, 0.02);
-            println!(
-                "cloth   {name:11} {drop:4} m x{sub}: {n:3} of {} under, deepest {deep:.3}",
-                at.len()
-            );
-        }
-        for speed in [6.0, 30.0, 60.0] {
-            let at = sparks(&ground, speed);
-            let (n, deep) = under(&at, 0.02);
-            println!(
-                "sparks  {name:11} {speed:4} m/s: {n:3} of {} under, deepest {deep:.3}",
-                at.len()
+            say(
+                "cloth",
+                name,
+                drop,
+                0.0,
+                &gpu.cloth(&ground, drop, sub, radius),
             );
         }
     }

@@ -880,7 +880,7 @@ fn make(device: &wgpu::Device, grid: &Grid, f: &VisualFluid) -> Sim {
 /// The parcels of `fluid` after `ticks` on the GPU, among each tick's
 /// colliders and their motion.
 #[cfg(all(test, not(target_arch = "wasm32")))]
-fn parcels_after(
+pub(crate) fn parcels_after(
     fluid: VisualFluid,
     ticks: u64,
     origin: impl Fn(u64) -> Vec3,
