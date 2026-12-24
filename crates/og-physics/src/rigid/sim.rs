@@ -151,31 +151,36 @@ impl Sim {
         self.tag(e, body, point, normal)
     }
 
-    /// Names the surfaces of the collisions that `began`, after the step:
-    /// only these are asked, never every touching pair. With the `waters`,
-    /// returns them as og.SurfaceContact has them.
-    pub(crate) fn struck(
-        &self,
-        began: &mut [CollisionStarted],
-        scene: &Scene,
-        waters: Option<&[crate::WaterBody]>,
-    ) -> Vec<crate::SurfaceContact> {
+    /// The body of collider entity `e`: a compound child's parent, else `e`.
+    fn body_entity(&self) -> impl Fn(u64) -> u64 + '_ {
         let compounds = self.ext.compounds.iter();
         let parents: BTreeMap<u64, u64> = compounds
             .flat_map(|(body, kids)| kids.iter().map(|k| (k.entity, *body)))
             .collect();
-        let body = |e: u64| match self.bodies.contains_key(&e) {
+        move |e| match self.bodies.contains_key(&e) {
             true => e,
             false => parents.get(&e).copied().unwrap_or(e),
-        };
-        for c in began.iter_mut() {
+        }
+    }
+
+    /// Names the surfaces of `collisions`, after the step: only those that
+    /// begin are asked, never every touching pair.
+    pub(crate) fn name_surfaces(&self, collisions: &mut [CollisionStarted]) {
+        let body = self.body_entity();
+        for c in collisions {
             c.surface_tag_a = self.tag(c.a, body(c.a), c.point, c.normal);
             c.surface_tag_b = self.tag(c.b, body(c.b), c.point, -c.normal);
         }
-        let Some(waters) = waters else {
-            return Vec::new();
-        };
-        let waters = if DIM == 3 { waters } else { &[] };
+    }
+
+    /// `hits`, their surfaces named, as og.SurfaceContact has them.
+    pub(crate) fn surface_contacts(
+        &self,
+        hits: &[CollisionStarted],
+        scene: &Scene,
+        waters: &[crate::WaterBody],
+    ) -> Vec<crate::SurfaceContact> {
+        let body = self.body_entity();
         let places = scene.water_places();
         let moves = |e: u64| {
             let tracked = self.bodies.get(&body(e));
@@ -209,7 +214,7 @@ impl Sim {
                 ..Default::default()
             }
         };
-        began.iter().map(contact).collect()
+        hits.iter().map(contact).collect()
     }
 
     pub(crate) fn surface_tag_of_entity(&self, entity: Entity) -> u32 {

@@ -139,6 +139,9 @@ pub(crate) struct Shared {
     /// The materials of the height fields that have more than one, by the
     /// same handles ([`PhysicsSystem::set_ground`]).
     pub grounds: Arc<IdMap<u64, GroundTag>>,
+    /// Whether the world has og.SurfaceContact, so that a step says which pairs
+    /// already bore on each other ([`crate::tick::StepOut::pressed`]).
+    pub contacts_heard: bool,
     /// Instance sets by handle (assets, like meshes): each instance's kind
     /// and its position, rotation and scale in its collider's frame
     /// ([`PhysicsSystem::set_instances`]).

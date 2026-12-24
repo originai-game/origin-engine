@@ -82,6 +82,22 @@ pub(super) fn hit(
     (impulse, at(c1) - at(&colliders[pair.collider2]))
 }
 
+/// The entity pairs the last step's solver held apart, in order: read from
+/// what the narrow phase keeps, which a save holds too.
+fn pressed(w: &rp::PhysicsWorld) -> Vec<(u64, u64)> {
+    let mut pairs: Vec<(u64, u64)> = (w.narrow_phase.contact_pairs())
+        .filter(|p| p.has_any_active_contact() && p.total_impulse_magnitude() > 0.0)
+        .filter_map(|p| {
+            let (a, b) = (w.colliders.get(p.collider1)?, w.colliders.get(p.collider2)?);
+            let (a, b) = (entity_of(a).to_bits(), entity_of(b).to_bits());
+            Some((a.min(b), a.max(b)))
+        })
+        .collect();
+    og_core::sort::sort(&mut pairs);
+    pairs.dedup();
+    pairs
+}
+
 /// After a substep but the last: each touching solid pair's impulse added
 /// to what it carried, its first relative velocity kept; also records every
 /// active solid contact into `seen` (keyed by canonical entity pair) so
@@ -464,6 +480,9 @@ fn step_here(
     let mut out = StepOut::default();
     let mut laps = Laps::start();
     sim.grounds = shared.grounds.clone();
+    if shared.contacts_heard {
+        out.pressed = pressed(&sim.world);
+    }
     let asleep = sleep::asleep(sim);
     let handles = sync(settings, dt, scene, shared, sim)?;
     let pre_frame_deltas = prepare_pre_local_frames(scene, sim, &handles);

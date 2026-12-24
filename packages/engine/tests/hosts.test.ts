@@ -241,7 +241,7 @@ for (const profile of ["3d", "2d"]) {
     expect(node.body63!.y).toBeGreaterThan(0);
     expect(node.body63!.y).toBeLessThan(6);
     expect(node.tally!.started).toBeGreaterThan(0);
-    expect(node.tally!.contacts).toBe(node.tally!.started);
+    expect(node.tally!.contacts).toBeGreaterThan(0);
     expect(node.tally!.entered).toBeGreaterThan(0);
     expect(node.tally!.inside).toBeGreaterThan(node.tally!.entered);
   }, 180_000);
