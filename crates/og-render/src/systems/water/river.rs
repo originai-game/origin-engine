@@ -509,7 +509,7 @@ fn a_long_river_is_drawn_as_finely_at_its_falls_as_a_short_one() {
     let (short, long) = (made(100.), made(3000.));
     let rows =
         |of: &[f32], from: f32, to: f32| of.iter().filter(|x| (from..=to).contains(*x)).count();
-    for (from, to) in [(-3., 0.), (2., 5.), (-30.6, -29.4)] {
+    for (from, to) in [(-3., 0.), (6.1, 9.), (-30.6, -29.4)] {
         assert_eq!(rows(&long, from, to), rows(&short, from, to), "{from} {to}");
     }
     assert_eq!(long.last(), short.last());

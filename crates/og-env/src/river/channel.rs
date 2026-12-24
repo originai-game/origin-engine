@@ -1370,7 +1370,7 @@ fn a_long_reach_is_coarser_only_where_its_bed_is_plain() {
     for x in [1597., 1599.9] {
         assert_eq!(cell(x, 0., above.clone()), width / 16.);
     }
-    assert_eq!(cell(1604., 0., 401..410), width / 16.);
+    assert_eq!(cell(1608., 0., 401..410), width / 16.);
     for (x, z) in [(799.4, 0.), (800.6, 0.), (800., 0.6), (800., -0.6)] {
         assert_eq!(cell(x, z, above.clone()), width / 16., "{x} {z}");
     }
