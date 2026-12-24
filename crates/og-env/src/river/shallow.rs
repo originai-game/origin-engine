@@ -1071,6 +1071,31 @@ mod tests {
         assert!(grid.cells[9 * 19 + 4].momentum.y > 0.0);
     }
 
+    /// Deep water that crosses its cells several times in a step runs out
+    /// over shallow water that does not: as it would were all of it to take
+    /// the smaller steps, and none is lost on the way over.
+    #[test]
+    fn water_passes_whole_between_cells_that_step_apart() {
+        let mut grid = lattice(24, 6, 1.0);
+        for (i, cell) in grid.cells.iter_mut().enumerate() {
+            cell.depth = if i % 24 < 6 { 2.0 } else { 0.3 };
+        }
+        let volume = totals(&grid).0;
+        let mut small = grid.clone();
+        for _ in 0..12 {
+            grid.step(0.1, 9.81);
+            for _ in 0..5 {
+                small.step(0.02, 9.81);
+            }
+            assert!((totals(&grid).0 - volume).abs() < 2e-5 * volume);
+            for (a, b) in grid.cells.iter().zip(&small.cells) {
+                assert!((a.depth - b.depth).abs() < 0.05, "{a:?} {b:?}");
+            }
+        }
+        // The front has come past where it was let go.
+        assert!(grid.cells[2 * 24 + 9].depth > 0.6);
+    }
+
     #[test]
     fn flat_bed_conserves_both_momentum_components_before_waves_hit_walls() {
         let mut grid = lattice(15, 11, 0.5);
