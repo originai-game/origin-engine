@@ -252,11 +252,11 @@ for (const profile of ["3d", "2d"]) {
 
 // The module a cross-origin isolated page runs: wasm atomics, its lanes on
 // Workers. It has no world dump, so the worlds are compared by their
-// snapshots, which every host writes alike. 1,024 bodies are enough for the
-// step to go to the pool.
-for (const profile of ["3d", "2d"]) {
+// snapshots, which every host writes alike. The bodies are enough for the
+// step to go to the pool (og-physics's `pool_bodies` for four Workers).
+for (const [profile, bodies] of [["3d", "2048"], ["2d", "8192"]] as const) {
   test.skipIf(NO_LANES_WASM)(`a ${profile} physics scene ends in the same world in the lanes module, on Workers and alone, as natively`, () => {
-    const scene = ["--profile", profile, "--bodies", "1024", "--ticks", "240", "--snapshot"];
+    const scene = ["--profile", profile, "--bodies", bodies, "--ticks", "240", "--snapshot"];
     const node = physics("node", ...scene);
     const alone = physics("lanes", ...scene);
     const pooled = physics("lanes", ...scene, "--threads", "4");

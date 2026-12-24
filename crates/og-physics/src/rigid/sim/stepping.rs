@@ -448,8 +448,8 @@ pub(super) fn body_of(c: &rp::Collider) -> Entity {
 /// `substeps` times and reads the dynamic bodies and the touching pairs
 /// back. On an error `sim` is left half-updated; the caller drops it.
 ///
-/// All of it runs where og-lanes puts it: from [`crate::pool_bodies`] for
-/// the pool's thread count, on the lanes pool (natively and in the lanes
+/// All of it runs where og-lanes puts it: from [`crate::pool_bodies`] awake
+/// bodies for the pool's thread count, on the lanes pool (natively and in the lanes
 /// wasm), where rapier's `parallel` build splits its broad phase, narrow
 /// phase and solver and the contact readout splits by pairs; below that,
 /// and with lanes off, on the calling thread, where rapier finds one thread
@@ -497,15 +497,21 @@ pub(crate) fn step(
     sim: &mut Sim,
 ) -> Result<StepOut> {
     pre_resolve_meshes(scene, shared);
-    // The bodies this tick steps, or last tick's when ragdolls and vehicles
-    // added their own.
-    let bodies = scene.bodies.len().max(sim.world.bodies.len());
+    // The bodies left awake by the last tick (with ragdoll bones and vehicle
+    // wheels), and those this one adds.
+    let awake = sim
+        .world
+        .bodies
+        .iter()
+        .filter(|(_, rb)| !rb.is_fixed() && !rb.is_sleeping())
+        .count()
+        + scene.bodies.len().saturating_sub(sim.bodies.len());
     // The world's forced grains go with the step onto the pool's thread.
     let forced = crate::lanes::forced();
     og_lanes::install_from(
         og_lanes::Site::Physics,
-        bodies,
-        crate::pool_bodies(og_lanes::threads()),
+        awake,
+        crate::pool_bodies(og_lanes::threads(), sim.flat()),
         |split| {
             crate::lanes::with_grains(forced, || {
                 step_here(settings, dt, tick, scene, shared, sim, split)

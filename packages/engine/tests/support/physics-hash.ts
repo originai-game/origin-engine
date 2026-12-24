@@ -8,9 +8,7 @@
 //       [--dir <bound module directory>] [--modules physics,nav]
 //
 // --bodies: the dropped bodies, 64 by default; past 64 each further 64 drop
-// the same way beside the first, 9 m further out on alternate sides (1,024
-// is a world whose step goes to the lanes pool: og-physics's grain is 500
-// bodies on two to four lanes).
+// the same way beside the first, 9 m further out on alternate sides.
 //
 // lanes: the lanes module (wasm atomics and the publish members, beside
 // the publish module in dist/web-publish), on --threads Workers when given
@@ -91,8 +89,9 @@ function scene(world: World): void {
   if (!floor.ok) throw new Error(floor.reason);
   // 200 m across: the paddle really sweeps since the kinematic rule (a
   // kinematic body with a Velocity moves by it), and a body it flings must
-  // still land on the floor for the settle check below.
-  world.insert(floor.value, og.Collider, { shape: "box", size: { x: 200, y: 1, z: 200 } });
+  // still land on the floor for the settle check below. Wider when
+  // --bodies drops some further out.
+  world.insert(floor.value, og.Collider, { shape: "box", size: { x: Math.max(200, 10 * Math.ceil(bodies / 64)), y: 1, z: 200 } });
   const ramp = world.spawn({ name: "ramp", position: { x: -3, y: 1, z: 0 }, quaternion: { x: 0, y: 0, z: 0.2588, w: 0.9659 } });
   if (!ramp.ok) throw new Error(ramp.reason);
   world.insert(ramp.value, og.Collider, { shape: "box", size: { x: 6, y: 0.4, z: 4 } });

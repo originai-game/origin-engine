@@ -113,13 +113,13 @@ fn main() {
     } else {
         format!("off ({})", lanes.why)
     };
-    let from = og_physics::pool_bodies(lanes.threads);
+    let from = og_physics::pool_bodies(lanes.threads, false);
     let from = if forced {
         "every step on the pool".to_string()
     } else if from == usize::MAX {
         "never on the pool".to_string()
     } else {
-        format!("on the pool from {from} bodies")
+        format!("on the pool from {from} awake bodies")
     };
     println!("lanes {mode}; {from}");
     println!("| scene | bodies | ms per tick | world hash | physics calls |");
