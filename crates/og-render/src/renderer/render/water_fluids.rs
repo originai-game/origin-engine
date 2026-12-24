@@ -345,6 +345,38 @@ mod tests {
 
     #[test]
     #[ignore = "requires GPU"]
+    fn bubble_ends() {
+        let ticks: Vec<u64> = (150..=330).collect();
+        let was = std::cell::RefCell::new(Vec::<[f32; 3]>::new());
+        let ends = std::cell::RefCell::new(Vec::<[f32; 3]>::new());
+        let half = std::cell::Cell::new(f32::MAX);
+        plunge(|_| true, &ticks, |tick, _, spray, _| {
+            let mut was = was.borrow_mut();
+            was.resize(spray.len(), [0.0; 3]);
+            for p in spray.iter().filter(|p| p[3] > 0.0 && p[15] < 2.0) { half.set(half.get().min(p[3])); }
+            let mut under = 0;
+            for (w, p) in was.iter_mut().zip(spray) {
+                let now = [p[3], p[1], p[15]];
+                under += usize::from(now[0] > 0.0 && now[1] < -0.05 && now[2] < 2.0);
+                let gone = w[0] > 0.0 && w[2] < 2.0 && (now[0] == 0.0 || now[0] < w[0] - 1e-4);
+                if gone && w[1] < -0.02 { ends.borrow_mut().push(*w); }
+                *w = now;
+            }
+            if tick % 30 == 0 { eprintln!("tick {tick}: under {under}"); }
+        });
+        let ends = ends.borrow();
+        let age = |e: &[f32; 3]| (e[0] - half.get()) / 0.3;
+        eprintln!("half {} ends {}", half.get(), ends.len());
+        for k in 0..10 {
+            let of: Vec<_> = ends.iter().filter(|e| (age(e) * 10.0) as usize == k).collect();
+            let mut y: Vec<f32> = of.iter().map(|e| e[1]).collect();
+            y.sort_by(f32::total_cmp);
+            if !y.is_empty() { eprintln!("age {:.1}: {} depth p10 {:.2} p50 {:.2} p90 {:.2}", k as f32 / 10.0, y.len(), y[y.len()/10], y[y.len()/2], y[y.len()*9/10]); }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires GPU"]
     fn plunge_transfers_momentum_and_keeps_the_pool_after_shutoff() {
         // The pool's lattice less what would stand in the channel's banks.
         let mut standing = 0;
