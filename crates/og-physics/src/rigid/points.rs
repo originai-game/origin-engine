@@ -16,7 +16,10 @@ pub(crate) type Reactions = Mutex<Vec<Reaction>>;
 
 /// Flush only after every reader has finished. Sorting the complete records
 /// makes the reduction order independent of job and lane scheduling.
-pub(crate) fn apply_reactions(reactions: Reactions, bodies: &mut rp::RigidBodySet) {
+/// A sleeping body stays where it is: all of what it is answered with, a
+/// displacement as the velocity that makes it in a tick, waits in its
+/// velocity for the next step to judge ([`super::super::sim::Loads`]).
+pub(crate) fn apply_reactions(reactions: Reactions, bodies: &mut rp::RigidBodySet, dt: f32) {
     let mut records = reactions.into_inner().expect("reaction lock");
     records.sort_by_key(|r| {
         (
@@ -33,12 +36,17 @@ pub(crate) fn apply_reactions(reactions: Reactions, bodies: &mut rp::RigidBodySe
         if let Some(rb) = bodies.get_mut(r.body)
             && rb.is_dynamic()
         {
-            rb.apply_impulse_at_point(v(r.impulse), v(r.point), true);
+            let awake = !rb.is_sleeping();
+            rb.apply_impulse_at_point(v(r.impulse), v(r.point), awake);
             let mask = rb
                 .mass_properties()
                 .effective_inv_mass
                 .map(|w| if w > 0.0 { 1.0 } else { 0.0 });
-            rb.set_translation(rb.translation() + v(r.displacement) * mask, true);
+            if awake {
+                rb.set_translation(rb.translation() + v(r.displacement) * mask, true);
+            } else {
+                rb.set_linvel(rb.linvel() + v(r.displacement / dt) * mask, false);
+            }
         }
     }
 }

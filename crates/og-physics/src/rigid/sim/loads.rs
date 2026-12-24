@@ -1,5 +1,6 @@
 //! What pushes on bodies from outside rapier's solver, tick after tick:
-//! water, wind and force fields.
+//! water, wind, force fields and what ropes, cloth, soft bodies and fluids
+//! answered with.
 //!
 //! An awake body takes them as forces. A sleeping one rests under them: it
 //! keeps the load of its first tick asleep in rapier's own force and torque,
@@ -8,6 +9,9 @@
 //! follows the offered one, so a change too small to see in one tick wakes
 //! it once it has added up. A game's own forces and impulses do not come
 //! through here: they always wake.
+//!
+//! What ropes and cloth answer comes at the end of a tick, for the next
+//! step: it waits in the body's velocity, asleep or awake, and so is saved.
 
 use super::sleep::{dozing, wake_touching};
 use super::*;
@@ -30,6 +34,9 @@ pub(crate) struct Loads {
     /// The bodies in their first tick asleep, by handle index, ascending:
     /// they keep the load they are offered.
     fresh: Vec<u32>,
+    /// What the bodies that slept as the tick began are under all through
+    /// it, whatever wakes them.
+    steady: Vec<(rp::RigidBodyHandle, Vec3, Vec3)>,
     /// Force and torque offered to each sleeping body this substep.
     offered: BTreeMap<u32, (Vec3, Vec3)>,
 }
@@ -59,13 +66,30 @@ impl Loads {
     /// The loads of a tick at whose start some body slept, once everything
     /// but them has woken what it wakes. `fresh`: the bodies that fell
     /// asleep in the last tick.
-    pub(super) fn of_sleepers(mut fresh: Vec<u32>) -> Loads {
+    pub(super) fn of_sleepers(w: &mut rp::PhysicsWorld, dt: f32, mut fresh: Vec<u32>) -> Loads {
         fresh.sort_unstable();
-        Loads {
+        let mut loads = Loads {
             dozed: true,
             fresh,
             ..Loads::default()
+        };
+        // What the last tick's ropes and cloth answered a body still asleep.
+        let answered: Vec<_> = w
+            .bodies
+            .iter()
+            .filter(|(_, rb)| dozing(rb) && (rb.linvel(), rb.angvel()) != Default::default())
+            .map(|(h, _)| h)
+            .collect();
+        for h in answered {
+            let rb = &mut w.bodies[h];
+            let force = unv(rb.linvel()) * (rb.mass() / dt);
+            let inertia = rb.mass_properties().effective_angular_inertia();
+            let torque = unangvel(inertia * rb.angvel()) / dt;
+            rb.set_linvel(v(Vec3::ZERO), false);
+            rb.set_angvel(angvel(Vec3::ZERO), false);
+            loads.steady.push((h, force, torque));
         }
+        loads
     }
 
     /// Puts `force`, and `torque` about its centre of mass, on body `h` for
@@ -94,6 +118,9 @@ impl Loads {
     pub(super) fn settle(&mut self, w: &mut rp::PhysicsWorld) {
         if !self.dozed {
             return;
+        }
+        for (h, force, torque) in self.steady.clone() {
+            self.add(&mut w.bodies, h, force, torque);
         }
         let offered = std::mem::take(&mut self.offered);
         let fresh = std::mem::take(&mut self.fresh);

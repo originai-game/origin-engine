@@ -458,6 +458,10 @@ impl Sim {
                 continue;
             };
             let rb = &self.world.bodies[tracked.handle];
+            if rb.is_sleeping() {
+                // It answers in the next step ([`Loads`]); it does not move.
+                continue;
+            }
             let velocity = unlocked(
                 Velocity {
                     linear: unv(rb.linvel()),
@@ -562,7 +566,7 @@ impl Sim {
             .bodies
             .iter()
             .filter(|(_, rb)| rb.is_dynamic() && rb.is_sleeping())
-            .map(|(h, _)| h)
+            .map(|(h, rb)| (h, rb.linvel(), rb.angvel()))
             .collect();
         for (h, rb) in w.bodies.iter_mut() {
             if Some(h) == ground {
@@ -601,8 +605,12 @@ impl Sim {
             } else {
                 w.detect_collisions(&Hooks(&self.ext.last_hooks), &());
             }
-            for h in asleep {
-                w.bodies[h].sleep();
+            for (h, linear, angular) in asleep {
+                let rb = &mut w.bodies[h];
+                rb.sleep();
+                // What ropes and cloth answered it with, for the next step.
+                rb.set_linvel(linear, false);
+                rb.set_angvel(angular, false);
             }
         }
         self.refresh_query_bounds();
