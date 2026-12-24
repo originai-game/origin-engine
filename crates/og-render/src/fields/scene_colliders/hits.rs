@@ -5,6 +5,7 @@
 use super::*;
 use crate::particles::{ParticleCollision, ParticleEmitter, Stand};
 use crate::systems::destruction::debris::{DebrisLayer, DebrisPiece, Target};
+use crate::visual_sim::{Topology, VisualBody, VisualPipelines, grown_bounds};
 use glam::Quat;
 
 /// The slab every ground is: 6 m square, its top `tilt` radians from level.
@@ -109,7 +110,21 @@ fn over(n: u32, gap: f32, high: f32) -> impl Iterator<Item = Vec3> {
     })
 }
 
-struct Device(crate::Renderer);
+/// The renderer, and the pipelines every throw shares.
+struct Device(crate::Renderer, DebrisLayer, VisualPipelines);
+
+fn output(device: &wgpu::Device, vec4s: u64) -> wgpu::Buffer {
+    use wgpu::BufferUsages as U;
+    crate::traffic::create_buffer(
+        device,
+        &wgpu::BufferDescriptor {
+            label: Some("hits output"),
+            size: vec4s * 16,
+            usage: U::STORAGE | U::COPY_SRC,
+            mapped_at_creation: false,
+        },
+    )
+}
 
 impl Device {
     fn read(&self, from: &wgpu::Buffer) -> Vec<[f32; 4]> {
@@ -134,21 +149,8 @@ impl Device {
         bytemuck::cast_slice(&view).to_vec()
     }
 
-    fn output(&self, vec4s: u64) -> wgpu::Buffer {
-        use wgpu::BufferUsages as U;
-        crate::traffic::create_buffer(
-            self.0.device(),
-            &wgpu::BufferDescriptor {
-                label: Some("hits output"),
-                size: vec4s * 16,
-                usage: U::STORAGE | U::COPY_SRC,
-                mapped_at_creation: false,
-            },
-        )
-    }
-
     /// Where 5 cm chips thrown straight down at `speed` are after `ticks`.
-    fn debris(&self, ground: &SceneCollider, speed: f32, ticks: u64) -> Vec<Vec3> {
+    fn debris(&mut self, ground: &SceneCollider, speed: f32, ticks: u64) -> Vec<Vec3> {
         let mut scene = crate::RenderScene::new();
         scene.world.colliders = vec![ground.clone()];
         let r = 0.025;
@@ -174,8 +176,7 @@ impl Device {
             })
             .collect();
         let n = scene.objects.debris.len();
-        let instances = self.output(n as u64 * 4);
-        let mut layer = DebrisLayer::default();
+        let instances = output(self.0.device(), n as u64 * 4);
         for tick in 0..=ticks {
             scene.frame.tick = tick;
             let target = Target {
@@ -183,7 +184,8 @@ impl Device {
                 previous: None,
                 records: (0..n).map(|k| (k as u32, k, Mat4::IDENTITY)).collect(),
             };
-            if let Some(b) = layer.encode(self.0.device(), self.0.queue(), &scene, &[target]) {
+            let (device, queue) = (self.0.device(), self.0.queue());
+            if let Some(b) = self.1.encode(device, queue, &scene, &[target]) {
                 self.0.queue().submit([b]);
             }
         }
@@ -195,9 +197,15 @@ impl Device {
 
     /// Where a 2 m sheet's points are after falling `drop` onto the ground,
     /// in `substeps` a tick, keeping `radius` off it.
-    fn cloth(&self, ground: &SceneCollider, drop: f32, substeps: u32, radius: f32) -> Vec<Vec3> {
-        use crate::visual_sim::{Topology, VisualBody, VisualPipelines, grown_bounds};
+    fn cloth(
+        &mut self,
+        ground: &SceneCollider,
+        drop: f32,
+        substeps: u32,
+        radius: f32,
+    ) -> Vec<Vec3> {
         let (device, queue) = (self.0.device(), self.0.queue());
+        let pipelines = &mut self.2;
         let n = 24;
         let rest: Vec<Vec3> = over(n, 2.0 / n as f32, drop).collect();
         let triangles: Vec<[u32; 3]> = (0..(n - 1) * (n - 1))
@@ -221,17 +229,13 @@ impl Device {
         });
         let topology = Topology::build(kind, &body, &rest, &triangles);
         let bounds = grown_bounds(&rest, topology.margin);
-        let mut pipelines = VisualPipelines::new(device);
         let mut mesh = pipelines.mesh(device, topology);
-        let output = self.output(u64::from(n * n) * 4);
+        let output = output(device, u64::from(n * n) * 4);
         // The first tick settles a second from rest.
         for tick in 0..60 {
-            let list = pipelines.write_colliders(
-                device,
-                queue,
-                std::slice::from_ref(ground),
-                &[bounds],
-            )[0];
+            let list =
+                pipelines.write_colliders(device, queue, std::slice::from_ref(ground), &[bounds])
+                    [0];
             pipelines.prepare(
                 device,
                 queue,
@@ -275,15 +279,22 @@ fn sparks(ground: &SceneCollider, speed: f32) -> Vec<Vec3> {
         }),
         ..Default::default()
     };
-    let at = Mat4::from_rotation_translation(
-        Quat::from_rotation_x(std::f32::consts::PI),
-        Vec3::Y,
-    );
+    let at = Mat4::from_rotation_translation(Quat::from_rotation_x(std::f32::consts::PI), Vec3::Y);
     let mut cpu = crate::particles::CpuParticles::default();
     for t in 0..60 {
         let s = crate::ParticleSystem::new(15, crate::EmitterHandle(0), at, 1, t);
         let colliders = std::slice::from_ref(ground);
-        cpu.advance(&e, &s, 60.0, &[], colliders, &[], None, None, &Default::default());
+        cpu.advance(
+            &e,
+            &s,
+            60.0,
+            &[],
+            colliders,
+            &[],
+            None,
+            None,
+            &Default::default(),
+        );
     }
     cpu.slots
         .iter()
@@ -295,22 +306,33 @@ fn sparks(ground: &SceneCollider, speed: f32) -> Vec<Vec3> {
 #[test]
 #[ignore = "requires GPU"]
 fn nothing_goes_through_solid_ground() {
-    let gpu = Device(crate::Renderer::new_blocking(&Default::default()).unwrap());
+    let renderer = crate::Renderer::new_blocking(&Default::default()).unwrap();
+    let visual = VisualPipelines::new(renderer.device());
+    let mut gpu = Device(renderer, DebrisLayer::default(), visual);
     for (name, ground) in grounds() {
         for speed in [0.0, 6.0, 15.0, 30.0, 55.0] {
             let at = gpu.debris(&ground, speed, 60);
             let (n, deep) = under(&at, 0.02);
-            println!("debris  {name:11} {speed:4} m/s: {n:3} of {} under, deepest {deep:.3}", at.len());
+            println!(
+                "debris  {name:11} {speed:4} m/s: {n:3} of {} under, deepest {deep:.3}",
+                at.len()
+            );
         }
         for (drop, sub, radius) in [(1.0, 16, 0.02), (3.0, 16, 0.02), (4.0, 4, 0.01)] {
             let at = gpu.cloth(&ground, drop, sub, radius);
             let (n, deep) = under(&at, 0.02);
-            println!("cloth   {name:11} {drop:4} m x{sub}: {n:3} of {} under, deepest {deep:.3}", at.len());
+            println!(
+                "cloth   {name:11} {drop:4} m x{sub}: {n:3} of {} under, deepest {deep:.3}",
+                at.len()
+            );
         }
         for speed in [6.0, 30.0, 60.0] {
             let at = sparks(&ground, speed);
             let (n, deep) = under(&at, 0.02);
-            println!("sparks  {name:11} {speed:4} m/s: {n:3} of {} under, deepest {deep:.3}", at.len());
+            println!(
+                "sparks  {name:11} {speed:4} m/s: {n:3} of {} under, deepest {deep:.3}",
+                at.len()
+            );
         }
     }
 }
