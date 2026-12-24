@@ -57,12 +57,15 @@ impl Slots {
     }
 }
 
-/// Which of `things`, in entity order, carries what happens to `e`: itself or
-/// the nearest above it.
+/// Which of `things`, in entity order (`Reader::raw_rows`), carries what
+/// happens to `e`: itself or the nearest above it.
 fn carrier<T, V>(r: &Reader<'_>, things: &[(u64, T, V)], e: u64) -> Option<usize> {
     let mut at = e;
     for _ in 0..=256 {
-        if let Some(i) = things.iter().position(|t| t.0 == at) {
+        let index = |e: u64| Entity::from_bits(e).index();
+        if let Ok(i) = things.binary_search_by_key(&index(at), |t| index(t.0))
+            && things[i].0 == at
+        {
             return Some(i);
         }
         at = r.get::<Parent>(Entity::from_bits(at))?.entity;
@@ -176,7 +179,11 @@ pub(crate) fn schedule(
                 stood[*i] = surface.map(|s| s - y);
             }
             let mut trod: Vec<Vec<Tread>> = vec![Vec::new(); things.len()];
-            if things.iter().any(|t| t.2.mud_tag != 0) {
+            let mut muds: Vec<u32> = things.iter().map(|t| t.2.mud_tag).collect();
+            muds.retain(|tag| *tag != 0);
+            muds.sort_unstable();
+            muds.dedup();
+            if !muds.is_empty() {
                 // (The open ground's; a world without og.WeatherState has no say.)
                 let ground = r
                     .declared_resource::<record::WeatherState>(
@@ -191,9 +198,11 @@ pub(crate) fn schedule(
                         _ => continue,
                     };
                     for (e, tag) in [(c.entity, c.other_surface_tag), (c.other, c.surface_tag)] {
-                        let Some(i) = carrier(&r, &things, e)
-                            .filter(|&i| tag != 0 && things[i].2.mud_tag == tag)
-                        else {
+                        if muds.binary_search(&tag).is_err() {
+                            continue;
+                        }
+                        let carrier = carrier(&r, &things, e);
+                        let Some(i) = carrier.filter(|&i| things[i].2.mud_tag == tag) else {
                             continue;
                         };
                         let Some(at) = place(things[i].0) else {
