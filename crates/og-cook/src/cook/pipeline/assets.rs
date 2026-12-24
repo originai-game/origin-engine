@@ -745,6 +745,10 @@ pub(crate) fn add_code(
                         }
                     }
                 }
+                for path in &parsed.paths {
+                    let made = index.assets.iter().filter(|a| a.id.starts_with(path));
+                    refs.extend(made.map(|a| a.id.clone()));
+                }
                 for computed in parsed.computed {
                     let prefix = asset_id(&computed.prefix).to_string();
                     refs.extend(
