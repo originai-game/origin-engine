@@ -18,6 +18,7 @@ import {
   type RichSpeed,
   type RichTone,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { Tooltip } from "./tooltip";
@@ -49,6 +50,8 @@ export interface RichTextProps {
   skipReveal?: boolean | undefined;
   /** Fired once when a `charsPerSecond` typewriter reveal reaches the end of the text. */
   onRevealComplete?: (() => void) | undefined;
+  /** The skin's part it is drawn with (default `rich-text`): its pieces are one by each tone (`accent`, `danger`, `gold`, `legendary`), `keyword` (the mark under one), `gloss-title` and `gloss`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
   /** Accessible label read by screen readers and probes. */
@@ -56,23 +59,6 @@ export interface RichTextProps {
   /** Fired when a tagged keyword span is activated. */
   onKeyword?: ((e: UiEvent, keyword: string) => void) | undefined;
 }
-
-const TONE: Record<RichTone, string> = {
-  fg: "",
-  muted: "text-fg-subtle",
-  accent: "text-accent-ink",
-  success: "text-success",
-  warn: "text-warn",
-  danger: "text-danger",
-  info: "text-info",
-  gold: "text-gold",
-  common: "text-common",
-  uncommon: "text-uncommon",
-  rare: "text-rare",
-  epic: "text-epic",
-  legendary: "text-legendary",
-  mythic: "text-mythic",
-};
 
 const FLAG: Record<string, Partial<RichSpan>> = {
   b: { bold: true },
@@ -93,14 +79,16 @@ const FLAG: Record<string, Partial<RichSpan>> = {
   rainbow: { charFx: "rainbow" },
 };
 
+const TONES: ReadonlySet<string> = new Set<RichTone>(["fg", "muted", "accent", "success", "warn", "danger", "info", "gold", "common", "uncommon", "rare", "epic", "legendary", "mythic"]);
+
 /** What an attribute draws its words with; nothing for a name RichText does not know. */
 function styleOf(attribute: TextSpan): Partial<RichSpan> | null {
   const flag = FLAG[attribute.name];
   if (flag !== undefined) return flag;
-  if (attribute.name in TONE) return { tone: attribute.name as RichTone };
+  if (TONES.has(attribute.name)) return { tone: attribute.name as RichTone };
   if (attribute.name === "color" || attribute.name === "c") {
     const value = String(attribute.properties?.value ?? attribute.properties?.[attribute.name] ?? "");
-    if (value in TONE) return { tone: value as RichTone };
+    if (TONES.has(value)) return { tone: value as RichTone };
     if (/^#[0-9a-fA-F]{3,8}$/.test(value)) return { color: value };
   }
   return null;
@@ -150,6 +138,7 @@ function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean 
  * Also known as: typewriter text, dialogue text, text reveal, coloured text, inline icon text, markup text
  */
 export function RichText(props: RichTextProps) {
+  const look = usePart("rich-text", () => props.part);
   const clock = useClock();
   const parsed = createMemo<ParsedRichMarkup | null>(() => {
     if (props.spans && props.spans.length > 0) return null;
@@ -284,7 +273,7 @@ export function RichText(props: RichTextProps) {
 
   const toneClass = (span: RichSpan) => {
     if (span.color) return `text-[${span.color}]`;
-    return TONE[span.tone ?? (span.keyword ? "accent" : "fg")];
+    return look().piece(span.tone ?? (span.keyword ? "accent" : "fg"));
   };
 
   const keywordChip = (span: () => RichSpan, tone: () => string) => (
@@ -293,7 +282,7 @@ export function RichText(props: RichTextProps) {
       tabIndex={0}
       label={span().keyword}
       description={span().gloss}
-      class="flex-row items-center gap-0.5 px-0.5 border-b border-current/45 hover:border-current focus-visible:outline-2 focus-visible:outline-focus/70"
+      class={`flex-row items-center gap-0.5 ${look().piece("keyword")}`}
       onFocus={(e) => props.onKeyword?.(e, span().keyword ?? "")}
       onPress={(e) => props.onKeyword?.(e, span().keyword ?? "")}
     >
@@ -311,7 +300,7 @@ export function RichText(props: RichTextProps) {
 
   return (
     <Text
-      class={`min-w-0 shrink leading-normal ${props.class ?? ""}`}
+      class={`min-w-0 shrink leading-normal ${look().class} ${props.class ?? ""}`}
       revealChars={effectiveReveal()}
       label={props.label}
     >
@@ -352,8 +341,8 @@ export function RichText(props: RichTextProps) {
                     interactive
                     content={() => (
                       <View class="flex-col gap-0.5 max-w-[240px]">
-                        <Text class="font-bold text-fg">{s().keyword}</Text>
-                        <Text class="text-fg-muted">{s().gloss}</Text>
+                        <Text class={look().piece("gloss-title")}>{s().keyword}</Text>
+                        <Text class={look().piece("gloss")}>{s().gloss}</Text>
                       </View>
                     )}
                   >

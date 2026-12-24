@@ -1,4 +1,4 @@
-import { For, Show, Text, View, createSignal, t, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { For, Show, Text, View, createSignal, t, usePart, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { KeybindCapture } from "./keybind-capture";
 import { RowFocus, useMenuPage } from "./menu-page";
@@ -34,6 +34,8 @@ export interface BindingListProps {
   listeningLabel?: string | undefined;
   /** Stable agent/probe identifier (`agentId`) of the list; each row's capture is `<id>-<action>`. */
   id?: string | undefined;
+  /** The skin's part it is drawn with (default `row`), which `SettingRow` shares, `data-disabled` when it is locked: its pieces are `label`, `light`, `mark`, `clash-dot` and `clash` (a control another action holds). The key is the part `binding`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the list. */
   class?: string | undefined;
 }
@@ -55,6 +57,7 @@ export interface BindingListProps {
  * Also known as: controls screen, key bindings, rebind list, remap controls, keybind settings, input settings
  */
 export function BindingList(props: BindingListProps): UiChild {
+  const look = usePart("row", () => props.part);
   const page = useMenuPage();
   const clash = createSignal<{ action: string; control: string; was: string; holder: string } | null>(null);
   const capture = (entry: BindingEntry, control: string, e?: UiEvent) => {
@@ -67,7 +70,7 @@ export function BindingList(props: BindingListProps): UiChild {
     const c = clash();
     return c !== null && c.action === entry.action && c.was === entry.control ? c : null;
   };
-  const row = "group/row relative flex-none flex-row items-center gap-x-3 min-h-12 ps-5 pe-2 py-1";
+  const row = () => `group/part relative flex-none flex-row items-center gap-x-3 min-h-12 ps-5 pe-2 py-1 ${look().class}`;
 
   return (
     <View role="list" agentId={props.id} class={`flex-col gap-y-1 ${props.class ?? ""}`}>
@@ -76,9 +79,9 @@ export function BindingList(props: BindingListProps): UiChild {
           const tell = () => page?.describe(b().label, b().description);
           return (
             <View role="listitem" class="flex-none flex-col">
-              <View class={`${row} ${b().locked ? "opacity-60" : ""}`} focusCursor onFocus={tell} onPointerEnter={tell}>
-                <RowFocus />
-                <Text class="flex-1 min-w-0 text-base font-medium tracking-wide text-trim text-fg-soft group-focus-within/row:text-fg-strong">{b().label}</Text>
+              <View frame={look().frame} data-disabled={b().locked || undefined} class={row()} focusCursor onFocus={tell} onPointerEnter={tell}>
+                <RowFocus look={look()} />
+                <Text class={`flex-1 min-w-0 text-trim ${look().piece("label")}`}>{b().label}</Text>
                 <Show
                   when={!b().locked}
                   fallback={<InputGlyph action={b().action} keyLabel={b().control} size="sm" class="me-3" />}
@@ -98,8 +101,8 @@ export function BindingList(props: BindingListProps): UiChild {
               </View>
               <Show when={refused(b())}>
                 <View class="flex-row items-center gap-x-2 ps-5 pe-2 pb-2">
-                  <View class="size-1.5 rounded-full bg-warn" />
-                  <Text live="assertive" class="text-xs font-medium text-warn-soft">
+                  <View class={look().piece("clash-dot")} />
+                  <Text live="assertive" class={look().piece("clash")}>
                     {t("control.bindings.clash", { holder: refused(b())?.holder ?? "" })}
                   </Text>
                 </View>
@@ -118,10 +121,11 @@ export function BindingList(props: BindingListProps): UiChild {
             clash.set(null);
             props.onReset?.(e);
           }}
-          class={`${row} mt-2`}
+          frame={look().frame}
+          class={`${row()} mt-2`}
         >
-          <RowFocus />
-          <Text class="flex-1 min-w-0 text-sm font-medium tracking-wide text-trim text-fg-muted group-focus-within/row:text-fg-strong">
+          <RowFocus look={look()} />
+          <Text class={`flex-1 min-w-0 text-trim ${look().piece("label")}`}>
             {props.resetLabel ?? t("control.bindings.reset")}
           </Text>
         </View>

@@ -17,10 +17,9 @@ import {
   type HostProps,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
-
-/** Visual layout variant for `RadioGroup`. */
-export type RadioGroupVariant = "list" | "segmented" | "cards";
+import { StateFrames, useLit } from "./plate";
 
 /** Props accepted by `RadioGroup`. */
 export interface RadioGroupProps extends Omit<HostProps, "onChange"> {
@@ -28,9 +27,7 @@ export interface RadioGroupProps extends Omit<HostProps, "onChange"> {
   value?: string | undefined;
   /** Initial selected value when uncontrolled. */
   defaultValue?: string | undefined;
-  /** Visual presentation variant (`"list"`, `"segmented"`, or `"cards"`). */
-  variant?: RadioGroupVariant | undefined;
-  /** Layout direction (`"vertical"` or `"horizontal"`). Defaults to `"horizontal"` for `"segmented"`, else `"vertical"`. */
+  /** Layout direction (`"vertical"` or `"horizontal"`). Default `"vertical"`. */
   orientation?: "horizontal" | "vertical" | undefined;
   /** Disables all items inside the radio group. */
   disabled?: boolean | undefined;
@@ -40,14 +37,12 @@ export interface RadioGroupProps extends Omit<HostProps, "onChange"> {
   id?: string | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** The skin's part it is drawn with (default `radio-group`): its class and frame are the ground behind the options. */
+  part?: string | undefined;
+  /** The part of every `RadioItem` in it (default `radio`). */
+  itemPart?: string | undefined;
   /** Additional Tailwind utility classes applied to the group container. */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to every `RadioItem` inside this group. */
-  itemClass?: string | undefined;
-  /** Additional Tailwind classes applied to the radio circle indicator (in `"list"` / `"cards"` variants). */
-  indicatorClass?: string | undefined;
-  /** Additional Tailwind classes applied to auto-wrapped item label text. */
-  labelClass?: string | undefined;
   /** Child `RadioItem` elements. */
   children?: any;
 }
@@ -62,6 +57,8 @@ export interface RadioItemProps extends HostProps {
   label?: string | undefined;
   /** Disables selecting this individual item. */
   disabled?: boolean | undefined;
+  /** The skin's part it is drawn with (default the group's `itemPart`, else `radio`): its class and frame are the option, with a frame for each state; its pieces are `label`, `dot` (none without it) and `core` (the chosen one's, in the dot). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to this item. */
   class?: string | undefined;
   /** Item label text or custom children. */
@@ -70,28 +67,25 @@ export interface RadioItemProps extends HostProps {
 
 interface RadioGroupCtx {
   value: () => string;
-  variant: () => RadioGroupVariant;
   disabled: () => boolean;
-  itemClass: () => string | undefined;
-  indicatorClass: () => string | undefined;
-  labelClass: () => string | undefined;
+  itemPart: () => string | undefined;
   select: (value: string, why?: ChangeOptions<string>) => boolean;
 }
 
 const RadioGroupContext = createContext<RadioGroupCtx | null>(null);
 
 /**
- * Accessible radio selection group supporting list, segmented pill bar, and card variants with roving focus.
+ * Accessible radio selection group with roving focus: a list of dots, or a bar of segments with `part="radio-segments" itemPart="radio-segment" orientation="horizontal"`.
  *
  * Also known as: segmented control, segmented buttons, toggle buttons, mode switch, language switcher, car picker, character select, difficulty select, option group, listbox
  */
 export function RadioGroup(props: RadioGroupProps): UiChild {
+  const look = usePart("radio-group", () => props.part);
   const world = useWorld();
   const internal = createSignal(untrack(() => props.value ?? props.defaultValue ?? ""));
 
   const currentValue = () => (props.value !== undefined ? props.value : internal());
-  const variant = (): RadioGroupVariant => props.variant ?? "list";
-  const orientation = () => props.orientation ?? (variant() === "segmented" ? "horizontal" : "vertical");
+  const orientation = () => props.orientation ?? "vertical";
   const disabled = () => props.disabled === true;
 
   const select = (next: string, why: ChangeOptions<string> = {}) => {
@@ -108,26 +102,12 @@ export function RadioGroup(props: RadioGroupProps): UiChild {
 
   const ctx: RadioGroupCtx = {
     value: currentValue,
-    variant,
     disabled,
-    itemClass: () => props.itemClass,
-    indicatorClass: () => props.indicatorClass,
-    labelClass: () => props.labelClass,
+    itemPart: () => props.itemPart,
     select,
   };
 
   const hostProps = omit(props, ["value"]);
-
-  const groupBase = () => {
-    const dir = orientation() === "horizontal" ? "flex-row items-center" : "flex-col items-stretch";
-    if (variant() === "segmented") {
-      return `${dir} gap-1 p-0.5 rounded-control bg-shade/45 border border-tint/15`;
-    }
-    if (variant() === "cards") {
-      return `${dir} gap-2`;
-    }
-    return `${dir} gap-1`;
-  };
 
   return provide(RadioGroupContext, ctx, () => (
     <View
@@ -143,10 +123,11 @@ export function RadioGroup(props: RadioGroupProps): UiChild {
       focusGroup="stop"
       focusRoving
       focusMemory
-      data-variant={variant()}
+      part={undefined}
+      frame={look().frame}
       data-orientation={orientation()}
       disabled={disabled() || undefined}
-      class={`${groupBase()} ${props.class ?? ""}`}
+      class={`${orientation() === "horizontal" ? "flex-row items-center" : "flex-col items-stretch"} gap-1 ${look().class} ${props.class ?? ""}`}
     >
       {props.children}
     </View>
@@ -162,27 +143,18 @@ export function RadioItem(props: RadioItemProps): UiChild {
   const ctx = useContext(RadioGroupContext);
   const isSelected = () => ctx !== null && ctx.value() === props.value;
   const isDisabled = () => props.disabled === true || ctx?.disabled() === true;
-  const variant = () => ctx?.variant() ?? "list";
+  const look = usePart("radio", () => props.part ?? ctx?.itemPart());
+  const states = useLit(props);
 
   const hostProps = omit(props, ["value"]);
-
-  const baseClass = () => {
-    if (variant() === "segmented") {
-      return "flex-none flex-row items-center justify-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium text-fg-muted hover:text-fg hover:bg-tint/10 checked:bg-accent checked:text-accent-fg checked:font-semibold disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100";
-    }
-    if (variant() === "cards") {
-      return "flex-row items-center gap-3 px-3.5 py-2.5 rounded-control bg-layer-2/75 border border-tint/15 hover:border-tint/30 checked:bg-tint/12 checked:border-tint/55 checked:surface-rim text-sm text-fg disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100";
-    }
-    return "flex-row items-center gap-2.5 min-h-9 px-2.5 py-1.5 rounded-control text-sm font-medium text-fg-soft hover:bg-tint/5 checked:text-fg-strong disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100";
-  };
 
   const renderChildren = () => {
     const ch = props.children;
     if (ch === undefined || ch === null) {
-      return props.label ? <Text class={`text-trim ${ctx?.labelClass() ?? ""}`}>{props.label}</Text> : null;
+      return props.label ? <Text class={`text-trim ${look().piece("label")}`}>{props.label}</Text> : null;
     }
     return typeof ch === "string" || typeof ch === "number" ? (
-      <Text class={`text-trim ${ctx?.labelClass() ?? ""}`}>{String(ch)}</Text>
+      <Text class={`text-trim ${look().piece("label")}`}>{String(ch)}</Text>
     ) : (
       ch
     );
@@ -191,6 +163,12 @@ export function RadioItem(props: RadioItemProps): UiChild {
   return (
     <View
       {...(hostProps as HostProps)}
+      {...states.handlers}
+      part={undefined}
+      frame={look().frame}
+      data-lit={states.lit() || undefined}
+      data-selected={isSelected() || undefined}
+      data-disabled={isDisabled() || undefined}
       role="radio"
       agentId={props.id}
       label={props.label ?? (typeof props.children === "string" ? props.children : undefined)}
@@ -198,23 +176,23 @@ export function RadioItem(props: RadioItemProps): UiChild {
       disabled={isDisabled()}
       checked={isSelected()}
       selected={isSelected()}
-      data-checked={isSelected() || undefined}
       haptic={props.haptic ?? "tick"}
       onPress={(e: UiEvent) => {
         if (isDisabled()) return;
         ctx?.select(props.value, { reason: "item-press", source: "input", event: e });
         props.onPress?.(e);
       }}
-      class={`${baseClass()} ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
+      class={`group/part relative flex-none flex-row items-center ${look().class} ${props.class ?? ""}`}
     >
-      <Show when={variant() !== "segmented"}>
+      <StateFrames look={look()} />
+      <Show when={look().piece("dot")}>
         <View
           checked={isSelected()}
           hidden
-          class={`flex items-center justify-center size-4 shrink-0 rounded-full bg-shade/60 border border-tint/30 checked:border-tint/85 transition duration-100 ${ctx?.indicatorClass() ?? ""}`}
+          class={`flex items-center justify-center shrink-0 ${look().piece("dot")}`}
         >
           <Show when={isSelected()}>
-            <View class="size-2 rounded-full bg-accent transition duration-100 starting:scale-50" />
+            <View class={look().piece("core")} />
           </Show>
         </View>
       </Show>

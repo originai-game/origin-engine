@@ -113,9 +113,6 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
             continue;
         };
         let file = typescript_path(path.strip_prefix(&p.root).unwrap_or(&path));
-        if path.extension().is_some_and(|e| e == "ts") {
-            continue;
-        }
         let found =
             nsh_jsx::unknown_classes_with(&path.to_string_lossy(), &text, |s| classes.unknown(s));
         for u in found {

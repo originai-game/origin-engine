@@ -79,7 +79,7 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
     <SafeFrame>
       <Show when={!settingsOpen() && !wheelOpen()}>
         <View class={`absolute z-10 flex-row items-center gap-x-2 ${compact() ? "top-1 end-3" : "top-5 end-6"} pointer-events-auto`}>
-          <Button id="toggle-journal" size="sm" variant="ghost" onPress={toggleJournal} label={t(drawerOpen() ? "study.journal.close" : "study.journal.open")}>
+          <Button id="toggle-journal" size="sm" part="button-quiet" onPress={toggleJournal} label={t(drawerOpen() ? "study.journal.close" : "study.journal.open")}>
             <InputGlyph action="journal" shortcut size="sm" />
             <Text class="font-serif text-sm text-amber-100 text-shadow-sm">{t(drawerOpen() ? "study.journal.close" : "study.journal.open")}</Text>
           </Button>
@@ -119,12 +119,10 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
           markup={line()?.text ?? caption()?.text ?? ""}
           advance={line() ? "advance" : undefined}
           onAdvance={() => { if (line()) request(world, "advance"); }}
-          speakerClass="font-title text-base tracking-[0.2em] uppercase text-accent-ink"
-          textClass={compact() ? "font-serif text-base leading-snug" : "font-serif text-2xl leading-snug"}
         >
           <For each={flow()?.hotspots.filter((h) => !h.inspected) ?? []} key={(h) => h.id}>
             {(h) => (
-              <Button id={`inspect-${h().id}`} size="sm" variant="ghost" onPress={() => request(world, "inspect", h().id)} label={t(h().label)} class="self-start pointer-events-auto">
+              <Button id={`inspect-${h().id}`} size="sm" part="button-quiet" onPress={() => request(world, "inspect", h().id)} label={t(h().label)} class="self-start pointer-events-auto">
                 <Text class="font-sans text-xs text-amber-200/90">{t(h().label)}</Text>
               </Button>
             )}
@@ -132,11 +130,9 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
           <Show when={flow()?.windowOpen && !inCutscene()}>
             <ChoiceList
               class={compact() ? "" : "w-[38rem] ms-auto -mb-6"}
-              itemClass={compact() ? "font-serif" : "font-serif min-h-10 gap-x-3 ps-4 pe-5 py-1.5"}
               choices={flow()?.choices}
               actions={["choice1", "choice2"]}
               kindLabel={(kind) => (compact() || kind === "" ? undefined : t(`story.tag.${kind}`))}
-              kindTone={(kind) => (kind === "trust" ? "success" : kind === "secret" ? "warn" : "accent")}
               onChoose={(index) => sendChoice(world, index)}
             />
           </Show>

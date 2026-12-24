@@ -3,11 +3,11 @@ export { AbilitySlot, type AbilitySlotProps } from "./ability-slot";
 export { Backlog, type BacklogLine, type BacklogProps } from "./backlog";
 export { BindingList, type BindingEntry, type BindingListProps } from "./binding-list";
 export { BossBar, IconMeter, type BossBarProps, type IconMeterProps } from "./combat";
-export { Button, type ButtonOptions, type ButtonProps, type ButtonVariant } from "./button";
+export { Button, type ButtonOptions, type ButtonProps } from "./button";
 export { Checkbox, type CheckboxOptions, type CheckboxProps } from "./checkbox";
-export { ChoiceList, type ChoiceListProps, type ChoiceTone, type DialogueChoice } from "./choice-list";
+export { ChoiceList, type ChoiceListProps, type DialogueChoice } from "./choice-list";
 export { Confirm, type ConfirmProps } from "./confirm";
-export { Compass, bearingTo, type CompassProps, type MapMarker, type MarkerTone } from "./compass";
+export { Compass, bearingTo, type CompassProps, type MapMarker } from "./compass";
 export {
   ContextMenu,
   ContextMenuItem,
@@ -42,10 +42,11 @@ export {
 export { Minimap, type MinimapProps } from "./minimap";
 export { Panel, type PanelProps, type PanelSize } from "./panel";
 export { PanZoom, type PanZoomProps } from "./pan-zoom";
+export { Opening, Plate, type OpeningProps, type PlateProps } from "./plate";
 export { Popover, type PopoverProps } from "./popover";
 export { Pressable, type PressableProps } from "./pressable";
 export { Prompt, type PromptProps } from "./prompt";
-export { Progress, type ProgressProps, type ProgressSize, type ProgressTone } from "./progress";
+export { Progress, type ProgressProps, type ProgressSize } from "./progress";
 export { QuestTracker, type QuestTrackerProps, type TrackedObjective, type TrackedQuest } from "./quest-tracker";
 export { RadialMenu, type RadialMenuItem, type RadialMenuProps } from "./radial-menu";
 export { RadialProgress, type RadialProgressProps, type RadialProgressSize } from "./radial-progress";
@@ -53,7 +54,6 @@ export {
   RadioGroup,
   RadioItem,
   type RadioGroupProps,
-  type RadioGroupVariant,
   type RadioItemProps,
 } from "./radio-group";
 export {
@@ -67,13 +67,13 @@ export {
   type RichTone,
   type RichTextProps,
 } from "./rich-text";
-export { Readout, Standings, type ReadoutProps, type ReadoutTone, type StandingsProps, type StandingsRow } from "./readout";
+export { Readout, Standings, type ReadoutProps, type StandingsProps, type StandingsRow } from "./readout";
 export { Select, type SelectOption, type SelectOptions, type SelectProps } from "./select";
 export { Slider, type SliderOptions, type SliderProps } from "./slider";
 export { StatusGrid, type StatusEffect, type StatusGridProps } from "./status-grid";
 export { Subtitles, type SubtitleCaption, type SubtitlesProps } from "./subtitles";
 export { Switch, type SwitchOptions, type SwitchProps } from "./switch";
-export { Tab, Tabs, type TabProps, type TabsOptions, type TabsOrientation, type TabsProps, type TabsVariant } from "./tabs";
+export { Tab, Tabs, type TabProps, type TabsOptions, type TabsOrientation, type TabsProps } from "./tabs";
 export { Toaster, type ToasterPosition, type ToasterProps } from "./toaster";
 export { Tooltip, type TooltipOptions, type TooltipProps } from "./tooltip";
 export {

@@ -17,6 +17,8 @@ import {
   type Accessor,
   type UiChild,
   type UiEvent,
+  usePart,
+  type PartLook,
 } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { KeyHints, type KeyHint } from "./key-hints";
@@ -66,12 +68,10 @@ export interface MenuPageProps {
   hints?: readonly KeyHint[] | undefined;
   /** Stable agent/probe identifier (`agentId`); its Back is `<id>-back`. Agents call `close` and `section`. */
   id?: string | undefined;
+  /** The skin's part it is drawn with (default `page`): its class and frame are the page's ground; its pieces are `veil` (behind a page opened over the scene), `kicker`, `title`, `note-title`, `note`, `back` and `back-label`. Its sections are the parts `page-tabs` and `page-tab`, its hints `page-hints`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the page. */
   class?: string | undefined;
-  /** Classes for the heading, in place of its look (`text-4xl font-semibold tracking-wide text-fg-strong`). */
-  titleClass?: string | undefined;
-  /** Additional Tailwind classes for the column the rows are in (its width is `max-w-2xl`). */
-  bodyClass?: string | undefined;
   /** The rows: `SettingRow`, `MenuEntry`, `ItemRow`, `BindingList`. A function is given the chosen section, to show its rows: `{(section) => <Show when={section() === "audio"}>…</Show>}`. */
   children?: UiChild | ((section: Accessor<string>) => UiChild);
 }
@@ -125,6 +125,7 @@ export function useMenuPage(): MenuPageCtx | null {
  * Also known as: menu page, settings screen, options screen, shop screen, inventory screen, journal screen, full-screen menu, modal, window, popup, shop window, settings window
  */
 export function MenuPage(props: MenuPageProps): UiChild {
+  const look = usePart("page", () => props.part);
   const world = useWorld();
   const viewport = useViewport();
   const narrow = () => viewport().width < 900;
@@ -174,21 +175,22 @@ export function MenuPage(props: MenuPageProps): UiChild {
         focusMemory
         onAction={{ ...(props.onClose ? { back: close } : {}), tabPrev: () => step(-1), tabNext: () => step(1) }}
         role="group"
+        frame={look().frame}
         label={props.title}
         agentId={props.id}
         agentActions="close section"
         onAgent={onAgent}
         sound={overlay() ? "open" : undefined}
         exitSound={overlay() ? "close" : undefined}
-        class={`${overlay() ? "absolute inset-0 p-safe bg-shade/80 backdrop-blur-md transition-opacity duration-150 ease-out starting:opacity-0 exit:opacity-0" : "size-full"} flex-col pointer-events-auto text-fg ${props.class ?? ""}`}
+        class={`${overlay() ? `absolute inset-0 p-safe ${look().piece("veil")}` : "size-full"} flex-col pointer-events-auto ${look().class} ${props.class ?? ""}`}
       >
         <View class={`flex-1 min-h-0 flex-col ${compact() ? "px-4 py-3" : "px-14 pt-10 pb-5"}`}>
           <View class="flex-none flex-row items-end gap-x-6">
             <View class="flex-1 min-w-0 flex-col gap-y-2">
               <Show when={props.kicker && !compact()}>
-                <Text class="text-xs font-semibold tracking-[0.28em] uppercase text-accent-ink text-trim">{props.kicker}</Text>
+                <Text class={`text-trim ${look().piece("kicker")}`}>{props.kicker}</Text>
               </Show>
-              <Text role="heading" level={1} class={`text-trim ${props.titleClass ?? `font-title font-semibold tracking-wide text-fg-strong ${compact() ? "text-xl" : "text-4xl"}`}`}>
+              <Text role="heading" level={1} class={`text-trim ${compact() ? "text-xl" : "text-4xl"} ${look().piece("title")}`}>
                 {props.title}
               </Text>
             </View>
@@ -197,16 +199,16 @@ export function MenuPage(props: MenuPageProps): UiChild {
           <Show when={props.sections && props.sections.length > 0}>
             <Tabs
               label={props.title}
-              variant="underline"
-              tabClass="selected:bg-transparent selected:text-accent-ink uppercase tracking-wider"
+              part="page-tabs"
+              tabPart="page-tab"
               bumpers
               value={section()}
               onValueChange={(value: string) => choose(value)}
-              class="flex-none self-start mt-2 -ms-2 border-b-0"
+              class="flex-none self-start mt-2 -ms-2"
             >
               <For each={props.sections} key={(s) => s.value}>
                 {(s) => (
-                  <Tab value={s().value} label={s().label} badge={s().badge} disabled={s().disabled} tabIndex={-1} class={compact() ? "px-2 py-2 text-xs" : "px-4 py-2.5 text-base"}>
+                  <Tab value={s().value} label={s().label} badge={s().badge} disabled={s().disabled} tabIndex={-1} class={compact() ? "px-2 py-2 text-xs" : "px-4 py-2.5"}>
                     {s().label}
                   </Tab>
                 )}
@@ -215,7 +217,7 @@ export function MenuPage(props: MenuPageProps): UiChild {
           </Show>
           <View class={`flex-1 min-h-0 ${narrow() ? "flex-col gap-y-2" : "flex-row gap-x-12"} ${compact() ? "pt-2" : "pt-7"}`}>
             {provide(MenuPageContext, ctx, () => (
-              <Scroll autofocus={`rows:${section()}`} class={`flex-1 min-w-0 min-h-0 max-w-2xl ${props.bodyClass ?? ""}`} contentClass={`flex-col pe-3 ${compact() ? "" : "gap-y-1"}`}>
+              <Scroll autofocus={`rows:${section()}`} class={`flex-1 min-w-0 min-h-0 max-w-2xl`} contentClass={`flex-col pe-3 ${compact() ? "" : "gap-y-1"}`}>
                 {rows()}
               </Scroll>
             ))}
@@ -226,9 +228,9 @@ export function MenuPage(props: MenuPageProps): UiChild {
                   <Show when={note()}>
                     <View class="flex-col gap-y-2.5">
                       <Show when={!narrow()}>
-                        <Text class="text-sm font-semibold tracking-widest uppercase text-accent-ink">{note()?.label}</Text>
+                        <Text class={look().piece("note-title")}>{note()?.label}</Text>
                       </Show>
-                      <Text live="polite" class="text-sm leading-relaxed text-fg-muted">{note()?.text}</Text>
+                      <Text live="polite" class={look().piece("note")}>{note()?.text}</Text>
                     </View>
                   </Show>
                 }
@@ -239,7 +241,7 @@ export function MenuPage(props: MenuPageProps): UiChild {
           </View>
           <View class="flex-none flex-row items-center justify-end gap-x-5 pt-3 min-h-9">
             <Show when={props.hints && props.hints.length > 0}>
-              <KeyHints hints={props.hints!} labelClass="font-medium text-fg-muted" />
+              <KeyHints hints={props.hints!} part="page-hints" />
             </Show>
             <Show when={props.onClose}>
               <View
@@ -248,10 +250,10 @@ export function MenuPage(props: MenuPageProps): UiChild {
                 agentId={props.id === undefined ? undefined : `${props.id}-back`}
                 label={t("control.menuPage.back")}
                 onPress={close}
-                class="group/back flex-row items-center gap-x-1.5 min-h-8 px-2 -me-2 rounded-control hover:bg-tint/10 active:bg-tint/15 transition duration-100"
+                class={`group/part flex-row items-center gap-x-1.5 min-h-8 px-2 -me-2 ${look().piece("back")}`}
               >
                 <InputGlyph action="back" keyLabel="Esc" size="sm" />
-                <Text class="text-xs font-medium text-fg-muted group-hover/back:text-fg-strong">{t("control.menuPage.back")}</Text>
+                <Text class={look().piece("back-label")}>{t("control.menuPage.back")}</Text>
               </View>
             </Show>
           </View>
@@ -271,6 +273,8 @@ export function MenuPage(props: MenuPageProps): UiChild {
 export interface MenuGroupProps {
   /** The group's name over its rows, in the player's language (`t("shop.seeds")`). */
   label: string;
+  /** The skin's part it is drawn with (default `menu-group`): its pieces are `label` and `rule`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the group. */
   class?: string | undefined;
   /** The group's rows. */
@@ -285,23 +289,24 @@ export interface MenuGroupProps {
  * Also known as: menu group, settings group, list heading, section header, category header, subheading
  */
 export function MenuGroup(props: MenuGroupProps): UiChild {
+  const look = usePart("menu-group", () => props.part);
   return (
     <View role="group" label={props.label} class={`flex-none flex-col gap-y-1 pt-3 first:pt-0 ${props.class ?? ""}`}>
       <View class="flex-row items-center gap-x-3 ps-5 pb-1.5">
-        <Text role="heading" level={2} class="flex-none text-xs font-semibold tracking-[0.22em] uppercase text-trim text-fg-subtle">{props.label}</Text>
-        <View class="flex-1 h-px bg-gradient-to-r rtl:bg-gradient-to-l from-tint/20 to-tint/0" />
+        <Text role="heading" level={2} class={`flex-none text-trim ${look().piece("label")}`}>{props.label}</Text>
+        <View class={`flex-1 ${look().piece("rule")}`} />
       </View>
       {props.children}
     </View>
   );
 }
 
-/** Shared focus treatment for settings and bindings, behind the row's content. */
-export function RowFocus(): UiChild {
+/** @internal Shared focus treatment for settings and bindings, behind the row's content. */
+export function RowFocus(props: { look: PartLook }): UiChild {
   return (
     <>
-      <View class="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-accent/20 to-transparent opacity-0 group-hover/row:opacity-50 group-focus-within/row:opacity-100 pointer-events-none transition duration-100" />
-      <View class="absolute start-1 size-2 rotate-45 bg-accent opacity-0 group-focus-within/row:opacity-100 pointer-events-none" />
+      <View class={`absolute inset-0 pointer-events-none ${props.look.piece("light")}`} />
+      <View class={`absolute start-1 pointer-events-none ${props.look.piece("mark")}`} />
     </>
   );
 }
@@ -316,10 +321,10 @@ export interface SettingRowProps {
   value?: string | undefined;
   /** Stable agent/probe identifier (`agentId`) of the row; the control inside keeps its own. */
   id?: string | undefined;
+  /** The skin's part it is drawn with (default `row`), which bindings share: its class and frame are the row; its pieces are `label`, `line`, `value`, `light` and `mark` (both while the focus is in it, `group-focus-within/part:`). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the row. */
   class?: string | undefined;
-  /** Classes for the label, in place of its look (`text-base font-medium tracking-wide`). */
-  labelClass?: string | undefined;
   /** Additional Tailwind classes for the control's slot at the row's end (its width is `w-72`). */
   controlClass?: string | undefined;
   /** The row's control: a `Slider`, `Switch`, `Select`, `KeybindCapture`, `TextField`. */
@@ -340,30 +345,32 @@ export interface SettingRowProps {
  * Also known as: setting row, option row, settings item, options entry, form row, labelled control
  */
 export function SettingRow(props: SettingRowProps): UiChild {
+  const look = usePart("row", () => props.part);
   const page = useMenuPage();
   const viewport = useViewport();
   const tell = () => page?.describe(props.label, props.description);
   return (
     <View
       role="group"
+      frame={look().frame}
       label={props.label}
       description={props.description}
       agentId={props.id}
       focusCursor
       onFocus={tell}
       onPointerEnter={tell}
-      class={`group/row relative flex-none flex-row items-center gap-x-3 ps-5 pe-2 ${viewport().height < 550 ? "min-h-10" : "min-h-12 py-1"} ${props.class ?? ""}`}
+      class={`group/part relative flex-none flex-row items-center gap-x-3 ps-5 pe-2 ${viewport().height < 550 ? "min-h-10" : "min-h-12 py-1"} ${look().class} ${props.class ?? ""}`}
     >
-      <RowFocus />
+      <RowFocus look={look()} />
       <View class="flex-1 min-w-0 flex-col gap-y-1">
-        <Text class={`text-trim text-fg-soft group-focus-within/row:text-fg-strong ${props.labelClass ?? "text-base font-medium tracking-wide"}`}>{props.label}</Text>
+        <Text class={`text-trim ${look().piece("label")}`}>{props.label}</Text>
         <Show when={page === null && props.description}>
-          <Text class="text-xs leading-snug text-fg-subtle">{props.description}</Text>
+          <Text class={look().piece("line")}>{props.description}</Text>
         </Show>
       </View>
       <View class={`flex-none w-72 max-w-[60%] flex-row items-center justify-end ${props.controlClass ?? ""}`}>
         <Show when={props.value !== undefined}>
-          <Text class="text-base font-mono text-fg-muted text-trim">{props.value}</Text>
+          <Text class={`text-trim ${look().piece("value")}`}>{props.value}</Text>
         </Show>
         {provide(SettingRowContext, true, () => props.children)}
       </View>

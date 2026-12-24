@@ -20,12 +20,11 @@ import {
   type HostProps,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
+import { StateFrames, useLit } from "./plate";
 import "./tabs.en.strings.ts";
-
-/** Visual style variant for `Tabs`. */
-export type TabsVariant = "bar" | "underline" | "pills";
 
 /** Layout direction for `Tabs`. */
 export type TabsOrientation = "horizontal" | "vertical";
@@ -36,8 +35,6 @@ export interface TabsOptions {
   value?: string | undefined;
   /** Initial active tab value when uncontrolled. */
   defaultValue?: string | undefined;
-  /** Visual variant of the tab strip (`"underline"`, `"bar"`, or `"pills"`). */
-  variant?: TabsVariant | undefined;
   /** Layout direction of the tab strip (`"horizontal"` or `"vertical"`). */
   orientation?: TabsOrientation | undefined;
   /** Fired when the active tab changes. */
@@ -56,12 +53,12 @@ export interface TabsProps extends TabsOptions, Omit<HostProps, keyof TabsOption
   bumpers?: boolean | undefined;
   /** Tab panel content rendered beside or beneath the tab strip. */
   panels?: UiChild | (() => UiChild) | undefined;
-  /** Additional Tailwind classes for the tab strip container. */
-  listClass?: string | undefined;
-  /** Additional Tailwind classes applied to every `Tab` item. */
-  tabClass?: string | undefined;
   /** Additional Tailwind classes for the tab panels container. */
   panelsClass?: string | undefined;
+  /** The skin's part it is drawn with (default `tabs`): its class and frame are the ground behind the tabs, its piece `bumper` the two keys beside them. */
+  part?: string | undefined;
+  /** The part of every `Tab` in it (default `tab`). */
+  tabPart?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
   /** Child `Tab` elements rendered inside the tab strip. */
@@ -82,8 +79,8 @@ export interface TabProps extends HostProps {
   label?: string | undefined;
   /** Accessible description read after the label. */
   description?: string | undefined;
-  /** Additional Tailwind classes for the active tab indicator bar. */
-  markClass?: string | undefined;
+  /** The skin's part it is drawn with (default its `Tabs`' `tabPart`, else `tab`): its class and frame are the tab, with a frame for each state; its pieces are `label`, `badge`, `dot` and `mark` (under the chosen one, gliding between them; `mark-side` in a vertical strip). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the tab trigger element. */
   class?: string | undefined;
   /** Child UI elements rendered inside this tab trigger. */
@@ -92,9 +89,8 @@ export interface TabProps extends HostProps {
 
 interface TabsCtx {
   value: () => string | null;
-  variant: () => TabsVariant;
   orientation: () => TabsOrientation;
-  tabClass: () => string | undefined;
+  tabPart: () => string | undefined;
   select: (value: string, why?: ChangeOptions<string>) => boolean;
   register: (value: string, disabled: () => boolean) => () => void;
 }
@@ -107,12 +103,12 @@ const TabsContext = createContext<TabsCtx | null>(null);
  * Also known as: tab bar, tab strip, category tabs, journal tabs, inventory tabs
  */
 export function Tabs(props: TabsProps): UiChild {
+  const look = usePart("tabs", () => props.part);
   const world = useWorld();
   const internal = createSignal<string | null>(untrack(() => props.value ?? props.defaultValue ?? null));
   const items: Array<{ value: string; disabled: () => boolean }> = [];
 
   const currentValue = (): string | null => (props.value !== undefined ? props.value : internal());
-  const variant = (): TabsVariant => props.variant ?? "underline";
   const orientation = (): TabsOrientation => props.orientation ?? "horizontal";
 
   const register = (value: string, disabled: () => boolean) => {
@@ -148,9 +144,8 @@ export function Tabs(props: TabsProps): UiChild {
 
   const ctx: TabsCtx = {
     value: currentValue,
-    variant,
     orientation,
-    tabClass: () => props.tabClass,
+    tabPart: () => props.tabPart,
     select,
     register,
   };
@@ -184,6 +179,8 @@ export function Tabs(props: TabsProps): UiChild {
       <View
         {...(hasPanels() ? undefined : (rootHostProps as HostProps))}
         role="tablist"
+        part={undefined}
+        frame={look().frame}
         agentId={props.id}
         agentActions="select"
         onAgent={onAgent}
@@ -192,11 +189,10 @@ export function Tabs(props: TabsProps): UiChild {
         focusRoving
         focusMemory
         data-orientation={orientation()}
-        data-variant={variant()}
         onAction={tabActions()}
         class={`${
           orientation() === "vertical" ? "flex-col items-stretch gap-1" : "flex-row flex-nowrap items-stretch gap-1"
-        } ${variant() === "underline" ? "border-b border-tint/10" : ""} min-w-0 shrink ${extraClass ?? ""}`}
+        } ${look().class} min-w-0 shrink ${extraClass ?? ""}`}
       >
         {props.children}
       </View>
@@ -225,7 +221,7 @@ export function Tabs(props: TabsProps): UiChild {
           role="button"
           tabIndex={-1}
           label={t("control.tabs.previous")}
-          class="p-1 opacity-75 hover:opacity-100"
+          class={`p-1 ${look().piece("bumper")}`}
           onPress={(e) => {
             step(-1, e);
           }}
@@ -237,7 +233,7 @@ export function Tabs(props: TabsProps): UiChild {
           role="button"
           tabIndex={-1}
           label={t("control.tabs.next")}
-          class="p-1 opacity-75 hover:opacity-100"
+          class={`p-1 ${look().piece("bumper")}`}
           onPress={(e) => {
             step(1, e);
           }}
@@ -255,7 +251,7 @@ export function Tabs(props: TabsProps): UiChild {
         onAction={tabActions()}
         class={`${orientation() === "vertical" ? "flex-row" : "flex-col"} gap-3 max-w-full ${props.class ?? ""}`}
       >
-        {header(props.listClass)}
+        {header()}
         {provide(TabsContext, ctx, () => (
           <View role="tabpanel" class={`min-w-0 grow ${props.panelsClass ?? ""}`}>
             {typeof props.panels === "function" ? props.panels() : props.panels}
@@ -273,24 +269,31 @@ export function Tabs(props: TabsProps): UiChild {
  */
 export function Tab(props: TabProps): UiChild {
   const ctx = useContext(TabsContext);
+  const look = usePart("tab", () => props.part ?? ctx?.tabPart());
+  const states = useLit(props);
   if (ctx) {
     onCleanup(ctx.register(props.value, () => props.disabled === true));
   }
 
   const isSelected = () => ctx !== null && ctx.value() === props.value;
-  const variant = () => ctx?.variant() ?? "underline";
   const orientation = () => ctx?.orientation() ?? "horizontal";
 
   const hostProps = omit(props, ["value"]);
 
   const renderChildren = () => {
     const ch = props.children;
-    return typeof ch === "string" || typeof ch === "number" ? <Text class="text-trim">{String(ch)}</Text> : ch;
+    return typeof ch === "string" || typeof ch === "number" ? <Text class={`text-trim ${look().piece("label")}`}>{String(ch)}</Text> : ch;
   };
 
   return (
     <View
       {...(hostProps as HostProps)}
+      {...states.handlers}
+      part={undefined}
+      frame={look().frame}
+      data-lit={states.lit() || undefined}
+      data-selected={isSelected() || undefined}
+      data-disabled={props.disabled || undefined}
       role="tab"
       tabIndex={props.disabled ? undefined : (props.tabIndex ?? 0)}
       disabled={props.disabled}
@@ -298,35 +301,24 @@ export function Tab(props: TabProps): UiChild {
       haptic={props.haptic ?? "tick"}
       onFocus={(e) => {
         if (!props.disabled) ctx?.select(props.value, { reason: "list-navigation", source: "input", event: e });
-        props.onFocus?.(e);
+        states.handlers.onFocus?.(e);
       }}
       onPress={(e) => {
         if (!props.disabled) ctx?.select(props.value, { reason: "item-press", source: "input", event: e });
         props.onPress?.(e);
       }}
-      class={`flex-none whitespace-nowrap relative group/tab flex-row items-center gap-2 px-3.5 py-2 text-sm font-medium tracking-wide transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus/75 ${
-        variant() === "pills"
-          ? "rounded-full text-fg-subtle hover:text-fg hover:bg-tint/5 selected:bg-tint/15 selected:text-fg-strong selected:border selected:border-tint/25 selected:surface-rim"
-          : variant() === "bar"
-            ? "rounded-control text-fg-subtle hover:text-fg hover:bg-tint/5 selected:bg-tint/12 selected:text-fg-strong selected:surface-rim"
-            : "text-fg-subtle hover:text-fg selected:text-fg-strong"
-      } ${ctx?.tabClass() ?? ""} ${props.class ?? ""}`}
+      class={`flex-none whitespace-nowrap relative group/part flex-row items-center gap-2 ${look().class} ${props.class ?? ""}`}
     >
-      <Show when={variant() !== "pills" && isSelected()}>
-        <View
-          class={`${
-            orientation() === "vertical"
-              ? "absolute inset-y-1 start-0 w-0.5 rounded-full bg-accent/90 pointer-events-none glide-tabs transition-layout duration-150 ease-out"
-              : "absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent/90 pointer-events-none glide-tabs transition-layout duration-150 ease-out"
-          } ${props.markClass ?? ""}`}
-        />
+      <StateFrames look={look()} />
+      <Show when={isSelected()}>
+        <View class={`absolute pointer-events-none ${orientation() === "vertical" ? "inset-y-1 start-0" : "inset-x-2 bottom-0"} glide-tabs transition-layout duration-150 ease-out ${look().piece(orientation() === "vertical" ? "mark-side" : "mark")}`} />
       </Show>
       <View class="relative flex-row items-center gap-2">{renderChildren()}</View>
       <Show when={props.badge !== undefined && props.badge !== ""}>
-        <Text class="text-xs font-mono text-trim text-fg-subtle">{String(props.badge)}</Text>
+        <Text class={`text-trim ${look().piece("badge")}`}>{String(props.badge)}</Text>
       </Show>
       <Show when={props.dot}>
-        <View class="size-1.5 rounded-full bg-accent/85" />
+        <View class={look().piece("dot")} />
       </Show>
     </View>
   );

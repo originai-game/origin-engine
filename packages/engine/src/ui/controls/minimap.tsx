@@ -1,6 +1,6 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Path, Show, View, type UiChild } from "@origingame/engine/ui";
-import { MARKER_FILL, MARKER_INK, type MapMarker } from "./compass";
+import { For, Icon, Image, Path, Show, View, usePart, type UiChild } from "@origingame/engine/ui";
+import { type MapMarker } from "./compass";
 
 export interface MinimapProps {
   /** The map's picture: an image's asset path or a texture the game draws (a chart, a camera's target); a plain ground without it. */
@@ -23,6 +23,8 @@ export interface MinimapProps {
   shape?: "round" | "square" | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** The skin's part it is drawn with (default `minimap`): its class is the ground under the map and its frame lies over the map's edge; its pieces are `self` (the player's arrow), `mark`, `icon` and `outside` (a place past the edge). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element (where it stands and its size: `size-36` by default). */
   class?: string | undefined;
   /** Drawn over the map, inside its frame: a north letter, a zone's name. */
@@ -44,7 +46,7 @@ export interface MinimapProps {
  *   z={hero()?.position.z ?? 0}
  *   heading={look()?.yaw ?? 0}
  *   range={240}
- *   markers={[{ id: "shrine", x: 120, z: -40, tone: "warn", pinned: true }]}
+ *   markers={[{ id: "shrine", x: 120, z: -40, kind: "quest", pinned: true }]}
  * />
  * ```
  *
@@ -53,6 +55,7 @@ export interface MinimapProps {
  * Also known as: minimap, mini map, radar, map widget, corner map, hud map, overview map
  */
 export function Minimap(props: MinimapProps): UiChild {
+  const look = usePart("minimap", () => props.part);
   const width = () => Math.max(props.bounds[2] - props.bounds[0], 1e-6);
   const depth = () => Math.max(props.bounds[3] - props.bounds[1], 1e-6);
   // The ground shown across the map, and the point at its centre.
@@ -89,7 +92,7 @@ export function Minimap(props: MinimapProps): UiChild {
   const round = () => (props.shape === "square" ? "rounded-control" : "rounded-full");
   return (
     <View role="img" label={props.label} class={`relative size-36 flex-none pointer-events-none ${props.class ?? ""}`}>
-      <View class={`absolute inset-0 overflow-hidden bg-layer-1 border border-tint/45 shadow-overlay ${round()}`}>
+      <View class={`absolute inset-0 overflow-hidden ${round()} ${look().class}`}>
         <Show when={props.image !== undefined && props.image !== 0 && props.image !== ""}>
           <View class="absolute inset-0" rotateRad={turn()}>
             <Image
@@ -107,15 +110,15 @@ export function Minimap(props: MinimapProps): UiChild {
         <For each={marks()} key={(m) => m.marker.id}>
           {(m) => (
             <View
-              class={`absolute -translate-x-1/2 -translate-y-1/2 items-center justify-center ${m().inside ? "" : "opacity-80"}`}
+              class={`absolute -translate-x-1/2 -translate-y-1/2 items-center justify-center ${m().inside ? "" : look().piece("outside")}`}
               style={{ left: `${m().left}%`, top: `${m().top}%` }}
               data-inside={m().inside}
             >
               <Show
                 when={m().marker.icon}
-                fallback={<View class={`size-dot-lg rotate-45 border border-shade/75 ${MARKER_FILL[m().marker.tone ?? "accent"]}`} />}
+                fallback={<View class={`${look().piece("mark")} ${look().piece(`mark-${m().marker.kind ?? ""}`)}`} />}
               >
-                <Icon name={m().marker.icon ?? ""} class={`size-icon-sm ${MARKER_INK[m().marker.tone ?? "accent"]}`} />
+                <Icon name={m().marker.icon ?? ""} class={`${look().piece("icon")} ${look().piece(`icon-${m().marker.kind ?? ""}`)}`} />
               </Show>
             </View>
           )}
@@ -125,10 +128,13 @@ export function Minimap(props: MinimapProps): UiChild {
           style={{ left: `${50 + self()[0] * 100}%`, top: `${50 + self()[1] * 100}%` }}
           rotateRad={props.rotate ? 0 : (props.heading ?? 0)}
         >
-          <Path d="M 6 0.5 L 11 11 L 6 8.2 L 1 11 Z" viewBox={[12, 12]} class="size-3.5 fill-accent stroke-fg-strong stroke-[1.2]" />
+          <Path d="M 6 0.5 L 11 11 L 6 8.2 L 1 11 Z" viewBox={[12, 12]} class={look().piece("self")} />
         </View>
         {props.children}
       </View>
+      <Show when={look().frame}>
+        <View hidden frame={look().frame} class="absolute inset-0" />
+      </Show>
     </View>
   );
 }

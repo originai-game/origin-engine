@@ -3,12 +3,13 @@
 // the language (src/locale.ts). Back to
 // the title starts the farm afresh (src/restart.ts).
 import { og, type World } from "@origingame/engine";
-import { Image, Show, Text, View, mount, t, useRead, useResource } from "@origingame/engine/ui";
+import { Image, Show, Text, View, mount, setSkin, t, useRead, useResource } from "@origingame/engine/ui";
 import { Currency, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { Daylight } from "./daylight.ts";
 import { farmerOf } from "./farmers.ts";
 import { coins } from "./goods.ts";
 import { FarmHud } from "./hud.tsx";
+import { SKIN } from "./skin.ts";
 import { must, type Command } from "./state.ts";
 
 /** The screens: the title, play, and the pause menu that holds the world on Escape or the gamepad's Start. */
@@ -25,17 +26,6 @@ export const screens = defineScreenStack<string>({
 });
 
 export function startUi(world: World): void {
-  // The farm's skin: warm cedar-wood panels, lamp-gold accent, parchment cream text.
-  og.ui.configure(world, {
-    theme: {
-      radius: { panel: 3, control: 3 },
-      colors: {
-        shade: "#1b110b", "layer-1": "#291a11", "layer-2": "#3b2618",
-        fg: "#fff1d2", "fg-strong": "#fff8e8", "fg-soft": "#f2dfb8", "fg-muted": "#e5cfa8", "fg-subtle": "#bfa27a",
-        accent: "#e8a848", "accent-hover": "#f5be66", "accent-active": "#cf8d2e", "accent-fg": "#1e1106", "accent-ink": "#ffd479",
-      },
-    },
-  });
   screens.start(world);
 }
 
@@ -62,17 +52,9 @@ function FarmSign(props: { paused?: boolean }) {
   );
 }
 
-function harvestMarker() {
-  return (
-    <View class="absolute inset-0 justify-center">
-      <Image src="base/ui/pumpkin" class="size-8 object-contain pixelated" />
-      <View class="absolute start-11 bottom-0 end-0 h-px bg-gradient-to-r from-accent to-transparent" />
-    </View>
-  );
-}
-
 /** The HUD in play, and the title and pause menus. */
 export function mountUi(world: World, restart: (world: World) => void): void {
+  setSkin(world, SKIN);
   const play = () => screens.request(world, "go", "playing");
   mount(
     world,
@@ -104,14 +86,14 @@ export function mountUi(world: World, restart: (world: World) => void): void {
             )}
           >
             <FarmSign />
-            <MenuList label={t("farm.title")} class="w-52" marker={harvestMarker} itemClass="ps-11 font-bold">
+            <MenuList label={t("farm.title")} class="w-52">
               <MenuEntry id="play" label={t("farm.play")} autofocus onPress={play} />
             </MenuList>
           </Screen>
           <Screen stack={screens} name="paused" class="flex-col justify-center items-start ps-10 gap-y-5" onBack={play}
             backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade via-shade/55 to-shade/10" />}>
             <FarmSign paused />
-            <MenuList wrap label={t("farm.paused")} class="w-56" marker={harvestMarker} itemClass="ps-11 font-bold">
+            <MenuList wrap label={t("farm.paused")} class="w-56">
               <MenuEntry id="resume" label={t("farm.resume")} autofocus onPress={play} />
               <MenuEntry id="title" label={t("farm.toTitle")} minor onPress={() => restart(world)} />
             </MenuList>

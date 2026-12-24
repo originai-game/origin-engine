@@ -26,6 +26,7 @@ import {
   useContext,
   batch,
 } from "./signals.ts";
+import { type Skin, skinPart } from "./skin.ts";
 
 const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", "icon", "line", "effect", "path"];
 /** @internal IDL event names and their handler props. */
@@ -39,7 +40,7 @@ export const EVENT_KIND = new Map<string, UiEventKind>(EVENTS.map(name => [name,
  */
 export const HOST_PROPS: ReadonlySet<string> = new Set([
   // Core / renderer-handled
-  "ref", "class", "classList", "style", "src", "frame", "material", "points", "viewBox",
+  "ref", "class", "classList", "part", "style", "src", "frame", "material", "points", "viewBox",
   // Direct transforms, layers & scroll
   "scaleX", "scaleY", "translateX", "translateY", "rotateRad", "directOpacity",
   "layer", "contentClass", "scrollbar", "scrollTop", "scrollLeft",
@@ -138,6 +139,8 @@ export class Renderer {
   private readonly owners = new Map<number, Map<string, unknown>>();
   private readonly baseClass = new Map<number, string>();
   private readonly listClass = new Map<number, string>();
+  /** The nodes drawn with a part of the skin, by id. */
+  private readonly partNames = new Map<number, { node: UiNode; name: string }>();
   /** Each node's children as the renderer put them, to free their ids with it. */
   private readonly kids = new Map<number, Set<number>>();
   private readonly parents = new Map<number, number>();
@@ -166,6 +169,8 @@ export class Renderer {
    * `setLocale` redraws every string the UI shows in the new language.
    */
   readonly locale = createSignal("");
+  /** The world's skin (`setSkin`); null is the engine's plain look. */
+  readonly skin = createSignal<Skin | null>(null);
   /** Current UI viewport, updated only when wire bytes change. */
   readonly viewport = createSignal<Viewport | null>(null, { equals: false });
 
@@ -227,13 +232,33 @@ export class Renderer {
   private emitClass(node: UiNode): void {
     const base = this.baseClass.get(node.id) ?? "";
     const extra = this.listClass.get(node.id) ?? "";
-    const combined = base && extra ? `${base} ${extra}` : base || extra;
+    const named = this.partNames.get(node.id);
+    const part = named ? untrack(() => skinPart(this.skin(), named.name))?.class : undefined;
+    const combined = [part, base, extra].filter(Boolean).join(" ");
     this.ops.push({ op: "setClass", id: node.id, text: combined });
   }
   setClass(node: UiNode, value: string): void {
     if (value) this.baseClass.set(node.id, value);
     else this.baseClass.delete(node.id);
     this.emitClass(node);
+  }
+  /** Draws `node` with the skin's part `name`: its classes under the node's own, and its frame. */
+  setPart(node: UiNode, name: string): void {
+    const had = this.partNames.has(node.id);
+    if (name) this.partNames.set(node.id, { node, name });
+    else this.partNames.delete(node.id);
+    if (name || had) this.emitPart(node, name);
+  }
+  private emitPart(node: UiNode, name: string): void {
+    const part = name ? untrack(() => skinPart(this.skin(), name)) : undefined;
+    if (name && !part) this.errors.push(`og.ui: the skin has no part "${name}"`);
+    this.emitClass(node);
+    prop(node, "frame", part?.frame ?? null);
+  }
+  /** Changes the skin; what is already drawn takes it at the next flush. */
+  setSkin(skin: Skin): void {
+    this.skin.set(skin);
+    for (const { node, name } of this.partNames.values()) this.emitPart(node, name);
   }
   setClassList(node: UiNode, value: string): void {
     if (value) this.listClass.set(node.id, value);
@@ -298,6 +323,7 @@ export class Renderer {
     this.owners.clear();
     this.baseClass.clear();
     this.listClass.clear();
+    this.partNames.clear();
     this.kids.clear();
     this.parents.clear();
     this.tags.clear();
@@ -318,6 +344,7 @@ export class Renderer {
     this.owners.delete(id);
     this.baseClass.delete(id);
     this.listClass.delete(id);
+    this.partNames.delete(id);
     this.free.push(id);
   }
 
@@ -446,6 +473,7 @@ export function prop(node: UiNode, name: string, value: unknown): void {
   if (name === "children") return;
   if (name === "ref") { ref(value, node); return; }
   if (name === "class") { ui.setClass(node, typeof value === "string" ? value : ""); return; }
+  if (name === "part") { ui.setPart(node, typeof value === "string" ? value : ""); return; }
   if (name === "classList") {
     const list = Object.entries((value ?? {}) as Record<string, unknown>).filter(([, on]) => on).map(([c]) => c);
     ui.setClassList(node, list.join(" "));

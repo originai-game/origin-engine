@@ -1,7 +1,6 @@
-import { Icon, Show, Text, View, createSignal, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createSignal, usePart, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
-
-export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint";
+import { StateFrames, useLit } from "./plate";
 
 const SIZE = {
   sm: "min-h-8 px-3 py-1 gap-1.5 text-sm",
@@ -15,21 +14,9 @@ const ICON_SIZE = {
   lg: "size-5",
 };
 
-const VARIANT: Record<ButtonVariant, string> = {
-  neutral: "text-fg text-shadow-soft border-b border-transparent hover:text-accent-ink hover:border-accent focus-visible:text-accent-ink selected:border-accent data-pressed:text-accent-ink active:translate-y-px",
-  primary: "corner-cut bg-accent text-accent-fg font-semibold hover:bg-accent-hover active:translate-y-px data-pressed:bg-accent-active selected:bg-accent-hover",
-  danger: "corner-cut bg-danger-fill text-danger-fill-fg hover:bg-danger-strong active:translate-y-px data-pressed:bg-danger-fill-active",
-  warning: "corner-cut bg-warn-fill text-warn-fill-fg font-semibold hover:bg-warn-strong active:translate-y-px data-pressed:bg-warn-fill-active",
-  contrast: "border-y border-accent bg-shade/80 text-accent-ink hover:bg-shade active:translate-y-px",
-  outline: "rounded-control bg-transparent border border-tint/25 text-fg hover:bg-tint/10 hover:border-tint/40 active:translate-y-px data-pressed:bg-tint/15 data-pressed:border-tint/45 selected:bg-tint/15",
-  ghost: "rounded-control bg-transparent text-fg hover:bg-tint/10 active:translate-y-px data-pressed:bg-tint/15 selected:bg-tint/15",
-  "ghost-muted": "rounded-control bg-transparent text-fg-muted hover:bg-tint/10 hover:text-fg active:translate-y-px data-pressed:bg-tint/15 data-pressed:text-fg-strong selected:bg-tint/15",
-  "ghost-faint": "rounded-control bg-transparent text-fg-subtle hover:bg-tint/5 hover:text-fg-soft active:translate-y-px data-pressed:bg-tint/10 data-pressed:text-fg",
-};
-
 export interface ButtonOptions {
-  /** Visual variant of the control. */
-  variant?: ButtonVariant | undefined;
+  /** The skin's part it is drawn with (default `button`; the plain look has `button-primary`, `button-danger` and `button-quiet` too). Its class and frame are the plate, with a frame for each state; its pieces are `label`, `icon`, `cost`, `badge`, `spinner`, `hold` (the wash that fills while it is held) and `edge` (the line under that). */
+  part?: string | undefined;
   /** Control size token (`sm`, `md`, `lg`). */
   size?: "sm" | "md" | "lg" | undefined;
   /** Displays a loading spinner and blocks activation while true. */
@@ -75,10 +62,6 @@ export interface ButtonProps extends ButtonOptions, HostProps {
   id?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for auto-wrapped text labels. */
-  labelClass?: string | undefined;
-  /** Additional Tailwind classes for leading and trailing icons. */
-  iconClass?: string | undefined;
   /** Keyboard focus order index (`-1` removes from Tab order). */
   tabIndex?: number | undefined;
   /** Focuses this control automatically when mounted. */
@@ -96,12 +79,14 @@ export interface ButtonProps extends ButtonOptions, HostProps {
 }
 
 /**
- * Dark-stage-ready interactive button with keyboard, pointer, gamepad, and hold support.
+ * Interactive button with keyboard, pointer, gamepad, and hold support.
  *
  * Also known as: push button, start button, play button, menu button, toggle button, buy button, confirm button, call to action
  */
 export function Button(props: ButtonProps): UiChild {
-  const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} shrink-0 ${props.iconClass ?? ""}`;
+  const look = usePart("button", () => props.part);
+  const states = useLit(props);
+  const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} shrink-0 ${look().piece("icon")}`;
   const liveHold = createSignal(0);
   const holdShare = () => {
     const p = props.holdProgress !== undefined ? props.holdProgress : liveHold();
@@ -120,41 +105,48 @@ export function Button(props: ButtonProps): UiChild {
   };
   const handleBlur = (e: UiEvent) => {
     if (liveHold() > 0) liveHold.set(0);
-    props.onBlur?.(e);
+    states.handlers.onBlur?.(e);
   };
   const glyphSize = () => (props.size === "sm" ? "sm" : props.size === "lg" ? "lg" : "md");
   // Evaluate `props.children` once per render pass to avoid leaking orphaned UiNodes.
   const renderChildren = () => {
     const ch = props.children;
     if (typeof ch === "string" || typeof ch === "number") {
-      return <Text class={`truncate text-trim ${props.labelClass ?? ""}`}>{String(ch)}</Text>;
+      return <Text class={`truncate text-trim ${look().piece("label")}`}>{String(ch)}</Text>;
     }
     return ch;
   };
   return (
     <View
       {...props}
+      {...states.handlers}
+      part={undefined}
+      frame={look().frame}
+      data-lit={states.lit() || undefined}
+      data-selected={props.selected || undefined}
+      data-disabled={props.disabled || undefined}
       agentId={props.id}
       role={props.role ?? "button"}
       tabIndex={props.disabled ? undefined : (props.tabIndex ?? 0)}
       busy={props.busy || undefined}
-      class={`flex-none pointer-events-auto min-w-0 flex-row items-center justify-center font-medium tracking-wide transition duration-100 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 ${SIZE[props.size ?? "md"]} ${VARIANT[props.variant ?? "neutral"]} ${hasHold() ? "relative overflow-hidden" : ""} ${props.class ?? ""}`}
+      class={`group/part relative flex-none pointer-events-auto min-w-0 flex-row items-center justify-center ${SIZE[props.size ?? "md"]} ${look().class} ${hasHold() ? "overflow-hidden" : ""} ${props.class ?? ""}`}
       onPress={props.onPress ? handlePress : undefined}
       onHold={hasHold() || props.onHold ? handleHold : undefined}
       onBlur={handleBlur}
       data-pressed={props.pressed || undefined}
       data-holding={holdShare() > 0 || undefined}
     >
+      <StateFrames look={look()} />
       <Show when={hasHold() && holdShare() > 0}>
         <View
-          class="absolute inset-0 origin-left rtl:origin-right pointer-events-none bg-tint/20"
+          class={`absolute inset-0 origin-left rtl:origin-right pointer-events-none ${look().piece("hold")}`}
           scaleX={holdShare()}
         >
-          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-tint/80" />
+          <View class={`absolute inset-x-0 bottom-0 ${look().piece("edge")}`} />
         </View>
       </Show>
       <Show when={props.busy}>
-        <View class="size-4 rounded-full border-2 border-current border-t-transparent animate-spin shrink-0" />
+        <View class={`size-4 animate-spin shrink-0 ${look().piece("spinner")}`} />
       </Show>
       <Show when={props.action && !props.busy}>
         <InputGlyph action={props.action} size={glyphSize()} />
@@ -164,7 +156,7 @@ export function Button(props: ButtonProps): UiChild {
       </Show>
       {renderChildren()}
       <Show when={props.cost}>
-        <View class="flex-row items-center gap-1 ps-2 ms-1 border-s border-tint/15 text-sm font-mono opacity-90">
+        <View class={`flex-row items-center gap-1 ${look().piece("cost")}`}>
           <Show when={props.costIcon}>
             <Icon name={props.costIcon!} class="size-3.5 shrink-0" />
           </Show>
@@ -172,7 +164,7 @@ export function Button(props: ButtonProps): UiChild {
         </View>
       </Show>
       <Show when={props.badge}>
-        <Text class="px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wider text-trim bg-tint/15 text-fg">{props.badge}</Text>
+        <Text class={`text-trim ${look().piece("badge")}`}>{props.badge}</Text>
       </Show>
       <Show when={props.trailingIcon}>
         <Icon name={props.trailingIcon!} class={iconClass()} />

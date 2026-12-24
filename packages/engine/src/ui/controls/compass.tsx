@@ -1,27 +1,4 @@
-import { For, Icon, Show, Text, View, type UiChild } from "@origingame/engine/ui";
-
-/** The colour of a marker on a `Compass` or a `Minimap`, by the theme's roles. */
-export type MarkerTone = "accent" | "danger" | "warn" | "success" | "info" | "muted";
-
-/** The fill of a marker's diamond, by tone. */
-export const MARKER_FILL: Record<MarkerTone, string> = {
-  accent: "bg-accent",
-  danger: "bg-danger-strong",
-  warn: "bg-warn",
-  success: "bg-success",
-  info: "bg-info",
-  muted: "bg-fg-subtle",
-};
-
-/** The colour of a marker's icon, by tone. */
-export const MARKER_INK: Record<MarkerTone, string> = {
-  accent: "text-accent-ink",
-  danger: "text-danger",
-  warn: "text-warn",
-  success: "text-success",
-  info: "text-info",
-  muted: "text-fg-subtle",
-};
+import { For, Icon, Show, Text, View, usePart, type UiChild } from "@origingame/engine/ui";
 
 /** A place a `Compass` or a `Minimap` marks: a waypoint, a quest's goal, a shop, a foe. */
 export interface MapMarker {
@@ -31,8 +8,8 @@ export interface MapMarker {
   x: number;
   /** Where it is on the ground: the world's Z. */
   z: number;
-  /** Its colour, by the theme's roles. Default `accent`. */
-  tone?: MarkerTone | undefined;
+  /** What it is, in the game's own word (`quest`, `shop`, `foe`): the skin draws it with the pieces `mark-<kind>` and `icon-<kind>` over `mark` and `icon`. */
+  kind?: string | undefined;
   /** An atlas icon drawn in place of the diamond. */
   icon?: string | undefined;
   /** Kept at the edge while it is out of view (a quest's goal), where another marker is left out. */
@@ -66,6 +43,8 @@ export interface CompassProps {
   directions?: readonly string[] | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** The skin's part it is drawn with (default `compass`): its class and frame are its ground; its pieces are `caret`, `strip`, `rail`, `letter`, `letter-minor`, `mark`, `icon` and `behind` (a place the player faces away from). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element (where it stands; its width is the theme's `pane-sm`). */
   class?: string | undefined;
 }
@@ -86,7 +65,7 @@ const DIRECTIONS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
  *   heading={look()?.yaw ?? 0}
  *   x={hero()?.position.x}
  *   z={hero()?.position.z}
- *   markers={[{ id: "shrine", x: 120, z: -40, tone: "warn", pinned: true }]}
+ *   markers={[{ id: "shrine", x: 120, z: -40, kind: "quest", pinned: true }]}
  * />
  * ```
  *
@@ -95,6 +74,7 @@ const DIRECTIONS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
  * Also known as: compass, compass bar, compass strip, heading bar, direction indicator, waypoint bar, objective compass
  */
 export function Compass(props: CompassProps): UiChild {
+  const look = usePart("compass", () => props.part);
   const half = () => Math.max(props.span ?? Math.PI, 0.1) / 2;
   // A bearing's place along the rail, 0 to 100, or null out of view.
   const place = (bearing: number): number | null => {
@@ -121,15 +101,15 @@ export function Compass(props: CompassProps): UiChild {
     return out;
   };
   return (
-    <View role="img" label={props.label} class={`w-pane-sm max-w-full flex-col items-center pointer-events-none ${props.class ?? ""}`}>
-      <View class="size-dot-lg rotate-45 bg-accent border border-shade/60 -mb-1" />
+    <View role="img" label={props.label} frame={look().frame} class={`w-pane-sm max-w-full flex-col items-center pointer-events-none ${look().class} ${props.class ?? ""}`}>
+      <View class={look().piece("caret")} />
       <View class="relative w-full h-9">
-        <View class="absolute inset-0 mask-[linear-gradient(90deg,transparent,black_16%,black_84%,transparent)]">
-          <View class="absolute inset-x-0 bottom-0 h-3 border-b border-tint/70 bg-gradient-to-b from-transparent to-shade/30 surface-ticks" />
+        <View class={`absolute inset-0 ${look().piece("strip")}`}>
+          <View class={`absolute inset-x-0 bottom-0 ${look().piece("rail")}`} />
           <For each={letters()} key={(d) => d.label}>
             {(d) => (
               <View class="absolute top-0.5 -translate-x-1/2 items-center" style={{ left: `${d().at}%` }}>
-                <Text class={d().major ? "text-sm font-bold tracking-wider text-fg-strong" : "text-xs text-fg-soft"}>{d().label}</Text>
+                <Text class={look().piece(d().major ? "letter" : "letter-minor")}>{d().label}</Text>
               </View>
             )}
           </For>
@@ -137,15 +117,15 @@ export function Compass(props: CompassProps): UiChild {
         <For each={marks()} key={(m) => m.marker.id}>
           {(m) => (
             <View
-              class={`absolute bottom-0.5 -translate-x-1/2 items-center justify-center ${m().ahead ? "" : "opacity-70"}`}
+              class={`absolute bottom-0.5 -translate-x-1/2 items-center justify-center ${m().ahead ? "" : look().piece("behind")}`}
               style={{ left: `${4 + m().at * 0.92}%` }}
               data-ahead={m().ahead}
             >
               <Show
                 when={m().marker.icon}
-                fallback={<View class={`size-dot-lg rotate-45 border border-shade/70 ${MARKER_FILL[m().marker.tone ?? "accent"]}`} />}
+                fallback={<View class={`${look().piece("mark")} ${look().piece(`mark-${m().marker.kind ?? ""}`)}`} />}
               >
-                <Icon name={m().marker.icon ?? ""} class={`size-icon-sm ${MARKER_INK[m().marker.tone ?? "accent"]}`} />
+                <Icon name={m().marker.icon ?? ""} class={`${look().piece("icon")} ${look().piece(`icon-${m().marker.kind ?? ""}`)}`} />
               </Show>
             </View>
           )}

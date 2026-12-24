@@ -138,7 +138,7 @@ function Hud(props: { world: World }) {
           <Text class={kicker}>{viewLabel()}</Text>
           <Text class="text-xs text-fg">{t("hud.camera")}</Text>
         </View>
-        <InputGlyph action="toggleCam" shortcut variant="badge" />
+        <InputGlyph action="toggleCam" shortcut part="key-badge" />
       </Pressable>
       <TouchPause class="absolute top-24 end-5" label={t("menu.paused")} />
       <Pressable id="rally" tabIndex={-1} class={`${command} start-4`} label={t("hud.rally")} valueText={t(`formation.${next()}`)} onPress={() => ask("rally", next())}>
@@ -147,7 +147,7 @@ function Hud(props: { world: World }) {
           <Text class={kicker}>{t("hud.rally")}</Text>
           <Text class="font-bold text-fg">{t(`formation.${next()}`)}</Text>
         </View>
-        <InputGlyph action="rallySquad" shortcut variant="badge" />
+        <InputGlyph action="rallySquad" shortcut part="key-badge" />
       </Pressable>
       <Show when={phase() === "contact"}>
         <View class="absolute inset-x-0 bottom-4 items-center">
@@ -158,7 +158,7 @@ function Hud(props: { world: World }) {
               <Text class="font-mono text-[10px] tracking-[0.12em] uppercase text-[#ff858d]">{t("hud.hostiles", { left: dronesLeft() })}</Text>
               <Text class="font-bold text-sm text-fg">{engaged() ? t("hud.engaging") : t("hud.engage")}</Text>
             </View>
-            <InputGlyph action="engageHostiles" shortcut variant="badge" />
+            <InputGlyph action="engageHostiles" shortcut part="key-badge" />
           </Pressable>
         </View>
       </Show>
@@ -171,14 +171,14 @@ function Hud(props: { world: World }) {
               <Text class={kicker}>{phase() === "charging" ? t("hud.charging") : t("hud.beacon")}</Text>
               <Text class="font-bold text-sm text-fg">{objectiveText()}</Text>
             </View>
-            <InputGlyph action="activateBeacon" shortcut variant="badge" />
+            <InputGlyph action="activateBeacon" shortcut part="key-badge" />
           </Pressable>
         </View>
       </Show>
       <Pressable id="coolant" tabIndex={-1} class={`${command} end-4`} label={coolant()} pressed={!!st()?.vortexOn} onPress={() => ask("vortex")}>
         <Image src="base/ui/icon-coolant" class={`size-12 ${st()?.vortexOn ? "" : "opacity-40"}`} />
         <Text class="font-bold text-fg">{coolant()}</Text>
-        <InputGlyph action="toggleVortex" shortcut variant="badge" />
+        <InputGlyph action="toggleVortex" shortcut part="key-badge" />
       </Pressable>
     </SafeFrame>
   );

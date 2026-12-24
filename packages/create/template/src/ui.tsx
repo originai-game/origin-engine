@@ -1,8 +1,9 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, t, useStore, type UiChild } from "@origingame/engine/ui";
+import { Show, Text, View, mount, setSkin, t, useStore, type UiChild } from "@origingame/engine/ui";
 import { HudRail, KeyHints, MenuEntry, MenuList, MenuPage, SafeFrame, Screen, Select, SettingRow, Slider, Switch, TouchLayout, TouchPause, defineScreenStack, useScreen, type ScreenRule, type TouchLayoutProps } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
 import screenRoutes from "./screens.tsx";
+import { SKIN } from "./skin.ts";
 import "./locales.ts";
 
 /** What a menu asks of the game itself: `start` begins a new game. The screens move by `screens.request`. */
@@ -83,6 +84,7 @@ export const NewGame = defineSystem(
 );
 
 export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?: TouchLayoutProps) {
+  setSkin(world, SKIN);
   const stores = uiStores(world);
   resetSnapshot(world);
   const back = () => screens.request(world, "back", "title");
@@ -136,9 +138,9 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
           <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start px-14 gap-8" onBack={resume}>
             <Text role="heading" level={1} class="font-display text-4xl font-bold tracking-wider text-fg-strong">{t("game.paused")}</Text>
             <MenuList wrap label={t("game.paused")}>
-              <MenuEntry id="resume" label={t("game.resume")} size="md" autofocus onPress={resume} />
-              <MenuEntry id="settings" label={t("game.settings")} size="md" onPress={() => showScreen(world, "settings")} />
-              <MenuEntry id="quit" label={t("game.quit")} size="md" danger minor onPress={() => screens.request(world, "go", "title")} />
+              <MenuEntry id="resume" label={t("game.resume")} autofocus onPress={resume} />
+              <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
+              <MenuEntry id="quit" label={t("game.quit")} danger minor onPress={() => screens.request(world, "go", "title")} />
             </MenuList>
           </Screen>
           <Screen stack={screens} name="settings" scrim onBack={back}>
@@ -163,8 +165,8 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
                   onValueChange={(v) => applySettings(world, { ...settings(), language: v })}
                 />
               </SettingRow>
-              <MenuList class="w-full mt-3" itemClass="ps-5">
-                <MenuEntry id="defaults" label={t("game.defaults")} size="md" minor onPress={() => applySettings(world, defaultSettings())} />
+              <MenuList class="w-full mt-3">
+                <MenuEntry id="defaults" label={t("game.defaults")} minor onPress={() => applySettings(world, defaultSettings())} />
               </MenuList>
             </MenuPage>
           </Screen>

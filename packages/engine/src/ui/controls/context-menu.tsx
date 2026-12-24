@@ -12,7 +12,9 @@ import {
   useViewport,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
+import { StateFrames, useLit } from "./plate";
 
 /** Props accepted by `ContextMenu`. */
 export interface ContextMenuProps {
@@ -26,12 +28,12 @@ export interface ContextMenuProps {
   menu: UiChild | (() => UiChild);
   /** Fired when the menu opens or closes. */
   onOpenChange?: ((open: boolean) => void) | undefined;
+  /** The skin's part it is drawn with (default `menu`), which every menu shares: its class and frame are the ground behind the rows. */
+  part?: string | undefined;
+  /** The part of every `ContextMenuItem` in it (default `menu-item`). */
+  itemPart?: string | undefined;
   /** Additional Tailwind utility classes applied to the trigger wrapper. */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to the floating context menu panel. */
-  menuClass?: string | undefined;
-  /** Additional Tailwind classes applied to every `ContextMenuItem` inside this menu. */
-  itemClass?: string | undefined;
   /** Target UI element that opens the menu on right-click or ContextMenu / Shift+F10 key. */
   children?: any;
 }
@@ -52,6 +54,8 @@ export interface ContextMenuItemProps {
   disabled?: boolean | undefined;
   /** Fired when the item is chosen. */
   onSelect?: ((e: UiEvent) => void) | undefined;
+  /** The skin's part it is drawn with (default its menu's `itemPart`, else `menu-item`): its class and frame are the row, `data-danger` for a dangerous one; its pieces are `icon`, `label` and `key`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to this menu item row. */
   class?: string | undefined;
   /** Item label text or custom children. */
@@ -60,12 +64,16 @@ export interface ContextMenuItemProps {
 
 /** Props accepted by `ContextMenuSeparator`. */
 export interface ContextMenuSeparatorProps {
+  /** The skin's part it is drawn with (default `menu-rule`). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the horizontal divider. */
   class?: string | undefined;
 }
 
 /** Props accepted by `ContextMenuLabel`. */
 export interface ContextMenuLabelProps {
+  /** The skin's part it is drawn with (default `menu-label`). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the section heading text. */
   class?: string | undefined;
   /** Heading label text. */
@@ -74,7 +82,7 @@ export interface ContextMenuLabelProps {
 
 interface ContextMenuCtx {
   close: () => void;
-  itemClass: () => string | undefined;
+  itemPart: () => string | undefined;
 }
 
 const ContextMenuContext = createContext<ContextMenuCtx | null>(null);
@@ -85,6 +93,7 @@ const ContextMenuContext = createContext<ContextMenuCtx | null>(null);
  * Also known as: right-click menu, popup menu, dropdown menu, action menu
  */
 export function ContextMenu(props: ContextMenuProps): UiChild {
+  const look = usePart("menu", () => props.part);
   const viewport = useViewport();
   const open = createSignal(false);
   const anchor = createSignal<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -121,7 +130,7 @@ export function ContextMenu(props: ContextMenuProps): UiChild {
 
   const ctx: ContextMenuCtx = {
     close,
-    itemClass: () => props.itemClass,
+    itemPart: () => props.itemPart,
   };
 
   const renderMenu = () => (typeof props.menu === "function" ? props.menu() : props.menu);
@@ -163,6 +172,7 @@ export function ContextMenu(props: ContextMenuProps): UiChild {
               />
               <View
                 role="menu"
+                frame={look().frame}
                 label={props.label}
                 modal
                 focusGroup="wrap"
@@ -181,7 +191,7 @@ export function ContextMenu(props: ContextMenuProps): UiChild {
                   }
                 }}
                 style={clampedPos()}
-                class={`absolute z-50 min-w-44 flex-col p-1 rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/95 border border-tint/15 surface-rim shadow-overlay text-fg pointer-events-auto transition duration-100 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.menuClass ?? ""}`}
+                class={`absolute z-50 min-w-44 flex-col pointer-events-auto ${look().class}`}
               >
                 {renderMenu()}
               </View>
@@ -196,16 +206,23 @@ export function ContextMenu(props: ContextMenuProps): UiChild {
 /** Actionable row inside a `ContextMenu`. */
 export function ContextMenuItem(props: ContextMenuItemProps): UiChild {
   const ctx = useContext(ContextMenuContext);
+  const look = usePart("menu-item", () => props.part ?? ctx?.itemPart());
+  const states = useLit({ disabled: props.disabled });
   const renderChildren = () => {
     const ch = props.children;
     return typeof ch === "string" || typeof ch === "number" ? (
-      <Text class="flex-1 min-w-0 truncate text-trim">{String(ch)}</Text>
+      <Text class={`flex-1 min-w-0 truncate text-trim ${look().piece("label")}`}>{String(ch)}</Text>
     ) : (
       ch
     );
   };
   return (
     <View
+      {...states.handlers}
+      frame={look().frame}
+      data-lit={states.lit() || undefined}
+      data-danger={props.danger || undefined}
+      data-disabled={props.disabled || undefined}
       role="menuitem"
       agentId={props.id}
       label={props.label ?? (typeof props.children === "string" ? props.children : undefined)}
@@ -216,16 +233,15 @@ export function ContextMenuItem(props: ContextMenuItemProps): UiChild {
         props.onSelect?.(e);
         ctx?.close();
       }}
-      class={`flex-row items-center gap-2 px-2.5 py-1.5 rounded text-sm hover:bg-tint/10 focus-visible:bg-tint/12 focus-visible:outline-0 disabled:opacity-35 transition duration-75 ${
-        props.danger ? "text-danger-soft hover:bg-danger-strong/20" : "text-fg"
-      } ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
+      class={`group/part relative flex-row items-center gap-2 ${look().class} ${props.class ?? ""}`}
     >
+      <StateFrames look={look()} />
       <Show when={props.icon}>
-        <Icon name={props.icon!} class="size-3.5 shrink-0 opacity-85" />
+        <Icon name={props.icon!} class={`shrink-0 ${look().piece("icon")}`} />
       </Show>
       {renderChildren()}
       <Show when={props.shortcut}>
-        <Text class="ms-auto ps-3 text-xs font-mono text-fg-subtle whitespace-nowrap">{props.shortcut}</Text>
+        <Text class={`ms-auto ps-3 whitespace-nowrap ${look().piece("key")}`}>{props.shortcut}</Text>
       </Show>
     </View>
   );
@@ -233,13 +249,15 @@ export function ContextMenuItem(props: ContextMenuItemProps): UiChild {
 
 /** Horizontal separator between groups in a `ContextMenu`. */
 export function ContextMenuSeparator(props: ContextMenuSeparatorProps): UiChild {
-  return <View role="separator" class={`my-1 h-px bg-tint/10 ${props.class ?? ""}`} />;
+  const look = usePart("menu-rule", () => props.part);
+  return <View role="separator" class={`my-1 h-px ${look().class} ${props.class ?? ""}`} />;
 }
 
 /** Non-interactive section heading inside a `ContextMenu`. */
 export function ContextMenuLabel(props: ContextMenuLabelProps): UiChild {
+  const look = usePart("menu-label", () => props.part);
   return (
-    <Text class={`px-2.5 py-1 text-xs font-semibold uppercase tracking-wider text-fg-subtle ${props.class ?? ""}`}>
+    <Text class={`${look().class} ${props.class ?? ""}`}>
       {props.children}
     </Text>
   );

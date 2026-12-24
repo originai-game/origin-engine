@@ -67,8 +67,8 @@ function RacePanel(props: { world: World }) {
   return (
     <View class="absolute inset-0 pointer-events-none">
       <View class="absolute top-hud-4 start-hud-4 flex-row items-start gap-x-5 bg-gradient-to-r from-shade/90 to-shade/50 border-s-4 border-accent-ink px-4 py-2">
-        <Readout value={t("hud.place", { place: place() })} size="lg" tone={place() === 1 ? "accent" : "neutral"} />
-        <Readout label={t("hud.lap", { lap: lap(), laps: laps() })} value={formatDuration(clock(), "stopwatch")} note={note()} noteTone={deltaShown() ? (delta() <= 0 ? "good" : "bad") : undefined} />
+        <Readout value={t("hud.place", { place: place() })} size="lg" part={place() === 1 ? "readout-accent" : undefined} />
+        <Readout label={t("hud.lap", { lap: lap(), laps: laps() })} value={formatDuration(clock(), "stopwatch")} note={note()} noteKind={deltaShown() ? (delta() <= 0 ? "good" : "bad") : undefined} />
       </View>
       <Show when={call() !== ""}>
         <View class="absolute inset-0 pb-32 justify-center items-center">

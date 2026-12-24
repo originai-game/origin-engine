@@ -39,14 +39,14 @@ export function Folio(props: { ui: NarrativeUiStores; compact: boolean }) {
             <Text class="text-sm text-amber-200">{header()?.clues}</Text>
           </View>
         </View>
-        <Tabs value={activeTab()} onValueChange={(v: string) => ui.activeTab.set(v)} variant="underline" bumpers={false} label={t("study.journal.title")}>
+        <Tabs value={activeTab()} onValueChange={(v: string) => ui.activeTab.set(v)} tabPart="folio-tab" label={t("study.journal.title")}>
           {JOURNAL_TABS.map((tab) => (
-            <Tab value={tab} class="px-2" markClass="bg-amber-400" autofocus={tab === activeTab()}>
+            <Tab value={tab} autofocus={tab === activeTab()}>
               <Text class="font-serif text-sm">{t(`study.tab.${tab}`)}</Text>
             </Tab>
           ))}
         </Tabs>
-        <Show when={activeTab() !== "transcript"} fallback={<Backlog class="flex-1 p-3" label={t("study.tab.transcript")} lines={transcript() ?? []} textClass="font-serif text-sm leading-snug" />}>
+        <Show when={activeTab() !== "transcript"} fallback={<Backlog class="flex-1 p-3" label={t("study.tab.transcript")} lines={transcript() ?? []} />}>
           <Scroll class="flex-1 min-h-0" contentClass="flex-col gap-y-3 py-3">
             <Show when={TAB_KIND[activeTab()] !== undefined}>
               <Show when={entries().length > 0} fallback={<Text class="font-serif italic text-amber-100/75 text-start">{t("study.empty.clues")}</Text>}>

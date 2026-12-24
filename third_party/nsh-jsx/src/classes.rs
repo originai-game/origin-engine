@@ -1,12 +1,15 @@
 //! Build-time checks of Tailwind classes: the static parts of `class` and
-//! `classList` attributes are parsed with the core's own parser and theme,
-//! and unknown classes are reported with their source position.
+//! `classList` attributes, and of the `class` and `pieces` of a module's
+//! skin parts, are parsed with the core's own parser and theme, and unknown
+//! classes are reported with their source position.
+
+use std::collections::{HashMap, HashSet};
 
 use oxc::{
     allocator::Allocator,
     ast::ast::{
-        Expression, JSXAttribute, JSXAttributeName, JSXAttributeValue, ObjectPropertyKind,
-        PropertyKey,
+        BindingPattern, Expression, ImportDeclarationSpecifier, JSXAttribute, JSXAttributeName,
+        JSXAttributeValue, ObjectProperty, ObjectPropertyKind, Program, PropertyKey, Statement,
     },
     ast_visit::{Visit, walk},
     parser::Parser,
@@ -34,18 +37,60 @@ pub(crate) fn check(
         source,
         unknown,
         found: Vec::new(),
+        named: strings(&parsed.program),
+        read: HashSet::new(),
+        skin: writes_skin(&parsed.program),
     };
     v.visit_program(&parsed.program);
     v.found
 }
 
-struct Checker<'s> {
+/// The module's own constants that hold a string, by name: the classes it
+/// gives a name to.
+fn strings<'p, 'a>(program: &'p Program<'a>) -> HashMap<&'p str, &'p Expression<'a>> {
+    let mut out = HashMap::new();
+    for statement in &program.body {
+        let Statement::VariableDeclaration(v) = statement else {
+            continue;
+        };
+        for d in &v.declarations {
+            if let (BindingPattern::BindingIdentifier(id), Some(init)) = (&d.id, &d.init)
+                && matches!(
+                    init,
+                    Expression::StringLiteral(_) | Expression::TemplateLiteral(_)
+                )
+            {
+                out.insert(id.name.as_str(), init);
+            }
+        }
+    }
+    out
+}
+
+/// Whether the module writes a skin or parts of one: it names their types.
+fn writes_skin(program: &Program<'_>) -> bool {
+    program.body.iter().any(|statement| {
+        let Statement::ImportDeclaration(import) = statement else {
+            return false;
+        };
+        import.specifiers.iter().flatten().any(|s| {
+            matches!(s, ImportDeclarationSpecifier::ImportSpecifier(s)
+                if matches!(s.imported.name().as_str(), "Skin" | "SkinPart" | "SkinPiece"))
+        })
+    })
+}
+
+struct Checker<'s, 'p, 'a> {
     source: &'s str,
     unknown: &'s mut dyn FnMut(&str) -> Vec<String>,
     found: Vec<UnknownClass>,
+    named: HashMap<&'p str, &'p Expression<'a>>,
+    /// The constants already checked: each is reported once, where it is written.
+    read: HashSet<&'p str>,
+    skin: bool,
 }
 
-impl Checker<'_> {
+impl Checker<'_, '_, '_> {
     /// Checks the classes of the string at byte `offset` of the source.
     fn classes(&mut self, classes: &str, offset: u32) {
         for unknown in (self.unknown)(classes) {
@@ -95,12 +140,36 @@ impl Checker<'_> {
             }
             Expression::LogicalExpression(l) => self.expression(&l.right),
             Expression::ParenthesizedExpression(p) => self.expression(&p.expression),
+            Expression::Identifier(id) => {
+                if let Some((&name, &value)) = self.named.get_key_value(id.name.as_str())
+                    && self.read.insert(name)
+                {
+                    self.expression(value);
+                }
+            }
             _ => {}
         }
     }
 }
 
-impl<'a> Visit<'a> for Checker<'_> {
+impl<'a> Visit<'a> for Checker<'_, '_, '_> {
+    fn visit_object_property(&mut self, p: &ObjectProperty<'a>) {
+        let key = p.key.static_name();
+        match (key.as_ref().and_then(|k| k.as_str()), &p.value) {
+            (Some("class"), value) if self.skin => self.expression(value),
+            // A piece is its classes, or an object whose `class` is visited below.
+            (Some("pieces"), Expression::ObjectExpression(pieces)) if self.skin => {
+                for piece in &pieces.properties {
+                    if let ObjectPropertyKind::ObjectProperty(piece) = piece {
+                        self.expression(&piece.value);
+                    }
+                }
+            }
+            _ => {}
+        }
+        walk::walk_object_property(self, p);
+    }
+
     fn visit_jsx_attribute(&mut self, attr: &JSXAttribute<'a>) {
         let JSXAttributeName::Identifier(name) = &attr.name else {
             return walk::walk_jsx_attribute(self, attr);
@@ -163,6 +232,34 @@ export function A(p: { on: boolean }) {
             ["bg-blu-500", "txt-black", "nope", "wat", "bogus-tw"]
         );
         assert_eq!((found[0].line, found[0].column), (5, 22));
+    }
+
+    #[test]
+    fn reports_unknown_classes_of_a_skin() {
+        let source = r#"
+import type { Skin, SkinPart } from "@origingame/engine/ui";
+const INK = "text-white bogus-ink";
+const part = (fill: string): SkinPart => ({ class: `p-4 ${INK} bogus-part`, pieces: { fill, label: INK } });
+export const SKIN: Skin = {
+  parts: {
+    order: { class: "flex", pieces: { label: "gap-2 bogus-piece", mark: { class: "bogus-mark", image: "ui/not-a-class" } } },
+  },
+};
+"#;
+        let names = |source: &str| -> Vec<String> {
+            unknown_classes("skin.ts", source, &Theme::default())
+                .into_iter()
+                .map(|u| u.class)
+                .collect()
+        };
+        assert_eq!(
+            names(source),
+            ["bogus-part", "bogus-ink", "bogus-piece", "bogus-mark"]
+        );
+        // A table with a `class` of its own is no skin.
+        assert!(
+            names(r#"export const hero = { class: "warrior", pieces: { a: "b" } };"#).is_empty()
+        );
     }
 
     #[test]

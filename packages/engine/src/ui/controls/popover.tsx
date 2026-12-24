@@ -14,6 +14,7 @@ import {
   type Placement,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
 
 let nextPopoverId = 0;
@@ -50,12 +51,10 @@ export interface PopoverProps {
   disabled?: boolean | undefined;
   /** Interactive element that toggles the popover. */
   trigger: UiChild | (() => UiChild);
+  /** The skin's part it is drawn with (default `popover`): its class and frame are the floating panel. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the outer wrapper. */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to the trigger wrapper. */
-  triggerClass?: string | undefined;
-  /** Additional Tailwind classes applied to the floating popover content panel. */
-  contentClass?: string | undefined;
   /** Floating popover body content rendered when open. */
   children?: any;
 }
@@ -66,6 +65,7 @@ export interface PopoverProps {
  * Also known as: flyout, callout, dropdown panel, floating panel
  */
 export function Popover(props: PopoverProps): UiChild {
+  const look = usePart("popover", () => props.part);
   const world = useWorld();
   const instanceId = untrack(() => props.id ?? `popover-${++nextPopoverId}`);
   const internalOpen = createSignal(untrack(() => props.open ?? props.defaultOpen ?? false));
@@ -117,7 +117,7 @@ export function Popover(props: PopoverProps): UiChild {
     >
       <View
         {...popup.triggerProps()}
-        class={`flex-none ${props.triggerClass ?? ""}`}
+        class="flex-none"
       >
         {renderTrigger()}
       </View>
@@ -129,8 +129,9 @@ export function Popover(props: PopoverProps): UiChild {
           <View
             {...popup.contentProps()}
             role="dialog"
+            frame={look().frame}
             label={props.label}
-            class={`relative z-40 flex-col rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/92 border border-tint/15 surface-rim shadow-overlay p-3 text-fg pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.contentClass ?? ""}`}
+            class={`relative z-40 flex-col pointer-events-auto ${look().class}`}
           >
             {props.children}
           </View>

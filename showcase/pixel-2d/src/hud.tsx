@@ -30,14 +30,14 @@ export function PlatformerHud() {
           </View>
 
           <View class="flex-col items-start gap-y-0.5">
-            <IconMeter icon="base/ui/icon-heart" label={t("cavern.health")} value={health()?.value ?? 0} max={health()?.max ?? 0} iconClass="pixelated" />
+            <IconMeter icon="base/ui/icon-heart" label={t("cavern.health")} value={health()?.value ?? 0} max={health()?.max ?? 0} />
             <View class="flex-row items-center gap-x-1">
               <Image src="base/ui/icon-dash" class="size-4 object-contain pixelated" />
               <Text class={`text-sm uppercase ${dashReady() ? "text-[#86efac]" : "text-[#d2c8e8]"}`}>
                 {dashReady() ? t("cavern.dash.ready") : t("cavern.dash.cooling")}
               </Text>
             </View>
-            <Progress class="w-28" size="sm" segments={8} value={charge()} max={1} trackClass="bg-[#514763]" fillClass={dashReady() ? "bg-[#86efac]" : "bg-[#83caff]"} />
+            <Progress class="w-28" size="sm" segments={8} value={charge()} max={1} part={dashReady() ? "dash-ready" : "dash"} />
           </View>
         </View>
 
@@ -56,17 +56,13 @@ export function PlatformerHud() {
             max={boss()?.max}
             segments={boss()?.max}
             trail
-            nameClass="uppercase text-[#fff2d6]"
-            phaseClass="uppercase text-[#ffd26a]"
-            trackClass="rounded-none border-2 border-[#140e22] bg-[#241e33]"
-            fillClass="rounded-none bg-[#ff624a]"
-            trailClass="bg-[#ffd26a]"
+            healthPart="guardian"
           />
         </Show>
 
         <Show when={!touch() && (focus()?.focus ?? 0) !== 0}>
           <View class="absolute bottom-20 self-center flex-row items-center gap-x-1.5 bg-[#140e22]/95 border-2 border-[#ffe29a] corner-pixel rounded-xs px-2.5 py-1">
-            <InputGlyph action="use" size="sm" variant="badge" capClass="font-sans rounded-none bg-[#23193b] border-[#8b7ab3] text-[#fff2d6]" />
+            <InputGlyph action="use" size="sm" part="cap" />
             <Text class="text-[11px] uppercase tracking-wider text-[#ffd26a]">{t("cavern.hint.lever")}</Text>
           </View>
         </Show>
@@ -77,7 +73,7 @@ export function PlatformerHud() {
         <TouchPause class="absolute top-14 end-3" label={t("shell.pause")} />
         <Show when={(focus()?.focus ?? 0) !== 0}>
           <VirtualJoystick id="touch-use" action="use" kind="button" size="sm" label={t("cavern.hint.lever")}
-            class={viewport().width < 800 ? "absolute bottom-44 self-center" : "absolute bottom-16 self-center"} ringClass="border-[#ffe29a] bg-[#140e22]/90" />
+            class={viewport().width < 800 ? "absolute bottom-44 self-center" : "absolute bottom-16 self-center"} part="lever" />
         </Show>
         <View class="absolute bottom-6 start-6 pointer-events-auto">
           <VirtualJoystick id="stick" action="move" size="md" floating label={t("cavern.hint.run")} />

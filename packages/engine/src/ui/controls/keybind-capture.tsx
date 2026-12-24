@@ -6,6 +6,7 @@ import {
   untrack,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 
@@ -37,12 +38,10 @@ export interface KeybindCaptureProps {
   id?: string | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** The skin's part it is drawn with (default `binding`): its class and frame are the plate behind the key, `data-listening` while it waits for one; its pieces are `listening` and `empty` (its words then, and with no key). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes applied to the interactive capture button. */
-  buttonClass?: string | undefined;
-  /** Additional Tailwind classes applied to the key label or listening prompt text. */
-  labelClass?: string | undefined;
 }
 
 function formatKeyCode(code: string): string {
@@ -59,6 +58,7 @@ function formatKeyCode(code: string): string {
  * Also known as: rebind key, remap controls, key binding row, controls screen
  */
 export function KeybindCapture(props: KeybindCaptureProps): UiChild {
+  const look = usePart("binding", () => props.part);
   const internal = createSignal(untrack(() => props.value ?? props.defaultValue ?? ""));
   const listening = createSignal(false);
   const focusAsk = createSignal<string | undefined>(undefined);
@@ -122,6 +122,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
         focusGroup={listening() ? "stop" : undefined}
         autofocus={listening() ? focusAsk() : undefined}
         data-listening={listening() || undefined}
+        frame={look().frame}
         onPress={
           disabled() || listening()
             ? undefined
@@ -133,12 +134,12 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
         onBlur={() => {
           if (listening()) setListening(false);
         }}
-        class={`flex-row items-center justify-end gap-2 min-h-9 min-w-12 px-2.5 py-1 rounded-control border border-transparent text-sm text-fg hover:bg-tint/10 data-listening:border-accent/60 data-listening:bg-accent/10 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.buttonClass ?? ""}`}
+        class={`flex-row items-center justify-end gap-2 min-h-9 min-w-12 ${look().class}`}
       >
         <Show
           when={!listening()}
           fallback={
-            <Text live="polite" class={`text-xs font-medium tracking-wide text-fg animate-pulse ${props.labelClass ?? ""}`}>
+            <Text live="polite" class={`${look().piece("listening")}`}>
               {props.listeningLabel ?? "Press a key…"}
             </Text>
           }
@@ -146,7 +147,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
           <Show
             when={props.action || currentValue()}
             fallback={
-              <Text class={`text-xs text-fg-subtle ${props.labelClass ?? ""}`}>
+              <Text class={`${look().piece("empty")}`}>
                 {props.placeholder ?? "Unbound"}
               </Text>
             }

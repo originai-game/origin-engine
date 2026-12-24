@@ -18,6 +18,7 @@ import {
   type ChangeReason,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
 import "./select.en.strings.ts";
 
@@ -65,16 +66,14 @@ export interface SelectProps extends SelectOptions {
   id?: string | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** The skin's part it is drawn with (default `select`): its class and frame are the row that shows the choice; its pieces are `value` (`data-empty` with nothing chosen), `arrow` and `error`. */
+  part?: string | undefined;
+  /** The part of the list it opens (default `menu`, which every menu shares). */
+  menuPart?: string | undefined;
+  /** The part of an option in it (default `menu-item`): `selected:` is the chosen one, `check` its mark. */
+  itemPart?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the combobox trigger button. */
-  triggerClass?: string | undefined;
-  /** Additional Tailwind classes for the floating dropdown menu panel. */
-  menuClass?: string | undefined;
-  /** Additional Tailwind classes for each dropdown option row. */
-  optionClass?: string | undefined;
-  /** Additional Tailwind classes for the previous/next step chevron buttons. */
-  chevronClass?: string | undefined;
 }
 
 /**
@@ -83,6 +82,9 @@ export interface SelectProps extends SelectOptions {
  * Also known as: dropdown, combo box, picker, language picker, resolution picker
  */
 export function Select(props: SelectProps): UiChild {
+  const look = usePart("select", () => props.part);
+  const menu = usePart("menu", () => props.menuPart);
+  const option = usePart("menu-item", () => props.itemPart);
   const world = useWorld();
   const instanceId = untrack(() => props.id ?? `select-${++nextSelectId}`);
   const internalValue = createSignal(
@@ -165,6 +167,8 @@ export function Select(props: SelectProps): UiChild {
     >
       <View
         {...popup.triggerProps()}
+        frame={look().frame}
+        data-disabled={disabled() || undefined}
         role="combobox"
         tabIndex={disabled() ? undefined : 0}
         keys="ArrowLeft ArrowRight"
@@ -178,7 +182,7 @@ export function Select(props: SelectProps): UiChild {
           if (e.key === "ArrowRight") step(1, { reason: "list-navigation", source: "input", event: e });
           else if (e.key === "ArrowLeft") step(-1, { reason: "list-navigation", source: "input", event: e });
         }}
-        class={`group/select w-full flex-row items-center gap-2 min-h-10 px-2.5 border-b border-transparent hover:border-accent text-fg disabled:opacity-40 aria-invalid:border-danger focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.triggerClass ?? ""}`}
+        class={`group/part relative w-full flex-row items-center gap-2 min-h-10 ${look().class}`}
       >
         <View
           role="button"
@@ -188,12 +192,12 @@ export function Select(props: SelectProps): UiChild {
           onPress={(e) => {
             step(-1, { reason: "item-press", source: "input", event: e });
           }}
-          class={`flex-none p-1 text-fg-subtle hover:text-fg disabled:opacity-30 ${props.chevronClass ?? ""}`}
+          class={`flex-none p-1 ${look().piece("arrow")}`}
         >
           <Icon name="chevronLeft" class="size-4 rtl:-scale-x-100" />
         </View>
         <View class="flex-1 min-w-0 items-center justify-center">
-          <Text class={`truncate text-sm font-medium ${chosenLabel() === undefined ? "text-fg-subtle" : "text-fg"}`}>
+          <Text data-empty={chosenLabel() === undefined || undefined} class={`truncate ${look().piece("value")}`}>
             {chosenLabel() ?? props.placeholder ?? ""}
           </Text>
         </View>
@@ -205,14 +209,14 @@ export function Select(props: SelectProps): UiChild {
           onPress={(e) => {
             step(1, { reason: "item-press", source: "input", event: e });
           }}
-          class={`flex-none p-1 text-fg-subtle hover:text-fg disabled:opacity-30 ${props.chevronClass ?? ""}`}
+          class={`flex-none p-1 ${look().piece("arrow")}`}
         >
           <Icon name="chevronRight" class="size-4 rtl:-scale-x-100" />
         </View>
       </View>
 
       <Show when={(props.error ?? "") !== ""}>
-        <Text class="text-xs text-danger" role="alert">
+        <Text class={look().piece("error")} role="alert">
           {props.error}
         </Text>
       </Show>
@@ -223,14 +227,16 @@ export function Select(props: SelectProps): UiChild {
           <View
             {...popup.contentProps()}
             role="listbox"
+            frame={menu().frame}
             label={props.label}
-            class={`flex-initial min-w-0 min-h-0 z-40 rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/92 border border-tint/15 surface-rim shadow-overlay overflow-hidden p-1 pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.menuClass ?? ""}`}
+            class={`flex-initial min-w-0 min-h-0 z-40 overflow-hidden pointer-events-auto ${menu().class}`}
           >
             <Scroll>
               <For each={props.options} key={(o) => o.value}>
                 {(o) => (
                   <View
                     role="option"
+                    frame={option().frame}
                     tabIndex={o().disabled ? undefined : 0}
                     selected={currentValue() === o().value}
                     autofocus={currentValue() === o().value}
@@ -241,11 +247,11 @@ export function Select(props: SelectProps): UiChild {
                       pick(o().value, { reason: "item-press", source: "input", event: e });
                       popup.close({ reason: "item-press", source: "input", event: e });
                     }}
-                    class={`flex-row items-center gap-2 px-3 py-2 rounded text-sm text-fg-soft hover:bg-tint/10 selected:bg-tint/12 selected:text-fg-strong disabled:opacity-35 focus-visible:bg-tint/10 transition duration-100 ${props.optionClass ?? ""}`}
+                    class={`flex-row items-center gap-2 ${option().class}`}
                   >
                     <Text class="flex-1 min-w-0 truncate">{o().label}</Text>
                     <Show when={currentValue() === o().value}>
-                      <Icon name="check" class="size-3.5 text-fg shrink-0" />
+                      <Icon name="check" class={`shrink-0 ${option().piece("check")}`} />
                     </Show>
                   </View>
                 )}

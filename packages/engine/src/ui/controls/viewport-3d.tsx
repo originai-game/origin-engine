@@ -13,6 +13,7 @@ import {
   useClock,
   type UiChild,
   type UiEvent,
+  usePart,
 } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { InputGlyph } from "./input-glyph";
@@ -116,14 +117,10 @@ export interface Viewport3DProps {
   overlay?: UiChild | (() => UiChild) | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** The skin's part it is drawn with (default `viewport`): its class and frame are the window; its pieces are `top` and `bottom` (the shades over the picture), `spot` and `spot-active` (a hotspot's dot), `socket`, `icon` and `empty` (with no picture yet), `hint`, `hint-icon`, `hint-text` and `angle`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root viewport frame. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the texture canvas image. */
-  canvasClass?: string | undefined;
-  /** Additional Tailwind classes for the custom overlay container. */
-  overlayClass?: string | undefined;
-  /** Additional Tailwind classes for the bottom interaction hint pill. */
-  hintClass?: string | undefined;
 }
 
 const wrapYaw = (deg: number) => ((deg % 360) + 360) % 360;
@@ -134,6 +131,7 @@ const wrapYaw = (deg: number) => ((deg % 360) + 360) % 360;
  * Also known as: character preview, model viewer, 3d item preview, garage view, turntable
  */
 export function Viewport3D(props: Viewport3DProps): UiChild {
+  const look = usePart("viewport", () => props.part);
   const clock = useClock();
   const internalYaw = createSignal(untrack(() => props.yaw ?? 0));
   const internalPitch = createSignal(untrack(() => props.pitch ?? 12));
@@ -223,11 +221,12 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
   return (
     <View
       role="group"
+      frame={look().frame}
       label={props.label ?? t("control.viewport3d.label")}
       tabIndex={0}
       keys="KeyQ KeyE KeyW KeyA KeyS KeyD Equal Minus NumpadAdd NumpadSubtract KeyR"
       data-dragging={dragging() || undefined}
-      class={`relative overflow-hidden rounded-panel bg-layer-1/90 border border-tint/15 surface-rim shadow-panel focus-visible:outline-2 focus-visible:outline-focus/75 select-none ${props.class ?? "w-pane-sm h-90"}`}
+      class={`relative overflow-hidden select-none ${look().class} ${props.class ?? "w-pane-sm h-90"}`}
       onLayout={(e) => {
         const b = e.bounds;
         if (!b || b.width <= 0 || b.height <= 0) return;
@@ -290,37 +289,37 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
         when={props.texture && props.texture !== 0}
         fallback={
           <View class="absolute inset-0 flex-col items-center justify-center gap-3 pointer-events-none">
-            <View class="relative flex items-center justify-center size-16 rounded-full bg-layer-2/80 border border-tint/10">
-              <Icon name={props.placeholderIcon ?? "person"} class="size-8 text-fg-subtle" />
+            <View class={`relative flex items-center justify-center size-16 ${look().piece("socket")}`}>
+              <Icon name={props.placeholderIcon ?? "person"} class={`size-8 ${look().piece("icon")}`} />
             </View>
             <Show when={props.placeholderLabel}>
-              <Text class="text-sm font-medium text-fg-subtle">{props.placeholderLabel}</Text>
+              <Text class={look().piece("empty")}>{props.placeholderLabel}</Text>
             </Show>
           </View>
         }
       >
-        <Image src={props.texture} class={`absolute inset-0 size-full pointer-events-none ${props.canvasClass ?? ""}`} />
+        <Image src={props.texture} class={`absolute inset-0 size-full pointer-events-none`} />
       </Show>
 
       <Show when={props.vignette !== false}>
-        <View class="absolute inset-x-0 top-0 h-14 bg-linear-to-b from-shade/60 to-transparent pointer-events-none" />
-        <View class="absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-shade/75 to-transparent pointer-events-none" />
+        <View class={`absolute inset-x-0 top-0 h-14 pointer-events-none ${look().piece("top")}`} />
+        <View class={`absolute inset-x-0 bottom-0 h-20 pointer-events-none ${look().piece("bottom")}`} />
       </Show>
 
       <Show when={(props.hotspots ?? []).length > 0}>
         <For each={props.hotspots ?? []} key={(h) => h.id}>
           {(h) => (
             <Button
-              variant={h().active ? "primary" : "neutral"}
+              part={h().active ? "button-primary" : "button"}
               size="sm"
-              class="absolute -translate-x-1/2 -translate-y-1/2 min-h-0 px-2 py-0.5 rounded-full gap-1"
+              class="absolute -translate-x-1/2 -translate-y-1/2 min-h-0 px-2 py-0.5 gap-1"
               style={{
                 left: `${Math.min(Math.max(h().x, 0.05), 0.95) * 100}%`,
                 top: `${Math.min(Math.max(h().y, 0.05), 0.95) * 100}%`,
               }}
               onPress={(e) => props.onHotspot?.(h().id, e)}
             >
-              <View class={`size-1.5 rounded-full ${h().active ? "bg-accent-fg" : "bg-accent/85 animate-pulse"}`} />
+              <View class={`size-1.5 ${look().piece(h().active ? "spot-active" : "spot")}`} />
               <Text class="text-xs font-semibold whitespace-nowrap">{h().label}</Text>
             </Button>
           )}
@@ -332,7 +331,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
           <For each={props.lightingPresets ?? []} key={(p) => p.id}>
             {(p) => (
               <Button
-                variant={p().id === props.lightingPreset ? "primary" : "ghost-muted"}
+                part={p().id === props.lightingPreset ? "button-primary" : "button-quiet"}
                 size="sm"
                 pressed={p().id === props.lightingPreset}
                 class="min-h-0 px-2 py-0.5 text-xs"
@@ -349,7 +348,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       <Show when={isDirty()}>
         <View class="absolute top-3 end-3">
           <Button
-            variant="ghost-muted"
+            part="button-quiet"
             size="sm"
             class="min-h-0 px-2 py-1"
             label={t("control.viewport3d.resetCamera")}
@@ -361,22 +360,22 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       </Show>
 
       <Show when={hasOverlay()}>
-        <View class={`absolute inset-0 pointer-events-none p-4 flex-col justify-between ${props.overlayClass ?? ""}`}>
+        <View class={`absolute inset-0 pointer-events-none p-4 flex-col justify-between`}>
           {typeof props.overlay === "function" ? props.overlay() : props.overlay}
         </View>
       </Show>
 
       <Show when={props.hint !== false}>
         <View
-          class={`absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-shade/70 border border-tint/15 surface-rim pointer-events-none ${props.hintClass ?? ""}`}
+          class={`absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 flex-row items-center gap-1.5 pointer-events-none ${look().piece("hint")}`}
         >
-          <Show when={props.rotateAction} fallback={<Icon name="refresh" class="size-3.5 text-fg-subtle" />}>
+          <Show when={props.rotateAction} fallback={<Icon name="refresh" class={`size-3.5 ${look().piece("hint-icon")}`} />}>
             <InputGlyph action={props.rotateAction} size="sm" />
           </Show>
-          <Text class="text-xs font-medium text-fg-soft whitespace-nowrap">
+          <Text class={`whitespace-nowrap ${look().piece("hint-text")}`}>
             {typeof props.hint === "string" ? props.hint : t("control.viewport3d.dragToRotate")}
           </Text>
-          <Text class="text-xs font-mono tabular-nums text-fg-subtle whitespace-nowrap">
+          <Text class={`whitespace-nowrap ${look().piece("angle")}`}>
             {`${Math.round(wrapYaw(currentYaw())) % 360}°`}
           </Text>
         </View>

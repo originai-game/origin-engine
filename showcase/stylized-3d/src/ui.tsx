@@ -1,8 +1,9 @@
 import { og, type World } from "@origingame/engine";
-import { For, Image, Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
+import { For, Image, Show, Text, View, mount, setSkin, t, useResource } from "@origingame/engine/ui";
 import { AbilitySlot, InputGlyph, Pressable, SafeFrame, Screen, TouchPause, useScreen } from "@origingame/engine/ui/controls";
 import { screens } from "./screens.ts";
 import { BEAM_DURATION_TICKS, DASH_COOLDOWN_TICKS, LOOKS, type LookName, SLASH_TICKS, ShrineAction, ShrineState } from "./shrine.ts";
+import { SKIN } from "./skin.ts";
 import "../content/strings/game.en.ts";
 import "../content/strings/game.zh-CN.ts";
 
@@ -11,20 +12,6 @@ export { screens };
 
 export function startUi(world: World): void {
   og.ui.configure(world, {
-    theme: {
-      radius: { panel: 12 },
-      colors: {
-        accent: "#f9a8d4",
-        "accent-hover": "#fbcfe8",
-        "accent-active": "#f472b6",
-        "accent-fg": "#2a0a1c",
-        "accent-ink": "#fbcfe8",
-        focus: "#f9a8d4",
-        shade: "#161026",
-        "layer-1": "#1c132a",
-        "fg-strong": "#faf4e8",
-      },
-    },
     font: (() => {
       const f = og.load.font(world, "base/fonts/InstrumentSans-Regular");
       if (!f.ok) throw new Error(f.reason);
@@ -134,7 +121,7 @@ function Hud(props: { world: World }) {
             )}</For>
           </View>
         </View>
-        <InputGlyph action="cycleLook" shortcut variant="badge" />
+        <InputGlyph action="cycleLook" shortcut part="key-badge" />
         <Text class="text-xs font-medium tracking-wider uppercase text-accent-ink">{t("hud.style")}</Text>
       </Pressable>
 
@@ -155,14 +142,14 @@ function Hud(props: { world: World }) {
           onPress={() => ask("equip")}
           class="mb-2 flex-row items-center gap-x-2 rounded-full bg-shade/78 border border-accent/35 hover:border-accent px-3 py-1.5 shadow-plate"
         >
-          <InputGlyph action="toggleBlade" shortcut variant="badge" />
+          <InputGlyph action="toggleBlade" shortcut part="key-badge" />
           <Text class="text-xs font-semibold tracking-wider uppercase text-fg-strong">
             {st()?.equipped ? t("hud.sheathe") : t("hud.draw")}
           </Text>
         </Pressable>
         <Pressable id="dash" tabIndex={-1} label={t("hud.dash")} onPress={() => ask("dash")} class="rounded-2xl">
           <AbilitySlot
-            slotClass={seal}
+            part="seal"
             icon="base/ui/icon-dash"
             name={t("hud.dash")}
             action="dash"
@@ -174,7 +161,8 @@ function Hud(props: { world: World }) {
         <Pressable id="slash" tabIndex={-1} pressed={!!st()?.equipped} label={t("hud.slash")} onPress={() => ask("slash")} class="mb-3 rounded-2xl">
           <AbilitySlot
             pressed={!!st()?.equipped}
-            slotClass={`${seal} size-16`}
+            part="seal"
+            size={64}
             icon="base/ui/icon-blade"
             name={t("hud.slash")}
             action="slash"
@@ -186,7 +174,7 @@ function Hud(props: { world: World }) {
         <Pressable id="beam" tabIndex={-1} pressed={!!st()?.beamOn} label={t("hud.beam")} onPress={() => ask("beam")} class="rounded-2xl">
           <AbilitySlot
             pressed={!!st()?.beamOn}
-            slotClass={seal}
+            part="seal"
             icon="base/ui/icon-beam"
             name={t("hud.beam")}
             action="toggleBeam"
@@ -232,6 +220,7 @@ function ClearedCard(props: { world: World }) {
 }
 
 export function mountUi(world: World): void {
+  setSkin(world, SKIN);
   const play = () => screens.request(world, "go", "playing");
   const restart = () => og.input.intent(world, ShrineAction, { action: "restart", value: "" });
 

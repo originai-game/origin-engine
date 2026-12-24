@@ -1,5 +1,5 @@
 import type { TextSpan } from "@origingame/engine";
-import { Image, Show, Text, View, createEffect, createSignal, useViewport, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Image, Show, Text, View, createEffect, createSignal, useViewport, usePart, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { RichText } from "./rich-text";
 
@@ -26,12 +26,10 @@ export interface DialogueBoxProps {
    * its ends, the name on a slanted tab on its top edge, the portrait standing out of it.
    */
   form?: "subtitle" | "plate" | undefined;
+  /** The skin's part it is drawn with (default `dialogue`, `dialogue-plate` in the `plate` form). A subtitle's class is the shade behind it and its pieces are `speaker`, `text`, `portrait`, `rule-start` and `rule-end` (the lines beside the name). A plate's frame, or its piece `ground`, is the plate; its others are `portrait`, `ribbon` (behind the name), `speaker` and `text`. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root, which spans the bottom of the screen. */
   class?: string | undefined;
-  /** Classes for the speaker's name, in place of its look. */
-  speakerClass?: string | undefined;
-  /** Classes for the size and face of the line, in place of theirs (`text-2xl leading-snug`). */
-  textClass?: string | undefined;
   /** Drawn over the line, on the end side of the screen: the replies (`ChoiceList`), things to inspect. */
   children?: UiChild;
 }
@@ -64,6 +62,7 @@ export interface DialogueBoxProps {
  * Also known as: dialogue box, dialog box, text box, speech box, conversation box, visual novel text box, message window, npc dialogue, cutscene dialogue
  */
 export function DialogueBox(props: DialogueBoxProps): UiChild {
+  const look = usePart("dialogue", () => props.part ?? (props.form === "plate" ? "dialogue-plate" : undefined));
   const viewport = useViewport();
   const short = () => viewport().height < 550;
   const narrow = () => viewport().width < 600;
@@ -87,7 +86,7 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
         charsPerSecond={props.charsPerSecond}
         skipReveal={whole()}
         onRevealComplete={() => whole.set(true)}
-        class={`${align} text-fg ${props.textClass ?? (short() ? "text-base leading-snug" : "text-2xl leading-snug")}`}
+        class={`${align} ${short() ? "text-base" : "text-2xl"} ${look().piece("text")}`}
       />
     </View>
   );
@@ -106,16 +105,16 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
     return (
       <View role="group" label={props.speaker} class={`absolute inset-x-0 bottom-0 flex-col pb-6 pointer-events-none ${props.class ?? ""}`}>
         {replies()}
-        <View class={`relative self-center max-w-full mt-12 pointer-events-auto ${narrow() ? "w-full" : "w-[76%] min-w-96"}`} onPress={press}>
-          <View class="absolute inset-0 bg-shade/80 backdrop-blur-md border-t-2 border-accent-ink/80 mask-[linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]" />
+        <View frame={look().frame} class={`relative self-center max-w-full mt-12 pointer-events-auto ${narrow() ? "w-full" : "w-[76%] min-w-96"}`} onPress={press}>
+          <View class={`absolute inset-0 ${look().piece("ground")}`} />
           <View class="relative flex-row items-end gap-x-6 px-[12%] pt-7 pb-4 min-h-32">
             <Show when={props.portrait}>
-              <Image src={props.portrait ?? ""} class="-mt-24 size-40 flex-none object-cover corner-cut rounded-3xl border-2 border-accent-ink/80 shadow-overlay" />
+              <Image src={props.portrait ?? ""} class={`-mt-24 size-40 flex-none object-cover ${look().piece("portrait")}`} />
             </Show>
             <View class="flex-1 min-w-0 self-stretch flex-col">
               <Show when={props.speaker}>
-                <View class="-mt-11 mb-4 self-start px-7 py-2 clip-slant bg-accent shadow-plate">
-                  <Text class={`text-trim text-shadow-none ${props.speakerClass ?? "text-base font-bold uppercase tracking-widest text-accent-fg"}`}>{props.speaker}</Text>
+                <View class={`-mt-11 mb-4 self-start ${look().piece("ribbon")}`}>
+                  <Text class={`text-trim ${look().piece("speaker")}`}>{props.speaker}</Text>
                 </View>
               </Show>
               {line("text-start")}
@@ -130,18 +129,18 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
     <View
       role="group"
       label={props.speaker}
-      class={`absolute inset-x-0 bottom-0 flex-col ${short() ? "pt-10 pb-2" : "pt-28 pb-8"} bg-gradient-to-t from-shade/85 via-shade/45 to-transparent pointer-events-none ${props.class ?? ""}`}
+      class={`absolute inset-x-0 bottom-0 flex-col ${short() ? "pt-10 pb-2" : "pt-28 pb-8"} pointer-events-none ${look().class} ${props.class ?? ""}`}
     >
       {replies()}
       <View class={`self-center w-full max-w-4xl px-8 flex-col items-center pointer-events-auto ${short() ? "mt-3 gap-y-1" : "mt-10 gap-y-2"}`} onPress={press}>
         <Show when={props.speaker}>
           <View class={`flex-row items-center max-w-full ${narrow() ? "gap-x-2" : "gap-x-4"}`}>
-            <View class={`${narrow() ? "w-8" : "w-20"} h-px bg-gradient-to-l from-accent-ink/80 to-transparent`} />
+            <View class={`${narrow() ? "w-8" : "w-20"} ${look().piece("rule-start")}`} />
             <Show when={props.portrait}>
-              <Image src={props.portrait ?? ""} class="size-10 flex-none rounded-full object-cover border border-accent-ink/70" />
+              <Image src={props.portrait ?? ""} class={`size-10 flex-none object-cover ${look().piece("portrait")}`} />
             </Show>
-            <Text class={props.speakerClass ?? "text-lg font-semibold tracking-wider text-accent-ink"}>{props.speaker}</Text>
-            <View class={`${narrow() ? "w-8" : "w-20"} h-px bg-gradient-to-r from-accent-ink/80 to-transparent`} />
+            <Text class={look().piece("speaker")}>{props.speaker}</Text>
+            <View class={`${narrow() ? "w-8" : "w-20"} ${look().piece("rule-end")}`} />
           </View>
         </Show>
         {line("text-center")}

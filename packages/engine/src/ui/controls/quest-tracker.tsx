@@ -1,4 +1,4 @@
-import { For, Icon, Show, Text, View, type UiChild } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, usePart, type UiChild } from "@origingame/engine/ui";
 
 /** One objective of a tracked quest: the fields of an `ObjectiveView` the tracker draws. */
 export interface TrackedObjective {
@@ -33,10 +33,10 @@ export interface QuestTrackerProps {
   currentOnly?: boolean;
   /** A small heading over the title (`t("hud.objectives")`); none without it. */
   heading?: string | undefined;
+  /** The skin's part it is drawn with (default `quest`): its class and frame are its ground; its pieces are `heading`, `title`, and for each objective `mark`, `check`, `text` and `count`, by its state (`group-data-done/part:`, `group-data-failed/part:`, `group-data-optional/part:`). */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element (where it stands; its width is the theme's `hud-objectives`). */
   class?: string | undefined;
-  /** Classes for the title, in place of its look (`text-base font-semibold text-fg-strong`). */
-  titleClass?: string | undefined;
   /** Drawn in a row under the objectives, on the tracker's ground: what the quest gathers, its reward. */
   children?: UiChild;
 }
@@ -54,6 +54,7 @@ export interface QuestTrackerProps {
  * Also known as: quest tracker, objective tracker, objective list, objectives, mission list, quest hud, task list, to-do list
  */
 export function QuestTracker(props: QuestTrackerProps) {
+  const look = usePart("quest", () => props.part);
   const shown = () => {
     const visible = (props.quest?.objectives ?? []).filter((o) => !o.hidden);
     if (!props.currentOnly) return visible;
@@ -63,32 +64,30 @@ export function QuestTracker(props: QuestTrackerProps) {
   };
   return (
     <Show when={props.quest && (!props.currentOnly || shown().length > 0)}>
-      <View role="group" label={props.heading ?? props.quest?.title} class={`relative w-hud-objectives max-w-full flex-col gap-y-2 pointer-events-none ${props.class ?? ""}`}>
+      <View role="group" frame={look().frame} label={props.heading ?? props.quest?.title} class={`relative w-hud-objectives max-w-full flex-col gap-y-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
         <Show when={props.heading}>
-          <Text class="relative text-xs font-semibold uppercase tracking-[0.2em] text-accent-ink text-start">{props.heading}</Text>
+          <Text class={`relative text-start ${look().piece("heading")}`}>{props.heading}</Text>
         </Show>
-        <Text class={`relative text-start ${props.titleClass ?? "text-base font-semibold text-fg-strong"}`}>{props.quest?.title ?? ""}</Text>
+        <Text class={`relative text-start ${look().piece("title")}`}>{props.quest?.title ?? ""}</Text>
         <View role="list" class="relative flex-col gap-y-1.5">
           <For each={shown()} key={(o) => o.id}>
             {(o) => (
-              <View role="listitem" class="flex-row items-start gap-x-2" data-done={o().done === true} data-failed={o().failed === true}>
+              <View role="listitem" class="group/part flex-row items-start gap-x-2" data-done={o().done === true || undefined} data-failed={o().failed === true || undefined} data-optional={o().optional === true || undefined}>
                 <View class="size-icon-sm flex-none items-center justify-center">
                   <Show
                     when={o().done}
-                    fallback={<View class={`size-dot-lg rotate-45 ${o().failed ? "bg-danger" : o().optional ? "border border-accent-ink" : "bg-accent-ink"}`} />}
+                    fallback={<View class={look().piece("mark")} />}
                   >
-                    <Icon name="check" class="size-icon-sm text-success" />
+                    <Icon name="check" class={look().piece("check")} />
                   </Show>
                 </View>
                 <Text
-                  class={`flex-1 min-w-0 text-sm text-start ${
-                    o().failed ? "text-danger" : o().done ? "text-fg-muted line-through" : o().optional ? "text-fg-muted" : "text-fg"
-                  }`}
+                  class={`flex-1 min-w-0 text-start ${look().piece("text")}`}
                 >
                   {o().text}
                 </Text>
                 <Show when={o().count}>
-                  <Text class={`flex-none font-mono text-sm font-semibold tabular-nums ${o().done ? "text-fg-muted" : "text-accent-ink"}`}>{o().count}</Text>
+                  <Text class={`flex-none ${look().piece("count")}`}>{o().count}</Text>
                 </Show>
               </View>
             )}

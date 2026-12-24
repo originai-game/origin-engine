@@ -1,7 +1,8 @@
 import { og, type World } from "@origingame/engine";
-import { Image, Show, Text, View, createSignal, mount, t } from "@origingame/engine/ui";
+import { Image, Show, Text, View, createSignal, mount, setSkin, t } from "@origingame/engine/ui";
 import { Confirm, KeyHints, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { PlatformerHud } from "./hud.tsx";
+import { SKIN } from "./skin.ts";
 import "../content/strings/game.en.ts";
 
 /** The screens: the title, play, and the pause menu that holds the world on Escape or the gamepad's Start. */
@@ -27,10 +28,9 @@ export function startUi(world: World) {
   screens.start(world);
 }
 
-const shard = () => <Image src="base/ui/icon-shard" class="size-6 object-contain pixelated" />;
-
 /** The HUD and the menus; quitting to the menu restarts the cavern. */
 export function mountUi(world: World, restart: (world: World) => void) {
+  setSkin(world, SKIN);
   const play = () => screens.request(world, "go", "playing");
 
   mount(
@@ -68,8 +68,8 @@ export function mountUi(world: World, restart: (world: World) => void) {
               <Text role="heading" level={1} class="text-5xl leading-tight tracking-wider uppercase text-[#fff5df] text-shadow-lift">{t("cavern.title")}</Text>
               <Text class="text-3xl tracking-widest uppercase text-[#ffd26a] text-shadow-lift">{t("cavern.subtitle")}</Text>
             </View>
-            <MenuList class="w-48" marker={shard}>
-              <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={play} class="uppercase text-[#ffd26a]" />
+            <MenuList class="w-48" part="title-entry">
+              <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={play} />
             </MenuList>
           </Screen>
 
@@ -84,11 +84,11 @@ export function mountUi(world: World, restart: (world: World) => void) {
               <Text role="heading" level={1} class="text-3xl tracking-widest uppercase text-[#fff5df] text-shadow-lift">
                 {t("shell.paused")}
               </Text>
-              <MenuList wrap label={t("shell.paused")} class="w-full" marker={shard}>
-                <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-                <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={() => quitting.set(true)} />
+              <MenuList wrap label={t("shell.paused")} class="w-full">
+                <MenuEntry id="resume" label={t("shell.resume")} autofocus onPress={play} />
+                <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} danger minor onPress={() => quitting.set(true)} />
               </MenuList>
-              <KeyHints variant="badge" capClass="font-sans rounded-none" labelClass="uppercase text-[#fff5df]"
+              <KeyHints keyPart="hint-cap"
                 hints={["jump", "dash", "attack"].map((action) => ({ action, label: t(`cavern.hint.${action}`) }))} />
             </View>
             <Confirm id="leave" open={quitting()} danger question={t("shell.quitToMenu")} detail={t("shell.quitToMenu.about")}

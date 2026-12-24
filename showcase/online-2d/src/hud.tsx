@@ -193,7 +193,6 @@ export function FarmHud() {
         open={open() === "shop"}
         onClose={close}
         title={t("shop.title")}
-        bodyClass={narrow() ? "" : "max-w-[55%]"}
         kicker={t("farm.day", { day: day()?.day ?? 1 })}
         status={() => <Currency amount={coinsNow()} label={t("goods.coin")} size="lg" />}
         aside={() => (
@@ -217,7 +216,7 @@ export function FarmHud() {
             {(s, i) => (
               <ItemRow id={`buy-${i()}`} name={s().name} label={t("shop.buy", { name: s().name, price: s().price })}
                 image={s().image} line={t("shop.owned", { count: s().count })} verb={t("shop.verb.buy")} price={s().price} unaffordable={coinsNow() < s().price}
-                socketClass="border border-accent/40 bg-accent/10 rounded-control pixelated" class={current()?.id === s().id ? "bg-accent/15" : ""}
+                part="ware" selected={current()?.id === s().id}
                 onFocus={() => selected.set(s().id)} onPointerEnter={() => selected.set(s().id)} onPress={() => { selected.set(s().id); order(VERB.buy, s().row, 1); }} />
             )}
           </For>
@@ -226,7 +225,7 @@ export function FarmHud() {
           <MenuGroup label={t("shop.harvest")}>
             {(goods()?.crops ?? []).map((c, i) => (
               <ItemRow id={`sell-${i}`} name={t(c.name)} label={t("shop.sell", { name: t(c.name), worth: c.worth })} image={cropImages[c.art]} count={c.count} verb={t("shop.verb.sell")} price={c.worth * c.count}
-                socketClass="border border-accent/40 bg-accent/10 rounded-control pixelated"
+                part="ware"
                 onFocus={() => selected.set(c.name)} onPointerEnter={() => selected.set(c.name)} onPress={() => order(VERB.sell, c.row, c.count)} />
             ))}
           </MenuGroup>

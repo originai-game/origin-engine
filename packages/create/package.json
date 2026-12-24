@@ -28,6 +28,7 @@
     "template/src/main.ts",
     "template/src/ui.tsx",
     "template/src/screens.tsx",
+    "template/src/skin.ts",
     "template/src/game-config.ts",
     "template/src/locales.ts",
     "template/content/strings/game.en.ts",

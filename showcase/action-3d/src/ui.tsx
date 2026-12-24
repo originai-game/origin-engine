@@ -1,12 +1,11 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Effect, Image, Show, Text, View, createSignal, mount, t, useViewport } from "@origingame/engine/ui";
-import { Pressable, Screen, useScreen } from "@origingame/engine/ui/controls";
+import { Effect, Image, Show, Text, View, mount, setSkin, t, useViewport } from "@origingame/engine/ui";
+import { MenuEntry, MenuList, Opening, Plate, Screen, useScreen } from "@origingame/engine/ui/controls";
 import { screens } from "./screens.ts";
 import { newGame } from "./checkpoint.ts";
 import { CombatHud } from "./hud.tsx";
 import { must } from "./must.ts";
-import { Divider, Plate, opening } from "./parts.tsx";
-import { ART, GATE, LIGHT, MOTION, ORDER, ORDER_LIT, TYPE } from "./skin.ts";
+import { ICON, SKIN } from "./skin.ts";
 import "../content/strings/game.en.ts";
 import "../content/strings/game.zh-CN.ts";
 
@@ -47,59 +46,30 @@ export const NewGameStarter = defineSystem(
   },
 );
 
-/** An order on its iron plate: cold until the focus or the pointer is on it, then lit from within. */
-function BattleOrder(props: { id: string; label: string; width: number; onPress: () => void; lit: () => string; light: (id: string) => void; primary?: boolean }) {
-  return (
-    <Pressable id={props.id} label={props.label} autofocus={props.primary} onPress={props.onPress} focusCursor
-      onFocus={() => props.light(props.id)} onPointerMove={() => props.light(props.id)}
-      frame={ORDER} data-lit={props.lit() === props.id}
-      style={{ width: `${props.width}px` }}
-      class={`group/order relative h-14 items-center justify-center ${MOTION.order}`}>
-      <View frame={ORDER_LIT} class={`absolute inset-0 ${MOTION.lit}`} />
-      <Text class={`relative text-trim whitespace-nowrap ${props.width < 280 ? "text-sm" : "text-base"} ${TYPE.order}`}>{props.label}</Text>
-    </Pressable>
-  );
-}
-
 /** The pause menu: the leaf of the keep's gate comes down over the held duel, its orders on the war banner. */
 function PauseGate(props: { onResume: () => void; onQuit: () => void }) {
   const viewport = useViewport();
-  const lit = createSignal("resume");
-  // The whole leaf stands on a tall screen; on a short one it is larger than the screen and its arch runs off the top.
-  const height = () => {
-    const { width, height } = viewport();
-    const tall = height < 500 ? height * 1.6 : height * 1.03;
-    return Math.min(tall, (width * 0.96 * GATE.size[1]) / GATE.size[0]);
-  };
-  const width = () => (height() * GATE.size[0]) / GATE.size[1];
-  const top = () => (viewport().height < 500 ? -0.2 * height() : 0);
-  const banner = () => opening(GATE, GATE.open.banner, width());
-  const orders = () => width() * 0.8;
   return (
-    <View class={`absolute top-0 ${viewport().width < 600 ? "self-center" : "start-[5%]"} ${MOTION.gate}`} style={{ marginTop: `${top()}px` }}>
-      <Plate art={GATE} width={width()}>
-        <View focusGroup="wrap" class="absolute inset-x-0 items-center gap-y-3" style={{ top: banner().top }}>
-          <Text class={`text-trim text-sm ${TYPE.place}`}>{t("arena.title")}</Text>
-          <Divider width={width() * 0.5} />
-          <Text role="heading" level={1} class={`text-trim leading-none ${width() < 360 ? "text-3xl" : "text-5xl"} ${TYPE.title}`}>
-            {t("shell.paused")}
-          </Text>
-          <Divider width={width() * 0.5} />
-          <View class="items-center gap-y-3 pt-2">
-            <BattleOrder id="resume" label={t("shell.resume")} width={orders()} lit={lit} light={(id) => lit.set(id)} primary onPress={props.onResume} />
-            <BattleOrder id="quit" label={t("shell.quitToMenu.confirm")} width={orders()} lit={lit} light={(id) => lit.set(id)} onPress={props.onQuit} />
-          </View>
-        </View>
-      </Plate>
-    </View>
+    <Plate part="pause" width={viewport().width * 0.96} height={viewport().height * 1.03}
+      class={`absolute top-0 ${viewport().width < 600 ? "self-center" : "start-[5%]"}`}>
+      <Opening name="place" class="place-items-center"><Text part="pause-place" class="text-trim text-fit">{t("arena.title")}</Text></Opening>
+      <Opening name="title" class="place-items-center"><Text part="pause-title" role="heading" level={1} class="text-trim text-fit">{t("shell.paused")}</Text></Opening>
+      <Opening name="orders" class="items-start">
+        <MenuList wrap part="order" class="w-full gap-3">
+          <MenuEntry id="resume" label={t("shell.resume")} autofocus onPress={props.onResume} />
+          <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} onPress={props.onQuit} />
+        </MenuList>
+      </Opening>
+    </Plate>
   );
 }
 
 export function mountUi(world: World) {
+  setSkin(world, SKIN);
   const play = () => screens.request(world, "go", "playing");
   const start = () => og.input.intent(world, NewGame, { from: "title" });
   const toTitle = () => screens.request(world, "go", "title");
-  const embers = () => must(og.load.emitter(world, ART.embers));
+  const embers = () => must(og.load.emitter(world, ICON.embers));
 
   mount(
     world,
@@ -146,7 +116,9 @@ export function mountUi(world: World) {
               >
                 {t("arena.title")}
               </Text>
-              <BattleOrder id="newgame" label={t("shell.newGame")} width={300} lit={() => "newgame"} light={() => {}} primary onPress={start} />
+              <MenuList part="order">
+                <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={start} />
+              </MenuList>
             </View>
           </Screen>
 
@@ -156,8 +128,8 @@ export function mountUi(world: World) {
             onBack={play}
             backdrop={() => (
               <>
-                <View class={`absolute inset-0 ${LIGHT.paused}`} />
-                <View class={`absolute inset-0 ${LIGHT.pausedSide}`} />
+                <View part="held" class="absolute inset-0" />
+                <View part="held-side" class="absolute inset-0" />
                 <Effect effect={embers()} class="absolute start-0 bottom-0 w-1/2 h-3/4" />
               </>
             )}

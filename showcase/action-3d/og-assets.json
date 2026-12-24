@@ -605,12 +605,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/ui/skin/divider.png",
-      "sha256": "5da3cff945493523c9c53d4bbad409eddd3c03fd311e23ef6ab9161d7a4c4643",
-      "size": 47318,
-      "visibility": "public"
-    },
-    {
       "path": "assets/ui/skin/flask.png",
       "sha256": "0a5b95a106d3e5618a10f2a2032672e34563a88287f51095f6699953aa4caf10",
       "size": 44712,
@@ -618,8 +612,8 @@
     },
     {
       "path": "assets/ui/skin/gate.png",
-      "sha256": "a9688f56c043603c4f2caae5df729a9672e345783b978c9ce2b7d297648595f9",
-      "size": 1745906,
+      "sha256": "07e4b6b00a422fe9643390ca86de2914acf7a2b3ef9c353ba28da11082b3255a",
+      "size": 1758485,
       "visibility": "public"
     },
     {

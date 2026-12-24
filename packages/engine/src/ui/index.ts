@@ -17,6 +17,8 @@ export { useClock, useRead, useRecord, useResource, useWorld, type RecordTarget 
 export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, UiChild, UiFrame, UiNode } from "./types.ts";
 export type { HostProps, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
+import { type Skin, type SkinArt, type SkinPart, pieceClass, pieceImage, skinPart } from "./skin.ts";
+export type { Skin, SkinArt, SkinPart, SkinPiece, SkinRect, SkinState } from "./skin.ts";
 export {
   parseRichMarkup,
   type ParsedRichMarkup,
@@ -330,6 +332,75 @@ export function Portal(props: { layer: UiLayer; class?: string | undefined; chil
   ui.insert(0, root, null);
   onCleanup(() => ui.remove(0, root));
   return null;
+}
+
+/**
+ * Gives `world`'s interface its skin: what every control and every `part`
+ * looks like. Call it once, before the first `mount`; a later call changes
+ * what is already drawn.
+ *
+ * ```ts
+ * setSkin(world, {
+ *   theme: { colors: { accent: "#ffc21a" } },
+ *   parts: {
+ *     order: { class: "h-14 px-9 data-lit:scale-105 transition", frame: ORDER, states: { lit: ORDER_LIT },
+ *       pieces: { label: "font-title uppercase text-fg-muted group-data-lit/part:text-fg" } },
+ *   },
+ * });
+ * ```
+ */
+export function setSkin(world: World, skin: Skin): void {
+  if (skin.theme) {
+    const set = decodeWire<{ ok: true } | { ok: false; reason: string }>(abi().og_ui_configure(idOf(world), encodeWireOpt({ theme: skin.theme })));
+    if (!set.ok) throw new Error(`og.ui: the skin's theme: ${set.reason}`);
+  }
+  rendererFor(world).setSkin(skin);
+}
+
+/** A part of the skin as a component reads it. */
+export interface PartLook {
+  /** Its classes. */
+  readonly class: string;
+  /** Its stretched picture, for the root's `frame`. */
+  readonly frame: UiFrame | undefined;
+  /** Its picture drawn whole, for a `Plate`. */
+  readonly art: SkinArt | undefined;
+  /** The frames its states fade in. */
+  readonly states: SkinPart["states"];
+  /** The classes of its inner piece `name`, "" without it. */
+  piece(name: string): string;
+  /** The picture its inner piece `name` is filled with. */
+  image(name: string): string | undefined;
+}
+
+/**
+ * The part a component is drawn with, followed as the skin changes: the one
+ * `name` answers, else the component's own `kind`. For a component with inner
+ * pieces; one box or one text takes `part="…"`.
+ */
+export function usePart(kind: string, name?: () => string | undefined): Accessor<PartLook> {
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: usePart is read inside a mount");
+  // Its own memo: a name read from a view that changes every tick is one look.
+  const named = createMemo(() => name?.());
+  return createMemo(() => {
+    const skin = ui.skin();
+    const asked = named();
+    let part = skinPart(skin, asked ?? kind);
+    if (!part) {
+      ui.errors.push(`og.ui: the skin has no part "${asked ?? kind}"`);
+      part = skinPart(skin, kind) ?? {};
+    }
+    const found = part;
+    return {
+      class: found.class ?? "",
+      frame: found.frame,
+      art: found.art,
+      states: found.states,
+      piece: (piece) => pieceClass(found, piece),
+      image: (piece) => pieceImage(found, piece),
+    };
+  });
 }
 
 /** Loads a texture by canonical asset id inside a mounted UI component (render-side, deterministic). */

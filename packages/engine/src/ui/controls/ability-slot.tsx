@@ -1,6 +1,7 @@
 import type { Texture } from "@origingame/engine";
-import { Image, Show, Text, View, formatNumber, type UiEvent } from "@origingame/engine/ui";
+import { Image, Show, Text, View, formatNumber, usePart, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
+import { Socket } from "./plate";
 
 export interface AbilitySlotProps {
   /** Stable identifier for probes and input navigation. */
@@ -13,7 +14,7 @@ export interface AbilitySlotProps {
   icon: Texture | string;
   /** Its name in the player's language, read by screen readers and probes, and drawn under the slot with `showName`. */
   name: string;
-  /** The input action that uses it; its glyph shows under the slot. Empty or absent shows none. */
+  /** The input action that uses it; its key shows under the slot, and none on touch, which has no key. Empty or absent shows none. */
   action?: string | undefined;
   /** Seconds until it can be used again; 0 when it waits for nothing. */
   cooldown?: number | undefined;
@@ -31,12 +32,12 @@ export interface AbilitySlotProps {
   ready?: boolean | undefined;
   /** Draws `name` beside the glyph under the slot. */
   showName?: boolean | undefined;
-  /** Smaller socket and tighter spacing for a short action bar. */
-  compact?: boolean | undefined;
+  /** The socket's width in CSS px (default 48). */
+  size?: number | undefined;
+  /** The skin's part it is drawn with (default `slot`). Its class and frame, or its picture with the opening `icon`, are the socket; its pieces are `icon` (the picture in it), `shade` (the wait, wiping away), `wait` (the seconds), `count`, `rim` (over the picture), `foot` (the row under it with its key) and `name`. The slot is `data-dim` while it cannot be used. */
+  part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the square socket (its size, corners and plate). */
-  slotClass?: string | undefined;
 }
 
 /**
@@ -65,6 +66,28 @@ export function AbilitySlot(props: AbilitySlotProps) {
   };
   const ready = () => props.ready !== false && !props.unaffordable && left() === 0;
   const dim = () => props.pressed === false || props.unaffordable === true || (props.ready === false && left() <= 0);
+  const look = usePart("slot", () => props.part);
+  const inside = () => (
+    <View class="absolute inset-0 items-center justify-center">
+      {/* Back from its wait, the picture kicks once. */}
+      <View class="absolute inset-0 items-center justify-center" cue="pop" cueKey={left() > 0 ? 0 : 1}>
+        <Image hidden src={props.icon} class={look().piece("icon")} />
+      </View>
+      <Show when={left() > 0}>
+        <View wipe={share()} wipeCcw class={`absolute inset-0 ${look().piece("shade")}`} />
+        <Text hidden class={`relative text-trim ${look().piece("wait")}`}>{formatNumber(Math.ceil(left()))}</Text>
+      </Show>
+      <Show when={look().piece("rim")}>
+        <View class={`absolute inset-0 pointer-events-none ${look().piece("rim")}`} />
+      </Show>
+    </View>
+  );
+  // On the socket's edge, outside its clip: the seconds left keep the middle to themselves.
+  const count = () => (
+    <Show when={(props.maxCharges ?? 0) > 1}>
+      <Text hidden class={`absolute z-20 ${look().piece("count")}`}>{formatNumber(props.charges ?? 0)}</Text>
+    </Show>
+  );
   return (
     <View
       agentId={props.id}
@@ -74,36 +97,23 @@ export function AbilitySlot(props: AbilitySlotProps) {
       onPress={ready() ? props.onPress : undefined}
       pressed={props.pressed}
       label={props.name}
-      valueText={left() > 0 ? formatNumber(Math.ceil(left())) : undefined}
+      valueText={left() > 0 ? formatNumber(Math.ceil(left())) : (props.maxCharges ?? 0) > 1 ? formatNumber(props.charges ?? 0) : undefined}
       data-ready={ready()}
       data-cooling={left() > 0}
       data-unaffordable={props.unaffordable === true}
-      class={`flex-col items-center flex-none ${props.onPress ? "pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus active:translate-y-px" : "pointer-events-none"} ${props.compact ? "gap-y-0.5" : "gap-y-1"} ${props.class ?? ""}`}
+      data-dim={dim() || undefined}
+      class={`group/part flex-col items-center flex-none gap-y-1 ${props.onPress ? "pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus active:translate-y-px" : "pointer-events-none"} ${props.class ?? ""}`}
     >
-      <View class="relative">
-        <View class={`relative ${props.compact ? "size-10" : "size-ability"} overflow-hidden rounded-control bg-layer-2/90 border border-tint/20 shadow-plate ${props.slotClass ?? ""}`}>
-          <Image src={props.icon} class={`size-full object-cover transition duration-150 ${dim() ? "opacity-40" : ""}`} hidden />
-          <Show when={left() > 0}>
-            <View wipe={share()} wipeCcw class="absolute inset-0 bg-shade/75" />
-            <View class="absolute inset-0 items-center justify-center">
-              <Text class={`${props.compact ? "text-xs" : "text-sm"} font-mono font-bold tabular-nums text-fg text-trim`} hidden>{formatNumber(Math.ceil(left()))}</Text>
-            </View>
-          </Show>
-        </View>
-        {/* On the socket's end edge, outside its clip, and clear of the glyph under it: the seconds left keep the middle to themselves. */}
-        <Show when={(props.maxCharges ?? 0) > 1}>
-          <View class={`absolute bottom-0 -end-1 ${props.compact ? "px-1" : "px-1.5 py-px"} rounded-xs bg-shade/85`}>
-            <Text class={`${props.compact ? "text-[10px]" : "text-xs"} leading-tight font-mono font-bold tabular-nums text-fg`} hidden>{formatNumber(props.charges ?? 0)}</Text>
-          </View>
-        </Show>
-      </View>
+      <Socket part={props.part ?? "slot"} look={look()} width={props.size ?? 48} over={count()}>
+        {inside()}
+      </Socket>
       <Show when={props.action || props.showName}>
-        <View class="flex-row items-center gap-x-1.5">
+        <View class={`relative z-10 flex-row items-center gap-x-1.5 ${look().piece("foot")}`}>
           <Show when={props.action}>
-            <InputGlyph action={props.action} shortcut={props.showName} size="sm" variant="badge" />
+            <InputGlyph action={props.action} shortcut size="sm" />
           </Show>
           <Show when={props.showName}>
-            <Text class="text-xs font-semibold text-fg-soft" hidden>{props.name}</Text>
+            <Text class={look().piece("name")} hidden>{props.name}</Text>
           </Show>
         </View>
       </Show>
