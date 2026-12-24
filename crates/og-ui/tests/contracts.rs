@@ -497,6 +497,44 @@ fn a_skin_layer_recolours_the_classes_that_name_its_roles() {
         themed.record("text-fg", &env).skin.ink,
         plain.record("text-fg", &env).skin.ink
     );
+    // The accent's shades it did not name follow it, readable on it and as an
+    // ink; the one it named is its own.
+    let hover = themed.record("bg-accent-hover", &env).skin.fill;
+    assert!(hover[2] > hover[0], "a teal's hover is no gold: {hover:?}");
+    let luminance = |c: [f32; 4]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let ratio = |a: [f32; 4], b: [f32; 4]| {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    for (colors, on_light) in [
+        (r##"{"accent":"#3ce6d8"}"##, false),
+        (r##"{"accent":"#2036c8"}"##, false),
+        (r##"{"accent":"#ffc21a","layer-1":"#fff6e0"}"##, true),
+    ] {
+        let pack = Pack::new(&[
+            Layer::default_pack(),
+            Layer {
+                theme: skin(&format!(r##"{{"colors":{colors}}}"##)),
+                ..Default::default()
+            },
+        ]);
+        let mut c = Classes::from_compiled(&pack.compiled_theme(false));
+        let mut fill = |class: &str| c.record(class, &env).skin.fill;
+        let (accent, on) = (fill("bg-accent"), fill("bg-accent-fg"));
+        let (ink, ground) = (fill("bg-accent-ink"), fill("bg-layer-1"));
+        assert!(ratio(accent, on) >= 4.5, "{colors}: the ink on the accent");
+        assert!(ratio(ink, ground) >= 4.5, "{colors}: the accent as an ink");
+        assert_eq!(luminance(ink) < luminance(ground), on_light, "{colors}");
+    }
+    let own = Pack::new(&[
+        Layer::default_pack(),
+        Layer {
+            theme: skin(r##"{"colors":{"accent":"#3ce6d8","accent-ink":"#ff0000"}}"##),
+            ..Default::default()
+        },
+    ]);
+    let ink = Classes::from_compiled(&own.compiled_theme(false)).record("bg-accent-ink", &env);
+    assert_eq!(ink.skin.fill, [1.0, 0.0, 0.0, 1.0]);
     // A name the theme lacks and a value it cannot read are both refused.
     let errors = default.skin_errors(&skin(
         r##"{"colors":{"brand":"#fff","accent":"teal-ish"}}"##,

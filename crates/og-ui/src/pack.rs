@@ -215,6 +215,56 @@ pub struct Pack {
     pub keyframes: BTreeMap<String, Vec<crate::motion::KeyframeStop>>,
 }
 
+/// The shades of the accent that a layer's own `accent` moves: one it does
+/// not name is made from it, so a skin that sets the accent alone has no
+/// control left in the shades of the accent under it. They keep the default
+/// theme's relations: the hover lighter, the press deeper, the ink on it dark
+/// or light, and it as an ink light or dark enough to read on `layer-1`.
+fn follow_accent(theme: &mut Map<String, Value>, layer: &Map<String, Value>) {
+    use nsh_tailwind::color::{Hsla, black, white};
+    let given = |name: &str| layer.get("colors").and_then(|c| c.get(name));
+    let read = |v: &Value| v.as_str()?.parse::<Hsla>().ok();
+    let Some(accent) = given("accent").and_then(read) else {
+        return;
+    };
+    let Some(colors) = theme.get_mut("colors").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let ground = colors.get("layer-1").and_then(read).unwrap_or_else(black);
+    let light = accent.mix_oklab(white(), 0.6);
+    let deep = accent.mix_oklab(black(), 0.84);
+    let on = accent.mix_oklab(accent.readable_text(), 0.14);
+    let towards = ground.readable_text();
+    let ink = (0..=20)
+        .map(|k| accent.mix_oklab(towards, 1.0 - k as f32 * 0.05))
+        .find(|c| c.contrast_ratio(ground) >= 7.0)
+        .unwrap_or(towards);
+    for (name, color) in [
+        ("accent-hi", light),
+        ("accent-hover", light),
+        ("accent-lo", deep),
+        ("accent-active", deep),
+        ("accent-soft", accent.opacity(0.12)),
+        ("accent-surface", accent.opacity(0.17)),
+        ("accent-border", accent.opacity(0.45)),
+        ("accent-fg", on),
+        ("accent-ink", ink),
+        ("accent-edge-hi", accent.mix_oklab(white(), 0.3)),
+        ("accent-edge-lo", accent.mix_oklab(black(), 0.55)),
+        ("hud-accent", accent),
+        ("hud-accent-hi", light),
+        ("hud-accent-lo", deep),
+        ("hud-accent-surface", accent.opacity(0.18)),
+        ("hud-accent-border", accent.opacity(0.45)),
+        ("hud-accent-fg", on),
+        ("hud-accent-ink", ink),
+    ] {
+        if given(name).is_none() {
+            colors.insert(name.into(), Value::String(color.to_hex()));
+        }
+    }
+}
+
 impl Pack {
     /// Returns the engine's built-in default pack (shared design tokens, icons,
     /// glyphs, shapes, particle FX, and subtle UI SFX).
@@ -238,6 +288,7 @@ impl Pack {
         let mut keyframes = BTreeMap::new();
         for layer in layers {
             merge(&mut theme_map, &layer.theme);
+            follow_accent(&mut theme_map, &layer.theme);
             merge(&mut contrast_map, &layer.contrast);
             fonts.extend(layer.fonts.iter().cloned());
             icons.extend(layer.icons.clone());
