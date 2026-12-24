@@ -77,6 +77,27 @@ test("the sun's side fades and the other grows moss, turned about south of the e
   expect(mean(m.rain,north)).toBe(0);
 });
 
+test("moss follows the climate's damp into the shade and leaves the sun's side clean",()=>{
+  // An east-west wall with a low step along half of its shaded foot.
+  const wall={...boxes([-6,0,-0.2,6,3,0.2],[-6,0,0.2,0,0.4,0.9]),step:0.2,years:200,mossYears:60,latitude:45};
+  const places={
+    step:(p:number[],n:number[])=>n[1]>0.9&&p[1]<0.5&&p[0]<-1&&p[2]>0.3,
+    foot:(p:number[],n:number[])=>n[2]>0.9&&p[1]<0.4&&p[0]>1&&p[2]<0.3,
+    sunny:(_:number[],n:number[])=>n[2]<-0.9,
+  };
+  // The share of each place that moss has more than half covered.
+  const [dry,mild,wet]=[0.1,0.55,0.9].map(rain=>{
+    const {m,mean}=age({...wall,rain}),over=m.moss.map(v=>+(v>0.5));
+    return {step:mean(over,places.step),foot:mean(over,places.foot),sunny:mean(over,places.sunny)};
+  });
+  expect(wet.step).toBeGreaterThan(0.8);
+  expect(wet.foot).toBeGreaterThan(0.8);
+  expect(wet.sunny).toBeLessThan(0.1);
+  expect(mild.foot).toBeGreaterThan(0.1);
+  expect(mild.foot).toBeLessThan(0.6);
+  expect(Math.max(dry.step,dry.foot,dry.sunny)).toBeLessThan(0.05);
+});
+
 test("water runs off a level top, down what is below, and drips clear of what it hangs over",()=>{
   // A slab juts 0.6 m from a wall, 2 m up; a low step stands under its edge.
   const {m,mean}=age({...boxes([-2,0,-0.5,2,4,0],[-2,2,0,2,2.2,0.6],[-2,0,0.3,2,0.4,0.9]),step:0.1,rain:1});

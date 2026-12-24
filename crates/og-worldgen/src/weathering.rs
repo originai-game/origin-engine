@@ -605,14 +605,21 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Weathered {
                     0.0
                 };
                 let wet = 0.5 * felt.rain[v] + 0.6 * felt.runoff[v] + 0.6 * splash;
-                (w.rain * wet * (1.4 - felt.sun[v])).clamp(0.0, 1.0)
+                // Humid air, which only a wet climate has, damps what neither
+                // the sun nor the wind off the open sky dries. Under a roof
+                // there is no such air.
+                let shade = 1.0 - felt.sun[v];
+                let open = smoothstep(0.0, 0.25, felt.sky[v]) * (1.0 - 0.5 * felt.sky[v]);
+                let air = w.rain * w.rain * shade * shade * open;
+                (w.rain * wet * (1.4 - felt.sun[v]) + air).clamp(0.0, 1.0)
             })
             .collect();
         for v in 0..count {
             let years = (until.unwrap_or(since).min(s.bared[v]) - since).max(0.0);
             let k = slopes.node[v];
-            // Moss needs light, but not the sun's, and a hold.
-            let hold = 0.35 + 0.65 * s.normals[v].y.max(0.0);
+            // Moss needs light, but not the sun's, and a hold: a level face,
+            // or an upright one that never dries.
+            let hold = 0.35 + 0.65 * s.normals[v].y.max(damp[v] * damp[v]);
             let shade = felt.sky[v] * (1.0 - 0.8 * felt.sun[v]);
             let pace = [
                 felt.sun[v],
