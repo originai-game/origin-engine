@@ -114,6 +114,35 @@ const OPEN_SEA: Shoal = Shoal(0.0, 1e4, 0.0, 1.0, 0.0, 0.0, 0.0, vec2<f32>(0.0),
 // og_env::shore::BREAKING: the breaking height over the depth (McCowan 1894).
 const SHORE_BREAKING: f32 = 0.78;
 
+// The seabed under a point (og_env::shore::Shore::sample): its depth under the rest level (m), the distance to the
+// waterline (m, negative on land) and that distance's gradient; `on` false without a seabed or off it; how far inside
+// its grid (0 at its edge, 1 from 8 texels in: the rest fades to the open sea); and the slope of the beach there.
+struct ShoreSample {
+  depth: f32,
+  distance: f32,
+  gradient: vec2<f32>,
+  on: bool,
+  inside: f32,
+  slope: f32,
+};
+
+const NO_SHORE: ShoreSample = ShoreSample(1e4, 1e4, vec2<f32>(0.0), false, 0.0, 0.0);
+
+// The gradient a seabed's texel holds as one number (water/shore.rs pack_gradient).
+fn shore_gradient(z: f32) -> vec2<f32> {
+  let y = floor(z / 4096.0);
+  return vec2<f32>(z - 4096.0 * y, y) / 2047.0 - 1.0;
+}
+
+// The seabed at sample `g` of a grid of `size`, from the four texels round it (water/shore.rs shore_texture), `f` of the
+// way from `a` to `b` along x and to `c` and `d` along z.
+fn shore_between(g: vec2<f32>, size: vec2<f32>, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, d: vec4<f32>, f: vec2<f32>) -> ShoreSample {
+  let v = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  let toward = mix(mix(shore_gradient(a.z), shore_gradient(b.z), f.x), mix(shore_gradient(c.z), shore_gradient(d.z), f.x), f.y);
+  let edge = min(min(g.x, g.y), min(size.x - 1.0 - g.x, size.y - 1.0 - g.y));
+  return ShoreSample(v.x, v.y, toward, true, smoothstep(0.0, 8.0, edge), v.w);
+}
+
 // tanh(x) for x >= 0 that holds for any x: Metal's fast-math tanh overflows to NaN past x of some 40.
 fn wave_tanh(x: f32) -> f32 {
   return tanh(min(x, 15.0));
@@ -146,13 +175,13 @@ fn train_wander(at: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(0.7 * s1 + 0.5 * s2, 1.0 + 0.3 * s3);
 }
 
-// Hunt's run-up over the local beach, fading seaward over the inner surf zone.
+// Hunt's run-up over the beach, fading seaward over the inner surf zone: as deep as the beach is there, whatever
+// rocks and hollows lie on it, so the water passes them at one level.
 fn run_up(sp: ShoreSample, h0: f32) -> f32 {
   if (h0 <= 0.0) { return 0.0; }
-  let slope = clamp(abs(sp.depth) / max(abs(sp.distance), 0.5), 0.01, 1.0);
   let length0 = 2.0 * PI / max(water.waves.trains.x, 1e-6);
-  let xi = min(slope / sqrt(h0 / length0), 2.3);
-  return xi * h0 * (1.0 - smoothstep(0.0, h0, sp.depth));
+  let xi = min(sp.slope / sqrt(h0 / length0), 2.3);
+  return xi * h0 * (1.0 - smoothstep(0.0, h0, sp.slope * sp.distance));
 }
 
 fn swash_at(p: vec2<f32>, phase: f32) -> f32 {
