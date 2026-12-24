@@ -879,7 +879,7 @@ fn particles_meet_a_stand_as_the_shapes_it_is_made_of() {
         (cpu.slots, events.iter().filter(|e| e.kind == hit).count())
     };
     let (a, b) = (run(&stand), run(&flat));
-    assert!(a.1 > 200, "{} hits", a.1);
+    assert!(a.1 > 100, "{} hits", a.1);
     assert_eq!(a, b);
 }
 

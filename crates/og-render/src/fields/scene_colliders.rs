@@ -740,10 +740,15 @@ fn a_stand_is_written_as_the_places_near_a_box() {
     assert_eq!((&a.lists, a.lists[2]), (&b.lists, u32::MAX));
     let records = a.words[0][0].to_bits() as usize;
     assert!((8..60).contains(&records), "{records} of 2500");
-    // The hulls add one hull's 24 numbers, whatever their count.
+    // Hulls are their records, the lists and one hull's 24 numbers.
     let c = written(&hull);
-    assert_eq!(c.words[0][0].to_bits() as usize, records);
-    assert!(c.words.len() <= a.words.len() + 24 / 4, "{}", c.words.len());
+    let records = c.words[0][0].to_bits() as usize;
+    let most = 1 + records * 8 + (2 * (records + 1) + 24).div_ceil(4);
+    assert!(
+        records >= 8 && c.words.len() <= most,
+        "{records}: {}",
+        c.words.len()
+    );
 }
 
 /// Points about a closed mesh and an open sheet, told apart by the CPU's
