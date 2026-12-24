@@ -3,7 +3,7 @@ import { artBrief } from "./brief-art.ts";
 import { audioBrief, readAudioChoices, type AudioBriefInput } from "./brief-audio.ts";
 import { presetLook, readLook } from "./brief-look.ts";
 
-const USAGE = `usage: bun brief.ts <kind> "<subject>" [--project <dir> | --look <slug> [--variant <name>] [--mood <mood>]] [--reference <path>]... [--metres <n>] [--aspect <w:h>] [--json]
+const USAGE = `usage: bun brief.ts <kind> "<subject>" [--project <dir> | --look <slug> [--variant <name>] [--mood <mood>]] [--reference <path>]... [--metres <n>] [--aspect <w:h>] [--pixels <w>x<h>] [--json]
 
 Prints the request for one asset in the game's style: the
 prompt, then the references and the generator's parameters.
@@ -15,6 +15,7 @@ prompt, then the references and the generator's parameters.
   --reference  an accepted asset of the game to pass as a reference (repeat)
   --metres     the asset's size in metres (a prop 1, a character 2)
   --aspect     image aspect, w:h (a UI kind allows only its slot's aspects)
+  --pixels     a uiPart's or uiState's size in the pixels of a pixel-art look
   --json       the whole brief as JSON
 
 audio [--role <role>] [--project <dir>] [--music --mood --genre] [--premise "<line>"] [--json]
@@ -69,6 +70,7 @@ export function main(argv: string[]): number {
   let variant: string | undefined;
   let metres: number | undefined;
   let aspect: string | undefined;
+  let pixels: [number, number] | undefined;
   let json = false;
   const references: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -89,13 +91,19 @@ export function main(argv: string[]): number {
       if (!Number.isFinite(metres) || metres <= 0) throw new Error(`--metres must be a positive number, got ${raw}`);
     }
     else if (a === "--aspect") aspect = value();
+    else if (a === "--pixels") {
+      const raw = value();
+      const m = /^([1-9]\d*)x([1-9]\d*)$/.exec(raw);
+      if (!m) throw new Error(`--pixels is <w>x<h>, such as 96x32, got ${raw}`);
+      pixels = [Number(m[1]), Number(m[2])];
+    }
     else if (a === "--json") json = true;
     else throw new Error(`unknown option ${a}. ${USAGE}`);
   }
   if (projectGiven && preset !== undefined) throw new Error(`--project and --look cannot be used together. ${USAGE}`);
   if (preset === undefined && (mood !== undefined || variant !== undefined)) throw new Error(`--mood and --variant require --look (a project's look sets its own mood and variant). ${USAGE}`);
   const look = preset !== undefined ? presetLook(preset, { ...(mood !== undefined ? { mood } : {}), ...(variant !== undefined ? { variant } : {}) }) : readLook(project);
-  const brief = artBrief(look, kind as ArtKind, subject, { references, ...(metres !== undefined ? { metres } : {}), ...(aspect !== undefined ? { aspect } : {}) });
+  const brief = artBrief(look, kind as ArtKind, subject, { references, ...(metres !== undefined ? { metres } : {}), ...(aspect !== undefined ? { aspect } : {}), ...(pixels !== undefined ? { pixels } : {}) });
   if (json) console.log(JSON.stringify(brief, null, 2));
   else {
     const params = brief.image ?? brief.model;

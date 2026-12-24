@@ -40,8 +40,8 @@ function snapUp(n: number, sizes: readonly number[]): number {
   return sorted.find((s) => s >= n) ?? sorted[sorted.length - 1]!;
 }
 
-/** What the kinds a skin is painted from ask for beside their size, given that image 1 is the caller's (`of`) or not. */
-const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean) => readonly string[]>>> = {
+/** What the kinds a skin is painted from ask for beside their size, given that image 1 is the caller's (`of`) or not, and that the look is drawn on a pixel grid or not. */
+const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean) => readonly string[]>>> = {
   uiScreen: (of) => [
     ...(of ? ["Scene: image 1 is a frame of the running game. Keep its scene, camera and light exactly as they are; take away any interface it shows and draw this one over it."] : []),
     "Content: exactly the elements and the words named above, spelled so, and nothing else.",
@@ -49,8 +49,8 @@ const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean) => readonly str
     "States: what is chosen, recharging, spent or low looks it at a glance.",
     "Layout: every word reads at the size it is played at, nothing overlaps, every piece keeps clear of the screen's edge, and over play the middle stays open.",
   ],
-  uiPart: (of) => [
-    ...(of ? ["Set: a production sprite of the approved screen in image 1: the same materials, ornament, edges and light, painted at high resolution."] : []),
+  uiPart: (of, grid) => [
+    ...(of ? [`Set: a production sprite of the approved screen in image 1: the same materials, ornament, edges and light, ${grid ? "redrawn on its own pixel grid" : "painted at high resolution"}.`] : []),
     "View: one object alone, seen perfectly straight on with no perspective or turn, centred with a small even margin, its level edges straight and level.",
     "Openings: each channel, window or socket named above is a hole cut clean through the object, as clear as the area round it, with nothing painted in it: no liquid, no dark fill, no checkerboard. Each plate, ribbon or board named above is one calm, even, empty surface.",
   ],
@@ -206,7 +206,10 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
     if (uiSpec) {
       // A UI kind: its slot's aspect, focal point, safe area and (style art) nine-slice.
       const kindName = kind as UiKind;
-      const aspect = options.aspect ?? (options.cells ? `${options.cells[0]}:${options.cells[1]}` : uiSpec.aspects[0]) ?? "1:1";
+      const painted = kind === "uiPart" || kind === "uiState";
+      if (options.pixels && !(painted && pixelArt)) throw new Error(`--pixels is the size of a uiPart or uiState of a look drawn on a pixel grid, not of ${kind}${pixelArt ? "" : " in this look"}`);
+      if (painted && pixelArt && !options.pixels) throw new Error(`this look is drawn on a pixel grid: give the ${kind}'s size in its pixels as --pixels <w>x<h>${logicalHeight > 0 ? ` (the screen is ${logicalHeight} tall)` : ""}`);
+      const aspect = (options.pixels ? `${options.pixels[0]}:${options.pixels[1]}` : options.aspect) ?? (options.cells ? `${options.cells[0]}:${options.cells[1]}` : uiSpec.aspects[0]) ?? "1:1";
       if (!aspectOf(aspect)) throw new Error(`'${aspect}' is not an aspect: write w:h, such as 16:9`);
       if (!uiAllows(kindName, aspect)) throw new Error(`${kind} art is drawn at ${[...uiSpec.aspects, ...(uiSpec.range ? [`${uiSpec.range[0]}..${uiSpec.range[1]}`] : [])].join(", ")}, not ${aspect}`);
       const cells = kind === "itemIcon" ? (options.cells ?? (aspectOf(aspect) as [number, number])) : null;
@@ -220,13 +223,14 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       if (pixelArt) {
         const small = sizes.length > 0 ? Math.min(...sizes) : snapUp(unit, sizes);
         const tall = logicalHeight > 0 ? logicalHeight : 180;
-        if (uiSpec.nineSlice) [w, h] = [Math.max(...(sizes.length > 0 ? sizes : [small * 3])), Math.max(...(sizes.length > 0 ? sizes : [small * 3]))];
+        if (options.pixels) [w, h] = [options.pixels[0], options.pixels[1]];
+        else if (uiSpec.nineSlice) [w, h] = [Math.max(...(sizes.length > 0 ? sizes : [small * 3])), Math.max(...(sizes.length > 0 ? sizes : [small * 3]))];
         else if (cells) [w, h] = [small * cells[0], small * cells[1]];
         else if (uiSpec.legiblePx > 0 && aw === ah) [w, h] = [small, small];
         else [w, h] = aw >= ah ? [Math.round((tall * aw) / ah), tall] : [tall, Math.round((tall * ah) / aw)];
         const sheet = uiSpec.nineSlice ? states.length : 1;
         grid = { width: w * sheet, height: h };
-        const scale = Math.max(1, Math.round(GENERATED / Math.max(grid.width, grid.height)));
+        const scale = Math.max(1, Math.round((SKIN_LINES[kind] ? SCREEN : GENERATED) / Math.max(grid.width, grid.height)));
         image = { transparent, width: grid.width * scale, height: grid.height * scale, grid: { ...grid, scale }, tiling };
         lines.push(`Size: pixel art on a ${grid.width} x ${grid.height} logical-pixel grid${sheet > 1 ? ` (${sheet} cells of ${w} x ${h})` : ""}, drawn at ${scale}x: every logical pixel one ${scale} x ${scale} block of one flat colour, hard edges, no anti-aliasing.`);
         avoid.push("anti-aliased or blurred edges", "soft gradients", "pixels of more than one size");
@@ -257,7 +261,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
         lines.push(`Nine-slice: the corners (${pct(l)} left, ${pct(t)} top, ${pct(r)} right, ${pct(b)} bottom of each cell) keep their size, the edges between them stretch along one axis and the centre both ways: put every ornament in the corners, keep the edges even along their length and the centre plain.`);
         if (uiSpec.states.length > 0) lines.push(`States: one cell each, left to right: ${uiSpec.states.join(", ")}; the same silhouette in each, the hover lighter, the pressed darker and pushed in, the disabled flat and muted, the focused with a clear ring.`);
       }
-      lines.push(...(SKIN_LINES[kind]?.((options.references ?? []).length > 0) ?? []));
+      lines.push(...(SKIN_LINES[kind]?.((options.references ?? []).length > 0, pixelArt) ?? []));
       if (!uiSpec.generated) lines.push("Rendered: the engine draws this from a viewport of the game's own model; this brief describes the framing and lighting for it.");
       if (kind === "logo") {
         lines.push("Lettering: the game's title, the only text in the image, as one designed mark.");
@@ -265,8 +269,13 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       const conform: string[] = [];
       const colours0 = look.palette?.colours ?? [];
       if (colours0.length > 0 && bool(palette.strict)) conform.push(`every texel mapped to the nearest of the palette's ${colours0.length} colours${word(palette.dither, "none") !== "none" ? ` with a ${word(palette.dither, "none")} dither` : ""}`);
-      if (pixelArt) conform.push(`resampled onto the ${unit > 0 ? `${unit} px per metre ` : ""}pixel grid with a dominant-colour downscale, alpha cut to on or off`);
+      if (pixelArt) {
+        const to = options.pixels ? `resampled onto the grid above, once its import says conform: { kind: "sprite", size: ${Math.max(...options.pixels)} },` : sizes.length > 0 ? `resampled to cells of ${sizes.join(", ")} pixels` : "kept at its size,";
+        conform.push(`${to} with a dominant-colour downscale, alpha cut to on or off`);
+      }
       if (num(line.width) > 0 && transparent) conform.push(`the look's ${num(line.width)}-pixel outline drawn round the shape`);
+      // A comp is for the eye: no import cooks it.
+      if (kind === "uiScreen") conform.length = 0;
       if (conform.length > 0) lines.push(`Conform: the cook then ${conform.join("; ")}: draw for that.`);
       uiParams = {
         aspect,
