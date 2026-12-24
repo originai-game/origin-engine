@@ -530,7 +530,7 @@ pub fn set_viewport(engine_id: u32, w: wire::Viewport) -> Result<(), String> {
 // ── physics ─────────────────────────────────────────────────────────────────
 
 /// og-physics' filter for a QueryFilter; an `exclude` of 0 names no entity.
-fn filter(f: wire::QueryFilter) -> Result<QueryFilter, String> {
+pub(crate) fn filter(f: wire::QueryFilter) -> Result<QueryFilter, String> {
     let exclude = match f.exclude {
         Some(0) => return Err("filter.exclude: 0 is not an entity".into()),
         e => e.map(Entity::from_bits),
@@ -555,7 +555,7 @@ fn shape(s: wire::ShapeDesc) -> ShapeDesc {
 
 /// The one live simulation, initialized before gameplay: before physics
 /// the tick-start state, after physics and between ticks the last step.
-fn query(world: u32) -> Result<PhysicsQuery, String> {
+pub(crate) fn query(world: u32) -> Result<PhysicsQuery, String> {
     let eng = engine(world)?;
     let physics = eng
         .state
