@@ -12,6 +12,8 @@
 // - a road between tiles is short a length, or its edges do not meet; or a
 //   bridge is missing from a tile it crosses, or a tile finer than the macro
 //   map stands over its road → "roads and bridges …"
+// - the ground a bridge's ends lie on keeps its grass, which comes up through
+//   the deck, or the ground under its span loses it → "a road paints …"
 // - a long stone bridge is not cut at its piers, or a body does not get onto,
 //   along or off it, or through its parapet → "a character crosses …"
 // - players apart drop each other's tiles, or start their wait again → "two
@@ -145,6 +147,23 @@ test("roads and bridges stand whole over the tiles they cross", () => {
       for (let i = 0; i < p.length; i += 3) if (n[i + 1]! > 0.5) over = Math.max(over, ground(p[i]! + o.x, p[i + 2]! + o.z) - p[i + 1]!);
   }
   expect(over).toBeLessThan(0.05);
+});
+
+test("a road paints the ground up to where its bridge leaves it, and none under the span", () => {
+  // Level ground cut by a gorge 6 m deep: the bridge's ends lie on the banks.
+  const columns = 97, samples = 193, size = { x: 96, y: 96 };
+  const macro = Float32Array.from({ length: columns * columns }, (_, i) => 3 - 6 * Math.exp(-((((i % columns) - 48) / 6.5) ** 4)));
+  const tile = must(og.procgen.terrainTile({ columns, rows: columns, size, sea: -0.6, detail: { tilesX: 1, tilesZ: 1, firstX: 0, firstZ: 0, samples },
+    stages: [{ kind: "roads", points: [{ x: -44, y: 6 }, { x: 40, y: -1 }], cost: { grade: 0.12, bridge: 40, bridgeCost: 2 }, section: { parts: [{ width: 1.5, layer: 1 }] } }] }, 0, 0, macro));
+  const [road] = tile.settlement.roads, [bridge] = road!.bridges;
+  let ends = 0, span = 0;
+  for (const [i, p] of road!.stations.entries()) {
+    if (road!.distances[i]! < bridge!.x || road!.distances[i]! > bridge!.y) continue;
+    const at = Math.round(p.z * 2) * samples + Math.round(p.x * 2), over = p.y - tile.heights[at]!;
+    if (over < 0.3) { ends++; expect(tile.control![4 * at + 1]).toBeGreaterThan(127); }
+    if (over > 1) { span++; expect(tile.control![4 * at + 1]).toBeLessThan(127); }
+  }
+  expect(Math.min(ends, span)).toBeGreaterThan(1);
 });
 
 test("a character crosses a stone bridge cut between tiles, and stops at its parapet", () => {
