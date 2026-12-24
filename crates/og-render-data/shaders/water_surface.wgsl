@@ -46,9 +46,11 @@ struct BodyBlock {
   // x: how agitated it is (0 still .. 1 a gale's sea: the contact foam's band; a river's is told by its current, and
   // 0 here), y: its waves' significant height (m), z: a river's fastest current (m/s), w: unused.
   agitation: vec4<f32>,
-  // x: the water's clock (s, folded: uniform.rs clock), y: the frame's step (s), z: over a mesh, the surface's level at
-  // the eye (world y; the waterline's), w: 1 with the eye under it.
+  // x: the water's clock (s, folded: uniform.rs clock), y: the frame's step (s), w: 1 with the eye under the surface.
   clock: vec4<f32>,
+  // The surface at the lens: x its level at the eye (world y) and yz its slopes along x and z there, over a mesh; w how
+  // far from the eye (m) it is the tick's alone (`off_lens`).
+  lens: vec4<f32>,
   // w, h, 1/w, 1/h of the target.
   screen: vec4<f32>,
   // The camera's view projection without the temporal jitter, now and a frame earlier (the prepass's velocity).
@@ -167,6 +169,14 @@ fn river_delta(p: vec2f) -> vec3f {
   return textureSampleLevel(water_foam, water_repeat, uv, u32(water.foam.head.x), 0.0).xyz * smoothstep(win.z, 4.0 * win.z, edge);
 }
 
+// How much of the relief only the renderer knows (`river_delta`, `stir_at`) the surface is raised by at `p`: none by the
+// lens. There the surface drawn is the tick's, by which the frame is told to be over or under the water (underwater.rs):
+// drawn a few centimetres off it, the near plane cut into water the frame still saw as air.
+fn off_lens(p: vec3<f32>) -> f32 {
+  let near = max(water.body.lens.w, 1e-3);
+  return smoothstep(near, 3.0 * near, distance(p, frame.view_pos.xyz));
+}
+
 // The disturbance at frame point `p` (xz): (height, its slopes along x and z, foam); none off its square.
 fn stir_at(p: vec2<f32>) -> vec4<f32> {
   if (water.form.stir.w < 0.5) { return vec4<f32>(0.0); }
@@ -235,7 +245,8 @@ fn vs_clip(@builtin(vertex_index) vi: u32) -> WaterOut {
   let c = clip_vertex(vi);
   var o: WaterOut;
   let level = water.body.model[3].y;
-  let lift = surface_height(body_local(c.rest)) + stir_at(c.rest).x;
+  var lift = surface_height(body_local(c.rest));
+  lift += stir_at(c.rest).x * off_lens(vec3<f32>(c.rest.x, level + lift, c.rest.y) + c.d);
   let world = sea_in_reach(vec3<f32>(c.rest.x, level + lift, c.rest.y) + c.d);
   let before = sea_in_reach(vec3<f32>(c.rest.x, level + lift, c.rest.y) + c.d_prev);
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
@@ -251,7 +262,7 @@ fn vs_clip(@builtin(vertex_index) vi: u32) -> WaterOut {
 @vertex
 fn vs_mesh(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>) -> WaterOut {
   var world = water.body.model * vec4<f32>(position, 1.0);
-  if (water_is(FORM_RIVER)) { world.y += river_delta(world.xz).x; }
+  if (water_is(FORM_RIVER)) { world.y += river_delta(world.xz).x * off_lens(world.xyz); }
   var o: WaterOut;
   o.clip = frame.view_proj * world;
   o.now = water.body.motion[0] * world;

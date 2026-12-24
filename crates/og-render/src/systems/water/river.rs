@@ -54,6 +54,13 @@ const HEAD: usize = 6;
 /// first on its skirt sinks less, and at the second it runs on level.
 const UNMET: [f32; 2] = [0.02, 0.06];
 
+/// The longest edge (m) of the triangles `river` is drawn in, but for the plain
+/// stretches of a very long one ([`thin`]).
+pub(super) fn cell(river: &River) -> f32 {
+    let widest = river.widths().iter().copied().fold(0.0, f32::max);
+    (widest / ACROSS as f32).min(STEP)
+}
+
 /// The course sampled for the ribbon, eased over its width ([`ease`]): per
 /// point its place, where it lies between the river's own points (the
 /// segment and how far along it, for its width, speed, whiteness and depth),

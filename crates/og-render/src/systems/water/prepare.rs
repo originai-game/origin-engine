@@ -356,13 +356,13 @@ impl WaterRenderer {
         let mut draws = Vec::with_capacity(bodies.len());
         for (i, (body, w)) in bodies.iter().zip(waves).enumerate() {
             let planar = frame.planar.iter().find(|(p, _)| *p == i).map(|(_, v)| *v);
-            // Over a mesh the waterline's level is the tick's at the eye.
-            let level = (line == Some(i) && !clip_drawn(body))
-                .then(|| surface_height(body, Vec2::new(eye.x, eye.z), frame.seconds, origin))
-                .flatten()
-                .unwrap_or(0.0);
-            let within = surface_height(body, Vec2::new(eye.x, eye.z), frame.seconds, origin)
-                .is_some_and(|height| eye.y < height);
+            let at = Vec2::new(eye.x, eye.z);
+            let lens = super::extent::lens(body, at, w.gpu.levels[0][2]);
+            // An eye whose lens the surface crosses is in the water too: a
+            // hair over it, it sees some of the surface from below.
+            let within = line == Some(i)
+                || surface_height(body, at, frame.seconds, origin)
+                    .is_some_and(|height| eye.y < height);
             let mut body_foam = foam.gpu.for_body(sea == Some(i));
             if let WaterForm::River(r) = &body.form
                 && let Some(end) = r.course.points().last()
@@ -378,7 +378,7 @@ impl WaterRenderer {
                 body,
                 w,
                 &look,
-                (planar.is_some(), frame.traced, level, within),
+                (planar.is_some(), frame.traced, lens, within),
                 body_foam,
                 frame.mesh_buffers,
             );

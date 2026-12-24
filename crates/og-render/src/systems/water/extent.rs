@@ -145,6 +145,31 @@ fn a_river_with_a_fall_is_the_reach_by_the_eye() {
     assert_eq!(above, (12.0, Vec2::new(-2.0, -72.0), Vec2::new(2.0, -28.0)));
 }
 
+/// The waterline finds the river it cuts where the tick has it, all over the
+/// near plane and not at the eye alone.
+#[test]
+fn a_rivers_surface_at_the_lens_lies_down_its_slope() {
+    let (from, to) = (Vec3::new(0.0, 4.0, 0.0), Vec3::new(30.0, 1.0, 10.0));
+    let course = og_env::river::River::new(&[from, to], 4.0, 1.0).unwrap();
+    let body = WaterBody {
+        form: WaterForm::River(super::body::RiverForm {
+            course: std::sync::Arc::new(course),
+            mist: 0.0,
+            fluids: Vec::new(),
+        }),
+        ..Default::default()
+    };
+    let eye = Vec2::new(15.0, 5.0);
+    let [level, x, z, near] = lens(&body, eye, 0.0);
+    assert!(near > 0.0);
+    for off in [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::new(-1.0, 0.5)] {
+        let off = off * 0.05;
+        let is = rest_height(&body, eye + off).unwrap();
+        let said = level + off.dot(Vec2::new(x, z));
+        assert!((said - is).abs() < 1e-4, "{off}: {said} for {is}");
+    }
+}
+
 /// World-space bounding box of `body` for frustum culling (in view checks for
 /// `WaterPrepass` and planar reflections). Accounts for river elevation range,
 /// ocean storm crests, and tilted lake surfaces.
@@ -214,6 +239,31 @@ pub(crate) fn surface_height(
         sea.surface_near(a, seconds, coast.as_ref()).height
     });
     Some(level + waves)
+}
+
+/// The surface of `body` as it lies at the lens at `at` (the frame's xz;
+/// `BodyBlock::lens` in water_surface.wgsl): over a mesh its level there and
+/// its slopes along x and z; then how far from the eye it is drawn as the tick
+/// has it, without the relief only the renderer knows: past the triangles the
+/// near plane can cut, whose edges are `cell` metres in a clipmap.
+pub(super) fn lens(body: &WaterBody, at: Vec2, cell: f32) -> [f32; 4] {
+    let cell = match &body.form {
+        WaterForm::River(r) => super::river::cell(&r.course),
+        _ => cell,
+    };
+    let near = 1.5 * cell + 0.1;
+    if super::prepare::clip_drawn(body) {
+        return [0.0, 0.0, 0.0, near];
+    }
+    let Some(level) = rest_height(body, at) else {
+        return [0.0, 0.0, 0.0, near];
+    };
+    let along = |axis: Vec2| {
+        let [a, b] = [-1.0, 1.0].map(|way| rest_height(body, at + axis * (way * cell)));
+        let run = cell * (u8::from(a.is_some()) + u8::from(b.is_some())) as f32;
+        (b.unwrap_or(level) - a.unwrap_or(level)) / run.max(1e-3)
+    };
+    [level, along(Vec2::X), along(Vec2::Y), near]
 }
 
 /// Wet surface before the ocean spectrum, for local wind stress.
