@@ -22,7 +22,7 @@
 //! state of the world (the terrain and the water it is made from are world
 //! state), and the tick floats bodies on the waves it shapes.
 
-use og_core::glam::{Vec2, Vec4};
+use og_core::glam::{Vec2, Vec4, Vec4Swizzles};
 
 /// A sea's seabed over a grid. See the module documentation.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +41,9 @@ pub struct Shore {
     /// trains' swash runs up there: the mean of the beaches by the
     /// waterline near it ([`beach_slopes`]).
     pub slopes: Vec<f32>,
+    /// Per sample, as `texels`: how far the trains may sweep the water there
+    /// (m) without its surface folding over itself ([`reaches`]).
+    pub reaches: Vec<f32>,
 }
 
 /// The seabed at a point ([`Shore::sample`]).
@@ -55,6 +58,8 @@ pub struct ShorePoint {
     /// The slope (rise over run) of the beach there: one beach's is one
     /// slope over its bumps, in from the waterline and out from it.
     pub slope: f32,
+    /// How far (m) the trains may sweep the water there at most.
+    pub reach: f32,
     /// How much the field is one shore's (the gradient's length, smoothed:
     /// 0 where two shores' distances meet, where trains would cross).
     pub coherence: f32,
@@ -132,7 +137,7 @@ impl Shore {
             })
             .collect();
         let at = |x: usize, z: usize| distance[z * c + x];
-        let texels = (0..r)
+        let texels: Vec<Vec4> = (0..r)
             .flat_map(|z| (0..c).map(move |x| (x, z)))
             .map(|(x, z)| {
                 let (x0, x1) = (x.saturating_sub(1), (x + 1).min(c - 1));
@@ -144,6 +149,7 @@ impl Shore {
             })
             .collect();
         let slopes = beach_slopes(depth, &distance, c, cell);
+        let reaches = reaches(&texels, c, cell);
         Some(Shore {
             origin,
             cell,
@@ -151,6 +157,7 @@ impl Shore {
             rows,
             texels,
             slopes,
+            reaches,
         })
     }
 
@@ -171,9 +178,12 @@ impl Shore {
         let lo = at(x, z) + (at(x + 1, z) - at(x, z)) * t.x;
         let hi = at(x, z + 1) + (at(x + 1, z + 1) - at(x, z + 1)) * t.x;
         let v = lo + (hi - lo) * t.y;
-        let slope = |x: usize, z: usize| self.slopes[z * c + x];
-        let lo = slope(x, z) + (slope(x + 1, z) - slope(x, z)) * t.x;
-        let hi = slope(x, z + 1) + (slope(x + 1, z + 1) - slope(x, z + 1)) * t.x;
+        let between = |of: &[f32]| {
+            let at = |x: usize, z: usize| of[z * c + x];
+            let lo = at(x, z) + (at(x + 1, z) - at(x, z)) * t.x;
+            let hi = at(x, z + 1) + (at(x + 1, z + 1) - at(x, z + 1)) * t.x;
+            lo + (hi - lo) * t.y
+        };
         let grad = Vec2::new(v.z, v.w);
         let len = grad.length();
         let edge = g.x.min(g.y).min(hx - g.x).min(hz - g.y);
@@ -181,12 +191,64 @@ impl Shore {
             depth: v.x,
             distance: v.y,
             inshore: if len > 1e-6 { -grad / len } else { Vec2::ZERO },
-            slope: lo + (hi - lo) * t.y,
+            slope: between(&self.slopes),
+            reach: between(&self.reaches),
             coherence: smoothstep(0.5, 0.9, len),
             inside: smoothstep(0.0, 8.0, edge),
             at: p - self.origin,
         })
     }
+}
+
+/// How much farther (m a metre) the trains may sweep the water from one place
+/// to the next, and the farthest they may anywhere (m).
+const REACH_GROWTH: f32 = 0.5;
+pub const REACH_MOST: f32 = 16.0;
+
+/// How far the trains may sweep the water at each sample of a seabed. Points
+/// swept metres along the trains' travel cross over, and the surface folds,
+/// where the ones beside them are swept another way or not as far: where the
+/// travel turns, most of all where two shores' trains meet in a bay, and
+/// towards a steep shore's waterline. So the reach is a share of the radius
+/// the travel turns by, none at the waterline, and from any place to the next
+/// it grows by that share of the way at most.
+fn reaches(texels: &[Vec4], columns: usize, cell: f32) -> Vec<f32> {
+    let travel: Vec<Vec2> = texels.iter().map(|v| v.zw().normalize_or_zero()).collect();
+    let mut out: Vec<f32> = (texels.iter())
+        .map(|v| (REACH_GROWTH * v.y).clamp(0.0, REACH_MOST))
+        .collect();
+    let rows = texels.len() / columns;
+    for i in 0..texels.len() {
+        let (x, z) = (i % columns, i / columns);
+        for next in [
+            (x + 1 < columns).then_some(i + 1),
+            (z + 1 < rows).then_some(i + columns),
+        ] {
+            let Some(next) = next else { continue };
+            // (Over the water: the land's own creases turn nothing.)
+            if texels[i].x > 0.0 && texels[next].x > 0.0 {
+                let turned = travel[i].distance(travel[next]).max(1e-6);
+                let reach = REACH_GROWTH * cell / turned;
+                out[i] = out[i].min(reach);
+                out[next] = out[next].min(reach);
+            }
+        }
+    }
+    // Over the grid and back, each sample from its neighbours before it.
+    for way in [-1isize, 1] {
+        for n in 0..out.len() {
+            let i = if way < 0 { n } else { out.len() - 1 - n };
+            for (dx, dz) in [(1, 0), (0, 1), (1, 1), (-1, 1)] {
+                let x = (i % columns).wrapping_add_signed(way * dx);
+                let z = (i / columns).wrapping_add_signed(way * dz);
+                if x < columns && z < rows {
+                    let far = REACH_GROWTH * cell * Vec2::new(dx as f32, dz as f32).length();
+                    out[i] = out[i].min(out[z * columns + x] + far);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The slope of the beach at each sample of a seabed: the mean of the ground's
@@ -556,5 +618,36 @@ fn a_beachs_slope_has_no_step_and_a_steep_shore_stays_steep() {
             assert!((a / slopes[0] - 1.0).abs() < 0.15, "{a} {slopes:?}");
             assert!((b / slopes[1] - 1.0).abs() < 0.15, "{b} {slopes:?}");
         }
+    }
+}
+
+/// The trains' sweep never lays the water over itself, bar a sliver: neither
+/// where a bay's two shores meet nor before a steep one.
+#[test]
+fn the_trains_do_not_fold_the_surface_over_itself() {
+    let still = crate::ocean::Ocean {
+        waves: [Default::default(); crate::ocean::OCEAN_WAVES],
+    };
+    let trains = ShoreTrains::new(0.6, 1.0, 40.0);
+    for slopes in [[0.07, 0.07], [0.7, 0.07]] {
+        let (shore, _) = bay(slopes, 0.08);
+        let (mut wet, mut folded) = (0, 0);
+        for phase in (0..8).map(|i| i as f32 * std::f32::consts::FRAC_PI_4) {
+            let swept = |p: Vec2| {
+                let at = still.shoaling(shore.sample(p), &trains, phase);
+                let (s, c) = og_core::math::sin_cos(at.phase);
+                p + at.inshore * (at.lean * c + at.skew * s)
+            };
+            for i in 0..200 * 200 {
+                let p = Vec2::new((i % 200) as f32, (i / 200) as f32) * 0.4 + 20.0;
+                if shore.sample(p).unwrap().depth < 0.05 {
+                    continue;
+                }
+                let along = |d: Vec2| (swept(p + d) - swept(p - d)) / 0.2;
+                wet += 1;
+                folded += usize::from(along(Vec2::X * 0.1).perp_dot(along(Vec2::Y * 0.1)) < 0.0);
+            }
+        }
+        assert!(folded * 500 < wet, "{slopes:?}: {folded} of {wet}");
     }
 }
