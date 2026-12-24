@@ -18,6 +18,7 @@ fn masonry() -> Masonry {
         chip: 0.15,
         chip_size: 0.06,
         snap: 0.6,
+        bite: 0.5,
         tone: 0.2,
     }
 }
@@ -241,6 +242,33 @@ fn a_break_leaves_no_stone_without_support() {
             }
             let under = hit(c, mid + Vec3::Y * 0.01, Vec3::NEG_Y);
             assert!(under.is_some(), "seed {seed}: {mid} hangs");
+        }
+    }
+}
+
+#[test]
+fn no_stone_hangs_far_past_what_carries_it() {
+    // The arch's crown is gone, the wall beside it stands high.
+    let broken =
+        [[0.0, 4.8], [2.6, 4.6], [2.75, 2.0], [2.95, 2.0], [3.1, 4.6]].map(DVec2::from_array);
+    let m = masonry();
+    let mid = (GATE.s[0] + GATE.s[1]) / 2.0;
+    // Each springer balances two wedges, up to 40 degrees: their back ends
+    // there, and the longest stone on it hangs a third of its length on.
+    let back = (GATE.rise + GATE.ring) * double::cos(double::to_radians(40.0));
+    let least = back - m.length * (1.0 + 0.5 * m.vary) / 3.0;
+    for seed in 0..12 {
+        let l = wall(&square(6.0), 1.0, 5.0, &[GATE], &broken, seed);
+        // The course over the arch, from its middle to both sides.
+        for y in [3.06, 3.18, 3.3] {
+            for way in [-1.0f32, 1.0] {
+                let from = Vec3::new(mid as f32, y, -0.3);
+                let t = hit(&l.collision, from, Vec3::X * way).unwrap();
+                assert!(
+                    f64::from(t) > least,
+                    "seed {seed}: a stone {t} m from the middle at {y}, not {least}"
+                );
+            }
         }
     }
 }
@@ -487,6 +515,7 @@ fn a_snapped_stone_leaves_what_it_did_not_lose() {
             recess: 0.01,
             joint: 0.01,
             chip_size: 0.02,
+            bite: 0.0,
             ..m
         };
         let levels = courses(std::slice::from_ref(f), [0.0, 5.0], &m, 2).unwrap();

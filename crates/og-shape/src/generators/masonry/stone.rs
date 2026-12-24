@@ -465,6 +465,12 @@ pub(super) fn stone(
         for by in &parted {
             let under = by.iter().map(|b| b.over(p)).fold(f64::MIN, f64::max);
             let share = (1.0 + under / (2.0 * rugged)).clamp(0.0, 1.0);
+            // Never out through the stone's other end.
+            let room = (planes[..n].iter())
+                .filter(|o| o.n.dot(by[0].n) < -0.5)
+                .map(|o| -o.over(p))
+                .fold(f64::INFINITY, f64::min);
+            let share = share * (room / (3.0 * rugged)).clamp(0.0, 1.0);
             let deep = 0.6 * wave(0x55) + 0.4 * noise(b.seed ^ 0x56, p / (0.3 * m.course));
             out -= by[0].n * rugged * share * deep;
         }
