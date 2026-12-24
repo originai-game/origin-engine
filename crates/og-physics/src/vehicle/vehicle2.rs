@@ -29,6 +29,11 @@ impl VehicleState {
     }
 }
 
+/// None: its wheels are bodies, whose contacts rapier has.
+pub(crate) fn grounds(_: &VehicleState) -> impl Iterator<Item = rp::ColliderHandle> {
+    std::iter::empty()
+}
+
 fn add_wheel(
     world: &mut rp::PhysicsWorld,
     chassis: rp::RigidBodyHandle,
@@ -256,10 +261,6 @@ pub(crate) fn vehicles(
             sim.vehicles.insert(key, state);
             continue;
         }
-        let active = veh.throttle != 0.0 || veh.brake != 0.0 || veh.handbrake != 0.0;
-        if active {
-            sim.world.bodies[chassis].wake_up(true);
-        }
         if sim.world.bodies[chassis].is_sleeping() {
             sim.vehicles.insert(key, state);
             continue;
@@ -289,6 +290,7 @@ pub(crate) fn vehicles(
             })
             .collect();
         let ext = sim.ext.vehicles.entry(key).or_default();
+        ext.controls = super::sim::controls(veh);
         ext.wheels = state
             .specs
             .iter()
@@ -309,9 +311,6 @@ pub(crate) fn vehicles(
         let spins = crate::drivetrain::step(veh, gearbox, speed, &wheel_info, dt);
         for (i, s) in state.specs.iter().enumerate() {
             let h = state.wheels[i];
-            if active {
-                sim.world.bodies[h].wake_up(true);
-            }
             let wheel_pose = *sim.world.bodies[h].position();
             let anchor = s.mount - Vec3::Y * s.rest;
             let relative = unv(sim.world.bodies[h].linvel()

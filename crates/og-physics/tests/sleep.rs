@@ -161,7 +161,7 @@ fn a_pile_that_sleeps_leaves_the_lanes_pool() {
 
 use og_core::glam::Vec3;
 use og_ecs::Entity;
-use support::{at, rotated, run, spawn_body, transform, velocity};
+use support::{at, rotated, run, spawn_body, spawn_static, transform, velocity};
 
 /// A floor in `profile` on which bodies sleep after half a second.
 fn sleepy(profile: u32) -> (World, PhysicsSystem) {
@@ -538,6 +538,81 @@ fn a_box_tied_to_a_rope_sleeps_until_the_rope_pulls() {
     });
     assert!(woke.is_some());
     assert!(transform(&w, e).position.y < 0.6);
+}
+
+/// A parked car in `profile`, on the floor or on a plate.
+fn car(w: &mut World, height: f32, controls: Vehicle) -> Entity {
+    let body = Collider {
+        density: 200.0,
+        ..Collider::cuboid(Vec3::new(2.0, 0.6, 1.4))
+    };
+    let place = at(0.0, height, 0.0);
+    w.spawn((place, RigidBody::dynamic(), body, controls))
+        .unwrap()
+}
+
+#[test]
+fn a_car_held_by_its_brakes_sleeps_until_its_controls_change() {
+    let braked = Vehicle {
+        brake: 1.0,
+        ..Vehicle::default()
+    };
+    let parked = Vehicle {
+        handbrake: 1.0,
+        ..Vehicle::default()
+    };
+    let turned = Vehicle {
+        steer: 0.5,
+        ..Vehicle::default()
+    };
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        for (name, held) in [("brake", braked), ("handbrake", parked), ("steer", turned)] {
+            let (mut w, _p) = sleepy(profile);
+            let e = car(&mut w, 1.2, held);
+            // In 2D its springs swing for a thousand ticks, brakes or none.
+            assert!(settles(&mut w, e, 1500), "profile {profile}: {name}");
+            let released = Vehicle {
+                brake: 0.0,
+                handbrake: 0.0,
+                steer: 0.0,
+                ..w.get::<Vehicle>(e).unwrap()
+            };
+            w.insert(e, released).unwrap();
+            assert_eq!(wakes(&mut w, e, 1, |_| {}), Some(0), "{name} let go");
+        }
+    }
+}
+
+/// A 3D car stands on rays: no contact tells that its ground has gone.
+#[test]
+fn a_parked_car_wakes_when_what_it_stands_on_goes() {
+    for dynamic in [false, true] {
+        let (mut w, _p) = sleepy(PROFILE_3D);
+        let plate = Collider::cuboid(Vec3::new(8.0, 1.0, 8.0));
+        let under = if dynamic {
+            spawn_body(&mut w, at(0.0, 0.5, 0.0), RigidBody::dynamic(), plate)
+        } else {
+            spawn_static(&mut w, at(0.0, 0.5, 0.0), plate)
+        };
+        let parked = Vehicle {
+            handbrake: 1.0,
+            ..Vehicle::default()
+        };
+        let e = car(&mut w, 2.2, parked);
+        assert!(settles(&mut w, e, 900), "dynamic {dynamic}");
+        let slept = w.snapshot();
+        w.despawn(under).unwrap();
+        assert!(
+            wakes(&mut w, e, 2, |_| {}).is_some(),
+            "ground gone, dynamic {dynamic}"
+        );
+        w.restore(&slept).unwrap();
+        w.insert(under, at(0.0, -5.0, 0.0)).unwrap();
+        assert!(
+            wakes(&mut w, e, 2, |_| {}).is_some(),
+            "ground moved, dynamic {dynamic}"
+        );
+    }
 }
 
 /// A character pushes by its own impulses, never through the solver: one

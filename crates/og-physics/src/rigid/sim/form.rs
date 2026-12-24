@@ -261,6 +261,7 @@ impl Sim {
                 r.push(
                     Record::new(e, "vehicle ext")
                         .field("gearbox", Field::of(&x.gearbox))
+                        .field("controls", Field::of(&x.controls))
                         .field(
                             "wheels",
                             Field::Entities(x.wheels.iter().map(|w| w.0).collect()),
