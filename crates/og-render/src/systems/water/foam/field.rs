@@ -1,5 +1,6 @@
 //! The field on the GPU: two textures it steps between (each its levels'
-//! layers, then the fine river perturbation, then the micro-structure's, every mip), the step's pass
+//! layers, the fine river perturbation, how far the water has carried the
+//! micro-structure, then the micro-structure's, every mip), the step's pass
 //! (`shaders/water_foam_step.wgsl`) and the levels' mips (the box halving
 //! of `shaders/water_fft_mips.wgsl`, as a wave field's).
 
@@ -194,7 +195,7 @@ impl Field {
             label: Some("water foam mips"),
             entries: &[entry(0, texture(false, D2Array)), entry(1, storage())],
         });
-        let layers = levels + 1 + super::micro::LAYERS;
+        let layers = levels + super::CARRIED + super::micro::LAYERS;
         let states = [0, 1].map(|_| {
             let texture = field_texture(device, size, layers, true);
             let level = |mip: u32, layers: Option<u32>| {
@@ -515,7 +516,7 @@ fn covers_on_a_river(flow: glam::Vec2, run: &[(f32, bool)]) -> Vec<Vec<f32>> {
         }
         let block = StepUniform {
             waves: crate::systems::water::waves::WavesGpu::zeroed(),
-            foam: foam_block(&at, at.levels + 1, drift),
+            foam: foam_block(&at, at.levels + super::CARRIED, drift),
             step,
         };
         let views = StepViews {

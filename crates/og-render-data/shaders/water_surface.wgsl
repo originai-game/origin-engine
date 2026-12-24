@@ -568,7 +568,8 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let amount = water.body.absorption.w * smoothstep(0.0, 0.16, depth_under);
   foam_s.cover *= amount;
   foam_s.lace *= amount;
-  var f = foam_look(in.rest, flow, water_is(FORM_RIVER), pw.footprint, foam_s);
+  // (Its bubbles run on between the field's steps.)
+  var f = foam_look(in.rest - flow * water.foam.carry.w, flow, water_is(FORM_RIVER), pw.footprint, foam_s);
   // The history crosses the mouth; match the sea's clump phase over the last two flow rows too.
   let left = (1.0 - in.uv.y) * (water.form.map_size.y - 1.0);
   if (water_is(FORM_RIVER) && water.foam.tiles.w <= FOAM_JOIN && left < 2.0) {
