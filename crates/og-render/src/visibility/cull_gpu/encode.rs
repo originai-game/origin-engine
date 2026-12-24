@@ -89,6 +89,8 @@ impl GpuCulling {
     /// instances' previous transforms, TAA's object motion) the camera
     /// pass compacts them into [`Self::previous`] beside its own. Foliage
     /// batches copy them in every pass, carrying their current sway too.
+    /// With `clusters_occlude` and no `Occluders` pass the pyramid is made
+    /// for the meshlet path alone ([`Self::cluster_occlusion`]).
     /// With `eager_copies` every pass's per-draw args are copied here
     /// rather than those drawn after ([`Self::draw_copies`]). Returns
     /// the commands to submit before the frame's own and the occluder
@@ -115,6 +117,7 @@ impl GpuCulling {
         update_serial: u64,
         changed: Option<&[u32]>,
         batch_key: (u64, u64, u64, u64),
+        clusters_occlude: bool,
         eager_copies: bool,
     ) -> (wgpu::CommandBuffer, u32) {
         // The skinned instances' boxes after the sorted instances, their
@@ -513,6 +516,10 @@ impl GpuCulling {
             bytemuck::cast_slice(&view_proj.to_cols_array()),
         );
         self.occlusion = occlusion;
+        self.clusters_occlude = clusters_occlude && !occlusion;
+        if self.clusters_occlude {
+            self.ensure_pyramid(device, width, height, occluder_samples);
+        }
         let pyramid = self.pyramid.as_ref().filter(|_| occlusion);
         // Pyramid levels 0: the camera pass tests no occlusion.
         let levels = pyramid.map_or(0, |x| x.levels);

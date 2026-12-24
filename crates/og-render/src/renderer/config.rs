@@ -464,8 +464,17 @@ pub use og_render_data::MAX_PLANAR_REFLECTIONS;
 /// cost per pixel and their pipelines outweigh what they hide: First Light
 /// (a few hundred instances, foliage) drew 5.3 ms slower per frame and
 /// made 0.8 s more pipelines at load with them (M4 Pro, 2560x1440). The
-/// GPU path's own frustum cull runs whatever the count.
+/// GPU path's own frustum cull runs whatever the count, and clusters are
+/// tested for occlusion below it too where they hold many triangles
+/// ([`CLUSTER_OCCLUSION_TRIANGLES`]).
 pub const OCCLUSION_MIN_INSTANCES: u32 = 16_384;
+
+/// The triangles in view on the meshlet path, at the levels it draws, that
+/// start and stop its clusters' occlusion in a frame of fewer than
+/// [`OCCLUSION_MIN_INSTANCES`]: a few instances of dense meshes hide each
+/// other's clusters, which no count of instances shows. Two bounds, so a
+/// camera moving about one does not switch every frame.
+pub const CLUSTER_OCCLUSION_TRIANGLES: std::ops::Range<u64> = 4_500_000..6_000_000;
 
 impl Default for RenderDesc {
     fn default() -> Self {

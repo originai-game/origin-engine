@@ -25,6 +25,15 @@ fn exact_half((w, h): (u32, u32)) -> bool {
     (w <= 1 || w.is_multiple_of(2)) && (h <= 1 || h.is_multiple_of(2))
 }
 
+/// [`GpuCulling::cluster_occlusion`]'s.
+pub(crate) struct ClusterOcclusion<'a> {
+    pub pyramid: &'a wgpu::TextureView,
+    pub levels: u32,
+    pub depth: &'a wgpu::TextureView,
+    pub samples: u32,
+    pub load: wgpu::LoadOp<f32>,
+}
+
 impl GpuCulling {
     /// Whether a frame can test its camera pass against occluders: an
     /// earlier frame left its visibility in `scan`. Until then a frame
@@ -34,9 +43,8 @@ impl GpuCulling {
         self.primed
     }
 
-    /// The depth pyramid the last `encode` built and its levels (the
-    /// meshlet path tests clusters against it); `None` when it had no
-    /// occluders.
+    /// The depth pyramid the last `encode` built and its levels; `None`
+    /// when it had no occluders.
     pub fn pyramid(&self) -> Option<(&wgpu::TextureView, u32)> {
         self.pyramid
             .as_ref()
@@ -44,20 +52,38 @@ impl GpuCulling {
             .map(|p| (&p.full, p.levels))
     }
 
-    /// The occluders' depth the last `encode` drew and its samples (the
-    /// meshlet path's first phase draws its clusters into it before
-    /// [`Self::rebuild_pyramid`]); `None` when it had no occluders.
-    pub fn occluder_depth(&self) -> Option<(&wgpu::TextureView, u32)> {
-        self.pyramid
-            .as_ref()
-            .filter(|_| self.occlusion)
-            .map(|p| (&p.depth, p.size.2))
+    /// What the meshlet path tests clusters against, when this frame does:
+    /// the pyramid it builds ([`Self::rebuild_pyramid`]) and its levels,
+    /// from the depth its first phase draws clusters into, over the
+    /// occluders the last `encode` drew there or, without any, cleared.
+    pub fn cluster_occlusion(&self) -> Option<ClusterOcclusion<'_>> {
+        let p = self.pyramid.as_ref()?;
+        (self.occlusion || self.clusters_occlude).then_some(ClusterOcclusion {
+            pyramid: &p.full,
+            levels: p.levels,
+            depth: &p.depth,
+            samples: p.size.2,
+            load: if self.occlusion {
+                wgpu::LoadOp::Load
+            } else {
+                wgpu::LoadOp::Clear(crate::frame::projection::DEPTH_CLEAR)
+            },
+        })
+    }
+
+    /// Whether the pyramid's textures stand at this size, made now when
+    /// not: a frame before the one that first uses them.
+    pub(crate) fn pyramid_ready(&mut self, device: &wgpu::Device, size: (u32, u32)) -> bool {
+        let stood = (self.pyramid.as_ref()).is_some_and(|p| (p.size.0, p.size.1) == size);
+        self.ensure_pyramid(device, size.0, size.1, 1);
+        stood
     }
 
     /// Builds the pyramid again from the occluders' depth as it is now
     /// (no-op without one this frame).
     pub fn rebuild_pyramid(&self, pass: &mut wgpu::ComputePass<'_>) {
-        if let Some(pyramid) = self.pyramid.as_ref().filter(|_| self.occlusion) {
+        if self.occlusion || self.clusters_occlude {
+            let pyramid = self.pyramid.as_ref().expect("made by encode");
             self.build_pyramid(pass, pyramid);
         }
     }
