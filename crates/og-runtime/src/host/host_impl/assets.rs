@@ -415,6 +415,9 @@ macro_rules! __og_host_bindings_assets {
             fn og_procgen_gear(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_gear(desc.as_deref()))
             }
+            fn og_procgen_machine(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_machine(desc.as_deref()))
+            }
             fn og_procgen_arch(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_arch(desc.as_deref()))
             }

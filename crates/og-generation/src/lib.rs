@@ -15,6 +15,7 @@ mod gear;
 mod grid;
 mod ground;
 mod landscape;
+mod machine;
 mod noise;
 mod outcrop;
 mod place;
@@ -43,6 +44,7 @@ pub use grid::{
 };
 pub use ground::{og_procgen_grass_tufts, og_procgen_gravel, og_procgen_ground_relief};
 pub use landscape::og_procgen_landscape;
+pub use machine::og_procgen_machine;
 pub use noise::{
     og_procgen_curl_noise, og_procgen_noise, og_procgen_noise_grad, og_procgen_noise_grid,
     og_procgen_worley,

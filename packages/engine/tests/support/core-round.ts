@@ -304,6 +304,20 @@ if (which === "startup") {
     if (!b.parts.some((p) => p.label === "stairs")) throw new Error("the tower pin must lay its stairs");
     return buildingBytes(b);
   });
+  // A gear train in its plate, with a bearing and a bolt.
+  const machine = must(og.procgen.machine({
+    shafts: [{}, {}, {}], fit: 0.0002, backlash: 0.0001,
+    gears: [{ shaft: 0, teeth: 20 }, { shaft: 1, teeth: 47 }, { shaft: 2, teeth: 31 }],
+    meshes: [{ a: 0, b: 1, angle: 37 }, { a: 1, b: 2, angle: -20 }],
+    bearings: [{ shaft: 1, at: 0.01 }],
+    plates: [{ at: 0.01, outline: [{ x: -0.2, y: -0.2 }, { x: 0.4, y: -0.2 }, { x: 0.4, y: 0.3 }, { x: -0.2, y: 0.3 }] }],
+    bolts: [{ at: { x: -0.15, y: 0.1 }, plates: [0] }],
+  }));
+  if (machine.rotors.length !== 3 || machine.frame.length !== 4) throw new Error("the machine pin must turn three shafts in a plate, rings, balls and a bolt");
+  const machineBytes = [
+    ...f32s(machine.rotors.flatMap((r) => [r.position.x, r.position.y, r.speed])),
+    ...[...machine.rotors.flatMap((r) => r.parts), ...machine.frame].flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...u32s(p.mesh.indices)]),
+  ];
   // A modular kit over two stacked BSP levels joined by a flight: the
   // first room cell over a room cell, with a room cell ahead below, becomes
   // the flight's foot.
@@ -383,6 +397,7 @@ if (which === "startup") {
     terrainVolume: fnv([...f32s(carved.positions), ...f32s(carved.normals), ...u32s(carved.indices), ...carved.holes, ...u32s([carved.cut])]),
     building: fnv(buildings.flat()),
     windingStairs: fnv(winding.flat()),
+    machine: fnv(machineBytes),
     modular: fnv(modularBytes),
     plantBroadleaf: fnv(plants[0]!),
     plantConifer: fnv(plants[1]!),

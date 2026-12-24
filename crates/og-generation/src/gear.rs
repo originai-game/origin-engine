@@ -9,7 +9,11 @@ fn polar(r: f32, angle: f32) -> Vec2 {
 }
 
 pub fn og_procgen_gear(desc: Option<&[u8]>) -> Result<ShapePoints, String> {
-    let d: GearDesc = wire::decode(desc, "desc")?;
+    profile(&wire::decode(desc, "desc")?)
+}
+
+/// A gear's outline, one tooth centred on +x, and its bore.
+pub(crate) fn profile(d: &GearDesc) -> Result<ShapePoints, String> {
     let pitch = 0.5 * d.module * d.teeth as f32;
     let root = pitch - 1.25 * d.module;
     if !(18..=256).contains(&d.teeth)
