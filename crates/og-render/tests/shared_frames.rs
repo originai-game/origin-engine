@@ -5,7 +5,7 @@
 
 use glam::{Mat4, Vec3};
 use og_render::shared_frames::{
-    FrameLink, Msg, OUTPUT_FORMAT, Presented, UnixListener, UnixStream, import_slot, recv,
+    FrameLink, Msg, OUTPUT_FORMAT, Presented, SLOTS, UnixListener, UnixStream, import_slot, recv,
     recv_hello, send,
 };
 use og_render::{Camera, Material, RenderDesc, RenderScene, Renderer, shapes};
@@ -220,7 +220,10 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
     let path = socket("frames");
     let listener = UnixListener::bind(&*path).unwrap();
     let (tx, seen) = mpsc::channel();
-    let h = std::thread::spawn(move || host(listener, 2, (80, 48), 6, tx));
+    // The resize is asked for after two frames, when every slot may hold one of
+    // the old size on its way and the engine be drawing another: some past them.
+    let frames = 2 + SLOTS as usize + 3;
+    let h = std::thread::spawn(move || host(listener, 2, (80, 48), frames, tx));
     let mut link = FrameLink::connect(&*path, &engine);
     let scenes = [ball([0.9, 0.2, 0.1, 1.0]), ball([0.1, 0.3, 0.9, 1.0])];
     // What the engine drew for each frame it sent, by sequence.
@@ -228,7 +231,7 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
     let mut got = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut frame = 0usize;
-    while got.len() < 6 && Instant::now() < deadline {
+    while got.len() < frames && Instant::now() < deadline {
         if let Some((w, h)) = link.take_resize() {
             engine.resize(w, h);
         }
@@ -249,7 +252,7 @@ fn a_host_sees_each_frame_exactly_as_drawn_and_its_resize_reallocates_the_slots(
         std::thread::sleep(Duration::from_millis(5));
     }
     h.join().unwrap();
-    assert_eq!(got.len(), 6, "six frames reached the host");
+    assert_eq!(got.len(), frames, "the frames reached the host");
     for s in &got {
         let ((w, _), pixels) = &drawn[&s.seq];
         assert_eq!(s.width, *w, "frame {} at its generation's size", s.seq);
