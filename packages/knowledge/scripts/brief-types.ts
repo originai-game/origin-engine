@@ -209,6 +209,8 @@ export interface BriefOptions {
   readonly metres?: number;
   /** A UI kind's aspect as `w:h`, one of `UI_KINDS[kind].aspects` (or in its range); unset, the first. */
   readonly aspect?: string;
+  /** The size of a skin's piece in the look's own pixels, as it stands on a screen `ArtPixels.logicalHeight` tall; a look drawn on a pixel grid needs it for `uiPart` and `uiState`, whose aspect it is. */
+  readonly pixels?: readonly [number, number];
   /** An item icon's cells, columns and rows (one of `ITEM_CELLS`); unset, 1 x 1. */
   readonly cells?: readonly [number, number];
   /** A nine-slice's insets as fractions of the art (left, top, right, bottom); unset, a quarter each. */

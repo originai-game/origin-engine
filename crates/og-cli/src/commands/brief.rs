@@ -25,6 +25,9 @@ pub struct BriefReq {
     /// Aspect ratio (`W:H`) for art briefs.
     #[serde(default)]
     pub aspect: Option<String>,
+    /// Size of a `uiPart` or `uiState` (`WxH`) in the pixels of a pixel-art look.
+    #[serde(default)]
+    pub pixels: Option<String>,
     /// Audio role for `"audio"` briefs.
     #[serde(default)]
     pub role: Option<String>,
@@ -86,18 +89,20 @@ impl Action for BriefAction {
             && (!req.reference.is_empty()
                 || req.metres.is_some()
                 || req.aspect.is_some()
+                || req.pixels.is_some()
                 || req.look.is_some()
                 || req.variant.is_some())
         {
             return Err(OgCliError::new(
                 "CLI_INVALID_ARGS",
-                "--reference/--metres/--aspect/--look/--variant are not options for `og brief audio`",
+                "--reference/--metres/--aspect/--pixels/--look/--variant are not options for `og brief audio`",
             ));
         }
         if materials
             && (!req.reference.is_empty()
                 || req.metres.is_some()
                 || req.aspect.is_some()
+                || req.pixels.is_some()
                 || req.role.is_some()
                 || req.premise.is_some()
                 || req.look.is_some()
@@ -168,6 +173,9 @@ impl Action for BriefAction {
         }
         if let Some(a) = &req.aspect {
             cmd.args(["--aspect", a]);
+        }
+        if let Some(p) = &req.pixels {
+            cmd.args(["--pixels", p]);
         }
         if let Some(r) = &req.role {
             cmd.args(["--role", r]);

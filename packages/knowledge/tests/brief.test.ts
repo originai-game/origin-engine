@@ -23,7 +23,8 @@ test("every kind for every preset makes a complete brief", () => {
   for (const s of catalogue.styles.filter((x) => x.look.presetReady)) {
     const look = presetLook(s.slug);
     for (const kind of ART_KINDS) {
-      const b = artBrief(look, kind, "a weathered signpost");
+      const piece = (kind === "uiPart" || kind === "uiState") && artBrief(look, "icon", "x").image?.grid;
+      const b = artBrief(look, kind, "a weathered signpost", piece ? { pixels: [96, 32] } : {});
       expect(b.style).toBe(s.slug);
       expect(b.prompt.split("\n")[0]).toContain("a weathered signpost");
       expect(b.prompt).toContain("Avoid: ");
@@ -180,4 +181,15 @@ test("a skin's pictures are held to the game's own once it has any", () => {
   const part = artBrief(look, "uiPart", "a tall gate", { references: ["screen.png"], aspect: "1:2" });
   expect([part.image!.width, part.image!.height, part.image!.transparent]).toEqual([768, 1536, true]);
   expect(part.avoid.join()).toContain("text, letters");
+});
+
+test("a piece of a pixel-art skin is asked for on its own grid", () => {
+  const look = presetLook("pixel");
+  const part = artBrief(look, "uiPart", "a wooden sign", { references: ["screen.png"], pixels: [96, 32] });
+  expect(part.image!.grid).toEqual({ width: 96, height: 32, scale: 16 });
+  expect(part.prompt).toContain('conform: { kind: "sprite", size: 96 }');
+  expect(part.prompt).not.toContain("high resolution");
+  // No size to guess at, and none where the look has no grid.
+  expect(() => artBrief(look, "uiPart", "a wooden sign", { aspect: "3:1" })).toThrow(/--pixels/);
+  expect(() => artBrief(presetLook("cartoon"), "uiPart", "a wooden sign", { pixels: [96, 32] })).toThrow(/pixel grid/);
 });
