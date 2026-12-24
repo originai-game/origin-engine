@@ -58,7 +58,7 @@ pub struct GroomDesc {
     pub drag: f32,
     /// Minimum separation of different guides' moving nodes. Zero disables self contact.
     pub separation: f32,
-    /// The gravity the groomed shape was combed under, in the space of the surface vertices, usually (0, -9.81, 0): with the head upright the hair then hangs close to that shape, the closer the stiffer it is, and it falls freely as the head tips over. Omit for the shape the hair would have without weight: it sags out of it.
+    /// Which way gravity pulled while the shape was combed, in the space of the surface vertices, usually (0, -9.81, 0); only its direction counts. With the head upright the hair then hangs close to that shape. Of a 32 cm arch in 8 segments the tip strays 5 mm at stiffness 0.7 and 28 mm at 0.25, in 16 segments 26 and 104: use about 8 to hold a shape. The hold fades as the head tips (at 0.7, 39 mm at 5 degrees and 104 at 10) and is gone on its side, where the hair falls freely. Omit for the shape the hair would have without weight: it sags out of it.
     pub hang: Option<Vector3>,
 }
 
