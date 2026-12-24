@@ -89,6 +89,9 @@ input!(Crown {
     density: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
     competition: Option<f64>,
+    /// How fully a competing deciduous crown's limbs reach its envelope.
+    #[schemars(range(min = 0, max = 1))]
+    fill: Option<f64>,
 });
 
 #[derive(Deserialize, JsonSchema)]

@@ -93,6 +93,7 @@ const OPEN: Crown = Crown {
     shape: None,
     density: 0.5,
     competition: 0.0,
+    fill: 0.0,
 };
 
 /// The unused fourth level.
