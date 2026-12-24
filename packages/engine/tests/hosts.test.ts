@@ -221,6 +221,7 @@ function physics(host: string, ...extra: string[]) {
   if (r.exitCode !== 0) throw new Error(`${host} host: ${new TextDecoder().decode(r.stderr)}${out}`);
   return JSON.parse(out.trim().split("\n").pop()!) as {
     tick: number; hash: string; hashAtLoad: string; body63: { y: number } | null; tally: { entered: number; started: number; contacts: number; inside: number } | null;
+    wheels: { value: number; broken: boolean }[];
     snapshot?: string; refused?: string; restored?: { tick: number; hash: string };
     lanes?: { threads: number; pool: string; parallelCalls: number; sites: Record<string, { calls: number }> };
     modules?: string[];
@@ -235,6 +236,10 @@ for (const profile of ["3d", "2d"]) {
     expect(web.hash).toBe(node.hash);
     expect(web.body63).toEqual(node.body63);
     expect(web.tally).toEqual(node.tally);
+    expect(web.wheels).toEqual(node.wheels);
+    // The drive broke; what it drove was turning.
+    expect(node.wheels.map((w) => w.broken)).toEqual([true, false, false]);
+    expect(Math.abs(node.wheels[2]!.value)).toBeGreaterThan(0);
     // The simulation ran: bodies fell and settled above the floor, the
     // collision and sensor events reached a system, and bodies stayed in the sensor.
     expect(node.hash).not.toBe(node.hashAtLoad);

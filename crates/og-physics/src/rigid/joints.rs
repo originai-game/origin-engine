@@ -96,6 +96,8 @@ fn structure(j: &Joint) -> Joint {
         value: 0.0,
         break_force: 0.0,
         break_torque: 0.0,
+        follow: 0,
+        ratio: 0.0,
         ..*j
     }
 }
@@ -126,7 +128,8 @@ fn check_finite(j: &Joint) -> Result<()> {
         && j.damping.is_finite()
         && j.length.is_finite()
         && j.break_force.is_finite()
-        && j.break_torque.is_finite();
+        && j.break_torque.is_finite()
+        && j.ratio.is_finite();
     if !ok {
         return Err(Error::new(
             ErrorKind::Invalid,
@@ -464,6 +467,152 @@ pub(crate) fn sync_joints(
             }
         }
     }
+    couple(sim)
+}
+
+/// The free axis of a hinge or a slider.
+fn free_axis(j: &Joint) -> Option<usize> {
+    match j.kind {
+        JOINT_REVOLUTE => Some(rp::JointAxis::AngX as usize),
+        JOINT_PRISMATIC => Some(rp::JointAxis::LinX as usize),
+        _ => None,
+    }
+}
+
+/// The coupling of joint `e` to the one it follows, its offset left 0; none
+/// where it follows none, or one that is not there or broke.
+fn coupling(sim: &Sim, e: u64, t: &TrackedJoint) -> Result<Option<rp::MultibodyDofCoupling>> {
+    let Some(led) = sim.joints.get(&t.joint.follow) else {
+        return Ok(None);
+    };
+    let refuse = |why: String| {
+        Error::new(
+            ErrorKind::Invalid,
+            format!("og.Joint.follow of entity {}: {why}", Entity::from_bits(e)),
+        )
+    };
+    let end = |t: &TrackedJoint, which: &str| {
+        let axis = free_axis(&t.joint)
+            .ok_or_else(|| refuse(format!("{which} is not a hinge or a slider")))?;
+        let link = match t.handle {
+            TrackedHandle::Multibody(_) => sim.world.multibody_joints.rigid_body_link(t.first),
+            TrackedHandle::Impulse(_) if !t.joint.multibody => {
+                return Err(refuse(format!("{which} is not `multibody`")));
+            }
+            TrackedHandle::Impulse(_) => None,
+        };
+        let link = link.ok_or_else(|| {
+            refuse(format!(
+                "{which} has a `body` that already hangs from another multibody joint, or closes a loop of them"
+            ))
+        })?;
+        Ok((link.multibody, link.id, axis))
+    };
+    let (tree1, link1, axis1) = end(led, "the joint it follows")?;
+    let (tree2, link2, axis2) = end(t, "it")?;
+    if tree1 != tree2 {
+        return Err(refuse(
+            "the two hang from bodies that no multibody joints join".into(),
+        ));
+    }
+    Ok(Some(rp::MultibodyDofCoupling {
+        link1,
+        dof1: 0,
+        axis1,
+        link2,
+        dof2: 0,
+        axis2,
+        coeff: t.joint.ratio,
+        offset: 0.0,
+    }))
+}
+
+/// Couples each joint to the one it follows. A coupling holds the offset the
+/// two had when it was made, so one that still says the same stays. A hinge
+/// in a train turns without the damping rapier gives a multibody's hinges,
+/// which gears would multiply.
+fn couple(sim: &mut Sim) -> Result<()> {
+    let mut wanted = BTreeMap::new();
+    for (&e, t) in sim.joints.iter().filter(|(_, t)| t.joint.follow != 0) {
+        if let Some(c) = coupling(sim, e, t)? {
+            wanted.insert(e, c);
+        }
+    }
+    let geared: BTreeSet<u64> = (wanted.keys())
+        .flat_map(|e| [*e, sim.joints[e].joint.follow])
+        .collect();
+    let mut changed = Vec::new();
+    for (&e, t) in &sim.joints {
+        let TrackedHandle::Multibody(h) = t.handle else {
+            continue;
+        };
+        let Some((tree, id)) = sim.world.multibody_joints.get(h) else {
+            continue;
+        };
+        let Some(link) = tree.link(id) else {
+            continue;
+        };
+        let want = wanted.get(&e).copied();
+        let has = tree.couplings().iter().find(|c| c.link2 == id);
+        let recouple = has.map(|c| (c.link1, c.coeff)) != want.map(|c| (c.link1, c.coeff));
+        let redamp = t.joint.kind == JOINT_REVOLUTE
+            && (tree.damping()[link.assembly_id()] == 0.0) != geared.contains(&e);
+        if recouple || redamp {
+            changed.push((e, h, t.first, recouple, want));
+        }
+    }
+    for (e, h, body, recouple, want) in changed {
+        unlooped(sim, &wanted, e)?;
+        let Some((tree, id)) = sim.world.multibody_joints.get_mut(h) else {
+            continue;
+        };
+        if recouple {
+            tree.retain_dof_couplings(|c| c.link2 != id);
+            if let Some(mut c) = want {
+                let at = |link, axis| tree.link(link).map_or(0.0, |l| l.joint().coords()[axis]);
+                c.offset = at(c.link2, c.axis2) - c.coeff * at(c.link1, c.axis1);
+                tree.add_dof_coupling(c);
+            }
+        }
+        if let Some(link) = tree.link(id) {
+            let (joint, dof) = (*link.joint(), link.assembly_id());
+            let mut damping = tree.damping_mut().rows_mut(dof, joint.ndofs());
+            damping.fill(0.0);
+            if !geared.contains(&e) {
+                joint.default_damping(&mut damping);
+            }
+        }
+        // What the other joint held up may now fall.
+        sim.world.bodies[body].wake_up(true);
+    }
+    Ok(())
+}
+
+/// Refuses a train that leads from joint `e` back to it: none of it leads,
+/// and only ratios that multiply to 1 would let it turn at all.
+fn unlooped(sim: &Sim, wanted: &BTreeMap<u64, rp::MultibodyDofCoupling>, e: u64) -> Result<()> {
+    let mut way = vec![e];
+    let mut at = e;
+    while wanted.contains_key(&at) {
+        at = sim.joints[&at].joint.follow;
+        let round = at == e;
+        if !round && way.contains(&at) {
+            break;
+        }
+        way.push(at);
+        if round {
+            let names: Vec<String> = (way.iter())
+                .map(|&e| Entity::from_bits(e).to_string())
+                .collect();
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "og.Joint.follow goes round in a loop: entity {}; one of them has to lead, with `follow` 0",
+                    names.join(" follows ")
+                ),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -578,7 +727,7 @@ pub(crate) fn joint_records(
     };
     for (&e, t) in joints.iter() {
         let mut r = Record::new(e, "joint")
-            .members(&t.joint, &["body", "other"])
+            .members(&t.joint, &["body", "other", "follow"])
             .field("break_force", Field::of(&t.joint.break_force))
             .field("break_torque", Field::of(&t.joint.break_torque))
             .field("broken", Field::of(&t.joint.broken))
