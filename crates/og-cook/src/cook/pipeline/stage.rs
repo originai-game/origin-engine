@@ -778,6 +778,15 @@ fn import_source(
     // to +Z and +Y before pivot/height normalization, fracture cut, and load
     // (`model/orient.rs`).
     if s.kind == &crate::cook::model::MODEL {
+        if let Some(name) = imported_model.and_then(|d| d.node.as_deref()) {
+            match model::orient::pick(&s.bytes, name) {
+                Ok(bytes) => s.bytes = bytes,
+                Err(e) => {
+                    s.error = Some(e);
+                    return None;
+                }
+            }
+        }
         if let Some(scale) = imported_model.and_then(|d| d.emissive_scale.as_ref()) {
             match model::orient::scale_emission(&s.bytes, scale) {
                 Ok(bytes) => s.bytes = bytes,

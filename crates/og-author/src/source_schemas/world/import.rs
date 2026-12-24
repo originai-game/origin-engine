@@ -51,12 +51,15 @@ input!(Model {
     source: String,
     #[serde(flatten)]
     options: super::model::ModelOptions,
+    /// Import only the node of this name, with its children, from a file that lays several models side by side. Its own origin becomes the model's; it keeps the turn and scale it has in the file. front, up, pivot and height then read it alone. Static: a skinned node is refused and the file's clips are left out.
+    #[schemars(length(min = 1))]
+    node: Option<String>,
     process: Option<Process>,
     fracture: Option<super::model::process::Fracture>,
     /// Source forward axis rotated to +Z; must be perpendicular to up.
     front: Option<Axis>,
     up: Option<Axis>,
-    /// Pivot placement after orientation (`bottom` = center XZ on Y=0 floor, `center` = bounds center, `origin` = preserve).
+    /// Pivot placement after orientation (`bottom` = center XZ on Y=0 floor, `center` = bounds center, `origin` = preserve). A tree whose origin is at its root keeps `origin`: its crown's bounds are not centred on its trunk.
     pivot: Option<ModelPivot>,
     /// Target model height in metres (uniform scale after orientation).
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]

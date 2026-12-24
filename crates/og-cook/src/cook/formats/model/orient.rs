@@ -1,6 +1,7 @@
-//! A model's stated orientation (`front: '-x', up: '+y'` in its
-//! import settings): the file's axes that are the object's front (its
-//! nose, the way it travels) and its up, turned in the cook to the
+//! What a model import makes of its file's scene: the one node it names
+//! ([`pick`]), its pivot and height ([`normalize`]) and its stated
+//! orientation (`front: '-x', up: '+y'`): the file's axes that are the
+//! object's front (its nose, the way it travels) and its up, turned in the cook to the
 //! engine's +Z and +Y, as other engines' importers take
 //! a forward and an up axis. A generated or bought model often faces
 //! another way; the game then places it as authored, with no turn of its
@@ -232,6 +233,168 @@ pub fn apply(bytes: &[u8], front: Axis, up: Axis) -> Result<Vec<u8>, String> {
         "front and up turn each scene's roots, so a node can be in one scene only",
         |roots| json!({ "name": NODE, "rotation": rotation, "children": roots }),
     )
+}
+
+/// The node a picked node is held in.
+pub const PICK_NODE: &str = "og:pick";
+
+/// The glTF with one scene of one node, `name`, its children under it and its
+/// own origin at the model's: a file of plants laid side by side gives one of
+/// them, standing on its root. It keeps its world turn and scale. The nodes,
+/// meshes and materials nothing under it uses go, so nothing cooks them.
+pub fn pick(bytes: &[u8], name: &str) -> Result<Vec<u8>, String> {
+    let (text, bin) = super::plain::chunks(bytes)?;
+    let mut json: Value =
+        serde_json::from_slice(text).map_err(|e| format!("glTF: {e} (picking node `{name}`)"))?;
+    let gltf = gltf::Gltf::from_slice_without_validation(bytes)
+        .map_err(|e| format!("glTF: {e} (picking node `{name}`)"))?;
+    let mut found = gltf.nodes().filter(|n| n.name() == Some(name));
+    let Some(node) = found.next() else {
+        let names: Vec<_> = gltf
+            .nodes()
+            .filter(|n| n.mesh().is_some())
+            .filter_map(|n| n.name().map(str::to_owned))
+            .collect();
+        return Err(format!(
+            "node names `{name}`; the file's meshes are at {}",
+            names.join(", ")
+        ));
+    };
+    if found.next().is_some() {
+        return Err(format!("node names `{name}`, which several nodes share"));
+    }
+    // Where its parents put it, less where it stands.
+    let parent_of = |i: usize| gltf.nodes().find(|p| p.children().any(|c| c.index() == i));
+    let mut above = glam::Mat4::IDENTITY;
+    let mut at = parent_of(node.index());
+    while let Some(p) = at {
+        above = glam::Mat4::from_cols_array_2d(&p.transform().matrix()) * above;
+        at = parent_of(p.index());
+    }
+    let own = above * glam::Mat4::from_cols_array_2d(&node.transform().matrix());
+    let hold = glam::Mat4::from_translation(-own.w_axis.truncate()) * above;
+
+    // What it reaches, each list in the file's order.
+    let level_ids = |v: &Value| -> Vec<usize> {
+        let ids = v["extensions"]["MSFT_lod"]["ids"].as_array();
+        ids.into_iter().flatten().filter_map(index).collect()
+    };
+    let mut nodes = std::collections::BTreeSet::new();
+    let mut todo = vec![node.index()];
+    while let Some(i) = todo.pop() {
+        if !nodes.insert(i) {
+            continue;
+        }
+        let n = &json["nodes"][i];
+        if n.get("skin").is_some() {
+            return Err(format!(
+                "node `{name}` holds a skinned mesh, which its skeleton elsewhere in the file places; import the whole file"
+            ));
+        }
+        todo.extend(
+            n["children"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(index),
+        );
+        todo.extend(level_ids(n));
+    }
+    let meshes: std::collections::BTreeSet<usize> = nodes
+        .iter()
+        .filter_map(|&i| index(&json["nodes"][i]["mesh"]))
+        .collect();
+    if meshes.is_empty() {
+        return Err(format!("node `{name}` holds no mesh"));
+    }
+    let mut materials = std::collections::BTreeSet::new();
+    let mut todo = Vec::new();
+    for prim in meshes.iter().flat_map(|&m| {
+        json["meshes"][m]["primitives"]
+            .as_array()
+            .into_iter()
+            .flatten()
+    }) {
+        todo.extend(index(&prim["material"]));
+        let variants = prim["extensions"]["KHR_materials_variants"]["mappings"].as_array();
+        todo.extend(
+            variants
+                .into_iter()
+                .flatten()
+                .filter_map(|v| index(&v["material"])),
+        );
+    }
+    while let Some(m) = todo.pop() {
+        if materials.insert(m) {
+            todo.extend(level_ids(&json["materials"][m]));
+        }
+    }
+
+    let place = |set: &std::collections::BTreeSet<usize>, v: &mut Value| {
+        if let Some(i) = index(v) {
+            *v = json!(set.range(..i).count());
+        }
+    };
+    let levels = |set: &std::collections::BTreeSet<usize>, v: &mut Value| {
+        if let Some(ids) = v.pointer_mut("/extensions/MSFT_lod/ids") {
+            ids.as_array_mut()
+                .into_iter()
+                .flatten()
+                .for_each(|i| place(set, i));
+        }
+    };
+    let keep = |set: &std::collections::BTreeSet<usize>, v: &Value| -> Vec<Value> {
+        set.iter().map(|&i| v[i].clone()).collect()
+    };
+    let mut kept = keep(&nodes, &json["nodes"]);
+    for n in &mut kept {
+        if let Some(m) = n.get_mut("mesh") {
+            place(&meshes, m);
+        }
+        if let Some(c) = n.get_mut("children").and_then(Value::as_array_mut) {
+            c.iter_mut().for_each(|c| place(&nodes, c));
+        }
+        levels(&nodes, n);
+    }
+    let root = nodes.range(..node.index()).count();
+    kept.push(json!({ "name": PICK_NODE, "matrix": hold.to_cols_array(), "children": [root] }));
+    let scene = json!([{ "nodes": [kept.len() - 1] }]);
+    let mut shapes = keep(&meshes, &json["meshes"]);
+    for prim in shapes
+        .iter_mut()
+        .filter_map(|m| m["primitives"].as_array_mut())
+        .flatten()
+    {
+        if let Some(m) = prim.get_mut("material") {
+            place(&materials, m);
+        }
+        if let Some(Value::Array(v)) =
+            prim.pointer_mut("/extensions/KHR_materials_variants/mappings")
+        {
+            v.iter_mut()
+                .for_each(|v| place(&materials, &mut v["material"]));
+        }
+    }
+    let mut surfaces = keep(&materials, &json["materials"]);
+    surfaces.iter_mut().for_each(|m| levels(&materials, m));
+
+    let file = json.as_object_mut().ok_or("glTF: not an object")?;
+    file.remove("animations");
+    file.remove("skins");
+    file.insert("nodes".into(), kept.into());
+    file.insert("meshes".into(), shapes.into());
+    // glTF has no empty lists.
+    match surfaces.is_empty() {
+        true => file.remove("materials"),
+        false => file.insert("materials".into(), surfaces.into()),
+    };
+    file.insert("scenes".into(), scene);
+    file.insert("scene".into(), json!(0));
+    pack_glb_chunks(&json, bin, bytes.starts_with(b"glTF"))
+}
+
+fn index(v: &Value) -> Option<usize> {
+    v.as_u64().map(|i| i as usize)
 }
 
 /// The node pivot/height normalization is held in.
@@ -598,6 +761,44 @@ mod tests {
             }
         }
         (mn, mx)
+    }
+
+    /// A row of plants in one file, under a parent that turns and scales them.
+    ///
+    /// Ways it could fail: the plant left where it stood in the row, the parent's turn or
+    /// scale lost with its place, or a neighbour's mesh or material still in the file.
+    #[test]
+    fn a_picked_node_stands_on_its_own_origin_alone() {
+        let glb = make_shifted_box_glb();
+        let (text, bin) = super::super::plain::chunks(&glb).unwrap();
+        let mut row: Value = serde_json::from_slice(text).unwrap();
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        row["nodes"] = json!([
+            {"name":"row","translation":[10,0,0],"rotation":[0,half,0,half],"scale":[2,2,2],"children":[1,2]},
+            {"name":"a","mesh":0},
+            {"name":"b","mesh":1,"translation":[3,1,0]}
+        ]);
+        let mesh = row["meshes"][0].clone();
+        row["meshes"] = json!([mesh, mesh]);
+        row["meshes"][1]["primitives"][0]["material"] = json!(1);
+        row["materials"] = json!([{"name":"leaf"},{"name":"petal"}]);
+        row["animations"] = json!([{"channels":[],"samplers":[]}]);
+        let row = pack_glb_chunks(&row, bin, true).unwrap();
+
+        let out = pick(&row, "b").unwrap();
+        // Doubled and turned a quarter about y (x, y, z to z, y, -x), about b's own origin.
+        let (mn, mx) = world_bounds(&out);
+        assert!(mn.abs_diff_eq(Vec3::new(-2., 10., -6.), 1e-4), "{mn}");
+        assert!(mx.abs_diff_eq(Vec3::new(2., 14., -4.), 1e-4), "{mx}");
+        let doc = gltf::Gltf::from_slice(&out).unwrap();
+        assert_eq!(doc.meshes().len(), 1);
+        assert_eq!(doc.animations().len(), 0);
+        let materials: Vec<_> = doc.materials().filter_map(|m| m.name()).collect();
+        assert_eq!(materials, ["petal"]);
+
+        let refused = pick(&row, "c").unwrap_err();
+        assert!(refused.contains("a, b"), "{refused}");
+        assert!(pick(&row, "row").is_ok());
     }
 
     /// A file that requires extensions the load takes has a pivot and height too, read from
