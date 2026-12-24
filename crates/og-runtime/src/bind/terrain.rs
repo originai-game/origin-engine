@@ -44,6 +44,7 @@ mod stamp;
 
 mod draw;
 mod edit;
+pub(crate) mod ground;
 pub(crate) mod instances;
 mod log;
 mod release;
@@ -224,24 +225,6 @@ pub(crate) struct TerrainState {
 /// foot takes the ground's look.
 pub(crate) type CliffMesh = (og_render::MeshHandle, Option<u32>, f32, f32);
 
-fn band_weight(v: f32, lo: f32, hi: f32, fade: f32) -> f32 {
-    let below = if fade > 0.0 {
-        ((v - (lo - fade)) / fade).clamp(0.0, 1.0)
-    } else if v >= lo {
-        1.0
-    } else {
-        0.0
-    };
-    let above = if fade > 0.0 {
-        (((hi + fade) - v) / fade).clamp(0.0, 1.0)
-    } else if v <= hi {
-        1.0
-    } else {
-        0.0
-    };
-    below * above
-}
-
 impl LoadedTerrain {
     /// The field's extent, samples and current height range.
     fn size(&self) -> Vec2 {
@@ -417,59 +400,6 @@ impl LoadedTerrain {
             let _ = self.cooked_control.set(decoded);
         }
         Ok(self.cooked_control.get().and_then(Option::as_ref))
-    }
-
-    /// Dominant terrain layer index at terrain-local point `p`, world height
-    /// `height`, and slope `slope_deg`: the control map's heaviest channel
-    /// where the terrain has one (the same before and after its field is
-    /// decoded), else the layers' altitude and slope rules.
-    fn dominant_layer(&self, p: Vec2, height: f32, slope_deg: f32) -> Result<u32, String> {
-        if let Some(ctrl) = self.control()?
-            && ctrl.width > 0
-            && ctrl.height > 0
-        {
-            // The nearest texel, where the renderer lays it.
-            let l = &self.layout;
-            let half = l.size * 0.5;
-            let (per, first) = ctrl.placed(l.columns, l.rows, l.halo);
-            let t = ((p.clamp(-half, half) + half) / l.cell() * per + first).round();
-            let cx = (t.x.max(0.0) as u32).min(ctrl.width - 1);
-            let cy = (t.y.max(0.0) as u32).min(ctrl.height - 1);
-            let page_bytes = ctrl.width as usize * ctrl.height as usize * 4;
-            let px = (cy as usize * ctrl.width as usize + cx as usize) * 4;
-            let pages = ctrl.pages() as usize;
-            let mut best = 0u32;
-            let mut best_w = 0u8;
-            for page in 0..pages {
-                let base = page * page_bytes + px;
-                if base + 4 > ctrl.rgba.len() {
-                    break;
-                }
-                for ch in 0..4usize {
-                    let idx = (page * 4 + ch) as u32;
-                    let w = ctrl.rgba[base + ch];
-                    if w > best_w {
-                        best_w = w;
-                        best = idx;
-                    }
-                }
-            }
-            return Ok(best);
-        }
-        if self.layers.len() <= 1 {
-            return Ok(0);
-        }
-        let mut best = 0u32;
-        let mut best_w = -1.0f32;
-        for (idx, l) in self.layers.iter().enumerate() {
-            let w = band_weight(slope_deg, l.slope[0], l.slope[1], l.slope_fade)
-                * band_weight(height, l.altitude[0], l.altitude[1], l.altitude_fade);
-            if w > best_w {
-                best_w = w;
-                best = idx as u32;
-            }
-        }
-        Ok(best)
     }
 
     /// Whether the cell under `p` (the terrain's space) is a hole: the
@@ -801,6 +731,8 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     let value = info(index, &t);
     rs.terrain.loaded.push(t);
     rs.terrain.by_id.insert(id, index);
+    drop(rs);
+    ground::set(eng, index)?;
     Ok(value)
 }
 
@@ -852,6 +784,7 @@ fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLaye
         surface_only: v.surface_only,
         detail: v.detail.clamp(0.0, 64.0),
         detail_strength: v.detail_strength.clamp(0.0, 4.0),
+        surface_tag: v.surface_tag,
     })
 }
 
@@ -1192,6 +1125,8 @@ pub fn og_terrain_create(
     let value = info(index, &t);
     rs.terrain.loaded.push(t);
     rs.terrain.by_id.insert(id, index);
+    drop(rs);
+    ground::set(&eng, index)?;
     let mut assets = eng.assets.borrow_mut();
     let given = [desc.unwrap_or_default()];
     assets.made("TerrainData", value.data, "og.terrain.create", &given);
@@ -1297,7 +1232,7 @@ fn sample_surface<R>(
             let surface = m.transform_point3(Vec3::new(p.x, h, p.y));
             let slope = og_core::math::acos(n.y.clamp(-1.0, 1.0)).to_degrees();
             let layer = if inside {
-                t.dominant_layer(p, h, slope)?
+                ground::layer_at(&t.layout, t.control()?, &t.layers, p, h, slope)
             } else {
                 0
             };

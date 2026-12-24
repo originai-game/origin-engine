@@ -480,6 +480,8 @@ pub struct TerrainLayerDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub altitudeFade: f32,
+    /// What the ground is made of where this layer weighs most: a contact, ray or shape cast that touches the terrain there answers this `surfaceTag` instead of the og.Collider's own. Where layers blend, the one og.terrain.sample's `layer` names, never a mix; a cliff drawn with a layer of its own answers that layer's. Paint, stamps and setLayer change it from the next tick. 0: the og.Collider's surfaceTag.
+    pub surfaceTag: u32,
 }
 
 /// Create a terrain directly at run time from a heightmap Float32Array (for example from og.procgen.heightmap or og.procgen.noiseGrid), with optional biome control map, holes, material layers (with their textures) and height-field collision. Drawn, sampled, edited, stamped and collided with exactly like a cooked terrain; freed with og.terrain.destroy.

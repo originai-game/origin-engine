@@ -7,8 +7,8 @@ use super::temp;
 use og_runtime::wire::{WireValue, encode_value};
 use og_runtime::{
     Dispatch, Fetch, Hooks, og_engine_advance, og_engine_create, og_engine_destroy, og_game_game,
-    og_host_begin_bundle, og_terrain_edit, og_terrain_load, og_terrain_sample, og_world_restore,
-    og_world_snapshot, set_hooks,
+    og_host_begin_bundle, og_terrain_edit, og_terrain_layer, og_terrain_load, og_terrain_sample,
+    og_world_restore, og_world_snapshot, set_hooks,
 };
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -48,7 +48,7 @@ fn a_terrain_s_sampled_layers_are_its_control_map_whatever_its_edits_history() {
     std::fs::create_dir_all(root.join("content")).unwrap();
     std::fs::write(
         root.join("content/land.ts"),
-        format!("import {{file}} from '@origingame/engine/author';export default file.terrain({{generate:{desc},tile:16,layers:[{{color:[0.3,0.6,0.2]}},{{color:[0.6,0.5,0.3]}}]}});"),
+        format!("import {{file}} from '@origingame/engine/author';export default file.terrain({{generate:{desc},tile:16,layers:[{{color:[0.3,0.6,0.2]}},{{color:[0.6,0.5,0.3],surfaceTag:4}}]}});"),
     )
     .unwrap();
     let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
@@ -60,6 +60,8 @@ fn a_terrain_s_sampled_layers_are_its_control_map_whatever_its_edits_history() {
     let engine =
         og_engine_create(game, &encode(json!({ "root": root.to_str().unwrap() }))).unwrap();
     let data = og_terrain_load(engine, "base/land".into()).unwrap().data as f64;
+    let named = |i| og_terrain_layer(engine, data, i).unwrap().surface_tag;
+    assert_eq!((named(0), named(1)), (0, 4), "the file's surface tags");
     let layers = || -> Vec<u32> {
         (0..=16)
             .flat_map(|j| (0..=16).map(move |i| (i as f32 * 3.75 - 30.0, j as f32 * 3.75 - 30.0)))

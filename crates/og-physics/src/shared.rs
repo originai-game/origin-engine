@@ -95,6 +95,24 @@ pub(crate) struct Push {
 /// The host's geometry by handle, for [`PhysicsSystem::set_mesh_source`].
 pub type MeshSource = Arc<dyn Fn(u64) -> Option<MeshDesc> + Send + Sync>;
 
+/// Where a height field is touched, for its [`GroundTag`].
+#[derive(Clone, Copy, Debug)]
+pub struct GroundPoint {
+    /// The point in the field's own space, as [`HeightfieldDesc`] has it
+    /// (unscaled, about its centre). A contact's lies on the other shape, so
+    /// a little in or out of the surface.
+    pub at: Vec3,
+    /// The contact's or query's world normal, out of the field.
+    pub normal: Vec3,
+    /// How the field stands in the world.
+    pub rotation: Quat,
+    pub scale: Vec3,
+}
+
+/// The surface tag of a height field where it is touched; 0 leaves it to
+/// og.Collider.surfaceTag ([`PhysicsSystem::set_ground`]).
+pub type GroundTag = Arc<dyn Fn(&GroundPoint) -> u32 + Send + Sync>;
+
 /// What the system keeps between ticks: the simulation of the active
 /// profile (world state, saved by [`PhysicsState`]), registered meshes and
 /// the shapes built from them (assets and caches).
@@ -118,6 +136,9 @@ pub(crate) struct Shared {
     pub mesh_source: Option<MeshSource>,
     /// Height fields by handle (assets, like meshes).
     pub heightfields: IdMap<u64, Arc<HeightfieldDesc>>,
+    /// The materials of the height fields that have more than one, by the
+    /// same handles ([`PhysicsSystem::set_ground`]).
+    pub grounds: Arc<IdMap<u64, GroundTag>>,
     /// Instance sets by handle (assets, like meshes): each instance's kind
     /// and its position, rotation and scale in its collider's frame
     /// ([`PhysicsSystem::set_instances`]).
