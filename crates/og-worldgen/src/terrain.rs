@@ -331,6 +331,8 @@ pub struct Road {
     pub bridges: Vec<[f32; 2]>,
     pub fords: Vec<[f32; 2]>,
     pub section: crate::corridor::Section,
+    /// The recipe's step that laid it.
+    pub step: usize,
 }
 
 /// A roads stage's table's columns.
@@ -385,7 +387,7 @@ impl Road {
 
     /// The lines of a table [`Road::table`] wrote, in lattice metres.
     pub(crate) fn lines(t: &crate::graph::Table, half: [f64; 2]) -> Vec<crate::spline::Line> {
-        Road::from_table(t, &Default::default())
+        Road::from_table(t, &Default::default(), 0)
             .into_iter()
             .filter(|r| r.stations.len() >= 2)
             .map(|r| {
@@ -417,10 +419,12 @@ impl Road {
             .collect()
     }
 
-    /// The roads of a table [`Road::table`] wrote, all of one `section`.
+    /// The roads of a table [`Road::table`] wrote, all of one `section`, laid
+    /// by one `step`.
     pub(crate) fn from_table(
         t: &crate::graph::Table,
         section: &crate::corridor::Section,
+        step: usize,
     ) -> Vec<Road> {
         let mut roads: Vec<Road> = Vec::new();
         let mut last: Option<(u32, u32, f32)> = None;
@@ -429,6 +433,7 @@ impl Road {
             if last.is_none_or(|(r, _, _)| r != row[0]) {
                 roads.push(Road {
                     section: section.clone(),
+                    step,
                     ..Road::default()
                 });
                 last = None;

@@ -169,6 +169,7 @@ fn a_road_cut_between_tiles_has_no_seam() {
         line: course(corners),
         bridges,
         section: section.clone(),
+        works: None,
     };
     let roads = [
         road(

@@ -799,6 +799,7 @@ impl<'a> Grader<'a> {
             line,
             bridges,
             section,
+            ..
         } in self.laid.roads()
         {
             let half = section.half();
@@ -941,6 +942,7 @@ impl<'a> Grader<'a> {
             line: line.clone(),
             bridges: bridges.clone(),
             section: section.clone(),
+            works: None,
         });
         Ok(Some(Laid {
             line,

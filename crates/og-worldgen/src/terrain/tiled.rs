@@ -482,18 +482,18 @@ impl Tiled {
         let half = self.extent().map(|v| f64::from(v) * 0.5);
         let lattice = m.lattice();
         let ground = crate::ground::Ground::new(&lattice, &heights);
-        let sections = m.steps.iter().filter_map(|s| match s {
-            Step::Roads(r) => Some(&r.section),
+        let sections = m.steps.iter().enumerate().filter_map(|(k, s)| match s {
+            Step::Roads(r) => Some((k, &r.section)),
             _ => None,
         });
-        for (_, section) in out.roads.iter().zip(sections) {
+        for (_, (step, section)) in out.roads.iter().zip(sections) {
             let (Some(Layer::F32(weight)), Some(Layer::Table(lines)), Some(Layer::F32(laid))) =
                 (layers.next(), layers.next(), layers.next())
             else {
                 return Err("a macro roads stage's weight, lines or heights are missing".into());
             };
             graded.push(Arc::new(weight));
-            for mut road in Road::from_table(&lines, section) {
+            for mut road in Road::from_table(&lines, section, step) {
                 let laid = crate::ground::Ground::new(&lattice, &laid);
                 road.carry(half, laid, ground);
                 beds.add(&road, half, ground);
