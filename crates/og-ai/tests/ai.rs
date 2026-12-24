@@ -75,7 +75,7 @@ fn scene(behaviour: &str, wall: bool) -> Scene {
             return None;
         }
         let t = (10.0 - o.x) / d.x;
-        (t > 0.0 && t < max).then_some((t, Entity::from_bits(0xdead)))
+        (t > 0.0 && t < max).then_some((t, [Entity::from_bits(0xdead); 2]))
     });
     let mut records = vec![
         "Health".to_string(),

@@ -52,7 +52,7 @@ fn world(think_every_ticks: u32, active: bool) -> (World, Vec<Entity>) {
         }
         let t = (32.0 - o.x) / d.x;
         let y = o.y + d.y * t;
-        (t > 0.0 && t < max && !(28.0..36.0).contains(&y)).then_some((t, Entity::from_bits(1)))
+        (t > 0.0 && t < max && !(28.0..36.0).contains(&y)).then_some((t, [Entity::from_bits(1); 2]))
     });
     let ai = install(
         &mut world,

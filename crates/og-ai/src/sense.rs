@@ -124,9 +124,11 @@ impl Default for Perceivable {
 pub use og_ecs::transform::Parent;
 
 /// A physics ray for sight: (origin, direction, max distance, layer mask,
-/// entity to ignore) → the first hit's distance and entity.
+/// entity to ignore) → the first hit's distance, and the entities it is of:
+/// its collider's and that collider's body's (the same without a body). A
+/// character is seen, and heard, through any collider of its body.
 pub type SightRay =
-    Arc<dyn Fn(Vec3, Vec3, f32, u32, Entity) -> Option<(f32, Entity)> + Send + Sync>;
+    Arc<dyn Fn(Vec3, Vec3, f32, u32, Entity) -> Option<(f32, [Entity; 2])> + Send + Sync>;
 
 /// Where `og.ai` hears the world's sounds from. og-ai links no audio:
 /// the host reads its own sound records and answers with what carries.
