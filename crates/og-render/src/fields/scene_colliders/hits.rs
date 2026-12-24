@@ -287,8 +287,8 @@ fn sparks(ground: &SceneCollider, speed: f32) -> Vec<Vec3> {
     }
     cpu.slots
         .iter()
-        .filter(|p| p.life > 0.0)
-        .map(|p| Vec3::from(p.position))
+        .filter(|p| p.vel_life[3] > 0.0)
+        .map(|p| Vec3::from_slice(&p.pos_age))
         .collect()
 }
 
