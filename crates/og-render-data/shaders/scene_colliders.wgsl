@@ -136,35 +136,40 @@ fn collider_skin(at: vec3<f32>) -> f32 {
   return max(max(a.x, max(a.y, a.z)) * 4.7683716e-7, 1e-3);
 }
 
-// Where a point at `p` is after the colliders of `list` have moved for
-// `seconds` and before it does itself: on the surface that swept over it
-// (`carry` and `Prepared::passed` in particles/cpu.rs). One inside a solid all
-// along, or behind an open sheet, is let go.
+// Whether any collider moves.
+fn colliders_move() -> bool { return bitcast<u32>(colliders[0].z) != 0u; }
+
+// Where a point at `p` is after the colliders have moved for `seconds` and
+// before it does itself: on the surface that swept over it (`carry` and
+// `Prepared::passed` in particles/cpu.rs). `carry_past` takes them one by one,
+// and `carry_end` tells. One inside a solid all along, or behind an open
+// sheet, is let go.
+struct Carry { to: vec3<f32>, n: vec3<f32>, far: f32 }
+
+fn carry_past(r: u32, p: vec3<f32>, seconds: f32, c: Carry) -> Carry {
+  let at = bitcast<u32>(colliders[0].z) + r * 3u;
+  if (all(colliders[at + 1u].xyz == vec3<f32>(0.0)) && all(colliders[at + 2u].xyz == vec3<f32>(0.0))) { return c; }
+  let start = collider_carried(r, p, seconds);
+  if (push_collider(r, start, 0.0).inside) { return c; }
+  let sw = sweep_collider(r, start, p);
+  if (!sw.hit) { return c; }
+  let to = start + (p - start) * sw.t;
+  let far = length(to - p);
+  if (far <= c.far) { return c; }
+  return Carry(to, sw.n, far);
+}
+
+fn carry_end(p: vec3<f32>, c: Carry) -> vec3<f32> {
+  if (c.far == 0.0 || c.far > COLLIDER_CARRY) { return p; }
+  return c.to + c.n * collider_skin(c.to);
+}
+
 fn carried_by_colliders(p: vec3<f32>, list: u32, seconds: f32) -> vec3<f32> {
-  let table = bitcast<u32>(colliders[0].z);
-  if (table == 0u || seconds <= 0.0) { return p; }
+  if (!colliders_move() || seconds <= 0.0) { return p; }
   let l = collider_list(list);
-  var most = 0.0;
-  var out = p;
-  var normal = vec3<f32>(0.0);
-  for (var k = 0u; k < l.x; k++) {
-    let r = bitcast<u32>(collider_word(l.y + k));
-    let at = table + r * 3u;
-    if (all(colliders[at + 1u].xyz == vec3<f32>(0.0)) && all(colliders[at + 2u].xyz == vec3<f32>(0.0))) { continue; }
-    let start = collider_carried(r, p, seconds);
-    if (push_collider(r, start, 0.0).inside) { continue; }
-    let sw = sweep_collider(r, start, p);
-    if (!sw.hit) { continue; }
-    let to = start + (p - start) * sw.t;
-    let far = length(to - p);
-    if (far > most) {
-      most = far;
-      out = to;
-      normal = sw.n;
-    }
-  }
-  if (most == 0.0 || most > COLLIDER_CARRY) { return p; }
-  return out + normal * collider_skin(out);
+  var c = Carry(p, vec3<f32>(0.0), 0.0);
+  for (var k = 0u; k < l.x; k++) { c = carry_past(bitcast<u32>(collider_word(l.y + k)), p, seconds, c); }
+  return carry_end(p, c);
 }
 
 // A list's record count (0 for none) and its first record index's word.
@@ -601,33 +606,6 @@ fn push_out(p_in: vec3<f32>, radius: f32, list: u32) -> Pushed {
   for (var k = 0u; k < l.x; k++) {
     let r = bitcast<u32>(collider_word(l.y + k));
     let h = push_collider(r, out.p, radius);
-    if (h.hit) {
-      out = Pushed(h.p, h.n, true, collider_velocity(r, h.p));
-    }
-  }
-  return out;
-}
-
-// `push_out` of a point that came from `before`: through a face on the way,
-// it is put back over that face, however thin the solid or far the step. On
-// its own a point past a plank is in the open, and one deep behind a mesh's
-// faces is in no solid (`push_collider`). One that has hardly moved has
-// passed nothing that does not still hold it.
-fn push_out_from(before: vec3<f32>, p_in: vec3<f32>, radius: f32, list: u32) -> Pushed {
-  var out = Pushed(p_in, vec3<f32>(0.0), false, vec3<f32>(0.0));
-  let l = collider_list(list);
-  for (var k = 0u; k < l.x; k++) {
-    let r = bitcast<u32>(collider_word(l.y + k));
-    var h = push_collider(r, out.p, radius);
-    let step = out.p - before;
-    // Pushed back the way it came, it has crossed nothing.
-    if (dot(step, step) > 1e-6 && (!h.hit || dot(h.n, step) > 0.0)) {
-      let entry = sweep_collider(r, before, out.p);
-      if (entry.hit && dot(entry.n, step) < 0.0 && !push_collider(r, before, 0.0).inside) {
-        let over = dot(before + step * entry.t - out.p, entry.n) + radius;
-        h = Hit(out.p + entry.n * over, entry.n, true, true);
-      }
-    }
     if (h.hit) {
       out = Pushed(h.p, h.n, true, collider_velocity(r, h.p));
     }
