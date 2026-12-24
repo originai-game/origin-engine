@@ -46,7 +46,11 @@ impl ScatterRenderer {
         self.uniform_bytes[at..at + bytes.len()].copy_from_slice(bytes);
     }
 
-    #[cfg(target_arch = "wasm32")]
+    /// Whether its placement's pipelines were asked for and are not made yet.
+    pub(crate) fn placement_compiling(&self) -> bool {
+        self.place.as_ref().is_some_and(|p| p.compiling())
+    }
+
     pub(crate) fn start_placement(
         &mut self,
         device: &wgpu::Device,
@@ -61,7 +65,7 @@ impl ScatterRenderer {
                         .world
                         .terrains
                         .get(d.terrain)
-                        .is_some_and(|t| t.visible && d.scatter.usable(t.layers.len()))
+                        .is_some_and(|t| d.scatter.usable(t.layers.len()))
             })
         {
             place.start(device, layout);

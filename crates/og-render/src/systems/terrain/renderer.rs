@@ -26,7 +26,8 @@ impl TerrainRenderer {
         }
     }
 
-    /// Start the frame's longest compiles before tile upload.
+    /// Start the frame's longest compiles before tile upload: those of the
+    /// terrains still waiting to be drawn too.
     pub(crate) fn start_passes(
         &self,
         scene: &crate::RenderScene,
@@ -36,9 +37,6 @@ impl TerrainRenderer {
         use crate::deferred::Start;
         let passes = &self.passes;
         for (index, t) in scene.world.terrains.iter().enumerate() {
-            if !t.visible {
-                continue;
-            }
             let Some(lay) = scene.terrain_layout(t.terrain) else {
                 continue;
             };
@@ -49,6 +47,7 @@ impl TerrainRenderer {
                 passes.prepass[h][m].start(self.features);
             }
             passes.corners.start();
+            self.far.pipeline.start();
             if t.cast_shadows {
                 passes.shadow[h].start();
             }
@@ -95,6 +94,23 @@ impl TerrainRenderer {
                 }
             }
         }
+    }
+
+    /// Whether some of what [`Self::start_passes`] asked for is not made yet.
+    pub(crate) fn compiling(&self, scene: &crate::RenderScene) -> bool {
+        let p = &self.passes;
+        let mut lit = p.lit.iter().flatten().chain(&p.stamp_lit);
+        let mut prepass = p.prepass.iter().flatten().chain(&p.stamp_prepass);
+        lit.any(|v| v.compiling(self.features))
+            || prepass.any(|v| v.compiling(self.features))
+            || p.corners.poll().is_none()
+            || self.far.pipeline.poll().is_none()
+            || scene.world.terrains.iter().any(|t| {
+                let holes = scene
+                    .terrain_layout(t.terrain)
+                    .map(|l| usize::from(l.holes));
+                t.cast_shadows && holes.is_some_and(|h| p.shadow[h].poll().is_none())
+            })
     }
 
     /// Makes one of its pipelines no frame used yet (Renderer::warm).

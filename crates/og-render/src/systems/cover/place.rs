@@ -336,6 +336,11 @@ impl CoverPlace {
         }
     }
 
+    /// Whether its pipelines were asked for and are not made yet.
+    pub(crate) fn compiling(&self) -> bool {
+        (self.pipelines.as_ref()).is_some_and(|p| p.poll().is_none() || !self.growth.made())
+    }
+
     /// Whether a chunk can be placed this frame: its pipelines, made over
     /// `terrain_layout` when first asked, are ready. A chunk placed once is
     /// kept, so one whose pipelines are not ready waits for a later frame

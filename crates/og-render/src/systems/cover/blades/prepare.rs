@@ -20,21 +20,52 @@ fn swales(corner: glam::DVec2) -> [f32; 4] {
 }
 
 impl GrassRenderer {
-    #[cfg(target_arch = "wasm32")]
+    /// Asks for the pipelines a frame with this `prepass` draws it with.
+    /// Natively the other lit pass compiles once nothing waits: each takes a
+    /// cold driver seconds.
     pub(crate) fn start_draw(&mut self, device: &wgpu::Device, prepass: bool) {
         use crate::deferred::Start;
         if self.fill.is_none() {
             return;
         }
-        if self.pipelines.is_none() {
-            self.pipelines = Some(self.make_pipelines(device));
+        self.start_draws(device);
+        let pipelines = self.pipelines.as_ref().unwrap();
+        pipelines[self.lit_pass(prepass) as usize].start();
+        if cfg!(not(target_arch = "wasm32")) {
+            for pass in [GrassPass::Lit, GrassPass::LitOver] {
+                pipelines[pass as usize].start_at(crate::deferred::Priority::Background);
+            }
         }
-        let pass = if crate::post::shares_prepass_depth(prepass, self.samples) {
+    }
+
+    /// The lit pass of a frame with this `prepass`.
+    fn lit_pass(&self, prepass: bool) -> GrassPass {
+        if crate::post::shares_prepass_depth(prepass, self.samples) {
             GrassPass::LitOver
         } else {
             GrassPass::Lit
-        };
-        self.pipelines.as_ref().unwrap()[pass as usize].start();
+        }
+    }
+
+    /// Its draw pipelines are made the first frame it is in the scene, as its
+    /// fill pipelines are, not when its first blades come in reach: a cold
+    /// driver compiles them for over a second.
+    pub(crate) fn start_draws(&mut self, device: &wgpu::Device) {
+        if self.pipelines.is_none() {
+            self.pipelines = Some(self.make_pipelines(device));
+        }
+    }
+
+    /// Whether pipelines it was asked for are not made yet: its fill's, and
+    /// those a played frame draws it with, over a `prepass` or without.
+    pub(crate) fn compiling(&self, prepass: bool) -> bool {
+        let lit = self.lit_pass(prepass);
+        self.fill.as_ref().is_some_and(|f| f.poll().is_none())
+            || self.pipelines.as_ref().is_some_and(|p| {
+                p[lit as usize].poll().is_none()
+                    || p[GrassPass::Shadow as usize].poll().is_none()
+                    || (prepass && p[GrassPass::Prepass as usize].poll().is_none())
+            })
     }
 
     pub(crate) fn start_fill(
@@ -118,12 +149,7 @@ impl GrassRenderer {
                 continue;
             };
             self.start_fill(device, terrain_layout);
-            // Its draw pipelines are made the first frame it is in the
-            // scene, as its fill pipelines are, not when its first blades
-            // come in reach: a cold driver compiles them for over a second.
-            if self.pipelines.is_none() {
-                self.pipelines = Some(self.make_pipelines(device));
-            }
+            self.start_draws(device);
             // While the fill pipelines are not ready the field is left out,
             // so no pass draws chunks nothing filled (gpu/deferred.rs).
             if self.fill.as_ref().is_some_and(|f| f.ready().is_none())

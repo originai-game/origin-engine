@@ -21,8 +21,10 @@
 //! frame with no other terrain to show (`terrain::extract`), which auto
 //! exposure would meter. A terrain that joins others is not drawn, nor what
 //! grows on it, until the tiles it first wanted have come
-//! ([`Streamer::arrive`]), one such terrain a frame. The tiles an edit
-//! changed are made in the frame that shows it ([`Streamer::edited`]), and
+//! ([`Streamer::arrive`]), one such terrain a frame. On the display it also
+//! waits for the pipelines of the ground and of what grows on it
+//! ([`Streamer::compiling`]), or it would show in parts as they came. The
+//! tiles an edit changed are made in the frame that shows it ([`Streamer::edited`]), and
 //! with them what the horizons of the terrain's other tiles see of it; those
 //! of the terrains beside it follow once it has rested ([`beside`]). One
 //! edited again and again while it arrives has them made in the frame too,
@@ -284,6 +286,9 @@ pub(crate) struct Streamer {
     /// The frame is a script's, not the display's: a field's tiles come by
     /// their ticks as a cooked terrain's do.
     pub by_tick: bool,
+    /// The pipelines of the terrains and of what grows on them are not made
+    /// yet: one that arrives waits for them.
+    pub compiling: bool,
     #[cfg(not(target_arch = "wasm32"))]
     worker: Option<Worker>,
     /// Tiles that came while a tile's part was waited for.
@@ -415,6 +420,12 @@ impl Streamer {
     /// Whether terrain `index` waits for its first tiles.
     pub(crate) fn arriving(&self, index: usize) -> bool {
         self.arriving.contains_key(&index)
+    }
+
+    /// Whether what terrain `index` waited for has come: it only waits for
+    /// its turn, or for the pipelines.
+    pub(crate) fn made(&self, index: usize) -> bool {
+        (self.arriving.get(&index)).is_none_or(|f| f.as_ref().is_some_and(BTreeSet::is_empty))
     }
 
     /// Whether any terrain does, or the light waits for those drawn.
@@ -783,7 +794,7 @@ impl Streamer {
             if let Some(first) = self.arriving.get_mut(&d.index) {
                 let first = first.get_or_insert_with(|| wanted.iter().copied().collect());
                 first.retain(|t| wanted.contains(t) && !shown.contains(t));
-                if first.is_empty() && traced && (settle || !joined) {
+                if first.is_empty() && traced && !self.compiling && (settle || !joined) {
                     self.arriving.remove(&d.index);
                     joined = true;
                 }
@@ -1285,6 +1296,27 @@ mod tests {
         }
         assert_eq!(waiting.last(), Some(&0));
         assert!(waiting.windows(2).all(|n| n[0] - n[1] <= 1), "{waiting:?}");
+    }
+
+    #[test]
+    fn a_terrain_waits_for_the_pipelines_it_is_drawn_with() {
+        let mut w = World::new(2);
+        w.streamer.compiling = true;
+        w.streamer.arrive(1);
+        for _ in 0..4000 {
+            w.frame(2, false);
+            if w.streamer.made(1) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        w.frame(2, false);
+        // Its tiles are there and it is not drawn: loading waits for it.
+        assert!(w.streamer.made(1) && w.streamer.arriving(1));
+        assert!(w.streamer.any_arriving());
+        w.streamer.compiling = false;
+        w.frame(2, false);
+        assert!(!w.streamer.any_arriving());
     }
 
     #[test]

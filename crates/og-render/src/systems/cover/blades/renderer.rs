@@ -568,10 +568,6 @@ impl GrassRenderer {
         );
         prepass.start();
         shadow.start();
-        if cfg!(not(target_arch = "wasm32")) {
-            lit.start();
-            lit_over.start();
-        }
         [lit, prepass, shadow, lit_over]
     }
 

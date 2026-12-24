@@ -76,6 +76,11 @@ impl Growth {
         self.0.pipeline.get().expect("cover producer started")
     }
 
+    /// Whether it is made, without waiting; false before it is asked for.
+    pub(super) fn made(&self) -> bool {
+        (self.0.pipeline.get()).is_some_and(|p| p.try_get().is_some())
+    }
+
     pub(super) fn ready(&self) -> Option<&wgpu::ComputePipeline> {
         let ticket = self.pipeline();
         if crate::deferred::waits() {

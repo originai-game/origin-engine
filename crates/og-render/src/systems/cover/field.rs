@@ -397,13 +397,22 @@ impl CoverField {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn start(&mut self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout) {
-        if self.size.levels > 0
-            && let Some(update) = &mut self.update
-        {
-            update.start(device, layout);
-        }
+    /// Asks for its pipelines, over the ground's `layout`, once a scene has
+    /// something that grows; true when this call did.
+    pub(crate) fn start(&mut self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> bool {
+        let Some(update) = self.update.as_mut().filter(|_| self.size.levels > 0) else {
+            return false;
+        };
+        let first = update.pipeline.is_none();
+        update.start(device, layout);
+        first
+    }
+
+    /// Whether its pipelines were asked for and are not made yet.
+    pub(crate) fn compiling(&self) -> bool {
+        self.update.as_ref().is_some_and(|u| {
+            (u.pipeline.as_ref()).is_some_and(|p| p.poll().is_none() || !u.growth.made())
+        })
     }
 
     /// The canopy each placing scatter of `scene` holds
@@ -455,11 +464,10 @@ impl CoverField {
             return frame;
         }
         // Don't advance the clipmap windows until the update can actually
-        // run. Waiting at encode would replay an unfinished web ticket inline.
+        // run. Waiting at encode would hold a played frame until the pipelines
+        // are compiled, and replay an unfinished web ticket inline.
         if ground.group_layout().is_none_or(|layout| {
-            let pipeline = update.start(device, layout);
-            cfg!(target_arch = "wasm32")
-                && (pipeline.ready().is_none() || update.growth.ready().is_none())
+            update.start(device, layout).ready().is_none() || update.growth.ready().is_none()
         }) {
             view.info[0] = 0.0;
             crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));

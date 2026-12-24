@@ -850,6 +850,11 @@ pub struct FrameStats {
     pub grass_draws: u32,
     /// The placement budget left resident cover for a later frame.
     pub placement_pending: bool,
+    /// Whether the pipelines of the scene's terrains and of what grows on them
+    /// are made (false too without a terrain, as none was asked for); none
+    /// before a frame was drawn. A played frame leaves out what they draw
+    /// until they are.
+    pub ground_made: Option<bool>,
     /// The snow near the eye is not yet all it will be: an object at rest has
     /// some to settle or to grow, or a surface is draped for where the eye
     /// was. (An object that keeps turning is not waited for.)

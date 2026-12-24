@@ -372,27 +372,9 @@ impl Renderer {
             && self.temporal.frame_index == 0
             && !scene.world.terrains.is_empty()
         {
-            use crate::ground::GroundGpu;
             self.make_world(scene, false);
-            if let Some(layout) = self.world.terrain.get().and_then(GroundGpu::group_layout) {
-                self.world.cover_field.resize(&self.device, scene);
-                self.world.cover_field.start(&self.device, layout);
-                if let Some(scatter) = self.world.scatter.get_mut() {
-                    scatter.start_placement(&self.device, scene, layout);
-                }
-                if let Some(grass) = self.world.grass.get_mut()
-                    && scene.world.grass.iter().any(|g| {
-                        g.grass.usable()
-                            && scene
-                                .world
-                                .terrains
-                                .get(g.terrain)
-                                .is_some_and(|t| t.visible)
-                    })
-                {
-                    grass.start_fill(&self.device, layout);
-                }
-            }
+            self.world.cover_field.resize(&self.device, scene);
+            self.start_cover(scene, prepass_likely);
         }
         probes && made.iter().all(|&m| m)
     }
