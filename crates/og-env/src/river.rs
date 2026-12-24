@@ -875,7 +875,10 @@ fn a_bank_the_river_leaves_dries_from_the_top_down() {
     };
     let (rest, still) = run(0.0, 20.0);
     let (flood, wet) = run(0.4, 20.0);
-    assert!(flood > rest + 0.3 && still < 0.01 && wet < 0.05);
+    assert!(
+        flood > rest + 0.3 && still < 0.01 && wet < 0.05,
+        "{flood} over {rest}, wet {still} and {wet}"
+    );
     let (ebb, wet) = run(0.0, 6.0);
     assert!(wet > 0.6 * (flood - ebb), "{wet} of {flood} over {ebb}");
     let (_, half) = run(0.0, 14.0);
