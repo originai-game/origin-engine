@@ -1103,7 +1103,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
       if (OG_COAT) {
         let coat = coat_ambient(s.albedo, s.roughness, k.fibre.front, k.strand, v, around.gi, around.occlusion.bounce, material.flags.z);
         fibre_light = coat.light;
-        glint *= coat.glint;
+        glint = coat.glint;
       } else if (any(k.fibre.through > vec3f(0.0))) {
         let opposite = surface_probes(at, -n);
         fibre_light += k.fibre.through * surface_reflection(at, -v, s.roughness, opposite) * material.flags.z;
