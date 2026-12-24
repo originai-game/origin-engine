@@ -40,8 +40,30 @@ function snapUp(n: number, sizes: readonly number[]): number {
   return sorted.find((s) => s >= n) ?? sorted[sorted.length - 1]!;
 }
 
+/** What the kinds a skin is painted from ask for beside their size, given that image 1 is the caller's (`of`) or not. */
+const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean) => readonly string[]>>> = {
+  uiScreen: (of) => [
+    ...(of ? ["Scene: image 1 is a frame of the running game. Keep its scene, camera and light exactly as they are; take away any interface it shows and draw this one over it."] : []),
+    "Content: exactly the elements and the words named above, spelled so, and nothing else.",
+    "Pieces: each element is an object made for this game, with a silhouette, a material and an edge of its own, all of one set under one light; none is a flat card, a thin-lined box or a web page's panel.",
+    "States: what is chosen, recharging, spent or low looks it at a glance.",
+    "Layout: every word reads at the size it is played at, nothing overlaps, every piece keeps clear of the screen's edge, and over play the middle stays open.",
+  ],
+  uiPart: (of) => [
+    ...(of ? ["Set: a production sprite of the approved screen in image 1: the same materials, ornament, edges and light, painted at high resolution."] : []),
+    "View: one object alone, seen perfectly straight on with no perspective or turn, centred with a small even margin, its level edges straight and level.",
+    "Openings: each channel, window or socket named above is a hole cut clean through the object, as clear as the area round it, with nothing painted in it: no liquid, no dark fill, no checkerboard. Each plate, ribbon or board named above is one calm, even, empty surface.",
+  ],
+  uiState: () => [
+    "Edit: image 1 is the piece at rest. Keep the object: the same silhouette, size and place in the frame, the same ornament and bevel. Only what is named above changes, for the two are drawn one over the other.",
+    "Surface: calm enough where a label lies to read it.",
+  ],
+};
+
 /** The longest side image generators draw: the pixel-art grid is scaled to the whole number nearest to it. */
 const GENERATED = 1024;
+/** The longest side of a screen, and of a piece of one that is not square. */
+const SCREEN = 1536;
 const TILESET = { columns: 4, rows: 4 };
 
 const DEFAULT_METRES: Readonly<Partial<Record<ArtKind, number>>> = { sprite: 2, tileset: 1, portrait: 1, backdrop: 1, prop: 1, character: 2, texture: 2, icon: 1 };
@@ -211,7 +233,10 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       } else {
         const exact = uiSpec.pixels?.[aspect];
         if (exact) [w, h] = [exact[0], exact[1]];
-        else if (uiSpec.nineSlice) [w, h] = [Math.floor(GENERATED / states.length / 8) * 8, Math.floor(GENERATED / states.length / 8) * 8];
+        else if (kind === "uiScreen" || ((kind === "uiPart" || kind === "uiState" || (kind === "styleFrame" && options.aspect !== undefined)) && aw !== ah)) {
+          const short = Math.round((SCREEN * Math.min(aw, ah)) / Math.max(aw, ah) / 16) * 16;
+          [w, h] = aw >= ah ? [SCREEN, short] : [short, SCREEN];
+        } else if (uiSpec.nineSlice) [w, h] = [Math.floor(GENERATED / states.length / 8) * 8, Math.floor(GENERATED / states.length / 8) * 8];
         else [w, h] = aw >= ah ? [GENERATED, Math.round((GENERATED * ah) / aw / 8) * 8] : [Math.round((GENERATED * aw) / ah / 8) * 8, GENERATED];
         const sheet = uiSpec.nineSlice ? states.length : 1;
         image = { transparent, width: w * sheet, height: h, grid: null, tiling };
@@ -232,6 +257,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
         lines.push(`Nine-slice: the corners (${pct(l)} left, ${pct(t)} top, ${pct(r)} right, ${pct(b)} bottom of each cell) keep their size, the edges between them stretch along one axis and the centre both ways: put every ornament in the corners, keep the edges even along their length and the centre plain.`);
         if (uiSpec.states.length > 0) lines.push(`States: one cell each, left to right: ${uiSpec.states.join(", ")}; the same silhouette in each, the hover lighter, the pressed darker and pushed in, the disabled flat and muted, the focused with a clear ring.`);
       }
+      lines.push(...(SKIN_LINES[kind]?.((options.references ?? []).length > 0) ?? []));
       if (!uiSpec.generated) lines.push("Rendered: the engine draws this from a viewport of the game's own model; this brief describes the framing and lighting for it.");
       if (kind === "logo") {
         lines.push("Lettering: the game's title, the only text in the image, as one designed mark.");
@@ -427,17 +453,21 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   // References and what to avoid.
   const references: BriefReference[] = [];
   // A variant's palette and grid are not the preview's: only a preview the caller passes goes.
-  const preview = look.preview ?? (look.variant ? undefined : style?.preview);
+  // What a skin is painted from is held to the game's own pictures, once there are any.
+  const own = SKIN_LINES[kind] !== undefined && (options.references ?? []).length > 0;
+  const preview = own ? undefined : (look.preview ?? (look.variant ? undefined : style?.preview));
   if (preview) references.push({ role: "style", path: preview });
   for (const r of options.references ?? []) references.push({ role: "accepted", path: r });
-  if (references.length > 0) {
+  if (own) {
+    if (references.length > 1) lines.push("References: after image 1, the others are this game's approved pictures: match their materials, ornament, line and light, not their content.");
+  } else if (references.length > 0) {
     lines.push(
       references.length === 1
         ? "Reference: the image shows the style; match its palette, line and rendering, not its content."
         : "References: the first image shows the style; the others are this game's accepted assets: match their palette, line, proportions and rendering, not their content.",
     );
   }
-  avoid.push(kind === "logo" ? "watermarks or any text but the title" : "text, letters or watermarks");
+  avoid.push(kind === "logo" ? "watermarks or any text but the title" : kind === "uiScreen" ? "watermarks or any words but those named" : "text, letters or watermarks");
   lines.push(`Avoid: ${avoid.join("; ")}.`);
 
   return {

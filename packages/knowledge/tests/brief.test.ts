@@ -164,3 +164,20 @@ export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"},
   writeFileSync(choices, 'export const choices = { form: "3d", music: String(Date.now()), genre: "strategy" };');
   expect(() => readLook(dir)).toThrow();
 }, 120_000);
+
+test("a skin's pictures are held to the game's own once it has any", () => {
+  const look = presetLook("cartoon");
+  const screen = artBrief(look, "uiScreen", "a boss bar, the name GRIM", { references: ["play.png", "menu.png"], aspect: "13:6" });
+  expect(screen.references.map((r) => r.path)).toEqual(["play.png", "menu.png"]);
+  expect(screen.prompt).toContain("image 1 is a frame of the running game");
+  expect(screen.avoid.join()).not.toContain("text, letters");
+  // 1536 * 6 / 13 is 708.9: the nearest 16 is 704.
+  expect([screen.image!.width, screen.image!.height, screen.image!.transparent]).toEqual([1536, 704, false]);
+  // Before the first screen there is only the style to go by.
+  const first = artBrief(look, "uiScreen", "a boss bar");
+  expect(first.references[0]!.role).toBe("style");
+  expect(first.prompt).not.toContain("image 1");
+  const part = artBrief(look, "uiPart", "a tall gate", { references: ["screen.png"], aspect: "1:2" });
+  expect([part.image!.width, part.image!.height, part.image!.transparent]).toEqual([768, 1536, true]);
+  expect(part.avoid.join()).toContain("text, letters");
+});

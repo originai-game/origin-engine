@@ -8,7 +8,7 @@ export const ART_KINDS = [
   "keyArt", "capsule", "logo", "appIcon", "characterSplash", "fullBody", "bust", "vnSprite", "eventCg", "itemIcon",
   "abilityIcon", "cardArt", "cardFrame", "unitPortrait", "levelThumb", "songJacket", "saveThumb", "menuBackground",
   "menuPattern", "banner", "playerBanner", "emblem", "achievement", "emote", "currency", "mapGlyph", "talentIcon",
-  "tutorial", "cosmeticPreview", "styleFrame", "styleButton", "ornament", "iconSet",
+  "tutorial", "cosmeticPreview", "uiScreen", "uiPart", "uiState", "styleFrame", "styleButton", "ornament", "iconSet",
   "keyframe", "material", "facade",
 ] as const;
 export type ArtKind = (typeof ART_KINDS)[number];
@@ -101,6 +101,9 @@ export const UI_KINDS = {
   talentIcon: ui("A talent node icon of {subject}: one symbol on a filled ground", ["1:1"], false, centre, "cover", { legiblePx: 32 }),
   tutorial: ui("A tutorial illustration of {subject}: the action shown plainly", ["16:9", "4:3"], false, centre, "cover"),
   cosmeticPreview: ui("A cosmetic preview of {subject}: the item rendered in the game, three-quarter view", ["1:1", "3:4"], false, [0.5, 0.45], "cover", { generated: false }),
+  uiScreen: ui("The finished interface of a game screen: {subject}", ["16:9", "21:9", "9:16", "13:6"], false, centre, "contain"),
+  uiPart: ui("One piece of a game's interface, empty: {subject}", [], true, centre, "contain"),
+  uiState: ui("The same piece of the interface in another state: {subject}", [], true, centre, "contain"),
   styleFrame: ui("A UI frame of {subject}: a panel's border and ground, its centre plain so text reads on it", [], true, centre, "nineSlice", { nineSlice: true }),
   styleButton: ui("A UI button of {subject}: its border and face, its centre plain so a label reads on it", [], true, centre, "nineSlice", { nineSlice: true, states: BUTTON_STATES }),
   ornament: ui("A UI ornament of {subject}: a corner, flourish or divider, on a clear background", [], true, centre, "contain"),
