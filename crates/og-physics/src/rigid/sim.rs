@@ -9,7 +9,8 @@ use super::{
     primitive, principal_inertia, rp, set_gyroscopic, shape_fact, unangvel, unpose, unv, v,
 };
 use super::{
-    VehicleState, ext, platformers, ragdoll_readout, ragdolls, vehicle_readback, vehicles,
+    VehicleState, ext, platformers, ragdoll_readout, ragdolls, vehicle_grounds, vehicle_readback,
+    vehicles,
 };
 use crate::gather::{Body, Scene, Static, StaticRun};
 use crate::schema::*;
@@ -365,8 +366,16 @@ impl Clone for SimExt {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct VehicleExt {
     pub(crate) gearbox: crate::drivetrain::Gearbox,
+    /// Its controls as it last ran with them ([`controls`]): asleep, it wakes
+    /// when they are others.
+    pub(crate) controls: [f32; 4],
     /// Wheel identities and current mount/radius/rest, for canonical save records.
     pub(crate) wheels: Vec<(u64, [u32; 5])>,
+}
+
+/// What a driver does with a car, throttle first.
+pub(crate) fn controls(v: &Vehicle) -> [f32; 4] {
+    [v.throttle, v.steer, v.brake, v.handbrake]
 }
 
 /// A static collider (no body) as the last tick left it.

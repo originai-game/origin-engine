@@ -545,6 +545,7 @@ fn step_here(
     let dozed = sleep::any(&sim.world);
     let mut movers = passed::on_bodies(&sim.world);
     let mut handles = sync(settings, dt, scene, shared, sim)?;
+    let on_bodies = movers.len();
     movers.append(&mut handles.moved_statics);
     let pre_frame_deltas = prepare_pre_local_frames(scene, sim, &handles);
     let slept_local_moved = apply_dynamic_local_frames(scene, sim, &handles, &pre_frame_deltas);
@@ -571,7 +572,15 @@ fn step_here(
     laps.lap(Phase::Water);
     sync_hooks(scene, sim, &handles.added_colliders);
     let mut loads = if dozed {
-        sleep::before_step(settings, dt, scene, sim, &handles, &pushes)
+        sleep::before_step(
+            settings,
+            dt,
+            scene,
+            sim,
+            &handles,
+            &pushes,
+            &movers[on_bodies..],
+        )
     } else {
         Loads::default()
     };

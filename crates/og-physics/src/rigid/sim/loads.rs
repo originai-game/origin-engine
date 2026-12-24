@@ -13,7 +13,7 @@
 //! What ropes and cloth answer comes at the end of a tick, for the next
 //! step: it waits in the body's velocity, asleep or awake, and so is saved.
 
-use super::sleep::{dozing, wake_touching};
+use super::sleep::{Link, dozing, wake_touching};
 use super::*;
 
 /// How much of a body's weight its load may change by while it sleeps: at
@@ -37,6 +37,8 @@ pub(crate) struct Loads {
     /// What the bodies that slept as the tick began are under all through
     /// it, whatever wakes them.
     steady: Vec<(rp::RigidBodyHandle, Vec3, Vec3)>,
+    /// What cars stand on ([`super::sleep::stands`]).
+    stands: Vec<Link>,
     /// Force and torque offered to each sleeping body this substep.
     offered: BTreeMap<u32, (Vec3, Vec3)>,
 }
@@ -66,11 +68,17 @@ impl Loads {
     /// The loads of a tick at whose start some body slept, once everything
     /// but them has woken what it wakes. `fresh`: the bodies that fell
     /// asleep in the last tick.
-    pub(super) fn of_sleepers(w: &mut rp::PhysicsWorld, dt: f32, mut fresh: Vec<u32>) -> Loads {
+    pub(super) fn of_sleepers(
+        w: &mut rp::PhysicsWorld,
+        dt: f32,
+        mut fresh: Vec<u32>,
+        stands: Vec<Link>,
+    ) -> Loads {
         fresh.sort_unstable();
         let mut loads = Loads {
             dozed: true,
             fresh,
+            stands,
             ..Loads::default()
         };
         // What the last tick's ropes and cloth answered a body still asleep.
@@ -171,7 +179,7 @@ impl Loads {
         for h in wake {
             w.wake_up(h, true);
         }
-        wake_touching(w);
+        wake_touching(w, &self.stands);
         for h in slept {
             if dozing(&w.bodies[h]) {
                 continue;

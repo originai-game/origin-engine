@@ -44,6 +44,7 @@ pub(super) fn after_step(
         world: w,
         bodies: tracked,
         ext,
+        vehicles,
         ..
     } = sim;
     let grains = crate::lanes::now();
@@ -163,7 +164,8 @@ pub(super) fn after_step(
         })
     };
     let calm: Vec<sleep::Calm> = read.iter().map(|r| r.1).collect();
-    let falling_asleep = sleep::decide(settings, scene, w, &mut ext.still, handles, &calm);
+    let falling_asleep =
+        sleep::decide(settings, scene, w, &mut ext.still, vehicles, handles, &calm);
     let mut moved = Vec::with_capacity(scene.bodies.len());
     let mut kept = Vec::with_capacity(scene.bodies.len());
     for (k, (&h, (rest, _, mut out, mut t))) in handles.by_body.iter().zip(read).enumerate() {

@@ -101,12 +101,47 @@ fn active(w: &rp::PhysicsWorld, rb: &rp::RigidBody) -> bool {
             && rb.colliders().iter().any(pushes))
 }
 
+pub(super) type Link = (rp::RigidBodyHandle, rp::RigidBodyHandle);
+
+/// Each car's chassis with every body its wheels stand on.
+pub(super) fn stands(
+    vehicles: &IdMap<u64, VehicleState>,
+    handles: &Handles<'_>,
+    w: &rp::PhysicsWorld,
+) -> Vec<Link> {
+    let mut out = Vec::new();
+    for (key, state) in vehicles.iter() {
+        let Some(&chassis) = handles.get(key) else {
+            continue;
+        };
+        let under = vehicle_grounds(state).filter_map(|c| w.colliders.get(c)?.parent());
+        out.extend(under.map(|ground| (chassis, ground)));
+    }
+    out
+}
+
+/// Whether a wheel of `state` stands on a collider that is gone, off, or was
+/// moved this tick, or a height field that was edited: `moved` holds every
+/// static one sync looked at, as it was.
+fn ground_gone(state: &VehicleState, w: &rp::PhysicsWorld, moved: &[Mover]) -> bool {
+    vehicle_grounds(state).any(|h| {
+        w.colliders.get(h).is_none_or(|c| {
+            !c.is_enabled()
+                || moved.iter().any(|m| match m {
+                    Mover::Rigid(moved, was) => *moved == h && was != c.position(),
+                    Mover::Field(entity, _) => *entity == entity_of(c).to_bits(),
+                })
+        })
+    })
+}
+
 /// The bodies of every solid pair in the contact graph and of every joint.
 /// Touching or not: rapier wakes every contact-graph partner of a collider
 /// whose pose changed (the rest rule resets poses), so a body near enough
 /// to have a pair belongs to the group and to the wake.
-fn links(w: &rp::PhysicsWorld) -> Vec<(rp::RigidBodyHandle, rp::RigidBodyHandle)> {
-    let mut out = Vec::new();
+/// `stands`: each car with what its wheels stand on ([`stands`]).
+fn links(w: &rp::PhysicsWorld, stands: &[Link]) -> Vec<Link> {
+    let mut out = stands.to_vec();
     for e in w.narrow_phase.contact_graph().raw_graph().raw_edges() {
         let pair = &e.weight;
         let parent = |c| w.colliders.get(c).and_then(|c: &rp::Collider| c.parent());
@@ -122,7 +157,7 @@ fn links(w: &rp::PhysicsWorld) -> Vec<(rp::RigidBodyHandle, rp::RigidBodyHandle)
 
 /// Wakes every sleeping body transitively linked (by contacts or joints) to
 /// an active body, in O(V + E + J) via BFS.
-pub(super) fn wake_touching(w: &mut rp::PhysicsWorld) {
+pub(super) fn wake_touching(w: &mut rp::PhysicsWorld, stands: &[Link]) {
     if !w.bodies.iter().any(|(_, rb)| dozing(rb)) {
         return;
     }
@@ -136,7 +171,7 @@ pub(super) fn wake_touching(w: &mut rp::PhysicsWorld) {
     if n == 0 {
         return;
     }
-    let edges = links(w);
+    let edges = links(w, stands);
     if edges.is_empty() {
         return;
     }
@@ -195,8 +230,9 @@ pub(super) fn wake_touching(w: &mut rp::PhysicsWorld) {
 /// Before the step of a tick at whose start a body slept, after everything
 /// game code and the passes did to the bodies: with sleep off every sleeping
 /// dynamic body wakes (one slept while it was on); a body whose game code
-/// wrote `sleeping` false or `canSleep` false, or that it pushes, wakes; then
-/// whatever touches an awake body. The tick's [`Loads`].
+/// wrote `sleeping` false or `canSleep` false, or that it pushes, wakes, and
+/// so does a car it drives, handles otherwise than before or takes the ground
+/// from; then whatever touches an awake body. The tick's [`Loads`].
 pub(super) fn before_step(
     settings: &Physics,
     dt: f32,
@@ -204,8 +240,15 @@ pub(super) fn before_step(
     sim: &mut Sim,
     handles: &Handles<'_>,
     pushes: &[crate::Push],
+    moved: &[Mover],
 ) -> Loads {
-    let Sim { world: w, ext, .. } = sim;
+    let Sim {
+        world: w,
+        ext,
+        vehicles,
+        ..
+    } = sim;
+    let stands = stands(vehicles, handles, w);
     let slept: BTreeSet<u64> = ext
         .still
         .iter()
@@ -236,7 +279,21 @@ pub(super) fn before_step(
                 w.wake_up(h, true);
             }
         }
-        wake_touching(w);
+        for (e, car) in &scene.vehicles {
+            let key = e.to_bits();
+            let Some(&h) = handles.get(&key).filter(|h| dozing(&w.bodies[**h])) else {
+                continue;
+            };
+            let ran = ext.vehicles.get(&key).map(|x| x.controls);
+            let state = vehicles.get(&key);
+            if car.throttle != 0.0
+                || ran != Some(controls(car))
+                || state.is_none_or(|s| ground_gone(s, w, moved))
+            {
+                w.wake_up(h, true);
+            }
+        }
+        wake_touching(w, &stands);
     }
     let mut fresh = Vec::new();
     if !slept.is_empty() {
@@ -254,7 +311,7 @@ pub(super) fn before_step(
             fresh.push(h.into_raw_parts().0);
         }
     }
-    Loads::of_sleepers(w, dt, fresh)
+    Loads::of_sleepers(w, dt, fresh, stands)
 }
 
 /// After the step, before the rest rule touches rapier (`calm`, per scene
@@ -273,6 +330,7 @@ pub(super) fn decide(
     scene: &Scene,
     w: &mut rp::PhysicsWorld,
     counts: &mut IdMap<u64, u32>,
+    vehicles: &IdMap<u64, VehicleState>,
     handles: &Handles<'_>,
     calm: &[Calm],
 ) -> Vec<bool> {
@@ -282,8 +340,9 @@ pub(super) fn decide(
         counts.clear();
         return ready;
     }
+    let stands = stands(vehicles, handles, w);
     if any(w) {
-        wake_touching(w);
+        wake_touching(w, &stands);
     }
 
     let index = |h: rp::RigidBodyHandle| h.into_raw_parts().0 as usize;
@@ -359,7 +418,7 @@ pub(super) fn decide(
         i
     }
     let mut spoiled = Vec::new();
-    for (a, b) in links(w) {
+    for (a, b) in links(w, &stands) {
         let (Some(ra), Some(rb)) = (w.bodies.get(a), w.bodies.get(b)) else {
             continue;
         };
