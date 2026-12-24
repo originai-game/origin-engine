@@ -36,7 +36,16 @@ impl MeshletGpu {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, material(b), &[]);
             pass.set_bind_group(3, group, &[d.first_item * 8]);
-            pass.draw_indirect(&self.draws, d.row as u64 * 16);
+            if let Some(past) = self.reuse.drawn.filter(|_| view == 0) {
+                let (listed, rest) = reuse::draws_at(d.row);
+                pass.set_index_buffer(self.reuse.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed_indirect(&self.reuse.table, listed);
+                if past {
+                    pass.draw_indirect(&self.reuse.table, rest);
+                }
+            } else {
+                pass.draw_indirect(&self.draws, d.row as u64 * 16);
+            }
             n += 1;
         }
         n

@@ -52,6 +52,7 @@ pub(crate) fn cull_source() -> String {
 pub(crate) const MESHLET_SHADOW_WGSL: &str = wgsl!("meshlet_shadow.wgsl");
 pub(crate) const MESHLET_DEPTH_WGSL: &str = wgsl!("meshlet_depth.wgsl");
 pub(crate) const MESHLET_RASTER_WGSL: &str = wgsl!("meshlet_raster.wgsl");
+pub(crate) const MESHLET_INDEX_WGSL: &str = wgsl!("meshlet_index.wgsl");
 pub(crate) const MESHLET_SWAY_WGSL: &str = wgsl!("meshlet_sway.wgsl");
 
 /// The foliage's deformation every pull reads (the vegetation's
@@ -332,6 +333,7 @@ mod draw;
 mod encode;
 mod pipelines;
 mod plan;
+mod reuse;
 mod setup;
 
 use draw::*;
@@ -348,6 +350,7 @@ pub(crate) struct MeshletGpu {
     /// `[cull_instances, finalize_chunks, cull_clusters]`, asked for when made (gpu/deferred.rs).
     cull: crate::deferred::Deferred<[wgpu::ComputePipeline; 3]>,
     compact: compact::Compact,
+    reuse: reuse::Reuse,
     pub(crate) draw_layout: wgpu::BindGroupLayout,
     /// `(faces, effects, dissolve)`: opaque batches (`dissolve == false`) omit
     /// `DISCARD` and `alpha_to_coverage` to preserve hardware Early-Z / HSR.
