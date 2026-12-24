@@ -20,7 +20,7 @@ use og_core::glam::{Mat4, Quat, Vec3, Vec4};
 use og_core::hash::StableHasher;
 use og_core::{Reflect, Result};
 use og_ecs::{Entity, QueryDesc, SystemContext, SystemDesc, World};
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -93,7 +93,10 @@ struct LinkState {
     after: Option<u64>,
     last_tick: Option<u64>,
     last_live: Vec<u32>,
-    packets: VecDeque<TickPacket>,
+    /// The world's voices the sink sounds, by what it was sent.
+    sounding: BTreeSet<u32>,
+    /// What waits for the sink, each with `sounding` as it was before.
+    packets: VecDeque<(TickPacket, BTreeSet<u32>)>,
     dropped: u64,
     /// The tick the world will run next (the end of the audio produced so far).
     next_tick: u64,
@@ -118,15 +121,42 @@ struct LinkState {
     entity_voices: IdMap<u64, u32>,
 }
 
+impl LinkState {
+    /// Notes the voices `commands` start and stop in the sink.
+    fn hear(&mut self, commands: &[Command]) {
+        for c in commands {
+            match c.op {
+                Op::Play => {
+                    self.sounding.insert(c.voice);
+                }
+                Op::Stop => {
+                    self.sounding.remove(&c.voice);
+                }
+                Op::StopAll => self.sounding.clear(),
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The ticks a rollback runs again (presentation only: nothing here reaches
 /// the world, its stream hash or the command stream it hashes).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Replay {
     /// The present: the ticks below it were heard once already.
     until: u64,
     /// A play the first run did not send is still worth sending this many
     /// ticks late (about 100 ms); later, it is dropped.
     late: u64,
+    /// The voices whose play came later than that.
+    missed: BTreeSet<u32>,
+}
+
+/// Whether a voice the sink missed the start of is still worth joining where
+/// it now is (`play`): a loop, or anything else while at most a tenth of it
+/// has gone by. A blow or a step is over; a song is not.
+fn joins(play: &Command) -> bool {
+    play.looping() || play.position <= 0.1 * f64::from(play.loop_end)
 }
 
 /// The ticks of plays kept to recognise a replayed one.
@@ -237,7 +267,7 @@ impl AudioLink {
     pub fn clear_feedback(&self) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.feedback.clear();
-        for packet in &mut state.packets {
+        for (packet, _) in &mut state.packets {
             packet.commands.retain(|c| c.flags & FLAG_PRESENTATION == 0);
         }
     }
@@ -420,6 +450,7 @@ impl AudioLink {
             .expect("audio link")
             .packets
             .drain(..)
+            .map(|(packet, _)| packet)
             .collect()
     }
 
@@ -437,7 +468,9 @@ impl AudioLink {
     /// the same voice and sound on that tick, keeps a new one only when it
     /// is at most `late` ticks old (else it would start too late to belong:
     /// about 100 ms), and the last replayed tick names the live voices, so
-    /// a voice only the mispredicted run started stops. No gap resync (the
+    /// a voice only the mispredicted run started stops, and starts at its
+    /// playhead one the world plays and the sink does not: a loop that began
+    /// too long ago, or a voice only that run stopped. No gap resync (the
     /// mixer's voices are right but for those). Packets of those ticks the
     /// sink has not drained yet are dropped first: it never heard them.
     /// This is presentation only; the world's audio is the world's.
@@ -446,18 +479,23 @@ impl AudioLink {
         if to >= until {
             return;
         }
-        let dropped: Vec<u64> = s
-            .packets
-            .iter()
-            .filter(|p| p.tick >= to)
-            .map(|p| p.tick)
-            .collect();
-        s.packets.retain(|p| p.tick < to);
-        for t in dropped {
-            s.sent.remove(&t);
+        let kept = s.packets.partition_point(|(p, _)| p.tick < to);
+        let unheard = s.packets.split_off(kept);
+        for (packet, _) in &unheard {
+            s.sent.remove(&packet.tick);
         }
-        let until = s.replay.map_or(until, |r| r.until.max(until));
-        s.replay = Some(Replay { until, late });
+        if let Some((_, before)) = unheard.into_iter().next() {
+            s.sounding = before;
+        }
+        let (until, missed) = match s.replay.take() {
+            Some(r) => (r.until.max(until), r.missed),
+            None => (until, BTreeSet::new()),
+        };
+        s.replay = Some(Replay {
+            until,
+            late,
+            missed,
+        });
         s.last_tick = to.checked_sub(1);
     }
 
@@ -466,8 +504,9 @@ impl AudioLink {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).dropped
     }
 
-    /// Whether this tick must resync the sink, and notes the tick.
-    fn begin(&self, tick: u64) -> bool {
+    /// Notes the tick. Whether it must resync the sink, and whether it is the
+    /// last of a rollback's replay: both need every voice at its playhead.
+    fn begin(&self, tick: u64) -> (bool, bool) {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let gap = s.last_tick.is_some_and(|t| t + 1 != tick);
         if gap {
@@ -477,12 +516,17 @@ impl AudioLink {
         }
         s.last_tick = Some(tick);
         s.next_tick = tick + 1;
-        s.attached && std::mem::take(&mut s.resync)
+        let resync = s.attached && std::mem::take(&mut s.resync);
+        let last = s.replay.as_ref().is_some_and(|r| tick + 1 >= r.until);
+        (resync, s.attached && last)
     }
 
+    /// Queues the tick for the sink. `voices`: in a replay's last tick, what
+    /// starts each voice at its playhead.
     fn publish(
         &self,
         packet: TickPacket,
+        voices: &[Command],
         live: Vec<u32>,
         local_gains: [f32; BUS_COUNT],
         ramp: f64,
@@ -520,9 +564,10 @@ impl AudioLink {
                 usize::from(packet.commands.first().is_some_and(|c| c.op == Op::StopAll));
             packet.commands.splice(insert_at..insert_at, local_bus_cmds);
         }
-        let mut name_live = false;
-        match s.replay {
-            Some(r) if tick < r.until && !packet.resync => {
+        // The replay this tick ends.
+        let mut over = None;
+        match s.replay.take() {
+            Some(mut r) if tick < r.until && !packet.resync => {
                 let heard = s.sent.remove(&tick).unwrap_or_default();
                 let mut again = Vec::new();
                 packet.commands.retain(|c| {
@@ -537,19 +582,22 @@ impl AudioLink {
                     let fresh = r.until - tick <= r.late;
                     if fresh {
                         again.push(key);
+                    } else {
+                        r.missed.insert(c.voice);
                     }
                     fresh
                 });
                 s.sent.insert(tick, again);
                 if tick + 1 >= r.until {
-                    s.replay = None;
-                    name_live = true;
+                    over = Some(r);
+                } else {
+                    s.replay = Some(r);
                 }
             }
-            _ => {
-                if s.replay.is_some_and(|r| tick >= r.until) {
-                    s.replay = None;
-                    name_live = true;
+            replay => {
+                match replay {
+                    Some(r) if tick < r.until => s.replay = Some(r),
+                    ended => over = ended,
                 }
                 let plays: Vec<(u32, u64)> = packet
                     .commands
@@ -561,6 +609,23 @@ impl AudioLink {
                     s.sent.insert(tick, plays);
                 }
             }
+        }
+        let before = s.sounding.clone();
+        s.hear(&packet.commands);
+        if let Some(r) = &over
+            && !packet.resync
+        {
+            let absent = |c: &&Command| {
+                live.binary_search(&c.voice).is_ok() && !s.sounding.contains(&c.voice)
+            };
+            let joining: BTreeSet<u32> = (voices.iter())
+                .filter(|c| c.op == Op::Play && (!r.missed.contains(&c.voice) || joins(c)))
+                .filter(absent)
+                .map(|c| c.voice)
+                .collect();
+            let started = (voices.iter()).filter(|c| joining.contains(&c.voice));
+            packet.commands.extend(started);
+            s.sounding.extend(joining);
         }
         let floor = tick.saturating_sub(KEEP_SENT);
         s.sent.retain(|t, _| *t >= floor);
@@ -574,8 +639,9 @@ impl AudioLink {
         // Within a replay `live` is of the past: naming it would stop a voice
         // that started later and is not sent again. Its last tick names them.
         let past = s.replay.is_some();
-        if packet.resync || name_live || (!past && live != s.last_live) {
+        if packet.resync || over.is_some() || (!past && live != s.last_live) {
             packet.live = Some(live.clone());
+            s.sounding.retain(|v| live.binary_search(v).is_ok());
         }
         s.last_live = live;
         if packet.commands.is_empty() && packet.live.is_none() {
@@ -590,14 +656,14 @@ impl AudioLink {
         }
         if !s.capture && s.packets.len() >= MAX_QUEUED_PACKETS {
             // Where the ticks turned back is still so for the packet behind.
-            let after = s.packets.pop_front().and_then(|p| p.after);
-            if let Some(next) = s.packets.front_mut() {
+            let after = s.packets.pop_front().and_then(|(p, _)| p.after);
+            if let Some((next, _)) = s.packets.front_mut() {
                 next.after = after.or(next.after);
             }
             s.dropped += 1;
             s.resync = true;
         }
-        s.packets.push_back(packet);
+        s.packets.push_back((packet, before));
     }
 }
 

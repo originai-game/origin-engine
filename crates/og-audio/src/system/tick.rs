@@ -838,7 +838,9 @@ pub(super) fn run(
     camera: bool,
 ) -> Result<()> {
     let tick = ctx.time().tick;
-    let resync = link.begin(tick);
+    let (resync, replayed) = link.begin(tick);
+    // Every voice at its playhead is wanted beside the tick's commands.
+    let whole = resync || replayed;
     let bank = link.bank.clone();
     let attached = link.attached();
     // What the games pushed into live streams since their rings were full.
@@ -850,7 +852,7 @@ pub(super) fn run(
     let t0 = tick as f64 / f64::from(tick_rate);
     let t1 = (tick + 1) as f64 / f64::from(tick_rate);
     let mut commands: Vec<Command> = Vec::new();
-    // In a resync tick: the voices that sound during this tick, at their
+    // In a resync tick, or a replay's last: the voices that sound during this tick, at their
     // playheads at its start.
     let mut snapshot: Vec<Command> = Vec::new();
     let mut live: Vec<u32> = Vec::new();
@@ -1143,7 +1145,7 @@ pub(super) fn run(
             );
         }
         let play = voice_command(Op::Play, tick, p.voice, p.sound, &w, p.cursor);
-        if resync && heard {
+        if whole && heard {
             snapshot.push(voice_command(
                 Op::Play,
                 tick,
@@ -1298,20 +1300,20 @@ pub(super) fn run(
                 if within && v.is_virtual {
                     // Heard again where it would have been (a resumed play fades in).
                     commands.push(v.play);
-                    if resync {
+                    if whole {
                         snapshot.push(v.play);
                     }
                     if v.direction != Vec3::ZERO {
                         let h = hrtf_command(tick, v.voice, v.direction);
                         commands.push(h);
-                        if resync {
+                        if whole {
                             snapshot.push(h);
                         }
                     }
                     let mut knobs = Vec::new();
                     (link.synths).set_up(&bank, (tick, v.voice, v.play.sound), &mut knobs);
                     commands.extend_from_slice(&knobs);
-                    if resync {
+                    if whole {
                         snapshot.extend_from_slice(&knobs);
                     }
                     live.push(v.voice);
@@ -1430,7 +1432,7 @@ pub(super) fn run(
         (link.synths).set_up(&bank, (tick, voice, s.sound), &mut started);
         if !is_virtual {
             commands.extend_from_slice(&started);
-            if resync {
+            if whole {
                 snapshot.extend_from_slice(&started);
             }
         }
@@ -1586,7 +1588,7 @@ pub(super) fn run(
                 .enumerate()
                 .filter_map(|(i, &v)| graph_command(i, v, tick, 0.0)),
         );
-        all.extend(snapshot);
+        all.append(&mut snapshot);
         TickPacket {
             tick,
             commands: all,
@@ -1613,6 +1615,6 @@ pub(super) fn run(
         }
     }
     link.set_entity_voices(entity_voices);
-    link.publish(packet, live, local_gains, ramp);
+    link.publish(packet, &snapshot, live, local_gains, ramp);
     Ok(())
 }
