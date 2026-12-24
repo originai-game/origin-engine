@@ -18,6 +18,8 @@ pub(super) struct WriteSunAndPostInputs<'a> {
     pub flare_sources_on: bool,
     pub glow: bool,
     pub taa: bool,
+    /// The camera is under a water surface.
+    pub submerged: bool,
     pub sprite_frame: &'a sprites::SpriteFrame,
 }
 
@@ -40,6 +42,7 @@ impl Renderer {
             flare_sources_on,
             glow,
             taa,
+            submerged,
             sprite_frame,
         }: WriteSunAndPostInputs<'_>,
     ) {
@@ -127,7 +130,7 @@ impl Renderer {
                 Background::Color(c) => c.dot(LUMA),
                 _ => 0.0,
             },
-            crate::post::incident::weight(scene),
+            crate::post::incident::weight(scene, submerged),
             scene.frame.tick,
             scene.frame.tick_rate,
             scene.frame.frame_dt_s,
