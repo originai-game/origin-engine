@@ -18,7 +18,8 @@
 //!   from above, [`sources`]), the disturbance's foam and the rain's
 //!   spots.
 //! - **The micro-structure** ([`micro`]): two tiles drawn once into the
-//!   field's texture after its levels and the fine river perturbation.
+//!   field's texture after its levels, the fine river perturbation and how
+//!   far the water has carried it about each metre of a river.
 //!
 //! Without compute (the GL tier) there is no field: the surface draws the
 //! foam its sources lay at the moment, with the same micro-structure.
@@ -41,6 +42,11 @@ use glam::{DVec2, Mat4, Vec2};
 
 /// Every texture of the field's and its sources'.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// The field's layers between its levels and its micro-structure's: the
+/// fine river perturbation, and how far the water has carried the
+/// micro-structure.
+const CARRIED: u32 = 2;
 
 type Pipeline = crate::deferred::Deferred<wgpu::RenderPipeline>;
 
@@ -306,7 +312,7 @@ impl FoamSystem {
             origin,
             seconds: frame.seconds,
         };
-        let foam = block::foam_block(&at, levels + 1, drift);
+        let foam = block::foam_block(&at, levels + CARRIED, drift);
         self.pending = None;
         if steps.is_empty() {
             let field = self.field.as_ref().expect("made above");
@@ -388,7 +394,7 @@ impl FoamSystem {
         {
             let made = field::Field::new(device, levels, size);
             let [a, b] = made.textures();
-            self.micro.make(device, queue, a, levels + 1, &[b]);
+            self.micro.make(device, queue, a, levels + CARRIED, &[b]);
             self.field = Some(made);
             self.last = None;
             self.state = 0;

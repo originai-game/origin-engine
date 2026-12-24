@@ -37,6 +37,9 @@ struct FoamBlock {
   streak: vec4<f32>,
   // x: clumps' tile (m), y: web's tile (m), z: old foam's stretch, w: gap between river end and sea (m, far if none).
   tiles: vec4<f32>,
+  // How far the water has carried the micro-structure (foam_carried): xy the frame's origin's uv on the lattice that
+  // holds it, z one over the lattice's edge (1/m, a node a metre), w the time since the field's last step (s).
+  carry: vec4<f32>,
 };
 
 // What lays foam down at a pixel now, as the surface shader knows it: the surface's Jacobian (1 flat, under 1 where
@@ -89,11 +92,13 @@ const FOAM_WHITE_COVER: f32 = 0.7;
 // The age the moment's foam is taken to have (s), and how long a foam stays fresh (s): its clumps round and dense.
 const FOAM_NOW_AGE: f32 = 2.0;
 const FOAM_FRESH_AGE: f32 = 1.5;
-// The micro-structure carried along a river's current: two phases this many seconds long (a whole share of the
-// water's clock's fold), crossfaded (Vlachos 2010).
+// Without a field to carry it, the micro-structure follows a river's current in two phases this many seconds long (a
+// whole share of the water's clock's fold), crossfaded (Vlachos 2010); the boil of the seas' white water always does.
 const FOAM_FLOW_PERIOD: f32 = 2.0;
-// The currents (m/s) from which on it is carried, and by which wholly.
+// The currents (m/s) from which on it is carried so, and by which wholly.
 const FOAM_CARRIED: vec2<f32> = vec2<f32>(0.01, 0.4);
+// How little of a node's micro-structure a pixel leaves out (foam_carried): over most of a metre one node's stands.
+const FOAM_NODE_LEAST: f32 = 0.12;
 // The relief's height over the clumps' unit (m), and how opaque the film's web is at most.
 const FOAM_RELIEF: f32 = 0.1;
 const FOAM_LACE_OPACITY: f32 = 0.6;
@@ -202,37 +207,71 @@ fn foam_lod(tile: f32, footprint: f32) -> f32 {
   return max(log2(footprint * water.foam.head.z / tile), 0.0);
 }
 
-// The micro-structure's layer at three places: x where nothing flows, y and z the two phases of a flow map that carry
-// it along a current (Vlachos 2010); and how much of the foam is each one's (adding to 1).
-struct FoamTaps {
-  still: vec4<f32>,
+// The three places a pixel reads the micro-structure at: how far each has been carried (its uv: xy the clumps', zw the
+// web's), and how much of the foam is each one's (adding to 1).
+struct FoamCarried {
   a: vec4<f32>,
   b: vec4<f32>,
+  c: vec4<f32>,
+  shares: vec3<f32>,
 };
 
-// The shares of the three on water flowing at `flow` (m/s). The phases read other places of the tile, so the still one
-// gives way to them over FOAM_CARRIED, not at a line across the water where the current sets in.
-fn foam_shares(flow: vec2<f32>) -> vec3<f32> {
-  let carried = smoothstep(FOAM_CARRIED.x, FOAM_CARRIED.y, length(flow));
-  let w = 1.0 - abs(2.0 * fract(water.waves.clock.x / FOAM_FLOW_PERIOD) - 1.0);
-  return vec3<f32>(1.0 - carried, carried * w, carried * (1.0 - w));
+// How far node `n` of the lattice has been carried (water_foam_step.wgsl foam_carry).
+fn foam_node(n: vec2<f32>) -> vec4<f32> {
+  let size = i32(water.foam.head.z);
+  return textureLoad(water_foam, ((vec2<i32>(n) % size) + size) % size, u32(water.foam.head.x) + 1u, 0);
 }
 
-// Layer `layer` at `uv` (in its tiles, `tile` metres long), read where `shares` has any of it.
-fn foam_taps(layer: u32, uv: vec2<f32>, tile: f32, flow: vec2<f32>, shares: vec3<f32>, footprint: f32) -> FoamTaps {
+// How the water at frame point `p` has carried its micro-structure. A river's is carried whole about each node of a
+// lattice of a metre, by all the water has run there since: no phase starts it over and no shear draws it out, and
+// between the nodes one gives way to the next. Without a field its two phases follow the current `flow` (m/s).
+fn foam_carried(p: vec2<f32>, flow: vec2<f32>, river: bool) -> FoamCarried {
+  var o = FoamCarried(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec3<f32>(1.0, 0.0, 0.0));
+  if (!river) { return o; }
+  if (water.foam.head.x < 0.5) {
+    let carried = smoothstep(FOAM_CARRIED.x, FOAM_CARRIED.y, length(flow));
+    let phase = fract(water.waves.clock.x / FOAM_FLOW_PERIOD);
+    let w = 1.0 - abs(2.0 * phase - 1.0);
+    let run = (flow * FOAM_FLOW_PERIOD).xyxy / water.foam.tiles.xxyy;
+    o.b = run * phase;
+    o.c = run * fract(phase + 0.5) - 0.5;
+    o.shares = vec3<f32>(1.0 - carried, carried * w, carried * (1.0 - w));
+    return o;
+  }
+  let q = (p * water.foam.carry.z + water.foam.carry.xy) * water.foam.head.z;
+  let n = floor(q);
+  let f = q - n;
+  // The corners of the half of its square the point lies in, by how near each is.
+  let far = f.x + f.y > 1.0;
+  let near = select(f, 1.0 - f.yx, far);
+  o.a = foam_node(n + select(vec2<f32>(0.0), vec2<f32>(1.0), far));
+  o.b = foam_node(n + vec2<f32>(1.0, 0.0));
+  o.c = foam_node(n + vec2<f32>(0.0, 1.0));
+  let shares = max(vec3<f32>(1.0 - near.x - near.y, near) - FOAM_NODE_LEAST, vec3<f32>(0.0));
+  o.shares = shares / (shares.x + shares.y + shares.z);
+  return o;
+}
+
+// The micro-structure's layer at the three places.
+struct FoamTaps {
+  a: vec4<f32>,
+  b: vec4<f32>,
+  c: vec4<f32>,
+};
+
+// Layer `layer` at `uv` (in its tiles, `tile` metres long) at the places carried `a`, `b` and `c`, read where `shares`
+// has any of it.
+fn foam_taps(layer: u32, uv: vec2<f32>, tile: f32, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, shares: vec3<f32>, footprint: f32) -> FoamTaps {
   let lod = foam_lod(tile, footprint);
   var t = FoamTaps(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
-  if (shares.x > 0.0) { t.still = textureSampleLevel(water_foam, water_repeat, uv, layer, lod); }
-  if (shares.x >= 1.0) { return t; }
-  let phase = fract(water.waves.clock.x / FOAM_FLOW_PERIOD);
-  let shift = flow * (FOAM_FLOW_PERIOD / tile);
-  t.a = textureSampleLevel(water_foam, water_repeat, uv - shift * phase, layer, lod);
-  t.b = textureSampleLevel(water_foam, water_repeat, uv - shift * fract(phase + 0.5) + vec2<f32>(0.5), layer, lod);
+  if (shares.x > 0.0) { t.a = textureSampleLevel(water_foam, water_repeat, uv - a, layer, lod); }
+  if (shares.y > 0.0) { t.b = textureSampleLevel(water_foam, water_repeat, uv - b, layer, lod); }
+  if (shares.z > 0.0) { t.c = textureSampleLevel(water_foam, water_repeat, uv - c, layer, lod); }
   return t;
 }
 
 // Reliefs `r` as one, by their shares. Their mean would be flatter than any of them and fewer of it would stand over a
-// cut: the foam would thin out and grow back with every phase. Taken as normal deviates and brought back to the spread
+// cut: the foam would be thinner where they meet. Taken as normal deviates and brought back to the spread
 // one alone has (Heitz and Neyret 2018), the sum stands as high as they do; a mip's narrower spread is kept alike.
 fn foam_relief_of(r: vec3<f32>, shares: vec3<f32>) -> f32 {
   if (max(shares.x, max(shares.y, shares.z)) >= 1.0) { return dot(r, shares); }
@@ -286,16 +325,17 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   let spans_mass = smoothstep(0.08, 0.5, footprint);
   let spans_web = smoothstep(0.03, 0.15, footprint);
 
-  // The clumps' relief, drawn out along the drift as the foam ages and the windrows gather it (a current's own
-  // stretching is its flow map's).
-  let shares = foam_shares(flow);
-  let m = foam_taps(layer, p / tiles.x + water.foam.micro.xy, tiles.x, flow, shares, footprint);
+  // The clumps' relief, drawn out along the drift as the foam ages and the windrows gather it (a river's is
+  // carried whole).
+  let carried = foam_carried(p, flow, river);
+  let shares = carried.shares;
+  let m = foam_taps(layer, p / tiles.x + water.foam.micro.xy, tiles.x, carried.a.xy, carried.b.xy, carried.c.xy, shares, footprint);
   let still = 1.0 - smoothstep(0.2, 1.0, length(flow));
   let drawn = smoothstep(1.5, 6.0, s.age) * clamp(0.35 + s.drawn, 0.0, 1.0) * still;
-  var relief = foam_relief_of(vec3<f32>(m.still.r, m.a.r, m.b.r), shares);
+  var relief = foam_relief_of(vec3<f32>(m.a.r, m.b.r, m.c.r), shares);
   let holds = foam_holds(relief, shares);
-  let bubbles = dot(vec3<f32>(m.still.a, m.a.a, m.b.a), holds);
-  let slope = (m.still.gb * shares.x + m.a.gb * shares.y + m.b.gb * shares.z) / length(shares);
+  let bubbles = dot(vec3<f32>(m.a.a, m.b.a, m.c.a), holds);
+  let slope = (m.a.gb * shares.x + m.b.gb * shares.y + m.c.gb * shares.z) / length(shares);
   if (drawn > 0.01) {
     let d = water.foam.streak.zw;
     let q = vec2<f32>(dot(p, d) / (tiles.x * tiles.z), dot(p, vec2<f32>(-d.y, d.x)) / tiles.x) + water.foam.streak.xy;
@@ -311,8 +351,8 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   let density = mix(0.55, 1.0, smoothstep(cut, cut + 0.4, relief));
   var mass = smoothstep(cut - soft, cut + soft, relief) * mix(1.0, bubbles, 0.7 * (1.0 - fresh));
   mass *= mix(density, 1.0, 0.4 * fresh);
-  // On a river the field itself holds the patches and carries them: one is where its cover is, whatever phase the
-  // clumps are in. They only fray its edge, and its bubbles open its thin rim first.
+  // On a river the field itself holds the patches and carries them: one is where its cover is, whatever the
+  // clumps there. They only fray its edge, and its bubbles open its thin rim first.
   let own = select(0.0, s.fine, river);
   if (own > 0.0) {
     let inside = s.cover + FOAM_PATCH_FRAY * (relief - 0.5) - 0.35 * (1.0 - bubbles) * (1.0 - 0.8 * fresh);
@@ -325,8 +365,8 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   let film = clamp(lace - 0.8 * cover, 0.0, 1.0);
   var web = 0.0;
   if (film > 0.0) {
-    let t = foam_taps(layer + 1u, p / tiles.y + water.foam.micro.zw, tiles.y, flow, shares, footprint);
-    let n = t.still * holds.x + t.a * holds.y + t.b * holds.z;
+    let t = foam_taps(layer + 1u, p / tiles.y + water.foam.micro.zw, tiles.y, carried.a.zw, carried.b.zw, carried.c.zw, shares, footprint);
+    let n = t.a * holds.x + t.b * holds.y + t.c * holds.z;
     let walls = max(n.r, 0.6 * n.g);
     let whole = smoothstep(0.35, 0.65, n.b + 0.6 * film - 0.2);
     web = smoothstep(1.0 - 1.1 * film, 1.15 - film, walls) * whole;

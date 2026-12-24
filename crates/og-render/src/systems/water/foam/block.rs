@@ -54,6 +54,7 @@ pub(crate) struct FoamGpu {
     pub micro: [f32; 4],
     pub streak: [f32; 4],
     pub tiles: [f32; 4],
+    pub carry: [f32; 4],
 }
 
 /// Where the field lies this frame: its levels and texels along an edge,
@@ -123,6 +124,14 @@ pub(super) fn foam_block(at: &Placement, micro: u32, drift: Drift) -> FoamGpu {
         drift.along.y,
     ];
     g.tiles = [CLUMPS_TILE as f32, WEB_TILE as f32, STREAK, f32::MAX];
+    // (A node a metre.)
+    let edge = f64::from(at.size);
+    g.carry = [
+        fold(at.origin.x, edge),
+        fold(at.origin.y, edge),
+        (1.0 / edge) as f32,
+        at.seconds.rem_euclid(super::schedule::STEP) as f32,
+    ];
     g
 }
 

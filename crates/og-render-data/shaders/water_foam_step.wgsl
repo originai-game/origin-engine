@@ -362,11 +362,47 @@ fn foam_patch(g: vec2i, ts: f32, flow: vec2f) -> f32 {
   return 1.0 + held * FOAM_PATCH_SHARE * (2.0 * high - 1.0);
 }
 
+// The current at node `n` of the micro-structure's lattice (a node a metre of the absolute world): the finest level's
+// there, or a coarser's past it. On a bank it is the water's beside it, so the foam along the edge moves as one.
+fn foam_node_current(n: vec2i, size: i32) -> vec2f {
+  for (var l = 0u; l < u32(water.foam.head.x); l++) {
+    let ts = water.step.base[l].z;
+    let at = vec2i(floor(vec2f(n) / ts)) - water.step.snap[l].xy + size / 2;
+    let beside = max(i32(round(1.0 / ts)), 1);
+    if (any(at < vec2i(beside)) || any(at >= vec2i(size - beside))) { continue; }
+    let row = vec2i(0, i32(l) * size);
+    let src = textureLoad(foam_sources, at + row, 0);
+    if (src.a > 0.0) { return src.rg; }
+    var sum = vec3f(0);
+    let axes = array<vec2i, 4>(vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1));
+    for (var i = 0; i < 4; i++) {
+      let bank = textureLoad(foam_sources, at + axes[i] * beside + row, 0);
+      if (bank.a > 0.0) { sum += vec3f(bank.rg, 1.0); }
+    }
+    return sum.xy / max(sum.z, 1.0);
+  }
+  return vec2f(0);
+}
+
+// How far the water has carried the micro-structure about the lattice's node at texel `id`: in each of its two tiles,
+// and folded into them (layer head.x + 1, addressed like the levels). A node the window newly takes in starts at none.
+fn foam_carry(id: vec2i, size: i32) -> vec4f {
+  let per = water.step.base[0].z;
+  let now = vec2i(floor(vec2f(water.step.snap[0].xy) * per)) - size / 2;
+  let was = vec2i(floor(vec2f(water.step.snap[0].zw) * per)) - size / 2;
+  let n = vec2i(foam_wrap(id.x, now.x, size), foam_wrap(id.y, now.y, size));
+  var run = vec4f(0);
+  if (all(n >= was) && all(n < was + size)) { run = textureLoad(water_foam, id, u32(water.foam.head.x) + 1u, 0); }
+  run += foam_node_current(n, size).xyxy * water.step.clock.x / water.foam.tiles.xxyy;
+  return run - round(run);
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = i32(water.foam.head.z);
   if (i32(id.x) >= size || i32(id.y) >= size) { return; }
   let level = id.z;
+  if (level == 0u) { textureStore(foam_out, id.xy, u32(water.foam.head.x) + 1u, foam_carry(vec2i(id.xy), size)); }
   let sn = water.step.snap[level];
   let lo = sn.xy - vec2<i32>(size / 2);
   let g = vec2<i32>(foam_wrap(i32(id.x), lo.x, size), foam_wrap(i32(id.y), lo.y, size));
