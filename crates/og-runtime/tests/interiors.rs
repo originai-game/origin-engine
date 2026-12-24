@@ -15,7 +15,7 @@ use og_shape::generators::building::{
 };
 use og_shape::generators::masonry::Masonry;
 
-/// Of the body, 5 cm less than the mesh keeps clear of walls.
+/// Of the body, 5 cm less than the finest mesh keeps clear of walls.
 const RADIUS: f32 = 0.25;
 
 fn building(footprint: Vec<DVec2>, stone: bool, rooms: &[f64], stairs: Option<Stairs>) -> Building {
@@ -156,16 +156,14 @@ fn solid(b: &Built) -> MeshDesc {
     MeshDesc { positions, indices }
 }
 
-fn navmesh(m: &MeshDesc) -> NavMesh {
+/// The navmesh of `m` for an agent of `radius`, by cells `cell` wide.
+fn navmesh(m: &MeshDesc, cell: f32, radius: f32) -> NavMesh {
     let triangles: Vec<[Vec3; 3]> = (m.indices.iter())
         .map(|t| t.map(|i| m.positions[i as usize]))
         .collect();
     let params = NavParams {
-        cell_size: 0.05,
-        cell_height: 0.05,
-        agent_height: 1.8,
-        agent_radius: RADIUS + 0.05,
-        agent_climb: 0.3,
+        cell_size: cell,
+        agent_radius: radius,
         ..NavParams::default()
     };
     NavMesh::build(bake(&triangles, &params, None).unwrap())
@@ -276,12 +274,32 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
             building(house(11.0, 9.0), false, &three, stairs(None)),
         ),
     ];
+    // As wide as a navmesh of the default settings needs: og.nav.bake's
+    // and file.navmesh's.
+    let wide = |stair, door: f64| {
+        let mut b = building(house(16.0, 12.0), false, &three, stairs(None));
+        b.interior.as_mut().unwrap().stairs.as_mut().unwrap().width = stair;
+        b.openings.iter_mut().for_each(|o| o.width = door);
+        b
+    };
+    let bake = NavParams::default();
+    let coarse = [
+        (
+            "og.nav.bake's defaults",
+            wide(1.75, 1.5),
+            [bake.cell_size, bake.agent_radius],
+        ),
+        ("file.navmesh's defaults", wide(1.4, 1.2), [0.2, 0.4]),
+    ];
+    let cases = (cases.into_iter())
+        .map(|(what, desc)| (what, desc, [0.1, 0.3]))
+        .chain(coarse);
     let start = Vec3::new(0.0, 0.0, 7.0);
     let reach = Vec3::new(0.15, 0.3, 0.15);
-    for (what, desc) in &cases {
-        let built = build(desc).unwrap_or_else(|e| panic!("{what}: {e}"));
+    for (what, desc, [cell, radius]) in cases {
+        let built = build(&desc).unwrap_or_else(|e| panic!("{what}: {e}"));
         let ground = solid(&built);
-        let mesh = navmesh(&ground);
+        let mesh = navmesh(&ground, cell, radius);
         let rooms: Vec<_> = built.rooms.iter().filter(|r| r.storey == 2).collect();
         assert_eq!(rooms.len(), desc.interior.as_ref().unwrap().rooms.len());
         for r in rooms {
@@ -321,7 +339,7 @@ fn a_character_walks_the_navmesh_from_the_door_to_every_room_and_back() {
 #[test]
 fn no_path_leads_up_without_stairs() {
     let built = build(&building(ring(), true, &[1.0], None)).unwrap();
-    let mesh = navmesh(&solid(&built));
+    let mesh = navmesh(&solid(&built), 0.1, 0.3);
     let reach = Vec3::new(0.3, 0.3, 0.3);
     let start = Vec3::new(0.0, 0.0, 7.0);
     let inside = mesh.find_path(start, Vec3::ZERO, reach).unwrap();
