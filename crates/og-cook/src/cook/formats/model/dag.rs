@@ -19,7 +19,7 @@
 
 use super::primitive::{FVertex, clusterize, dropped_pieces, simplify_attributes};
 use glam::Vec3;
-use og_bundle::format::ClusterRow;
+use og_bundle::format::{ClusterRow, LodRow, NONE};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Clusters simplified together. More of them leave fewer vertices held at
@@ -66,6 +66,12 @@ pub(crate) struct Node {
     pub made: Option<u32>,
     /// The group it was simplified in: `None` where simplifying ended.
     pub parent: Option<u32>,
+    /// The round that made it: 0 for the full mesh's.
+    pub round: u32,
+    /// Its place among the clusters one view draws: its index in the full
+    /// mesh's, or that of one it stands in for. Errors grow along those, so
+    /// no cut draws two clusters in one place.
+    pub slot: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -156,8 +162,15 @@ struct Simplified {
 impl Dag {
     /// `v`: the vertices as the runtime decodes them; `full`: the full
     /// mesh's triangles; `locks`: vertices that never move (empty: none);
-    /// `max_error`: the most error, in the mesh's units, worth making.
-    pub(crate) fn build(v: &[FVertex], full: &[u32], locks: &[bool], max_error: f32) -> Dag {
+    /// `max_error`: the most error, in the mesh's units, worth making. The
+    /// answer is the same on any number of `threads`.
+    pub(crate) fn build(
+        v: &[FVertex],
+        full: &[u32],
+        locks: &[bool],
+        max_error: f32,
+        threads: usize,
+    ) -> Dag {
         let pos: Vec<[f32; 3]> = v.iter().map(|v| v.p).collect();
         // Per vertex, its point: the first vertex at its position.
         let mut first = HashMap::new();
@@ -190,8 +203,11 @@ impl Dag {
                 bounds,
                 made: None,
                 parent: None,
+                round: 0,
+                slot: dag.nodes.len() as u32,
             });
         }
+        let mut round = 0;
         let mut open: Vec<u32> = (0..dag.nodes.len() as u32).collect();
         let mut size = GROUP_CLUSTERS;
         let mut owner = vec![0u32; v.len()];
@@ -233,7 +249,7 @@ impl Dag {
                     from, max_error,
                 )
             };
-            let made: Vec<Option<Simplified>> = grouped.iter().map(simplify).collect();
+            let made = crate::cook::each(&grouped, threads, simplify);
             // What this round's coarsest cut has dropped whole counts by its
             // size (`level_error`).
             let coarsest: Vec<u32> = grouped
@@ -260,7 +276,8 @@ impl Dag {
                 .map(|(members, first)| {
                     let s = first?;
                     let e = error(members, &s);
-                    if e > max_error {
+                    // (More clusters than it replaces would have no slots.)
+                    if e > max_error || s.nodes.len() > members.len() {
                         return None;
                     }
                     let (center, radius) = around(members.iter().map(|m| {
@@ -282,6 +299,7 @@ impl Dag {
                 .collect();
             let mut next = Vec::new();
             let mut progress = false;
+            round += 1;
             for (members, accepted) in grouped.iter().zip(made) {
                 let Some((s, group)) = accepted else {
                     next.extend_from_slice(members);
@@ -291,7 +309,9 @@ impl Dag {
                 below_of.push(below(&dag.nodes, &below_of, members));
                 let g = dag.groups.len() as u32;
                 dag.groups.push(group);
+                let mut slots = Vec::with_capacity(s.members.len());
                 for m in s.members {
+                    slots.push(dag.nodes[m as usize].slot);
                     for &i in &dag.nodes[m as usize].indices {
                         let r = &mut replaced[points[i as usize] as usize];
                         if r.last() != Some(&g) {
@@ -301,10 +321,12 @@ impl Dag {
                     dag.nodes[m as usize].parent = Some(g);
                     samples[m as usize] = Vec::new();
                 }
-                for (node, at) in s.nodes.into_iter().zip(s.samples) {
+                for ((node, at), slot) in s.nodes.into_iter().zip(s.samples).zip(slots) {
                     next.push(dag.nodes.len() as u32);
                     dag.nodes.push(Node {
                         made: Some(g),
+                        round,
+                        slot,
                         ..node
                     });
                     samples.push(at);
@@ -314,6 +336,7 @@ impl Dag {
             if progress {
                 size = GROUP_CLUSTERS;
             } else if grouped.len() > 1 {
+                round -= 1;
                 // Held borders may be all that stands in the way.
                 size *= 4;
             } else {
@@ -323,10 +346,125 @@ impl Dag {
         dag
     }
 
+    /// Gives the corners each group made to `f` as one surface, to name
+    /// other vertices at the same points.
+    pub(crate) fn reshade(&mut self, mut f: impl FnMut(&mut [u32])) {
+        // (A group's clusters are made together.)
+        let made = self.nodes.partition_point(|n| n.made.is_none());
+        for own in self.nodes[made..].chunk_by_mut(|a, b| a.made == b.made) {
+            let mut corners: Vec<u32> = own.iter().flat_map(|n| &n.indices).copied().collect();
+            f(&mut corners);
+            let mut rest = &corners[..];
+            for n in own {
+                let (indices, after) = rest.split_at(n.indices.len());
+                n.indices.copy_from_slice(indices);
+                rest = after;
+            }
+        }
+    }
+
+    /// The triangles left where nothing simplifies further.
+    pub(crate) fn coarsest(&self) -> usize {
+        let left = self.nodes.iter().filter(|n| n.parent.is_none());
+        left.map(|n| n.indices.len() / 3).sum()
+    }
+
+    /// Its blob rows and indices, the full mesh's first. `sphere` is about
+    /// the whole mesh; `shares` are what a device without the meshlet path
+    /// asks of each whole level, as shares of the full mesh's triangles
+    /// (halving past the last).
+    pub(crate) fn rows(
+        &self,
+        sphere: (Vec3, f32),
+        shares: &[f32],
+    ) -> (Vec<LodRow>, Vec<ClusterRow>, Vec<u32>) {
+        // How many triangles a cut at each group's error draws.
+        let mut steps: BTreeMap<u32, i64> = BTreeMap::new();
+        let mut full = 0i64;
+        for n in &self.nodes {
+            let count = n.indices.len() as i64 / 3;
+            // (Errors are not negative: their bits sort as they do.)
+            let at = |g: u32| self.groups[g as usize].error.to_bits();
+            match n.made {
+                Some(g) => *steps.entry(at(g)).or_insert(0) += count,
+                None => full += count,
+            }
+            if let Some(g) = n.parent {
+                *steps.entry(at(g)).or_insert(0) -= count;
+            }
+        }
+        let cuts: Vec<(f32, i64)> = (steps.into_iter())
+            .scan(full, |left, (e, step)| {
+                *left += step;
+                Some((f32::from_bits(e), *left))
+            })
+            .collect();
+        // Where each whole level is cut, while that leaves fewer triangles.
+        let rounds = self.nodes.last().map_or(0, |n| n.round as usize);
+        let mut errors = vec![0.0];
+        let mut share = 1.0;
+        while errors.len() <= rounds.min(og_render_data::lod::MAX_LOD_LEVELS - 1) {
+            share = shares.get(errors.len()).copied().unwrap_or(share * 0.5);
+            let above = errors[errors.len() - 1];
+            let enough = |c: &&(f32, i64)| c.1 as f32 <= full as f32 * share;
+            let mut coarser = cuts.iter().filter(|c| c.0 > above);
+            // (None is enough: as far as it goes.)
+            match coarser.clone().find(enough).or(coarser.next_back()) {
+                Some(cut) => errors.push(cut.0),
+                None => break,
+            }
+        }
+        let last = errors.len() as u32 - 1;
+        let mut lods: Vec<LodRow> = Vec::new();
+        let mut clusters = Vec::with_capacity(self.nodes.len());
+        let mut indices = Vec::new();
+        for (k, error) in (0..).zip(errors) {
+            let (index_first, cluster_first) = (indices.len() as u32, clusters.len() as u32);
+            for n in self.nodes.iter().filter(|n| n.round.min(last) == k) {
+                let of = |g: Option<u32>, none: f32| {
+                    let whole = Group {
+                        error: none,
+                        center: sphere.0,
+                        radius: sphere.1,
+                    };
+                    g.map_or(whole, |g| self.groups[g as usize])
+                };
+                let (own, parent) = (of(n.made, 0.0), of(n.parent, f32::MAX));
+                clusters.push(ClusterRow {
+                    index_first: indices.len() as u32,
+                    error: own.error,
+                    error_center_x: own.center.x,
+                    error_center_y: own.center.y,
+                    error_center_z: own.center.z,
+                    error_radius: own.radius,
+                    parent_error: parent.error,
+                    parent_center_x: parent.center.x,
+                    parent_center_y: parent.center.y,
+                    parent_center_z: parent.center.z,
+                    parent_radius: parent.radius,
+                    slot: n.slot,
+                    ..n.bounds
+                });
+                indices.extend_from_slice(&n.indices);
+            }
+            lods.push(LodRow {
+                index_first,
+                index_count: indices.len() as u32 - index_first,
+                error,
+                cluster_first,
+                cluster_count: clusters.len() as u32 - cluster_first,
+                material: NONE,
+                leaf_scale: 1.0,
+            });
+        }
+        (lods, clusters, indices)
+    }
+
     /// Whether every cut a view can select covers the surface once and
     /// closes: each group shows at least the error of every group below it
     /// from anywhere, and its triangles have the outline of those they
     /// stand in for, but along the mesh's own open border.
+    #[cfg(test)]
     pub(crate) fn check(&self, v: &[FVertex]) -> Result<(), String> {
         let mut first = HashMap::new();
         let points: Vec<u32> = (0..v.len() as u32)
@@ -373,6 +511,11 @@ impl Dag {
                         "group {g} can show less than group {lower} below it"
                     ));
                 }
+            }
+            let slots: HashSet<u32> = below.iter().map(|n| n.slot).collect();
+            let taken: HashSet<u32> = above.iter().map(|n| n.slot).collect();
+            if taken.len() < above.len() || !taken.is_subset(&slots) {
+                return Err(format!("group {g} draws where another cluster does"));
             }
             let all = |nodes: &[&Node]| -> Vec<u32> {
                 nodes
@@ -590,7 +733,7 @@ fn simplify_group(
                 }
             }
         }
-        let s = measure(pos, points, nodes, samples, members, reduced);
+        let s = measure(pos, points, samples, members, reduced);
         let worst = s.distances.iter().map(|d| d.1).fold(0.0, f32::max);
         if best.as_ref().is_none_or(|b| worst < b.1) {
             best = Some((s, worst));
@@ -608,7 +751,6 @@ fn simplify_group(
 fn measure(
     pos: &[[f32; 3]],
     points: &[u32],
-    nodes: &[Node],
     samples: &[Vec<u32>],
     members: &[u32],
     reduced: Vec<u32>,
@@ -620,6 +762,8 @@ fn measure(
             bounds,
             made: None,
             parent: None,
+            round: 0,
+            slot: 0,
         })
         .collect();
     let mut on = HashMap::new();
@@ -714,7 +858,7 @@ mod tests {
     #[test]
     fn a_cut_seen_from_anywhere_covers_the_surface_once_without_a_crack() {
         let (v, full) = ball();
-        let dag = Dag::build(&v, &full, &[], 0.1);
+        let dag = Dag::build(&v, &full, &[], 0.1, 2);
         dag.check(&v).unwrap();
         let mut first = HashMap::new();
         let points: Vec<u32> = (0..v.len() as u32)
@@ -758,7 +902,7 @@ mod tests {
     #[test]
     fn a_broken_dag_does_not_pass() {
         let (v, full) = ball();
-        let dag = Dag::build(&v, &full, &[], 0.1);
+        let dag = Dag::build(&v, &full, &[], 0.1, 2);
         let made = dag.nodes.iter().position(|n| n.made.is_some()).unwrap();
         let mut hole = dag.clone();
         hole.nodes[made].indices.truncate(3);

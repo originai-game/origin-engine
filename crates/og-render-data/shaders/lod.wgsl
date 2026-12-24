@@ -23,3 +23,11 @@ fn lod_holds(worst: ptr<function, f32>, error: f32, per_unit: f32, scale: f32, b
   }
   return *worst * per_unit * scale * bias < threshold;
 }
+
+// meshlet.rs `selected`, for a cluster selected on its own: whether `error`,
+// in the mesh's units, shows on the screen seen from `d` away. `unit` is the
+// view's pixels per unit at distance 1 by the instance's scale and the bias.
+fn lod_shows(error: f32, unit: f32, d: f32) -> bool {
+  if (error <= 0.0) { return false; }
+  return unit <= 0.0 || d <= 1e-6 || error * unit >= LOD_PIXEL_ERROR * d;
+}

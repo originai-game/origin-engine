@@ -146,6 +146,7 @@ fn equal_depth_meshlets_choose_the_same_triangle_across_frames() {
         }],
         indices,
         clusters,
+        ..Default::default()
     };
     let mut scene = RenderScene::new();
     let mesh = scene.add_mesh(mesh);
@@ -225,6 +226,7 @@ fn foliage_motion_follows_shown_frames_across_restore() {
                 cone_cutoff: 1.0,
                 ..Default::default()
             }],
+            ..Default::default()
         })
     ));
     assert!(scene.set_mesh_foliage(

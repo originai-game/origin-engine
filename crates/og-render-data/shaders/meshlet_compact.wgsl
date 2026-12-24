@@ -125,7 +125,7 @@ fn scatter(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_inde
   let p = sums[k];
   if (s.y != 0u && p.y < params.z) {
     items[params.y + p.y * 2u] = item;
-    items[params.y + p.y * 2u + 1u] = vec2<u32>(lo | (((b.y >> 2u) & 3u) << 28u), meshes[a.x * 10u + 1u].y);
+    items[params.y + p.y * 2u + 1u] = vec2<u32>(lo | (((b.y >> 2u) & 3u) << 28u), meshes[a.x * 12u + 1u].y);
   } else {
     items[a.w + hardware(p) - start] = item;
   }
