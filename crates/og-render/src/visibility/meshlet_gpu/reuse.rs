@@ -47,10 +47,21 @@ pub(super) fn draws_at(row: u32) -> (u64, u64) {
     (at, at + 32)
 }
 
-/// Temporary (`OG_TMP_REUSE_TEST`): `own`, no corner shared; `prepass` or
+/// Temporary (`OG_TMP_REUSE_TEST`): `own`, no corner shared; `turn`, that with
+/// each triangle begun at its second corner; `prepass` or
 /// `main`, the list read by that pass alone.
 pub(super) static TEST: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| std::env::var("OG_TMP_REUSE_TEST").unwrap_or_default());
+
+/// 0: shared; 1: each corner its own; 2: so, and each triangle begun at its
+/// second corner.
+fn test_order() -> u32 {
+    match TEST.as_str() {
+        "own" => 1,
+        "turn" => 2,
+        _ => 0,
+    }
+}
 
 pub(super) struct Reuse {
     layouts: [wgpu::BindGroupLayout; 2],
@@ -270,7 +281,7 @@ impl Reuse {
             Self::table_usage(),
         );
         let cap = (self.indices.size().min(most) / CLUSTER_BYTES) as u32;
-        let params = [lists.rows, cap, u32::from(*TEST == "own"), 0];
+        let params = [lists.rows, cap, test_order(), 0];
         if self.written != Some(params) {
             crate::traffic::write_buffer(queue, &self.params, 0, bytemuck::bytes_of(&params));
             self.written = Some(params);
