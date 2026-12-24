@@ -4681,6 +4681,11 @@ pub struct CreatureSection {
     #[og::min(0)]
     #[og::max(1)]
     pub density: f32,
+    /// How far the coat stands off the skin: 0 lies flat along `lay`, 90 straight out. A brush of a tail or a ruff gets its thickness from this and `coat`; sleek hair has little.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub stand: f32,
 }
 
 /// What a CreatureMass does to the flesh round it.

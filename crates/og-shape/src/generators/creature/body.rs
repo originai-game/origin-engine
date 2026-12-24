@@ -48,6 +48,7 @@ pub(super) struct Ring {
     pub height: f64,
     pub coat: f64,
     pub density: f64,
+    pub stand: f64,
     /// How far its middle stands off the bones' own line, along `up`.
     pub lift: f64,
     /// How far its flesh runs into its parent's here.
@@ -157,6 +158,7 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
     let lift = channel(|s| s.lift);
     let coat = channel(|s| s.coat);
     let density = channel(|s| s.density);
+    let stand = channel(|s| s.stand);
     let mut rings: Vec<Ring> = Vec::with_capacity(bones * STEPS + 1);
     let mut arc = 0.0;
     let mut last = root;
@@ -196,6 +198,7 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
             height: along(&height, u) * girth,
             coat: along(&coat, u) * girth,
             density: along(&density, u),
+            stand: along(&stand, u),
             lift: along(&lift, u) * girth,
             blend: 0.0,
         });
@@ -252,6 +255,7 @@ impl Strand {
             height: mix(a.height, b.height),
             coat: mix(a.coat, b.coat),
             density: mix(a.density, b.density),
+            stand: mix(a.stand, b.stand),
             lift: mix(a.lift, b.lift),
             blend: mix(a.blend, b.blend),
         }

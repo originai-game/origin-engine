@@ -46,6 +46,7 @@ fn limb(l: wire::CreatureLimb) -> Limb {
                 lift: s.lift.into(),
                 coat: s.coat.into(),
                 density: s.density.into(),
+                stand: to_radians(s.stand.into()),
             })
             .collect(),
         masses: l

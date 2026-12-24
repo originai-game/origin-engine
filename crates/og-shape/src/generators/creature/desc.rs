@@ -131,6 +131,9 @@ pub struct Section {
     /// Its coat's length (m) and how much of the skin grows it (0..1).
     pub coat: f64,
     pub density: f64,
+    /// How far it stands off the skin (radians): 0 lies along it, a right
+    /// angle straight out.
+    pub stand: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,6 +283,8 @@ impl Limb {
             within(&format!("{who}: lift"), s.lift, -100.0, 100.0)?;
             within(&format!("{who}: coat"), s.coat, 0.0, 10.0)?;
             within(&format!("{who}: density"), s.density, 0.0, 1.0)?;
+            let right = core::f64::consts::FRAC_PI_2;
+            within(&format!("{who}: stand (radians)"), s.stand, 0.0, right)?;
         }
         for (k, m) in self.masses.iter().enumerate() {
             let who = format!("{who}: mass {k}");
