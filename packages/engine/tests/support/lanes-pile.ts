@@ -3,7 +3,7 @@
 // high over a floor collider), stepped 240 ticks. The lanes are whatever
 // OG_LANES gave the process. Prints JSON for lanes.test.ts: the world hash
 // and the dump_lanes report (the physics site goes to the pool from
-// og-physics's `pool_bodies` for the pool's thread count: 500 awake bodies
+// og-physics's `pool_bodies` for the pool's thread count: 400 awake bodies
 // on four lanes, 2,000 on eight).
 //
 //   OG_LANES=off|<n> bun tests/support/lanes-pile.ts --bodies N

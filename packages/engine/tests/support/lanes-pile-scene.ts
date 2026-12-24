@@ -4,10 +4,8 @@
 // natively (lanes.test.ts); bench/lanes.ts --pile builds it into a game,
 // drawn (a camera on the pile, a sun, a mesh on every box) so the Chrome
 // modes can compare their captures. og-physics steps it on the lanes from
-// `og_physics::pool_bodies` for the pool's thread count (natively 500 awake
-// bodies on two to four lanes, 1,500 on five or six, 2,000 from seven; on
-// the web 2,000 on two to four Workers, 4,000 on five, 6,000 on six, 8,000
-// on seven and 12,000 on eight).
+// `og_physics::pool_bodies` for the pool's thread count (400 awake bodies on
+// two to four lanes, 500 on five or six; natively 2,000 from seven).
 
 import { og } from "@origingame/engine";
 import type { World } from "@origingame/engine";
