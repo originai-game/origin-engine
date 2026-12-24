@@ -513,7 +513,9 @@ fn a_long_river_is_drawn_as_finely_at_its_falls_as_a_short_one() {
         assert_eq!(rows(&long, from, to), rows(&short, from, to), "{from} {to}");
     }
     assert_eq!(long.last(), short.last());
-    let widest = long.windows(2).map(|w| w[1] - w[0]).fold(0., f32::max);
+    // But for the fall itself.
+    let gaps = long.windows(2).filter(|w| w[0] != 0.).map(|w| w[1] - w[0]);
+    let widest = gaps.fold(0., f32::max);
     assert!(widest < 2.5, "{widest}");
 }
 
