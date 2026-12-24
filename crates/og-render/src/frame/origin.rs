@@ -238,6 +238,9 @@ impl RenderScene {
         for i in &mut self.objects.skinned_instances {
             moved(&mut i.transform, d);
         }
+        for w in &mut self.objects.worn {
+            w.line += d.y;
+        }
         self.frame.camera.position += d;
         self.frame.camera.target += d;
         if let Some(camera) = &mut self.frame.motion_camera {

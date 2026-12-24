@@ -386,12 +386,13 @@ fn mesh_uploads_defer_under_display_budget_and_upload_whole_offscreen() {
 
 /// Two balls of one mesh and one untextured material, which a device that
 /// merges draws would draw in one: what the right one carries of itself
-/// (`Worn`) shows on it, and the left one stays as it was.
+/// (`Worn`) shows on it, and the left one stays as it was; high up too, where
+/// the frame's zero moves to them.
 #[test]
 #[ignore = "requires GPU"]
 fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
     // The light the middle of each ball shows, left and right.
-    let balls = |worn: Option<og_render::Worn>| {
+    let balls = |worn: Option<og_render::Worn>, y: f32| {
         let mut r = Renderer::new_blocking(&RenderDesc {
             width: 128,
             height: 64,
@@ -410,7 +411,7 @@ fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
             scene.add_instance(
                 ball,
                 clay,
-                Mat4::from_translation(Vec3::X * x) * Mat4::from_scale(Vec3::splat(2.0)),
+                Mat4::from_translation(Vec3::new(x, y, 0.0)) * Mat4::from_scale(Vec3::splat(2.0)),
             );
         }
         if let Some(worn) = worn {
@@ -418,10 +419,11 @@ fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
             scene.objects.instances[1].fx.worn = 1;
         }
         scene.frame.camera = Camera {
-            position: Vec3::new(0.0, 2.0, 4.0),
-            target: Vec3::ZERO,
+            position: Vec3::new(0.0, y + 2.0, 4.0),
+            target: Vec3::Y * y,
             ..Default::default()
         };
+        scene.rebase(Vec3::Y * y, &mut og_render::OriginMemo::default());
         for _ in 0..3 {
             r.render(&scene, &RenderTarget::Offscreen).expect("renders");
         }
@@ -434,33 +436,31 @@ fn a_thing_wears_its_own_weather_beside_one_of_its_mesh_that_does_not() {
                 .sum::<f64>()
         })
     };
-    let dry = balls(None);
-    for (what, worn, darker) in [
-        (
-            "rain",
-            og_render::Worn::new([1.0, 0.0, 0.0], 0.0, 0.0),
-            true,
-        ),
-        (
-            "water to its shoulders",
-            og_render::Worn::new([0.0, 1.0, 0.5], 0.0, 0.0),
-            true,
-        ),
-        ("snow", og_render::Worn::new([0.0; 3], 1.0, 0.0), false),
+    let dry = [0.0, 8192.0].map(|y| balls(None, y));
+    for (what, [rain, dipped], snow, darker) in [
+        ("rain", [1.0, 0.0], 0.0, true),
+        ("water to its shoulders", [0.0, 1.0], 0.0, true),
+        ("snow", [0.0, 0.0], 1.0, false),
     ] {
-        let with = balls(Some(worn));
-        let shares = [with[0] / dry[0], with[1] / dry[1]];
+        let shares = |dry: [f64; 2], y: f32| {
+            let with = balls(
+                Some(og_render::Worn::new([rain, dipped, y + 0.5], snow, 0.0)),
+                y,
+            );
+            [with[0] / dry[0], with[1] / dry[1]]
+        };
+        let (low, high) = (shares(dry[0], 0.0), shares(dry[1], 8192.0));
         assert!(
-            (shares[0] - 1.0).abs() < 0.02,
-            "{what}: the one without changed: {shares:?}"
+            (low[0] - 1.0).abs() < 0.02,
+            "{what}: the one without changed: {low:?}"
         );
         assert!(
-            if darker {
-                shares[1] < 0.9
-            } else {
-                shares[1] > 1.1
-            },
-            "{what} does not show: {shares:?}"
+            if darker { low[1] < 0.9 } else { low[1] > 1.1 },
+            "{what} does not show: {low:?}"
+        );
+        assert!(
+            (0..2).all(|i| (high[i] - low[i]).abs() < 0.02),
+            "{what} shows otherwise high up: {low:?}, {high:?}"
         );
     }
 }
