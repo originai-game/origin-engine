@@ -15,7 +15,7 @@ use og_shape::generators::Mesh;
 use og_shape::generators::masonry::{Cut, Face, Laid, Masonry, courses, faces, lay};
 
 /// Metres one repeat of the stone covers.
-const TILE: f32 = 1.4;
+const TILE: f32 = 0.6;
 const RADIUS: f64 = 3.6;
 const WALL: f64 = 1.05;
 
@@ -28,6 +28,10 @@ pub(super) const VARIANTS: &[Variant] = &[
     }),
     Variant::look("back", |g| {
         look(g, [-1.2, 1.7, -1.9], [0.5, 1.7, 3.0], 65.0)
+    }),
+    Variant::look("arch", |g| {
+        build(g, HALF_ARCH)?;
+        look(g, [1.6, 1.9, 8.2], [0.0, 1.7, 3.0], 45.0)
     }),
     Variant::look("break", |g| look(g, [5.6, 4.6, 4.6], [1.9, 3.1, 1.2], 45.0)),
 ];
@@ -42,17 +46,53 @@ fn look(g: &mut GfxScene, from: [f32; 3], to: [f32; 3], fov: f32) -> Result<(), 
     Ok(())
 }
 
-/// The tower: its gate's middle faces +z.
-fn tower() -> Result<Laid, String> {
+/// How high the wall still stands, by its share of the way round.
+const RUIN: &[(f64, f64)] = &[
+    (0.0, 2.2),
+    (0.04, 1.5),
+    (0.09, 1.7),
+    (0.14, 3.2),
+    (0.24, 3.6),
+    (0.3, 4.9),
+    (0.42, 5.3),
+    (0.47, 4.5),
+    (0.6, 5.7),
+    (0.7, 5.2),
+    (0.75, 4.1),
+    (0.83, 3.8),
+    (0.88, 2.5),
+    (0.96, 2.6),
+];
+
+/// The same with the break down through the gate's crown.
+const HALF_ARCH: &[(f64, f64)] = &[
+    (0.0, 2.2),
+    (0.04, 1.5),
+    (0.14, 3.2),
+    (0.3, 4.9),
+    (0.47, 4.5),
+    (0.62, 5.2),
+    (0.69, 3.9),
+    (0.718, 2.9),
+    (0.73, 2.2),
+    (0.76, 1.6),
+    (0.8, 1.1),
+    (0.86, 1.4),
+    (0.96, 2.4),
+];
+
+/// The tower, its gate's middle facing +z, broken off along `broken`.
+fn tower(broken: &[(f64, f64)]) -> Result<Laid, String> {
     let m = Masonry {
         course: 0.31,
         length: 0.52,
         vary: 0.7,
         bed: 0.27,
         joint: 0.012,
-        recess: 0.02,
+        recess: 0.026,
         ease: 0.014,
-        rough: 0.016,
+        rough: 0.014,
+        relief: 0.01,
         chip: 0.22,
         chip_size: 0.075,
         tone: 0.34,
@@ -76,24 +116,10 @@ fn tower() -> Result<Laid, String> {
         rise: 0.75,
         ring: 0.42,
     }];
-    all[0].broken = [
-        (0.0, 2.2),
-        (0.04, 1.5),
-        (0.09, 1.7),
-        (0.14, 3.2),
-        (0.24, 3.6),
-        (0.3, 4.9),
-        (0.42, 5.3),
-        (0.47, 4.5),
-        (0.6, 5.7),
-        (0.7, 5.2),
-        (0.75, 4.1),
-        (0.83, 3.8),
-        (0.88, 2.5),
-        (0.96, 2.6),
-    ]
-    .map(|(t, y)| DVec2::new(t * round, y))
-    .to_vec();
+    all[0].broken = broken
+        .iter()
+        .map(|(t, y)| DVec2::new(t * round, *y))
+        .collect();
     let levels = courses(&all, [0.0, 6.0], &m, 11)?;
     let mut out = Laid::default();
     for (i, f) in all.iter().enumerate() {
@@ -155,8 +181,12 @@ fn mesh(m: &Mesh) -> MeshData {
 }
 
 pub(super) fn masonry(g: &mut GfxScene) -> Result<(), String> {
+    build(g, RUIN)
+}
+
+fn build(g: &mut GfxScene, broken: &[(f64, f64)]) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    let l = tower()?;
+    let l = tower(broken)?;
     let worn = stone(&mut scene, [0.4, 0.37, 0.31], 0.35, 0.012)?;
     let fresh = stone(&mut scene, [0.43, 0.4, 0.34], 0.12, 0.02)?;
     let mortar = stone(&mut scene, [0.24, 0.215, 0.18], 0.1, 0.03)?;
