@@ -160,7 +160,7 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
         let local = hull[i * POINTS + k].xyz * b.scale.xyz;
         let r = qrot(q, local);
         let p = x + r;
-        let hit = push_out(p, 0.0, list);
+        let hit = push_out_from(x_prev + qrot(q_prev, local), p, 0.0, list);
         if (!hit.hit) { continue; }
         let n = hit.n;
         let depth = dot(hit.p - p, n);

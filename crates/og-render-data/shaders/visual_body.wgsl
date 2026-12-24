@@ -695,7 +695,7 @@ fn collide(lid: u32) {
     for (var i = lid; i < n; i += WG) {
         if inv_mass(i) <= 0.0 { continue; }
         let p = state[at_pos(i)].xyz;
-        let h = push_out(p, radius, body[COLLIDER_LIST]);
+        let h = push_out_from(state[at_prev(i)].xyz, p, radius, body[COLLIDER_LIST]);
         if h.hit {
             let q = planar(h.p);
             state[at_pos(i)] = vec4<f32>(q, 0.0);
