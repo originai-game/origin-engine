@@ -8,15 +8,39 @@ use std::f64::consts::{PI, TAU};
 
 const JOINTS: u32 = 6;
 
+/// Positions, normals and faces.
+pub(super) type Strands = (Vec<DVec3>, Vec<DVec3>, Vec<[u32; 3]>);
+
+/// Adds a hair through `way`, places with the way it points there: three
+/// sided and `thick` in radius at the root, running to a point.
+pub(super) fn strand(out: &mut Strands, way: &[(DVec3, DVec3)], thick: f64) {
+    let first = out.0.len() as u32;
+    let last = way.len().saturating_sub(1) as u32;
+    for (k, (p, d)) in (0u32..).zip(way) {
+        let x = f64::from(k) / f64::from(last.max(1));
+        let radius = thick * pow(1.0 - x, 0.7) + 4e-6;
+        let a = d.cross(DVec3::Z).normalize_or_zero();
+        let b = d.cross(a);
+        for z in 0..3 {
+            let turn = TAU * f64::from(z) / 3.0;
+            let n = a * cos(turn) + b * sin(turn);
+            out.0.push(*p + n * radius);
+            out.1.push(n);
+        }
+    }
+    for k in 0..last {
+        for z in 0..3 {
+            let a = first + k * 3 + z;
+            let b = first + k * 3 + (z + 1) % 3;
+            out.2.extend([[a, b, b + 3], [a, b + 3, a + 3]]);
+        }
+    }
+}
+
 /// One eye's lashes on lids at `now`, rooted where `rest` puts them, so every
 /// expression has the same hairs. `side`: 1 the left eye, -1 the right.
 /// Answers positions, normals and faces.
-pub(super) fn lashes(
-    m: &Model,
-    rest: &[DVec3],
-    now: &[DVec3],
-    side: f64,
-) -> (Vec<DVec3>, Vec<DVec3>, Vec<[u32; 3]>) {
+pub(super) fn lashes(m: &Model, rest: &[DVec3], now: &[DVec3], side: f64) -> Strands {
     let group = |n: &str| m.head_groups.mask(n);
     let bits = &m.head_groups.bits;
     let mut out = (Vec::new(), Vec::new(), Vec::new());
@@ -95,28 +119,16 @@ pub(super) fn lashes(
                 p += away * 0.0002;
             }
             let thick = if top { 0.000085 } else { 0.00006 } * rng.range(0.8, 1.15);
-            let first = out.0.len() as u32;
-            for k in 0..=JOINTS {
-                let x = f64::from(k) / f64::from(JOINTS);
-                let d = (start + curl * (x * 1.05)).normalize_or_zero();
-                let radius = thick * pow(1.0 - x, 0.7) + 4e-6;
-                let a = d.cross(DVec3::Z).normalize_or_zero();
-                let b = d.cross(a);
-                for z in 0..3 {
-                    let turn = TAU * f64::from(z) / 3.0;
-                    let n = a * cos(turn) + b * sin(turn);
-                    out.0.push(p + n * radius);
-                    out.1.push(n);
-                }
-                p += d * (long / f64::from(JOINTS));
-            }
-            for k in 0..JOINTS {
-                for z in 0..3 {
-                    let a = first + k * 3 + z;
-                    let b = first + k * 3 + (z + 1) % 3;
-                    out.2.extend([[a, b, b + 3], [a, b + 3, a + 3]]);
-                }
-            }
+            let way: Vec<(DVec3, DVec3)> = (0..=JOINTS)
+                .map(|k| {
+                    let x = f64::from(k) / f64::from(JOINTS);
+                    let d = (start + curl * (x * 1.05)).normalize_or_zero();
+                    let at = p;
+                    p += d * (long / f64::from(JOINTS));
+                    (at, d)
+                })
+                .collect();
+            strand(&mut out, &way, thick);
         }
     }
     out
