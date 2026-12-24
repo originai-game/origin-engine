@@ -11,6 +11,8 @@ mod lod;
 mod masonry;
 mod mesh;
 mod shapes;
+#[cfg(not(target_arch = "wasm32"))]
+mod stonework;
 
 pub const SCENES: &[SceneDef] = &[
     SceneDef::new("geometry-shapes", shapes::shapes),
@@ -20,4 +22,7 @@ pub const SCENES: &[SceneDef] = &[
 ];
 
 #[cfg(not(target_arch = "wasm32"))]
-pub const NATIVE: &[SceneDef] = &[SceneDef::new("geometry-lod", lod::lod_levels)];
+pub const NATIVE: &[SceneDef] = &[
+    SceneDef::new("geometry-lod", lod::lod_levels),
+    SceneDef::new("geometry-stonework", stonework::stonework).variants(stonework::VARIANTS),
+];
