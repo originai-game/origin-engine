@@ -245,8 +245,8 @@ pub(super) fn prepare_foot_lock(
     let mut swing = None;
     match (turn, old) {
         (Some(Turn::Hold(_)), Lock::Held(_, i)) => pivot = Some(i),
-        (Some(Turn::Land(_)), Lock::Turning(_, i, _)) => pivot = Some(i),
-        (Some(Turn::Step(t)), Lock::Held(at, i) | Lock::Turning(at, i, _)) => {
+        (Some(Turn::Land(_)), Lock::Turning(_, i, ..)) => pivot = Some(i),
+        (Some(Turn::Step(t)), Lock::Held(at, i) | Lock::Turning(at, i, ..)) => {
             pivot = Some(i);
             swing = Some((at, i, t));
         }
@@ -287,7 +287,7 @@ pub(super) fn prepare_foot_lock(
     } else {
         ray_at
     };
-    if changed && matches!((old, pivot), (Lock::Held(..), Some(_))) {
+    if changed && matches!((old, pivot), (Lock::Held(..) | Lock::Turning(..), Some(_))) {
         ground = cast(ray_at)?;
     }
     if gait.is_some()
@@ -320,7 +320,7 @@ pub(super) fn prepare_foot_lock(
         _ if let Some((from, i, t)) = swing
             && !changed =>
         {
-            Lock::Turning(from, i, t)
+            Lock::Turning(from, i, t, Vec3::ZERO)
         }
         (_, Some(i)) => Lock::Held(at, i),
         (_, None) if changed => Lock::Free,
@@ -330,6 +330,25 @@ pub(super) fn prepare_foot_lock(
         (Lock::Releasing(delta, t), None) if t + dt < fl.release => Lock::Releasing(delta, t + dt),
         _ => Lock::Free,
     };
+    // A turn can lose its plan, its support body or its reachable landing.
+    // In all three cases fade the airborne correction, not the takeoff pivot.
+    match old {
+        Lock::Turning(_, _, _, delta)
+            if fl.release > 0.
+                && (changed
+                    || !matches!(
+                        (turn, lock),
+                        (Some(Turn::Step(_)), Lock::Turning(..))
+                            | (Some(Turn::Land(_)), Lock::Held(..))
+                    )) =>
+        {
+            lock = Lock::TurnRelease(delta, 0.);
+        }
+        Lock::TurnRelease(delta, t) if t + dt < fl.release => {
+            lock = Lock::TurnRelease(delta, t + dt);
+        }
+        _ => {}
+    }
     // Ground clearance is independent of locking. A low travelling foot
     // can clear an uphill surface without losing any of its stride.
     let tilt = ground.map_or(Quat::IDENTITY, |h| {
@@ -352,14 +371,16 @@ pub(super) fn prepare_foot_lock(
     let mut target = match lock {
         Lock::Free => None,
         Lock::Held(at, i) => Some(at - soles[i]),
-        Lock::Turning(_, i, t) => {
+        Lock::Turning(_, i, t, _) => {
             let length = frame.transform_vector3(hip - knee).length()
                 + frame
                     .transform_vector3(knee - foot_model.translation)
                     .length();
             Some(at - soles[i] + Vec3::Y * (0.08 * length * 4. * t * (1. - t)))
         }
-        Lock::Releasing(delta, t) => Some(animated + delta * (1. - t / fl.release)),
+        Lock::Releasing(delta, t) | Lock::TurnRelease(delta, t) => {
+            Some(animated + delta * (1. - t / fl.release))
+        }
     };
     if let Some(h) = ground {
         let mut goal = target.unwrap_or(animated);
@@ -431,6 +452,9 @@ pub(super) fn prepare_foot_lock(
         }
         _ => 0.0,
     };
+    if let Lock::Turning(_, _, _, delta) = &mut lock {
+        *delta = target.unwrap() - animated;
+    }
     fl.planted = contact[0] || contact[1];
     fl.locked = matches!(lock, Lock::Held(..));
     let mut state = LockState {

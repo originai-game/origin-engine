@@ -166,6 +166,7 @@ fn standing_half_turn_alternates_support_and_returns_feet_to_their_own_sides() {
                 skeleton: actor.to_bits(),
                 foot,
                 max_distance: 0.,
+                release: 0.2,
                 ..Default::default()
             },))
             .unwrap()
@@ -190,6 +191,23 @@ fn standing_half_turn_alternates_support_and_returns_feet_to_their_own_sides() {
         assert!(contact.iter().any(|c| c.anchor.is_some()));
         for (i, c) in contact.iter().enumerate() {
             let p = c.solved_model.unwrap()[0];
+            if !lifted[i] && p.y > 0.02 {
+                // Branch from mid-step. Walking must inherit the swing's
+                // full correction, including lift, even after a restore.
+                let saved = world.snapshot();
+                let mut graph = world.get::<AnimationGraph>(actor).unwrap();
+                graph.set_param(0, 1.);
+                world.insert(actor, graph).unwrap();
+                for frame in 0..12 {
+                    world.step().unwrap();
+                    let foot = anim.foot_contact(feet[i]).unwrap();
+                    assert!(foot.anchor.is_none());
+                    let shown = foot.solved_model.unwrap()[0];
+                    let expected = p.lerp(legs_rest(i), frame as f32 / 12.);
+                    assert!(shown.distance(expected) < 1e-4);
+                }
+                world.restore(&saved).unwrap();
+            }
             lifted[i] |= p.y > 0.02;
             assert!(if i == 0 { p.x > 0. } else { p.x < 0. });
             if tick == 49 {
@@ -198,6 +216,10 @@ fn standing_half_turn_alternates_support_and_returns_feet_to_their_own_sides() {
         }
     }
     assert_eq!(lifted, [true, true]);
+
+    fn legs_rest(side: usize) -> Vec3 {
+        Vec3::X * if side == 0 { 0.15 } else { -0.15 }
+    }
 }
 
 #[test]
