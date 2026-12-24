@@ -4545,3 +4545,159 @@ pub fn fracture(
     desc: FractureDesc,
 ) -> Result<FractureResult> {
 }
+
+/// Something that keeps sun and rain off what og.procgen.weathering ages: the roof over a room, the house next door, a hill.
+#[og::desc]
+pub struct WeatheringShelter {
+    /// x y z per vertex, in the frame of the mesh it shelters.
+    #[og::unit(m)]
+    pub positions: Float32Array,
+    /// Triangles.
+    pub indices: Uint32Array,
+    /// Years ago it went, as a roof that fell in: what lay under it has been in the open only since. 0: it still stands.
+    #[og::min(0)]
+    pub gone: f32,
+}
+
+/// What a surface's colour is multiplied by where each change is complete, linear. (1, 1, 1) leaves it.
+#[og::desc]
+pub struct WeatheringTints {
+    /// Bleached by the sun.
+    #[og::default(1.25, 1.2, 1.1)]
+    pub fade: Color,
+    /// Rusted, or whatever damp turns the material.
+    #[og::default(0.8, 0.36, 0.16)]
+    pub rust: Color,
+    /// Streaked by what water has carried down.
+    #[og::default(0.42, 0.4, 0.37)]
+    pub stain: Color,
+    /// Overgrown by moss and algae.
+    #[og::default(0.45, 0.62, 0.2)]
+    pub moss: Color,
+}
+
+/// A mesh to age: where it stands, its climate and how long each change takes. y is up.
+#[og::desc]
+pub struct WeatheringDesc {
+    /// x y z per vertex, as the mesh stands in the world.
+    #[og::unit(m)]
+    pub positions: Float32Array,
+    /// Unit normals, x y z per vertex, split at creases; null shades every shared vertex smooth.
+    pub normals: Option<Float32Array>,
+    /// u v per vertex; null is 0 0.
+    pub uvs: Option<Float32Array>,
+    /// Triangles, counter-clockwise seen from outside.
+    pub indices: Uint32Array,
+    /// Cuts its faces along a grid this wide, so a wall of two triangles has places of its own to age; 0 keeps the mesh. Streaks and patches come out no finer.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub step: f32,
+    /// What else stands round it, or did.
+    pub shelters: List<WeatheringShelter>,
+    /// Where its patches lie.
+    pub seed: u32,
+    /// How long it has stood.
+    #[og::default(50)]
+    #[og::min(0)]
+    #[og::max(10000)]
+    pub years: f32,
+    /// Years ago each vertex came into the open, at most `years`: 5 on a break five years old. Empty: all since it was built.
+    pub bared: Float32Array,
+    /// Degrees north of the equator, as og.Season.latitude: which sides the sun reaches.
+    #[og::default(45)]
+    #[og::min(-90)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub latitude: f32,
+    /// The heading the sun rises at, as og.DayNight.azimuth: about +Y from +Z towards +X.
+    #[og::default(90)]
+    #[og::unit(deg)]
+    pub azimuth: f32,
+    /// How wet the climate is: 0 a desert, 1 a rainforest. Rust, stains and moss go at its pace.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub rain: f32,
+    /// How far the prevailing wind carries rain along x and z (a Vector2's y is z) for each metre it falls: (0.5, 0) beats on walls that face -x.
+    pub slant: Vector2,
+    /// The ground's height, which rain splashes up from.
+    #[og::unit(m)]
+    pub ground: f32,
+    /// How far up from the ground splashes and damp reach; 0: not at all.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub splash: f32,
+    /// Years for the sun to half bleach what faces it all day; 0: it never fades.
+    #[og::default(40)]
+    #[og::min(0)]
+    pub fadeYears: f32,
+    /// Years for the wettest places to half rust; 0: it never rusts.
+    #[og::min(0)]
+    pub rustYears: f32,
+    /// Years for the strongest runs of water to half stain what they run down; 0: it never stains.
+    #[og::default(25)]
+    #[og::min(0)]
+    pub stainYears: f32,
+    /// Years for moss to half cover what is dampest, lit and out of the sun; 0: none grows.
+    #[og::default(30)]
+    #[og::min(0)]
+    pub mossYears: f32,
+    /// The size of the patches each change takes hold in.
+    #[og::default(0.4)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub patch: f32,
+    /// How far it goes by patches: 0 evenly, 1 bare here and done there.
+    #[og::default(0.7)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub patchiness: f32,
+    /// The colours of each change in WeatheringResult.colors.
+    pub tints: WeatheringTints,
+}
+
+/// An aged mesh, for og.render.bufferGeometry as it is, and what has happened to each of its vertices, 0 to 1.
+pub struct WeatheringResult {
+    /// x y z per vertex: the mesh's own, then those `step` added.
+    pub positions: Float32Array,
+    /// Unit normals, x y z per vertex.
+    pub normals: Float32Array,
+    /// u v per vertex.
+    pub uvs: Float32Array,
+    /// Triangles.
+    pub indices: Uint32Array,
+    /// Linear r g b per vertex: the tints of all four changes, one over the other.
+    pub colors: Float32Array,
+    /// The year's sun, against open level ground.
+    pub sun: Float32Array,
+    /// How much of the rain meets it.
+    pub rain: Float32Array,
+    /// How much water runs down it, from itself and from what drips on it.
+    pub runoff: Float32Array,
+    /// How damp it stays.
+    pub damp: Float32Array,
+    /// How far it has bleached.
+    pub fade: Float32Array,
+    /// How far it has rusted.
+    pub rust: Float32Array,
+    /// How far it is stained.
+    pub stain: Float32Array,
+    /// How far it is overgrown. Thresholded, a mask for plants or a coat of moss.
+    pub moss: Float32Array,
+}
+
+/// Age a mesh where it stands: sun bleaches what it reaches, water rusts what stays damp and streaks what it runs down, moss takes what is damp, lit and shaded. Rooms stay as built. The same desc ages the same on every host; bake it in the cook or once when the world is made, as a vertex costs some eighty rays.
+#[og::aliases(
+    "weathering, aging, rust, patina, moss, dirt streaks, water stains, bleaching, decay, ruins, abandoned, exposure, ambient exposure, runoff, grime"
+)]
+#[og::returns(
+    "Refused for a mesh that is empty, not finite or past a million vertices once split, normals, uvs or bared of another length, indices out of range, a value outside its range, or shelters gone at more than eight different times."
+)]
+pub fn weathering(
+    /// The mesh, its climate and its age.
+    desc: WeatheringDesc,
+) -> Result<WeatheringResult> {
+}

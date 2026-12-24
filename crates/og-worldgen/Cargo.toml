@@ -11,6 +11,8 @@ autotests = false
 og-core = { path = "../og-core" }
 # Placement is its kernel (place.rs).
 og-cover = { path = "../og-cover" }
+# The sun's path over the year (weathering.rs).
+og-env = { path = "../og-env" }
 og-lanes = { path = "../og-lanes" }
 # Splines are its arc-length paths.
 og-timeline = { path = "../og-timeline" }
