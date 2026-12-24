@@ -1608,7 +1608,7 @@ pub struct StoneBridgeDesc {
     #[og::min(0.05)]
     #[og::unit(m)]
     pub parapetWidth: f64,
-    /// How the stones are cut and laid.
+    /// How the stones are cut and laid. A bridge has thousands of stones: its `relief` at 0 takes a tenth or less of the triangles, and of the time a tile with the bridge takes to make.
     pub masonry: MasonryDesc,
 }
 
