@@ -175,7 +175,7 @@ fn layout(cells: u32, levels: u32) -> Layout {
     for t in 0..ring {
         let t1 = (t + 1) % ring;
         let (i0, i1) = (edge(t), edge(t1));
-        data.extend([i0, far + t, far + t1, i0, far + t1, i1]);
+        data.extend([i0, far + t1, far + t, i0, i1, far + t1]);
     }
     Layout {
         data,
@@ -184,6 +184,44 @@ fn layout(cells: u32, levels: u32) -> Layout {
         row_start,
         first_row,
     }
+}
+
+/// The surface is told from its underside by the side of its triangles
+/// (water_surface.wgsl `seen_from_below`): all of them face up.
+#[test]
+fn every_triangle_of_the_clipmap_faces_up() {
+    let (cells, levels) = (8u32, 3u32);
+    let row = cells + 1;
+    let half = cells as f32 / 2.0;
+    let at = |v: u32| {
+        let level = v / (row * row);
+        if level < levels {
+            let (i, j) = (v % row, v / row % row);
+            return (glam::Vec2::new(i as f32, j as f32) - half) * (1 << level) as f32;
+        }
+        // The far edge's points, as water_clipmap.wgsl `clip_vertex` puts them.
+        let (t, h) = (v - levels * row * row, half * 4.0);
+        let along = (t % (cells / 2)) as f32 * 8.0;
+        10.0 * match t / (cells / 2) {
+            0 => glam::Vec2::new(along - h, -h),
+            1 => glam::Vec2::new(h, along - h),
+            2 => glam::Vec2::new(h - along, h),
+            _ => glam::Vec2::new(-h, h - along),
+        }
+    };
+    let mut data = layout(cells, levels).data;
+    data.extend(trim(cells, 1, [0, 1]));
+    let mut drawn = 0;
+    for t in data.as_chunks::<3>().0 {
+        // (The trims are written each frame.)
+        if *t == [0; 3] {
+            continue;
+        }
+        let [a, b, c] = t.map(at);
+        assert!((c - a).perp_dot(b - a) > 0.0, "{t:?}: {a} {b} {c}");
+        drawn += 1;
+    }
+    assert!(drawn > 100, "{drawn}");
 }
 
 /// The indices of a level's trim (`cells` cells a side) with the level
