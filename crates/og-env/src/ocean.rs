@@ -337,17 +337,7 @@ impl Ocean {
         radius: f32,
         mut each: impl FnMut(Vec2, ShorePoint, f32, f32, f32, f32),
     ) {
-        const DEPTHS: usize = 32;
-        let mut open = [0.0; OCEAN_WAVES];
-        let highest = trains.amplitude * GROUP_MAX * GREEN_MAX;
-        let all = self.shoaled(f32::MAX, 1.0, &mut open);
-        let deepest = (16.0 * all + 4.0 * highest * highest).sqrt() / (0.9 * BREAKING);
-        // The open sea's share is the depth's alone: its deviation, which goes
-        // as the depth in the shallows, at depths spread evenly.
-        let deviations: [f32; DEPTHS + 1] = std::array::from_fn(|i| {
-            let depth = deepest * i as f32 / DEPTHS as f32;
-            self.shoaled(depth, 1.0, &mut open).sqrt()
-        });
+        const DEPTHS: usize = 16;
         let step = (radius / (64.0 * shore.cell)).ceil().max(1.0);
         let across = step * shore.cell;
         let last = Vec2::new((shore.columns - 1) as f32, (shore.rows - 1) as f32) / step;
@@ -357,6 +347,33 @@ impl Ocean {
         let to = ((at - shore.origin + radius) / across)
             .floor()
             .min(last.floor());
+        if from.cmpgt(to).any() {
+            return;
+        }
+        let mut open = [0.0; OCEAN_WAVES];
+        // The deepest any of them break: none does in deeper water.
+        let mut deepest = {
+            let highest = trains.amplitude * GROUP_MAX * GREEN_MAX;
+            let all = self.shoaled(f32::MAX, 1.0, &mut open);
+            (16.0 * all + 4.0 * highest * highest).sqrt() / (0.9 * BREAKING)
+        };
+        let mut breaks = 0.0;
+        for _ in 0..8 {
+            let depth = 0.5 * (breaks + deepest);
+            let highest = trains.amplitude * GROUP_MAX * trains.rise(depth) * trains.growth(depth);
+            let all = self.shoaled(depth, 1.0, &mut open);
+            if (16.0 * all + 4.0 * highest * highest).sqrt() > 0.9 * BREAKING * depth {
+                breaks = depth;
+            } else {
+                deepest = depth;
+            }
+        }
+        // The open sea's share is the depth's alone: its deviation, which goes
+        // as the depth in the shallows, at depths spread evenly.
+        let deviations: [f32; DEPTHS + 1] = std::array::from_fn(|i| {
+            let depth = deepest * i as f32 / DEPTHS as f32;
+            self.shoaled(depth, 1.0, &mut open).sqrt()
+        });
         for z in from.y as i64..=to.y as i64 {
             for x in from.x as i64..=to.x as i64 {
                 let (column, row) = (x as usize * step as usize, z as usize * step as usize);
