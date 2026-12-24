@@ -324,6 +324,90 @@ fn a_sound_scatter_emits_its_grains_within_its_budget() {
     );
 }
 
+/// After a load a sound is heard as soon as before it, wherever the save
+/// lies: on a mixer the ticks drive that had taken nothing yet, however long
+/// it was left, and on one a device pulls.
+#[test]
+fn a_sound_is_heard_at_once_after_a_load() {
+    use og_audio::{AudioSource, Clock, Mixer, Transform};
+    // The frames of silence before the first sound in a mixer's output.
+    let quiet = |pcm: &[f32]| pcm.iter().position(|v| v.abs() > 1e-3).unwrap_or(pcm.len()) / 2;
+    let scene = || {
+        let bank = SoundBank::new();
+        let hum = insert(&bank, "hum", 1, &synth(RATE as usize, 1, sine(300.0, 0.5)));
+        let (world, link) = world_with(&bank, |_| {});
+        (world, link, hum)
+    };
+    let play = |world: &mut World, hum: u64| {
+        let source = AudioSource {
+            looping: true,
+            ..AudioSource::new(hum)
+        };
+        world.spawn((Transform::default(), source)).unwrap();
+    };
+
+    for ticks in [1u64, 1500] {
+        let (mut world, link, hum) = scene();
+        play(&mut world, hum);
+        let save = world.snapshot();
+        link.attach();
+        let mut mixer = Mixer::for_link(&link, RATE, Clock::Driven);
+        for _ in 0..300 {
+            world.step().unwrap();
+        }
+        world.restore(&save).unwrap();
+        for _ in 0..ticks {
+            world.step().unwrap();
+        }
+        mixer.pump(&link);
+        let mut out = Vec::new();
+        mixer.render_until_tick(link.next_tick(), 4800, &mut out);
+        let waited = quiet(&out);
+        assert!(waited < 400, "{ticks} ticks: {waited} frames of silence");
+    }
+
+    let latency = 1600;
+    // From tick 100: to a save long before, just before, just after.
+    for to in [120u64, 97, 10] {
+        let save = {
+            let (mut world, _, _) = scene();
+            for _ in 0..to {
+                world.step().unwrap();
+            }
+            world.snapshot()
+        };
+        let (mut world, link, hum) = scene();
+        link.attach();
+        let mut mixer = Mixer::for_link(
+            &link,
+            RATE,
+            Clock::Free {
+                latency_frames: latency,
+            },
+        );
+        let mut out = vec![0.0; 1600];
+        for _ in 0..100 {
+            world.step().unwrap();
+            mixer.pump(&link);
+            mixer.render(&mut out);
+        }
+        world.restore(&save).unwrap();
+        play(&mut world, hum);
+        let mut heard = Vec::new();
+        for _ in 0..60 {
+            world.step().unwrap();
+            mixer.pump(&link);
+            mixer.render(&mut out);
+            heard.extend_from_slice(&out);
+        }
+        let waited = quiet(&heard);
+        assert!(
+            (1600..2400).contains(&waited),
+            "to tick {to}: heard {waited} frames after"
+        );
+    }
+}
+
 /// A live synth through an og.AudioSource, with no samples: its pitch is its
 /// frequency knob, a turned knob is heard, its filter shapes its noise, and
 /// it does not end.
