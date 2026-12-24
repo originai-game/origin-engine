@@ -34,7 +34,7 @@
 //! When a packed collider moves, a table follows the samples, three
 //! vec4s a record (a point of the collider, that point's velocity, the
 //! spin about it; zeros at rest), and word 0's z is its first vec4 (u32
-//! bits; 0 without the table). Only the fluid solver reads it.
+//! bits; 0 without the table).
 
 use crate::particles::{ColliderMotion, SceneCollider, local_box};
 use glam::{Mat4, Vec3};
@@ -42,6 +42,21 @@ use og_core::bvh::BvhNode;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+/// The box `lo`..`hi` and all that `motion` may have brought past what is in
+/// it in `seconds`, as far as anything is carried (`CARRY` in particles/cpu.rs).
+pub(crate) fn swept(
+    (lo, hi): (Vec3, Vec3),
+    motion: &[ColliderMotion],
+    seconds: f32,
+) -> (Vec3, Vec3) {
+    let by = motion.iter().fold(0.0f32, |by, m| {
+        let arm = (lo - m.about).abs().max((hi - m.about).abs());
+        by.max((m.linear.length() + m.angular.length() * arm.length()) * seconds)
+    });
+    let by = Vec3::splat(by.min(1.0));
+    (lo - by, hi + by)
+}
 
 /// The most samples a height field's patch has a side.
 const PATCH: u32 = 64;

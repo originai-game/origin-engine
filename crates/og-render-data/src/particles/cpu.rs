@@ -325,7 +325,7 @@ pub(super) fn scaled_by(m: &Mat4) -> Vec3 {
 /// How one of the scene's colliders moves as a rigid shape (og-render's
 /// `RenderScene::world.collider_motion`): the point `p` of it moves at
 /// `linear + angular × (p - about)`. A collider without one is at rest.
-/// GPU fluids take the velocity of the collider they meet.
+/// Particles, debris and GPU fluids meet it as it moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColliderMotion {
     /// Its index in the scene's colliders.
@@ -336,6 +336,17 @@ pub struct ColliderMotion {
     pub linear: Vec3,
     /// Its spin about that point (rad/s).
     pub angular: Vec3,
+}
+
+impl ColliderMotion {
+    /// Where the point of the collider that was at `p` `seconds` ago is now
+    /// (`collider_carried` in scene_colliders.wgsl).
+    pub fn carry(&self, p: Vec3, seconds: f32) -> Vec3 {
+        let from = p - (self.about - self.linear * seconds);
+        let spin = self.angular.length() * seconds;
+        let axis = self.angular.normalize_or_zero();
+        self.about + og_core::math::quat_from_axis_angle(axis, spin) * from
+    }
 }
 
 /// How far off a triangle mesh's faces a point is held, and how far behind
@@ -400,38 +411,40 @@ enum PreparedCollider<'a> {
 impl SceneCollider {
     /// Whether `p` is in the solid, as a particle that starts there is.
     pub fn inside(&self, p: Vec3) -> bool {
-        let c = Prepared::of(std::slice::from_ref(self));
+        let c = Prepared::of(std::slice::from_ref(self), &[]);
         let near = c.near(p, p);
-        c.each.iter().chain(&near).any(|c| c.hit(p, p).is_some())
+        (c.each.iter().map(|(c, _)| c).chain(&near)).any(|c| c.hit(p, p).is_some())
     }
 
     /// Where a particle at `p` is held off the solid; `None` clear of it.
     pub fn push_out(&self, p: Vec3) -> Option<Vec3> {
-        let c = Prepared::of(std::slice::from_ref(self));
+        let c = Prepared::of(std::slice::from_ref(self), &[]);
         let near = c.near(p, p);
-        c.each.iter().chain(&near).find_map(|c| c.push_out(p))
+        (c.each.iter().map(|(c, _)| c).chain(&near)).find_map(|c| c.push_out(p))
     }
 }
 
-/// The colliders of a step batch.
+/// The colliders of a step batch, and how each moves.
 struct Prepared<'a> {
-    each: Vec<PreparedCollider<'a>>,
+    each: Vec<(PreparedCollider<'a>, Option<ColliderMotion>)>,
     /// The stands, their inverse transforms beside them.
-    stands: Vec<(&'a Stand, Mat4, Mat4)>,
+    stands: Vec<(&'a Stand, Mat4, Mat4, Option<ColliderMotion>)>,
 }
 
 impl<'a> Prepared<'a> {
-    fn of(colliders: &'a [SceneCollider]) -> Self {
+    fn of(colliders: &'a [SceneCollider], motion: &[ColliderMotion]) -> Self {
         let mut out = Prepared {
             each: Vec::with_capacity(colliders.len()),
             stands: Vec::new(),
         };
-        for c in colliders {
+        for (k, c) in colliders.iter().enumerate() {
+            let moves = motion.iter().find(|m| m.collider as usize == k).copied();
             match c {
                 SceneCollider::Stand { transform, stand } => {
-                    out.stands.push((stand, *transform, transform.inverse()));
+                    out.stands
+                        .push((stand, *transform, transform.inverse(), moves));
                 }
-                _ => out.each.push(PreparedCollider::of(c, c)),
+                _ => out.each.push((PreparedCollider::of(c, c), moves)),
             }
         }
         out
@@ -439,15 +452,57 @@ impl<'a> Prepared<'a> {
 
     /// The shapes of the stands about the segment `a`..`b`.
     fn near(&self, a: Vec3, b: Vec3) -> Vec<PreparedCollider<'a>> {
-        let (lo, hi) = (a.min(b), a.max(b));
-        let mut out = Vec::new();
-        for (stand, transform, inv) in &self.stands {
-            for k in stand.near(inv, lo, hi) {
+        (self.stands.iter())
+            .flat_map(|stand| Self::places(stand, a, b))
+            .collect()
+    }
+
+    fn places(
+        (stand, transform, inv, _): &(&'a Stand, Mat4, Mat4, Option<ColliderMotion>),
+        a: Vec3,
+        b: Vec3,
+    ) -> Vec<PreparedCollider<'a>> {
+        (stand.near(inv, a.min(b), a.max(b)).into_iter())
+            .map(|k| {
                 let at = stand.shape().placed(&(*transform * stand.place(k)));
-                out.push(PreparedCollider::of(stand.shape(), &at));
+                PreparedCollider::of(stand.shape(), &at)
+            })
+            .collect()
+    }
+
+    /// Where the surface that swept over a point at `at` in the last `came`
+    /// seconds has taken it, and the outward normal there. A point does the
+    /// same past a collider that stands where it is now as from where the
+    /// collider would have carried it to `at`.
+    fn passed(&self, at: Vec3, came: f32) -> Option<(Vec3, Vec3)> {
+        let mut most: Option<(Vec3, Vec3)> = None;
+        let mut pass = |collider: &PreparedCollider<'_>, from: Vec3| {
+            // One inside all along, or behind an open sheet, is let go.
+            if collider.hit(from, from).is_some() {
+                return;
+            }
+            if let Some((t, n)) = collider.sweep(from, at) {
+                let to = from + (at - from) * t;
+                if most.is_none_or(|(most, _)| to.distance_squared(at) > most.distance_squared(at))
+                {
+                    most = Some((to, n));
+                }
+            }
+        };
+        for (collider, moves) in &self.each {
+            if let Some(m) = moves {
+                pass(collider, m.carry(at, came));
             }
         }
-        out
+        for stand in &self.stands {
+            if let Some(m) = &stand.3 {
+                let from = m.carry(at, came);
+                for collider in Self::places(stand, from, at) {
+                    pass(&collider, from);
+                }
+            }
+        }
+        most
     }
 }
 
@@ -1072,11 +1127,35 @@ impl<'a> PreparedCollider<'a> {
     }
 }
 
+/// How far off a surface a particle at `at` is held (m): one held on it could
+/// start its next step past it by rounding, and would be let go. A
+/// millimetre, and from 2 km out what the few roundings of a step come to.
+fn skin(at: Vec3) -> f32 {
+    (at.abs().max_element() * 4.0 * f32::EPSILON).max(1e-3)
+}
+
+/// The farthest a surface that sweeps over a particle in a step takes it (m):
+/// one that goes farther was put elsewhere.
+const CARRY: f32 = 1.0;
+
+/// Where a particle at `p` is after the solids have moved and before it does:
+/// on the surface that swept over it, `passed` tells where. Told by how deep
+/// it is, a drop just under a ceiling's open sheet would be too
+/// (`carry` in particles_sim.wgsl).
+fn carry(passed: impl Fn(Vec3) -> Option<(Vec3, Vec3)>, p: Vec3, local: Option<Mat4>) -> Vec3 {
+    let at = local.map_or(p, |m| m.transform_point3(p));
+    let Some((to, n)) = passed(at).filter(|(to, _)| to.distance(at) <= CARRY) else {
+        return p;
+    };
+    let to = to + n * skin(to);
+    local.map_or(to, |m| m.inverse().transform_point3(to))
+}
+
 /// The collision response of a step from `before` to `pos` (the contract
 /// `bounce_off_colliders` in particles_sim.wgsl follows): the earliest
 /// collider the segment from `before` to `pos` enters from outside bounces
 /// it (one it started inside lets it leave, the others still meet it), then
-/// it is pushed out of any collider it did not start inside.
+/// it is held out of every collider.
 fn collide(
     colliders: &Prepared<'_>,
     c: ParticleCollision,
@@ -1085,18 +1164,28 @@ fn collide(
     vel: &mut Vec3,
     dt: f32,
 ) -> (bool, bool) {
+    let way = *pos - before;
+    let length = way.length();
+    if length <= f32::EPSILON {
+        return (false, false);
+    }
+    let skin = skin(before);
+    // One that would end within the skin has come to the surface.
+    let reach = (length + skin) / length;
+    let end = before + way * reach;
     let mut best: Option<(f32, Vec3)> = None;
-    let near = colliders.near(before, *pos);
-    for collider in colliders.each.iter().chain(&near) {
+    let near = colliders.near(before, end);
+    for collider in colliders.each.iter().map(|(c, _)| c).chain(&near) {
         if collider.hit(before, before).is_some() {
             continue;
         }
         let hit = collider
-            .sweep(before, *pos)
-            .or_else(|| collider.hit(before, *pos).map(|n| (1.0, n)));
+            .sweep(before, end)
+            .or_else(|| collider.hit(before, end).map(|n| (1.0, n)));
         let Some((t, n)) = hit else {
             continue;
         };
+        let t = (t * reach).min(1.0);
         if vel.dot(n) < 0.0 && best.is_none_or(|(bt, _)| t < bt) {
             best = Some((t, n));
         }
@@ -1107,14 +1196,14 @@ fn collide(
     let vn = vel.dot(n);
     let normal_part = n * vn;
     *vel = (*vel - normal_part) * (1.0 - c.friction) - normal_part * c.bounce;
-    let hit_p = before + (*pos - before) * t;
-    *pos = hit_p + *vel * (dt * (1.0 - t));
-    let near = colliders.near(*pos, *pos);
-    for other in colliders.each.iter().chain(&near) {
-        if let Some(pushed) = other.push_out(*pos) {
-            *pos = pushed;
+    let mut at = before + way * t + n * skin + *vel * (dt * (1.0 - t));
+    let near = colliders.near(at, at);
+    for other in colliders.each.iter().map(|(c, _)| c).chain(&near) {
+        if let Some(out) = other.push_out(at) {
+            at = out + (out - at).normalize_or_zero() * skin;
         }
     }
+    *pos = at;
     (true, -vn > IMPACT_SPEED)
 }
 
@@ -1481,13 +1570,15 @@ fn integrate(
     time: f32,
     seed: u32,
     colliders: &Prepared<'_>,
+    came: f32,
     origin: Vec3,
     air: &Carry<'_>,
     fields: &Forces,
     scale: f32,
     local: Option<Mat4>,
 ) -> bool {
-    let mut pos = Vec3::from_slice(&p.pos_age[..3]);
+    let pos = Vec3::from_slice(&p.pos_age[..3]);
+    let mut pos = carried(e, colliders, pos, came, local);
     let mut vel = Vec3::from_slice(&p.vel_life[..3]);
     vel += e.gravity * (scale * dt);
     if e.force_fields != 0.0 && local.is_none() && !fields.is_empty() {
@@ -1517,28 +1608,7 @@ fn integrate(
     let before = pos;
     let t = (p.pos_age[3] / p.vel_life[3].max(1e-6)).clamp(0.0, 1.0);
     pos += vel * (dt * e.speed_over_life.as_ref().map_or(1.0, |c| c.eval(t)));
-    let (touched, impact) = match (e.collision, local) {
-        (None, _) => (false, false),
-        (Some(c), None) => collide(colliders, c, before, &mut pos, &mut vel, dt),
-        (Some(c), Some(world)) if world.determinant() != 0.0 => {
-            let (mut at, mut v) = (world.transform_point3(pos), world.transform_vector3(vel));
-            let met = collide(
-                colliders,
-                c,
-                world.transform_point3(before),
-                &mut at,
-                &mut v,
-                dt,
-            );
-            if met.0 {
-                let back = world.inverse();
-                (pos, vel) = (back.transform_point3(at), back.transform_vector3(v));
-            }
-            met
-        }
-        // A space folded flat is drawn nowhere: nothing to meet.
-        (Some(_), Some(_)) => (false, false),
-    };
+    let (touched, impact) = meet(e, colliders, before, &mut pos, &mut vel, dt, local);
     // One that dies on a hit dies on ANY inward contact (matching GPU `hit`),
     // even below IMPACT_SPEED; only impacts fire collision events/sub-emitters.
     let age = if touched && e.collision.is_some_and(|c| c.die) {
@@ -1547,6 +1617,75 @@ fn integrate(
         p.pos_age[3] + dt
     };
     p.pos_age = pos.extend(age).to_array();
+    p.vel_life = vel.extend(p.vel_life[3]).to_array();
+    impact
+}
+
+/// [`collide`] for a particle of `e`, `local` its space's placement in the
+/// world.
+fn meet(
+    e: &ParticleEmitter,
+    colliders: &Prepared<'_>,
+    before: Vec3,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    dt: f32,
+    local: Option<Mat4>,
+) -> (bool, bool) {
+    match (e.collision, local) {
+        (None, _) => (false, false),
+        (Some(c), None) => collide(colliders, c, before, pos, vel, dt),
+        (Some(c), Some(world)) if world.determinant() != 0.0 => {
+            let mut at = world.transform_point3(*pos);
+            let mut v = world.transform_vector3(*vel);
+            let from = world.transform_point3(before);
+            let met = collide(colliders, c, from, &mut at, &mut v, dt);
+            if met.0 {
+                let back = world.inverse();
+                (*pos, *vel) = (back.transform_point3(at), back.transform_vector3(v));
+            }
+            met
+        }
+        // A space folded flat is drawn nowhere: nothing to meet.
+        (Some(_), Some(_)) => (false, false),
+    }
+}
+
+/// [`carry`] for a particle of `e` that meets colliders.
+fn carried(
+    e: &ParticleEmitter,
+    colliders: &Prepared<'_>,
+    p: Vec3,
+    came: f32,
+    local: Option<Mat4>,
+) -> Vec3 {
+    let flat = local.is_some_and(|m| m.determinant() == 0.0);
+    if e.collision.is_none() || came == 0.0 || flat {
+        return p;
+    }
+    carry(|at| colliders.passed(at, came), p, local)
+}
+
+/// What a particle met on the way it has come since it was born within the
+/// step. Returns as [`integrate`].
+fn arrive(
+    e: &ParticleEmitter,
+    p: &mut ParticleState,
+    colliders: &Prepared<'_>,
+    came: f32,
+    local: Option<Mat4>,
+) -> bool {
+    let mut pos = Vec3::from_slice(&p.pos_age[..3]);
+    let mut vel = Vec3::from_slice(&p.vel_life[..3]);
+    let age = p.pos_age[3];
+    let born = pos - vel * age;
+    let from = carried(e, colliders, born, came, local);
+    pos += from - born;
+    let (touched, impact) = meet(e, colliders, from, &mut pos, &mut vel, age, local);
+    let dies = touched && e.collision.is_some_and(|c| c.die);
+    p.pos_age = pos
+        .extend(if dies { p.vel_life[3] } else { age })
+        .to_array();
     p.vel_life = vel.extend(p.vel_life[3]).to_array();
     impact
 }
@@ -1727,12 +1866,22 @@ impl CpuParticles {
         fields: &Forces,
     ) -> u32 {
         self.advance_scaled(
-            e, sys, tick_rate, points, colliders, subs, events, history, fields, 1.0,
+            e,
+            sys,
+            tick_rate,
+            points,
+            (colliders, &[]),
+            subs,
+            events,
+            history,
+            fields,
+            1.0,
         )
     }
 
-    /// Like [`Self::advance`], with an additional renderer quality emission
-    /// thinning factor (`quality_thinning`, 0..1) applied without cloning `e`.
+    /// Like [`Self::advance`], with how the colliders move and an additional
+    /// renderer quality emission thinning factor (`quality_thinning`, 0..1)
+    /// applied without cloning `e`.
     #[allow(clippy::too_many_arguments)]
     pub fn advance_scaled(
         &mut self,
@@ -1740,7 +1889,7 @@ impl CpuParticles {
         sys: &ParticleSystem,
         tick_rate: f32,
         points: &[[f32; 4]],
-        colliders: &[SceneCollider],
+        (colliders, motion): (&[SceneCollider], &[ColliderMotion]),
         subs: &[Option<&ParticleEmitter>],
         mut events: Option<&mut Vec<ParticleEvent>>,
         history: Option<&ParticleHistory>,
@@ -1785,6 +1934,7 @@ impl CpuParticles {
             }
         }
         let mut steps = std::mem::take(&mut self.steps);
+        let last = self.last_tick;
         let reset = plan_ticks(
             e,
             subs,
@@ -1823,10 +1973,16 @@ impl CpuParticles {
         let own_origin = if local { Vec3::ZERO } else { self.origin };
         let needs_colliders =
             e.collision.is_some() || firing.iter().any(|&(_, _, ce)| ce.collision.is_some());
-        let prepared_colliders = Prepared::of(if needs_colliders { colliders } else { &[] });
+        let prepared_colliders =
+            Prepared::of(if needs_colliders { colliders } else { &[] }, motion);
         let mut fired: Vec<ParticleEvent> = Vec::new();
-        for step in &steps {
+        // The colliders stand where they are now in every step: all their way
+        // since the last tick simulated is the first step's.
+        let since = last.filter(|_| !reset);
+        let since = since.map_or(0.0, |last| sys.tick.saturating_sub(last) as f32 / tick_rate);
+        for (k, step) in steps.iter().enumerate() {
             let dt = step.dt;
+            let came = if k == 0 { since } else { 0.0 };
             let step_emission = step.emission.clamp(0.0, 1.0) * quality_thinning;
             let spawn_step = TickStep {
                 emission: step_emission,
@@ -1869,6 +2025,11 @@ impl CpuParticles {
                         if !p.alive() {
                             continue;
                         }
+                        let age = p.pos_age[3];
+                        let hit = age > 0.0 && {
+                            let came = came * (age / dt);
+                            arrive(e, p, &prepared_colliders, came, placement)
+                        };
                         // Its path starts where it is born.
                         if let Some(path) = path {
                             path.fill([p.pos_age[0], p.pos_age[1], p.pos_age[2], 0.0]);
@@ -1876,8 +2037,14 @@ impl CpuParticles {
                         if births {
                             report(ParticleEventKind::Birth, n, p);
                         }
+                        if hit && hits {
+                            report(ParticleEventKind::Collision, n, p);
+                        }
+                        if !p.alive() && deaths {
+                            report(ParticleEventKind::Death, n, p);
+                        }
                         if lives {
-                            living.push(placed(p, (0.0, p.pos_age[3]), local, step.transform));
+                            living.push(placed(p, (0.0, age), local, step.transform));
                         }
                     }
                     None if p.alive() => {
@@ -1890,6 +2057,7 @@ impl CpuParticles {
                             step.time,
                             seed,
                             &prepared_colliders,
+                            came,
                             own_origin,
                             &air,
                             fields,
@@ -1947,6 +2115,7 @@ impl CpuParticles {
                         step.time,
                         cseed,
                         &prepared_colliders,
+                        came,
                         self.origin,
                         &c_air,
                         fields,
