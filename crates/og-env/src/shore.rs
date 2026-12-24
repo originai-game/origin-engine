@@ -33,8 +33,8 @@ pub struct Shore {
     pub columns: u32,
     pub rows: u32,
     /// Per sample, row-major from -z: the water's depth under the rest level
-    /// (m; ≤ 0 is dry), the signed distance to the waterline (m; positive
-    /// out to sea) and that distance's gradient (x, z; unit away from the
+    /// (m; ≤ 0 is dry), the signed distance to the land's waterline (m;
+    /// positive out to sea, and on a rock too small to be land) and that distance's gradient (x, z; unit away from the
     /// shore where the field is one shore's, shorter where two meet).
     pub texels: Vec<Vec4>,
 }
@@ -59,6 +59,12 @@ pub struct ShorePoint {
     pub at: Vec2,
 }
 
+/// The least radius of land the trains turn to (m). They pass what is
+/// narrower than twice it, a rock or a stack in the shallows, as waves pass
+/// what is short beside them, and round off a headland as sharp: turned
+/// about one, their crests would cross and the surface fold over itself.
+const HEADLAND: f32 = 6.0;
+
 /// The squared distance of a sample with no target: far past any grid's,
 /// and small enough that a grid's squared indices add to it exactly.
 const FAR: f64 = 1e12;
@@ -80,8 +86,18 @@ impl Shore {
         if c < 2 || r < 2 || depth.len() != c * r || !(cell.is_finite() && cell > 0.0) {
             return None;
         }
+        // The land the trains turn to: what of the dry ground a disc of
+        // [`HEADLAND`] fits in (its opening).
+        let reach = {
+            let cells = f64::from(HEADLAND / cell);
+            cells * cells
+        };
         let wet: Vec<bool> = depth.iter().map(|&d| d > 0.0).collect();
-        let dry: Vec<bool> = wet.iter().map(|w| !w).collect();
+        let core: Vec<bool> = edt(&wet, c, r).iter().map(|&d| d > reach).collect();
+        let dry: Vec<bool> = (edt(&core, c, r).iter().zip(&wet))
+            .map(|(&d, &w)| d <= reach && !w)
+            .collect();
+        let wet: Vec<bool> = dry.iter().map(|d| !d).collect();
         let to_dry = edt(&dry, c, r);
         let to_wet = edt(&wet, c, r);
         // Half a cell between a wet and a dry sample is the waterline.
@@ -342,3 +358,31 @@ const PITCH: f32 = 1.2;
 /// The breaking height over the depth (McCowan 1894): what the shoaled sea
 /// is capped at ([`crate::ocean::Ocean::shoaling`]).
 pub const BREAKING: f32 = 0.78;
+
+#[test]
+fn waves_pass_a_rock_and_turn_to_the_land() {
+    let (n, cell) = (128u32, 0.5);
+    let bed = |rock: bool| {
+        let depth: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let p = Vec2::new((i % n) as f32, (i / n) as f32) * cell;
+                let slope = 0.1 * (p.y - 20.0);
+                if rock && p.distance(Vec2::new(32.0, 35.0)) < 2.0 {
+                    -1.0
+                } else {
+                    slope
+                }
+            })
+            .collect();
+        Shore::new(Vec2::ZERO, cell, n, n, &depth).unwrap()
+    };
+    let (bare, rocky) = (bed(false), bed(true));
+    // On the rock, beside it and at the beach behind it.
+    for p in [[32.0, 35.0], [34.5, 36.0], [30.0, 24.0], [32.0, 10.0]] {
+        let at = Vec2::from(p);
+        let (a, b) = (bare.sample(at).unwrap(), rocky.sample(at).unwrap());
+        assert_eq!((a.distance, a.inshore), (b.distance, b.inshore), "{at}");
+    }
+    assert!(rocky.sample(Vec2::new(32.0, 35.0)).unwrap().depth < 0.0);
+    assert!(rocky.sample(Vec2::new(32.0, 10.0)).unwrap().distance < 0.0);
+}
