@@ -2,6 +2,8 @@
 use super::super::ShapeCastOptions;
 use super::super::sweep::sweeps;
 use super::*;
+use crate::xpbd::{SolidBody, Surface};
+use og_core::glam::Mat3;
 use rp::BoundingVolume as _;
 use std::sync::Mutex;
 
@@ -377,6 +379,38 @@ impl Solids for Near<'_> {
         self.dynamic_body(entity).map_or(0.0, |(_, rb)| {
             let mass = rb.mass();
             if mass > 0.0 { 1.0 / mass } else { 0.0 }
+        })
+    }
+    fn surfaces(
+        &self,
+        points: &mut dyn Iterator<Item = Vec3>,
+        reach: f32,
+        each: &mut dyn FnMut(usize, Surface),
+    ) {
+        let pipeline = self.query_pipeline();
+        let bodies = &self.world.world.bodies;
+        let mut scratch = PointScratch::default();
+        for (k, p) in points.enumerate() {
+            self.manifold_into(&pipeline, p, reach, &mut scratch);
+            for c in &scratch.contacts {
+                let surface = Surface {
+                    normal: c.normal,
+                    point: c.point,
+                    velocity: c.velocity,
+                    body: c.body.filter(|&b| bodies[b].is_dynamic()).map(|_| c.entity),
+                };
+                each(k, surface);
+            }
+        }
+    }
+    fn body(&self, entity: u64) -> Option<SolidBody> {
+        let (_, rb) = self.dynamic_body(entity)?;
+        let m = rb.mass_properties();
+        let turn = |axis: Vec3| unangvel(m.effective_world_inv_inertia * angvel(axis));
+        Some(SolidBody {
+            com: unv(rb.center_of_mass()),
+            inverse_mass: unv(m.effective_inv_mass),
+            inverse_inertia: Mat3::from_cols(turn(Vec3::X), turn(Vec3::Y), turn(Vec3::Z)),
         })
     }
     fn reaction(&self, entity: u64, point: Vec3, impulse: Vec3, displacement: Vec3) {

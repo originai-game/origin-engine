@@ -3,12 +3,31 @@
 //! Point velocities and inverse masses, not last-step displacements, are state.
 
 use crate::schema::{Cloth, PIN_LEFT, PIN_TOP, PIN_TOP_CORNERS, PIN_TOP_RINGS, Rope};
-use og_core::glam::{Quat, Vec3};
+use og_core::glam::{Mat3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub(crate) fn keep_per_substep(damping: f32, dt: f32, substeps: u32) -> f32 {
     og_core::math::damping_keep(damping, dt / substeps.max(1) as f32)
+}
+
+/// The nearest point of a solid by some point, and which way is out.
+#[derive(Clone, Copy)]
+pub(crate) struct Surface {
+    pub normal: Vec3,
+    pub point: Vec3,
+    pub velocity: Vec3,
+    /// The entity of its dynamic body.
+    pub body: Option<u64>,
+}
+
+/// How a dynamic body answers an impulse.
+#[derive(Clone, Copy)]
+pub(crate) struct SolidBody {
+    pub com: Vec3,
+    /// Along each axis: 0 on a locked one.
+    pub inverse_mass: Vec3,
+    pub inverse_inertia: Mat3,
 }
 
 pub(crate) trait Solids: Sync {
@@ -25,6 +44,18 @@ pub(crate) trait Solids: Sync {
     fn reaction(&self, _entity: u64, _point: Vec3, _impulse: Vec3, _displacement: Vec3) {}
     fn inverse_mass(&self, _entity: u64) -> f32 {
         0.0
+    }
+    /// Every surface within `reach` of each point, with the point's place in
+    /// the sequence.
+    fn surfaces(
+        &self,
+        _points: &mut dyn Iterator<Item = Vec3>,
+        _reach: f32,
+        _each: &mut dyn FnMut(usize, Surface),
+    ) {
+    }
+    fn body(&self, _entity: u64) -> Option<SolidBody> {
+        None
     }
     fn collide_point(
         &self,
