@@ -24,7 +24,7 @@ pub struct Part {
     /// weights, summing to 1.
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
-    /// The model's named expressions in order; empty below the head.
+    /// In `Grown::expressions`' order; empty below the head.
     pub expressions: Vec<Expression>,
 }
 

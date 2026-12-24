@@ -162,7 +162,7 @@ pub(super) fn meshes(
     look: &BTreeMap<String, usize>,
     bin: &mut Bin,
 ) -> Result<Vec<serde_json::Value>, String> {
-    let shapes = &model()?.shape_names;
+    let shapes = &grown.expressions;
     let (head, body): (Vec<&Part>, Vec<&Part>) =
         grown.parts.iter().partition(|p| !p.expressions.is_empty());
     let mut out = Vec::new();
