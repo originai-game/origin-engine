@@ -16,6 +16,7 @@ pub(crate) fn takes(scene: &RenderScene, b: &Batch, clustered: bool, lightmapped
         && !b.physical
         && !b.array
         && !b.compact
+        && !b.worn
         && !lightmapped
 }
 

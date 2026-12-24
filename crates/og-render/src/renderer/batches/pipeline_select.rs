@@ -12,7 +12,7 @@ impl Renderer {
         physical: bool,
     ) -> Option<lightmap::Family> {
         use lightmap::Family;
-        lightmaps.uvs(b.mesh)?;
+        lightmaps.uvs(b.mesh).filter(|_| !b.worn)?;
         Some(match (physical, b.shader) {
             (true, None) => Family::Physical,
             (true, Some(sh)) => Family::PhysicalShader(sh),
@@ -54,8 +54,10 @@ impl Renderer {
         }
         let key = (b.faces, b.blend, skinned, b.lit_cut(self.samples, over));
         let filter_idx = self.frame_features.filter_index();
+        let own = b.own_weather(skinned);
         if b.array && !physical {
-            return self.lit.array_maps.as_ref().expect("an array batch").lit[&(key, filter_idx)]
+            return self.lit.array_maps.as_ref().expect("an array batch").lit
+                [&(key, filter_idx, own)]
                 .get();
         }
         match (physical, b.shader) {
@@ -68,11 +70,12 @@ impl Renderer {
                 .get(self.frame_features),
             (true, Some(sh)) => {
                 let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
-                self.rw.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx, b.coat)].get()
+                self.rw.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx, b.coat, own)]
+                    .get()
             }
-            (false, Some(sh)) => {
-                self.rw.cache.hook_pipelines[&(sh, b.faces, b.blend, skinned, filter_idx)].get()
-            }
+            (false, Some(sh)) => self.rw.cache.hook_pipelines
+                [&(sh, b.faces, b.blend, skinned, filter_idx, own)]
+                .get(),
             (false, None) => self.lit.pbr_pipelines[&key].get(self.frame_features),
         }
     }
@@ -85,12 +88,13 @@ impl Renderer {
         b: &Batch,
         skinned: bool,
     ) -> Option<&wgpu::RenderPipeline> {
+        let own = b.own_weather(skinned);
         if !skinned && b.simulated && self.rw.cache.meshes[b.mesh].simulated {
             return self
                 .rw
                 .cache
                 .surface_prepass_pipelines
-                .get(&(b.shader, b.faces, b.array))
+                .get(&(b.shader, b.faces, b.array, own))
                 .and_then(|p| p.get());
         }
         if let Some(sh) = b.shader {
@@ -98,7 +102,7 @@ impl Renderer {
                 .rw
                 .cache
                 .hook_prepass_pipelines
-                .get(&(sh, b.faces, skinned))
+                .get(&(sh, b.faces, skinned, own))
                 .and_then(|p| p.get());
         }
         if b.lean && !skinned {
@@ -113,7 +117,7 @@ impl Renderer {
                 .lit
                 .array_maps
                 .as_ref()
-                .and_then(|a| a.prepass.get(&(b.faces, skinned, b.lit_discard(1))))
+                .and_then(|a| a.prepass.get(&(b.faces, skinned, b.lit_discard(1), own)))
                 .and_then(|p| p.get());
         }
         self.prepass

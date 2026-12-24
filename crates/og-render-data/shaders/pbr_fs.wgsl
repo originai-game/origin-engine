@@ -536,13 +536,14 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   // from the AO map, whose crevices hold water and dust first.
   let ao_texel = ao_map(uv);
   var weathered: Weathered;
+  wear_own(in.look, in.tangent.w, in.moves, in.local_pos);
   if (ANALYTIC) {
-    let standing = select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u);
+    let standing = select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u);
     let grad = analytic_weather_grad(dpx, dpy, standing);
     weathered = weather_surface_grad(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, standing, grad.x, grad.y);
   } else {
 //#if !BINDLESS
-    weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
+    weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u));
 //#else
 //#hook bindless_weather_fallback
 //#endif

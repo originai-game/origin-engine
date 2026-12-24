@@ -575,6 +575,7 @@ pub(crate) fn surface_prepass_pipeline_desc(
     module: &wgpu::ShaderModule,
     faces: Faces,
     array: bool,
+    off: &[(&'static str, f64)],
 ) -> crate::deferred::OwnedRenderPipelineDesc {
     prepass_variant_desc(
         layouts,
@@ -589,7 +590,7 @@ pub(crate) fn surface_prepass_pipeline_desc(
         } else {
             "vs_prepass_surface"
         }),
-        &[],
+        off,
     )
 }
 

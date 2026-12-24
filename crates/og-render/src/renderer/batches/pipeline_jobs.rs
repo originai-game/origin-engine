@@ -52,7 +52,8 @@ impl Renderer {
                 (discard && over).then_some(Cut::Over),
             ];
             let prepass_discard = b.lit_discard(1);
-            let key = (b.shader, b.faces, b.array);
+            let own = b.own_weather(is_skinned);
+            let key = (b.shader, b.faces, b.array, own);
             if prepass && !is_skinned && !b.transparent && self.rw.cache.meshes[b.mesh].simulated {
                 add_job!(
                     jobs,
@@ -77,6 +78,7 @@ impl Renderer {
                                 &module,
                                 faces,
                                 array,
+                                &Features::worn_constants(own),
                             ))
                         }))
                     }
@@ -92,14 +94,15 @@ impl Renderer {
                     .expect("made with the material");
                 for cut in cuts.into_iter().flatten() {
                     let key = (b.faces, b.blend, is_skinned, cut);
-                    let map_key = (key, filter_idx);
+                    let map_key = (key, filter_idx, own);
                     add_job!(
                         jobs,
                         Slot::ArrayLit(map_key),
                         a.lit.contains_key(&map_key),
                         {
                             let (layouts, module) = (a.layouts.clone(), a.module.clone());
-                            let filter = self.frame_features.constants(Features::FILTERS);
+                            let mut constants = self.frame_features.constants(Features::FILTERS);
+                            constants.extend(Features::worn_constants(own));
                             Work::Once(Box::new(move || {
                                 Made::Desc(lit_pipeline_desc(
                                     (&layouts.0, &layouts.1),
@@ -107,13 +110,13 @@ impl Renderer {
                                     key,
                                     samples,
                                     false,
-                                    &filter,
+                                    &constants,
                                 ))
                             }))
                         }
                     );
                 }
-                let key = (b.faces, is_skinned, prepass_discard);
+                let key = (b.faces, is_skinned, prepass_discard, own);
                 if prepass && !b.transparent {
                     add_job!(
                         jobs,
@@ -135,7 +138,7 @@ impl Renderer {
                                     discard,
                                     None,
                                     None,
-                                    &[],
+                                    &Features::worn_constants(own),
                                 ))
                             }))
                         }
@@ -203,7 +206,7 @@ impl Renderer {
                     }
                     Some(sh) => {
                         let hook_key = (b.faces, b.blend, is_skinned, Cut::Writes);
-                        let map_key = (sh, hook_key, filter_idx, b.coat);
+                        let map_key = (sh, hook_key, filter_idx, b.coat, own);
                         add_job!(
                             jobs,
                             Slot::PhysicalHook(map_key),
@@ -214,6 +217,7 @@ impl Renderer {
                                 let mut constants =
                                     self.frame_features.constants(Features::FILTERS);
                                 constants.extend_from_slice(&coat);
+                                constants.extend(Features::worn_constants(own));
                                 Work::Once(Box::new(move || {
                                     Made::Desc(lit_pipeline_desc(
                                         (&layouts.0, &layouts.1),
@@ -230,7 +234,7 @@ impl Renderer {
                 }
             }
             if let Some(sh) = b.shader {
-                let key = (sh, b.faces, b.blend, is_skinned, filter_idx);
+                let key = (sh, b.faces, b.blend, is_skinned, filter_idx, own);
                 let lit = (b.faces, b.blend, is_skinned, Cut::Writes);
                 add_job!(
                     jobs,
@@ -238,7 +242,8 @@ impl Renderer {
                     self.rw.cache.hook_pipelines.contains_key(&key),
                     {
                         let (layouts, module) = (pbr.clone(), self.rw.cache.shaders[sh].clone());
-                        let filter = self.frame_features.constants(Features::FILTERS);
+                        let mut constants = self.frame_features.constants(Features::FILTERS);
+                        constants.extend(Features::worn_constants(own));
                         Work::Once(Box::new(move || {
                             Made::Desc(lit_pipeline_desc(
                                 (&layouts.0, &layouts.1),
@@ -246,13 +251,13 @@ impl Renderer {
                                 lit,
                                 samples,
                                 false,
-                                &filter,
+                                &constants,
                             ))
                         }))
                     }
                 );
                 // Shadows and the prepass see the material shader's offset.
-                let key = (sh, b.faces, is_skinned);
+                let key = (sh, b.faces, is_skinned, own);
                 let shadow = (b.faces, is_skinned, b.dissolve, b.coat.is_some());
                 let cast = (sh, b.faces, is_skinned, b.coat.is_some());
                 add_job!(
@@ -289,7 +294,7 @@ impl Renderer {
                                     true,
                                     None,
                                     None,
-                                    &[],
+                                    &Features::worn_constants(own),
                                 ))
                             }))
                         }
@@ -443,15 +448,15 @@ impl Renderer {
 /// and its key.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Slot {
-    SurfacePrepass((Option<usize>, Faces, bool)),
-    ArrayLit((PbrKey, usize)),
-    ArrayPrepass((Faces, bool, bool)),
+    SurfacePrepass((Option<usize>, Faces, bool, bool)),
+    ArrayLit((PbrKey, usize, bool)),
+    ArrayPrepass((Faces, bool, bool, bool)),
     ArrayShadow((Faces, bool)),
     Physical((PbrKey, Coat)),
-    PhysicalHook((usize, PbrKey, usize, Coat)),
-    Hook((usize, Faces, bool, bool, usize)),
+    PhysicalHook((usize, PbrKey, usize, Coat, bool)),
+    Hook(HookKey),
     HookShadow((usize, Faces, bool, bool)),
-    HookPrepass((usize, Faces, bool)),
+    HookPrepass((usize, Faces, bool, bool)),
     Lean(LeanKey),
     LeanPrepass((Faces, bool, bool)),
     CompactShadow(Faces),

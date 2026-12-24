@@ -165,22 +165,23 @@ pub(crate) struct SceneCache {
     pub(crate) shaders: Vec<wgpu::ShaderModule>,
     /// The shadow shader with each of them.
     pub(crate) shadow_shaders: Vec<wgpu::ShaderModule>,
-    /// Their lit pipelines by (shader, side, blended, skinned, shadow_filter_index).
-    pub(crate) hook_pipelines:
-        HashMap<(usize, Faces, bool, bool, usize), Deferred<wgpu::RenderPipeline>>,
-    /// Their shadow and prepass pipelines by (shader, side, skinned).
+    /// Their lit pipelines.
+    pub(crate) hook_pipelines: HashMap<HookKey, Deferred<wgpu::RenderPipeline>>,
+    /// Their shadow and prepass pipelines by (shader, side, skinned), the
+    /// prepass's by `Batch::own_weather` too.
     pub(crate) hook_shadow_pipelines:
         HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) hook_prepass_pipelines:
-        HashMap<(usize, Faces, bool), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) surface_prepass_pipelines:
-        HashMap<(Option<usize>, Faces, bool), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(Option<usize>, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) garments: HashMap<(u64, usize), crate::garment_gpu::Mesh>,
     /// The physical lit shader with a material shader, made when a physical
-    /// material first uses it, and its pipelines by (shader, key, shadow_filter_index, coat).
+    /// material first uses it, and its pipelines by (shader, key, shadow_filter_index, coat,
+    /// `Batch::own_weather`).
     pub(crate) physical_shaders: HashMap<usize, wgpu::ShaderModule>,
     pub(crate) physical_hook_pipelines:
-        HashMap<(usize, PbrKey, usize, Coat), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(usize, PbrKey, usize, Coat, bool), Deferred<wgpu::RenderPipeline>>,
     /// Physical materials' packed maps, shared by materials with the same maps.
     pub(crate) packs: HashMap<physical::PackKey, wgpu::TextureView>,
     pub(crate) textures: Vec<GpuTexture>,
@@ -315,6 +316,8 @@ pub(crate) struct Batch {
     /// the dither in the lit, prepass and shadow passes, and drawn off the
     /// cluster path, whose rasteriser keeps one surface a pixel.
     pub(crate) reveal: bool,
+    /// Its instances carry their own weather ([`instances::Run::worn`]).
+    pub(crate) worn: bool,
     /// Drawn from its mesh's compact vertices (lean, the mesh
     /// [`VertexEncoding::Compact`]): the instance transforms include the
     /// dequantisation (`compact.rs`).
@@ -419,6 +422,9 @@ impl Cut {
 /// ones', made with every feature, always carry it. The physical pipelines
 /// are keyed the same (`physical.rs`).
 pub(crate) type PbrKey = (Faces, bool, bool, Cut);
+/// The material shaders' lit pipelines: (shader, side, blended, skinned,
+/// `Features::filter_index`, [`Batch::own_weather`]).
+pub(crate) type HookKey = (usize, Faces, bool, bool, usize, bool);
 /// The shadow pipelines: (side, skinned, cutting texels:
 /// [`Batch::shadow_cut`], or a simulated surface's).
 pub(crate) type ShadowKey = (Faces, bool, bool, bool);
@@ -496,6 +502,12 @@ impl Batch {
         }
     }
 
+    /// Whether its draws need the code of weather of their own: a batch says
+    /// so of its instances ([`Self::worn`]), a skinned one not, and may.
+    pub(crate) fn own_weather(&self, skinned: bool) -> bool {
+        self.worn || skinned
+    }
+
     /// Whether its casters cut texels in the shadow passes (the material
     /// group bound, a fragment stage): dissolving or alpha-tested, or
     /// blended or transmissive, whose shadow is alpha-hashed
@@ -560,6 +572,9 @@ pub(crate) struct Lights {
     pub(crate) ltc: wgpu::Buffer,
     /// A sea's caustics grid (W2, `water::caustic_buffer`), in the frame group.
     pub(crate) caustic_grid: wgpu::Buffer,
+    /// What lies on things of themselves (`SceneObjects::worn`), in the
+    /// frame group.
+    pub(crate) worn: og_gpu::data_texture::DataTexture,
     /// The image-based light, regenerated into the same textures for a new sky.
     pub(crate) ibl: ibl::IblGenerator,
     /// What surfaces reflect: the environment and the reflection probes

@@ -7,7 +7,7 @@
 //! `OG_CAUSTICS`, the terrain's diagnostic views' `OG_DEBUG`, the cover field on
 //! the ground's `OG_COVER`, MaterialStyle's made surfaces' `OG_SURFACE` and the
 //! shadow filter's `OG_SHADOW_FILTER`, cel shading's `OG_TOON`, the dissolve's
-//! `OG_DISSOLVE` and the effect shader's `EFFECTS`, true by default) as well
+//! `OG_DISSOLVE`, what lies on things of themselves' `OG_WORN` and the effect shader's `EFFECTS`, true by default) as well
 //! as its own runtime test (no rain, no light, no decal, no toon material,
 //! no screen AO: the code is skipped). A pipeline made with a feature's
 //! constant false has that code folded away before the backend sees it
@@ -80,7 +80,7 @@ pub(crate) use variants::{Variants, begin_frame};
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 17] = [
+const NAMES: [(Features, &str); 18] = [
     (Features::WEATHER, "OG_WEATHER"),
     (Features::DEPOSITS, "OG_DEPOSITS"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
@@ -98,6 +98,7 @@ const NAMES: [(Features, &str); 17] = [
     (Features::STOCHASTIC, "OG_STOCHASTIC"),
     (Features::LEAF_DEPTH, "OG_LEAF_DEPTH"),
     (Features::EFFECTS, "EFFECTS"),
+    (Features::WORN, "OG_WORN"),
 ];
 
 impl Features {
@@ -150,9 +151,11 @@ impl Features {
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 21) - 1);
+    pub(crate) const ALL: Features = Features((1 << 22) - 1);
     pub(crate) const EXPOSE_SOIL: Features = Features(1 << 20);
     const LEAF_DEPTH: Features = Features(1 << 19);
+    /// What lies on things of themselves (`SceneObjects::worn`).
+    const WORN: Features = Features(1 << 21);
     pub(crate) const MATERIAL_WEAR: Features = Features(65536);
     pub(crate) const STOCHASTIC: Features = Features(131072);
     /// The effect shader (pbr.wgsl `EFFECTS`): the screen's AO and bent
@@ -369,14 +372,20 @@ impl Features {
         Features::NONE
             .with(
                 Features::WEATHER,
-                scene.atmosphere.surface_weather.is_some(),
+                scene.atmosphere.surface_weather.is_some() || !scene.objects.worn.is_empty(),
             )
+            .with(Features::WORN, !scene.objects.worn.is_empty())
             .with(
                 Features::DEPOSITS,
                 scene
                     .atmosphere
                     .surface_weather
-                    .is_some_and(|w| w.snow != 0.0 || w.dust != 0.0),
+                    .is_some_and(|w| w.snow != 0.0 || w.dust != 0.0)
+                    || scene
+                        .objects
+                        .worn
+                        .iter()
+                        .any(|w| w.snow > 0.0 || w.dust > 0.0),
             )
             .with(
                 Features::LOCAL_LIGHTS,
@@ -425,6 +434,12 @@ impl Features {
                 Features::MATERIAL_WEAR,
                 (m.grime > 0.0 && m.grimeHeight > 0.0) || m.stains > 0.0,
             )
+    }
+
+    /// The constants of a pipeline made once for draws that all carry their
+    /// own weather or all do not: without the code of it for the latter.
+    pub(crate) fn worn_constants(worn: bool) -> Vec<(&'static str, f64)> {
+        Features::NONE.with(Self::WORN, worn).constants(Self::WORN)
     }
 
     /// The pipeline constants that leave out what `self` lacks, for a

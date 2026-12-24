@@ -32,7 +32,10 @@ fn array_instance_layer(a: InstanceFxIn) -> u32 {
 fn vs(v: VertexIn, i: InstanceIn, a: InstanceFxIn) -> VertexOut {
   var o = lit_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
   o.layer = array_instance_layer(a);
-  o.look = a.look;
+  let worn = worn_vertex(a.look, o.world_pos.y, o.tangent.w, false, metre_step(i.m0));
+  o.look = worn.look;
+  o.tangent.w = worn.hand;
+  o.moves = worn.moves;
   return o;
 }
 
@@ -48,7 +51,7 @@ fn vs_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, a: InstanceFxIn) -> Prep
   var o = prepass_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3), v);
   o.layer = array_instance_layer(a);
   o.object = outline_object(i.m0, i.m1, i.m2, i.m3, a.look);
-  return o;
+  return worn_prepass(o, a.look, metre_step(i.m0));
 }
 
 @vertex
@@ -56,7 +59,7 @@ fn vs_prepass_surface_array(v: VertexIn, i: InstanceIn, prev: PrevIn, a: Instanc
   var o = prepass_vertex_from(instance_matrix(i.m0,i.m1,i.m2,i.m3), instance_matrix(prev.p0,prev.p1,prev.p2,prev.p3), v, before, v.normal);
   o.layer = array_instance_layer(a);
   o.object = outline_object(i.m0, i.m1, i.m2, i.m3, a.look);
-  return o;
+  return worn_prepass(o, a.look, metre_step(i.m0));
 }
 
 @fragment

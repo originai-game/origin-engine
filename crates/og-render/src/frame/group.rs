@@ -36,6 +36,10 @@ impl crate::Renderer {
                 4,
                 wgpu::BindingResource::TextureView(&self.lights.field.moments.view),
             ),
+            (
+                5,
+                wgpu::BindingResource::TextureView(&self.lights.worn.view),
+            ),
             (6, wgpu::BindingResource::Sampler(&ibl.sampler)),
             (7, parts.lights.as_entire_binding()),
             (8, self.lights.field.buffer.as_entire_binding()),

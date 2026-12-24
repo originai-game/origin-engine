@@ -121,15 +121,15 @@ pub(crate) fn drawn(
     }
 }
 
-/// The way shelter is looked for now, as the drawn shelter map does
-/// (`shelter_fall`): straight down in a world without weather.
-fn falling(eng: &crate::engine::Engine, world: u32) -> Result<Vec3, String> {
-    let r = Reader::of(eng, world)?;
+/// og.Weather's drawn weather as `r` reads it, none in a world without.
+pub(crate) fn drawn_now(
+    eng: &crate::engine::Engine,
+    r: &Reader<'_>,
+) -> Result<Option<DrawnWeather>, String> {
     let st = eng.state.borrow();
     let Some(w) = r.declared_resource::<record::Weather>(st.layouts.get(WEATHER))? else {
-        return Ok(Vec3::NEG_Y);
+        return Ok(None);
     };
-    let wind = r.declared_resource::<record::Wind>(st.layouts.get("og.Wind"))?;
     let forms = if [w.form, w.drawn_form, w.fading_form] == [0; 3] {
         Vec::new()
     } else {
@@ -141,8 +141,20 @@ fn falling(eng: &crate::engine::Engine, world: u32) -> Result<Vec3, String> {
             .find(|(on, _)| *on == e)
             .map(|(_, f)| f.clone())
     };
-    let wind = crate::bind::wind::WorldWind::of(wind.as_ref(), Some(&w));
-    Ok(shelter_fall(drawn(&w, &form).velocity(wind.velocity)))
+    Ok(Some(drawn(&w, &form)))
+}
+
+/// The way shelter is looked for now, as the drawn shelter map does
+/// (`shelter_fall`): straight down in a world without weather.
+fn fall(eng: &crate::engine::Engine, r: &Reader<'_>) -> Result<Vec3, String> {
+    let Some(drawn) = drawn_now(eng, r)? else {
+        return Ok(Vec3::NEG_Y);
+    };
+    let st = eng.state.borrow();
+    let weather = r.declared_resource::<record::Weather>(st.layouts.get(WEATHER))?;
+    let wind = r.declared_resource::<record::Wind>(st.layouts.get("og.Wind"))?;
+    let wind = crate::bind::wind::WorldWind::of(wind.as_ref(), weather.as_ref());
+    Ok(shelter_fall(drawn.velocity(wind.velocity)))
 }
 
 /// How far og.atmosphere.exposureAt looks for cover, in metres.
@@ -153,8 +165,47 @@ const COVER_REACH: f32 = 100.0;
 /// the point itself, so ground sloping beside it does not cover it.
 const COVER_FAN: f32 = 1.0 / 15.0;
 
-/// `og.atmosphere.exposureAt`: the share of the rays against the fall that
-/// meet no collider.
+/// The way one engine's rays look for cover now.
+pub(crate) struct Cover([Vec3; 5]);
+
+impl Cover {
+    pub(crate) fn of(eng: &crate::engine::Engine, r: &Reader<'_>) -> Result<Cover, String> {
+        let up = -fall(eng, r)?;
+        // Level leans, a 2D world's in its plane.
+        let side = if eng.state.borrow().profile == og_physics::PROFILE_2D {
+            Vec3::X * 0.5
+        } else {
+            Vec3::Z
+        };
+        let leans = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, side, -side];
+        Ok(Cover(leans.map(|l| up + l * COVER_FAN)))
+    }
+
+    /// The share of the rays from `point` against the fall that meet no
+    /// collider.
+    pub(crate) fn open(
+        &self,
+        rays: &og_physics::Rays<'_>,
+        point: Vec3,
+        filter: og_physics::QueryFilter,
+    ) -> og_core::Result<f32> {
+        let mut open = 0u8;
+        for direction in self.0 {
+            let hit = rays.cast(&og_physics::RaycastDesc {
+                // (A hair up: a point on a floor is not in it.)
+                origin: point + Vec3::Y * 0.02,
+                direction,
+                max_distance: COVER_REACH,
+                solid: true,
+                filter,
+            })?;
+            open += u8::from(hit.is_none());
+        }
+        Ok(f32::from(open) / self.0.len() as f32)
+    }
+}
+
+/// `og.atmosphere.exposureAt` ([`Cover::open`]).
 pub fn og_atmosphere_exposure_at(
     world: u32,
     point: &[u8],
@@ -166,33 +217,14 @@ pub fn og_atmosphere_exposure_at(
     }
     let filter = crate::bind::modules::filter(wire::decode(filter, "filter")?)?;
     let eng = crate::engine::engine(world)?;
-    let up = -falling(&eng, world)?;
-    // Level leans, a 2D world's in its plane.
-    let side = if eng.state.borrow().profile == og_physics::PROFILE_2D {
-        Vec3::X * 0.5
-    } else {
-        Vec3::Z
-    };
-    let leans = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, side, -side];
-    crate::bind::modules::query(world)?.with_rays(|rays| {
-        let mut open = 0u8;
-        for lean in leans {
-            let hit = rays.cast(&og_physics::RaycastDesc {
-                // (A hair up: a point on a floor is not in it.)
-                origin: point + Vec3::Y * 0.02,
-                direction: up + lean * COVER_FAN,
-                max_distance: COVER_REACH,
-                solid: true,
-                filter,
-            });
-            open += u8::from(hit.map_err(|e| e.to_string())?.is_none());
-        }
-        Ok(f32::from(open) / leans.len() as f32)
-    })
+    let cover = Cover::of(&eng, &Reader::of(&eng, world)?)?;
+    crate::bind::modules::query(world)?
+        .with_rays(|rays| cover.open(rays, point, filter))
+        .map_err(|e| e.to_string())
 }
 
 /// Where a field of `kind` lies in a record's packed bytes.
-fn offset(layout: &Layout, key: &str, kind: Kind) -> Result<usize, String> {
+pub(crate) fn offset(layout: &Layout, key: &str, kind: Kind) -> Result<usize, String> {
     match layout.slot(key) {
         Some((f, at)) if f.kind == kind => Ok(at),
         Some((f, _)) => Err(format!(
@@ -204,7 +236,7 @@ fn offset(layout: &Layout, key: &str, kind: Kind) -> Result<usize, String> {
 }
 
 /// `words` written little-endian at `at` in `bytes`.
-fn put(bytes: &mut [u8], at: usize, words: &[u32]) {
+pub(crate) fn put(bytes: &mut [u8], at: usize, words: &[u32]) {
     for (i, w) in words.iter().enumerate() {
         bytes[at + 4 * i..at + 4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }

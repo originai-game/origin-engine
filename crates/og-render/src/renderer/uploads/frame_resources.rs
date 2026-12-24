@@ -220,6 +220,16 @@ impl Renderer {
                 capture.restart();
             }
         }
+        if !scene.objects.worn.is_empty()
+            && self.lights.worn.grow_and_write(
+                &self.device,
+                &self.queue,
+                "worn things",
+                bytemuck::cast_slice(&scene.objects.worn),
+            )
+        {
+            self.lights.environment = None;
+        }
         // The puffs' optical depth towards the sun lies in the same map
         // (particles/puff_depth.rs), with clouds or without.
         if self.runs(FramePass::PuffDepth)

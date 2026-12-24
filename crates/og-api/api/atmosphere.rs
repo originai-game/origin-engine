@@ -844,6 +844,101 @@ pub struct WeatherState {
     pub stream: u32,
 }
 
+/// What the weather and the water leave on this entity, a character or a thing that moves, and it carries away with it: wet, snow and dust. Written each tick by og.weathered, drawn on its model and on its children's, and there for gameplay to read (a soaked coat is cold, a snowed-on hat drips indoors). What falls reaches it as far as it stands open to it (og.atmosphere.exposureAt, its own colliders left out, asked once a second while anything falls). Rain soaks all of it, and washes off dust and snow; water it stands in soaks it up to the line it reached, and washes it (asked four times a second). Snow lies on what faces up, melts by the air's temperature (og.Season's; without one 0 °C while it snows, 10 °C otherwise) and its own `warmth`, wetting it, and is shaken off as it runs. Dust settles while it blows, less under a roof. Skin, clothes (og.Garment too) and rigid parts show it; hair (og.Groom), an og.Cloth, a crowd's copies and a static mesh do not. A model without it, or a parent with it, shows og.WeatherState's ground wherever the sky reaches it. What carries it draws one by one, off the cluster path: give it to characters, vehicles and props that move, not to a forest. Registered the first time a game names it: a world that never does keeps its type table, hash and picture.
+#[og::aliases("wet character, soaked clothes, drenched in rain, drying off, out of the water dripping, wet skin, wet car, snow on shoulders, snow on a hat, snow on a car, dusty clothes, dirt from a sandstorm, melting snow, shake off snow")]
+#[og::component]
+pub struct Weathered {
+    /// Seconds of a moderate rain (4 mm an hour) to soak it.
+    #[og::default(60)]
+    #[og::min(0.1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub soakTime: f32,
+    /// Seconds for it to dry once soaked.
+    #[og::default(300)]
+    #[og::min(0.1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub dryTime: f32,
+    /// Seconds of a snowfall of 1 mm of water an hour to cover what faces up.
+    #[og::default(180)]
+    #[og::min(0.1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub snowTime: f32,
+    /// Seconds for a full cover of snow to melt where its surface is 10 °C above freezing.
+    #[og::default(120)]
+    #[og::min(0.1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub meltTime: f32,
+    /// Seconds of running at 5 m/s to shake a full cover of snow off; walking (2 m/s) shakes off none. By the speed physics moves its body at (a dynamic one, og.CharacterController, a kinematic one's og.Velocity): one placed by writing its og.Transform has none.
+    #[og::default(20)]
+    #[og::min(0.1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub shakeTime: f32,
+    /// Seconds to be covered in dust a kilometre thick, as og.WeatherState.dustTime.
+    #[og::default(600)]
+    #[og::min(0.1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub dustTime: f32,
+    /// Seconds of a moderate rain to wash a full cover of dust off; standing in water to its top is ten times as fast.
+    #[og::default(90)]
+    #[og::min(0.1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub washTime: f32,
+    /// How much warmer than the air its surface is, in °C: a dressed person's 5, a thing's 0.
+    #[og::default(5)]
+    #[og::tunable]
+    pub warmth: f32,
+    /// How far above the entity's position its lowest point is: 0 for a model whose origin is at its feet, below 0 for a body placed by its middle.
+    #[og::default(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub base: f32,
+    /// How tall it is from `base` up: what falls is looked for from its top.
+    #[og::default(1.8)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub height: f32,
+    #[og::group("State", "Written by og.weathered; read them, or write them to wet, cover or clean it at once.")]
+    /// How wet it is over its whole height, 0 dry to 1 soaked (written by og.weathered from the fields below).
+    #[og::unit(ratio)]
+    #[og::readonly]
+    pub wetness: f32,
+    /// How wet the rain and the snow that melted have left all of it, 0 to 1.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub rain: f32,
+    /// How wet the water has left what is under `line`, 0 to 1.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub dipped: f32,
+    /// How far above the entity's position the water reached.
+    #[og::unit(m)]
+    pub line: f32,
+    /// How much snow lies on what faces up, 0 to 1 (white shoulders).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub snow: f32,
+    /// How much dust lies on it, 0 to 1 (og.WeatherState.dustColor).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub dust: f32,
+    /// How open it was to what falls when last asked, 0 covered to 1 (written by og.weathered).
+    #[og::unit(ratio)]
+    #[og::readonly]
+    pub open: f32,
+}
+
 /// Lightning struck, in the tick og.weather drew it (og.Weather's drawn lightning): read in the systems after og.weather that tick, or the next tick's first.
 #[og::event]
 pub struct LightningStrike {

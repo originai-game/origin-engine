@@ -125,7 +125,8 @@ impl MeshletGpu {
                         dissolve,
                         None,
                         Some(("vs_prepass_meshlet", "fs_prepass", false)),
-                        &[],
+                        // (plan.rs `takes` leaves out what carries its own.)
+                        &Features::worn_constants(false),
                     )
                 });
                 p.start();

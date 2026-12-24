@@ -449,6 +449,7 @@ impl BindlessTable {
                 || b.shader.is_some()
                 || b.dissolve
                 || b.reveal
+                || b.worn
                 || !materials.get(b.material).is_some_and(|m| m.bindless_ok)
             {
                 continue;

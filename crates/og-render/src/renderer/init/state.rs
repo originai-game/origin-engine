@@ -239,6 +239,7 @@ impl Lights {
     pub(super) fn new(
         (frame_buffer, light_tables): (wgpu::Buffer, wgpu::Buffer),
         (ltc, caustic_grid): (wgpu::Buffer, wgpu::Buffer),
+        worn: og_gpu::data_texture::DataTexture,
         (lightmaps, field): (lightmap::Lightmaps, field::Field),
         (ibl, reflections): (ibl::IblGenerator, reflection_atlas::ReflectionAtlas),
         (fx_buffer, decal_buffers): (wgpu::Buffer, crate::decals::DecalBuffers),
@@ -257,6 +258,7 @@ impl Lights {
             field,
             ltc,
             caustic_grid,
+            worn,
             ibl,
             reflections,
             environment: None,

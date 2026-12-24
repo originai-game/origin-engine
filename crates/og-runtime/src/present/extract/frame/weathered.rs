@@ -1,0 +1,64 @@
+//! og.Weathered on what draws: every model and mesh of an entity that carries
+//! it, or of one under it, shows what lies on it in place of the weather's.
+use super::*;
+use crate::host::wire::record;
+
+/// The frame's records, and whose each is.
+pub(super) fn name(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
+    rs.scene.objects.worn.clear();
+    rs.worn_named.clear();
+    // (An instance names its record in 16 bits: what comes after draws as the
+    // weather leaves the place it stands.)
+    let mut rows = read_rows::<record::Weathered>(world, rs.draw.weathered.as_ref());
+    rows.truncate(usize::from(u16::MAX));
+    for (e, w) in rows {
+        let line = h.world_of(e).w_axis.y + w.line;
+        let worn = &mut rs.scene.objects.worn;
+        worn.push(og_render::Worn::new(
+            [w.rain, w.dipped, line],
+            w.snow,
+            w.dust,
+        ));
+        rs.worn_named.insert(e, worn.len() as u16);
+    }
+}
+
+/// Which record `e` shows, its own or the nearest above it; 0: none.
+pub(super) fn of(named: &IdMap<u64, u16>, h: &Hierarchy, e: u64) -> u16 {
+    if named.is_empty() {
+        return 0;
+    }
+    h.nearest(e, |x| named.get(&x).copied()).unwrap_or(0)
+}
+
+pub(super) fn apply(
+    rs: &mut RenderState,
+    h: &Hierarchy,
+    keys: &[(u64, u32)],
+    touched: &mut Vec<(u32, Touch)>,
+) {
+    if rs.worn_named.is_empty() {
+        return;
+    }
+    // What is static does not move out of the weather: it stays the place's.
+    let objects = &mut rs.scene.objects;
+    let fixed = objects.static_count.min(keys.len());
+    for (i, &(e, _)) in keys.iter().enumerate().skip(fixed) {
+        let Some(inst) = objects.instances.get_mut(i) else {
+            break;
+        };
+        let worn = of(&rs.worn_named, h, e);
+        if worn != 0 {
+            inst.fx.worn = worn;
+            touched.push((i as u32, (0, worn)));
+        }
+    }
+    let of_palette: IdMap<u32, u64> = rs.atmo.palettes.iter().map(|(e, p)| (*p, *e)).collect();
+    for inst in &mut objects.skinned_instances {
+        if inst.baked.is_none()
+            && let Some(&e) = of_palette.get(&inst.palette)
+        {
+            inst.fx.worn = of(&rs.worn_named, h, e);
+        }
+    }
+}

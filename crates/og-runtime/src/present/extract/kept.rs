@@ -99,6 +99,9 @@ pub(crate) struct RowIn {
     pub matrix: Mat4,
     pub posed: bool,
     pub crowd: bool,
+    /// What the weather left on it is its own (og.Weathered): it draws off
+    /// the cluster path, at its level's mesh.
+    pub worn: bool,
     pub is_static: bool,
 }
 
@@ -117,7 +120,8 @@ impl RowIn {
         let m = |r: &RowIn| r.matrix.to_cols_array().map(f32::to_bits);
         (self.entity, self.asset, self.source, self.variant)
             == (o.entity, o.asset, o.source, o.variant)
-            && (self.posed, self.crowd, self.is_static) == (o.posed, o.crowd, o.is_static)
+            && (self.posed, self.crowd, self.worn, self.is_static)
+                == (o.posed, o.crowd, o.worn, o.is_static)
             && look(self) == look(o)
             && m(self) == m(o)
     }

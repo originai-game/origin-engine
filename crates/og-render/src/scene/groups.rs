@@ -336,6 +336,10 @@ pub struct SceneObjects {
     /// an instance past the end, leaves it to the renderer, which picks
     /// each instance's level by its own screen-space error per view.
     pub instance_levels: Vec<u8>,
+    /// What lies on the things that carry it themselves, named by their
+    /// instances, rigid and skinned ([`crate::InstanceFx::worn`]). With any,
+    /// the frame draws the weather on surfaces under a dry sky too.
+    pub worn: Vec<crate::Worn>,
     /// Each instance's transform in the previous frame (same order as
     /// `instances`), for per-object motion blur. Ignored unless its length
     /// equals `instances`'; then only the camera's motion blurs.

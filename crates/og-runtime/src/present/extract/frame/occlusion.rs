@@ -4,6 +4,10 @@ use super::*;
 use crate::host::wire::record;
 use crate::present::camera_presentation::shot_blend;
 
+/// What a frame's passes over the finished list put on an instance: its
+/// sightlines and what lies on it of itself (`weathered::apply`).
+pub(crate) type Touch = (u8, u16);
+
 struct Subject {
     entity: u64,
     shot: u64,
@@ -18,7 +22,7 @@ pub(super) fn apply(
     rs: &mut RenderState,
     h: &mut Hierarchy,
     keys: &[(u64, u32)],
-    out_fades: &mut Vec<(u32, u8)>,
+    touched: &mut Vec<(u32, Touch)>,
 ) {
     let layouts = &rs.draw.views;
     let orbit = read_rows::<record::OrbitCamera>(world, layouts.orbit.as_ref());
@@ -104,32 +108,34 @@ pub(super) fn apply(
                 continue;
             };
             rs.scene.objects.instances[i].fx.sightlines |= mask;
-            out_fades.push((i as u32, rs.scene.objects.instances[i].fx.sightlines));
+            touched.push((i as u32, (rs.scene.objects.instances[i].fx.sightlines, 0)));
         }
     }
-    if out_fades.len() > 1 {
-        og_core::sort::sort_by_key(out_fades, |&(i, _)| i);
+    if touched.len() > 1 {
+        og_core::sort::sort_by_key(touched, |&(i, _)| i);
         let mut write = 0usize;
-        for read in 1..out_fades.len() {
-            if out_fades[read].0 == out_fades[write].0 {
-                out_fades[write].1 |= out_fades[read].1;
+        for read in 1..touched.len() {
+            if touched[read].0 == touched[write].0 {
+                let (sightlines, worn) = touched[read].1;
+                touched[write].1.0 |= sightlines;
+                touched[write].1.1 |= worn;
             } else {
                 write += 1;
-                out_fades[write] = out_fades[read];
+                touched[write] = touched[read];
             }
         }
-        out_fades.truncate(write + 1);
+        touched.truncate(write + 1);
     }
 }
 
 /// Preserves `kept.list` and `kept.count`, appending rigid instance indices
-/// whose occlusion fade mask changed from the previous frame into `dirty`.
-pub(super) fn clamp_kept_for_fades(
+/// whose [`Touch`] changed from the previous frame into `dirty`.
+pub(super) fn clamp_kept_for_touched(
     kept: &mut og_render::KeptInstances,
     dirty: &mut Vec<u32>,
     prev_list: u64,
-    prev: &[(u32, u8)],
-    cur: &[(u32, u8)],
+    prev: &[(u32, Touch)],
+    cur: &[(u32, Touch)],
 ) {
     if kept.from == 0 {
         return;
@@ -198,16 +204,16 @@ mod tests {
     }
 
     #[test]
-    fn clamp_kept_for_fades_preserves_prefix_and_marks_dirty() {
+    fn clamp_kept_for_touched_preserves_prefix_and_marks_dirty() {
         // Identical fades keep full count, list, and empty dirty list.
         let mut k = kept(10, 9, 100);
         let mut dirty = Vec::new();
-        clamp_kept_for_fades(
+        clamp_kept_for_touched(
             &mut k,
             &mut dirty,
             9,
-            &[(5, 1), (20, 2)],
-            &[(5, 1), (20, 2)],
+            &[(5, (1, 0)), (20, (2, 0))],
+            &[(5, (1, 0)), (20, (2, 0))],
         );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
@@ -216,12 +222,12 @@ mod tests {
         // Added fade at index 12 keeps full count and marks only 12 dirty.
         let mut k = kept(10, 9, 100);
         let mut dirty = Vec::new();
-        clamp_kept_for_fades(
+        clamp_kept_for_touched(
             &mut k,
             &mut dirty,
             9,
-            &[(5, 1), (20, 2)],
-            &[(5, 1), (12, 1), (20, 2)],
+            &[(5, (1, 0)), (20, (2, 0))],
+            &[(5, (1, 0)), (12, (1, 0)), (20, (2, 0))],
         );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
@@ -230,7 +236,13 @@ mod tests {
         // Removed fade at index 5 marks only 5 dirty and merges with existing dirty.
         let mut k = kept(10, 9, 100);
         let mut dirty = vec![12, 5];
-        clamp_kept_for_fades(&mut k, &mut dirty, 9, &[(5, 1), (20, 2)], &[(20, 2)]);
+        clamp_kept_for_touched(
+            &mut k,
+            &mut dirty,
+            9,
+            &[(5, (1, 0)), (20, (2, 0))],
+            &[(20, (2, 0))],
+        );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
         assert_eq!(dirty, vec![5, 12]);
@@ -238,12 +250,12 @@ mod tests {
         // Changed mask at index 20 marks only 20 dirty; indices >= count are ignored.
         let mut k = kept(10, 9, 100);
         let mut dirty = Vec::new();
-        clamp_kept_for_fades(
+        clamp_kept_for_touched(
             &mut k,
             &mut dirty,
             9,
-            &[(5, 1), (20, 2)],
-            &[(5, 1), (20, 3), (120, 1)],
+            &[(5, (1, 0)), (20, (2, 0))],
+            &[(5, (1, 0)), (20, (3, 0)), (120, (1, 0))],
         );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
@@ -252,7 +264,7 @@ mod tests {
         // Mismatched prev_list resets count to 0 and clears dirty while keeping list intact.
         let mut k = kept(10, 9, 100);
         let mut dirty = vec![3];
-        clamp_kept_for_fades(&mut k, &mut dirty, 8, &[(5, 1)], &[(5, 1)]);
+        clamp_kept_for_touched(&mut k, &mut dirty, 8, &[(5, (1, 0))], &[(5, (1, 0))]);
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 0);
         assert!(dirty.is_empty());

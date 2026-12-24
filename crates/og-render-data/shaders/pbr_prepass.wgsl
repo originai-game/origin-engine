@@ -129,6 +129,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     roughness = aged.roughness;
     let wet = wet_decal_gloss_grad(in.clip.xy, in.world_pos, n, geo_n, clamp(roughness, 0.04, 1.0), dpx, dpy);
     var g: Weathered;
+    wear_prepass(in.tangent.w, in.object, in.local_pos);
     if (ANALYTIC) {
       let standing = select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u);
       let grad = analytic_weather_grad(dpx, dpy, standing);

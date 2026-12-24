@@ -89,6 +89,40 @@ pub struct InstanceFx {
     pub fade_out: bool,
     /// Main camera only: bits 0/1 select sightlines, bit 2 hides the subject.
     pub sightlines: u8,
+    /// What the weather and the water left on it, wherever it stands: one
+    /// more than its record's place in [`crate::SceneObjects::worn`]. 0 (the
+    /// default): as wet, snowed on and dusty as the ground there.
+    pub worn: u16,
+}
+
+/// What lies on a thing that moves ([`InstanceFx::worn`]), each 0 to 1.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Worn {
+    /// How wet the rain left all of it.
+    pub rain: f32,
+    /// How wet the water it stood in left what is under `line`.
+    pub dipped: f32,
+    /// The line's height along the world's y, in the frame's coordinates.
+    pub line: f32,
+    _pad: f32,
+    /// The snow on what faces up.
+    pub snow: f32,
+    pub dust: f32,
+    _room: [f32; 2],
+}
+
+impl Worn {
+    pub fn new([rain, dipped, line]: [f32; 3], snow: f32, dust: f32) -> Self {
+        Worn {
+            rain,
+            dipped,
+            line,
+            snow,
+            dust,
+            ..Default::default()
+        }
+    }
 }
 
 impl InstanceFx {
@@ -101,6 +135,7 @@ impl InstanceFx {
         reveal: 1.0,
         fade_out: false,
         sightlines: 0,
+        worn: 0,
     };
 
     /// [`Self::reveal`] as the GPU reads it: how much is hidden, in 255

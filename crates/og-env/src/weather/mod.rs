@@ -4,7 +4,8 @@
 //! cloud cover, visibility, precipitation, wind, gusts, lightning), the
 //! weather drawn following the game's over
 //! og.Weather.change ([`DrawnWeather`]), what it leaves on the ground
-//! ([`step`]: wetness, puddles, lying snow, dust) and where its lightning
+//! ([`step`]: wetness, puddles, lying snow, dust) and on what moves
+//! ([`Worn`]), and where its lightning
 //! lands and how late its thunder comes ([`disc`], [`thunder_delay`]). The
 //! renderer draws the facts; nothing here holds a world.
 //!
@@ -14,10 +15,12 @@
 mod drawn;
 mod ground;
 mod kind;
+mod worn;
 
 pub use drawn::*;
 pub use ground::*;
 pub use kind::*;
+pub use worn::*;
 
 /// The speed of sound in air at 20 °C, in m/s: what a strike's thunder
 /// travels at.

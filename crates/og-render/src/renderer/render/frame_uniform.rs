@@ -123,7 +123,10 @@ impl Renderer {
                     .map(|c| (c, scene.sky_captured(), &scene.frame.quality)),
                 crate::clouds::CloudDrift::drawn(scene, self.temporal.history.cloud_drift).as_ref(),
                 scene.atmosphere.aurora.as_ref(),
-                scene.atmosphere.surface_weather.as_ref(),
+                (
+                    scene.atmosphere.surface_weather.as_ref(),
+                    !scene.objects.worn.is_empty(),
+                ),
                 scene.frame.tick,
                 scene.frame.tick_rate,
                 scene.frame.render_time_s(),

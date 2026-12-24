@@ -90,12 +90,14 @@ struct VertexOut {
   @location(2) uv: vec2<f32>,
   @location(3) color: vec4<f32>,
   @location(4) local_pos: vec3<f32>,
-  // The world tangent and the bitangent's sign (w 0: none).
+  // The world tangent and the bitangent's sign (w 0: none), whose size is
+  // `worn_vertex`'s.
   @location(5) tangent: vec4<f32>,
   // Affine texturing (frame.stylise.z): uv times the clip w, and that w,
   // so the fragment can undo the perspective-correct interpolation.
   @location(6) affine: vec3<f32>,
-  // The instance's look (InstanceFxIn; zero: none).
+  // The instance's look (InstanceFxIn; zero: none), what lies on it of
+  // itself in the place of its record (`worn_vertex`).
   @location(8) @interpolate(flat, either) look: vec4<u32>,
   // Order-independent transparency's key of the draw and primitive
   // (oit.wgsl `oit_key`; the linked lists' equal-depth order).
@@ -108,8 +110,9 @@ struct VertexOut {
   // none, every surface but a tree's): x of the light around it, y of the
   // sun, z the world-space distance along the sun to exit the crown.
   @location(11) crown: vec3<f32>,
-  // 1 for a surface that moves (a skinned instance, a garment), whose
-  // weather is a dusting (weather_surface.wgsl WEATHER_MOVES).
+  // Its low bit 1 for a surface that moves (a skinned instance, a garment),
+  // whose weather is a dusting (weather_surface.wgsl WEATHER_MOVES); above,
+  // what `worn_vertex` puts there.
   @location(12) @interpolate(flat, either) moves: u32,
 };
 
@@ -125,10 +128,10 @@ fn look_rgb(u: u32) -> vec3<f32> {
   return vec3<f32>(f32((u >> 16u) & 255u), f32((u >> 8u) & 255u), f32(u & 255u)) / 255.0;
 }
 
-// The base colour times the instance's tint (look.w: its distance from
-// white; 0 leaves the colour untouched).
+// The base colour times the instance's tint (look.w's low 24 bits: its
+// distance from white; 0 leaves the colour untouched).
 fn look_tint(c: vec4<f32>, look: vec4<u32>) -> vec4<f32> {
-  if (look.w == 0u) { return c; }
+  if ((look.w & 0xffffffu) == 0u) { return c; }
   return vec4<f32>(c.rgb * (vec3<f32>(1.0) - look_rgb(look.w)), c.a);
 }
 
@@ -137,6 +140,83 @@ fn look_flash(c: vec3<f32>, look: vec4<u32>) -> vec3<f32> {
   let flash = look_flash_amount(look);
   if (flash <= 0.0) { return c; }
   return mix(c, look_rgb(look.z), flash);
+}
+
+// The metres in a unit of an instance's space, by its first column, in steps
+// of a quarter octave from 1: how both passes hold the patterns on it to size.
+fn metre_step(m0: vec3<f32>) -> u32 {
+  return u32(clamp(round(log2(max(length(m0), 1e-6)) * 4.0) + 64.0, 1.0, 127.0));
+}
+
+fn step_metres(step: u32) -> f32 {
+  return exp2((f32(step) - 64.0) * 0.25);
+}
+
+// What the weather and the water left on the things that move
+// (scene/environment.rs `Worn`), two texels each, read by the vertex stage
+// alone: `look_worn` names a thing's.
+@group(0) @binding(5) var worn_things: texture_2d<f32>;
+
+struct WornVertex {
+  look: vec4<u32>,
+  hand: f32,
+  moves: u32,
+};
+
+// `x` (over 0) with the sign of `hand`.
+fn signed_as(hand: f32, x: f32) -> f32 {
+  return select(x, -x, hand < 0.0);
+}
+
+// What `VertexOut` carries of its instance's record, for a vertex at world
+// height `y`: in `look`'s high bytes, where the record's number was, how wet
+// the rain left it (from 1: 0 has no record) and how wet the water; in the
+// size of `hand`, the tangent's w, of which all else reads the sign, how high
+// it lies over the water's line (m, from 1024); and in `moves`, over whether
+// it moves, its `metre_step`, its snow and its dust. No varying is wider
+// for it.
+fn worn_vertex(look: vec4<u32>, y: f32, hand: f32, moves: bool, step: u32) -> WornVertex {
+  let k = look_worn(look);
+  if (!OG_WORN || k == 0u) { return WornVertex(look, hand, u32(moves)); }
+  let wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
+  let lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
+  var o: WornVertex;
+  o.look = vec4<u32>(look.xy, (look.zw & vec2<u32>(0xffffffu)) | vec2<u32>(u32(saturate(wet.x) * 254.0 + 1.5) << 24u, u32(saturate(wet.y) * 255.0 + 0.5) << 24u));
+  o.hand = signed_as(hand, clamp(y - wet.z, -1000.0, 1000.0) + 1024.0);
+  o.moves = u32(moves) | (step << 1u) | (u32(lies.x * 255.0 + 0.5) << 8u) | (u32(lies.y * 255.0 + 0.5) << 16u);
+  return o;
+}
+
+// A fragment's own weather, before the place's (weather_surface.wgsl
+// `weather_carry`).
+fn wear_own(look: vec4<u32>, hand: f32, moves: u32, local: vec3<f32>) {
+  let rain = look.z >> 24u;
+  if (!OG_WORN || rain == 0u) { return; }
+  let lies = vec2<f32>(vec2<u32>(moves >> 8u, moves >> 16u) & vec2<u32>(255u)) / 255.0;
+  weather_carry(f32(rain - 1u) / 254.0, f32(look.w >> 24u) / 255.0, abs(hand) - 1024.0, lies, local * step_metres((moves >> 1u) & 127u));
+}
+
+// The same in the prepass, for its gloss and normal: in the size of the
+// tangent's w how wet the vertex is, a half and twice its `metre_step` over
+// it (at most 1 without a record), and in the bits `outline_object` leaves free (9 to 15, 28 to 31)
+// its snow and dust.
+fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
+  var p = p_in;
+  let k = look_worn(look);
+  if (!OG_WORN || k == 0u) { return p; }
+  let wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
+  let lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
+  p.tangent.w = signed_as(p.tangent.w, f32(step) * 2.0 + 0.5 + saturate(max(wet.x, wet.y * f32(p.world_pos.y < wet.z))));
+  p.object |= (u32(lies.x * 127.0 + 0.5) << 9u) | (u32(lies.y * 15.0 + 0.5) << 28u);
+  return p;
+}
+
+fn wear_prepass(hand: f32, object: u32, local: vec3<f32>) {
+  let w = abs(hand);
+  if (!OG_WORN || w < 2.0) { return; }
+  let step = floor(w * 0.5);
+  let lies = vec2<f32>(f32((object >> 9u) & 127u) / 127.0, f32(object >> 28u) / 15.0);
+  weather_wear(saturate(w - 2.0 * step - 0.5), lies, local * step_metres(u32(step)));
 }
 
 // The instance's outline group, 1 to 255, or 0 for none (its id then comes
@@ -307,7 +387,10 @@ fn lit_vertex(model: mat4x4<f32>, v: VertexIn) -> VertexOut {
 @vertex
 fn vs(v: VertexIn, i: InstanceIn, k: InstanceFxIn) -> VertexOut {
   var o = lit_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
-  o.look = k.look;
+  let worn = worn_vertex(k.look, o.world_pos.y, o.tangent.w, false, metre_step(i.m0));
+  o.look = worn.look;
+  o.tangent.w = worn.hand;
+  o.moves = worn.moves;
   return o;
 }
 //#endif
@@ -324,6 +407,21 @@ fn morph_vertex(v: VertexIn, vi: u32, i: SkinnedInstanceIn) -> VertexIn {
 }
 
 //#if !BINDLESS
+// The `metre_step` of a skinned instance's vertices at rest, which its first
+// joint's matrix sizes too (a model in centimetres).
+fn rest_step(look: vec4<u32>, m0: vec3<f32>, palette: f32) -> u32 {
+  if (!OG_WORN || look_worn(look) == 0u) { return 0u; }
+  return metre_step(m0 * length(joint_matrix(u32(palette))[0].xyz));
+}
+
+// Where a skinned vertex's patterns are read: of an instance with a record
+// of its own at rest, whoever posed it (`preskinned_vertex` leaves only the
+// posed place), so what lies on it stays there as it walks.
+fn worn_at(look: vec4<u32>, rest: vec3<f32>, posed: vec3<f32>) -> vec3<f32> {
+  if (!OG_WORN || look_worn(look) == 0u) { return posed; }
+  return rest;
+}
+
 @vertex
 fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn, s: SkinIn) -> VertexOut {
   var model = instance_matrix(i.m0, i.m1, i.m2, i.m3);
@@ -338,8 +436,11 @@ fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn,
     mv = morph_vertex(v, vi, i);
   }
   var o = lit_vertex(model, mv);
-  o.look = i.look;
-  o.moves = 1u;
+  let worn = worn_vertex(i.look, o.world_pos.y, o.tangent.w, true, rest_step(i.look, i.m0, i.palette.x));
+  o.look = worn.look;
+  o.tangent.w = worn.hand;
+  o.moves = worn.moves;
+  o.local_pos = worn_at(i.look, v.position, o.local_pos);
   return o;
 }
 //#endif
@@ -394,7 +495,7 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
 fn vs_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn) -> PrepassOut {
   var p = prepass_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3), v);
   p.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
-  return p;
+  return worn_prepass(p, k.look, metre_step(i.m0));
 }
 //#endif
 
@@ -403,7 +504,7 @@ fn vs_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn) -> Prep
 fn vs_prepass_surface(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn, @location(9) before: vec3<f32>) -> PrepassOut {
   var p = prepass_vertex_from(instance_matrix(i.m0,i.m1,i.m2,i.m3), instance_matrix(prev.p0,prev.p1,prev.p2,prev.p3), v, before, v.normal);
   p.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
-  return p;
+  return worn_prepass(p, k.look, metre_step(i.m0));
 }
 
 @vertex
@@ -465,7 +566,8 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
   // marks a skinned instance, a character, whose face and hands the
   // painterly filter keeps (Stylise.paintCharacterDetail, pbr_prepass.wgsl).
   p.object = outline_object(i.m0, i.m1, i.m2, i.m3, i.look) | 256u;
-  return p;
+  p.local_pos = worn_at(i.look, v.position, p.local_pos);
+  return worn_prepass(p, i.look, rest_step(i.look, i.m0, i.palette.x));
 }
 //#endif
 

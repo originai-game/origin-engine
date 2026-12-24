@@ -208,7 +208,7 @@ pub(crate) struct AtmosphereGpu {
     pub clouds: [[f32; 4]; crate::clouds::CLOUD_VEC4S],
     /// The aurora's block (`Aurora::gpu`; zero: none), `frame.aurora`.
     pub aurora: [[f32; 4]; crate::aurora::AURORA_VEC4S],
-    /// Weather on the lit surfaces (`SurfaceWeather::gpu`; zero: dry).
+    /// Weather on the lit surfaces (`SurfaceWeather::gpu`; its amounts zero: dry).
     pub weather: [[f32; 4]; 4],
     /// The weather occlusion map (`weather::shelter_view`): its view
     /// projection, then x: its layer of the cascade array plus one (0: no
@@ -243,6 +243,7 @@ impl AtmosphereGpu {
     /// `clouds`: with whether the live sky captures them
     /// (RenderScene::sky_captured) and the quality they are drawn at.
     /// `drift`: how far the wind has carried them.
+    /// `worn`: whether something carries its own weather.
     /// `eye`: the camera's x and z in the world, which the clouds stand over.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
@@ -251,7 +252,7 @@ impl AtmosphereGpu {
         clouds: Option<(&crate::Clouds, bool, &crate::RenderQuality)>,
         drift: Option<&crate::clouds::CloudDrift>,
         aurora: Option<&crate::Aurora>,
-        weather: Option<&crate::SurfaceWeather>,
+        (weather, worn): (Option<&crate::SurfaceWeather>, bool),
         tick: u64,
         rate: f32,
         render_time_s: f64,
@@ -266,9 +267,10 @@ impl AtmosphereGpu {
             a.scatter = p.sky.air.gpu();
         }
         let rate = if rate > 0.0 { rate } else { 60.0 };
-        if let Some(w) = weather {
-            a.weather = w.gpu();
-        }
+        // (Under a dry sky too the snow and dust have a colour: a thing may
+        // carry its own, `SceneObjects::worn`.)
+        a.weather = weather.copied().unwrap_or_default().gpu();
+        a.weather[3][1] = f32::from(worn);
         let air = sky.map_or(crate::PhysicalAtmosphere::EARTH, |p| p.sky.air);
         let radius = air.planet_radius.clamp(10.0, 1.0e5) * 1000.0;
         if let Some((c, live, quality)) = clouds {
