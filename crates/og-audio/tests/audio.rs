@@ -408,6 +408,54 @@ fn a_sound_is_heard_at_once_after_a_load() {
     }
 }
 
+/// A late input that changes nothing heard: the ticks a rollback runs again
+/// start the same sounds, and what sounds is, sample for sample, what a world
+/// without the rollback plays.
+#[test]
+fn a_rollback_leaves_alone_a_sound_begun_in_the_ticks_it_runs_again() {
+    use og_audio::{AudioSource, Transform};
+    let bank = SoundBank::new();
+    let note = insert(&bank, "note", 1, &synth(48_000, 1, sine(300.0, 0.2)));
+    let hear = |rollback: bool| {
+        let (mut world, link) = world_with(&bank, |_| {});
+        let mut sink = HeadlessSink::new(&link, HeadlessMode::Capture { sample_rate: RATE });
+        let play = |world: &mut World| {
+            let source = AudioSource::new(note);
+            world.spawn((Transform::default(), source)).unwrap();
+        };
+        run(&mut world, &mut sink, 30);
+        let save = world.snapshot();
+        for again in [false, true] {
+            if again {
+                if !rollback {
+                    break;
+                }
+                world.restore(&save).unwrap();
+                link.rewound(30, 42, 6);
+            }
+            // One begins after the tick the world goes back to, one later.
+            for _ in 0..2 {
+                for _ in 0..4 {
+                    world.step().unwrap();
+                }
+                play(&mut world);
+            }
+            for _ in 0..4 {
+                world.step().unwrap();
+            }
+            sink.pump();
+        }
+        run(&mut world, &mut sink, 80);
+        (sink.pcm().to_vec(), sink.stats().plays)
+    };
+    let ((whole, plays), (again, replayed)) = (hear(false), hear(true));
+    assert!(rms(&whole) > 0.05);
+    assert_eq!((plays, replayed), (2, 2));
+    let apart = (whole.iter().zip(&again)).position(|(a, b)| (a - b).abs() > 1e-6);
+    assert_eq!(apart.map(|i| i / 2), None, "the first frame that differs");
+    assert_eq!(whole.len(), again.len());
+}
+
 /// A live synth's patch of one layer.
 fn one_layer(
     source: og_audio::live_synth::Source,

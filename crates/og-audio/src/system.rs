@@ -571,7 +571,10 @@ impl AudioLink {
                 packet.commands.push(command);
             }
         }
-        if packet.resync || name_live || live != s.last_live {
+        // Within a replay `live` is of the past: naming it would stop a voice
+        // that started later and is not sent again. Its last tick names them.
+        let past = s.replay.is_some();
+        if packet.resync || name_live || (!past && live != s.last_live) {
             packet.live = Some(live.clone());
         }
         s.last_live = live;
