@@ -158,6 +158,7 @@ pub(super) fn plant(
                 None => l.shape,
             },
             count: d.count.unwrap_or(l.count),
+            area_index: d.area_index.or(l.area_index),
             start,
             end,
             angle: d.angle.unwrap_or(l.angle),

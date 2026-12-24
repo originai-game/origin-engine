@@ -106,6 +106,13 @@ pub struct CrownStats {
     pub top: f64,
     /// Linear, without baked crown shading.
     pub albedo: [f32; 3],
+    /// One side of all the leaves it grew (m²), whatever `detail` or
+    /// coarser level draws them. 0 for a bare crown.
+    pub leaf_area: f64,
+    /// The ground (m²) inside the leaves' real outline seen straight from
+    /// above, its bays left out: not the box's ellipse. `leaf_area` over
+    /// it is the leaf area index. 0 for a bare crown.
+    pub ground_area: f64,
 }
 
 /// A grown plant: its full level, its coarser ones (finest first), the
@@ -199,6 +206,8 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
             base: lo.y,
             top: hi.y,
             albedo: sum.map(|s| (s / n.max(1) as f64) as f32),
+            leaf_area: sk.leaf_area,
+            ground_area: sk.ground_area,
         }
     });
     Ok(PlantModel {
