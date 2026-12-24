@@ -42,6 +42,22 @@ pub fn maybe_compat_wgsl<'a>(
     device: &wgpu::Device,
     wgsl: std::borrow::Cow<'a, str>,
 ) -> std::borrow::Cow<'a, str> {
+    let wgsl = match std::env::var("OG_SUB") {
+        Ok(path) => {
+            let text = std::fs::read_to_string(path).expect("OG_SUB");
+            let mut out = wgsl.into_owned();
+            for pair in text.split("\n====\n") {
+                if let Some((from, to)) = pair.split_once("\n=>\n") {
+                    if out.contains(from) {
+                        eprintln!("OG_SUB hit {}", &from[..from.len().min(40)]);
+                    }
+                    out = out.replace(from, to.trim_end_matches('\n'));
+                }
+            }
+            std::borrow::Cow::Owned(out)
+        }
+        _ => wgsl,
+    };
     if cfg!(target_arch = "wasm32")
         && !device
             .features()
