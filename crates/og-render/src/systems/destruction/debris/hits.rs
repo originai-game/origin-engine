@@ -4,6 +4,7 @@
 use super::{DebrisLayer, DebrisPiece, Target};
 use crate::particles::{ColliderMotion, ParticleCollision, ParticleEmitter, SceneCollider, Stand};
 use glam::{Mat4, Quat, Vec3};
+use std::sync::Arc;
 
 /// The slab every ground is: 16 m square, its top `tilt` radians from level.
 const HALF: f32 = 8.0;
