@@ -427,7 +427,7 @@ impl MeshletGpu {
                 continue;
             };
             let Some((c_base, c_cap)) = pools.clusters.ranges.try_alloc_aligned(
-                c.clusters.len() as u64,
+                pool_clusters(c) as u64,
                 1,
                 1,
                 pools.clusters.max_elems,
@@ -486,7 +486,8 @@ impl MeshletGpu {
                 continue;
             };
             if let Some((f_base, _)) = foliage_range {
-                pool_foliage(&mut cluster_rows, (f_base * 4) as u32);
+                let own = &mut cluster_rows[..c.clusters.len() * CLUSTER_ROWS];
+                pool_foliage(own, (f_base * 4) as u32);
             }
 
             // Flush any pending vertex copies before growing `pools.vertices` so
@@ -574,19 +575,20 @@ impl MeshletGpu {
                 gpu.full = true;
                 gpu.slab = None;
             }
-            let most = c
-                .levels
-                .iter()
-                .map(|l| l.clusters.end - l.clusters.start)
-                .max()
-                .unwrap_or(0);
+            let most = c.slots();
+            let chunks = if c.dag {
+                let level = |l: &crate::meshlet::ClusterLevel| l.clusters.len().div_ceil(64);
+                c.levels.iter().map(level).sum::<usize>() as u32
+            } else {
+                most.div_ceil(64)
+            };
             let foliage_bounds = f.as_ref().map(|f| {
                 let positions = source.vertices.iter().map(|v| Vec3::from(v.position));
                 f.bounds(positions)
             });
             foliage_changed |= foliage_bounds.is_some();
             let revision = gpu.revision;
-            pools.slots.insert(i, (m_base as u32, most));
+            pools.slots.insert(i, (m_base as u32, most, chunks));
             pools.entries.insert(
                 i,
                 PoolEntry {

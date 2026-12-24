@@ -47,6 +47,9 @@ pub struct CookedPrimitive {
     /// Every level's clusters (og-render's `meshlet`), each a range of
     /// `cluster_indices`; empty for a primitive made without them.
     pub clusters: Vec<og_render_data::meshlet::Cluster>,
+    /// Whether they are a DAG, each selected on its own
+    /// (`og_render_data::meshlet::MeshClusters::dag`).
+    pub cluster_dag: bool,
     /// Draw order only: the simulation mesh keeps `indices` and its vertex order.
     /// As [`og_render_data::meshlet::MeshClusters::indices`].
     pub cluster_indices: Vec<u32>,
@@ -144,22 +147,30 @@ impl CookedPrimitive {
         }
     }
 
-    /// Consumes the cooked cluster arrays without cloning.
-    pub fn take_mesh_clusters(&mut self) -> Option<og_render_data::meshlet::MeshClusters> {
-        let levels = self
-            .lods
+    /// Its levels as ranges of the cluster indices.
+    fn cluster_levels(&self) -> Option<Vec<og_render_data::meshlet::ClusterLevel>> {
+        self.lods
             .iter()
             .map(|l| {
-                (l.cluster_count > 0).then(|| og_render_data::meshlet::ClusterLevel {
-                    first: l.first as u32,
-                    count: l.count as u32,
+                let range = l.cluster_first..l.cluster_first + l.cluster_count;
+                let own = self.clusters.get(range.clone())?;
+                Some(og_render_data::meshlet::ClusterLevel {
+                    first: own.first()?.first,
+                    count: own.iter().map(|c| c.triangles * 3).sum(),
                     error: l.error,
-                    clusters: l.cluster_first as u32..(l.cluster_first + l.cluster_count) as u32,
+                    drawn: l.count as u32,
+                    clusters: range.start as u32..range.end as u32,
                 })
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect()
+    }
+
+    /// Consumes the cooked cluster arrays without cloning.
+    pub fn take_mesh_clusters(&mut self) -> Option<og_render_data::meshlet::MeshClusters> {
+        let levels = self.cluster_levels()?;
         Some(og_render_data::meshlet::MeshClusters {
             levels,
+            dag: self.cluster_dag,
             clusters: std::mem::take(&mut self.clusters),
             indices: std::mem::take(&mut self.cluster_indices),
         })
@@ -181,20 +192,9 @@ impl CookedPrimitive {
     /// [`SceneResources::set_mesh_clusters`] on [`Self::mesh`]`(0)`'s mesh;
     /// `None` when a level has none.
     pub fn mesh_clusters(&self) -> Option<og_render_data::meshlet::MeshClusters> {
-        let levels = self
-            .lods
-            .iter()
-            .map(|l| {
-                (l.cluster_count > 0).then(|| og_render_data::meshlet::ClusterLevel {
-                    first: l.first as u32,
-                    count: l.count as u32,
-                    error: l.error,
-                    clusters: l.cluster_first as u32..(l.cluster_first + l.cluster_count) as u32,
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
         Some(og_render_data::meshlet::MeshClusters {
-            levels,
+            levels: self.cluster_levels()?,
+            dag: self.cluster_dag,
             clusters: self.clusters.clone(),
             indices: self.cluster_indices.clone(),
         })
@@ -745,7 +745,7 @@ impl CookedModel {
             )
             .map_err(|e| bad(format!("primitive {i}: {e}")))?;
             let raw = raw_buf.as_slice();
-            let idx = meshopt_codec::decode_index_buffer(ib, p.index_count as usize)
+            let mut idx = meshopt_codec::decode_index_buffer(ib, p.index_count as usize)
                 .map_err(|e| bad(format!("primitive {i}: {e}")))?;
             // None for a model cooked without clusters (`cook { clusters
             // false }`). The stream holds LOD 0's draw order; the coarser
@@ -873,12 +873,34 @@ impl CookedModel {
                             c.error_center_z,
                         ),
                         error_radius: c.error_radius,
-                        group: c.group,
+                        parent_center: Vec3::new(
+                            c.parent_center_x,
+                            c.parent_center_y,
+                            c.parent_center_z,
+                        ),
+                        parent_radius: c.parent_radius,
+                        slot: c.slot,
                     }
                 }));
             }
             if prim_lods.is_empty() {
                 return Err(bad(format!("primitive {i} has no LOD")));
+            }
+            // A DAG stores each cluster once: its whole levels, for what
+            // draws without the meshlet path, are put together here.
+            let cluster_dag = p.attributes & attr::CLUSTER_DAG != 0;
+            if cluster_dag {
+                idx.truncate(prim_lods[0].count);
+                for l in &mut prim_lods[1..] {
+                    l.first = idx.len();
+                    for c in og_render_data::meshlet::cut(&prim_clusters, l.error) {
+                        let own = c.first as usize..c.first as usize + c.triangles as usize * 3;
+                        idx.extend_from_slice(cluster_idx.get(own).ok_or_else(|| {
+                            bad(format!("primitive {i}: cluster indices out of range"))
+                        })?);
+                    }
+                    l.count = idx.len() - l.first;
+                }
             }
             if p.material as usize >= materials.len() {
                 return Err(bad(format!("primitive {i}: material out of range")));
@@ -957,6 +979,7 @@ impl CookedModel {
                 indices: idx,
                 lods: prim_lods,
                 clusters: prim_clusters,
+                cluster_dag,
                 cluster_indices: cluster_idx,
                 min,
                 max: min + Vec3::new(p.pos_scale_x, p.pos_scale_y, p.pos_scale_z),

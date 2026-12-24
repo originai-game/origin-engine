@@ -2,7 +2,8 @@
 //
 // Stage 1 (`cull_instances`, 1 thread per instance, @workgroup_size(64)):
 //   Tests each instance's bounding sphere against its view's frustum (and Hi-Z
-//   in phase 2), picks its LOD level, and emits 64-cluster work chunks into
+//   in phase 2), picks its LOD level (a DAG's: every level it may draw a
+//   cluster of), and emits 64-cluster work chunks into
 //   `chunks`, accumulating the total chunk count in `draws[params.chunks.x + 3]`.
 //   Culled instances emit 0 chunks; large multi-thousand-cluster instances fan
 //   out across parallel 64-cluster chunks instead of serializing on 1 workgroup.
@@ -12,7 +13,7 @@
 //   `draws[params.chunks.x .. + 3]`.
 //
 // Stage 2 (`cull_clusters`, indirect dispatch, 1 workgroup per 64-cluster chunk):
-//   Each thread tests one cluster (frustum, backfacing normal cone, camera Hi-Z
+//   Each thread tests one cluster (a DAG's own detail, frustum, backfacing normal cone, camera Hi-Z
 //   and phase visibility), counts camera triangles, and marks visible slots in
 //   `selected` for stable compaction (`meshlet_compact.wgsl`).
 //
@@ -53,9 +54,12 @@ struct BatchRow {
 // One 64-cluster work chunk emitted by `cull_instances` for `cull_clusters`.
 struct CullChunk {
   // x: instance sorted slot, y: first cluster index, z: first selected slot,
-  // w: count (0..7) | view (8..23) | cone (24) | soft_eligible (25).
+  // w: count (0..7) | view (8..23) | cone (24) | soft_eligible (25) | dag (26).
   a: vec4<u32>,
-  // x: world sway grow margin, y: instance max axis scale, zw: unused.
+  // x: world sway grow margin, y: instance max axis scale. For a DAG, whose
+  // clusters add their own slot to a.z, z: how many clusters past each one
+  // what it is selected by lies; w: the error the whole mesh is cut at
+  // (below 0: each cluster by its own error on the screen).
   b: vec4<f32>,
 };
 
@@ -79,7 +83,7 @@ const WORKGROUPS_PER_ROW: u32 = 65535u;
 // meshlet_gpu.rs VIEW_PLANES (cull_gpu.rs MAX_PLANES).
 const VIEW_PLANES: u32 = 12u;
 const VIEW_ROWS: u32 = VIEW_PLANES + 2u;
-const MESH_ROWS: u32 = 10u;
+const MESH_ROWS: u32 = 12u;
 // meshlet.rs SOFT_PIXELS.
 const SOFT_PIXELS: f32 = 24.0;
 
@@ -107,6 +111,24 @@ fn load_instance_matrix(instance: u32) -> mat4x4<f32> {
   let c1 = vec3<f32>(t0.w, t1.xy);
   let c2 = vec3<f32>(t1.zw, t2.x);
   return mat4x4<f32>(vec4<f32>(c0, 0.0), vec4<f32>(c1, 0.0), vec4<f32>(c2, 0.0), vec4<f32>(t2.yzw, 1.0));
+}
+
+// Adds `count` clusters from `first` as chunks, each `step` slots past the
+// one before.
+fn emit(instance: u32, first: u32, count: u32, slots: u32, step: u32, flags: u32, b: vec4<f32>) {
+  if (count == 0u) { return; }
+  let n_chunks = (count + WG - 1u) / WG;
+  let base = atomicAdd(&draws[params.chunks.x + 3u], n_chunks);
+  for (var k = 0u; k < n_chunks; k++) {
+    let dst = base + k;
+    if (dst < params.chunks.y) {
+      let off = k * WG;
+      chunks[dst] = CullChunk(
+        vec4<u32>(instance, first + off, slots + k * step, min(WG, count - off) | flags),
+        b,
+      );
+    }
+  }
 }
 
 @compute @workgroup_size(64)
@@ -167,16 +189,48 @@ fn cull_instances(@builtin(workgroup_id) wid: vec3<u32>,
   }
   let levels = meshes[mesh + 1u].x;
   let bias = params.lod.x;
+  let slots = row.a.w + local * row.b.w;
+  let cone_bit = u32((row.b.y & 1u) != 0u && even && perspective && grow <= 0.0);
+  let soft_bit = u32((row.b.y & 2u) != 0u && perspective);
+  let view_flags = ((view & 0xffffu) << 8u) | (cone_bit << 24u) | (soft_bit << 25u);
+  var picked = 255u;
+  if (params.lod.z > 0.5) {
+    picked = u32(views[u32(params.lod.y) + instance / 4u][instance % 4u]);
+  }
+
+  let holds = bitcast<f32>(meshes[mesh + 1u].w);
+  if (holds > 0.0) {
+    let unit = seen.w * scale * bias;
+    var near = 1.0;
+    var far = 1.0;
+    if (perspective) {
+      near = length(center - eye) - holds * scale;
+      far = length(center - eye) + holds * scale;
+    }
+    var whole = -1.0;
+    if (picked < 255u) {
+      let k = min(picked, levels - 1u);
+      whole = bitcast<f32>(meshes[mesh + 10u + k / 4u][k % 4u]);
+    }
+    let end = meshes[mesh + 1u + levels];
+    let apart = f32(end.x + end.y - meshes[mesh + 2u].x);
+    for (var l = 0u; l < levels; l++) {
+      let lv = meshes[mesh + 2u + l];
+      let least = bitcast<f32>(lv.z);
+      let most = bitcast<f32>(lv.w);
+      if (whole >= 0.0) {
+        if (least > whole || most <= whole) { continue; }
+      } else if (lod_shows(least, unit, far) || !lod_shows(most, unit, near)) { continue; }
+      emit(instance, lv.x, lv.y, slots, 0u, view_flags | (1u << 26u), vec4<f32>(grow, scale, apart, whole));
+    }
+    return;
+  }
   // The camera's level last frame: the early and late phases read the
   // same, and the last of the frame's phases keeps this frame's.
   let kept = view == 0u && instance < params.chunks.w;
   var previous = NO_LEVEL;
   if (kept && drawn_levels[instance] != 0u) { previous = drawn_levels[instance] - 1u; }
   var level = 0u;
-  var picked = 255u;
-  if (params.lod.z > 0.5) {
-    picked = u32(views[u32(params.lod.y) + instance / 4u][instance % 4u]);
-  }
   if (picked < 255u) {
     level = min(picked, levels - 1u);
   } else if (!inside && bias > 0.0) {
@@ -187,25 +241,7 @@ fn cull_instances(@builtin(workgroup_id) wid: vec3<u32>,
   }
   if (kept && phase != 1u) { drawn_levels[instance] = level + 1u; }
   let lv = meshes[mesh + 2u + level];
-  if (lv.y == 0u) { return; }
-
-  let n_chunks = (lv.y + WG - 1u) / WG;
-  let base = atomicAdd(&draws[params.chunks.x + 3u], n_chunks);
-  let slots = row.a.w + local * row.b.w;
-  let cone_bit = u32((row.b.y & 1u) != 0u && even && perspective && grow <= 0.0);
-  let soft_bit = u32((row.b.y & 2u) != 0u && perspective);
-  let view_flags = ((view & 0xffffu) << 8u) | (cone_bit << 24u) | (soft_bit << 25u);
-  for (var k = 0u; k < n_chunks; k++) {
-    let dst = base + k;
-    if (dst < params.chunks.y) {
-      let off = k * WG;
-      let cnt = min(WG, lv.y - off);
-      chunks[dst] = CullChunk(
-        vec4<u32>(instance, lv.x + off, slots + off, cnt | view_flags),
-        vec4<f32>(grow, scale, 0.0, 0.0),
-      );
-    }
-  }
+  emit(instance, lv.x, lv.y, slots, WG, view_flags, vec4<f32>(grow, scale, 0.0, 0.0));
 }
 
 @compute @workgroup_size(1)
@@ -231,7 +267,7 @@ fn cull_clusters(@builtin(workgroup_id) wid: vec3<u32>,
 
   let instance = ch.a.x;
   let ci = ch.a.y + li;
-  let slot = ch.a.z + li;
+  var slot = ch.a.z + li;
   let view = (ch.a.w >> 8u) & 0xffffu;
   let cone = (ch.a.w & (1u << 24u)) != 0u;
   let soft_eligible = (ch.a.w & (1u << 25u)) != 0u;
@@ -242,6 +278,28 @@ fn cull_clusters(@builtin(workgroup_id) wid: vec3<u32>,
   let m = load_instance_matrix(instance);
   let seen = views[view * VIEW_ROWS + VIEW_PLANES];
   let eye = seen.xyz;
+  if ((ch.a.w & (1u << 26u)) != 0u) {
+    let by = (ci + u32(ch.b.z)) * 3u;
+    let own = clusters[by + 2u];
+    slot = ch.a.z + own.z;
+    let perspective = views[view * VIEW_ROWS + VIEW_PLANES + 1u].x > 0.5;
+    let unit = seen.w * scale * params.lod.x;
+    // Its own error, then its parents': one expression for both, as a
+    // cluster and those it stands in for must agree on the group they share.
+    var coarse = array<bool, 2>(false, false);
+    for (var k = 0u; k < 2u; k++) {
+      let error = bitcast<f32>(own[k]);
+      if (ch.b.w >= 0.0) {
+        coarse[k] = error > ch.b.w;
+      } else {
+        let at = bitcast<vec4<f32>>(clusters[by + k]);
+        var d = 1.0;
+        if (perspective) { d = length((m * vec4<f32>(at.xyz, 1.0)).xyz - eye) - at.w * scale; }
+        coarse[k] = lod_shows(error, unit, d);
+      }
+    }
+    if (coarse[0] || !coarse[1]) { return; }
+  }
   let s = bitcast<vec4<f32>>(clusters[ci * 3u + 1u]);
   let wc = (m * vec4<f32>(s.xyz, 1.0)).xyz;
   let wr = s.w * scale + grow;
