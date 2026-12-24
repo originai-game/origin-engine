@@ -516,6 +516,8 @@ fn approach(positions: &[Vec3], ground: f32, first_plant: Option<f32>) -> Vec3 {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TwistBone {
     pub(crate) node: usize,
+    /// The segment's first standard humanoid role, independent of node order.
+    role: usize,
     /// The segment's bone and the next bone's node; `a`'s parent node.
     pub(crate) a: usize,
     pub(crate) c: usize,
@@ -536,9 +538,15 @@ fn twist_name(name: &str) -> bool {
             && lower[lower.len() - 3..].bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// The twist of rotation `q` about unit `axis` (swing-twist), in radians.
-fn twist_angle(q: Quat, axis: Vec3) -> f32 {
+/// The twist of rotation `q` about unit `axis`, in radians.
+fn twist_angle(q: Quat, axis: Vec3, role: usize) -> f32 {
     let p = Vec3::new(q.x, q.y, q.z).dot(axis);
+    // A deeply flexed knee has very little axial motion. Normalizing its
+    // swing-twist projection amplifies small bind-axis errors as w approaches
+    // zero. Keep the unnormalized projection here, but preserve elbow roll.
+    if LEG.iter().any(|&hip| role == hip + 1) {
+        return og_core::math::atan2(2.0 * q.w * p, 1.0 - 2.0 * p * p);
+    }
     let (p, w) = if q.w < 0.0 { (-p, -q.w) } else { (p, q.w) };
     2.0 * og_core::math::atan2(p, w)
 }
@@ -601,6 +609,7 @@ pub(crate) fn twist_bones(
         };
         out.push(TwistBone {
             node: n,
+            role: ab,
             a,
             c,
             parent,
@@ -635,10 +644,12 @@ pub(crate) fn share_twist(
             let tau_a = twist_angle(
                 rel(rest, tw.a, tw.parent).conjugate() * rel(fk, tw.a, tw.parent),
                 tw.axis,
+                tw.role,
             );
             let tau_c = twist_angle(
                 rel(fk, tw.c, Some(tw.a)) * rel(rest, tw.c, Some(tw.a)).conjugate(),
                 tw.axis,
+                tw.role + 1,
             );
             let theta = tw.at * tau_c - (1.0 - tw.at) * tau_a;
             let q = og_core::math::quat_from_axis_angle(tw.axis, theta);
@@ -648,6 +659,54 @@ pub(crate) fn share_twist(
             pose[n].rotation = unit(p.rotation.conjugate() * fk[n].rotation);
         }
         m2.push(p.mul(&pose[n]));
+    }
+}
+
+#[test]
+fn deep_knee_flexion_does_not_counter_twist_the_thigh_and_shin() {
+    use og_core::math::quat_from_axis_angle;
+    let axis = quat_from_axis_angle(Vec3::Z, 6_f32.to_radians()) * -Vec3::Y;
+    let mut s = SkeletonAsset::default();
+    for (name, parent, distance) in [
+        ("LeftUpLeg", NONE, 0.),
+        ("LeftLeg", 0, 1.),
+        ("LeftFoot", 1, 1.),
+        ("LeftUpLegTwist3", 0, 0.9),
+        ("LeftLegTwist1", 1, 0.1),
+    ] {
+        s.nodes.push(crate::SkeletonNode {
+            name: name.into(),
+            parent,
+            mesh: NONE,
+            rest: Trs::new(axis * distance, Quat::IDENTITY, Vec3::ONE),
+        });
+    }
+    let rest = s.model_space(&s.rest_pose());
+    let bones = twist_bones(&s, &HumanoidMap::detect(&s), &rest);
+    assert_eq!(bones.len(), 2);
+    let solve = |rotation| {
+        let mut pose = s.rest_pose();
+        pose[1].rotation = rotation;
+        let fk = s.model_space(&pose);
+        share_twist(
+            &s,
+            &bones.iter().collect::<Vec<_>>(),
+            &rest,
+            &fk,
+            &mut pose,
+            |n| n < 3,
+        );
+        [pose[3].rotation, pose[4].rotation]
+    };
+    for q in solve(quat_from_axis_angle(Vec3::X, 140_f32.to_radians())) {
+        let angle = q.angle_between(Quat::IDENTITY).to_degrees();
+        assert!(angle < 4., "knee helper turned {angle} degrees");
+    }
+    for (q, sign) in solve(quat_from_axis_angle(axis, 0.5))
+        .into_iter()
+        .zip([1., -1.])
+    {
+        assert!(q.abs_diff_eq(quat_from_axis_angle(axis, sign * 0.45), 1e-5));
     }
 }
 
