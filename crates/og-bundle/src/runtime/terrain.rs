@@ -85,7 +85,7 @@ pub struct TerrainCliff {
     pub bed: f32,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 struct TerrainTiles {
     rows: Vec<format::TerrainTileRow>,
     heights: Vec<u8>,
@@ -93,6 +93,21 @@ struct TerrainTiles {
 }
 
 impl CookedTerrain {
+    /// Whether `other` is this ground under other layers: the same heights,
+    /// holes, paint, water and cliffs, collided with and drawn as finely.
+    pub fn same_ground(&self, other: &CookedTerrain) -> bool {
+        self.layout == other.layout
+            && self.range == other.range
+            && self.steps == other.steps
+            && self.collision == other.collision
+            && self.sea_level == other.sea_level
+            && self.lod == other.lod
+            && self.cast_shadows == other.cast_shadows
+            && self.tiles == other.tiles
+            && self.water == other.water
+            && self.cliffs == other.cliffs
+    }
+
     fn bad(&self, reason: impl Into<String>) -> LoadError {
         LoadError::Invalid {
             path: self.id.clone(),

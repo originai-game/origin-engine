@@ -6,9 +6,10 @@ use super::temp;
 
 use og_runtime::wire::{WireValue, encode_value};
 use og_runtime::{
-    Dispatch, Fetch, Hooks, og_engine_advance, og_engine_create, og_engine_destroy, og_game_game,
-    og_host_begin_bundle, og_terrain_edit, og_terrain_layer, og_terrain_load, og_terrain_sample,
-    og_world_restore, og_world_snapshot, set_hooks,
+    Dispatch, Fetch, Hooks, dev_refresh, og_engine_advance, og_engine_create, og_engine_destroy,
+    og_engine_probe_reload, og_game_game, og_host_begin_bundle, og_physics_raycast,
+    og_terrain_edit, og_terrain_layer, og_terrain_load, og_terrain_sample, og_world_insert,
+    og_world_restore, og_world_snapshot, og_world_spawn, set_hooks,
 };
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -97,5 +98,52 @@ fn a_terrain_s_sampled_layers_are_its_control_map_whatever_its_edits_history() {
     og_world_restore(engine, save, None).unwrap();
     tick();
     assert_eq!(layers(), cooked, "a restore left the run-time paint");
+
+    // The file's tags edited while the game runs: first as an asset edit
+    // alone, then through a reload into a fresh world and physics.
+    let info = og_terrain_load(engine, "base/land".into()).unwrap();
+    let spawn = encode(json!({ "bare": true }));
+    let ground = og_world_spawn(engine, Some(&spawn)).unwrap() as f64;
+    let shape = json!({ "shape": "heightfield", "mesh": info.geometry, "surfaceTag": 9 });
+    for (name, value) in [("og.Transform", json!({})), ("og.Collider", shape)] {
+        og_world_insert(engine, ground, name.into(), Some(&encode(value))).unwrap();
+    }
+    tick();
+    let touched = |layer: u32| {
+        let k = cooked.iter().position(|&l| l == layer).unwrap();
+        let (x, z) = ((k % 17) as f32 * 3.75 - 30.0, (k / 17) as f32 * 3.75 - 30.0);
+        let ray = json!({
+            "origin": { "x": x, "y": 50, "z": z }, "direction": { "x": 0, "y": -1, "z": 0 },
+        });
+        let hit = og_physics_raycast(engine, Some(&encode(ray))).unwrap();
+        hit.expect("the ground").surface_tag
+    };
+    assert_eq!((touched(0), touched(1)), (9, 4));
+    let recook = |from: &str, to: &str| {
+        let path = root.join("content/land.ts");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(&path, text.replace(from, to)).unwrap();
+        let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+    };
+    recook("surfaceTag:4", "surfaceTag:6");
+    let refreshed = dev_refresh(engine).unwrap();
+    assert!(refreshed.warnings.is_empty(), "{refreshed:?}");
+    assert_eq!((touched(0), touched(1)), (9, 6), "an asset edit");
+    og_engine_probe_reload(engine).expect("a reload");
+    assert_eq!((touched(0), touched(1)), (9, 6), "a reload keeps it");
+    recook("surfaceTag:6", "surfaceTag:7");
+    og_engine_probe_reload(engine).expect("a reload");
+    tick();
+    assert_eq!((touched(0), touched(1)), (9, 7), "a reload reads the edit");
+    // New heights wait for a restart, and say so; the layers do not.
+    recook("\"maxHeight\":12", "\"maxHeight\":11");
+    let refreshed = dev_refresh(engine).unwrap();
+    assert!(
+        format!("{refreshed:?}").contains("its ground changed"),
+        "{refreshed:?}"
+    );
+    assert_eq!(layers(), cooked, "the ground stands");
     assert!(og_engine_destroy(engine));
 }
