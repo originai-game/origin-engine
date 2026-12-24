@@ -5033,3 +5033,88 @@ pub fn succession(
     desc: SuccessionDesc,
 ) -> Result<SuccessionResult> {
 }
+
+/// One thing to place over a mesh.
+#[og::desc]
+pub struct DressLayer {
+    /// Its instances' kind, 0 to 65535.
+    #[og::max(65535)]
+    pub kind: u32,
+    /// Bits every one of its instances carries.
+    pub tags: u32,
+    /// The stream's seed. Its places are its own: another layer's do not move them.
+    pub seed: u32,
+    /// How often it stands at each vertex, 0 to 1. Empty: everywhere. og.procgen.weathering's moss, damp or runoff on the same mesh, or 1 less one of them.
+    pub density: Float32Array,
+    /// The least distance between two. Where the density falls they thin out and the rest keep their places.
+    #[og::default(0.2)]
+    #[og::min(0.001)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// The least steep face it stands on: 0 level ground, 90 a wall, 180 a ceiling.
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub minSlope: f32,
+    /// The steepest.
+    #[og::default(180)]
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub maxSlope: f32,
+    /// How far past either it thins out.
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub slopeFade: f32,
+    /// The smallest instance's scale.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub minScale: f32,
+    /// The largest's.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub maxScale: f32,
+    /// 0: upright; 1: along the surface's way out, as moss on a wall.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub align: f32,
+    /// The most it leans from there, at a random bearing.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub tilt: f32,
+    /// How deep it is set into the surface, as a share of its scale.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub sink: f32,
+}
+
+/// A mesh to place things over and what to place.
+#[og::desc]
+pub struct DressDesc {
+    /// x y z per vertex.
+    #[og::unit(m)]
+    pub positions: Float32Array,
+    /// Triangles, counter-clockwise seen from outside.
+    pub indices: Uint32Array,
+    /// What to place, in order.
+    pub layers: List<DressLayer>,
+}
+
+/// Instances over any mesh, as og.procgen.place's over a terrain: grass on the ledges of a cliff, moss on a wall, rubble on a stair, ferns in what stays damp. They sit on the mesh's own triangles in its frame; give the entity that draws them the mesh's transform. Hand the instances to og.terrain.createInstances.
+#[og::aliases(
+    "scatter on mesh, surface scatter, place on mesh, moss on walls, plants on ruins, grass on ledges, mesh instances, dressing"
+)]
+#[og::returns(
+    "Refused for a mesh that is empty or not finite, indices out of range, a density of another length or outside 0 to 1, a value outside its range, or a radius so small it draws more than four million places."
+)]
+pub fn dress(
+    /// The mesh and its layers.
+    desc: DressDesc,
+) -> Result<PlaceResult> {
+}
