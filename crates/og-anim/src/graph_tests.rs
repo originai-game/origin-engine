@@ -105,6 +105,83 @@ fn make_dummy_clip(name: &str) -> ClipAsset {
 }
 
 #[test]
+fn gait_blend_keeps_the_last_low_footprint_until_the_leg_runs_out_of_reach() {
+    let (mut world, anim) = new_world();
+    let mut leg = make_chain_skeleton(1.);
+    leg.nodes[0].rest.translation = Vec3::Y * 0.8;
+    leg.nodes[1].rest.translation = Vec3::new(0., -0.4, 0.3);
+    leg.nodes[2].rest.translation = Vec3::new(0., -0.4, -0.3);
+    anim.add_skeleton(1, leg).unwrap();
+    anim.add_clip(1, make_dummy_clip("idle")).unwrap();
+    anim.add_clip(2, make_dummy_clip("move")).unwrap();
+    let definition: GraphDefinition = serde_json::from_value(serde_json::json!({
+        "params":["speed"], "motions":{
+            "idle":{"kind":"clip","clip":"idle"}, "move":{"kind":"clip","clip":"move"},
+            "stride":{"kind":"blend1d","param":"speed","children":[
+                {"motion":"idle","threshold":0}, {"motion":"move","threshold":2}
+            ]}
+        }, "layers":[{"name":"body","entry":"go","states":[
+            {"name":"go","motion":"stride","gait":true}
+        ],"transitions":[]}]
+    }))
+    .unwrap();
+    anim.add_graph(
+        1,
+        definition
+            .build(&|name| Some(if name == "idle" { 1 } else { 2 }))
+            .unwrap(),
+    )
+    .unwrap();
+    let mut graph = AnimationGraph {
+        asset: 1,
+        ..Default::default()
+    };
+    graph.set_param(0, 1.);
+    let actor = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+            graph,
+        ))
+        .unwrap();
+    let foot = world
+        .spawn((FootLock {
+            skeleton: actor.to_bits(),
+            foot: 2,
+            max_distance: 0.,
+            ..Default::default()
+        },))
+        .unwrap();
+    world.step().unwrap();
+    let step = |w: &mut World, x| {
+        w.insert(
+            actor,
+            Transform {
+                position: Vec3::X * x,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        w.step().unwrap();
+        anim.foot_contact(foot).unwrap().anchor
+    };
+    // 0.6 m/s exceeds the clip-only limit. The blend lands, then drags
+    // its raw foot much faster. The 1 m leg can reach 0.6 m horizontally.
+    assert_eq!(step(&mut world, 0.01), Some(Vec3::ZERO));
+    let saved = world.snapshot();
+    assert_eq!(step(&mut world, 0.59), Some(Vec3::ZERO));
+    assert_eq!(step(&mut world, 0.61), None);
+    let released = world.snapshot();
+    world.restore(&saved).unwrap();
+    step(&mut world, 0.59);
+    step(&mut world, 0.61);
+    assert!(world.snapshot() == released);
+}
+
+#[test]
 fn ik_chain_world_space_respects_parent_transform() {
     let (mut world, anim) = new_world();
     anim.add_skeleton(1, make_chain_skeleton(1.0)).unwrap();

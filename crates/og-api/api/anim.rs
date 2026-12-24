@@ -554,7 +554,7 @@ pub struct JointLimit {
     pub twistMax: f32,
 }
 
-/// Foot locking: after blending and root motion, hold a low sole point under the ankle or ball that moves at most 0.3 m/s relative to its support. With ground projection this measures horizontal travel, allowing descent within groundReach and releasing on lifts above 0.6 m/s. A foot can turn around its ball. On lift-off the correction fades over `release` without stopping the stride. With groundReach, the foot tilts to the slope and clears the surface even during a step. One entity per foot. World state (the `og.anim` state block).
+/// Hold a low sole point under the ankle or ball after blending and root motion. For automatic support use a base `gait: true` blend1d with looping idle, walk and run clips at their speeds in m/s. Set its speed parameter to actual travel speed. Give each foot its own `og.FootLock` with `{skeleton: actor, bone}`. For a collider floor use e.g. `{skeleton: actor, bone, groundReach: 0.35, pelvisDrop: 0.06, maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2}` on both feet. No per-step keys or masks. Gait blends detect landings from the blended sole; horizontal drift alone cannot release a reachable planted foot. On lift-off the correction fades over `release`. Saved in the `og.anim` state block.
 #[og::component]
 pub struct FootLock {
     /// The entity with the og.Skeleton whose foot this holds.
@@ -583,7 +583,7 @@ pub struct FootLock {
     #[og::unit(m)]
     #[og::tunable]
     pub maxDistance: f32,
-    /// Maximum sole drift relative to the supporting surface during a clip's contact phase. Fast lifts still release the foot.
+    /// Sole speed relative to the support for clip contacts. Gait blends allow extra landing speed based on leg length and travel speed. With ground projection only horizontal speed counts and lifts above 0.6 m/s break contact.
     #[og::default(0.3)]
     #[og::min(0)]
     #[og::unit(mps)]
