@@ -25,6 +25,10 @@ const REST_SHARE: f32 = 0.02;
 /// mass a metre (m⁴/s²), E r² / 4 ρ of 4 GPa and 1300 kg/m³.
 const HAIR: f32 = 1.23e-3;
 
+/// How far a guide's nodes rise over its groomed shape, a mean and a share of
+/// its length, before nothing holds it up any more.
+const HELD_WITHIN: f32 = 0.05;
+
 /// A coat: its guides, simulated by [`Groom::step`], and the strands
 /// around them ([`Groom::coat`]).
 #[derive(Clone, Debug)]
@@ -366,15 +370,28 @@ impl Groom {
 
     /// Springs every guide back towards its groomed shape, all of its nodes at
     /// once: the implicit step of a chain whose edges give way by `give`,
-    /// `rate` of it in this step, and held up by `held` of its lift. Solved from
-    /// the tip to the root and back.
+    /// `rate` of it in this step, and held up by `held` of its lift. What rises
+    /// over its groomed shape loses that: hair weighs nothing to a head that
+    /// falls, and a lift that stayed would throw it up. Solved from the tip to the
+    /// root and back.
     fn bend(&mut self, rate: f32, held: f32) {
         let segments = self.coat.segments as usize;
+        let up = -self.hang.normalize_or_zero();
         let mut chain = vec![(0.0, Vec3::ZERO); segments];
         let guides = self.guides.chunks_exact_mut(segments + 1);
         let rest = (self.rest.chunks_exact(segments)).zip(self.lift.chunks_exact(segments));
-        for ((guide, (rest, lift)), give) in guides.zip(rest).zip(self.give.chunks_exact(segments))
+        let shapes = rest.zip(self.lengths.chunks_exact(segments));
+        for ((guide, ((rest, lift), lengths)), give) in
+            guides.zip(shapes).zip(self.give.chunks_exact(segments))
         {
+            let (mut at, mut over) = (guide[0], 0.0);
+            for (p, e) in guide[1..].iter().zip(rest) {
+                at += *e;
+                over += (*p - at).dot(up);
+            }
+            let whole = lengths.iter().sum::<f32>() * segments as f32;
+            let risen = (over / (HELD_WITHIN * whole)).clamp(0.0, 1.0);
+            let held = held * (1.0 - risen * risen * (3.0 - 2.0 * risen));
             let edges = || rest.iter().zip(lift).map(|(e, l)| *e + *l * held);
             // From here on nodes are ways from where the held shape has them.
             let mut at = guide[0];
