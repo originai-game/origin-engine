@@ -1,3 +1,4 @@
+use super::stairs::*;
 use super::*;
 
 fn stairs(width: f64, depth: f64) -> (Flight, [DVec2; 4]) {
