@@ -3,7 +3,7 @@
 //! vertex falls on the limbs, so it follows any description.
 
 use super::body::{Body, Ring, STEPS, Strand};
-use super::desc::{Creature, Limb};
+use super::desc::Creature;
 use super::field::{Field, Hit, Tiles, blob};
 use super::surface::Net;
 use super::{Capsule, Coat, Joint, Leg, Part};
@@ -256,7 +256,6 @@ pub(super) fn bind(
     name: &str,
     field: &Field<'_>,
     net: &Net,
-    limbs: &[Limb],
     cell: f64,
 ) -> Result<Part, String> {
     let mut bound: Vec<Bound> = Vec::with_capacity(net.points.len());
@@ -288,7 +287,7 @@ pub(super) fn bind(
         for n in &close {
             let s = field.strands[n.strand];
             bones(s, n.hit.ring.arc, n.share, &mut b.bones);
-            b.flow += n.hit.ring.tangent * (limbs[s.limb].lay * n.share);
+            b.flow += n.hit.ring.flow * n.share;
             b.length += n.hit.ring.coat * n.share;
             b.density += n.hit.ring.density * n.share;
             b.stand += n.hit.ring.stand * n.share;

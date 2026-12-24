@@ -116,7 +116,7 @@ pub fn creature(c: &Creature) -> Result<Grown, String> {
     for ((name, net), &cell) in names.iter().zip(&mut nets).zip(&cells) {
         net.points.iter_mut().for_each(|p| *p += rise);
         let field = Field::of(name, &body.strands, cell);
-        let mut part = skin::bind(name, &field, net, &c.limbs, cell)?;
+        let mut part = skin::bind(name, &field, net, cell)?;
         skin::plant(&mut part, c.seed, c.roots);
         parts.push(part);
     }
