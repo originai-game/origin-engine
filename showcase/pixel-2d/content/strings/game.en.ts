@@ -21,6 +21,7 @@ export default file.strings({
     "shell.quitToMenu": "Quit to the main menu?",
     "shell.quitToMenu.about": "Unsaved progress will be lost.",
     "shell.quitToMenu.confirm": "Quit to menu",
+    "shell.mainMenu": "Main menu",
     "shell.volume": "Master volume",
     "shell.volume.about": "Overall game volume.",
     "shell.music": "Music volume",

@@ -44,9 +44,9 @@ test("the plate wakes the guardian, it slams, the blade breaks it, the door open
     ].join(";"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
-  const words = (file: string) => run.json<{ elements: { text?: string }[] }>(file).elements.map((e) => e.text);
-  expect(words("dormant.json")).toContain("Dash Ready");
-  expect(words("dormant.json"), "hearts alone show vitality").not.toContain("5 / 5");
+  const words = (file: string) => run.json<{ elements: { opening?: string; text?: string }[] }>(file).elements.flatMap((e) => [e.opening, e.text]);
+  expect(words("dormant.json")).toEqual(expect.arrayContaining(["hearts", "dash"]));
+  expect(words("dormant.json"), "hearts alone show vitality").not.toContain("5/5");
   expect(words("dormant.json")).not.toContain("Guardian");
   expect(words("awake.json")).toContain("Guardian");
   expect(words("awake.json")).toContain("Watching");
