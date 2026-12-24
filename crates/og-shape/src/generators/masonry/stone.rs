@@ -539,7 +539,7 @@ fn bent(n: DVec3, p: DVec3, towards: DVec3, at: &dyn Fn(DVec3) -> DVec3) -> DVec
 }
 
 /// Smooth noise, 0 to 1, over cells one across.
-fn noise(seed: u64, p: DVec3) -> f64 {
+pub(super) fn noise(seed: u64, p: DVec3) -> f64 {
     let cell = p.floor();
     let t = p - cell;
     let t = t * t * (DVec3::splat(3.0) - 2.0 * t);
