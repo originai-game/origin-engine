@@ -58,6 +58,87 @@ pub(super) struct Reuse {
     /// Whether this frame's camera draws read the list, and whether some
     /// clusters may be past it.
     pub drawn: Option<bool>,
+    waiting: Vec<wgpu::Buffer>,
+    frames: u32,
+}
+
+impl Reuse {
+    pub fn probe_set(&mut self, device: &wgpu::Device) -> Option<wgpu::QuerySet> {
+        static ON: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var_os("OG_TMP_LOG").is_some());
+        self.drawn?;
+        self.frames += 1;
+        (*ON && self.frames % 10 == 0
+            && device.features().contains(wgpu::Features::TIMESTAMP_QUERY))
+        .then(|| {
+            device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: None,
+                ty: wgpu::QueryType::Timestamp,
+                count: 2,
+            })
+        })
+    }
+    pub fn probe_poll(&mut self, device: &wgpu::Device) {
+        for b in self.waiting.drain(..) {
+            let c = b.clone();
+            b.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+                r.unwrap();
+                let v = c.slice(..).get_mapped_range().unwrap();
+                let w: Vec<u32> = v
+                    .chunks_exact(4)
+                    .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                    .collect();
+                let t = |k: usize| u64::from(w[k]) | u64::from(w[k + 1]) << 32;
+                eprintln!(
+                    "TMPLIST listed={} past={} mib={:.1} ms={:.3}",
+                    w[8],
+                    w[9],
+                    f64::from(w[8]) * 768.0 / 1048576.0,
+                    t(2).wrapping_sub(t(0)) as f64 * f64::from(w[12]) / 1e9
+                );
+            });
+        }
+        let _ = device.poll(wgpu::PollType::Poll);
+    }
+    pub fn probe_read(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        set: Option<wgpu::QuerySet>,
+    ) {
+        let Some(set) = set else { return };
+        let make = |size, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let resolve = make(
+            256,
+            wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let period = make(
+            16,
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        );
+        queue.write_buffer(
+            &period,
+            0,
+            &((queue.get_timestamp_period() * 1000.0) as u32).to_le_bytes(),
+        );
+        let read = make(
+            64,
+            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        );
+        encoder.resolve_query_set(&set, 0..2, &resolve, 0);
+        encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, 16);
+        encoder.copy_buffer_to_buffer(&self.table, 0, &read, 16, 32);
+        encoder.copy_buffer_to_buffer(&period, 0, &read, 48, 4);
+        self.waiting.push(read);
+    }
 }
 
 /// What a frame's list is written from.
@@ -135,6 +216,8 @@ impl Reuse {
             groups: None,
             written: None,
             drawn: None,
+            waiting: Vec::new(),
+            frames: 0,
         }
     }
 
@@ -225,7 +308,7 @@ impl Reuse {
     }
 
     /// Writes the list, when this frame has one.
-    pub fn encode(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub fn encode(&self, encoder: &mut wgpu::CommandEncoder, probe: Option<&wgpu::QuerySet>) {
         if self.drawn.is_none() {
             return;
         }
@@ -233,7 +316,11 @@ impl Reuse {
         let [first, second] = &self.groups.as_ref().expect("prepared").1;
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("meshlet index list"),
-            timestamp_writes: None,
+            timestamp_writes: probe.map(|q| wgpu::ComputePassTimestampWrites {
+                query_set: q,
+                beginning_of_pass_write_index: None,
+                end_of_pass_write_index: Some(1),
+            }),
         });
         pass.set_pipeline(rows);
         pass.set_bind_group(0, first, &[]);

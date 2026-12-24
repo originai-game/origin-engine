@@ -419,6 +419,9 @@ impl MeshletGpu {
         }
         let [inst_group, cluster_group] = &self.cull_groups.as_ref().expect("made above").3;
         let inst_wgs = workgroups.div_ceil(64);
+        self.reuse.probe_poll(device);
+        let probe_set = self.reuse.probe_set(device);
+        let last_slot = if occlusion.is_some() { PARAMS_SLOT } else { 0 };
         let dispatch = |encoder: &mut wgpu::CommandEncoder, slot: u64| {
             let [p_inst, p_fin, p_cluster] = self.cull.wait();
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -441,7 +444,13 @@ impl MeshletGpu {
             encoder.copy_buffer_to_buffer(&self.draws, chunk_indirect_byte, &self.dispatch, 0, 12);
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("meshlet clusters"),
-                timestamp_writes: None,
+                timestamp_writes: probe_set.as_ref().filter(|_| slot == last_slot).map(|q| {
+                    wgpu::ComputePassTimestampWrites {
+                        query_set: q,
+                        beginning_of_pass_write_index: None,
+                        end_of_pass_write_index: Some(0),
+                    }
+                }),
             });
             pass.set_pipeline(p_cluster);
             pass.set_bind_group(0, cluster_group, &[slot as u32]);
@@ -497,7 +506,9 @@ impl MeshletGpu {
             drop(pass);
             dispatch(&mut encoder, PARAMS_SLOT);
         }
-        self.reuse.encode(&mut encoder);
+        self.reuse.encode(&mut encoder, probe_set.as_ref());
+        self.reuse
+            .probe_read(device, queue, &mut encoder, probe_set);
         if let Some(word) = gc.meshlet_triangles_word() {
             encoder.copy_buffer_to_buffer(
                 &self.draws,
