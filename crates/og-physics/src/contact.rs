@@ -18,18 +18,20 @@ use std::collections::BTreeMap;
 pub const SURFACE_IMPACT: u32 = 0;
 /// `SurfaceContact.kind`: something crossed the surface of water.
 pub const SURFACE_SPLASH: u32 = 1;
+/// `SurfaceContact.kind`: a hit volume struck a target.
+pub const SURFACE_STRIKE: u32 = 2;
 
 /// Two surfaces met during the tick: the one event sound and effects answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[reflect(name = "og.SurfaceContact")]
 pub struct SurfaceContact {
     /// How they met.
-    #[reflect(variants = ["impact", "splash"])]
+    #[reflect(variants = ["impact", "splash", "strike"])]
     pub kind: u32,
     /// Where in its course the contact is.
     #[reflect(variants = ["began"])]
     pub phase: u32,
-    /// Who met the other: the dynamic one of the two, else the lower id; for a splash what crossed the water.
+    /// Who met the other: the dynamic one of the two, else the lower id; for a splash what crossed the water, for a strike the hit volume's owner.
     pub entity: u64,
     /// What it met; for a splash the water.
     pub other: u64,
@@ -46,7 +48,7 @@ pub struct SurfaceContact {
     /// `entity`'s velocity along the surface, relative to `other`.
     #[reflect(unit = "m/s")]
     pub slip: Vec3,
-    /// How hard they met, this contact alone.
+    /// How hard they met, this contact alone (0 for a strike: it has no mass).
     #[reflect(min = 0, unit = "N*s")]
     pub impulse: f32,
     /// `entity`'s surface tag at the point.
@@ -98,7 +100,7 @@ impl Default for SurfaceContacts {
 }
 
 /// Registers the event and its resource with `world` and grants them to
-/// scheduled `system`, which [`send`]s: until then a world has neither.
+/// scheduled `system`, which sends it ([`send_surface_contacts`]): until then a world has neither.
 pub fn enable_surface_contacts(world: &mut World, system: &str) -> Result<()> {
     world.register::<SurfaceContact>()?;
     world.register::<SurfaceContacts>()?;
@@ -109,13 +111,13 @@ pub fn enable_surface_contacts(world: &mut World, system: &str) -> Result<()> {
 }
 
 /// Whether anything listens for [`SurfaceContact`]s in this world.
-pub(crate) fn wanted(ctx: &SystemContext<'_>) -> bool {
+pub fn surface_contacts_wanted(ctx: &SystemContext<'_>) -> bool {
     ctx.id_by_name(SurfaceContact::NAME).is_ok()
 }
 
 /// Sends one tick's contacts of a kind or more, thinned by
 /// og.SurfaceContacts. Each kind has one sender.
-pub fn send(ctx: &SystemContext<'_>, contacts: Vec<SurfaceContact>) -> Result<()> {
+pub fn send_surface_contacts(ctx: &SystemContext<'_>, contacts: Vec<SurfaceContact>) -> Result<()> {
     if contacts.is_empty() {
         return Ok(());
     }
@@ -157,6 +159,7 @@ fn order(a: &SurfaceContact, b: &SurfaceContact) -> Ordering {
     };
     (a.kind.cmp(&b.kind))
         .then(b.impulse.total_cmp(&a.impulse))
+        .then_with(|| b.approach.abs().total_cmp(&a.approach.abs()))
         .then_with(|| vector(a.point, b.point))
         .then_with(|| vector(a.normal, b.normal))
         .then_with(|| a.approach.total_cmp(&b.approach))

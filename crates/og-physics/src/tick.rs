@@ -331,7 +331,7 @@ fn run_here(
     for c in current {
         ctx.send(c)?;
     }
-    let heard = contact::wanted(ctx);
+    let heard = surface_contacts_wanted(ctx);
     let mut contacts = out.wet;
     if !began.is_empty() {
         let shared = lock(shared);
@@ -349,7 +349,7 @@ fn run_here(
         ctx.send(c)?;
     }
     if heard {
-        contact::send(ctx, contacts)?;
+        send_surface_contacts(ctx, contacts)?;
     }
     laps.lap(stats::Phase::WriteBack);
     if let Some(step) = &out.laps {

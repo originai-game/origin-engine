@@ -52,7 +52,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 mod contact;
 pub use contact::{
-    SURFACE_IMPACT, SURFACE_SPLASH, SurfaceContact, SurfaceContacts, enable_surface_contacts,
+    SURFACE_IMPACT, SURFACE_SPLASH, SURFACE_STRIKE, SurfaceContact, SurfaceContacts,
+    enable_surface_contacts, send_surface_contacts, surface_contacts_wanted,
 };
 mod desc;
 #[path = "character/resize.rs"]

@@ -13,17 +13,19 @@ use crate::engine::{Engine, Mount, engine, running};
 use crate::host::codec::{Layout, RecordKind};
 use crate::host::wire::{self, WireValue, record};
 use glam::{Mat4, Quat, Vec3};
+use og_core::Reflect;
 use og_core::bytes::{ByteReader, ByteWriter};
 use og_ecs::trailer;
 use og_ecs::{Entity, QueryDesc, SchemaId, StateBlock, SystemContext, SystemDesc, World};
 use og_physics::{
     OverlapDesc, PhysicsQuery, ProjectPointDesc, QueryFilter, RaycastDesc, ShapeDesc,
+    SurfaceContact,
 };
 use og_play::attributes::{AttrModifierOp, AttributeStore};
 use og_play::candidates::{Around, candidates_limited};
 use og_play::contact::Contact;
 use og_play::facts::{Criterion, CriterionOp, FactValue, ResponseRule, WorldFacts};
-use og_play::hits::{Colliders, Hurt, Swings, Volume};
+use og_play::hits::{Colliders, Hit, Hurt, Swings, Volume};
 use og_play::shape::{Pose, Shape};
 use og_play::smart_object::{SmartObject, SmartObjectStore, SmartSlot};
 use og_play::surface::{SurfaceMatrix, SurfaceResponse};
@@ -406,7 +408,60 @@ pub(crate) fn enable(world: &mut World, mount: Mount<'_>) -> og_core::Result<()>
     if world.systems().contains(&"og.physics") {
         world.move_system_before(SYSTEM, "og.physics")?;
     }
+    grant_contacts(world)?;
     ensure_block_on_world(world, &mount.modules.play)
+}
+
+/// Lets og.play tell its strikes as og.SurfaceContact, once a world has both.
+pub(crate) fn grant_contacts(world: &mut World) -> og_core::Result<()> {
+    let contact = og_physics::SurfaceContact::NAME;
+    if !world.systems().contains(&SYSTEM) || world.id_by_name(contact).is_err() {
+        return Ok(());
+    }
+    og_physics::enable_surface_contacts(world, SYSTEM)
+}
+
+/// What struck as og.SurfaceContact has it: the volume's point there moved
+/// as its shape did over the tick.
+fn strikes(
+    ctx: &SystemContext<'_>,
+    volumes: &[Volume],
+    found: &[Hit],
+    physics: Option<&PhysicsQuery>,
+) -> Vec<SurfaceContact> {
+    let dt = ctx.scaled_dt();
+    let tag = |e: u64| physics.map_or(0, |q| q.surface_tag(Entity::from_bits(e)));
+    let contact = |h: &Hit| {
+        let velocity = (volumes.iter())
+            .find(|v| v.entity == h.volume)
+            .and_then(|v| Some((v.from?, v.to)))
+            .filter(|_| dt > 0.0)
+            .map_or(Vec3::ZERO, |(from, to)| {
+                let held = to.rotation.conjugate() * (h.point - to.position);
+                (h.point - (from.position + from.rotation * held)) / dt
+            });
+        let normal = [h.normal, -velocity]
+            .into_iter()
+            .find_map(Vec3::try_normalize)
+            .unwrap_or(Vec3::Y);
+        let along = velocity.dot(normal);
+        SurfaceContact {
+            kind: og_physics::SURFACE_STRIKE,
+            entity: h.owner,
+            other: h.target,
+            point: h.point,
+            normal,
+            approach: -along,
+            slip: velocity - normal * along,
+            surface_tag: tag(h.volume),
+            other_surface_tag: match h.hurt {
+                0 => h.surface_tag,
+                _ => tag(h.target),
+            },
+            ..SurfaceContact::default()
+        }
+    };
+    found.iter().map(contact).collect()
 }
 
 /// Where a volume's shape is: its entity's simulation matrix (posed parent
@@ -591,14 +646,13 @@ fn run(
             solid: shape.place(&pose),
         });
     }
-    let physics = Physics(if wanted_colliders {
+    let query = || {
         engine(engine_id)
             .ok()
             .and_then(|eng| eng.state.borrow().physics.clone())
             .and_then(|p| p.tick_query().ok())
-    } else {
-        None
-    });
+    };
+    let physics = Physics(wanted_colliders.then(query).flatten());
     let plain: Vec<Volume> = volumes.iter().map(|(v, _)| *v).collect();
     let found = lock(shared).swings.step(&plain, &hurts, &physics);
     for ((e, bytes), (v, r)) in hit_rows.iter().zip(&volumes) {
@@ -613,6 +667,11 @@ fn run(
         write_quat(&mut out, ls.hit_off.last_quaternion, v.to.rotation);
         write_bool(&mut out, ls.hit_off.was_active, v.active);
         ctx.set_bytes(*e, ls.hit.0, &out)?;
+    }
+    if !found.is_empty() && og_physics::surface_contacts_wanted(ctx) {
+        let physics = physics.0.or_else(query);
+        let told = strikes(ctx, &plain, &found, physics.as_ref());
+        og_physics::send_surface_contacts(ctx, told)?;
     }
     if !found.is_empty() {
         let mut ev_buf = vec![0u8; ls.event_off.size];
