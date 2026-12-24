@@ -112,6 +112,66 @@ fn collider_velocity(r: u32, p: vec3<f32>) -> vec3<f32> {
   return colliders[at + 1u].xyz + cross(colliders[at + 2u].xyz, p - colliders[at].xyz);
 }
 
+// Where the point of the collider of record `r` that was at `p` `seconds` ago
+// is now (`ColliderMotion::carry` in particles/cpu.rs).
+fn collider_carried(r: u32, p: vec3<f32>, seconds: f32) -> vec3<f32> {
+  let at = bitcast<u32>(colliders[0].z) + r * 3u;
+  let about = colliders[at].xyz;
+  let linear = colliders[at + 1u].xyz;
+  let angular = colliders[at + 2u].xyz;
+  let d = p - (about - linear * seconds);
+  let spin = length(angular);
+  if (spin == 0.0) { return about + d; }
+  let axis = angular / spin;
+  let c = cos(spin * seconds);
+  return about + d * c + cross(axis, d) * sin(spin * seconds) + axis * (dot(axis, d) * (1.0 - c));
+}
+
+// The farthest a surface that sweeps over a point in a step takes it (m), and
+// how far off a surface a point is held there (`CARRY` and `skin` in
+// particles/cpu.rs).
+const COLLIDER_CARRY: f32 = 1.0;
+fn collider_skin(at: vec3<f32>) -> f32 {
+  let a = abs(at);
+  return max(max(a.x, max(a.y, a.z)) * 4.7683716e-7, 1e-3);
+}
+
+// Whether any collider moves.
+fn colliders_move() -> bool { return bitcast<u32>(colliders[0].z) != 0u; }
+
+// Where a point at `p` is after the colliders have moved for `seconds` and
+// before it does itself: on the surface that swept over it (`carry` and
+// `Prepared::passed` in particles/cpu.rs). `carry_past` takes them one by one,
+// and `carry_end` tells. One inside a solid all along, or behind an open
+// sheet, is let go.
+struct Carry { to: vec3<f32>, n: vec3<f32>, far: f32 }
+
+fn carry_past(r: u32, p: vec3<f32>, seconds: f32, c: Carry) -> Carry {
+  let at = bitcast<u32>(colliders[0].z) + r * 3u;
+  if (all(colliders[at + 1u].xyz == vec3<f32>(0.0)) && all(colliders[at + 2u].xyz == vec3<f32>(0.0))) { return c; }
+  let start = collider_carried(r, p, seconds);
+  if (push_collider(r, start, 0.0).inside) { return c; }
+  let sw = sweep_collider(r, start, p);
+  if (!sw.hit) { return c; }
+  let to = start + (p - start) * sw.t;
+  let far = length(to - p);
+  if (far <= c.far || far > COLLIDER_CARRY) { return c; }
+  return Carry(to, sw.n, far);
+}
+
+fn carry_end(p: vec3<f32>, c: Carry) -> vec3<f32> {
+  if (c.far == 0.0) { return p; }
+  return c.to + c.n * collider_skin(c.to);
+}
+
+fn carried_by_colliders(p: vec3<f32>, list: u32, seconds: f32) -> vec3<f32> {
+  if (!colliders_move() || seconds <= 0.0) { return p; }
+  let l = collider_list(list);
+  var c = Carry(p, vec3<f32>(0.0), 0.0);
+  for (var k = 0u; k < l.x; k++) { c = carry_past(bitcast<u32>(collider_word(l.y + k)), p, seconds, c); }
+  return carry_end(p, c);
+}
+
 // A list's record count (0 for none) and its first record index's word.
 fn collider_list(list: u32) -> vec2<u32> {
   if (list == 0xffffffffu) { return vec2<u32>(0u); }

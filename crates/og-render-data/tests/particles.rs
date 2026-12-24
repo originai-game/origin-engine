@@ -4,10 +4,11 @@
 use glam::{Mat4, Vec3};
 use og_env::force::Forces;
 use og_render_data::{
-    Attractor, Burst, CpuParticles, Curve, EffectRing, EmitterHandle, ParticleClock,
-    ParticleCollision, ParticleEmitter, ParticleEventKind, ParticleHistory, ParticleSystem,
-    ParticleTrail, SceneCollider, SheetMode, SimulationSpace, Solids, SpriteSheet, Stand,
-    SubEmitter, SubTrigger, VectorField, appearance, effect_ring, live_spawns, trail_samples,
+    Attractor, Burst, ColliderMotion, CpuParticles, Curve, EffectRing, EmitterHandle,
+    ParticleClock, ParticleCollision, ParticleEmitter, ParticleEventKind, ParticleHistory,
+    ParticleSystem, ParticleTrail, SceneCollider, SheetMode, SimulationSpace, Solids, SpriteSheet,
+    Stand, SubEmitter, SubTrigger, VectorField, appearance, effect_ring, live_spawns,
+    trail_samples,
 };
 
 fn sys(tick: u64, start_tick: u64, stop_tick: Option<u64>, time_scale: f32) -> ParticleSystem {
@@ -827,6 +828,141 @@ fn mesh(faces: &[[Vec3; 3]]) -> SceneCollider {
         nodes: nodes.into(),
         order: order.into(),
     }
+}
+
+/// Sparks thrown at ground of any shape, thick or thin, from the instant they
+/// are born, stay on it, still or as it rises under them; those born deep
+/// inside it still leave it.
+#[test]
+fn particles_stay_on_ground_that_rises_under_them() {
+    let tilt = Mat4::from_rotation_z(0.2);
+    let down = |by: f32| tilt * Mat4::from_translation(Vec3::Y * -by);
+    let slab = |thick: f32| SceneCollider::Box {
+        transform: down(thick),
+        half_extents: Vec3::new(8.0, thick, 8.0),
+    };
+    let hull = |half: Vec3| SceneCollider::Convex {
+        transform: down(half.y),
+        planes: (Vec3::AXES.into_iter())
+            .flat_map(|n| [n.extend(n.dot(half)), (-n).extend(n.dot(half))])
+            .collect(),
+    };
+    let corner = |x: f32, z: f32| Vec3::new(x * 8.0, 0.0, z * 8.0);
+    let sheet = mesh(&[
+        [corner(-1., -1.), corner(-1., 1.), corner(1., 1.)],
+        [corner(-1., -1.), corner(1., 1.), corner(1., -1.)],
+    ]);
+    let half = Vec3::splat(0.5);
+    let rock = SceneCollider::Box {
+        transform: Mat4::IDENTITY,
+        half_extents: half,
+    };
+    let places = (0..256)
+        .map(|k| Vec3::new((k % 16) as f32 - 7.5, 0.0, (k / 16) as f32 - 7.5))
+        .map(Mat4::from_translation)
+        .collect();
+    let grounds = [
+        ("box", slab(0.5)),
+        ("plank", slab(0.02)),
+        ("hull", hull(Vec3::new(8.0, 0.5, 8.0))),
+        ("hull plank", hull(Vec3::new(8.0, 0.02, 8.0))),
+        (
+            "terrain",
+            SceneCollider::HeightField {
+                data: og_render_data::TerrainData::flat(glam::Vec2::splat(16.0), 25, 25),
+                transform: tilt,
+            },
+        ),
+        ("sheet", sheet.placed(&tilt)),
+        (
+            "rocks",
+            SceneCollider::Stand {
+                transform: down(0.5),
+                stand: std::sync::Arc::new(Stand::new(rock, (-half, half), places).unwrap()),
+            },
+        ),
+    ];
+    let from =
+        Mat4::from_rotation_translation(glam::Quat::from_rotation_x(std::f32::consts::PI), Vec3::Y);
+    let forces = Forces::default();
+    let mut through = Vec::new();
+    for ((kind, ground), speed) in
+        (grounds.iter()).flat_map(|g| [6.0, 30.0, 60.0].map(|speed| (g, speed)))
+    {
+        let emitter = ParticleEmitter {
+            max_particles: 400,
+            rate: 400.0,
+            lifetime: [5.0; 2],
+            speed: [speed; 2],
+            gravity: Vec3::Y * -9.81,
+            collision: Some(ParticleCollision {
+                bounce: 0.1,
+                friction: 0.9,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut cpu = CpuParticles::default();
+        for t in 0..=100u64 {
+            let rise = (t.saturating_sub(60) as f32 * 0.01).min(0.3);
+            let lift = Mat4::from_translation(Vec3::Y * rise);
+            let s = ParticleSystem::new(9, EmitterHandle(0), from, 1, t);
+            let solids = [ground.placed(&lift)];
+            let up = (rise - (t.saturating_sub(61) as f32 * 0.01).min(0.3)) * 60.0;
+            let motion = [ColliderMotion {
+                collider: 0,
+                about: Vec3::Y * rise,
+                linear: Vec3::Y * up,
+                angular: Vec3::ZERO,
+            }];
+            let solids = (&solids[..], &motion[..]);
+            cpu.advance_scaled(
+                &emitter,
+                &s,
+                60.0,
+                &[],
+                solids,
+                &[],
+                None,
+                None,
+                &forces,
+                1.0,
+            );
+            let inv = (lift * tilt).inverse();
+            let under = (cpu.slots.iter().filter(|p| p.alive()))
+                .map(|p| inv.transform_point3(Vec3::from_slice(&p.pos_age)))
+                .filter(|at| at.y < -0.02 && at.x.abs().max(at.z.abs()) < 7.0)
+                .count();
+            if under > 0 {
+                through.push(format!("{kind}, {speed} m/s, tick {t}: {under}"));
+                break;
+            }
+        }
+    }
+    assert!(through.is_empty(), "{through:#?}");
+    // Thrown up from 0.3 m inside the box.
+    let up = one(6.0, Vec3::ZERO);
+    let at = tilt * Mat4::from_translation(Vec3::Y * -0.3);
+    let mut cpu = CpuParticles::default();
+    for t in 0..20 {
+        let s = ParticleSystem::new(10, EmitterHandle(0), at, 1, t);
+        let solids = [grounds[0].1.clone()];
+        cpu.advance(&up, &s, 60.0, &[], &solids, &[], None, None, &forces);
+    }
+    let p = tilt
+        .inverse()
+        .transform_point3(Vec3::from_slice(&cpu.slots[0].pos_age));
+    assert!(p.y > 1.0, "{p}");
+    // Let go 2 cm under an open sheet that faces up, which stands still.
+    let drop = one(0.0, Vec3::Y * -9.81);
+    let at = Mat4::from_translation(Vec3::Y * -0.02);
+    let mut cpu = CpuParticles::default();
+    for t in 0..20 {
+        let s = ParticleSystem::new(11, EmitterHandle(0), at, 1, t);
+        let solids = [sheet.clone()];
+        cpu.advance(&drop, &s, 60.0, &[], &solids, &[], None, None, &forces);
+    }
+    assert!(cpu.slots[0].pos_age[1] < -0.2, "{:?}", cpu.slots[0]);
 }
 
 /// Particles bounce about a stand of boxes just as about as many boxes.

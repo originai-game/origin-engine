@@ -334,8 +334,8 @@ pub type SolidPass<'a> = dyn Fn(Vec3) -> Option<(Vec3, Vec3)> + 'a;
 /// What simulated particles bounce off.
 #[derive(Clone, Copy)]
 pub enum Solids<'a> {
-    /// The shapes a renderer knows.
-    Shapes(&'a [SceneCollider]),
+    /// The shapes a renderer knows, and how those that move do.
+    Shapes(&'a [SceneCollider], &'a [ColliderMotion]),
     /// The host's simulation (og-runtime's og.particles casts og.physics' rays).
     Rays {
         enters: &'a SolidRay<'a>,
@@ -345,20 +345,26 @@ pub enum Solids<'a> {
 
 impl<'a> From<&'a [SceneCollider]> for Solids<'a> {
     fn from(shapes: &'a [SceneCollider]) -> Self {
-        Solids::Shapes(shapes)
+        Solids::Shapes(shapes, &[])
+    }
+}
+
+impl<'a> From<(&'a [SceneCollider], &'a [ColliderMotion])> for Solids<'a> {
+    fn from((shapes, motion): (&'a [SceneCollider], &'a [ColliderMotion])) -> Self {
+        Solids::Shapes(shapes, motion)
     }
 }
 
 impl<'a, const N: usize> From<&'a [SceneCollider; N]> for Solids<'a> {
     fn from(shapes: &'a [SceneCollider; N]) -> Self {
-        Solids::Shapes(shapes)
+        Solids::Shapes(shapes, &[])
     }
 }
 
 /// How one of the scene's colliders moves as a rigid shape (og-render's
 /// `RenderScene::world.collider_motion`): the point `p` of it moves at
 /// `linear + angular × (p - about)`. A collider without one is at rest.
-/// GPU fluids take the velocity of the collider they meet.
+/// Particles, debris and GPU fluids meet it as it moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColliderMotion {
     /// Its index in the scene's colliders.
@@ -371,6 +377,17 @@ pub struct ColliderMotion {
     pub angular: Vec3,
 }
 
+impl ColliderMotion {
+    /// Where the point of the collider that was at `p` `seconds` ago is now
+    /// (`collider_carried` in scene_colliders.wgsl).
+    pub fn carry(&self, p: Vec3, seconds: f32) -> Vec3 {
+        let from = p - (self.about - self.linear * seconds);
+        let spin = self.angular.length() * seconds;
+        let axis = self.angular.normalize_or_zero();
+        self.about + og_core::math::quat_from_axis_angle(axis, spin) * from
+    }
+}
+
 /// How far off a triangle mesh's faces a point is held, and how far behind
 /// one it is still inside (m).
 const SHELL: f32 = 0.03;
@@ -380,7 +397,11 @@ fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
     (p - q).length_squared()
 }
 
-/// How far off a surface a ray found a particle at `at` is held (m): a step
+/// The farthest a surface that sweeps over a particle in a step takes it (m):
+/// one that goes farther was put elsewhere.
+const CARRY: f32 = 1.0;
+
+/// How far off a surface a particle at `at` is held (m): a step
 /// that starts there meets the surface again, where one that starts on it may
 /// start past it by rounding. A millimetre, and from 2 km out what the few
 /// roundings of a step come to there.
@@ -462,54 +483,103 @@ enum PreparedCollider<'a> {
 impl SceneCollider {
     /// Whether `p` is in the solid, as a particle that starts there is.
     pub fn inside(&self, p: Vec3) -> bool {
-        let c = Prepared::of(std::slice::from_ref(self));
+        let c = Prepared::of(std::slice::from_ref(self), &[]);
         let near = c.near(p, p);
-        c.each.iter().chain(&near).any(|c| c.hit(p, p).is_some())
+        (c.each.iter().map(|(c, _)| c).chain(&near)).any(|c| c.hit(p, p).is_some())
     }
 
     /// Where a particle at `p` is held off the solid; `None` clear of it.
     pub fn push_out(&self, p: Vec3) -> Option<Vec3> {
-        let c = Prepared::of(std::slice::from_ref(self));
+        let c = Prepared::of(std::slice::from_ref(self), &[]);
         let near = c.near(p, p);
-        c.each.iter().chain(&near).find_map(|c| c.push_out(p))
+        (c.each.iter().map(|(c, _)| c).chain(&near)).find_map(|c| c.push_out(p))
     }
 }
 
-/// The colliders of a step batch.
+/// The colliders of a step batch, and how each moves.
 struct Prepared<'a> {
-    each: Vec<PreparedCollider<'a>>,
+    each: Vec<(PreparedCollider<'a>, Option<ColliderMotion>)>,
     /// The stands, their inverse transforms beside them.
-    stands: Vec<(&'a Stand, Mat4, Mat4)>,
+    stands: Vec<(&'a Stand, Mat4, Mat4, Option<ColliderMotion>)>,
 }
 
 impl<'a> Prepared<'a> {
-    fn of(colliders: &'a [SceneCollider]) -> Self {
+    fn of(colliders: &'a [SceneCollider], motion: &[ColliderMotion]) -> Self {
         let mut out = Prepared {
             each: Vec::with_capacity(colliders.len()),
             stands: Vec::new(),
         };
-        for c in colliders {
+        for (k, c) in colliders.iter().enumerate() {
+            let moves = motion.iter().find(|m| m.collider as usize == k).copied();
             match c {
                 SceneCollider::Stand { transform, stand } => {
-                    out.stands.push((stand, *transform, transform.inverse()));
+                    out.stands
+                        .push((stand, *transform, transform.inverse(), moves));
                 }
-                _ => out.each.push(PreparedCollider::of(c, c)),
+                _ => out.each.push((PreparedCollider::of(c, c), moves)),
             }
         }
         out
     }
 
+    fn move_at_all(&self) -> bool {
+        self.each.iter().any(|(_, m)| m.is_some()) || self.stands.iter().any(|s| s.3.is_some())
+    }
+
     /// The shapes of the stands about the segment `a`..`b`.
     fn near(&self, a: Vec3, b: Vec3) -> Vec<PreparedCollider<'a>> {
-        let (lo, hi) = (a.min(b), a.max(b));
-        let mut out = Vec::new();
-        for (stand, transform, inv) in &self.stands {
-            for k in stand.near(inv, lo, hi) {
+        (self.stands.iter())
+            .flat_map(|stand| Self::places(stand, a, b))
+            .collect()
+    }
+
+    fn places(
+        (stand, transform, inv, _): &(&'a Stand, Mat4, Mat4, Option<ColliderMotion>),
+        a: Vec3,
+        b: Vec3,
+    ) -> Vec<PreparedCollider<'a>> {
+        (stand.near(inv, a.min(b), a.max(b)).into_iter())
+            .map(|k| {
                 let at = stand.shape().placed(&(*transform * stand.place(k)));
-                out.push(PreparedCollider::of(stand.shape(), &at));
+                PreparedCollider::of(stand.shape(), &at)
+            })
+            .collect()
+    }
+
+    /// Where the surface that swept over a point at `at` in the last `came`
+    /// seconds has taken it, and the outward normal there; of several the
+    /// farthest ([`SolidPass`]). A point does the same past a collider that
+    /// stands where it is now as from where the collider would have carried
+    /// it to `at`.
+    fn passed(&self, at: Vec3, came: f32) -> Option<(Vec3, Vec3)> {
+        let mut most: Option<(f32, Vec3, Vec3)> = None;
+        let mut pass = |collider: &PreparedCollider<'_>, from: Vec3| {
+            // One inside all along, or behind an open sheet, is let go.
+            if collider.hit(from, from).is_some() {
+                return;
+            }
+            if let Some((t, n)) = collider.sweep(from, at) {
+                let to = from + (at - from) * t;
+                let far = to.distance(at);
+                if far <= CARRY && most.is_none_or(|(most, ..)| far > most) {
+                    most = Some((far, to, n));
+                }
+            }
+        };
+        for (collider, moves) in &self.each {
+            if let Some(m) = moves {
+                pass(collider, m.carry(at, came));
             }
         }
-        out
+        for stand in &self.stands {
+            if let Some(m) = &stand.3 {
+                let from = m.carry(at, came);
+                for collider in Self::places(stand, from, at) {
+                    pass(&collider, from);
+                }
+            }
+        }
+        most.map(|(_, to, n)| (to, n))
     }
 }
 
@@ -1138,7 +1208,7 @@ impl<'a> PreparedCollider<'a> {
 /// `bounce_off_colliders` in particles_sim.wgsl follows): the earliest
 /// collider the segment from `before` to `pos` enters from outside bounces
 /// it (one it started inside lets it leave, the others still meet it), then
-/// it is held out of any collider it did not start inside.
+/// it is held out of every collider.
 fn collide(
     solids: &PreparedSolids<'_>,
     c: ParticleCollision,
@@ -1148,7 +1218,9 @@ fn collide(
     dt: f32,
 ) -> (bool, bool) {
     let first = match solids {
-        PreparedSolids::Shapes(colliders) => first_entered(colliders, before, *pos, *vel),
+        PreparedSolids::Shapes(colliders) => {
+            first_entered(colliders, before, *pos, *vel, skin(before))
+        }
         PreparedSolids::Rays { enters, .. } => {
             met(enters, before, *pos - before, skin(before)).filter(|(_, n)| vel.dot(*n) < 0.0)
         }
@@ -1163,13 +1235,15 @@ fn collide(
     let rest = *vel * (dt * (1.0 - t));
     match solids {
         PreparedSolids::Shapes(colliders) => {
-            *pos = before + way + rest;
-            let near = colliders.near(*pos, *pos);
-            for other in colliders.each.iter().chain(&near) {
-                if let Some(pushed) = other.push_out(*pos) {
-                    *pos = pushed;
+            let skin = skin(before);
+            let mut at = before + way + n * skin + rest;
+            let near = colliders.near(at, at);
+            for other in colliders.each.iter().map(|(c, _)| c).chain(&near) {
+                if let Some(out) = other.push_out(at) {
+                    at = out + (out - at).normalize_or_zero() * skin;
                 }
             }
+            *pos = at;
         }
         PreparedSolids::Rays { enters, .. } => {
             // Small steps are summed before a far position rounds them.
@@ -1201,25 +1275,34 @@ fn carry(passed: &SolidPass<'_>, p: &mut ParticleState, local: Option<Mat4>) {
 }
 
 /// The earliest of `colliders` a step from `before` to `pos` enters from
-/// outside against its velocity `vel`: how far along it, and its normal.
+/// outside against its velocity `vel`, or would within `skin` of its end: how
+/// far along it, and its normal.
 fn first_entered(
     colliders: &Prepared<'_>,
     before: Vec3,
     pos: Vec3,
     vel: Vec3,
+    skin: f32,
 ) -> Option<(f32, Vec3)> {
+    let length = before.distance(pos);
+    if length <= f32::EPSILON {
+        return None;
+    }
+    let reach = (length + skin) / length;
+    let end = before + (pos - before) * reach;
     let mut best: Option<(f32, Vec3)> = None;
-    let near = colliders.near(before, pos);
-    for collider in colliders.each.iter().chain(&near) {
+    let near = colliders.near(before, end);
+    for collider in colliders.each.iter().map(|(c, _)| c).chain(&near) {
         if collider.hit(before, before).is_some() {
             continue;
         }
         let hit = collider
-            .sweep(before, pos)
-            .or_else(|| collider.hit(before, pos).map(|n| (1.0, n)));
+            .sweep(before, end)
+            .or_else(|| collider.hit(before, end).map(|n| (1.0, n)));
         let Some((t, n)) = hit else {
             continue;
         };
+        let t = (t * reach).min(1.0);
         if vel.dot(n) < 0.0 && best.is_none_or(|(bt, _)| t < bt) {
             best = Some((t, n));
         }
@@ -1626,28 +1709,7 @@ fn integrate(
     let before = pos;
     let t = (p.pos_age[3] / p.vel_life[3].max(1e-6)).clamp(0.0, 1.0);
     pos += vel * (dt * e.speed_over_life.as_ref().map_or(1.0, |c| c.eval(t)));
-    let (touched, impact) = match (e.collision, local) {
-        (None, _) => (false, false),
-        (Some(c), None) => collide(solids, c, before, &mut pos, &mut vel, dt),
-        (Some(c), Some(world)) if world.determinant() != 0.0 => {
-            let (mut at, mut v) = (world.transform_point3(pos), world.transform_vector3(vel));
-            let met = collide(
-                solids,
-                c,
-                world.transform_point3(before),
-                &mut at,
-                &mut v,
-                dt,
-            );
-            if met.0 {
-                let back = world.inverse();
-                (pos, vel) = (back.transform_point3(at), back.transform_vector3(v));
-            }
-            met
-        }
-        // A space folded flat is drawn nowhere: nothing to meet.
-        (Some(_), Some(_)) => (false, false),
-    };
+    let (touched, impact) = meet(e, solids, before, &mut pos, &mut vel, dt, local);
     // One that dies on a hit dies on ANY inward contact (matching GPU `hit`),
     // even below IMPACT_SPEED; only impacts fire collision events/sub-emitters.
     let age = if touched && e.collision.is_some_and(|c| c.die) {
@@ -1656,6 +1718,67 @@ fn integrate(
         p.pos_age[3] + dt
     };
     p.pos_age = pos.extend(age).to_array();
+    p.vel_life = vel.extend(p.vel_life[3]).to_array();
+    impact
+}
+
+/// [`collide`] for a particle of `e`, `local` its space's placement in the
+/// world.
+fn meet(
+    e: &ParticleEmitter,
+    solids: &PreparedSolids<'_>,
+    before: Vec3,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    dt: f32,
+    local: Option<Mat4>,
+) -> (bool, bool) {
+    match (e.collision, local) {
+        (None, _) => (false, false),
+        (Some(c), None) => collide(solids, c, before, pos, vel, dt),
+        (Some(c), Some(world)) if world.determinant() != 0.0 => {
+            let mut at = world.transform_point3(*pos);
+            let mut v = world.transform_vector3(*vel);
+            let from = world.transform_point3(before);
+            let met = collide(solids, c, from, &mut at, &mut v, dt);
+            if met.0 {
+                let back = world.inverse();
+                (*pos, *vel) = (back.transform_point3(at), back.transform_vector3(v));
+            }
+            met
+        }
+        // A space folded flat is drawn nowhere: nothing to meet.
+        (Some(_), Some(_)) => (false, false),
+    }
+}
+
+/// What a particle met on the way it has come since it was born within the
+/// step, `came` seconds of the solids' own moves. Returns as [`integrate`].
+fn arrive(
+    e: &ParticleEmitter,
+    p: &mut ParticleState,
+    solids: &PreparedSolids<'_>,
+    came: f32,
+    local: Option<Mat4>,
+) -> bool {
+    let mut vel = Vec3::from_slice(&p.vel_life[..3]);
+    let age = p.pos_age[3];
+    let way = vel * age;
+    let born = Vec3::from_slice(&p.pos_age[..3]) - way;
+    p.pos_age = born.extend(age).to_array();
+    if let PreparedSolids::Shapes(shapes) = solids
+        && e.collision.is_some()
+        && came > 0.0
+    {
+        carry(&|at| shapes.passed(at, came), p, local);
+    }
+    let from = Vec3::from_slice(&p.pos_age[..3]);
+    let mut pos = from + way;
+    let (touched, impact) = meet(e, solids, from, &mut pos, &mut vel, age, local);
+    let dies = touched && e.collision.is_some_and(|c| c.die);
+    p.pos_age = pos
+        .extend(if dies { p.vel_life[3] } else { age })
+        .to_array();
     p.vel_life = vel.extend(p.vel_life[3]).to_array();
     impact
 }
@@ -1933,18 +2056,29 @@ impl CpuParticles {
         let needs_colliders =
             e.collision.is_some() || firing.iter().any(|&(_, _, ce)| ce.collision.is_some());
         let solids = match solids.into() {
-            Solids::Shapes(shapes) if needs_colliders => {
-                PreparedSolids::Shapes(Prepared::of(shapes))
+            Solids::Shapes(shapes, motion) if needs_colliders => {
+                PreparedSolids::Shapes(Prepared::of(shapes, motion))
             }
-            Solids::Shapes(_) => PreparedSolids::Shapes(Prepared::of(&[])),
+            Solids::Shapes(..) => PreparedSolids::Shapes(Prepared::of(&[], &[])),
             Solids::Rays { enters, passed } => PreparedSolids::Rays { enters, passed },
         };
         // What a moving surface passed over goes with it, before the tick's
         // step and whatever time that takes: a held system stays on its lift.
-        if let PreparedSolids::Rays { passed, .. } = &solids
-            && !reset
-            && self.last_tick.is_some_and(|last| last + 1 == sys.tick)
-        {
+        // Shapes stand where they are now in every tick caught up on, so all
+        // their way since the last is behind them by the first.
+        let ticks = self.last_tick.filter(|_| !reset);
+        let ticks = ticks.map_or(0, |last| sys.tick.saturating_sub(last));
+        let came = ticks as f32 / tick_rate;
+        let by_shapes = |at: Vec3| match &solids {
+            PreparedSolids::Shapes(shapes) => shapes.passed(at, came),
+            PreparedSolids::Rays { .. } => None,
+        };
+        let passed: Option<&SolidPass<'_>> = match &solids {
+            PreparedSolids::Shapes(shapes) if ticks > 0 && shapes.move_at_all() => Some(&by_shapes),
+            PreparedSolids::Rays { passed, .. } if ticks == 1 => Some(passed),
+            _ => None,
+        };
+        if let Some(passed) = passed {
             if e.collision.is_some() {
                 let place = local.then_some(sys.transform);
                 self.slots.iter_mut().for_each(|p| carry(passed, p, place));
@@ -1957,7 +2091,7 @@ impl CpuParticles {
             }
         }
         let mut fired: Vec<ParticleEvent> = Vec::new();
-        for step in &steps {
+        for step in steps.iter() {
             let dt = step.dt;
             let step_emission = step.emission.clamp(0.0, 1.0) * quality_thinning;
             let spawn_step = TickStep {
@@ -2001,6 +2135,11 @@ impl CpuParticles {
                         if !p.alive() {
                             continue;
                         }
+                        let age = p.pos_age[3];
+                        let hit = age > 0.0 && {
+                            let came = if k == 0 { came * (age / dt) } else { 0.0 };
+                            arrive(e, p, &solids, came, placement)
+                        };
                         // Its path starts where it is born.
                         if let Some(path) = path {
                             path.fill([p.pos_age[0], p.pos_age[1], p.pos_age[2], 0.0]);
@@ -2008,8 +2147,14 @@ impl CpuParticles {
                         if births {
                             report(ParticleEventKind::Birth, n, p);
                         }
+                        if hit && hits {
+                            report(ParticleEventKind::Collision, n, p);
+                        }
+                        if !p.alive() && deaths {
+                            report(ParticleEventKind::Death, n, p);
+                        }
                         if lives {
-                            living.push(placed(p, (0.0, p.pos_age[3]), local, step.transform));
+                            living.push(placed(p, (0.0, age), local, step.transform));
                         }
                     }
                     None if p.alive() => {
