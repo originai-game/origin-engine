@@ -991,7 +991,8 @@ fn a_cliff_steps_down_to_its_ends() {
         size: [81, 161],
         halo: 0,
     };
-    for (bed, joint) in [(1.1, 1.6), (0.95, 4.5), (3.2, 4.5)] {
+    // The share of the scarp's height the face has 3 m and 9 m from an end.
+    let ends = |bed: f32, joint: f32, cut: bool| {
         // Its share of the scarp's ten metres so far from an end.
         let mut stands = [0.0f32; 2];
         for seed in 0..6 {
@@ -999,6 +1000,7 @@ fn a_cliff_steps_down_to_its_ends() {
             let mut field = og_worldgen::Field::from_fn(region, |c, r| {
                 let (x, z) = (c as f32 * 0.5 - 14.0, r as f32 * 0.5);
                 let gentle = (((z - 40.0).abs() - 24.0) / 3.0).clamp(0.0, 1.0);
+                let gentle = if cut { 0.0 } else { gentle };
                 20.0 - 10.0 * (x / (3.0 + 17.0 * gentle)).clamp(0.0, 1.0)
             });
             let built = cliffs(
@@ -1056,12 +1058,16 @@ fn a_cliff_steps_down_to_its_ends() {
                 *stands += (sky[from + off] + sky[to - off] - 20.0) / 120.0;
             }
         }
-        let [near, far] = stands;
-        assert!(
-            near < 0.7,
-            "bed {bed}: {near} of its height 3 m from an end"
-        );
-        assert!(far > 0.6, "bed {bed}: {far} of its height 9 m from an end");
+        stands
+    };
+    // Cut off on steep ground, by the edge of the terrain here, it comes down
+    // over its height; where the ground eases it stands for longer.
+    for (bed, joint) in [(1.1, 1.6), (0.95, 4.5), (3.2, 4.5)] {
+        let [cut, eased] = [true, false].map(|cut| ends(bed, joint, cut));
+        assert!(cut[0] < 0.7, "bed {bed}: {cut:?} of its height, cut off");
+        assert!(eased[0] < 0.8, "bed {bed}: {eased:?} of its height");
+        assert!(eased[0] > cut[0] + 0.2, "bed {bed}: {cut:?}, {eased:?}");
+        assert!(cut[1].min(eased[1]) > 0.6, "bed {bed}: {cut:?}, {eased:?}");
     }
 }
 
