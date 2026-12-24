@@ -136,7 +136,7 @@ fn shore_wetness(p: vec3<f32>, cavity: f32, footprint: f32) -> vec3<f32> {
     let uneven = shore_ragged(p) * 0.6;
     let frayed = h + uneven * (draws + SHORE_DRYING * left);
     o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * draws + (1.0 - SHORE_DRYING) * left, top, frayed)));
-    let under = 1.0 - smoothstep(0.6 * film, film, h + uneven * draws);
+    let under = 1.0 - smoothstep(0.6 * film, max(film, 1e-4), h + uneven * draws);
     let bared = shore_bared(h, film);
     o = max(o, under * vec3<f32>(1.0, bared, 1.0 - bared));
   }
