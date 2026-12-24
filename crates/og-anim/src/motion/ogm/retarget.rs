@@ -6,8 +6,8 @@
 //! its joint's rotation from that joint's rest, in the model's space
 //! (`target = source · source_rest⁻¹ · target_rest`), so each skeleton keeps
 //! its own rest frames. Arms first align their bind directions so an
-//! A-pose can follow a T-pose. A node keeps its bone's length when its nearest
-//! matched ancestor is its joint's parent's node; otherwise (the root, or
+//! A-pose can follow a T-pose. A node keeps its bone's length when the two
+//! skeletons agree on its nearest matched ancestor; otherwise (the root, or
 //! a bone the character keeps elsewhere, such as an IK paw under the
 //! armature) it is placed where its joint is, scaled by the ratio of the
 //! two roots' rest heights. Nodes without a joint keep their rest
@@ -248,8 +248,8 @@ impl Retarget {
             joints[n as usize] = Some((j, carry.normalize(), false));
             matched += 1;
         }
-        // A node keeps its bone when its nearest matched ancestor is its
-        // joint's parent's node; any other is placed.
+        // Either chain may have extra links, e.g. two neck bones driving one.
+        // Stop at the first match on each side so a reparented IK paw still moves.
         for i in 0..joints.len() {
             let Some((j, carry, _)) = joints[i] else {
                 continue;
@@ -258,9 +258,11 @@ impl Retarget {
             while up != NONE && joints[up as usize].is_none() {
                 up = target.nodes[up as usize].parent;
             }
-            let kept = source.parents[j] >= 0
-                && up != NONE
-                && joints[up as usize].is_some_and(|(pj, ..)| pj as i32 == source.parents[j]);
+            let mut parent = source.parents[j];
+            while parent >= 0 && node_of[parent as usize].is_none() {
+                parent = source.parents[parent as usize];
+            }
+            let kept = parent >= 0 && node_of[parent as usize] == Some(up);
             joints[i] = Some((j, carry, !kept));
         }
         let root = node_of[0].unwrap_or(0) as usize;
@@ -348,6 +350,66 @@ mod tests {
             styles: styles.iter().map(|n| n.to_string()).collect(),
             footlock_release_m: 0.22,
         }
+    }
+
+    #[test]
+    fn a_shorter_chain_keeps_its_bone_but_a_reparented_paw_tracks_its_position() {
+        let source = Skeleton {
+            names: ["Root", "Neck", "Neck2", "Head", "Leg", "Paw"]
+                .map(String::from)
+                .to_vec(),
+            parents: vec![-1, 0, 1, 2, 0, 4],
+            offsets: vec![[0., 1., 0.]; 6],
+            rest: vec![ID; 6],
+        };
+        let target = SkeletonAsset {
+            nodes: [
+                ("Root", NONE, 1.5),
+                ("Neck", 0, 0.6),
+                ("Head", 1, 0.15),
+                ("Leg", 0, -0.4),
+                ("Paw", 0, -0.8),
+            ]
+            .into_iter()
+            .map(|(name, parent, y)| crate::SkeletonNode {
+                name: name.into(),
+                parent,
+                rest: Trs::new(Vec3::Y * y, Quat::IDENTITY, Vec3::ONE),
+                mesh: NONE,
+            })
+            .collect(),
+            ..Default::default()
+        };
+        let map = Retarget::new(&source, &target, &[]).unwrap();
+        let mut positions = [[0.; 3]; 6];
+        positions[0] = [2., 1., 0.];
+        positions[3] = [2., 1.5, 0.1];
+        positions[5] = [2., 0., 0.4];
+        let turn = [[1., 0., 0.], [0., 0., -1.], [0., 1., 0.]];
+        let mut local = Vec::new();
+        map.apply(
+            &target,
+            &positions,
+            &[ID, turn, turn, ID, ID, ID],
+            &mut local,
+        );
+        let model = target.model_space(&local);
+        assert!(
+            model[0]
+                .translation
+                .abs_diff_eq(Vec3::new(3., 1.5, 0.), 1e-5)
+        );
+        assert!(
+            model[4]
+                .translation
+                .abs_diff_eq(Vec3::new(3., 0., 0.6), 1e-5)
+        );
+        assert!(
+            model[2]
+                .translation
+                .abs_diff_eq(Vec3::new(3., 2.1, 0.15), 1e-5)
+        );
+        assert!(model[2].rotation.abs_diff_eq(Quat::IDENTITY, 1e-5));
     }
 
     #[test]
