@@ -1229,6 +1229,11 @@ impl<'a> Validator<'a, '_> {
                 )),
             };
         }
+        if let Some(TypeDecl::Struct(s)) = self.ix.decl(name)
+            && s.desc
+        {
+            return self.desc_value(s, values);
+        }
         let Some(flat) = self.ix.flat(ty) else {
             return Err(format!(
                 "`{ty}` takes no explicit default: its zero value is the default"
@@ -1271,6 +1276,35 @@ impl<'a> Validator<'a, '_> {
                         show_value(other)
                     ));
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// The fields in which a desc's default differs from the desc's own.
+    fn desc_value(&self, s: &Struct, values: &[Literal]) -> Result<(), String> {
+        let mut seen = Vec::new();
+        for v in values {
+            let Literal::Field { name, value } = v else {
+                return Err(format!(
+                    "a `{}` default names the fields that differ, `<field> = <value>`, got `{}`",
+                    s.name,
+                    show_value(v)
+                ));
+            };
+            let Some(f) = s.fields.iter().find(|f| &f.name == name) else {
+                return Err(format!("`{}` has no field `{name}`", s.name));
+            };
+            if seen.contains(&name) {
+                return Err(format!("`{name}` is given twice"));
+            }
+            seen.push(name);
+            self.value(&f.ty, std::slice::from_ref(value))
+                .map_err(|e| format!("`{name}`: {e}"))?;
+            if let Some(n) = as_f64(value)
+                && (f.min.is_some_and(|lo| n < lo) || f.max.is_some_and(|hi| n > hi))
+            {
+                return Err(format!("`{name}` ({n}) is outside its range"));
             }
         }
         Ok(())
