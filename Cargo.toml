@@ -271,6 +271,9 @@ opt-level = 1
 basis-universal-sys = { path = "third_party/basis-universal-sys" }
 basis-universal = { path = "third_party/basis-universal" }
 glamx = { path = "third_party/glamx" }
+# One result on every host, and joints to a multibody that turn (third_party/rapier/PATCHED.md).
+rapier2d = { path = "third_party/rapier/rapier2d" }
+rapier3d = { path = "third_party/rapier/rapier3d" }
 # Distance fields with libm's maths, the same on every host (third_party/fdsm/PATCHED.md).
 fdsm = { path = "third_party/fdsm" }
 # Exact reciprocals on every target, so colour glyphs paint alike on native and wasm (third_party/tiny-skia/PATCHED.md).
