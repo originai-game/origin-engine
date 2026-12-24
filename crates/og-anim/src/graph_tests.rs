@@ -805,68 +805,64 @@ fn morph_index_lookup_resolves_names() {
     assert_eq!(anim.morph_index(77, "missing"), None);
 }
 
-#[test]
-fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
-    struct SlopedGround(Option<Entity>);
-    impl AnimationEnvironment for SlopedGround {
-        fn with_rays(
-            &self,
-            ctx: &SystemContext<'_>,
-            run: &mut dyn FnMut(&GroundRay<'_>),
-        ) -> og_core::Result<()> {
-            let gone = self.0.is_some_and(|body| !ctx.is_alive(body));
-            run(&|origin, _, _, _| {
-                Ok(if origin.x < 0.0 {
-                    Some(SurfaceHit {
-                        body: None,
-                        point: Vec3::new(origin.x, -0.15, origin.z),
-                        normal: Vec3::new(0.25, 0.968_245_8, 0.0).normalize(),
-                    })
-                } else if gone {
-                    None
-                } else {
-                    Some(SurfaceHit {
-                        body: self.0,
-                        point: Vec3::new(origin.x, 0.0, origin.z),
-                        normal: Vec3::Y,
-                    })
+struct SlopedGround(Option<Entity>);
+impl AnimationEnvironment for SlopedGround {
+    fn with_rays(
+        &self,
+        ctx: &SystemContext<'_>,
+        run: &mut dyn FnMut(&GroundRay<'_>),
+    ) -> og_core::Result<()> {
+        let gone = self.0.is_some_and(|body| !ctx.is_alive(body));
+        run(&|origin, _, _, _| {
+            Ok(if origin.x < 0.0 {
+                Some(SurfaceHit {
+                    body: None,
+                    point: Vec3::new(origin.x, -0.15, origin.z),
+                    normal: Vec3::new(0.25, 0.968_245_8, 0.0).normalize(),
                 })
-            });
-            Ok(())
-        }
-        fn cast_sphere(
-            &self,
-            _from: Vec3,
-            _to: Vec3,
-            _radius: f32,
-            _mask: u32,
-            _exclude: Entity,
-        ) -> og_core::Result<Option<SurfaceHit>> {
-            Ok(None)
-        }
-        fn wind_at(&self, _point: Vec3) -> Vec3 {
-            Vec3::ZERO
-        }
-        fn move_controller(
-            &self,
-            _ctx: &mut SystemContext<'_>,
-            _entity: Entity,
-            _displacement: Vec3,
-        ) -> og_core::Result<()> {
-            Ok(())
-        }
+            } else if gone {
+                None
+            } else {
+                Some(SurfaceHit {
+                    body: self.0,
+                    point: Vec3::new(origin.x, 0.0, origin.z),
+                    normal: Vec3::Y,
+                })
+            })
+        });
+        Ok(())
     }
+    fn cast_sphere(
+        &self,
+        _from: Vec3,
+        _to: Vec3,
+        _radius: f32,
+        _mask: u32,
+        _exclude: Entity,
+    ) -> og_core::Result<Option<SurfaceHit>> {
+        Ok(None)
+    }
+    fn wind_at(&self, _point: Vec3) -> Vec3 {
+        Vec3::ZERO
+    }
+    fn move_controller(
+        &self,
+        _ctx: &mut SystemContext<'_>,
+        _entity: Entity,
+        _displacement: Vec3,
+    ) -> og_core::Result<()> {
+        Ok(())
+    }
+}
 
-    let (mut world, anim) = new_world();
-    let platform = world.spawn((Transform::default(),)).unwrap();
-    anim.set_environment(SlopedGround(None));
+fn shoe_skeleton() -> SkeletonAsset {
     let n = |name: &str, parent: u32, t: [f32; 3]| SkeletonNode {
         name: name.into(),
         parent,
         rest: Trs::new(Vec3::from(t), Quat::IDENTITY, Vec3::ONE),
         mesh: NONE,
     };
-    let mut skel = SkeletonAsset {
+    SkeletonAsset {
         nodes: vec![
             n("root", NONE, [0.0, 0.0, 0.0]),
             n("hips", 0, [0.0, 1.0, 0.0]),
@@ -885,7 +881,120 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
             inverse_bind: vec![Mat4::IDENTITY; 8],
         }],
         ..Default::default()
+    }
+}
+
+#[test]
+fn walking_support_rolls_from_heel_to_bending_toe_then_releases() {
+    let (mut world, anim) = new_world();
+    anim.set_environment(SlopedGround(None));
+    anim.add_skeleton(1, shoe_skeleton()).unwrap();
+    idle_walk_graph(&anim);
+    let mut clip = make_dummy_clip("move");
+    for (node, name, angles) in [
+        (7, "foot.R", [-0.15, -0.12, -0.10, 0., 0., 0.]),
+        (8, "toe.R", [0., 0., 0., 0.1, 0.2, 0.3]),
+    ] {
+        clip.channels.push(Channel {
+            node,
+            node_name: name.into(),
+            path: ChannelPath::Rotation,
+            step: false,
+            lanes: 4,
+            samples: Samples::F32(
+                (0..clip.frames as usize)
+                    .flat_map(|i| {
+                        og_core::math::quat_from_axis_angle(Vec3::X, angles[i.min(5)]).to_array()
+                    })
+                    .collect(),
+            ),
+        });
+    }
+    clip.channels.push(Channel {
+        node: 5,
+        node_name: "thigh.R".into(),
+        path: ChannelPath::Translation,
+        step: false,
+        lanes: 3,
+        samples: Samples::F32(
+            (0..clip.frames)
+                .flat_map(|i| [0.2, if i >= 7 { 0.12 } else { 0. }, 0.])
+                .collect(),
+        ),
+    });
+    anim.add_clip(2, clip).unwrap();
+    let mut graph = AnimationGraph {
+        asset: 1,
+        speed: 6.,
+        ..Default::default()
     };
+    graph.set_param(0, 2.);
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+            graph,
+        ))
+        .unwrap();
+    let foot = world
+        .spawn((FootLock {
+            skeleton: e.to_bits(),
+            foot: 7,
+            ground_reach: 0.3,
+            pelvis_drop: 0.1,
+            ..Default::default()
+        },))
+        .unwrap();
+    let step = |world: &mut World, z| {
+        world
+            .insert(
+                e,
+                Transform {
+                    position: Vec3::Z * z,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        world.step().unwrap();
+        anim.foot_contact(foot).unwrap()
+    };
+    step(&mut world, 0.);
+    let heel = step(&mut world, 0.005);
+    assert!(!heel.forefoot && heel.anchor.is_some());
+    let snap = world.snapshot();
+    let roll = |world: &mut World| {
+        let mut last = None;
+        for i in 2..=5 {
+            let z = i as f32 * 0.005;
+            let contact = step(world, z);
+            assert!(i < 3 || contact.forefoot);
+            if contact.forefoot {
+                let tip =
+                    anim.output(e).unwrap().nodes[8].transform_point3(Vec3::new(0., -0.02, 0.10));
+                assert!(contact.anchor.is_some());
+                let at = tip.z + z;
+                assert!((at - *last.get_or_insert(at)).abs() < 0.0001);
+            }
+        }
+        assert!(last.is_some());
+        step(world, 0.03);
+        assert!(step(world, 0.035).anchor.is_none());
+        world.snapshot()
+    };
+    let after = roll(&mut world);
+    world.restore(&snap).unwrap();
+    assert_eq!(roll(&mut world), after);
+}
+
+#[test]
+fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
+    let (mut world, anim) = new_world();
+    let platform = world.spawn((Transform::default(),)).unwrap();
+    anim.set_environment(SlopedGround(None));
+    let mut skel = shoe_skeleton();
     // The right shoe extends 3 cm below the rig's nominal sole. The left
     // foot uses the explicit ankle height even with the same shoe.
     skel.nodes[0].mesh = 0;
