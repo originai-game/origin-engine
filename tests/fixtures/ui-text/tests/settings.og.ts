@@ -1,0 +1,104 @@
+import { expect, test } from "bun:test";
+import { runPlaytest } from "@origingame/engine/playtest";
+import { type UiDump, outside, press, texts } from "./dump.ts";
+
+test("the settings page changes language, text, motion, name, mix and a key, refuses a clash, and all of it outlives the session", async () => {
+  const run = await runPlaytest({
+    runs: 2,
+    store: "keep",
+    size: "1280x720",
+    // Every value is set outright: the second run starts from what the first kept.
+    commands: [
+      "0.10:ui:activate:#settings",
+      "0.20:expect:state:settings==1",
+      "0.25:ui:select:#language:en",
+      "0.30:ui:set:#text-scale:1.1",
+      "0.35:ui:act:#reduced-motion:setChecked:true",
+      "0.40:ui:set:#name:Hart",
+      "0.45:ui:act:#settings-page:section:audio",
+      "0.55:ui:set:#music:0.8",
+      "0.60:ui:act:#settings-page:section:controls",
+      "0.70:ui:activate:#reset-keys",
+      "0.80:expect:state:skipKey==KeyS",
+      "0.85:ui:activate:button/Skip key",
+      ...press(0.9, "KeyK"),
+      "1.00:expect:state:rebinds==1",
+      "1.00:expect:state:skipKey==KeyK",
+      "1.05:ui:activate:button/Skip key",
+      ...press(1.1, "KeyJ"),
+      "1.20:expect:state:refused==1",
+      "1.20:expect:state:skipKey==KeyK",
+      "1.20:dump_ui:controls.json",
+      "1.25:ui:act:#settings-page:section:general",
+      // The list opens and is picked from by touch.
+      "1.40:move_to_text:=English",
+      "1.43:touch_start",
+      "1.46:touch_end",
+      "1.65:move_to_text:=العربية",
+      "1.68:touch_start",
+      "1.71:touch_end",
+      "1.95:expect:state:locale==ar",
+      "1.95:expect:state:a11y>=5",
+      "1.95:dump_ui:settings.json",
+      "1.95:screenshot:settings.png",
+      "2.05:quit",
+    ].join(";"),
+    then: [{
+      commands: [
+        "0.50:expect:state:locale==ar",
+        "0.50:expect:state:music==0.8",
+        "0.50:expect:state:textScale==1.1",
+        "0.50:expect:state:reducedMotion==1",
+        "0.50:expect:state:skipKey==KeyK",
+        "0.55:show:playing",
+        "0.80:dump_ui:relaunched.json",
+        "0.90:quit",
+      ].join(";"),
+    }],
+  });
+  expect(run.hashes[0]).toBe(run.hashes[1]);
+  // The row names the action that holds the key.
+  expect(texts(run.json<UiDump>("controls.json"))).toContain("Already used by Journal");
+  const settings = run.json<UiDump>("settings.json");
+  expect(texts(settings)).toContain("الإعدادات");
+  expect(texts(settings)).toContain("Hart");
+  // The engine's own words on the page.
+  expect(texts(settings)).toContain("رجوع");
+  expect(texts(settings)).toContain("تشغيل");
+  expect(outside(settings, 1280, 720)).toEqual([]);
+  expect(texts(run.then[0]!.json<UiDump>("relaunched.json")).some((s) => s.includes("Hart"))).toBe(true);
+});
+
+test("a pad opens and leaves the settings, and the wheel takes the focus and gives it back", async () => {
+  const run = await runPlaytest({
+    runs: 2,
+    commands: [
+      "0.05:gamepad:-",
+      "0.15:gamepad:right",
+      "0.20:gamepad:-",
+      "0.25:gamepad:a",
+      "0.30:gamepad:-",
+      "0.40:expect:state:settings==1",
+      "0.45:gamepad:b",
+      "0.50:gamepad:-",
+      "0.60:expect:state:settings==0",
+      "0.65:show:playing",
+      ...press(1.05, "ArrowDown"),
+      "1.15:dump_ui:before.json",
+      "1.20:key_down:KeyQ",
+      "1.40:expect:state:wheel==1",
+      "1.40:move_to_text:Replay beat",
+      "1.55:dump_ui:wheel.json",
+      "1.60:key_up:KeyQ",
+      "1.85:dump_ui:returned.json",
+      "1.90:quit",
+    ].join(";"),
+  });
+  expect(run.hashes[0]).toBe(run.hashes[1]);
+  const focused = (name: string) => run.json<UiDump>(`${name}.json`).elements.find((e) => e.states.includes("focused"))?.id;
+  expect(focused("before")).toBe("choice-1");
+  expect(focused("wheel")).toBe("wheel");
+  expect(focused("returned")).toBe("choice-1");
+  // On its sector and in the hub.
+  expect(run.json<UiDump>("wheel.json").elements.filter((e) => e.path.includes("/wheel/") && e.text === "Replay beat")).toHaveLength(2);
+});
