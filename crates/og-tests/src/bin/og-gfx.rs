@@ -261,6 +261,14 @@ fn time_frames(
             renderer.wait_idle().map_err(|e| e.to_string())?;
             gpu.push(w.elapsed().as_secs_f64());
         }
+        if std::env::var_os("OG_TMP_FRAMES").is_some() {
+            println!(
+                "TMPFRAME {f} cpu={:.3} all={:.3} tri={}",
+                0.0,
+                c.elapsed().as_secs_f64() * 1000.0,
+                stats.triangles
+            );
+        }
     }
     renderer.wait_idle().map_err(|e| e.to_string())?;
     built.scene.frame.camera = still;

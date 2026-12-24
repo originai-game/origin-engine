@@ -18,6 +18,30 @@ pub(super) const VARIANTS: &[Variant] = &[
     Variant::look("inside", |g| {
         look(g, [-1.4, 1.7, -2.2], [0.5, 1.6, 4.0], 65.0)
     }),
+    Variant::look("three", |g| {
+        build(g, "stonework", TOWN, 0.0, [3, 1])?;
+        look(g, [22.0, 9.0, 34.0], [0.0, 1.0, 0.0], 55.0)
+    }),
+    Variant::look("five", |g| {
+        build(g, "stonework", TOWN, 0.0, [5, 1])?;
+        look(g, [22.0, 9.0, 34.0], [0.0, 1.0, 0.0], 55.0)
+    }),
+    Variant::look("ten", |g| {
+        build(g, "stonework", TOWN, 0.0, [5, 2])?;
+        look(g, [22.0, 9.0, 34.0], [0.0, 1.0, 0.0], 55.0)
+    }),
+    Variant::look("advance", |g| {
+        build(g, "stonework", TOWN, 0.0, [5, 4])?;
+        g.update = Some(advance);
+        advance(&mut g.scene, 0);
+        Ok(())
+    }),
+    Variant::look("pan", |g| {
+        build(g, "stonework", TOWN, 0.0, [5, 4])?;
+        g.update = Some(pan);
+        pan(&mut g.scene, 0);
+        Ok(())
+    }),
     Variant::look("twenty", |g| {
         build(g, "stonework", TOWN, 0.0, [5, 4])?;
         look(g, [22.0, 9.0, 34.0], [0.0, 1.0, 0.0], 55.0)
@@ -32,6 +56,32 @@ pub(super) const TOWER_VARIANTS: &[Variant] = &[
         look(g, [1.5, 5.0, 0.0], [-3.0, 4.6, 0.0], 85.0)
     }),
 ];
+
+/// Temporary: from one tower in view back to the field of twenty, 240 frames.
+fn advance(scene: &mut RenderScene, frame: u32) {
+    let t = (frame.saturating_sub(40) as f32 / 240.0).min(1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    let c = &mut scene.frame.camera;
+    c.position = Vec3::new(19.5, 3.0, 13.0).lerp(Vec3::new(22.0, 9.0, 34.0), t);
+    c.target = Vec3::new(26.0, 3.0, 19.5).lerp(Vec3::new(0.0, 1.0, 0.0), t);
+    c.projection = og_render::Projection::Perspective {
+        fov_y_degrees: 55.0,
+    };
+    scene.frame.tick = u64::from(frame) as _;
+}
+
+/// Temporary: a fast swing over the field and back, up to 6 degrees a frame.
+fn pan(scene: &mut RenderScene, frame: u32) {
+    let yaw = 100f32.to_radians() * (frame as f32 * std::f32::consts::TAU / 105.0).sin();
+    let c = &mut scene.frame.camera;
+    c.position = Vec3::new(22.0, 9.0, 34.0);
+    let view = Vec3::new(-22.0, -8.0, -34.0);
+    c.target = c.position + glam::Quat::from_rotation_y(yaw) * view;
+    c.projection = og_render::Projection::Perspective {
+        fov_y_degrees: 55.0,
+    };
+    scene.frame.tick = u64::from(frame) as _;
+}
 
 const MATERIALS: &str = "import {file} from '@origingame/engine/author';
 const of = (name, labels) => ({name, labels, tile: [TILE, TILE], surface: {color: [1, 1, 1]}});
