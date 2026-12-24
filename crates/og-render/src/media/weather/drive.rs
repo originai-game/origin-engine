@@ -5,7 +5,7 @@
 //! rain on the surfaces. A pure function of the drawn weather, the wind and
 //! the camera's region.
 
-use super::precipitation::{Precipitation, precipitation, settling};
+use super::precipitation::{Precipitation, precipitation};
 use super::preset::{Air, Deck, WeatherBody};
 use crate::{Background, CirrusLayer, CloudForm, CloudLayer, Clouds, Fog, FogPatches};
 use glam::Vec3;
@@ -64,17 +64,18 @@ pub fn weather(
         .zip(bodies)
         .zip(shares)
         .filter_map(|((form, body), share)| {
-            let fall = body.fall.as_ref().filter(|_| form.fall.is_some())?;
-            Some((form, fall, share, form.amount(&form.facts(1.0))))
+            let look = (form.fall.as_ref()?, body.fall.as_ref()?);
+            Some((form, look, share, form.amount(&form.facts(1.0))))
         })
         .collect();
     let precipitation = falls
         .iter()
-        .flat_map(|&(form, fall, share, unit)| {
+        .flat_map(|&(form, (falls, fall), share, unit)| {
             let amount = share * form.amount(&facts);
             let most = form.amount(&form.facts(2.0));
             let mut near = precipitation(
                 form.id,
+                falls,
                 fall,
                 amount,
                 unit,
@@ -83,11 +84,10 @@ pub fn weather(
                 radius,
                 sprite_layer,
             );
-            let far =
-                (sprite_layer.is_none() && form.fall.is_some_and(|f| f.wet > 0.0)).then(|| {
-                    near.emitter.precipitation = og_render_data::PrecipitationLayer::Rain;
-                    near.distant_rain()
-                });
+            let far = (sprite_layer.is_none() && falls.wet > 0.0).then(|| {
+                near.emitter.precipitation = og_render_data::PrecipitationLayer::Rain;
+                near.distant_rain()
+            });
             std::iter::once(near).chain(far)
         })
         .collect();
@@ -99,18 +99,12 @@ pub fn weather(
     let extinction = (facts.extinction() - 3.0 / CLEAR_VISIBILITY).max(0.0);
     let ground = mix(&|a| a.ground);
     let depth = mix(&|a| a.depth).max(1.0);
-    // What falls settles as the drawn weathers' particles do, by their
-    // shares.
-    let fall = falls
-        .iter()
-        .map(|&(form, fall, share, unit)| settling(fall, form.amount(&facts), unit, wind) * share)
-        .fold(Vec3::ZERO, |a, b| a + b);
     // Each weather's air keeps its own patches and only their share changes.
     // A shower hangs in curtains along its fall; what does not fall lies in
     // flat banks.
     let patches = |form: &WeatherForm, body: &WeatherBody, share: f32| {
-        let fall = body.fall.as_ref().filter(|f| f.speed > 0.0);
-        let falls = fall.filter(|_| form.fall.is_some());
+        let falls = form.fall.as_ref().filter(|f| f.speed > 0.0);
+        let falls = falls.filter(|_| body.fall.is_some());
         FogPatches {
             id: form.id,
             share,
@@ -118,7 +112,7 @@ pub fn weather(
             size: body.air.patch_size,
             lean: falls.map_or(glam::Vec2::ZERO, |fall| {
                 let unit = form.amount(&form.facts(1.0));
-                let v = settling(fall, form.amount(&facts), unit, wind);
+                let v = fall.velocity(form.amount(&facts), unit, wind);
                 // (A gale carries snow all but level: no patch is drawn out
                 // past twice its height.)
                 (glam::Vec2::new(v.x, v.z) / v.y).clamp_length_max(2.0)
@@ -166,11 +160,7 @@ pub fn weather(
         storm: (facts.lightning / 6.0).clamp(0.0, 1.0),
         towers,
         rain: liquid / RAIN_RATE,
-        fall: if fall == Vec3::ZERO {
-            Vec3::NEG_Y
-        } else {
-            fall
-        },
+        fall: drawn.velocity(wind),
     }
 }
 
