@@ -199,12 +199,22 @@ struct Maker {
     worker: Option<native::Worker>,
 }
 
-/// What `t` takes in memory: its samples, holes, roads and plots.
+/// What `t` takes in memory: its samples, holes, plots and roads.
 fn bytes(t: &wire::HeightmapResult) -> usize {
     t.heights.len() * 4
         + t.control.as_ref().map_or(0, Vec::len)
         + t.holes.as_ref().map_or(0, Vec::len)
         + wire::encode_value(&t.settlement).len()
+        + (t.roads.iter().flat_map(|r| &r.parts))
+            .map(|p| {
+                let m = &p.mesh;
+                (m.positions.len() + m.normals.len() + m.uvs.len() + m.indices.len()) * 4
+            })
+            .chain((t.roads.iter()).map(|r| {
+                let c = &r.collision;
+                (c.positions.len() + c.indices.len()) * 4
+            }))
+            .sum::<usize>()
 }
 
 impl Maker {

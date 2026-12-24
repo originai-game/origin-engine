@@ -4,6 +4,9 @@ use crate::spline::{corridor_section, corridor_wire};
 use og_api::wire;
 use og_core::glam::{Vec2, Vec3};
 use og_core::noise::Fbm;
+use og_worldgen::ground::Ground;
+use og_worldgen::pavement::{Pavement, Road, Stretch, Tiles};
+use og_worldgen::{Field, Region};
 
 /// A TerrainDesc as og-worldgen's recipe, with the sample arrays given
 /// beside it: `heights` is the source when the desc has no noise, and
@@ -373,6 +376,7 @@ fn heightmap_result(
     rows: u32,
     halo: u32,
     out: og_worldgen::terrain::Generated,
+    stretches: Vec<wire::RoadStretch>,
 ) -> Result<wire::HeightmapResult, String> {
     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
     let across = (columns + 2 * halo) as usize;
@@ -398,6 +402,7 @@ fn heightmap_result(
         control: out.control,
         settlement,
         holes: out.holes,
+        roads: stretches,
     })
 }
 
@@ -414,6 +419,7 @@ pub struct TerrainTiles {
     #[cfg(not(target_arch = "wasm32"))]
     key: u64,
     macro_level: std::sync::OnceLock<og_worldgen::terrain::Macro>,
+    paved: std::sync::OnceLock<(Pavement, Vec<Stretch>)>,
 }
 
 impl TerrainTiles {
@@ -452,6 +458,7 @@ impl TerrainTiles {
             #[cfg(not(target_arch = "wasm32"))]
             key,
             macro_level: std::sync::OnceLock::new(),
+            paved: std::sync::OnceLock::new(),
         })
     }
 
@@ -500,9 +507,42 @@ impl TerrainTiles {
                 self.macro_level.get_or_init(|| m)
             }
         };
-        let t = self
+        let (pavement, stretches) = self.paved.get_or_init(|| self.pave(m));
+        let mine: Vec<&Stretch> = stretches.iter().filter(|s| s.tiles.contains(&at)).collect();
+        // A road's edge that reaches past the tile lies on its neighbour's
+        // ground: made with the tile's, and left out of its answer.
+        let lattice = self.tiled.lattice();
+        let own = self.tiled.region(at);
+        let mut halo = self.halo;
+        for s in mine.iter().filter(|s| !s.bridge) {
+            let [low, high] = pavement.footing(s);
+            for k in 0..2 {
+                let last = own.start[k] + i64::from(own.size[k] - 1);
+                let under = own.start[k] - (low[k] / lattice.spacing[k]).floor() as i64;
+                let over = (high[k] / lattice.spacing[k]).ceil() as i64 - last;
+                halo = halo.max(under.max(over).max(0) as u32);
+            }
+        }
+        let mut t = self
             .tiled
-            .tile_with_halo(m, at, self.halo, &mut og_worldgen::graph::NoStore)?;
+            .tile_with_halo(m, at, halo, &mut og_worldgen::graph::NoStore)?;
+        let ground = Field {
+            region: t.region,
+            data: std::mem::take(&mut t.heights),
+        };
+        let stretches = (mine.iter())
+            .map(|s| self.stretch(pavement, s, Ground::new(&lattice, &ground)))
+            .collect::<Result<Vec<_>, String>>()?;
+        t.heights = ground.data;
+        if halo > self.halo {
+            t.heights = cropped(&t.heights, t.region, self.halo);
+            t.control = t.control.map(|c| {
+                (c.as_chunks::<4>().0.chunks_exact(t.region.len()))
+                    .flat_map(|page| cropped(page, t.region, self.halo))
+                    .flatten()
+                    .collect()
+            });
+        }
         let side = t.region.size[0];
         // Laid about the world's middle, answered from its zero, which stays
         // where it is when the world grows.
@@ -535,8 +575,100 @@ impl TerrainTiles {
             volumes: Vec::new(),
             volume_envelopes: Vec::new(),
         };
-        heightmap_result(&self.desc, side, side, self.halo, out)
+        heightmap_result(&self.desc, side, side, self.halo, out, stretches)
     }
+}
+
+impl TerrainTiles {
+    /// The macro level's roads, from the world's zero, and their stretches.
+    fn pave(&self, m: &og_worldgen::terrain::Macro) -> (Pavement, Vec<Stretch>) {
+        let [x, z] = self.tiled.middle();
+        let roads = (m.roads.iter())
+            .filter_map(|r| {
+                let stations: Vec<_> = (r.stations.iter())
+                    .map(|s| [s[0] + x, s[1], s[2] + z, s[3]].map(f64::from))
+                    .collect();
+                let bridges = r.bridges.iter().map(|b| b.map(f64::from)).collect();
+                Road::new(&stations, bridges, r.section.clone())
+            })
+            .collect();
+        let pavement = Pavement::new(roads);
+        let stretches = pavement.stretches(&Tiles {
+            side: self.side(),
+            first: self.tiled.detail.first,
+            count: self.tiled.detail.tiles,
+        });
+        (pavement, stretches)
+    }
+
+    /// Metres a tile's side along x and z.
+    fn side(&self) -> [f64; 2] {
+        let cells = f64::from(self.tiled.detail.samples - 1);
+        self.tiled.lattice().spacing.map(|v| v * cells)
+    }
+
+    /// `s` swept over `ground`, a mesh a part.
+    fn stretch(
+        &self,
+        pavement: &Pavement,
+        s: &Stretch,
+        ground: Ground,
+    ) -> Result<wire::RoadStretch, String> {
+        let side = self.side();
+        let [x, z] = [0, 1].map(|k| (f64::from(s.tiles[0][k]) * side[k]) as f32);
+        let mut parts: Vec<wire::RoadPart> = Vec::new();
+        for (name, mesh) in pavement.sweep(s.road, s.range, ground, &|_| Some([1.0; 2]))? {
+            if mesh.indices.is_empty() {
+                continue;
+            }
+            let k = parts
+                .iter()
+                .position(|p| p.name == name)
+                .unwrap_or_else(|| {
+                    parts.push(wire::RoadPart {
+                        name,
+                        mesh: Default::default(),
+                    });
+                    parts.len() - 1
+                });
+            let to = &mut parts[k].mesh;
+            let first = (to.positions.len() / 3) as u32;
+            to.positions.extend(
+                (mesh.positions.as_chunks::<3>().0.iter()).flat_map(|p| [p[0] - x, p[1], p[2] - z]),
+            );
+            to.normals.extend(mesh.normals);
+            to.uvs.extend(mesh.uvs);
+            to.indices.extend(mesh.indices.iter().map(|i| first + i));
+        }
+        let mut collision = wire::BuildingShape::default();
+        for wire::RoadPart { mesh, .. } in &parts {
+            let first = (collision.positions.len() / 3) as u32;
+            collision.positions.extend(&mesh.positions);
+            (collision.indices).extend(mesh.indices.iter().map(|i| first + i));
+        }
+        Ok(wire::RoadStretch {
+            road: s.road as u32,
+            from: s.range[0] as f32,
+            to: s.range[1] as f32,
+            bridge: s.bridge,
+            tiles: (s.tiles.iter())
+                .map(|&[x, z]| wire::TileAddress { x, z })
+                .collect(),
+            position: Vec3::new(x, 0.0, z),
+            parts,
+            collision,
+        })
+    }
+}
+
+/// `samples` over `region`, its halo cut down to `halo`.
+fn cropped<T: Copy>(samples: &[T], region: Region, halo: u32) -> Vec<T> {
+    let cut = (region.halo - halo) as usize;
+    let across = region.columns();
+    (cut..region.rows() - cut)
+        .flat_map(|r| &samples[r * across + cut..(r + 1) * across - cut])
+        .copied()
+        .collect()
 }
 
 pub fn og_procgen_terrain_tile(
@@ -604,7 +736,7 @@ pub(crate) fn heightmap(
     preserve: Option<&[u8]>,
 ) -> Result<wire::HeightmapResult, String> {
     let (out, columns, rows) = generate(d, heights, preserve)?;
-    heightmap_result(d, columns, rows, 0, out)
+    heightmap_result(d, columns, rows, 0, out, Vec::new())
 }
 
 fn generate(
@@ -711,7 +843,7 @@ pub fn og_procgen_basin(
         lake_map: water.lake_map,
         shore: out.shore.take(),
         scree: out.scree.take(),
-        terrain: heightmap_result(&d, columns, rows, 0, out)?,
+        terrain: heightmap_result(&d, columns, rows, 0, out, Vec::new())?,
     })
 }
 
