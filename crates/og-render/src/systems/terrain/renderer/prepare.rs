@@ -407,7 +407,7 @@ impl TerrainRenderer {
                     center,
                     radius,
                     blocks,
-                    skirt: l.morph.then(|| ranges.skirt.clone()),
+                    skirt: ranges.skirt_of(l, n, lay.size / unit),
                 });
             }
             let levels_hash = hash_bytes(&[&self.level_scratch]);

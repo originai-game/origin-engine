@@ -211,9 +211,9 @@ pub(crate) struct LevelDraw {
     pub radius: f32,
     /// Each block's index range and its world box (min, max).
     pub blocks: Vec<(std::ops::Range<u32>, Vec3, Vec3)>,
-    /// Its skirt's index range ([`RingRanges::skirt`]), when it morphs:
-    /// drawn with any of its blocks.
-    pub skirt: Option<std::ops::Range<u32>>,
+    /// What it draws of its skirt ([`RingRanges::skirt_of`]), with any of
+    /// its blocks.
+    pub skirt: Vec<std::ops::Range<u32>>,
 }
 
 /// The index ranges of `blocks` whose boxes `visible` admits, neighbours
