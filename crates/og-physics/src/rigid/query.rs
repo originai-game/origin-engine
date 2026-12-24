@@ -67,6 +67,21 @@ impl Rays<'_> {
         }
         Ok(None)
     }
+
+    /// Where the way from `from` to `to` first enters a collider `filter`
+    /// keeps: how far along it (0 to 1) and the normal out of the surface.
+    /// One that `from` is inside of is left freely.
+    pub fn enters(&self, from: Vec3, to: Vec3, filter: &QueryFilter) -> Option<(f32, Vec3)> {
+        #[cfg(feature = "dim3")]
+        if let Some(q) = self.sim3 {
+            return q.enters(from, to, filter);
+        }
+        #[cfg(feature = "dim2")]
+        if let Some(q) = self.sim2 {
+            return q.enters(from, to, filter);
+        }
+        None
+    }
 }
 
 impl PhysicsQuery {
