@@ -59,6 +59,8 @@ struct FoamSample {
   age: f32,
   lace: f32,
   drawn: f32,
+  // How much of it is held finely enough for its patches to be its own (FoamHeld).
+  fine: f32,
 };
 
 // The foam as it looks at a pixel: its opacity (0..1, the share of the pixel the bubbles cover), its thickness (0..1:
@@ -95,6 +97,12 @@ const FOAM_CARRIED: vec2<f32> = vec2<f32>(0.01, 0.4);
 // The relief's height over the clumps' unit (m), and how opaque the film's web is at most.
 const FOAM_RELIEF: f32 = 0.1;
 const FOAM_LACE_OPACITY: f32 = 0.6;
+// The texels (m) that hold a river's patches of foam, and those that hold only how much of it there is.
+const FOAM_FINE: vec2<f32> = vec2<f32>(0.3, 0.8);
+// The cover a patch's edge stands at, how much the clumps fray it by, and how opaque its film is beside the web's.
+const FOAM_PATCH_EDGE: f32 = 0.45;
+const FOAM_PATCH_FRAY: f32 = 0.3;
+const FOAM_PATCH_LACE: f32 = 0.7;
 // The churn's domes: the clumps' relief read this many times coarser (domes some metre across), how high they stand
 // (m), how fast its two layers drift through each other (m/s: the domes rise, merge and burst).
 const FOAM_BOIL_SCALE: f32 = 1.4;
@@ -130,10 +138,12 @@ fn foam_crest(j: f32, sigma: f32, share: f32) -> f32 {
 struct FoamHeld {
   v: vec4<f32>,
   held: f32,
+  // How much of it texels fine enough for a patch's own edge hold.
+  fine: f32,
 };
 
 fn foam_field(p: vec2<f32>, footprint: f32) -> FoamHeld {
-  var o = FoamHeld(vec4<f32>(0.0), 0.0);
+  var o = FoamHeld(vec4<f32>(0.0), 0.0, 0.0);
   let levels = u32(water.foam.head.x);
   for (var l = 0u; l < levels; l++) {
     let win = water.foam.window[l];
@@ -147,6 +157,7 @@ fn foam_field(p: vec2<f32>, footprint: f32) -> FoamHeld {
       if (history.a < 0.0) { break; }
       o.v += history * w;
       o.held += w;
+      o.fine += w * (1.0 - smoothstep(FOAM_FINE.x, FOAM_FINE.y, max(footprint, win.z)));
     }
   }
   return o;
@@ -181,7 +192,7 @@ fn foam_at(p: vec2<f32>, footprint: f32, src: FoamSources) -> FoamSample {
     cover = max(cover, fresh);
     lace = max(lace, fresh);
   }
-  return FoamSample(cover, age, lace, f.v.a);
+  return FoamSample(cover, age, lace, f.v.a, f.fine);
 }
 
 // ---- The foam's look ------------------------------------------------------------------------------------------------
@@ -300,6 +311,14 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   let density = mix(0.55, 1.0, smoothstep(cut, cut + 0.4, relief));
   var mass = smoothstep(cut - soft, cut + soft, relief) * mix(1.0, bubbles, 0.7 * (1.0 - fresh));
   mass *= mix(density, 1.0, 0.4 * fresh);
+  // On a river the field itself holds the patches and carries them: one is where its cover is, whatever phase the
+  // clumps are in. They only fray its edge, and its bubbles open its thin rim first.
+  let own = select(0.0, s.fine, river);
+  if (own > 0.0) {
+    let inside = s.cover + FOAM_PATCH_FRAY * (relief - 0.5) - 0.35 * (1.0 - bubbles) * (1.0 - 0.8 * fresh);
+    let patched = smoothstep(FOAM_PATCH_EDGE - 0.1, FOAM_PATCH_EDGE + 0.1, inside) * mix(1.0, bubbles, 0.35 * (1.0 - fresh));
+    mass = mix(mass, patched * mix(0.55, 1.0, smoothstep(0.3, 0.8, s.cover + FOAM_PATCH_FRAY * (relief - 0.5))), own);
+  }
   mass = mix(mass, cover * mix(0.9, 0.7, 1.0 - fresh), spans_mass);
 
   // The film the mass leaves: a web of cell walls, broken up as it thins, gathered along the windrows' streaks.
@@ -312,7 +331,7 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
     let whole = smoothstep(0.35, 0.65, n.b + 0.6 * film - 0.2);
     web = smoothstep(1.0 - 1.1 * film, 1.15 - film, walls) * whole;
     web *= mix(1.0, 1.6 * smoothstep(0.35, 0.75, relief), drawn);
-    web = mix(web, film * 0.45, spans_web) * FOAM_LACE_OPACITY;
+    web = mix(web, film * 0.45, spans_web) * FOAM_LACE_OPACITY * mix(1.0, FOAM_PATCH_LACE, own);
   }
 
   var thick = mass * min(cover, 1.0) * (0.3 + 0.7 * fresh) * mix(density, 1.0, spans_mass);

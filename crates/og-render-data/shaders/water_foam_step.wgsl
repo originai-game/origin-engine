@@ -8,8 +8,9 @@
 //   Lu 1990's stage B, Dupuy and Bruneton 2012 keep the same two),
 // - a: how far the windrows have drawn the surface in since the foam was laid (0..4).
 //
-// A step carries the field back along the surface's velocity (semi-Lagrangian): a river's or a fall's outflow (the
-// sources' raster, water_foam_sources.wgsl), the wind's drift (3 % of its speed) and the waves' Stokes drift, and
+// A step carries the field with the surface: on a river through the texels' faces, so what leaves one enters the next
+// and none is made or lost (river_carried), elsewhere back along the surface's velocity (semi-Lagrangian): a river's or
+// a fall's outflow (the sources' raster, water_foam_sources.wgsl), the wind's drift (3 % of its speed) and the waves' Stokes drift, and
 // Langmuir circulation's windrows (Langmuir 1938; Thorpe 2004): cells some ten and thirty metres across the wind and
 // several times longer along it, at random, drawing the surface in along their lines of convergence at about 1 % of
 // the wind, so the foam they carry is compressed into streaks along the wind wherever their lines meander. What it
@@ -274,6 +275,93 @@ fn river_step(local: vec2i, size: i32, src: vec4f, height: f32, hit: vec4f) -> v
   return vec4f(eta, du * min(1.0, 3.0 / max(length(du), 1e-5)), 1.0);
 }
 
+// The texel `local` of level `level`'s window as the last step left it: nothing outside the window or where stacked
+// waters share no history.
+fn foam_previous(local: vec2i, level: u32, size: i32) -> vec4f {
+  let snap = water.step.snap[level];
+  let old = local + (snap.xy - snap.zw);
+  if (any(old < vec2i(0)) || any(old >= vec2i(size))) { return vec4f(0); }
+  let g = local + snap.xy - vec2i(size / 2);
+  let v = textureLoad(water_foam, ((g % size) + size) % size, level, 0);
+  return select(v, vec4f(0), v.a < 0.0);
+}
+
+// What crosses a face in a step, in texels, where the surface crosses `c` of one: of the texels in a row along it, `b`
+// before the face and `c1` past it. Roe's (1985) Superbee keeps a patch's edge as steep as it was laid.
+fn foam_crossing(a: vec4f, b: vec4f, c1: vec4f, d: vec4f, c: f32) -> vec4f {
+  let rise = c1 - b;
+  let up = select(d - c1, b - a, c > 0.0);
+  let r = up / select(vec4f(1e-9), rise, abs(rise) > vec4f(1e-9));
+  let limit = max(vec4f(0), max(min(2.0 * r, vec4f(1)), min(r, vec4f(2))));
+  return c * select(c1, b, c > 0.0) + 0.5 * abs(c) * (1.0 - abs(c)) * limit * rise;
+}
+
+// The most of a texel the river's surface crosses in a step for its foam to go through the texels' faces.
+const FOAM_COURANT: f32 = 0.5;
+
+struct Carried {
+  v: vec4f,
+  // Whether it could be: not where the current outruns the texels.
+  on: bool,
+};
+
+// The river's foam at `local` carried a step through the four faces of its texel: `flow` its own current, `height` its
+// surface. A dry bank lets none through; over a lip it leaves and none comes back.
+fn river_carried(local: vec2i, level: u32, size: i32, flow: vec2f, height: f32) -> Carried {
+  let ratio = water.step.clock.x / water.step.base[level].z;
+  let drift = water.step.drift.zw;
+  let here = foam_previous(local, level, size);
+  var o = Carried(here, true);
+  let axes = array<vec2i, 4>(vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1));
+  for (var i = 0; i < 4; i++) {
+    let n = vec2f(axes[i]);
+    let j = local + axes[i];
+    if (any(j < vec2i(0)) || any(j >= vec2i(size))) { o.on = false; return o; }
+    let at = vec2i(j.x, j.y + i32(level) * size);
+    let src = textureLoad(foam_sources, at, 0);
+    // (Rivers and the sea overlap at a mouth: the sea is no bank.)
+    if (src.a <= 0.0 && water.step.wind.z < 0.5) { continue; }
+    var other = src.rg;
+    if (level == 0u && water.step.index.z != 0u) { other += river_previous(j, size).yz; }
+    let level_with = abs(textureLoad(foam_bounds, at, 0).x - height) <= FOAM_JOIN;
+    var c = dot(select(flow, 0.5 * (flow + other), src.a > 0.0) + drift, n) * ratio;
+    if (!level_with || src.a <= 0.0) { c = max(c, 0.0); }
+    if (abs(c) > FOAM_COURANT) { o.on = false; return o; }
+    let next = foam_previous(j, level, size);
+    o.v -= foam_crossing(foam_previous(local - axes[i], level, size), here, next, foam_previous(j + axes[i], level, size), c);
+  }
+  o.v = max(o.v, vec4f(0));
+  return o;
+}
+
+// White water lays its foam in patches this far apart (m), each laid for about this long (steps) as it moves off with
+// the water, up to this share more and less than the mean of them.
+const FOAM_PATCH: f32 = 1.3;
+const FOAM_PATCH_STEPS: u32 = 40u;
+const FOAM_PATCH_SHARE: f32 = 0.9;
+// How fast the foam under white water takes the patches' shape (1/s).
+const FOAM_PATCH_RATE: f32 = 6.0;
+
+// How much of its mean the white water at absolute texel `g` lays now (1 on average): two patterns half a life apart,
+// each moving with the current from half its life behind to half ahead. Texels too coarse to hold a patch lay the mean.
+fn foam_patch(g: vec2i, ts: f32, flow: vec2f) -> f32 {
+  let held = 1.0 - smoothstep(0.25 * FOAM_PATCH, 0.5 * FOAM_PATCH, ts);
+  if (held <= 0.0) { return 1.0; }
+  let x = (vec2f(g) + 0.5) * ts;
+  var sum = 0.0;
+  var power = 0.0;
+  for (var i = 0u; i < 2u; i++) {
+    let k = water.step.index.x + i * (FOAM_PATCH_STEPS / 2u);
+    let life = f32(k % FOAM_PATCH_STEPS) / f32(FOAM_PATCH_STEPS);
+    let share = 1.0 - abs(2.0 * life - 1.0);
+    let moved = flow * ((life - 0.5) * f32(FOAM_PATCH_STEPS) / 30.0);
+    sum += share * grad_noise2((x - moved) / FOAM_PATCH, 101u + pcg(2u * (k / FOAM_PATCH_STEPS) + i) % 65536u);
+    power += share * share;
+  }
+  let high = smoothstep(-0.2, 0.2, sum / sqrt(power));
+  return 1.0 + held * FOAM_PATCH_SHARE * (2.0 * high - 1.0);
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = i32(water.foam.head.z);
@@ -315,7 +403,7 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   var impact_white = 0.0;
   if (level == 0u && any(water.step.index.zw != vec2u(0))) {
-    var river = vec4f(0);
+    var pushed = vec4f(0);
     if (body > 0.0 && bounds.x + bounds.y <= FOAM_JOIN) {
       var hit = vec4f(0);
       if (water.step.index.w != 0u) {
@@ -326,11 +414,11 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
         impact_white = 1.0 - exp(-max(energy, 0.0) / (9.81 * 0.1 * 0.1));
       }
       if (src.a > 1.02) {
-        river = river_step(local, size, src, bounds.x, hit);
-        flow += river.yz;
+        pushed = river_step(local, size, src, bounds.x, hit);
+        flow += pushed.yz;
       }
     }
-    textureStore(foam_out, id.xy, u32(water.foam.head.x), river);
+    textureStore(foam_out, id.xy, u32(water.foam.head.x), pushed);
   }
   // Beyond the vertical tolerance for a join, no source can safely use this 2D history.
   // A negative windrow marks the texel for the surface's own instantaneous sources (foam_field).
@@ -339,14 +427,21 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
     return;
   }
 
-  // The surface's velocity and the windrows' (a current carries its own foam: the rows fade on it).
-  let rows = foam_cells(level, local, ts) * (1.0 - smoothstep(0.2, 0.8, length(flow)));
+  // The surface's velocity and the windrows' (a current carries its own foam: the rows fade on it, and a river is too
+  // narrow for the wind to raise any).
+  let river = src.a > 1.0;
+  var rows = vec3<f32>(0.0);
+  if (!river) { rows = foam_cells(level, local, ts) * (1.0 - smoothstep(0.2, 0.8, length(flow))); }
   let v = mix(water.step.drift.xy, water.step.drift.zw, body) + flow + rows.xy;
   let delta = v * dt / ts;
   let plo = sn.zw - vec2<i32>(size / 2);
   let back = vec2<f32>(local + lo - plo) + 0.5 - delta;
   var last = vec4<f32>(0.0);
-  if (all(back >= vec2<f32>(0.5)) && all(back <= vec2<f32>(f32(size) - 0.5))) {
+  var carried = Carried(last, false);
+  if (river) { carried = river_carried(local, level, size, flow, bounds.x); }
+  if (carried.on) {
+    last = carried.v;
+  } else if (all(back >= vec2<f32>(0.5)) && all(back <= vec2<f32>(f32(size) - 0.5))) {
     last = textureSampleLevel(water_foam, water_repeat, (vec2<f32>(id.xy) + 0.5 - delta) / f32(size), level, 0.0);
   } else if (level == 0u && water.foam.head.x > 1.5) {
     last = foam_coarse(g, delta, size);
@@ -396,10 +491,17 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   let loss = rate + water.step.decay.x;
   let retained = last.r * squeeze * exp(-dt * loss);
   let laid = (rate / loss) * (1.0 - exp(-dt * loss));
-  let cover = min(max(retained + laid, inject), FOAM_COVER_MAX);
+  var cover = min(max(retained + laid, inject), FOAM_COVER_MAX);
+  if (river && src.b > 0.0 && inject <= src.b * FOAM_WHITE_COVER) {
+    // White water breaks the foam under it up as fast as it lays more: patches with water between them, as much foam
+    // as an even sheet of it would be.
+    let level_off = rate / loss * foam_patch(g, ts, flow);
+    let kept = last.r * squeeze * exp(-dt * water.step.decay.x);
+    cover = clamp(mix(kept, level_off, 1.0 - exp(-dt * FOAM_PATCH_RATE * inject)), 0.0, FOAM_COVER_MAX);
+  }
   // Only the fraction actually replaced is young. Treating the entire
   // source as fresh each step kept even a weak sustained flow at age zero.
-  let fresh = max(cover - retained, 0.0) / max(cover, 1e-6);
+  let fresh = clamp((cover - retained) / max(cover, 1e-6), 0.0, 1.0);
   let age = mix(min(last_age + dt, FOAM_AGE_MAX), 0.0, fresh);
   let lace = min(max(last.b * exp(-dt * water.step.decay.y) * squeeze, cover), FOAM_LACE_MAX);
   let drawn = clamp((last.a * exp(-dt * water.step.decay.y) - rows.z * dt) * (1.0 - fresh), 0.0, FOAM_DRAWN_MAX);
