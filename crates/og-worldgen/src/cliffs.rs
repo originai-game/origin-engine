@@ -90,7 +90,8 @@ pub struct Rock {
     /// How far its breaks stray from the beds and joints: 0 square and level,
     /// 1 bent, and two in three of the cracks aslant. It adds no cracks.
     pub disorder: f32,
-    /// The most an arris has worn round, as a radius (m).
+    /// The most an arris has worn round: a radius, as a share of a bed's
+    /// thickness or a joint's length, whichever is less.
     pub wear: f32,
     /// How thick the leaves within a bed are (m), and the most one stands out
     /// of the next (m).
@@ -1439,7 +1440,18 @@ fn crease(m: &mut CliffMesh, rest: &blocks::Rest, wear: f32) {
             *group = *first.entry(v).or_insert(*group);
         }
     }
-    let count = groups.iter().flatten().copied().max().unwrap_or(0) as usize + 1;
+    // Those that joined another leave no vertex behind.
+    let most = groups.iter().flatten().max().map_or(0, |&g| g as usize + 1);
+    let mut kept = vec![0u32; most];
+    groups.iter().flatten().for_each(|&g| kept[g as usize] = 1);
+    let mut count = 0;
+    for k in &mut kept {
+        count += std::mem::replace(k, count);
+    }
+    for group in groups.iter_mut().flatten() {
+        *group = kept[*group as usize];
+    }
+    let count = count as usize;
     let mut positions = vec![[0.; 3]; count];
     let mut uvs = vec![[0.; 2]; count];
     for (group, &source) in groups.iter().flatten().zip(&m.indices) {
