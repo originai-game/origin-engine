@@ -133,3 +133,100 @@ fn a_ribbon_round_a_sharp_corner_covers_its_inside_once() {
         }
     }
 }
+
+/// A road cut anywhere at its stations is the road uncut: the two rows at
+/// the cut are the same points, normals and uvs, on a bend, over a bumpy
+/// ground, and where another road joins.
+#[test]
+fn a_road_cut_between_tiles_has_no_seam() {
+    use og_worldgen::corridor::{On, Part, Section, Under};
+    use og_worldgen::ground::Ground;
+    use og_worldgen::pavement::{Pavement, Road};
+    use og_worldgen::{Field, Lattice, Region};
+    let part = |name: &str, width, top| Part {
+        name: name.into(),
+        width,
+        top,
+        layer: None,
+        on: On::All,
+    };
+    let section = Section {
+        parts: vec![
+            part("deck", 2.5, [0.1, 0.0]),
+            part("verge", 1.5, [0.0, -0.1]),
+        ],
+        clearance: 0.05,
+        under: Under::Level,
+        cut: 1.0,
+        fill: 0.5,
+        reach: 8.0,
+        round: 1.0,
+        lower: true,
+        raise: true,
+    };
+    // A bend tighter than the section, and a road joining beside it.
+    let road = |corners: &[[f64; 2]], bridges| Road {
+        line: course(corners),
+        bridges,
+        section: section.clone(),
+    };
+    let roads = [
+        road(
+            &[[8.0, 8.0], [30.0, 10.0], [31.0, 30.0], [70.0, 33.0]],
+            vec![[60.0, 72.0]],
+        ),
+        road(&[[34.0, 60.0], [34.0, 31.0]], vec![]),
+    ];
+    let field = Field {
+        region: Region {
+            start: [0, 0],
+            size: [41, 41],
+            halo: 0,
+        },
+        data: (0..41 * 41).map(|i| (i * 7 % 5) as f32 * 0.02).collect(),
+    };
+    let lattice = Lattice { spacing: [2.0; 2] };
+    let pavement = Pavement::new(roads.to_vec());
+    let rows = |i: usize, range: [f64; 2]| -> std::collections::BTreeSet<[u32; 9]> {
+        let ground = Ground::new(&lattice, &field);
+        let swept = pavement
+            .sweep(i, range, ground, &|_| Some([1.0, 3.0]))
+            .unwrap();
+        let mut faces = std::collections::BTreeSet::new();
+        for (_, m) in &swept {
+            // By corner, so nothing hangs on how vertices are numbered.
+            for &v in &m.indices {
+                let v = v as usize;
+                let mut row = [0; 9];
+                for (to, from) in row.iter_mut().zip(
+                    m.positions[v * 3..v * 3 + 3]
+                        .iter()
+                        .chain(&m.normals[v * 3..v * 3 + 3])
+                        .chain(&m.uvs[v * 2..v * 2 + 2]),
+                ) {
+                    *to = from.to_bits();
+                }
+                faces.insert(row);
+            }
+        }
+        faces
+    };
+    for (i, road) in roads.iter().enumerate() {
+        let length = road.line.length();
+        let whole = rows(i, [0.0, length]);
+        for s in road.line.stations.iter().skip(1).step_by(3) {
+            if s.distance >= length {
+                continue;
+            }
+            let (a, b) = (rows(i, [0.0, s.distance]), rows(i, [s.distance, length]));
+            let cut: std::collections::BTreeSet<_> = a.union(&b).copied().collect();
+            assert!(
+                cut == whole,
+                "road {i} cut at {}: {} corners of {}",
+                s.distance,
+                cut.symmetric_difference(&whole).count(),
+                whole.len()
+            );
+        }
+    }
+}
