@@ -889,6 +889,63 @@ mod tests {
         }
     }
 
+    /// A solid's part near a sweep has cut faces of its own. A shape that
+    /// starts inside the solid leaves by a true one, as out of the whole.
+    #[test]
+    fn a_sweep_from_deep_inside_a_solid_leaves_by_a_true_face() {
+        use parry::query::DefaultQueryDispatcher;
+        let rock = rp::SharedShape::cuboid(20.0, 20.0, 20.0);
+        let movers = [
+            rp::SharedShape::ball(0.4),
+            rp::SharedShape::capsule_y(0.6, 0.3),
+        ];
+        for from in [
+            Vec3::ZERO,
+            Vec3::new(0.0, 8.0, 0.0),
+            Vec3::new(3.0, 8.0, -5.0),
+            Vec3::new(-8.0, 1.0, 2.0),
+            Vec3::new(2.0, 1.0, 17.7),
+            Vec3::new(2.0, 19.0, 3.0),
+        ] {
+            for mover in &movers {
+                // None runs along a face: rounding decides whether that hits.
+                for dir in [
+                    Vec3::new(0.36, -0.8, 0.48),
+                    Vec3::new(-0.6, 0.64, 0.48),
+                    Vec3::new(0.48, 0.6, -0.64),
+                ] {
+                    for stop_at_penetration in [false, true] {
+                        let cast = |by: &dyn parry::query::QueryDispatcher| {
+                            by.cast_shapes(
+                                &pose(from, Quat::IDENTITY),
+                                v(dir),
+                                rock.as_ref(),
+                                mover.as_ref(),
+                                ShapeCastOptions {
+                                    max_time_of_impact: 5.0,
+                                    target_distance: 0.0,
+                                    stop_at_penetration,
+                                    compute_impact_geometry_on_penetration: true,
+                                },
+                            )
+                            .unwrap()
+                            .map(|hit| (hit.time_of_impact, unv(hit.normal1)))
+                        };
+                        let (part, whole) = (cast(&sweep::Sweeps), cast(&DefaultQueryDispatcher));
+                        let same = match (part, whole) {
+                            (Some((t, n)), Some((time, normal))) => {
+                                t == time && (n - normal).length() < 1e-3
+                            }
+                            (None, None) => true,
+                            _ => false,
+                        };
+                        assert!(same, "from {from} along {dir}: {part:?}, whole {whole:?}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn near_manifold_projects_compound_subshapes_with_deterministic_normals() {
         let mut w = rp::PhysicsWorld::new();

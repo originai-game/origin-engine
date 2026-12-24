@@ -1,10 +1,11 @@
 //! Shape casts that hold on wide shapes. parry's cast walks towards the
-//! impact by directions it takes from points of both shapes. Over a floor a
-//! kilometre wide, the rounding of such a direction lifts or drops the
-//! floor's far corners by decimetres; the walk then finds no better point,
-//! stops early and answers late: a capsule 1 mm above the floor is told it
-//! has 10 cm to fall. Only what lies near the sweep can stop it, so a wide
-//! shape is cast against as its part there, which is small.
+//! impact by directions it takes from points of both shapes. The wider a
+//! floor, the further the rounding of such a direction lifts or drops its far
+//! corners, by decimetres at a kilometre; the walk then finds no better
+//! point, stops early and answers late: a capsule 1 mm above the floor is
+//! told it has 10 cm to fall. Over a floor's middle it can miss altogether.
+//! Only what lies near the sweep can stop it, so a wide shape is cast against
+//! as its part there, which is small.
 
 use super::{ShapeCastOptions, parry, rp};
 use parry::query::{
@@ -13,15 +14,15 @@ use parry::query::{
 };
 
 /// A shape longer than this, in metres, is cut down to its part near the
-/// sweep.
-const WIDE: f32 = 500.0;
-/// How far past the sweep that part reaches: a shape that starts inside a
-/// wide solid is pushed out through a true face up to this deep.
-const MARGIN: f32 = 8.0;
+/// sweep. parry's rare misses over a face's middle start below that, but a
+/// smaller shape is already about as small as its part.
+const WIDE: f32 = 7.0;
+/// How far past the sweep that part reaches.
+const MARGIN: f32 = 2.0;
 /// How much farther it reaches on the far side of each axis. parry's walk can
-/// miss a face when it starts within a hair of the face's middle, so the
-/// sweep never stands there.
-const ASKEW: [f32; 3] = [5.0, 3.0, 2.0];
+/// miss a face, or fail an assertion, when it starts within a hair of the
+/// face's middle, so the sweep never stands there.
+const ASKEW: [f32; 3] = [1.5, 1.0, 0.5];
 /// How much sooner than they need, in metres, two shapes are taken to touch.
 const TOUCH: f32 = 1e-2;
 /// How far before that a long sweep is taken up.
@@ -97,7 +98,17 @@ fn near(
         return None;
     }
     let start = mover.compute_aabb(pos12);
-    let reach = TOUCH + round.map_or(0.0, |r| r.border_radius) + options.target_distance;
+    let border = round.map_or(0.0, |r| r.border_radius);
+    // A mover that starts inside a solid is pushed out by its nearest face.
+    // The part's cut faces are farther than the margin; past that depth they
+    // could be nearer than a true one, so the solid stays whole.
+    if cuboid.is_some() {
+        let out = (start.maxs - bounds.mins).min(bounds.maxs - start.mins);
+        if out.min_element() + border >= MARGIN {
+            return None;
+        }
+    }
+    let reach = TOUCH + border + options.target_distance;
     let mut window = Window {
         since: 0.0,
         until: options.max_time_of_impact,

@@ -1383,3 +1383,54 @@ fn a_floor_kilometres_wide_holds_as_a_small_one_does() {
     }
     assert!(wrong.is_empty(), "{} off the floor: {wrong:?}", wrong.len());
 }
+
+/// A ball dropped within a hair of a floor's middle meets it. parry alone
+/// missed the first of each width and answered the second up to a metre late.
+#[test]
+fn a_ball_over_the_middle_of_a_floor_meets_it() {
+    let mut wrong = Vec::new();
+    for (width, radius, x, y, z) in [
+        (
+            10.0f32,
+            0.34998715f32,
+            7.6777997e-7f32,
+            0.8514377f32,
+            -3.3859706e-6f32,
+        ),
+        (10.0, 0.5534628, -1.6858867e-6, 1.0544984, -3.5223657e-6),
+        (20.0, 0.24397661, -1.9580357e-6, 0.74588794, -6.7163255e-6),
+        (20.0, 0.34651783, -4.5270117e-6, 0.84839916, 7.1762724e-6),
+        (60.0, 0.27674532, -1.3846682e-5, 0.78638345, 2.0144198e-5),
+        (60.0, 0.61009324, 1.9631116e-6, 1.1166222, 0.00017618015),
+    ] {
+        let (mut w, p) = world(Physics::default(), 37);
+        spawn_static(
+            &mut w,
+            at(0.0, 0.0, 0.0),
+            Collider::cuboid(Vec3::new(width, 1.0, width)),
+        );
+        run(&mut w, 1);
+        let hit = p
+            .query(&w)
+            .unwrap()
+            .shape_cast(&ShapeCastDesc {
+                shape: ShapeDesc {
+                    shape: SHAPE_SPHERE,
+                    radius,
+                    ..Default::default()
+                },
+                position: Vec3::new(x, y, z),
+                rotation: Quat::IDENTITY,
+                direction: Vec3::new(0.0, -1.0, -0.0),
+                max_distance: 2.5,
+                filter: QueryFilter::default(),
+            })
+            .unwrap()
+            .map(|hit| hit.distance);
+        let gap = y - radius - 0.5;
+        if hit.is_none_or(|hit| (hit - gap).abs() > 0.005) {
+            wrong.push((width, radius, gap, hit));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
