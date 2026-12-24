@@ -435,6 +435,8 @@ struct LockState {
     lock: Lock,
     /// Body heading when this foot planted at rest.
     facing: Option<f32>,
+    /// From a rolling heel/toe pivot to the ankle-fixed probe used when braking.
+    roll_offset: Option<Vec3>,
     /// Held point and samples are local to this body, otherwise world space.
     body: Option<Entity>,
     /// Unconstrained points from the last posed tick, never IK output.
@@ -443,6 +445,9 @@ struct LockState {
 
 impl LockState {
     fn transform(&mut self, frame: Mat4) {
+        if let Some(offset) = &mut self.roll_offset {
+            *offset = frame.transform_vector3(*offset);
+        }
         if let Some(h) = &mut self.facing {
             let forward = frame.transform_vector3(og_core::facing::from_heading(*h) * Vec3::Z);
             *h = og_core::math::atan2(forward.x, forward.z);

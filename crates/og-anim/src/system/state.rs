@@ -119,6 +119,7 @@ fn encode(
                 }
                 Lock::Turning(at, point, phase, _) => (6 + point as u8, at, phase),
                 Lock::TurnRelease(delta, t) => (8, delta, t),
+                Lock::Held(at, point) if l.roll_offset.is_some() => (9 + point as u8, at, 0.),
                 Lock::Held(at, point) => (if point == 0 { 1 } else { 3 }, at, 0.0),
                 Lock::Releasing(from, t) => (2, from, t),
             };
@@ -127,6 +128,9 @@ fn encode(
             w.f32(t);
             if let Lock::Turning(_, _, _, delta) = l.lock {
                 w.vec3(delta);
+            }
+            if let Some(offset) = l.roll_offset {
+                w.vec3(offset);
             }
         }
     }
@@ -403,6 +407,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                         4 | 5 => Lock::Held(at, usize::from(mode - 4)),
                         6 | 7 => Lock::Turning(at, usize::from(mode - 6), t, r.vec3()?),
                         8 => Lock::TurnRelease(at, t),
+                        9 | 10 => Lock::Held(at, usize::from(mode - 9)),
                         2 => Lock::Releasing(at, t),
                         m => {
                             return Err(Error::new(
@@ -417,6 +422,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                             skeleton,
                             lock,
                             facing: matches!(mode, 4 | 5).then_some(t),
+                            roll_offset: matches!(mode, 9 | 10).then(|| r.vec3()).transpose()?,
                             body: None,
                             sample: None,
                         },
@@ -798,6 +804,9 @@ impl StateBlock for AnimState {
         for (&e, l) in &saved.locks {
             let (mode, at, t) = match l.lock {
                 Lock::Free => ("free", Vec3::ZERO, 0.0),
+                Lock::Held(at, i) if l.roll_offset.is_some() => {
+                    (if i == 0 { "heel" } else { "toe" }, at, 0.)
+                }
                 Lock::Held(at, 0) => ("held", at, 0.0),
                 Lock::Held(at, _) => ("ball", at, 0.0),
                 Lock::Turning(at, i, phase, _) => {
@@ -813,6 +822,9 @@ impl StateBlock for AnimState {
                 .field("t", Field::of(&t));
             if let Lock::Turning(_, _, _, delta) = l.lock {
                 record = record.field("correction", Field::of(&delta.to_array()));
+            }
+            if let Some(offset) = l.roll_offset {
+                record = record.field("roll_offset", Field::of(&offset.to_array()));
             }
             if let Some(yaw) = l.facing {
                 record = record.field("facing", Field::of(&yaw));

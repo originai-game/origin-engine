@@ -149,8 +149,13 @@ pub(super) fn prepare_foot_lock(
         let adjust = down * depth - sole[0];
         sole = sole.map(|s| s + adjust);
     }
-    let points = sole.map(|v| animated + frame.transform_vector3(v));
-    let (old, previous, tracked) = match prev.sample {
+    let tip = toe_support.map(|(node, local)| {
+        let toe = scratch.model[node as usize];
+        toe.translation - foot_model.translation + toe.rotation * (toe.scale * local)
+    });
+    let fixed = sole.map(|v| animated + frame.transform_vector3(v));
+    let mut points = fixed;
+    let (old, mut previous, tracked) = match prev.sample {
         Some((node, last)) if node == foot => (prev.lock, last, true),
         _ => (Lock::Free, points, false),
     };
@@ -194,6 +199,7 @@ pub(super) fn prepare_foot_lock(
     let hip = scratch.model[leg[0] as usize].translation;
     let knee = scratch.model[leg[1] as usize].translation;
     let mut settled = false;
+    let mut rolling = false;
     if let Some((speed, idle)) = gait {
         let length = frame.transform_vector3(hip - knee).length()
             + frame
@@ -205,11 +211,50 @@ pub(super) fn prepare_foot_lock(
         let scale = (9.81 * length).sqrt();
         let landing = 0.01 * length;
         let release = 0.025 * length;
+        let blended = w.stance.iter().filter(|s| s.2 > 0.).count() > 1;
+        let approach = dt * (fl.max_plant_speed + 0.25 * speed + 0.1 * scale);
+        // A dipped toe can put the clip minimum below the entire flat stance.
+        // Accept a descending heel in the animation floor band at walking
+        // speeds (Froude < 0.5). Keep the same shoe until lift or braking.
+        let heel_strike = matches!(old, Lock::Free)
+            && !blended
+            && speed > 0.
+            && speed * speed < 0.5 * 9.81 * length
+            && (points[0].y - frame.w_axis.y).abs() <= 2. * landing
+            && points[0].y < points[1].y
+            && points[0].y <= previous[0].y
+            && travel[0] <= approach;
+        if let Some(tip) = tip
+            && surface.is_none()
+            && projected
+            && turn.is_none()
+            && !idle
+            && (prev.roll_offset.is_some() || heel_strike)
+        {
+            rolling = true;
+            // The centre of the heel patch lies halfway out along the
+            // heel disk's radius. Roll forward with the toe, not the ankle.
+            let back = (sole[0] - sole[1]).normalize_or_zero() * (0.25 * sole[0].length());
+            if heel_strike {
+                settled = (previous[0].y - frame.w_axis.y).abs() <= release;
+                previous[0] += frame.transform_vector3(back);
+            }
+            sole = [sole[0] + back, tip];
+            points = sole.map(|v| animated + frame.transform_vector3(v));
+        }
         let height = points.map(|p| p.y - frame.w_axis.y);
         let low = usize::from(height[1] < height[0]);
         let lift = height[low] > release
             || points[low].y - previous[low].y > dt * (0.15 * scale + 0.1 * speed).min(0.6);
-        if let Lock::Releasing(delta, t) = old
+        if rolling {
+            // A toe rising from below the floor is still in contact.
+            let supported = if heel_strike {
+                low == 0
+            } else {
+                (points[low] - previous[low]).with_y(0.).length() <= approach
+            };
+            pivot = (supported && (!lift || height[low] <= landing)).then_some(low);
+        } else if let Lock::Releasing(delta, t) = old
             && t < fl.release
             && delta.length() * (1. - t / fl.release) > dt * fl.max_plant_speed
         {
@@ -225,16 +270,10 @@ pub(super) fn prepare_foot_lock(
             } else {
                 low
             });
-        } else if pivot.is_none()
-            && !lift
-            && !matches!(old, Lock::Releasing(..))
-            && w.stance.iter().filter(|s| s.2 > 0.).count() > 1
-        {
+        } else if pivot.is_none() && !lift && !matches!(old, Lock::Releasing(..)) && blended {
             let strike = height[0] <= 0. && height[1] <= landing && points[0].y <= previous[0].y;
             let settling = idle && height[low] <= landing;
-            if (strike || settling)
-                && travel[low] <= dt * (fl.max_plant_speed + 0.25 * speed + 0.1 * scale)
-            {
+            if (strike || settling) && travel[low] <= approach {
                 pivot = Some(low);
                 // Braking first becomes observable after the blend has
                 // moved the foot. Keep its last low footprint in that case.
@@ -256,6 +295,14 @@ pub(super) fn prepare_foot_lock(
     // the new anchor from the raw clip here would reintroduce its drift.
     let ray_at = match (old, pivot) {
         _ if let Some((at, i, t)) = swing => at.lerp(points[i], og_core::math::smoothstep01(t)),
+        // The blend uses ankle-fixed probes. Carry the correction across
+        // the change of coordinates rather than pinning the ball to the tip.
+        (Lock::Held(at, i), Some(j))
+            if let Some(offset) = prev.roll_offset
+                && !rolling =>
+        {
+            at + offset + (fixed[j] - fixed[i])
+        }
         (Lock::Held(at, i), Some(j)) => at + (previous[j] - previous[i]),
         (_, Some(j)) if settled => previous[j],
         (_, Some(j)) => points[j],
@@ -356,7 +403,9 @@ pub(super) fn prepare_foot_lock(
             .transpose()
             .transform_vector3(h.normal)
             .normalize_or(Vec3::Y);
-        let clearance = points
+        // Fade slope tilt from the same ankle probes on the release tick
+        // and throughout swing, even when the last pivot was a bent toe.
+        let clearance = fixed
             .into_iter()
             .map(|p| (p - h.point).dot(h.normal))
             .fold(f32::INFINITY, f32::min);
@@ -391,13 +440,7 @@ pub(super) fn prepare_foot_lock(
                 tilt,
             ),
             None => {
-                // The toe bends independently of the two ankle-fixed lock pivots.
-                let tip = toe_support.map(|(node, local)| {
-                    let toe = scratch.model[node as usize];
-                    let v = toe.translation - foot_model.translation
-                        + toe.rotation * (toe.scale * local);
-                    frame.transform_vector3(tilt * v)
-                });
+                let tip = tip.map(|v| frame.transform_vector3(tilt * v));
                 soles
                     .into_iter()
                     .chain(tip)
@@ -460,6 +503,10 @@ pub(super) fn prepare_foot_lock(
     let mut state = LockState {
         skeleton: fl.skeleton,
         lock,
+        roll_offset: match lock {
+            Lock::Held(_, i) if rolling => Some(fixed[i] - points[i]),
+            _ => None,
+        },
         facing: match turn {
             Some(Turn::Watch(h) | Turn::Hold(h) | Turn::Land(h)) if fl.locked => Some(h),
             _ => None,
