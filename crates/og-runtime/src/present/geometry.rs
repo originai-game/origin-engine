@@ -67,7 +67,7 @@ pub(crate) struct GeoState {
     dynamic: BTreeSet<usize>,
     physics: BTreeSet<usize>,
     /// The coats og.groom.create made, by geometry index.
-    grooms: HashMap<usize, og_render::Groom>,
+    pub(crate) grooms: HashMap<usize, og_render::Groom>,
     /// A BVH per mesh handle index, with the mesh revision it was built at.
     bvh: HashMap<usize, (u64, Rc<Bvh>)>,
     /// The bounds per mesh handle index (the debug view), by revision.

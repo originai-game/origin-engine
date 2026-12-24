@@ -8,7 +8,8 @@ struct Vertex { pn: vec4<f32>, nuv: vec4<f32>, color: vec4<f32>, tangent: vec4<f
 // strand (`StrandCoat::words`).
 @group(0) @binding(0) var<storage, read> coat: array<u32>;
 // The eye and the width; the clump, the contacts, the points and the guides'
-// points; the points; two rows a contact (`pose`).
+// points; the points, a guide's with how soaked it is; two rows a contact
+// (`pose`).
 @group(0) @binding(1) var<storage, read> pose: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> output: array<Vertex>;
 
@@ -77,9 +78,14 @@ fn tinted(root: vec3<f32>, tip: vec3<f32>, there: f32) -> vec3<f32> {
 // first at its tip: less the nearer the next one is, not at all halfway, or the
 // strands to either side would part there and bare the skin along every guide's
 // bounds. At a clump of 1 all of them do.
-fn gathers(weights: vec3<f32>) -> f32 {
+fn gathers(clump: f32, weights: vec3<f32>) -> f32 {
   let own = max((weights.x - weights.y) / (weights.x + weights.y), 1e-6);
-  return pose[1].x * own / (1.0 - pose[1].x * (1.0 - own));
+  return clump * own / (1.0 - clump * (1.0 - own));
+}
+
+// strands.rs `drawn_in`.
+fn drawn_in(clump: f32, water: f32) -> f32 {
+  return clump + max(0.96 - clump, 0.0) * water;
 }
 
 // Writes the ribbon's two vertices at `here`, between its neighbours, and
@@ -126,7 +132,8 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
   let offset = guide(guides.x) - root;
   var radial = fx * sin(phase) + cross(fz, fx) * cos(phase);
   let turn = (1.5 + phase) / f32(n);
-  let clump = gathers(weights);
+  let water = pose[2u + guides.x].w;
+  let clump = gathers(drawn_in(pose[1].x, water), weights);
   let row = hair * 2u * (n + 1u);
 
   // The strand before the flyaway, and as drawn: the last two points.
@@ -151,7 +158,7 @@ fn expand(@builtin(global_invocation_id) id: vec3<u32>) {
       radial = unit(radial - axis * dot(axis, radial), perpendicular(axis));
       radial = radial * cos(turn) + cross(axis, radial) * sin(turn);
     }
-    let next = outside(at + radial * (pose[0].w * t * flyaway), 0.5 * pose[0].w);
+    let next = outside(at + radial * (pose[0].w * t * flyaway * (1.0 - water)), 0.5 * pose[0].w);
     side = emit(row + 2u * (j - 1u), before, here, next, f32(j - 1u) / f32(n), side, pigment, tip, out);
     before = here;
     here = next;
