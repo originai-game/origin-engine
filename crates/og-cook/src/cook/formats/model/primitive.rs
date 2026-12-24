@@ -744,7 +744,7 @@ pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32], aggrega
 /// piece of `full` that `level` has no corner of. A piece is the triangles
 /// joined by shared positions; dropped ones no farther apart than the
 /// larger is wide are one, chained, so a heap has the heap's size.
-fn dropped_pieces(
+pub(super) fn dropped_pieces(
     pos: &[[f32; 3]],
     full: &[u32],
     level: &[u32],
