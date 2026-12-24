@@ -190,7 +190,7 @@ impl Straight {
 
     /// The landing before its first step, on its own floor.
     pub fn start(&self) -> [DVec2; 4] {
-        let a = self.a - self.e * LANDING;
+        let a = self.a - self.e * deep(self.width);
         [
             a,
             self.a,
@@ -201,14 +201,20 @@ impl Straight {
 
     /// The landing past its last step, on the floor above.
     pub fn landing(&self) -> [DVec2; 4] {
-        let e = self.end();
+        let (e, on) = (self.end(), self.e * deep(self.width));
         [
             e,
-            e + self.e * LANDING,
-            e + self.e * LANDING + self.side * self.width,
+            e + on,
+            e + on + self.side * self.width,
             e + self.side * self.width,
         ]
     }
+}
+
+/// How deep a straight flight's landings are: who turns on one to the next
+/// flight has the room the stairs have.
+fn deep(width: f64) -> f64 {
+    width.max(LANDING)
 }
 
 /// Whether two convex quadrilaterals overlap by more than a hair.
@@ -217,7 +223,7 @@ fn overlaps(p: &[DVec2; 4], q: &[DVec2; 4]) -> bool {
 }
 
 /// A flight in `room` from `floor` to `up`: along one of the room's edges
-/// (the longest first), from either end, with a landing [`LANDING`] deep
+/// (the longest first), from either end, with a landing ([`deep`])
 /// before its first step inside the room and one past its last inside the
 /// floor `above`; neither it nor its landings overlap `avoid` (the doors'
 /// passages, the halls, the well and landing of the flight below).
@@ -236,6 +242,7 @@ pub(super) fn straight(
     let height = up - floor;
     let steps = (height / riser).ceil() as usize;
     let run = (steps - 1) as f64 * tread;
+    let landing = deep(width);
     let room = face::offset(room, wall / 2.0).unwrap_or_else(|| room.to_vec());
     let n = room.len();
     let mut edges: Vec<usize> = (0..n).collect();
@@ -251,16 +258,16 @@ pub(super) fn straight(
     for i in edges {
         let (p, q) = (room[i], room[(i + 1) % n]);
         let len = p.distance(q);
-        if len < run + LANDING {
+        if len < run + landing {
             continue;
         }
         let e = (q - p) / len;
         let side = e.perp();
         // Starts along the edge in 10 cm steps, from either end.
-        let k = ((len - run - LANDING) / 0.1).floor() as usize;
+        let k = ((len - run - landing) / 0.1).floor() as usize;
         for j in 0..=k {
             for (corner, d) in [(p, e), (q, -e)] {
-                let a = corner + d * (LANDING + j as f64 * 0.1);
+                let a = corner + d * (landing + j as f64 * 0.1);
                 let fl = Straight {
                     rect: [a, a + d * run, a + d * run + side * width, a + side * width],
                     a,
@@ -273,10 +280,10 @@ pub(super) fn straight(
                     floor,
                 };
                 let start = [
-                    a - d * LANDING,
+                    a - d * landing,
                     a,
                     a + side * width,
-                    a - d * LANDING + side * width,
+                    a - d * landing + side * width,
                 ];
                 let fix = |r: [DVec2; 4]| {
                     if face::area2(&r) < 0.0 {
@@ -301,7 +308,7 @@ pub(super) fn straight(
         }
     }
     Err(format!(
-        "stairs {width} m wide and {run:.2} m long with {LANDING} m landings fit along no wall of room {} clear of its doors and the stairs below",
+        "stairs {width} m wide and {run:.2} m long with {landing} m landings fit along no wall of room {} clear of its doors and the stairs below",
         st.room
     ))
 }

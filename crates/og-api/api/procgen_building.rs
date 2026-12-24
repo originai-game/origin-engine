@@ -432,7 +432,9 @@ pub struct BuildingSpiral {
     pub headroom: f64,
 }
 
-/// Stairs from each storey up to the next. Straight, a flight has a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack). With `spiral` they wind round one middle from the bottom storey to the top, each storey's flight going on from the landing the one below arrives on. The floor's hole above has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.
+/// Stairs from each storey up to the next. Straight, a flight has a landing before its first step and past its last, as deep as it is wide and 1.1 m at least, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack). With `spiral` they wind round one middle from the bottom storey to the top, each storey's flight going on from the landing the one below arrives on. The floor's hole above has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.
+///
+/// A navmesh leads up a flight 2·ceil(agentRadius / cellSize) + 3 cells wide, and through a door 2 cells wider than the same radius: 1 m stairs and 0.9 m doors need `cellSize` 0.1 and `agentRadius` 0.3. The defaults of og.nav.bake (0.25, 0.4) need straight stairs 1.75 m and doors 1.5 m wide, those of file.navmesh (0.2, 0.4) 1.4 m and 1.2 m. Winding stairs need cells of 0.1 m or finer.
 pub struct BuildingStairs {
     /// The room they climb in, its index in BuildingInterior.rooms; winding stairs go on from there at the same place on every storey.
     pub room: u32,

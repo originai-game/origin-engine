@@ -1229,8 +1229,8 @@ fn facade(
     Ok(out)
 }
 
-/// Metres a landing reaches before a flight's first step and past its
-/// last, and a hall before a door.
+/// The least metres a landing reaches before a straight flight's first
+/// step and past its last, and the depth of a hall before a door.
 pub const LANDING: f64 = 1.1;
 /// Metres kept clear before a doorway (either side), the stairs' landings
 /// excepted.
