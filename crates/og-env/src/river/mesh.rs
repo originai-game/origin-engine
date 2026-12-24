@@ -548,10 +548,10 @@ impl Mesh {
                             meets[k] = parts[cell].is_some_and(|p| p.wet >> bit & 1 == 1);
                         }
                     }
+                    let mut end = 0;
                     for run in heights.chunk_by(|a, b| a.is_some() == b.is_some()) {
-                        let from = (run.as_ptr() as usize - heights.as_ptr() as usize)
-                            / size_of::<Option<f32>>();
-                        let lanes = from..from + run.len();
+                        let lanes = end..end + run.len();
+                        end = lanes.end;
                         if meets.iter().all(|m| m[lanes.clone()].contains(&true)) {
                             for height in run.iter().flatten() {
                                 n += 1.0;

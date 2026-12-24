@@ -1180,39 +1180,15 @@ mod probe {
 
     #[test]
     #[ignore]
-    fn thin() {
-        let mut open = River::over_bed(&stations(1.5), Some(&|_| -1.)).unwrap();
-        for _ in 0..1800 {
-            open.advance(1. / 60.);
-        }
-        println!("open {}", mean(&mut open, 32.));
-        for turn in [0f32, 0.3, 0.7] {
-            for t in [0.05f32, 0.1, 0.2, 0.3, 0.5, 0.8] {
-                let q: Vec<f32> = (0..5)
+    fn sill() {
+        for t in [0.1f32, 0.3, 0.6, 1.0] {
+            for top in [0.5f32, 0.8] {
+                let q: Vec<String> = (0..5)
                     .map(|k| {
                         let x0 = 16. + 0.1 * k as f32 + 0.03;
                         let bed = |p: Vec3| {
-                            let d = (p.x - x0) * turn.cos() + p.z * turn.sin();
-                            if d.abs() < 0.5 * t { 2. } else { -1. }
-                        };
-                        let mut r = River::over_bed(&stations(1.5), Some(&bed)).unwrap();
-                        for _ in 0..1200 {
-                            r.advance(1. / 60.);
-                        }
-                        mean(&mut r, 32.)
-                    })
-                    .collect();
-                println!("dam turn {turn} thick {t}: {q:.3?}");
-            }
-        }
-        for t in [0.1f32, 1.0] {
-            for g in [0.1f32, 0.2, 0.4, 0.8, 1.6, 3.2] {
-                let q: Vec<String> = (0..5)
-                    .map(|k| {
-                        let (x0, z0) = (16. + 0.1 * k as f32 + 0.03, 0.1 * k as f32 + 0.04);
-                        let bed = |p: Vec3| {
-                            if (p.x - x0).abs() < 0.5 * t && (p.z - z0).abs() > 0.5 * g {
-                                2.
+                            if (p.x - x0).abs() < 0.5 * t {
+                                top - 1.
                             } else {
                                 -1.
                             }
@@ -1222,100 +1198,46 @@ mod probe {
                             r.advance(1. / 60.);
                         }
                         let q = mean(&mut r, 32.);
-                        let up = r.at(Vec2::new(x0 - 2., z0)).unwrap().level + 1.;
-                        let down = r.at(Vec2::new(x0 + 2., z0)).unwrap().level + 1.;
-                        format!("{q:.3} ({up:.2}/{down:.2})")
+                        let up = r.at(Vec2::new(x0 - 2., 0.)).unwrap().level + 1.;
+                        let down = r.at(Vec2::new(x0 + 2., 0.)).unwrap().level + 1.;
+                        format!(
+                            "{q:.3} ({up:.2}/{down:.2}) weir {:.2}",
+                            1.705 * 8. * (up - top).powf(1.5)
+                        )
                     })
                     .collect();
-                println!("gap {g} thick {t}: {q:?}");
+                println!("sill {top} thick {t}: {q:?}");
             }
         }
     }
 
     #[test]
     #[ignore]
-    fn fork() {
-        for off in [0f32, 0.7, 1.5] {
-            let bed = |p: Vec3| {
-                let q = Vec2::new((p.x - 20.) / 6., (p.z - off) / 1.5);
-                if q.length() < 1. { 2. } else { -1. }
-            };
-            let mut r = River::over_bed(&stations(1.5), Some(&bed)).unwrap();
-            for _ in 0..3600 {
-                r.advance(1. / 60.);
-            }
-            let mut q = [0.; 5];
-            for _ in 0..600 {
-                r.advance(1. / 60.);
-                for (q, (x, z)) in q.iter_mut().zip([
-                    (8., [-4., 4.]),
-                    (20., [-4., off]),
-                    (20., [off, 4.]),
-                    (32., [-4., 4.]),
-                    (36., [-4., 4.]),
-                ]) {
-                    *q += through(&r, x, z) / 600.;
+    fn builds() {
+        let s: Vec<Station> = (0..60)
+            .map(|i| {
+                let x = 8. * i as f32;
+                Station {
+                    at: Vec3::new(x, -0.01 * x, 12. * (0.02 * x).sin()),
+                    width: 14.,
+                    depth: 1.2,
+                    speed: 1.8,
+                    white: 0.,
+                    flow: None,
                 }
-            }
-            println!(
-                "island {off}: up {:.3} left {:.3} right {:.3} sum {:.3} down {:.3} {:.3}",
-                q[0],
-                q[1],
-                q[2],
-                q[1] + q[2],
-                q[3],
-                q[4]
-            );
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn dries() {
-        let bed = |p: Vec3| -1. - 0.02 * p.x + 0.15 * (3. * p.x).sin() * (2. * p.z).cos();
-        let mut s = stations(1.5);
-        s[1].at.y = -0.8;
-        let mut r = River::over_bed(&s, Some(&bed)).unwrap();
-        let ends: Vec<usize> = r.channels[0].inlet.iter().map(|e| e.0).collect();
-        let held: Vec<Cell> = ends.iter().map(|&i| r.channels[0].grid.cells[i]).collect();
-        let points: Vec<Vec2> = (0..200)
-            .map(|k| Vec2::new(5. + (k % 20) as f32 * 1.5, -3.7 + (k / 20) as f32 * 0.8))
+            })
             .collect();
-        let mut was: Vec<_> = points.iter().map(|p| r.at(*p).unwrap()).collect();
-        for (phase, on) in [("runs", true), ("cut", false), ("back", true)] {
-            for (k, &i) in ends.iter().enumerate() {
-                r.channels[0].grid.cells[i] = if on {
-                    held[k]
-                } else {
-                    Cell {
-                        bed: held[k].bed,
-                        ..Default::default()
-                    }
-                };
-            }
-            r.channels[0].still = None;
-            let mut worst = (0f32, String::new());
-            for tick in 0..5400 {
-                r.advance(1. / 60.);
-                for (p, was) in points.iter().zip(&mut was) {
-                    let now = r.at(*p).unwrap();
-                    let d = (now.level - was.level).abs();
-                    if d > worst.0 && tick > 1 {
-                        worst = (d, format!("tick {tick} {p} {was:?} -> {now:?}"));
-                    }
-                    *was = now;
-                }
-                if tick % 900 == 899 {
-                    let dry = was.iter().filter(|w| w.dry.is_some()).count();
-                    let deep = was.iter().map(|w| w.depth).sum::<f32>() / 200.;
-                    println!(
-                        "{phase} {}s: dry {dry}/200 mean depth {deep:.3} q {:.3}",
-                        tick / 60,
-                        through(&r, 30., [-4., 4.])
-                    );
-                }
-            }
-            println!("{phase} worst level step {} {}", worst.0, worst.1);
+        let bed = |p: Vec3| {
+            -1.2 - 0.01 * p.x + 1.3 * (1.7 * p.x).sin().powi(8) * (1.3 * p.z).cos().powi(8)
+        };
+        for _ in 0..4 {
+            let t = std::time::Instant::now();
+            let r = River::over_bed(&s, Some(&bed)).unwrap();
+            println!(
+                "built in {:.1} ms, {} cells",
+                t.elapsed().as_secs_f64() * 1e3,
+                r.channels[0].grid.cells.len()
+            );
         }
     }
 }
