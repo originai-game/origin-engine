@@ -41,10 +41,12 @@ fn a_landing_before_a_door_is_as_wide_clear_as_the_steps_straight_out() {
             slab: 0.0,
         }],
         wall: 0.3,
+        stonework: None,
         openings: vec![Opening {
             width: door_width,
             height: 2.2,
             sill: 0.0,
+            rise: 0.0,
             kind: 0,
             depth: 0.1,
             dressing: None,
