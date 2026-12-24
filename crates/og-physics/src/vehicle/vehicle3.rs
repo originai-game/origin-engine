@@ -353,13 +353,13 @@ pub(crate) fn vehicles(
             .collect();
         state.specs = specs;
         state.wheels = wheels;
-        let rb = &mut sim.world.bodies[chassis];
         if veh.throttle != 0.0 || veh.brake != 0.0 || veh.handbrake != 0.0 || veh.steer != 0.0 {
-            rb.wake_up(true);
+            sim.world.bodies[chassis].wake_up(true);
         }
-        if rb.is_sleeping() {
+        if sim.world.bodies[chassis].is_sleeping() {
             continue;
         }
+        let rb = &mut sim.world.bodies[chassis];
         let up = unv(rb.rotation() * v(Vec3::Y));
         let speed = unv(rb.linvel()).dot(unv(rb.rotation() * v(Vec3::Z)));
         let velocity = unv(rb.linvel());

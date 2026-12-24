@@ -175,8 +175,8 @@ pub(crate) fn vehicles(
                     rb.set_translation(rb.translation() + pose.rotation * v(delta), true);
                 }
             }
-            let rb = &mut sim.world.bodies[body];
-            let c = &mut sim.world.colliders[rb.colliders()[0]];
+            let ch = sim.world.bodies[body].colliders()[0];
+            let c = &sim.world.colliders[ch];
             let hand = if s.handbrake {
                 1.0 + (veh.handbrake_grip - 1.0) * veh.handbrake.clamp(0.0, 1.0)
             } else {
@@ -185,18 +185,20 @@ pub(crate) fn vehicles(
             let grip = s.grip * hand.max(0.0);
             let shape_changed = c.shape().as_ball().is_none_or(|b| b.radius != s.radius);
             let mass_changed = c.mass() != veh.wheel_mass.max(0.01);
-            if shape_changed {
-                c.set_shape(rp::SharedShape::ball(s.radius));
-            }
-            if mass_changed {
-                c.set_mass(veh.wheel_mass.max(0.01));
-            }
             if c.friction() != grip
                 || shape_changed
                 || mass_changed
                 || index.is_none_or(|i| state.specs[i] != *s)
             {
+                let c = &mut sim.world.colliders[ch];
+                if shape_changed {
+                    c.set_shape(rp::SharedShape::ball(s.radius));
+                }
+                if mass_changed {
+                    c.set_mass(veh.wheel_mass.max(0.01));
+                }
                 c.set_friction(grip);
+                let rb = &mut sim.world.bodies[body];
                 rb.recompute_mass_properties_from_colliders(&sim.world.colliders);
                 rb.wake_up(true);
                 sim.world.bodies[chassis].wake_up(true);
@@ -254,15 +256,15 @@ pub(crate) fn vehicles(
             sim.vehicles.insert(key, state);
             continue;
         }
-        let rb = &mut sim.world.bodies[chassis];
         let active = veh.throttle != 0.0 || veh.brake != 0.0 || veh.handbrake != 0.0;
         if active {
-            rb.wake_up(true);
+            sim.world.bodies[chassis].wake_up(true);
         }
-        if rb.is_sleeping() {
+        if sim.world.bodies[chassis].is_sleeping() {
             sim.vehicles.insert(key, state);
             continue;
         }
+        let rb = &mut sim.world.bodies[chassis];
         let mass = rb.mass();
         let forward = unv(*rb.rotation() * v(Vec3::X));
         let speed = unv(rb.linvel()).dot(forward);

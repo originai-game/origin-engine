@@ -24,7 +24,7 @@ pub(crate) fn force_fields(
         .chain(bones)
         .collect();
     for h in all {
-        let rb = &mut sim.world.bodies[h];
+        let rb = &sim.world.bodies[h];
         if !rb.is_dynamic() {
             continue;
         }
@@ -37,7 +37,7 @@ pub(crate) fn force_fields(
         }
         let mass = rb.mass();
         if mass > 0.0 {
-            rb.add_force(v(accel * mass), true);
+            sim.world.bodies[h].add_force(v(accel * mass), true);
             forced_bodies.push(h);
         }
     }
