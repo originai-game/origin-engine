@@ -39,6 +39,12 @@ impl Target {
         }
     }
 
+    /// Forgets what was drawn.
+    pub fn clear(&mut self) {
+        self.depth.fill(f64::NEG_INFINITY);
+        self.covered.fill(false);
+    }
+
     /// Draws the triangle `t`, cut by `cut` where given.
     pub fn triangle(&mut self, t: [Corner; 3], cut: Option<&Cut>) {
         let [a, b, c] = t;

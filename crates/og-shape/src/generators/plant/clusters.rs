@@ -5,9 +5,10 @@
 //!
 //! A cluster is a run of leaves along one last-level limb (near cards) or
 //! every leaf of the limbs that leave one parent (far cards). Its card
-//! lies in the plane that faces out of the crown (its leaves' mean face
-//! turned towards the crown's dome), along its limb, as large as its
-//! leaves reach in that plane. A dozen of the clusters (spread over their
+//! lies in the plane that faces out of the crown across its limb (its
+//! leaves' mean face turned that way), along the limb, and a second plane
+//! crosses it; both are sized to cover the area its leaves do, seen from
+//! all round. A dozen of the clusters (spread over their
 //! sizes and shapes) are templates: each is drawn into a tile of one
 //! atlas, its whole leaf set projected onto its plane, nearest leaf on
 //! top, three by three samples a texel; every card then takes the template
@@ -213,9 +214,33 @@ pub(super) fn cards(
         ));
     }
     let own = own_tile(cut.as_ref(), &mut atlas);
+    let atlas_cut = Cut { side, rgba: &atlas };
+    let leaves_seen = |c: &Cluster| {
+        let corner = |v: u32| {
+            let v = v as usize;
+            let uv = mesh.uvs[v].map(f64::from);
+            (DVec3::from(mesh.positions[v].map(f64::from)), uv)
+        };
+        let of = |spans: &[super::leaves::Span], pieces: &[usize]| -> Vec<[Point; 3]> {
+            let tris = |&i: &usize| mesh.indices[spans[i].indices.clone()].as_chunks::<3>().0;
+            let tris = pieces.iter().flat_map(tris);
+            tris.map(|t| t.map(corner)).collect()
+        };
+        let leaves = of(&spans.leaves, &c.leaves);
+        let flowers = of(&spans.flowers, &c.flowers);
+        silhouettes(
+            [c.n, c.y, c.x],
+            &[(&leaves, cut.as_ref()), (&flowers, None)],
+        )
+    };
+    let emit = |cs: &[Cluster], templates: &[usize], tiles: &[Tile]| {
+        emit(cs, templates, tiles, sk, env, &leaves_seen, &atlas_cut)
+    };
+    let near = emit(&near, &near_t, &near_tiles);
+    let far = emit(&far, &far_t, &far_tiles);
     Some(Cards {
-        near: emit(&near, &near_t, &near_tiles, sk, env),
-        far: emit(&far, &far_t, &far_tiles, sk, env),
+        near,
+        far,
         bough: boughs.get(boughs.len() / 2).copied().unwrap_or(0.0),
         atlas,
         own,
@@ -276,10 +301,16 @@ fn cluster(
     }
     let pos = |v: usize| DVec3::from(mesh.positions[v].map(f64::from));
     let centre = verts().map(pos).sum::<DVec3>() / count as f64;
+    let limb = &sk.limbs[sk.leaves[g[0]].limb];
+    let along = (limb.sections.last().expect("a section").origin - limb.sections[0].origin)
+        .normalize_or(DVec3::Y);
     let out = env.map_or_else(
         || (centre - sk.leaves[g[0]].sway.pivot).normalize_or(DVec3::Y),
         |e| e.outward(centre),
     );
+    // Out of the crown but across the limb: facing along it, both of a
+    // frond's planes would stand on edge seen from above.
+    let out = (out - along * out.dot(along)).normalize_or(out);
     // The leaves' faces, each on the side facing out.
     let mut faces = DVec3::ZERO;
     for v in verts() {
@@ -287,9 +318,6 @@ fn cluster(
         faces += if n.dot(out) < 0.0 { -n } else { n };
     }
     let n = (faces.normalize_or(out) * 0.4 + out * 0.6).normalize_or(out);
-    let limb = &sk.limbs[sk.leaves[g[0]].limb];
-    let along = (limb.sections.last().expect("a section").origin - limb.sections[0].origin)
-        .normalize_or(DVec3::Y);
     let mut x = along - n * along.dot(n);
     if x.length_squared() < 1e-8 {
         x = n.any_orthonormal_vector();
@@ -359,6 +387,8 @@ struct Tile {
     /// The stored colour of the template's mean leaf: a card tinted by its
     /// own leaves' mean over this shows them.
     gain: [f64; 3],
+    /// The share of the rectangle its picture's cut leaves.
+    fill: f64,
 }
 
 /// Draws cluster `c`'s leaves and flowers into atlas tile `slot` (see the module's doc).
@@ -442,6 +472,7 @@ fn bake(
     };
     let gain_all = (0.5 / ref_color.iter().copied().fold(1e-6, f64::max)).clamp(1.0, 8.0);
     dilate(&mut color, &cover, tile, ref_color);
+    let mut kept = 0usize;
     let (col, row) = (slot % ATLAS_TILES as usize, slot / ATLAS_TILES as usize);
     let side = ATLAS_TEXELS as usize;
     for ty in 0..tile {
@@ -454,6 +485,7 @@ fn bake(
             // A little more coverage than sampled: the alpha cut at half
             // keeps thin leaves and needles that a texel only partly holds.
             atlas[at + 3] = unorm((cover[i] * 1.35).min(1.0));
+            kept += usize::from(atlas[at + 3] >= 128);
         }
     }
     let t = ATLAS_TEXELS as f64;
@@ -461,6 +493,7 @@ fn bake(
     Tile {
         uv: [u0 / t, v0 / t, (u0 + uw) / t, (v0 + uh) / t],
         gain: ref_color.map(|m| (m * gain_all).max(1e-6)),
+        fill: kept as f64 / (uw * uh),
     }
 }
 
@@ -505,6 +538,48 @@ fn dilate(color: &mut [[f64; 3]], cover: &[f64], side: usize, mean: [f64; 3]) {
     }
 }
 
+/// A corner of a piece or a card, with its place in its texture.
+type Point = (DVec3, [f64; 2]);
+
+/// The area (m²) `parts` cover, each triangle cut by its part's texture,
+/// seen along the square frame `axes` and along the four diagonals between
+/// them; [`all_round`] is their mean over the sphere.
+fn silhouettes(axes: [DVec3; 3], parts: &[(&[[Point; 3]], Option<&Cut>)]) -> [f64; 7] {
+    const SIDE: usize = 16;
+    let points = || (parts.iter()).flat_map(|(t, _)| t.iter().flatten().map(|c| c.0));
+    let (lo, hi) = points().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| {
+        (lo.min(p), hi.max(p))
+    });
+    let (centre, reach) = (0.5 * (lo + hi), 0.5 * (hi - lo).length());
+    if !reach.is_finite() || reach <= 0.0 {
+        return [0.0; 7];
+    }
+    let texel = 2.0 * reach / SIDE as f64;
+    let [a, b, c] = axes;
+    let mut target = Target::new(SIDE);
+    [a, b, c, a + b + c, a + b - c, a - b + c, a - b - c].map(|d| {
+        let (x, y) = d.normalize().any_orthonormal_pair();
+        target.clear();
+        for (tris, cut) in parts {
+            for t in *tris {
+                let t = t.map(|(p, uv)| Corner {
+                    at: [(p - centre).dot(x), (p - centre).dot(y)].map(|v| (v + reach) / texel),
+                    depth: 0.0,
+                    color: [0.0; 3],
+                    uv,
+                });
+                target.triangle(t, *cut);
+            }
+        }
+        target.covered.iter().filter(|c| **c).count() as f64 * texel * texel
+    })
+}
+
+/// The mean of [`silhouettes`] over the sphere, by its 14-point rule.
+fn all_round(seen: [f64; 7]) -> f64 {
+    seen[..3].iter().sum::<f64>() * 2.0 / 15.0 + seen[3..].iter().sum::<f64>() * 3.0 / 20.0
+}
+
 /// The cards of `cs`, each with the template (of `templates`, baked as
 /// `tiles`) nearest its shape, as two orthogonal crossed quads per cluster
 /// so silhouettes stay volumetric from every angle.
@@ -514,6 +589,8 @@ fn emit(
     tiles: &[Tile],
     sk: &Skeleton,
     env: Option<&Envelope>,
+    leaves_seen: &dyn Fn(&Cluster) -> [f64; 7],
+    atlas: &Cut,
 ) -> PlantMesh {
     let mut out = PlantMesh {
         leaf_kind: LeafKind::Cards,
@@ -556,8 +633,35 @@ fn emit(
         });
         let tint: [f32; 3] =
             std::array::from_fn(|k| (c.color[k] / tile.gain[k]).clamp(0.0, 1.0) as f32);
-        let [u0, v0, u1, v1] = tile.uv.map(|v| v as f32);
-        let mut push_quad = |corners: [(DVec3, [f32; 2]); 4], n: DVec3| {
+        let [u0, v0, u1, v1] = tile.uv;
+        let quad = |x: DVec3, h: DVec3| -> [Point; 4] {
+            [
+                (mid - x + h, [u0, v0]),
+                (mid - x - h, [u0, v1]),
+                (mid + x - h, [u1, v1]),
+                (mid + x + h, [u1, v0]),
+            ]
+        };
+        let card_seen = |[a, b]: &[[Point; 4]; 2]| {
+            let tris = [a, b].map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]);
+            silhouettes([c.n, c.y, c.x], &[(tris.as_flattened(), Some(atlas))])
+        };
+        // Another cluster's picture, its cut and the crossed plane cover more
+        // or less than the leaves do. Size each plane to what is seen of them
+        // straight on, then both to what is seen from all round.
+        let leaves = leaves_seen(c);
+        let fit = |k: usize, h: f64| match tile.fill > 0.0 {
+            true => (leaves[k] / (tile.fill * cw * h)).clamp(0.25, 4.0),
+            false => 1.0,
+        };
+        let sized = [(hy, fit(0, ch).sqrt()), (hn, fit(1, cd).sqrt())];
+        let planes = all_round(card_seen(&sized.map(|(h, s)| quad(hx * s, h * s))));
+        let size = match planes > 0.0 {
+            true => (all_round(leaves) / planes).clamp(0.25, 4.0).sqrt(),
+            false => 1.0,
+        };
+        let quads = sized.map(|(h, s)| quad(hx * (s * size), h * (s * size)));
+        let mut push_quad = |corners: [Point; 4], n: DVec3| {
             let m = &mut out.leaves;
             let first = m.positions.len() as u32;
             for (p, uv) in corners {
@@ -569,31 +673,15 @@ fn emit(
                 let tangent = radial - n * radial.dot(n);
                 let corner = (n + 0.45 * tangent).normalize_or(n);
                 m.normals.push(corner.as_vec3().to_array());
-                m.uvs.push(uv);
+                m.uvs.push(uv.map(|v| v as f32));
                 m.colors.push([tint[0], tint[1], tint[2], 1.0]);
                 out.leaf_wind.push(wind);
             }
             m.indices
                 .extend([first, first + 1, first + 2, first, first + 2, first + 3]);
         };
-        push_quad(
-            [
-                (mid - hx + hy, [u0, v0]),
-                (mid - hx - hy, [u0, v1]),
-                (mid + hx - hy, [u1, v1]),
-                (mid + hx + hy, [u1, v0]),
-            ],
-            normal,
-        );
-        push_quad(
-            [
-                (mid - hx + hn, [u0, v0]),
-                (mid - hx - hn, [u0, v1]),
-                (mid + hx - hn, [u1, v1]),
-                (mid + hx + hn, [u1, v0]),
-            ],
-            cross_normal,
-        );
+        push_quad(quads[0], normal);
+        push_quad(quads[1], cross_normal);
         out.leaf_count += c.leaves.len();
         out.flower_count += c.flowers.len();
     }
