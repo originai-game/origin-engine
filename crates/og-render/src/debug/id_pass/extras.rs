@@ -708,7 +708,8 @@ pub(super) fn append_particles(
         let base_radius = scene.emitter(ps.emitter).map_or(0.5, |em| match em.shape {
             crate::EmitterShape::Point => 0.5,
             crate::EmitterShape::Sphere { radius, .. }
-            | crate::EmitterShape::Cone { radius, .. } => radius.max(0.25),
+            | crate::EmitterShape::Cone { radius, .. }
+            | crate::EmitterShape::Ring { radius, .. } => radius.max(0.25),
             crate::EmitterShape::Box { half_extents } => half_extents.length().max(0.25),
             crate::EmitterShape::Mesh { .. } | crate::EmitterShape::Spline { .. } => 1.0,
         });

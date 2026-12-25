@@ -278,6 +278,7 @@ pub(super) fn emitter_sim_gpu(
             angle_degrees,
             radius,
         } => (2.0, angle_degrees.to_radians(), radius * child_s),
+        EmitterShape::Ring { inner, radius } => (6.0, radius * child_s, inner * child_s),
         EmitterShape::Box { .. } => (3.0, 0.0, 0.0),
         EmitterShape::Mesh { .. } => (4.0, points_count as f32, 0.0),
         EmitterShape::Spline { .. } => (5.0, points_count as f32, 0.0),

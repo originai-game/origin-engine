@@ -1200,6 +1200,9 @@ pub enum EmitterShape {
         #[schemars(length(min = 2, max = 8), extend("x-og-unit" = "m"))]
         points: Vec<[f32; 3]>,
         closed: Option<bool>,
+    /// From the flat ground between `inner` (0) and `radius`, leaving outwards along it: the
+    /// dust and smoke a blast or a landing drives away. `spread` lifts some of it off.
+    Ring { radius: f32, inner: Option<f32> },
     },
     /// On a model's surface, leaving along its normals.
     Mesh { mesh: MeshInput },

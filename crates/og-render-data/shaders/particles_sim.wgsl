@@ -16,7 +16,7 @@ struct SimDispatch {
 struct EmitterSim {
   transform: mat4x4<f32>,        // end-of-tick local -> world (or shift translation)
   prev_transform: mat4x4<f32>,   // start-of-tick local -> world (for sub-tick spawn lerp)
-  shape: vec4<f32>,              // x: kind (0..5), y: a, z: b, w: 1 when prev_transform active
+  shape: vec4<f32>,              // x: kind (0..6), y: a, z: b, w: 1 when prev_transform active
   shape2: vec4<f32>,             // xyz: box half extents, w: spread (rad)
   ranges0: vec4<f32>,            // lifetime min, max, speed min, max
   ranges1: vec4<f32>,            // size min, max, rotation min, max (rad)
@@ -125,6 +125,10 @@ fn shape_sample(ei: u32, r: vec4<f32>) -> Sample {
     s.pos = vec3<f32>(cos(a) * rr, 0.0, sin(a) * rr);
   } else if (kind == 3u) {
     s.pos = (vec3<f32>(r.x, r.y, r.z) * 2.0 - vec3<f32>(1.0)) * sim_entries[ei].shape2.xyz;
+  } else if (kind == 6u) {
+    let a = r.z * 2.0 * PI;
+    s.dir = vec3<f32>(cos(a), 0.0, sin(a));
+    s.pos = s.dir * sqrt(mix(sh.z * sh.z, sh.y * sh.y, r.w));
   } else if (kind == 4u || kind == 5u) {
     let count = u32(sh.y);
     if (count > 0u) {
