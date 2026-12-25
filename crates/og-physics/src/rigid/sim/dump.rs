@@ -112,7 +112,7 @@ impl Sim {
             let (e1, e2) = (entity_of(c1).to_bits(), entity_of(c2).to_bits());
             let (mut point, mut normal) = (Vec3::ZERO, Vec3::ZERO);
             if let Some((manifold, contact)) = pair.find_deepest_contact() {
-                point = unv(c1.position().transform_point(contact.local_p1));
+                point = contact_point(c1, manifold, contact);
                 normal = unv(manifold.data.normal);
             }
             let (a, b, normal) = if e1 <= e2 {

@@ -95,11 +95,11 @@ pub(super) fn hit(
     bodies: &rp::RigidBodySet,
     motions: &Motions,
 ) -> (f32, Vec3) {
-    let Some((_, contact)) = pair.find_deepest_contact() else {
+    let Some((manifold, contact)) = pair.find_deepest_contact() else {
         return (0.0, Vec3::ZERO);
     };
     let c1 = &colliders[pair.collider1];
-    let point = unv(c1.position().transform_point(contact.local_p1));
+    let point = contact_point(c1, manifold, contact);
     let at = |c: &rp::Collider| {
         let Some(h) = c.parent() else {
             return Vec3::ZERO;
@@ -128,7 +128,7 @@ pub(super) fn collision(
     let (e1, e2) = (entity_of(c1).to_bits(), entity_of(c2).to_bits());
     let (mut point, mut normal) = (Vec3::ZERO, Vec3::ZERO);
     if let Some((manifold, contact)) = pair.find_deepest_contact() {
-        point = unv(c1.position().transform_point(contact.local_p1));
+        point = contact_point(c1, manifold, contact);
         normal = unv(manifold.data.normal);
     }
     let (a, b, normal, relative_velocity) = if e1 < e2 {

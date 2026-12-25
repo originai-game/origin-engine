@@ -2,7 +2,7 @@
 //! is made of, however time runs and wherever a run was saved.
 
 use crate::support::*;
-use og_core::glam::Vec3;
+use og_core::glam::{Quat, Vec3};
 use og_physics::*;
 
 /// What the last tick sent.
@@ -363,4 +363,49 @@ fn a_controller_tells_its_landing_and_each_stride_with_the_ground_it_is_on() {
     }
     let wet = told.iter().filter(|c| c.water_depth > 0.1).count();
     assert!(wet >= 2 && told.len() - wet >= 3, "{told:?}");
+}
+
+#[test]
+fn a_hit_by_one_of_a_bodys_instances_is_told_where_it_was() {
+    for settings in [Physics::profile_3d(), Physics::profile_2d()] {
+        let (mut w, p) = world(settings, 1);
+        let one = |x: f32| (0u16, Vec3::new(x, 0.0, 0.0), Quat::IDENTITY, Vec3::ONE);
+        p.set_instances(4, vec![one(-5.0), one(5.0)]).unwrap();
+        let shape = Collider {
+            instances: 4,
+            ..Collider::sphere(0.5)
+        };
+        let pair = spawn_body(&mut w, at(0.0, 2.0, 0.0), RigidBody::dynamic(), shape);
+        let post = Collider::cuboid(Vec3::new(4.0, 1.0, 4.0));
+        let post = spawn_static(&mut w, at(5.0, 0.0, 0.0), post);
+        // Turning, the far ball falls faster than the body's middle.
+        let spin = Velocity {
+            angular: Vec3::Z * -0.4,
+            ..Velocity::default()
+        };
+        w.insert(pair, spin).unwrap();
+        let (mut hits, mut before) = (vec![], Velocity::default());
+        while hits.is_empty() && w.time().tick < 120 {
+            before = velocity(&w, pair);
+            w.step().unwrap();
+            hits.extend(w.pending_events::<CollisionStarted>().unwrap());
+        }
+        let what = format!("{}D: {hits:?}", settings.profile);
+        let hit = hits[0];
+        assert!(
+            (hit.point - Vec3::new(5.0, 0.5, 0.0)).length() < 0.2,
+            "{what}"
+        );
+        // It closes at the body's fall and what the turn adds 5 m out.
+        let closing = -before.linear.y - before.angular.z * 5.0;
+        let told = hit.relative_velocity.dot(hit.normal).abs();
+        assert!((told - closing).abs() < 0.3, "{what}, not {closing}");
+        let [touch] = p.contacts(post, &|e| w.is_alive(e))[..] else {
+            panic!("{what}")
+        };
+        assert!(
+            (touch.point - hit.point).length() < 1e-3,
+            "{what}: {touch:?}"
+        );
+    }
 }
