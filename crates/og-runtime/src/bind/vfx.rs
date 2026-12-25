@@ -2,7 +2,7 @@
 //! which links an effect's elements to the handles of what they name, and
 //! the `og.vfx` system, which runs each playing og.Vfx's gameplay side on
 //! the effect's clock (the global time scale times its og.TimeGroup's, hit
-//! stop aside): og.VfxEvent, shakes, its sounds and flipbook sprites (its
+//! stop aside): og.VfxEvent, shakes, hit stops, its sounds and flipbook sprites (its
 //! og.VfxPart children, moved and played on that clock), its stop and its
 //! end (og.VfxEnded). What an instance cues at a tick is og_bundle::vfx's
 //! answer (`Vfx::cues_timed`); what it draws is extracted by
@@ -27,6 +27,7 @@ pub(crate) const ENDED: &str = "og.VfxEnded";
 pub(crate) const RECORDS: [&str; 4] = [COMPONENT, EVENT, PART, ENDED];
 pub(crate) const SYSTEM: &str = "og.vfx";
 const TIME_GROUP: &str = "og.TimeGroup";
+const LOCKSTEP: &str = "og.Lockstep";
 /// og.Vfx.startTick's and ran's unwritten value.
 pub(crate) const UNSET: u64 = u32::MAX as u64;
 /// VfxAsset handles: this tag, then the load index plus one.
@@ -70,6 +71,12 @@ pub(crate) enum Link {
     Decal {
         texture: Option<og_render::TextureHandle>,
         normal: Option<og_render::TextureHandle>,
+    },
+    /// A solid's mesh, its material and the textures that samples.
+    Solid {
+        mesh: MeshHandle,
+        material: og_render::MaterialHandle,
+        textures: Vec<og_render::TextureHandle>,
     },
     /// A flipbook sheet (og.load.flipbook): its handle, texture, the first
     /// frame's width over height and the first clip, which og.vfx plays.
@@ -208,20 +215,25 @@ fn invalid(m: impl Into<String>) -> Error {
 /// A built-in effect mesh, made once.
 fn builtin_mesh(eng: &crate::engine::Engine, shape: &VfxShape) -> Result<MeshHandle, String> {
     use og_render::geometry::primitives as p;
-    if let VfxShape::Ring(Some(r)) = shape {
-        // A ring of its own shape, made once per shape.
-        let name = format!("vfx:ring {r:?}");
+    // One of its own shape, made once per shape.
+    let own = match shape {
+        VfxShape::Ring(Some(r)) => Some((format!("vfx:ring {r:?}"), og_render::effect_ring(r))),
+        VfxShape::Generated(g) => Some((format!("vfx:{g:?}"), og_render::effect_shape(g))),
+        _ => None,
+    };
+    if let Some((name, mesh)) = own {
         let mut rs = eng.render.borrow_mut();
         if let Some(&h) = rs.fx.particle_meshes.get(&name) {
             return Ok(h);
         }
-        let h = rs.scene.add_mesh(og_render::effect_ring(r));
+        let h = rs.scene.add_mesh(mesh);
         rs.fx.particle_meshes.insert(name, h);
         return Ok(h);
     }
     let (name, make): (&'static str, fn() -> og_render::MeshData) = match shape {
         VfxShape::Sphere => ("vfx:sphere", || og_render::shapes::sphere(32, 20)),
         VfxShape::Quad => ("vfx:quad", || og_render::shapes::plane_xy(1.0, 1.0)),
+        VfxShape::Generated(_) => unreachable!("made above"),
         VfxShape::Ring(_) => ("vfx:ring", || {
             p::ring(0.5, 1.0, 64, 2, 0.0, std::f32::consts::TAU)
         }),
@@ -238,6 +250,54 @@ fn builtin_mesh(eng: &crate::engine::Engine, shape: &VfxShape) -> Result<MeshHan
     let h = rs.scene.add_mesh(make());
     rs.fx.particle_meshes.insert(name.to_string(), h);
     Ok(h)
+}
+
+/// A solid's material, one of its own: its shape is told apart by it.
+fn solid(
+    eng: &crate::engine::Engine,
+    shape: &VfxShape,
+    surface: &og_bundle::vfx::VfxSurface,
+) -> Result<Link, String> {
+    let mesh = builtin_mesh(eng, shape)?;
+    let mut textures = Vec::new();
+    let mut slot = |id: &Option<String>| -> Result<u32, String> {
+        let Some(id) = id else { return Ok(0) };
+        let i = crate::world::assets::load_texture(eng, id)?;
+        let handle = eng.render.borrow().textures.get(i).copied();
+        textures.extend(handle);
+        Ok(handle.map_or(0, og_render::TextureHandle::slot))
+    };
+    let (map, normal, arm) = (
+        slot(&surface.map)?,
+        slot(&surface.normal)?,
+        slot(&surface.arm)?,
+    );
+    let mut material = og_render::StandardMaterial {
+        color: Vec3::from_array(surface.color),
+        map,
+        normalMap: normal,
+        aoMap: arm,
+        roughnessMap: arm,
+        metalnessMap: arm,
+        roughness: surface.roughness,
+        metalness: surface.metalness,
+        ..Default::default()
+    };
+    let tiled = og_render::UvTransform {
+        scale: glam::Vec2::from_array(surface.tile),
+        ..og_render::UvTransform::IDENTITY
+    };
+    material.set_uv_transforms([tiled; 5]);
+    let material = eng
+        .render
+        .borrow_mut()
+        .scene
+        .add_standard_material(material);
+    Ok(Link::Solid {
+        mesh,
+        material,
+        textures,
+    })
 }
 
 /// The glow element's material (og_render's glow), made once.
@@ -300,7 +360,10 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
                 normal: load(normal)?,
             }
         }
-        VfxKind::Light { .. } | VfxKind::Shake { .. } => Link::None,
+        VfxKind::Solid { shape, surface, .. } => solid(eng, shape, surface)?,
+        VfxKind::Light { .. } | VfxKind::Shake { .. } | VfxKind::HitStop | VfxKind::Screen(_) => {
+            Link::None
+        }
     })
 }
 
@@ -587,8 +650,11 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
                         "desc.anchors: element {i} outside the effect or selection"
                     ));
                 };
-                if matches!(el.kind, VfxKind::Shake { .. }) {
-                    return Err(format!("desc.anchors: shake element {i} has no position"));
+                if matches!(el.kind, VfxKind::Shake { .. } | VfxKind::HitStop) {
+                    return Err(format!(
+                        "desc.anchors: {} element {i} has no position",
+                        el.kind.name()
+                    ));
                 }
                 let bone = &anchor.bone;
                 if bone.is_empty() || bone.len() > 64 {
@@ -677,6 +743,12 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if given("shake") {
             v["shake"] = json!(d.shake);
         }
+        if given("screen") {
+            v["screen"] = json!(d.screen);
+        }
+        if given("hitStop") {
+            v["hitStop"] = json!(d.hit_stop.as_str());
+        }
         if given("params") {
             v["params"] = json!(d.params);
         }
@@ -746,6 +818,7 @@ struct VfxSlots {
     pause_on_hit_stop: Slot,
     volume: Slot,
     shake: Slot,
+    hit_stop: Slot,
     tint: Slot,
     hue: Slot,
     params: Slot,
@@ -785,6 +858,8 @@ struct EndedSlots {
 }
 
 struct Records {
+    /// og.Lockstep and its `enabled`, in a world that has it.
+    lockstep: Option<(SchemaId, Layout, Slot)>,
     vfx: (SchemaId, Layout, VfxSlots),
     event: (SchemaId, Layout),
     ended: (SchemaId, Layout, EndedSlots),
@@ -839,6 +914,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         pause_on_hit_stop: Slot::of(&vfx_l, "pauseOnHitStop"),
         volume: Slot::of(&vfx_l, "volume"),
         shake: Slot::of(&vfx_l, "shake"),
+        hit_stop: Slot::of(&vfx_l, "hitStop"),
         tint: Slot::of(&vfx_l, "tint"),
         hue: Slot::of(&vfx_l, "hue"),
         params: Slot::of(&vfx_l, "params"),
@@ -874,7 +950,14 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         time: Slot::of(&fb_l, "time"),
         frame: Slot::of(&fb_l, "frame"),
     };
+    let lockstep = layout(world, LOCKSTEP, RecordKind::Resource).ok();
+    let lockstep_enabled = lockstep.as_ref().map(|(_, l)| Slot::of(l, "enabled"));
+    let mut reads = vec![COMPONENT.into(), PART.into(), "og.Parent".into()];
+    reads.extend(lockstep.is_some().then(|| LOCKSTEP.to_string()));
     let r = Records {
+        lockstep: lockstep
+            .zip(lockstep_enabled)
+            .map(|((id, l), enabled)| (id, l, enabled)),
         vfx: (vfx_id, vfx_l, vfx_s),
         event,
         ended: (ended_id, ended_l, ended_s),
@@ -910,7 +993,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
     world.add_system(
         SystemDesc {
             name: SYSTEM.into(),
-            reads: vec![COMPONENT.into(), PART.into(), "og.Parent".into()],
+            reads,
             writes,
             queries: [COMPONENT, PART]
                 .iter()
@@ -1144,6 +1227,16 @@ fn patch_flipbook(
     Ok(())
 }
 
+/// Whether several peers run this world together (og.Lockstep.enabled, the
+/// same on each).
+fn in_session(ctx: &SystemContext<'_>, r: &Records) -> og_core::Result<bool> {
+    let Some((id, l, enabled)) = &r.lockstep else {
+        return Ok(false);
+    };
+    let bytes = ctx.resource_bytes(*id)?;
+    Ok(Row::new(l, &bytes).flag(enabled).unwrap_or(false))
+}
+
 fn system(
     ctx: &mut SystemContext<'_>,
     registry: &Mutex<Vec<Arc<Loaded>>>,
@@ -1322,6 +1415,18 @@ fn system(
                     if trauma > 0.0 {
                         lock(camera_presentation)
                             .push_op(crate::present::feel::CameraOp::Shake(trauma));
+                    }
+                }
+                VfxCue::HitStop { seconds } => {
+                    let may = match row.text(&vfx_s.hit_stop).as_deref() {
+                        Some("always") => true,
+                        Some("never") => false,
+                        _ => !in_session(ctx, r)?,
+                    };
+                    // As long as the effect takes to play that part of it.
+                    let ticks = (f64::from(seconds) / per_tick).round();
+                    if may && ticks >= 1.0 {
+                        ctx.hit_stop(ticks.min(f64::from(u32::MAX)) as u32)?;
                     }
                 }
                 VfxCue::Sound {

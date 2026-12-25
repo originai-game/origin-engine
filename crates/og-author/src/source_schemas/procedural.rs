@@ -1264,15 +1264,24 @@ input! {
     }
 }
 input! { VfxParam { name: String, default: f32 } }
+/// A time in the effect: seconds from its start, the name of one of its
+/// `events`, or `[name, seconds]`, that long after the event (before it when
+/// negative). An event moved in time moves what is written against it.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum VfxTime {
+    Seconds(#[schemars(range(min = 0), extend("x-og-unit" = "s"))] f32),
+    Event(String),
+    Beside((String, f32)),
+}
 input! {
     VfxElement {
-        #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
-        at: Option<f32>,
+        at: Option<VfxTime>,
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         life: Option<f32>,
         /// End time instead of life; both together are a domain error.
-        #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
-        until: Option<f32>,
+        until: Option<VfxTime>,
         #[schemars(extend("x-og-unit" = "m"))]
         offset: Option<[f32; 3]>,
         #[schemars(extend("x-og-unit" = "degrees"))]
@@ -1386,9 +1395,54 @@ pub enum VfxNode {
         color: Option<ColorInput>,
         stretch: Option<String>,
     },
+    /// A lit, opaque object of the scene for the element's life: rock that
+    /// breaks out of the ground, ice, a blade. It casts and takes shadows. Lay a
+    /// `mesh` of the same shape over it for what glows on it.
+    Solid {
+        shape: VfxShape,
+        surface: Option<VfxSurfaceInput>,
+        scale: Option<EffectValue>,
+        #[schemars(extend("x-og-unit" = "degrees/s"))]
+        spin: Option<[f32; 3]>,
+        /// Dissolves over this long at its end.
+        #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
+        fade: Option<f32>,
+    },
     Shake {
         #[schemars(range(min = 0, max = 1))]
         trauma: Option<f32>,
+    },
+    /// Stops the game's time for the element's life (og.time.hitStop), in the
+    /// fixed step: the effect itself plays on unless pauseOnHitStop. og.Vfx.hitStop
+    /// says when it may.
+    HitStop {},
+    /// Changes the whole picture for the element's life. Of several at once the
+    /// strongest of each field shows. brightness, contrast and saturation are added to
+    /// og.PostEffects' own; the rest shows where it is stronger than og.PostEffects'.
+    Screen {
+        /// The share of `color` laid over the picture, 0 to 1.
+        flash: Option<EffectValue>,
+        /// The flash's linear colour (white).
+        color: Option<[f32; 3]>,
+        /// Zoom blur about the element's place on the screen (og.PostEffects.screenBlurStrength).
+        blur: Option<EffectValue>,
+        /// Red and blue split at the corners, in pixels at 720p.
+        aberration: Option<EffectValue>,
+        /// Lens distortion about the element's place: barrel above 0, pincushion below, -1 to 1.
+        lens: Option<EffectValue>,
+        /// -1 to 1, as og.PostEffects.
+        brightness: Option<EffectValue>,
+        /// -1 to 1, as og.PostEffects.
+        contrast: Option<EffectValue>,
+        /// -1 (grey) to 1, as og.PostEffects.
+        saturation: Option<EffectValue>,
+        /// 0 to 1.
+        invert: Option<EffectValue>,
+        /// How dark the corners go, 0 to 1.
+        vignette: Option<EffectValue>,
+        /// Fades with the camera's distance to nothing at this many metres. Omit: whole however far.
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        reach: Option<f32>,
     },
     Sound {
         #[schemars(extend("x-og-ref-kinds" = ["sound"]))]
@@ -1425,6 +1479,112 @@ pub enum VfxShape {
         #[schemars(extend("x-og-ref-kinds" = ["model"]))]
         asset: ContentRef,
     },
+    /// Jagged spires standing on the ground in a fan about +Z, tallest in its
+    /// middle. In this and the shapes below u runs from a piece's root (0) to
+    /// its tip (1) and v across it, plus the piece's index: floor(v) tells pieces apart.
+    Spikes {
+        /// 1 to 64 (9).
+        #[schemars(range(min = 1, max = 64))]
+        count: Option<u32>,
+        /// How wide the fan opens (150; 360 all round).
+        #[schemars(extend("x-og-unit" = "degrees"))]
+        spread: Option<f32>,
+        /// How far from the origin they stand, nearest and farthest ([0.3, 1]).
+        #[schemars(extend("x-og-unit" = "m"))]
+        radius: Option<[f32; 2]>,
+        /// The lowest and the tallest ([0.6, 3]).
+        #[schemars(extend("x-og-unit" = "m"))]
+        height: Option<[f32; 2]>,
+        /// Across the base of the lowest and of the tallest ([0.3, 0.8]).
+        #[schemars(extend("x-og-unit" = "m"))]
+        width: Option<[f32; 2]>,
+        /// How far they lean outwards in the fan's middle and at its edge ([5, 45]).
+        #[schemars(extend("x-og-unit" = "degrees"))]
+        lean: Option<[f32; 2]>,
+        /// How rough they are, 0 a clean cone to 1 (0.7).
+        jag: Option<f32>,
+        seed: Option<u32>,
+    },
+    /// Cracks over the ground from the origin, in a fan about +Z. u is the
+    /// distance over the longest reach, so one threshold runs them all outwards together.
+    Cracks {
+        /// 1 to 64, without their branches (7).
+        #[schemars(range(min = 1, max = 64))]
+        count: Option<u32>,
+        #[schemars(extend("x-og-unit" = "degrees"))]
+        spread: Option<f32>,
+        /// The shortest and the longest ([1.5, 3]).
+        #[schemars(extend("x-og-unit" = "m"))]
+        length: Option<[f32; 2]>,
+        /// At the root; it narrows to nothing at the tip (0.2).
+        #[schemars(extend("x-og-unit" = "m"))]
+        width: Option<f32>,
+        /// How sharply they turn, 0 to 1 (0.6).
+        jag: Option<f32>,
+        /// Side cracks on each (2).
+        #[schemars(range(min = 0, max = 8))]
+        branches: Option<u32>,
+        seed: Option<u32>,
+    },
+    /// Bands wound about +Y that swell and taper: part of a turn is a crescent, several turns a helix.
+    Spiral {
+        #[schemars(range(min = 1, max = 64))]
+        count: Option<u32>,
+        /// 0.5.
+        turns: Option<f32>,
+        /// At the root and at the tip ([1, 1]).
+        #[schemars(extend("x-og-unit" = "m"))]
+        radius: Option<[f32; 2]>,
+        /// At the root and at the tip ([0, 0]).
+        #[schemars(extend("x-og-unit" = "m"))]
+        height: Option<[f32; 2]>,
+        /// Where it is widest (0.4).
+        #[schemars(extend("x-og-unit" = "m"))]
+        width: Option<f32>,
+        /// Where along it is widest, 0 to 1 (0.5).
+        peak: Option<f32>,
+        /// The band stands upright at 0 and lies flat at 90 (0).
+        #[schemars(extend("x-og-unit" = "degrees"))]
+        tilt: Option<f32>,
+    },
+    /// Thin spikes of light from the origin in the xy plane, few long among many short: use with faceCamera.
+    Rays {
+        /// 1 to 64 (24).
+        #[schemars(range(min = 1, max = 64))]
+        count: Option<u32>,
+        /// Where they start, from the origin (0).
+        #[schemars(extend("x-og-unit" = "m"))]
+        inner: Option<f32>,
+        /// The shortest and the longest ([0.4, 2]).
+        #[schemars(extend("x-og-unit" = "m"))]
+        length: Option<[f32; 2]>,
+        /// 0.06.
+        #[schemars(extend("x-og-unit" = "m"))]
+        width: Option<f32>,
+        seed: Option<u32>,
+    },
+}
+input! {
+    /// What a `solid` is made of; the textures tile over the shape's uv.
+    VfxSurfaceInput {
+        /// Linear, times `map` (white).
+        color: Option<[f32; 3]>,
+        #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
+        map: Option<ContentRef>,
+        #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
+        normal: Option<ContentRef>,
+        /// Occlusion, roughness and metalness in red, green and blue.
+        #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
+        arm: Option<ContentRef>,
+        /// Times `arm`'s (1).
+        #[schemars(range(min = 0, max = 1))]
+        roughness: Option<f32>,
+        /// Times `arm`'s (0 without `arm`, 1 with it).
+        #[schemars(range(min = 0, max = 1))]
+        metalness: Option<f32>,
+        /// Repeats along u and v ([1, 1]).
+        tile: Option<[f32; 2]>,
+    }
 }
 input! {
     RingInput {

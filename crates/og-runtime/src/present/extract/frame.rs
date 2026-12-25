@@ -432,7 +432,7 @@ fn effects(
     let tick = world.time().tick;
     super::fx::settings(world, rs);
     super::fx::components(world, rs, h, tick);
-    crate::present::vfx::extract(world, rs, h, tick, true);
+    crate::present::vfx::extract(world, rs, h, keys, tick, true);
     super::fx::particle_surfaces(world, rs);
     rs.fx.reclaim_trail_styles();
     if rs.particle_history.is_empty() {

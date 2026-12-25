@@ -186,6 +186,8 @@ impl EffectSource {
                 (VfxKind::Beam { .. }, _) => push("beam"),
                 (VfxKind::Light { .. }, _) => push("light"),
                 (VfxKind::Decal { .. }, _) => push("decal"),
+                (VfxKind::Solid { .. }, _) => push("solid"),
+                (VfxKind::Screen(_), _) => push("screen"),
                 (_, EffectPart::Emitter(e)) => {
                     for label in undrawn_emitter(e) {
                         push(label);
@@ -520,6 +522,8 @@ impl Effect {
                 match cue {
                     VfxCue::Event(ev) => cues.events.push(ev.name.as_str().into()),
                     VfxCue::Shake { trauma } => cues.shakes.push(trauma),
+                    // The interface's time is not the game's.
+                    VfxCue::HitStop { .. } => {}
                     VfxCue::Sound {
                         element,
                         playback_rate,

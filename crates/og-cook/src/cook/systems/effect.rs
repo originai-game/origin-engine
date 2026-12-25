@@ -202,6 +202,17 @@ pub(crate) fn prepare(
                                 *id = asset(id)?;
                             }
                         }
+                        K::Solid { shape, surface, .. } => {
+                            if let VfxShape::Model(id) = shape {
+                                *id = asset(id)?;
+                            }
+                            for id in [&mut surface.map, &mut surface.normal, &mut surface.arm]
+                                .into_iter()
+                                .flatten()
+                            {
+                                *id = asset(id)?;
+                            }
+                        }
                         K::Trail { effect, .. } | K::Beam { effect, .. } => {
                             if let Some(id) = effect
                                 && !derived_ids.contains(id.as_str())

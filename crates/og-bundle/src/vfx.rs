@@ -118,6 +118,68 @@ pub enum VfxShape {
     Cylinder,
     /// A model asset id (its first mesh).
     Model(String),
+    /// Made from its numbers (`spikes`, `cracks`, `spiral`, `rays`).
+    Generated(og_render_data::EffectShape),
+}
+
+/// What a `solid` element is made of: a lit, opaque surface.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VfxSurface {
+    /// Linear, times `map`.
+    pub color: [f32; 3],
+    /// Texture ids; `arm` is occlusion, roughness and metalness (glTF).
+    pub map: Option<String>,
+    pub normal: Option<String>,
+    pub arm: Option<String>,
+    /// Times `arm`'s.
+    pub roughness: f32,
+    pub metalness: f32,
+    /// How often the textures repeat along u and v.
+    pub tile: [f32; 2],
+}
+
+/// What a `screen` element does to the whole picture, over its life. Of
+/// several at once the strongest of each shows; the colours are added to the
+/// game's own grade, the rest shows where it is stronger than the game's.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VfxScreen {
+    /// The share of `color` laid over the picture, 0 to 1.
+    pub flash: EffectValue,
+    pub color: [f32; 3],
+    /// Zoom blur about the element's place on the screen.
+    pub blur: EffectValue,
+    /// Red and blue split at the corners, pixels at 720p.
+    pub aberration: EffectValue,
+    /// Barrel (above 0) or pincushion about the element's place.
+    pub lens: EffectValue,
+    /// As og.PostEffects'.
+    pub brightness: EffectValue,
+    pub contrast: EffectValue,
+    pub saturation: EffectValue,
+    /// 0 to 1.
+    pub invert: EffectValue,
+    /// How dark the corners go, 0 to 1.
+    pub vignette: EffectValue,
+    /// Metres from the camera at which it has faded to nothing (0: none,
+    /// it is whole however far).
+    pub reach: f32,
+}
+
+impl VfxScreen {
+    /// Its curves, each with its name.
+    pub fn values(&self) -> [(&'static str, &EffectValue); 9] {
+        [
+            ("flash", &self.flash),
+            ("blur", &self.blur),
+            ("aberration", &self.aberration),
+            ("lens", &self.lens),
+            ("brightness", &self.brightness),
+            ("contrast", &self.contrast),
+            ("saturation", &self.saturation),
+            ("invert", &self.invert),
+            ("vignette", &self.vignette),
+        ]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -192,9 +254,23 @@ pub enum VfxKind {
         size: EffectValue,
         color: [f32; 4],
     },
+    /// A lit, opaque object of the scene (it casts and takes shadows), which
+    /// lasts as long as the element.
+    Solid {
+        shape: VfxShape,
+        surface: VfxSurface,
+        scale: EffectValue,
+        /// Degrees per second about x, y, z.
+        spin: glam::Vec3,
+        /// Seconds it dissolves over at its end.
+        fade: f32,
+    },
     Shake {
         trauma: f32,
     },
+    /// Stops the game's time (og.time.hitStop) for the element's life.
+    HitStop,
+    Screen(VfxScreen),
     Sound {
         id: String,
         volume: f32,
@@ -223,7 +299,10 @@ impl VfxKind {
             VfxKind::Light { .. } => "light",
             VfxKind::Decal { .. } => "decal",
             VfxKind::Glow { .. } => "glow",
+            VfxKind::Solid { .. } => "solid",
             VfxKind::Shake { .. } => "shake",
+            VfxKind::HitStop => "hit-stop",
+            VfxKind::Screen(_) => "screen",
             VfxKind::Sound { .. } => "sound",
             VfxKind::Flipbook { .. } => "flipbook",
         }
@@ -239,7 +318,7 @@ pub struct VfxReferences {
     pub models: Vec<String>,
     pub sounds: Vec<String>,
     pub flipbooks: Vec<String>,
-    /// Decals' images and normal maps.
+    /// Decals' images and normal maps, solids' textures.
     pub textures: Vec<String>,
 }
 
@@ -274,7 +353,22 @@ impl Vfx {
                         push(&mut r.textures, t);
                     }
                 }
-                VfxKind::Light { .. } | VfxKind::Glow { .. } | VfxKind::Shake { .. } => {}
+                VfxKind::Solid { shape, surface, .. } => {
+                    if let VfxShape::Model(m) = shape {
+                        push(&mut r.models, m);
+                    }
+                    for t in [&surface.map, &surface.normal, &surface.arm]
+                        .into_iter()
+                        .flatten()
+                    {
+                        push(&mut r.textures, t);
+                    }
+                }
+                VfxKind::Light { .. }
+                | VfxKind::Glow { .. }
+                | VfxKind::Shake { .. }
+                | VfxKind::HitStop
+                | VfxKind::Screen(_) => {}
             }
         }
         r
@@ -296,7 +390,12 @@ impl Vfx {
                 | VfxKind::Glow { color, .. }
                 | VfxKind::Flipbook { color, .. } => *color = rgba,
                 VfxKind::Light { color, .. } => *color = rgb,
-                VfxKind::Emitter { .. } | VfxKind::Shake { .. } | VfxKind::Sound { .. } => {}
+                VfxKind::Emitter { .. }
+                | VfxKind::Solid { .. }
+                | VfxKind::Shake { .. }
+                | VfxKind::HitStop
+                | VfxKind::Screen(_)
+                | VfxKind::Sound { .. } => {}
             }
         }
     }

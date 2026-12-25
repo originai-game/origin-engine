@@ -38,6 +38,7 @@ pub mod crown;
 pub mod custom;
 pub mod debug_view;
 pub mod effect;
+pub mod effect_shape;
 pub mod effects;
 pub mod environment;
 pub mod foliage;
@@ -82,6 +83,7 @@ pub use effect::{
     EffectRing, EffectTexture, EffectUv, EffectValue, Erosion, Flow, Fresnel, effect_cylinder,
     effect_ring,
 };
+pub use effect_shape::{EffectShape, effect_shape};
 pub use effects::{ColorLut, LUT_SIZE};
 #[cfg(feature = "bake")]
 pub use environment::bake;
