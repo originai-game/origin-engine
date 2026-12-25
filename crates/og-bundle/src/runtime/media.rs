@@ -408,7 +408,7 @@ impl CookedTexture {
                         color_space,
                         normal_ra: false,
                     },
-                    levels,
+                    levels: levels.into_iter().map(Into::into).collect(),
                     opaque,
                     mean_linear_rgb,
                 };
@@ -435,7 +435,7 @@ impl CookedTexture {
                 color_space,
                 normal_ra: self.normal_xyra() && !target.two_channel(),
             },
-            levels,
+            levels: levels.into_iter().map(Into::into).collect(),
             opaque,
             mean_linear_rgb,
         };

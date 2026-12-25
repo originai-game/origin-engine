@@ -453,7 +453,9 @@ pub use terrain_tiles::{
     MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES, TERRAIN_TILE, TerrainLayout, TerrainTile, TerrainView,
     TileBuild, terrain_tiles_wanted,
 };
-pub use texture::{TextureCompression, TextureDesc, TextureFormat, TextureFormats, TextureUpload};
+pub use texture::{
+    Texels, TextureCompression, TextureDesc, TextureFormat, TextureFormats, TextureUpload,
+};
 pub use texture_array::{TextureArrayData, TextureArrayHandle, TextureArrayInfo};
 pub(crate) use timing::Encoder;
 pub use timing::{GpuFrame, GpuPass, GpuUntimed, PassTiming, gpu_timing_absent};

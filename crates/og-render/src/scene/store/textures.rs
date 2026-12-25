@@ -137,12 +137,12 @@ impl RenderScene {
                 crate::RenderError::InvalidData("texture source could not be recovered".into())
             })? {
                 TextureSource::Rgba(d) => Ok((d.width, d.height, &d.rgba[..], d.color_space)),
-                TextureSource::Encoded(u) if u.desc.format == crate::TextureFormat::Rgba8 => Ok((
-                    u.desc.width,
-                    u.desc.height,
-                    &u.levels[0][..],
-                    u.desc.color_space,
-                )),
+                TextureSource::Encoded(u)
+                    if u.desc.format == crate::TextureFormat::Rgba8
+                        && let crate::Texels::Here(level) = &u.levels[0] =>
+                {
+                    Ok((u.desc.width, u.desc.height, level, u.desc.color_space))
+                }
                 _ => Err(crate::RenderError::InvalidData(format!(
                     "palette swap: texture {} is not RGBA8 (cook it as kind pixel)",
                     t.index()

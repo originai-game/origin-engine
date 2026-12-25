@@ -179,7 +179,7 @@ impl TextureDesc {
     /// Checks `levels` against the description: one entry per mip level,
     /// each exactly [`TextureFormat::level_bytes`] long, and a level-0 size
     /// that is a whole number of blocks.
-    pub fn validate(&self, levels: &[Vec<u8>]) -> Result<(), String> {
+    pub fn validate(&self, levels: &[Texels]) -> Result<(), String> {
         let d = self.format.block_dim();
         if self.width == 0 || self.height == 0 {
             return Err(format!("{}x{} texture", self.width, self.height));
@@ -226,13 +226,61 @@ impl TextureDesc {
     }
 }
 
+/// A mip level's bytes.
+#[derive(Clone)]
+pub enum Texels {
+    Here(Vec<u8>),
+    /// In the host's memory, copied by each `read`: a web page's transcoded
+    /// textures wait for their upload outside the engine's 4 GiB. Never an
+    /// RGBA8 level, whose texels the engine reads in place.
+    Host {
+        len: usize,
+        read: std::sync::Arc<dyn Fn() -> Vec<u8> + Send + Sync>,
+    },
+}
+
+impl Texels {
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> usize {
+        match self {
+            Texels::Here(bytes) => bytes.len(),
+            Texels::Host { len, .. } => *len,
+        }
+    }
+
+    pub fn bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        match self {
+            Texels::Here(bytes) => bytes.into(),
+            Texels::Host { read, .. } => read().into(),
+        }
+    }
+}
+
+impl From<Vec<u8>> for Texels {
+    fn from(bytes: Vec<u8>) -> Self {
+        Texels::Here(bytes)
+    }
+}
+
+impl std::fmt::Debug for Texels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} bytes", self.len())
+    }
+}
+
+impl PartialEq for Texels {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.bytes() == other.bytes()
+    }
+}
+
 /// A texture whose mip levels arrive already encoded (cooked mips,
 /// transcoded to [`crate::RenderInfo::texture_formats`]). Levels are tightly
 /// packed rows of blocks (texels for RGBA8), level 0 first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextureUpload {
     pub desc: TextureDesc,
-    pub levels: Vec<Vec<u8>>,
+    pub levels: Vec<Texels>,
     /// The cooked colour image has full alpha everywhere. Unknown is false:
     /// the block format alone doesn't establish opacity.
     pub opaque: bool,
