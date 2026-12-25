@@ -78,6 +78,7 @@ pub(super) fn models(
             let is_static = slot("static");
             let variant = slot("variant");
             let sway = slot("sway");
+            let seam = slot("seam");
             let fx_models = &rs.fx.models;
             let waiting = &mut waiting;
             rows.iter()
@@ -117,6 +118,10 @@ pub(super) fn models(
                         hair: on(&hair, true),
                     };
                     let row_static = on(&is_static, false);
+                    let seam = v
+                        .text(&seam)
+                        .and_then(|s| crate::host::wire::SeamMode::parse(&s).ok())
+                        .unwrap_or_default();
                     // A static model with a bake draws its lightmapped parts.
                     let lightmapped = (baked && row_static)
                         .then(|| lightmapped_parts.get(&e))
@@ -147,6 +152,7 @@ pub(super) fn models(
                         source: source.as_ptr() as usize,
                         variant: v.to_bits(),
                         look,
+                        seam,
                         bias,
                         sway,
                         matrix: Mat4::IDENTITY,
@@ -271,6 +277,11 @@ pub(super) fn models(
             r.look.fx.reveal = rs.reveal.entity(r.entity);
         }
     }
+    // What blends into the ground, and how far up.
+    let (scene, loaded) = (&rs.scene, &rs.terrain.loaded);
+    (rs.seams).frame((world, h), (&rs.draw, loaded), rs.reveal.now(), b.zero);
+    let on = crate::present::seam::On { scene, loaded };
+    (rs.seams).models(on, h, &model_lods, &parts_of, &mut rows);
     let view = kept::ModelsView::of(rs, view_height, settings_bias, debug_lod, baked);
     let mut build = std::mem::take(&mut rs.kept_models).begin(view, rows);
     // HLOD (`crate::present::hlod`): the proxies of this frame, and the
@@ -810,13 +821,16 @@ pub(super) fn meshes(
         geometries,
         materials,
         scene,
+        seams,
+        terrain,
         ..
     } = rs;
+    seams.meshes(&mesh_rows);
     // Meshes.
     {
         scene.objects.instances.reserve(mesh_rows.len());
         keys.reserve(mesh_rows.len());
-        for r in mesh_rows {
+        for (i, r) in mesh_rows.into_iter().enumerate() {
             if !r.visible {
                 continue;
             }
@@ -831,6 +845,11 @@ pub(super) fn meshes(
             }
             let e = r.entity;
             let w = h.world_of(e);
+            let on = crate::present::seam::On {
+                scene,
+                loaded: &terrain.loaded,
+            };
+            let seam = seams.mesh(i, r.seam, (on, h), (g, m), &w);
             // A flashing mesh's flash rides in its instance's record, as
             // og.Model's does: one draw with its unflashed twins (row 85).
             scene.objects.instances.push(og_render::Instance {
@@ -841,6 +860,7 @@ pub(super) fn meshes(
                 fx: og_render::InstanceFx {
                     flash: r.flash,
                     flash_color: r.flash_color,
+                    seam,
                     ..og_render::InstanceFx::NONE
                 },
                 cast_shadows: r.cast,
