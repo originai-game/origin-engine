@@ -219,7 +219,7 @@ fn toward_eye(p: vec3<f32>) -> vec3<f32> {
 // Only the main frame has sightlines. Project the opening onto the surface
 // in front of the pivot; the far side of a room may be in the same mesh.
 fn sightline_share(bits: u32, world: vec3<f32>) -> f32 {
-  let mask = bits >> 25u;
+  let mask = (bits >> 25u) & 7u;
   if (mask == 0u || frame.sightlines[2].z == 0.0) { return 0.0; }
   if ((mask & 4u) != 0u) { return 1.0; }
   let offset = world - frame.view_pos.xyz;

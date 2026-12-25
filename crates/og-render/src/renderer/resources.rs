@@ -172,9 +172,9 @@ pub(crate) struct SceneCache {
     pub(crate) hook_shadow_pipelines:
         HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) hook_prepass_pipelines:
-        HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(usize, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
     pub(crate) surface_prepass_pipelines:
-        HashMap<(Option<usize>, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(Option<usize>, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
     pub(crate) garments: HashMap<(u64, usize), crate::garment_gpu::Mesh>,
     /// The physical lit shader with a material shader, made when a physical
     /// material first uses it, and its pipelines by (shader, key, shadow_filter_index, coat,

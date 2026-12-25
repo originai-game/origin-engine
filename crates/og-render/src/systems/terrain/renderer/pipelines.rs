@@ -134,6 +134,7 @@ impl TerrainRenderer {
                 count: None,
             }
         });
+        let seam = seam::SeamGround::new(device, &layout, p.vertex_storage);
         let lit_source = p
             .off
             .compose_lit(terrain_lit_source(p.vertex_storage), p.pcss);
@@ -144,6 +145,7 @@ impl TerrainRenderer {
                 shadow: p.shadow_layout,
                 terrain: &layout,
                 stamp: &stamp_layout,
+                seam: &seam.layout,
                 fx: p.fx_layout,
                 corners: &corners_layout,
                 corners_write: &corners_write_layout,
@@ -241,6 +243,8 @@ impl TerrainRenderer {
             stamp_layout,
             stamp_slots: None,
             stamp_meshes: Default::default(),
+            seam,
+            seams: false,
         }
     }
 }

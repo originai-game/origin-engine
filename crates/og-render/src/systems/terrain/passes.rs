@@ -23,6 +23,21 @@ pub(super) const DEPTH_FORMATS: [wgpu::TextureFormat; 4] = [
     crate::post::MOTION_DEPTH_FORMAT,
 ];
 
+/// The ground over an object's foot by its share. The target's alpha says
+/// what the tonemap curves (`UNTONEMAPPED_BLEND`): left as it is.
+const SEAM_BLEND: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::SrcAlpha,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
+
 /// The pipelines in [`TerrainPasses`] over `layouts`, from these modules.
 pub(super) fn terrain_passes(
     device: &wgpu::Device,
@@ -65,6 +80,10 @@ pub(super) fn terrain_passes(
     let stamp_prepass_layout = pl(
         "terrain stamp prepass",
         &[layouts.frame, layouts.terrain, layouts.stamp, layouts.fx],
+    );
+    let seam_layout = pl(
+        "terrain seams",
+        &[layouts.frame, layouts.terrain, layouts.seam, layouts.fx],
     );
     let stamp_shadow_layout = pl(
         "terrain stamp shadow",
@@ -308,6 +327,34 @@ pub(super) fn terrain_passes(
             None,
             STAMP_BUFFERS,
         ),
+        seam: {
+            let (device, module) = (device.clone(), lit_module.clone());
+            Variants::new(declared, move |features| {
+                let (device, layout, module) =
+                    (device.clone(), seam_layout.clone(), module.clone());
+                let constants = features.constants(declared);
+                crate::deferred::Sampled::anywhere(samples, move |samples| {
+                    crate::hdr_pipeline_with(
+                        &device,
+                        &constants,
+                        crate::HdrPipeline {
+                            alpha_to_coverage: false,
+                            label: "terrain seams",
+                            layout: &layout,
+                            module: module.module(),
+                            vs: "vs_seam",
+                            fs: "fs_seam",
+                            buffers: &[],
+                            cull: None,
+                            depth_write: false,
+                            depth_compare: wgpu::CompareFunction::Always,
+                            blend: Some(SEAM_BLEND),
+                            samples,
+                        },
+                    )
+                })
+            })
+        },
         corners: {
             let device = device.clone();
             Deferred::anywhere(move || {

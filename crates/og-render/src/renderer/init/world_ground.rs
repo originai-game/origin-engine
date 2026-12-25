@@ -47,7 +47,8 @@ impl Renderer {
             trample,
         }: WorldGroundInputs<'_>,
     ) -> WorldGroundOutputs {
-        let terrain_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE);
+        // (What the vertex stage reads there is written in compute.)
+        let terrain_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE | Caps::COMPUTE);
         let mrt = info.caps.contains(Caps::MRT);
         let pcss = info.tier == Tier::Full && !info.software();
         let terrain_fx = terrain::fx::TerrainFx::new(device, terrain_vertex_storage);

@@ -163,9 +163,35 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             canopy_lift_wgsl(vertex_storage),
             wgsl!("terrain_debug.wgsl"),
             wgsl!("terrain_lit.wgsl"),
+            wgsl!("seam_band.wgsl"),
             wgsl!("terrain_stamp.wgsl"),
+            &seam_ground_wgsl(vertex_storage),
         ],
         &crate::Capability::OPAQUE_SURFACE,
+    )
+}
+
+fn seam_ground_wgsl(vertex_storage: bool) -> String {
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
+    let source = wgsl!("seam_ground.wgsl");
+    compose(&ShaderComposeRequest {
+        source,
+        defines: ShaderDefines::NONE.with(ShaderDefines::VERTEX_STORAGE, vertex_storage),
+        ..ShaderComposeRequest::new(source)
+    })
+    .expect("valid seam_ground WGSL composition")
+}
+
+/// The module that lists the tiles objects' seams with the ground cover
+/// (`seam.rs`).
+pub(crate) fn seam_tiles_source() -> String {
+    format!(
+        "{}{}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{}{}{}",
+        crate::FRAME_WGSL,
+        crate::wind::WIND_COMMON_WGSL,
+        wgsl!("terrain_macro.wgsl"),
+        wgsl!("seam_band.wgsl"),
+        wgsl!("seam_tiles.wgsl"),
     )
 }
 

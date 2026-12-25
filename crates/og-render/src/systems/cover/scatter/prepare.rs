@@ -877,7 +877,17 @@ impl ScatterRenderer {
                 // Its card's leaves: of it and the further parts drawn with it.
                 card_leaves: super::card_leaves_gpu(scene, &mesh, parts()),
                 card_crown: super::card_crown_gpu(scene, parts()),
-                tint: [s.tint[0], s.tint[1], 0.0, 0.0],
+                tint: {
+                    let foot = (scene.standard_material(d.material)).filter(|_| owner.scatter.seam);
+                    // (Of a copy of the middle size: they share the row.)
+                    let tall = mesh_top * 0.5 * (s.scale[0] + s.scale[1]);
+                    let low = tall * crate::InstanceFx::SEAM_OF_HEIGHT;
+                    let (reach, strength) = foot
+                        .map(|m| (m.seam_reach().min(low), m.seamStrength))
+                        .filter(|f| f.0 >= crate::InstanceFx::SEAM_LEAST)
+                        .unwrap_or_default();
+                    [s.tint[0], s.tint[1], reach, strength]
+                },
             };
             // Multi-part children (`d.with.is_some()`) inherit their first part's
             // impostor distance so distant canopies fade out and cull instead of

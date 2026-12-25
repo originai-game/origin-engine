@@ -514,7 +514,7 @@ impl Renderer {
                     (filter, job)
                 }
             };
-            let pipeline = variants(&self.device, declared, Some(self.frame_features), job);
+            let pipeline = variants(&self.device, declared.lit(), Some(self.frame_features), job);
             self.oit.pipelines.insert((source, mode, samples), pipeline);
         }
     }

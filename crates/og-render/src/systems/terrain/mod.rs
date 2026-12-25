@@ -77,6 +77,7 @@ mod renderer;
 pub(crate) use renderer::*;
 
 mod passes;
+pub(crate) mod seam;
 mod shading;
 use passes::*;
 pub(crate) use shading::*;
@@ -483,6 +484,10 @@ pub(crate) struct TerrainRenderer {
     stamp_layout: wgpu::BindGroupLayout,
     stamp_slots: Option<(u64, wgpu::Buffer, wgpu::BindGroup)>,
     stamp_meshes: std::collections::HashMap<usize, StampMesh>,
+    /// The objects' seams with the ground (`seam.rs`), and whether this
+    /// frame's scene has any.
+    seam: seam::SeamGround,
+    pub seams: bool,
 }
 
 /// A stamp's mesh on the GPU.
@@ -532,6 +537,8 @@ pub(crate) struct TerrainPasses {
     pub stamp_lit: [Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>; 2],
     pub stamp_prepass: [Variants<Deferred<wgpu::RenderPipeline>>; 2],
     pub stamp_shadow: Deferred<wgpu::RenderPipeline>,
+    /// The band where objects meet the ground (`seam.rs`).
+    pub seam: Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>,
     /// The corner cache's writer (`terrain_corners.wgsl`).
     pub corners: Deferred<wgpu::ComputePipeline>,
 }
@@ -550,6 +557,7 @@ pub(crate) struct TerrainPassLayouts<'a> {
     pub shadow: &'a wgpu::BindGroupLayout,
     pub terrain: &'a wgpu::BindGroupLayout,
     pub stamp: &'a wgpu::BindGroupLayout,
+    pub seam: &'a wgpu::BindGroupLayout,
     pub fx: &'a wgpu::BindGroupLayout,
     /// The corner cache read (the levels' passes) and written.
     pub corners: &'a wgpu::BindGroupLayout,
@@ -591,6 +599,11 @@ pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) 
     out.push(crate::ShaderSource::with_caps(
         "terrain corners (vertex storage)",
         corners,
+        caps,
+    ));
+    out.push(crate::ShaderSource::with_caps(
+        "seam tiles",
+        crate::terrain::seam_tiles_source(),
         caps,
     ));
 }

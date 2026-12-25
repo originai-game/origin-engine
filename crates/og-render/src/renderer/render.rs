@@ -74,6 +74,8 @@ mod pass_volumetric;
 use pass_volumetric::VolumetricPass;
 mod pass_aerial;
 use pass_aerial::AerialPass;
+mod pass_seams;
+use pass_seams::SeamTilesPass;
 mod pass_ssr;
 use pass_ssr::SsrPass;
 mod pass_light_2d;

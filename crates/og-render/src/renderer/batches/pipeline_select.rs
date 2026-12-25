@@ -95,7 +95,7 @@ impl Renderer {
                 .cache
                 .surface_prepass_pipelines
                 .get(&(b.shader, b.faces, b.array, own))
-                .and_then(|p| p.get());
+                .and_then(|p| p.get(self.frame_features));
         }
         if let Some(sh) = b.shader {
             return self
@@ -103,7 +103,7 @@ impl Renderer {
                 .cache
                 .hook_prepass_pipelines
                 .get(&(sh, b.faces, skinned, own))
-                .and_then(|p| p.get());
+                .and_then(|p| p.get(self.frame_features));
         }
         if b.lean && !skinned {
             return self
@@ -118,7 +118,7 @@ impl Renderer {
                 .array_maps
                 .as_ref()
                 .and_then(|a| a.prepass.get(&(b.faces, skinned, b.lit_discard(1), own)))
-                .and_then(|p| p.get());
+                .and_then(|p| p.get(self.frame_features));
         }
         self.prepass
             .prepass_pipelines
@@ -167,17 +167,14 @@ impl Renderer {
             .chain(self.lit.physical.iter().flat_map(|p| p.pipelines.values()))
             .chain(self.prepass.lean_prepass_pipelines.values())
             .chain(self.prepass.prepass_pipelines.values())
+            .chain(self.rw.cache.surface_prepass_pipelines.values())
+            .chain(self.rw.cache.hook_prepass_pipelines.values())
+            .chain(self.lit.array_maps.iter().flat_map(|a| a.prepass.values()))
             .any(|v| v.compiling(f));
         let array = self.lit.array_maps.iter();
-        let once = (self.rw.cache.surface_prepass_pipelines.values())
-            .chain(self.rw.cache.hook_pipelines.values())
-            .chain(self.rw.cache.hook_prepass_pipelines.values())
+        let once = (self.rw.cache.hook_pipelines.values())
             .chain(self.rw.cache.physical_hook_pipelines.values())
-            .chain(
-                array
-                    .clone()
-                    .flat_map(|a| a.lit.values().chain(a.prepass.values())),
-            )
+            .chain(array.clone().flat_map(|a| a.lit.values()))
             .any(|p| p.asked() && p.poll().is_none());
         let shadows = (self.shadows.shadow_pipelines.values())
             .chain(self.shadows.compact_shadow_pipelines.values())
@@ -281,10 +278,15 @@ impl Renderer {
                     let start = eager || matches!(slot, Slot::Lean(_) | Slot::LeanPrepass(_));
                     let declared = match slot {
                         Slot::LeanPrepass(_) | Slot::Prepass(_) => declared.prepass(),
-                        Slot::Physical(_) => {
-                            (self.lit.physical.as_ref().expect("physical material")).declared
+                        Slot::SurfacePrepass(_) | Slot::ArrayPrepass(_) | Slot::HookPrepass(_) => {
+                            Features::SEAM
                         }
-                        _ => declared,
+                        Slot::Physical(_) => {
+                            (self.lit.physical.as_ref().expect("physical material"))
+                                .declared
+                                .lit()
+                        }
+                        _ => declared.lit(),
                     };
                     let v = variants(&self.device, declared, start.then_some(features), job);
                     match slot {
@@ -296,6 +298,14 @@ impl Renderer {
                             p.pipelines.insert(k, v)
                         }
                         Slot::Prepass(k) => self.prepass.prepass_pipelines.insert(k, v),
+                        Slot::SurfacePrepass(k) => {
+                            self.rw.cache.surface_prepass_pipelines.insert(k, v)
+                        }
+                        Slot::HookPrepass(k) => self.rw.cache.hook_prepass_pipelines.insert(k, v),
+                        Slot::ArrayPrepass(k) => {
+                            let a = self.lit.array_maps.as_mut().expect("array material");
+                            a.prepass.insert(k, v)
+                        }
                         _ => unreachable!("only the built-in lit and prepass slots vary"),
                     };
                     continue;
@@ -324,9 +334,6 @@ impl Renderer {
                 Slot::Shadow(k) => {
                     self.shadows.shadow_pipelines.insert(k, p);
                 }
-                Slot::SurfacePrepass(k) => {
-                    self.rw.cache.surface_prepass_pipelines.insert(k, p);
-                }
                 Slot::ArrayLit(k) => {
                     self.lit
                         .array_maps
@@ -335,22 +342,11 @@ impl Renderer {
                         .lit
                         .insert(k, p);
                 }
-                Slot::ArrayPrepass(k) => {
-                    self.lit
-                        .array_maps
-                        .as_mut()
-                        .expect("array material")
-                        .prepass
-                        .insert(k, p);
-                }
                 Slot::PhysicalHook(k) => {
                     self.rw.cache.physical_hook_pipelines.insert(k, p);
                 }
                 Slot::Hook(k) => {
                     self.rw.cache.hook_pipelines.insert(k, p);
-                }
-                Slot::HookPrepass(k) => {
-                    self.rw.cache.hook_prepass_pipelines.insert(k, p);
                 }
                 _ => unreachable!("the shadow and varying slots are matched above"),
             }

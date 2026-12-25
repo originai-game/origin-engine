@@ -336,6 +336,7 @@ impl Renderer {
                         frame_bind_group: binds.frame_bind_group,
                     }),
             );
+            plans.seam_tiles = SeamTilesPass::bind(self, &mut frames.seam_tiles, ());
             plans.main = MainPass::bind(
                 self,
                 &mut frames.main,

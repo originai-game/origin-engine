@@ -83,6 +83,25 @@ fn oct_decode(e: vec2<f32>) -> vec3<f32> {
   return normalize(n);
 }
 
+// The outline target's bytes of an object without a line of its own, whose
+// foot blends into the ground (seam_ground.wgsl): in place of the colour no
+// pass reads at width 0, the band's `reach` (metres, to 2, finer when
+// narrow) in the top 6 bits and its `strength` in the next 4, then the
+// clump bit (lighting.wgsl `outline_bytes`).
+fn seam_bytes(reach: f32, strength: f32, object: u32, clump: bool) -> vec4<f32> {
+  let q = u32(round(sqrt(saturate(reach * 0.5)) * 63.0));
+  let packed = (q << 10u) | (u32(round(saturate(strength) * 15.0)) << 6u) | (u32(clump) << 5u);
+  return vec4<f32>(f32(packed >> 8u), f32(packed & 255u), 0.0, f32(object)) / 255.0;
+}
+
+// The reach and strength `seam_bytes` left in a texel's bytes: none for a
+// line's (its width is not 0).
+fn seam_of(t: vec4<u32>) -> vec2<f32> {
+  if (t.z != 0u) { return vec2<f32>(0.0); }
+  let q = f32(t.x >> 2u) / 63.0;
+  return vec2<f32>(2.0 * q * q, f32(((t.x & 3u) << 2u) | (t.y >> 6u)) / 15.0);
+}
+
 // Vertex `i` (0 to 2) of the one triangle that covers the screen, in clip
 // space at depth 0: (-1, -1), (3, -1), (-1, 3).
 fn fullscreen_clip(i: u32) -> vec4<f32> {

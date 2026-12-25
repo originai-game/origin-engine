@@ -89,6 +89,9 @@ pub struct InstanceFx {
     pub fade_out: bool,
     /// Main camera only: bits 0/1 select sightlines, bit 2 hides the subject.
     pub sightlines: u8,
+    /// How much of its material's seam width it blends into the ground over,
+    /// in fifteenths: 0 (the default) keeps its hard edge, 15 the whole width.
+    pub seam: u8,
     /// What the weather and the water left on it, wherever it stands: one
     /// more than its record's place in [`crate::SceneObjects::worn`]. 0 (the
     /// default): as wet, snowed on and dusty as the ground there.
@@ -126,6 +129,14 @@ impl Worn {
 }
 
 impl InstanceFx {
+    /// The most of an object's height the ground climbs ([`Self::seam`]): a
+    /// pebble or a kerb is not buried in it, whatever its material's
+    /// `seamWidth`.
+    pub const SEAM_OF_HEIGHT: f32 = 0.25;
+    /// A seam lower than this (m) is none: what rises so little (gravel, a
+    /// fallen leaf) lies on the ground and would only vanish in it.
+    pub const SEAM_LEAST: f32 = 0.01;
+
     /// No flash, a white tint: the material's own look.
     pub const NONE: InstanceFx = InstanceFx {
         flash: 0.0,
@@ -135,6 +146,7 @@ impl InstanceFx {
         reveal: 1.0,
         fade_out: false,
         sightlines: 0,
+        seam: 0,
         worn: 0,
     };
 

@@ -207,7 +207,9 @@ fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
   let wet = textureLoad(worn_things, data_at(2u * k - 2u), 0);
   let lies = saturate(textureLoad(worn_things, data_at(2u * k - 1u), 0));
   p.tangent.w = signed_as(p.tangent.w, f32(step) * 2.0 + 0.5 + saturate(max(wet.x, wet.y * f32(p.world_pos.y < wet.z))));
-  p.object |= (u32(lies.x * 127.0 + 0.5) << 9u) | (u32(lies.y * 15.0 + 0.5) << 28u);
+  // In the place of its seam's share: what carries its own weather moves,
+  // and keeps its edge.
+  p.object = (p.object & ~0xfe00u) | (u32(lies.x * 127.0 + 0.5) << 9u) | (u32(lies.y * 15.0 + 0.5) << 28u);
   return p;
 }
 
@@ -228,9 +230,10 @@ fn look_outline(look: vec4<u32>) -> u32 {
 // An instance's id in the outline target: its group's, else its transform's.
 // Above it, in bits 16 to 24, how much of an instance fading in is hidden
 // (`look_hidden_steps`): the prepass has no look of its own to cut by
-// (pbr_prepass.wgsl).
+// (pbr_prepass.wgsl). In bits 9 to 12 its share of the material's seam width
+// (`InstanceFx::seam`), unless it carries its own weather (`worn_prepass`).
 fn outline_object(m0: vec3<f32>, m1: vec3<f32>, m2: vec3<f32>, m3: vec3<f32>, look: vec4<u32>) -> u32 {
-  let hidden = look.y & 0x0fff0000u;
+  let hidden = (look.y & 0x0fff0000u) | ((look.y >> 28u) << 9u);
   let group = look_outline(look);
   if (group > 0u) { return group | hidden; }
   return object_id(m0, m1, m2, m3) | hidden;
