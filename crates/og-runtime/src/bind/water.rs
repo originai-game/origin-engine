@@ -25,7 +25,7 @@ mod currents;
 pub(crate) use currents::attach;
 
 /// The most water an og.WaterStir bears with (m).
-const MAX_HEAD: f32 = 2.0;
+pub(crate) const MAX_HEAD: f32 = 2.0;
 
 /// Every og.WaterStir where its entity stands this tick, in entity order.
 pub(crate) fn stirs(eng: &crate::engine::Engine, r: &Reader<'_>) -> Vec<Stir> {

@@ -1042,7 +1042,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
             },
             Some("debris") => VfxKind::Debris(from_native(node, "debris")?),
             Some("body") => VfxKind::Body(from_native(node, "body")?),
-            Some("wind" | "force" | "fog") => VfxKind::Field(from_native(node, "field")?),
+            Some("wind" | "force" | "fog" | "water") => VfxKind::Field(from_native(node, "field")?),
             Some("contact") => VfxKind::Contact {
                 contact: from_native(node, "contact")?,
                 to: node

@@ -1,4 +1,4 @@
-//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, debris, wind, forces, fog, contacts with what is in their way, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
+//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, debris, wind, forces, fog, stirred water, contacts with what is in their way, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
 //! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
 #![og::module(vfx, core(VfxEvent, VfxEnded, VfxHit, spawn, VfxSpawnDesc))]
 
@@ -50,7 +50,7 @@ pub struct Vfx {
     /// Multiplies the colour of everything it draws, its glows and lights included (linear; above 1 brightens). An effect is authored for daylight: in a scene lit at night magnitudes, a tint near 0.001 brings it to the scene's exposure.
     #[og::default(1, 1, 1)]
     pub tint: Color,
-    /// How much of all of it there is, 1 as written; write it each tick to bring an effect up or let it die away. It multiplies every element's own `amount` (file:vfx): the size of meshes, glows, decals and flipbooks, the width of trails and beams, the brightness of lights, the share of particles and debris (up to all of them), how strong its winds, forces, fogs, shakes, slow motion and screen elements are, how long a hit stop holds, how loud its sounds are when they start. Contacts land the same.
+    /// How much of all of it there is, 1 as written; write it each tick to bring an effect up or let it die away. It multiplies every element's own `amount` (file:vfx): the size of meshes, glows, decals and flipbooks, the width of trails and beams, the brightness of lights, the share of particles and debris (up to all of them), how strong its winds, forces, fogs, stirred water, shakes, slow motion and screen elements are, how long a hit stop holds, how loud its sounds are when they start. Contacts land the same.
     #[og::default(1)]
     #[og::min(0)]
     pub amount: f32,
@@ -107,7 +107,7 @@ pub struct Vfx {
     pub particleTarget: Entity,
     /// The entity whose model its body elements change, with the models attached under it. Zero: the one this entity is on, its own or the nearest above it (spawn it with the character as parent).
     pub body: Entity,
-    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a light, decal, solid, debris, body, fog, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw; an og.Vfx written by hand leaves them out and logs a warning for each.
+    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a light, decal, solid, debris, body, fog, water, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw; an og.Vfx written by hand leaves them out and logs a warning for each.
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites.
     pub layer: i32,
@@ -135,7 +135,7 @@ pub struct Vfx {
     pub ended: bool,
 }
 
-/// An element's bone anchor, or a child of the effect or anchor: a `flipbook` sprite moved and played on the effect's clock (og.Flipbook.playing false, so only the effect's events fire), a `sound` element's spatial og.AudioSource, a `wind`, `force` or `fog` element's og.WindMotor, og.ForceField or og.FogVolume, or a contact's og.VfxContact. og.vfx reclaims sprites, those regions and contacts at the element's end, sounds once played and anchors with the effect.
+/// An element's bone anchor, or a child of the effect or anchor: a `flipbook` sprite moved and played on the effect's clock (og.Flipbook.playing false, so only the effect's events fire), a `sound` element's spatial og.AudioSource, a `wind`, `force`, `fog` or `water` element's og.WindMotor, og.ForceField, og.FogVolume or og.WaterStir, or a contact's og.VfxContact. og.vfx reclaims sprites, those regions and contacts at the element's end, sounds once played and anchors with the effect.
 #[og::component]
 pub struct VfxPart {
     /// On a bone anchor, the og.Vfx entity it serves. Zero on what a part plays.
@@ -362,7 +362,7 @@ pub struct VfxInfo {
     /// Its impact's time, or -1 without one.
     #[og::unit(s)]
     pub impact: f32,
-    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, debris, body, wind, force, fog, contact, flipbook, shake, hit-stop, slow-motion, screen, sound).
+    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, debris, body, wind, force, fog, water, contact, flipbook, shake, hit-stop, slow-motion, screen, sound).
     pub elements: List<String>,
     /// Its `param` lines' names, in file order: og.Vfx.params' order.
     pub params: List<String>,

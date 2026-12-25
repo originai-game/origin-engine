@@ -15,7 +15,9 @@ pub(crate) mod contact;
 
 use crate::host::codec::{Layout, Rec, RecordKind, Row, RowMut, Slot};
 use glam::Vec3;
-use og_bundle::vfx::{Vfx, VfxCue, VfxFieldKind, VfxFieldNow, VfxKind, VfxPush, VfxShape};
+use og_bundle::vfx::{
+    Vfx, VfxCue, VfxFieldKind, VfxFieldNow, VfxFootprint, VfxKind, VfxPush, VfxShape,
+};
 use og_core::{Error, ErrorKind, IdMap};
 use og_ecs::{Entity, QueryDesc, SchemaId, SystemContext, SystemDesc, World};
 use og_render::{EffectMaterial, EffectMaterialHandle, EmitterHandle, FxLook, MeshHandle};
@@ -34,9 +36,10 @@ const WIND: &str = "og.WindMotor";
 const FORCE: &str = "og.ForceField";
 const FOG: &str = "og.FogVolume";
 const VOLUME: &str = "og.Volume";
-/// What a wind, force or fog element's part holds, granted when either
+const WATER: &str = "og.WaterStir";
+/// What a wind, force, fog or water element's part holds, granted when either
 /// registers (crate::registry).
-pub(crate) const FIELDS: [&str; 4] = [WIND, FORCE, FOG, VOLUME];
+pub(crate) const FIELDS: [&str; 5] = [WIND, FORCE, FOG, VOLUME, WATER];
 /// og.Vfx.startTick's and ran's unwritten value.
 pub(crate) const UNSET: u64 = u32::MAX as u64;
 /// VfxAsset handles: this tag, then the load index plus one.
@@ -658,6 +661,7 @@ fn field_records(what: &VfxFieldKind) -> &'static [&'static str] {
         VfxFieldKind::Wind { .. } => &[WIND],
         VfxFieldKind::Force { .. } => &[FORCE, VOLUME],
         VfxFieldKind::Fog { .. } => &[FOG, VOLUME],
+        VfxFieldKind::Water { .. } => &[WATER],
     }
 }
 
@@ -1376,7 +1380,7 @@ fn time_group(
     Ok(Some((id, b.map_err(invalid)?)))
 }
 
-/// Where a wind, force or fog element's part is `now`, and what it holds: the
+/// Where a wind, force, fog or water element's part is `now`, and what it holds: the
 /// engine's own records of such a thing. `push` is og.Vfx.push.
 fn field_part(
     el: &og_bundle::vfx::VfxElement,
@@ -1442,11 +1446,36 @@ fn field_part(
             });
             vec![(FOG, fog), (VOLUME, volume(*size, *fade))]
         }
+        VfxFieldKind::Water {
+            footprint,
+            direction: [x, y, z],
+            splash,
+        } => {
+            use crate::bind::water::MAX_HEAD;
+            let mut stir = json!({
+                "strength": (now.strength * look.scale).clamp(-MAX_HEAD, MAX_HEAD),
+                "radius": radius,
+                "direction": { "x": x, "y": y, "z": z },
+                "splash": splash,
+            });
+            match footprint {
+                VfxFootprint::Disc => stir["kind"] = json!("disc"),
+                VfxFootprint::Ring(band) => {
+                    stir["kind"] = json!("ring");
+                    stir["band"] = json!(band * look.scale);
+                }
+                VfxFootprint::Strip(length) => {
+                    stir["kind"] = json!("strip");
+                    stir["length"] = json!(length * look.scale);
+                }
+            }
+            vec![(WATER, stir)]
+        }
     };
     (at, held)
 }
 
-/// Keeps one part per wind, force and fog element in its life, as it is now.
+/// Keeps one part per wind, force, fog and water element in its life, as it is now.
 /// `parts` are the effect's own with such an element, whatever run made them.
 #[allow(clippy::too_many_arguments)]
 fn keep_fields<'a>(

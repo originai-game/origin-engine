@@ -439,8 +439,9 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
             }
             VfxKind::Field(f) => {
                 push_unique(&mut ui_unsupported, el.kind.name());
-                if matches!(f.what, og_cook::vfx::VfxFieldKind::Fog { .. }) {
-                    push_unique(&mut layered2d_unsupported, "fog");
+                use og_cook::vfx::VfxFieldKind::{Fog, Water};
+                if matches!(f.what, Fog { .. } | Water { .. }) {
+                    push_unique(&mut layered2d_unsupported, el.kind.name());
                 }
             }
             VfxKind::HitStop | VfxKind::SlowMotion { .. } | VfxKind::Contact { .. } => {
