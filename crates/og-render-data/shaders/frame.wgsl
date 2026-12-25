@@ -211,6 +211,19 @@ fn pixel_ray(ndc: vec2<f32>) -> vec3<f32> {
   return normalize(frame.view_rays[0].xyz * ndc.x + frame.view_rays[1].xyz * ndc.y + frame.view_rays[2].xyz);
 }
 
+// The world point seen at `ndc` at view depth `depth`.
+fn depth_point(ndc: vec2<f32>, depth: f32) -> vec3<f32> {
+  let eye = frame.view_pos.xyz;
+  let ahead = frame.view_forward.xyz;
+  if (frame.view_pos.w > 0.5) {
+    let q = frame.inv_view_proj * vec4<f32>(ndc, 0.5, 1.0);
+    let p = q.xyz / q.w;
+    return p + ahead * (depth - dot(p - eye, ahead));
+  }
+  let ray = pixel_ray(ndc);
+  return eye + ray * (depth / dot(ray, ahead));
+}
+
 // The unit direction from the surface point `p` towards the eye: towards
 // the camera in perspective, against the view's forward in orthographic
 // (every ray parallel). One copy for every lit surface.

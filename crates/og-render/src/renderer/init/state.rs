@@ -322,6 +322,7 @@ impl LitPipelines {
             physical: None,
             packer: None,
             diffusion: None,
+            joins: None,
             array_maps: None,
             bindless: None,
             warned_without: LitFeatures::NONE,

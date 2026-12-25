@@ -83,6 +83,7 @@ impl RenderScene {
             mesh_clusters: Vec::new(),
             mesh_foliage: Vec::new(),
             mesh_traced: Vec::new(),
+            mesh_joins: Vec::new(),
             foliage_serial: 0,
             mesh_surfaces: Vec::new(),
             mesh_visual: Vec::new(),

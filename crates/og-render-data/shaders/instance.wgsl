@@ -65,6 +65,13 @@ fn look_seam(look: vec4<u32>) -> u32 {
   return (look.x >> 25u) & 15u;
 }
 
+// How much of its material's seam width the instance runs into others over
+// (join_draw.wgsl), in sevenths (`look.x` bits 29 to 31): 0, as `look_seam`,
+// for one with a record.
+fn look_join(look: vec4<u32>) -> u32 {
+  return look.x >> 29u;
+}
+
 // An array-map instance's layer plus one, 0 for the material's own
 // (`look.x` low 16 bits; independent of sway and receive_shadows).
 fn look_layer(look: vec4<u32>) -> u32 {

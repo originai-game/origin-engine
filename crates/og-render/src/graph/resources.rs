@@ -32,6 +32,8 @@ pub enum GraphTarget {
     // Core HDR / depth / prepass transients
     Hdr,
     SceneCopy,
+    /// The lit opaque scene the joints between objects are drawn from.
+    JoinCopy,
     /// The scene with the bodies of water in it: what a 3D fluid over them is
     /// seen through onto.
     WaterCopy,
@@ -153,6 +155,7 @@ impl GraphTarget {
             Self::Exposure => "exposure".into(),
             Self::Hdr => "hdr".into(),
             Self::SceneCopy => "scene-copy".into(),
+            Self::JoinCopy => "join-copy".into(),
             Self::WaterCopy => "water-copy".into(),
             Self::HdrMsaa => "hdr-msaa".into(),
             Self::FogDepth => "fog-depth".into(),

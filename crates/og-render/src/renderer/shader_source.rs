@@ -58,6 +58,16 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         ),
         Caps::VERTEX_STORAGE,
     ));
+    out.push(ShaderSource::plain(
+        "joins",
+        crate::joins::draw_source(false),
+    ));
+    for (label, source) in [
+        ("joins (vertex storage)", crate::joins::draw_source(true)),
+        ("join tiles", crate::joins::tiles_source()),
+    ] {
+        out.push(ShaderSource::with_caps(label, source, Caps::VERTEX_STORAGE));
+    }
     crate::systems::cover::vertex_storage_shader_sources(&mut out);
     crate::systems::terrain::vertex_storage_shader_sources(&mut out);
     crate::systems::ui::vertex_storage_shader_sources(&mut out);

@@ -408,6 +408,7 @@ impl Renderer {
                 || (fluid_frame.is_some() && ((air && water_copy) || volumetric_fog.is_some())));
         let keep_opaque =
             serial || split || glass_waits || need_fog_resolve || oit.is_some() || distort;
+        let joins = self.joins();
         // The objects' seams with the ground (terrain/seam.rs), from what the
         // prepass left.
         let seams = (self.world.terrain.get())
@@ -426,7 +427,7 @@ impl Renderer {
         let mut pass = begin(
             encoder,
             true,
-            diffusion.is_some() || keep_opaque,
+            diffusion.is_some() || joins.is_some() || keep_opaque,
             if serial { "main: opaque" } else { "main" },
             target_config,
         );
@@ -658,7 +659,7 @@ impl Renderer {
             pass = begin(
                 encoder,
                 false,
-                keep_opaque,
+                joins.is_some() || keep_opaque,
                 "main (after diffusion)",
                 target_config,
             );
@@ -673,6 +674,20 @@ impl Renderer {
             part!("main: seams");
             pass.set_bind_group(3, self.world.terrain_fx.group(true), &[]);
             stats.draw_calls += t.draw_seams(&mut pass, terrain_draws);
+            pass.set_bind_group(2, fx_group, &[]);
+        }
+        // The objects' joints with each other (shading/joins.rs), over a copy
+        // of all the opaque surfaces.
+        if let Some(joins) = joins {
+            drop(pass);
+            if serial {
+                self.serial_cut(encoder);
+            }
+            joins.bind(&self.device, self.join_images());
+            copy_scene(encoder, GraphTarget::JoinCopy);
+            pass = begin(encoder, false, keep_opaque, "main: joins", target_config);
+            stats.draw_calls += joins.draw(&mut pass);
+            pass.set_bind_group(0, frame_bind_group, &[]);
             pass.set_bind_group(2, fx_group, &[]);
         }
         // A grounded ground that takes shadows (ground_heights.rs): its own

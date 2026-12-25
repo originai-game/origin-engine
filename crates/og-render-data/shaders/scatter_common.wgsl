@@ -38,7 +38,8 @@ struct ScatterUniform {
   // impostor's, whose instances are in the frame.
   terrain: vec4<f32>,
   // xyz: how far the terrain moved since the last frame: a copy's
-  // previous position is moved back by it.
+  // previous position is moved back by it. w: how far (m) it runs into what
+  // it touches (join_draw.wgsl); 0: it does not.
   moved: vec4<f32>,
   // x: how far each copy's brightness, y: its warmth, varies
   // (scatter_copy_tint); zw: how far up it the ground climbs (m) and how

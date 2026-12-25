@@ -16,7 +16,8 @@
 // surface_normal and surface_emissive in the fragment stages.
 
 override OG_LEAF_DEPTH: bool = true;
-// Whether something in the frame blends into the ground (seam_ground.wgsl).
+// Whether something in the frame blends into the ground (seam_ground.wgsl) or
+// into another object (join_draw.wgsl).
 override OG_SEAM: bool = true;
 
 fn scatter_wind(slot: u32) -> FoliageWind {
@@ -391,8 +392,8 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> PrepassTarg
     width = style_line_width(width, in.world, true);
   }
   o.outline = outline_bytes(material.outline.rgb, width, in.object, true);
-  if (OG_SEAM && scatter.tint.z > 0.0 && width <= 0.0) {
-    o.outline = seam_bytes(scatter.tint.z, scatter.tint.w, in.object, true);
+  if (OG_SEAM && scatter.tint.w > 0.0 && width <= 0.0) {
+    o.outline = seam_bytes(scatter.tint.z, scatter.tint.w, in.object, true, join_bits(scatter.moved.w));
   }
   return o;
 }

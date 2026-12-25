@@ -96,6 +96,7 @@ use shading::clusters;
 use shading::decal_atlas;
 use shading::decals;
 use shading::diffusion;
+use shading::joins;
 use systems::crowd;
 use systems::crowd::crowd_gpu;
 use systems::crowd::crowd_impostor;

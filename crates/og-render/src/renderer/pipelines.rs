@@ -883,6 +883,9 @@ pub(crate) struct LitPipelines {
     /// The blurs of the light under the surfaces that scatter it, made when
     /// a frame first shows one.
     pub(crate) diffusion: Option<crate::diffusion::Diffusion>,
+    /// What blends the joints between objects, made when a frame first shows
+    /// two that join.
+    pub(crate) joins: Option<crate::joins::Joins>,
     /// The array-map variant of the lit, prepass and shadow pipelines, made
     /// when a scene first draws a material with array maps (`material.rs`).
     pub(crate) array_maps: Option<material::ArrayMaps>,

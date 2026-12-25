@@ -92,7 +92,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
                 h,
                 HDR_FORMAT,
                 1,
-                if cfg.water || cfg.transmission || ((cfg.gi || cfg.ssr) && !cfg.taa) {
+                if cfg.water || cfg.joins || cfg.transmission || ((cfg.gi || cfg.ssr) && !cfg.taa) {
                     ATTACH_BIND | wgpu::TextureUsages::COPY_SRC
                 } else {
                     ATTACH_BIND
@@ -108,6 +108,9 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     );
     if cfg.water {
         g.transient(GraphTarget::SceneCopy, copy);
+    }
+    if cfg.joins {
+        g.transient(GraphTarget::JoinCopy, copy);
     }
     if cfg.water_bodies && has(FramePass::Fluid3d) {
         g.transient(GraphTarget::WaterCopy, copy);

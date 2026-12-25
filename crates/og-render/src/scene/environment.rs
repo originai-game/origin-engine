@@ -97,6 +97,11 @@ pub struct InstanceFx {
     /// How much of its material's seam width it blends into the ground over,
     /// in fifteenths: 0 (the default) keeps its hard edge, 15 the whole width.
     pub seam: u8,
+    /// How much of its material's seam width (of its first
+    /// [`Self::JOIN_MOST`] metres) it runs into others over, in sevenths:
+    /// where two that have it meet, each takes some of the other's look. 0
+    /// (the default) keeps its hard edges.
+    pub join: u8,
     /// What the weather and the water left on it, wherever it stands: one
     /// more than its record's place in [`crate::SceneObjects::worn`]. 0 (the
     /// default): as wet, snowed on and dusty as the ground there.
@@ -131,6 +136,9 @@ impl InstanceFx {
     /// A seam lower than this (m) is none: what rises so little (gravel, a
     /// fallen leaf) lies on the ground and would only vanish in it.
     pub const SEAM_LEAST: f32 = 0.01;
+    /// The farthest (m) from their line two objects blend
+    /// ([`Self::join`]; common.wgsl `join_bits`).
+    pub const JOIN_MOST: f32 = 0.32;
 
     /// No flash, a white tint: the material's own look.
     pub const NONE: InstanceFx = InstanceFx {
@@ -143,6 +151,7 @@ impl InstanceFx {
         grain: 0.0,
         sightlines: 0,
         seam: 0,
+        join: 0,
         worn: 0,
     };
 

@@ -414,7 +414,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if prepass {
                 reads.push(GraphTarget::LinDepth);
             }
-            if prepass && cfg.seams {
+            if prepass && (cfg.seams || cfg.joins) {
                 reads.push(GraphTarget::OutlineId);
             }
             if has(FramePass::WaterPrepass) {
@@ -466,6 +466,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
             if cfg.water {
                 writes.push(GraphTarget::SceneCopy);
+            }
+            if cfg.joins {
+                writes.push(GraphTarget::JoinCopy);
             }
             if cfg.water_bodies && has(FramePass::Fluid3d) {
                 writes.push(GraphTarget::WaterCopy);
