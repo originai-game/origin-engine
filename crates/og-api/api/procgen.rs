@@ -4180,9 +4180,11 @@ pub struct LandscapeCover {
     pub size: f32,
     /// Shape stream, independent of placement.
     pub seed: u32,
-    /// Fraction of dry blades or earthen clods.
+    /// Fraction of dry blades or earthen clods. Of litter with a plant, how far it has browned: 0 as it fell, in its autumn colours, 1 all brown.
     #[og::default(0.25)]
     pub dry: f32,
+    /// The plant that sheds this litter, as given to og.procgen.plant: its leaf's outline, width and autumn colours, or a conifer's needles, scattered 36 to a piece three needles across. Size is then one leaf's or one needle's length; needles over 3 cm lie in pairs, as a pine's. Without it, a leaf of no kind. Only for litter.
+    pub plant: Option<PlantDesc>,
 }
 
 /// A finite landscape. Ship this description in game code and rebuild at load time.
@@ -4220,6 +4222,10 @@ pub struct LandscapeResult {
     pub coarse: List<GroundMesh>,
     /// How far each strays from its prototype in metres, for CoverMesh.coarseError.
     pub coarseErrors: Float32Array,
+    /// Fewer triangles still for each litter prototype, for CoverMesh.far; empty for the others.
+    pub far: List<GroundMesh>,
+    /// How far each of those strays from its prototype in metres, for CoverMesh.farError.
+    pub farErrors: Float32Array,
 }
 
 /// Reconstruct terrain, model instances and close ground geometry from a single recipe, without a world.
