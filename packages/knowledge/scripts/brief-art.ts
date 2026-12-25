@@ -40,7 +40,7 @@ function snapUp(n: number, sizes: readonly number[]): number {
   return sorted.find((s) => s >= n) ?? sorted[sorted.length - 1]!;
 }
 
-/** What the kinds a skin is painted from ask for beside their size, given that image 1 is the caller's (`of`) or not, and that the look is drawn on a pixel grid or not. */
+/** What the kinds painted over the game's own frame, a skin's and an effect's, ask for beside their size, given that image 1 is the caller's (`of`) or not, and that the look is drawn on a pixel grid or not. */
 const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean) => readonly string[]>>> = {
   uiScreen: (of) => [
     ...(of ? ["Scene: image 1 is a frame of the running game. Keep its scene, camera and light exactly as they are; take away any interface it shows and draw this one over it."] : []),
@@ -57,6 +57,14 @@ const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean) 
   uiState: () => [
     "Edit: image 1 is the piece at rest. Keep the object: the same silhouette, size and place in the frame, the same ornament and bevel. Only what is named above changes, for the two are drawn one over the other.",
     "Surface: calm enough where a label lies to read it.",
+  ],
+  effect: (of) => [
+    ...(of ? ["Scene: image 1 is a frame of the running game. Keep its camera, place, characters, their size and its interface exactly as they are, and add the effect to it."] : []),
+    "Shape: one main shape with a direction, read at a glance as a silhouette; all else is smaller and serves it. Its edges are uneven in width and length, and taper.",
+    "Light: three clear steps, the brightest small and at the source, then the colour, then a dark edge or smoke that sets it off; it lights what stands near it.",
+    "Matter: what it is made of looks and moves as that does, at the detail of the scene round it.",
+    "Layers: the main shape, what it throws off, what it does to the ground, the air and the characters, and what it leaves can be told apart, for each is built by itself.",
+    "Moment: this beat alone, so that it differs from the ones before and after it in shape, size and brightness.",
   ],
 };
 
@@ -119,6 +127,8 @@ function opening(kind: ArtKind, subject: string, medium: "image" | "model", metr
       return `A UI icon of ${subject}: one bold shape that reads at a glance.`;
     case "keyframe":
       return `A key frame of ${subject}: the first frame of a shot an image-to-video model animates, composed to fill the whole frame, its subject placed for the motion to come.`;
+    case "effect":
+      return `One beat of a game's visual effect, a still of the moment it is at its fullest: ${subject}.`;
   }
 }
 
@@ -295,7 +305,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       grid = null; // a 3D surface: texels, below
     } else if (kind === "keyframe") {
       grid = null; // a video's frame: the project's aspect, below
-    } else if (kind === "backdrop" && logicalHeight > 0) {
+    } else if ((kind === "backdrop" || kind === "effect") && logicalHeight > 0) {
       grid = { width: Math.round((logicalHeight * 16) / 9), height: logicalHeight };
     } else if (pixelArt) {
       const cell = (m: number) => (unit > 0 ? snapUp(unit * m, sizes) : Math.max(...sizes));
@@ -365,21 +375,23 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       const at = drawn !== side && filter !== "nearest" ? `, drawn at ${drawn} x ${drawn} and resampled` : "";
       lines.push(`Size: ${side} x ${side} texels${density > 0 ? ` covering ${metres} m (${density} texels per metre)` : ""}${crisp}${at}${mips === "none" ? ", no mip maps: as crisp far away as near" : ""}.`);
       if (filter === "nearest") avoid.push("fine detail smaller than one texel");
-    } else if (kind === "keyframe") {
-      // The video's frame: the project's aspect (16:9 unless given), its long side 1536.
+    } else if (kind === "keyframe" || kind === "effect") {
+      // The frame of the video or the game: the project's aspect (16:9 unless given), its long side 1536.
       const aspect = options.aspect ?? "16:9";
       const [aw, ah] = aspectOf(aspect) ?? (() => { throw new Error(`'${aspect}' is not an aspect: write w:h, such as 16:9`); })();
       const even = (n: number) => Math.round(n / 16) * 16;
       const [width, height] = aw >= ah ? [1536, even((1536 * ah) / aw)] : [even((1536 * aw) / ah), 1536];
       image = { transparent: false, width, height, grid: null, tiling: false };
-      lines.push(`Size: ${width} x ${height} pixels, ${aspect}, the frame of the video it starts.`);
-      lines.push("Frame: one still moment, sharp, with no motion blur, text, borders or split panels; the camera's framing is the shot's.");
+      const effect = kind === "effect";
+      lines.push(`Size: ${width} x ${height} pixels, ${aspect}, the frame of the ${effect ? "game it plays in" : "video it starts"}.`);
+      lines.push(effect ? "Frame: one still moment, blurred only where something flies; no text, borders or split panels." : "Frame: one still moment, sharp, with no motion blur, text, borders or split panels; the camera's framing is the shot's.");
     } else {
       const [width, height] = kind === "backdrop" ? [1536, 864] : kind === "portrait" ? [1024, 1024] : [GENERATED, GENERATED];
       image = { transparent, width, height, grid: null, tiling };
       const spec = style ? [style.assets.logicalResolution && `resolution ${style.assets.logicalResolution}`, style.assets.spriteScale && `scale ${style.assets.spriteScale}`].filter(Boolean).join("; ") : "";
       lines.push(`Size: ${width} x ${height} pixels${spec ? ` (${spec})` : ""}.`);
     }
+    if (kind === "effect") lines.push(...SKIN_LINES.effect!((options.references ?? []).length > 0, pixelArt));
     if (transparent) {
       lines.push(`Background: fully transparent, nothing outside the ${kind === "icon" ? "icon" : "subject"}.`);
       avoid.push("a background or ground shadow");
