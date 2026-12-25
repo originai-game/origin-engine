@@ -7,8 +7,20 @@
 // or fades under reduced motion); `show none` closes both.
 import { og } from "@origingame/engine";
 import type { World } from "@origingame/engine";
-import { mount, useStore } from "@origingame/engine/ui";
+import { mount, setSkin, useStore, type Skin } from "@origingame/engine/ui";
 import { A11y } from "../assets/ui/a11y.tsx";
+
+const SKIN: Skin = {
+  parts: {
+    dialog: { class: "rounded-panel bg-layer-1 shadow-overlay" },
+    section: { class: "rounded-control bg-tile data-on:bg-accent data-on:text-bg" },
+    order: { class: "rounded-button bg-accent text-bg font-semibold" },
+    track: { class: "rounded-capsule bg-tile data-on:bg-accent" },
+    level: { class: "rounded-capsule bg-accent" },
+    thumb: { class: "rounded-full bg-fg" },
+    notice: { class: "rounded-capsule bg-layer-2" },
+  },
+};
 
 const SCREENS = ["none", "settings", "pause"] as const;
 
@@ -32,6 +44,7 @@ const store = (world: World) => {
 export default og.game({
   tick: 60,
   ui(world) {
+    setSkin(world, SKIN);
     const s = store(world);
     mount(world, () => {
       const v = Object.fromEntries(Object.entries(s).map(([k, w]) => [k, useStore<unknown>(w)])) as { [K in keyof typeof s]: () => (typeof s)[K] extends { set(v: infer T): unknown } ? T : never };

@@ -34,7 +34,7 @@ export interface AbilitySlotProps {
   showName?: boolean | undefined;
   /** The socket's width in CSS px (default 48). */
   size?: number | undefined;
-  /** The skin's part it is drawn with (default `slot`). Its class and frame, or its picture with the opening `icon`, are the socket; its pieces are `icon` (the picture in it), `shade` (the wait, wiping away), `wait` (the seconds), `count`, `rim` (over the picture), `foot` (the row under it with its key) and `name`. The slot is `data-dim` while it cannot be used. */
+  /** The skin's part it is drawn with (default `slot`). Its class and frame, or its picture with the opening `icon`, are the socket; its pieces are `icon` (the picture in it), `shade` (the wait, wiping away), `wait` (the seconds), `count`, `rim` (over the picture), `foot` (the row under it with its key), `name` and `focus` (classes of the whole slot when it is a button). The slot is `data-dim` while it cannot be used. */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
@@ -111,7 +111,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
       data-unaffordable={props.unaffordable === true}
       data-dim={dim() || undefined}
       feedback={look().feedback}
-      class={`group/part z-0 flex-col items-center flex-none gap-y-1 ${props.onPress ? "pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus active:translate-y-px" : "pointer-events-none"} ${props.class ?? ""}`}
+      class={`group/part z-0 flex-col items-center flex-none gap-y-1 ${props.onPress ? `pointer-events-auto active:translate-y-px ${look().piece("focus")}` : "pointer-events-none"} ${props.class ?? ""}`}
     >
       <Socket part={props.part ?? "slot"} look={look()} width={props.size ?? 48} over={count()}>
         {inside()}

@@ -122,16 +122,16 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
             stack={screens}
             name="title"
             class="flex-col justify-center items-start px-14 gap-8"
-            backdrop={() => <View class="absolute inset-0 bg-linear-to-r from-shade/75 via-shade/40 to-transparent" />}
+            backdrop={() => <View part="title-ground" class="absolute inset-0" />}
           >
-            <Text role="heading" level={1} class="font-display text-5xl font-bold tracking-wider text-fg-strong">{gameConfig.name}</Text>
+            <Text role="heading" level={1} part="title">{gameConfig.name}</Text>
             <MenuList label={gameConfig.name} wrap>
               <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
               <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
             </MenuList>
           </Screen>
           <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start px-14 gap-8" onBack={resume}>
-            <Text role="heading" level={1} class="font-display text-4xl font-bold tracking-wider text-fg-strong">{t("game.paused")}</Text>
+            <Text role="heading" level={1} part="pause-title">{t("game.paused")}</Text>
             <MenuList wrap label={t("game.paused")}>
               <MenuEntry id="resume" label={t("game.resume")} autofocus onPress={resume} />
               <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
