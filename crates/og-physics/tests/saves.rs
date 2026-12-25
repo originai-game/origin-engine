@@ -850,3 +850,82 @@ fn snapshot_roundtrips_with_breakable_joints_and_underwater_state_together() {
     assert_eq!(w2.world_hash(), w.world_hash());
     assert_eq!(w2.snapshot(), w.snapshot());
 }
+
+/// The chunks of a field an edit went into, restored over the same heights:
+/// whether they are the world's own, a fresh engine's, or, as a terrain
+/// replays its edits, registered after the restore.
+#[test]
+fn an_edited_field_of_many_chunks_steps_on_as_the_saved_one() {
+    const LAND: u64 = 77;
+    // 3 by 2 chunks of 256 cells, half a meter each.
+    let (columns, rows) = (600, 300);
+    let land = |dug: bool| {
+        let heights = (0..columns * rows).map(|i| {
+            let (x, z) = (i % columns, i / columns);
+            let hill = (x / 8 + z / 8) % 3;
+            let hole = dug && (250..262).contains(&x) && (250..262).contains(&z);
+            hill as f32 * 0.1 - if hole { 1.5 } else { 0.0 }
+        });
+        HeightfieldDesc {
+            columns,
+            rows,
+            size: Vec2::new((columns - 1) as f32, (rows - 1) as f32) * 0.5,
+            heights: heights.collect(),
+            holes: None,
+            stamps: Default::default(),
+        }
+    };
+    let place = |i: u32| (Vec2::splat(i as f32) - Vec2::new(599.0, 299.0) * 0.5) * 0.5;
+    let engine = |dug: bool| {
+        let (w, p) = world(Physics::default(), 3);
+        p.set_heightfield(LAND, land(dug)).unwrap();
+        (w, p)
+    };
+    let (mut w, p) = engine(false);
+    let ground = Collider {
+        shape: SHAPE_HEIGHTFIELD,
+        mesh: LAND,
+        ..Collider::default()
+    };
+    spawn_static(&mut w, at(0.0, 0.0, 0.0), ground);
+    // On the corner four chunks share, where it is dug, and around it.
+    for i in 0..12 {
+        let shape = [Collider::sphere(0.3), Collider::cuboid(Vec3::splat(0.6))][i as usize % 2];
+        let by = Vec2::new((i % 4) as f32, (i / 4) as f32) * 1.4 - 2.0;
+        let spot = place(256) + by;
+        spawn_body(&mut w, at(spot.x, 1.0, spot.y), RigidBody::dynamic(), shape);
+    }
+    run(&mut w, 40);
+    p.edit_heightfield(LAND, land(true), place(249), place(262))
+        .unwrap();
+    // Before the step that takes the edit in, after it, and later.
+    for wait in [0, 1, 30] {
+        run(&mut w, wait);
+        let saved = w.snapshot();
+        let hash = w.world_hash();
+        let (mut fresh, _p) = engine(true);
+        fresh.restore(&saved).unwrap();
+        let (mut replayed, q) = engine(false);
+        replayed.restore(&saved).unwrap();
+        q.edit_heightfield(LAND, land(true), place(249), place(262))
+            .unwrap();
+        let mut hashes = Vec::new();
+        for _ in 0..20 {
+            w.step().unwrap();
+            hashes.push(w.world_hash());
+        }
+        w.restore(&saved).unwrap();
+        for (name, other) in [
+            ("fresh", &mut fresh),
+            ("replayed", &mut replayed),
+            ("the same world", &mut w),
+        ] {
+            assert_eq!(other.world_hash(), hash, "{name}, restored");
+            for (tick, hash) in hashes.iter().enumerate() {
+                other.step().unwrap();
+                assert_eq!(other.world_hash(), *hash, "{name}, tick {tick}");
+            }
+        }
+        w.restore(&saved).unwrap();
+    }
+}

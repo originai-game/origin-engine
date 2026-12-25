@@ -12,13 +12,18 @@ use crate::PROFILE_3D;
 use crate::lock;
 use crate::shared::{Push, Shared};
 use std::any::Any;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
+
+use og_core::IdMap;
 
 /// Immutable in-memory rollback frame stored behind `Arc<dyn Any + Send + Sync>`.
 pub(crate) struct PhysicsRollbackFrame {
     pub profile: u8,
     pub pushes: Vec<Push>,
     pub voxels: crate::voxels::Voxels,
+    pub stale_meshes: BTreeSet<u64>,
+    pub field_edits: IdMap<u64, BTreeSet<u32>>,
     #[cfg(feature = "dim3")]
     pub sim3: Option<Box<crate::dim3::Sim>>,
     #[cfg(feature = "dim2")]
@@ -29,6 +34,7 @@ pub(crate) struct PhysicsRollbackFrame {
 pub(crate) fn capture(shared: &Shared) -> Arc<dyn Any + Send + Sync> {
     let pushes = shared.pushes.clone();
     let voxels = shared.voxels.clone();
+    let (stale_meshes, field_edits) = (shared.stale_meshes.clone(), shared.field_edits.clone());
     #[cfg(feature = "dim3")]
     if let Some(sim) = shared.sim3.as_deref() {
         let cloned = lock(sim).clone_for_rollback();
@@ -36,6 +42,8 @@ pub(crate) fn capture(shared: &Shared) -> Arc<dyn Any + Send + Sync> {
             profile: PROFILE_3D as u8,
             pushes,
             voxels,
+            stale_meshes,
+            field_edits,
             sim3: Some(Box::new(cloned)),
             #[cfg(feature = "dim2")]
             sim2: None,
@@ -48,6 +56,8 @@ pub(crate) fn capture(shared: &Shared) -> Arc<dyn Any + Send + Sync> {
             profile: PROFILE_2D as u8,
             pushes,
             voxels,
+            stale_meshes,
+            field_edits,
             #[cfg(feature = "dim3")]
             sim3: None,
             sim2: Some(Box::new(cloned)),
@@ -57,6 +67,8 @@ pub(crate) fn capture(shared: &Shared) -> Arc<dyn Any + Send + Sync> {
         profile: 0,
         pushes,
         voxels,
+        stale_meshes,
+        field_edits,
         #[cfg(feature = "dim3")]
         sim3: None,
         #[cfg(feature = "dim2")]
@@ -80,8 +92,8 @@ pub(crate) fn restore(shared: &mut Shared, snap: &dyn Any) -> bool {
     {
         shared.sim2 = None;
     }
-    shared.stale_meshes.clear();
-    shared.field_edits.clear();
+    shared.stale_meshes = frame.stale_meshes.clone();
+    shared.field_edits = frame.field_edits.clone();
     shared.pushes = frame.pushes.clone();
     shared.voxels = frame.voxels.clone();
     shared.ragdoll_targets.clear();

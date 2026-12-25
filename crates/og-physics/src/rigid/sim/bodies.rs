@@ -400,6 +400,8 @@ impl StaticSync<'_> {
         let partial = ground.as_ref().and_then(|g| {
             let handles = self.fields.get(&key)?;
             let edited = self.edits.get(&s.collider.mesh);
+            // A damaged save can name a chunk there is not.
+            let edited = edited.filter(|e| e.last().is_none_or(|&k| (k as usize) < g.parts()));
             (handles.len() == g.parts() && (!stale || (g.chunked() && edited.is_some())))
                 .then(|| edited.cloned().unwrap_or_default())
         });

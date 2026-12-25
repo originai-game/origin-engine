@@ -4,20 +4,27 @@
 //! - `[0..4]`  `OGPH_MAGIC` (`b"OGPH"`)
 //! - `[4]`     `profile: u8` (`0` = pushes only, `2` = 2D, `3` = 3D)
 //! - `[5]`     `flags: u8` (`OGPH_FLAG_HAS_HEIGHTFIELD = 1 << 0`,
-//!   `OGPH_FLAG_HAS_VOXELS = 1 << 1`)
+//!   `OGPH_FLAG_HAS_VOXELS = 1 << 1`, `OGPH_FLAG_HAS_REMADE = 1 << 2`)
 //! - `[6..8]`  `reserved: u16` (`0`)
 //! - `[8..12]` `payload_len: u32`
 //! - `[12..]`  bincode-encoded [`OgphPayload`] (exact length `payload_len`),
-//!   ending in the voxel grids and their length when the flag says so
+//!   ending in the voxel grids and then the [`Remade`] shapes, each followed
+//!   by its length, when their flag says so
 
 use crate::shared::{Push, ShapeKey};
 use og_core::{Error, ErrorKind, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 pub const OGPH_MAGIC: [u8; 4] = *b"OGPH";
 pub const OGPH_HEADER_LEN: usize = 12;
 pub const OGPH_FLAG_HAS_HEIGHTFIELD: u8 = 1 << 0;
 pub const OGPH_FLAG_HAS_VOXELS: u8 = 1 << 1;
+pub const OGPH_FLAG_HAS_REMADE: u8 = 1 << 2;
+
+/// The meshes and height fields registered anew since the last step whose
+/// colliders the next one rebuilds: whole, or these chunks alone.
+pub(crate) type Remade = Vec<(u64, Option<BTreeSet<u32>>)>;
 
 /// Fixed 12-byte little-endian header for every saved `og.physics` block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +116,7 @@ pub(crate) struct OgphPayload<'a> {
     /// The world's voxel grids, which its shapes are built from; empty for a
     /// world that never made one.
     pub voxels: &'a [u8],
+    pub remade: Remade,
 }
 
 /// Encodes `pushes`, `asset_shapes`, and raw `sim_bytes` inside a framed `OGPH`
@@ -120,7 +128,23 @@ pub(crate) fn encode_ogph(
     asset_shapes: &[ShapeKey],
     sim_bytes: &[u8],
     voxels: &[u8],
+    remade: &Remade,
 ) -> Result<()> {
+    let failed = |what: &str, e: &dyn std::fmt::Display| {
+        Error::new(
+            ErrorKind::Invalid,
+            format!("failed to encode og.physics OGPH {what}: {e}"),
+        )
+    };
+    let mut pending = Vec::new();
+    if !remade.is_empty() {
+        og_physics_data::encode(&mut pending, remade).map_err(|e| failed("edits", &e))?;
+    }
+    let tails = [
+        (OGPH_FLAG_HAS_VOXELS, voxels),
+        (OGPH_FLAG_HAS_REMADE, pending.as_slice()),
+    ];
+    let tails = tails.iter().filter(|(_, bytes)| !bytes.is_empty());
     let mut meta = Vec::new();
     og_physics_data::encode(
         &mut meta,
@@ -129,12 +153,7 @@ pub(crate) fn encode_ogph(
             asset_shapes: std::borrow::Cow::Borrowed(asset_shapes),
         },
     )
-    .map_err(|e| {
-        Error::new(
-            ErrorKind::Invalid,
-            format!("failed to encode og.physics OGPH metadata: {e}"),
-        )
-    })?;
+    .map_err(|e| failed("metadata", &e))?;
     let meta_len = u32::try_from(meta.len()).map_err(|_| {
         Error::new(
             ErrorKind::Invalid,
@@ -147,9 +166,10 @@ pub(crate) fn encode_ogph(
     let total = 4usize
         .checked_add(meta.len())
         .and_then(|n| n.checked_add(sim_bytes.len()))
-        .and_then(|n| match voxels {
-            [] => Some(n),
-            _ => n.checked_add(voxels.len())?.checked_add(4),
+        .and_then(|n| {
+            tails.clone().try_fold(n, |n, (_, bytes)| {
+                n.checked_add(bytes.len())?.checked_add(4)
+            })
         });
     let payload_len = total.and_then(|n| u32::try_from(n).ok()).ok_or_else(|| {
         Error::new(
@@ -161,17 +181,17 @@ pub(crate) fn encode_ogph(
         .iter()
         .any(|k| k.shape & 0xff == crate::SHAPE_HEIGHTFIELD);
     let mut flags = if has_hf { OGPH_FLAG_HAS_HEIGHTFIELD } else { 0 };
-    if !voxels.is_empty() {
-        flags |= OGPH_FLAG_HAS_VOXELS;
+    for (flag, _) in tails.clone() {
+        flags |= flag;
     }
     out.reserve(OGPH_HEADER_LEN + payload_len as usize);
     PhysicsHeader::new(profile, flags, payload_len).write_to(out);
     out.extend_from_slice(&meta_len.to_le_bytes());
     out.extend_from_slice(&meta);
     out.extend_from_slice(sim_bytes);
-    if !voxels.is_empty() {
-        out.extend_from_slice(voxels);
-        out.extend_from_slice(&(voxels.len() as u32).to_le_bytes());
+    for (_, bytes) in tails {
+        out.extend_from_slice(bytes);
+        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
     }
     Ok(())
 }
@@ -203,15 +223,34 @@ pub(crate) fn decode_ogph(bytes: &[u8]) -> Result<(PhysicsHeader, OgphPayload<'_
         )
     })?;
     let mut sim_bytes = &rest[meta_len..];
-    let mut voxels = &[][..];
-    if header.flags & OGPH_FLAG_HAS_VOXELS != 0 {
+    let mut tail = |flag: u8, what: &str| {
+        if header.flags & flag == 0 {
+            return Ok(&[][..]);
+        }
         let split = sim_bytes.split_last_chunk::<4>().and_then(|(rest, n)| {
             let at = rest.len().checked_sub(u32::from_le_bytes(*n) as usize)?;
             Some(rest.split_at(at))
         });
-        (sim_bytes, voxels) = split
-            .ok_or_else(|| Error::new(ErrorKind::Parse, "og.physics OGPH voxels truncated"))?;
-    }
+        let (rest, bytes) = split.ok_or_else(|| {
+            Error::new(
+                ErrorKind::Parse,
+                format!("og.physics OGPH {what} truncated"),
+            )
+        })?;
+        sim_bytes = rest;
+        Ok(bytes)
+    };
+    // From the end.
+    let remade = match tail(OGPH_FLAG_HAS_REMADE, "edits")? {
+        [] => Remade::new(),
+        bytes => og_physics_data::decode(bytes).map_err(|e| {
+            Error::new(
+                ErrorKind::Parse,
+                format!("og.physics OGPH edits failed to decode: {e}"),
+            )
+        })?,
+    };
+    let voxels = tail(OGPH_FLAG_HAS_VOXELS, "voxels")?;
     Ok((
         header,
         OgphPayload {
@@ -219,6 +258,7 @@ pub(crate) fn decode_ogph(bytes: &[u8]) -> Result<(PhysicsHeader, OgphPayload<'_
             asset_shapes: meta.asset_shapes.into_owned(),
             sim_bytes,
             voxels,
+            remade,
         },
     ))
 }
