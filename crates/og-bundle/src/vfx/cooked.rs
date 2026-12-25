@@ -195,13 +195,30 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
                     let fine = finite(color) && scattering.is_finite() && *scattering >= 0.0;
                     (*fade, sized && fine)
                 }
+                F::Water {
+                    footprint,
+                    direction,
+                    splash,
+                } => {
+                    use super::VfxFootprint::{Disc, Ring, Strip};
+                    if !(0.0..=1.0).contains(splash) {
+                        return Some(
+                            "a splash outside 0 to 1: write 0 for waves alone, 1 for the most drops and foam",
+                        );
+                    }
+                    let edge = match footprint {
+                        Disc => 0.0,
+                        Ring(size) | Strip(size) => *size,
+                    };
+                    (edge, finite(direction))
+                }
             };
             if !value(&f.strength) || !value(&f.radius) || !non_negative(&f.radius) || !rest {
                 Some(
                     "a field that is no number, or a radius or size below 0: write metres of 0 or more",
                 )
             } else if !edge.is_finite() || edge < 0.0 {
-                Some("a negative band or fade: write 0 or more metres")
+                Some("a negative band, length or fade: write 0 or more metres")
             } else {
                 None
             }

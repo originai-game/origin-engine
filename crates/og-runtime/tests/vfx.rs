@@ -176,6 +176,12 @@ pub(crate) fn project() -> &'static Path {
              {life:0.2,node:{kind:'force',strength:-30,radius:3}},
              {life:0.2,node:{kind:'fog',size:[4,1,4]}}]})",
         );
+        // A shock wave over water, 1 m to 3 m.
+        write(
+            "fx/wave.ts",
+            "file.vfx({duration:0.5,elements:[{life:0.2,node:{kind:'water',footprint:'ring',
+             band:0.5,strength:0.4,radius:{kind:'curve',keys:[[0,1],[1,3]]}}}]})",
+        );
         // Half of what it is on goes, with a layer over the rest.
         write(
             "fx/burn.ts",
@@ -1326,6 +1332,43 @@ impl RenderBackend for Rubble {
     fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
         None
     }
+}
+
+/// A water element is an og.WaterStir for its life, in the effect's scale.
+#[test]
+fn a_water_element_stirs_the_water_for_its_life() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let asset = og_load_vfx(engine, "base/fx/wave".into()).unwrap();
+    let desc = json!({ "asset": asset, "scale": 2 });
+    let e = og_vfx_spawn(engine, Some(&wire(desc))).unwrap() as f64;
+    let stirs = || {
+        let parts = og_runtime::og_world_children(engine, e).into_iter();
+        let fields = parts.filter_map(|p| {
+            match og_runtime::og_world_get(engine, p as f64, "og.WaterStir".into()) {
+                Ok(WireValue::Object(v)) => Some(v),
+                _ => None,
+            }
+        });
+        fields.collect::<Vec<_>>()
+    };
+    let mut reached = 0.0_f64;
+    for _ in 0..8 {
+        ticks(engine, 1);
+        let [stir] = &stirs()[..] else {
+            continue;
+        };
+        let of = |name: &str| match stir[name] {
+            WireValue::Number(v) => v,
+            _ => f64::NAN,
+        };
+        assert!((of("strength") - 0.8).abs() < 1e-6 && of("band") == 1.0);
+        assert!(of("radius") > reached.max(1.99) && of("radius") < 6.0);
+        reached = of("radius");
+    }
+    assert!(reached > 3.0, "{reached}");
+    ticks(engine, 10);
+    assert!(stirs().is_empty());
+    og_runtime::og_engine_destroy(engine);
 }
 
 /// Debris leaves from where its element started, wherever its parent goes

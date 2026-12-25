@@ -513,7 +513,7 @@ pub(crate) const LAZY: &[Lazy] = &[
     // What stirs the water, handed to the physics' wakes (og.physics.env).
     Lazy {
         name: "og.WaterStir",
-        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.WaterStir"),
+        enable: |w, _| enable_field(w, "og.WaterStir"),
     },
     Lazy {
         name: "og.CoverPusher",
@@ -867,7 +867,7 @@ fn enable_contacts(world: &mut World, name: &str) -> og_core::Result<()> {
     crate::bind::physics_ext::grant_mounted(world, crate::bind::vfx::SYSTEM, name)
 }
 
-/// Grants a region of wind or force to what reads it and to og.vfx, whose
+/// Grants a region of wind, force or stirred water to what reads it and to og.vfx, whose
 /// effects make them.
 fn enable_field(world: &mut World, name: &str) -> og_core::Result<()> {
     crate::bind::physics_ext::enable_env(world, name)?;

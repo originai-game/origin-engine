@@ -177,12 +177,13 @@ pub struct VfxDebris {
     pub fade: f32,
 }
 
-/// A ball of space round a `wind`, `force` or `fog` element, over its life: the
-/// engine's own og.WindMotor, og.ForceField or og.FogVolume there.
+/// The space round a `wind`, `force`, `fog` or `water` element, over its life: the
+/// engine's own og.WindMotor, og.ForceField, og.FogVolume or og.WaterStir there.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VfxField {
     pub what: VfxFieldKind,
-    /// Metres a second, metres a second squared, or the fog's density.
+    /// Metres a second, metres a second squared, the fog's density or metres of
+    /// water.
     pub strength: EffectValue,
     /// Metres.
     pub radius: EffectValue,
@@ -210,6 +211,24 @@ pub enum VfxFieldKind {
         /// A box of this size about the element instead of the ball.
         size: Option<[f32; 3]>,
     },
+    /// Presses or raises the water under it.
+    Water {
+        footprint: VfxFootprint,
+        /// In the element's frame.
+        direction: [f32; 3],
+        /// How much it throws up as drops and foam, 0 to 1.
+        splash: f32,
+    },
+}
+
+/// What a `water` element covers of the surface.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum VfxFootprint {
+    Disc,
+    /// The circle's outer edge, this thick (m).
+    Ring(f32),
+    /// This long (m) along the element's -Z, the element in the middle.
+    Strip(f32),
 }
 
 /// What a `contact` element, or a beam with a `contact`, looks for on its way
@@ -468,6 +487,7 @@ impl VfxKind {
                 VfxFieldKind::Wind { .. } => "wind",
                 VfxFieldKind::Force { .. } => "force",
                 VfxFieldKind::Fog { .. } => "fog",
+                VfxFieldKind::Water { .. } => "water",
             },
             VfxKind::Contact { .. } => "contact",
             VfxKind::Sound { .. } => "sound",

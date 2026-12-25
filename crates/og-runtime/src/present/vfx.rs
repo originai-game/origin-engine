@@ -1505,8 +1505,12 @@ pub(crate) fn layered_draw(
         | VfxKind::Debris(_)
         | VfxKind::Body(_)
         | VfxKind::Screen(_) => false,
-        // Wind and force act in a 2D world too; fog needs a perspective camera.
-        VfxKind::Field(f) => !matches!(f.what, og_bundle::vfx::VfxFieldKind::Fog { .. }),
+        // Wind and force act in a 2D world too; fog needs a perspective camera,
+        // and an og.WaterLine takes no og.WaterStir.
+        VfxKind::Field(f) => {
+            use og_bundle::vfx::VfxFieldKind::{Fog, Water};
+            !matches!(f.what, Fog { .. } | Water { .. })
+        }
         VfxKind::Beam { .. }
         | VfxKind::Mesh { .. }
         | VfxKind::Glow { .. }

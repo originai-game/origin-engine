@@ -17,7 +17,7 @@ pub fn random(seed: u32, element: usize) -> f32 {
     og_core::hash::unit24_of64(splitmix(u64::from(seed) << 16 | element as u64))
 }
 
-/// A wind, force or fog element at a moment of its life.
+/// A wind, force, fog or water element at a moment of its life.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VfxFieldNow<'a> {
     pub element: usize,
@@ -508,7 +508,7 @@ impl Vfx {
         })
     }
 
-    /// Its wind, force and fog elements as they are `elapsed` seconds into
+    /// Its wind, force, fog and water elements as they are `elapsed` seconds into
     /// playback.
     pub fn fields_at<'a>(
         &'a self,
