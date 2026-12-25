@@ -274,6 +274,88 @@ pub struct AnimationPlayer {
 
 /// Runs a blend-tree graph (og.anim.graph) on a skeleton: its layers' state machines pick motions by up to 32 named parameters (`params` + one-shot `triggers`, set by name with `og.anim.setParams`).
 /// On an og.Flipbook or og.Skeleton2D entity a GraphDesc.sprite graph drives it instead. A flipbook shows the heaviest clip (an upper override layer at weight 0.5 or more wins) at its rate, cutting on frame ends and keeping the phase within a state or sync group; a 2D skeleton blends the two heaviest clips and cross-fades over a transition's `fade`. Additive layers and masks are skeleton-only.
+/// Walking example for `src/main.ts`. Install the pack with `og apply --ops '[{"op":"installPack","kind":"anim","pack":"quaternius-ual"}]'`. W walks, Shift+W runs, A/D turn even at rest. The clip rates match the 1.35 and 4.9 m/s thresholds to the mannequin's stride lengths. The controller sweeps the extracted motion against colliders, so don't also set its `move`. Both feet use automatic support throughout.
+#[doc = r#"```ts
+import { defineSystem, og } from '@origingame/engine';
+
+function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
+  if (!r.ok) throw Error(r.reason);
+  return r.value;
+}
+
+const drive = defineSystem('Drive', {
+  reads: [og.Input], writes: [og.Transform, og.AnimationGraph],
+}, (_, time, w) => {
+  const actor = w.find('walker')!;
+  const down = (name: string) => og.input.action(w, name)?.down === true;
+  const turn = Number(down('left')) - Number(down('right'));
+  if (turn) {
+    const heading = og.transform.heading(must(w.get(actor, og.Transform)).quaternion);
+    const yaw = heading + turn * time.scaledDt * (down('walk') ? 0.4 : 2.4);
+    must(w.set(actor, og.Transform, { quaternion: og.transform.fromHeading(yaw) }));
+  }
+  const target = !down('walk') ? 0 : down('run') ? 4.9 : 1.35;
+  const last = must(w.get(actor, og.AnimationGraph)).params[0] ?? 0;
+  const step = (target === 0 ? 4.2 : 3) * time.scaledDt;
+  const speed = Math.max(last - step, Math.min(last + step, target));
+  must(og.anim.setParams(w, actor, { speed, move: speed > 0 }));
+});
+
+const follow = defineSystem('Follow', {
+  phase: 'late', reads: [og.Transform], writes: [og.Camera],
+}, (_, _time, w) => {
+  const { x, y, z } = must(w.get(w.find('walker')!, og.Transform)).position;
+  const camera = must(w.resource(og.Camera));
+  camera.position = { x: x + 3, y: y + 1.3, z: z + 3 };
+  camera.quaternion = og.transform.lookAt(camera.position, { x, y: y + 1, z });
+  camera.fov = 34;
+});
+
+export default og.game({ tick: 60, seed: 1, systems: [drive, follow], start(w) {
+  for (const [name, control] of Object.entries({
+    walk: 'KeyW', run: 'ShiftLeft', left: 'KeyA', right: 'KeyD',
+  })) must(og.input.defineAction(w, { name, bindings: [{ control }] }));
+  const ground = must(w.spawn({ position: { x: 0, y: -0.25, z: 0 } }));
+  must(w.insert(ground, og.Collider, { shape: 'box', size: { x: 100, y: 0.5, z: 100 } }));
+  const sun = must(w.spawn({ quaternion: og.transform.lookAt(
+    { x: 0, y: 0, z: 0 }, { x: -0.52, y: -0.85, z: -0.63 }) }));
+  must(w.insert(sun, og.DirectionalLight, { intensity: 1.6, castShadow: true }));
+  const id = 'base/anim/quaternius-ual/ual1-root-motion';
+  const actor = must(w.instantiate(must(og.load.gltf(w, id)), { name: 'walker' }));
+  const anim = must(og.load.animation(w, id));
+  must(w.insert(actor, og.Collider, { shape: 'capsule', radius: 0.34,
+    height: 1.1, offset: { x: 0, y: 0.89, z: 0 } }));
+  must(w.insert(actor, og.CharacterController, { stepHeight: 0.25, snapDistance: 0.3 }));
+  must(w.insert(actor, og.Skeleton, { asset: anim.skeleton, rootJoint: 0,
+    rootMotion: 'planar', rootMotionMode: 'controller' }));
+  const graph = must(og.anim.graph(w, {
+    clips: anim.clips, params: ['speed', 'move'],
+    motions: {
+      idle: { kind: 'clip', clip: 'Idle_Loop' },
+      walk: { kind: 'clip', clip: 'Walk_Loop', speed: 1.35 / 0.975 },
+      run: { kind: 'clip', clip: 'Jog_Fwd_Loop', speed: 4.9 * 14 / 75 },
+      travel: { kind: 'blend1d', param: 'speed', children: [
+        { motion: 'idle', threshold: 0 }, { motion: 'walk', threshold: 1.35 },
+        { motion: 'run', threshold: 4.9 },
+      ] },
+    },
+    layers: [{ name: 'body', entry: 'stand', states: [
+      { name: 'stand', motion: 'idle', speed: 0.775, sync: 'stride' },
+      { name: 'move', motion: 'travel', sync: 'stride', gait: true },
+    ], transitions: [
+      { from: 'stand', to: 'move', fade: 0.18, conditions: [{ param: 'move', op: 'eq', value: 1 }] },
+      { from: 'move', to: 'stand', fade: 0.22, conditions: [{ param: 'move', op: 'eq', value: 0 }] },
+    ] }],
+  }));
+  must(w.insert(actor, og.AnimationGraph, { asset: graph }));
+  for (const bone of ['foot_l', 'foot_r']) {
+    must(w.insert(must(w.spawn({ parent: actor, name: bone })), og.FootLock, {
+      skeleton: actor, bone, groundReach: 0.35, pelvisDrop: 0.06,
+      maxPlantSpeed: 1.4, maxDistance: 0.55, release: 0.2,
+    }));
+  }
+} });
+```"#]
 #[og::component]
 pub struct AnimationGraph {
     /// The graph asset; 0 is none.
