@@ -585,6 +585,35 @@ fn sub_emitters_scale_with_parent_colliders_push_out_and_conical_ring_normals_ti
     let _ = Curve::default();
 }
 
+/// A ring's width along its arc draws the edges in towards the band and
+/// leaves the band line where it was: a crescent keeps its outer edge.
+#[test]
+fn a_ring_narrows_towards_its_band() {
+    let radii = |band, width| {
+        let m = effect_ring(&EffectRing {
+            inner: 0.4,
+            band,
+            length: 180.0,
+            width,
+            segments: 8,
+            ..Default::default()
+        });
+        let at = |i: usize| Vec3::from(m.vertices[i].position).length();
+        // Outer and inner edge at the start, the middle and the end.
+        [0, 4, 8].map(|k| [at(k * 3), at(k * 3 + 2)])
+    };
+    let near = |a: [[f32; 2]; 3], b: [[f32; 2]; 3]| {
+        (a.as_flattened().iter().zip(b.as_flattened())).all(|(x, y)| (x - y).abs() < 1e-5)
+    };
+    let slash = radii(1.0, [0.0, 1.0, 0.0]);
+    assert!(
+        near(slash, [[1.0, 1.0], [1.0, 0.4], [1.0, 1.0]]),
+        "{slash:?}"
+    );
+    let tail = radii(0.0, [0.5, 1.0, 2.0]);
+    assert!(near(tail, [[0.7, 0.4], [1.0, 0.4], [1.6, 0.4]]), "{tail:?}");
+}
+
 /// A system spawned in its start tick is first recorded the tick after it
 /// (the host records each tick as the next starts): drawn first some ticks
 /// later, from that history, it holds the burst it holds drawn every tick.

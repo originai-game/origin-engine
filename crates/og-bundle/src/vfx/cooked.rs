@@ -43,6 +43,9 @@ fn wrong_shape(shape: &VfxShape) -> Option<&'static str> {
         {
             Some("a ring with a non-finite field: write numbers")
         }
+        VfxShape::Ring(Some(r)) if !r.width.iter().all(|w| w.is_finite() && *w >= 0.0) => {
+            Some("a ring with a negative width: write shares of 0 or more")
+        }
         VfxShape::Ring(Some(r)) if !(3..=256).contains(&r.segments) => {
             Some("a ring of too few or too many segments: write 3 to 256")
         }
