@@ -437,6 +437,8 @@ struct LockState {
     facing: Option<f32>,
     /// From a rolling heel/toe pivot to the ankle-fixed probe used when braking.
     roll_offset: Option<Vec3>,
+    /// Last gait command while free or planted, for the braking handoff.
+    gait_speed: f32,
     /// Held point and samples are local to this body, otherwise world space.
     body: Option<Entity>,
     /// Unconstrained points from the last posed tick, never IK output.

@@ -886,6 +886,12 @@ fn shoe_skeleton() -> SkeletonAsset {
 
 #[test]
 fn walking_support_rolls_from_heel_to_bending_toe_then_releases() {
+    for speed in [1.2, 1.6, 2.] {
+        check_walking_support(speed);
+    }
+}
+
+fn check_walking_support(speed: f32) {
     let (mut world, anim) = new_world();
     anim.set_environment(SlopedGround(None));
     anim.add_skeleton(1, shoe_skeleton()).unwrap();
@@ -928,7 +934,7 @@ fn walking_support_rolls_from_heel_to_bending_toe_then_releases() {
         speed: 6.,
         ..Default::default()
     };
-    graph.set_param(0, 2.);
+    graph.set_param(0, speed);
     let e = world
         .spawn((
             Transform::default(),

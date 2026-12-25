@@ -5,7 +5,13 @@ use super::*;
 
 /// A gait's thresholds are ground speeds. Between them neither source
 /// clip's lowest sample need coincide with the blended footfall.
-fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<(f32, bool)> {
+struct Gait {
+    speed: f32,
+    idle: bool,
+    walk_weight: f32,
+}
+
+fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<Gait> {
     let graph = w.graph.as_ref()?;
     let base = w.state.graph.layers.first()?;
     let states = &asset.layers[0].states;
@@ -16,8 +22,21 @@ fn gait_speed(w: &Work, asset: &GraphAsset) -> Option<(f32, bool)> {
         return None;
     };
     let speed = graph.param(*param).max(0.);
-    let idle = matches!(children.as_slice(), [(0., _), (walk, _), ..] if speed < *walk);
-    Some((speed, idle))
+    let first = usize::from(children.first()?.0 == 0.);
+    let walk = children.get(first)?.0;
+    let idle = first == 1 && speed < walk;
+    let walk_weight = if idle {
+        speed / walk
+    } else if let Some(&(run, _)) = children.get(first + 1) {
+        ((run - speed) / (run - walk)).clamp(0., 1.)
+    } else {
+        1.
+    };
+    Some(Gait {
+        speed,
+        idle,
+        walk_weight,
+    })
 }
 
 /// Prepared Pass-1 state for one `og.FootLock`, before shared pelvis lowering
@@ -99,6 +118,7 @@ pub(super) fn prepare_foot_lock(
     let mut offsets = [Vec3::ZERO; 2];
     let mut surface = None;
     let mut toe_support = None;
+    let mut estimated = false;
     for &(clip, t, weight) in &w.stance {
         if weight <= 0.0 {
             continue;
@@ -111,6 +131,7 @@ pub(super) fn prepare_foot_lock(
         };
         if surface.is_none() && fl.ankle_height == 0. && fl.weight > 0. && fl.ground_reach > 0. {
             toe_support = toe_support.or(p.toe_support);
+            estimated |= p.estimated_tip;
             surface = sh
                 .solved
                 .get(&(w.skeleton.asset, clip.0))
@@ -123,6 +144,23 @@ pub(super) fn prepare_foot_lock(
             }
             offsets[i] += p.offsets[i] * weight;
         }
+    }
+    let sample = prev.sample.filter(|(node, _)| *node == foot);
+    let tracked = sample.is_some();
+    let graph = w
+        .graph
+        .as_ref()
+        .filter(|g| g.weight > 0. && tracked && !fl.always_ground && total > 0.)
+        .and_then(|g| sh.graphs.get(&g.asset));
+    let gait = graph.and_then(|asset| gait_speed(w, asset));
+    // A turn already owns its airborne correction until the fade ends.
+    let clearance_weight = if matches!(prev.lock, Lock::Turning(..) | Lock::TurnRelease(..)) {
+        0.
+    } else {
+        gait.as_ref().map_or(0., |g| (2. * g.walk_weight).min(1.))
+    };
+    if estimated && clearance_weight == 0. {
+        toe_support = None;
     }
     let frame = w.world_matrix();
     scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
@@ -155,9 +193,9 @@ pub(super) fn prepare_foot_lock(
     });
     let fixed = sole.map(|v| animated + frame.transform_vector3(v));
     let mut points = fixed;
-    let (old, mut previous, tracked) = match prev.sample {
-        Some((node, last)) if node == foot => (prev.lock, last, true),
-        _ => (Lock::Free, points, false),
+    let (old, mut previous) = match sample {
+        Some((_, last)) => (prev.lock, last),
+        None => (Lock::Free, points),
     };
     // Ground projection corrects vertical bob. Don't drop a planted pivot
     // for that bob, but still reject a fast lift and travelling low strides.
@@ -190,17 +228,22 @@ pub(super) fn prepare_foot_lock(
         _ if support(0) || fl.always_ground => Some(0),
         _ => None,
     };
-    let graph = w
-        .graph
-        .as_ref()
-        .filter(|g| g.weight > 0. && tracked && !fl.always_ground && total > 0.)
-        .and_then(|g| sh.graphs.get(&g.asset));
-    let gait = graph.and_then(|asset| gait_speed(w, asset));
     let hip = scratch.model[leg[0] as usize].translation;
     let knee = scratch.model[leg[1] as usize].translation;
     let mut settled = false;
     let mut rolling = false;
-    if let Some((speed, idle)) = gait {
+    let mut swing_clearance = 0.;
+    let mut heel_edge = None;
+    if let Some(Gait {
+        speed,
+        idle,
+        walk_weight,
+    }) = gait
+    {
+        // A hard stop can pass through every walk weight in a few ticks.
+        // Let braking keep its footprint instead of starting another roll.
+        let braking = prev.gait_speed - speed > dt * 0.1 * 9.81;
+        let walking = walk_weight >= 0.5 && speed > 0. && !braking;
         let length = frame.transform_vector3(hip - knee).length()
             + frame
                 .transform_vector3(knee - foot_model.translation)
@@ -214,32 +257,32 @@ pub(super) fn prepare_foot_lock(
         let blended = w.stance.iter().filter(|s| s.2 > 0.).count() > 1;
         let approach = dt * (fl.max_plant_speed + 0.25 * speed + 0.1 * scale);
         // A dipped toe can put the clip minimum below the entire flat stance.
-        // Accept a descending heel in the animation floor band at walking
-        // speeds (Froude < 0.5). Keep the same shoe until lift or braking.
+        // Follow the blended shoe while the walk outweighs idle and run.
+        let radius = if estimated { 0.6 } else { 0.25 } * sole[0].length();
+        let back = (sole[0] - sole[1]).normalize_or_zero() * radius;
+        let heel_height = points[0].y + frame.transform_vector3(back).y - frame.w_axis.y;
         let heel_strike = matches!(old, Lock::Free)
-            && !blended
-            && speed > 0.
-            && speed * speed < 0.5 * 9.81 * length
-            && (points[0].y - frame.w_axis.y).abs() <= 2. * landing
-            && points[0].y < points[1].y
+            && walking
+            && heel_height <= landing * 0.5
+            && points[0].y >= frame.w_axis.y - release
+            && points[0].y + 0.5 * landing < points[1].y
             && points[0].y <= previous[0].y
             && travel[0] <= approach;
         if let Some(tip) = tip
             && surface.is_none()
             && projected
             && turn.is_none()
-            && !idle
+            && (walking || (!idle && !braking))
             && (prev.roll_offset.is_some() || heel_strike)
         {
             rolling = true;
-            // The centre of the heel patch lies halfway out along the
-            // heel disk's radius. Roll forward with the toe, not the ankle.
-            let back = (sole[0] - sole[1]).normalize_or_zero() * (0.25 * sole[0].length());
+            // Only a measured tip can take over from the heel. Otherwise
+            // keep the known ball of the foot as the forward pivot.
             if heel_strike {
                 settled = (previous[0].y - frame.w_axis.y).abs() <= release;
                 previous[0] += frame.transform_vector3(back);
             }
-            sole = [sole[0] + back, tip];
+            sole = [sole[0] + back, if estimated { sole[1] } else { tip }];
             points = sole.map(|v| animated + frame.transform_vector3(v));
         }
         let height = points.map(|p| p.y - frame.w_axis.y);
@@ -253,7 +296,7 @@ pub(super) fn prepare_foot_lock(
             } else {
                 (points[low] - previous[low]).with_y(0.).length() <= approach
             };
-            pivot = (supported && (!lift || height[low] <= landing)).then_some(low);
+            pivot = (supported && (!lift || (!estimated && height[low] <= landing))).then_some(low);
         } else if let Lock::Releasing(delta, t) = old
             && t < fl.release
             && delta.length() * (1. - t / fl.release) > dt * fl.max_plant_speed
@@ -278,6 +321,15 @@ pub(super) fn prepare_foot_lock(
                 // Braking first becomes observable after the blend has
                 // moved the foot. Keep its last low footprint in that case.
                 settled = settling && (previous[low].y - frame.w_axis.y).abs() < landing;
+            }
+        }
+        if tip.is_some() && surface.is_none() && projected && turn.is_none() {
+            // Blending a stride into idle can sweep a raised heel's toe
+            // along the floor. Preserve an arc without pinning the swing.
+            let lift = (fixed[0].y - frame.w_axis.y).clamp(0., 0.15 * length);
+            swing_clearance = 0.35 * lift * clearance_weight;
+            if estimated && !rolling {
+                heel_edge = Some(sole[0] + back * clearance_weight);
             }
         }
     }
@@ -440,10 +492,18 @@ pub(super) fn prepare_foot_lock(
                 tilt,
             ),
             None => {
-                let tip = tip.map(|v| frame.transform_vector3(tilt * v));
+                let tip = tip.map(|v| {
+                    let at = frame.transform_vector3(tilt * v);
+                    if estimated {
+                        soles[1].lerp(at, clearance_weight)
+                    } else {
+                        at
+                    }
+                });
                 soles
                     .into_iter()
                     .chain(tip)
+                    .chain(heel_edge.map(|v| frame.transform_vector3(tilt * v)))
                     .map(|s| -s.dot(h.normal))
                     .fold(f32::NEG_INFINITY, f32::max)
             }
@@ -453,7 +513,10 @@ pub(super) fn prepare_foot_lock(
             // Preserve the anchor in the contact plane as the shoe rolls.
             goal += h.normal * penetration.clamp(0., fl.ground_reach);
         } else {
-            goal.y += (penetration / h.normal.y).clamp(0., fl.ground_reach);
+            if let Lock::Releasing(_, t) = lock {
+                swing_clearance *= ((t + dt) / fl.release.min(0.05)).min(1.);
+            }
+            goal.y += ((penetration + swing_clearance) / h.normal.y).clamp(0., fl.ground_reach);
         }
         target = Some(goal);
     }
@@ -503,6 +566,11 @@ pub(super) fn prepare_foot_lock(
     let mut state = LockState {
         skeleton: fl.skeleton,
         lock,
+        gait_speed: if matches!(lock, Lock::Free | Lock::Held(..)) && turn.is_none() {
+            gait.map_or(0., |g| g.speed)
+        } else {
+            0.
+        },
         roll_offset: match lock {
             Lock::Held(_, i) if rolling => Some(fixed[i] - points[i]),
             _ => None,
