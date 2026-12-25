@@ -33,6 +33,9 @@ pub enum EffectShape {
         lean: [f32; 2],
         /// How far the facets and the axis leave a clean cone (0 to 1).
         jag: f32,
+        /// From whole and pointed (0) to thick, snapped off aslant at the
+        /// top and split into ledges down its sides (1).
+        broken: f32,
         seed: u32,
     },
     /// Cracks over the xz plane from the origin, in a fan about +z, their
@@ -86,11 +89,12 @@ impl EffectShape {
                 width,
                 lean,
                 jag,
+                broken,
                 ..
             } => (
                 count,
                 [radius, height, width].concat(),
-                vec![spread, lean[0], lean[1], jag],
+                vec![spread, lean[0], lean[1], jag, broken],
             ),
             EffectShape::Cracks {
                 count,
@@ -197,19 +201,14 @@ fn vertex(position: Vec3, normal: Vec3, uv: [f32; 2]) -> Vertex {
     }
 }
 
-/// Appends a flat facet with its own normal, turned away from `inside`.
-fn facet(m: &mut MeshData, points: &[(Vec3, [f32; 2])], inside: Vec3) {
-    let (a, b, c) = (points[0].0, points[1].0, points[2].0);
+/// Appends a flat triangle with its own normal, counter-clockwise seen from
+/// the side it faces.
+fn facet(m: &mut MeshData, points: [(Vec3, [f32; 2]); 3]) {
+    let [a, b, c] = points.map(|(p, _)| p);
     let n = (b - a).cross(c - a).normalize_or_zero();
-    let out = n.dot((a + b + c) / 3.0 - inside) >= 0.0;
-    let n = if out { n } else { -n };
     let first = m.vertices.len() as u32;
-    m.vertices
-        .extend(points.iter().map(|&(p, uv)| vertex(p, n, uv)));
-    for k in 1..points.len() as u32 - 1 {
-        let (p, q) = if out { (k, k + 1) } else { (k + 1, k) };
-        m.indices.extend([first, first + p, first + q]);
-    }
+    m.vertices.extend(points.map(|(p, uv)| vertex(p, n, uv)));
+    m.indices.extend([first, first + 1, first + 2]);
 }
 
 /// Appends a band along `line` (centre, half its width as a vector, u) as
@@ -244,6 +243,7 @@ pub fn effect_shape(shape: &EffectShape) -> MeshData {
             width,
             lean,
             jag,
+            broken,
             seed,
         } => {
             let mut r = Random(u64::from(seed) << 32 | 1);
@@ -264,6 +264,7 @@ pub fn effect_shape(shape: &EffectShape) -> MeshData {
                     h,
                     w,
                     jag,
+                    broken.clamp(0.0, 1.0),
                     i,
                     &mut r,
                 );
@@ -373,7 +374,9 @@ pub fn effect_shape(shape: &EffectShape) -> MeshData {
 }
 
 /// One spire standing at `base`: rings of an uneven polygon that narrow,
-/// wander and twist up to a point, sunk a little into the ground.
+/// wander and twist up to a point, sunk a little into the ground. `broken`
+/// keeps it thick, snaps its top off aslant and splits slabs from its
+/// sides: above a split that side stands further in, over a ledge.
 #[allow(clippy::too_many_arguments)]
 fn spire(
     m: &mut MeshData,
@@ -382,21 +385,63 @@ fn spire(
     h: f32,
     w: f32,
     jag: f32,
+    broken: f32,
     piece: u32,
     r: &mut Random,
 ) {
     const RINGS: usize = 6;
+    /// How far up a ledge rises over its own depth, a share of the height.
+    const LEDGE: f32 = 0.012;
     let sides = 5 + (r.next() * 2.99) as usize;
-    let spokes: Vec<f32> = (0..sides).map(|_| 1.0 - 0.45 * jag * r.next()).collect();
+    let mut spokes: Vec<f32> = (0..sides).map(|_| 1.0 - 0.45 * jag * r.next()).collect();
     let turn = r.next() * TAU;
+    // The slabs that split off: the ring each starts over, its first side,
+    // how many corners it takes and what is left of them.
+    let slabs: Vec<(usize, usize, usize, f32)> = (0..(broken * 4.0).round() as usize)
+        .map(|_| {
+            (
+                1 + (r.next() * (RINGS - 2) as f32) as usize,
+                (r.next() * sides as f32) as usize,
+                2 + (r.next() * 1.99) as usize,
+                1.0 - broken * (0.2 + 0.25 * r.next()),
+            )
+        })
+        .collect();
+    // The snapped top's slope, up to steep.
+    let (slope_x, slope_z) = (r.signed(), r.signed());
     let mut wander = Vec2::ZERO;
-    let mut rings: Vec<(Vec3, Vec<Vec3>, f32)> = Vec::with_capacity(RINGS);
+    let mut rings: Vec<(Vec3, Vec<Vec3>, f32)> = Vec::with_capacity(RINGS * 2 + 1);
+    let ring = |u: f32, wide: f32, wander: Vec2, spokes: &[f32], r: &mut Random| {
+        let centre = Vec3::new(wander.x, h * (u * 1.06 - 0.06), wander.y);
+        let points: Vec<Vec3> = (0..sides)
+            .map(|s| {
+                let a = turn
+                    + (s as f32 + 0.18 * jag * r.signed()) / sides as f32 * TAU
+                    + u * 0.7 * jag;
+                let (sin, cos) = og_core::math::sin_cos(a);
+                let d = wide * spokes[s];
+                // Deeper than it is wide: an edge to the light. A whole
+                // spire is a blade, a broken one a block.
+                let deep = 0.7 + 0.2 * broken;
+                let rise = if u < 1.0 {
+                    h * 0.035 * jag * r.signed()
+                } else {
+                    // Snapped along one plane, its rim splintered.
+                    (cos * slope_x + sin * slope_z) * w * 0.45 * broken - r.next() * h * 0.05
+                };
+                base + up * (centre + Vec3::new(cos * d, rise, sin * d * deep))
+            })
+            .collect();
+        (base + up * centre, points, u)
+    };
+    // A blade of rock: slow to narrow, then quick to its point. Broken, it
+    // keeps over half its width to the top.
+    let profile = |u: f32| (1.0 - u).powf(0.8).max(0.0);
+    let block = |u: f32| 1.0 - 0.45 * u * u.sqrt();
+    let wide_at = |u: f32| w * 0.5 * lerp([profile(u), block(u)], broken);
     for k in 0..RINGS {
         let u = k as f32 / RINGS as f32;
-        // A blade of rock: slow to narrow, then quick to its point.
-        let wide = w
-            * 0.5
-            * (1.0 - u).powf(0.8)
+        let wide = wide_at(u)
             * if k == 0 {
                 1.25
             } else {
@@ -405,57 +450,53 @@ fn spire(
         if k > 0 {
             wander += Vec2::new(r.signed(), r.signed()) * (w * 0.09 * jag);
         }
-        let centre = Vec3::new(wander.x, h * (u * 1.06 - 0.06), wander.y);
-        let points = (0..sides)
-            .map(|s| {
-                let a = turn
-                    + (s as f32 + 0.18 * jag * r.signed()) / sides as f32 * TAU
-                    + u * 0.7 * jag;
-                let (sin, cos) = og_core::math::sin_cos(a);
-                let d = wide * spokes[s];
-                // Deeper than it is wide: an edge to the light.
-                base + up
-                    * (centre + Vec3::new(cos * d, h * 0.035 * jag * r.signed(), sin * d * 0.7))
-            })
-            .collect();
-        rings.push((base + up * centre, points, u));
+        rings.push(ring(u, wide, wander, &spokes, r));
+        // The same corners again a little higher, the split ones further in.
+        let mut left_of = vec![1.0; sides];
+        for &(_, first, corners, left) in slabs.iter().filter(|s| s.0 == k) {
+            for s in 0..corners {
+                left_of[(first + s) % sides] *= left;
+            }
+        }
+        if left_of.iter().any(|&l| l < 1.0) {
+            let (centre, below, _) = &rings[rings.len() - 1];
+            let rise = up * Vec3::Y * (h * LEDGE);
+            let points = (below.iter().zip(&left_of))
+                .map(|(&p, &left)| *centre + (p - *centre) * left + rise)
+                .collect();
+            rings.push((*centre + rise, points, u + LEDGE));
+            (spokes.iter_mut().zip(&left_of)).for_each(|(s, left)| *s *= left);
+        }
     }
-    let tip = base + up * Vec3::new(wander.x, h, wander.y);
+    if broken > 0.0 {
+        rings.push(ring(1.0, wide_at(1.0), wander, &spokes, r));
+    }
+    // Its point, or the middle of the break.
+    let tip = if broken > 0.0 {
+        let (_, rim, _) = &rings[rings.len() - 1];
+        let middle = rim.iter().sum::<Vec3>() / sides as f32;
+        middle + up * Vec3::Y * (w * 0.12 * broken * r.signed())
+    } else {
+        base + up * Vec3::new(wander.x, h, wander.y)
+    };
     let v = |s: usize| piece as f32 + 0.999 * s as f32 / sides as f32;
     for s in 0..sides {
         let t = (s + 1) % sides;
-        for k in 0..RINGS - 1 {
-            let (c0, p0, u0) = &rings[k];
-            let (c1, p1, u1) = &rings[k + 1];
-            let inside = (*c0 + *c1) * 0.5;
-            facet(
-                m,
-                &[
-                    (p0[s], [*u0, v(s)]),
-                    (p0[t], [*u0, v(s + 1)]),
-                    (p1[t], [*u1, v(s + 1)]),
-                ],
-                inside,
-            );
-            facet(
-                m,
-                &[
-                    (p0[s], [*u0, v(s)]),
-                    (p1[t], [*u1, v(s + 1)]),
-                    (p1[s], [*u1, v(s)]),
-                ],
-                inside,
-            );
+        for pair in rings.windows(2) {
+            let ((_, p0, u0), (_, p1, u1)) = (&pair[0], &pair[1]);
+            let (low, low_next) = ((p0[s], [*u0, v(s)]), (p0[t], [*u0, v(s + 1)]));
+            let (high, high_next) = ((p1[s], [*u1, v(s)]), (p1[t], [*u1, v(s + 1)]));
+            facet(m, [low, high_next, low_next]);
+            facet(m, [low, high, high_next]);
         }
-        let (c, p, u) = &rings[RINGS - 1];
+        let (_, p, u) = &rings[rings.len() - 1];
         facet(
             m,
-            &[
+            [
                 (p[s], [*u, v(s)]),
-                (p[t], [*u, v(s + 1)]),
                 (tip, [1.0, v(s)]),
+                (p[t], [*u, v(s + 1)]),
             ],
-            *c,
         );
     }
 }
@@ -518,6 +559,7 @@ mod tests {
                     width: [0.4, 1.4],
                     lean: [4.0, 50.0],
                     jag: 0.8,
+                    broken: 0.7,
                     seed: 3,
                 },
                 7,
@@ -595,6 +637,7 @@ mod tests {
             width: [1.0, 1.0],
             lean: [0.0, 0.0],
             jag: 0.0,
+            broken: 0.0,
             seed: 1,
         });
         for t in m.indices.chunks(3) {
@@ -604,6 +647,38 @@ mod tests {
             assert!(wound.dot(Vec3::from_array(m.vertices[t[0] as usize].normal)) > 0.0);
             let mid = (a + b + c) / 3.0;
             assert!(wound.dot(Vec3::new(mid.x, 0.0, mid.z)) > 0.0);
+        }
+    }
+
+    /// A broken spire is as closed as a whole one: every edge between two
+    /// facets is walked once each way, so no gap shows and none is inside out.
+    #[test]
+    fn a_broken_spire_has_no_holes() {
+        for seed in 0..60 {
+            let m = effect_shape(&EffectShape::Spikes {
+                count: 1,
+                spread: 0.0,
+                radius: [0.0, 0.0],
+                height: [3.0, 3.0],
+                width: [1.2, 1.2],
+                lean: [10.0, 10.0],
+                jag: 0.7,
+                broken: 1.0,
+                seed,
+            });
+            let key = |i: u32| m.vertices[i as usize].position.map(f32::to_bits);
+            let mut edges = std::collections::BTreeMap::new();
+            for t in m.indices.chunks(3) {
+                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    *edges.entry((key(a), key(b))).or_insert(0) += 1;
+                }
+            }
+            let open = edges
+                .iter()
+                .filter(|&(&(a, b), &n)| edges.get(&(b, a)) != Some(&n))
+                .count();
+            // Only the foot, in the ground, is open: one edge a side.
+            assert!(open <= 7, "seed {seed}: {open} edges without a neighbour");
         }
     }
 }

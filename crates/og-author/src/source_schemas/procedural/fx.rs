@@ -660,6 +660,7 @@ impl VfxShape {
                 width,
                 lean,
                 jag,
+                broken,
                 seed,
             } => S::Generated(G::Spikes {
                 count: count.unwrap_or(9),
@@ -669,6 +670,7 @@ impl VfxShape {
                 width: width.unwrap_or([0.3, 0.8]),
                 lean: lean.unwrap_or([5.0, 45.0]),
                 jag: jag.unwrap_or(0.7),
+                broken: broken.unwrap_or(0.6),
                 seed: seed.unwrap_or(0),
             }),
             VfxShape::Cracks {

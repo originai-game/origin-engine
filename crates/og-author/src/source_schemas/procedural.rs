@@ -1523,6 +1523,9 @@ pub enum VfxShape {
         lean: Option<[f32; 2]>,
         /// How rough they are, 0 a clean cone to 1 (0.7).
         jag: Option<f32>,
+        /// How broken they are, 0 whole and pointed to 1 (0.6): thick to the top, which is snapped
+        /// off aslant, with ledges where slabs have split from their sides.
+        broken: Option<f32>,
         seed: Option<u32>,
     },
     /// Cracks over the ground from the origin, in a fan about +Z. u is the
