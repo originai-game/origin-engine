@@ -286,6 +286,8 @@ export interface WebExtras {
   og_web_render_frame?(engine: number): Uint8Array;
   /** The first Rust panic recorded in the engine's ticks and lanes (else outside any engine), as OGWire WebPanicReport | null. */
   og_web_panic?(engine: number): Uint8Array;
+  /** The bytes of the failed allocation that explains a trap, or 0: Rust aborts on one without a panic. */
+  og_web_refused_allocation?(): number;
   /** Test hook: the next item the engine runs at a lanes site panics (in a lane when the call splits). */
   og_web_lanes_fault?(engine: number, site: string): boolean;
 }
