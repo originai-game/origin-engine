@@ -10,7 +10,6 @@ use crate::parry::bounding_volume::Aabb;
 use crate::parry::bounding_volume::BoundingVolume;
 use crate::parry::partitioning::Bvh;
 use crate::pipeline::{ActiveHooks, PairFilterContext, PhysicsHooks};
-#[cfg(feature = "dim2")]
 use parry::query::sweep_toi::CORE_FRACTION;
 use parry::query::sweep_toi::{
     Sweep, SweepCompositeFastShape, SweepToiStatus, ToiProxy, sweep_time_of_impact,
@@ -78,6 +77,70 @@ fn pair_filtered_out_by_hooks(
         collider2: ch2,
     };
     hooks.filter_contact_pair(&context).is_none()
+}
+
+/// og (PATCHED.md): a cylinder or a cone as it is swept, its rims as 16 corners each, within it
+/// by up to 2% of its radius; without points for any other shape.
+#[derive(Default)]
+struct Rims {
+    points: Vec<Vector>,
+    radius: Real,
+}
+
+impl Rims {
+    fn of(shape: &dyn Shape) -> Self {
+        #[cfg(feature = "dim2")]
+        {
+            let _ = shape;
+            Self::default()
+        }
+        #[cfg(feature = "dim3")]
+        {
+            let (radius, height, cone, border) = match shape.as_typed_shape() {
+                TypedShape::Cylinder(c) => (c.radius, c.half_height, false, 0.0),
+                TypedShape::Cone(c) => (c.radius, c.half_height, true, 0.0),
+                TypedShape::RoundCylinder(r) => {
+                    let c = &r.inner_shape;
+                    (c.radius, c.half_height, false, r.border_radius)
+                }
+                TypedShape::RoundCone(r) => {
+                    let c = &r.inner_shape;
+                    (c.radius, c.half_height, true, r.border_radius)
+                }
+                _ => return Self::default(),
+            };
+            // A quarter of a rim of radius 1.
+            const HALF: Real = core::f64::consts::FRAC_1_SQRT_2 as Real;
+            const QUARTER: [(Real, Real); 4] = [
+                (1.0, 0.0),
+                (0.923_879_5, 0.382_683_43),
+                (HALF, HALF),
+                (0.382_683_43, 0.923_879_5),
+            ];
+            let mut points = Vec::with_capacity(32);
+            for (x, z) in QUARTER.map(|(x, z)| (x * radius, z * radius)) {
+                for (x, z) in [(x, z), (-z, x), (-x, -z), (z, -x)] {
+                    points.push(Vector::new(x, -height, z));
+                    if !cone {
+                        points.push(Vector::new(x, height, z));
+                    }
+                }
+            }
+            if cone {
+                points.push(Vector::new(0.0, height, 0.0));
+            }
+            Self {
+                points,
+                radius: border,
+            }
+        }
+    }
+
+    /// What `shape` is swept as, given its rims.
+    fn proxy<'a>(&'a self, shape: &'a dyn Shape) -> Option<ToiProxy<'a>> {
+        let own = || ToiProxy::from_points(&self.points, self.radius);
+        ToiProxy::from_shape(shape).or_else(|| (!self.points.is_empty()).then(own))
+    }
 }
 
 /// Is this shape one of the composite shapes handled by
@@ -219,7 +282,7 @@ enum FastShapeKind<'a> {
     /// A compound: each point-cloud child sweeps independently, each running its own TOI.
     /// Children without a point-cloud proxy are skipped.
     Compound(Vec<FastSubShape<'a>>),
-    /// Cylinders, cones, half-spaces, custom shapes: nonlinear shape-cast fallback.
+    /// Half-spaces, custom shapes: nonlinear shape-cast fallback.
     Nonlinear,
 }
 
@@ -236,6 +299,7 @@ impl<'a> FastColliderInfo<'a> {
     /// no point-cloud child). `local_com` makes every sweep rotate about the true center of mass.
     fn new(
         collider: &'a Collider,
+        rims: &'a [Rims],
         body: &'a RigidBody,
         start: &Pose,
         end: &Pose,
@@ -246,7 +310,7 @@ impl<'a> FastColliderInfo<'a> {
             return None;
         }
 
-        let kind = if let Some(proxy) = ToiProxy::from_shape(shape) {
+        let kind = if let Some(proxy) = rims[0].proxy(shape) {
             FastShapeKind::Convex(FastSubShape {
                 proxy,
                 sweep: Sweep::from_poses(start, end, local_com),
@@ -257,8 +321,9 @@ impl<'a> FastColliderInfo<'a> {
             let children: Vec<_> = compound
                 .shapes()
                 .iter()
-                .filter_map(|(child_pose, child_shape)| {
-                    let proxy = ToiProxy::from_shape(child_shape.as_ref())?;
+                .zip(rims)
+                .filter_map(|((child_pose, child_shape), rims)| {
+                    let proxy = rims.proxy(child_shape.as_ref())?;
                     Some(FastSubShape {
                         proxy,
                         sweep: Sweep::from_poses(
@@ -314,8 +379,8 @@ pub(super) struct BodyContinuousResult {
 }
 
 /// Casts the fast collider against one target and returns the accepted impact fraction.
-/// Solid pairs stop only at strictly >0 fractions (on initial overlap, 2D retries with a core
-/// ball while 3D advances); pseudo pairs (sensors, mismatched groups) report any genuine impact.
+/// Solid pairs stop only at strictly >0 fractions (on initial overlap, a core ball is tried);
+/// pseudo pairs (sensors, mismatched groups) report any genuine impact.
 #[allow(clippy::too_many_arguments)]
 fn cast_collider_pair(
     dispatcher: &dyn QueryDispatcher,
@@ -346,11 +411,12 @@ fn cast_collider_pair(
     };
 
     let shape2 = co2.shape.as_ref();
-    let target = match ToiProxy::from_shape(shape2) {
+    let rims2 = Rims::of(shape2);
+    let target = match rims2.proxy(shape2) {
         Some(proxy) => TargetKind::Proxy(proxy),
         None if is_composite_shape(shape2) => TargetKind::Composite,
         // Targets with neither a point-cloud proxy nor a supported composite sweep
-        // (cylinders, cones, voxels, custom shapes): one whole-collider nonlinear cast.
+        // (voxels, custom shapes): one whole-collider nonlinear cast.
         None => {
             return fallback_nonlinear_fraction(
                 dispatcher,
@@ -457,7 +523,7 @@ fn cast_sub_shape(
         return Some(output.fraction);
     }
 
-    #[cfg(feature = "dim2")]
+    // og (PATCHED.md): in 3D too, as against a mesh.
     if output.fraction == 0.0 {
         // Fallback to the TOI of a small core circle around the fast shape centroid,
         // so a body already touching a surface isn't pinned at fraction 0.
@@ -481,8 +547,8 @@ fn cast_sub_shape(
     None
 }
 
-/// Nonlinear shape-cast fallback for pairs the proxy sweep can't handle (cylinder, cone or
-/// custom fast shapes; cylinder, cone, voxels or custom targets). Motion is derived from
+/// Nonlinear shape-cast fallback for pairs the proxy sweep can't handle (custom fast shapes;
+/// voxels or custom targets). Motion is derived from
 /// the solved effective velocities, like rapier's historical CCD.
 fn fallback_nonlinear_fraction(
     dispatcher: &dyn QueryDispatcher,
@@ -573,7 +639,14 @@ pub(super) fn sweep_fast_body(
         let local_com = parent1
             .pos_wrt_parent
             .inverse_transform_point(rb1.mprops.local_mprops.local_com);
-        let Some(fast) = FastColliderInfo::new(co1, rb1, &start, &end, local_com) else {
+        // og (PATCHED.md): one for the shape, or for each of a compound's.
+        let rims: Vec<_> = match co1.shape.as_typed_shape() {
+            TypedShape::Compound(c) => (c.shapes().iter())
+                .map(|(_, s)| Rims::of(s.as_ref()))
+                .collect(),
+            _ => vec![Rims::of(co1.shape.as_ref())],
+        };
+        let Some(fast) = FastColliderInfo::new(co1, &rims, rb1, &start, &end, local_com) else {
             // Never-swept shape (mesh, heightfield, polyline, voxels): no CCD.
             continue;
         };

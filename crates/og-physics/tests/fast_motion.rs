@@ -1,13 +1,52 @@
-//! Balls roll as fast as they go, and nothing trips on the edges within a flat
-//! ground.
+//! Bodies that go or turn far within a tick. Balls roll as fast as they go,
+//! nothing trips on the edges within a flat ground, and nothing tumbles
+//! through a thin plate.
 
-use crate::support::{at, spawn_body, spawn_static, transform, velocity, world};
+use crate::support::{at, run, spawn_body, spawn_static, transform, velocity, world};
 use og_core::glam::{Vec2, Vec3};
 use og_core::math::{cos, sin};
+use og_ecs::World;
 use og_physics::*;
+
+fn space(profile: u32) -> World {
+    let settings = Physics {
+        profile,
+        gravity: Vec3::ZERO,
+        ..Physics::default()
+    };
+    world(settings, 1).0
+}
 
 fn ball() -> Collider {
     Collider::sphere(0.1)
+}
+
+#[test]
+fn what_tumbles_stops_at_a_thin_plate() {
+    let shapes = [
+        ("cylinder", Collider::cylinder(0.05, 0.2)),
+        ("box", Collider::cuboid(Vec3::new(0.1, 0.2, 0.1))),
+    ];
+    for (name, shape) in shapes {
+        for speed in [60.0, 200.0] {
+            for k in 0..100 {
+                let phase = k as f32 / 100.0;
+                let mut w = space(PROFILE_3D);
+                let plate = Collider::cuboid(Vec3::new(20.0, 0.04, 20.0));
+                spawn_static(&mut w, at(0.0, 0.0, 0.0), plate);
+                let start = at(0.0, 3.0 + speed / 60.0 * phase, 0.0);
+                let e = spawn_body(&mut w, start, RigidBody::dynamic(), shape);
+                let falling = Velocity {
+                    linear: Vec3::Y * -speed,
+                    angular: Vec3::Z * 40.0,
+                };
+                w.insert(e, falling).unwrap();
+                run(&mut w, 15);
+                let y = transform(&w, e).position.y;
+                assert!(y > 0.0, "{name} at {speed} m/s, phase {phase}: at {y}");
+            }
+        }
+    }
 }
 
 /// 60 by 4 m of flat ground in triangles of half a metre, `up` looking up.
