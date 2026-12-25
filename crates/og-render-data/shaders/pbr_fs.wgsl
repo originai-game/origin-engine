@@ -37,6 +37,26 @@ fn analytic_grad(slot: u32, uv: vec2<f32>, d: vec2<f32>) -> vec2<f32> {
   return material_uv(slot, uv + d) - material_uv(slot, uv);
 }
 
+// The uv a fragment's maps are read at: the relief's (material_relief.wgsl)
+// over `stylised_uv`. In uniform control flow (screen derivatives).
+fn surface_uv(own: vec2<f32>, affine: vec3<f32>, normal: vec3<f32>, tangent: vec4<f32>, p: vec3<f32>) -> vec2<f32> {
+  let uv = stylised_uv(own, affine);
+//#if !BINDLESS
+  if (OG_RELIEF) {
+    var dx = analytic_uv.xy;
+    var dy = analytic_uv.zw;
+    if (!ANALYTIC) {
+      dx = dpdxFine(uv);
+      dy = dpdyFine(uv);
+    }
+    let met = relief_uv(uv, dx, dy, normal, tangent, p);
+    relief_shift = met - uv;
+    return met;
+  }
+//#endif
+  return uv;
+}
+
 //#if !BINDLESS
 // A material map at slot `slot`'s uv (the analytic gradients with ANALYTIC).
 fn material_sample(t: texture_2d<f32>, slot: u32, uv: vec2<f32>, histogram: u32) -> vec4<f32> {
@@ -44,7 +64,8 @@ fn material_sample(t: texture_2d<f32>, slot: u32, uv: vec2<f32>, histogram: u32)
   if (ANALYTIC) {
     return stochastic_texel(t, at, analytic_grad(slot, uv, analytic_uv.xy), analytic_grad(slot, uv, analytic_uv.zw), histogram);
   }
-  return stochastic_texel(t, at, dpdxFine(at), dpdyFine(at), histogram);
+  let flat = relief_flat(slot, uv);
+  return stochastic_texel(t, at, dpdxFine(flat), dpdyFine(flat), histogram);
 }
 
 fn sample_metalness_map(uv: vec2<f32>) -> vec4<f32> { return material_sample(metalness_tex, UV_METALNESS, uv, 1u); }
@@ -265,7 +286,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
 
 fn lit_before_fog(in: VertexOut) -> vec4<f32> {
   let mode = u32(material.flags.w);
-  let uv = stylised_uv(in.uv, in.affine);
+  let uv = surface_uv(in.uv, in.affine, in.normal, in.tangent, in.world_pos);
   let base_uv = material_uv(UV_MAP, uv);
   var base_sample = vec4<f32>(1.0);
   if ((mode & 64u) != 0u) {
@@ -275,7 +296,8 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
       base_sample = base_texel(base_uv, gx, gy);
     } else {
 //#if !BINDLESS
-      base_sample = base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv));
+      let base_flat = relief_flat(UV_MAP, uv);
+      base_sample = base_texel(base_uv, dpdxFine(base_flat), dpdyFine(base_flat));
 //#else
 //#hook bindless_base_sample_fallback
 //#endif
@@ -402,16 +424,21 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     s.roughness = 0.8;
   }
   s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
-  if (material.flags.x > 0.5) {
+  if (maps_normal()) {
     let normal_uv = material_uv(UV_NORMAL, uv);
+    let normal_flat = relief_flat(UV_NORMAL, uv);
+    var normal_dx_uv = vec2<f32>(0.0);
+    var normal_dy_uv = vec2<f32>(0.0);
     var normal_sample: vec4<f32>;
     if (ANALYTIC) {
-      let gx = analytic_grad(UV_NORMAL, uv, analytic_uv.xy);
-      let gy = analytic_grad(UV_NORMAL, uv, analytic_uv.zw);
-      normal_sample = normal_texel(normal_uv, gx, gy);
+      normal_dx_uv = analytic_grad(UV_NORMAL, uv, analytic_uv.xy);
+      normal_dy_uv = analytic_grad(UV_NORMAL, uv, analytic_uv.zw);
+      normal_sample = normal_texel(normal_uv, normal_dx_uv, normal_dy_uv);
     } else {
 //#if !BINDLESS
-      normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
+      normal_dx_uv = dpdxFine(normal_flat);
+      normal_dy_uv = dpdyFine(normal_flat);
+      normal_sample = normal_texel(normal_uv, normal_dx_uv, normal_dy_uv);
 //#else
 //#hook bindless_normal_sample_fallback
 //#endif
@@ -425,7 +452,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
       // Two-channel (BC5, EAC RG11): z from x and y.
       map.z = sqrt(max(1.0 - dot(map.xy, map.xy), 0.0));
     }
-    map = vec3<f32>(map.xy * material.mr.zw, map.z);
+    map = relief_normal(vec3<f32>(map.xy * material.mr.zw, map.z), normal_uv, normal_dx_uv, normal_dy_uv);
     // The vertex tangent frame (glTF's: the file's tangents, the cook's
     // MikkTSpace ones, or generated at upload; scene.rs Vertex::tangent).
     var t = in.tangent.xyz - n_vertex * dot(n_vertex, in.tangent.xyz);

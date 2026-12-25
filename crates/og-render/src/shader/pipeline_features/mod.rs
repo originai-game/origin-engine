@@ -83,7 +83,8 @@ pub(crate) type RenderVariants = Variants<crate::deferred::Deferred<wgpu::Render
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 19] = [
+const NAMES: [(Features, &str); 20] = [
+    (Features::RELIEF, "OG_RELIEF"),
     (Features::SEAM, "OG_SEAM"),
     (Features::WEATHER, "OG_WEATHER"),
     (Features::DEPOSITS, "OG_DEPOSITS"),
@@ -161,9 +162,14 @@ impl Features {
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 23) - 1);
+    pub(crate) const ALL: Features = Features((1 << 24) - 1);
     /// Objects whose foot blends into the terrain (`InstanceFx::seam`).
     pub(crate) const SEAM: Features = Features(1 << 22);
+    /// A material's detail normal or height map (`StandardMaterial::relief`).
+    pub(crate) const RELIEF: Features = Features(1 << 23);
+    /// What a prepass pipeline made outside the lit variants takes of a
+    /// frame's.
+    pub(crate) const PREPASS: Features = Features(Self::SEAM.0 | Self::RELIEF.0);
     pub(crate) const EXPOSE_SOIL: Features = Features(1 << 20);
     const LEAF_DEPTH: Features = Features(1 << 19);
     /// What lies on things of themselves (`SceneObjects::worn`).
@@ -435,6 +441,7 @@ impl Features {
         Features::NONE
             .with(Features::TOON, m.toon != 0)
             .with(Features::DISSOLVE, m.dissolves())
+            .with(Features::RELIEF, m.relief() != [0.0; 2])
             .with(
                 Features::LEAF_DEPTH,
                 m.thicknessFromRoughness != 0 && m.roughnessMap != 0,
@@ -455,9 +462,9 @@ impl Features {
         Features::NONE.with(Self::WORN, worn).constants(Self::WORN)
     }
 
-    /// The constants of a prepass pipeline made in the variants a frame's
-    /// seams take ([`Self::SEAM`]): those, and [`Self::worn_constants`].
-    pub(crate) fn seam_constants(
+    /// The constants of a prepass pipeline made in the variants of
+    /// [`Self::PREPASS`]: those, and [`Self::worn_constants`].
+    pub(crate) fn prepass_constants(
         off: &[(&'static str, f64)],
         worn: bool,
     ) -> Vec<(&'static str, f64)> {

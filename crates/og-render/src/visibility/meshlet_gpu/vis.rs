@@ -614,10 +614,10 @@ impl VisBuffer {
             let dev = device.clone();
             let module = module.clone();
             let refusal = self.refusal.clone();
-            let p = Variants::new(Features::SEAM, move |f: Features| {
+            let p = Variants::new(Features::PREPASS, move |f: Features| {
                 let (dev, pl, module) = (dev.clone(), pl.clone(), module.clone());
                 let refusal = refusal.clone();
-                let constants = Features::seam_constants(&f.constants(Features::SEAM), false);
+                let constants = Features::prepass_constants(&f.constants(Features::PREPASS), false);
                 Deferred::anywhere(move || {
                     checked_resolve_pipeline(&dev, &refusal, || {
                         crate::prepass_pipeline(

@@ -878,6 +878,8 @@ pub(crate) struct LitPipelines {
     /// The physical lit pipelines, made when a scene first draws a physical
     /// material (`physical.rs`).
     pub(crate) physical: Option<physical::PhysicalPipelines>,
+    /// The pass that packs materials' maps (`physical.rs`).
+    pub(crate) packer: Option<physical::Packer>,
     /// The blurs of the light under the surfaces that scatter it, made when
     /// a frame first shows one.
     pub(crate) diffusion: Option<crate::diffusion::Diffusion>,

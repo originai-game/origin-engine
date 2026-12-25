@@ -78,7 +78,7 @@ impl Renderer {
                                 &module,
                                 faces,
                                 array,
-                                &Features::seam_constants(off, own),
+                                &Features::prepass_constants(off, own),
                             ))
                         }))
                     }
@@ -138,7 +138,7 @@ impl Renderer {
                                     discard,
                                     None,
                                     None,
-                                    &Features::seam_constants(off, own),
+                                    &Features::prepass_constants(off, own),
                                 ))
                             }))
                         }
@@ -306,7 +306,7 @@ impl Renderer {
                                     true,
                                     None,
                                     None,
-                                    &Features::seam_constants(off, own),
+                                    &Features::prepass_constants(off, own),
                                 ))
                             }))
                         }
