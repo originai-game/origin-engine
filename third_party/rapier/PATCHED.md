@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Eight changes, each marked `og (PATCHED.md)` in place, the first three under
+Ten changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -51,6 +51,19 @@ multibody hangs from it.
   cylinder or a cone is swept as the 16 corners of its rims, not by the
   nonlinear cast. Unpatched, at 200 m/s 46 of 100 tumbling cylinders and 7 of
   100 boxes pass a plate of 4 cm.
+- `src/dynamics/ccd/`: the sweep of a bullet at a body that moves begins where
+  the bullet was as seen from that body. The target stands at its end-of-step
+  pose, and the bullet was swept from where it had been in the world: a bat
+  that overtook a ball within a step hit it from behind and held it back.
+- Soft-CCD (`src/geometry/narrow_phase/pair_update.rs`): what lies beyond the
+  prediction distance is a contact only if a sweep of the two, turning included
+  (`meeting` in `src/dynamics/ccd/sweeps.rs`), says they touch within the step,
+  and the contact is found where they do. Unpatched it is found where the two
+  are nearest now: a ball that would pass 3 cm beside a corner is turned away.
+  What each step may reach follows the velocities of that step, the turn and
+  the ways of the others (`refresh_soft_ccd_aabbs` in
+  `src/pipeline/physics_pipeline/substep.rs`): unpatched, a rod that turns
+  about its middle passes through a ball.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all eight.
+has all ten.

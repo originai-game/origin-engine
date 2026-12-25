@@ -62,7 +62,10 @@ pub struct RigidBody {
     /// Locked axes, a sum of bits: 1/2/4 no translation along x/y/z, 8/16/32 no rotation about x/y/z (2D uses 1, 2 and 32).
     #[reflect(min = 0, max = 63)]
     pub lock: u32,
-    /// Enable continuous collision detection for fast small bodies that must not tunnel.
+    /// Meets what it would pass within a tick: set it on the body that moves
+    /// fast, dynamic or kinematic (the bullet, the swung bat); of two that
+    /// meet, one with it is enough. Without it a fast dynamic body is stopped
+    /// by static colliders only.
     pub ccd: bool,
     /// Moves the centre of mass from where the collider puts it (its shape's
     /// centre), in the entity's own frame and scaled by og.Transform.scale

@@ -1087,6 +1087,10 @@ pub struct RigidBodyCcd {
     pub ccd_enabled: bool,
     /// The soft-CCD prediction distance for this rigid-body.
     pub soft_ccd_prediction: Real,
+    // og (PATCHED.md): how far beyond its own way the box of a body with soft-CCD reaches, for
+    // its turn and for what comes to meet it. Set at each step.
+    #[cfg_attr(feature = "serde-serialize", serde(skip))]
+    pub(crate) soft_ccd_margin: Real,
     /// Allow this body to exceed the angular speed cap.
     ///
     /// By default angular velocity is clamped each substep to ~45°/step to keep CCD reliable;
@@ -1101,6 +1105,7 @@ impl Default for RigidBodyCcd {
             ccd_active: false,
             ccd_enabled: false,
             soft_ccd_prediction: 0.0,
+            soft_ccd_margin: 0.0,
             allow_fast_rotation: false,
         }
     }

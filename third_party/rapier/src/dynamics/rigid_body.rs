@@ -1239,6 +1239,15 @@ impl RigidBody {
         }
     }
 
+    // og (PATCHED.md): how far its turn carries the body's farthest point in `dt`.
+    pub(crate) fn turn_reach(&self, dt: Real) -> Real {
+        #[cfg(feature = "dim2")]
+        let speed = self.angvel().abs();
+        #[cfg(feature = "dim3")]
+        let speed = self.angvel().length();
+        speed * dt * self.mprops.max_extent()
+    }
+
     /// Predicts the next position of this rigid-body, by integrating its velocity and forces
     /// by a time of `dt`.
     pub(crate) fn predict_position_using_velocity_and_forces_with_max_dist(

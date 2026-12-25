@@ -1,12 +1,29 @@
-//! Bodies that go or turn far within a tick. Balls roll as fast as they go,
-//! nothing trips on the edges within a flat ground, and nothing tumbles
-//! through a thin plate.
+//! Bodies that go or turn far within a tick. og.RigidBody.ccd: a body with it
+//! neither passes through what it meets nor is stopped by what it does not, at
+//! any phase of the tick. Balls roll as fast as they go, and nothing trips on
+//! the edges within a flat ground.
 
-use crate::support::{at, run, spawn_body, spawn_static, transform, velocity, world};
+use crate::support::{at, rotated, run, spawn_body, spawn_static, transform, velocity, world};
 use og_core::glam::{Vec2, Vec3};
-use og_core::math::{cos, sin};
-use og_ecs::World;
+use og_core::math::double::sin_cos;
+use og_core::math::{cos, quat_from_axis_angle, sin};
+use og_ecs::{Entity, World};
 use og_physics::*;
+
+/// Where in the tick the two meet matters: every case is met at all of these.
+const PHASES: u32 = 20;
+
+fn each(mut check: impl FnMut(u32, f32, f32, &str)) {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        for speed in [10.0, 60.0, 300.0] {
+            for k in 0..PHASES {
+                let phase = k as f32 / PHASES as f32;
+                let what = format!("{profile}D at {speed} m/s, phase {phase}");
+                check(profile, speed, phase, &what);
+            }
+        }
+    }
+}
 
 fn space(profile: u32) -> World {
     let settings = Physics {
@@ -17,8 +34,185 @@ fn space(profile: u32) -> World {
     world(settings, 1).0
 }
 
+fn ccd(body: RigidBody) -> RigidBody {
+    RigidBody { ccd: true, ..body }
+}
+
+fn heavy() -> RigidBody {
+    RigidBody {
+        mass: 1000.0,
+        ..RigidBody::dynamic()
+    }
+}
+
 fn ball() -> Collider {
     Collider::sphere(0.1)
+}
+
+fn plate() -> Collider {
+    Collider::cuboid(Vec3::new(0.02, 4.0, 4.0))
+}
+
+/// `body` coming along x at `speed`, to reach x = 0 after some ticks and
+/// `phase` of one; and the ticks until it is well past.
+fn coming(
+    w: &mut World,
+    body: RigidBody,
+    shape: Collider,
+    speed: f32,
+    phase: f32,
+) -> (Entity, u32) {
+    let gap = 3.0 + speed / 60.0 * phase;
+    let e = spawn_body(w, at(-gap, 0.0, 0.0), body, shape);
+    let going = Velocity {
+        linear: Vec3::X * speed,
+        ..Velocity::default()
+    };
+    w.insert(e, going).unwrap();
+    (e, (gap / speed * 60.0) as u32 + 7)
+}
+
+fn x(w: &World, e: Entity) -> f32 {
+    transform(w, e).position.x
+}
+
+#[test]
+fn two_ccd_bodies_meet() {
+    each(|profile, speed, phase, what| {
+        let mut w = space(profile);
+        let stands = spawn_body(&mut w, at(0.0, 0.0, 0.0), ccd(heavy()), ball());
+        let (e, ticks) = coming(&mut w, ccd(RigidBody::dynamic()), ball(), speed, phase);
+        run(&mut w, ticks);
+        assert!(x(&w, e) < x(&w, stands), "{what}: passed through");
+    });
+}
+
+#[test]
+fn a_ccd_bat_drives_the_ball_it_meets() {
+    each(|profile, speed, phase, what| {
+        for bat in [heavy(), RigidBody::kinematic()] {
+            let mut w = space(profile);
+            let hit = spawn_body(&mut w, at(0.0, 0.0, 0.0), RigidBody::dynamic(), ball());
+            let (e, ticks) = coming(&mut w, ccd(bat), plate(), speed, phase);
+            run(&mut w, ticks);
+            assert!(x(&w, hit) > x(&w, e), "{what}, kind {}: passed", bat.kind);
+            assert!(velocity(&w, hit).linear.x > 0.9 * speed, "{what}: not hit");
+        }
+    });
+}
+
+#[test]
+fn a_ccd_rod_hits_what_it_turns_into() {
+    each(|profile, speed, phase, what| {
+        for body in [heavy(), RigidBody::kinematic()] {
+            let mut w = space(profile);
+            // 4 m long, turning about its middle by up to 30 degrees a tick.
+            let spin = (speed / 2.0).min(31.0);
+            let turn = quat_from_axis_angle(Vec3::Z, -0.3 - spin / 60.0 * phase);
+            let start = rotated(at(0.0, 0.0, 0.0), turn);
+            let rod = Collider::cuboid(Vec3::new(4.0, 0.05, 0.4));
+            let e = spawn_body(&mut w, start, ccd(body), rod);
+            let turning = Velocity {
+                angular: Vec3::Z * spin,
+                ..Velocity::default()
+            };
+            w.insert(e, turning).unwrap();
+            // By its tip. Until this end is past, the other not yet there.
+            let hit = spawn_body(&mut w, at(1.97, 0.0, 0.0), RigidBody::dynamic(), ball());
+            run(&mut w, (0.6 / spin * 60.0) as u32 + 2);
+            let v = velocity(&w, hit).linear.length();
+            assert!(v > spin, "{what}, kind {}: left at {v} m/s", body.kind);
+        }
+    });
+}
+
+#[test]
+fn a_ccd_ball_is_hit_by_a_plain_bat() {
+    each(|profile, speed, phase, what| {
+        let mut w = space(profile);
+        let hit = spawn_body(&mut w, at(0.0, 0.0, 0.0), ccd(RigidBody::dynamic()), ball());
+        let (e, ticks) = coming(&mut w, RigidBody::kinematic(), plate(), speed, phase);
+        run(&mut w, ticks);
+        assert!(x(&w, hit) > x(&w, e), "{what}: passed");
+    });
+}
+
+/// A `ccd` ball that comes at `target`, which goes up at 20 m/s or stands, along ways that fall
+/// at 10 to 80 degrees as seen from it: aimed `off` its place, turning at 40 rad/s. Calls back
+/// with the world, the ball, the target and the ball's velocity as seen from the target.
+fn shots(
+    off: impl Fn(Vec3) -> Vec3,
+    target: Collider,
+    mut check: impl FnMut(&mut World, Entity, Entity, Vec3, &str),
+) {
+    each(|profile, speed, phase, what| {
+        for (angle, rises) in [
+            (10.0f32, 0.0),
+            (25.0, 20.0),
+            (45.0, 0.0),
+            (65.0, 20.0),
+            (80.0, 0.0),
+        ] {
+            let (sin, cos) = sin_cos((angle as f64).to_radians());
+            let way = Vec3::new(cos as f32, -sin as f32, 0.0);
+            let up = Vec3::Y * rises;
+            let mut w = space(profile);
+            let stands = spawn_body(&mut w, at(0.0, 0.0, 0.0), heavy(), target);
+            let from = off(way) - way * (speed / 60.0 * (3.0 + phase));
+            let e = spawn_body(
+                &mut w,
+                at(from.x, from.y, 0.0),
+                ccd(RigidBody::dynamic()),
+                ball(),
+            );
+            let going = |linear, angular| Velocity { linear, angular };
+            w.insert(stands, going(up, Vec3::ZERO)).unwrap();
+            w.insert(e, going(way * speed + up, Vec3::Z * 40.0))
+                .unwrap();
+            let what = format!("{what}, falling at {angle} degrees, risen at {rises} m/s");
+            check(&mut w, e, stands, way * speed, &what);
+        }
+    });
+}
+
+#[test]
+fn a_ccd_body_flies_by_what_it_misses() {
+    for gap in [0.03, 0.1] {
+        // Past the edge at (0.5, 0.5).
+        let past =
+            |way: Vec3| Vec3::new(0.5, 0.5, 0.0) + Vec3::new(-way.y, way.x, 0.0) * (0.1 + gap);
+        shots(
+            past,
+            Collider::cuboid(Vec3::ONE),
+            |w, e, stands, seen, what| {
+                for _ in 0..8 {
+                    w.step().unwrap();
+                    let hits = w.pending_events::<CollisionStarted>().unwrap();
+                    assert!(hits.is_empty(), "{what}, {gap} m off: told of a hit");
+                }
+                let v = velocity(w, e).linear - velocity(w, stands).linear;
+                assert!(v.distance(seen) < 1e-2, "{what}, {gap} m off: now {v}");
+            },
+        );
+    }
+}
+
+#[test]
+fn a_ccd_ball_stops_at_what_it_meets_at_any_angle() {
+    let wide = Collider::cuboid(Vec3::new(60.0, 0.04, 4.0));
+    shots(
+        |_| Vec3::Y * 0.12,
+        wide,
+        |w, e, stands, _, what| {
+            for _ in 0..8 {
+                w.step().unwrap();
+                let over = transform(w, e).position.y - transform(w, stands).position.y;
+                assert!(over > 0.11, "{what}: {over} m over the plate's middle");
+            }
+            let v = velocity(w, e).linear.y - velocity(w, stands).linear.y;
+            assert!(v.abs() < 0.1, "{what}: thrown back at {v} m/s");
+        },
+    );
 }
 
 #[test]
