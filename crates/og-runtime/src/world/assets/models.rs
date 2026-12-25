@@ -162,10 +162,23 @@ pub(super) fn add_gltf(
     let mut pending = std::collections::BTreeSet::new();
     let (model, textures, impostor) = {
         let assets = eng.assets.borrow();
-        let (bytes, bundle) = assets.blob_from(&source, Some(owner))?;
+        // An animated model's mesh is read again by what follows its pose (a
+        // particle surface, a coat's scalp, a foot rig), which cannot wait
+        // for a fetch; an HLOD proxy loads once per placement.
+        let animated = assets
+            .bundle_from(&id, Some(owner))?
+            .0
+            .output(&og_bundle::runtime::anim_id(&id))
+            .is_ok();
+        let (bytes, bundle) = if shared && !animated {
+            assets.take_blob_from(&source, owner)?
+        } else {
+            assets.blob_from(&source, Some(owner))?
+        };
         let model = bundle
             .model(&source, bytes.bytes())
             .map_err(|e| e.to_string())?;
+        drop(bytes);
         let mut texture = |id: &str| {
             let (tb, bundle) = assets.blob_from(id, Some(owner))?;
             let tex = bundle.texture(id, tb.bytes()).map_err(|e| e.to_string())?;

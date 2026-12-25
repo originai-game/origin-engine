@@ -202,6 +202,10 @@ pub(crate) struct Assets {
     pub pinned: BTreeMap<usize, String>,
     /// Pinned delivery dependencies. An open dependent keeps its bundles alive.
     pub required: BTreeMap<usize, Vec<usize>>,
+    /// The files [`Assets::take_blob_from`] read, by path, with the content
+    /// hash of each: a bundle whose manifest is read again does not wait
+    /// for them again. Forgotten when their bundle is released.
+    pub(crate) taken: std::cell::RefCell<BTreeMap<String, u64>>,
     /// The content base og.load.data reads catalogs from: a directory
     /// (native) or an https URL (web); empty: none.
     pub content: String,
@@ -333,6 +337,13 @@ pub(crate) fn join(root: &str, path: &str) -> String {
 fn read(path: &str) -> Fetch<Vec<u8>> {
     match hooks() {
         Some(h) => h.read_asset(path),
+        None => Fetch::Failed("no host is installed to read assets".into()),
+    }
+}
+
+fn take(path: &str) -> Fetch<Vec<u8>> {
+    match hooks() {
+        Some(h) => h.take_asset(path),
         None => Fetch::Failed("no host is installed to read assets".into()),
     }
 }
@@ -606,12 +617,49 @@ impl Assets {
             .ok_or_else(|| format!("{id} is still being fetched; load it once its bundle is ready"))
     }
 
+    /// [`Assets::blob_from`] for an output nothing reads again while its
+    /// bundle is open: the host need not hold its file any longer.
+    pub(crate) fn take_blob_from(
+        &self,
+        id: &str,
+        owner: usize,
+    ) -> Result<(og_blob_bytes::Aligned, &Bundle), String> {
+        let (bundle, dir) = self.bundle_from(id, Some(owner))?;
+        let out = bundle.output(id).map_err(|e| e.to_string())?;
+        let blob = self
+            .fetch_blob_with(id, Some(owner), take)?
+            .ok_or_else(|| {
+                format!("{id} is still being fetched; load it once its bundle is ready")
+            })?;
+        if out.group.is_none() {
+            self.taken
+                .borrow_mut()
+                .insert(format!("{dir}/{}", out.file), out.hash);
+        }
+        Ok(blob)
+    }
+
+    /// Whether the file of output `out` in `dir` was read by
+    /// [`Assets::take_blob_from`], so its bytes are needed no more.
+    fn was_taken(&self, dir: &str, out: &og_bundle::runtime::ManifestOutput) -> bool {
+        self.taken.borrow().get(&format!("{dir}/{}", out.file)) == Some(&out.hash)
+    }
+
     /// A pending fetch is not a rejected blob: asynchronous scene loads
     /// keep their handle and retry only the pending read at a tick boundary.
     fn fetch_blob_from(
         &self,
         id: &str,
         owner: Option<usize>,
+    ) -> Result<Option<(og_blob_bytes::Aligned, &Bundle)>, String> {
+        self.fetch_blob_with(id, owner, read)
+    }
+
+    fn fetch_blob_with(
+        &self,
+        id: &str,
+        owner: Option<usize>,
+        read: fn(&str) -> Fetch<Vec<u8>>,
     ) -> Result<Option<(og_blob_bytes::Aligned, &Bundle)>, String> {
         let (bundle, dir) = self.bundle_from(id, owner)?;
         let out = bundle.output(id).map_err(|e| e.to_string())?;

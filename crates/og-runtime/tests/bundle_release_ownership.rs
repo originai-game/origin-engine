@@ -2,15 +2,15 @@
 //! unified teardown across `og.load.texture` + sibling loaders, fresh handles
 //! on bundle reopen, and deferred terrain layer-texture protection.
 
-use super::temp;
+use super::{fetched::Fetched, temp};
 
 use og_runtime::wire::WireValue;
 use og_runtime::{
-    Dispatch, Fetch, Hooks, og_engine_advance, og_engine_create, og_engine_destroy,
-    og_engine_write_resource, og_game_game, og_host_begin_bundle, og_load_bundle, og_load_error,
-    og_load_font, og_load_look, og_load_lut, og_load_palette, og_load_post, og_load_release,
-    og_load_shader, og_load_sound, og_load_status, og_load_texture, og_load_texture_array,
-    og_terrain_load, og_world_despawn, og_world_insert, og_world_spawn, set_hooks,
+    og_engine_advance, og_engine_create, og_engine_destroy, og_engine_write_resource, og_game_game,
+    og_host_begin_bundle, og_load_bundle, og_load_error, og_load_font, og_load_look, og_load_lut,
+    og_load_palette, og_load_post, og_load_release, og_load_shader, og_load_sound, og_load_status,
+    og_load_texture, og_load_texture_array, og_terrain_load, og_world_despawn, og_world_insert,
+    og_world_spawn, set_hooks,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -18,20 +18,6 @@ use std::rc::Rc;
 
 fn encode(value: Value) -> Vec<u8> {
     og_runtime::wire::encode_value(&WireValue::from(value))
-}
-
-struct Files;
-
-impl Hooks for Files {
-    fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
-        Ok(Value::Null)
-    }
-    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
-        match std::fs::read(path) {
-            Ok(bytes) => Fetch::Ready(bytes),
-            Err(e) => Fetch::Failed(format!("{path}: {e}")),
-        }
-    }
 }
 
 fn write_png(path: &Path, rgba: [u8; 4]) {
@@ -96,10 +82,12 @@ fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
     );
     let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
-    set_hooks(Rc::new(Files));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let game = og_game_game(Some(&encode(json!({"seed":1}))));
     let engine = og_engine_create(game, &encode(json!({"root":root.to_str().unwrap()}))).unwrap();
+    // The foot rig reads the model's soles again after the model loaded.
+    og_runtime::og_load_gltf(engine, "base/hero".into(), None).unwrap();
     let target = og_load_animation(engine, "base/hero".into())
         .unwrap()
         .skeleton;
@@ -288,7 +276,7 @@ fn bundle_release_tears_down_textures_sidecars_and_sibling_loaders_and_reopens_f
     let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
 
-    set_hooks(Rc::new(Files));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let game = og_game_game(Some(&encode(json!({ "seed": 1 }))));
     let engine =
@@ -457,7 +445,7 @@ fn live_terrain_defers_releasing_its_layer_textures_until_despawned() {
     let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
 
-    set_hooks(Rc::new(Files));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let game = og_game_game(Some(&encode(json!({ "seed": 1 }))));
     let engine =
