@@ -882,7 +882,18 @@ impl CookedModel {
                 }));
             }
             if p.vertex_count as usize <= og_render_data::meshlet::CLUSTERED_VERTICES {
+                #[cfg(not(target_arch = "wasm32"))]
+                let t = std::time::Instant::now();
                 og_render_data::meshlet::share_corners(&prim_clusters, &mut cluster_idx);
+                #[cfg(not(target_arch = "wasm32"))]
+                if std::env::var_os("OG_TMP_LOG").is_some() {
+                    eprintln!(
+                        "TMPCORNERS thread={:?} indices={} ms={:.2}",
+                        std::thread::current().name(),
+                        cluster_idx.len(),
+                        t.elapsed().as_secs_f64() * 1e3
+                    );
+                }
             }
             if prim_lods.is_empty() {
                 return Err(bad(format!("primitive {i} has no LOD")));

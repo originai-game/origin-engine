@@ -65,7 +65,19 @@ impl Renderer {
             return;
         }
         let (meshes, materials) = (&self.rw.cache.meshes, &self.rw.cache.materials);
-        let bound = CLUSTER_OCCLUSION_TRIANGLES;
+        let mode = std::env::var("OG_TMP_OCCL").unwrap_or_default();
+        let bound = match mode.as_str() {
+            "off" => return,
+            "on" => 0..0,
+            "" => CLUSTER_OCCLUSION_TRIANGLES,
+            n => {
+                let n: u64 = n.parse().unwrap();
+                n * 3 / 4..n
+            }
+        };
+        let probe = std::env::var_os("OG_TMP_LOG").is_some();
+        let bound_end = if probe { u64::MAX } else { bound.end };
+        let started = std::time::Instant::now();
         let picked = &scene.objects.instance_levels;
         let triangles = meshlet_gpu::triangles_in_view(
             scene,
@@ -73,11 +85,62 @@ impl Renderer {
             taken,
             cull_gpu::tested(view_frustum.planes()),
             self.height,
-            (bound.start, bound.end),
+            (bound.start, bound_end.max(1)),
             |k| spheres[k],
             |k| (picked.get(submission[k] as usize).copied()).filter(|&l| l != u8::MAX),
             |mesh| meshes[mesh].bounds.map_or(0.0, |(_, e)| e.length()),
         );
+        let took = started.elapsed();
+        if probe {
+            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            eprintln!(
+                "TMPEST {n} was={was} triangles={triangles} us={:.1} batches={}",
+                took.as_secs_f64() * 1e6,
+                taken.len()
+            );
+            if n % 120 == 60 {
+                let scattered: std::collections::HashSet<usize> = scene
+                    .world
+                    .scatters
+                    .iter()
+                    .flat_map(|s| {
+                        std::iter::once(s.mesh).chain(s.lods.iter().flatten().map(|l| l.0))
+                    })
+                    .map(|m| m.0 as usize)
+                    .collect();
+                let mut all: Vec<(u64, usize, u32, bool)> = taken
+                    .iter()
+                    .map(|&b| {
+                        let b = &batches[b as usize];
+                        let t = scene.mesh_clusters_all()[b.mesh]
+                            .as_deref()
+                            .map_or(0, |c| u64::from(c.levels[0].count / 3));
+                        (
+                            t * u64::from(b.count),
+                            b.mesh,
+                            b.count,
+                            scattered.contains(&b.mesh),
+                        )
+                    })
+                    .collect();
+                all.sort_by(|a, b| b.cmp(a));
+                let clustered = scattered
+                    .iter()
+                    .filter(|&&m| scene.mesh_clusters_all()[m].is_some())
+                    .count();
+                eprintln!(
+                    "TMPSCAT {n} scatters={} scattered_meshes={} of_them_clustered={clustered} batches_all={} taken={} taken_with_scattered_mesh={} full_level0={} biggest={:?}",
+                    scene.world.scatters.len(),
+                    scattered.len(),
+                    batches.len(),
+                    taken.len(),
+                    all.iter().filter(|a| a.3).count(),
+                    all.iter().map(|a| a.0).sum::<u64>(),
+                    &all[..all.len().min(6)]
+                );
+            }
+        }
         if triangles < bound.start {
             return;
         }

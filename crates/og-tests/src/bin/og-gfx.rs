@@ -261,6 +261,14 @@ fn time_frames(
             renderer.wait_idle().map_err(|e| e.to_string())?;
             gpu.push(w.elapsed().as_secs_f64());
         }
+        if std::env::var_os("OG_TMP_FRAMES").is_some() {
+            println!(
+                "TMPFRAME {f} cpu={:.3} all={:.3} tri={}",
+                0.0,
+                c.elapsed().as_secs_f64() * 1000.0,
+                stats.triangles
+            );
+        }
     }
     renderer.wait_idle().map_err(|e| e.to_string())?;
     built.scene.frame.camera = still;
@@ -564,6 +572,21 @@ fn run(
 /// time-lapse past 1), every tick between run but only the last drawn.
 fn record(name: &str, dir: &Path, length: u32, step: u32) -> Result<(), String> {
     let mut built = registry::build(name)?;
+    // Temporary: `OG_GFX_SIZE`, `OG_GFX_QUALITY=high` and `OG_GFX_AA`, as a still reads them.
+    if let Ok(size) = std::env::var("OG_GFX_SIZE") {
+        let (w, h) = size.split_once('x').ok_or("OG_GFX_SIZE")?;
+        built.desc.width = w.parse().map_err(|_| "OG_GFX_SIZE")?;
+        built.desc.height = h.parse().map_err(|_| "OG_GFX_SIZE")?;
+    }
+    if std::env::var("OG_GFX_QUALITY").as_deref() == Ok("high") {
+        built.scene.frame.quality =
+            og_render::RenderQuality::preset(og_render::QualityPreset::High);
+    }
+    match std::env::var("OG_GFX_AA").as_deref() {
+        Ok("off") => built.desc.antialias = Antialias::Off,
+        Ok("taa") => built.desc.antialias = Antialias::Taa,
+        _ => {}
+    }
     let mut renderer = Renderer::new_blocking(&built.desc).map_err(|e| e.to_string())?;
     renderer.set_render_scale(built.render_scale);
     let settled = built.frames.max(1);

@@ -615,6 +615,19 @@ impl Renderer {
             1,
             wgpu::TextureUsages::COPY_DST,
         );
+        for _ in 0..std::env::var("OG_SCRATCH_PAD")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(0)
+        {
+            std::mem::forget(og_gpu::data_texture::DataTexture::new(
+                &device,
+                "scratch pad",
+                wgpu::TextureFormat::Rgba32Float,
+                1,
+                wgpu::TextureUsages::COPY_DST,
+            ));
+        }
         // Uniform buffers (init/uniforms.rs).
         let UniformBuffersOutputs {
             frame_buffer,
