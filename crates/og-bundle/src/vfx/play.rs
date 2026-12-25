@@ -7,10 +7,10 @@
 //! the draws into the renderer's systems, meshes, trails, beams, lights
 //! and decals with the handles it linked at load, and plays the cues.
 
-use super::{MAX_PARAMS, Vfx, VfxElement, VfxEventKey, VfxKind};
+use super::{MAX_PARAMS, Vfx, VfxElement, VfxEventKey, VfxFacing, VfxKind};
 use glam::{Mat4, Quat, Vec3};
 use og_core::hash::splitmix64 as splitmix;
-use og_render_data::FxLook;
+use og_render_data::{EffectFacing, FxLook};
 
 /// An element's random value, 0 to 1, fixed per instance.
 pub fn random(seed: u32, element: usize) -> f32 {
@@ -172,10 +172,7 @@ pub enum VfxDrawKind {
         seed: u64,
         color: [f32; 4],
         look: FxLook,
-        /// Turned to face the camera (`face camera`): `transform`'s
-        /// rotation and scale are in the camera's frame
-        /// (`og_render_data::EffectMesh::billboard`).
-        billboard: bool,
+        facing: EffectFacing,
     },
     /// A trail's head this tick and its style's numbers.
     Trail {
@@ -864,7 +861,7 @@ impl Vfx {
                     spin,
                     color,
                     look,
-                    face_camera,
+                    facing,
                     ..
                 } if alive => {
                     let k = size.eval(x, rnd) * amount;
@@ -872,7 +869,7 @@ impl Vfx {
                     // Facing the camera: where it is and how large, its
                     // spin in the camera's frame (the renderer's), no
                     // rotation of its own.
-                    let placed = if *face_camera {
+                    let placed = if *facing == VfxFacing::Camera {
                         let at = local.w_axis.truncate();
                         let s = (local.x_axis.truncate().length()
                             + local.y_axis.truncate().length()
@@ -880,7 +877,7 @@ impl Vfx {
                             / 3.0;
                         Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(s))
                     } else {
-                        local
+                        local * facing.turn()
                     };
                     VfxDrawKind::Mesh {
                         transform: placed * Mat4::from_quat(euler(*spin * te)) * s,
@@ -888,7 +885,7 @@ impl Vfx {
                         seed: u64::from(seed) ^ i as u64,
                         color: tinted(*color, tint),
                         look: *look,
-                        billboard: *face_camera,
+                        facing: facing.drawn(),
                     }
                 }
                 VfxKind::Glow { size, color } if alive => VfxDrawKind::Mesh {
@@ -900,7 +897,7 @@ impl Vfx {
                     seed: u64::from(seed) ^ i as u64,
                     color: tinted(*color, tint),
                     look: FxLook::EMISSIVE,
-                    billboard: false,
+                    facing: EffectFacing::Fixed,
                 },
                 VfxKind::Trail {
                     width,
@@ -1383,12 +1380,12 @@ impl Vfx {
                 spin,
                 color,
                 look,
-                face_camera,
+                facing,
                 ..
             } if alive => {
                 let k = size.eval(x, rnd) * amount;
                 let s = Mat4::from_scale(*of * Vec3::new(k, k * long, k));
-                let placed = if *face_camera {
+                let placed = if *facing == VfxFacing::Camera {
                     let pos = local.w_axis.truncate();
                     let avg = (local.x_axis.truncate().length()
                         + local.y_axis.truncate().length()
@@ -1396,7 +1393,7 @@ impl Vfx {
                         / 3.0;
                     Mat4::from_translation(pos) * Mat4::from_scale(Vec3::splat(avg))
                 } else {
-                    local
+                    local * facing.turn()
                 };
                 VfxDrawKind::Mesh {
                     transform: placed * Mat4::from_quat(euler(*spin * te)) * s,
@@ -1404,7 +1401,7 @@ impl Vfx {
                     seed: u64::from(seed) ^ i as u64,
                     color: tinted(*color, tint),
                     look: *look,
-                    billboard: *face_camera,
+                    facing: facing.drawn(),
                 }
             }
             VfxKind::Glow { size, color } if alive => VfxDrawKind::Mesh {
@@ -1416,7 +1413,7 @@ impl Vfx {
                 seed: u64::from(seed) ^ i as u64,
                 color: tinted(*color, tint),
                 look: FxLook::EMISSIVE,
-                billboard: false,
+                facing: EffectFacing::Fixed,
             },
             VfxKind::Trail {
                 width,

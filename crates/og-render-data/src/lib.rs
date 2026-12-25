@@ -83,7 +83,7 @@ pub use clusters::{CLUSTER_GRID, MAX_CLUSTER_LIGHTS, MAX_LIGHTS};
 pub use custom::FULL_SHADER_ENTRIES;
 pub use debug_view::DebugView;
 pub use effect::{
-    EFFECT_DRIVERS, EFFECT_PARAMS, EffectChannel, EffectDress, EffectMaterial,
+    EFFECT_DRIVERS, EFFECT_PARAMS, EffectChannel, EffectDress, EffectFacing, EffectMaterial,
     EffectMaterialHandle, EffectMesh, EffectRing, EffectTexture, EffectUv, EffectValue, Erosion,
     Flow, Fresnel, effect_cylinder, effect_ring,
 };
