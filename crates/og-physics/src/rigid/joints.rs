@@ -418,6 +418,12 @@ pub(crate) fn sync_joints(
                                 }
                             }
                             TrackedHandle::Multibody(h) => {
+                                // Rapier wakes only what an impulse joint holds.
+                                for body in [first, second] {
+                                    if sim.world.bodies[body].is_dynamic() {
+                                        sim.world.bodies[body].wake_up(true);
+                                    }
+                                }
                                 if let Some((mb, link_id)) = sim.world.multibody_joints.get_mut(h)
                                     && let Some(link) = mb.link_mut(link_id)
                                 {

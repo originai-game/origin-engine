@@ -411,3 +411,39 @@ fn a_joint_that_cannot_follow_says_why() {
         assert!(got.contains(want), "{want:?}, not {got:?}");
     }
 }
+
+#[test]
+fn a_changed_joint_wakes_the_body_it_holds() {
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        for multibody in [false, true] {
+            let physics = Physics {
+                profile,
+                sleep_ticks: 30,
+                ..Physics::default()
+            };
+            let (mut w, _p) = world(physics, 3);
+            let hinge = Joint {
+                kind: JOINT_REVOLUTE,
+                other_anchor: Vec3::Y * 5.0,
+                axis: Vec3::Z,
+                multibody,
+                ..Joint::default()
+            };
+            let at = Transform::at(Vec3::Y * 5.0);
+            let cube = Collider::cuboid(Vec3::ONE);
+            let e = w.spawn((at, RigidBody::dynamic(), cube, hinge)).unwrap();
+            run(&mut w, 120);
+            let what = format!("{profile}D, multibody {multibody}");
+            assert!(w.get::<RigidBody>(e).unwrap().sleeping, "{what}");
+            let driven = Joint {
+                motor: MOTOR_VELOCITY,
+                motor_target: 2.0,
+                ..w.get::<Joint>(e).unwrap()
+            };
+            w.insert(e, driven).unwrap();
+            run(&mut w, 60);
+            let turned = w.get::<Joint>(e).unwrap().value;
+            assert!(turned > 1.0, "{what}: turned {turned}");
+        }
+    }
+}
