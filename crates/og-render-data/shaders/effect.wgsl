@@ -176,9 +176,12 @@ fn effect_ramp(x: f32) -> vec4<f32> {
 }
 
 // Two octaves of 2D value noise in [0, 1) (the library's, its own layer):
-// the erosion's noise without a texture.
-fn effect_value_noise(p: vec2<f32>) -> f32 {
-  return 0.65 * value_noise2(p, 7) + 0.35 * value_noise2(p * 2.03 + vec2<f32>(17.0, 31.0), 7);
+// the erosion's noise without a texture. Over `turn` cells of x it comes back
+// to where it began, as a texture does, so it joins up round a ring or a
+// polar map; 0 where the tiling is no whole number of cells, and it cannot.
+fn effect_value_noise(p: vec2<f32>, turn: i32) -> f32 {
+  let finer = p * vec2<f32>(select(2.03, 2.0, turn > 0), 2.03) + vec2<f32>(17.0, 31.0);
+  return 0.65 * value_noise2_periodic(p, 7, turn) + 0.35 * value_noise2_periodic(finer, 7, 2 * turn);
 }
 
 // What a surface hands the effect at a fragment.
@@ -300,7 +303,9 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
       let noise_tex = textureSampleGrad(effect_noise, effect_sampler, uv_noise, gn[0], gn[1]);
       n = effect_scalar(noise_tex, effect.flags.w);
     } else {
-      n = effect_value_noise(uv_noise * 4.0);
+      let cells = 4.0 * abs(effect.uv[4].x);
+      let whole = abs(cells - round(cells)) < 1e-3;
+      n = effect_value_noise(uv_noise * 4.0, select(0, i32(round(cells)), whole));
     }
     let soft = max(effect.erosion.x, 1e-4);
     let edge = effect.erosion.y;
