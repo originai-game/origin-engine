@@ -228,7 +228,7 @@ impl StreamSource {
             return false;
         }
         let read = match crate::engine::hooks() {
-            Some(h) => h.read_asset(&self.path),
+            Some(h) => h.take_asset(&self.path),
             None => {
                 crate::world::assets::Fetch::Failed("no host is installed to read assets".into())
             }
@@ -762,7 +762,7 @@ fn show_stream(
     let n = units.chunk_of(frame);
     if !units.resident(n) && settle {
         let (file, _) = source.chunks[n as usize].clone();
-        let read = crate::engine::hooks().map(|h| h.read_asset(&file));
+        let read = crate::engine::hooks().map(|h| h.take_asset(&file));
         let landed = match read {
             Some(crate::world::assets::Fetch::Ready(bytes)) => source.land(n, &bytes),
             Some(crate::world::assets::Fetch::Failed(e)) => Err(format!("{file}: {e}")),

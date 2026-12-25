@@ -129,7 +129,7 @@ pub(crate) fn load(
     #[cfg(target_arch = "wasm32")]
     {
         let _ = wait;
-        let bytes = match hooks().map(|h| h.read_asset(&path)) {
+        let bytes = match hooks().map(|h| h.take_asset(&path)) {
             Some(crate::world::assets::Fetch::Ready(b)) => b,
             Some(crate::world::assets::Fetch::Pending) => {
                 return Model::Loading(format!("loading {path}"));

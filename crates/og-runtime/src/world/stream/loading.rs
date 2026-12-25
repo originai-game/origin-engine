@@ -424,7 +424,7 @@ pub(crate) fn fetch(eng: &Engine) {
         wants.extend(super::mips::wanted(&a));
     }
     let read = |path: &str| match hooks() {
-        Some(h) => h.read_asset(path),
+        Some(h) => h.take_asset(path),
         None => super::assets::Fetch::Failed("no host is installed to read assets".into()),
     };
     // In flight, no longer wanted: asked after so the slot comes back.

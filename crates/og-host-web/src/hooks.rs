@@ -1,9 +1,7 @@
 //! The runtime's hooks on the web host: the JavaScript dispatcher, what
 //! the Worker fetched or decoded for the engine, and this thread's clocks.
 
-use crate::assets::{
-    drop_textures, is_model, is_sound_chunk, is_stream_pack, is_video_chunk, is_video_stream,
-};
+use crate::assets::drop_textures;
 use crate::{
     DECODED_IMAGES, FETCHER, FILES, IMAGE_DECODER, INFLATED, INFLATER, ORPHANED, PERFORMANCE,
     REQUESTED, VIDEO,
@@ -48,22 +46,17 @@ impl Hooks for WebHooks {
     }
 
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
-        // One-shot files are taken, not copied, so video chunks, sound chunks,
-        // stream indices, packs and models never pile up in the wasm heap (and
-        // transient fetch failures can retry cleanly).
-        let known = if is_stream_pack(path)
-            || is_sound_chunk(path)
-            || is_video_chunk(path)
-            || is_video_stream(path)
-            || is_model(path)
-            || path.ends_with("/motion/model.ogb")
-            || (path.contains("#mips.") && path.ends_with(".ogb"))
-        {
-            FILES.with(|f| f.borrow_mut().remove(path))
-        } else {
-            FILES.with(|f| f.borrow().get(path).cloned())
-        };
-        match known {
+        match FILES.with(|f| f.borrow().get(path).cloned()) {
+            Some((_, Ok(bytes))) => Fetch::Ready(bytes),
+            Some((_, Err(e))) => Fetch::Failed(e),
+            None => request(path, None),
+        }
+    }
+
+    fn take_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        // Moved out, never copied; a failure goes too, so asking again
+        // fetches again.
+        match FILES.with(|f| f.borrow_mut().remove(path)) {
             Some((_, Ok(bytes))) => Fetch::Ready(bytes),
             Some((_, Err(e))) => Fetch::Failed(e),
             None => request(path, None),
@@ -71,7 +64,7 @@ impl Hooks for WebHooks {
     }
 
     fn fetching(&self, path: &str) -> bool {
-        // Landed (or failed) is for read_asset to take: never taken here.
+        // Landed (or failed) is for the read: never taken here.
         if FILES.with(|f| f.borrow().contains_key(path)) {
             return false;
         }

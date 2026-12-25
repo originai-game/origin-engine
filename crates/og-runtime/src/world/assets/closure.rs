@@ -221,6 +221,12 @@ impl Assets {
                             || o.ty == kind
                             || (o.ty == "og.Texture" && !o.id.ends_with("#mips")))
                 }) {
+                    // Its model loaded, and nothing reads the file again.
+                    if self.was_taken(dir, out)
+                        && self.index_of_kind("gltf", id, Some(owner)).is_some()
+                    {
+                        continue;
+                    }
                     fetching |= h.fetching(&format!("{dir}/{}", out.file));
                 }
                 pending.extend(asset.dependencies.iter().map(|id| (id.as_str(), owner, "")));
