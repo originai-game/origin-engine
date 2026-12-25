@@ -102,6 +102,18 @@ test("two runs through the relay hash the same at tick 600", async () => {
   expect(b!.netHash).toBe(a!.netHash);
 }, 300_000);
 
+test("a scripted peer busy past stallTimeoutMs keeps its seat", async () => {
+  const [a, b] = await pair("tests/fixtures/lockstep-room", "busy", [
+    ["--ticks", "300", "--setup", "bot:1", "--setup", "stall:200"],
+    ["--ticks", "300", "--setup", "bot:2", "--setup", "stall:200", "--commands", "2:freeze:1000"],
+  ]);
+  for (const s of [a!, b!]) {
+    expect(s.lockstep.running).toBe(true);
+    expect(s.lockstep.drops).toBe(0);
+  }
+  expect(b!.netHash).toBe(a!.netHash);
+}, 120_000);
+
 // Wall time decides this one: a 2.5 s SIGSTOP against a 0.8 s stallTimeoutMs,
 // both peers paced at 60 Hz. A loaded machine slips the pacing and the test
 // times out, so it runs in the perf lane (scripts/perf.sh sets OG_PERF=1,

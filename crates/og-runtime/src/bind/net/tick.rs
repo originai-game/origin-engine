@@ -13,6 +13,9 @@ pub(super) fn config(eng: &Engine, world: &World) -> Config {
     let Some(v) = v else {
         return Config::default();
     };
+    // A script's peer that compiles its pipelines for a screenshot is silent
+    // for as long as its machine takes, and still plays: it keeps its seat.
+    let unpaced = eng.render.borrow().display.kind.unpaced();
     Config {
         enabled: v.enabled,
         players: v.players.clamp(1, 16),
@@ -24,7 +27,11 @@ pub(super) fn config(eng: &Engine, world: &World) -> Config {
         hash_every_ticks: v.hash_every_ticks,
         rollback: v.mode == NetMode::Rollback,
         max_prediction_ticks: v.max_prediction_ticks.clamp(1, 30),
-        stall_timeout_ms: v.stall_timeout_ms.min(600_000),
+        stall_timeout_ms: if unpaced {
+            0
+        } else {
+            v.stall_timeout_ms.min(600_000)
+        },
         rejoin: v.rejoin,
         budget: with(eng.id, |n| n.cost.budget(world.time().seconds(1))),
         state_bytes: with(eng.id, |n| n.shape.state_bytes as u32),
