@@ -1,5 +1,5 @@
-//! Where the points of a rope or a cloth meet solids: what stops them, and
-//! what they give the bodies they strike.
+//! Where the points of ropes, cloths and soft bodies meet solids: what stops
+//! them, and what they give the bodies they strike.
 
 use crate::xpbd::{SolidBody, Solids, Surface};
 use og_core::glam::Vec3;

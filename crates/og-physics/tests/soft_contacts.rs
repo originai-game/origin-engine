@@ -1,5 +1,5 @@
-//! What a rope or a cloth does to the solids and the wind it meets, and they
-//! to it.
+//! What ropes, cloths and soft bodies do to the solids and the wind they meet,
+//! and these to them.
 
 use crate::support;
 
@@ -317,6 +317,93 @@ fn a_cloth_weighs_on_what_it_lies_on() {
     run(&mut w, 120);
     let force = (before - velocity(&w, plate).linear.y) * PLATE / 2.0;
     let expected = size * cloth.density * 9.81;
+    assert!(
+        (force - expected).abs() < 0.05 * expected,
+        "{force} N, not {expected}"
+    );
+}
+
+fn soft_points(p: &PhysicsSystem, e: Entity) -> Vec<Vec3> {
+    p.soft_body_points(e).unwrap().points
+}
+
+#[test]
+fn a_soft_body_falling_fast_stops_at_a_thin_floor() {
+    for profile in PROFILES {
+        for thickness in [0.02, 0.1] {
+            let (mut w, p) = scene(profile, -9.81);
+            let floor = Collider::cuboid(Vec3::new(20.0, thickness, 20.0));
+            spawn_static(&mut w, at(0.0, -thickness * 0.5, 0.0), floor);
+            let ball = SoftBody {
+                gravity_scale: 10.0,
+                ..SoftBody::default()
+            };
+            let ball = w.spawn((at(0.0, 6.0, 0.0), ball)).unwrap();
+            for tick in 0..240 {
+                run(&mut w, 1);
+                let points = soft_points(&p, ball);
+                let low = points.iter().map(|p| p.y).fold(9.0, f32::min);
+                assert!(
+                    low > 0.0,
+                    "profile {profile}, {thickness} m, tick {tick}: {low}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_soft_body_drives_a_body_no_faster_than_it_falls() {
+    for profile in PROFILES {
+        for mass in [0.01, 0.1, 1.0] {
+            let (mut w, _p) = scene(profile, -9.81);
+            let body = RigidBody {
+                mass,
+                gravity_scale: 0.0,
+                lock: LOCK_ROTATION_X | LOCK_ROTATION_Y | LOCK_ROTATION_Z,
+                ..RigidBody::dynamic()
+            };
+            let plate = Collider::cuboid(Vec3::new(4.0, 0.1, 4.0));
+            let e = spawn_body(&mut w, at(0.0, 0.0, 0.0), body, plate);
+            w.spawn((at(0.0, 1.5, 0.0), SoftBody::default())).unwrap();
+            for tick in 1..=60 {
+                run(&mut w, 1);
+                // Of a free fall from the start; it springs back a little.
+                let falling = 9.81 * tick as f32 / 60.0;
+                let pushed = -velocity(&w, e).linear.y;
+                assert!(
+                    pushed < falling * 1.25,
+                    "profile {profile}, {mass} kg, tick {tick}: {pushed} m/s by a ball at {falling}"
+                );
+            }
+            assert!(velocity(&w, e).linear.y < -1.0, "it was struck");
+        }
+    }
+}
+
+#[test]
+fn a_soft_body_weighs_on_what_it_lies_on() {
+    const PLATE: f32 = 1e6;
+    let (mut w, _p) = scene(PROFILE_3D, -9.81);
+    let body = RigidBody {
+        mass: PLATE,
+        gravity_scale: 0.0,
+        ..RigidBody::dynamic()
+    };
+    let plate = Collider::cuboid(Vec3::new(20.0, 1.0, 20.0));
+    let plate = spawn_body(&mut w, at(0.0, -0.5, 0.0), body, plate);
+    let cube = SoftBody {
+        shape: SOFT_BOX,
+        damping: 3.0,
+        ..SoftBody::default()
+    };
+    w.spawn((at(0.0, 0.54, 0.0), cube)).unwrap();
+    run(&mut w, 600);
+    let before = velocity(&w, plate).linear.y;
+    run(&mut w, 120);
+    let force = (before - velocity(&w, plate).linear.y) * PLATE / 2.0;
+    // Six faces of a square metre, 1 kg each.
+    let expected = 6.0 * 9.81;
     assert!(
         (force - expected).abs() < 0.05 * expected,
         "{force} N, not {expected}"
