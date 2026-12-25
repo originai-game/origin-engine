@@ -4092,6 +4092,10 @@ pub struct LandscapeResult {
     pub placement: PlaceResult,
     /// One mesh per cover entry in order; empty for model references or when no sites matched.
     pub cover: List<GroundMesh>,
+    /// A few triangles in place of each litter or twig prototype, for CoverMesh.coarse; empty for the others.
+    pub coarse: List<GroundMesh>,
+    /// How far each strays from its prototype in metres, for CoverMesh.coarseError.
+    pub coarseErrors: Float32Array,
 }
 
 /// Reconstruct terrain, model instances and close ground geometry from a single recipe, without a world.
@@ -5640,6 +5644,98 @@ pub fn succession(
     /// The ground, the species and the years.
     desc: SuccessionDesc,
 ) -> Result<SuccessionResult> {
+}
+
+/// What a kind of plant drops, in og.procgen.litter.
+#[og::desc]
+pub struct LitterShed {
+    /// The kind of the instances that drop it.
+    #[og::max(65535)]
+    pub kind: u32,
+    /// Its crown's radius at scale 1; an instance's scale widens it.
+    #[og::default(3)]
+    #[og::min(0.01)]
+    #[og::max(64)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// How many deep its leaves lie under its middle: at 1 about two thirds of the ground is covered, at 3 nearly all. Needles, as leaves.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::max(16)]
+    pub leaves: f32,
+    /// The same of its twigs.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(16)]
+    pub twigs: f32,
+}
+
+/// The plants of a stretch of ground and what each drops, over a rectangle of samples as PlaceDesc's.
+#[og::desc]
+pub struct LitterDesc {
+    /// Metres between samples along x.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacingX: f32,
+    /// Metres between samples along z.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacingZ: f32,
+    /// Samples along x, its halo not included.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(8193)]
+    pub columns: u32,
+    /// Samples along z, its halo not included.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(8193)]
+    pub rows: u32,
+    /// Samples beyond the rectangle on every side.
+    #[og::max(4096)]
+    pub halo: u32,
+    /// The ground's height at each sample, halo included, as PlaceDesc.heights. Empty: level.
+    pub heights: Float32Array,
+    /// The plants, as og.procgen.place's or og.procgen.succession's instances over the same rectangle; with a halo, those that stand in it too.
+    pub plants: Uint8Array,
+    /// What each kind drops; kinds not named drop nothing.
+    pub sheds: List<LitterShed>,
+    /// How far the wind carries a falling leaf along x and z (a Vector2's y is z). Twigs fall straight.
+    #[og::unit(m)]
+    pub drift: Vector2,
+    /// How readily it slides downhill: 0 it lies where it falls, 1 it leaves steep ground for the hollows and the feet of slopes. Twigs catch sooner.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub slide: f32,
+    /// How far each sample is kept clear, 0 to 1: a stream, a path, a yard. Empty: nowhere.
+    pub swept: Float32Array,
+}
+
+/// The share of the ground each covers, 0 to 1 at every sample, halo included: fields for og.procgen.place's bands, or a layer's weight in a control map.
+pub struct LitterResult {
+    /// Fallen leaves.
+    pub leaves: Float32Array,
+    /// Fallen twigs.
+    pub twigs: Float32Array,
+    /// How far what lies at a sample can have come, in metres: a halo this wide is seamless.
+    pub reach: f64,
+}
+
+/// Where what plants shed comes to lie: under their crowns and downwind, off the steep and into the hollows, not in the water. Feed the fields to og.procgen.place and draw og.procgen.landscape's litter and twig prototypes there, or models. Stones under cliffs have a field already: og.procgen.basin's scree.
+#[og::aliases(
+    "leaf litter, fallen leaves, forest floor, ground debris, twigs, pine needles, detritus, undergrowth, ground clutter"
+)]
+#[og::returns(
+    "Refused for a height or swept array of the wrong size, plants not of 32 bytes each, or a value outside its range."
+)]
+pub fn litter(
+    /// The ground, its plants and what they drop.
+    desc: LitterDesc,
+) -> Result<LitterResult> {
 }
 
 /// One thing to place over a mesh.
