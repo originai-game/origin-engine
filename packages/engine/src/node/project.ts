@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ProjectInput } from "../../types/author-inputs.d.ts";
 import type { ProjectStartup } from "../../types/index.d.ts";
 import { METADATA } from "./project-metadata.ts";
-import type { PublishSettings } from "./web-build.ts";
+import type { PublishSettings } from "./web-build-settings.ts";
 
 // Knowledge is inside the engine when packed, beside it in a checkout, as
 // create/bin/knowledge.ts also resolves it. Never duplicate its stream reader.
