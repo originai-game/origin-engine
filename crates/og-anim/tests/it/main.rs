@@ -1,3 +1,5 @@
+#[path = "../fan.rs"]
+mod fan;
 mod move_solve;
 mod move_track;
 mod pose_shapes;
