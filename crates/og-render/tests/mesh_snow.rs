@@ -33,6 +33,8 @@ fn snow_that_is_no_longer_waited_for_stays_as_it_is() {
         snow_depth: 0.1,
         ..Default::default()
     });
+    // The probes go on settling after the snow has.
+    scene.look.post.gi = None;
     let mut draw = |scene: &RenderScene, frames: usize, till_settled: bool| {
         for frame in 0..frames {
             let stats = renderer
