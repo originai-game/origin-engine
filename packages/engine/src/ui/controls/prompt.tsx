@@ -40,7 +40,7 @@ export function Prompt(props: PromptProps) {
     return h !== undefined && Number.isFinite(h) ? Math.min(Math.max(h, 0), 1) : 0;
   };
   return (
-    <View role="status" label={props.label} frame={look().frame} class={`flex-row items-center gap-x-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
+    <View role="status" label={props.label} frame={look().frame} feedback={look().feedback} class={`flex-row items-center gap-x-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
       <Show when={props.hold !== undefined} fallback={<InputGlyph action={props.action} keyLabel={props.keyLabel} size="md" />}>
         <RadialProgress value={share()} max={1} size="sm" thickness={3} class="size-prompt-key">
           <InputGlyph action={props.action} keyLabel={props.keyLabel} size="sm" part="key-badge" pressed={share() > 0} />

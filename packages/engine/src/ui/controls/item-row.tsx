@@ -43,7 +43,7 @@ export function Currency(props: CurrencyProps): UiChild {
   const text = () =>
     props.compact && Math.abs(props.amount) >= 10000 ? formatCompact(props.amount, 1) : formatNumber(Math.round(props.amount));
   return (
-    <View role="status" frame={look().frame} label={props.label} valueText={text()} class={`flex-none flex-row items-center gap-x-1.5 ${look().class} ${props.class ?? ""}`}>
+    <View role="status" frame={look().frame} feedback={look().feedback} label={props.label} valueText={text()} class={`flex-none flex-row items-center gap-x-1.5 ${look().class} ${props.class ?? ""}`}>
       <Show when={props.image !== undefined} fallback={<Icon name={props.icon ?? "coin"} class={`${COIN[size()]} shrink-0 ${look().piece("icon")}`} />}>
         <Image src={props.image} class={`${COIN[size()]} shrink-0 object-contain`} />
       </Show>
@@ -114,6 +114,7 @@ export function ItemRow(props: ItemRowProps): UiChild {
       {...states.handlers}
       part={undefined}
       frame={look().frame}
+      feedback={look().feedback}
       data-lit={states.lit() || undefined}
       data-selected={props.selected || undefined}
       data-disabled={props.disabled || undefined}

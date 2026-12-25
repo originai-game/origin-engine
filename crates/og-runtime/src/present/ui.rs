@@ -45,9 +45,9 @@ pub(crate) struct Ui {
     /// Dynamic `@container` query width thresholds shared with the tree.
     container_widths: Rc<RefCell<Vec<f32>>>,
     /// The default pack images' texture slots by `src`, and the configured
-    /// sounds (UiDesc.sounds) they and the sound table were loaded for ([`pack_images`]).
+    /// feedback (UiDesc.feedback) they and the sound and haptic tables were loaded for ([`pack_images`]).
     images: BTreeMap<String, u32>,
-    images_for: Option<Option<wire::UiSounds>>,
+    images_for: Option<Vec<wire::UiFeedback>>,
     /// The pack's glyph art (its `icons`), texture slots by og-input's
     /// glyph name (`xbox.a`, `key.keye`), loaded with its images.
     icons: BTreeMap<String, u32>,
@@ -386,29 +386,21 @@ impl Ui {
             }
             return;
         }
-        let table = self.sounds.get("");
-        let cue = std::iter::successors(Some(event), |ev| og_ui::pack::sound_fallback(ev))
-            .find_map(|ev| table?.get(ev));
+        let cue = og_ui::tree::heard(&self.sounds, &[og_ui::tree::SKIN_SCOPE, ""], event);
         if let Some(play) = cue.and_then(|c| c.pick(&mut self.feedback_rng, rise)) {
             self.plays.push(play);
         }
-        let h_table = self.haptics_table.get("");
-        let mut h = std::iter::successors(Some(event), |ev| {
-            (*ev != "tick")
-                .then(|| og_ui::pack::sound_fallback(ev))
-                .flatten()
-        })
-        .find_map(|ev| h_table?.get(ev).copied())
-        .unwrap_or_else(|| {
-            if matches!(event, "hover" | "focus" | "tick") {
-                og_ui_model::Haptic::NONE
-            } else {
-                std::iter::successors(Some(event), |ev| og_ui::pack::sound_fallback(ev))
-                    .map(og_ui_model::event_haptic)
-                    .find(|h| h.count > 0)
-                    .unwrap_or(og_ui_model::Haptic::NONE)
-            }
-        });
+        let mut h = og_ui::tree::felt(&self.haptics_table, &[og_ui::tree::SKIN_SCOPE, ""], event)
+            .unwrap_or_else(|| {
+                if matches!(event, "hover" | "focus" | "tick") {
+                    og_ui_model::Haptic::NONE
+                } else {
+                    std::iter::successors(Some(event), |ev| og_ui::pack::sound_fallback(ev))
+                        .map(og_ui_model::event_haptic)
+                        .find(|h| h.count > 0)
+                        .unwrap_or(og_ui_model::Haptic::NONE)
+                }
+            });
         let k = self.haptic_strength;
         if h.count > 0 && k > 0.0 && self.haptics.len() < 16 {
             for p in &mut h.pulses {
@@ -871,12 +863,16 @@ impl Ui {
         }
     }
 
-    /// The UI events the pack gives a pack-wide sound (`hover`, `press`…).
+    /// The UI events every control has a sound for (`hover`, `press`…).
     pub(crate) fn pack_sound_events(&self) -> Vec<String> {
-        self.sounds
-            .get("")
-            .map(|events| events.keys().cloned().collect())
-            .unwrap_or_default()
+        let mut events: Vec<String> = [og_ui::tree::SKIN_SCOPE, ""]
+            .iter()
+            .filter_map(|scope| self.sounds.get(*scope))
+            .flat_map(|events| events.keys().cloned())
+            .collect();
+        events.sort_unstable();
+        events.dedup();
+        events
     }
 
     /// The surface the tree lays out on, CSS px: what its anchors project

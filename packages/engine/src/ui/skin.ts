@@ -1,9 +1,9 @@
 // A game's skin: what every piece of its interface looks like, by name. The
 // controls own behaviour, focus and states; they read their looks here, and a
 // game's own components read theirs from the same place (`part="…"`).
-import type { UiThemeDesc } from "@origingame/engine";
+import type { UiFeedback, UiThemeDesc } from "@origingame/engine";
 import { DEFAULT_PARTS } from "./default-skin.ts";
-import type { UiFrame } from "./types.ts";
+import type { HostProps, UiFrame } from "./types.ts";
 
 /** A rectangle in a picture's own pixels: left, top, right, bottom, and the radius of its corners when they are round. */
 export type SkinRect = readonly [x0: number, y0: number, x1: number, y1: number, radius?: number];
@@ -41,6 +41,26 @@ export type SkinPiece = string | {
   image?: string | undefined;
 };
 
+/** What an event feels and sounds like. */
+export interface SkinFeedback {
+  /** Its haptic pattern on a gamepad or a phone; `none` keeps it still. Left out, the engine's for the event. */
+  haptic?: HostProps["haptic"];
+  /** The sound it plays: an asset id, or several to play one of. Left out, the engine's for the event. */
+  sound?: string | readonly string[] | undefined;
+}
+
+/**
+ * Feedback by the event it answers. A control tells `hover`, `focus`,
+ * `press`, `confirm` (a press by key or pad), `select`, `toggle`, `tab`,
+ * `back`, `step`, `open`, `close` and `error`, and an on-screen control
+ * `touch` as a thumb comes down on it. A node's `cue` tells its own name (a
+ * bar's `shake`, a socket's `pop` when it is ready again), and its `sound` and
+ * `playUiFeedback` any other. An event left out takes what it falls back
+ * to here first (`confirm` and `back` to `press`, `toggle` and `tab` to
+ * `select`, `focus` to `hover`).
+ */
+export type SkinFeedbacks = Readonly<Record<string, SkinFeedback>>;
+
 /** What one kind of piece looks like. */
 export interface SkinPart {
   /** Classes: its ground, inks, type, padding and motion. A state is a variant here (`data-lit:scale-105`), and in a piece (`group-data-lit/part:text-fg`). */
@@ -51,6 +71,8 @@ export interface SkinPart {
   art?: SkinArt | undefined;
   /** The frame a state fades in over the resting one. */
   states?: Readonly<Partial<Record<SkinState, UiFrame>>> | undefined;
+  /** What its events feel and sound like, and those of what is in it. An event left out is the skin's (`Skin.feedback`). */
+  feedback?: SkinFeedbacks | undefined;
   /** Its inner pieces by the names the control's documentation gives (`label`, `fill`, `trail`). */
   pieces?: Readonly<Record<string, SkinPiece>> | undefined;
 }
@@ -59,6 +81,8 @@ export interface SkinPart {
 export interface Skin {
   /** The theme's values: colours, corner radii and shadows. */
   theme?: Partial<UiThemeDesc> | undefined;
+  /** What the events of every part feel and sound like. */
+  feedback?: SkinFeedbacks | undefined;
   /**
    * Its parts by name. A control draws with the part of its own name
    * (`button`, `progress`) unless it is given another (`part="order"`). A part
@@ -83,4 +107,15 @@ export function pieceClass(part: SkinPart, name: string): string {
 export function pieceImage(part: SkinPart, name: string): string | undefined {
   const piece = part.pieces?.[name];
   return typeof piece === "object" ? piece.image : undefined;
+}
+
+/** A skin's feedback as the engine takes it (`UiDesc.feedback`). */
+export function skinFeedback(skin: Skin): UiFeedback[] {
+  const of = (part: string, events: SkinFeedbacks | undefined) => Object.entries(events ?? {}).map(([event, f]) => ({
+    part, event, haptic: f.haptic ?? "", sounds: typeof f.sound === "string" ? [f.sound] : [...(f.sound ?? [])],
+  }));
+  return [
+    ...of("", skin.feedback),
+    ...Object.entries(skin.parts).flatMap(([name, part]) => of(name, part.feedback)),
+  ];
 }

@@ -45,6 +45,7 @@ export function InputGlyph(props: InputGlyphProps) {
       <View
         hidden
         frame={look().frame}
+        feedback={look().feedback}
         data-pressed={props.pressed === true}
         disabled={props.disabled === true}
         data-disabled={props.disabled === true}

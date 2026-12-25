@@ -76,6 +76,7 @@ export function RadialProgress(props: RadialProgressProps): UiChild {
     <View
       role="progressbar"
       frame={look().frame}
+      feedback={look().feedback}
       label={props.label}
       valueText={props.valueText}
       valueMin={0}

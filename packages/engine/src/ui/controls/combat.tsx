@@ -33,6 +33,7 @@ export function IconMeter(props: IconMeterProps) {
       valueMax={count()}
       valueNow={filled()}
       frame={look().frame}
+      feedback={look().feedback}
       class={`flex-row items-center gap-x-1 pointer-events-none ${look().class} ${props.class ?? ""}`}
     >
       <For each={Array.from({ length: count() }, (_, i) => i)} key={(i) => i}>
@@ -82,7 +83,7 @@ export function BossBar(props: BossBarProps) {
     <Show
       when={look().art}
       fallback={
-        <View frame={look().frame} class={`flex-row items-center gap-x-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
+        <View frame={look().frame} feedback={look().feedback} class={`flex-row items-center gap-x-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
           <Show when={props.portrait}>{portrait()}</Show>
           <View class="flex-1 min-w-0 flex-col gap-y-1">
             <View class="flex-row items-center justify-between gap-x-2">

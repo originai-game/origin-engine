@@ -327,6 +327,10 @@ impl Tree {
     ) {
         self.mark(e, "aiming", aiming);
         self.mark(e, "cancel", cancel);
+        // A thumb came down on it: the engine is still, the skin may answer.
+        if held && !self.input.per(e).is_some_and(|p| p.states & PRESSED != 0) {
+            self.sound(e, "touch");
+        }
         self.set_state(e, PRESSED, held);
         let node = self.els[e as usize].node;
         if matches!(

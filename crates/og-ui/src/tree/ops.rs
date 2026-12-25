@@ -524,6 +524,11 @@ impl Tree {
                         "haptic" => {
                             self.input.per[e as usize].haptic = value.into();
                         }
+                        // `feedback`: the skin's part its events sound and
+                        // feel like.
+                        "feedback" => {
+                            self.input.per[e as usize].feedback = value.into();
+                        }
                         // `cue` + `cueKey`: prop-driven one-shot juice cue (`shake`,
                         // `flash`, `recoil`, `beat`, `nudge`, `stamp`, `pop`).
                         "cue" => {
@@ -1289,9 +1294,13 @@ impl Tree {
                 cue_changed
             };
             if fire {
-                if &*per.motion_cue == "trauma" {
+                let cue = per.motion_cue.clone();
+                // The skin's part may sound and feel it (`feedback: { shake }`).
+                self.sound(e, &cue);
+                let el = &self.els[e as usize];
+                if &*cue == "trauma" {
                     self.add_ui_trauma(0.55);
-                } else if let Some(lp) = crate::motion::Loop::cue(&per.motion_cue) {
+                } else if let Some(lp) = crate::motion::Loop::cue(&cue) {
                     self.motion.cue(el.node, lp, &el.record.skin);
                     self.paint = true;
                 }

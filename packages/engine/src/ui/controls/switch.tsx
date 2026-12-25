@@ -109,6 +109,7 @@ export function Switch(props: SwitchProps): UiChild {
       {...states.handlers}
       part={undefined}
       frame={look().frame}
+      feedback={look().feedback}
       data-lit={states.lit() || undefined}
       data-selected={isChecked() || undefined}
       data-disabled={disabled() || undefined}

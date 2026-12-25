@@ -130,6 +130,7 @@ export function Popover(props: PopoverProps): UiChild {
             {...popup.contentProps()}
             role="dialog"
             frame={look().frame}
+            feedback={look().feedback}
             label={props.label}
             class={`relative z-40 flex-col pointer-events-auto ${look().class}`}
           >

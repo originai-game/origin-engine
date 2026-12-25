@@ -108,6 +108,7 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
       {...(props as HostProps)}
       part={undefined}
       frame={look().frame}
+      feedback={look().feedback}
       role="button"
       agentId={props.id}
       name={props.id}

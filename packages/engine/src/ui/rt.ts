@@ -59,7 +59,7 @@ export const HOST_PROPS: ReadonlySet<string> = new Set([
   "closed", "fit", "d", "fillRule", "effect", "params", "solo", "mute", "seed", "delay", "restart", "unit",
   "ruby", "revealChars", "charFx", "glyph", "glyphFallback", "name", "spotlight",
   // Audio, haptics & motion juice cues
-  "sound", "exitSound", "haptic", "cue", "cueKey", "trauma",
+  "sound", "exitSound", "haptic", "feedback", "cue", "cueKey", "trauma",
   // Radial wipe
   "wipe", "wipeStart", "wipeCcw", "wipeRound",
   // World/UI anchoring, flight & 3D diegetic panels
@@ -258,6 +258,7 @@ export class Renderer {
     if (name && !part) this.errors.push(`og.ui: the skin has no part "${name}"`);
     this.emitClass(node);
     prop(node, "frame", part?.frame ?? null);
+    prop(node, "feedback", part?.feedback && name);
   }
   /** Changes the skin; what is already drawn takes it at the next flush. */
   setSkin(skin: Skin): void {
