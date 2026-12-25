@@ -201,6 +201,7 @@ impl EffectSource {
                 (VfxKind::Solid { .. }, _) => push("solid"),
                 (VfxKind::Debris(_), _) => push("debris"),
                 (VfxKind::Body(_), _) => push("body"),
+                (VfxKind::Flipbook { fill: true, .. }, _) => push("flipbook with fill"),
                 (
                     VfxKind::Screen(_)
                     | VfxKind::Field(_)
@@ -344,8 +345,8 @@ pub(crate) struct Effect {
     source: Option<EffectSource>,
     /// Its emitters' systems, by element.
     sims: Vec<Option<Sim>>,
-    /// Its flipbooks showing: the element and the tick it began.
-    sprites: Vec<(usize, u64)>,
+    /// Its flipbooks showing: the element and its seconds in.
+    sprites: Vec<(usize, f32)>,
     /// Its glows at the last step.
     glows: Vec<Glow>,
     /// Its beams, trails and rings at the last step.
@@ -606,31 +607,16 @@ impl Effect {
                             });
                         }
                     }
-                    VfxCue::Flipbook {
-                        element,
-                        tick: born,
-                    } => {
-                        sprites.push((element, start + born));
-                    }
                 }
             }
             *stepped = Some(tick);
         }
         let elapsed = seconds(tick - start);
         let mut live = vfx.looping || vfx.sustain.is_some() || elapsed < f64::from(vfx.duration);
-        // A flipbook shows for its element's life, else once through.
-        sprites.retain(|&(element, born)| {
-            let life = match (vfx.elements[element].life, parts.get(element)) {
-                (life, _) if life > 0.0 => life,
-                (_, Some(EffectPart::Sprite(s))) => s.length(),
-                _ => 0.0,
-            };
-            (tick.saturating_sub(born) as f32) / rate < life
-        });
-        live |= !sprites.is_empty();
         sims.resize_with(vfx.elements.len(), || None);
         glows.clear();
         strokes.clear();
+        sprites.clear();
         let instance = VfxInstance {
             id: 0,
             seed,
@@ -645,6 +631,10 @@ impl Effect {
         let place = |m: &Mat4| [centre[0] + m.w_axis.x * unit, centre[1] - m.w_axis.y * unit];
         for draw in vfx.draws_at(&instance, elapsed, start, rate, None) {
             match draw.kind {
+                VfxDrawKind::Flipbook { seconds, .. } => {
+                    live = true;
+                    sprites.push((draw.element, seconds));
+                }
                 VfxDrawKind::Emitter {
                     transform,
                     start_tick,
@@ -815,12 +805,11 @@ impl Effect {
     /// opacity), which everything it draws is tinted by, `clip` what it
     /// is drawn in, `xf` its transform of `p.transforms`.
     fn paint(&self, p: &mut Paint, ink: [f32; 4], clip: [f32; 4], xf: u32, tps: u32, at: [f32; 2]) {
-        let (Some(EffectSource { vfx, parts }), Some(tick), Some(params)) =
+        let (Some(EffectSource { vfx, parts }), Some(_), Some(params)) =
             (&self.source, self.stepped, &self.params)
         else {
             return;
         };
-        let rate = tps.max(1) as f32;
         let quad = |rect: [f32; 4], color: [f32; 4], blend: PaintBlend| PaintQuad {
             rect,
             clip,
@@ -913,7 +902,11 @@ impl Effect {
             }
             let (
                 VfxKind::Flipbook {
-                    size, color, look, ..
+                    size,
+                    fill: false,
+                    color,
+                    look,
+                    ..
                 },
                 Some(EffectPart::Sprite(sprite)),
             ) = (&el.kind, parts.get(i))
@@ -924,8 +917,7 @@ impl Effect {
                 FxLook::Emissive { opacity, .. } if *opacity < 0.5 => PaintBlend::Add,
                 _ => PaintBlend::Normal,
             };
-            for &(_, born) in self.sprites.iter().filter(|s| s.0 == i) {
-                let t = tick.saturating_sub(born) as f32 / rate;
+            for &(_, t) in self.sprites.iter().filter(|s| s.0 == i) {
                 let Some(uv) = sprite.frame(t) else { continue };
                 let m = el.local_at(t);
                 let h = size * vfx.amount(i, params) * self.unit;
