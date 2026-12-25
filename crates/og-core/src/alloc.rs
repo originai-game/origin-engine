@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 static COUNT: AtomicUsize = AtomicUsize::new(0);
+static REFUSED: AtomicUsize = AtomicUsize::new(0);
 
 std::thread_local! {
     /// This thread's allocations: a span on one thread (a UI frame) counts
@@ -30,6 +31,11 @@ fn grew(by: usize) {
     PEAK.fetch_max(live, Ordering::Relaxed);
 }
 
+#[cold]
+fn refuse(size: usize) {
+    REFUSED.store(size, Ordering::Relaxed);
+}
+
 // SAFETY: every call is forwarded to `A` unchanged; the counters are atomics
 // that never allocate.
 unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
@@ -39,6 +45,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
         if !p.is_null() {
             counted();
             grew(layout.size());
+        } else {
+            refuse(layout.size());
         }
         p
     }
@@ -49,6 +57,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
         if !p.is_null() {
             counted();
             grew(layout.size());
+        } else {
+            refuse(layout.size());
         }
         p
     }
@@ -68,6 +78,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
             } else {
                 LIVE.fetch_sub(layout.size() - new_size, Ordering::Relaxed);
             }
+        } else {
+            refuse(new_size);
         }
         p
     }
@@ -93,6 +105,12 @@ pub fn heap() -> Option<Heap> {
         peak: PEAK.load(Ordering::Relaxed),
         allocations,
     })
+}
+
+/// The bytes of the last allocation the heap had no room for, whether its
+/// caller aborted or went on without it. Asking allocates nothing.
+pub fn refused() -> Option<usize> {
+    Some(REFUSED.load(Ordering::Relaxed)).filter(|&bytes| bytes > 0)
 }
 
 /// The allocations [`Counting`] made on this thread so far.
