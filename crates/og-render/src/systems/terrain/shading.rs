@@ -169,6 +169,62 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
     )
 }
 
+/// What a weathered stamp ([`StampAged`]) adds to the lit module, by the
+/// `//#hook` line it goes to. Nothing else binds them, so no other module
+/// has code of it.
+const AGED_HOOKS: &[(&str, &str)] = &[
+    (
+        "stamp_aged_uniform",
+        "  // The colour the rock is multiplied by where the sun has bleached it, water
+  // has stained it and moss has covered it; w: how wide the patches are (m), and
+  // how far it goes by patches.
+  fade: vec4<f32>,
+  stain: vec4<f32>,
+  moss: vec4<f32>,",
+    ),
+    ("stamp_aged_in", "  @location(3) aged: vec4<f32>,"),
+    ("stamp_aged_out", "  @location(4) aged: vec4<f32>,"),
+    ("stamp_aged_vertex", "  o.aged = v.aged;"),
+    (
+        "stamp_aged_look",
+        "  let grain = max(length(dpx), length(dpy)) / stamp.fade.w;
+  let aged = in.aged * (1.0 - g.ground);
+  look = stamp_age(look, aged, g.local, in.normal.y, grain);
+  weather_seep = stamp_seep(aged.x, g.local, grain);",
+    ),
+    (
+        "stamp_aged_gloss",
+        "  let grain = max(length(dpdxFine(p)), length(dpdyFine(p))) / stamp.fade.w;
+  weather_seep = stamp_seep(in.aged.x * (1.0 - g.ground), g.local, grain);",
+    ),
+    (
+        "weather_seep_carried",
+        "  carried = max(carried, weather_seep);",
+    ),
+    (
+        "weather_seep_wet",
+        "  wet = max(wet, weather_seep * (1.0 - snow));",
+    ),
+    (
+        "weather_seep_film",
+        "  // What keeps running keeps a film on the rock.
+  let film = smoothstep(0.5, 1.0, weather_seep) * (1.0 - snow);
+  o.s.roughness = mix(o.s.roughness, min(o.s.roughness, 0.25), film);",
+    ),
+];
+
+/// The weathered stamps' lit module: [`terrain_lit_source`] with
+/// [`AGED_HOOKS`] bound, its other directives left for the composer.
+pub(crate) fn terrain_aged_source(vertex_storage: bool) -> String {
+    let mut source = terrain_lit_source(vertex_storage);
+    for (slot, body) in AGED_HOOKS {
+        let line = format!("//#hook {slot}\n");
+        assert_eq!(source.matches(&line).count(), 1, "{line}");
+        source = source.replace(&line, &format!("{body}\n"));
+    }
+    source + wgsl!("terrain_stamp_aged.wgsl")
+}
+
 /// The far albedo's bake module (`renderer/far.rs`).
 pub(crate) fn terrain_far_bake_source() -> String {
     format!(

@@ -853,6 +853,90 @@ fn a_cliffs_rock_follows_its_numbers() {
 
 /// A straight scarp along z whose beds dip along it: the rock is drawn by its
 /// height in the pile, stands out where the pile is hard, and steps at faults.
+/// Water that seeps from a cliff's beds wets the rock under them and stains
+/// it, and how many threads reckon it makes no difference.
+#[test]
+fn a_cliff_ages_by_the_water_that_seeps_and_runs_down_it() {
+    use og_worldgen::cliffs::{
+        CliffMesh, Cliffs,
+        ageing::{Ageing, age},
+        cliffs,
+    };
+    use og_worldgen::weathering::Weathering;
+    let region = Region {
+        start: [0, 0],
+        size: [81, 161],
+        halo: 0,
+    };
+    let mut field = og_worldgen::Field::from_fn(region, |c, _| {
+        12. * (1. - ((c as f32 * 0.5 - 20.) / 4.).clamp(0., 1.))
+    });
+    let built = cliffs(
+        &Lattice { spacing: [0.5; 2] },
+        &mut field,
+        &vec![false; region.len()],
+        Default::default(),
+        &Cliffs {
+            slope: 50.,
+            height: 4.,
+            step: 0.5,
+            relief: 0.6,
+            bed: 0.8,
+            joint: 2.,
+            ..fall_rock(3)
+        },
+    )
+    .unwrap();
+    let rock = (built.faces.iter())
+        .max_by_key(|m| m.indices.len())
+        .unwrap();
+    let climate = |rain: f32, seep: f32| Ageing {
+        seep,
+        weathering: Weathering {
+            seed: 3,
+            years: 50.,
+            latitude: 45.,
+            azimuth: 90.,
+            rain,
+            slant: Default::default(),
+            ground: 0.,
+            splash: 0.,
+            fade: 40.,
+            rust: 0.,
+            stain: 25.,
+            moss: 30.,
+            patch: 1.,
+            patchiness: 0.,
+        },
+    };
+    let share = |m: &CliffMesh, aged: &[[u8; 4]], what: usize, low: f32, high: f32| {
+        let on = (m.positions.iter().zip(aged)).filter(|(p, _)| (low..high).contains(&p[1]));
+        let (sum, n) = on.fold((0., 0), |(sum, n), (_, a)| {
+            (sum + f32::from(a[what]), n + 1)
+        });
+        sum / (255. * n as f32)
+    };
+    let [wet, stained] = [0, 1];
+    let dry = age(rock, &climate(0.5, 0.)).unwrap();
+    assert_eq!(dry.len(), rock.positions.len());
+    assert!(dry.iter().all(|a| a[wet] == 0));
+    // It seeps with no rain at all, though what stains is the climate's pace.
+    let desert = age(rock, &climate(0., 1.)).unwrap();
+    let seeps = age(rock, &climate(0.5, 1.)).unwrap();
+    for (d, s) in desert.iter().zip(&seeps) {
+        assert_eq!(d[wet], s[wet]);
+    }
+    let [low, high] = [(1., 4.), (9.5, 12.)].map(|(a, b)| share(rock, &seeps, wet, a, b));
+    assert!(
+        low > 0.1 && low > 1.5 * high,
+        "wet {low} below, {high} at the top"
+    );
+    let [with, without] = [&seeps, &dry].map(|a| share(rock, a, stained, 1., 4.));
+    assert!(with > without + 0.05, "stained {with}, dry {without}");
+    let alone = og_lanes::with_enabled(false, || age(rock, &climate(0.5, 1.)).unwrap());
+    assert_eq!(alone, seeps);
+}
+
 #[test]
 fn a_cliffs_beds_lie_as_the_strata_do() {
     use og_worldgen::cliffs::{Cliffs, Rock, cliffs};
@@ -1070,6 +1154,8 @@ fn cliffs_stages_share_out_the_cliffs_whole() {
     };
     let sorted = |g: &Generated| {
         let mut faces = g.cliffs.clone();
+        // Whose stage each is differs by how many are listed.
+        faces.iter_mut().for_each(|f| f.stage = None);
         faces.sort_by(|a, b| a.positions[0].partial_cmp(&b.positions[0]).unwrap());
         faces
     };

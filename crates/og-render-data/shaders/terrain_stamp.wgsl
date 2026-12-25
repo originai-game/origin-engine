@@ -15,6 +15,7 @@
 struct StampIn {
   @location(0) position: vec3<f32>,
   @location(1) normal: vec3<f32>,
+//#hook stamp_aged_in
 };
 
 struct StampOut {
@@ -24,6 +25,7 @@ struct StampOut {
   @location(1) normal: vec3<f32>,
   @location(2) cur_clip: vec4<f32>,
   @location(3) prev_clip: vec4<f32>,
+//#hook stamp_aged_out
 };
 
 @vertex
@@ -35,6 +37,7 @@ fn vs_stamp(v: StampIn) -> StampOut {
   o.normal = stamp.normal * v.normal;
   o.cur_clip = terrain.view_proj * vec4<f32>(p, 1.0);
   o.prev_clip = terrain.prev_view_proj * vec4<f32>(p, 1.0);
+//#hook stamp_aged_vertex
   return o;
 }
 
@@ -205,6 +208,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let g = stamp_ground(p, normalize(in.normal));
   var look = terrain_look(p, g.normal, g.pick, stamp_lay(in.normal, g.under), g.normal, 0.0, dpx, dpy);
   look.albedo *= stamp_strata(g.local, 1.0 - g.ground);
+//#hook stamp_aged_look
   // What grows on the ground stands only at the very foot: it fades out
   // over the blend's lower part, the ground's own layers on above it.
   let lush = g.ground * g.ground;
@@ -225,6 +229,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
 fn fs_stamp_prepass(in: StampOut) -> PrepassTargets {
   let p = in.world;
   let g = stamp_ground(p, normalize(in.normal));
+//#hook stamp_aged_gloss
   let roughness = terrain_roughness(g.pick);
   return terrain_prepass_out(in.clip.xy, p, g.normal, g.normal, roughness, in.cur_clip, in.prev_clip);
 }

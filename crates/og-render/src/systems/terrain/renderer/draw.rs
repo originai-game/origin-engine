@@ -132,7 +132,7 @@ pub(crate) fn draw_levels(
         let Some(stamp_group) = &d.stamp_group else {
             continue;
         };
-        // The facing of the stamp pipeline bound, once one is.
+        // Which stamp pipeline is bound, once one is.
         let mut bound = None;
         for st in &d.stamps {
             if (matches!(which, TerrainPass::Shadow) && !st.cast_shadows)
@@ -140,11 +140,12 @@ pub(crate) fn draw_levels(
             {
                 continue;
             }
-            if bound != Some(st.mirrored) {
-                let m = usize::from(st.mirrored);
+            let kind = [st.aged, st.mirrored].map(usize::from);
+            if bound != Some(kind) {
+                let [a, m] = kind;
                 let Some(pipeline) = (match which {
-                    TerrainPass::Lit => passes.stamp_lit[m].get(d.features),
-                    TerrainPass::Prepass => passes.stamp_prepass[m].get(d.features),
+                    TerrainPass::Lit => passes.stamp_lit[a][m].get(d.features),
+                    TerrainPass::Prepass => passes.stamp_prepass[a][m].get(d.features),
                     TerrainPass::Shadow => passes.stamp_shadow.get(),
                 }) else {
                     continue;
@@ -153,7 +154,7 @@ pub(crate) fn draw_levels(
                 if bound.is_none() {
                     pass.set_bind_group(1, &d.group, &[0]);
                 }
-                bound = Some(st.mirrored);
+                bound = Some(kind);
             }
             pass.set_bind_group(2, stamp_group, &[st.offset]);
             pass.set_vertex_buffer(0, st.vertices.slice(..));

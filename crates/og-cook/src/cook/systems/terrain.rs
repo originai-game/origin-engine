@@ -722,9 +722,14 @@ pub(crate) struct Cliffs {
 impl Cliffs {
     /// The cliffs stages' faces, moved from the lattice's frame (sample 0
     /// at 0) to the terrain's, centred on its entity.
-    fn of(faces: &[og_worldgen::cliffs::CliffMesh], size: [f32; 2]) -> Cliffs {
+    fn of(d: &og_api::wire::TerrainDesc, faces: &[og_worldgen::cliffs::CliffMesh]) -> Cliffs {
         let mut out = Cliffs::default();
+        let size = [d.size.x, d.size.y];
         for m in faces {
+            let aging = og_generation::aging(d, m);
+            let [fade, stain, moss] = aging.as_ref().map_or([[0.0; 3]; 3], |a| {
+                [&a.fade, &a.stain, &a.moss].map(|c| [c.r, c.g, c.b])
+            });
             out.faces.push(format::TerrainCliffRow {
                 vertex_start: out.vertices.len() as u32,
                 vertex_count: m.positions.len() as u32,
@@ -732,6 +737,17 @@ impl Cliffs {
                 index_count: m.indices.len() as u32,
                 layer: m.layer.unwrap_or(u32::MAX),
                 bed: m.bed,
+                patch: aging.as_ref().map_or(0.0, |a| a.patch),
+                patchiness: aging.as_ref().map_or(0.0, |a| a.patchiness),
+                fade_r: fade[0],
+                fade_g: fade[1],
+                fade_b: fade[2],
+                stain_r: stain[0],
+                stain_g: stain[1],
+                stain_b: stain[2],
+                moss_r: moss[0],
+                moss_g: moss[1],
+                moss_b: moss[2],
             });
             out.vertices.extend((0..m.positions.len()).map(|k| {
                 let [x, y, z] = og_bundle::runtime::terrain_local(size, m.positions[k]);
@@ -745,6 +761,7 @@ impl Cliffs {
                     nz,
                     u,
                     v,
+                    aged: m.aged.get(k).map_or(0, |a| u32::from_le_bytes(*a)),
                 }
             }));
             out.indices.extend_from_slice(&m.indices);
@@ -1207,6 +1224,9 @@ pub(crate) fn field(
             &made.found,
             &mut made.heights,
         )?;
+        made.cliffs.extend(sills);
+        made.cliffs.extend(foundations(d, &made.plots)?);
+        og_generation::age_cliffs(d, &mut made.cliffs)?;
         // The materials' pages, then empty ones up to the layers'.
         let control = match made.control {
             Some(mut rgba) => {
@@ -1235,15 +1255,7 @@ pub(crate) fn field(
             generated: Some((d.sea, made.river_length)),
             settled,
             water: made.water.as_ref().map(|w| Water::of(w, size)),
-            cliffs: Cliffs::of(
-                &[
-                    made.cliffs.as_slice(),
-                    &sills,
-                    &foundations(d, &made.plots)?,
-                ]
-                .concat(),
-                size,
-            ),
+            cliffs: Cliffs::of(d, &made.cliffs),
             shore: made.shore,
             scree: made.scree,
             aprons: made.aprons,

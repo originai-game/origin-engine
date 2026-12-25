@@ -83,6 +83,7 @@ impl TerrainRenderer {
                 st.blend,
                 st.layer,
                 st.strata,
+                st.aged,
             );
             if st.cast_shadows && terrain.cast_shadows {
                 let hash = super::prepare::hash_bytes(&[
@@ -107,6 +108,7 @@ impl TerrainRenderer {
                     radius,
                     cast_shadows: st.cast_shadows && terrain.cast_shadows,
                     mirrored: crate::mirrors(&st.transform),
+                    aged: st.aged.is_some(),
                 },
             ));
             slots.push(gpu);

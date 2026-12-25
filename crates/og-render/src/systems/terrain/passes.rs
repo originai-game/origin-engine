@@ -23,18 +23,23 @@ pub(super) const DEPTH_FORMATS: [wgpu::TextureFormat; 4] = [
     crate::post::MOTION_DEPTH_FORMAT,
 ];
 
-/// The pipelines in [`TerrainPasses`] over `layouts`, from these modules.
+/// The pipelines in [`TerrainPasses`] over `layouts`, from these modules
+/// (`lit_sources`: the ground's and plain stamps', and the aged stamps').
 pub(super) fn terrain_passes(
     device: &wgpu::Device,
     layouts: TerrainPassLayouts,
     samples: u32,
     mrt: bool,
-    lit_source: String,
+    lit_sources: [String; 2],
     shadow_source: String,
     corners_source: String,
 ) -> TerrainPasses {
     // Made when a terrain is first drawn (deferred.rs).
-    let lit_module = crate::deferred::unbounded_module(device, "terrain", lit_source);
+    let [lit_source, aged_source] = lit_sources;
+    let lit_modules = [
+        crate::deferred::unbounded_module(device, "terrain", lit_source),
+        crate::deferred::unbounded_module(device, "terrain aged", aged_source),
+    ];
     let shadow_module = crate::deferred::unbounded_module(device, "terrain shadow", shadow_source);
     let corners_module = crate::deferred::module(device, "terrain corners", corners_source);
     let pl = |label, layouts: &[&wgpu::BindGroupLayout]| {
@@ -70,7 +75,7 @@ pub(super) fn terrain_passes(
         "terrain stamp shadow",
         &[layouts.shadow, layouts.terrain, layouts.stamp],
     );
-    let declared = lit_module.declared;
+    let declared = lit_modules[0].declared;
     const STAMP_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] =
         &[Some(crate::VERTEX_LAYOUT)];
     // A mirrored terrain's or stamp's triangles wind the other way on
@@ -82,6 +87,11 @@ pub(super) fn terrain_passes(
         }
         .front()
     };
+    // What a weathered stamp's rock lets out wets it as the weather does,
+    // whether the frame has any or not.
+    let constants = |features: Features, declared: Features, aged: bool| {
+        features.with(Features::WEATHER, aged).constants(declared)
+    };
     // `over`: the lit pass over the depth the prepass laid for the ground
     // (post::shares_prepass_depth). Only that pass can omit the hole test.
     let lit = |label: &'static str,
@@ -89,11 +99,13 @@ pub(super) fn terrain_passes(
                vs: &'static str,
                fs: [&'static str; 2],
                buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
-               mirrored: bool| {
-        let (device, layout, module) = (device.clone(), layout.clone(), lit_module.clone());
+               mirrored: bool,
+               aged: bool| {
+        let module = &lit_modules[usize::from(aged)];
+        let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
         Variants::new(declared, move |features| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-            let constants = features.constants(declared);
+            let constants = constants(features, declared, aged);
             crate::deferred::Sampled::anywhere(samples, move |samples| {
                 let over = crate::post::shares_prepass_depth(mrt, samples);
                 crate::hdr_pipeline_facing(
@@ -143,12 +155,14 @@ pub(super) fn terrain_passes(
                    vs: &'static str,
                    fs: &'static str,
                    buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
-                   mirrored: bool| {
-        let (device, layout, module) = (device.clone(), layout.clone(), lit_module.clone());
+                   mirrored: bool,
+                   aged: bool| {
+        let module = &lit_modules[usize::from(aged)];
+        let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
         let declared = declared.prepass();
         Variants::new(declared, move |features| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-            let constants = features.constants(declared);
+            let constants = constants(features, declared, aged);
             Deferred::anywhere(move || {
                 let module = module.module();
                 let options = || wgpu::PipelineCompilationOptions {
@@ -239,9 +253,20 @@ pub(super) fn terrain_passes(
                     ["fs_over", "fs_over"],
                     &[],
                     m,
+                    false,
                 )
             }),
-            [false, true].map(|m| lit("terrain", &lit_layout, "vs", ["fs", "fs_over"], &[], m)),
+            [false, true].map(|m| {
+                lit(
+                    "terrain",
+                    &lit_layout,
+                    "vs",
+                    ["fs", "fs_over"],
+                    &[],
+                    m,
+                    false,
+                )
+            }),
         ],
         prepass: [
             [false, true].map(|m| {
@@ -252,6 +277,7 @@ pub(super) fn terrain_passes(
                     "fs_prepass_solid",
                     &[],
                     m,
+                    false,
                 )
             }),
             [false, true].map(|m| {
@@ -262,6 +288,7 @@ pub(super) fn terrain_passes(
                     "fs_prepass",
                     &[],
                     m,
+                    false,
                 )
             }),
         ],
@@ -281,25 +308,31 @@ pub(super) fn terrain_passes(
                 &[],
             ),
         ],
-        stamp_lit: [false, true].map(|m| {
-            lit(
-                "terrain stamp",
-                &stamp_lit_layout,
-                "vs_stamp",
-                ["fs_stamp"; 2],
-                STAMP_BUFFERS,
-                m,
-            )
+        stamp_lit: [false, true].map(|aged| {
+            [false, true].map(|m| {
+                lit(
+                    ["terrain stamp", "terrain stamp (aged)"][usize::from(aged)],
+                    &stamp_lit_layout,
+                    "vs_stamp",
+                    ["fs_stamp"; 2],
+                    STAMP_BUFFERS,
+                    m,
+                    aged,
+                )
+            })
         }),
-        stamp_prepass: [false, true].map(|m| {
-            prepass(
-                "terrain stamp prepass",
-                &stamp_prepass_layout,
-                "vs_stamp",
-                "fs_stamp_prepass",
-                STAMP_BUFFERS,
-                m,
-            )
+        stamp_prepass: [false, true].map(|aged| {
+            [false, true].map(|m| {
+                prepass(
+                    ["terrain stamp prepass", "terrain stamp prepass (aged)"][usize::from(aged)],
+                    &stamp_prepass_layout,
+                    "vs_stamp",
+                    "fs_stamp_prepass",
+                    STAMP_BUFFERS,
+                    m,
+                    aged,
+                )
+            })
         }),
         stamp_shadow: shadow(
             "terrain stamp shadow",
