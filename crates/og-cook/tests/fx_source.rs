@@ -299,7 +299,7 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
             scale: 1.7,
             tint: glam::Vec3::new(0.3, 0.7, 0.9),
             hue: 0.23,
-            params: native.values(&[0.37, 0.73]),
+            values: native.values(&[0.37, 0.73]),
         };
         for tick in [0u32, 12, 24, 54, 90] {
             let elapsed = f64::from(tick) / 60.0;

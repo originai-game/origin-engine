@@ -50,6 +50,10 @@ pub struct Vfx {
     /// Multiplies the colour of everything it draws, its glows and lights included (linear; above 1 brightens). An effect is authored for daylight: in a scene lit at night magnitudes, a tint near 0.001 brings it to the scene's exposure.
     #[og::default(1, 1, 1)]
     pub tint: Color,
+    /// How much of all of it there is, 1 as written; write it each tick to bring an effect up or let it die away. It multiplies every element's own `amount` (file:vfx): the size of meshes, glows, decals and flipbooks, the width of trails and beams, the brightness of lights, the share of particles and debris (up to all of them), how strong its winds, forces, fogs, shakes, slow motion and screen elements are, how long a hit stop holds, how loud its sounds are when they start. Contacts land the same.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub amount: f32,
     /// The share of its emitters' particles that are born (0 to 1): 0.5 draws half the sparks and smoke of the same effect, each emitter thinned by its own pick, so a smaller fire or a distant one costs less.
     #[og::default(1)]
     #[og::min(0)]
@@ -276,6 +280,10 @@ pub struct VfxSpawnDesc {
     /// Its tint (og.Vfx.tint).
     #[og::default(1, 1, 1)]
     pub tint: Color,
+    /// How much of all of it there is (og.Vfx.amount): 1 as written, 0.3 a weak cast, 2 a mighty one.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub amount: f32,
     /// The share of its particles born (og.Vfx.emission).
     #[og::default(1)]
     #[og::min(0)]
