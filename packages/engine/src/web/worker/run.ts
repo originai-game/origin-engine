@@ -128,18 +128,28 @@ export class Run {
     if (this.crashed) return;
     this.crashed = true;
     this.playing = false;
-    let panic: Uint8Array | undefined;
-    try {
-      // A trap after a Rust panic: the panic hook recorded what it said, where and when.
-      panic = this.glue?.og_web_panic?.(this.engine?.id ?? 0);
-    } catch {
-      /* the module is past answering */
-    }
-    const error = hostErrorOf(panic, message, this.lastTick);
-    try {
-      this.flushLog();
-    } catch {
-      /* the engine may be the thing that broke */
+    // Only a trap can come of a failed allocation (every browser's message for one says unreachable).
+    const refused = /unreachable/i.test(message) ? this.glue?.og_web_refused_allocation?.() ?? 0 : 0;
+    let error: HostError;
+    if (refused > 0) {
+      // Rust aborted with whatever it had borrowed still borrowed: taking the log would panic over the cause.
+      error = { kind: "error", message: `out of memory: an allocation of ${refused} bytes failed`, tick: this.lastTick, lane: null, location: null };
+      // Where it failed is for the console: the message may be the trap's whole stack.
+      console.error(`${error.message}\n${message}`);
+    } else {
+      let panic: Uint8Array | undefined;
+      try {
+        // A trap after a Rust panic: the panic hook recorded what it said, where and when.
+        panic = this.glue?.og_web_panic?.(this.engine?.id ?? 0);
+      } catch {
+        /* the module is past answering */
+      }
+      error = hostErrorOf(panic, message, this.lastTick);
+      try {
+        this.flushLog();
+      } catch {
+        /* the engine may be the thing that broke */
+      }
     }
     const text = describeHostError(error);
     self.postMessage(this.ready ? { type: "crash", message: text, error } : { type: "error", message: text, error });

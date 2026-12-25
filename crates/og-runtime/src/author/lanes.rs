@@ -91,6 +91,12 @@ pub fn record_panic(info: &std::panic::PanicHookInfo<'_>) {
     og_lanes::record_panic_info(info, og_ecs::last_tick());
 }
 
+/// Records an abort that is no panic (a lane out of memory) as one, so the
+/// engine thread stops waiting for the lane.
+pub fn record_abort(message: &str) {
+    og_lanes::record_panic(message, "", og_ecs::last_tick());
+}
+
 /// The first panic recorded, as the web host's `og_web_panic` answers it:
 /// `{ kind: "panic", message, location, tick, lane }` (`lane` the site's
 /// name, or null on the engine's own thread), or null.
