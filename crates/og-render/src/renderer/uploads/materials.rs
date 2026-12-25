@@ -253,15 +253,21 @@ impl Renderer {
                 ),
             ));
         }
-        let (key, layers_of, layers) = physical::pack_plan(m, |h| self.normal_encoding(h));
-        let made = if layers.is_empty() {
+        let mut plan = physical::pack_plan(m, |h| self.normal_encoding(h));
+        // A compatibility mode texture is viewed as it was made, never as an array.
+        let array_views =
+            (self.device.features()).contains(wgpu::Features::CORE_FEATURES_AND_LIMITS);
+        let direct = plan.direct.filter(|_| array_views);
+        if direct.is_some() {
+            plan = plan.bound_directly();
+        }
+        let array = wgpu::TextureViewDimension::D2Array;
+        let made = if plan.layers.is_empty() {
             None
         } else {
-            let array = wgpu::TextureViewDimension::D2Array;
-            Some(self.packed(index, key, &layers, array, pack_batch)?)
+            Some(self.packed(index, plan.key, &plan.layers, array, pack_batch)?)
         };
         let physical = self.lit.physical.as_ref().expect("made above");
-        let pack = made.as_ref().unwrap_or(&physical.empty_pack);
         let gpu = |h: TextureHandle| {
             (self.rw.cache.textures.get(h.index())).ok_or_else(|| {
                 RenderError::InvalidHandle(format!(
@@ -271,6 +277,18 @@ impl Renderer {
                 ))
             })
         };
+        let made = match direct {
+            Some((source, _)) => {
+                let texture = gpu(source)?.view.texture();
+                Some(texture.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("material pack"),
+                    dimension: Some(array),
+                    ..Default::default()
+                }))
+            }
+            None => made,
+        };
+        let pack = made.as_ref().unwrap_or(&physical.empty_pack);
         let view =
             |t: u32, fallback: &wgpu::TextureView| -> Result<wgpu::TextureView, RenderError> {
                 match TextureHandle::from_slot(t) {
@@ -287,7 +305,11 @@ impl Renderer {
             &self.queue,
             &wgpu::util::BufferInitDescriptor {
                 label: Some("physical material"),
-                contents: bytemuck::bytes_of(&physical::uniform(m, layers_of)),
+                contents: bytemuck::bytes_of(&physical::uniform(
+                    m,
+                    plan.indices,
+                    direct.map(|d| d.1),
+                )),
                 usage: wgpu::BufferUsages::UNIFORM,
             },
         );

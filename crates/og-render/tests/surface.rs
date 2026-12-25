@@ -1,12 +1,13 @@
 //! The material style's made surface (`MaterialStyle::surface`, the IDL's
 //! `MaterialStyle.surface`): off at zero, and where it is on a lit ball
 //! takes its bumps (its normal bent in the mesh's own space) instead of
-//! drawing as the plain material.
+//! drawing as the plain material. And a physical material's maps, bound as
+//! they came or packed, with near detail over them or none.
 
 use glam::{Mat4, Vec3};
 use og_render::{
-    Camera, Material, MaterialStyle, MaterialSurface, RenderDesc, RenderScene, render_to_rgba,
-    shapes,
+    Camera, ColorSpace, Material, MaterialStyle, MaterialSurface, Mips, RenderDesc, RenderScene,
+    StandardMaterial, TextureData, render_to_rgba, shapes,
 };
 
 fn ball(style: MaterialStyle) -> RenderScene {
@@ -50,4 +51,75 @@ fn a_made_surface_bends_a_lit_ball_and_is_off_at_zero_strength() {
     // reviewed on captures, not scored by a pixel-roughness threshold.
     let made = render_to_rgba(&desc, &ball(clay(1.0))).expect("renders");
     assert_ne!(made.pixels, plain.pixels, "strength 1 left the surface off");
+}
+
+/// A physical ball whose occlusion, roughness and metalness are one
+/// texture (`shared`: bound as its pack) or two alike (packed).
+fn mapped(shared: bool, near_detail: bool) -> RenderScene {
+    let mut scene = ball(MaterialStyle::default());
+    // Each channel a pattern of its own: one read as another shows.
+    let texels = |of: fn(u32, u32) -> [u8; 3]| TextureData {
+        width: 64,
+        height: 64,
+        rgba: (0..64 * 64)
+            .flat_map(|i| {
+                let [r, g, b] = of(i % 64 / 8, i / 64 / 8);
+                [r, g, b, 255]
+            })
+            .collect(),
+        color_space: ColorSpace::Linear,
+        mips: Mips::Generate,
+    };
+    let orm = |x: u32, y: u32| {
+        [
+            90 + (x * 20) as u8,
+            40 + (y * 28) as u8,
+            (x + y) as u8 % 2 * 255,
+        ]
+    };
+    let first = scene.add_texture(texels(orm)).slot();
+    let second = scene.add_texture(texels(orm)).slot();
+    let fine = scene.add_texture(texels(|x, y| {
+        [64 + x as u8 % 2 * 128, 64 + y as u8 % 2 * 128, 200]
+    }));
+    let detail = |slot: u32| if near_detail { slot } else { 0 };
+    let material = scene.add_standard_material(StandardMaterial {
+        color: Vec3::new(0.7, 0.45, 0.3),
+        metalness: 1.0,
+        roughness: 1.0,
+        metalnessMap: first,
+        roughnessMap: first,
+        aoMap: if shared { first } else { second },
+        heightMap: detail(first),
+        detailNormalMap: detail(fine.slot()),
+        sheen: 0.3,
+        ..Default::default()
+    });
+    scene.objects.instances[0].material = material;
+    scene
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn one_map_bound_as_it_came_draws_as_its_pack_with_near_detail_and_without() {
+    let desc = RenderDesc {
+        width: 192,
+        height: 144,
+        ..Default::default()
+    };
+    let draw = |shared, near| render_to_rgba(&desc, &mapped(shared, near)).expect("renders");
+    // The channel furthest from its own in the other frame.
+    let apart = |a: &og_render::RgbaImage, b: &og_render::RgbaImage| {
+        let pairs = a.pixels.iter().zip(&b.pixels);
+        pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+    };
+    let (flat, near) = (draw(true, false), draw(true, true));
+    let plain = apart(&flat, &draw(false, false));
+    let detailed = apart(&near, &draw(false, true));
+    assert!(
+        plain.max(detailed) <= 2,
+        "{plain}, with near detail {detailed}"
+    );
+    let shown = apart(&flat, &near);
+    assert!(shown > 20, "the near detail is not drawn: {shown}");
 }

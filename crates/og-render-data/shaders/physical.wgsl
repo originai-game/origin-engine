@@ -954,11 +954,11 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let pack_flat = relief_flat(UV_METALNESS, uv);
   let pack_dx = dpdxFine(pack_flat);
   let pack_dy = dpdyFine(pack_flat);
-  let maps = pack_sample(physical.layers.x, pack_uv, pack_dx, pack_dy);      // metalness, roughness, ao, dissolve
-  let coat_maps = pack_sample(physical.layers.y, pack_uv, pack_dx, pack_dy); // clearcoat, its roughness, transmission, thickness
-  let sheen_maps = pack_sample(physical.layers.z, pack_uv, pack_dx, pack_dy); // sheen colour (sRGB), its roughness
-  let film_maps = pack_sample(physical.layers.w, pack_uv, pack_dx, pack_dy);  // the coat's normal, iridescence
-  let aniso_maps = pack_sample(physical.layers2.x, pack_uv, pack_dx, pack_dy); // anisotropy, the film's thickness
+  let maps = pack_sample(physical.layers.x, pack_uv, pack_dx, pack_dy, true);       // metalness, roughness, ao, dissolve
+  let coat_maps = pack_sample(physical.layers.y, pack_uv, pack_dx, pack_dy, false); // clearcoat, its roughness, transmission, thickness
+  let sheen_maps = pack_sample(physical.layers.z, pack_uv, pack_dx, pack_dy, false); // sheen colour (sRGB), its roughness
+  let film_maps = pack_sample(physical.layers.w, pack_uv, pack_dx, pack_dy, false);  // the coat's normal, iridescence
+  let aniso_maps = pack_sample(physical.layers2.x, pack_uv, pack_dx, pack_dy, false); // anisotropy, the film's thickness
   var s: Surface;
   s.metallic = clamp(surface_metalness(hook, params, material.mr.x * maps.r), 0.0, 1.0);
   s.roughness = clamp(surface_roughness(hook, params, material.mr.y * maps.g), 0.04, 1.0);
@@ -1017,7 +1017,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   s.coat_normal = geo_n;
   s.translucency = material.coat.z;
   if (OG_LEAF_DEPTH && physical.layers2.w >= 0.0) {
-    let leaf_depth = pack_sample(physical.layers2.w, pack_uv, pack_dx, pack_dy).r;
+    let leaf_depth = pack_sample(physical.layers2.w, pack_uv, pack_dx, pack_dy, false).r;
     s.translucency *= exp(-material.coat.w * leaf_depth);
   }
   if (physical.coat.z > 0.5 && framed) {
