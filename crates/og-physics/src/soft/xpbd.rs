@@ -436,6 +436,7 @@ impl RopeState {
                     &mut self.velocities,
                     &scratch.meets,
                     rope.radius,
+                    0.0,
                     rope.coupling,
                 );
                 for p in &mut self.points {
@@ -500,6 +501,7 @@ struct ClothScratch {
     bending: Vec<f32>,
     tether: Vec<f32>,
     collide: SelfCollideScratch,
+    touch: Touch,
 }
 
 fn build_cloth_edges(triangles: &[[u32; 3]], cols: u32) -> Vec<(usize, usize, f32)> {
@@ -641,6 +643,7 @@ impl ClothState {
             scratch.w.push(wi);
         }
         let keep = keep_per_substep(cloth.damping, dt, steps);
+        scratch.touch.begin();
         for _ in 0..steps {
             scratch.before.clear();
             scratch.before.extend_from_slice(&self.points);
@@ -751,19 +754,23 @@ impl ClothState {
                     &mut scratch.collide,
                 );
             }
-            for i in 0..n_points {
-                self.velocities[i] = (self.points[i] - scratch.before[i]) / h;
-                if scratch.w[i] > 0.0 && cloth.radius > 0.0 {
-                    solids.collide_point(
-                        &mut self.points[i],
-                        &mut self.velocities[i],
-                        cloth.radius,
-                        cloth.friction.clamp(0.0, 1.0),
-                        1.0 / scratch.w[i],
-                        h,
-                    );
-                }
-                self.points[i] = planar(self.points[i], flat, origin.z);
+            for (i, old) in scratch.before.iter().enumerate() {
+                self.velocities[i] = (self.points[i] - *old) / h;
+            }
+            if cloth.radius > 0.0 {
+                scratch.touch.meet(
+                    solids,
+                    &scratch.before,
+                    &mut self.points,
+                    &mut self.velocities,
+                    &scratch.w,
+                    cloth.radius,
+                    cloth.friction.clamp(0.0, 1.0),
+                    true,
+                );
+            }
+            for p in &mut self.points {
+                *p = planar(*p, flat, origin.z);
             }
         }
     }

@@ -1,5 +1,5 @@
-//! Where the points of a rope meet solids: what stops them, and what they
-//! give the bodies they strike.
+//! Where the points of a rope or a cloth meet solids: what stops them, and
+//! what they give the bodies they strike.
 
 use crate::xpbd::{SolidBody, Solids, Surface};
 use og_core::glam::Vec3;
@@ -66,6 +66,8 @@ struct Contact {
     give: f32,
     /// The impulse on the point along the normal, so far this substep.
     impulse: f32,
+    /// All of the impulse on it.
+    push: Vec3,
 }
 
 #[derive(Debug, Default)]
@@ -86,7 +88,8 @@ impl Touch {
     /// met, `radius` off it, and takes the velocity that leaves it. `w` is
     /// each point's inverse mass, 0 for one that is held. With `pushes` a
     /// dynamic body it strikes takes the rest of its momentum; without, one
-    /// is as good as a wall.
+    /// is as good as a wall. A point loses `friction` of its sliding over the
+    /// surface it is pressed on hardest, once, however many it touches.
     #[allow(clippy::too_many_arguments)]
     pub fn meet(
         &mut self,
@@ -96,6 +99,7 @@ impl Touch {
         velocities: &mut [Vec3],
         w: &[f32],
         radius: f32,
+        friction: f32,
         pushes: bool,
     ) {
         for (i, &from) in before.iter().enumerate() {
@@ -122,10 +126,14 @@ impl Touch {
             }
         }
         self.strike(velocities, w);
-        for c in self.contacts.iter().filter(|c| c.impulse > 0.0) {
-            if let Some(m) = c.mover {
-                let impulse = c.on.normal * -c.impulse;
-                solids.reaction(self.movers[m].entity, c.on.point, impulse, Vec3::ZERO);
+        if friction > 0.0 {
+            self.rub(velocities, w, friction);
+        }
+        for c in &self.contacts {
+            if let Some(m) = c.mover
+                && c.push != Vec3::ZERO
+            {
+                solids.reaction(self.movers[m].entity, c.on.point, -c.push, Vec3::ZERO);
             }
         }
     }
@@ -161,6 +169,7 @@ impl Touch {
                     mover,
                     give: w + body,
                     impulse: 0.0,
+                    push: Vec3::ZERO,
                 });
             }
             if !pushed || round + 1 == CORNERS {
@@ -190,10 +199,43 @@ impl Touch {
                 let next = (c.impulse + into / c.give).max(0.0);
                 let impulse = on.normal * (next - c.impulse);
                 c.impulse = next;
+                c.push += impulse;
                 *v += impulse * w[c.point];
                 if let Some(m) = c.mover {
                     self.movers[m].push(on.point, -impulse);
                 }
+            }
+        }
+    }
+
+    /// Slows each point over the surface it is pressed on hardest, and a body
+    /// there goes along with it.
+    fn rub(&mut self, velocities: &mut [Vec3], w: &[f32], friction: f32) {
+        for of in self.contacts.chunk_by_mut(|a, b| a.point == b.point) {
+            let c = of
+                .iter_mut()
+                .reduce(|a, b| if b.impulse > a.impulse { b } else { a });
+            let Some(c) = c.filter(|c| c.impulse > 0.0) else {
+                continue;
+            };
+            let on = &c.on;
+            let own = c.mover.map_or(Vec3::ZERO, |m| self.movers[m].at(on.point));
+            let v = &mut velocities[c.point];
+            let relative = *v - on.velocity - own;
+            let sliding = relative - on.normal * relative.dot(on.normal);
+            let speed = sliding.length();
+            if speed <= 1e-9 {
+                continue;
+            }
+            let along = sliding / speed;
+            let give = w[c.point]
+                + c.mover
+                    .map_or(0.0, |m| self.movers[m].give(on.point, along));
+            let impulse = along * (-friction * speed / give);
+            c.push += impulse;
+            *v += impulse * w[c.point];
+            if let Some(m) = c.mover {
+                self.movers[m].push(on.point, -impulse);
             }
         }
     }
