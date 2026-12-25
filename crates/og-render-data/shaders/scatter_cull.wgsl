@@ -93,8 +93,25 @@ const CULL_SETS: u32 = 6u;
 // LOD_FADE): the card's crossfade is the last tenth before it.
 const CULL_LOD_FADE: f32 = 0.15;
 
-// The workgroup's chunk.
+// The workgroup's chunk, and the sets it can list a copy in, a bit each.
 var<private> item: CullItem;
+var<private> chunk_sets: u32;
+
+// A chunk outside the view, behind the pyramid or clear of a light's box
+// has no copy to test for that set. One with a card is left to its copies:
+// the card's sphere is the whole model's, the chunk's only this part's.
+fn cull_chunk_sets() -> u32 {
+  var sets = (1u << (item.bins.w + item.source.z)) - 1u;
+  if (item.offset.w > 0.0 || item.sphere.w > 0.0) { return sets; }
+  let bounds = transpose(item.to_terrain)[1];
+  if (cull_outside(bounds.xyz, bounds.w) || cull_occluded(bounds.xyz, bounds.w)) { sets &= ~1u; }
+  for (var i = 0u; i < item.source.z; i++) {
+    for (var p = 0u; p < 12u; p++) {
+      if (!plane_keeps(view.cascades[i][p], bounds.xyz, bounds.w)) { sets &= ~(4u << i); break; }
+    }
+  }
+  return sets;
+}
 
 // Vector `c` of the chunk's copy `k`.
 fn cull_copy(k: u32, c: u32) -> vec4<f32> {
@@ -182,7 +199,8 @@ fn cull_regions(k: u32) -> CullRegions {
   let d2 = dot(flat, flat);
   let d = sqrt(d2);
   let cube = item.offset.w > 0.0;
-  // Density uses only xz, leaving the y row for the eye and face.
+  // Density uses only xz, leaving the y row for a cube's eye and face, or
+  // the chunk's own bounds (cull_chunk_sets).
   let eye = transpose(item.to_terrain)[1];
   let delta = abs(at - eye.xyz);
   let depth = select(d, max(delta.x, max(delta.y, delta.z)), cube);
@@ -202,6 +220,7 @@ fn cull_regions(k: u32) -> CullRegions {
   var fade: array<f32, CULL_SETS>;
   var shadow_near = vec4f(near);
   for (var s = 0u; s < item.bins.w + item.source.z; s++) {
+    if ((chunk_sets & (1u << s)) == 0u) { continue; }
     let band = cull_band(s);
     let first = band.x;
     let count = band.y;
@@ -241,6 +260,7 @@ fn cull_regions(k: u32) -> CullRegions {
     if (s == 0u) { sets.x = mask; }
     else { sets.y |= mask << (4u * (s - 1u)); }
   }
+  if (all(sets == vec2u(0u))) { return none; }
   // The cook encloses the entire tree, not just its trunk. Test this
   // sphere about the crown rather than a tree-height ball at ground level.
   var centre = at;
@@ -279,7 +299,7 @@ fn cull_regions(k: u32) -> CullRegions {
     let side = abs(v - z * forward);
     if (max(side.x, max(side.y, side.z)) > z + 1.414214 * r) { return none; }
   }
-  if (!cube && (cull_outside(centre, r) || cull_occluded(centre, r))) { sets.x = 0u; }
+  if (!cube && sets.x != 0u && (cull_outside(centre, r) || cull_occluded(centre, r))) { sets.x = 0u; }
   // The owner may be just the trunk. Only the whole model's swept
   // sphere can reject its card, never the part box below.
   for (var i = 0u; i < item.source.z; i++) {
@@ -382,7 +402,8 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   // Spread sparse buckets across lanes without changing source order.
   let stride = (n + CULL_LANES - 1u) / CULL_LANES;
   let start = lane * stride;
-  let length_here = min(start + stride, n) - min(start, n);
+  chunk_sets = cull_chunk_sets();
+  let length_here = select(min(start + stride, n) - min(start, n), 0u, chunk_sets == 0u);
   for (var j = 0u; j < length_here; j++) {
     let c = cull_regions(start + j);
     kept[j] = c.sets;

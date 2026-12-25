@@ -8,7 +8,10 @@
 //! cull runs a workgroup a chunk and the frame plans, lists and draws by
 //! chunk, so a wood in chunks of a couple of dozen trees costs the frame
 //! its chunks, not its trees (a 2.4 km forest of 120,000 trees in 32 m
-//! chunks: 18,000 chunks of its parts, 4,900 draws).
+//! chunks: 18,000 chunks of its parts, 4,900 draws). A cell of more copies
+//! than a workgroup takes is halved between them where they stand, so
+//! fallen leaves by the ten thousand are left out of the view by the
+//! chunk, not leaf by leaf.
 
 use super::*;
 use og_render_data::instances::InstanceSet;
@@ -20,15 +23,48 @@ const INSTANCE_CHUNK: f32 = 32.0;
 /// and the cascades apart.
 const INSTANCE_CHUNK_MOST: f32 = 128.0;
 /// The copies a kind's chunks hold on average at most: half a workgroup's,
-/// so few chunks pass it (one that does is drawn as several runs).
+/// so few chunks pass it (one that does is halved, [`halve`]).
 const INSTANCE_CHUNK_FILL: usize = crate::scatter_cull::MAX_CHUNK_COPIES as usize / 2;
 
-/// A set's instances of one kind by chunk, the chunks' side and the range
-/// of the instances' scale.
+/// A set's instances of one kind by chunk, one workgroup's at most, and
+/// the range of the instances' scale.
 pub(super) struct Buckets {
     scale: [f32; 2],
-    side: f32,
-    chunks: Vec<((i32, i32), Vec<u32>)>,
+    chunks: Vec<Part>,
+}
+
+/// One chunk's instances and the box they stand in, along x and z.
+struct Part {
+    lo: Vec2,
+    hi: Vec2,
+    members: Vec<u32>,
+}
+
+/// Halves `members` across the longer way they spread until each part is
+/// one workgroup's at most.
+fn halve(set: &InstanceSet, mut members: Vec<u32>, out: &mut Vec<Part>) {
+    let at = |k: u32| {
+        let [x, _, z] = set.instances[k as usize].position;
+        Vec2::new(x, z)
+    };
+    let (lo, hi) = (members.iter()).fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &k| {
+        (lo.min(at(k)), hi.max(at(k)))
+    });
+    if members.len() <= crate::scatter_cull::MAX_CHUNK_COPIES as usize {
+        out.push(Part { lo, hi, members });
+        return;
+    }
+    let axis = usize::from(hi.x - lo.x < hi.y - lo.y);
+    let half = members.len() / 2;
+    members.select_nth_unstable_by(half, |&a, &b| {
+        at(a)[axis].total_cmp(&at(b)[axis]).then(a.cmp(&b))
+    });
+    let mut rest = members.split_off(half);
+    // The set's own order within a part, whatever the selection left.
+    members.sort_unstable();
+    rest.sort_unstable();
+    halve(set, members, out);
+    halve(set, rest, out);
 }
 
 /// `members` of `set` by the chunk of `side` metres each stands in.
@@ -66,10 +102,13 @@ fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
         }
         side *= 0.5;
     };
+    let mut parts = Vec::with_capacity(chunks.len());
+    for members in chunks.into_values() {
+        halve(set, members, &mut parts);
+    }
     Buckets {
         scale,
-        side,
-        chunks: chunks.into_iter().collect(),
+        chunks: parts,
     }
 }
 
@@ -120,19 +159,11 @@ impl ScatterRenderer {
         });
         let grow = mesh_r * s.scale[1] * horizontal_scale(model).max(model.y_axis.length());
         let mut keys = Vec::new();
-        let runs = buckets.chunks.iter().flat_map(|(cell, members)| {
-            members
-                .chunks(crate::scatter_cull::MAX_CHUNK_COPIES as usize)
-                .map(move |run| (cell, run))
-        });
-        for (cell, members) in runs {
-            let a = Vec2::new(cell.0 as f32, cell.1 as f32) * buckets.side;
-            let b = a + buckets.side;
-            if (eye.clamp(a, b) - eye).length() > reach {
+        for Part { lo, hi, members } in &buckets.chunks {
+            if (eye.clamp(*lo, *hi) - eye).length() > reach {
                 continue;
             }
-            // One cell may contain more than one workgroup's worth of
-            // instances. Its first member uniquely names each immutable run.
+            // Its first member names each immutable chunk.
             let key = ChunkKey {
                 scatter: shared.clone(),
                 chunk: (members[0], 0),
@@ -209,29 +240,38 @@ mod tests {
     }
 
     /// A kind's chunks are sized by how densely it stands: a wood's hold
-    /// hundreds of trees each, not the couple of dozen of the least side;
-    /// a kind too dense for the widest side takes a narrower one; and
-    /// every copy stands in one chunk.
+    /// hundreds of trees each, not the couple of dozen of the least side; a
+    /// kind too dense for the least side is parted where it stands, so a
+    /// chunk is no wider than its copies need; and every copy stands in one.
     #[test]
     fn chunks_are_sized_by_density() {
         let mut instances = grid(512.0, 6.5, 0);
         instances.extend(grid(512.0, 1.0, 1));
+        instances.extend(grid(64.0, 0.25, 2));
         let set = InstanceSet {
             origin: [0.0; 3],
             instances,
         };
-        let wood = bucket(&set, 0);
-        assert_eq!(wood.side, INSTANCE_CHUNK_MOST);
-        let copies: usize = wood.chunks.iter().map(|c| c.1.len()).sum();
-        assert_eq!(copies, 78 * 78);
-        assert!(copies / wood.chunks.len() > 300, "{}", wood.chunks.len());
-
-        let dense = bucket(&set, 1);
-        assert_eq!(dense.side, INSTANCE_CHUNK);
-        let mut seen: Vec<u32> = dense.chunks.iter().flat_map(|c| c.1.clone()).collect();
-        seen.sort_unstable();
-        seen.dedup();
-        assert_eq!(seen.len(), 512 * 512);
-        assert!(seen.iter().all(|&k| set.instances[k as usize].kind == 1));
+        for (kind, copies, least, widest) in [
+            (0, 78 * 78, 300, 128.0),
+            (1, 512 * 512, 500, 32.0),
+            (2, 256 * 256, 500, 8.0),
+        ] {
+            let parts = bucket(&set, kind).chunks;
+            let mut seen: Vec<u32> = parts.iter().flat_map(|c| c.members.clone()).collect();
+            assert!(copies / parts.len() > least, "{kind}: {}", parts.len());
+            for p in &parts {
+                assert!(p.members.len() <= crate::scatter_cull::MAX_CHUNK_COPIES as usize);
+                assert!(
+                    (p.hi - p.lo).max_element() <= widest,
+                    "{kind}: {}",
+                    p.hi - p.lo
+                );
+            }
+            seen.sort_unstable();
+            seen.dedup();
+            assert_eq!(seen.len(), copies);
+            assert!(seen.iter().all(|&k| set.instances[k as usize].kind == kind));
+        }
     }
 }
