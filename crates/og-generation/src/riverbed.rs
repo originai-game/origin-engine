@@ -5,12 +5,15 @@ use og_api::wire::{
     BasinCliff, GroundMesh, GroundSitesDesc, RiparianDesc, RiverbedResult, SplineMesh,
 };
 use og_core::glam::{Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
+use og_core::math::smoothstep;
 use og_core::noise::perlin3;
 use og_shape::generators::{Rock, rock};
 use og_worldgen::place::Placed;
 use std::collections::{BTreeMap, BTreeSet};
 
 const LIMIT: usize = 1 << 20;
+/// The alphaTest `RiverbedResult::moss_colors` are made for.
+const MOSS_CUT: f32 = 0.15;
 
 pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String> {
     let mut d = riparian::validated(desc)?;
@@ -31,6 +34,7 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
                 &mut moss,
                 &mut moss_colors,
                 d.seed,
+                d.moss_fringe,
                 |p, n, hollow| {
                     if p.xz().min_element() < 0.
                         || p.xz().cmpgt(d.size).any()
@@ -437,6 +441,7 @@ fn skin(
     out: &mut SplineMesh,
     colors: &mut Vec<f32>,
     seed: u32,
+    fringe: f32,
     growth: impl Fn(Vec3, Vec3, f32) -> f32,
 ) -> Result<(), String> {
     let Surface {
@@ -490,13 +495,18 @@ fn skin(
     // across its longest edge, and from there: so what is new is shorter than
     // that was, and the cutting comes to an end on the thinnest sliver.
     let key = |i: usize, j: usize| (i.min(j), i.max(j));
+    // Where it thins out the pieces are short enough to follow it.
+    let fringe = fringe.max(0.01);
+    let fine = (0.9 * fringe).clamp(0.04, 0.12);
     loop {
-        let mut damp: BTreeMap<(usize, usize), f32> = BTreeMap::new();
+        // The wettest and the driest corner beside each edge.
+        let mut damp: BTreeMap<(usize, usize), (f32, f32)> = BTreeMap::new();
         for &([a, b, c], _) in &triangles {
             let wettest = values[a].max(values[b]).max(values[c]);
+            let driest = values[a].min(values[b]).min(values[c]);
             for (i, j) in [(a, b), (b, c), (c, a)] {
-                let on = damp.entry((i.min(j), i.max(j))).or_insert(wettest);
-                *on = on.max(wettest);
+                let on = damp.entry(key(i, j)).or_insert((wettest, driest));
+                *on = (on.0.max(wettest), on.1.min(driest));
             }
         }
         // Which corner each triangle's longest edge starts from. Ties go by
@@ -520,9 +530,11 @@ fn skin(
             .collect();
         let mut parted: BTreeSet<(usize, usize)> = damp
             .iter()
-            .filter(|&(&(i, j), &wettest)| {
+            .filter(|&(&(i, j), &(wettest, driest))| {
                 let length = points[i].distance(points[j]);
-                length > 0.12 && wettest > -0.2 || length > 0.25 && wettest > -0.75
+                length > fine && wettest > -0.3 && driest < 0.3
+                    || length > 0.12 && wettest > -0.2
+                    || length > 0.25 && wettest > -0.75
             })
             .map(|(&edge, _)| edge)
             .collect();
@@ -616,6 +628,34 @@ fn skin(
     for (i, v) in values.iter_mut().enumerate() {
         *v = growth(points[i], normals[i], hollows[i]);
     }
+    // How far each place lies inside the outermost shoots (m): from the line
+    // where damp meets need by how fast it changes there, so a mat thins out
+    // over the same width whether its rock dries at once or little by little.
+    // It is half open on that line.
+    let mut steep = vec![(0f32, 0f32); points.len()];
+    for &([a, b, c], _) in &triangles {
+        let (e, f) = (points[b] - points[a], points[c] - points[a]);
+        let (u, v) = (values[b] - values[a], values[c] - values[a]);
+        let (ee, ef, ff) = (e.dot(e), e.dot(f), f.dot(f));
+        let square = ee * ff - ef * ef;
+        if square <= 1e-4 * ee * ff {
+            continue;
+        }
+        let slope = ((ff * u * u - 2. * ef * u * v + ee * v * v) / square).sqrt();
+        for i in [a, b, c] {
+            steep[i].0 += slope * square.sqrt();
+            steep[i].1 += square.sqrt();
+        }
+    }
+    for (v, (slope, area)) in values.iter_mut().zip(steep) {
+        // -1 is where none can stand.
+        *v = if *v <= -1. {
+            -0.35 * fringe
+        } else {
+            let slope = if area > 0. { slope / area } else { 4. };
+            *v / slope.max(1e-3) + 0.35 * fringe
+        };
+    }
     let mut edges = BTreeMap::new();
     let first = out.positions.len() / 3;
     let start = out.indices.len();
@@ -638,25 +678,30 @@ fn skin(
                         values[u] / (values[u] - values[v])
                     };
                     let n = normals[u].lerp(normals[v], t).normalize_or_zero();
-                    let density = if u == v {
-                        (values[u] / 0.45).min(1.)
-                    } else {
-                        0.
-                    };
+                    // How far in from the last shoots, in fringes.
+                    let inward = if u == v { values[u] / fringe } else { 0. };
                     let base = points[u].lerp(points[v], t);
                     // Sample in rock space so adjacent UV charts share a silhouette.
                     let tuft = perlin3(seed ^ 719, base.x * 7., base.y * 7., base.z * 7.);
                     let fuzz = perlin3(seed ^ 53, base.x * 24., base.y * 24., base.z * 24.);
                     let cushion = (0.036 + 0.014 * hollows[u] + 0.056 * tuft + 0.014 * fuzz)
                         .clamp(0.012, 0.071);
-                    // It thins out to the rock: the shoots still standing
-                    // there are its edge, with no rim to catch the light.
-                    let thickness = 0.0005 + cushion * density * density * (3. - 2. * density);
+                    // The mat closes before it rises: what stands apart lies
+                    // on the rock, with no rim to catch the light and no
+                    // shadow under it.
+                    let thickness = 0.0005 + cushion * smoothstep(0.5, 1.3, inward);
                     let p = base + n * thickness;
-                    // Coverage only, and slow to rise, so an alpha test finds
-                    // the tallest shoots alone well before the mat closes.
+                    // Coverage only: what an alpha test of `MOSS_CUT` leaves of
+                    // the moss map's shoots, whose heights lie 0.2 to 0.76,
+                    // is `closed` of them, the tallest first.
                     // Drying follows the exposed shoot tips in the surface.
-                    colors.extend([0.92, 0.95, 0.93, density * density]);
+                    let closed = (inward / 0.7).min(1.);
+                    let cover = if closed <= 0. || closed >= 1. {
+                        closed
+                    } else {
+                        MOSS_CUT / (0.76 - 0.56 * closed)
+                    };
+                    colors.extend([0.92, 0.95, 0.93, cover]);
                     let index = (out.positions.len() / 3) as u32;
                     out.positions.extend(p.to_array());
                     out.normals.extend(n.to_array());
