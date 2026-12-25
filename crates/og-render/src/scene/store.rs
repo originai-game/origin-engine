@@ -510,6 +510,7 @@ impl RenderScene {
                 m.textures()
                     .into_iter()
                     .chain(m.physical_textures())
+                    .chain(m.relief_textures())
                     .flatten()
                     .collect()
             })

@@ -19,7 +19,7 @@ fn fs_prepass(in: PrepassOut, @builtin(front_facing) front_facing: bool) -> Prep
 fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   let mode = u32(material.flags.w);
   // The lit pass's uv (pbr.wgsl `stylised_uv`), so both cut the same pixels.
-  let uv = stylised_uv(in.uv, in.affine);
+  let uv = surface_uv(in.uv, in.affine, in.normal, in.tangent, in.world_pos);
   // A material shader's hooks (identities with the built-in hooks).
   var hook: Hook;
   hook.world = in.world_pos;
@@ -44,7 +44,8 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
         let gy = analytic_grad(UV_MAP, uv, analytic_uv.zw);
         base_sample = base_texel(base_uv, gx, gy);
       } else {
-        base_sample = base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv));
+        let base_flat = relief_flat(UV_MAP, uv);
+        base_sample = base_texel(base_uv, dpdxFine(base_flat), dpdyFine(base_flat));
       }
     }
     let base = surface_color(hook, params, material.base_color * base_sample * in.color);
@@ -63,16 +64,21 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   var n = geo_n;
   if ((mode & 1u) != 0u) {
     n = -safe_normalize(cross(world_dx(in.world_pos), world_dy(in.world_pos)), -n_vertex * hook_front) * hook_front * face;
-  } else if (material.flags.x > 0.5) {
+  } else if (maps_normal()) {
     let normal_uv = material_uv(UV_NORMAL, uv);
+    let normal_flat = relief_flat(UV_NORMAL, uv);
+    var normal_dx_uv = vec2<f32>(0.0);
+    var normal_dy_uv = vec2<f32>(0.0);
     var normal_sample: vec4<f32>;
     if (ANALYTIC) {
-      let gx = analytic_grad(UV_NORMAL, uv, analytic_uv.xy);
-      let gy = analytic_grad(UV_NORMAL, uv, analytic_uv.zw);
-      normal_sample = normal_texel(normal_uv, gx, gy);
+      normal_dx_uv = analytic_grad(UV_NORMAL, uv, analytic_uv.xy);
+      normal_dy_uv = analytic_grad(UV_NORMAL, uv, analytic_uv.zw);
+      normal_sample = normal_texel(normal_uv, normal_dx_uv, normal_dy_uv);
 //#if !BINDLESS
     } else {
-      normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
+      normal_dx_uv = dpdxFine(normal_flat);
+      normal_dy_uv = dpdyFine(normal_flat);
+      normal_sample = normal_texel(normal_uv, normal_dx_uv, normal_dy_uv);
 //#endif
     }
     var map = normal_sample.xyz * 2.0 - 1.0;
@@ -82,7 +88,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     } else if (material.flags.x > 1.5) {
       map.z = sqrt(max(1.0 - dot(map.xy, map.xy), 0.0));
     }
-    map = vec3<f32>(map.xy * material.mr.zw, map.z);
+    map = relief_normal(vec3<f32>(map.xy * material.mr.zw, map.z), normal_uv, normal_dx_uv, normal_dy_uv);
     var t = in.tangent.xyz - n_vertex * dot(n_vertex, in.tangent.xyz);
     if (dot(t, t) > 1e-12) {
       t = normalize(t);

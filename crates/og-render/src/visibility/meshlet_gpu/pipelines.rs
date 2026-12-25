@@ -113,10 +113,11 @@ impl MeshletGpu {
                 let (faces, dissolve) = prepass_key;
                 let dev = device.clone();
                 let module = self.lit_module.as_ref().expect("made above").1.clone();
-                let p = Variants::new(Features::SEAM, move |f: Features| {
+                let p = Variants::new(Features::PREPASS, move |f: Features| {
                     let (dev, pl, module) = (dev.clone(), pl.clone(), module.clone());
                     // (plan.rs `takes` leaves out what carries its own.)
-                    let constants = Features::seam_constants(&f.constants(Features::SEAM), false);
+                    let constants =
+                        Features::prepass_constants(&f.constants(Features::PREPASS), false);
                     Deferred::anywhere(move || {
                         crate::prepass_pipeline(
                             &dev,

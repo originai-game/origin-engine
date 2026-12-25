@@ -50,8 +50,9 @@ pub(crate) struct MaterialUniform {
     /// d v`) and `[tx, ty, 0, 0]`. Array materials use the base-map
     /// translation row's spare zw for their base/normal array layers;
     /// `uv[3].z` (the metalness slot's spare) holds `paintDetail`, `uv[3].w`
-    /// `weathering`, `uv[5].z` (the normal slot's) `minWidth`, `uv[7].zw`
-    /// (the emissive slot's) `seamWidth` and `seamStrength`.
+    /// `weathering`, `uv[5].zw` (the normal slot's) `minWidth` and `detailRepeat`,
+    /// `uv[7].zw` (the emissive slot's) `seamWidth` and `seamStrength`,
+    /// `uv[9].zw` (the occlusion slot's) [`StandardMaterial::relief`].
     pub uv: [[f32; 4]; 10],
     /// A material shader's parameters (`hooks.rs`).
     pub custom: [[f32; 4]; crate::MAX_SHADER_PARAMS],
@@ -60,7 +61,8 @@ pub(crate) struct MaterialUniform {
     pub previous_custom: [[f32; 4]; crate::MAX_SHADER_PARAMS],
     /// x: the drawn frame `custom` was written in (`FrameUniform::drawn`):
     /// `previous_shader_params()` reads `previous_custom` in that frame
-    /// only (frame.wgsl `params_moved`); yzw unused.
+    /// only (frame.wgsl `params_moved`). y: `heightRepeat`, an f32's bits (a
+    /// material with a shader has no relief). zw unused.
     pub stamp: [u32; 4],
 }
 
@@ -294,13 +296,14 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
             uv[3][2] = m.paintDetail.clamp(0.0, 1.0);
             uv[3][3] = m.weathering.clamp(0.0, 1.0);
             uv[5][2] = m.minWidth.max(0.0);
+            uv[5][3] = m.detailRepeat.max(0.0);
             uv[7][2] = m.seam_reach();
             uv[7][3] = m.seamStrength.clamp(0.0, 1.0);
             uv
         },
         custom: [[0.0; 4]; crate::MAX_SHADER_PARAMS],
         previous_custom: [[0.0; 4]; crate::MAX_SHADER_PARAMS],
-        stamp: [0; 4],
+        stamp: [0, m.heightRepeat.max(0.0).to_bits(), 0, 0],
     }
 }
 

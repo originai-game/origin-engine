@@ -224,6 +224,7 @@ pub struct RenderQuality {
 pub enum TerrainQuality {
     /// One read per projection (no hex-tiling), no macro relief, no
     /// detail normals; a stamp's sky read in four azimuths of three steps.
+    /// No material's height map shifts its maps either.
     Low,
     /// Hex-tiling pruned to the hexagons' seams (most of each hexagon one
     /// read), the macro relief's three coarsest octaves (96 to 24 m), no

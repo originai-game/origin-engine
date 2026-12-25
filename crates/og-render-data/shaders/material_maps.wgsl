@@ -21,6 +21,18 @@
 @group(1) @binding(9) var dissolve_tex: texture_2d<f32>;
 //#endif
 
+// The near detail's pack (material_relief.wgsl), which a material that has
+// some binds in the dissolve map's place.
+fn relief_texel(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+  return textureSampleGrad(dissolve_tex, material_sampler, at, dx, dy);
+}
+
+fn relief_level(at: vec2<f32>, level: f32) -> vec4<f32> {
+  return textureSampleLevel(dissolve_tex, material_sampler, at, level);
+}
+
+fn relief_size() -> vec2<f32> { return vec2<f32>(textureDimensions(dissolve_tex)); }
+
 // The dissolve noise of a fragment: the map's red channel by UV, or value
 // noise over the object-space position.
 fn dissolve_noise(uv: vec2<f32>, local_pos: vec3<f32>) -> f32 {

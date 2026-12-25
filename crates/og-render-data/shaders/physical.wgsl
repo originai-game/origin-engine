@@ -867,7 +867,12 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // The surface's curvature (1 / m): how fast its normal turns across it
   // (Penner and Borshukov's), from the vertex normal, which no map bends.
   let safe_in_n = safe_normalize(in.normal, vec3<f32>(0.0, 1.0, 0.0));
-  let uv = stylised_uv(in.uv, in.affine);
+  var uv = stylised_uv(in.uv, in.affine);
+  if (OG_RELIEF) {
+    let met = relief_uv(uv, dpdxFine(uv), dpdyFine(uv), in.normal, in.tangent, in.world_pos);
+    relief_shift = met - uv;
+    uv = met;
+  }
   let mode = u32(material.flags.w);
   let dpx = dpdxFine(in.world_pos);
   let dpy = dpdyFine(in.world_pos);
@@ -900,7 +905,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var base_sample = vec4<f32>(1.0);
   var base_at = uv;
   if ((mode & 64u) != 0u) {
-    let base_uv_ref = material_uv(UV_MAP, uv);
+    let base_uv_ref = relief_flat(UV_MAP, uv);
     let base_dx = dpdxFine(base_uv_ref);
     let base_dy = dpdyFine(base_uv_ref);
     if (physical.layers2.y > 0.0) {
@@ -948,8 +953,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // at the metalness map's uv transform. Explicit gradients allow pack_sample
   // to skip texture fetches for unused layers while keeping derivatives uniform.
   let pack_uv = material_uv(UV_METALNESS, uv);
-  let pack_dx = dpdxFine(pack_uv);
-  let pack_dy = dpdyFine(pack_uv);
+  let pack_flat = relief_flat(UV_METALNESS, uv);
+  let pack_dx = dpdxFine(pack_flat);
+  let pack_dy = dpdyFine(pack_flat);
   let maps = pack_sample(physical.layers.x, pack_uv, pack_dx, pack_dy);      // metalness, roughness, ao, dissolve
   let coat_maps = pack_sample(physical.layers.y, pack_uv, pack_dx, pack_dy); // clearcoat, its roughness, transmission, thickness
   let sheen_maps = pack_sample(physical.layers.z, pack_uv, pack_dx, pack_dy); // sheen colour (sRGB), its roughness
@@ -973,9 +979,12 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     decal_coverage = d.coverage;
   }
   s.f0 = mix(material.reflectance.rgb, s.albedo, s.metallic);
-  if (material.flags.x > 0.5) {
+  if (maps_normal()) {
     let normal_uv = material_uv(UV_NORMAL, uv);
-    let normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
+    let normal_flat = relief_flat(UV_NORMAL, uv);
+    let normal_dx_uv = dpdxFine(normal_flat);
+    let normal_dy_uv = dpdyFine(normal_flat);
+    let normal_sample = normal_texel(normal_uv, normal_dx_uv, normal_dy_uv);
     var map = normal_sample.xyz * 2.0 - 1.0;
     if (material.flags.x > 2.5) {
       let xy = normal_sample.xw * 2.0 - 1.0;
@@ -983,7 +992,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     } else if (material.flags.x > 1.5) {
       map.z = sqrt(max(1.0 - dot(map.xy, map.xy), 0.0));
     }
-    map = vec3<f32>(map.xy * material.mr.zw, map.z);
+    map = relief_normal(vec3<f32>(map.xy * material.mr.zw, map.z), normal_uv, normal_dx_uv, normal_dy_uv);
     if (framed) { n = normalize(tbn * map) * face; }
   }
   n = surface_normal(hook, params, n);

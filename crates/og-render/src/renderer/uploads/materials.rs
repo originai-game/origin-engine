@@ -16,12 +16,14 @@ impl Renderer {
     /// A material's standard group, its array-map group when it draws with
     /// array maps (made by the caller's [`material::ArrayMaps`]), and its
     /// uniform buffer and the stochastic lookup shared with the physical pass.
+    /// `relief`: its [`Self::relief_pack`], in the dissolve map's place.
     pub(crate) fn material_bind_group(
         &self,
         index: usize,
         m: &StandardMaterial,
         custom: Option<[[f32; 4]; MAX_SHADER_PARAMS]>,
         previous: Option<[[f32; 4]; MAX_SHADER_PARAMS]>,
+        relief: Option<&wgpu::TextureView>,
     ) -> Result<MaterialBindOutput, RenderError> {
         let [
             map,
@@ -63,11 +65,17 @@ impl Renderer {
         let emissive_view = view(emissive, &self.shared.default_white)?;
         let ao_view = view(ao, &self.shared.default_white)?;
         let gradient_view = view(gradient, &self.shared.default_white)?;
-        let dissolve_view = view(dissolve, &self.shared.default_white)?;
+        let dissolve_view = match relief {
+            Some(pack) => pack.clone(),
+            None => view(dissolve, &self.shared.default_white)?,
+        };
         let normal_encoding = normal_gpu.map_or(material::NormalEncoding::Xyz, |g| {
             material::NormalEncoding::of(g.format, g.normal_ra)
         });
         let mut uniform: MaterialUniform = material::uniform(m, normal_encoding);
+        if relief.is_some() {
+            [uniform.uv[9][2], uniform.uv[9][3]] = m.relief();
+        }
         let stochastic = self
             .rw
             .cache
@@ -231,6 +239,7 @@ impl Renderer {
         m: &StandardMaterial,
         factors: &wgpu::Buffer,
         stochastic: &wgpu::Buffer,
+        relief: Option<&wgpu::TextureView>,
         pack_batch: &mut crate::gpu::upload_budget::UploadBatch,
     ) -> Result<wgpu::BindGroup, RenderError> {
         if self.lit.physical.is_none() {
@@ -244,54 +253,23 @@ impl Renderer {
                 ),
             ));
         }
-        let textures = &self.rw.cache.textures;
+        let (key, layers_of, layers) = physical::pack_plan(m, |h| self.normal_encoding(h));
+        let made = if layers.is_empty() {
+            None
+        } else {
+            let array = wgpu::TextureViewDimension::D2Array;
+            Some(self.packed(index, key, &layers, array, pack_batch)?)
+        };
+        let physical = self.lit.physical.as_ref().expect("made above");
+        let pack = made.as_ref().unwrap_or(&physical.empty_pack);
         let gpu = |h: TextureHandle| {
-            textures.get(h.index()).ok_or_else(|| {
+            (self.rw.cache.textures.get(h.index())).ok_or_else(|| {
                 RenderError::InvalidHandle(format!(
                     "material {index} uses texture {} (slot {})",
                     h.index(),
                     h.slot()
                 ))
             })
-        };
-        let (key, layers_of, layers) = physical::pack_plan(m, |h| {
-            textures
-                .get(h.index())
-                .map_or(material::NormalEncoding::Xyz, |g| {
-                    material::NormalEncoding::of(g.format, g.normal_ra)
-                })
-        });
-        let physical = self.lit.physical.as_ref().expect("made above");
-        let pack = match self.rw.cache.packs.get(&key) {
-            Some(view) => view.clone(),
-            None if layers.is_empty() => physical.empty_pack.clone(),
-            None => {
-                let mut size = (1, 1);
-                let mut sources = Vec::with_capacity(layers.len());
-                for layer in &layers {
-                    let mut views: [wgpu::TextureView; 4] =
-                        std::array::from_fn(|_| self.shared.default_white.clone());
-                    for (k, &h) in layer.sources.iter().enumerate() {
-                        let view = &gpu(h)?.view;
-                        let t = view.texture();
-                        size = (size.0.max(t.width()), size.1.max(t.height()));
-                        views[k] = view.clone();
-                    }
-                    sources.push((layer.uniform, views));
-                }
-                let encoder =
-                    pack_batch.reserve_passes(&self.device, &self.queue, sources.len() as u32);
-                let view = physical.pack(
-                    &self.device,
-                    &self.queue,
-                    encoder,
-                    &sources,
-                    size,
-                    &self.shared.material_sampler,
-                );
-                self.rw.cache.packs.insert(key, view.clone());
-                view
-            }
         };
         let view =
             |t: u32, fallback: &wgpu::TextureView| -> Result<wgpu::TextureView, RenderError> {
@@ -324,10 +302,76 @@ impl Renderer {
                 wgpu::BindingResource::TextureView(&emissive),
                 wgpu::BindingResource::Sampler(&self.shared.material_sampler),
                 wgpu::BindingResource::TextureView(&gradient),
-                wgpu::BindingResource::TextureView(&pack),
+                wgpu::BindingResource::TextureView(pack),
                 uniform.as_entire_binding(),
                 stochastic.as_entire_binding(),
+                wgpu::BindingResource::TextureView(relief.unwrap_or(&self.shared.default_white)),
             ],
         ))
+    }
+
+    /// The pack of a material's near detail ([`physical::relief_plan`]).
+    pub(crate) fn relief_pack(
+        &mut self,
+        index: usize,
+        m: &StandardMaterial,
+        pack_batch: &mut crate::gpu::upload_budget::UploadBatch,
+    ) -> Result<wgpu::TextureView, RenderError> {
+        let (key, layer) = physical::relief_plan(m, |h| self.normal_encoding(h));
+        let one = wgpu::TextureViewDimension::D2;
+        self.packed(index, key, &[layer], one, pack_batch)
+    }
+
+    fn normal_encoding(&self, h: TextureHandle) -> material::NormalEncoding {
+        (self.rw.cache.textures.get(h.index())).map_or(material::NormalEncoding::Xyz, |g| {
+            material::NormalEncoding::of(g.format, g.normal_ra)
+        })
+    }
+
+    /// `layers` packed, made here unless a material with the same maps made it.
+    fn packed(
+        &mut self,
+        index: usize,
+        key: physical::PackKey,
+        layers: &[physical::PackLayer],
+        dimension: wgpu::TextureViewDimension,
+        pack_batch: &mut crate::gpu::upload_budget::UploadBatch,
+    ) -> Result<wgpu::TextureView, RenderError> {
+        if let Some(view) = self.rw.cache.packs.get(&key) {
+            return Ok(view.clone());
+        }
+        let mut size = (1, 1);
+        let mut sources = Vec::with_capacity(layers.len());
+        for layer in layers {
+            let mut views: [wgpu::TextureView; 4] =
+                std::array::from_fn(|_| self.shared.default_white.clone());
+            for (k, &h) in layer.sources.iter().enumerate() {
+                let gpu = self.rw.cache.textures.get(h.index()).ok_or_else(|| {
+                    RenderError::InvalidHandle(format!(
+                        "material {index} uses texture {} (slot {})",
+                        h.index(),
+                        h.slot()
+                    ))
+                })?;
+                let t = gpu.view.texture();
+                size = (size.0.max(t.width()), size.1.max(t.height()));
+                views[k] = gpu.view.clone();
+            }
+            sources.push((layer.uniform, views));
+        }
+        let packer = (self.lit.packer).get_or_insert_with(|| physical::Packer::new(&self.device));
+        let encoder = pack_batch.reserve_passes(&self.device, &self.queue, sources.len() as u32);
+        let sampler = &self.shared.material_sampler;
+        let view = packer.pack(
+            &self.device,
+            &self.queue,
+            encoder,
+            &sources,
+            size,
+            sampler,
+            dimension,
+        );
+        self.rw.cache.packs.insert(key, view.clone());
+        Ok(view)
     }
 }
