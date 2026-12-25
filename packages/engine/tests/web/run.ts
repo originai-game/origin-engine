@@ -12,7 +12,7 @@ import { Browser, chromePath } from "./cdp.ts";
 
 declare const Bun: {
   build(o: { entrypoints: string[]; outdir: string; target: string; format: string }): Promise<{ success: boolean; logs: unknown[] }>;
-  serve(o: { port: number; fetch(req: Request): Response | Promise<Response> }): { port: number; stop(): void };
+  serve(o: { port: number; idleTimeout: number; fetch(req: Request): Response | Promise<Response> }): { port: number; stop(): void };
   file(path: string): Blob & { exists(): Promise<boolean> };
 };
 
@@ -41,6 +41,7 @@ const result = new Promise((r) => (resolve = r));
 const types: Record<string, string> = { ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html" };
 const server = Bun.serve({
   port: 0,
+  idleTimeout: 0,
   async fetch(req) {
     const url = new URL(req.url);
     const headers: Record<string, string> = { "cache-control": "no-store" };

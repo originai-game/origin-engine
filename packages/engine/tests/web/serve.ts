@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { posix } from "node:path";
 
 declare const Bun: {
-  serve(o: { port: number; hostname?: string; fetch(req: Request): Response | Promise<Response> }): { port: number; stop(closeActive?: boolean): void };
+  serve(o: { port: number; hostname?: string; idleTimeout: number; fetch(req: Request): Response | Promise<Response> }): { port: number; stop(closeActive?: boolean): void };
   file(path: string): Blob & { exists(): Promise<boolean> };
 };
 
@@ -81,6 +81,8 @@ export function serve(o: ServeOptions): { port: number; stop(closeActive?: boole
   return Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
+    // A busy browser can stop reading a 55 MB module for longer than the default 10 s, which would cut it short.
+    idleTimeout: 0,
     async fetch(req) {
       const url = new URL(req.url);
       o.onRequest?.(url.pathname);
