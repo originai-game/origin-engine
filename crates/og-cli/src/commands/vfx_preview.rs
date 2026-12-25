@@ -21,17 +21,19 @@
 //!    [`MEASURE_PX`]'s share of the view). Dark silhouettes that disappear
 //!    over black are measured again over unlit grey. An effect that reaches the
 //!    view's edge is measured again from twice as far. Its core is the
-//!    same box without the outermost hundredth of its pixels on each side
-//!    (the few sparks that fly furthest). The ground there is unlit, so a
+//!    same box without the outermost twenty-fifth of its pixels on each side
+//!    (the sparks and stones that fly furthest). The ground there is unlit, so a
 //!    light's reach is not part of the box, and the front view is level
-//!    with it and sees it edge on, so what the effect draws below its
+//!    with it and sees it edge on. What it does to the whole picture (a
+//!    `screen` element) is left out. What the effect draws below its
 //!    origin is measured too (from the front alone: its depth is not).
 //!    Particles that collide with the scene by depth have no ground to
 //!    meet in that view, so they fall a little further than in a game.
 //!    An effect with [`CENTRE_SHARE`] or more of itself below its origin
 //!    is anchored at its `centre` (a ring about its origin, a shield),
-//!    any other on the `ground`, and so is every effect with a `decal`,
-//!    which lands on the surface at its origin. From above, what a centred effect draws
+//!    any other on the `ground`, and so is every effect with what lies or
+//!    stands on it (a `decal`, a trail with `ground`, `spikes`, `cracks`).
+//!    Debris lands on that ground. From above, what a centred effect draws
 //!    below its origin is under the ground, so it is seen from above once
 //!    more raised to stand on it, for its x and z. A decal lands on lit surfaces alone, so
 //!    an effect with a `decal` that drew nothing on the unlit stage (a bullet
@@ -103,9 +105,9 @@ use crate::project::{self, Project};
 use image::RgbaImage;
 use og_anim::cooked::BundleAnim;
 use og_cook::runtime::Bundle;
-use og_cook::vfx::{IMPACT, Vfx, VfxKind, VfxParam};
+use og_cook::vfx::{IMPACT, Vfx, VfxKind, VfxParam, VfxShape};
 use og_core::reflect::source::schemars::{self, JsonSchema};
-use og_render_data::FxLook;
+use og_render_data::{EffectShape, FxLook};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -510,6 +512,10 @@ const STAGE: &str = include_str!("vfx_preview/stage.ts");
 const TICK: f64 = 60.0;
 /// Minimum seconds a looping effect is shown.
 const LOOP_SHOW: f64 = 2.0;
+/// A beat is shown this many ticks in, or just before the next: at its own
+/// tick nothing of it has grown yet. A flash over by then has a frame of its
+/// own ([`Timing::flash`]).
+const OPENED: u32 = 5;
 /// Where in an effect's shown time its six shots are taken.
 const FRACTIONS: [f64; 6] = [0.04, 0.15, 0.3, 0.5, 0.7, 0.9];
 /// How much longer than it drew anything but its mark an effect that
@@ -526,10 +532,11 @@ const MEASURE_PX: u32 = 768;
 const MEASURE_HALF: f64 = 6.0;
 const MEASURE_HALF_MAX: f64 = 48.0;
 /// The share of an effect's pixels left outside its core at each end of
-/// each axis: the few sparks that fly furthest do not set the camera.
-const CORE_TRIM: f64 = 0.01;
+/// each axis: what it throws off furthest does not set the camera.
+const CORE_TRIM: f64 = 0.04;
 /// An effect with this share of its pixels below its origin, seen from the
-/// front, is anchored at its centre, unless it has a decal.
+/// front, is anchored at its centre, unless it stands on the ground
+/// ([`Timing::grounded`]).
 const CENTRE_SHARE: f64 = 0.1;
 /// A channel differing by more than this from the empty stage (of 255) is
 /// the effect's.
@@ -547,6 +554,10 @@ const VIEW_FOV: f64 = 50.0;
 /// longer side: 42 degrees above the ground.
 const VIEW_DIR_FLAT: [f64; 3] = [0.0, 3.6, 4.0];
 const FLAT_SHARE: f64 = 0.05;
+/// And for one this many times as long along +Z, where an effect points, as
+/// across: from its side, +Z to the right.
+const VIEW_DIR_LONG: [f64; 3] = [-5.0, 1.4, 1.4];
+const LONG_SHARE: f64 = 1.6;
 /// The timed run: empty frames from `BASE_FROM` seconds, the effect at
 /// `BASE_FROM + GAP`, its first `WARM` ticks (one-off uploads) not counted.
 const BASE_FROM: f64 = 0.4;
@@ -709,8 +720,13 @@ struct Timing {
     elements: Vec<String>,
     /// Which of its elements only show by the scene's light.
     lit: Vec<usize>,
+    /// It has what lies or stands on the ground, so its origin is there
+    /// whatever else it draws below.
+    grounded: bool,
     layers: Vec<Value>,
     beats: Vec<(u32, String)>,
+    /// When each part that is drawn starts and ends, in ticks.
+    parts: Vec<(u32, u32)>,
     ticks: Option<Vec<u32>>,
     /// The designs its sheet sets over its frames, one per tick of `ticks`.
     keys: Vec<Key>,
@@ -729,15 +745,14 @@ struct Measured {
     /// unlit stage (the first of [`SAMPLES`] past the last that showed it; 1 for
     /// one that showed to the end, and for a mark alone).
     busy: f64,
-    /// It has a `decal`: the decal lands on the surface at its origin, so
-    /// it stands there whatever else it draws below.
-    marks: bool,
+    /// [`Timing::grounded`].
+    grounded: bool,
 }
 
 impl Measured {
     /// Its origin is inside it, not under it.
     fn centred(&self) -> bool {
-        !self.marks && self.below >= CENTRE_SHARE
+        !self.grounded && self.below >= CENTRE_SHARE
     }
 
     /// How far above the origin the shots play it: an effect anchored at
@@ -955,8 +970,10 @@ impl Timing {
             impact: impact.map(f64::from),
             elements,
             lit: Vec::new(),
+            grounded: false,
             layers: Vec::new(),
             beats: Vec::new(),
+            parts: Vec::new(),
             ticks: None,
             keys: Vec::new(),
             show: duration.max(if looping { LOOP_SHOW } else { 0.2 }),
@@ -1010,6 +1027,17 @@ impl Timing {
             .collect()
     }
 
+    /// The middle of the briefest part that starts with the beat at `start`
+    /// and is gone when the beat is shown.
+    fn flash(&self, start: u32, shown: u32) -> Option<u32> {
+        self.parts
+            .iter()
+            .filter(|(from, to)| *from == start && *to <= shown)
+            .map(|(from, to)| from + ((to - from) / 2).max(1))
+            .min()
+            .filter(|at| *at < shown)
+    }
+
     fn sheet_ticks(&self, span: f64) -> Vec<u32> {
         if let Some(ticks) = &self.ticks {
             return ticks.clone();
@@ -1019,19 +1047,23 @@ impl Timing {
             .map(|s| (s * TICK).round() as u32)
             .to_vec();
         let mut result = Vec::new();
-        for &(beat, _) in &self.beats {
-            if result.last() == Some(&beat) {
-                continue;
+        for (i, &(start, _)) in self.beats.iter().enumerate() {
+            let next = self.beats[i..].iter().find(|b| b.0 > start);
+            let beat = start + next.map_or(OPENED, |n| (n.0 - start - 1).min(OPENED));
+            for shown in self.flash(start, beat).into_iter().chain([beat]) {
+                if result.contains(&shown) {
+                    continue;
+                }
+                // Reserve a different tile for each beat, even on consecutive ticks.
+                if let Some((i, _)) = free
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, t)| t.abs_diff(shown))
+                {
+                    free.remove(i);
+                }
+                result.push(shown);
             }
-            // Reserve a different tile for each beat, even on consecutive ticks.
-            if let Some((i, _)) = free
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, t)| t.abs_diff(beat))
-            {
-                free.remove(i);
-            }
-            result.push(beat);
         }
         result.extend(free);
         result.sort_unstable();
@@ -1194,6 +1226,8 @@ fn read_timeline(
     let values = vfx.values(&params);
     let mut elements = Vec::new();
     let mut lit = Vec::new();
+    let mut parts = Vec::new();
+    let mut grounded = false;
     let mut tail = 0.0_f32;
     let mut layers = Vec::new();
     for (i, e) in vfx.elements.iter().enumerate() {
@@ -1214,6 +1248,26 @@ fn read_timeline(
             _ => false,
         };
         lit.extend(shows_by_light.then_some(i));
+        if matches!(
+            e.kind,
+            VfxKind::Mesh { .. }
+                | VfxKind::Solid { .. }
+                | VfxKind::Beam { .. }
+                | VfxKind::Glow { .. }
+                | VfxKind::Flipbook { .. }
+        ) {
+            let tick = |s: f32| (f64::from(s) * TICK).round() as u32;
+            parts.push((tick(e.at), tick(e.at + e.life)));
+        }
+        grounded |= match &e.kind {
+            VfxKind::Decal { .. } => true,
+            VfxKind::Trail { ground, .. } => *ground > 0.0,
+            VfxKind::Mesh { shape, .. } | VfxKind::Solid { shape, .. } => matches!(
+                shape,
+                VfxShape::Generated(EffectShape::Spikes { .. } | EffectShape::Cracks { .. })
+            ),
+            _ => false,
+        };
         if a.release_ticks.is_some() {
             tail = tail.max(match &e.kind {
                 VfxKind::Emitter { id, .. } => {
@@ -1228,6 +1282,8 @@ fn read_timeline(
     timing.events(&vfx, a.release_ticks);
     timing.layers = layers;
     timing.lit = lit;
+    timing.parts = parts;
+    timing.grounded = grounded;
     let mut variant = json!({"params":params,"seed":a.seed.unwrap_or(1)});
     if let Some(layers) = &a.layers {
         variant["layers"] = json!(layers);
@@ -1290,7 +1346,13 @@ fn view_command(b: Option<Bounds>, lift: f64) -> String {
         let side = (b.max[0] - b.min[0]).max(b.max[2] - b.min[2]);
         b.max[1] - b.min[1] < side * FLAT_SHARE
     });
-    let dir = if flat { VIEW_DIR_FLAT } else { VIEW_DIR };
+    // A jet, a bolt or a slash's reach is a dot from its front.
+    let long = b.is_some_and(|b| b.max[2] - b.min[2] > (b.max[0] - b.min[0]) * LONG_SHARE);
+    let dir = match (flat, long) {
+        (true, _) => VIEW_DIR_FLAT,
+        (_, true) => VIEW_DIR_LONG,
+        _ => VIEW_DIR,
+    };
     let len = dir.iter().map(|v| v * v).sum::<f64>().sqrt();
     let p: [f64; 3] = std::array::from_fn(|i| c[i] + dir[i] / len * distance);
     format!(
@@ -1404,7 +1466,7 @@ fn shots(
             if context["stage"] == "dusk" && context["enabled"] != true && !lit.is_empty() {
                 let lit: Vec<_> = lit.iter().map(|i| format!("[{i}]")).collect();
                 warnings.push(format!(
-                    "{} show by the scene's light (smoke, dust, debris, solids), and this dusk is near black: add --stage day to see them",
+                    "{} show by the scene's light (smoke, dust, debris, solids), and this dusk is dim: add --stage day to judge them",
                     lit.join(", ")
                 ));
             }
@@ -1935,18 +1997,45 @@ fn content_key(index: &mut og_cook::cook::assets::Index, id: &str, context: &[St
     format!("{digest:016x}")
 }
 
-fn matches_preview(
+/// What is not as it was when `record` was made: its cost would be of another
+/// picture. Empty when nothing is.
+fn changed_since(
     record: &Value,
     effect: &Effect,
     context: &Value,
     variant: &Value,
     content: &str,
-) -> bool {
-    record["effect"] == effect.id
-        && record["type"] == effect.factory
-        && record["context"] == *context
-        && record["variant"] == *variant
-        && record["contentHash"] == content
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut say = |name: &str, was: &Value, now: &Value| {
+        if was == now {
+            return;
+        }
+        let (was, now) = (was.to_string(), now.to_string());
+        out.push(if was.len() + now.len() > 120 {
+            format!("another {name}")
+        } else {
+            format!("{name} {now}, was {was}")
+        });
+    };
+    say("effect", &record["effect"], &json!(effect.id));
+    say("type", &record["type"], &json!(effect.factory));
+    for (was, now) in [(&record["context"], context), (&record["variant"], variant)] {
+        let mut names: Vec<&String> = [was, now]
+            .into_iter()
+            .filter_map(Value::as_object)
+            .flat_map(serde_json::Map::keys)
+            .collect();
+        names.sort();
+        names.dedup();
+        for name in names {
+            say(name, &was[name], &now[name]);
+        }
+    }
+    if record["contentHash"] != content {
+        out.push("the effect or what it uses was edited".into());
+    }
+    out
 }
 
 fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
@@ -2262,18 +2351,20 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
                 .ok_or_else(|| fail(format!("{}: --cost-only reads an earlier preview's record; run `og preview vfx {} --no-cost` with the same --out first", path.display(), e.id)))?;
-            if !matches_preview(
+            let changed = changed_since(
                 &record,
                 e,
                 &stage.context,
                 &stage.variants[&e.id],
                 &content_key(&mut assets, &e.id, &context_roots),
-            ) {
+            );
+            if !changed.is_empty() {
                 return Err((
                     2,
                     format!(
-                        "{}: --cost-only requires matching content, params, seed, release, size, quality and stage context; rerun with --no-cost first",
-                        path.display()
+                        "{}: --cost-only times the picture this record is of, and that is no longer this one: {}. Give it the same flags, or run without --cost-only for both",
+                        path.display(),
+                        changed.join("; ")
                     ),
                 ));
             }
@@ -2634,7 +2725,11 @@ mod tests {
         assert_eq!(tm.event_ticks()[2], json!({"tick":19,"name":"bloom"}));
         let frames = tm.sheet_ticks(tm.show);
         assert_eq!(frames.len(), 6);
-        assert!(frames.windows(2).any(|pair| pair == [18, 19]));
+        assert!(frames.windows(2).any(|pair| pair == [18, 24]));
+        // A flash over before its beat is shown has a frame of its own.
+        tm.parts = vec![(19, 22), (19, 60)];
+        let frames = tm.sheet_ticks(tm.show);
+        assert!(frames.windows(3).any(|three| three == [18, 20, 24]));
         tm.ticks = Some(vec![12]);
         assert_eq!(tm.sheet_ticks(tm.show), [12]);
     }
@@ -2767,7 +2862,7 @@ mod tests {
         let context = json!({"quality":"high","size":[960,540]});
         let variant = json!({"params":[0.5],"seed":42,"releaseTicks":60});
         let record = json!({"effect":effect.id,"type":"vfx","context":context,"variant":variant,"contentHash":"abc"});
-        let accepts = |r: &Value| matches_preview(r, &effect, &context, &variant, "abc");
+        let accepts = |r: &Value| changed_since(r, &effect, &context, &variant, "abc").is_empty();
         assert!(accepts(&record));
         let mut hud = record.clone();
         hud["context"]["hud"] = json!(true);
@@ -2786,5 +2881,12 @@ mod tests {
             *stale.pointer_mut(path).unwrap() = Value::Null;
             assert!(!accepts(&stale), "{path}");
         }
+        // It names what differs, not everything that could.
+        let mut other = variant.clone();
+        other["seed"] = json!(7);
+        assert_eq!(
+            changed_since(&record, &effect, &context, &other, "abc"),
+            ["seed 7, was 42"]
+        );
     }
 }

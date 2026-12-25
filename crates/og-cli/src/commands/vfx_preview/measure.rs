@@ -213,7 +213,7 @@ pub(super) fn bounds(
                             core,
                             below: seen[0].below(),
                             busy,
-                            marks: timing[i].elements.iter().any(|e| e == "decal"),
+                            grounded: timing[i].grounded,
                         });
                         if edge && !widest {
                             again.push(i);
@@ -362,7 +362,7 @@ fn marks(
                         core,
                         below: 0.0,
                         busy: 1.0,
-                        marks: true,
+                        grounded: true,
                     });
                     if edge && !widest {
                         again.push(i);
