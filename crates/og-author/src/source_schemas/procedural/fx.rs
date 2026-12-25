@@ -628,6 +628,8 @@ impl ParticlesInput {
 pub enum InlineVfxAsset<'a> {
     Emitter(String, &'a ParticlesInput),
     Effect(String, &'a EffectInput),
+    /// Of an element that is made of others.
+    Made(String, Box<EffectInput>),
 }
 
 /// An optional value, `default` without one.
@@ -923,6 +925,47 @@ impl VfxInput {
                             .as_ref()
                             .map_or(render::FxLook::EMISSIVE, EffectLookInput::native),
                         face_camera: face_camera.unwrap_or(false),
+                    }
+                }
+                N::Shaft {
+                    radius,
+                    height,
+                    color,
+                    brightness,
+                    fade,
+                    streaks,
+                    rise,
+                    scale,
+                } => {
+                    let height = height.unwrap_or(6.0);
+                    let up = -rise.unwrap_or(0.8) / height.max(0.1);
+                    let mut effect: EffectInput = serde_json::from_value(serde_json::json!({
+                        "fresnel": { "power": 1.6, "invert": true },
+                        "softDepth": 0.5,
+                        "doubleSided": true,
+                        "erosion": streaks.unwrap_or(0.4),
+                        "erosionSoftness": 1.0,
+                        "noise": { "uv": { "tile": [4.0, height * 0.08], "scroll": [0.0, up] } },
+                    }))
+                    .map_err(|e| e.to_string())?;
+                    effect.intensity = brightness.clone();
+                    let parent = vfx_id.ok_or_else(|| {
+                        format!("element {el_idx}: a shaft requires a parent VFX id")
+                    })?;
+                    let derived = format!("{parent}#effect-{el_idx}");
+                    inlines.push(InlineVfxAsset::Made(derived.clone(), Box::new(effect)));
+                    K::Mesh {
+                        shape: og_bundle::vfx::VfxShape::Generated(render::EffectShape::Column {
+                            radius: radius.unwrap_or([0.8; 2]),
+                            height,
+                            fade: fade.unwrap_or([0.05, 0.7]),
+                        }),
+                        effect: derived,
+                        scale: value_or(scale, 1.0)?,
+                        spin: [0.0; 3].into(),
+                        color: resolve_color(color)?,
+                        look: render::FxLook::EMISSIVE,
+                        face_camera: false,
                     }
                 }
                 N::Trail {
