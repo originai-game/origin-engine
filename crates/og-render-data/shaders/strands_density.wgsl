@@ -205,34 +205,36 @@ fn depth_in(cell: u32) -> f32 {
   return under - BOTH_SIDES * (1.0 - min(alike, 1.0));
 }
 
-// Writes the strands crossed past a cell up (0) or down (1) the axis, beside
-// the axes' before it.
-fn past(record: u32, way: u32, axis: u32, crossed: f32) {
-  var strands = vec3<f32>(0.0);
-  strands[axis] = crossed;
-  field[record][way] = select(field[record][way], 0.0, axis == 0u) + counted(strands);
-}
-
-// Writes what a ray up or down the axis crosses past each cell of a line, and
-// what each holds.
+// Writes what a ray up or down the axis crosses past each cell of a line, beside
+// the axes' before it, and what each holds.
 fn sweep(line: vec2<u32>, axis: u32) {
   let first = u32(coat[1].x);
-  var above = 0.0;
-  var below = 0.0;
   let n = sides()[axis];
   let across = select(select(sides().xy, sides().xz, axis == 1u), sides().yz, axis == 0u);
   if (any(line >= across)) { return; }
+  // What each cell holds, and what lies above it.
+  var held: array<vec2<f32>, u32(COAT_LONGEST)>;
+  var above = 0.0;
+  for (var i = n; i > 0u; i--) {
+    let own = crossed_in(cell_on(line, i - 1u, axis), axis);
+    held[i - 1u] = vec2<f32>(own, above);
+    above += own;
+  }
+  var below = 0.0;
   for (var i = 0u; i < n; i++) {
-    let high = cell_on(line, n - 1u - i, axis);
-    past(first + high, 0u, axis, above);
-    above += crossed_in(high, axis);
-    let low = cell_on(line, i, axis);
-    past(first + low, 1u, axis, below);
-    below += crossed_in(low, axis);
+    let cell = cell_on(line, i, axis);
+    var up = vec3<f32>(0.0);
+    var down = vec3<f32>(0.0);
+    up[axis] = held[i].y;
+    down[axis] = below;
+    below += held[i].x;
+    let past = vec2<f32>(counted(up), counted(down));
     if (axis == 0u) {
-      let own = packed(vec3<f32>(crossed_in(low, 0u), crossed_in(low, 1u), crossed_in(low, 2u)));
-      field[first + low].z = own;
-      field[first + low].w = depth_in(low);
+      let own = packed(vec3<f32>(held[i].x, crossed_in(cell, 1u), crossed_in(cell, 2u)));
+      field[first + cell] = vec4<f32>(past, own, depth_in(cell));
+    } else {
+      let told = field[first + cell];
+      field[first + cell] = vec4<f32>(told.xy + past, told.zw);
     }
   }
 }
@@ -294,15 +296,16 @@ fn near_strands(block: vec3<u32>) -> bool {
 }
 
 // Writes how hidden each eighth of all ways is from a block's middle, for one
-// share of the blocks at a time: cubes of four a side along a diagonal, so a
-// coat that lies flat across any axis has as much in each. The discs of skin
+// share of the blocks at a time: every other of the cubes of four a side along a
+// diagonal, so a coat that lies flat across any axis has as much in each. The discs of skin
 // that face it hide what they take up of it, by the angle they fill (Bunnell,
 // 2005), and the contacts each a round outline. Both fade with distance, so
 // the skin's edge casts no line on the hair that hangs past it.
 @compute @workgroup_size(4, 4, 4)
 fn shelter(@builtin(global_invocation_id) on: vec3<u32>) {
-  let share = (skins[0].x + on.x / 4u + on.y / 4u) % ((blocks().z + 3u) / 4u);
-  let id = vec3<u32>(on.xy, on.z + 4u * share);
+  let cube = vec2<u32>(2u * (on.x / 4u) + skins[0].x % 2u, on.y / 4u);
+  let share = (skins[0].x / 2u + cube.x + cube.y) % ((blocks().z + 3u) / 4u);
+  let id = vec3<u32>(4u * cube.x + on.x % 4u, on.y, on.z + 4u * share);
   if (any(id >= blocks())) { return; }
   let at = vec3<f32>(id) + 0.5;
   var hidden: array<f32, 8>;
