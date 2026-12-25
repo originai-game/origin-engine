@@ -494,6 +494,29 @@ pub(crate) struct SsrRenderer {
 }
 
 impl SsrRenderer {
+    /// Bytes of its targets and histories.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.targets.as_ref().map_or(0, |t| {
+            [
+                &t.hiz,
+                &t.ray_radiance,
+                &t.ray_hit,
+                &t.resolved,
+                &t.filtered,
+                &t.lit,
+                &t.guide,
+            ]
+            .into_iter()
+            .chain(&t.history)
+            .chain(&t.meta)
+            .chain(&t.spread)
+            .chain(&t.fast)
+            .chain(t.upsampled.as_ref().map(|u| &u.0))
+            .map(crate::view_bytes)
+            .sum()
+        })
+    }
+
     /// Asks for its passes' pipelines; whether they are made ([`crate::deferred::Deferred::ahead`]).
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {

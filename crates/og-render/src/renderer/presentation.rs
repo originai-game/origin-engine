@@ -100,7 +100,7 @@ impl LostFlag {
 /// The GPU memory a renderer holds, in bytes, counted from what it created
 /// and still keeps (each entry's size as allocated, without the driver's
 /// alignment and padding).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GpuMemory {
     /// The scene's textures (every level, as uploaded: RGBA8 with its
     /// generated chain, or the encoded levels), texture arrays,
@@ -122,6 +122,8 @@ pub struct GpuMemory {
     pub crowd_atlases: u64,
     /// Subset of render targets: shared crowd bake attachments.
     pub crowd_workspace: u64,
+    /// The same bytes by what they are for, the largest first.
+    pub parts: Vec<(&'static str, u64)>,
 }
 
 impl GpuMemory {
@@ -338,106 +340,99 @@ impl Renderer {
                 )
                 + m.compact.as_ref().map_or(0, |(b, _)| b.size())
         };
-        let meshes = self.rw.cache.meshes.iter().map(mesh_bytes).sum::<u64>()
-            + self
-                .rw
-                .cache
-                .surfaces
-                .iter()
-                .flatten()
+        let cache = &self.rw.cache;
+        let visibility = &self.rw.visibility;
+        let [vertices, positions, indices] = cache
+            .mesh_allocator
+            .as_ref()
+            .map_or([0; 3], crate::MeshAllocator::bytes);
+        let other_meshes = cache.meshes.iter().map(mesh_bytes).sum::<u64>()
+            + (cache.surfaces.iter().flatten())
                 .map(surface::SurfaceMesh::bytes)
                 .sum::<u64>()
-            + self
-                .rw
-                .cache
-                .strands
-                .iter()
-                .flatten()
+            + (cache.strands.iter().flatten())
                 .map(strands::StrandMesh::bytes)
                 .sum::<u64>()
-            + self
-                .world
-                .strands
-                .as_ref()
-                .map_or(0, strands::StrandPipelines::bytes)
-            + self
-                .rw
-                .cache
-                .mesh_allocator
-                .as_ref()
-                .map_or(0, crate::MeshAllocator::bytes)
-            + self
-                .rw
-                .visibility
-                .meshlet
-                .as_ref()
-                .map_or(0, meshlet_gpu::MeshletGpu::pool_bytes)
-            + self
-                .rw
-                .cache
-                .garments
-                .values()
+            + (self.world.strands.as_ref()).map_or(0, strands::StrandPipelines::bytes)
+            + (cache.garments.values())
                 .map(crate::garment_gpu::Mesh::bytes)
                 .sum::<u64>()
-            + self
-                .world
-                .visual_fluids
-                .as_ref()
+            + (self.world.visual_fluids.as_ref())
                 .map_or(0, crate::visual_fluid::VisualFluids::bytes)
-            + self
-                .rw
-                .cache
-                .skins
-                .iter()
-                .flatten()
+            + (cache.skins.iter().flatten())
                 .map(wgpu::Buffer::size)
                 .sum::<u64>();
-        let persistent = texture_bytes(&self.temporal.persistent.offscreen)
-            + self
-                .temporal
-                .persistent
-                .history
-                .iter()
-                .chain(self.temporal.persistent.smaa_history.iter())
-                .flatten()
-                .map(view_bytes)
-                .sum::<u64>()
-            + self
-                .temporal
-                .persistent
-                .taa_depth
-                .as_ref()
-                .map_or(0, |(_, v)| view_bytes(v))
+        let meshlet = visibility.meshlet.as_ref();
+        let meshes = [
+            ("mesh vertices", vertices),
+            ("mesh positions", positions),
+            ("mesh indices", indices),
+            (
+                "mesh clusters",
+                meshlet.map_or(0, meshlet_gpu::MeshletGpu::pool_bytes),
+            ),
+            ("other meshes", other_meshes),
+        ];
+        let persistent = &self.temporal.persistent;
+        let history = (persistent.history.iter())
+            .chain(persistent.smaa_history.iter())
+            .flatten()
+            .map(view_bytes)
+            .sum::<u64>()
+            + (persistent.taa_depth.as_ref()).map_or(0, |(_, v)| view_bytes(v))
             + self.post.fsr.bytes();
-        let shadows = texture_bytes(&self.shadows.atlas.texture);
-        let render_targets = targets.iter().map(|t| t.bytes).sum::<u64>()
-            + persistent
-            + self.graph.target_bytes()
-            + shadows
-            + self
-                .transmission
-                .as_ref()
-                .map_or(0, |(t, ..)| texture_bytes(t))
-            + self.glass_targets.as_ref().map_or(0, |g| g.bytes())
-            + self.probes.bytes()
-            + self.sky.sky_capture.as_ref().map_or(0, |c| c.bytes())
-            + self.gi_probes.as_ref().map_or(0, |g| g.bytes())
-            + self.lights.field.bytes()
-            + self.volumetric.bytes()
-            + self.aerial.bytes();
-        let grass = self
-            .world
-            .grass
-            .get()
+        let grass = (self.world.grass.get())
             .map(|g| g.memory())
             .unwrap_or_default();
-        let crowd = self
-            .world
-            .crowd_impostors
-            .as_ref()
+        let crowd = (self.world.crowd_impostors.as_ref())
             .map(|c| c.memory())
             .unwrap_or_default();
-        let buffers = [
+        let kept_shadows = (self.shadows.shadow_cache_maps.iter().flatten())
+            .map(|k| view_bytes(&k.view))
+            .sum();
+        let render_targets = [
+            (
+                "scene render targets",
+                targets.iter().map(|t| t.bytes).sum::<u64>(),
+            ),
+            (
+                "frame targets",
+                texture_bytes(&persistent.offscreen)
+                    + self.graph.target_bytes()
+                    + (self.transmission.as_ref()).map_or(0, |(t, ..)| texture_bytes(t))
+                    + self.glass_targets.as_ref().map_or(0, |g| g.bytes()),
+            ),
+            ("temporal history", history),
+            ("screen reflections", self.ssr.bytes()),
+            ("shadow maps", texture_bytes(&self.shadows.atlas.texture)),
+            ("kept shadows", kept_shadows),
+            (
+                "probes",
+                self.probes.bytes()
+                    + self.sky.sky_capture.as_ref().map_or(0, |c| c.bytes())
+                    + self.gi_probes.as_ref().map_or(0, |g| g.bytes())
+                    + self.lights.field.bytes(),
+            ),
+            ("fog and air", self.volumetric.bytes() + self.aerial.bytes()),
+            ("crowd bakes", crowd.render_targets),
+        ];
+        let textures = [
+            (
+                "scene textures",
+                textures.iter().map(|t| t.bytes).sum::<u64>() + self.asset_bytes(),
+            ),
+            ("material packs", cache.packs.values().map(view_bytes).sum()),
+            (
+                "light maps",
+                self.lights.ibl.bytes()
+                    + self.lights.reflections.bytes()
+                    + self.lights.decal_atlas.as_ref().map_or(0, |a| a.bytes()),
+            ),
+            ("terrain", self.world.terrain.get().map_or(0, |t| t.bytes())),
+            ("crowd atlases", crowd.textures),
+            ("grass textures", grass.textures),
+        ];
+        let frame_buffers = [
             &self.lights.frame_buffer,
             &self.lights.ltc,
             &self.shadows.shadow_buffer,
@@ -455,25 +450,37 @@ impl Renderer {
         .chain(&self.reflections.reflection_fx_buffer)
         .chain(&self.reflections.reflection_light_tables)
         .map(wgpu::Buffer::size)
-        .sum::<u64>()
-            + self.oit.bytes()
-            + grass.buffers
-            + crowd.buffers;
-        GpuMemory {
-            textures: textures.iter().map(|t| t.bytes).sum::<u64>()
-                + crowd.textures
-                + grass.textures
-                + self.asset_bytes()
-                + self.lights.ibl.bytes()
-                + self.lights.reflections.bytes()
-                + self.lights.decal_atlas.as_ref().map_or(0, |a| a.bytes())
-                + self.world.terrain.get().map_or(0, |t| t.bytes()),
-            meshes,
-            render_targets: render_targets + crowd.render_targets,
+        .sum::<u64>();
+        let buffers = [
+            ("frame buffers", frame_buffers + crowd.buffers),
+            (
+                "culling",
+                visibility.gpu_cull.as_ref().map_or(0, |c| c.bytes()),
+            ),
+            (
+                "cluster lists",
+                meshlet.map_or(0, meshlet_gpu::MeshletGpu::list_bytes),
+            ),
+            ("transparency", self.oit.bytes()),
+            ("grass", grass.buffers),
+        ];
+        let sum = |parts: &[(&str, u64)]| parts.iter().map(|p| p.1).sum();
+        let mut memory = GpuMemory {
+            textures: sum(&textures),
+            meshes: sum(&meshes),
+            render_targets: sum(&render_targets),
+            buffers: sum(&buffers),
             crowd_atlases: crowd.crowd_atlases,
             crowd_workspace: crowd.crowd_workspace,
-            buffers,
-        }
+            parts: Vec::new(),
+        };
+        memory.parts.extend(textures);
+        memory.parts.extend(meshes);
+        memory.parts.extend(render_targets);
+        memory.parts.extend(buffers);
+        memory.parts.retain(|p| p.1 > 0);
+        memory.parts.sort_by_key(|p| std::cmp::Reverse(p.1));
+        memory
     }
 }
 

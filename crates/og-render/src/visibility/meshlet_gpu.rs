@@ -548,6 +548,28 @@ impl MeshletGpu {
         self.reuse.after_submit();
     }
 
+    /// Bytes of the lists and tables a frame's culling writes and draws from.
+    pub fn list_bytes(&self) -> u64 {
+        [
+            &self.params,
+            &self.views,
+            &self.vis,
+            &self.levels,
+            &self.draw_params,
+            &self.batches,
+            &self.items,
+            &self.draws,
+            &self.dispatch,
+            &self.chunks,
+        ]
+        .map(wgpu::Buffer::size)
+        .iter()
+        .sum::<u64>()
+            + self.compact.bytes()
+            + self.reuse.bytes()
+            + self.vis_buffer.bytes()
+    }
+
     /// Total GPU bytes held by the clustered meshlet pools.
     pub fn pool_bytes(&self) -> u64 {
         self.pools.as_ref().map_or(0, Pools::bytes)

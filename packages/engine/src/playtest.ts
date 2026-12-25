@@ -137,6 +137,8 @@ export interface PlaytestGpuMemory {
   readonly renderTargets: number;
   readonly buffers: number;
   readonly total: number;
+  /** The total by what it is for, the largest first. */
+  readonly parts: ReadonlyArray<{ readonly name: string; readonly bytes: number }>;
   readonly peakTotal: number;
 }
 
