@@ -3584,11 +3584,11 @@ pub struct PlantLeavesDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub sizeVariance: f32,
-    /// Primary linear leaf colour.
-    #[og::default(0.07, 0.17, 0.035)]
+    /// Primary leaf colour: the light a leaf's tissue scatters back (linear), without its surface's gloss. Measured green leaves run from 0.02, 0.05, 0.002 (dark, 50 µg/cm² of chlorophyll) to 0.07, 0.1, 0.002 (young, 20 µg/cm²), green about 1.5 to 2.5 times red. A stronger green glows in shade, where light passes leaf after leaf.
+    #[og::default(0.032, 0.067, 0.008)]
     pub color: Color,
-    /// Secondary linear leaf colour.
-    #[og::default(0.13, 0.25, 0.05)]
+    /// Secondary leaf colour, as `color`: each leaf takes one between the two.
+    #[og::default(0.064, 0.097, 0.01)]
     pub color2: Color,
     /// Per-leaf brightness variation (0..1).
     #[og::default(0.3)]
@@ -3596,8 +3596,8 @@ pub struct PlantLeavesDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub colorVariation: f32,
-    /// How much light the leaves let through from behind (0..1), returned as PlantMeshResult.translucency for the leaves' material (StandardMaterialDesc.foliage.translucency).
-    #[og::default(0.5)]
+    /// How much light the leaves let through from behind (0..1), returned as PlantMeshResult.translucency for the leaves' material (StandardMaterialDesc.foliage.translucency). Measured thin leaves pass what 0.9 to 1 gives; leathery leaves and needles pass less.
+    #[og::default(0.9)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
