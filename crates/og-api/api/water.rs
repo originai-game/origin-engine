@@ -1,5 +1,5 @@
 //! Water: a body of water's common part (og.Water: what it is made of, its foam, caustics, reflections, its view from below and how what moves in it disturbs it) and its form beside it on the same entity: an open sea (og.Sea), a lake (og.Lake), a river (og.River) or a terrain's generated waters (og.TerrainWater). og.Water alone is a 16 m lake. The renderer draws every form with the same shading, waves and foam; og.physics.waterHeight, og.physics.water, og.Buoyancy and og.Splash read the same surface the frame draws. og.Water2D draws a 2D og.WaterLine.
-#![og::module(water, core(Water, Sea, Lake, River, Water2D))]
+#![og::module(water, core(Water, Sea, Lake, River, Water2D, WaterStir))]
 
 /// What a body of water is made of: how much of each colour it absorbs and scatters per metre, which sets its colour by depth, how far one sees into it and its fog from below.
 pub enum WaterMedium {
@@ -205,6 +205,67 @@ pub struct TerrainWater {
     pub riverMedium: WaterMedium,
     /// The sea's medium (auto: ocean).
     pub seaMedium: WaterMedium,
+}
+
+/// The footprint of an og.WaterStir on the water.
+pub enum WaterStirKind {
+    /// All of a circle: a hit, a landing, an eruption from below.
+    disc,
+    /// The circle's outer `band`: grow `radius` for a shock wave running out over the water.
+    ring,
+    /// `length` along the entity's -Z, `radius` either side of it: a slash, a beam, a dash's path.
+    strip,
+}
+
+/// A WaterStirKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = WaterStirKind)]
+pub struct WaterStirKind;
+
+/// Stirs the water at the entity's position without a body in it: a blast, a shot, a dash, a spell. Every og.Water (sea, lake, river) under its footprint and within `radius` of its height (0.5 m at least) is pressed down or raised, sends out waves and throws drops and foam; where there is no water it does nothing. It bears for as long as it is there: remove it, or bring `strength` to 0, and the water springs back. A blow is a few ticks of it; move it for a wake. Rendering only, as og.Water.disturbance, which scales it: no body floats differently and og.physics.waterHeight does not change; push bodies with og.ForceField. Its waves are drawn in 0.5 m cells, so a footprint under that is a faint ring and mostly drops; they reach some 64 m from the camera on the high preset, and the low one draws none. Waves already running do not survive a restore; what still bears starts new ones.
+#[og::aliases("water ripple, water impact, splash effect, shockwave on water, bullet hitting water, stir water, disturb water, wake")]
+#[og::component]
+#[og::split(world3d)]
+pub struct WaterStir {
+    /// Its footprint.
+    pub kind: WaterStirKind,
+    /// The circle's radius, or half a strip's width.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(200)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub radius: f32,
+    /// A strip's length, the entity in its middle.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(200)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub length: f32,
+    /// A ring's thickness.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(200)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub band: f32,
+    /// How hard it bears, as the head of water that weighs as much: held still, 1 presses a wide footprint 1 m down. Below 0 it pulls: the water rises. Its effect stops growing at 2.
+    #[og::default(1)]
+    #[og::min(-2)]
+    #[og::max(2)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub strength: f32,
+    /// Which way it bears, in the entity's space (it turns with the entity); its length does not matter. Down presses; along the water it drives a wave that way; between the two does both.
+    #[og::default(0, -1, 0)]
+    pub direction: Vector3,
+    /// How much of the water it throws up as drops and churns to foam (0: waves alone). Drops fly higher the greater `strength`.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub splash: f32,
 }
 
 /// Draws the og.WaterLine on the same entity in the sprite order: the body from its surface down, a gradient from the top colour to the bottom one, and a bright lip along the surface.

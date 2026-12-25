@@ -228,6 +228,7 @@ fn wake_cut(frame: u32) -> og_render::WaterCut {
         axis: Vec2::X,
         depth: WAKE_DRAFT,
         speed: 0.0,
+        stir: None,
     }
 }
 

@@ -10,7 +10,8 @@ use og_core::glam::{Vec2, Vec3};
 /// entity), as a box (`min`, `max`) and as the rectangle it turns with
 /// (`centre`, `half` its half extents along its own axes, `axis` its own x
 /// in xz, unit); how deep it reaches below the rest level (on a sea, below
-/// the water at its centre) and its vertical speed.
+/// the water at its centre) and its vertical speed. An og.WaterStir is a cut
+/// too: no body, so no depth and no speed, but what it does (`stir`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterCut {
     pub entity: u64,
@@ -21,6 +22,7 @@ pub struct WaterCut {
     pub axis: Vec2,
     pub depth: f32,
     pub speed: f32,
+    pub stir: Option<og_env::stir::StirPush>,
 }
 
 impl WaterCut {
@@ -35,6 +37,7 @@ impl WaterCut {
             axis: Vec2::X,
             depth,
             speed,
+            stir: None,
         }
     }
 }
@@ -116,6 +119,13 @@ impl Wakes {
         self.splash = 0.0;
         self.dt = dt;
         self.push(tick, cuts);
+    }
+
+    /// Adds an og.WaterStir's to what `tick` recorded.
+    pub(crate) fn stir(&mut self, tick: u64, cut: WaterCut) {
+        if let Some((_, cuts)) = self.ticks.back_mut().filter(|(t, _)| *t == tick) {
+            cuts.push(cut);
+        }
     }
 
     fn push(&mut self, tick: u64, cuts: Vec<WaterCut>) {

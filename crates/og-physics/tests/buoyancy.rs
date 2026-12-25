@@ -858,3 +858,54 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
         assert_eq!(w2.world_hash(), hash);
     }
 }
+
+/// An og.WaterStir marks the water under it for the renderer, only where
+/// there is some within reach, and the tick simulates the same without it.
+#[test]
+fn a_stir_marks_the_water_under_it_and_moves_nothing() {
+    use og_env::stir::{Stir, StirKind, StirPush};
+    let stir = |entity, position| Stir {
+        entity,
+        position,
+        axis: Vec2::X,
+        radius: 6.0,
+        length: 0.0,
+        push: StirPush {
+            kind: StirKind::Ring,
+            band: 1.0,
+            press: Vec3::NEG_Y,
+            splash: 1.0,
+            ..Default::default()
+        },
+    };
+    // On the shore, its ring half over the lake; over dry land; high above.
+    let stirs = vec![
+        stir(1, Vec3::new(100.0, 0.5, 0.0)),
+        stir(2, Vec3::new(120.0, 0.0, 0.0)),
+        stir(3, Vec3::new(0.0, 7.0, 0.0)),
+    ];
+    let run_with = |stirs: Vec<Stir>| {
+        let (mut w, p) = world(5);
+        p.set_waters(vec![lake()]);
+        let c = swimmer(&mut w, 98.0, 0.2, Some(Buoyancy::default()));
+        p.set_stirs(stirs);
+        run(&mut w, 30);
+        let wakes = p.water_wakes(Entity::from_bits(lake().entity)).unwrap();
+        (w.world_hash(), wakes, c)
+    };
+    let (calm, _, _) = run_with(Vec::new());
+    let (stirred, wakes, c) = run_with(stirs);
+    assert_eq!(stirred, calm);
+    for (_, cuts) in &wakes.ticks {
+        let marks: Vec<_> = cuts
+            .iter()
+            .filter(|cut| cut.entity != c.to_bits())
+            .collect();
+        assert_eq!(marks.iter().map(|m| m.entity).collect::<Vec<_>>(), [1]);
+        let push = marks[0].stir.unwrap();
+        // Half a metre over the water it bears a little less.
+        assert!(push.press.y < -0.9 && push.press.y > -1.0);
+        let wet = push.levels.iter().flatten().count();
+        assert_eq!(wet, og_env::stir::PLACES / 2);
+    }
+}

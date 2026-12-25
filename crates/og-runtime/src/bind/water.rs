@@ -12,16 +12,55 @@
 use crate::bind::physics_ext::Reader;
 use crate::bind::terrain::TerrainState;
 use crate::host::codec::Layout;
-use crate::host::wire::record;
+use crate::host::wire::{WaterStirKind, record};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_core::IdMap;
 use og_env::ocean::{Ocean, SeaState, Shore, ShoreTrains, Swell};
 use og_env::river::River;
+use og_env::stir::{Stir, StirKind, StirPush};
 use std::cell::RefCell;
 use std::sync::Arc;
 
 mod currents;
 pub(crate) use currents::attach;
+
+/// The most water an og.WaterStir bears with (m).
+const MAX_HEAD: f32 = 2.0;
+
+/// Every og.WaterStir where its entity stands this tick, in entity order.
+pub(crate) fn stirs(eng: &crate::engine::Engine, r: &Reader<'_>) -> Vec<Stir> {
+    let layout = eng.state.borrow().layouts.get("og.WaterStir").cloned();
+    let rows = r.typed_rows::<record::WaterStir>(layout.as_ref());
+    let stirs = rows.unwrap_or_default().into_iter().filter_map(|(e, v)| {
+        let (position, turn, _) = r.pose(og_ecs::Entity::from_bits(e))?;
+        let strength = v.strength.clamp(-MAX_HEAD, MAX_HEAD);
+        let press = (turn * v.direction).normalize_or_zero() * strength;
+        let splash = v.splash.clamp(0.0, 1.0);
+        let forward = turn * Vec3::NEG_Z;
+        let forward = Vec2::new(forward.x, forward.z);
+        let bears = press != Vec3::ZERO || splash > 0.0;
+        let sized = v.radius > 0.0 && v.radius.is_finite();
+        (bears && sized && press.is_finite() && position.is_finite()).then(|| Stir {
+            entity: e,
+            position,
+            axis: -forward.try_normalize().unwrap_or(Vec2::NEG_Y).perp(),
+            radius: v.radius,
+            length: v.length.max(0.0),
+            push: StirPush {
+                kind: match v.kind {
+                    WaterStirKind::Disc => StirKind::Disc,
+                    WaterStirKind::Ring => StirKind::Ring,
+                    WaterStirKind::Strip => StirKind::Strip,
+                },
+                band: v.band.max(0.0),
+                press,
+                splash,
+                ..Default::default()
+            },
+        })
+    });
+    stirs.collect()
+}
 
 /// The records the water reads, by name.
 #[derive(Clone, Default)]
