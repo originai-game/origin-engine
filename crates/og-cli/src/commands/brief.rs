@@ -11,7 +11,7 @@ use serde_json::Value;
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BriefReq {
-    /// Art kind (`sprite`, `prop`, `character`, ...), `"audio"`, or `"materials"`.
+    /// What to draw: `uiScreen` (a whole screen, to design first), `uiPart` and `uiState` (its pieces), `sprite`, `prop`, `character`, `icon`, `logo`, `keyArt`, `texture` or another art kind (a wrong one lists them all); or `audio`, or `materials`.
     pub target: String,
     /// Subject description (or material library `.ts` path for `"materials"`).
     #[serde(default)]
