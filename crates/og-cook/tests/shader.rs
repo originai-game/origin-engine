@@ -254,6 +254,11 @@ fn shaders_that_do_not_compile_are_refused_with_the_reason() {
             "code:'fn surface_emissive(h: Hook, p: Params, e: vec3<f32>) -> vec3<f32> { return e * p.glow; }'",
             "glow",
         ),
+        // The lit pass has a `frame`; its shadow pass has not.
+        (
+            "code:'fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32> { return c * frame.time.x; }'",
+            "its clock is `h.time`",
+        ),
         (
             "code:'fn helper() -> f32 { return 1.0; }'",
             "defines none of the hooks",
