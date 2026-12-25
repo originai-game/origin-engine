@@ -963,6 +963,7 @@ pub(crate) fn extract(
                         path,
                         seed,
                         effect: *effect,
+                        layer,
                         ..Default::default()
                     });
                 }
@@ -1423,7 +1424,7 @@ impl Picture {
 /// Whether element `kind`, linked as `link`, has a draw in the 2D sprite
 /// order (a layered og.Vfx's): glows, meshes, trails, sprite-mode
 /// emitters, and what draws nothing or draws as a sprite of its own
-/// (flipbooks, sounds, shakes). Beams, lights, decals, solids, debris, bodies, screens
+/// (flipbooks, sounds, shakes). Lights, decals, solids, debris, bodies, screens
 /// and billboard or mesh emitters have none.
 pub(crate) fn layered_draw(
     kind: &og_bundle::vfx::VfxKind,
@@ -1438,8 +1439,7 @@ pub(crate) fn layered_draw(
                 .emitter(*h)
                 .is_some_and(|e| matches!(e.render, og_render::ParticleRender::Sprite { .. }))
         ),
-        VfxKind::Beam { .. }
-        | VfxKind::Light { .. }
+        VfxKind::Light { .. }
         | VfxKind::Decal { .. }
         | VfxKind::Solid { .. }
         | VfxKind::Debris(_)
@@ -1447,7 +1447,8 @@ pub(crate) fn layered_draw(
         | VfxKind::Screen(_) => false,
         // Wind and force act in a 2D world too; fog needs a perspective camera.
         VfxKind::Field(f) => !matches!(f.what, og_bundle::vfx::VfxFieldKind::Fog { .. }),
-        VfxKind::Mesh { .. }
+        VfxKind::Beam { .. }
+        | VfxKind::Mesh { .. }
         | VfxKind::Glow { .. }
         | VfxKind::Trail { .. }
         | VfxKind::Flipbook { .. }

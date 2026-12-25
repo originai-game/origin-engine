@@ -161,6 +161,7 @@ pub(crate) use og_core::lock;
 /// What a UI `<Effect>` plays for the effect `handle` names (og.load.vfx's,
 /// or a pack's): the effect itself and, per element, what it draws from
 /// or plays there: an emitter's description (`emitter` reads the scene's),
+/// what colours a mesh, trail or beam (`material`, as `emitter`),
 /// a flipbook's first clip with its texture (`texture` answers a loaded
 /// texture's index with the handle the UI draws by) and a sound's clip.
 /// The UI asks the effect what it cues and draws at a tick as og.vfx
@@ -169,6 +170,7 @@ pub(crate) fn ui_effect(
     eng: &crate::engine::Engine,
     handle: f64,
     emitter: &dyn Fn(EmitterHandle) -> Option<og_render::ParticleEmitter>,
+    material: &dyn Fn(EffectMaterialHandle) -> Option<og_render::EffectMaterial>,
     texture: &dyn Fn(usize) -> Option<u32>,
 ) -> Option<og_ui::tree::EffectSource> {
     use og_ui::tree::{EffectPart, EffectSprite};
@@ -213,6 +215,9 @@ pub(crate) fn ui_effect(
             }
             Link::Flipbook { sheet, aspect, .. } => {
                 sprite(*sheet as u64, *aspect).map_or(EffectPart::None, EffectPart::Sprite)
+            }
+            Link::Mesh(_, h) | Link::Effect(Some(h)) => {
+                material(*h).map_or(EffectPart::None, |m| EffectPart::Material(Box::new(m)))
             }
             Link::Sound(h) => crate::world::assets::index_of(*h)
                 .and_then(|i| eng.assets.borrow().sound_handles.get(i).copied())
@@ -549,6 +554,47 @@ fn load_within(eng: &crate::engine::Engine, path: &str, within: &[&str]) -> Resu
     Ok(r.len() - 1)
 }
 
+/// The elements of `l` that a layered og.Vfx leaves out, each with why.
+fn undrawn_layered(scene: &og_render::RenderScene, l: &Loaded) -> Vec<String> {
+    let elements = l.vfx.elements.iter().zip(&l.links).enumerate();
+    elements
+        .filter(|(_, (e, link))| {
+            !e.muted && !crate::present::vfx::layered_draw(&e.kind, scene, link)
+        })
+        .map(|(i, (e, _))| {
+            let what = match e.kind {
+                VfxKind::Emitter { .. } => "an emitter that is not sprite mode (render sprite)",
+                _ => e.kind.name(),
+            };
+            format!(
+                "{}: element {i} is {what}, which has no 2D draw; a layered effect draws every element in the sprite order",
+                l.id
+            )
+        })
+        .collect()
+}
+
+/// Logs once each element of `l` that a layered og.Vfx written by hand leaves
+/// out; og.vfx.spawn refuses them.
+fn warn_undrawn_layered(engine: u32, tick: u64, l: &Loaded) {
+    let Ok(eng) = crate::engine::engine(engine) else {
+        return;
+    };
+    let undrawn = match eng.render.try_borrow() {
+        Ok(rs) => undrawn_layered(&rs.scene, l),
+        Err(_) => return,
+    };
+    let Ok(mut st) = eng.state.try_borrow_mut() else {
+        return;
+    };
+    for text in undrawn {
+        if st.ui_warned.insert(text.clone()) {
+            st.log
+                .push(json!({ "tick": tick, "warning": true, "text": text }));
+        }
+    }
+}
+
 /// Seconds emitter `h`'s particles outlive its emission: their longest
 /// life, their trails' and, at their end, their sub-emitters' (four deep).
 fn leftover(scene: &og_render::RenderScene, h: EmitterHandle, depth: u32) -> f32 {
@@ -753,18 +799,8 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
             // A layered effect draws in the 2D sprite order: every node
             // needs a 2D draw, none silently stays 3D.
             let eng = crate::engine::engine(world)?;
-            let rs = eng.render.borrow();
-            if let Some((i, e)) = l.vfx.elements.iter().enumerate().find(|(i, e)| {
-                !e.muted && !crate::present::vfx::layered_draw(&e.kind, &rs.scene, &l.links[*i])
-            }) {
-                let what = match e.kind {
-                    VfxKind::Emitter { .. } => "an emitter that is not sprite mode (render sprite)",
-                    _ => e.kind.name(),
-                };
-                return Err(format!(
-                    "{}: element {i} is {what}, which has no 2D draw; desc.layered draws every element in the sprite order",
-                    l.id
-                ));
+            if let Some(why) = undrawn_layered(&eng.render.borrow().scene, &l).first() {
+                return Err(why.clone());
             }
         }
         if d.node.is_some() && d.bone.is_some() {
@@ -1169,6 +1205,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
     let camera_presentation = mount.modules.camera.clone();
     let registry = mount.modules.vfx.0.clone();
     let physics = mount.modules.destruction.clone();
+    let engine = mount.id;
     let mut writes: Vec<String> = [
         COMPONENT,
         EVENT,
@@ -1205,7 +1242,14 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         },
         move |ctx| {
             let physics = crate::bind::destruction::physics(&physics);
-            system(ctx, &registry, &camera_presentation, physics.as_ref(), &r)
+            system(
+                ctx,
+                engine,
+                &registry,
+                &camera_presentation,
+                physics.as_ref(),
+                &r,
+            )
         },
     )?;
     // og.destruction plays an og.Destructible's breakVfx and hitVfx.
@@ -1643,6 +1687,7 @@ impl Paces {
 
 fn system(
     ctx: &mut SystemContext<'_>,
+    engine: u32,
     registry: &Mutex<Vec<Arc<Loaded>>>,
     camera_presentation: &Mutex<crate::present::feel::CameraPresentation>,
     physics: Option<&og_physics::PhysicsSystem>,
@@ -1735,6 +1780,9 @@ fn system(
         } else {
             row.num(&vfx_s.elapsed).unwrap_or(0.0).max(0.0)
         };
+        if first && row.flag(&vfx_s.layered) == Some(true) {
+            warn_undrawn_layered(engine, tick, l);
+        }
         // Through this tick: from its start on a first run (frozen, none).
         let next = prev + (tick - if first { start } else { ran + 1 } + 1) as f64 * per_tick;
         // Stopped as stopTick started (its seconds as the tick before left

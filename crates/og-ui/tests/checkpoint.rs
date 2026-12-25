@@ -819,6 +819,81 @@ fn effect_plays_a_composed_effects_elements_and_what_it_cues() {
 }
 
 #[test]
+fn an_effects_beams_rings_and_trails_draw_as_lines_in_the_ui() {
+    use og_bundle::vfx::Vfx;
+    use og_ui::tree::{EffectPart, EffectSource};
+    let vfx = Vfx::from_compact_json(
+        r#"{
+            "duration": 1,
+            "elements": [
+                {"life":1,"node":{"kind":"beam","to":[3,0,0],"width":0.2,"color":[1,0,0,1]}},
+                {"life":1,"offset":[0,2,0],"node":{"kind":"mesh","shape":{"kind":"ring","ring":{"inner":0.8}},"effect":"fx/any"}},
+                {"life":1,"velocity":[0,-6,0],"node":{"kind":"trail","width":[0.4,0.1],"lifetime":0.25}}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let blue = og_render_data::EffectMaterial {
+        color: [0.0, 0.0, 1.0, 1.0],
+        ..Default::default()
+    };
+    let source = EffectSource {
+        vfx: std::sync::Arc::new(vfx),
+        parts: vec![
+            EffectPart::None,
+            EffectPart::Material(Box::new(blue)),
+            EffectPart::None,
+        ],
+    };
+    assert_eq!(source.undrawn(), None);
+    let mut tree = pack_tree();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::Effect);
+    b.class(1, "absolute left-100px top-100px size-0 text-white");
+    b.prop(1, "unit", "10");
+    b.prop(1, "effect", "7");
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.resolve_effects(&|_| Some(source.clone()));
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    for tick in 0..=30 {
+        tree.set_tick(tick, 60);
+        tree.set_time(tick as f64 / 60.0, false);
+        tree.present(&mut fonts, &mut atlas, &icons);
+    }
+    let lines = tree.drawn.quads.iter();
+    let lines: Vec<_> = (lines.filter(|q| q.kind == og_draw::paint::PaintKind::Line as u32))
+        .map(|q| {
+            let points = &tree.drawn.points[q.a as usize..(q.a + q.b) as usize];
+            let on = |a: &[f32; 2]| [q.rect[0] + a[0], q.rect[1] + a[1]];
+            (points.iter().map(on).collect::<Vec<_>>(), q.p, q.color)
+        })
+        .collect();
+    let origin = lines[0].0[0];
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.1 && (a[1] - b[1]).abs() < 0.1;
+    // The beam: 30 px to the right, 2 px wide, red.
+    assert!(
+        near(lines[0].0[1], [origin[0] + 30.0, origin[1]]),
+        "{lines:?}"
+    );
+    assert_eq!((lines[0].1[0], lines[0].2), (2.0, [1.0, 0.0, 0.0, 1.0]));
+    // The ring: closed, 9 px round a point 20 px up, in its material's blue.
+    let (round, [width, closed, ..], color) = &lines[1];
+    assert!((width - 2.0).abs() < 1e-4 && *closed == 1.0);
+    assert_eq!(*color, [0.0, 0.0, 1.0, 1.0]);
+    for [x, y] in round {
+        let r = ((x - origin[0]).powi(2) + (y - origin[1] + 20.0).powi(2)).sqrt();
+        assert!((r - 9.0).abs() < 0.01, "{r}");
+    }
+    // The trail: down from the effect at 60 px a second, a quarter second long.
+    let (head, tail) = (lines[2].0[0], lines.last().unwrap().0[1]);
+    assert!(near(head, [origin[0], origin[1] + 30.0]), "{head:?}");
+    assert!(near(tail, [origin[0], origin[1] + 15.0]), "{tail:?}");
+}
+
+#[test]
 fn effect_params_select_draws_and_cues_on_each_play() {
     use og_bundle::vfx::Vfx;
     use og_ui::tree::{EffectPart, EffectSource, EffectSprite};
