@@ -729,7 +729,7 @@ pub fn og_render_text(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
 
 /// A generated geometry's name: its vertices and indices, whichever call
 /// built them.
-fn geometry_name(mesh: &og_render::MeshData) -> String {
+pub(crate) fn geometry_name(mesh: &og_render::MeshData) -> String {
     assets::Assets::made_name(
         "og.render geometry",
         &[
@@ -740,37 +740,41 @@ fn geometry_name(mesh: &og_render::MeshData) -> String {
 }
 
 /// The place of the geometry a call makes ([`numbers::place`]): its mesh
-/// and what else (`style`) it is made with.
+/// and what else (`style`) it is made with; and the mesh's name.
 ///
 /// [`numbers::place`]: assets::numbers::place
 pub(crate) fn place_geometry(
     world: u32,
     mesh: &og_render::MeshData,
     style: &str,
-) -> Result<assets::numbers::Place, String> {
+) -> Result<(assets::numbers::Place, String), String> {
     let eng = engine(world)?;
-    let name = format!("{} {style}", geometry_name(mesh));
-    assets::numbers::place(&eng, assets::numbers::Kind::Geometry, &name)
+    let name = geometry_name(mesh);
+    let placed = format!("{name} {style}");
+    let place = assets::numbers::place(&eng, assets::numbers::Kind::Geometry, &placed)?;
+    Ok((place, name))
 }
 
 /// Makes a geometry with nothing but its mesh and `physics`.
 fn shape(world: u32, mesh: og_render::MeshData, physics: bool) -> Result<u64, String> {
     match place_geometry(world, &mesh, if physics { "physics" } else { "" })? {
-        assets::numbers::Place::Held(i) => Ok(assets::handle(i)),
-        assets::numbers::Place::New(number) => add_geometry(world, mesh, physics, number),
+        (assets::numbers::Place::Held(i), _) => Ok(assets::handle(i)),
+        (assets::numbers::Place::New(number), name) => {
+            add_geometry(world, mesh, name, physics, number)
+        }
     }
 }
 
-/// Adds a generated geometry; `physics` also registers it as a physics mesh
+/// Adds a generated geometry under its [`geometry_name`]; `physics` also registers it as a physics mesh
 /// under its handle.
 pub(crate) fn add_geometry(
     world: u32,
     mesh: og_render::MeshData,
+    name: String,
     physics: bool,
     number: Option<usize>,
 ) -> Result<u64, String> {
     let eng = engine(world)?;
-    let name = geometry_name(&mesh);
     let shape = physics.then(|| super::modules::mesh_of(&mesh));
     let handle = {
         let mut rs = eng.render.borrow_mut();

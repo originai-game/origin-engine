@@ -307,7 +307,8 @@ fn model_geometry(eng: &Engine, index: usize, path: &str) -> Result<u64, String>
         merged.generate_tangents();
         merged
     };
-    let geometry = api::add_geometry(eng.id, mesh, true, None)?;
+    let name = api::geometry_name(&mesh);
+    let geometry = api::add_geometry(eng.id, mesh, name, true, None)?;
     eng.render
         .borrow_mut()
         .merged_models

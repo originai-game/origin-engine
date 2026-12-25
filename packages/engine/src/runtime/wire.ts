@@ -54,9 +54,11 @@ export class WireWriter {
   }
 
   ensure(extra: number): void {
+    if (!(this.pos + extra <= this.buf.length)) this.#grow(extra);
+  }
+  #grow(extra: number): void {
     const need = this.pos + extra;
     if (!Number.isSafeInteger(need) || need < this.pos) throw new Error("OGWire: length overflow");
-    if (need <= this.buf.byteLength) return;
     let cap = this.buf.byteLength;
     while (cap < need) cap *= 2;
     const next = new Uint8Array(cap);
@@ -70,6 +72,9 @@ export class WireWriter {
     if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) throw new Error("OGWire: count exceeds uint32");
     this.ensure(4); this.dv.setUint32(this.pos, v, true); this.pos += 4;
   }
+  /** Room for a count written once its entries are (setCount). */
+  count(): number { this.ensure(4); const at = this.pos; this.pos += 4; return at; }
+  setCount(at: number, n: number): void { this.dv.setUint32(at, n, true); }
   i32(v: number): void { this.ensure(4); this.dv.setInt32(this.pos, v, true); this.pos += 4; }
   f64(v: number): void { this.ensure(8); this.dv.setFloat64(this.pos, v, true); this.pos += 8; }
 
@@ -198,18 +203,28 @@ export class WireReader {
   }
 }
 
-const sharedWriter = new WireWriter();
+/** Packets are views of a shared block: a buffer of its own costs a small packet more than everything written into it. */
+const BLOCK = 64 * 1024;
+let block = new WireWriter(BLOCK);
 let writerActive = false;
 
 /** Encode natural values using the IDL-generated primitive union. */
 export function encodeWire(value: unknown): Uint8Array {
-  const w = writerActive ? new WireWriter(256) : sharedWriter;
+  const w = writerActive ? new WireWriter(256) : block;
   const active = writerActive;
   writerActive = true;
+  // No byte of the block is written twice, so a packet a caller keeps stays as it was.
+  const start = w.pos, buf = w.buf;
   try {
-    w.pos = 0;
     writeWireValue(w, value);
-    return w.buf.slice(0, w.pos);
+    const packet = w.buf.subarray(start, w.pos);
+    // Typed arrays align to the packet's start.
+    w.pos = (w.pos + 7) & ~7;
+    if (w === block && (w.buf !== buf || w.pos > BLOCK - 1024)) block = new WireWriter(BLOCK);
+    return packet;
+  } catch (e) {
+    w.pos = start;
+    throw e;
   } finally {
     writerActive = active;
   }

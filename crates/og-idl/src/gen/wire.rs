@@ -1213,32 +1213,38 @@ pub fn primitive_ts(ix: &Index<'_>) -> String {
         return out;
     };
     assert_eq!(u.repr, UnionRepr::Primitive);
-    out.push_str("export function writeWireValue(w: IO.WireWriter, value: unknown, depth = 0, ancestors = new Set<object>()): void {\n  if (depth >= IO.MAX_WIRE_DEPTH) throw new Error(\"OGWire: nesting exceeds limit\");\n");
+    out.push_str("export function writeWireValue(w: IO.WireWriter, value: unknown, depth = 0, ancestors: object[] = []): void {\n  if (depth >= IO.MAX_WIRE_DEPTH) throw new Error(\"OGWire: nesting exceeds limit\");\n");
+    let mut typed = String::new();
     for c in &u.cases {
         let statement = match c.payload.as_ref().map(TypeRef::name) {
-            None => "if (value === null || value === undefined) { w.u8(IO.TAG_NULL); return; }".into(),
-            Some("bool") => "if (typeof value === \"boolean\") { w.u8(value ? IO.TAG_TRUE : IO.TAG_FALSE); return; }".into(),
-            Some("i32" | "u32" | "f32" | "f64") => "if (typeof value === \"number\") { if ((value | 0) === value && !Object.is(value, -0)) { w.u8(IO.TAG_I32); w.i32(value); } else { w.u8(IO.TAG_F64); w.f64(value); } return; }".into(),
-            Some("String") => "if (typeof value === \"string\") { w.u8(IO.TAG_STR); w.string(value); return; }".into(),
+            None => "if (value === null || value === undefined) { w.u8(IO.TAG_NULL); return; }",
+            Some("bool") => "if (typeof value === \"boolean\") { w.u8(value ? IO.TAG_TRUE : IO.TAG_FALSE); return; }",
+            Some("i32" | "u32" | "f32" | "f64") => "if (typeof value === \"number\") { if ((value | 0) === value && !Object.is(value, -0)) { w.u8(IO.TAG_I32); w.i32(value); } else { w.u8(IO.TAG_F64); w.f64(value); } return; }",
+            Some("String") => "if (typeof value === \"string\") { w.u8(IO.TAG_STR); w.string(value); return; }",
             Some(ty @ ("Uint8Array" | "Int32Array" | "Uint32Array" | "Float32Array" | "Float64Array")) => {
                 let (_, subtag) = primitive_tags(c.payload.as_ref());
                 let (stride, method) = typed_ts(ty);
                 let endian = if stride == 1 { "" } else { ", true" };
-                format!("if (value instanceof {ty}) {{ w.typed(value, IO.{}, {stride}, (dv, at, n) => dv.set{method}(at, n{endian})); return; }}", subtag.unwrap())
+                let _ = writeln!(typed, "    if (value instanceof {ty}) {{ w.typed(value, IO.{}, {stride}, (dv, at, n) => dv.set{method}(at, n{endian})); return; }}", subtag.unwrap());
+                continue;
             }
             _ => continue,
         };
         let _ = writeln!(out, "  {statement}");
     }
-    out.push_str("  if (typeof value !== \"object\" || value === null || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) throw new Error(\"OGWire: unsupported value\");\n  if (ancestors.has(value)) throw new Error(\"OGWire: cyclic value\");\n  ancestors.add(value);\n  try {\n");
+    let _ = write!(
+        out,
+        "  if (ArrayBuffer.isView(value)) {{\n{typed}  }}\n"
+    );
+    out.push_str("  if (typeof value !== \"object\" || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) throw new Error(\"OGWire: unsupported value\");\n  if (ancestors.includes(value)) throw new Error(\"OGWire: cyclic value\");\n  ancestors.push(value);\n");
     for c in &u.cases {
         match c.payload.as_ref().map(TypeRef::name) {
-            Some("List") => out.push_str("    if (Array.isArray(value)) {\n      w.u8(IO.TAG_ARRAY); w.u32(value.length);\n      for (const item of value) writeWireValue(w, item, depth + 1, ancestors);\n      return;\n    }\n"),
-            Some("Map") => out.push_str("    if (!Array.isArray(value)) {\n      const object = value as Record<string, unknown>;\n      const keys = Object.keys(object), values = new Array<unknown>(keys.length);\n      let count = 0;\n      for (let i = 0; i < keys.length; i++) {\n        const v = object[keys[i]!];\n        values[i] = v;\n        if (v !== undefined) count++;\n      }\n      w.u8(IO.TAG_MAP); w.u32(count);\n      for (let i = 0; i < keys.length; i++) {\n        const v = values[i];\n        if (v !== undefined) { w.string(keys[i]!); writeWireValue(w, v, depth + 1, ancestors); }\n      }\n      return;\n    }\n"),
+            Some("List") => out.push_str("    if (Array.isArray(value)) {\n      w.u8(IO.TAG_ARRAY); w.u32(value.length);\n      for (const item of value) writeWireValue(w, item, depth + 1, ancestors);\n    }\n"),
+            Some("Map") => out.push_str("    if (!Array.isArray(value)) {\n      const object = value as Record<string, unknown>, keys = Object.keys(object);\n      w.u8(IO.TAG_MAP);\n      const at = w.count();\n      let count = 0;\n      for (let i = 0; i < keys.length; i++) {\n        const v = object[keys[i]!];\n        if (v === undefined) continue;\n        w.string(keys[i]!);\n        writeWireValue(w, v, depth + 1, ancestors);\n        count++;\n      }\n      w.setCount(at, count);\n    }\n"),
             _ => {}
         }
     }
-    out.push_str("    throw new Error(\"OGWire: unsupported value\");\n  } finally { ancestors.delete(value); }\n}\n");
+    out.push_str("  ancestors.pop();\n}\n");
     out.push_str("\nexport function readWireValue(r: IO.WireReader, depth = 0): unknown {\n  if (depth >= IO.MAX_WIRE_DEPTH) throw new Error(\"OGWire: nesting exceeds limit\");\n  switch (r.u8()) {\n");
     let mut typed = String::new();
     for c in &u.cases {

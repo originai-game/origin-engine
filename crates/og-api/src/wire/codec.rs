@@ -76,7 +76,8 @@ pub struct WireWriter {
 impl WireWriter {
     pub fn new() -> Self {
         Self {
-            buf: Vec::new(),
+            // Most replies fit, so few grow.
+            buf: Vec::with_capacity(128),
             depth: 0,
         }
     }

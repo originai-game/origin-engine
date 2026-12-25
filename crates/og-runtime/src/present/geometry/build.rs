@@ -21,11 +21,11 @@ fn make(
 ) -> Result<u64, String> {
     let physics = physics && !mesh.indices.is_empty();
     let style = format!("made physics {physics} dynamic {dynamic}");
-    let number = match place_geometry(world, &mesh, &style)? {
-        Place::Held(i) => return Ok(assets::handle(i)),
-        Place::New(number) => number,
+    let (number, name) = match place_geometry(world, &mesh, &style)? {
+        (Place::Held(i), _) => return Ok(assets::handle(i)),
+        (Place::New(number), name) => (number, name),
     };
-    let handle = add_geometry(world, mesh, physics, number)?;
+    let handle = add_geometry(world, mesh, name, physics, number)?;
     let eng = engine(world)?;
     let mut rs = eng.render.borrow_mut();
     let index = index_of(handle as f64).expect("just made");

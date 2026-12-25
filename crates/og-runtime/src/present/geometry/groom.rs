@@ -286,11 +286,11 @@ pub fn og_groom_create(
     )?;
     let mesh = mesh_of_desc(&surface)?;
     let style = assets::Assets::made_name("groom", &[desc.unwrap_or_default()]);
-    let number = match place_geometry(world, &mesh, &style)? {
-        Place::Held(i) => return Ok(assets::handle(i)),
-        Place::New(number) => number,
+    let (number, name) = match place_geometry(world, &mesh, &style)? {
+        (Place::Held(i), _) => return Ok(assets::handle(i)),
+        (Place::New(number), name) => (number, name),
     };
-    let handle = add_geometry(world, mesh, false, number)?;
+    let handle = add_geometry(world, mesh, name, false, number)?;
     let eng = engine(world)?;
     let mut rs = eng.render.borrow_mut();
     let index = index_of(handle as f64).expect("just made");
