@@ -69,7 +69,7 @@ impl Frames {
             let file = bake::path(id);
             let path = source_path::checked(root, &file).map_err(|e| {
                 format!(
-                    "{file}: {} requires a baked texture: {e}",
+                    "{file}: {} only reads a finished simulation from that file, and no command makes one: write mode fluid2d, which the cook simulates itself ({e})",
                     frames.config.mode
                 )
             })?;
