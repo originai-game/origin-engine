@@ -9,24 +9,23 @@ pub fn entries() -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for kind in source_schemas::all() {
         let document = (kind.schema)().document();
-        // The schema's own doc and the words it is asked for by
-        // (`x-og-aliases`) lead the entry, so `og api find` meets the kind
-        // by what it makes and `og api show` says it before the types.
-        let mut lead = String::new();
-        match document.get("description").and_then(|d| d.as_str()) {
-            Some(doc) => lead.push_str(doc),
-            None => lead.push_str(&format!(
-                "A `{}` content declaration, checked against the input below.",
-                kind.name
-            )),
-        }
-        lead.push_str("\n\n");
-        if let Some(aliases) = document.get("x-og-aliases").and_then(|a| a.as_str()) {
-            lead.push_str(&format!("Also known as: {aliases}\n\n"));
-        }
         let name = format!("file:{}", kind.name);
         for page in outline(document, &name) {
-            let (entry, text) = (kind.name, page.text);
+            let entry = kind.name;
+            // Its own doc and the words it is asked for by lead the entry, so
+            // `og api find` meets it by what it makes and `og api show` says
+            // that before the types.
+            let mut lead = page.doc;
+            if lead.is_empty() && page.variant.is_none() {
+                lead = format!("A `{entry}` content declaration, checked against the input below.");
+            }
+            if !lead.is_empty() {
+                lead.push_str("\n\n");
+            }
+            if !page.aliases.is_empty() {
+                lead.push_str(&format!("Also known as: {}\n\n", page.aliases));
+            }
+            let text = page.text;
             out.push(match page.variant {
                 None => (
                     entry.to_string(),
@@ -36,7 +35,7 @@ pub fn entries() -> Result<Vec<(String, String)>, String> {
                 ),
                 Some(word) => (
                     format!("{entry}/{word}"),
-                    format!("Part of a `file.{entry}` input (`og api show {name}`).\n\n```text\n{text}```\n"),
+                    format!("{lead}Part of a `file.{entry}` input (`og api show {name}`).\n\n```text\n{text}```\n"),
                 ),
             });
         }
