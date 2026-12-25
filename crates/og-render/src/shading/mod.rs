@@ -10,6 +10,7 @@ pub(crate) mod diffusion;
 pub(crate) mod environment;
 pub(crate) mod field;
 pub(crate) mod field_moments;
+pub(crate) mod gi_colors;
 pub(crate) mod gi_probes;
 pub(crate) mod gi_scene;
 pub(crate) mod ground_heights;

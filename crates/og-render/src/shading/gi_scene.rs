@@ -16,7 +16,7 @@
 //!   leaf transmission and emission).
 //!
 //! The buffer is `[bottom levels][top level and instances]`. Each bottom
-//! level keeps its own slot of the first part ([`BlasSlot`]): a source that
+//! level keeps its own slot of the first part ([`Slot`]): a source that
 //! comes, goes or is revised packs and uploads its slot alone
 //! ([`GiScene::dirty_ranges`]), the others staying where they are, and a
 //! freed slot is given to the next level it fits. The slots are laid out
@@ -30,7 +30,9 @@
 //!   `count` triangles (or instances at the top), `link` the first.
 //! - a triangle, three: its corners (xyz position, w packed pigment).
 //! - an instance, [`INSTANCE_STRIDE`]: the three rows of its world-to-local
-//!   transform, `(its level's root, two-sided, 0, 0)`, `(albedo, foliage)`,
+//!   transform, `(its level's root, two-sided, one past its colours' first
+//!   word in gi_colors.rs's buffer or 0, its level's first triangle)`,
+//!   `(albedo, without the map where it has colours, foliage)`,
 //!   `(emission, 0)`.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -358,6 +360,9 @@ fn pack_nodes(bvh: &Bvh, at: usize, items: usize, stride: usize, out: &mut Vec<[
 pub(crate) struct Level {
     bvh: Bvh,
     triangles: Vec<[Vec4; 3]>,
+    /// Each triangle's texture coordinates, in the same order; a terrain has
+    /// none.
+    uvs: Vec<[Vec2; 3]>,
 }
 
 /// A [`Level`] part way built.
@@ -395,7 +400,11 @@ impl LevelBuild {
         let triangles = (bvh.order.iter())
             .map(|&i| self.triangles[i as usize])
             .collect();
-        Some(Level { bvh, triangles })
+        Some(Level {
+            bvh,
+            triangles,
+            uvs: Vec::new(),
+        })
     }
 }
 
@@ -430,7 +439,26 @@ impl Level {
             }
             bvh.nodes[i].bounds = bounds;
         }
-        Level { bvh, triangles }
+        Level {
+            bvh,
+            triangles,
+            uvs: Vec::new(),
+        }
+    }
+
+    /// The level of a mesh's `triangles` with their texture coordinates.
+    pub fn textured((triangles, uvs): (Vec<[Vec4; 3]>, Vec<[Vec2; 3]>)) -> Level {
+        let mut level = Level::new(triangles);
+        level.uvs = (level.bvh.order.iter()).map(|&i| uvs[i as usize]).collect();
+        level
+    }
+
+    pub fn triangles(&self) -> &[[Vec4; 3]] {
+        &self.triangles
+    }
+
+    pub fn uvs(&self) -> &[[Vec2; 3]] {
+        &self.uvs
     }
 
     fn words(&self) -> usize {
@@ -470,21 +498,27 @@ pub(crate) fn mesh_cell(detail: i32) -> f32 {
 /// A mesh's triangles; of one with more than `max`, those left by vertex
 /// clustering (Rossignac and Borrel 1993) onto cells `cell` wide, as many as
 /// [`CELLS`] allows, or wider ones until at most `max` are left. Degenerate
-/// ones are dropped, and of those that fall together all but one.
-pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize, cell: f32) -> Vec<[Vec4; 3]> {
+/// ones are dropped, and of those that fall together all but one. With each
+/// its texture coordinates, those of the triangle it was made from.
+pub(crate) fn mesh_triangles(
+    mesh: &crate::MeshData,
+    max: usize,
+    cell: f32,
+) -> (Vec<[Vec4; 3]>, Vec<[Vec2; 3]>) {
     let vertices = &mesh.vertices;
-    let tri = |t: &[u32; 3]| -> Option<[Vec4; 3]> {
-        let [a, b, c] = t.map(|i| {
-            vertices
-                .get(i as usize)
-                .map(|v| corner(v.position.into(), Vec3::from_slice(&v.color)))
-        });
-        Some([a?, b?, c?])
-    };
+    let uvs = |t: &[u32; 3]| t.map(|i| Vec2::from(vertices[i as usize].uv));
     let faces = mesh.indices.as_chunks::<3>().0;
     let valid = |t: &&[u32; 3]| t.iter().all(|&i| (i as usize) < vertices.len());
     if faces.len() <= max || faces.iter().filter(valid).nth(max).is_none() {
-        return faces.iter().filter_map(tri).collect();
+        let corners = |t: &[u32; 3]| {
+            t.map(|i| {
+                let v = &vertices[i as usize];
+                corner(v.position.into(), Vec3::from_slice(&v.color))
+            })
+        };
+        return (faces.iter().filter(valid))
+            .map(|t| (corners(t), uvs(t)))
+            .unzip();
     }
     let mut bounds = Aabb::EMPTY;
     vertices.iter().for_each(|v| bounds.grow(v.position.into()));
@@ -503,10 +537,10 @@ pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize, cell: f32) -> V
         let surviving = faces
             .iter()
             .filter(valid)
-            .map(|t| t.map(|i| keys[i as usize]))
-            .filter(|[a, b, c]| a != b && b != c && a != c);
+            .map(|t| (t.map(|i| keys[i as usize]), t))
+            .filter(|([a, b, c], _)| a != b && b != c && a != c);
         let mut seen = HashSet::new();
-        let mut distinct = surviving.filter(|t| {
+        let mut distinct = surviving.filter(|(t, _)| {
             let mut corners = t.map(|key| key.to_array());
             corners.sort_unstable();
             seen.insert(corners)
@@ -523,13 +557,14 @@ pub(crate) fn mesh_triangles(mesh: &crate::MeshData, max: usize, cell: f32) -> V
             }
             return kept
                 .into_iter()
-                .map(|t| {
-                    t.map(|key| {
+                .map(|(t, face)| {
+                    let corners = t.map(|key| {
                         let (s, color, n) = sums[&key];
                         corner(s / n as f32, color / n as f32)
-                    })
+                    });
+                    (corners, uvs(face))
                 })
-                .collect();
+                .unzip();
         }
         cells *= 0.7;
     }
@@ -681,6 +716,15 @@ impl Source {
     }
 }
 
+/// The last power of two up to the most `m` scales a length.
+pub(crate) fn scale_of(m: &Mat4) -> i32 {
+    let scale = [m.x_axis, m.y_axis, m.z_axis]
+        .map(|v| v.truncate().length())
+        .into_iter()
+        .fold(0.0, f32::max);
+    scale.log2().floor().clamp(-20.0, 20.0) as i32
+}
+
 /// Gives each mesh of `placed` that is simplified the detail its largest copy
 /// needs: one bottom level serves them all.
 pub(crate) fn set_details(placed: &mut [Placed], simplified: impl Fn(usize) -> bool) {
@@ -691,12 +735,7 @@ pub(crate) fn set_details(placed: &mut [Placed], simplified: impl Fn(usize) -> b
                 .entry(i)
                 .or_insert_with(|| simplified(i).then_some(i32::MIN));
             if let Some(detail) = detail {
-                let m = p.transform;
-                let scale = [m.x_axis, m.y_axis, m.z_axis]
-                    .map(|v| v.truncate().length())
-                    .into_iter()
-                    .fold(0.0, f32::max);
-                *detail = (*detail).max(scale.log2().floor().clamp(-20.0, 20.0) as i32);
+                *detail = (*detail).max(scale_of(&p.transform));
             }
         }
     }
@@ -715,25 +754,36 @@ fn sources(placed: &[Placed]) -> Vec<Source> {
     sources
 }
 
+/// A base colour texture as a surface wears it, and the surface's albedo
+/// without it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Map {
+    pub texture: crate::TextureHandle,
+    pub uv: crate::UvTransform,
+    pub albedo: Vec3,
+}
+
 /// One instance the top level holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Placed {
     pub source: Source,
     pub transform: Mat4,
+    /// With the mean of its map.
     pub albedo: Vec3,
+    /// Its map, where a hit can read the colour there (gi_colors.rs).
+    pub map: Option<Map>,
     pub foliage: f32,
     pub emissive: Vec3,
     pub two_sided: bool,
 }
 
-/// A bottom level's place among the buffer's bottom levels, in vec4: its
-/// root at `offset`, `len` of it written, `capacity` kept for it (a little
+/// A place in a [`Room`]: from `offset`, `len` of it written, `capacity` kept for it (a little
 /// more than `len` where the free span it took left too small a rest to
 /// give anything else).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct BlasSlot {
-    offset: usize,
-    len: usize,
+pub(crate) struct Slot {
+    pub offset: usize,
+    pub len: usize,
     capacity: usize,
 }
 
@@ -741,6 +791,69 @@ struct BlasSlot {
 /// span: nothing smaller is a bottom level worth placing (a node and a
 /// triangle are five).
 const MIN_FREE: usize = 16;
+
+/// The slots of one buffer: a bottom level each here (in vec4), a mesh's
+/// colours in gi_colors.rs (in words).
+#[derive(Default)]
+pub(crate) struct Room {
+    /// The free spans among the slots as (offset, length), by offset, no
+    /// two touching and none reaching `end`.
+    free: Vec<(usize, usize)>,
+    /// The end of the last slot.
+    pub end: usize,
+}
+
+impl Room {
+    /// Gives a slot's span back: joined with the free spans it touches, and
+    /// taken off the end when it is the last.
+    pub fn give_back(&mut self, slot: Slot) {
+        let (mut offset, mut len) = (slot.offset, slot.capacity);
+        let at = self.free.partition_point(|f| f.0 < offset);
+        if self.free.get(at).is_some_and(|next| next.0 == offset + len) {
+            len += self.free.remove(at).1;
+        }
+        if at > 0 && {
+            let before = self.free[at - 1];
+            before.0 + before.1 == offset
+        } {
+            let before = self.free.remove(at - 1);
+            (offset, len) = (before.0, before.1 + len);
+        }
+        if offset + len == self.end {
+            self.end = offset;
+        } else {
+            let at = self.free.partition_point(|f| f.0 < offset);
+            self.free.insert(at, (offset, len));
+        }
+    }
+
+    /// A slot for `len` vec4: the first free span that holds it, else the
+    /// end.
+    pub fn take(&mut self, len: usize) -> Slot {
+        if let Some(at) = self.free.iter().position(|f| f.1 >= len) {
+            let (offset, free) = self.free[at];
+            let capacity = if free - len < MIN_FREE { free } else { len };
+            if capacity == free {
+                self.free.remove(at);
+            } else {
+                self.free[at] = (offset + len, free - len);
+            }
+            return Slot {
+                offset,
+                len,
+                capacity,
+            };
+        }
+        let offset = self.end;
+        self.end += len;
+        Slot {
+            offset,
+            len,
+            capacity: len,
+        }
+    }
+}
+
 /// Below this many vec4 of bottom levels the slots are never laid out
 /// again: a small buffer's holes cost nothing.
 const COMPACT_ABOVE: usize = 4096;
@@ -749,22 +862,23 @@ const COMPACT_ABOVE: usize = 4096;
 /// slot, and the buffer's words.
 #[derive(Default)]
 pub(crate) struct GiScene {
-    levels: HashMap<Source, Arc<Level>>,
+    pub levels: HashMap<Source, Arc<Level>>,
+    /// Where the colours of each instance to be placed start, plus one
+    /// (gi_colors.rs; 0, or past the end: it has none).
+    pub colors: Vec<u32>,
+    last_colors: Vec<u32>,
     /// The vec4 each source [`Self::fit`] weighed takes.
     sizes: HashMap<Source, usize>,
     /// The most vec4 the buffer holds, once [`Self::fit`] was told.
     limit: Option<usize>,
     /// Where each bottom level is.
-    slots: HashMap<Source, BlasSlot>,
-    /// The free spans among the slots as (offset, length), by offset, no
-    /// two touching and none reaching `blas_end`.
-    free_list: Vec<(usize, usize)>,
-    /// The end of the last slot: where the top level starts.
-    blas_end: usize,
+    slots: HashMap<Source, Slot>,
+    /// The slots' room; its end is where the top level starts.
+    room: Room,
     /// The buffer's words: the bottom levels in `[0, static_len)`, then the
     /// top level.
     pub words: Vec<[f32; 4]>,
-    /// `blas_end`, for the upload.
+    /// The room's end, for the upload.
     pub static_len: usize,
     /// The spans of the bottom levels written since the buffer was: sorted,
     /// apart, inside `[0, static_len)`.
@@ -781,81 +895,30 @@ pub(crate) struct GiScene {
     pub last_placed: Vec<Placed>,
     /// The mean base colour of each texture (by index and revision).
     texture_means: HashMap<(usize, u64), Vec3>,
+    /// How each material's map was first laid: none once it has moved.
+    laid: HashMap<crate::MaterialHandle, Option<crate::UvTransform>>,
 }
 
 impl GiScene {
-    /// Gives a slot's span back: joined with the free spans it touches, and
-    /// taken off the end when it is the last.
-    fn free(&mut self, slot: BlasSlot) {
-        let (mut offset, mut len) = (slot.offset, slot.capacity);
-        let at = self.free_list.partition_point(|f| f.0 < offset);
-        if self
-            .free_list
-            .get(at)
-            .is_some_and(|next| next.0 == offset + len)
-        {
-            len += self.free_list.remove(at).1;
-        }
-        if at > 0 && {
-            let before = self.free_list[at - 1];
-            before.0 + before.1 == offset
-        } {
-            let before = self.free_list.remove(at - 1);
-            (offset, len) = (before.0, before.1 + len);
-        }
-        if offset + len == self.blas_end {
-            self.blas_end = offset;
-        } else {
-            let at = self.free_list.partition_point(|f| f.0 < offset);
-            self.free_list.insert(at, (offset, len));
-        }
-    }
-
-    /// A slot for `len` vec4: the first free span that holds it, else the
-    /// end.
-    fn allocate(&mut self, len: usize) -> BlasSlot {
-        if let Some(at) = self.free_list.iter().position(|f| f.1 >= len) {
-            let (offset, free) = self.free_list[at];
-            let capacity = if free - len < MIN_FREE { free } else { len };
-            if capacity == free {
-                self.free_list.remove(at);
-            } else {
-                self.free_list[at] = (offset + len, free - len);
-            }
-            return BlasSlot {
-                offset,
-                len,
-                capacity,
-            };
-        }
-        let offset = self.blas_end;
-        self.blas_end += len;
-        BlasSlot {
-            offset,
-            len,
-            capacity: len,
-        }
-    }
-
     /// Lays every bottom level out again from the start, in the sources'
     /// order: no span is free after it, and all of the buffer is to be
     /// written.
     fn compact(&mut self) {
         let mut sources: Vec<Source> = self.slots.keys().copied().collect();
         sources.sort();
-        self.free_list.clear();
-        self.blas_end = 0;
+        self.room.free.clear();
+        self.room.end = 0;
         self.words.clear();
         for s in sources {
             let level = &self.levels[&s];
             let len = level.words();
-            let offset = self.blas_end;
-            self.blas_end += len;
-            self.words.resize(self.blas_end, [0.0; 4]);
+            let offset = self.room.end;
+            self.room.end += len;
+            self.words.resize(self.room.end, [0.0; 4]);
             level.pack(offset, &mut self.words[offset..]);
             self.slots.insert(
                 s,
-                BlasSlot {
+                Slot {
                     offset,
                     len,
                     capacity: len,
@@ -950,12 +1013,12 @@ impl GiScene {
     /// source: its old level's slot is freed first, so a level of the same
     /// size takes it back), and packs the top level after the last slot.
     pub fn update(&mut self, placed: &[Placed], level: impl Fn(Source) -> Arc<Level>) {
-        if !self.words.is_empty() && self.last_placed == placed {
+        if !self.words.is_empty() && self.last_placed == placed && self.last_colors == self.colors {
             return;
         }
         let sources = sources(placed);
         // The top level goes: it is packed again below.
-        self.words.truncate(self.blas_end);
+        self.words.truncate(self.room.end);
         let mut gone: Vec<Source> = self
             .slots
             .keys()
@@ -966,14 +1029,14 @@ impl GiScene {
         for s in gone {
             self.levels.remove(&s);
             let slot = self.slots.remove(&s).expect("listed from the slots");
-            self.free(slot);
+            self.room.give_back(slot);
         }
         for s in &sources {
             if self.slots.contains_key(s) {
                 continue;
             }
             let level = self.levels.remove(s).unwrap_or_else(|| level(*s));
-            let slot = self.allocate(level.words());
+            let slot = self.room.take(level.words());
             let span = slot.offset..slot.offset + slot.len;
             if self.words.len() < span.end {
                 self.words.resize(span.end, [0.0; 4]);
@@ -983,14 +1046,14 @@ impl GiScene {
             self.levels.insert(*s, level);
             self.slots.insert(*s, slot);
         }
-        let free: usize = self.free_list.iter().map(|f| f.1).sum();
+        let free: usize = self.room.free.iter().map(|f| f.1).sum();
         let over = (self.limit)
-            .is_some_and(|limit| self.blas_end + TOP_STRIDE * placed.len().max(1) > limit);
-        if free > 0 && over || self.blas_end > COMPACT_ABOVE && 2 * free > self.blas_end {
+            .is_some_and(|limit| self.room.end + TOP_STRIDE * placed.len().max(1) > limit);
+        if free > 0 && over || self.room.end > COMPACT_ABOVE && 2 * free > self.room.end {
             self.compact();
         }
         // What was written past the end of the slots is the top level's now.
-        self.static_len = self.blas_end;
+        self.static_len = self.room.end;
         self.words.resize(self.static_len, [0.0; 4]);
         let end = self.static_len;
         self.dirty_ranges.retain_mut(|r| {
@@ -1008,7 +1071,7 @@ impl GiScene {
         // The top level over the instances' world bounds.
         let mut boxes = Vec::with_capacity(placed.len());
         let mut keep = Vec::with_capacity(placed.len());
-        for p in placed {
+        for (i, p) in placed.iter().enumerate() {
             let level = &self.levels[&p.source];
             let Some(root) = level.bvh.nodes.first() else {
                 continue;
@@ -1017,7 +1080,7 @@ impl GiScene {
                 continue;
             }
             boxes.push(transformed(&root.bounds, &p.transform));
-            keep.push(p);
+            keep.push((p, self.colors.get(i).copied().unwrap_or(0)));
         }
         let top = build(&boxes, LEAF_INSTANCES, TLAS_MAX_DEPTH);
         let at = self.words.len();
@@ -1036,26 +1099,42 @@ impl GiScene {
             pack_nodes(&top, at, records, INSTANCE_STRIDE, &mut self.words);
         }
         for &i in &top.order {
-            let p = keep[i as usize];
+            let (p, colors) = keep[i as usize];
             let inv = p.transform.inverse();
             let rows = [inv.row(0), inv.row(1), inv.row(2)];
             for r in rows {
                 self.words.push(r.to_array());
             }
+            let root = self.slots[&p.source].offset;
+            let first = root + 2 * self.levels[&p.source].bvh.nodes.len();
             self.words.push([
-                f32::from_bits(self.slots[&p.source].offset as u32),
+                f32::from_bits(root as u32),
                 p.two_sided as u32 as f32,
-                0.0,
-                0.0,
+                f32::from_bits(colors),
+                f32::from_bits(first as u32),
             ]);
-            self.words.push(p.albedo.extend(p.foliage).to_array());
+            let albedo = match p.map {
+                Some(m) if colors != 0 => m.albedo,
+                _ => p.albedo,
+            };
+            self.words.push(albedo.extend(p.foliage).to_array());
             self.words.push(p.emissive.extend(0.0).to_array());
         }
         self.root = at;
         self.instances = keep.len();
         self.last_placed.clear();
         self.last_placed.extend_from_slice(placed);
+        self.last_colors.clone_from(&self.colors);
         self.tlas_dirty = true;
+    }
+
+    /// Whether the map of `material`, laid by `uv`, has always been laid so.
+    pub fn stands(&mut self, material: crate::MaterialHandle, uv: crate::UvTransform) -> bool {
+        let laid = self.laid.entry(material).or_insert(Some(uv));
+        if *laid != Some(uv) {
+            *laid = None;
+        }
+        laid.is_some()
     }
 
     /// The mean colour of an sRGB texture's texels (linear), cached by its
@@ -1131,10 +1210,10 @@ mod tests {
             indices: vec![0, 1, 2, 0, 3, 2],
         };
         assert_eq!(
-            mesh_triangles(&mesh, 2, 1.0)[0].map(|p| p.w as u32),
+            mesh_triangles(&mesh, 2, 1.0).0[0].map(|p| p.w as u32),
             [255, 65280, 16711680]
         );
-        let coarse = mesh_triangles(&mesh, 1, 1.0);
+        let (coarse, _) = mesh_triangles(&mesh, 1, 1.0);
         assert_eq!(coarse.len(), 1);
         assert_eq!(coarse[0].map(|p| p.w as u32), [0xb400b4, 65280, 16711680]);
     }
@@ -1168,7 +1247,9 @@ mod tests {
             let Source::Mesh(_, _, detail) = placed[0].source else {
                 unreachable!()
             };
-            mesh_triangles(mesh, MAX_BLAS_TRIANGLES, mesh_cell(detail)).len()
+            mesh_triangles(mesh, MAX_BLAS_TRIANGLES, mesh_cell(detail))
+                .0
+                .len()
         };
         let whole = left(&sheet(Vec2::splat(8.0), 200), 1.0);
         let quarter = left(&sheet(Vec2::splat(4.0), 100), 1.0);
@@ -1203,6 +1284,7 @@ mod tests {
             source,
             transform: Mat4::IDENTITY,
             albedo: Vec3::ONE,
+            map: None,
             foliage: 0.0,
             emissive: Vec3::ZERO,
             two_sided: false,
@@ -1512,7 +1594,7 @@ mod tests {
             );
             assert_eq!(scene.static_len, end);
             assert_eq!(span(&scene, c), at_c);
-            assert!(scene.free_list.is_empty());
+            assert!(scene.room.free.is_empty());
         }
         assert!(!scene.static_dirty);
         // A smaller level takes the start of the freed span and leaves the
@@ -1524,10 +1606,10 @@ mod tests {
         );
         let small = span(&scene, Source::Mesh(0, 9, 0));
         assert_eq!(small.start, span(&scene, a).end);
-        assert_eq!(scene.free_list, vec![(small.end, at_c.start - small.end)]);
+        assert_eq!(scene.room.free, vec![(small.end, at_c.start - small.end)]);
         scene.update(&[place(a)], triangles);
         assert_eq!(scene.static_len, span(&scene, a).end);
-        assert!(scene.free_list.is_empty());
+        assert!(scene.room.free.is_empty());
     }
 
     #[test]
@@ -1542,7 +1624,7 @@ mod tests {
         let kept = [all[0], all[19]];
         scene.update(&kept, triangles);
         assert!(scene.static_dirty);
-        assert!(scene.free_list.is_empty() && scene.dirty_ranges.is_empty());
+        assert!(scene.room.free.is_empty() && scene.dirty_ranges.is_empty());
         let (first, last) = (span(&scene, kept[0].source), span(&scene, kept[1].source));
         assert_eq!((first.start, first.end), (0, last.start));
         assert_eq!(last.end, scene.static_len);
