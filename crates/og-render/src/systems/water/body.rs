@@ -160,6 +160,20 @@ pub struct RiverForm {
     /// Its falls whose water in the air is a fluid of the scene's
     /// ([`crate::FallFluids`]). The rest are the renderer's meshes.
     pub fluids: Vec<FallFluid>,
+    /// The air over each of its falls, told with them (none: still).
+    pub air: Vec<FallAir>,
+}
+
+/// The air where a fall of a river lands: what its drops, its mist and a
+/// lens beside it are all blown by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FallAir {
+    /// Its [`og_env::river::Fall::point`].
+    pub point: usize,
+    /// Which fall it is across frames, wherever the scene's zero goes.
+    pub key: u64,
+    /// How it blows (m/s).
+    pub wind: Vec3,
 }
 
 /// A fall of a river that is a fluid, or becoming one or ceasing to be: the

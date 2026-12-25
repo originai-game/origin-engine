@@ -74,6 +74,7 @@ pub fn river(course: og_env::river::River) -> WaterBody {
             course: Arc::new(course),
             mist: 1.0,
             fluids: Vec::new(),
+            air: Vec::new(),
         }),
         ..Default::default()
     }

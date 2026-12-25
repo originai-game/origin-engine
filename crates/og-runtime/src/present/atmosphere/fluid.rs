@@ -27,7 +27,8 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     scene.sprite.metaballs.clear();
     ids.fluids.clear();
     let layouts = &draw.atmo;
-    // The rivers' falls: their water in the air, under the world's gravity.
+    // The rivers' falls: their water in the air, under the world's gravity
+    // and in its air.
     let gravity = layouts
         .physics
         .as_ref()
@@ -35,7 +36,8 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         .unwrap_or(Vec3::new(0.0, -9.81, 0.0));
     let eye = scene.frame.camera.position;
     let clock = (scene.frame.tick, scene.frame.tick_rate);
-    scene.world.fluids_3d = (atmo.falls).draw(&mut scene.world.water, gravity, eye, clock);
+    let air = scene.atmosphere.air(scene.frame.origin);
+    scene.world.fluids_3d = (atmo.falls).draw(&mut scene.world.water, (gravity, &air), eye, clock);
     let Some(physics) = layouts.physics.as_ref() else {
         return;
     };
@@ -130,6 +132,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 stiffness: v.stiffness / 0.02,
                 viscosity: v.viscosity / 0.4,
                 gravity: physics.gravity().unwrap_or(Vec3::new(0.0, -9.81, 0.0)) * v.gravity_scale,
+                wind: Vec3::ZERO,
                 substeps: v.substeps,
                 seed: v.seed,
                 emit_rate: v.emit_rate,

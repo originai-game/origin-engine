@@ -6,7 +6,8 @@
 //!
 //! The drops fall where the drawn rain strikes the glass: none under a roof
 //! (the weather's shelter map), few on a lens held away from the rain's
-//! slant. Presentation only: nothing reads them back.
+//! slant. A fall's mist wets it too, where the wind drives it at the glass
+//! (`FallsFrame::driven`). Presentation only: nothing reads them back.
 
 use super::{HDR_FORMAT, deferred_fullscreen, float_texture, fullscreen_source, layout_entry};
 use crate::deferred::Deferred;
@@ -43,6 +44,7 @@ pub(crate) const DRAW_WGSL: &str = wgsl!("lens_rain.wgsl");
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct LensGpu {
     step: [f32; 4],
+    /// x and y the pull along the glass, z the mist's water that strikes it.
     pull: [f32; 4],
 }
 
@@ -71,6 +73,9 @@ struct Step {
 /// What the step reads of a frame.
 pub(crate) struct LensFrame<'a> {
     pub amount: f32,
+    /// The water of the falls' mist that strikes the glass (m³ to each m²
+    /// and second).
+    pub mist: f32,
     pub tick: u64,
     pub tick_rate: f32,
     pub view: glam::Mat4,
@@ -193,7 +198,7 @@ impl LensRainPasses {
                 rain.aspect,
                 (rain.tick % (1 << 20)) as f32,
             ],
-            pull: [down.x, -down.y, 0.0, 0.0],
+            pull: [down.x, -down.y, rain.mist, 0.0],
         };
         crate::traffic::write_buffer(queue, &self.lens, 0, bytemuck::bytes_of(&lens));
         self.due = Some(Step {

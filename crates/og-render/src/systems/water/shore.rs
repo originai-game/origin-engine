@@ -538,6 +538,7 @@ fn a_rivers_banks_are_wet_by_its_reaches_and_not_down_its_falls() {
             course: Arc::new(course),
             mist: 0.0,
             fluids: Vec::new(),
+            air: Vec::new(),
         }),
         ..WaterBody::default()
     };
@@ -581,6 +582,7 @@ fn a_rivers_banks_are_wet_down_its_whole_course() {
             course,
             mist: 0.0,
             fluids: Vec::new(),
+            air: Vec::new(),
         }),
         ..WaterBody::default()
     };

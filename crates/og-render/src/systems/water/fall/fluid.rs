@@ -14,7 +14,7 @@
 
 use super::jet::Jet;
 use crate::fluid::{FluidLip, Grid, LIP_THREADS, MAX_PARTICLES};
-use crate::systems::water::body::{FallFluid, WaterBody, WaterForm};
+use crate::systems::water::body::{FallAir, FallFluid, WaterBody, WaterForm};
 use crate::{Fluid3d, SceneCollider, VisualFluid};
 use glam::{Vec3, Vec3Swizzles};
 use og_env::river::River;
@@ -84,12 +84,13 @@ pub struct FallFluids {
 impl FallFluids {
     /// The falls of `bodies` (their rivers') to draw as fluids with the
     /// scene's for an `eye` in the bodies' frame, under the world's
-    /// `gravity`, at a `tick` of so many a second, each told to its river
-    /// ([`super::super::body::RiverForm::fluids`]).
+    /// `gravity` and in its `air`, at a `tick` of so many a second, each told
+    /// to its river ([`super::super::body::RiverForm::fluids`]) with how the
+    /// air blows over every fall.
     pub fn draw(
         &mut self,
         bodies: &mut [WaterBody],
-        gravity: Vec3,
+        (gravity, air): (Vec3, &og_env::air::Air),
         eye: Vec3,
         (tick, rate): (u64, f32),
     ) -> Vec<Fluid3d> {
@@ -105,11 +106,17 @@ impl FallFluids {
                 continue;
             };
             river.fluids.clear();
-            if !falling {
-                continue;
-            }
+            river.air.clear();
             for fall in river.course.falls() {
                 let jet = Jet::new(fall);
+                river.air.push(FallAir {
+                    point: fall.point,
+                    key: jet.hash,
+                    wind: air.at(fall.foot),
+                });
+                if !falling {
+                    continue;
+                }
                 let down = fall.foot - fall.lip;
                 let near = (eye - fall.lip).dot(down) / down.length_squared().max(1e-6);
                 let away = eye.distance(fall.lip + down * near.clamp(0.0, 1.0));
@@ -478,6 +485,8 @@ impl Shape {
             threads(jet, outflow, |across| outflow.and_then(|_| level(across)));
         let mut shape = self.fluid;
         shape.solids = vec![channel];
+        let air = river.air.iter().find(|a| a.key == jet.hash);
+        shape.wind = air.map_or(Vec3::ZERO, |a| a.wind);
         shape.emit_rate = if running {
             discharge / self.volume
         } else {
@@ -526,13 +535,15 @@ mod tests {
                 course: Arc::new(River::new(&points, 5.0, 1.5).expect("a river")),
                 mist: 1.0,
                 fluids: Vec::new(),
+                air: Vec::new(),
             }),
             ..WaterBody::default()
         }
     }
 
     fn fluids(body: &WaterBody, gravity: Vec3) -> Vec<Fluid3d> {
-        FallFluids::default().draw(&mut [body.clone()], gravity, Vec3::ZERO, (0, 60.0))
+        let air = Default::default();
+        FallFluids::default().draw(&mut [body.clone()], (gravity, &air), Vec3::ZERO, (0, 60.0))
     }
 
     /// A stream with more falls than the device keeps up with gives the room
@@ -559,7 +570,8 @@ mod tests {
         // seconds since its curtain's part of it left the lip.
         let mut at = |t: u64, z: f32| -> Vec<(usize, [f32; 2])> {
             let eye = Vec3::new(8.0, 0.0, z);
-            let drawn = choice.draw(&mut bodies, -Vec3::Y * 9.81, eye, (t, 60.0));
+            let world = (-Vec3::Y * 9.81, &Default::default());
+            let drawn = choice.draw(&mut bodies, world, eye, (t, 60.0));
             let shapes = drawn.iter().map(|f| f.visual.as_ref().unwrap());
             let work: f32 = shapes.clone().map(|v| work(v)).sum();
             assert!(work <= WORK);

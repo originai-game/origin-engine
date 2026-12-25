@@ -329,7 +329,8 @@ impl Default for LensDistortion {
 }
 
 /// Rain on the camera's lens (`post/lens_rain.rs`): the drops of the
-/// weather's rain that strike the glass, sit on it, join and run down it,
+/// weather's rain, and of a fall's mist the wind drives at it, that strike
+/// the glass, sit on it, join and run down it,
 /// each bending the lit image as the small lens it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LensRain {
