@@ -62,7 +62,7 @@ async function pair(
   room: string,
   args: string[][],
   shaping: string[] = [],
-  during?: (pids: number[]) => Promise<void>,
+  during?: (pids: number[], logged: (line: RegExp) => Promise<void>) => Promise<void>,
   paced = false,
 ): Promise<Summary[]> {
   const r = await relay(shaping);
@@ -81,7 +81,7 @@ async function pair(
         return JSON.parse(out.trim().split("\n").pop()!) as Summary;
       }),
     );
-    if (during) await during(processes);
+    if (during) await during(processes, r.logged);
     return await runs;
   } finally {
     r.stop();
@@ -120,8 +120,8 @@ test("a scripted peer busy past stallTimeoutMs keeps its seat", async () => {
 // under exclusive admission), not in the gate.
 test.skipIf(!process.env.OG_PERF)("a peer frozen past stallTimeoutMs is dropped at one tick, then takes its seat back from the room's world", async () => {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  // Paced at 60 Hz, whatever the machine's speed: the stall from 2 s to 4.5 s, the drop near
-  // tick 170 and the rejoin near tick 280 fall well inside 900 ticks (15 s).
+  // Paced at 60 Hz, whatever the machine's speed: the stall from 1 s to 3.5 s after the
+  // start, the drop near tick 60 and the rejoin near tick 165 fall well inside 900 ticks (15 s).
   const common = ["--ticks", "900", "--setup", "stall:800"];
   const [a, b] = await pair(
     "tests/fixtures/lockstep-room",
@@ -131,11 +131,13 @@ test.skipIf(!process.env.OG_PERF)("a peer frozen past stallTimeoutMs is dropped 
       [...common, "--setup", "bot:2:tick"],
     ],
     [],
-    async ([, second]) => {
+    async ([, second], logged) => {
       // A real stall: the engine's process (og run's bun child) stops, as a
       // frozen tab does, sends nothing, then runs again.
       const signal = (sig: string) => Bun.spawnSync(["pkill", `-${sig}`, "-P", String(second)]);
-      await sleep(2000);
+      // The room starts once both are in it, however long they took to load.
+      await logged(/peer 1 joined/);
+      await sleep(1000);
       signal("STOP");
       await sleep(2500);
       signal("CONT");

@@ -51,7 +51,7 @@ pub struct Lockstep {
     pub running: bool,
     /// lockstep (the default: every tick waits for every input) or rollback (ticks run on predicted inputs and are rewound when an input differs; set before the room starts, the authority's is the room's).
     pub mode: NetMode,
-    /// Milliseconds a running peer may stay silent before its seat is dropped (og.SeatDropped); 0 never drops a peer still in the room, so the room waits for it as long as it takes. Only a run on real time counts it: `og test`, `og run --headless` and `og render` take it as 0 whatever the game sets, so a peer slow to compile or draw keeps its seat there. The authority's is the room's.
+    /// Milliseconds a running peer may stay silent before its seat is dropped (og.SeatDropped); 0 never drops a peer still in the room, so the room waits for it as long as it takes. Only a run on real time counts it: `og test`, `og run --headless` and `og render` take it as 0 whatever the game sets, so a peer slow to compile or draw keeps its seat there. A dropped peer holds its world this long for the room's, then plays on alone with `running` false until it comes; when peers hear each other only one way, those the run cannot go on with leave it for good and play on alone, instead of all waiting for ever. The authority's is the room's.
     #[og::default(5000)]
     #[og::min(0)]
     #[og::max(600000)]
