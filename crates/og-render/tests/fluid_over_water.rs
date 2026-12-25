@@ -1,10 +1,10 @@
-//! A 3D fluid drawn over a body of water: what it refracts is the water's
-//! surface, not the bed the water itself is seen through onto.
+//! A 3D fluid or a pane of glass drawn over a body of water: what it refracts
+//! is the water's surface, not the bed the water itself is seen through onto.
 
 use glam::{Mat4, Vec3};
 use og_render::{
     Antialias, Camera, Fluid3d, MainSplitInputs, MainSplitPlan, Material, RenderDesc, RenderScene,
-    RenderTarget, Renderer, WaterBody, WaterOptics, shapes,
+    RenderTarget, Renderer, StandardMaterial, WaterBody, WaterOptics, shapes,
 };
 
 const SIZE: u32 = 128;
@@ -55,13 +55,32 @@ fn blob() -> Fluid3d {
     }
 }
 
-/// The blob over the bed, with or without water between them.
+/// The bed, with or without water over it.
 fn scene(water: bool) -> RenderScene {
     let mut scene = bed();
     if water {
         scene.world.water.push(murky());
     }
+    scene
+}
+
+/// [`scene`] with the blob over it.
+fn under_fluid(water: bool) -> RenderScene {
+    let mut scene = scene(water);
     scene.world.fluids_3d.push(blob());
+    scene
+}
+
+/// [`scene`] seen through a pane of clear glass that fills the view.
+fn under_glass(water: bool) -> RenderScene {
+    let mut scene = scene(water);
+    let pane = scene.add_mesh(shapes::cuboid(Vec3::new(8.0, 0.02, 8.0)));
+    let clear = scene.add_standard_material(StandardMaterial {
+        roughness: 0.0,
+        transmission: 1.0,
+        ..Default::default()
+    });
+    scene.add_instance(pane, clear, Mat4::from_translation(Vec3::Y * 2.0));
     scene
 }
 
@@ -104,8 +123,8 @@ fn red(pixels: &[u8]) -> i32 {
 #[ignore = "requires GPU"]
 fn a_fluid_over_water_shows_the_water_and_not_its_bed() {
     for antialias in [Antialias::Off, Antialias::Msaa4] {
-        let (bare, over_bed) = draw(antialias, &mut scene(false));
-        let (wet, over_water) = draw(antialias, &mut scene(true));
+        let (bare, over_bed) = draw(antialias, &mut under_fluid(false));
+        let (wet, over_water) = draw(antialias, &mut under_fluid(true));
         assert!(
             red(&bare) > 100,
             "{antialias:?}: the bed shows through the fluid"
@@ -126,5 +145,32 @@ fn a_fluid_over_water_shows_the_water_and_not_its_bed() {
             });
             assert_eq!(opened, plan.split_count(), "{antialias:?}, water: {water}");
         }
+    }
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn glass_over_water_shows_the_water_and_not_its_bed() {
+    for antialias in [Antialias::Off, Antialias::Msaa4] {
+        let (bare, _) = draw(antialias, &mut under_glass(false));
+        let (wet, opened) = draw(antialias, &mut under_glass(true));
+        assert!(
+            red(&bare) > 100,
+            "{antialias:?}: the bed shows through the glass"
+        );
+        assert!(
+            red(&wet) < 20,
+            "{antialias:?}: {} of the bed shows",
+            red(&wet)
+        );
+        let plan = MainSplitPlan::plan(MainSplitInputs {
+            samples: 1,
+            post_opaque_copy: true,
+            has_water: true,
+            has_lit_blended: true,
+            has_glass_over_water: true,
+            ..Default::default()
+        });
+        assert_eq!(opened, plan.split_count(), "{antialias:?}");
     }
 }
