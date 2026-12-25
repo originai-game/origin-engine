@@ -85,7 +85,7 @@ pub(crate) struct ShadowKeep {
 /// with the frame's plans).
 pub(crate) struct KeptLayer {
     pub(crate) size: u32,
-    view: wgpu::TextureView,
+    pub(crate) view: wgpu::TextureView,
     at: wgpu::Buffer,
     save_group: wgpu::BindGroup,
     put_group: wgpu::BindGroup,

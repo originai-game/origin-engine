@@ -98,6 +98,20 @@ pub(crate) struct VisFrame<'a> {
 }
 
 impl VisBuffer {
+    pub fn bytes(&self) -> u64 {
+        [
+            &self.params,
+            &self.words,
+            &self.tile_draws,
+            &self.tile_list,
+            &self.row_indices,
+            &self.screen,
+        ]
+        .map(wgpu::Buffer::size)
+        .iter()
+        .sum()
+    }
+
     pub fn new(device: &wgpu::Device, wind_field: wgpu::TextureView) -> VisBuffer {
         let c = wgpu::ShaderStages::COMPUTE;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

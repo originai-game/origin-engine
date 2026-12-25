@@ -98,10 +98,6 @@ impl GeometrySlab {
         }
     }
 
-    fn bytes(&self) -> u64 {
-        self.vertices.bytes() + self.positions.bytes() + self.indices.bytes()
-    }
-
     fn ensure_vertex_capacity(
         &mut self,
         device: &wgpu::Device,
@@ -266,17 +262,17 @@ impl MeshAllocator {
         self.slabs.iter().any(Option::is_some)
     }
 
-    /// Total GPU bytes held by the allocator (placeholders + all live slabs).
-    pub(crate) fn bytes(&self) -> u64 {
-        self.empty_vertices.size()
-            + self.empty_positions.size()
-            + self.empty_indices.size()
-            + self
-                .slabs
-                .iter()
-                .flatten()
-                .map(GeometrySlab::bytes)
-                .sum::<u64>()
+    /// GPU bytes of the live slabs' vertices, positions and indices.
+    pub(crate) fn bytes(&self) -> [u64; 3] {
+        let sum = |stream: fn(&GeometrySlab) -> &GrowableSlab| {
+            let slabs = self.slabs.iter().flatten();
+            slabs.map(|s| stream(s).bytes()).sum::<u64>()
+        };
+        [
+            sum(|s| &s.vertices),
+            sum(|s| &s.positions),
+            sum(|s| &s.indices),
+        ]
     }
 
     fn ensure_entry_slot(&mut self, mesh_idx: usize) {

@@ -58,6 +58,10 @@ pub(super) struct Lists<'a> {
 }
 
 impl Reuse {
+    pub fn bytes(&self) -> u64 {
+        self.params.size() + self.table.size() + self.indices.size()
+    }
+
     pub fn new(device: &wgpu::Device) -> Reuse {
         let c = wgpu::ShaderStages::COMPUTE;
         let layout = |entries: &[wgpu::BindGroupLayoutEntry]| {

@@ -26,6 +26,13 @@ pub(super) struct Compact {
 }
 
 impl Compact {
+    pub fn bytes(&self) -> u64 {
+        [&self.selected, &self.sums, &self.block_sums, &self.params]
+            .map(wgpu::Buffer::size)
+            .iter()
+            .sum()
+    }
+
     pub fn new(device: &wgpu::Device) -> Self {
         let c = wgpu::ShaderStages::COMPUTE;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

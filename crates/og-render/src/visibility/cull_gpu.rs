@@ -678,6 +678,23 @@ fn buffer(
 }
 
 impl GpuCulling {
+    /// Bytes of the tables a frame's culling reads and writes.
+    pub fn bytes(&self) -> u64 {
+        [
+            &self.view,
+            &self.passes,
+            &self.instances,
+            &self.skinned,
+            &self.previous,
+            &self.batches,
+            &self.scan,
+            &self.args,
+        ]
+        .map(wgpu::Buffer::size)
+        .iter()
+        .sum()
+    }
+
     /// Clears per-scene retained upload keys when switching to a different `RenderScene`.
     pub(crate) fn reset_scene(&mut self) {
         self.uploaded_serial = None;
