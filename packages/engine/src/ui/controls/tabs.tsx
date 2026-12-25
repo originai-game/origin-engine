@@ -181,6 +181,7 @@ export function Tabs(props: TabsProps): UiChild {
         role="tablist"
         part={undefined}
         frame={look().frame}
+        feedback={look().feedback}
         agentId={props.id}
         agentActions="select"
         onAgent={onAgent}
@@ -291,6 +292,7 @@ export function Tab(props: TabProps): UiChild {
       {...states.handlers}
       part={undefined}
       frame={look().frame}
+      feedback={look().feedback}
       data-lit={states.lit() || undefined}
       data-selected={isSelected() || undefined}
       data-disabled={props.disabled || undefined}

@@ -17,7 +17,7 @@ fn merged_ui_desc(mut last: wire::UiDesc, given: Option<&[u8]>) -> Result<wire::
         let key = key.as_str();
         // Configure replaces nested descriptions whole, not recursively.
         match key {
-            "sounds" => last.sounds = None,
+            "feedback" => last.feedback.clear(),
             "icons" => last.icons = None,
             "theme" => last.theme = None,
             _ => {}
@@ -47,7 +47,7 @@ fn merged_ui_desc(mut last: wire::UiDesc, given: Option<&[u8]>) -> Result<wire::
             "colorVisionStrength" => desc.color_vision_strength = defaults.color_vision_strength,
             "icons" => desc.icons = None,
             "images" => desc.images.clear(),
-            "sounds" => desc.sounds = None,
+            "feedback" => desc.feedback.clear(),
             "theme" => desc.theme = None,
             _ => {}
         }
@@ -182,6 +182,16 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
             return Err(format!(
                 "theme: {} (`og api list --kind class` lists the theme's names)",
                 refused.join("; ")
+            ));
+        }
+    }
+    for f in &u.feedback {
+        if !f.haptic.is_empty() && og_ui::pack::parse_haptic(&f.haptic).is_none() {
+            return Err(format!(
+                "feedback of `{}`: no haptic is named `{}` ({})",
+                f.event,
+                f.haptic,
+                og_ui::pack::HAPTIC_PRESETS.join(", ")
             ));
         }
     }

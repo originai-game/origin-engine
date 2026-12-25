@@ -173,6 +173,7 @@ export function Slider(props: SliderProps): UiChild {
     <View
       {...range.trackProps()}
       data-disabled={disabled() || undefined}
+      feedback={look().feedback}
       agentId={props.id}
       agentActions="set increment decrement"
       onAgent={onAgent}

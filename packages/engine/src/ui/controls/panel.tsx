@@ -41,6 +41,7 @@ export function Panel(props: PanelProps): UiChild {
       role="group"
       label={props.title}
       frame={look().frame}
+      feedback={look().feedback}
       class={`flex-col gap-y-4 max-w-full pointer-events-auto ${look().class} ${props.size ? SIZE[props.size] : ""} ${props.class ?? ""}`}
     >
       <Show when={props.title}>

@@ -103,6 +103,7 @@ export function Confirm(props: ConfirmProps): UiChild {
             <View
               role="alertdialog"
               frame={look().frame}
+              feedback={look().feedback}
               label={props.question}
               description={props.detail}
               sound="open"

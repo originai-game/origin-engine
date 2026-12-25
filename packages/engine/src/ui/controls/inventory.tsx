@@ -44,7 +44,7 @@ export function InventoryGrid(props: InventoryGridProps): UiChild {
           const inspect = () => props.onSelect(item().id);
           const selected = () => item().id === props.selected;
           return (
-            <View role="button" frame={look().frame} data-selected={selected() || undefined} data-empty={!item().count || undefined} agentId={`${props.id}-${item().id}`} tabIndex={0} selected={selected()}
+            <View role="button" frame={look().frame} feedback={look().feedback} data-selected={selected() || undefined} data-empty={!item().count || undefined} agentId={`${props.id}-${item().id}`} tabIndex={0} selected={selected()}
               label={`${item().name} × ${formatNumber(item().count)}`} onFocus={inspect} onPointerEnter={inspect} onPress={inspect}
               class={`group/part relative flex-none size-11 items-center justify-center ${look().class}`}>
               <StateFrames look={look()} />
@@ -78,7 +78,7 @@ export interface ItemDetailProps {
 export function ItemDetail(props: ItemDetailProps): UiChild {
   const look = usePart("detail", () => props.part);
   return (
-    <View role="status" frame={look().frame} live="polite" label={props.item.name} valueText={props.description} class={`flex-row items-center gap-x-3 ${look().class} ${props.class ?? ""}`}>
+    <View role="status" frame={look().frame} feedback={look().feedback} live="polite" label={props.item.name} valueText={props.description} class={`flex-row items-center gap-x-3 ${look().class} ${props.class ?? ""}`}>
       <View class={`flex-none items-center justify-center ${props.compact ? "size-12" : "size-20"} ${look().piece("socket")}`}>
         <Show when={props.item.image !== undefined} fallback={<Icon name={props.item.icon ?? "gift"} class={look().piece("icon")} />}>
           <Image src={props.item.image} class="size-full object-contain" />

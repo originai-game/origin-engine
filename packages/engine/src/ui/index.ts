@@ -17,8 +17,8 @@ export { useClock, useRead, useRecord, useResource, useWorld, type RecordTarget 
 export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, UiChild, UiFrame, UiNode } from "./types.ts";
 export type { HostProps, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
-import { type Skin, type SkinArt, type SkinPart, type SkinRect, pieceClass, pieceImage, skinPart } from "./skin.ts";
-export type { Skin, SkinArt, SkinPart, SkinPiece, SkinRect, SkinState } from "./skin.ts";
+import { type Skin, type SkinArt, type SkinPart, type SkinRect, pieceClass, pieceImage, skinFeedback, skinPart } from "./skin.ts";
+export type { Skin, SkinArt, SkinFeedback, SkinFeedbacks, SkinPart, SkinPiece, SkinRect, SkinState } from "./skin.ts";
 export {
   parseRichMarkup,
   type ParsedRichMarkup,
@@ -350,10 +350,10 @@ export function Portal(props: { layer: UiLayer; class?: string | undefined; chil
  * ```
  */
 export function setSkin(world: World, skin: Skin): void {
-  if (skin.theme) {
-    const set = decodeWire<{ ok: true } | { ok: false; reason: string }>(abi().og_ui_configure(idOf(world), encodeWireOpt({ theme: skin.theme })));
-    if (!set.ok) throw new Error(`og.ui: the skin's theme: ${set.reason}`);
-  }
+  const set = decodeWire<{ ok: true } | { ok: false; reason: string }>(
+    abi().og_ui_configure(idOf(world), encodeWireOpt({ feedback: skinFeedback(skin), ...(skin.theme && { theme: skin.theme }) })),
+  );
+  if (!set.ok) throw new Error(`og.ui: the skin: ${set.reason}`);
   rendererFor(world).setSkin(skin);
 }
 
@@ -367,6 +367,8 @@ export interface PartLook {
   readonly art: SkinArt | undefined;
   /** The frames its states fade in. */
   readonly states: SkinPart["states"];
+  /** Its name when it has feedback of its own, for the root's `feedback`. */
+  readonly feedback: string | undefined;
   /** The place `name` in its picture, and whether it is cut through it; none, and an error said once, when the picture has no such opening. */
   opening(name: string): { readonly rect: SkinRect; readonly hole: boolean } | undefined;
   /** The classes of its inner piece `name`, "" without it. */
@@ -402,6 +404,7 @@ export function usePart(kind: string, name?: () => string | undefined): Accessor
       get frame() { return drawn().frame; },
       get art() { return drawn().art; },
       get states() { return drawn().states; },
+      feedback: found.feedback && (asked ?? kind),
       opening: (name) => {
         const hole = found.art?.open?.[name];
         const rect = hole ?? found.art?.face?.[name];

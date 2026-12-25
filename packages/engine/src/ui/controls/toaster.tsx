@@ -88,6 +88,7 @@ export function Toaster(props: ToasterProps): UiChild {
                   role="status"
                   data-tone={item().tone ?? "info"}
                   frame={look().frame}
+                  feedback={look().feedback}
                   onPointerEnter={() => props.queue.pause(item().id, now())}
                   onPointerLeave={() => props.queue.resume(item().id, now())}
                   class={`flex-row items-start gap-3 pointer-events-auto ${look().class} ${

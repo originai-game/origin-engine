@@ -5,21 +5,21 @@ use super::*;
 use og_ui::resolver::{SizeClass, size_class};
 
 /// Loads the textures, icons, sounds, and haptics of the built-in default UI
-/// pack (merged with configured `UiDesc.sounds`) once on first draw or when
-/// configured sounds change.
+/// pack (merged with configured `UiDesc.feedback`) once on first draw or when
+/// it changes.
 pub(crate) fn pack_images(engine: u32) {
     let Ok(eng) = crate::engine::engine(engine) else {
         return;
     };
     {
         let st = eng.state.borrow();
-        let given = &st.ui_desc.sounds;
+        let given = &st.ui_desc.feedback;
         match &eng.render.borrow_detached().ui {
             Some(next) if next.draws && next.images_for.as_ref().is_none_or(|s| s != given) => {}
             _ => return,
         }
     }
-    let given = eng.state.borrow().ui_desc.sounds.clone();
+    let given = eng.state.borrow().ui_desc.feedback.clone();
     let default_layer = og_ui::pack::Layer::default_pack();
     let all = Pack::new(&[default_layer]);
     let defaults: std::collections::BTreeSet<&str> =
@@ -149,33 +149,27 @@ pub(crate) fn pack_images(engine: u32) {
                 .insert(event.clone(), cue);
         }
     }
-    let configured = given.clone().unwrap_or_default();
-    if configured.hover.is_some_and(|h| h != 0)
-        && !configured.focus.is_some_and(|h| h != 0)
-        && let Some(wide) = sounds.get_mut("")
-    {
-        wide.remove("focus");
-    }
-    for (event, handle) in [
-        ("hover", configured.hover),
-        ("focus", configured.focus),
-        ("press", configured.press),
-        ("open", configured.open),
-        ("close", configured.close),
-        ("success", configured.success),
-        ("error", configured.error),
-    ] {
-        if let Some(h) = handle.filter(|&h| h != 0) {
-            let cue = og_ui::tree::Cue {
-                clips: vec![h],
-                volume: [1.0, 1.0],
-                pitch: [1.0, 1.0],
-            };
-            sounds
-                .entry(String::new())
-                .or_default()
-                .insert(event.into(), cue);
-        }
+    for f in given.iter().filter(|f| !f.sounds.is_empty()) {
+        let clips = f
+            .sounds
+            .iter()
+            .filter_map(|id| match crate::world::assets::load_sound(&eng, id) {
+                Ok(i) => eng.assets.borrow().sound_handles.get(i).copied(),
+                Err(e) => {
+                    warnings.push(format!("og.ui: the sound of `{}`: {e}", f.event));
+                    None
+                }
+            })
+            .collect();
+        let cue = og_ui::tree::Cue {
+            clips,
+            volume: [1.0, 1.0],
+            pitch: [1.0, 1.0],
+        };
+        sounds
+            .entry(scope_of(&f.part))
+            .or_default()
+            .insert(f.event.clone(), cue);
     }
     let mut under: Option<std::sync::Arc<og_ui::icons::IconAtlas>> = None;
     for src in all.icon_sets.iter().rev() {
@@ -229,6 +223,14 @@ pub(crate) fn pack_images(engine: u32) {
             }
         }
     }
+    for f in &given {
+        if let Some(h) = og_ui::pack::parse_haptic(&f.haptic) {
+            haptics_table
+                .entry(scope_of(&f.part))
+                .or_default()
+                .insert(f.event.clone(), h);
+        }
+    }
     let haptics_table = Rc::new(haptics_table);
     let (_, keyframes) = all.keyframe_tables();
     if let Some(next) = &mut eng.render.borrow_mut().ui {
@@ -248,6 +250,14 @@ pub(crate) fn pack_images(engine: u32) {
         next.images_for = Some(given);
         next.resolved = None;
         next.held.extend(warnings);
+    }
+}
+
+/// The table scope of a skin's part; the skin's own for none.
+fn scope_of(part: &str) -> String {
+    match part {
+        "" => og_ui::tree::SKIN_SCOPE.into(),
+        part => part.into(),
     }
 }
 

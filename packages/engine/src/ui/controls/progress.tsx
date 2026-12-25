@@ -135,6 +135,7 @@ export function Progress(props: ProgressProps) {
       data-critical={isCritical() || undefined}
       onLayout={look().image("fill") ? (e) => channel.set(e.bounds?.width ?? 0) : undefined}
       frame={look().frame}
+      feedback={look().feedback}
       class={`group/part relative overflow-hidden ${TRACK_SIZE[size()]} ${look().class} ${extraClass ?? ""}`}
     >
       <Show when={effectiveTrail() > 0}>

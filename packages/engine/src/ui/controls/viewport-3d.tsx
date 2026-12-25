@@ -222,6 +222,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
     <View
       role="group"
       frame={look().frame}
+      feedback={look().feedback}
       label={props.label ?? t("control.viewport3d.label")}
       tabIndex={0}
       keys="KeyQ KeyE KeyW KeyA KeyS KeyD Equal Minus NumpadAdd NumpadSubtract KeyR"

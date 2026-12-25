@@ -79,7 +79,7 @@ export function BindingList(props: BindingListProps): UiChild {
           const tell = () => page?.describe(b().label, b().description);
           return (
             <View role="listitem" class="flex-none flex-col">
-              <View frame={look().frame} data-disabled={b().locked || undefined} class={row()} focusCursor onFocus={tell} onPointerEnter={tell}>
+              <View frame={look().frame} feedback={look().feedback} data-disabled={b().locked || undefined} class={row()} focusCursor onFocus={tell} onPointerEnter={tell}>
                 <RowFocus look={look()} />
                 <Text class={`flex-1 min-w-0 text-trim ${look().piece("label")}`}>{b().label}</Text>
                 <Show
@@ -122,6 +122,7 @@ export function BindingList(props: BindingListProps): UiChild {
             props.onReset?.(e);
           }}
           frame={look().frame}
+          feedback={look().feedback}
           class={`${row()} mt-2`}
         >
           <RowFocus look={look()} />

@@ -39,7 +39,7 @@ export function Readout(props: ReadoutProps): UiChild {
   const look = usePart("readout", () => props.part);
   const align = () => (props.align === "end" ? "items-end" : props.align === "center" ? "items-center" : "items-start");
   return (
-    <View role="status" frame={look().frame} class={`flex-none flex-col gap-y-2 pointer-events-none ${align()} ${look().class} ${props.class ?? ""}`}>
+    <View role="status" frame={look().frame} feedback={look().feedback} class={`flex-none flex-col gap-y-2 pointer-events-none ${align()} ${look().class} ${props.class ?? ""}`}>
       <Show when={props.label}>
         <Text class={`text-trim ${look().piece("label")}`}>{props.label}</Text>
       </Show>
@@ -99,7 +99,7 @@ export interface StandingsProps {
 export function Standings(props: StandingsProps): UiChild {
   const look = usePart("standings", () => props.part);
   return (
-    <View role="table" label={props.label} frame={look().frame} class={`flex-none flex-col w-pane-sm max-w-full ${look().class} ${props.class ?? ""}`}>
+    <View role="table" label={props.label} frame={look().frame} feedback={look().feedback} class={`flex-none flex-col w-pane-sm max-w-full ${look().class} ${props.class ?? ""}`}>
       <For each={props.rows} key={(r) => `${r.place}/${r.name}`}>
         {(r) => (
           <View
