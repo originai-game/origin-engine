@@ -9,7 +9,8 @@
 //! What reaches a coat differs by instance, and is found for its cells rather
 //! than at each pixel (coat_light.wgsl): how many strands the sun and each lamp
 //! cross on their way there, whenever they or it move, and the irradiance
-//! field's light in a few of them, each frame.
+//! field's light in a few of them, each frame. A lamp that moves has only its
+//! own light found again.
 //!
 //! The grids lie in the irradiance field's buffer after its probes, as the
 //! storage buffers a lit pipeline may bind are spent: a table ([`table`]),
@@ -403,7 +404,8 @@ struct Placed {
     contacts: (usize, usize),
     /// Its sunlight's first record and sides, and its gathered light's and side.
     lit: [f32; 4],
-    /// Its lamps' first record, their sides and the vec4 each has.
+    /// Its first lamp's first record, their sides and how many vec4 on each
+    /// next one's is.
     lamps: [f32; 4],
 }
 
@@ -507,15 +509,20 @@ struct Light {
     /// Towards the sun, and what `sun` holds.
     toward: Vec3,
     sun: wgpu::Buffer,
-    /// Where the lamps are, and what `places` holds.
-    lamps: Vec<[f32; 4]>,
+    /// Where each lamp was followed from and how far it reaches.
+    lamps: Vec<Vec4>,
+    /// Their numbers in the order `places` holds them: first those `due`, which
+    /// moved since they were followed.
+    order: Vec<usize>,
+    due: Cell<usize>,
     places: Option<wgpu::Buffer>,
     /// Where both are written, and its vec4.
     lit: Option<(usize, wgpu::Buffer)>,
     /// This frame's, if the scene draws a coat.
     frame: Option<LitFrame>,
-    /// Whether the strands, their place, the sun or a lamp moved since they
-    /// were followed.
+    /// Whether the sun turned since it was followed, and whether the strands or
+    /// their place moved since it and the lamps were.
+    turned: Cell<bool>,
     moved: Cell<bool>,
 }
 
@@ -638,6 +645,24 @@ fn pipeline(
     })
 }
 
+/// Slots whose cached paths cannot serve this frame. A shorter reach only
+/// discards paths, but a longer one can bring another coat into range.
+fn lamp_slots(was: &[Vec4], pending: &[usize], lamps: &[Vec4]) -> (Vec<usize>, Vec<usize>) {
+    let mut due = vec![false; lamps.len()];
+    for &i in pending {
+        if i < due.len() {
+            due[i] = true;
+        }
+    }
+    (0..lamps.len()).partition(|&i| {
+        let to = lamps[i];
+        due[i]
+            || was
+                .get(i)
+                .is_none_or(|p| p.truncate().distance(to.truncate()) >= 1e-3 || to.w > p.w)
+    })
+}
+
 impl Light {
     fn new(device: &wgpu::Device) -> Self {
         let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
@@ -689,44 +714,52 @@ impl Light {
                 },
             ),
             lamps: Vec::new(),
+            order: Vec::new(),
+            due: Cell::new(0),
             places: None,
             lit: None,
             frame: None,
+            turned: Cell::new(true),
             moved: Cell::new(true),
         }
     }
 
     /// Turns the sun `toward`, unless it is within a tenth of a degree of it,
-    /// and moves the lamps to `lamps`, unless none is a millimetre from there.
-    fn face(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, toward: Vec3, lamps: &[Vec3]) {
-        let same = self.lamps.len() == lamps.len()
-            && (self.lamps.iter().zip(lamps))
-                .all(|(a, b)| Vec4::from(*a).truncate().distance(*b) < 1e-3);
-        if !same || self.places.is_none() {
-            self.lamps = lamps.iter().map(|p| p.extend(0.0).to_array()).collect();
-            let size = (lamps.len().next_power_of_two() * 16) as u64;
-            let held = self.places.as_ref().map_or(0, wgpu::Buffer::size);
-            if held < size {
-                self.places = Some(traffic::create_buffer(
-                    device,
-                    &wgpu::BufferDescriptor {
-                        label: Some("coat light lamps"),
-                        size,
-                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    },
-                ));
-            }
-            if let Some(places) = self.places.as_ref().filter(|_| !lamps.is_empty()) {
-                traffic::write_buffer(queue, places, 0, bytemuck::cast_slice(&self.lamps));
-            }
-            self.moved.set(true);
+    /// and moves the lamps to `lamps` (where each is and how far it reaches),
+    /// but for those within a millimetre of there.
+    fn face(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, toward: Vec3, lamps: &[Vec4]) {
+        let due = &self.order[..self.due.get()];
+        let (first, rest) = lamp_slots(&self.lamps, due, lamps);
+        self.lamps.resize(lamps.len(), Vec4::ZERO);
+        if !first.is_empty() || self.order.len() != lamps.len() || self.places.is_none() {
+            self.due.set(first.len());
+            first.iter().for_each(|&i| self.lamps[i] = lamps[i]);
+            self.order = [first, rest].concat();
+            self.place(device, queue);
         }
         if self.toward.distance(toward) > 2e-3 {
             self.toward = toward;
             let row = toward.extend(0.0).to_array();
             traffic::write_buffer(queue, &self.sun, 0, bytemuck::cast_slice(&row));
-            self.moved.set(true);
+            self.turned.set(true);
+        }
+    }
+
+    /// Writes `places`.
+    fn place(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let rows: Vec<[f32; 4]> = self.order.iter().map(|i| self.lamps[*i].into()).collect();
+        let size = (rows.len().next_power_of_two() * 16) as u64;
+        if self.places.as_ref().is_none_or(|p| p.size() < size) {
+            let descriptor = wgpu::BufferDescriptor {
+                label: Some("coat light lamps"),
+                size,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            };
+            self.places = Some(traffic::create_buffer(device, &descriptor));
+        }
+        if let Some(places) = self.places.as_ref().filter(|_| !rows.is_empty()) {
+            traffic::write_buffer(queue, places, 0, bytemuck::cast_slice(&rows));
         }
     }
 
@@ -790,37 +823,20 @@ impl Light {
         };
         let sunlight = f.instances * f.sides.sunlight();
         let gathered = f.instances * f.sides.gathered();
+        let lamplight = f.instances * f.sides.lamplight();
         let light = f.sides.light as u32 / 4;
         let many = f.instances as u32;
-        let lit_by = f.instances * f.lamps;
         let moved = self.moved.take();
-        let passes = [
-            (
-                moved,
-                &self.follow_sun,
-                // Two cells an invocation, 64 invocations a group.
-                [f.sides.sunlight() as u32 / 64, many, 1],
-                f.at,
-                sunlight,
-            ),
-            (
-                moved && f.lamps > 0,
-                &self.follow_lamps,
-                [f.sides.lamplight() as u32 / 64, many, f.lamps as u32],
-                f.at + sunlight + gathered,
-                lit_by * f.sides.lamplight(),
-            ),
-            (
-                f.gathers,
-                &self.gather,
-                [light, light, light * many],
-                f.at + sunlight,
-                gathered,
-            ),
-        ];
-        for (due, pipeline, [x, y, z], at, vec4s) in passes {
-            if !due {
-                continue;
+        let due = self.due.take();
+        let due = if moved { f.lamps } else { due };
+        let by_lamps = f.at + sunlight + gathered;
+        // What a pass writes, `vec4s` for each of `to`, and where in the field.
+        let mut run = |pipeline: &Deferred<wgpu::ComputePipeline>,
+                       [x, y, z]: [u32; 3],
+                       to: &[usize],
+                       vec4s: usize| {
+            if to.is_empty() {
+                return;
             }
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("coat light"),
@@ -830,7 +846,24 @@ impl Light {
             pass.set_pipeline(pipeline.wait());
             pass.dispatch_workgroups(x, y, z);
             drop(pass);
-            encoder.copy_buffer_to_buffer(lit, 0, &f.field, at as u64 * 16, vec4s as u64 * 16);
+            let bytes = vec4s as u64 * 16;
+            for (from, to) in (0..).zip(to) {
+                encoder.copy_buffer_to_buffer(lit, from * bytes, &f.field, *to as u64 * 16, bytes);
+            }
+        };
+        if self.turned.take() || moved {
+            // Two cells an invocation, 64 invocations a group.
+            let groups = [f.sides.sunlight() as u32 / 64, many, 1];
+            run(&self.follow_sun, groups, &[f.at], sunlight);
+        }
+        let groups = [f.sides.lamplight() as u32 / 64, many, due as u32];
+        let lamps: Vec<_> = (self.order[..due].iter())
+            .map(|i| by_lamps + i * lamplight)
+            .collect();
+        run(&self.follow_lamps, groups, &lamps, lamplight);
+        if f.gathers {
+            let groups = [light, light, light * many];
+            run(&self.gather, groups, &[f.at + sunlight], gathered);
         }
     }
 }
@@ -874,14 +907,15 @@ impl StrandPipelines {
 
     /// Writes the table of `coats` at the start of `room`, the vec4 of `field`
     /// kept for them, and what [`Self::encode_volumes`] fills their grids
-    /// from and lights them by, under the sun `toward` and `lamps`, for
-    /// `camera`'s view `height` pixels tall.
+    /// from and lights them by, under the sun `toward` and `lamps` (where each is
+    /// and how far it reaches), of which there may be `most_lamps`, for `camera`'s
+    /// view `height` pixels tall.
     pub(crate) fn prepare_volumes(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         (field, room): (&Field, std::ops::Range<usize>),
-        (toward, lamps): (Vec3, &[Vec3]),
+        (toward, lamps, most_lamps): (Vec3, &[Vec4], usize),
         (camera, height): (&crate::Camera, f32),
         coats: &[CoatAt],
     ) {
@@ -898,7 +932,7 @@ impl StrandPipelines {
         let capsules = coats.iter().map(|c| c.capsules.len()).sum();
         let table_size = table_vec4s(instances, capsules);
         let grids = at + table_size;
-        let count = [coats.len(), instances, lamps.len()];
+        let count = [coats.len(), instances, most_lamps];
         let sides = Sides::fitting(count, room.saturating_sub(table_size));
         let lit = grids + coats.len() * records(sides.coat);
         let by_lamps = lit + instances * (sides.sunlight() + sides.gathered());
@@ -967,9 +1001,9 @@ impl StrandPipelines {
                         if side < 32 { 4.0 } else { sides.light as f32 },
                     ],
                     lamps: [
-                        (by_lamps + i * lamps.len() * sides.lamplight()) as f32,
+                        (by_lamps + i * sides.lamplight()) as f32,
                         packed(lamplit),
-                        sides.lamplight() as f32,
+                        (instances * sides.lamplight()) as f32,
                         0.0,
                     ],
                 });
@@ -1121,6 +1155,22 @@ impl StrandPipelines {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lamp_paths_survive_only_while_they_cover_the_same_coats() {
+        let a = Vec4::W;
+        let b = a + Vec4::X;
+        let c = a + Vec4::Y;
+        let old = [a, b, c];
+        let new = [a * 0.5, b + Vec4::W, c, b];
+        assert_eq!(lamp_slots(&old, &[], &new), (vec![1, 3], vec![0, 2]));
+        // A second upload before drawing drops the fourth slot, keeps the
+        // pending second one and moves the third.
+        assert_eq!(
+            lamp_slots(&new, &[1, 3], &[a * 0.5, new[1], b]),
+            (vec![1, 2], vec![0])
+        );
+    }
 
     /// A coat that moves away and back changes its grid once each way, not each
     /// frame it stays near the distance where it does.

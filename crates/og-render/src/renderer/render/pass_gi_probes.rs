@@ -135,8 +135,8 @@ impl Renderer {
         };
         let coats = self.count_coats(scene);
         self.lights.on_hair = self.lamps_on_hair(scene);
-        // Room for as many as there ever were: a buffer made anew forgets the
-        // probes' light.
+        // Room for as many as there ever were: lamps that come and go never make
+        // the buffer again nor change how finely hair is lit.
         let lamps = self.lights.on_hair.len();
         if lamps > self.lights.on_hair_most {
             self.lights.on_hair_most = lamps.next_power_of_two();
