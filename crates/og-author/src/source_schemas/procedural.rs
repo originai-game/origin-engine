@@ -39,6 +39,8 @@ macro_rules! words {
 
 pub mod terrain;
 pub use terrain::TerrainInput;
+pub mod ui_part;
+pub use ui_part::UiPartInput;
 
 /// Noise, a fluid2d smoke and emission flipbook, or a baked texture.
 /// For fluid2d, set particle lifetime to frames / directions × steps × dt
@@ -1543,6 +1545,10 @@ pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "effect-texture",
         schema: || EffectTextureInput::schema(),
+    },
+    Kind {
+        name: "ui-part",
+        schema: || UiPartInput::schema(),
     },
     Kind {
         name: "sfx",

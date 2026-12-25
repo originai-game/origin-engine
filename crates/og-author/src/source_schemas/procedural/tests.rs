@@ -88,6 +88,21 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
             }),
         ),
         ("effect-texture", "EffectTextureInput", texture()),
+        (
+            "ui-part",
+            "UiPartInput",
+            json!({
+                "size": [640, 144], "light": -20, "outline": {"width": 2, "color": "#101010"}, "seed": 7,
+                "solids": [
+                    {"shape": {"kind": "box", "rect": [16, 16, 624, 128], "corner": {"kind": "cut", "size": 26}},
+                        "rim": 13, "height": 7, "bevel": 5, "profile": "chamfer", "mirror": "xy",
+                        "grooves": [{"inset": 4.5, "width": 2.5, "depth": -1}],
+                        "glow": {"color": "#ff9a3a", "strength": 0.5},
+                        "material": {"kind": "metal", "color": "#c8963e", "wear": 0.4, "angle": 90}},
+                    {"shape": {"kind": "stroke", "points": [[4, 5], [9, 7]], "width": 3, "end": 0, "smooth": true}, "cut": 4}
+                ]
+            }),
+        ),
     ];
     for (kind, _, value) in &fixtures {
         (source_schemas::get(kind).unwrap().schema)()
@@ -189,6 +204,10 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
         ("effect-texture", "/dt", json!(0)),
         ("effect-texture", "/seed", json!(4294967296u64)),
         ("effect-texture", "/mode", json!("cloud")),
+        ("ui-part", "/size", json!([640, 4096])),
+        ("ui-part", "/solids/0/material/color", json!("gold")),
+        ("ui-part", "/solids/0/material/kind", json!("gold")),
+        ("ui-part", "/solids/1/shape/points", json!([[4, 5]])),
     ] {
         let mut invalid = fixtures.iter().find(|f| f.0 == kind).unwrap().2.clone();
         *invalid.pointer_mut(pointer).unwrap() = wrong;
@@ -221,6 +240,8 @@ const badDecal: VfxInput = { duration: 1, elements: [{ node: { kind: "decal", no
 const badSfx: SfxInput = { layers: [{ wave: "pulse" }] };
 // @ts-expect-error The injection centre is exactly three coordinates.
 const badTexture: EffectTextureInput = { ...validEffectTextureInput, source: [0, 1] };
+// @ts-expect-error A disc has a radius, not a rect.
+const badPart: UiPartInput = { size: [64, 64], solids: [{ shape: { kind: "disc", rect: [0, 0, 9, 9] } }] };
 // @ts-expect-error Author shapes, including nested tuples, are readonly.
 validScatterInput.positions[0] = 1;
 "#);
