@@ -4,6 +4,7 @@
 //! leaves for the renderer; and the state block that saves it all.
 
 mod constraints;
+mod fan;
 mod gait;
 mod morph;
 pub use morph::{DrivenMorph, MorphDriver};
@@ -1015,6 +1016,7 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
     world.register::<Gait>()?;
     world.register::<GaitLeg>()?;
     world.register::<Stroke>()?;
+    world.register::<Fan>()?;
     world.register::<Hang>()?;
     world.register::<SpringBone>()?;
     world.register::<SpringCollider>()?;
@@ -1034,6 +1036,7 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .write::<Gait>()
         .write::<GaitLeg>()
         .write::<Stroke>()
+        .read::<Fan>()
         .write::<Hang>()
         .write::<SpringBone>()
         .read::<SpringCollider>()
@@ -1060,7 +1063,8 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .query(QueryDesc::new().read::<Skeleton>().read::<Gait>())
         .query(QueryDesc::new().read::<GaitLeg>())
         .query(QueryDesc::new().read::<PoseMorph>())
-        .query(QueryDesc::new().read::<Stroke>());
+        .query(QueryDesc::new().read::<Stroke>())
+        .query(QueryDesc::new().read::<Fan>());
     let mut desc = desc;
     let step = match step {
         Some(st) => {
@@ -1898,6 +1902,7 @@ fn run(
     let gaits = entities(ctx, 13)?;
     let gait_legs = entities(ctx, 14)?;
     let strokes = entities(ctx, 16)?;
+    let fans = entities(ctx, 17)?;
     let mut warps: IdMap<u64, MotionWarp> = IdMap::new();
     for &mw_e in &motion_warps {
         let mw: MotionWarp = ctx.get(mw_e)?;
@@ -2224,6 +2229,16 @@ fn run(
         let w = &mut work[work_index[&s.skeleton]];
         let chain = sh.beaten.entry(w.skeleton.asset).or_default().find(w, s)?;
         stroke::step(w, &chain, s, leader.as_ref(), &limits);
+    }
+
+    // Fans, once what they lie between is posed.
+    for &e in &fans {
+        let f: Fan = ctx.get(e)?;
+        if let Some(&wi) = work_index.get(&f.skeleton)
+            && work[wi].posed
+        {
+            fan::step(&mut work[wi], &f)?;
+        }
     }
 
     // Foot locks (two-pass per skeleton): pass 1 computes plant/ground and the
