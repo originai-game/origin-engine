@@ -5,7 +5,8 @@
 //! every tick outside publish builds: no NaN or infinity in a reflected
 //! float, a number inside its field's min..max where it declares one, no
 //! Entity field naming a despawned entity, and, where the world names
-//! og.WorldBounds, every root's Transform.position inside them.
+//! og.WorldBounds, every root's Transform.position inside them, or its
+//! og.EdgeRule kept.
 //!
 //! They only read, and they follow what changed: an archetype none of whose
 //! columns of a component was written since the last check (the world's
@@ -27,9 +28,6 @@ use og_ecs::{Entity, SchemaId, World};
 use og_probe::assertions::{Origin, Seen};
 use serde_json::{Value, json};
 use std::cell::RefCell;
-
-/// og.assert's bounds resource.
-pub(crate) const BOUNDS: &str = "og.WorldBounds";
 
 struct FieldCheck {
     index: usize,
@@ -422,13 +420,17 @@ pub(crate) fn after_tick(eng: &Engine, world: &World) {
     );
 }
 
-/// og.WorldBounds: every root's Transform.position inside min..max.
+/// og.WorldBounds, by the region the game plays by: every root's
+/// Transform.position inside it, but an entity with an og.EdgeRule, wherever
+/// it hangs, only where its rule was not kept.
 fn bounds(
     eng: &Engine,
     world: &World,
     failures: &mut Vec<(String, String, Seen)>,
     values: &mut u64,
 ) {
+    use crate::bind::bounds::{BOUNDS, RULE, region_of};
+    use og_play::bounds::EdgeRule;
     let Ok(id) = world.id_by_name(BOUNDS) else {
         return;
     };
@@ -444,8 +446,26 @@ fn bounds(
     if b.off {
         return;
     }
-    let corner = |v: glam::Vec3| v.to_array().map(f64::from);
-    let (lo, hi) = (corner(b.min), corner(b.max));
+    let region = region_of(&b);
+    let mut left = |e: Entity, p: glam::Vec3, inside: &str, message: &str| {
+        failures.push((
+            "inside og.WorldBounds".into(),
+            "og.Transform.position".into(),
+            Seen {
+                entity: Some(og_probe::Names.id_of(world, e)),
+                component: Some("og.Transform".into()),
+                field: Some("position".into()),
+                value: json!({ "x": p.x, "y": p.y, "z": p.z }),
+                expected: json!({
+                    "min": { "x": b.min.x, "y": b.min.y, "z": b.min.z },
+                    "max": { "x": b.max.x, "y": b.max.y, "z": b.max.z },
+                    "shape": crate::host::wire::BoundsShape::NAMES[b.shape as usize],
+                    "place": inside,
+                }),
+                message: message.into(),
+            },
+        ));
+    };
     let (Ok(transform), parent) = (
         world.id_by_name("og.Transform"),
         world.id_by_name("og.Parent").ok(),
@@ -456,32 +476,34 @@ fn bounds(
         return;
     };
     let index = field.field as usize;
+    let rule = world.id_by_name(RULE).ok();
+    let ruled = |e: Entity| rule.is_some_and(|id| world.get_bytes(e, id).is_ok());
     world.scan_component(transform, None, None, parent, |entities, cols, _| {
         let col = cols[index];
         for (i, &e) in entities.iter().enumerate() {
             let at = |k: usize| {
-                f64::from(f32::from_le_bytes(
-                    col[i * 12 + k * 4..i * 12 + k * 4 + 4].try_into().unwrap(),
-                ))
+                f32::from_le_bytes(col[i * 12 + k * 4..i * 12 + k * 4 + 4].try_into().unwrap())
             };
-            let p = [at(0), at(1), at(2)];
+            let p = glam::Vec3::new(at(0), at(1), at(2));
             *values += 1;
-            if (0..3).any(|k| p[k] < lo[k] || p[k] > hi[k]) {
-                failures.push((
-                    "inside og.WorldBounds".into(),
-                    "og.Transform.position".into(),
-                    Seen {
-                        entity: Some(og_probe::Names.id_of(world, e)),
-                        component: Some("og.Transform".into()),
-                        field: Some("position".into()),
-                        value: json!({ "x": p[0], "y": p[1], "z": p[2] }),
-                        expected: json!({
-                            "min": { "x": lo[0], "y": lo[1], "z": lo[2] },
-                            "max": { "x": hi[0], "y": hi[1], "z": hi[2] },
-                        }),
-                        message: "the entity left og.WorldBounds".into(),
-                    },
-                ));
+            if region.edge(p.as_dvec3()).distance < 0.0 && !ruled(e) {
+                left(e, p, "inside", "the entity left og.WorldBounds");
+            }
+        }
+    });
+    let Some(rule) = rule else {
+        return;
+    };
+    let dt = world.time().dt();
+    world.scan_component(rule, None, None, None, |entities, _, _| {
+        for &e in entities {
+            let (Ok(own), Ok(m)) = (world.get::<EdgeRule>(e), world.matrix_world(e)) else {
+                continue;
+            };
+            *values += 1;
+            let p = m.w_axis.truncate();
+            if let Some(kept) = own.broken(&region, p, dt) {
+                left(e, p, kept, "the entity's og.EdgeRule was not kept");
             }
         }
     });

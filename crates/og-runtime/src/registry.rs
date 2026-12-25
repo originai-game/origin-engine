@@ -349,10 +349,19 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::world::origin::EVENT,
         enable: |_, _| Ok(()),
     },
-    // og.assert's bounds: the default invariants read them (crate::engine::invariants).
+    // The world's edge: the default invariants read it (crate::engine::invariants),
+    // og.edge answers it for the entities with a rule.
     Lazy {
-        name: crate::engine::invariants::BOUNDS,
+        name: crate::bind::bounds::BOUNDS,
         enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: crate::bind::bounds::RULE,
+        enable: crate::bind::bounds::enable,
+    },
+    Lazy {
+        name: crate::bind::bounds::EVENT,
+        enable: crate::bind::bounds::enable,
     },
     // og.video plays it; a world without footage keeps its hash
     // whatever the player's layout becomes.
@@ -821,6 +830,7 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
     &crate::bind::shared::RECORDS,
     &crate::world::scenes::RECORDS,
     &crate::bind::play::RECORDS,
+    &crate::bind::bounds::RECORDS,
     &COMBAT,
     &INTERACT,
     &CAST,
@@ -837,6 +847,10 @@ pub(crate) const TOGETHER: &[&[&str]] = &[
 pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
     (&crate::bind::flow::RECORDS, &[crate::bind::video::PLAYER]),
     (&["og.Sea", "og.TerrainWater"], &["og.Terrain"]),
+    (
+        &crate::bind::bounds::RECORDS,
+        &[crate::bind::bounds::BOUNDS],
+    ),
     (
         &[crate::bind::weathered::NAME],
         &[

@@ -3,6 +3,7 @@
 //! | module | what it owns |
 //! |---|---|
 //! | [`bytes`] | [`bytes::ByteReader`] and [`bytes::ByteWriter`]: little-endian state blocks and snapshots, the one copy |
+//! | [`bounds`] | [`bounds::Region`]: a box, ellipse or polygon with a height range and its nearest edge, the one copy |
 //! | [`capsule`] | [`capsule::Capsule`]: a tapered capsule's nearest surface and swept contact, the one copy |
 //! | [`color`] | the sRGB transfer, `#rrggbb` hex and Oklab, the one copy of each |
 //! | [`base64`] | [`base64::encode`] and [`base64::decode`]: bytes in JSON and text, the one copy |
@@ -36,6 +37,7 @@ extern crate self as og_core;
 pub mod alloc;
 pub mod base64;
 pub mod block_form;
+pub mod bounds;
 pub mod build_identity;
 pub mod bvh;
 pub mod bytes;

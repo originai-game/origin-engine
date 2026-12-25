@@ -211,26 +211,6 @@ pub struct AssertReport {
     pub defaults: AssertCost,
 }
 
-/// Where the world's entities may be: naming it turns on the default invariant that every entity's place (its og.MatrixWorld translation, else a root's og.Transform.position) lies inside min..max on every tick. A world that never names it has no bounds and keeps its hash.
-#[og::aliases(
-    "kill zone, kill plane, Unreal KillZ, out of bounds, fell out of the world, level limits"
-)]
-#[og::resource]
-pub struct WorldBounds {
-    /// The lowest corner.
-    #[og::default(-1000, -1000, -1000)]
-    #[og::unit(m)]
-    #[og::worldspace(world)]
-    pub min: Vector3,
-    /// The highest corner.
-    #[og::default(1000, 1000, 1000)]
-    #[og::unit(m)]
-    #[og::worldspace(world)]
-    pub max: Vector3,
-    /// Leave the bounds unchecked.
-    pub off: bool,
-}
-
 /// The condition holds on every call: a false one is a violation, reported with its tick, its name, its place and `details`.
 #[og::aliases("invariant, assertion, must always hold, Antithesis always")]
 #[og::host(false)]
