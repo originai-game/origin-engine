@@ -92,6 +92,7 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
         K::Mesh {
             shape,
             effect,
+            size,
             scale,
             spin,
             color,
@@ -99,8 +100,8 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
         } => {
             if effect.is_empty() {
                 Some("no effect: name one")
-            } else if !value(scale) || !spin.is_finite() || !finite(color) {
-                Some("a non-finite scale, spin or color: write numbers")
+            } else if !size.is_finite() || !value(scale) || !spin.is_finite() || !finite(color) {
+                Some("a non-finite size, scale, spin or color: write numbers")
             } else {
                 wrong_shape(shape)
             }
@@ -108,11 +109,14 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
         K::Solid {
             shape,
             surface,
+            size,
             scale,
             spin,
             fade,
         } => {
-            if !value(scale) || !non_negative(scale) || !spin.is_finite() {
+            if !size.is_finite() || size.min_element() <= 0.0 {
+                Some("a size of nothing: write metres above 0")
+            } else if !value(scale) || !non_negative(scale) || !spin.is_finite() {
                 Some("a negative or non-finite scale or spin: write a scale of 0 or more")
             } else if !fade.is_finite() || *fade < 0.0 {
                 Some("a negative fade: write 0 or more seconds")
@@ -523,6 +527,7 @@ mod tests {
                 stretch: None,
                 color_source: None,
                 kind: VfxKind::Mesh {
+                    size: glam::Vec3::ONE,
                     shape: VfxShape::Sphere,
                     effect: "base/fx/shell".into(),
                     scale: EffectValue::Constant(1.0),

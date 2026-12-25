@@ -708,7 +708,7 @@ impl Effect {
                     else {
                         continue;
                     };
-                    let ring = ring.clone().unwrap_or_default();
+                    let ring = (*ring).unwrap_or_default();
                     let closed = ring.length.abs() >= 360.0;
                     let steps = STROKE_POINTS * 2;
                     let middle = (1.0 + ring.inner) * 0.5;
@@ -1359,6 +1359,7 @@ mod tests {
                     mk(VfxKind::Mesh {
                         shape: og_bundle::vfx::VfxShape::Sphere,
                         effect: "fx/mat".into(),
+                        size: Vec3::ONE,
                         scale: og_render_data::EffectValue::Constant(1.0),
                         spin: Vec3::ZERO,
                         color: [1.0; 4],
