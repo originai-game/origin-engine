@@ -184,6 +184,16 @@ test("the normal follows the albedo height across both wrapped edges in metres",
   }
 });
 
+test("dry rock is too rough to mirror what is round it", () => {
+  // The renderer traces reflections on what is smoother than 0.6.
+  for (const pattern of ["stone", "granite", "sandstone"] as const) for (const weathering of [0, 0.7]) {
+    const { orm } = bake({ pattern, side: 128, seed: 84, weathering });
+    const smooth = orm.filter((v, i) => i % 4 === 1 && v < 0.6 * 255).length / (128 * 128);
+    // Mica alone glints.
+    expect(smooth).toBeLessThan(0.1);
+  }
+});
+
 test("wetting changes reflectance and roughness without moving pores or changing mineral identity", () => {
   for (const pattern of ["stone", "soil", "blade", "alluvium", "moss"] as const) {
     const desc = { side: 64, pattern, seed: 5381 };
