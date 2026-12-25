@@ -279,6 +279,7 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
         VfxKind::Mesh {
             shape,
             effect,
+            size,
             scale,
             spin,
             color,
@@ -288,6 +289,9 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             n.insert("kind".into(), Value::String("mesh".into()));
             n.insert("shape".into(), shape_to_json(shape));
             n.insert("effect".into(), Value::String(effect.clone()));
+            if *size != Vec3::ONE {
+                n.insert("size".into(), json_vec3(size.to_array()));
+            }
             if *scale != EffectValue::Constant(1.0) {
                 n.insert("scale".into(), effect_value_to_json(scale));
             }
@@ -469,6 +473,7 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
         VfxKind::Solid {
             shape,
             surface,
+            size,
             scale,
             spin,
             fade,
@@ -476,6 +481,9 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             n.insert("kind".into(), Value::String("solid".into()));
             n.insert("shape".into(), shape_to_json(shape));
             n.insert("surface".into(), native(surface));
+            if *size != Vec3::ONE {
+                n.insert("size".into(), json_vec3(size.to_array()));
+            }
             if *scale != EffectValue::Constant(1.0) {
                 n.insert("scale".into(), effect_value_to_json(scale));
             }
@@ -950,6 +958,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                         .and_then(Value::as_str)
                         .ok_or("mesh needs effect")?
                         .to_string(),
+                    size: Vec3::from(opt_vec3(node, "size", [1.0; 3])?),
                     scale: parse_effect_value(node.get("scale"), 1.0)?,
                     spin: Vec3::from(opt_vec3(node, "spin", [0.0; 3])?),
                     color: opt_vec4(node, "color", [1.0; 4])?,
@@ -1036,6 +1045,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
             Some("solid") => VfxKind::Solid {
                 shape: parse_shape(node)?,
                 surface: from_native(node, "surface")?,
+                size: Vec3::from(opt_vec3(node, "size", [1.0; 3])?),
                 scale: parse_effect_value(node.get("scale"), 1.0)?,
                 spin: Vec3::from(opt_vec3(node, "spin", [0.0; 3])?),
                 fade: opt_f32(node, "fade", 0.0)?,

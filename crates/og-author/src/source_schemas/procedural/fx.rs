@@ -903,6 +903,7 @@ impl VfxInput {
                 N::Mesh {
                     shape,
                     effect,
+                    size,
                     scale,
                     spin,
                     color,
@@ -914,6 +915,7 @@ impl VfxInput {
                     K::Mesh {
                         shape: shape.native(),
                         effect: resolve_effect(effect, &mut inlines)?,
+                        size: size.unwrap_or([1.0; 3]).into(),
                         scale: scale
                             .as_ref()
                             .map(value)
@@ -961,6 +963,7 @@ impl VfxInput {
                             fade: fade.unwrap_or([0.05, 0.7]),
                         }),
                         effect: derived,
+                        size: [1.0; 3].into(),
                         scale: value_or(scale, 1.0)?,
                         spin: [0.0; 3].into(),
                         color: resolve_color(color)?,
@@ -1106,12 +1109,14 @@ impl VfxInput {
                 N::Solid {
                     shape,
                     surface,
+                    size,
                     scale,
                     spin,
                     fade,
                 } => K::Solid {
                     shape: shape.native(),
                     surface: VfxSurfaceInput::native(surface.as_ref()),
+                    size: size.unwrap_or([1.0; 3]).into(),
                     scale: value_or(scale, 1.0)?,
                     spin: spin.unwrap_or([0.0; 3]).into(),
                     fade: fade.unwrap_or(0.0),

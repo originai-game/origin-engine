@@ -818,6 +818,7 @@ impl Vfx {
                     }
                 }
                 VfxKind::Mesh {
+                    size: of,
                     scale: size,
                     spin,
                     color,
@@ -826,7 +827,7 @@ impl Vfx {
                     ..
                 } if alive => {
                     let k = size.eval(x, rnd) * amount;
-                    let s = Mat4::from_scale(Vec3::new(k, k * long, k));
+                    let s = Mat4::from_scale(*of * Vec3::new(k, k * long, k));
                     // Facing the camera: where it is and how large, its
                     // spin in the camera's frame (the renderer's), no
                     // rotation of its own.
@@ -1339,6 +1340,7 @@ impl Vfx {
                 }
             }
             VfxKind::Mesh {
+                size: of,
                 scale: size,
                 spin,
                 color,
@@ -1347,7 +1349,7 @@ impl Vfx {
                 ..
             } if alive => {
                 let k = size.eval(x, rnd) * amount;
-                let s = Mat4::from_scale(Vec3::new(k, k * long, k));
+                let s = Mat4::from_scale(*of * Vec3::new(k, k * long, k));
                 let placed = if *face_camera {
                     let pos = local.w_axis.truncate();
                     let avg = (local.x_axis.truncate().length()
@@ -1497,14 +1499,16 @@ fn of_scene(
 ) -> Option<VfxDrawKind> {
     match &el.kind {
         VfxKind::Solid {
-            scale, spin, fade, ..
+            size,
+            scale,
+            spin,
+            fade,
+            ..
         } => {
-            let size = scale.eval(x, rnd) * amount;
+            let k = scale.eval(x, rnd) * amount;
             // Nothing to light, and no normals, at no size.
-            (size > 0.0).then(|| VfxDrawKind::Solid {
-                transform: local
-                    * Mat4::from_quat(euler(*spin * te))
-                    * Mat4::from_scale(Vec3::splat(size)),
+            (k > 0.0).then(|| VfxDrawKind::Solid {
+                transform: local * Mat4::from_quat(euler(*spin * te)) * Mat4::from_scale(*size * k),
                 reveal: if *fade > 0.0 {
                     ((el.life - te) / fade).clamp(0.0, 1.0)
                 } else {
