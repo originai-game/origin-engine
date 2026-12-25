@@ -93,7 +93,7 @@ pub(crate) struct WaterPipelines {
     /// [`MARKED`], with the reactive target beside the HDR one (`fs_marked`).
     pub lit: [[Lit; 2]; 2],
     /// The prepass's (clip, mesh): one sample, the prepass's four targets,
-    /// tested against its depth and writing none.
+    /// tested against a copy of its depth and writing that.
     pub prepass: [Deferred<wgpu::RenderPipeline>; 2],
     pub stress: Deferred<wgpu::RenderPipeline>,
     pub plunge: Deferred<wgpu::RenderPipeline>,
@@ -364,7 +364,7 @@ fn prepass_pipeline(
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: crate::DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
+                depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Greater),
                 stencil: Default::default(),
                 bias: Default::default(),
