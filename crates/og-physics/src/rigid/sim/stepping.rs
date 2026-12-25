@@ -568,7 +568,7 @@ fn step_here(
     let sub_dt = dt / substeps as f32;
     let mut out = StepOut::default();
     let mut laps = Laps::start();
-    sim.grounds = shared.grounds.clone();
+    sim.grounds = shared.ground();
     let pressed = shared.contacts_heard.then(|| pressed(&sim.world));
     let touched = std::mem::take(&mut shared.touched);
     let told = Told {
@@ -854,7 +854,7 @@ pub(crate) fn support_pose(
     }
     sim.statics
         .get(&collider)
-        .map(|t| *sim.world.colliders[t.handle].position())
+        .and_then(|t| Some(*sim.world.colliders.get(t.handle)?.position()))
 }
 
 /// Publish one virtual character immediately, so the next character queries

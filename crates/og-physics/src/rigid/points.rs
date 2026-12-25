@@ -280,6 +280,34 @@ impl<'a> Near<'a> {
             }
             return;
         }
+        if let Some(voxels) = shape.as_voxels() {
+            let local = pose.inverse_transform_point(v(p));
+            let face = super::super::voxels::nearest_face(voxels, local, radius);
+            let Some((on, normal, inside)) = face else {
+                return;
+            };
+            let q = unv(pose.transform_point(on));
+            let delta = flat(p) - q;
+            let len = delta.length();
+            let depth = if inside { radius + len } else { radius - len };
+            if depth < -1e-6 {
+                return;
+            }
+            let normal = if len > 1e-6 {
+                delta * (if inside { -1.0 / len } else { 1.0 / len })
+            } else {
+                unv(pose.rotation * normal)
+            };
+            contacts.push(PointContact {
+                normal,
+                depth,
+                point: q,
+                velocity: Vec3::ZERO,
+                body: None,
+                entity,
+            });
+            return;
+        }
         let projection = shape.project_point(pose, v(p), false);
         let q = unv(projection.point);
         let delta = flat(p) - q;

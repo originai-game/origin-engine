@@ -178,6 +178,10 @@ pub const SHAPE_CONE: u32 = 9;
 pub const SHAPE_POLYLINE: u32 = 10;
 /// `Collider.shape`: authored capsule segments from a cooked primitive (3D).
 pub const SHAPE_CAPSULES: u32 = 11;
+/// `Collider.shape`: the filled cells of the voxel grid `mesh`
+/// ([`crate::PhysicsSystem::create_voxels`]), its first cell's low corner at
+/// the entity; static ground only (both profiles).
+pub const SHAPE_VOXELS: u32 = 12;
 
 /// `Collider.frictionCombine` / `restitutionCombine`: arithmetic mean of both colliders.
 pub const COMBINE_AVERAGE: u32 = 0;
@@ -212,7 +216,7 @@ pub(crate) fn polygon(shape: u32, hx: f32, hy: f32) -> Vec<[f32; 2]> {
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
 #[reflect(name = "og.Collider")]
 pub struct Collider {
-    /// box, sphere (circle in 2D), capsule, cylinder (3D), convex hull of `mesh` (polygon in 2D), triangle mesh of `mesh` (its outline in 2D), the height field `mesh` (3D grid or 2D profile), diamond, hexagon, cone (3D) and polyline: the `SHAPE_*` codes, in order.
+    /// box, sphere (circle in 2D), capsule, cylinder (3D), convex hull of `mesh` (polygon in 2D), triangle mesh of `mesh` (its outline in 2D), the height field `mesh` (3D grid or 2D profile), diamond, hexagon, cone (3D), polyline, capsules (3D) and the voxel grid `mesh`: the `SHAPE_*` codes, in order.
     #[reflect(
         variants = [
             "box",
@@ -226,7 +230,8 @@ pub struct Collider {
             "hexagon",
             "cone",
             "polyline",
-            "capsules"
+            "capsules",
+            "voxels"
         ],
         label = "Shape"
     )]
@@ -240,7 +245,7 @@ pub struct Collider {
     /// Capsule: distance between the cap centres (three.js CapsuleGeometry length); cylinder or cone: its height.
     #[reflect(min = 0, unit = "m", default = 1, tunable)]
     pub height: f32,
-    /// The mesh handle whose vertices a convex, polygon, triangle-mesh or polyline shape uses (registered with PhysicsSystem::set_mesh), or the height field of a height-field shape (PhysicsSystem::set_heightfield).
+    /// The mesh handle whose vertices a convex, polygon, triangle-mesh or polyline shape uses (registered with PhysicsSystem::set_mesh), or the height field of a height-field shape (PhysicsSystem::set_heightfield), or the grid of voxels (PhysicsSystem::create_voxels).
     pub mesh: u64,
     /// Position of the shape relative to the entity.
     #[reflect(unit = "m")]

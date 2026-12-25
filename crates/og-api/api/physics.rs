@@ -152,6 +152,8 @@ pub enum ColliderShape {
     polyline,
     /// A cooked glTF primitive's `extras.ogCapsules`: an array of [ax, ay, az, bx, by, bz, radius] in local metres. Set mesh to that primitive's geometry. Works with instances; the endpoints scale per axis and radius by the largest absolute scale (3D only).
     capsules,
+    /// The filled cells of the grid `mesh` (og.voxels.create), its low corner at the entity: static ground, on an entity without a RigidBody of its own or above it (both profiles).
+    voxels,
 }
 
 /// A ColliderShape field: the variant's index.
@@ -181,7 +183,7 @@ pub struct CombineRule;
 )]
 #[og::component]
 pub struct Collider {
-    /// What it is shaped as: box, sphere (a circle in 2D), capsule, cylinder (3D), convex (the hull of `mesh`; a polygon in 2D), trimesh (the triangles of `mesh`; its outline in 2D), heightfield (`mesh` is a height field), diamond, hexagon, cone (3D), polyline or capsules (a cooked chain of segments).
+    /// What it is shaped as: box, sphere (a circle in 2D), capsule, cylinder (3D), convex (the hull of `mesh`; a polygon in 2D), trimesh (the triangles of `mesh`; its outline in 2D), heightfield (`mesh` is a height field), diamond, hexagon, cone (3D), polyline, capsules (a cooked chain of segments) or voxels (`mesh` is a grid of cells).
     #[og::label("Shape")]
     pub shape: ColliderShape,
     /// Full extents of a box, as three.js BoxGeometry(width, height, depth).
@@ -202,7 +204,7 @@ pub struct Collider {
     #[og::unit(m)]
     #[og::tunable]
     pub height: f32,
-    /// The geometry whose vertices a convex, triangle-mesh or polyline shape uses: a loaded glTF's geometry (registered automatically) or one given to og.physics.setMesh; for a heightfield shape, a terrain's height field (og.terrain.load's TerrainInfo.geometry).
+    /// The geometry whose vertices a convex, triangle-mesh or polyline shape uses: a loaded glTF's geometry (registered automatically) or one given to og.physics.setMesh; for a heightfield shape, a terrain's height field (og.terrain.load's TerrainInfo.geometry); for voxels, og.voxels.create's grid.
     pub mesh: Geometry,
     /// Position of the shape relative to the entity.
     #[og::unit(m)]

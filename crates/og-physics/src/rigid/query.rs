@@ -100,7 +100,7 @@ impl Rays<'_> {
 }
 
 impl PhysicsQuery {
-    fn sims(&self) -> (Sims, Arc<IdMap<u64, GroundTag>>) {
+    fn sims(&self) -> (Sims, Grounds) {
         let shared = lock(&self.shared);
         let ahead = shared.ahead.as_ref().filter(|_| self.ahead);
         let sims = ahead.cloned().unwrap_or_else(|| Sims {
@@ -109,7 +109,7 @@ impl PhysicsQuery {
             #[cfg(feature = "dim2")]
             sim2: shared.sim2.clone(),
         });
-        (sims, shared.grounds.clone())
+        (sims, shared.ground())
     }
 
     /// The nearest collider along a ray.

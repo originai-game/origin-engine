@@ -23,6 +23,7 @@ mod stats;
 mod touch;
 #[path = "vehicle/wheels.rs"]
 mod vehicle_wheels;
+mod voxels;
 mod water;
 #[path = "soft/xpbd.rs"]
 mod xpbd;
@@ -43,11 +44,12 @@ pub use lanes::{Grains, PhysicsLanes, grains, pool_bodies};
 pub use outline::outline;
 pub use schema::*;
 pub use stats::{Phase, PhaseStats, PhysicsStats, set_clock};
+pub use voxels::VoxelsDesc;
 
 pub use gather::world_pose;
 use gather::{Ids, QUERIES, Scene};
 use og_core::Reflect as _;
-use og_core::glam::{Quat, Vec2, Vec3};
+use og_core::glam::{Mat4, Quat, Vec2, Vec3};
 use og_core::{Error, ErrorKind, IdMap, Result};
 use og_ecs::{Entity, StateBlock, SystemContext, SystemDesc, World};
 use serde::{Deserialize, Serialize};

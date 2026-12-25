@@ -38,6 +38,7 @@ pub(crate) mod terrain_water;
 pub(crate) mod timeline;
 pub(crate) mod vfx;
 pub(crate) mod video;
+pub(crate) mod voxels;
 pub(crate) mod water;
 pub(crate) mod weather;
 pub(crate) mod weathered;
@@ -188,6 +189,10 @@ pub mod exports {
     pub use super::video::{
         og_load_video, og_load_video_info, og_video_buffering, og_video_capabilities,
         og_video_set_quality,
+    };
+    pub use super::voxels::{
+        og_voxels_cell_at, og_voxels_create, og_voxels_destroy, og_voxels_fill, og_voxels_get,
+        og_voxels_set,
     };
     pub use super::weather::og_atmosphere_exposure_at;
     pub use super::wind::og_atmosphere_wind_at;

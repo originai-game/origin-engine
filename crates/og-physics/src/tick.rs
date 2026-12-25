@@ -166,7 +166,8 @@ fn run_here(
     let started = stats::now_ms();
     let mut laps = stats::Laps::start();
     let synced_statics: Option<Vec<gather::StaticRun>> = {
-        let s = lock(shared);
+        let mut s = lock(shared);
+        s.take_voxel_edits();
         if s.stale_meshes.is_empty() && s.field_edits.is_empty() {
             match settings.profile {
                 #[cfg(feature = "dim3")]

@@ -458,8 +458,17 @@ impl Sim {
         }
         let at = flat(d.point);
         Ok(self.with(&d.filter, |p| {
-            let (h, proj) = p.project_point(v(at), max, d.solid)?;
+            let (h, mut proj) = p.project_point(v(at), max, d.solid)?;
             let c = &self.world.colliders[h];
+            if proj.is_inside
+                && !d.solid
+                && let Some(voxels) = c.shape().as_voxels()
+            {
+                let local = c.position().inverse_transform_point(v(at));
+                if let Some((on, ..)) = voxels::nearest_face(voxels, local, 0.0) {
+                    proj.point = c.position().transform_point(on);
+                }
+            }
             let point = unv(proj.point);
             let to = at - point;
             let distance = to.length();

@@ -59,6 +59,13 @@ pub(crate) fn shape(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp
         });
     }
     if let Some(k) = crate::key_chunk(c.shape) {
+        if c.shape & 0xff == SHAPE_VOXELS {
+            let shape = voxels::chunk(shared.voxels.get(c.mesh)?, abs_s, k)?;
+            return shape.ok_or_else(|| {
+                let empty = format!("voxel grid {} has nothing in chunk {k}", c.mesh);
+                Error::new(ErrorKind::Invalid, empty)
+            });
+        }
         return chunk_shape(c.mesh, k, abs_s, shared);
     }
     if let Some(shape) = primitive(c, abs_s)? {
@@ -287,74 +294,112 @@ fn field_stamps_shape(mesh: u64, s: Vec3, shared: &mut Shared) -> Result<Option<
     Ok(Some(built))
 }
 
-/// Static 3D height-field metadata when the collider needs multiple rapier
-/// colliders (more than one chunk per [`crate::FIELD_CHUNK`] and/or a trailing
-/// cliff-stamps triangle mesh); `None` when one rapier collider suffices.
-pub(super) fn multi_field(
-    c: &Collider,
-    shared: &Shared,
-) -> Option<(Arc<crate::HeightfieldDesc>, usize, bool)> {
-    if super::DIM == 2 || c.shape != SHAPE_HEIGHTFIELD || c.instances != 0 {
-        return None;
-    }
-    let f = shared.heightfields.get(&c.mesh)?;
-    let (cx, cz) = crate::field_chunks(f.columns, f.rows);
-    let chunks = (cx * cz) as usize;
-    let has_stamps = !f.stamps.is_empty();
-    (chunks > 1 || has_stamps).then(|| (f.clone(), chunks, has_stamps))
+/// A static collider made of several rapier colliders.
+pub(super) enum Many {
+    /// A 3D height field of more than one chunk ([`crate::FIELD_CHUNK`]) or
+    /// with cliff stamps, which come last, as a triangle mesh.
+    Field {
+        field: Arc<crate::HeightfieldDesc>,
+        chunks: usize,
+        stamps: bool,
+    },
+    /// A voxel grid by chunk, the empty ones without a collider.
+    Voxels(Arc<crate::voxels::VoxelGrid>),
 }
 
-/// Chunk `k` of a static height-field collider `c` at world pose `at`.
-pub(super) fn chunk_collider(
-    c: &Collider,
-    f: &crate::HeightfieldDesc,
-    k: u32,
-    scale: Vec3,
-    at: rp::Pose,
-    entity: Entity,
-    shared: &mut Shared,
-) -> Result<rp::ColliderBuilder> {
-    for (what, x) in [
-        ("friction", c.friction),
-        ("restitution", c.restitution),
-        ("density", c.density),
-        ("contactSkin", c.contact_skin),
-    ] {
-        if !(x >= 0.0 && x.is_finite()) {
-            return Err(invalid(what, x).context(format!("entity {entity}")));
-        }
+/// What `c` is made of; `None` when one rapier collider suffices.
+pub(super) fn many(c: &Collider, shared: &Shared) -> Result<Option<Many>> {
+    if c.instances != 0 {
+        return Ok(None);
     }
-    let shape = chunk_shape(c.mesh, k, scale.abs(), shared)
-        .map_err(|e| e.context(format!("entity {entity}")))?;
-    let local = at * pose(crate::chunk_offset(f, scale, k), Quat::IDENTITY);
-    Ok(builder(c, shape, local, entity, 0.0))
-}
-
-/// Cliff-stamps sibling collider for a static height-field collider `c` at
-/// world pose `at`; `None` when the field has no stamps (or in 2D).
-pub(super) fn stamps_collider(
-    c: &Collider,
-    scale: Vec3,
-    at: rp::Pose,
-    entity: Entity,
-    shared: &mut Shared,
-) -> Result<Option<rp::ColliderBuilder>> {
-    for (what, x) in [
-        ("friction", c.friction),
-        ("restitution", c.restitution),
-        ("density", c.density),
-        ("contactSkin", c.contact_skin),
-    ] {
-        if !(x >= 0.0 && x.is_finite()) {
-            return Err(invalid(what, x).context(format!("entity {entity}")));
-        }
+    if c.shape == SHAPE_VOXELS {
+        return Ok(Some(Many::Voxels(shared.voxels.get(c.mesh)?.clone())));
     }
-    let Some(shape) = field_stamps_shape(c.mesh, scale.abs(), shared)
-        .map_err(|e| e.context(format!("entity {entity}")))?
-    else {
+    if super::DIM == 2 || c.shape != SHAPE_HEIGHTFIELD {
+        return Ok(None);
+    }
+    let Some(field) = shared.heightfields.get(&c.mesh) else {
         return Ok(None);
     };
-    Ok(Some(builder(c, shape, at, entity, 0.0)))
+    let (cx, cz) = crate::field_chunks(field.columns, field.rows);
+    let chunks = (cx * cz) as usize;
+    let stamps = !field.stamps.is_empty();
+    Ok((chunks > 1 || stamps).then(|| Many::Field {
+        field: field.clone(),
+        chunks,
+        stamps,
+    }))
+}
+
+impl Many {
+    /// How many colliders it can have.
+    pub(super) fn parts(&self) -> usize {
+        match self {
+            Many::Field { chunks, stamps, .. } => chunks + usize::from(*stamps),
+            Many::Voxels(grid) => grid.chunks(),
+        }
+    }
+
+    /// Whether an edit can rebuild a part of it alone.
+    pub(super) fn chunked(&self) -> bool {
+        !matches!(self, Many::Field { chunks: 1, .. })
+    }
+
+    /// Where part `k` stands when the whole does at `at`.
+    pub(super) fn stands(&self, k: u32, scale: Vec3, at: rp::Pose) -> rp::Pose {
+        match self {
+            Many::Field { field, chunks, .. } if *chunks > 1 && (k as usize) < *chunks => {
+                at * pose(crate::chunk_offset(field, scale, k), Quat::IDENTITY)
+            }
+            _ => at,
+        }
+    }
+
+    /// Part `k` of static `s`, which stands at `at`; `None` for one that
+    /// holds nothing.
+    pub(super) fn part(
+        &self,
+        s: &Static,
+        k: u32,
+        at: rp::Pose,
+        shared: &mut Shared,
+    ) -> Result<Option<rp::ColliderBuilder>> {
+        let (c, entity) = (&s.collider, s.entity);
+        let named = |e: Error| e.context(format!("entity {entity}"));
+        checked(c).map_err(named)?;
+        let size = s.scale.abs();
+        let shape = match self {
+            Many::Field { chunks, .. } if k as usize == *chunks => {
+                field_stamps_shape(c.mesh, size, shared)
+            }
+            Many::Field { chunks: 1, .. } => shape(c, s.scale, shared).map(Some),
+            Many::Field { .. } => chunk_shape(c.mesh, k, size, shared).map(Some),
+            Many::Voxels(grid) => voxels::chunk(grid, size, k),
+        };
+        let Some(shape) = shape.map_err(named)? else {
+            return Ok(None);
+        };
+        let mut b = builder(c, shape, self.stands(k, s.scale, at), entity, 0.0);
+        if matches!(self, Many::Field { .. }) {
+            b.user_data |= USER_DATA_HEIGHTFIELD_BIT;
+        }
+        Ok(Some(b))
+    }
+}
+
+/// Refuses a collider whose numbers rapier cannot take.
+fn checked(c: &Collider) -> Result<()> {
+    for (what, x) in [
+        ("friction", c.friction),
+        ("restitution", c.restitution),
+        ("density", c.density),
+        ("contactSkin", c.contact_skin),
+    ] {
+        if !(x >= 0.0 && x.is_finite()) {
+            return Err(invalid(what, x));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn groups(c: &Collider) -> rp::InteractionGroups {
@@ -404,16 +449,7 @@ pub(super) fn collider(
     body_mass: f32,
     shared: &mut Shared,
 ) -> Result<rp::ColliderBuilder> {
-    for (what, x) in [
-        ("friction", c.friction),
-        ("restitution", c.restitution),
-        ("density", c.density),
-        ("contactSkin", c.contact_skin),
-    ] {
-        if !(x >= 0.0 && x.is_finite()) {
-            return Err(invalid(what, x).context(format!("entity {entity}")));
-        }
-    }
+    checked(c).map_err(|e| e.context(format!("entity {entity}")))?;
     let shape = shape(c, scale, shared).map_err(|e| e.context(format!("entity {entity}")))?;
     Ok(builder(c, shape, local, entity, body_mass))
 }

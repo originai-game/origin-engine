@@ -3,10 +3,12 @@
 //! Layout (little-endian):
 //! - `[0..4]`  `OGPH_MAGIC` (`b"OGPH"`)
 //! - `[4]`     `profile: u8` (`0` = pushes only, `2` = 2D, `3` = 3D)
-//! - `[5]`     `flags: u8` (`OGPH_FLAG_HAS_HEIGHTFIELD = 1 << 0`)
+//! - `[5]`     `flags: u8` (`OGPH_FLAG_HAS_HEIGHTFIELD = 1 << 0`,
+//!   `OGPH_FLAG_HAS_VOXELS = 1 << 1`)
 //! - `[6..8]`  `reserved: u16` (`0`)
 //! - `[8..12]` `payload_len: u32`
-//! - `[12..]`  bincode-encoded [`OgphPayload`] (exact length `payload_len`)
+//! - `[12..]`  bincode-encoded [`OgphPayload`] (exact length `payload_len`),
+//!   ending in the voxel grids and their length when the flag says so
 
 use crate::shared::{Push, ShapeKey};
 use og_core::{Error, ErrorKind, Result};
@@ -15,6 +17,7 @@ use serde::{Deserialize, Serialize};
 pub const OGPH_MAGIC: [u8; 4] = *b"OGPH";
 pub const OGPH_HEADER_LEN: usize = 12;
 pub const OGPH_FLAG_HAS_HEIGHTFIELD: u8 = 1 << 0;
+pub const OGPH_FLAG_HAS_VOXELS: u8 = 1 << 1;
 
 /// Fixed 12-byte little-endian header for every saved `og.physics` block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +106,9 @@ pub(crate) struct OgphPayload<'a> {
     pub asset_shapes: Vec<ShapeKey>,
     /// Unified simulation snapshot (`UnifiedSimSnapshot`), empty when `profile == 0`.
     pub sim_bytes: &'a [u8],
+    /// The world's voxel grids, which its shapes are built from; empty for a
+    /// world that never made one.
+    pub voxels: &'a [u8],
 }
 
 /// Encodes `pushes`, `asset_shapes`, and raw `sim_bytes` inside a framed `OGPH`
@@ -113,6 +119,7 @@ pub(crate) fn encode_ogph(
     pushes: &[Push],
     asset_shapes: &[ShapeKey],
     sim_bytes: &[u8],
+    voxels: &[u8],
 ) -> Result<()> {
     let mut meta = Vec::new();
     og_physics_data::encode(
@@ -139,7 +146,11 @@ pub(crate) fn encode_ogph(
     })?;
     let total = 4usize
         .checked_add(meta.len())
-        .and_then(|n| n.checked_add(sim_bytes.len()));
+        .and_then(|n| n.checked_add(sim_bytes.len()))
+        .and_then(|n| match voxels {
+            [] => Some(n),
+            _ => n.checked_add(voxels.len())?.checked_add(4),
+        });
     let payload_len = total.and_then(|n| u32::try_from(n).ok()).ok_or_else(|| {
         Error::new(
             ErrorKind::Invalid,
@@ -149,12 +160,19 @@ pub(crate) fn encode_ogph(
     let has_hf = asset_shapes
         .iter()
         .any(|k| k.shape & 0xff == crate::SHAPE_HEIGHTFIELD);
-    let flags = if has_hf { OGPH_FLAG_HAS_HEIGHTFIELD } else { 0 };
+    let mut flags = if has_hf { OGPH_FLAG_HAS_HEIGHTFIELD } else { 0 };
+    if !voxels.is_empty() {
+        flags |= OGPH_FLAG_HAS_VOXELS;
+    }
     out.reserve(OGPH_HEADER_LEN + payload_len as usize);
     PhysicsHeader::new(profile, flags, payload_len).write_to(out);
     out.extend_from_slice(&meta_len.to_le_bytes());
     out.extend_from_slice(&meta);
     out.extend_from_slice(sim_bytes);
+    if !voxels.is_empty() {
+        out.extend_from_slice(voxels);
+        out.extend_from_slice(&(voxels.len() as u32).to_le_bytes());
+    }
     Ok(())
 }
 
@@ -184,12 +202,23 @@ pub(crate) fn decode_ogph(bytes: &[u8]) -> Result<(PhysicsHeader, OgphPayload<'_
             format!("og.physics OGPH metadata failed to decode: {e}"),
         )
     })?;
+    let mut sim_bytes = &rest[meta_len..];
+    let mut voxels = &[][..];
+    if header.flags & OGPH_FLAG_HAS_VOXELS != 0 {
+        let split = sim_bytes.split_last_chunk::<4>().and_then(|(rest, n)| {
+            let at = rest.len().checked_sub(u32::from_le_bytes(*n) as usize)?;
+            Some(rest.split_at(at))
+        });
+        (sim_bytes, voxels) = split
+            .ok_or_else(|| Error::new(ErrorKind::Parse, "og.physics OGPH voxels truncated"))?;
+    }
     Ok((
         header,
         OgphPayload {
             pushes: meta.pushes.into_owned(),
             asset_shapes: meta.asset_shapes.into_owned(),
-            sim_bytes: &rest[meta_len..],
+            sim_bytes,
+            voxels,
         },
     ))
 }

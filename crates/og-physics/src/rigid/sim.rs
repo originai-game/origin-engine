@@ -7,6 +7,7 @@ use super::{
     DIM, PROFILE_NAME, ShapeCastOptions, angvel, baked, cache, chunk_cache, field_chunk,
     field_stamps, flat, friction, from_heightfield, from_mesh, from_polyline, gyroscopic_builder,
     pose, primitive, principal_inertia, rp, set_gyroscopic, shape_fact, unangvel, unpose, unv, v,
+    voxels,
 };
 use super::{
     VehicleState, ext, platformers, ragdoll_readout, ragdolls, vehicle_grounds, vehicle_readback,
@@ -147,17 +148,22 @@ impl Sim {
         let Some((col, at, turn, scale)) = self.placed(e, body) else {
             return 0;
         };
-        if col.shape == SHAPE_HEIGHTFIELD
-            && let Some(ground) = self.grounds.get(&col.mesh)
-        {
+        if matches!(col.shape, SHAPE_HEIGHTFIELD | SHAPE_VOXELS) {
             let rotation = turn * col.quaternion;
             let local = rotation.conjugate() * (point - at - turn * (col.offset * scale));
-            let tag = ground(&crate::GroundPoint {
-                at: local / scale,
-                normal,
-                rotation,
-                scale,
-            });
+            let tag = if let Some(ground) = self.grounds.fields.get(&col.mesh) {
+                ground(&crate::GroundPoint {
+                    at: local / scale,
+                    normal,
+                    rotation,
+                    scale,
+                })
+            } else if let Ok(grid) = self.grounds.voxels.get(col.mesh) {
+                let normal = rotation.conjugate() * normal;
+                voxels::material(grid, local / scale.abs(), normal)
+            } else {
+                0
+            };
             if tag != 0 {
                 return tag;
             }
@@ -340,6 +346,7 @@ pub(crate) struct SimExt {
     /// per [`crate::FIELD_CHUNK`] and/or a trailing cliff-stamps triangle mesh),
     /// by entity: its height-field collider(s) in chunk order (the first is its
     /// [`TrackedStatic::handle`]), followed by the stamps collider when present.
+    /// Each voxel collider's chunks too, an empty one's handle invalid.
     pub(crate) fields: IdMap<u64, Vec<rp::ColliderHandle>>,
     /// The bodies near each og.Water's surface and which side of it they
     /// were on ([`crate::water::Under`]).
@@ -432,10 +439,10 @@ pub(crate) struct Sim {
     /// (A shift of the origin writes the columns it moves.)
     #[serde(skip)]
     pub(crate) static_runs: Vec<StaticRun>,
-    /// [`Shared::grounds`] as the last step or query took them (assets,
-    /// never saved).
+    /// [`Shared::ground`] as the last step or query took it (never saved
+    /// here).
     #[serde(skip)]
-    pub(crate) grounds: Arc<IdMap<u64, crate::GroundTag>>,
+    pub(crate) grounds: crate::Grounds,
     /// What the last step moved ([`Self::passed`]): not world state, for
     /// whoever asks in the tick of that step.
     #[serde(skip)]
@@ -505,17 +512,6 @@ impl Sim {
         }
         if displaced {
             self.refresh_query_bounds();
-        }
-    }
-
-    /// Re-applies derived runtime bits on restored colliders.
-    pub(crate) fn after_restore(&mut self) {
-        for chunks in self.ext.fields.values() {
-            for &h in chunks {
-                if let Some(c) = self.world.colliders.get_mut(h) {
-                    c.user_data |= USER_DATA_HEIGHTFIELD_BIT;
-                }
-            }
         }
     }
 

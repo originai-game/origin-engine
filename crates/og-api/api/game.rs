@@ -609,7 +609,7 @@ pub fn game(
 ) -> Game {
 }
 
-/// Own assets for one run. During this synchronous call only, successful og.anim.graph, og.path.create, og.tilemap.create, og.nav.gridFromTilemap and og.audio.createSynthSound calls on this world are released by og.resetWorld unless explicitly destroyed first. Loaded content, named audio cues and assets made outside the scope stay live. Ownership belongs to this session, not a snapshot.
+/// Own assets for one run. During this synchronous call only, successful og.anim.graph, og.path.create, og.tilemap.create, og.voxels.create, og.nav.gridFromTilemap and og.audio.createSynthSound calls on this world are released by og.resetWorld unless explicitly destroyed first. Loaded content, named audio cues and assets made outside the scope stay live. Ownership belongs to this session, not a snapshot.
 #[og::host(false)]
 pub fn runAssets(
     /// The live world.
