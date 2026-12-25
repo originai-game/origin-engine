@@ -3,12 +3,30 @@
 use super::*;
 use og_core::block_form::{self as bf, BlockForm, Field, Record};
 
-/// The rotation about z of a quaternion (deterministic arithmetic).
-pub(super) fn yaw_z(q: Quat) -> f32 {
-    og_core::math::atan2(
-        2.0 * (q.w * q.z + q.x * q.y),
-        1.0 - 2.0 * (q.y * q.y + q.z * q.z),
-    )
+/// How a sprite whose x and y axes are these is drawn: its rotation in its
+/// plane and its flips (bit 0: x, 1: y), `flip` the ones it asks for. In the
+/// world's xy `plane` one seen from behind shows its other side, mirrored; a
+/// billboard has no other side, and only its roll turns it, whichever way its
+/// parent faces.
+pub(super) fn turned(x: Vec3, y: Vec3, z: Vec3, plane: bool, flip: u8) -> (f32, u8) {
+    let mirrored = if plane {
+        x.x * y.y - x.y * y.x < 0.0
+    } else {
+        x.cross(y).dot(z) < 0.0
+    };
+    let x = if mirrored { -x } else { x };
+    let rotation = if plane {
+        og_core::math::atan2(x.y, x.x)
+    } else {
+        let (across, up) = (x.normalize_or_zero().y, y.normalize_or_zero().y);
+        // Lying flat, it has no roll.
+        if across.abs().max(up.abs()) < 1e-3 {
+            0.0
+        } else {
+            og_core::math::atan2(across, up)
+        }
+    };
+    (rotation, flip ^ u8::from(mirrored))
 }
 
 pub(super) fn sprite_system(
@@ -58,16 +76,24 @@ pub(super) fn sprite_system(
             } else {
                 (0, 0, 0)
             };
+            let m = Mat3::from_quat(t.quaternion);
+            let (rotation, flip) = turned(
+                m.x_axis * t.scale.x,
+                m.y_axis * t.scale.y,
+                m.z_axis * t.scale.z,
+                s.facing == crate::wire::SpriteFacing::None,
+                s.flip_x as u8 | (s.flip_y as u8) << 1,
+            );
             list.insert(
                 0,
                 Ghost {
                     position: t.position,
-                    rotation: yaw_z(t.quaternion),
-                    scale: Vec2::new(t.scale.x, t.scale.y),
+                    rotation,
+                    scale: Vec2::new(t.scale.x.abs(), t.scale.y.abs()),
                     sheet,
                     clip,
                     frame,
-                    flip: s.flip_x as u8 | (s.flip_y as u8) << 1,
+                    flip,
                     tick,
                 },
             );

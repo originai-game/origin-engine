@@ -252,8 +252,6 @@ fn flipped(mut uv: [f32; 4], mut anchor: Vec2, flip: u8) -> ([f32; 4], Vec2) {
 
 /// og.Sprite rows (with their flipbook frames, nine-slices, shadows and
 /// afterimages), then the tile layers.
-// Rendering only: a sprite's drawn rotation.
-#[allow(clippy::disallowed_methods)]
 pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     let Some((feel, r)) = rs.feel.feel.clone() else {
         return;
@@ -312,11 +310,13 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             pos.x += cam_xy.x * (1.0 - parallax.x);
             pos.y += cam_xy.y * (1.0 - parallax.y);
         }
-        let xa = m.x_axis.truncate();
-        let rotation = xa.y.atan2(xa.x);
-        let scale = Vec2::new(xa.length(), m.y_axis.truncate().length());
+        let [xa, ya, za] = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate());
+        let scale = Vec2::new(xa.length(), ya.length());
         let size = Vec2::new(f(&v, &s.width, 1.0), f(&v, &s.height, 1.0));
+        let facing = facing_named(v.text(&s.facing).as_deref());
         let flip = on(&v, &s.flip_x, false) as u8 | (on(&v, &s.flip_y, false) as u8) << 1;
+        let (rotation, flip) =
+            sprites::turned(xa, ya, za, facing == og_render::SpriteFacing::None, flip);
         // A texture array whose streaming group is not resident draws nothing.
         let Some(mut image) = sprite_image(&v, s, &textures, arrays) else {
             continue;
@@ -349,7 +349,6 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         let glow = f(&v, &s.glow, 0.0).max(0.0);
         let additive = v.text(&s.blend).as_deref() == Some("additive");
         let tone_mapped = on(&v, &s.tone_mapped, true);
-        let facing = facing_named(v.text(&s.facing).as_deref());
         // A palette swap: the texture's index texture through a row of
         // `palette` (its afterimages too).
         let palette = v
