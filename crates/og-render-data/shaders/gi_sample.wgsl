@@ -113,6 +113,9 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
     let to_probe = safe_normalize(probe - p, n);
     let wrap = (dot(to_probe, n) + 1.0) * 0.5;
     weight *= wrap * wrap + 0.2;
+    // One behind the surface's plane lights its other side: past an eighth
+    // of a cell it only stands in where nothing in front is seen.
+    weight *= clamp(1.0 + 8.0 * dot(probe - p, n) / spacing, 0.05, 1.0);
     if (tested) {
       // Chebyshev's bound on the probe seeing the biased point (variance
       // shadow maps, Donnelly and Lauritzen 2006, eq. 5), sharpened.
@@ -126,7 +129,8 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
       chebyshev = max(chebyshev * chebyshev * chebyshev, 0.0);
       weight *= select(chebyshev, 1.0, dist_n <= m.x);
     }
-    weight = max(weight, 0.01);
+    // Less than any probe that sees the point, however far behind.
+    weight = max(weight, 0.001);
     // A little light is very visible: crush tiny weights, keeping the
     // curve continuous, before the trilinear weights.
     let crush = 0.2;
@@ -137,7 +141,7 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
     out.b += probe_data.v[at + GI_SH_AT + 2u] * weight;
     total += weight;
   }
-  if (total <= 1e-6) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
+  if (total <= 1e-12) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
   return GiSample(out.r / total, out.g / total, out.b / total, e.edge);
 }
 
