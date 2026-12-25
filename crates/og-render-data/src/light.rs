@@ -75,9 +75,13 @@ pub struct DirectionalLight {
     /// cloud round the sun, so its shadow softens (up to a quarter metre of
     /// penumbra per metre behind the caster) and fades to 0.35 of
     /// its depth where the sky round the sun is open, as the rest of the
-    /// scattered light reaches the shadow too (under a roof it stays
-    /// shade). [`DirectionalLight::cover`] sets it.
+    /// scattered light reaches the shadow too (under a roof, however low,
+    /// it stays shade). [`DirectionalLight::cover`] sets it.
     pub diffusion: f32,
+    /// The share of the light its covers let through, 1 (the default)
+    /// without one: `intensity` is already dimmed by it.
+    /// [`DirectionalLight::cover`] sets it.
+    pub beam: f32,
 }
 
 impl DirectionalLight {
@@ -90,6 +94,7 @@ impl DirectionalLight {
     pub fn cover(&mut self, beam: f32) {
         let beam = beam.clamp(0.0, 1.0);
         self.intensity *= beam;
+        self.beam *= beam;
         let t = ((1.0 - beam - 0.15) / 0.7).clamp(0.0, 1.0);
         self.diffusion = self.diffusion.max(t * t * (3.0 - 2.0 * t));
     }
@@ -97,12 +102,18 @@ impl DirectionalLight {
     /// What the frame's shadows read of the light: its penumbra's width
     /// per metre between caster and receiver (the tangent of its angular
     /// radius, or the scattered light's wider, 0.25 at full
-    /// [`DirectionalLight::diffusion`]) and how much of the shadow's depth
-    /// the scattered light fills in (0.65 at full diffusion).
-    pub fn shadow_penumbra_and_fill(&self) -> (f32, f32) {
+    /// [`DirectionalLight::diffusion`]), how much of the shadow's depth
+    /// the scattered light fills in (0.65 at full diffusion), and the cone
+    /// round the sun it comes from: the tangent of its half angle, 1 at
+    /// full diffusion (within 45° lies half of what an even sky sheds on a
+    /// surface facing it, sin² 45°), narrowing to none with it. Under a
+    /// closed deck, where a thousandth of the beam is left, the sun and
+    /// its shadow are too faint to see beside the sky, and none is filled.
+    pub fn shadow_penumbra_and_fill(&self) -> (f32, f32, f32) {
         let d = self.diffusion.clamp(0.0, 1.0);
         let tan = self.angular_radius.clamp(0.0, 80.0).to_radians().tan();
-        (tan.max(0.25 * d), 0.65 * d)
+        let seen = ((self.beam - 1e-3) / 3e-3).clamp(0.0, 1.0);
+        (tan.max(0.25 * d), 0.65 * d * seen, d)
     }
 }
 
@@ -121,6 +132,7 @@ impl Default for DirectionalLight {
             max_shadow_distance: 200.0,
             angular_radius: 0.27,
             diffusion: 0.0,
+            beam: 1.0,
         }
     }
 }

@@ -148,10 +148,10 @@ impl Renderer {
             ),
             river_shores: water::river_shores(scene_water, scene.frame.camera.position),
             shadow: {
-                let (softness, fill) = light.shadow_penumbra_and_fill();
+                let (softness, fill, cone) = light.shadow_penumbra_and_fill();
                 [
                     if cascades.is_empty() { 0.0 } else { softness },
-                    0.0,
+                    cone,
                     fill,
                     // The shadow filters' discs turn per drawn frame under
                     // TAA (shadow_filter.wgsl shadow_turn).
