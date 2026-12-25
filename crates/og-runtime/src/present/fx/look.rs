@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// How much DisplaySettings.reduceFlashing lets the whole picture jump: a change
+/// of a tenth of the display's range is where WCAG 2.2 begins to count a flash.
+pub(crate) const CALM: f32 = 0.1;
+
 /// `PostEffects` and `Lighting2D` into the scene's post stack, shake and 2D lighting.
 pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     let RenderState {
@@ -10,6 +14,7 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
         draw,
         textures,
         art,
+        display,
         ..
     } = rs;
     let layouts = &draw.fx;
@@ -178,7 +183,11 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
         if sharpen >= 0.0 {
             post.sharpen = Some(sharpen);
         }
-        let flash = p.flash;
+        let flash = if display.settings.reduce_flashing {
+            p.flash.min(CALM)
+        } else {
+            p.flash
+        };
         if flash > 0.0 {
             post.flash = Some(ScreenFlash {
                 color: rgb(&p.flash_color),

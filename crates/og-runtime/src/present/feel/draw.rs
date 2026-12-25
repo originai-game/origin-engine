@@ -628,9 +628,13 @@ pub(crate) fn camera_frame(world: &World, rs: &mut RenderState, aspect: f32) {
     let Ok(bytes) = world.resource_bytes(r.camera.0) else {
         return;
     };
-    let Ok(cam) = r.camera.1.read::<record::Camera>(&bytes) else {
+    let Ok(mut cam) = r.camera.1.read::<record::Camera>(&bytes) else {
         return;
     };
+    if rs.display.settings.reduce_flashing {
+        cam.shake_offset *= 0.25;
+        cam.shake_roll *= 0.25;
+    }
     let interp_active = rs.interp.active;
     let motion = &rs.motion;
     let subject = |e: u64| crate::bind::motion::present::family::subject(motion, e);
