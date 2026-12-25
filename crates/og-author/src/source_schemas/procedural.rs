@@ -965,7 +965,8 @@ input! {
         /// Times the coverage, over the life (1). End a curve at 0, or it vanishes at once.
         alpha: Option<EffectValue>,
         /// Moves the picture along u over the life, once instead of round and round: -1 to 1 sweeps
-        /// a slash.
+        /// a slash. The picture repeats, so it must be empty at both ends of u, or what leaves at
+        /// one end comes in at the other.
         offset_u: Option<EffectValue>,
         /// The same along v.
         offset_v: Option<EffectValue>,
@@ -1055,7 +1056,8 @@ input! {
         /// Starts as if it had run for a while (false): a fire already burning.
         prewarm: Option<bool>,
         /// Where the quad hangs on its place, in its own size ([0, 0], the centre); [0, -0.5]
-        /// stands it on its lower edge, as a flame.
+        /// stands it on its lower edge, as a flame. (A flipbook's `pivot` counts from its lower
+        /// left corner instead: [0.5, 0].)
         pivot: Option<[f32; 2]>,
         /// Each one's, drawn from this range ([1, 1.5]).
         #[schemars(extend("x-og-unit" = "s"))]
@@ -1063,7 +1065,8 @@ input! {
         /// Each one's at birth, along the shape's way ([1.5, 2.5]).
         #[schemars(extend("x-og-unit" = "m/s"))]
         speed: Option<[f32; 2]>,
-        /// Each one's side at birth ([0.08, 0.12]).
+        /// Each one's side at birth ([0.08, 0.12]). None is drawn taller than half the view:
+        /// larger things are a `mesh` or a `flipbook`.
         #[schemars(extend("x-og-unit" = "m"))]
         size: Option<[f32; 2]>,
         /// Times the size, by the share of its life gone: `[[0, 0], [0.2, 1], [1, 0]]` pops in and
@@ -1427,6 +1430,7 @@ input! {
     /// - Things thrown round a centre all go one way: `rotate` turns about z, then y, then x, so
     ///   [0, i * 36, -80] fans jets over the ground and [90, 0, i * 30] fans what points up.
     /// - One element cannot be seen: `--layers` with its index shows it alone.
+    #[schemars(extend("x-og-aliases" = "visual effect, hit spark, impact, impact frame, speed lines, anime effect, cel effect, cel smoke, ultimate, spell, charge up, channelled beam, muzzle flash, explosion, screen flash, aura"))]
     VfxInput {
         /// When it ends. What an emitter or a trail left lives out after it.
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
@@ -1533,7 +1537,8 @@ pub enum VfxNode {
         /// Written here, or a `file.effect`. `{}` is plain white.
         effect: EffectInputOrRef,
         /// How many times the shape's own width, height and depth ([1, 1, 1]): [0.7, 1, 1] makes a
-        /// ring an oval, [0.04, 1, 1] a quad a strip.
+        /// ring an oval, [0.04, 1, 1] a quad a strip. One negative number turns the shape inside
+        /// out: a slightly larger dark copy, [-1.05, 1.05, 1.05], is its ink outline.
         size: Option<[f32; 3]>,
         /// Times its size, over its life (1): `[[0, 0.2], [0.2, 1], [1, 1.2]]` bursts out and settles.
         scale: Option<EffectValue>,
@@ -1622,7 +1627,7 @@ pub enum VfxNode {
     Decal {
         /// Region of this decal's texture and normal, not a global atlas.
         uv: Option<[f32; 4]>,
-        /// Its height (1).
+        /// Width, how deep it reaches down and up, and length ([1, 1, 1]).
         #[schemars(extend("x-og-unit" = "m", "items" = {"type": "number", "format": "float", "minimum": 0}))]
         size: Option<[f32; 3]>,
         /// Fades out over this long at its end (0).
@@ -1661,8 +1666,11 @@ pub enum VfxNode {
     /// A soft ball of light seen from anywhere: a flash, a charge, a core. Cheap; one behind most
     /// bright beats.
     Glow {
+        /// Its width (1).
+        #[schemars(extend("x-og-unit" = "m"))]
         size: Option<EffectValue>,
-        /// White. Brightest channel 1 to 2: far above that the soft middle burns out to a flat disc.
+        /// White. Brightest channel 1 to 2 by day and for an instant, 0.1 to 0.4 for one that
+        /// lasts in the dark: brighter, it reads as a ball with an edge.
         color: Option<ColorInput>,
         stretch: Option<String>,
     },
@@ -1896,6 +1904,7 @@ pub enum VfxNode {
         /// The flash's linear colour (white).
         color: Option<[f32; 3]>,
         /// Zoom blur about the element's place on the screen (og.PostEffects.screenBlurStrength).
+        /// 0.2 for a fifth of a second is a strong blow; 0.5 hides what is drawn.
         blur: Option<EffectValue>,
         /// Red and blue split at the corners, in pixels at 720p.
         aberration: Option<EffectValue>,
@@ -1934,6 +1943,8 @@ pub enum VfxNode {
     Flipbook {
         #[schemars(extend("x-og-ref-kinds" = ["flipbook"]))]
         asset: ContentRef,
+        /// How tall a whole frame of the sheet stands (1), its empty border included; its width
+        /// follows. In a pixel game write the frame's height in pixels / ArtPixels.unit.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         size: Option<f32>,
         /// Covers the whole screen instead, cropped to fit, over the scene and under the HUD
@@ -1942,7 +1953,7 @@ pub enum VfxNode {
         /// `screen` elements.
         fill: Option<bool>,
         color: Option<ColorInput>,
-        /// alpha (the default) lays the drawing over the scene in the colours it was drawn in, outside exposure, bloom, fog and the tone curve; additive adds it as light, exposed and tone mapped with the scene.
+        /// alpha (the default) lays the drawing over the scene in the colours it was drawn in, outside exposure, bloom, fog and the tone curve (a look that posterizes still rounds them); additive adds it as light, exposed and tone mapped with the scene.
         blend: Option<SpriteBlend>,
     },
 }
@@ -2006,7 +2017,8 @@ pub enum VfxShape {
     },
     /// Cracks over the ground from the origin, in a fan about +Z. A `scale` from 0 spreads them.
     /// u is the distance over the longest reach, so a shader that hides what is past
-    /// effect_life() runs them all outwards together; `erosion` eats them everywhere at once.
+    /// effect_life() runs them all outwards together; `erosion` eats them everywhere at once. v runs
+    /// across a crack, 0.5 its middle.
     Cracks {
         /// 1 to 64, without their branches (7).
         #[schemars(range(min = 1, max = 64))]

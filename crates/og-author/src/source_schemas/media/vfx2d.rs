@@ -6,6 +6,10 @@ use std::collections::BTreeMap;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "flipbook"))]
 #[serde(deny_unknown_fields)]
+/// A small drawn effect the cook paints itself, frame by frame, into a flipbook sheet: a hit, a
+/// puff, a slash, a spell in flat bands of colour, no picture needed. Each layer is a shape whose
+/// heat, 0 to 1, is cut into the bands of its `ramp`. Place it with an `og.Flipbook`, or as the
+/// `flipbook` element of a `file.vfx` that adds the hit stop, the sound and the shake.
 pub struct Vfx2d {
     pub recipe: Recipe,
     #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
@@ -31,6 +35,7 @@ pub struct Event {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Recipe {
     pub name: Option<String>,
+    /// The frame's width (`h` its height). In a pixel game one is one art pixel.
     #[schemars(range(min = 8, max = 512), extend("x-og-unit" = "px"))]
     pub w: Option<u32>,
     #[schemars(range(min = 8, max = 512), extend("x-og-unit" = "px"))]
@@ -44,6 +49,8 @@ pub struct Recipe {
     /// Drawn to cycle seamlessly, and its clip loops.
     #[serde(rename = "loop")]
     pub looping: Option<bool>,
+    /// The colours behind the names `$main`, `$alt`, `$smoke` and `$spark` that layers use:
+    /// change `main` to recolour the whole effect.
     #[serde(default)]
     pub ramps: BTreeMap<String, Ramp>,
     #[schemars(extend("x-og-unit" = "deg"))]
@@ -69,6 +76,7 @@ pub struct Recipe {
     /// its first 60%.
     #[schemars(range(min = 0, max = 1))]
     pub impact: Option<f64>,
+    /// Drawn in this order, the last on top.
     #[schemars(length(min = 1))]
     pub layers: Vec<Layer>,
 }
@@ -114,15 +122,23 @@ macro_rules! layers {
             #[schemars(crate = "og_core::reflect::source::schemars")]
             #[serde(rename_all = "camelCase", deny_unknown_fields)]
             pub struct $kind {
+                /// Its colours, coolest first.
                 pub ramp: Option<Ramp>,
-                /// Normalized effect time; a layer may extend past the clip.
+                /// When it starts and ends, as shares of the effect (0 and 1); past 1 it is cut off.
                 pub t0: Option<f64>,
                 pub t1: Option<f64>,
-                /// Half the shorter canvas dimension, y down.
+                /// Its middle. Every length of a layer counts half the shorter side of the frame as
+                /// 1, y down: [0, 0] is the frame's middle.
                 pub x: Option<f64>, pub y: Option<f64>,
                 #[schemars(extend("x-og-unit" = "deg"))]
                 pub angle: Option<f64>,
-                pub squash: Option<f64>, pub gain: Option<f64>, pub cut: Option<f64>,
+                /// Its height against its width (1): 0.3 lies on the ground.
+                pub squash: Option<f64>,
+                /// Times its heat: above 1 more of it is the hottest colour.
+                pub gain: Option<f64>,
+                /// Heat below this is left empty (0.1): higher, it is leaner and more ragged.
+                pub cut: Option<f64>,
+                /// Above 1 the hot bands shrink, below 1 they spread (1).
                 pub gamma: Option<f64>,
                 #[schemars(range(min = 0, max = 1))]
                 pub dither: Option<f64>,
