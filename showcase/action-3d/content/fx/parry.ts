@@ -1,7 +1,8 @@
 import { file, ref } from "@origingame/engine/author";
 
 // Steel-on-steel parry clash: sharp velocity-stretched sparks, a tight
-// white-gold flash and a brief warm light burst without a bloated halo.
+// white-gold flash and a brief warm light burst without a bloated halo, held
+// for a moment.
 export default file.vfx({
   duration: 0.75,
   looping: false,
@@ -72,8 +73,9 @@ export default file.vfx({
       acceleration: [0, 0, 0],
       node: {
         kind: "shake",
-        trauma: 0.22,
+        trauma: 0.57,
       },
     },
+    { life: 0.1, node: { kind: "hit-stop" } },
   ],
 });

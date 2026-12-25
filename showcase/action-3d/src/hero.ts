@@ -45,7 +45,6 @@ export const Hero = defineComponent("Hero", {
   rollZ: f32(-1),
   facing: f32(Math.PI),
   lastSwing: u32(0),
-  hurtFlash: f32(0),
   guarding: bool(false),
   busy: bool(false),
   /** The moves started, two bits each from the low end (1 slash, 2 backslash, 3 heavy), and how many. */
@@ -135,7 +134,7 @@ export const Knight = defineSystem(
   "Knight",
   {
     reads: [og.Damaged, og.AbilityUsed, og.Input, og.OrbitCamera, og.AttackMove, og.Ability, og.Stat, og.Modifier, og.Status, og.Health, Revenant, Signs, Ultimate],
-    writes: [Hero, og.Transform, og.Parent, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.FootLock, og.Stat, og.PostEffects, og.PointerLock, og.Vfx],
+    writes: [Hero, og.Transform, og.Parent, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.FootLock, og.Stat, og.PointerLock, og.Vfx],
     after: ["og.combat", "Cinderfall"],
     state: "session",
     value: "playing",
@@ -160,7 +159,6 @@ export const Knight = defineSystem(
     for (const d of world.events(og.Damaged)) {
       if (d.source === k) Object.assign(hero, { combo: hero.combo + 1, comboTimer: HERO_TUNING.comboWindow });
       if (d.target !== k) continue;
-      hero.hurtFlash = 0.32;
       sound(world, "player-hurt", 0.9);
       // A blow breaks his roll and his combo; a burn's bite does neither.
       if (!d.overTime) Object.assign(hero, { rollTicks: 0, combo: 0, comboTimer: 0 });
@@ -293,13 +291,6 @@ export const Knight = defineSystem(
     const signed = params[4] ?? 0;
     const signWeight = signed + Math.max(-GUARD_DOWN, Math.min(GUARD_UP, (gesture > 0 ? 1 : 0) - signed));
     must(og.anim.setParams(world, k, { speed: pace, action: action === Act.Move && hero.guarding && pace > 0 ? Act.Guard : action, guard: lift, sign: gesture, signWeight }));
-
-    const post = must(world.resource(og.PostEffects));
-    if (hero.hurtFlash > 0) {
-      hero.hurtFlash = Math.max(0, hero.hurtFlash - time.dt);
-      post.flash = hero.hurtFlash * 0.35;
-      post.flashColor = { r: 0.48, g: 0.03, b: 0.02 };
-    } else if (post.flash !== 0) post.flash = 0;
     must(world.set(k, Hero, hero));
   },
 );
