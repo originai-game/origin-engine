@@ -170,7 +170,6 @@ fn water_returns_the_light_a_path_trace_does() {
 /// Water under a roof, looked at along its surface, before water in the open
 /// 2 m lower: it is as dark whichever of the two is drawn last.
 #[test]
-#[ignore = "requires GPU"]
 fn water_is_lit_as_itself_and_not_as_the_water_behind_it() {
     const SIDE: u32 = 128;
     let shown = |near_first: bool| {
