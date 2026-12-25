@@ -172,6 +172,30 @@ test("a slab is a closed block with flat, sharp faces, as thick as its rock's be
   expect(area(0.3)/area(0.72)).toBeLessThan(0.55);
 });
 
+test("a tuft of moss has two coarser levels as wide and as tall",()=>{
+  const size=0.02,{cover,coarse,far,coarseErrors,farErrors}=must(og.procgen.landscape({terrain:{columns:3,rows:3,size:{x:4,y:4}},layers:[{kind:1,radius:1}],
+    cover:[{kind:1,shape:"moss",prototype:true,size,seed:3}]},new Float32Array(9)));
+  const levels=[cover[0]!,coarse[0]!,far[0]!];
+  expect(levels[1]!.indices.length).toBeLessThan(levels[0]!.indices.length/4);
+  expect(levels[2]!.indices.length).toBeLessThan(levels[1]!.indices.length/2);
+  expect(farErrors[0]!).toBeGreaterThan(coarseErrors[0]!);
+  for(const {positions:p,indices} of levels){
+    // Its shoots face outwards, so that the near side is the one drawn: round a point at their feet they enclose a volume.
+    const at=(i:number)=>[p[3*i]!,p[3*i+1]!+0.1*size,p[3*i+2]!] as const;
+    let volume=0;
+    for(let i=0;i<indices.length;i+=3){
+      const [a,b,c]=[at(indices[i]!),at(indices[i+1]!),at(indices[i+2]!)] as const;
+      volume+=a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]);
+    }
+    expect(volume).toBeGreaterThan(0);
+    const reach=(k:number)=>Math.max(...p.filter((_,i)=>i%3===k).map(Math.abs));
+    expect(reach(1)).toBeGreaterThan(0.6*size);
+    expect(reach(1)).toBeLessThan(1.05*size);
+    expect(Math.max(reach(0),reach(2))).toBeGreaterThan(0.45*size);
+    expect(Math.max(reach(0),reach(2))).toBeLessThan(1.8*size);
+  }
+});
+
 test("soil channels conserve weight and shade contacts without changing placement or masks", () => {
   const recipe: LandscapeDesc = {
     terrain: {columns: 33, rows: 17, size: {x: 2, y: 2}, stages: [

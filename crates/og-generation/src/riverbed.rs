@@ -7,6 +7,7 @@ use og_api::wire::{
 use og_core::glam::{Quat, Vec2, Vec3, Vec3Swizzles, Vec4};
 use og_core::math::smoothstep;
 use og_core::noise::perlin3;
+use og_core::rng::Rng;
 use og_shape::generators::{Rock, rock};
 use og_worldgen::place::Placed;
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,17 +65,77 @@ pub fn og_procgen_riverbed(desc: Option<&[u8]>) -> Result<RiverbedResult, String
             )?;
         }
     }
+    let shoots = shoots(&moss, &moss_colors, d.moss_shoots, d.seed)?;
     Ok(RiverbedResult {
         heights: d.heights,
         inundation,
         boulders,
         moss,
         moss_colors,
+        moss_shoots: pack(&shoots, [0.; 3], 0.),
         gravel: (0..d.gravel_variants)
             .map(|i| pebble(d.seed.wrapping_add(i)))
             .collect::<Result<_, _>>()?,
         placement: pack(&sites, [0.; 3], 0.),
     })
+}
+
+/// Tufts strewn over the moss by area, `density` a square metre where it has
+/// closed, upright on its faces.
+fn shoots(
+    moss: &SplineMesh,
+    colors: &[f32],
+    density: f32,
+    seed: u32,
+) -> Result<Vec<Placed>, String> {
+    let mut tufts = Vec::new();
+    if density <= 0. {
+        return Ok(tufts);
+    }
+    let mut rng = Rng::new(seed ^ 0x6d6f_7373);
+    let (points, normals) = (
+        moss.positions.as_chunks::<3>().0,
+        moss.normals.as_chunks::<3>().0,
+    );
+    for corners in moss.indices.as_chunks::<3>().0 {
+        let corners = corners.map(|i| i as usize);
+        let [a, b, c] = corners.map(|i| Vec3::from(points[i]));
+        let area = 0.5 * (b - a).cross(c - a).length();
+        for _ in 0..(area * density + rng.range_f32(0., 1.)) as usize {
+            let (mut u, mut v) = (rng.range_f32(0., 1.), rng.range_f32(0., 1.));
+            if u + v > 1. {
+                (u, v) = (1. - u, 1. - v);
+            }
+            let share = [1. - u - v, u, v];
+            let (mut up, mut cover) = (Vec3::ZERO, 0.);
+            for (i, w) in corners.into_iter().zip(share) {
+                up += w * Vec3::from(normals[i]);
+                cover += w * colors[4 * i + 3];
+            }
+            let closed = smoothstep(0.25, 0.85, cover);
+            let yaw = rng.range_f32(0., core::f32::consts::PI);
+            let size = rng.range_f32(0.75, 1.25) * (0.6 + 0.4 * closed);
+            if rng.range_f32(0., 1.) >= closed {
+                continue;
+            }
+            if tufts.len() == LIMIT {
+                return Err("over 1048576 tufts of river moss: lower mossShoots".into());
+            }
+            let (sin, cos) = og_core::math::sin_cos(yaw);
+            let turn = og_core::math::quat_from_rotation_arc(Vec3::Y, up.normalize_or(Vec3::Y))
+                * Quat::from_xyzw(0., sin, 0., cos);
+            tufts.push(Placed {
+                at: (a * share[0] + b * share[1] + c * share[2])
+                    .as_dvec3()
+                    .to_array(),
+                rotation: turn.to_array(),
+                scale: [size; 3],
+                kind: 0,
+                tags: 0,
+            });
+        }
+    }
+    Ok(tufts)
 }
 
 // Undo its burial and aspect here: river instances carry those in metres.
