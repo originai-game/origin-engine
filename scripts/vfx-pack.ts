@@ -361,7 +361,8 @@ function preview(args: PreviewArgs) {
       const cost = {
         engine: assets.engine,
         device,
-        peakFrameMs: record.cost.peakFrameMs,
+        peakMs: record.cost.peakMs,
+        peakPasses: record.cost.peakPasses,
         particles: record.particles,
         draws: record.draws,
         // Measured by the preview: null for an effect that draws nothing
@@ -370,7 +371,7 @@ function preview(args: PreviewArgs) {
       };
       writeJson(join(out, `${stem}.cost.json`), cost);
       rows.push([rel, cost]);
-      console.log(`${rel}\tbaseline ${record.cost.baselineMs.toFixed(3)} ms\t+${cost.peakFrameMs.total.toFixed(3)} ms`);
+      console.log(`${rel}\tbaseline ${record.cost.baselineMs.toFixed(3)} ms\t+${cost.peakMs.toFixed(3)} ms`);
     }
 
     // The cover: one frame of the named effect (else the first with an
@@ -404,8 +405,7 @@ function preview(args: PreviewArgs) {
     writeJson(join(pack, "assets.json"), assets);
     console.log(`on ${device}, each effect over its own run's empty frames`);
     for (const [rel, c] of rows) {
-      const m = c.peakFrameMs;
-      console.log(`${rel}\t+${m.total.toFixed(3)} ms\tsim ${m.sim.toFixed(3)}\ttransparent +${m.transparent.toFixed(3)}\tslots ${c.particles.capacity}\tlive ${c.particles.peakAlive}\tdraws ${c.draws}`);
+      console.log(`${rel}\t+${c.peakMs.toFixed(3)} ms\tslots ${c.particles.capacity}\tlive ${c.particles.peakAlive}\tdraws ${c.draws}`);
     }
   } finally {
     if (!args.keep) rmSync(root, { recursive: true, force: true });
