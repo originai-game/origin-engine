@@ -3,6 +3,7 @@
 //! Point velocities and inverse masses, not last-step displacements, are state.
 
 use crate::schema::{Cloth, PIN_LEFT, PIN_TOP, PIN_TOP_CORNERS, PIN_TOP_RINGS, Rope};
+use crate::touch::Touch;
 use og_core::glam::{Mat3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -12,7 +13,7 @@ pub(crate) fn keep_per_substep(damping: f32, dt: f32, substeps: u32) -> f32 {
 }
 
 /// The nearest point of a solid by some point, and which way is out.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Surface {
     pub normal: Vec3,
     pub point: Vec3,
@@ -22,7 +23,7 @@ pub(crate) struct Surface {
 }
 
 /// How a dynamic body answers an impulse.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct SolidBody {
     pub com: Vec3,
     /// Along each axis: 0 on a locked one.
@@ -264,6 +265,9 @@ pub(crate) fn bend(
 struct RopeScratch {
     before: Vec<Vec3>,
     lambda: Vec<f32>,
+    /// The inverse mass each point meets solids with: none at a tied end.
+    meets: Vec<f32>,
+    touch: Touch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -334,6 +338,12 @@ impl RopeState {
         let mut reactive_velocity = [Vec3::ZERO; 2];
         let scratch = &mut self.scratch.0;
         let iters = rope.iterations.min(64);
+        scratch.meets.clone_from(&self.inv_mass);
+        scratch.meets[0] = 0.0;
+        if end.is_some() {
+            scratch.meets[last] = 0.0;
+        }
+        scratch.touch.begin();
         for s in 0..steps {
             scratch.before.clear();
             scratch.before.extend_from_slice(&self.points);
@@ -408,22 +418,20 @@ impl RopeState {
             }
             for (i, old) in scratch.before.iter().enumerate() {
                 self.velocities[i] = (self.points[i] - *old) / h;
-                if self.inv_mass[i] == 0.0
-                    || i == 0
-                    || (i == last && end.is_some())
-                    || rope.radius <= 0.0
-                {
-                    continue;
-                }
-                solids.collide_point(
-                    &mut self.points[i],
-                    &mut self.velocities[i],
+            }
+            if rope.radius > 0.0 {
+                scratch.touch.meet(
+                    solids,
+                    &scratch.before,
+                    &mut self.points,
+                    &mut self.velocities,
+                    &scratch.meets,
                     rope.radius,
-                    0.0,
-                    if rope.coupling { rope.mass } else { 0.0 },
-                    h,
+                    rope.coupling,
                 );
-                self.points[i] = planar(self.points[i], flat, start.z);
+                for p in &mut self.points {
+                    *p = planar(*p, flat, start.z);
+                }
             }
         }
         if rope.coupling {

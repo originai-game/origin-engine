@@ -8,7 +8,8 @@
 //! pushes the body back, by its own mass ([`Mover`]).
 
 use super::solve::Point;
-use crate::xpbd::{SolidBody, Solids};
+use crate::touch::Mover;
+use crate::xpbd::Solids;
 use og_core::glam::Vec3;
 
 /// The surface by one particle, taken as the plane through its nearest point.
@@ -41,29 +42,6 @@ impl Wall {
     }
 }
 
-/// A dynamic body the fluid pushes, with the velocity it has given it so far
-/// this tick.
-#[derive(Clone)]
-pub(super) struct Mover {
-    pub entity: u64,
-    solid: SolidBody,
-    linear: Vec3,
-    angular: Vec3,
-    /// How many particles share it this substep, each moving it by that much
-    /// of its mass: together they never move it further than one would.
-    pub sharing: f32,
-}
-
-impl Mover {
-    fn at(&self, q: Vec3) -> Vec3 {
-        self.linear + self.angular.cross(q - self.solid.com)
-    }
-    pub fn push(&mut self, q: Vec3, impulse: Vec3) {
-        self.linear += impulse * self.solid.inverse_mass;
-        self.angular += self.solid.inverse_inertia * (q - self.solid.com).cross(impulse);
-    }
-}
-
 /// Finds every wall within `reach` of each particle, in particle order.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn find<V: Point>(
@@ -87,23 +65,8 @@ pub(super) fn find<V: Point>(
         out
     });
     for (particle, s) in found.into_iter().flatten() {
-        let mover = s.body.and_then(|entity| {
-            movers.iter().position(|m| m.entity == entity).or_else(|| {
-                movers.push(Mover {
-                    entity,
-                    solid: solids.body(entity)?,
-                    linear: Vec3::ZERO,
-                    angular: Vec3::ZERO,
-                    sharing: 0.0,
-                });
-                Some(movers.len() - 1)
-            })
-        });
-        let give = mover.map_or(0.0, |m| {
-            let b = &movers[m].solid;
-            let turn = (s.point - b.com).cross(s.normal);
-            (b.inverse_mass * s.normal).dot(s.normal) + turn.dot(b.inverse_inertia * turn)
-        });
+        let mover = s.body.and_then(|e| Mover::of(e, movers, solids));
+        let give = mover.map_or(0.0, |m| movers[m].give(s.point, s.normal));
         walls.push(Wall {
             particle,
             normal: s.normal,
