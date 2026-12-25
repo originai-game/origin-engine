@@ -1,4 +1,4 @@
-//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
+//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, debris, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
 //! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
 #![og::module(vfx, core(VfxEvent, VfxEnded, spawn, VfxSpawnDesc))]
 
@@ -98,7 +98,7 @@ pub struct Vfx {
     pub beamTarget: Entity,
     /// The entity whose model its body elements change, with the models attached under it. Zero: the one this entity is on, its own or the nearest above it (spawn it with the character as parent).
     pub body: Entity,
-    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal, solid, body, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
+    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal, solid, debris, body, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites.
     pub layer: i32,
@@ -289,7 +289,7 @@ pub struct VfxInfo {
     /// Its impact's time, or -1 without one.
     #[og::unit(s)]
     pub impact: f32,
-    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, body, flipbook, shake, hit-stop, slow-motion, screen, sound).
+    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, debris, body, flipbook, shake, hit-stop, slow-motion, screen, sound).
     pub elements: List<String>,
     /// Its `param` lines' names, in file order: og.Vfx.params' order.
     pub params: List<String>,

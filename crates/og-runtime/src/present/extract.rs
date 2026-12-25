@@ -27,7 +27,7 @@ use crate::{
     present::atmosphere, present::baked, present::environment, present::feel, present::fx,
     present::geometry, present::interpolate, present::probes, present::views, world::assets,
 };
-pub(crate) use frame::{SolidMesh, Touch, extract};
+pub(crate) use frame::{Seeded, SolidMesh, Touch, chip_id, chip_meshes, extract, push_piece};
 pub use hierarchy::Hierarchy;
 pub(crate) use hierarchy::{Blend, PacedFrame, blend};
 pub(crate) use kept::KeptModels;

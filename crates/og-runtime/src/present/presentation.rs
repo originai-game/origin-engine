@@ -30,6 +30,7 @@ const KEPT: usize = 64;
 struct Checkpoint {
     particles: IdMap<u64, Arc<og_render::ParticleHistory>>,
     sweeps: crate::present::vfx::Sweeps,
+    thrown: crate::present::vfx::Thrown,
     /// og.motion's drawn agents and the model's queued work.
     motion: crate::bind::motion::present::MotionCheckpoint,
     /// The renderer's ([`crate::RenderBackend::save_state`]): its frame
@@ -118,6 +119,7 @@ pub(crate) fn save(rs: &mut RenderState) -> u64 {
         Checkpoint {
             particles: rs.particle_history.clone(),
             sweeps: rs.sweeps.clone(),
+            thrown: rs.thrown.clone(),
             motion: rs.motion.checkpoint(),
             renderer,
             ui,
@@ -160,6 +162,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
             let (k, c) = rs.checkpoints.kept.remove(at).expect("found");
             rs.particle_history = c.particles.clone();
             rs.sweeps = c.sweeps.clone();
+            rs.thrown = c.thrown.clone();
             rs.motion.restore(&c.motion);
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(c.renderer);
@@ -183,6 +186,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
         None => {
             rs.particle_history = Default::default();
             rs.sweeps = Default::default();
+            rs.thrown = Default::default();
             rs.motion.forget();
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(0);

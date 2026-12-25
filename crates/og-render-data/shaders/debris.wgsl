@@ -13,7 +13,7 @@
 // cancels: the solver works per unit mass.
 
 struct Params {
-  // x: bodies, y: ticks this frame, z: substeps a tick, w: writes
+  // x: bodies, y: unused, z: substeps a tick, w: writes
   counts: vec4<u32>,
   // x: gravity (m/s², down), y: the tick's length (s), zw: unused
   step: vec4<f32>,
@@ -31,6 +31,9 @@ struct Body {
   ang: vec4<f32>,       // xyz; w: ticks it has been still
   prev_pos: vec4<f32>,  // the pose the last frame drew (motion vectors)
   prev_rot: vec4<f32>,
+  before_pos: vec4<f32>, // the pose a tick before; w: how far towards it the
+                         // piece is drawn (`shown`)
+  before_rot: vec4<f32>,
   scale: vec4<f32>,     // xyz; w: how far from home it may go
   inv_inertia: vec4<f32>, // the body frame's diagonal, per unit mass
   home: vec4<f32>,      // where it broke off
@@ -38,6 +41,16 @@ struct Body {
   // the tick it broke off), z: flags (1 asleep, 2 gone), w: 1 while first
   // seen
   info: vec4<u32>,
+}
+
+// What a body does this frame.
+struct Turn {
+  // Its colliders' list.
+  list: u32,
+  ticks: u32,
+  // How far before its last tick it is drawn, in ticks.
+  behind: f32,
+  unused: u32,
 }
 
 struct Write {
@@ -55,7 +68,7 @@ struct Write {
 @group(0) @binding(1) var<storage, read_write> bodies: array<Body>;
 @group(0) @binding(2) var<storage, read> hull: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read> colliders: array<vec4<f32>>;
-@group(0) @binding(4) var<storage, read> lists: array<u32>;
+@group(0) @binding(4) var<storage, read> turns: array<Turn>;
 @group(0) @binding(5) var<storage, read> writes: array<Write>;
 @group(0) @binding(6) var<storage, read_write> instances: array<vec4<f32>>;
 @group(0) @binding(7) var<storage, read_write> previous: array<vec4<f32>>;
@@ -169,6 +182,15 @@ fn push_near(middle: vec3<f32>, p: vec3<f32>) -> Pushed {
   return out;
 }
 
+struct Pose { x: vec3<f32>, q: vec4<f32> }
+
+// Where a body is drawn: between its last two ticks.
+fn shown(b: Body) -> Pose {
+  let k = b.before_pos.w;
+  let near = select(-1.0, 1.0, dot(b.rot, b.before_rot) >= 0.0);
+  return Pose(mix(b.pos.xyz, b.before_pos.xyz, k), normalize(mix(b.rot, b.before_rot * near, k)));
+}
+
 fn step_body(i: u32, ticks: u32, first_seen: bool) {
   var b = bodies[i];
   var x = b.pos.xyz;
@@ -177,7 +199,7 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
   var w = b.ang.xyz;
   var still = b.ang.w;
   var flags = b.info.z;
-  let list = lists[i];
+  let list = turns[i].list;
   let n_points = min(b.info.x, POINTS);
   let substeps = max(params.counts.z, 1u);
   let h = params.step.y / f32(substeps);
@@ -225,6 +247,8 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
     }
   }
   for (var t = 0u; t < ticks; t++) {
+    b.before_pos = vec4<f32>(x, 0.0);
+    b.before_rot = q;
     if ((flags & (ASLEEP | GONE)) != 0u) { break; }
     // As far as it gets in the tick, and its size again for what turns it.
     find_near(list, x, 2.0 * size + (length(v) + length(w) * size + params.step.x * params.step.y) * params.step.y);
@@ -338,10 +362,12 @@ fn step_body(i: u32, ticks: u32, first_seen: bool) {
   b.rot = q;
   b.vel = vec4<f32>(v, b.vel.w);
   b.ang = vec4<f32>(w, still);
+  b.before_pos.w = turns[i].behind;
   if (first_seen) {
     // Avoid motion-vector streak across the whole catch-up path on first draw.
-    b.prev_pos = vec4<f32>(x, 0.0);
-    b.prev_rot = q;
+    let pose = shown(b);
+    b.prev_pos = vec4<f32>(pose.x, 0.0);
+    b.prev_rot = pose.q;
   }
   b.info.z = flags;
   bodies[i] = b;
@@ -355,13 +381,15 @@ fn step(@builtin(global_invocation_id) id: vec3<u32>) {
   var b = bodies[i];
   b.pos = vec4<f32>(b.pos.xyz + shift, b.pos.w);
   b.home = vec4<f32>(b.home.xyz + shift, b.home.w);
+  b.before_pos = vec4<f32>(b.before_pos.xyz + shift, b.before_pos.w);
   // The pose the last frame drew, for this frame's motion vectors.
-  b.prev_pos = vec4<f32>(b.pos.xyz, 0.0);
-  b.prev_rot = b.rot;
+  let last = shown(b);
+  b.prev_pos = vec4<f32>(last.x, 0.0);
+  b.prev_rot = last.q;
   // A body first seen this frame steps from the tick it broke off; the
   // others, this frame's ticks.
   let first_seen = b.info.w == 1u;
-  var ticks = params.counts.y;
+  var ticks = turns[i].ticks;
   if (first_seen) { ticks = min(b.info.y, MAX_CATCH_UP); }
   b.info.y = 0u;
   b.info.w = 0u;
@@ -404,7 +432,8 @@ fn write(@builtin(global_invocation_id) id: vec3<u32>) {
   // A piece gone past its reach is drawn at no size.
   var s = b.scale.xyz;
   if ((b.info.z & GONE) != 0u) { s = vec3<f32>(0.0); }
-  store(0u, wr.at.x, columns(b.pos.xyz, b.rot, s, wr));
+  let pose = shown(b);
+  store(0u, wr.at.x, columns(pose.x, pose.q, s, wr));
   if (wr.at.z != 0xffffffffu) {
     store(1u, wr.at.z, columns(b.prev_pos.xyz, b.prev_rot, s, wr));
   }

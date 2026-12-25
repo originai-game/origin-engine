@@ -21,8 +21,10 @@
 //! with static and dynamic friction and restitution; it sleeps once
 //! still. A piece first seen after the tick it broke off (a restored
 //! world, a renderer made late) catches up on the GPU, so a frame shows
-//! the same pile whenever it was first drawn. Pieces do not collide with
-//! each other or with the simulation's convex chunks.
+//! the same pile whenever it was first drawn. One with a clock of its own
+//! ([`DebrisPiece::clock`]: an effect's, slowed or held) steps on that, and
+//! is drawn between its last two ticks. Pieces do not collide with each
+//! other or with the simulation's convex chunks.
 
 use crate::RenderScene;
 use glam::{Mat4, Quat, Vec3};
@@ -60,8 +62,11 @@ pub(crate) fn source() -> String {
 pub struct DebrisPiece {
     /// Stable while the piece lives (a new id is a new piece).
     pub id: u64,
-    /// The tick it broke off at, in [`crate::RenderScene::tick`]'s count.
+    /// The tick it broke off at, in [`crate::RenderScene::tick`]'s count or
+    /// its own clock's.
     pub tick: u64,
+    /// `None`: it steps with the scene.
+    pub clock: Option<DebrisClock>,
     /// Its centre of mass, rotation and scale at `tick`.
     pub position: Vec3,
     pub rotation: Quat,
@@ -85,7 +90,20 @@ pub struct DebrisPiece {
     pub instances: Vec<(u32, Mat4)>,
 }
 
+/// Where a piece's own clock is in a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DebrisClock {
+    pub tick: u64,
+    /// How far before `tick` it is drawn, in ticks (0 to 1).
+    pub behind: f32,
+}
+
 impl DebrisPiece {
+    /// The tick it is at.
+    fn now(&self, scene: &RenderScene) -> u64 {
+        self.clock.map_or(scene.frame.tick, |c| c.tick)
+    }
+
     /// The world sphere it can reach: where the renderer culls it.
     pub(crate) fn sphere(&self) -> (Vec3, f32) {
         let r = self
@@ -255,7 +273,7 @@ pub(crate) fn moving(scene: &RenderScene) -> bool {
         .objects
         .debris
         .iter()
-        .any(|d| scene.frame.tick < d.tick.saturating_add(DEBRIS_SETTLE_TICKS))
+        .any(|d| d.now(scene) < d.tick.saturating_add(DEBRIS_SETTLE_TICKS))
 }
 
 /// Each debris instance of `scene` by its index: its piece's index in
@@ -280,6 +298,8 @@ struct BodyGpu {
     ang: [f32; 4],
     prev_pos: [f32; 4],
     prev_rot: [f32; 4],
+    before_pos: [f32; 4],
+    before_rot: [f32; 4],
     scale: [f32; 4],
     inv_inertia: [f32; 4],
     home: [f32; 4],
@@ -294,6 +314,16 @@ struct ParamsGpu {
     step: [f32; 4],
     shift: [f32; 4],
     writes_at: [u32; 4],
+}
+
+/// debris.wgsl `Turn`.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct TurnGpu {
+    list: u32,
+    ticks: u32,
+    behind: f32,
+    unused: u32,
 }
 
 /// debris.wgsl `Write`.
@@ -322,7 +352,7 @@ struct Gpu {
     params: wgpu::Buffer,
     bodies: wgpu::Buffer,
     hull: wgpu::Buffer,
-    lists: wgpu::Buffer,
+    turns: wgpu::Buffer,
     colliders: crate::scene_colliders::ColliderBuffer,
     writes: wgpu::Buffer,
     /// Bound where a target keeps no previous transforms.
@@ -339,8 +369,8 @@ type DebrisBindCache = std::cell::RefCell<crate::gpu::bind_cache::SingleBindCach
 #[derive(Default)]
 pub(crate) struct DebrisLayer {
     gpu: Option<Gpu>,
-    /// By piece id.
-    slots: HashMap<u64, u32>,
+    /// By piece id, with the tick it was last stepped to.
+    slots: HashMap<u64, (u32, u64)>,
     free: Vec<u32>,
     /// Slots in use or freed: the bodies the kernel steps.
     count: u32,
@@ -438,7 +468,7 @@ impl DebrisLayer {
                     s,
                 ),
                 hull: buffer("debris hulls", n * DEBRIS_POINTS as u64 * 16, s),
-                lists: buffer("debris colliders' lists", n * 4, s),
+                turns: buffer("debris turns", n * std::mem::size_of::<TurnGpu>() as u64, s),
                 colliders: crate::scene_colliders::ColliderBuffer::new(device, "debris colliders"),
                 writes: buffer(
                     "debris writes",
@@ -484,6 +514,17 @@ impl DebrisLayer {
             self.count = 0;
         }
         self.last = Some((scene.frame.tick, scene.frame.origin));
+        // A clock of its own that turned back or jumped starts its piece anew.
+        let mut own_clock = false;
+        for d in &scene.objects.debris {
+            let Some(c) = d.clock else { continue };
+            own_clock = true;
+            let jumped = |t: u64| c.tick < t || c.tick - t > MAX_STEPS;
+            if let Some(&(s, _)) = self.slots.get(&d.id).filter(|(_, t)| jumped(*t)) {
+                self.slots.remove(&d.id);
+                self.free.push(s);
+            }
+        }
         // Slots: the pieces gone give theirs back, new ones take one.
         let live: HashMap<u64, usize> = scene
             .objects
@@ -500,7 +541,7 @@ impl DebrisLayer {
             .collect();
         let mut freed = Vec::new();
         for id in gone {
-            if let Some(s) = self.slots.remove(&id) {
+            if let Some((s, _)) = self.slots.remove(&id) {
                 self.free.push(s);
                 freed.push(s);
             }
@@ -519,7 +560,7 @@ impl DebrisLayer {
                 }
                 None => continue,
             };
-            self.slots.insert(d.id, slot);
+            self.slots.insert(d.id, (slot, d.now(scene)));
             fresh.push((slot, i));
         }
         freed.retain(|s| self.free.contains(s));
@@ -534,6 +575,8 @@ impl DebrisLayer {
                 ang: [0.0; 4],
                 prev_pos: [0.0; 4],
                 prev_rot: [0.0, 0.0, 0.0, 1.0],
+                before_pos: [0.0; 4],
+                before_rot: [0.0, 0.0, 0.0, 1.0],
                 scale: [0.0; 4],
                 inv_inertia: [0.0; 4],
                 home: [0.0; 4],
@@ -562,11 +605,7 @@ impl DebrisLayer {
                 half.x * half.x + half.z * half.z,
                 half.x * half.x + half.y * half.y,
             ) / 3.0;
-            let catch_up = scene
-                .frame
-                .tick
-                .saturating_sub(d.tick)
-                .min(u64::from(u32::MAX)) as u32;
+            let catch_up = (d.now(scene).saturating_sub(d.tick)).min(u64::from(u32::MAX)) as u32;
             let pos = d.position;
             let body = BodyGpu {
                 pos: pos.extend(d.friction).to_array(),
@@ -575,6 +614,8 @@ impl DebrisLayer {
                 ang: d.angular_velocity.extend(0.0).to_array(),
                 prev_pos: pos.extend(0.0).to_array(),
                 prev_rot: d.rotation.normalize().to_array(),
+                before_pos: pos.extend(0.0).to_array(),
+                before_rot: d.rotation.normalize().to_array(),
                 scale: d.scale.extend(d.reach).to_array(),
                 inv_inertia: inertia.recip().extend(0.0).to_array(),
                 home: pos.extend(0.0).to_array(),
@@ -597,20 +638,29 @@ impl DebrisLayer {
                 bytemuck::cast_slice(&hull),
             );
         }
-        let step_needed = steps > 0 || shift != Vec3::ZERO || !fresh.is_empty();
-        // The colliders near each body's reach, and each body's list (only
+        let step_needed = steps > 0 || own_clock || shift != Vec3::ZERO || !fresh.is_empty();
+        // The colliders near each body's reach, and each body's turn (only
         // read by `step`, so skipped on sub-tick/paused frames).
         if step_needed {
             let mut bounds = Vec::new();
             let mut owners = Vec::new();
             for d in &scene.objects.debris {
-                if let Some(&s) = self.slots.get(&d.id) {
+                if let Some((s, at)) = self.slots.get_mut(&d.id) {
+                    let now = d.now(scene);
+                    let own = d.clock.map(|_| (now - *at) as u32);
+                    *at = now;
                     let (c, r) = d.sphere();
                     let about = (c - Vec3::splat(r), c + Vec3::splat(r));
                     let came = steps as f32 / scene.frame.tick_rate.max(1e-3);
                     let motion = &scene.world.collider_motion;
                     bounds.push(crate::scene_colliders::swept(about, motion, came));
-                    owners.push(s);
+                    let turn = TurnGpu {
+                        list: u32::MAX,
+                        ticks: own.unwrap_or(steps),
+                        behind: d.clock.map_or(0.0, |c| c.behind.clamp(0.0, 1.0)),
+                        unused: 0,
+                    };
+                    owners.push((*s, turn));
                 }
             }
             let gpu = self.gpu.as_mut().expect("made above");
@@ -621,12 +671,18 @@ impl DebrisLayer {
                 &scene.world.collider_motion,
                 &bounds,
             );
-            let mut by_slot = vec![u32::MAX; self.count as usize];
-            for (s, l) in owners.iter().zip(lists) {
-                by_slot[*s as usize] = l;
+            let none = TurnGpu {
+                list: u32::MAX,
+                ticks: 0,
+                behind: 0.0,
+                unused: 0,
+            };
+            let mut by_slot = vec![none; self.count as usize];
+            for ((s, turn), list) in owners.into_iter().zip(lists) {
+                by_slot[s as usize] = TurnGpu { list, ..turn };
             }
             if !by_slot.is_empty() {
-                crate::traffic::write_buffer(queue, &gpu.lists, 0, bytemuck::cast_slice(&by_slot));
+                crate::traffic::write_buffer(queue, &gpu.turns, 0, bytemuck::cast_slice(&by_slot));
             }
         }
         let gpu = self.gpu.as_mut().expect("made above");
@@ -636,7 +692,7 @@ impl DebrisLayer {
         for t in targets {
             let first = writes.len() as u32;
             for &(record, piece, local) in &t.records {
-                let Some(&slot) = self.slots.get(&scene.objects.debris[piece].id) else {
+                let Some(&(slot, _)) = self.slots.get(&scene.objects.debris[piece].id) else {
                     continue;
                 };
                 writes.push(WriteGpu {
@@ -674,7 +730,7 @@ impl DebrisLayer {
             crate::traffic::write_buffer(queue, &gpu.writes, 0, bytes);
         }
         let params = |first: u32, n: u32| ParamsGpu {
-            counts: [self.count, steps, SUBSTEPS, n],
+            counts: [self.count, 0, SUBSTEPS, n],
             step: [9.81, 1.0 / scene.frame.tick_rate.max(1e-3), 0.0, 0.0],
             shift: shift.extend(0.0).to_array(),
             writes_at: [first, 0, 0, 0],
@@ -736,7 +792,7 @@ impl DebrisLayer {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 4,
-                                resource: gpu.lists.as_entire_binding(),
+                                resource: gpu.turns.as_entire_binding(),
                             },
                             wgpu::BindGroupEntry {
                                 binding: 5,
