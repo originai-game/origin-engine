@@ -1721,7 +1721,7 @@ pub struct DisplaySettings {
     #[og::max(2)]
     pub autoPresetSteps: u32,
     #[og::group("Comfort")]
-    /// For eyes that flashes hurt. A full-screen flash (og.PostEffects.flash, a composed effect's `screen` element) lays at most a tenth of its colour over the picture, `screen` elements neither invert the picture nor move its brightness or contrast further than a tenth, and cameras shake a quarter as far. Bright light in the scene itself, lightning and muzzle flashes, stays: the game's own effects still have to spare it.
+    /// For eyes that flashes hurt. A full-screen flash (og.PostEffects.flash, a composed effect's `screen` element) lays at most a tenth of its colour over the picture; `screen` elements neither invert the picture nor move its brightness or contrast further than a tenth; a composed effect's lights swell and sink over a third of a second instead of flickering, and its lightning takes a new path at most three times a second; cameras shake a quarter as far. What else a game blinks (its own lights, particles, sprites) it still has to spare.
     pub reduceFlashing: bool,
     #[og::group("Cloth detail")]
     /// Draw segments per coarse Cloth or SoftBody edge where the device has compute and vertex storage: 0 selects two, 1 to 8 that many (its square of triangles per solve triangle, crack-free Phong tessellation). Points, snapshots and hashes are unchanged. Automatic quality caps it at two, then one.

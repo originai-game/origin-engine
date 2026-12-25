@@ -155,6 +155,13 @@ pub(crate) fn project() -> &'static Path {
              {at:'impact',until:['over',-0.1],node:{kind:'solid',shape:{kind:'spikes',count:3}}},
              {at:['impact',0.05],until:'over',node:{kind:'screen',flash:0.5,contrast:0.4}}]})",
         );
+        // A light that flashes six times a second and a bolt that jumps 20 times.
+        write(
+            "fx/arc.ts",
+            "file.vfx({duration:0.5,looping:true,elements:[
+             {life:0.5,node:{kind:'light',intensity:{kind:'curve',keys:[[0,10],[0.2,0],[0.4,10],[0.6,0],[0.8,10],[1,0]]}}},
+             {life:0.5,node:{kind:'beam',to:[0,0,3],width:0.1,jitter:0.2,jitterRate:20}}]})",
+        );
         // Pieces thrown at once, held in the air from 0.1 to 0.2 s.
         write(
             "fx/rubble.ts",
@@ -1170,6 +1177,59 @@ fn solids_and_screens_draw_for_their_life_and_write_no_world_state() {
         assert_eq!(post(), own);
         ticks(engine, 25);
         assert_eq!(*seen.borrow().last().unwrap(), (0, 0.0, 0.0));
+        og_runtime::og_engine_destroy(engine);
+    }
+}
+
+/// Per frame: the first light's intensity and the first beam's new paths a
+/// second.
+type Arcs = Rc<RefCell<Vec<(f32, f32)>>>;
+
+struct Arc(Arcs);
+
+impl RenderBackend for Arc {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        if let (Some(light), Some(beam)) =
+            (scene.lighting.lights.first(), scene.effects.beams.first())
+        {
+            let arc = (light.intensity, beam.path.jitter_rate);
+            self.0.borrow_mut().push(arc);
+        }
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+        None
+    }
+}
+
+/// A light that flickers holds steady and a bolt jumps at most three times a
+/// second for a player who asked for no flashes; the light comes up without a
+/// jump.
+#[test]
+fn a_strobing_light_and_bolt_are_calmed_for_who_asks() {
+    for (calm, swing, rate) in [(false, 9.0..=10.0, 20.0), (true, 0.0..=3.0, 3.0)] {
+        let engine = watched(&Seen::default(), &Drawn::default());
+        let seen = Arcs::default();
+        set_render_backend(engine, Some(Box::new(Arc(seen.clone())))).unwrap();
+        let display = json!({ "reduceFlashing": calm });
+        og_runtime::og_render_set_display(engine, Some(&wire(display))).unwrap();
+        let asset = og_load_vfx(engine, "base/fx/arc".into()).unwrap();
+        og_vfx_spawn(engine, Some(&wire(json!({ "asset": asset })))).unwrap();
+        ticks(engine, 90);
+        let seen = seen.borrow();
+        assert!(seen.len() > 60);
+        assert!(seen.iter().all(|a| a.1 == rate));
+        let settled = seen[30..].iter().map(|a| a.0);
+        let most = settled.clone().fold(f32::MIN, f32::max);
+        let least = settled.fold(f32::MAX, f32::min);
+        assert!(swing.contains(&(most - least)), "{least} to {most}");
+        assert!(!calm || (least > 3.0 && seen[0].0 < 2.0), "{least}");
         og_runtime::og_engine_destroy(engine);
     }
 }
