@@ -582,11 +582,7 @@ fn raycast_hit(h: og_physics::RaycastHit) -> wire::RaycastHit {
     }
 }
 
-pub fn og_physics_raycast(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<Option<wire::RaycastHit>, String> {
-    let d: wire::RaycastDesc = wire::decode(desc, "desc")?;
+fn raycast(query: &PhysicsQuery, d: wire::RaycastDesc) -> Result<Option<wire::RaycastHit>, String> {
     let desc = RaycastDesc {
         origin: d.origin,
         direction: d.direction,
@@ -594,8 +590,39 @@ pub fn og_physics_raycast(
         solid: d.solid,
         filter: filter(d.filter)?,
     };
-    let hit = query(world)?.raycast(&desc).map_err(err)?;
+    let hit = query.raycast(&desc).map_err(err)?;
     Ok(hit.map(raycast_hit))
+}
+
+/// Each of `casts` against one view of the colliders, in order; the first
+/// refused refuses them all, by its place.
+fn each<D, H>(
+    world: u32,
+    what: &str,
+    casts: Vec<D>,
+    cast: impl Fn(&PhysicsQuery, D) -> Result<H, String>,
+) -> Result<Vec<H>, String> {
+    let query = query(world)?;
+    casts
+        .into_iter()
+        .enumerate()
+        .map(|(i, d)| cast(&query, d).map_err(|e| format!("{what} {i}: {e}")))
+        .collect()
+}
+
+pub fn og_physics_raycast(
+    world: u32,
+    desc: Option<&[u8]>,
+) -> Result<Option<wire::RaycastHit>, String> {
+    let d = wire::decode(desc, "desc")?;
+    raycast(&query(world)?, d)
+}
+
+pub fn og_physics_raycasts(
+    world: u32,
+    rays: &[u8],
+) -> Result<Vec<Option<wire::RaycastHit>>, String> {
+    each(world, "ray", wire::decode(Some(rays), "rays")?, raycast)
 }
 
 pub fn og_physics_raycast_all(
@@ -642,30 +669,51 @@ pub fn og_physics_project_point(
     })()
 }
 
+fn shape_cast_hit(h: og_physics::ShapeCastHit) -> wire::ShapeCastHit {
+    wire::ShapeCastHit {
+        entity: h.entity.to_bits(),
+        body: h.body.to_bits(),
+        distance: h.distance,
+        point: h.point,
+        normal: h.normal,
+        surface_tag: h.surface_tag,
+    }
+}
+
+fn shape_cast(
+    query: &PhysicsQuery,
+    d: wire::ShapeCastDesc,
+) -> Result<Option<wire::ShapeCastHit>, String> {
+    let desc = ShapeCastDesc {
+        shape: shape(d.shape),
+        position: d.position,
+        rotation: d.quaternion,
+        direction: d.direction,
+        max_distance: d.max_distance,
+        filter: filter(d.filter)?,
+    };
+    let hit = query.shape_cast(&desc).map_err(err)?;
+    Ok(hit.map(shape_cast_hit))
+}
+
 pub fn og_physics_shape_cast(
     world: u32,
     desc: Option<&[u8]>,
-) -> Result<std::option::Option<crate::host::wire::ShapeCastHit>, String> {
-    (|| -> Result<_, String> {
-        let d: wire::ShapeCastDesc = wire::decode(desc, "desc")?;
-        let desc = ShapeCastDesc {
-            shape: shape(d.shape),
-            position: d.position,
-            rotation: d.quaternion,
-            direction: d.direction,
-            max_distance: d.max_distance,
-            filter: filter(d.filter)?,
-        };
-        let hit = query(world)?.shape_cast(&desc).map_err(err)?;
-        Ok(hit.map(|h| wire::ShapeCastHit {
-            entity: h.entity.to_bits(),
-            body: h.body.to_bits(),
-            distance: h.distance,
-            point: h.point,
-            normal: h.normal,
-            surface_tag: h.surface_tag,
-        }))
-    })()
+) -> Result<Option<wire::ShapeCastHit>, String> {
+    let d = wire::decode(desc, "desc")?;
+    shape_cast(&query(world)?, d)
+}
+
+pub fn og_physics_shape_casts(
+    world: u32,
+    casts: &[u8],
+) -> Result<Vec<Option<wire::ShapeCastHit>>, String> {
+    each(
+        world,
+        "cast",
+        wire::decode(Some(casts), "casts")?,
+        shape_cast,
+    )
 }
 
 pub fn og_physics_shape_cast_all(
@@ -688,17 +736,7 @@ pub fn og_physics_shape_cast_all(
                 max_hits: d.max_hits,
             })
             .map_err(err)?;
-        Ok(hits
-            .into_iter()
-            .map(|h| wire::ShapeCastHit {
-                entity: h.entity.to_bits(),
-                body: h.body.to_bits(),
-                distance: h.distance,
-                point: h.point,
-                normal: h.normal,
-                surface_tag: h.surface_tag,
-            })
-            .collect())
+        Ok(hits.into_iter().map(shape_cast_hit).collect())
     })()
 }
 

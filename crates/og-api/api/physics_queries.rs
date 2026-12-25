@@ -262,6 +262,19 @@ pub fn castRay(
 ) -> Result<Option<RaycastHit>> {
 }
 
+/// castRay for many rays at once: the same answers, in one call. The colliders are read once for all of them, which between ticks is most of what a single castRay costs, and more the more colliders there are: cast the hundreds of rays that place a level's props, or sample a cone, this way.
+#[og::aliases("batch raycast, many rays, Unity RaycastCommand")]
+#[og::returns(
+    "One answer per ray, in order: its nearest hit, or null. One bad ray refuses them all, naming its index."
+)]
+pub fn castRays(
+    /// The world.
+    world: World,
+    /// The rays, each with its own filter.
+    rays: List<RaycastDesc>,
+) -> Result<List<Option<RaycastHit>>> {
+}
+
 /// Every collider along a ray within its reach, one hit each at its first crossing, nearest first (ties in collider entity order, so every host and run list them alike), at most `maxHits`: what a piercing shot passes through, everything under a cursor. The same view of the colliders as og.physics.castRay; its first hit is castRay's.
 #[og::returns("The hits, nearest first; empty when nothing is hit; refused for a zero direction.")]
 pub fn castRayAll(
@@ -292,6 +305,18 @@ pub fn castShape(
     /// The shape, its sweep and the filter.
     desc: ShapeCastDesc,
 ) -> Result<Option<ShapeCastHit>> {
+}
+
+/// castShape for many sweeps at once: the same answers, in one call, as castRays is to castRay.
+#[og::returns(
+    "One answer per sweep, in order: its first hit, or null. One bad sweep refuses them all, naming its index."
+)]
+pub fn castShapes(
+    /// The world.
+    world: World,
+    /// The sweeps, each with its own shape and filter.
+    casts: List<ShapeCastDesc>,
+) -> Result<List<Option<ShapeCastHit>>> {
 }
 
 /// Every collider a shape meets when swept along a direction, nearest first (ties in entity order), at most `maxHits`; the same view of the colliders as castRay.
