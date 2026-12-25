@@ -38,6 +38,7 @@ const COMPACT_WGSL: &str = wgsl!("particles_compact.wgsl");
 const COLLIDERS_WGSL: &str = wgsl!("scene_colliders.wgsl");
 const DRAW_WGSL: &str = wgsl!("particle_draw.wgsl");
 const BILLBOARD_WGSL: &str = wgsl!("particle_billboard.wgsl");
+const LEE_WGSL: &str = wgsl!("weather_lee.wgsl");
 const MESH_WGSL: &str = wgsl!("particle_mesh.wgsl");
 const TRAIL_WGSL: &str = wgsl!("particle_trail.wgsl");
 const FS_WGSL: &str = wgsl!("particle_fs.wgsl");
@@ -984,6 +985,7 @@ pub(crate) fn draw_source(frame_wgsl: &str, hook: Option<&crate::MaterialShader>
             crate::particles::blend::FX_LOOK_WGSL,
             crate::particles::blend::FX_LIGHT_WGSL,
             og_render_data::WEATHER_RAIN_WGSL,
+            LEE_WGSL,
             DRAW_WGSL,
             BILLBOARD_WGSL,
             MESH_WGSL,

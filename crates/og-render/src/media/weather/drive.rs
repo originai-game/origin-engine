@@ -10,6 +10,7 @@ use super::preset::{Air, Deck, WeatherBody};
 use crate::{Background, CirrusLayer, CloudForm, CloudLayer, Clouds, Fog, FogPatches};
 use glam::Vec3;
 use og_env::weather::{CLEAR_VISIBILITY, DrawnWeather, RAIN_RATE, WeatherForm};
+use og_render_data::PrecipitationLayer;
 
 /// What the weather drawn adds to a frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +41,8 @@ pub struct WeatherLook {
     /// not fall. The weather's shelter looks along it
     /// ([`crate::SurfaceWeather::under`]).
     pub fall: Vec3,
+    /// The wind it blows in (m/s).
+    pub wind: Vec3,
 }
 
 /// The weather `drawn`, made of `bodies` (the building weather's and the
@@ -85,7 +88,7 @@ pub fn weather(
                 sprite_layer,
             );
             let far = (sprite_layer.is_none() && falls.wet > 0.0).then(|| {
-                near.emitter.precipitation = og_render_data::PrecipitationLayer::Rain;
+                near.emitter.precipitation = PrecipitationLayer::Rain;
                 near.distant_rain()
             });
             std::iter::once(near).chain(far)
@@ -118,6 +121,7 @@ pub fn weather(
                 (glam::Vec2::new(v.x, v.z) / v.y).clamp_length_max(2.0)
             }),
             tall: if falls.is_some() { 3.0 } else { 0.4 },
+            blown: body.fall.is_some() && form.fall.as_ref().is_some_and(|f| f.speed <= 0.0),
         }
     };
     let patches = [
@@ -161,21 +165,33 @@ pub fn weather(
         towers,
         rain: liquid / RAIN_RATE,
         fall: drawn.velocity(wind),
+        wind,
     }
 }
 
 impl WeatherLook {
     /// The way (unit) shelter is looked for against the rain or snow it has
     /// falling now ([`og_env::weather::shelter_fall`]); `None` while none
-    /// falls. (What drifts, dust and sand, eddies in under a roof; a flat
-    /// view's has no roofs.)
+    /// falls. (What drifts, dust and sand, blows in under a roof:
+    /// [`WeatherLook::blown`]; a flat view's has no roofs.)
     pub fn falling(&self) -> Option<Vec3> {
-        let falls = |p: &Precipitation| {
-            p.emitter.precipitation != og_render_data::PrecipitationLayer::None
-                && p.emitter.emission > 0.0
-        };
-        let any = self.precipitation.iter().any(falls);
-        any.then(|| og_env::weather::shelter_fall(self.fall))
+        let falls = |l| !matches!(l, PrecipitationLayer::None | PrecipitationLayer::Dust);
+        self.has(falls)
+            .then(|| og_env::weather::shelter_fall(self.fall))
+    }
+
+    /// The wind the dust or sand it has in the air blows along on; `None`
+    /// without any.
+    pub fn blown(&self) -> Option<Vec3> {
+        self.has(|l| l == PrecipitationLayer::Dust)
+            .then_some(self.wind)
+    }
+
+    /// Whether it has particles of such a layer in the air.
+    fn has(&self, layer: impl Fn(PrecipitationLayer) -> bool) -> bool {
+        self.precipitation
+            .iter()
+            .any(|p| layer(p.emitter.precipitation) && p.emitter.emission > 0.0)
     }
 
     /// Lights `scene` under this weather, as every scene with a weather is
@@ -285,12 +301,13 @@ mod tests {
     use og_env::weather::{WeatherFacts, WeatherKind};
 
     #[test]
-    fn roofs_are_looked_for_only_while_rain_or_snow_falls() {
-        let falling = |kind: WeatherKind, intensity: f32, layer: Option<i32>| {
+    fn roofs_and_walls_are_looked_for_only_against_what_they_keep_off() {
+        let look = |kind: WeatherKind, intensity: f32, layer: Option<i32>| {
             let drawn = DrawnWeather::now(&kind.form(), intensity, &WeatherFacts::default());
             let bodies = [&WeatherBody::of(kind), &WeatherBody::CLEAR];
-            weather(&drawn, bodies, Vec3::X * 30.0, Vec3::ZERO, 20.0, layer).falling()
+            weather(&drawn, bodies, Vec3::X * 30.0, Vec3::ZERO, 20.0, layer)
         };
+        let falling = |kind, intensity, layer| look(kind, intensity, layer).falling();
         for kind in [WeatherKind::Rain, WeatherKind::Blizzard] {
             let fall = falling(kind, 1.0, None).unwrap();
             assert!(fall.x > 0.5 && fall.y < -0.7, "{kind:?}: {fall}");
@@ -299,6 +316,13 @@ mod tests {
         }
         for kind in [WeatherKind::Overcast, WeatherKind::Sandstorm] {
             assert_eq!(falling(kind, 1.0, None), None);
+        }
+        // And walls only while dust blows.
+        for kind in WeatherKind::ALL {
+            let dust = matches!(kind, WeatherKind::Dust | WeatherKind::Sandstorm);
+            let wind = dust.then_some(Vec3::X * 30.0);
+            assert_eq!(look(kind, 1.0, None).blown(), wind, "{kind:?}");
+            assert_eq!(look(kind, 1.0, Some(3)).blown(), None);
         }
     }
 

@@ -84,6 +84,9 @@ pub struct FogPatches {
     /// How much taller than wide: under 1 flat banks, over 1 a shower's
     /// curtains.
     pub tall: f32,
+    /// Whether it is dust or sand the wind blows along, which walls and a
+    /// roof together keep out (weather/shelter.rs).
+    pub blown: bool,
 }
 
 impl Default for FogPatches {
@@ -95,6 +98,7 @@ impl Default for FogPatches {
             size: 40.0,
             lean: glam::Vec2::ZERO,
             tall: 0.4,
+            blown: false,
         }
     }
 }
@@ -108,11 +112,12 @@ impl FogPatches {
         size: 40.0,
         lean: glam::Vec2::ZERO,
         tall: 0.4,
+        blown: false,
     };
 
     /// Whether any of the medium lies unevenly in them.
     pub fn shows(&self) -> bool {
-        self.share > 0.0 && self.amount > 0.0
+        self.share > 0.0 && (self.amount > 0.0 || self.blown)
     }
 }
 

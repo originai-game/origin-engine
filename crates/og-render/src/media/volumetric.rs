@@ -331,7 +331,8 @@ struct PatchesGpu {
     shape: [f32; 4],
     /// xyz: the cell the frame's origin lies in.
     at: [f32; 4],
-    /// xy: their lean along the ground (x, z), per metre up.
+    /// xy: their lean along the ground (x, z), per metre up, z: 1 for dust
+    /// the wind blows along.
     lean: [f32; 4],
 }
 
@@ -412,7 +413,7 @@ impl HeldAir {
                     now.size[1].recip() as f32,
                 ],
                 at: [at[0], at[1], at[2], 0.0],
-                lean: [p.lean.x, p.lean.y, 0.0, 0.0],
+                lean: [p.lean.x, p.lean.y, f32::from(p.blown), 0.0],
             };
             held.push(now);
         }
@@ -1071,13 +1072,14 @@ fn texture_ty(dim: wgpu::TextureViewDimension, filterable: bool) -> wgpu::Bindin
 /// else the raymarch's).
 pub(crate) fn source(froxel: bool) -> String {
     format!(
-        "{}{}{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}{}",
         crate::FRAME_WGSL,
         crate::clusters::wgsl(),
         crate::LIGHTING_WGSL,
         crate::AREA_WGSL,
         og_render_data::shader_source::NO_CONTACT,
         wgsl!("water_lamps.wgsl"),
+        wgsl!("weather_lee.wgsl"),
         wgsl!("volumetric.wgsl"),
         if froxel {
             wgsl!("volumetric_froxel.wgsl").to_string()
@@ -1676,6 +1678,7 @@ fn a_fogs_patches_stay_round_the_eye_while_it_changes_shape() {
         size,
         lean: glam::Vec2::new(lean, -0.3 * lean),
         tall,
+        blown: false,
     };
     let none = crate::FogPatches::NONE;
     // Half an hour of wind, then the eye's fog leans and grows as another

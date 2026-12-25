@@ -7,7 +7,8 @@
 //! - Layers `0..cascades`: the sun's cascades, a whole layer each.
 //! - While the scene's surface weather has shelter, the next two layers: the
 //!   near and far occlusion maps (weather.rs `shelter_view`), read by the rain
-//!   and snow (weather_rain.wgsl).
+//!   and snow (weather_rain.wgsl). While dust blows, one more: the map along
+//!   the wind (weather_lee.wgsl).
 //! - Past those: the local lights' views, tiles a quarter of the layer's
 //!   side ([`TILES_ACROSS`]² a layer), handed out in the order the frame's
 //!   shadowed lights list them; the array grows by whole layers when a
@@ -75,6 +76,8 @@ pub(crate) struct ShadowAtlas {
     pub(crate) cascades: u32,
     /// Whether the weather occlusion map's layer follows them.
     pub(crate) shelter: bool,
+    /// Whether the map along the wind's follows those.
+    pub(crate) lee: bool,
     /// Whether the far static view's square is kept in the first local
     /// layer.
     pub(crate) far: bool,
@@ -82,20 +85,20 @@ pub(crate) struct ShadowAtlas {
 
 impl ShadowAtlas {
     /// An atlas of `side` texels a layer with `cascades` cascade layers, the
-    /// weather's with `shelter`, the far static view's square with `far`
+    /// weather's with `shelter` and `lee`, the far static view's square with `far`
     /// and room for `tiles` local views.
     pub(crate) fn new(
         device: &wgpu::Device,
         side: u32,
         cascades: u32,
-        shelter: bool,
+        (shelter, lee): (bool, bool),
         far: bool,
         tiles: usize,
     ) -> ShadowAtlas {
         let cascades = cascades.min(CASCADES as u32);
         let cells = tiles + if far { FAR_TILES } else { 0 };
-        let count =
-            cascades + 2 * u32::from(shelter) + cells.div_ceil(TILES_PER_LAYER).max(1) as u32;
+        let weather = 2 * u32::from(shelter) + u32::from(lee);
+        let count = cascades + weather + cells.div_ceil(TILES_PER_LAYER).max(1) as u32;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow atlas"),
             size: wgpu::Extent3d {
@@ -131,6 +134,7 @@ impl ShadowAtlas {
             side,
             cascades,
             shelter,
+            lee,
             far,
             texture,
         }
@@ -142,7 +146,7 @@ impl ShadowAtlas {
             device,
             side,
             self.cascades,
-            self.shelter,
+            (self.shelter, self.lee),
             self.far,
             self.tiles(),
         )
@@ -153,9 +157,15 @@ impl ShadowAtlas {
         self.shelter.then_some(self.cascades)
     }
 
+    /// The layer of the map along the wind, with one.
+    pub(crate) fn lee_layer(&self) -> Option<u32> {
+        self.lee
+            .then(|| self.cascades + 2 * u32::from(self.shelter))
+    }
+
     /// The first local tiles' layer.
     fn first_tile_layer(&self) -> u32 {
-        self.cascades + 2 * u32::from(self.shelter)
+        self.cascades + 2 * u32::from(self.shelter) + u32::from(self.lee)
     }
 
     /// The local views the atlas has room for.

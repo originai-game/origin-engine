@@ -34,6 +34,7 @@ pub(super) struct SubmitFrameInputs<'a> {
     /// (`shadow_inputs.rs`), each with
     /// whether the frame draws it again.
     pub shelter: Option<(u64, bool)>,
+    pub lee: Option<(u64, bool)>,
     pub ground: Option<(u64, bool)>,
 }
 
@@ -74,6 +75,7 @@ impl Renderer {
             stats,
             sorted: (revisions, still),
             shelter,
+            lee,
             ground,
         }: SubmitFrameInputs<'_>,
     ) {
@@ -152,6 +154,7 @@ impl Renderer {
             map.and_then(|(key, redrawn)| (!(redrawn && skipped)).then_some(key))
         };
         self.shadows.shelter_key = drawn(shelter);
+        self.shadows.lee_key = drawn(lee);
         if let Some(m) = &mut self.sky.ground.maps {
             m.key = drawn(ground);
         }

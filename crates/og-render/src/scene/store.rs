@@ -256,6 +256,7 @@ impl RenderScene {
                 aurora: None,
                 surface_weather: None,
                 falling: None,
+                blown: None,
                 wind: None,
                 wind_drift: Default::default(),
                 leaves: None,

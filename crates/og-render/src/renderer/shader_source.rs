@@ -66,10 +66,12 @@ pub(crate) const GROUND_SLOT: usize = SHELTER_SLOT + 2;
 /// `fit_far`), after the ground's height map's; also its static cache
 /// layer (shadow_cache.rs).
 pub(crate) const FAR_SLOT: usize = GROUND_SLOT + 1;
+/// The shadow pass slot of the map along the wind (weather/shelter.rs `lee`).
+pub(crate) const LEE_SLOT: usize = FAR_SLOT + 1;
 /// Uniform slots of the shadow passes (dynamic offsets): the cascades, the
 /// local lights' tiles, the weather occlusion map, the ground's height
-/// map, then the far static view.
-pub(crate) const SHADOW_SLOTS: usize = FAR_SLOT + 1;
+/// map, the far static view, then the map along the wind.
+pub(crate) const SHADOW_SLOTS: usize = LEE_SLOT + 1;
 /// A shadow pass slot's stride: its uniform rounded up to the dynamic
 /// offset alignment.
 pub(crate) const SHADOW_SLOT_STRIDE: u64 =

@@ -12,13 +12,14 @@ type Block = (Vec3, Vec3);
 
 /// The linear light of each pixel of what an eye at `eye` sees round `at`,
 /// 20° across, which only a wholly scattered sun towards `sun` lights,
-/// `blocks` standing on the ground, with shadows out to `reach` metres.
+/// `blocks` standing on the ground, with shadows out to `reach` metres and
+/// the contact shadows with `contact`.
 fn seen(
     renderer: &mut Renderer,
     (eye, at): (Vec3, Vec3),
     sun: Vec3,
     blocks: &[Block],
-    reach: f32,
+    (reach, contact): (f32, bool),
 ) -> Vec<f32> {
     let mut scene = RenderScene::new();
     scene.frame.camera = Camera {
@@ -50,8 +51,7 @@ fn seen(
     scene.look.post.gi = None;
     scene.look.post.ssr = None;
     scene.look.post.ao = None;
-    // Nor may they hide light that leaks.
-    scene.frame.quality.contact_shadows = false;
+    scene.frame.quality.contact_shadows = contact;
     let white = scene.add_material(Material {
         base_color: [0.8, 0.8, 0.8, 1.0],
         roughness: 1.0,
@@ -92,7 +92,7 @@ fn ground(renderer: &mut Renderer, caster: Option<Block>, reach: f32) -> f32 {
         view,
         Vec3::new(0.1, 1.0, 0.05),
         caster.as_slice(),
-        reach,
+        (reach, true),
     );
     light.iter().sum::<f32>() / light.len() as f32
 }
@@ -150,6 +150,8 @@ fn no_way_to_the_scattered_sun_slips_through_a_ceiling() {
         Vec3::new(0.2, 1.0, 1.7),
         // (Through the wall at 1 along it.)
         Vec3::new(0.6, 1.0, 0.15),
+        // (Square to the view.)
+        Vec3::new(0.6, 1.0, 0.0),
     ] {
         // (0: the foot of a wall, and of the one the sun stands behind.)
         for (height, z) in [
@@ -164,14 +166,19 @@ fn no_way_to_the_scattered_sun_slips_through_a_ceiling() {
                 Vec3::new(0.0, height, 3.8 * z),
             );
             // A row lit is a band along the wall, however thin.
-            let light = seen(&mut renderer, view, sun, &room, 40.0);
             let row = |r: &[f32]| r.iter().sum::<f32>() / r.len() as f32;
-            let most = light.chunks(128).map(row).fold(0.0, f32::max);
-            println!("sun {sun}, the wall at {z} round {height} m: {most:.4} in its brightest row");
-            assert!(
-                most < 0.01,
-                "{most} on the wall at {z} round {height} m, sun {sun}"
-            );
+            // (Contact shadows may hide light that leaks: without them too.)
+            for contact in [true, false] {
+                let light = seen(&mut renderer, view, sun, &room, (40.0, contact));
+                let most = light.chunks(128).map(row).fold(0.0, f32::max);
+                println!(
+                    "sun {sun}, the wall at {z} round {height} m, contact shadows {contact}: {most:.4} in its brightest row"
+                );
+                assert!(
+                    most < 0.01,
+                    "{most} on the wall at {z} round {height} m, sun {sun}, contact shadows {contact}"
+                );
+            }
         }
     }
 }

@@ -286,6 +286,7 @@ impl Renderer {
             plans.cascade = CascadePass::bind(self, &mut frames.cascade, ());
             plans.far_shadow = FarShadowPass::bind(self, &mut frames.far_shadow, ());
             plans.shelter = ShelterPass::bind(self, &mut frames.shelter, &cw.shadow_inputs.shelter);
+            plans.lee = LeePass::bind(self, &mut frames.lee, &cw.shadow_inputs.lee);
             plans.ground_heights =
                 GroundHeightsPass::bind(self, &mut frames.ground_heights, &cw.shadow_inputs.ground);
             plans.local_face = LocalFacePass::bind(self, &mut frames.local_face, ());
@@ -494,6 +495,7 @@ impl Renderer {
             stats: &mut stats,
             sorted: (prep.revisions.instances, prep.sorted_still),
             shelter: cw.shadow_inputs.shelter.as_ref().map(|s| (s.2, s.3)),
+            lee: cw.shadow_inputs.lee.as_ref().map(|s| (s.2, s.3)),
             ground: cw.shadow_inputs.ground.as_ref().map(|s| (s.2, s.3)),
         });
         self.world.crowd_tables = prep.crowd_frame;

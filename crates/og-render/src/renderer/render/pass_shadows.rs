@@ -676,7 +676,7 @@ impl Pass for ShelterPass {
     /// The weather occlusion map's casters when it is drawn again
     /// ([`map_casters`]).
     fn plan(r: &mut Renderer, (cull, casters, shelter): Self::PlanIn<'_>) -> ShelterFrame {
-        map_casters(r, cull, casters, shelter)
+        map_casters(r, cull, casters, shelter, |_| true)
     }
 
     fn bind<'f>(
@@ -723,6 +723,65 @@ impl Pass for ShelterPass {
     }
 }
 
+/// The map along the wind that blows dust (weather/shelter.rs `lee`), when it
+/// is drawn again.
+pub(super) struct LeePass;
+
+impl Pass for LeePass {
+    const DESC: PassDesc = PassDesc {
+        pass: FramePass::Lee,
+        name: "lee",
+        needs: Caps::NONE,
+    };
+    type State = ShadowAtlas;
+    type Frame = ShelterFrame;
+    /// The frame's culling, its casters and the map.
+    type PlanIn<'a> = (&'a mut FrameCulling, &'a Casters<'a>, &'a Shelter);
+    type UploadIn<'a> = ();
+    type BindIn<'f> = &'f Shelter;
+    type Plan<'f> = ShelterPlan<'f>;
+
+    fn state(r: &Renderer) -> &Self::State {
+        &r.shadows.atlas
+    }
+
+    fn plan(r: &mut Renderer, (cull, casters, lee): Self::PlanIn<'_>) -> ShelterFrame {
+        map_casters(r, cull, casters, lee, shadow_inputs::stops_wind)
+    }
+
+    fn bind<'f>(
+        _: &'f Renderer,
+        frame: &'f mut ShelterFrame,
+        lee: &'f Shelter,
+    ) -> Option<ShelterPlan<'f>> {
+        ShelterPass::bind_map(frame, lee)
+    }
+
+    fn encode<'f>(
+        st: &Self::State,
+        plan: &ShelterPlan<'f>,
+        _: FramePass,
+        cx: &mut EncodeCx<'_, 'f>,
+    ) {
+        let layer = st.lee_layer().expect("fit_shadow_atlas gave it one");
+        cx.ctx.shadow_pass(
+            cx.encoder,
+            ShadowView {
+                layer: &st.layers[layer as usize],
+                square: None,
+            },
+            LEE_SLOT,
+            plan.list,
+            crate::shadow_cache::Plan::ALL,
+            plan.frustum,
+            plan.view,
+            cx.stats,
+            Casting::Still,
+            f32::INFINITY,
+        );
+    }
+}
+
 /// A map's casters (the shelter map's, the ground's height map's; not the
 /// skinned or the scattered copies: see `shadow_pass`), when it is drawn
 /// again: its clustered casters through a shadow view of the meshlet
@@ -733,6 +792,7 @@ fn map_casters(
     cull: &mut FrameCulling,
     casters: &Casters<'_>,
     map: &Shelter,
+    kept: fn(&Batch) -> bool,
 ) -> ShelterFrame {
     let mut view = 0;
     let list = map.as_ref().filter(|s| s.3).map(|s| {
@@ -742,15 +802,21 @@ fn map_casters(
             let g = cull
                 .vis
                 .gpu_pass(cull_gpu::PassKind::Shadow, &s.1, None, None);
+            let clustered: Vec<u32> = casters
+                .meshlet_casters
+                .iter()
+                .copied()
+                .filter(|&b| kept(&batches[b as usize]))
+                .collect();
             view = cull.vis.shadow_view(
                 meshlet_gpu,
                 batches,
-                casters.meshlet_casters,
+                &clustered,
                 &s.1,
                 s.0,
                 r.info.shadow_map_size,
             );
-            let mut list = casters.caster_list(g, &s.1, view, &|_| true);
+            let mut list = casters.caster_list(g, &s.1, view, &kept);
             casters.pool_casters(r, &mut cull.vis, &mut list);
             list
         } else {
@@ -762,7 +828,7 @@ fn map_casters(
                 &mut cull.cull_inside,
                 &s.1,
                 true,
-                |b| b.cast,
+                |b| b.cast && kept(b),
             )
             .0
         };
@@ -794,7 +860,7 @@ impl Pass for GroundHeightsPass {
     }
 
     fn plan(r: &mut Renderer, (cull, casters, ground): Self::PlanIn<'_>) -> ShelterFrame {
-        map_casters(r, cull, casters, ground)
+        map_casters(r, cull, casters, ground, |_| true)
     }
 
     fn bind<'f>(

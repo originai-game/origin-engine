@@ -814,9 +814,11 @@ impl ParticleRenderer {
         self.half_draw = Some(p);
     }
 
-    /// The precipitation layer `s` draws, if it is weather and not a puff.
-    fn falls(&self, s: &FrameSystem) -> Option<u32> {
-        Some(self.draw_entries[s.draw_entry as usize].info[3]).filter(|&layer| layer != 0)
+    /// Whether `s` draws weather that falls, and so no puff.
+    fn falls(&self, s: &FrameSystem) -> bool {
+        use og_render_data::PrecipitationLayer as Layer;
+        let layer = self.draw_entries[s.draw_entry as usize].info[3];
+        ![Layer::None as u32, Layer::Dust as u32].contains(&layer)
     }
 
     /// The boxes of the systems on `mask` that take the sun from what lies
@@ -830,7 +832,7 @@ impl ParticleRenderer {
             .systems
             .iter()
             .filter(move |s| s.visible(mask, false, None))
-            .filter(|s| ParticlePart::Sun { planes: true }.draws(s) && self.falls(s).is_none())
+            .filter(|s| ParticlePart::Sun { planes: true }.draws(s) && !self.falls(s))
             .filter(|s| s.slots.iter().any(|r| !r.is_empty()))
             .filter_map(|s| s.bound)
     }
@@ -1057,7 +1059,7 @@ impl ParticleRenderer {
             .systems
             .iter()
             .filter(|s| s.visible(mask, distort, view) && part.draws(s))
-            .filter(|s| !matches!(part, ParticlePart::Sun { .. }) || self.falls(s).is_none())
+            .filter(|s| !matches!(part, ParticlePart::Sun { .. }) || !self.falls(s))
         {
             let key = s.pipeline_key(samples);
             let reactive;

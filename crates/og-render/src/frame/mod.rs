@@ -171,6 +171,11 @@ pub(crate) struct FrameUniform {
     /// The puffs' optical depth towards the sun (particles/puff_depth.rs
     /// `Fit::rows`, frame.wgsl `puff_depth`; zero: none cast this frame).
     pub puffs: [[f32; 4]; 4],
+    /// The map along the wind (`SceneAtmosphere::lee`): its view projection,
+    /// then x: its layer plus one (0: no map), y: how much of the dust walls
+    /// keep out they do keep out, z: its depth over half its square's side,
+    /// w: the depth bias.
+    pub lee: [[f32; 4]; 5],
 }
 
 /// [`FrameUniform::exposure`] of a view that keeps its radiance as it is.

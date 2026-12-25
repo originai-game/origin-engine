@@ -43,7 +43,7 @@ const FOG_VOLUMES: u32 = 16u;
 struct Patches {
   shape: vec4<f32>,    // x: their share of the medium (0: none, nor in any after), y: amount, z: cells per metre along the ground, w: up
   at: vec4<f32>,       // xyz: the cell the frame's origin lies in
-  lean: vec4<f32>,     // xy: their lean (m along x and z per m up)
+  lean: vec4<f32>,     // xy: their lean (m along x and z per m up), z: 1 for dust the wind blows along (weather_lee.wgsl)
 };
 
 // The air the scene's fog lies in (volumetric.rs `AirGpu`).
@@ -123,7 +123,10 @@ fn air_density(p: vec3<f32>, width: f32) -> f32 {
       spread += a * a;
     }
     let k = shape.y * AIR_CONTRAST;
-    density += shape.x * (carried.z * exp(k * n - 0.5 * k * k * AIR_SPREAD * spread) - 1.0);
+    // (Into the factor, not the product: without dust the sum rounds as it would without the walls.)
+    var level = carried.z;
+    if (air.patches[i].lean.z > 0.5) { level *= blown_in(p); }
+    density += shape.x * (level * exp(k * n - 0.5 * k * k * AIR_SPREAD * spread) - 1.0);
   }
   return max(density, 0.0);
 }

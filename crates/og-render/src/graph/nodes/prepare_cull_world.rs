@@ -44,6 +44,7 @@ impl Renderer {
             view_plans: &prep.view_plans,
             reflection: prep.reflections.first(),
             shelter_redraw: shadow_inputs.shelter_redraw,
+            lee_redraw: shadow_inputs.lee_redraw,
             ground_redraw: shadow_inputs.ground_redraw,
             sorted,
             spheres: &prep.spheres,
@@ -285,6 +286,7 @@ impl Renderer {
         );
         frames.shelter =
             ShelterPass::plan(self, (&mut frame_cull, &casters, &shadow_inputs.shelter));
+        frames.lee = LeePass::plan(self, (&mut frame_cull, &casters, &shadow_inputs.lee));
         frames.ground_heights =
             GroundHeightsPass::plan(self, (&mut frame_cull, &casters, &shadow_inputs.ground));
         frames.local_face = LocalFacePass::plan(

@@ -97,6 +97,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         FramePass::Cascade(_)
         | FramePass::FarShadow
         | FramePass::Shelter
+        | FramePass::Lee
         | FramePass::GroundHeights => {
             let mut b = g.pass(key, PassKind::Raster, &[], &[GraphTarget::Cascades]);
             if has(FramePass::CrowdCull) {

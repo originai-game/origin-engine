@@ -540,6 +540,8 @@ pub enum PrecipitationLayer {
     Snow,
     Rain,
     DistantRain,
+    /// What does not fall: the wind blows it along, and walls keep it out.
+    Dust,
 }
 
 impl PrecipitationLayer {

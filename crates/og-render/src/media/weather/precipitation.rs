@@ -210,10 +210,10 @@ fn emit(id: u32, kit: Kit, wind: Vec3, two_d: bool, sprite_layer: Option<i32>) -
     };
     let emitter = ParticleEmitter {
         max_particles,
-        precipitation: if dust || two_d {
-            PrecipitationLayer::None
-        } else {
-            PrecipitationLayer::Snow
+        precipitation: match (two_d, dust) {
+            (true, _) => PrecipitationLayer::None,
+            (false, true) => PrecipitationLayer::Dust,
+            (false, false) => PrecipitationLayer::Snow,
         },
         emission,
         // Born anywhere in the region, so the view fills at once.

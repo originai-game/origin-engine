@@ -26,6 +26,7 @@ pub(super) struct WriteFrameUniformsInputs<'a> {
     pub far: Option<&'a shadow_fit::FarView>,
     pub local_shadows: &'a [frame::LocalShadow],
     pub shelter: &'a Option<(Mat4, Frustum, u64, bool)>,
+    pub lee: &'a Option<(Mat4, Frustum, u64, bool)>,
     /// The grounded ground's height map (ground_heights.rs).
     pub ground: &'a Option<(Mat4, Frustum, u64, bool)>,
     pub probe_frame: &'a probes::ProbeFrame,
@@ -66,6 +67,7 @@ impl Renderer {
             far,
             local_shadows,
             shelter,
+            lee,
             ground,
             probe_frame,
             active_probes,
@@ -240,6 +242,7 @@ impl Renderer {
             },
             exposure: frame::UNEXPOSED,
             puffs,
+            lee: [[0.0; 4]; 5],
         };
         if let Some(water) = &underwater {
             water.fog(&mut uniform.atmosphere);
@@ -334,7 +337,7 @@ impl Renderer {
                     weather::drip_edge_texels(s.side, side),
                     side,
                     // 5 cm along the fall, in the map's depth.
-                    0.05 / (2.0 * weather::SHELTER_REACH),
+                    0.05 / (2.0 * s.reach),
                 ],
             ];
             shadow_slots[SHELTER_SLOT] = ShadowPassUniform {
@@ -347,6 +350,29 @@ impl Renderer {
             shadow_slots[SHELTER_SLOT + 1] = ShadowPassUniform {
                 view_proj: weather::outer_shelter(*view_proj).to_cols_array_2d(),
                 ..shadow_slots[SHELTER_SLOT]
+            };
+        }
+        // The map along the wind.
+        if let Some(((view_proj, ..), layer)) = lee.as_ref().zip(self.shadows.atlas.lee_layer()) {
+            let s = scene.atmosphere.lee(None).expect("filtered above");
+            uniform.lee = [
+                view_proj.x_axis.to_array(),
+                view_proj.y_axis.to_array(),
+                view_proj.z_axis.to_array(),
+                view_proj.w_axis.to_array(),
+                [
+                    layer as f32 + 1.0,
+                    scene.atmosphere.lee_strength(),
+                    4.0 * s.reach / s.side,
+                    0.05 / (2.0 * s.reach),
+                ],
+            ];
+            shadow_slots[LEE_SLOT] = ShadowPassUniform {
+                view_proj: view_proj.to_cols_array_2d(),
+                light: [0.0; 4],
+                time: shadow_time,
+                params: rest_params,
+                foliage_wind: uniform.foliage_wind[0],
             };
         }
         // The grounded ground's maps: how dark the ground takes the shadows

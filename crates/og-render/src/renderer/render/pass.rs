@@ -183,6 +183,7 @@ passes! {
     cascade: pass_shadows::CascadePass => FramePass::Cascade(_),
     far_shadow: pass_far_shadow::FarShadowPass => FramePass::FarShadow,
     shelter: pass_shadows::ShelterPass => FramePass::Shelter,
+    lee: pass_shadows::LeePass => FramePass::Lee,
     ground_heights: pass_shadows::GroundHeightsPass => FramePass::GroundHeights,
     local_face: pass_shadows::LocalFacePass => FramePass::LocalFace(_),
     particles: pass_particles::ParticlesPass => FramePass::Particles,

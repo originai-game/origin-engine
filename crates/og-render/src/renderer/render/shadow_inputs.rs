@@ -22,10 +22,18 @@ pub(super) struct PrepareShadowInputsOutputs {
     pub shadow_split: shadow_cache::Split,
     pub shelter: Option<(Mat4, Frustum, u64, bool)>,
     pub shelter_redraw: bool,
+    /// The map along the wind that blows dust (weather/shelter.rs `lee`).
+    pub lee: Option<(Mat4, Frustum, u64, bool)>,
+    pub lee_redraw: bool,
     /// The grounded ground's height map (ground_heights.rs): its view, frustum and
     /// key, and whether it is drawn again.
     pub ground: Option<(Mat4, Frustum, u64, bool)>,
     pub ground_redraw: bool,
+}
+
+/// Whether the wind goes round what a batch draws (a tree lets it through).
+pub(super) fn stops_wind(b: &Batch) -> bool {
+    !b.foliage
 }
 
 impl Renderer {
@@ -152,23 +160,33 @@ impl Renderer {
             );
             (split, moving)
         };
-        // Both depth maps draw the same kinds of casters. Spheres cull
-        // them, but cannot identify a rotation or a mesh replaced in place.
-        // The wind moves nothing in them: they draw foliage at rest
-        // (shadow_pass.wgsl `shadow_at_rest`). Its leaves come and go by the day.
+        // The depth maps draw the same kinds of casters, `kept` of them.
+        // Spheres cull them, but cannot identify a rotation or a mesh
+        // replaced in place. The wind moves nothing in them: they draw
+        // foliage at rest (shadow_pass.wgsl `shadow_at_rest`). Its leaves
+        // come and go by the day. With `still`, what moves counts where it
+        // last stood: the map is drawn again once it comes to rest.
         let mut leaves = crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves);
         leaves[1][2] = leaves[1][2].floor();
-        let map_key = |view: Mat4, frustum: &Frustum| {
+        let unquiet = self.shadows.shadow_cache.unquiet();
+        let map_key = |view: Mat4, frustum: &Frustum, kept: fn(&Batch) -> bool, still: bool| {
             let mut inside = vec![false; spheres.len()];
-            for b in batches.iter().filter(|b| b.cast) {
+            for b in batches.iter().filter(|b| b.cast && kept(b)) {
                 inside[b.first as usize..(b.first + b.count) as usize].fill(true);
             }
+            if still {
+                for &k in unquiet {
+                    inside[k as usize] = false;
+                }
+            }
             frustum.test_spheres(&mut inside, spheres);
-            let moving = batches.iter().zip(&moving).any(|(b, &moving)| {
-                b.cast
-                    && moving
+            let moves = |(b, &moving): (&Batch, &bool)| {
+                moving
+                    && b.cast
+                    && kept(b)
                     && inside[b.first as usize..(b.first + b.count) as usize].contains(&true)
-            });
+            };
+            let moving = !still && batches.iter().zip(&moving).any(moves);
             // Whatever their order: a fade moves its instances to runs of
             // their own and back. And whatever their levels of detail, which
             // the camera switches as it moves: each covers the same ground.
@@ -227,13 +245,31 @@ impl Renderer {
                     .scatters
                     .iter()
                     .any(|s| scene.mesh_foliage(s.mesh).is_some_and(|f| f.leaves));
-                let key = map_key(view_proj, &frustum);
+                let key = map_key(view_proj, &frustum, |_| true, s.still);
                 let redraw = crowns || self.shadows.shelter_key != Some(key);
                 (centre, (view_proj, frustum, key, redraw))
             });
         let (centre, shelter) = shelter.unzip();
         self.shadows.shelter_centre = centre;
         let shelter_redraw = shelter.as_ref().is_some_and(|s| s.3);
+        // The map along the wind, of what the wind does not pass through.
+        let last = self.shadows.lee_at;
+        let lee = scene
+            .atmosphere
+            .lee(last.map(|l| l.0))
+            .filter(|_| self.shadows.atlas.lee)
+            .map(|s| {
+                let centre = last.map(|l| l.1);
+                let (view_proj, centre) =
+                    weather::shelter_view(&s, camera.position, scene.frame.origin, centre);
+                let frustum = Frustum::from_view_proj(view_proj);
+                let key = map_key(view_proj, &frustum, stops_wind, s.still);
+                let redraw = self.shadows.lee_key != Some(key);
+                ((s.fall, centre), (view_proj, frustum, key, redraw))
+            });
+        let (at, lee) = lee.unzip();
+        self.shadows.lee_at = at;
+        let lee_redraw = lee.as_ref().is_some_and(|s| s.3);
         // The grounded ground's height map (ground_heights.rs
         // `ground_view`), while the sky pass reads it: drawn again only
         // when what it was drawn from changes.
@@ -246,7 +282,7 @@ impl Renderer {
             .map(|(g, maps)| {
                 let view_proj = ground_heights::ground_view(&g);
                 let frustum = Frustum::from_view_proj(view_proj);
-                let key = map_key(view_proj, &frustum);
+                let key = map_key(view_proj, &frustum, |_| true, false);
                 (view_proj, frustum, key, maps.key != Some(key))
             });
         let ground_redraw = ground.as_ref().is_some_and(|s| s.3);
@@ -254,6 +290,8 @@ impl Renderer {
             shadow_split,
             shelter,
             shelter_redraw,
+            lee,
+            lee_redraw,
             ground,
             ground_redraw,
         }

@@ -20,6 +20,7 @@ impl Renderer {
         // Only the weather on surfaces reads it (RenderDesc::without).
         let shelter = !self.info.without.contains(LitFeatures::SURFACE_WEATHER)
             && scene.atmosphere.shelter().is_some();
+        let lee = shelter && scene.atmosphere.lee(None).is_some();
         let cascades = self.frame_cascades(scene);
         let far = scene.frame.quality.far_shadows;
         // Every shadowed light of the scene's, within the frame's budget.
@@ -42,13 +43,20 @@ impl Renderer {
         let tiles =
             crate::shadow_atlas::tiles_wanted(&views, lights).max(self.shadows.atlas.tiles());
         let atlas = &self.shadows.atlas;
-        if (atlas.cascades, atlas.shelter, atlas.far, atlas.tiles())
-            == (cascades, shelter, far, tiles)
+        if (atlas.cascades, (atlas.shelter, atlas.lee), atlas.far)
+            == (cascades, (shelter, lee), far)
+            && atlas.tiles() == tiles
         {
             return;
         }
-        self.shadows.atlas =
-            ShadowAtlas::new(&self.device, atlas.side, cascades, shelter, far, tiles);
+        self.shadows.atlas = ShadowAtlas::new(
+            &self.device,
+            atlas.side,
+            cascades,
+            (shelter, lee),
+            far,
+            tiles,
+        );
         self.forget_shadow_atlas();
     }
 
@@ -57,6 +65,7 @@ impl Renderer {
     /// bound it.
     pub(crate) fn forget_shadow_atlas(&mut self) {
         self.shadows.shelter_key = None;
+        self.shadows.lee_key = None;
         self.shadows.shadow_cache.forget_layers();
         self.shadows.shadow_cache_maps.clear();
         self.lights.environment = None;

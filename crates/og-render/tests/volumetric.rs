@@ -336,3 +336,86 @@ fn a_wave_higher_than_the_eye_is_not_seen_from_below() {
     assert!(sky > 60, "the sky over the wave: {sky}");
     assert!(wave > sky / 4, "{wave} in the wave, {sky} over it");
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn blown_dust_thins_out_only_under_a_roof_behind_a_wall() {
+    let roof = (Vec3::new(8.0, 0.2, 8.0), Vec3::new(0.0, 2.9, -3.0));
+    let wall = |x| (Vec3::new(0.2, 2.8, 8.0), Vec3::new(x, 1.4, -3.0));
+    // How brightly a lamp's glow in the dust shows, dust blowing towards +x
+    // through what `blocks` stand on the ground.
+    let glow = |method, blocks: &[(Vec3, Vec3)]| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: 1.3 * Vec3::Y,
+            target: Vec3::new(0.0, 1.3, -3.0),
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.lighting.environment.background = Background::Color(Vec3::ZERO);
+        scene.lighting.environment.intensity = 0.0;
+        scene.lighting.light.intensity = 0.0;
+        scene.lighting.light.cast_shadows = false;
+        scene.look.post.tonemap = og_render::Tonemap::None;
+        scene.look.post.bloom = None;
+        scene.look.post.gi = None;
+        scene.look.post.ssr = None;
+        scene.lighting.lights.push(LightDesc {
+            position: Vec3::new(0.0, 1.3, -3.0),
+            range: 1.2,
+            intensity: 4.0,
+            ..Default::default()
+        });
+        scene.atmosphere.blown = Some(14.0 * Vec3::X);
+        scene.atmosphere.fog = Some(Fog {
+            density: 0.1,
+            color: Vec3::ONE,
+            patches: [
+                og_render::FogPatches {
+                    blown: true,
+                    ..Default::default()
+                },
+                og_render::FogPatches::NONE,
+                og_render::FogPatches::NONE,
+            ],
+            ..Default::default()
+        });
+        let black = scene.add_material(Material {
+            base_color: [0.0, 0.0, 0.0, 1.0],
+            roughness: 1.0,
+            ..Default::default()
+        });
+        let ground = (Vec3::new(60.0, 1.0, 60.0), -0.5 * Vec3::Y);
+        for &(size, middle) in [ground].iter().chain(blocks) {
+            let block = scene.add_mesh(shapes::cuboid(size));
+            scene.add_instance(block, black, Mat4::from_translation(middle));
+        }
+        let desc = RenderDesc {
+            width: 160,
+            height: 90,
+            volumetric: Some(method),
+            ..Default::default()
+        };
+        let image = render_to_rgba(&desc, &scene).expect("dusty frame");
+        let linear = |v: u8| (f32::from(v) / 255.0).powf(2.2);
+        let pixels = image.pixels.as_chunks::<4>().0;
+        pixels.iter().map(|p| linear(p[1])).sum::<f32>() / pixels.len() as f32
+    };
+    for method in [VolumetricMethod::Froxel, VolumetricMethod::Raymarch] {
+        let open = glow(method, &[]);
+        assert!(open > 0.005, "{method:?}: no glow in the open: {open}");
+        for (what, blocks, least, most) in [
+            ("under a roof", &[roof][..], 0.9, 1.1),
+            ("behind a wall", &[wall(-4.0)], 0.9, 1.1),
+            ("a roof and a wall downwind", &[roof, wall(4.0)], 0.9, 1.1),
+            ("a roof and a wall upwind", &[roof, wall(-4.0)], 0.05, 0.3),
+        ] {
+            let share = glow(method, blocks) / open;
+            println!("{method:?}, {what}: {share:.3} of the dust in the open");
+            assert!(
+                (least..most).contains(&share),
+                "{method:?}, {what}: {share}"
+            );
+        }
+    }
+}
