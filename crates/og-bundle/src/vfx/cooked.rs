@@ -150,14 +150,13 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             to,
             width,
             color,
-            segments,
-            jitter,
+            path,
             ..
         } => {
-            if !width.is_finite() || *width < 0.0 || !jitter.is_finite() || *jitter < 0.0 {
-                Some("a negative width or jitter: write 0 or more")
-            } else if !(1..=256).contains(segments) {
-                Some("too few or too many segments: write 1 to 256")
+            if !width.is_finite() || *width < 0.0 {
+                Some("a negative width: write 0 or more")
+            } else if path.wrong().is_some() {
+                path.wrong()
             } else if !to.is_finite() || !finite(color) {
                 Some("a non-finite `to` or color: write numbers")
             } else {

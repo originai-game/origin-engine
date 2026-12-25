@@ -1042,6 +1042,8 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
             let scroll_s = Slot::of(layout, "scroll");
             let segments_s = Slot::of(layout, "segments");
             let jitter_s = Slot::of(layout, "jitter");
+            let jitter_rate_s = Slot::of(layout, "jitterRate");
+            let forks_s = Slot::of(layout, "forks");
             let seed_s = Slot::of(layout, "seed");
             let look_s = Slot::of(layout, "look");
             for (e, v) in sorted_column_rows(&rows) {
@@ -1064,8 +1066,12 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                         RibbonUv::Stretch
                     },
                     scroll: v.num(&scroll_s).map_or(0.0, |x| x as f32),
-                    segments: v.uint(&segments_s).map_or(1, |x| x as u32).max(1),
-                    jitter: v.num(&jitter_s).map_or(0.0, |x| x as f32),
+                    path: og_render::BeamPath {
+                        segments: v.uint(&segments_s).map_or(1, |x| x as u32).max(1),
+                        jitter: v.num(&jitter_s).map_or(0.0, |x| x as f32),
+                        jitter_rate: v.num(&jitter_rate_s).map_or(60.0, |x| x as f32),
+                        forks: v.uint(&forks_s).unwrap_or(0) as u32,
+                    },
                     seed: u64::from(v.uint(&seed_s).map_or(0, |x| x as u32)),
                     look,
                     effect: effect(v.uint(&effect_s).unwrap_or(0)),

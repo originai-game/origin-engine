@@ -261,7 +261,9 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
         "events":[{"time":0.7,"name":"later"},{"time":0.3,"name":"earlier"},{"time":0.7,"name":"same-time"}],
         "elements":[
             {"node":{"kind":"emitter","asset":{"$ogRef":"north/emitter"},"seed":16777219},"at":0.2,"until":0.9,"offset":[1,2,3],"when":"power","amount":"other"},
-            {"node":{"kind":"beam","to":[1,3,2],"stretch":"power"},"at":0.2,"life":0.4}
+            {"node":{"kind":"beam","to":[1,3,2],"stretch":"power","jitterRate":12,"forks":5},"at":0.2,"life":0.4},
+            {"node":{"kind":"mesh","shape":{"kind":"ring","ring":{"band":1,"width":[0,1,0.5]}},"effect":{"$ogRef":"north/slash"}},"life":0.4},
+            {"node":{"kind":"solid","shape":{"kind":"spikes","broken":0.25}},"life":0.4}
         ]})).unwrap();
     let native = input.build().unwrap();
     assert_eq!(
@@ -275,6 +277,12 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
     assert_eq!(native.elements[0].when, Some(1));
     assert_eq!(native.elements[0].amount, Some(0));
     assert_eq!(native.elements[1].stretch, Some(1));
+    // Forks alone make lightning: joints to leave from, and a jitter by its length.
+    let VfxKind::Beam { path, .. } = &native.elements[1].kind else {
+        panic!("a beam");
+    };
+    assert_eq!((path.segments, path.jitter_rate, path.forks), (32, 12.0, 5));
+    assert!((path.jitter - 14.0_f32.sqrt() * 0.05).abs() < 1e-6);
     assert_eq!(native.elements[0].offset, glam::Vec3::new(1.0, 2.0, 3.0));
     assert!((native.elements[0].life - 0.7).abs() < 0.000001);
     assert!(
@@ -317,6 +325,7 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
         json!({"node":{"kind":"glow"},"at":2.5,"life":0.1}),
         json!({"node":{"kind":"glow"},"at":1.5,"life":0.6}),
         json!({"node":{"kind":"trail","width":[-0.1,0]},"life":0.4}),
+        json!({"node":{"kind":"beam","forks":3,"segments":2},"life":0.4}),
     ] {
         let declaration = json!({"duration":2,"elements":[element]});
         assert!(

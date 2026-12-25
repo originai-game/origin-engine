@@ -223,8 +223,8 @@ pub enum VfxKind {
         color: [f32; 4],
         /// How the beam draws when its effect material names no look.
         look: FxLook,
-        segments: u32,
-        jitter: f32,
+        /// Straight, or the way of lightning.
+        path: og_render_data::BeamPath,
     },
     Light {
         color: [f32; 3],

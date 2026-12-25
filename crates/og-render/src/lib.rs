@@ -381,6 +381,7 @@ pub use lightmap::{
 pub use lines::{LineLayer, LineMode, Lines, wire_edges};
 pub use material::{PhysicalExtensions, Side, StandardMaterial, UvTransform};
 pub use metaballs::{FIELDS, MAX_FLUIDS, Metaballs};
+pub use og_render_data::BeamPath;
 pub use og_render_data::effect_shape::{EffectShape, effect_shape};
 pub use og_render_data::{
     ColorSource, FrameTelemetry, FrameTelemetryParams, FxBlend, FxLook, GpuTelemetryHeader,

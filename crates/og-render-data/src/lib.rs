@@ -32,6 +32,7 @@ macro_rules! wgsl {
     };
 }
 
+pub mod beam_path;
 pub mod camera;
 pub mod clusters;
 pub mod crown;
@@ -75,6 +76,7 @@ pub mod texture;
 pub mod texture_array;
 pub mod ui;
 
+pub use beam_path::BeamPath;
 pub use clusters::{CLUSTER_GRID, MAX_CLUSTER_LIGHTS, MAX_LIGHTS};
 pub use custom::FULL_SHADER_ENTRIES;
 pub use debug_view::DebugView;
