@@ -221,9 +221,11 @@ impl Assets {
                             || o.ty == kind
                             || (o.ty == "og.Texture" && !o.id.ends_with("#mips")))
                 }) {
-                    // Its model loaded, and nothing reads the file again.
+                    // Its model loaded, or its texture was read: a model
+                    // that needs that once more loads hidden until it lands.
                     if self.was_taken(dir, out)
-                        && self.index_of_kind("gltf", id, Some(owner)).is_some()
+                        && (out.ty == "og.Texture"
+                            || self.index_of_kind("gltf", id, Some(owner)).is_some())
                     {
                         continue;
                     }

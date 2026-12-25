@@ -48,8 +48,8 @@ pub(crate) use release::{Naming, naming, refuse_named};
 pub(crate) use slots::Slots;
 pub(crate) use sound::*;
 pub(crate) use spawn::*;
+pub use textures::prepare_textures;
 pub(crate) use textures::*;
-pub use textures::{prepare_textures, reprepare_textures};
 
 /// What a host answers for a read or a decode.
 pub enum Fetch<T> {
@@ -202,10 +202,15 @@ pub(crate) struct Assets {
     pub pinned: BTreeMap<usize, String>,
     /// Pinned delivery dependencies. An open dependent keeps its bundles alive.
     pub required: BTreeMap<usize, Vec<usize>>,
-    /// The files [`Assets::take_blob_from`] read, by path, with the content
-    /// hash of each: a bundle whose manifest is read again does not wait
-    /// for them again. Forgotten when their bundle is released.
+    /// The files read and let go of ([`Assets::take_blob_from`],
+    /// [`Assets::texture_from`]), by path, with the content hash of each: a
+    /// bundle whose manifest is read again does not wait for them again.
+    /// Forgotten when their bundle is released.
     pub(crate) taken: std::cell::RefCell<BTreeMap<String, u64>>,
+    /// Those textures without their KTX2 bytes, by bundle and id, with the
+    /// content hash each was read under.
+    pub(crate) textures_read:
+        std::cell::RefCell<BTreeMap<(usize, String), (u64, og_bundle::runtime::CookedTexture)>>,
     /// The content base og.load.data reads catalogs from: a directory
     /// (native) or an https URL (web); empty: none.
     pub content: String,
@@ -215,7 +220,7 @@ pub(crate) struct Assets {
     /// og.load.data's loads and the manifests they read.
     pub data: crate::world::data::Data,
     /// Boot Basis textures already dispatched by `prepare_textures`:
-    /// `(bundle_index, formats, entries)` with `ktx2` bytes dropped once queued.
+    /// `(bundle_index, formats, entries)`.
     pub(crate) prepared_boot: Option<(usize, Option<og_render::TextureFormats>, Vec<BootTexture>)>,
     /// What each asset the game made at run time names ([`Assets::made`]),
     /// by handle and then the IDL column it is a handle of (`Geometry`,
@@ -225,9 +230,9 @@ pub(crate) struct Assets {
 }
 
 /// One ungrouped Basis texture cached during web cold-start `prepare_textures`
-/// polling, with `ktx2` bytes dropped after its first transcoder hand-off.
+/// polling.
 pub(crate) struct BootTexture {
-    pub texture: og_bundle::runtime::CookedTexture,
+    pub id: String,
     pub format_name: &'static str,
     pub pending: bool,
 }
@@ -640,7 +645,7 @@ impl Assets {
     }
 
     /// Whether the file of output `out` in `dir` was read by
-    /// [`Assets::take_blob_from`], so its bytes are needed no more.
+    /// [`Assets::take_blob_from`] or [`Assets::texture_from`], and let go of.
     fn was_taken(&self, dir: &str, out: &og_bundle::runtime::ManifestOutput) -> bool {
         self.taken.borrow().get(&format!("{dir}/{}", out.file)) == Some(&out.hash)
     }

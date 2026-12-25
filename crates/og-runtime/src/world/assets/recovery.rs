@@ -45,10 +45,11 @@ pub(crate) fn release_uploaded_textures(
         rs.scene.release_texture_source(texture, move || {
             let eng = crate::engine::engine(engine_id)?;
             let a = eng.assets.borrow();
-            let (bytes, bundle) = a.blob_from(&id, owner)?;
-            let tex = bundle
-                .texture(&id, bytes.bytes())
-                .map_err(|e| e.to_string())?;
+            let tex = match a.texture_from(&id, owner, formats.as_ref()) {
+                Fetch::Ready(tex) => tex,
+                Fetch::Pending => return Err(format!("{id}: texture recovery is pending")),
+                Fetch::Failed(e) => return Err(e),
+            };
             // Natively it is transcoded again here, at once.
             #[cfg(not(target_arch = "wasm32"))]
             return tex
