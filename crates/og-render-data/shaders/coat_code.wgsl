@@ -48,6 +48,22 @@ fn coat_sides(v: f32) -> vec3<f32> {
 // is found block by block.
 fn coat_bunch(sides: vec3<f32>) -> f32 { return select(2.0, 4.0, max(sides.x, max(sides.y, sides.z)) > 96.0); }
 
+// A grid's four corners round a point `g` cells from its first cell's middle:
+// those of the tetrahedron the point is in, and its share of each.
+struct Corners { at: array<vec3<u32>, 4>, share: vec4<f32> };
+
+fn coat_corners(g: vec3<f32>, sides: vec3<f32>) -> Corners {
+  let base = clamp(floor(g), vec3<f32>(0.0), sides - 2.0);
+  let f = clamp(g - base, vec3<f32>(0.0), vec3<f32>(1.0));
+  // Along the axis it is furthest on, then the next, then the last.
+  let most = select(select(vec3<u32>(0u, 0u, 1u), vec3<u32>(0u, 1u, 0u), f.y >= f.z), vec3<u32>(1u, 0u, 0u), f.x >= f.y && f.x >= f.z);
+  let least = select(select(vec3<u32>(0u, 0u, 1u), vec3<u32>(0u, 1u, 0u), f.y < f.z), vec3<u32>(1u, 0u, 0u), f.x < f.y && f.x < f.z);
+  let on = vec3<f32>(dot(f, vec3<f32>(most)), 0.0, dot(f, vec3<f32>(least)));
+  let mid = f.x + f.y + f.z - on.x - on.z;
+  let b = vec3<u32>(base);
+  return Corners(array<vec3<u32>, 4>(b, b + most, b + vec3<u32>(1u) - least, b + vec3<u32>(1u)), vec4<f32>(1.0 - on.x, on.x - mid, mid - on.z, on.z));
+}
+
 // The middle of an eighth of all ways.
 fn eighth(e: u32) -> vec3<f32> {
   return (vec3<f32>(vec3<u32>(e, e >> 1u, e >> 2u) & vec3<u32>(1u)) * 2.0 - 1.0) / sqrt(3.0);
