@@ -722,3 +722,63 @@ pub(crate) fn slabs(
     }
     Ok(m)
 }
+
+/// Tufts of moss: shoots leaning out of one foot, each a solid three-sided
+/// spindle, dark where they crowd and pale at the tip. Coarser levels stand
+/// fewer, stouter ones over as much ground.
+pub(crate) fn shoots(d: &GroundSitesDesc, level: usize) -> Result<GroundMesh, String> {
+    sites(d, 8192)?;
+    let count = [20, 8, 2][level];
+    let stout = [1., 1.6, 3.2][level];
+    let mut rng = Rng::new(d.seed);
+    let mut m = GroundMesh::default();
+    for &[x, y, z, size] in d.sites.as_chunks::<4>().0 {
+        for k in 0..count {
+            // Spread evenly over a disc, leaning further the further out.
+            let out = ((k as f32 + 0.5) / count as f32).sqrt();
+            let (dz, dx) = sin_cos(2.4 * k as f32 + rng.range_f32(0., 0.8));
+            let foot = Vec3::new(dx, 0., dz) * (0.75 * size * out);
+            let lean = Vec3::new(dx, 0., dz) * (0.5 * out)
+                + Vec3::new(rng.range_f32(-0.2, 0.2), 0., rng.range_f32(-0.2, 0.2));
+            let up = (Vec3::Y + lean).normalize();
+            let length = size * rng.range_f32(0.7, 1.) * (1. - 0.25 * out);
+            let across = up.any_orthonormal_vector();
+            let along = up.cross(across);
+            let girth = 0.095 * size * stout;
+            let tone = rng.range_f32(0.75, 1.2);
+            let first = (m.positions.len() / 3) as u32;
+            // Its foot, its widest whorl of leaves and its tip.
+            let rings: &[(f32, f32)] = if level == 0 {
+                &[(-0.15, 0.35), (0.45, 1.)]
+            } else {
+                &[(-0.15, 1.)]
+            };
+            let shade = |t: f32| [0.4 + 0.95 * t, 0.42 + 0.83 * t, 0.42 + 0.4 * t];
+            let turn = rng.range_f32(0., TAU);
+            for &(t, wide) in rings {
+                for side in 0..3 {
+                    let (s, c) = sin_cos(turn + side as f32 * TAU / 3.);
+                    let p = foot + up * (t * length) + (across * c + along * s) * (girth * wide);
+                    m.positions.extend([x + p.x, y + p.y, z + p.z]);
+                    m.colors.extend(shade(t.max(0.)).map(|c| c * tone));
+                    m.uvs.extend([side as f32 / 3., 1. - t.max(0.)]);
+                }
+            }
+            let tip = foot + up * length;
+            m.positions.extend([x + tip.x, y + tip.y, z + tip.z]);
+            m.colors.extend(shade(1.).map(|c| c * tone));
+            m.uvs.extend([0.5, 0.]);
+            let last = 3 * (rings.len() as u32 - 1);
+            for side in 0..3 {
+                let next = (side + 1) % 3;
+                for ring in (0..last).step_by(3) {
+                    let [a, b] = [side, next].map(|s| first + ring + s);
+                    m.indices.extend([a, b, a + 3, b, b + 3, a + 3]);
+                }
+                m.indices
+                    .extend([first + last + side, first + last + next, first + last + 3]);
+            }
+        }
+    }
+    Ok(m)
+}
