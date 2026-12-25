@@ -121,6 +121,7 @@ impl RowIn {
                     (r.look.cast, r.look.receive, r.look.hair),
                     f.reveal.to_bits(),
                     f.seam,
+                    f.join,
                 ),
             )
         };

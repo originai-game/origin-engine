@@ -715,9 +715,17 @@ pub fn og_render_polyhedron_geometry(world: u32, desc: Option<&[u8]>) -> Result<
 }
 
 pub fn og_render_rock_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
-    generated(world, desc, |d: &wire::RockGeometryDesc| {
+    let handle = generated(world, desc, |d: &wire::RockGeometryDesc| {
         og_shape::generators::rock(&og_generation::rock(d))
-    })
+    })?;
+    // Rocks run into each other where they touch (`crate::present::seam`).
+    let eng = engine(world)?;
+    let mut rs = eng.render.borrow_mut();
+    let mesh = index_of(handle as f64).and_then(|i| rs.geometries.get(i).copied());
+    if let Some(mesh) = mesh {
+        rs.scene.join_mesh(mesh);
+    }
+    Ok(handle)
 }
 
 fn solid(

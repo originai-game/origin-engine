@@ -1,5 +1,6 @@
 //! What og.Mesh.seam and og.Model.seam blend into the ground: what stands, and nothing that
-//! moves by itself or has moved, unless the game says otherwise.
+//! moves by itself or has moved, unless the game says otherwise; and which of them run into each
+//! other where they touch.
 
 use super::temp;
 
@@ -7,9 +8,9 @@ use og_render::{FrameStats, RenderScene, RgbaImage};
 use og_runtime::wire::{WireValue, encode_value};
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame, og_game_game,
-    og_host_begin_bundle, og_load_gltf, og_render_box_geometry, og_render_standard_material,
-    og_terrain_load, og_world_get_tick, og_world_insert, og_world_set, og_world_spawn, set_hooks,
-    set_render_backend,
+    og_host_begin_bundle, og_load_gltf, og_render_box_geometry, og_render_rock_geometry,
+    og_render_standard_material, og_terrain_load, og_world_despawn, og_world_get_tick,
+    og_world_insert, og_world_set, og_world_spawn, set_hooks, set_render_backend,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -30,10 +31,10 @@ impl Hooks for Files {
     }
 }
 
-/// The last frame's seam of each instance, by the metre of x it stands at.
+/// The last frame's seam (or join) of each instance, by the metre of x it stands at.
 type Drawn = Rc<RefCell<BTreeMap<i32, u8>>>;
 
-struct Seen(Drawn, FrameStats);
+struct Seen(Drawn, Drawn, FrameStats);
 
 impl RenderBackend for Seen {
     fn tier(&self) -> String {
@@ -43,14 +44,15 @@ impl RenderBackend for Seen {
         (320, 180)
     }
     fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
-        self.1.frame += 1;
-        *self.0.borrow_mut() = (scene.objects.instances.iter())
-            .map(|i| (i.transform.w_axis.x.round() as i32, i.fx.seam))
-            .collect();
+        self.2.frame += 1;
+        let at = |i: &og_render::Instance| i.transform.w_axis.x.round() as i32;
+        let all = &scene.objects.instances;
+        *self.0.borrow_mut() = all.iter().map(|i| (at(i), i.fx.seam)).collect();
+        *self.1.borrow_mut() = all.iter().map(|i| (at(i), i.fx.join)).collect();
         Ok(())
     }
     fn frame_stats(&self) -> FrameStats {
-        self.1
+        self.2
     }
     fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
         None
@@ -104,12 +106,9 @@ fn what_stands_blends_into_the_ground_and_what_moves_does_not() {
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
     let engine = og_engine_create(game, &wire(json!({ "root": root.to_str().unwrap() }))).unwrap();
-    let drawn = Drawn::default();
-    set_render_backend(
-        engine,
-        Some(Box::new(Seen(drawn.clone(), FrameStats::default()))),
-    )
-    .unwrap();
+    let (drawn, joined) = (Drawn::default(), Drawn::default());
+    let seen = Seen(drawn.clone(), joined.clone(), FrameStats::default());
+    set_render_backend(engine, Some(Box::new(seen))).unwrap();
 
     let data = og_terrain_load(engine, "base/land".into()).unwrap().data as f64;
     let geometry = |d: Value| og_render_box_geometry(engine, Some(&wire(d))).unwrap() as f64;
@@ -137,6 +136,35 @@ fn what_stands_blends_into_the_ground_and_what_moves_does_not() {
             json!({ "geometry": wall, "material": stone, "seam": seam }),
         )
     };
+    let body = |kind: &str| ("og.RigidBody", json!({ "kind": kind, "gravityScale": 0 }));
+    // Without a ground: what the game says joins does, and a rock that keeps still.
+    let size = json!({ "size": { "x": 3, "y": 3, "z": 3 } });
+    let rock = og_render_rock_geometry(engine, Some(&wire(size))).unwrap() as f64;
+    let rock = |seam: &str| {
+        (
+            "og.Mesh",
+            json!({ "geometry": rock, "material": stone, "seam": seam }),
+        )
+    };
+    let loose = [
+        spawn(20.0, &[mesh("join")]),
+        spawn(21.0, &[rock("auto")]),
+        spawn(22.0, &[rock("off")]),
+        spawn(23.0, &[rock("auto"), body("kinematic")]),
+        spawn(24.0, &[mesh("auto")]),
+    ];
+    frames(engine, 1);
+    let joins = BTreeMap::from([(20, 7), (21, 7), (22, 0), (23, 0), (24, 0)]);
+    assert_eq!(*joined.borrow(), joins);
+    assert!(drawn.borrow().values().all(|&s| s == 0));
+    let at = json!({ "position": { "x": 20, "y": 0, "z": 1 } });
+    og_world_set(engine, loose[0], "og.Transform".into(), &wire(at)).unwrap();
+    frames(engine, 40);
+    assert_eq!(joined.borrow()[&20], 0, "it moved");
+    for e in loose {
+        og_world_despawn(engine, e).unwrap();
+    }
+
     spawn(0.0, &[("og.Terrain", json!({ "data": data }))]);
     spawn(1.0, &[mesh("auto")]);
     spawn(2.0, &[mesh("off")]);
@@ -144,7 +172,6 @@ fn what_stands_blends_into_the_ground_and_what_moves_does_not() {
     spawn(3.0, &[cut(kerb, stone)]);
     spawn(4.0, &[cut(wall, glass)]);
     // On a body that moves by itself, itself and what it carries.
-    let body = |kind: &str| ("og.RigidBody", json!({ "kind": kind, "gravityScale": 0 }));
     let cart = spawn(5.0, &[mesh("auto"), body("kinematic")]);
     spawn(
         1.0,

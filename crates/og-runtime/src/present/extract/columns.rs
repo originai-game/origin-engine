@@ -143,8 +143,8 @@ pub(crate) struct MeshRow {
     pub(super) cast: bool,
     /// `receiveShadow`: darkened by the shadow maps.
     pub(super) receive: bool,
-    /// `seam`: whether its foot blends into the ground (`crate::present::seam`).
-    pub(super) seam: crate::host::wire::SeamMode,
+    /// `seam`: what its edges blend into (`crate::present::seam`).
+    pub seam: crate::host::wire::SeamMode,
     /// `layers`: its three.js layer mask (`crate::present::views`).
     pub layers: u32,
 }

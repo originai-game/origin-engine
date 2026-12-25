@@ -675,8 +675,8 @@ pub struct StandardMaterialDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub weathering: f32,
-    #[og::group("Seam with the ground")]
-    /// How far up it the ground climbs where a Mesh, Model or GroundCover copy of this material that blends (their `seam`) stands in an og.Terrain: over about this height its foot takes the ground's colour, normal and roughness, whole where they meet and breaking up into tufts above, so a wall, a rock or a prop has no hard line round it. A wall keeps its own facing. Never more than a quarter of how far the object rises over the ground, so what lies on it (gravel, leaves, paving, in one mesh or many) keeps its look. 0 keeps the hard edge, as a transparent, cut-out (alphaTest) or foliage (foliage.translucency) material and one with an outline always do. Wider suits soft ground (0.3: a boulder in deep grass, a drift), narrower dressed stone on paving (0.05).
+    #[og::group("Seam with the ground and what it touches")]
+    /// How far up it the ground climbs where a Mesh, Model or GroundCover copy of this material that blends (their `seam`) stands in an og.Terrain: over about this height its foot takes the ground's colour, normal and roughness, whole where they meet and breaking up into tufts above, so a wall, a rock or a prop has no hard line round it. A wall keeps its own facing. Never more than a quarter of how far the object rises over the ground, so what lies on it (gravel, leaves, paving, in one mesh or many) keeps its look. 0 keeps the hard edge, as a transparent, cut-out (alphaTest) or foliage (foliage.translucency) material and one with an outline always do. Wider suits soft ground (0.3: a boulder in deep grass, a drift), narrower dressed stone on paving (0.05). It is also how far from the line two objects that `join` (SeamMode) blend, up to 0.32.
     #[og::default(0.15)]
     #[og::min(0)]
     #[og::max(2)]
@@ -690,14 +690,16 @@ pub struct StandardMaterialDesc {
     pub seamStrength: f32,
 }
 
-/// Whether an object's foot blends into the og.Terrain it stands in, over its material's seamWidth (StandardMaterialDesc). Drawn in the main view alone, where the frame has a depth prepass (ambient occlusion, reflections, temporal anti-aliasing or the physical sky's air each bring one): reflections, probes, other cameras and a frame without one keep the hard edge, and so does what stands under water. Drawing only: the simulation never reads it.
+/// Whether an object's foot blends into the og.Terrain it stands in, and whether it runs into the objects it touches, over its material's seamWidth (StandardMaterialDesc). Drawn in the main view alone, where the frame has a depth prepass (ambient occlusion, reflections, temporal anti-aliasing or the physical sky's air each bring one): reflections, probes, other cameras and a frame without one keep the hard edge, and so does what stands under water. Drawing only: the simulation never reads it.
 pub enum SeamMode {
-    /// Blends what stands still and keeps the edge of what moves: nothing under a dynamic or kinematic og.RigidBody or an og.CharacterController (its own or a parent's) blends, nor a posed, crowd or fractured model or one with og.Weathered, and what moves or turns after it was first drawn loses its seam over half a second and does not get it back. That is remembered from the frames drawn, not kept in the world: after a load or a restart a thing starts blended again wherever it stands, so set `off` on what the game moves now and then (a door, a lift, a crate to push).
+    /// Blends what stands still and keeps the edge of what moves: nothing under a dynamic or kinematic og.RigidBody or an og.CharacterController (its own or a parent's) blends, nor a posed, crowd or fractured model or one with og.Weathered, and what moves or turns after it was first drawn loses its seam over half a second and does not get it back. That is remembered from the frames drawn, not kept in the world: after a load or a restart a thing starts blended again wherever it stands, so set `off` on what the game moves now and then (a door, a lift, a crate to push). An og.Mesh of an og.render.rockGeometry blends as `join` does.
     auto,
     /// Blends even where it moves: a boulder rolled into place, a wall that rises from the ground. A posed, crowd or fractured model or one with og.Weathered still keeps its edge.
     on,
     /// Keeps its hard edge.
     off,
+    /// Blends into the ground as `auto` does, and runs into whatever else has `join` where the two touch, whatever their materials: each side takes some of the other's lit colour, half at the line and none a seamWidth from it (32 cm at most, and a quarter of the object's height), so two boulders or a boulder and a cliff have no hard line between them. For stone, earth, snow and other surfaces without a regular pattern: brick courses, boards, tiles and lettering show doubled beside the line. Where the other side is hidden or off the screen the blend narrows to none. Two objects at the very same position and turn (meshes modelled in place, all at the origin) count as one and keep their line.
+    join,
 }
 
 /// A SeamMode field: the variant's index.
@@ -733,7 +735,7 @@ pub struct Mesh {
     #[og::min(-1)]
     #[og::tunable]
     pub materialLayer: i32,
-    /// Whether its foot blends into the ground it stands in: auto (the default) blends what stands still.
+    /// Whether its foot blends into the ground it stands in, and it into what it touches: auto (the default) blends the foot of what stands still, and rocks (og.render.rockGeometry) into each other.
     #[og::default(auto)]
     pub seam: SeamMode,
     /// Three.js layers, as Object3D.layers.mask: bit n set puts it on layer n. A camera (og.Camera, og.CameraView, og.Mirror) draws it when their masks share a bit, and og.render.raycast tests it when its own `layers` does. Shadow maps take every caster whatever its layers.
