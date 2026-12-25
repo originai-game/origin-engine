@@ -76,6 +76,8 @@ export default og.game({
       lock.maxPredictionTicks = Number(args[0] ?? 8);
     },
     stall: (world, args) => { must(world.resource(og.Lockstep)).stallTimeoutMs = Number(args[0]); },
+    // This process alone does nothing for so many milliseconds, as one that compiles its pipelines.
+    freeze: (_world, args) => { for (const until = Date.now() + Number(args[0]); Date.now() < until;); },
     quick: (world, args) => {
       must(og.platform.quickPlay(world, { mode: args[0] || "duel", players: 2, timeoutMs: Number(args[1] ?? 30000) }));
     },

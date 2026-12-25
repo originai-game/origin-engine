@@ -268,6 +268,13 @@ impl FrameKind {
         matches!(self, FrameKind::Display | FrameKind::Prepare)
     }
 
+    /// Its ticks come as fast as the machine makes them, not at the pace of
+    /// a clock: how long a peer of its room is silent says nothing of it
+    /// (og.Lockstep.stallTimeoutMs counts for the paced alone).
+    pub fn unpaced(self) -> bool {
+        matches!(self, FrameKind::Scripted | FrameKind::Recorded)
+    }
+
     /// It waits for the work due by its tick (`crate::present::barrier`).
     pub fn settles(self) -> bool {
         self == FrameKind::Recorded
