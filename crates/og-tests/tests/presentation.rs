@@ -238,6 +238,45 @@ fn a_textured_wall_bounces_the_colour_it_shows() {
     assert!(mean < 0.5, "{mean} levels apart");
 }
 
+/// A closed room in full sun is dark inside, however thin its roof beside
+/// the probes' spacing.
+#[test]
+#[ignore = "requires GPU"]
+fn daylight_stays_out_of_a_closed_room() {
+    let mut scene = og_tests::contract::room::gi_scene();
+    og_tests::contract::room::room_probes(&mut scene);
+    let wall = scene.objects.instances[1];
+    for (at, size) in [
+        (
+            glam::Vec3::new(0.0, 2.8, 0.0),
+            glam::Vec3::new(6.0, 0.2, 5.2),
+        ),
+        (
+            glam::Vec3::new(0.0, 1.5, 2.5),
+            glam::Vec3::new(6.0, 3.0, 0.2),
+        ),
+    ] {
+        let at = glam::Mat4::from_translation(at) * glam::Mat4::from_scale(size);
+        scene.add_instance(wall.mesh, wall.material, at);
+    }
+    scene.frame.camera.position = glam::Vec3::new(0.0, 1.2, 2.2);
+    scene.frame.camera.target = glam::Vec3::new(0.0, 1.9, -2.4);
+    scene.frame.camera.exposure = og_render::Exposure::Manual { ev: 0.0 };
+    let mut renderer = Renderer::new_blocking(&og_render::RenderDesc {
+        width: 320,
+        height: 180,
+        ..registry::default_desc()
+    })
+    .unwrap();
+    renderer
+        .render_capture(&scene, &RenderTarget::Offscreen)
+        .unwrap();
+    let image = renderer.read_offscreen().unwrap();
+    let texels = image.pixels.as_chunks::<4>().0;
+    let brightest = texels.iter().map(|p| p[1]).max().unwrap();
+    assert!(brightest < 20, "{brightest} of 255 in the dark");
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn settled_gi_survives_a_checkpoint_and_wakes_on_the_first_edit() {
