@@ -1,6 +1,7 @@
 // Composed effects (og.vfx) and their events: a draught's glow heals the
 // knight on its "healed" event, 1.2 s in, once; a heavy blow's crack in the
-// flagstones sends "impact" 0.05 s in, once. The game's og.assert sites hold
+// flagstones sends "impact" 0.05 s in, once; Cinderfall's blow lands on its
+// "burst". The game's og.assert sites hold
 // each event's time to its effect's. Frames: the heal's flash over the knight,
 // the crack's flash at the revenant.
 import { describe, expect, test } from "bun:test";
@@ -37,6 +38,33 @@ describe("effects", () => {
     run.frame(["calm.png", "healed.png"], () => {
       expect(drawn(run.json<DrawnDump>("healed.json")), "the healed knight is drawn").toContain("knight");
     });
+  });
+
+  test("Cinderfall strikes the revenant when the ground breaks, not when it is cast", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      invariants: ["state:ultimateStruck<=$ultimates"],
+      require: ["the knight casts Cinderfall", "Cinderfall strikes the revenant"],
+      commands: script([
+        ...OPEN,
+        ...tap(1.6, "KeyV", 0.08),
+        "1.70:expect:state:ultimates==1",
+        "1.70:expect:state:heroBusy==1",
+        // The cut lands 1.1 s in and the world holds on it for 0.15 s more.
+        "2.80:expect:state:ultimateStruck==0",
+        "2.80:expect:state:foeHp==120",
+        "2.92:expect:state:ultimateStruck==1",
+        "2.92:expect:state:foeHp==56",
+        "2.92:expect:state:foeState==stagger",
+        "3.05:screenshot:burst.png",
+        "4.30:expect:state:ultimateTicks==0",
+        "4.30:expect:state:heroBusy==0",
+        "4.30:expect:state:heroHp==150",
+        "4.35:quit",
+      ]),
+    });
+    expect(run.quit, "the script reached quit").toBe(true);
+    expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
   });
 
   test("a heavy blow cracks the flagstones and the crack's impact lands once", async () => {

@@ -6,7 +6,8 @@ const bind = (name: string, clip: string) => ({ name, source: knight, clip });
 
 // The knight's body: locomotion blended by ground speed (m/s), and the moves
 // the game plays by `action` (0 locomotion, 1 slash, 2 backslash, 3 charged
-// slash, 4 roll, 5 flinch, 6 the guarded walk). Each strike's clip speed puts
+// slash, 4 roll, 5 flinch, 6 the guarded walk, 7 Cinderfall: the charged slash
+// at the pace src/ultimate.ts gives his time group). Each strike's clip speed puts
 // the blade's pass across the front inside the move's active window
 // (lib/moves.ts); the move ends, or a combo cuts it, before the clip does.
 // The guard is a layer over the spine and arms, weighted by `guard`: the sword
@@ -70,6 +71,7 @@ export default file.animgraph({
         { name: "slash", motion: "slash" },
         { name: "backslash", motion: "backslash" },
         { name: "charged", motion: "charged" },
+        { name: "ultimate", motion: "charged" },
         { name: "roll", motion: "roll", duration: ROLL_TICKS / 60 },
         { name: "flinch", motion: "flinch" },
         { name: "guard", motion: "guard", sync: "stride" },
@@ -80,6 +82,7 @@ export default file.animgraph({
         { to: "slash", conditions: [{ param: "action", op: "eq", value: 1 }], fade: 0.08 },
         { to: "backslash", conditions: [{ param: "action", op: "eq", value: 2 }], fade: 0.1 },
         { to: "charged", conditions: [{ param: "action", op: "eq", value: 3 }], fade: 0.1 },
+        { to: "ultimate", conditions: [{ param: "action", op: "eq", value: 7 }], fade: 0.1 },
         { to: "roll", conditions: [{ param: "action", op: "eq", value: 4 }], fade: 0.06 },
         { to: "flinch", conditions: [{ param: "action", op: "eq", value: 5 }], fade: 0.05 },
         { to: "move", conditions: [{ param: "action", op: "eq", value: 0 }], fade: 0.22 },

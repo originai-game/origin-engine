@@ -20,11 +20,12 @@ import { RevenantBrain, revenantFacts, startRevenant } from "./revenant.ts";
 import { Sighted, Sightlines, sightFacts, startSight } from "./sight.ts";
 import { screens } from "./screens.ts";
 import { NewGameStarter, gameCommands, mountUi, startUi, uiHelp } from "./ui.tsx";
+import { Cinderfall, Ultimate, startUltimate, ultimateFacts } from "./ultimate.ts";
 import { Victory, VictoryLap, startVictory, victoryFacts } from "./victory.ts";
 
 export default og.game({
   states: screens.states,
-  resources: [Arena, Afflictions, Kindling, Signs, Crates, Draughts, Props, Cinders, Knives, Shots, Sighted, Intro, Soundstage, Victory, Checkpoint],
+  resources: [Arena, Afflictions, Kindling, Signs, Ultimate, Crates, Draughts, Props, Cinders, Knives, Shots, Sighted, Intro, Soundstage, Victory, Checkpoint],
   systems: [
     screens.router,
     NewGameStarter,
@@ -32,6 +33,7 @@ export default og.game({
     ...og.systems.cast,
     ...og.systems.combat,
     IntroShot,
+    Cinderfall,
     Knight,
     RevenantBrain,
     Vigour,
@@ -62,6 +64,7 @@ export default og.game({
     startKindle(world);
     startRevenant(world);
     startSigns(world);
+    startUltimate(world);
     startCrates(world);
     startProps(world);
     startFlask(world);
@@ -83,6 +86,7 @@ export default og.game({
     ...afflictionFacts(world),
     ...kindleFacts(world),
     ...signFacts(world),
+    ...ultimateFacts(world),
     ...revenantFacts(world),
     ...duelFacts(world),
     ...flaskFacts(world),
