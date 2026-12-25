@@ -138,12 +138,12 @@ impl Playing<'_> {
     }
 }
 
+/// How far an effect of scale 1 is taken to reach where the game does not say (m).
+const USUAL_RADIUS: f32 = 1.5;
+
 // Use the model LOD projection, normalized to view height. Broad bands
 // keep small camera movements from continually evicting adjacent effects.
 fn significance(cam: &og_render::Camera, center: Vec3, radius: f32) -> u8 {
-    if radius <= 0.0 {
-        return 2;
-    }
     let depth = (center - cam.position).dot((cam.target - cam.position).normalize_or_zero());
     if depth + radius < cam.near || depth - radius > cam.far {
         return 0;
@@ -157,13 +157,12 @@ fn significance(cam: &og_render::Camera, center: Vec3, radius: f32) -> u8 {
 }
 
 #[test]
-fn effect_significance_respects_projection_and_opt_out() {
+fn effect_significance_respects_projection() {
     let cam = og_render::Camera {
         position: Vec3::ZERO,
         target: Vec3::NEG_Z,
         ..Default::default()
     };
-    assert_eq!(significance(&cam, Vec3::Z, 0.0), 2);
     assert_eq!(significance(&cam, Vec3::Z * 3.0, 1.0), 0);
     assert_eq!(significance(&cam, Vec3::NEG_Z * 3.0, 1.0), 3);
     assert_eq!(significance(&cam, Vec3::NEG_Z * 300.0, 1.0), 1);
@@ -490,14 +489,14 @@ fn collect_playing<'a>(
             scale: time_scale,
             elapsed: elapsed_now as f32,
             priority: v.int(&priority_s).unwrap_or(0) as i32,
-            significance: match v.num(&radius_s) {
-                Some(r) if r > 0.0 => significance(
-                    &rs.scene.frame.camera,
-                    h.tick_world_of(e).w_axis.truncate(),
-                    r as f32,
-                ),
-                _ => 2,
-            },
+            significance: significance(
+                &rs.scene.frame.camera,
+                h.tick_world_of(e).w_axis.truncate(),
+                match v.num(&radius_s) {
+                    Some(r) if r > 0.0 => r as f32,
+                    _ => USUAL_RADIUS * scale,
+                },
+            ),
             beam_target: v.uint(&target_s).unwrap_or(0),
             particle_target: (v.uint(&sought_s))
                 .filter(|&t| t != 0 && world.is_alive(og_ecs::Entity::from_bits(t)))

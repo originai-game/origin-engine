@@ -90,7 +90,7 @@ pub struct Vfx {
     pub layers: u32,
     /// Higher draws first under maxVfx and maxVfxParticles pressure. Equal priorities keep looping effects first, then larger screen coverage bands, then newer effects. Drawing never gates cues.
     pub priority: i32,
-    /// World radius supplied by the game, including scale. Only over budget, within the same priority and looping class, a positive radius ranks by main-camera screen coverage band. Zero keeps the ordinary band.
+    /// How far the effect reaches, scale included. Only over budget, within the same priority and looping class: what covers less of the main camera's view goes first, what is behind it before all. Zero takes 1.5 m times scale; say it for one much larger.
     #[og::min(0)]
     #[og::unit(m)]
     pub significanceRadius: f32,
@@ -324,7 +324,7 @@ pub struct VfxSpawnDesc {
     pub layers: u32,
     /// Drawing priority under budget pressure (og.Vfx.priority). Higher survives longer.
     pub priority: i32,
-    /// World radius including scale for main-camera screen coverage bands under budget pressure (og.Vfx.significanceRadius). Zero keeps the ordinary band.
+    /// How far it reaches, scale included, which ranks it under budget pressure (og.Vfx.significanceRadius). Zero takes 1.5 m times scale.
     #[og::min(0)]
     #[og::unit(m)]
     pub significanceRadius: f32,
