@@ -173,11 +173,15 @@ fn shown(most: usize, pixels: f32, held: Option<usize>, along: impl Fn(usize) ->
     side
 }
 
-/// Of how many strands one is counted into a grid of `side`, for all of them:
-/// each cell holds so many more of a coarse one. They lie on the skin in no
-/// order.
-fn counted(hairs: usize, side: usize) -> usize {
-    (64 / side).pow(2).min(hairs / 2000).max(1)
+/// Of how many strands, each of which stands for `skin` (m²), one is counted
+/// into a grid of `side` with cells of `cell`, for all of them: each cell holds so
+/// many more of a coarse one, and eight roots to a cell's face are enough. They
+/// lie on the skin in no order.
+fn counted(hairs: usize, skin: f32, side: usize, cell: f32) -> usize {
+    let spare = (cell * cell / (8.0 * skin.max(1e-12))) as usize;
+    ((64 / side).pow(2).max(spare.min(4)))
+        .min(hairs / 2000)
+        .max(1)
 }
 
 /// The vec4 a grid takes: one a cell for the strands crossed from it, those it
@@ -189,8 +193,8 @@ fn records(side: usize) -> usize {
 
 /// The most shares the blocks of a grid are sheltered in, and the most frames
 /// that takes.
-const SHARES: u32 = 12;
-const SHELTER_FRAMES: u32 = 8;
+const SHARES: u32 = 24;
+const SHELTER_FRAMES: u32 = 16;
 
 /// What a grid's cells tell of its `blocks`: how many hold skin, then whether
 /// each holds a strand (strands_density.wgsl `told`).
@@ -971,7 +975,7 @@ impl StrandPipelines {
                 });
             }
             let hairs = coat.mesh.coat.hairs.len();
-            let of = counted(hairs, side);
+            let of = counted(hairs, coat.mesh.coat.skin, side, cell);
             let segments = coat.mesh.coat.segments as f32;
             let rows = vec![
                 corner.extend(cell).to_array(),
@@ -1069,7 +1073,10 @@ impl StrandPipelines {
             };
             let pose = strands[laid.slot].as_ref().map_or(0, |s| s.drawn.get());
             let was = laid.filled.replace(pose);
-            let mut shares = bz.div_ceil(SHELTER_FRAMES);
+            // Every other cube of a share's diagonals (strands_density.wgsl
+            // `shelter`).
+            let all = 2 * bz;
+            let mut shares = all.div_ceil(SHELTER_FRAMES);
             if was != pose {
                 d.light.moved.set(true);
                 let cells = laid.grid.cells();
@@ -1090,20 +1097,20 @@ impl StrandPipelines {
                 );
                 let at = [cells * 36, 16 + 32 * blocks].map(|b| b as u64);
                 encoder.copy_buffer_to_buffer(crossings, at[0], &laid.skins, at[1], told as u64);
-                laid.due.set(bz);
+                laid.due.set(all);
                 if was == 0 && laid.new {
                     let at = (laid.rows[1][0] as u64 + cells as u64) * 16;
                     let field = &d.light.frame.as_ref().expect("of the coats laid").field;
                     encoder.clear_buffer(field, at, Some(16 * blocks as u64));
                 } else if was == 0 {
-                    shares = bz;
+                    shares = all;
                 }
             }
             for _ in 0..shares.min(laid.due.get()) {
                 let share = laid.next.get();
                 encoder.copy_buffer_to_buffer(&d.shares, u64::from(share) * 4, &laid.skins, 0, 4);
-                run(encoder, &[(6, [bx, by, 1])]);
-                laid.next.set((share + 1) % bz);
+                run(encoder, &[(6, [bx.div_ceil(2), by, 1])]);
+                laid.next.set((share + 1) % all);
                 laid.due.set(laid.due.get() - 1);
             }
         }
