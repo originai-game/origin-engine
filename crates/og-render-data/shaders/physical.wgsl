@@ -918,12 +918,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     decal_normal = d.normal;
     decal_coverage = d.coverage;
   }
-  // The dielectric reflectance from the index of refraction, scaled and tinted
-  // by KHR_materials_specular (physical.specular.rgb * physical.specular.w).
-  let ior = physical.transmission.z;
-  let f0 = ior_to_f0(ior, 1.0);
-  let diel_f0 = min(vec3<f32>(f0) * max(physical.specular.rgb, vec3<f32>(0.0)), vec3<f32>(1.0)) * clamp(physical.specular.w, 0.0, 1.0);
-  s.f0 = mix(diel_f0, s.albedo, s.metallic);
+  s.f0 = mix(material.reflectance.rgb, s.albedo, s.metallic);
   if (material.flags.x > 0.5) {
     let normal_uv = material_uv(UV_NORMAL, uv);
     let normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
@@ -1202,6 +1197,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (!OG_ONLY_HAIR && physical.transmission.x > 0.0) {
     let amount = physical.transmission.x * coat_maps.b;
     let thickness = physical.transmission.y * coat_maps.a;
+    let ior = physical.transmission.z;
     let refr_in = refract(-v, n, 1.0 / ior);
     let direction = safe_normalize(refr_in, reflect(-v, n));
     let ray = direction * thickness * in.scale;

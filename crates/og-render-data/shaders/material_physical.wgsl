@@ -17,7 +17,6 @@ struct PhysicalFactors {
   layers: vec4<f32>,        // pack layers (-1: none): metalness/roughness/ao/dissolve, clearcoat/clearcoat roughness/transmission/thickness, sheen colour/roughness, coat normal/iridescence
   layers2: vec4<f32>,       // x: pack layer of anisotropy/film thickness, y: the iris's radius (uv; 0: no eye), z: its depth under the cornea (of its radius)
   subsurface: vec4<f32>,    // rgb: the scatter distance per channel (m), w: how much of the diffuse light scatters (0: none)
-  specular: vec4<f32>,      // rgb: dielectric specular colour, w: dielectric specular intensity
 };
 
 @group(1) @binding(1) var base_color_tex: texture_2d<f32>;

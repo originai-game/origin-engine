@@ -666,8 +666,9 @@ impl StandardMaterial {
     /// Whether it draws through the physical lit pipelines: any
     /// `MeshPhysicalMaterial` lobe or map beyond the scalar clear coat
     /// (clearcoat maps, sheen, transmission, iridescence, anisotropy,
-    /// subsurface, hair, an iris, an `ior` other than 1.5). `unlit` and `toon` replace the lighting
-    /// model, so neither is ever physical.
+    /// subsurface, hair, an iris). `unlit` and `toon` replace the lighting
+    /// model, so neither is ever physical. A dielectric's reflectance alone
+    /// ([`Self::reflectance`]) is no lobe: every lit pipeline takes it.
     pub fn is_physical(&self) -> bool {
         self.unlit == 0
             && self.toon == 0
@@ -679,10 +680,16 @@ impl StandardMaterial {
                 || self.subsurface > 0.0
                 || self.hair > 0.0
                 || self.irisRadius > 0.0
-                || self.ior != 1.5
-                || self.specularIntensity != 1.0
-                || self.specularColor != Vec3::ONE
                 || self.dispersion > 0.0)
+    }
+
+    /// What it reflects head on where it is no metal: its `ior`'s share (4 %
+    /// at 1.5), tinted by `specularColor` and scaled by `specularIntensity`.
+    pub fn reflectance(&self) -> Vec3 {
+        let ior = self.ior.clamp(1.0, 2.333);
+        let r = (ior - 1.0) / (ior + 1.0);
+        (self.specularColor.max(Vec3::ZERO) * (r * r)).min(Vec3::ONE)
+            * self.specularIntensity.clamp(0.0, 1.0)
     }
 
     /// Whether it is strands of hair through and through, with no layer over
@@ -697,10 +704,10 @@ impl StandardMaterial {
             && self.subsurface <= 0.0
     }
 
-    /// Whether it sets a `MeshPhysicalMaterial` lobe: a clear coat or any
+    /// Whether it sets a `MeshPhysicalMaterial` field: a clear coat, any
     /// field [`StandardMaterial::is_physical`] draws through the physical
-    /// pipelines. The scene's toon passes such a material by
-    /// ([`styled`]): toon shading has none of those lobes.
+    /// pipelines or a reflectance of its own. The scene's toon passes such
+    /// a material by ([`styled`]): toon shading has none of them.
     pub fn has_physical_lobes(&self) -> bool {
         self.clearcoat > 0.0
             || self.physical_textures().iter().any(Option::is_some)

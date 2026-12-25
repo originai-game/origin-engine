@@ -219,8 +219,8 @@ fn part_material(
 ) -> og_render::MaterialHandle {
     use og_render::{MaterialShader, ParamKind, ShaderParam, TextureArrayData, TextureSource};
     match i {
-        // Physical: an ior other than 1.5 is a physical lobe.
-        1 => scene.add_standard_material(StandardMaterial { ior: 1.45, ..m }),
+        // Physical: a sheen is a physical lobe, too faint here to be seen.
+        1 => scene.add_standard_material(StandardMaterial { sheen: 1e-3, ..m }),
         5 => {
             let white = TextureData {
                 width: 4,

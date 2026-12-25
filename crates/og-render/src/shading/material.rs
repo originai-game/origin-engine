@@ -42,6 +42,9 @@ pub(crate) struct MaterialUniform {
     /// through past its faces' reflection (its transmission; 0 for any
     /// other).
     pub variation: [f32; 4],
+    /// rgb: what it reflects head on where it is no metal
+    /// ([`StandardMaterial::reflectance`]); w unused.
+    pub reflectance: [f32; 4],
     /// Each slot's uv transform ([`StandardMaterial::uv_transforms`]'s
     /// order) as two rows: `[a, b, c, d]` (`u' = a u + b v`, `v' = c u +
     /// d v`) and `[tx, ty, 0, 0]`. Array materials use the base-map
@@ -284,6 +287,7 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
                 0.0
             },
         ],
+        reflectance: m.reflectance().extend(0.0).to_array(),
         uv: {
             let mut uv = uv_rows(&m.uv_transforms());
             uv[3][2] = m.paintDetail.clamp(0.0, 1.0);

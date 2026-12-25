@@ -68,8 +68,6 @@ pub(crate) struct PhysicalUniform {
     /// rgb: the scatter distance per channel (m), w: how much of the
     /// diffuse light scatters under the surface.
     pub subsurface: [f32; 4],
-    /// rgb: dielectric specular colour, w: dielectric specular intensity.
-    pub specular: [f32; 4],
 }
 
 /// `struct Pack` in pack.wgsl.
@@ -292,12 +290,6 @@ pub(crate) fn uniform(m: &StandardMaterial, layers: [f32; 6]) -> PhysicalUniform
             let r = m.subsurfaceRadius.max(glam::Vec3::ZERO);
             [r.x, r.y, r.z, m.subsurface.clamp(0.0, 1.0)]
         },
-        specular: [
-            m.specularColor.x.max(0.0),
-            m.specularColor.y.max(0.0),
-            m.specularColor.z.max(0.0),
-            m.specularIntensity.clamp(0.0, 1.0),
-        ],
     }
 }
 
