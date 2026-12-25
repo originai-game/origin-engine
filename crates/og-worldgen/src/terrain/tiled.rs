@@ -148,7 +148,8 @@ pub struct Macro {
     /// The macro rivers' length in metres.
     pub river_length: f32,
     /// Each macro roads step's weight field, then each plots step's mask
-    /// (and the lakes'): the ground the macro level graded.
+    /// (and the lakes'), then what each edge step levelled: the ground the
+    /// macro level graded.
     graded: Vec<Arc<Field<f32>>>,
     /// The macro level's paint overlay (roads, plots, edits), one field
     /// per layer channel, composed over each tile's materials.
@@ -458,6 +459,7 @@ impl Tiled {
         wanted.extend(out.water.iter().flatten());
         wanted.extend(out.shore);
         wanted.extend(out.scree);
+        wanted.extend(&out.levelled);
         let eval = g.eval(&m.lattice(), m.region(), m.seed, &wanted, store)?;
         let key = eval.keys[out.heights.node];
         let mut layers = eval.layers.into_iter();
@@ -580,6 +582,12 @@ impl Tiled {
             },
             None => None,
         };
+        for _ in &out.levelled {
+            match layers.next() {
+                Some(Layer::F32(f)) => graded.push(Arc::new(f)),
+                _ => return Err("a macro edge stage's weight is not a field".into()),
+            }
+        }
         let mut carve = Carve::default();
         let (mut lakes, mut beside) = (None, None);
         if let Some(w) = &water {
@@ -1748,6 +1756,80 @@ mod tests {
                 east.heights[r * side].to_bits()
             );
         }
+    }
+
+    #[test]
+    fn a_tiled_world_ends_level_at_its_edge_and_keeps_its_bits_inside() {
+        use crate::terrain::Edge;
+        use og_core::bounds::Form;
+        // Off the middle and longer along x, so x and z cannot be swapped.
+        let (lo, hi) = ([-22.0f32, -28.0], [30.0f32, 16.0]);
+        let world = |edge: bool| {
+            let steps = edge.then(|| {
+                Step::Edge(Edge {
+                    form: Form::Ellipse,
+                    min: Some(lo),
+                    max: Some(hi),
+                    corners: Vec::new(),
+                    height: -20.0,
+                    keep: 0.0,
+                    width: 3.0,
+                    wander: 2.0,
+                    wavelength: 12.0,
+                })
+            });
+            let mut t = base_tiled(
+                steps.into_iter().collect(),
+                vec![DetailStep::Terraces {
+                    base: 0.3,
+                    step: 3.0,
+                    blend: 0.4,
+                    run: 0.0,
+                }],
+                None,
+            );
+            t.detail.first = [-3, 5];
+            t.detail.noise = Some(DetailNoise {
+                fbm: Fbm {
+                    frequency: 0.1,
+                    ..Fbm::default()
+                },
+                amplitude: 25.0,
+                warp: 0.0,
+                altitude: [0.0; 2],
+                floor: 1.0,
+            });
+            t
+        };
+        let make = |t: &Tiled| t.run(&mut NoStore, &mut |_, _| {}).unwrap().heights;
+        let (ended, open) = (make(&world(true)), make(&world(false)));
+        let side = 33;
+        let (mut past, mut within, mut rough) = (0, 0, 0.0f32);
+        for (k, (&h, &o)) in ended.iter().zip(&open).enumerate() {
+            let p = [k % side, k / side].map(|v| v as f32 * 2.0 - 32.0);
+            let far = |grow: f32| -> f32 {
+                (0..2)
+                    .map(|a| {
+                        let half = (hi[a] - lo[a]) * 0.5 + grow;
+                        let v = (p[a] - (lo[a] + hi[a]) * 0.5) / half;
+                        v * v
+                    })
+                    .sum()
+            };
+            // The macro samples stand 4 m apart: two of them past what they say.
+            if far(8.0) > 1.0 {
+                past += 1;
+                rough = rough.max((o + 20.0).abs());
+                assert!((h + 20.0).abs() < 1e-3, "{p:?}: {h}");
+            } else if far(-14.0) < 1.0 {
+                within += 1;
+                assert_eq!(h.to_bits(), o.to_bits(), "{p:?}");
+            }
+        }
+        assert!(
+            past > 100 && within > 15 && rough > 30.0,
+            "{past} {within} {rough}"
+        );
     }
 
     #[test]
