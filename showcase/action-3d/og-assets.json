@@ -629,6 +629,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/ui/skin/icon-ultimate.png",
+      "sha256": "8691423be91a0143d39fa050df7091cfddf44355086afaf9e89090216a4a2c8a",
+      "size": 38477,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/skin/keycap.png",
       "sha256": "8948fada718d72decbc9d2e22f9c0c084dd2286be39134e3448d967d6b28e234",
       "size": 37021,
@@ -674,6 +680,12 @@
       "path": "assets/ui/skin/socket-square.png",
       "sha256": "8168ecd6ba54c795d7ee630bf04f3f58b44ef01799a0f538e107425976747a55",
       "size": 79005,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/socket-ultimate.png",
+      "sha256": "2ce195fc39bfdaf719dcb9c40ea019b6d0166bbff95b5feacf400377abcc521d",
+      "size": 149832,
       "visibility": "public"
     },
     {
