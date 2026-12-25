@@ -59,6 +59,8 @@ pub struct MainSplitInputs {
     pub has_lit_blended: bool,
     /// Under OIT, whether transmissive lit meshes draw before the OIT pass.
     pub has_oit_transmissive: bool,
+    /// A surface that refracts the scene stands in one with water or a fluid.
+    pub has_glass_over_water: bool,
     /// Whether the reactive target is attached beside HDR (`Marking::Attached`).
     pub reactive_attached: bool,
     /// Whether post-opaque effects (OIT/half-res/particles/strips/sprites/billboards)
@@ -130,6 +132,15 @@ impl MainSplitPlan {
                 &mut segments,
                 &mut current,
                 MainTargetConfig::HdrWithReactive { samples: 1 },
+            );
+        }
+
+        // The scene with the water in it, copied for what refracts it.
+        if inp.has_glass_over_water {
+            switch_to(
+                &mut segments,
+                &mut current,
+                MainTargetConfig::HdrOnly { samples },
             );
         }
 
@@ -219,6 +230,7 @@ mod tests {
             has_oit: false,
             has_lit_blended: false,
             has_oit_transmissive: false,
+            has_glass_over_water: false,
             reactive_attached: true,
             effects_need_reactive: true,
             has_distortion: false,
@@ -270,6 +282,7 @@ mod tests {
             has_oit: true,
             has_lit_blended: false,
             has_oit_transmissive: false,
+            has_glass_over_water: false,
             reactive_attached: true,
             effects_need_reactive: true,
             has_distortion: true,

@@ -345,6 +345,7 @@ impl Renderer {
                     water_draws: &ug.water_fluids.water_draws,
                     fluid_frame: &ug.water_fluids.fluid_frame,
                     transmission_view,
+                    water_blur: cw.water_blur,
                     taa: prep.temporal,
                     frame_bind_group: binds.frame_bind_group,
                     fx_group: binds.fx_group,
