@@ -192,7 +192,7 @@ fn field_rect(
     s: Vec3,
     ([c0, c1], [r0, r1]): ([u32; 2], [u32; 2]),
 ) -> rp::SharedShape {
-    use rapier3d::parry::shape::{HeightField, HeightFieldCellStatus};
+    use rapier3d::parry::shape::{HeightField, HeightFieldCellStatus, HeightFieldFlags};
     use rapier3d::parry::utils::Array2;
     let cols = f.columns as usize;
     let (c0, c1, r0, r1) = (c0 as usize, c1 as usize, r0 as usize, r1 as usize);
@@ -210,9 +210,11 @@ fn field_rect(
     } else {
         crate::field_cell(f) * og_core::glam::Vec2::new((nc - 1) as f32, (nr - 1) as f32)
     };
-    let mut field = HeightField::new(
+    // What slides over it meets no edge its cells share.
+    let mut field = HeightField::with_flags(
         Array2::new(nr, nc, data),
         rp::Vector::new(extent.x * s.x, s.y, extent.y * s.z),
+        HeightFieldFlags::FIX_INTERNAL_EDGES,
     );
     for r in r0..r1 {
         for c in c0..c1 {

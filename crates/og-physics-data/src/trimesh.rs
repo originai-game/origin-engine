@@ -21,7 +21,12 @@ pub fn trimesh(mesh: &crate::MeshDesc, s: Vec3) -> Result<rp::SharedShape> {
     } else {
         mesh.indices.clone()
     };
-    rp::SharedShape::trimesh_with_flags(points, indices, rp::TriMeshFlags::ORIENTED).map_err(|e| {
+    rp::SharedShape::trimesh_with_flags(
+        points,
+        indices,
+        rp::TriMeshFlags::ORIENTED | rp::TriMeshFlags::FIX_INTERNAL_EDGES_TWO_SIDED,
+    )
+    .map_err(|e| {
         Error::new(
             ErrorKind::Invalid,
             format!("the mesh is not a valid triangle mesh: {e}"),
