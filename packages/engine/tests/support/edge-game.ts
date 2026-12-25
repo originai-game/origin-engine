@@ -12,7 +12,7 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
 
 const EdgeCursor = defineComponent("EdgeCursor", { player: u32(), tick: u32(), x: f32(), y: f32() });
 const EdgeOrder = defineComponent("EdgeOrder", { player: u32(), turn: f32() });
-const EdgeTally = defineResource("EdgeTally", { orders: u32(), wrapped: u32(), back: u32(), gone: u32(), held: u32(), sum: f64() });
+export const EdgeTally = defineResource("EdgeTally", { orders: u32(), wrapped: u32(), back: u32(), gone: u32(), held: u32(), sum: f64() });
 /** Eight headings, exact on every host. */
 const D = 0.7071;
 const WAYS = [[1, 0], [D, D], [0, 1], [-D, D], [-1, 0], [-D, -D], [0, -1], [D, -D]] as const;

@@ -364,6 +364,50 @@ mod tests {
     }
 
     #[test]
+    fn a_push_grows_from_the_margin_and_brings_back_what_is_outside() {
+        let r = region(Form::Box, &[]);
+        let own = EdgeRule {
+            radius: 0.5,
+            margin: 4.0,
+            ..rule(PUSH)
+        };
+        let place = |inside: f32| Vec3::new(10.0, 20.0, 10.0 - 0.5 - inside);
+        // 20 m/s² at the edge, for a tenth of a second.
+        for (inside, push) in [
+            (6.0, 0.0),
+            (4.0, 0.0),
+            (3.0, 0.5),
+            (1.0, 1.5),
+            (0.0, 2.0),
+            (-2.0, 3.0),
+            (-4.0, 4.0),
+            (-90.0, 4.0),
+        ] {
+            let mut own = own;
+            let (a, _) = step(&mut own, &r, at(place(inside), Vec3::ZERO));
+            assert!(
+                (a.velocity - Vec3::NEG_Z * push).length() < 1e-4,
+                "{inside}: {}",
+                a.velocity
+            );
+            assert_eq!((a.at, a.cut, a.despawn), (None, false, false));
+        }
+        // Still on its way out when it passed the edge.
+        let (mut own, mut p, mut v) = (own, place(-3.0), Vec3::Z * 5.0);
+        let mut ticks = 0;
+        while r.edge(p.as_dvec3()).distance < 0.5 {
+            v += step(&mut own, &r, at(p, v)).0.velocity;
+            p += v * 0.1;
+            assert_eq!(own.broken(&r, p, 0.1), None);
+            ticks += 1;
+            assert!(ticks < 30, "{p} {v}");
+        }
+        assert_eq!(own.place, OUT);
+        step(&mut own, &r, at(p, v));
+        assert_eq!(own.place, NEAR);
+    }
+
+    #[test]
     fn a_time_outside_is_allowed_and_then_kept() {
         let r = region(Form::Box, &[]);
         let mut own = EdgeRule {
