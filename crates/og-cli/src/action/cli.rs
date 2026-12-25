@@ -86,6 +86,12 @@ pub fn og_executable() -> PathBuf {
 
 // ── Typed Action CLI Parsing & Execution ─────────────────────────────────────
 
+/// Prints a command's output. A reader that has gone (`| head`) wants no more
+/// of it, which is no failure of the command.
+fn say(text: &str) {
+    let _ = io::stdout().write_all(text.as_bytes());
+}
+
 fn dispatch_typed_cli(action: &'static dyn ErasedAction, rest: &[&str]) -> ExitCode {
     let json_flag = rest.contains(&"--json");
     let parsed = parse_typed_cli_args(action, rest);
@@ -105,23 +111,20 @@ fn dispatch_typed_cli(action: &'static dyn ErasedAction, rest: &[&str]) -> ExitC
         Ok(out) => {
             if ctx.json {
                 for ev in &out.events {
-                    println!("{ev}");
+                    say(&format!("{ev}\n"));
                 }
                 if !out.terminal_emitted {
-                    println!("{}", out.data);
+                    say(&format!("{}\n", out.data));
                 }
             } else if let Some(human) = out.human {
-                if human.ends_with('\n') || human.is_empty() {
-                    print!("{human}");
-                } else {
-                    println!("{human}");
+                say(&human);
+                if !human.ends_with('\n') && !human.is_empty() {
+                    say("\n");
                 }
             } else {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&out.data)
-                        .unwrap_or_else(|_| out.data.to_string())
-                );
+                let text = serde_json::to_string_pretty(&out.data)
+                    .unwrap_or_else(|_| out.data.to_string());
+                say(&format!("{text}\n"));
             }
             ExitCode::from(out.exit_code)
         }
@@ -369,9 +372,25 @@ fn parse_typed_cli_args(
     for (k, v) in map {
         base_obj.insert(k, v);
     }
+    for spec in action.positionals().iter().filter(|spec| spec.required) {
+        let key = resolve_schema_key(props, spec.field).unwrap_or_else(|| spec.field.to_string());
+        if !base_obj.contains_key(&key) {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                format!("needs <{}>. {}", spec.field, described(&props[&key])),
+            ));
+        }
+    }
 
     let ctx = ProjectCtx::from_env(project.as_deref(), dry_run, fields, json_mode)?;
     Ok((ctx, Value::Object(base_obj)))
+}
+
+/// What a field of a request's schema says of itself.
+fn described(prop: &Value) -> &str {
+    prop.get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
 }
 
 fn load_input_json(caller_cwd: &Path, spec: &str) -> Result<Value, OgCliError> {
@@ -553,6 +572,14 @@ pub fn render_help(prefix: &[&str]) -> Option<String> {
         out.push_str(&format!("\n  {}\n", action.summary()));
         let schema = action.input_schema();
         if let Some(props) = schema.get("properties").and_then(Value::as_object) {
+            for pos in action.positionals() {
+                if let Some(desc) = props.get(pos.field).map(described)
+                    && !desc.is_empty()
+                {
+                    let name = format!("<{}>", pos.field);
+                    out.push_str(&format!("    {name:<22} {desc}\n"));
+                }
+            }
             let mut keys: Vec<&String> = props.keys().collect();
             keys.sort();
             for key in keys {
@@ -560,10 +587,7 @@ pub fn render_help(prefix: &[&str]) -> Option<String> {
                     continue;
                 }
                 let cli_flag = crate::action::prop_to_kebab(key);
-                let desc = props[key]
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let desc = described(&props[key]);
                 if desc.is_empty() {
                     out.push_str(&format!("    --{cli_flag}\n"));
                 } else {
