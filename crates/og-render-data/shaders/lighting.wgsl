@@ -188,13 +188,14 @@ fn brdf(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
 // The outline target's texel (Rgba8Unorm, read back as bytes by
 // fxpost.wgsl `fs_outline`): the colour in 5:5:5 with the clump bit
 // between green and blue (r the high byte, g the low), the width in
-// eighths of a pixel (0: no line of its own), the object's id. A clump
+// eighths of a pixel (0: no line of its own, and no colour, the bits being
+// a seam's: common.wgsl `seam_bytes`), the object's id. A clump
 // (a tree's crown, a scattered copy, the terrain) is lined only against
 // the sky or another id, never between its own leaves or folds.
 fn outline_bytes(color: vec3<f32>, width: f32, object: u32, clump: bool) -> vec4<f32> {
-  let c = vec3<u32>(round(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * 31.0));
-  let packed = (c.r << 11u) | (c.g << 6u) | (u32(clump) << 5u) | c.b;
   let w = u32(round(clamp(width, 0.0, 31.875) * 8.0));
+  let c = vec3<u32>(round(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * 31.0)) * min(w, 1u);
+  let packed = (c.r << 11u) | (c.g << 6u) | (u32(clump) << 5u) | c.b;
   return vec4<f32>(f32(packed >> 8u), f32(packed & 255u), f32(w), f32(object)) / 255.0;
 }
 

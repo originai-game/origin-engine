@@ -57,6 +57,14 @@ fn look_receives(look: vec4<u32>) -> bool {
   return (look.x & (1u << 24u)) == 0u;
 }
 
+// How much of its material's seam width the instance blends into the ground
+// over, in fifteenths (`look.x` bits 25 to 28; instances.rs `meta_bits`): 0
+// for one with a record of its own weather (`look_worn`), whose lit pass
+// carries its mud there (pbr.wgsl `worn_vertex`).
+fn look_seam(look: vec4<u32>) -> u32 {
+  return (look.x >> 25u) & 15u;
+}
+
 // An array-map instance's layer plus one, 0 for the material's own
 // (`look.x` low 16 bits; independent of sway and receive_shadows).
 fn look_layer(look: vec4<u32>) -> u32 {

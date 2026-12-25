@@ -109,6 +109,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
     VolumetricPass::DESC,
     AerialPass::DESC,
     SsrPass::DESC,
+    SeamTilesPass::DESC,
 ];
 
 impl FramePass {
@@ -243,6 +244,8 @@ pub(crate) struct PassDecisions<'a> {
     /// The physical sky's air through the frustum (aerial.rs).
     pub aerial: bool,
     pub ssr: bool,
+    /// Objects' feet blend into the ground (terrain/seam.rs).
+    pub seams: bool,
     /// The main camera's clouds at half the frame's size.
     pub clouds: bool,
     pub depth_bands: bool,
@@ -398,6 +401,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     if d.clouds {
         push(FramePass::Clouds);
+    }
+    if d.prepass && d.seams {
+        push(FramePass::SeamTiles);
     }
     push(FramePass::Main);
     if d.depth_bands {

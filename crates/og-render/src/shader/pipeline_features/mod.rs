@@ -75,12 +75,16 @@ mod variants;
 
 pub(crate) use variants::{Variants, begin_frame};
 
+/// A render pipeline's variants.
+pub(crate) type RenderVariants = Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>;
+
 /// A set of the lit shaders' optional features.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 18] = [
+const NAMES: [(Features, &str); 19] = [
+    (Features::SEAM, "OG_SEAM"),
     (Features::WEATHER, "OG_WEATHER"),
     (Features::DEPOSITS, "OG_DEPOSITS"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
@@ -123,6 +127,12 @@ impl Features {
         self & !(Self::LOCAL_LIGHTS | Self::AREA | Self::FILTERS)
     }
 
+    /// The lighting's share of such a module: what only its prepass entry
+    /// points read makes no variant of a lit pipeline.
+    pub(crate) fn lit(self) -> Self {
+        self & !Self::SEAM
+    }
+
     pub(crate) fn with_filter(self, filter: crate::ShadowFilter) -> Features {
         (self & !Self::FILTERS) | Features(256 << filter as u32)
     }
@@ -151,7 +161,9 @@ impl Features {
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 22) - 1);
+    pub(crate) const ALL: Features = Features((1 << 23) - 1);
+    /// Objects whose foot blends into the terrain (`InstanceFx::seam`).
+    pub(crate) const SEAM: Features = Features(1 << 22);
     pub(crate) const EXPOSE_SOIL: Features = Features(1 << 20);
     const LEAF_DEPTH: Features = Features(1 << 19);
     /// What lies on things of themselves (`SceneObjects::worn`).
@@ -375,6 +387,7 @@ impl Features {
                 scene.atmosphere.surface_weather.is_some() || !scene.objects.worn.is_empty(),
             )
             .with(Features::WORN, !scene.objects.worn.is_empty())
+            .with(Features::SEAM, scene.has_seams())
             .with(
                 Features::DEPOSITS,
                 scene
@@ -440,6 +453,15 @@ impl Features {
     /// own weather or all do not: without the code of it for the latter.
     pub(crate) fn worn_constants(worn: bool) -> Vec<(&'static str, f64)> {
         Features::NONE.with(Self::WORN, worn).constants(Self::WORN)
+    }
+
+    /// The constants of a prepass pipeline made in the variants a frame's
+    /// seams take ([`Self::SEAM`]): those, and [`Self::worn_constants`].
+    pub(crate) fn seam_constants(
+        off: &[(&'static str, f64)],
+        worn: bool,
+    ) -> Vec<(&'static str, f64)> {
+        [off, &Self::worn_constants(worn)].concat()
     }
 
     /// The pipeline constants that leave out what `self` lacks, for a

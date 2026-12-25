@@ -110,6 +110,7 @@ impl Renderer {
                 froxels,
                 aerial,
                 ssr: effects.ssr.is_some(),
+                seams: self.world.terrain.get().is_some_and(|t| t.seams),
                 clouds,
                 depth_bands: effects.depth_bands.is_some(),
                 depth_bands_fit: effects.depth_bands.is_some_and(|b| b.fit),
