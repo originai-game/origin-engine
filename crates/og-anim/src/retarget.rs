@@ -596,7 +596,71 @@ fn spine_by_hierarchy(skeleton: &SkeletonAsset, nodes: &mut [u32; HUMAN_BONE_COU
     }
 }
 
+/// Semantic rest geometry. Helper nodes contribute their transforms but
+/// never replace the landmarks that define segment lengths and palm roll.
+pub struct HumanRest {
+    pub forward: Option<Vec3>,
+    pub missing_core: Vec<String>,
+    pub invalid_chains: Vec<String>,
+    pub segments: [Option<Vec3>; HUMAN_BONE_COUNT],
+    pub palms: [Option<Vec3>; HUMAN_BONE_COUNT],
+    pub foot_heights: [Option<f32>; HUMAN_BONE_COUNT],
+}
+
 impl HumanoidMap {
+    fn palm(&self, rest: &[Trs], hand: usize) -> Option<Vec3> {
+        let side = ARM.iter().position(|a| a + 3 == hand)?;
+        let base = FINGERS[side];
+        let at = |b: usize| rest.get(self.nodes[b] as usize).map(|t| t.translation);
+        let along = (at(base + 6)? - at(hand)?).try_normalize()?;
+        let across = (at(base + 3)? - at(base + 12)?).try_normalize()?;
+        let normal = along.cross(across);
+        (normal.length_squared() > 1e-4)
+            .then(|| if side == 0 { normal } else { -normal }.normalize())
+    }
+
+    /// Inspect this map against its skeleton and model-space rest pose.
+    pub fn inspect_rest(&self, skeleton: &SkeletonAsset, rest: &[Trs]) -> HumanRest {
+        let at = |b: usize| rest.get(self.nodes[b] as usize).map(|t| t.translation);
+        let forward = [LEG, [ARM[0] + 1, ARM[1] + 1]]
+            .into_iter()
+            .find_map(|[l, r]| (at(l)? - at(r)?).cross(Vec3::Y).try_normalize());
+        let mut report = HumanRest {
+            forward,
+            missing_core: Vec::new(),
+            invalid_chains: Vec::new(),
+            segments: [None; HUMAN_BONE_COUNT],
+            palms: [None; HUMAN_BONE_COUNT],
+            foot_heights: [None; HUMAN_BONE_COUNT],
+        };
+        for (b, name) in HUMAN_BONES.into_iter().enumerate() {
+            let Some(point) = at(b) else {
+                if matches!(b, HIPS | SPINE | HEAD | 7..=9 | 11..=16 | 18..=20) {
+                    report.missing_core.push(name.into());
+                }
+                continue;
+            };
+            let parent = detect::mapped_parent(&self.nodes, b);
+            let segment = if b == HIPS {
+                at(SPINE)
+            } else {
+                children(b).iter().find_map(|&c| at(c))
+            }
+            .map(|end| end - point);
+            if (parent != NONE && !detect::ancestor(skeleton, self.nodes[b], parent))
+                || segment.is_some_and(|v| v.length_squared() < 1e-12)
+            {
+                report.invalid_chains.push(name.into());
+            }
+            report.segments[b] = segment;
+            report.palms[b] = self.palm(rest, b);
+            if let Some(side) = LEG.iter().position(|l| l + 2 == b) {
+                report.foot_heights[b] = Some(motion::foot_y(rest, self, side));
+            }
+        }
+        report
+    }
+
     /// The map `scheme` reads from the node names (the first node of each
     /// bone, in node order); an unknown scheme is refused.
     pub fn with_scheme(skeleton: &SkeletonAsset, scheme: &str) -> Result<HumanoidMap> {

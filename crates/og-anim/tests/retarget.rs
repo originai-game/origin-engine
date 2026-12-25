@@ -59,6 +59,66 @@ fn at(s: &SkeletonAsset, c: &ClipAsset, t: f32) -> Vec<Trs> {
 }
 
 #[test]
+fn palm_roll_uses_the_knuckles_without_moving_the_middle_axis() {
+    let mut source = skeleton();
+    for (name, z) in [
+        ("LeftHandIndex1", 0.03),
+        ("LeftHandMiddle1", 0.),
+        ("LeftHandPinky1", -0.03),
+    ] {
+        source.nodes.push(SkeletonNode {
+            name: name.into(),
+            parent: 12,
+            mesh: NONE,
+            rest: Trs::new(Vec3::new(0.1, 0., z), Quat::IDENTITY, Vec3::ONE),
+        });
+    }
+    let map = HumanoidMap::detect(&source);
+    let hold = clip(
+        "hold",
+        1.,
+        &[],
+        vec![(
+            12,
+            "hand.L",
+            ChannelPath::Rotation,
+            4,
+            Box::new(|_| Quat::IDENTITY.to_array().to_vec()),
+        )],
+    );
+    let rest = source.model_space(&source.rest_pose());
+    let report = map.inspect_rest(&source, &rest);
+    assert_eq!(report.forward, Some(Vec3::Z));
+    assert_eq!(report.palms[9], Some(-Vec3::Y));
+    assert!(report.invalid_chains.is_empty());
+    for axis in [Vec3::Y, -Vec3::Z] {
+        let mut target = source.clone();
+        for n in &mut target.nodes[13..] {
+            n.rest.translation = Vec3::X * 0.1 + axis * n.rest.translation.z;
+        }
+        let pose = retarget(
+            &source,
+            &map,
+            &target,
+            &map,
+            &hold,
+            &RetargetOptions::default(),
+        )
+        .unwrap();
+        let posed = at(&target, &pose.clip, 0.5);
+        for i in 13..=15 {
+            assert!(posed[i].translation.distance(rest[i].translation) < 1e-5);
+        }
+    }
+    source.nodes[13].rest.translation = Vec3::X * 0.14;
+    source.nodes[15].rest.translation = Vec3::X * 0.08;
+    source.nodes[6].parent = 2;
+    let report = map.inspect_rest(&source, &source.model_space(&source.rest_pose()));
+    assert_eq!(report.palms[9], None);
+    assert_eq!(report.invalid_chains, ["leftFoot"]);
+}
+
+#[test]
 fn mirrored_stride_swaps_anonymous_shins() {
     let mut s = crate::support::tall();
     for (i, node) in s.nodes.iter_mut().enumerate() {
