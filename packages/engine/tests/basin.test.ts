@@ -457,6 +457,26 @@ test("jointed beds cross a signed scarp in metres; seepage changes only material
   expect(og.procgen.outcrop({ ...desc, bed: 0 }).ok).toBe(false);
 });
 
+test("an outcrop stands out of loose ground alone, its other blocks as they were", () => {
+  const columns = 41, heights = new Float32Array(columns * columns).map((_, i) => i % columns * 2);
+  const laid = (share?: (x: number) => number) => {
+    const { instances, count } = must(og.procgen.outcrop({ columns, heights, seed: 5,
+      ...(share ? { buried: heights.map((_, i) => share(i % columns)) } : {}) })).placement;
+    return Array.from({ length: count }, (_, i) => instances.slice(32 * i, 32 * i + 32).join());
+  };
+  const bare = laid();
+  expect(laid(() => 0)).toEqual(bare);
+  expect(laid(() => 1)).toEqual([]);
+  // Half the slope under scree, and all of it half buried.
+  const foot = laid(x => x < 20 ? 1 : 0), thin = laid(() => 0.5), all = new Set(bare);
+  for (const some of [foot, thin]) {
+    expect(some.every(block => all.has(block))).toBe(true);
+    expect(some.length / bare.length).toBeGreaterThan(0.4);
+    expect(some.length / bare.length).toBeLessThan(0.6);
+  }
+  expect(og.procgen.outcrop({ columns, heights, buried: new Float32Array(5) }).ok).toBe(false);
+});
+
 test("an outcrop's prototypes come in the sizes its blocks have, so none stretches its texture far",()=>{
   const columns=41, joint=1.5, bed=0.5, variants=7, heights=new Float32Array(columns*columns).map((_,i)=>i%columns*2);
   const {placement:{instances,count},sizes}=must(og.procgen.outcrop({columns,heights,joint,bed,variants,seed:5}));
@@ -539,6 +559,13 @@ test("bedded faces keep their layer, indexed normals and UVs separate from the h
     { kind: "cliffs", slope: 42, height: 3, layer: 2 },
   ] }, heights));
   expect(b.scree?.length).toBe(heights.length);
+  // An apron lies at the cliffs' feet alone, and there is none without them.
+  expect(b.apron!.length).toBe(heights.length);
+  const share = b.apron!.filter(v => v > 0).length / heights.length;
+  expect(share).toBeGreaterThan(0.005);
+  expect(share).toBeLessThan(0.6);
+  expect(b.apron!.every(v => v >= 0 && v <= 1)).toBe(true);
+  expect(must(og.procgen.basin({ columns, rows, size, stages: [{ kind: "thermal", iterations: 2 }] }, heights)).apron).toBeNull();
   expect(b.cliffs.length).toBeGreaterThan(0);
   for (const {layer, mesh} of b.cliffs) {
     expect(layer).toBe(2);

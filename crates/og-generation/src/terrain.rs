@@ -897,6 +897,7 @@ pub fn og_procgen_basin(
         lake_map: water.lake_map,
         shore: out.shore.take(),
         scree: out.scree.take(),
+        apron: out.aprons.take(),
         terrain: heightmap_result(&d, columns, rows, 0, out, Vec::new())?,
     })
 }

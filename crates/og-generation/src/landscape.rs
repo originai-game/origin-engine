@@ -52,12 +52,13 @@ fn contacts(
         let Some(&(shape, size)) = cover.get(&v.kind) else {
             continue;
         };
-        let stone = shape == CoverShape::Gravel;
+        let stone = matches!(shape, CoverShape::Gravel | CoverShape::Slab);
         if !stone && shade.is_none() {
             continue;
         }
         let footprint = match shape {
             CoverShape::Gravel => 1.,
+            CoverShape::Slab => 0.8,
             CoverShape::Grass => 0.24,
             CoverShape::Litter => 0.29,
             CoverShape::Twig => 0.12,
@@ -343,7 +344,7 @@ pub fn og_procgen_landscape(
             }
             let left = match c.shape {
                 CoverShape::Grass | CoverShape::Litter | CoverShape::Twig => &mut grass,
-                CoverShape::Gravel => &mut stones,
+                CoverShape::Gravel | CoverShape::Slab => &mut stones,
             };
             if *left == 0 {
                 return Err("landscape exceeds 8192 tufts and debris or 65536 stones".into());
@@ -385,6 +386,7 @@ pub fn og_procgen_landscape(
             match c.shape {
                 CoverShape::Grass => ground::grass(input)?,
                 CoverShape::Gravel => ground::gravel(input, d.weathering)?,
+                CoverShape::Slab => ground::slabs(input, c.thickness, c.aspect, c.broken)?,
                 CoverShape::Twig | CoverShape::Litter => {
                     ground::debris(input, c.shape == CoverShape::Twig, shed.as_ref())?
                 }

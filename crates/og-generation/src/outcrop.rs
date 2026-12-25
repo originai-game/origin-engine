@@ -29,11 +29,12 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> 
             .all(|v| (0.01..=1000.).contains(v))
         || !(1..=256).contains(&d.variants)
         || !(1. ..=89.).contains(&d.slope)
-        || d.seepage
-            .as_ref()
-            .is_some_and(|m| m.len() != h.len() || m.iter().any(|v| !(0. ..=1.).contains(v)))
+        || [&d.seepage, &d.buried]
+            .into_iter()
+            .flatten()
+            .any(|m| m.len() != h.len() || m.iter().any(|v| !(0. ..=1.).contains(v)))
     {
-        return Err("invalid outcrop grid, bedding, slope, variants or seepage".into());
+        return Err("invalid outcrop grid, bedding, slope, variants, seepage or buried".into());
     }
     let module = [d.joint, d.bed, d.joint];
     let sizes: Vec<[f32; 3]> = (1..=d.variants)
@@ -88,16 +89,23 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> 
                     if !cells.insert((cell.x, cell.y, k)) {
                         continue;
                     }
-                    if blocks.len() == 65536 {
-                        return Err("more than 65536 outcrop blocks".into());
-                    }
                     let key = og_core::hash::hash_words([
                         u64::from(d.seed),
                         cell.x as u64,
                         cell.y as u64,
                         k as u64,
                     ]);
-                    let mut rng = Rng::new(og_core::hash::mix64(key) as u32);
+                    let hash = og_core::hash::mix64(key);
+                    if let Some(m) = &d.buried
+                        && og_core::hash::unit24_of64(og_core::hash::mix64(hash))
+                            < m[i] + (m[j] - m[i]) * t
+                    {
+                        continue;
+                    }
+                    if blocks.len() == 65536 {
+                        return Err("more than 65536 outcrop blocks".into());
+                    }
+                    let mut rng = Rng::new(hash as u32);
                     let wet = d
                         .seepage
                         .as_ref()
