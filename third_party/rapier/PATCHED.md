@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Ten changes, each marked `og (PATCHED.md)` in place, the first three under
+Eleven changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -74,6 +74,11 @@ multibody hangs from it.
   the ways of the others (`refresh_soft_ccd_aabbs` in
   `src/pipeline/physics_pipeline/substep.rs`): unpatched, a rod that turns
   about its middle passes through a ball.
+- `src/geometry/narrow_phase/pair_update.rs`: a pair with voxels has its
+  contacts listed anew whenever they are, as every other shape of many parts.
+  A ball or a convex shape on voxels keeps no workspace, by which such pairs
+  were told. Unpatched, a ball that rolls from one voxel shape onto the next
+  panics in the solver graph.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all ten.
+has all eleven.
