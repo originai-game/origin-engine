@@ -1979,6 +1979,73 @@ pub enum TerrainStage {
     cliffs(CliffsDesc),
 }
 
+/// How a cliff has aged: og.procgen.weathering's sun, rain and running water over its faces, and water that seeps out between its beds. Streaks and patches are cut finer than its triangles. A cliff takes a few tenths of a second longer to generate, by its area rather than its triangles, and a little longer to draw.
+#[og::desc]
+pub struct CliffWeatheringDesc {
+    /// How long it has stood.
+    #[og::default(50)]
+    #[og::min(0)]
+    #[og::max(10000)]
+    pub years: f32,
+    /// Degrees north of the equator, as og.Season.latitude: which sides the sun reaches.
+    #[og::default(45)]
+    #[og::min(-90)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub latitude: f32,
+    /// The heading the sun rises at, as og.DayNight.azimuth: about +Y from +Z towards +X.
+    #[og::default(90)]
+    #[og::unit(deg)]
+    pub azimuth: f32,
+    /// How wet the climate is: 0 a desert, 1 a rainforest. Stains and moss go at its pace.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub rain: f32,
+    /// How far the prevailing wind carries rain along x and z (a Vector2's y is z) for each metre it falls.
+    pub slant: Vector2,
+    /// How much water comes out between its beds: from few of them, in stretches, whether it rains or not. It runs down dark and glossy and stains what it runs over. 0: none; 1: a face that drips.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub seep: f32,
+    /// Years for the sun to half bleach what faces it all day; 0: it never fades.
+    #[og::default(40)]
+    #[og::min(0)]
+    pub fadeYears: f32,
+    /// Years for the strongest runs of water to half stain what they run down; 0: it never stains.
+    #[og::default(25)]
+    #[og::min(0)]
+    pub stainYears: f32,
+    /// Years for moss to half cover what is dampest, lit and out of the sun; 0: none grows.
+    #[og::default(30)]
+    #[og::min(0)]
+    pub mossYears: f32,
+    /// The size of the patches each change takes hold in; streaks are a third as wide.
+    #[og::default(0.8)]
+    #[og::min(0.01)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub patch: f32,
+    /// How far it goes by patches: 0 evenly, 1 bare here and done there.
+    #[og::default(0.7)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub patchiness: f32,
+    /// What the rock's colour is multiplied by where the sun has bleached it, linear.
+    #[og::default(1.25, 1.2, 1.1)]
+    pub fade: Color,
+    /// The same where water has stained it.
+    #[og::default(0.42, 0.4, 0.37)]
+    pub stain: Color,
+    /// The same where moss and algae have covered it.
+    #[og::default(0.45, 0.62, 0.2)]
+    pub moss: Color,
+}
+
 /// Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`. The wall a fall comes down is of the same rock, its beds at the same heights. For thin beds that run on across a whole face, as in flagstone, take a `bed` of 0.25 to 0.35, a `joint` of 4 or more, a low `disorder`, and a low `fracture`; thin beds cost triangles, 0.25 some twice as many as 0.35.
 #[og::desc]
 pub struct CliffsDesc {
@@ -2077,6 +2144,8 @@ pub struct CliffsDesc {
     pub apron: Option<u32>,
     /// Which cliffs become this rock: each whole one that lies in it by half or more, found on the ground as it was before any cliffs stage; absent, all. Stages listed one after another so give one terrain several rocks, and a cliff an earlier one has taken stays its own.
     pub mask: Option<EditMaskDesc>,
+    /// How its faces have aged in sun and rain, and what water comes out of them; absent, they are as fresh as their layer.
+    pub weathering: Option<CliffWeatheringDesc>,
 }
 
 /// The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.
@@ -2552,6 +2621,22 @@ pub fn outcrop(
 ) -> Result<OutcropBlocks> {
 }
 
+/// How a rock face has aged, as CliffWeatheringDesc says.
+pub struct CliffAging {
+    /// Four per vertex, 0 to 255: how wet with what seeps out of the rock, how stained, bleached and overgrown.
+    pub amounts: Uint8Array,
+    /// The size of their patches in metres.
+    pub patch: f32,
+    /// How far they go by patches, 0 to 1.
+    pub patchiness: f32,
+    /// What the rock's colour is multiplied by where it is bleached, linear.
+    pub fade: Color,
+    /// The same where it is stained.
+    pub stain: Color,
+    /// The same where it is overgrown.
+    pub moss: Color,
+}
+
 /// One bedded rock face, in metres from the terrain's negative x,z corner.
 pub struct BasinCliff {
     /// Layer and bed spacing used by the cliff generator.
@@ -2560,6 +2645,9 @@ pub struct BasinCliff {
     pub bed: f32,
     /// Indexed rock face, with its generated normals and UVs.
     pub mesh: SplineMesh,
+    /// How it has aged; absent: not at all.
+    #[og::optional]
+    pub aging: CliffAging,
 }
 
 /// A connected channel in downstream order, from the terrain's negative x,z corner.

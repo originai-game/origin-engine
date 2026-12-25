@@ -52,6 +52,7 @@ impl ShaderSource {
 pub const UNBOUNDED_MODULES: &[&str] = &[
     "stylise",
     "terrain",
+    "terrain aged",
     "terrain shadow",
     "volumetric",
     "volumetric raymarch",

@@ -318,6 +318,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   if (OG_DEPOSITS && own) { lies = weather_own_lies * amount; }
   var carried = 0.0;
   if (own) { carried = max(max(weather_own, weather_own_mud.x), max(lies.x, lies.y)); }
+//#hook weather_seep_carried
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf && carried <= 0.0) { return o; }
   var beach = vec3<f32>(0.0);
   if (surf) { beach = shore_wetness(p_frame, cavity, footprint) * amount; }
@@ -452,6 +453,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   }
   // A shore is soaked by swash independently of the rain. It feeds neither drying patches nor wall runoff.
   wet = max(wet, surf_wet * (1.0 - snow));
+//#hook weather_seep_wet
 
   // Puddles: where the noise's hollows and the surface's own lie lowest
   // on level ground. From the dry ground in, the shore is soaked, then a
@@ -546,6 +548,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     let grain = weather_noise(q * 31.0 + 3.0) * 0.6 + weather_noise(q * 7.0 + 11.0) * 0.4;
     o.s.roughness = mix(o.s.roughness, mix(0.32, 0.7, grain), exposed);
   }
+//#hook weather_seep_film
   // The swash's film left on a shore as the water draws back: a sheet of water over the soaked sand, nearly as smooth
   // as the water, mirroring the sky. As it thins it draws down into the relief's hollows, where it lies level: ground
   // half under it is part film and part stone, not all of it half as rough, which lit a white line along the shore

@@ -422,6 +422,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 blend: v.blend,
                 layer: None,
                 strata: 0.0,
+                aged: None,
                 cast_shadows: v.cast_shadows,
             });
         rs.ids.stamps.push(e);
@@ -434,7 +435,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             .get_or_init(|| cliff_meshes(&mut rs.scene, &terrain.cliffs));
         let drawn = &rs.scene.world.terrains[k];
         let (transform, cast_shadows) = (drawn.transform, drawn.cast_shadows);
-        for &(mesh, layer, strata, blend) in meshes {
+        for &(mesh, layer, strata, blend, aged) in meshes {
             rs.scene
                 .world
                 .terrain_stamps
@@ -445,6 +446,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     blend,
                     layer,
                     strata,
+                    aged,
                     cast_shadows,
                 });
             rs.ids.stamps.push(e);
@@ -842,7 +844,10 @@ fn cliff_meshes(
                         position: c.positions[k],
                         normal: c.normals[k],
                         uv: c.uvs[k],
-                        color: [1.0; 4],
+                        color: c
+                            .aging
+                            .as_ref()
+                            .map_or([1.0; 4], |a| a.amounts[k].map(|v| f32::from(v) / 255.0)),
                         // Generated from the positions, normals and uvs.
                         tangent: [0.0; 4],
                     })
@@ -856,7 +861,14 @@ fn cliff_meshes(
                     (lo.min(p[1]), hi.max(p[1]))
                 });
             let blend = CLIFF_BLEND.min(CLIFF_BLEND_SHARE * (hi - lo).max(0.0));
-            (mesh, c.layer, c.bed, blend)
+            let aged = c.aging.as_ref().map(|a| og_render::StampAged {
+                fade: a.fade,
+                stain: a.stain,
+                moss: a.moss,
+                patch: a.patch,
+                patchiness: a.patchiness,
+            });
+            (mesh, c.layer, c.bed, blend, aged)
         })
         .collect()
 }

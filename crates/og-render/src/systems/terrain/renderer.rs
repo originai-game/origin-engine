@@ -19,7 +19,12 @@ impl TerrainRenderer {
     /// Draw the lit pass into a target of `samples` per pixel from now on.
     pub(crate) fn set_samples(&mut self, samples: u32) {
         let passes = &self.passes;
-        for lit in passes.lit.iter().flatten().chain(&passes.stamp_lit) {
+        for lit in passes
+            .lit
+            .iter()
+            .flatten()
+            .chain(passes.stamp_lit.iter().flatten())
+        {
             for variant in lit.each() {
                 variant.set_samples(samples);
             }
@@ -56,7 +61,7 @@ impl TerrainRenderer {
             if cfg!(target_arch = "wasm32") && stamp_views.is_empty() {
                 continue;
             }
-            let mut stamps = [false; 2];
+            let mut stamps = [[false; 2]; 2];
             let mut stamp_shadow = false;
             for stamp in scene
                 .world
@@ -79,18 +84,19 @@ impl TerrainRenderer {
                 } else {
                     stamp_shadow |= stamp.cast_shadows;
                 }
-                stamps[usize::from(crate::mirrors(&stamp.transform))] = true;
+                let m = usize::from(crate::mirrors(&stamp.transform));
+                stamps[usize::from(stamp.aged.is_some())][m] = true;
             }
             if stamp_shadow && t.cast_shadows {
                 passes.stamp_shadow.start();
             }
-            for (m, present) in stamps.into_iter().enumerate() {
-                if !present {
+            for (a, m) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                if !stamps[a][m] {
                     continue;
                 }
-                passes.stamp_lit[m].start(self.features);
+                passes.stamp_lit[a][m].start(self.features);
                 if prepass {
-                    passes.stamp_prepass[m].start(self.features);
+                    passes.stamp_prepass[a][m].start(self.features);
                 }
             }
         }
@@ -99,8 +105,12 @@ impl TerrainRenderer {
     /// Whether some of what [`Self::start_passes`] asked for is not made yet.
     pub(crate) fn compiling(&self, scene: &crate::RenderScene) -> bool {
         let p = &self.passes;
-        let mut lit = p.lit.iter().flatten().chain(&p.stamp_lit);
-        let mut prepass = p.prepass.iter().flatten().chain(&p.stamp_prepass);
+        let mut lit = p.lit.iter().flatten().chain(p.stamp_lit.iter().flatten());
+        let mut prepass = p
+            .prepass
+            .iter()
+            .flatten()
+            .chain(p.stamp_prepass.iter().flatten());
         lit.any(|v| v.compiling(self.features))
             || prepass.any(|v| v.compiling(self.features))
             || p.corners.poll().is_none()
@@ -119,12 +129,12 @@ impl TerrainRenderer {
         p.lit
             .iter()
             .flatten()
-            .chain(&p.stamp_lit)
+            .chain(p.stamp_lit.iter().flatten())
             .any(|v| v.warm_used(self.features))
             || p.prepass
                 .iter()
                 .flatten()
-                .chain(&p.stamp_prepass)
+                .chain(p.stamp_prepass.iter().flatten())
                 .any(|v| v.warm_used(self.features))
             || crate::deferred::warm_one(&[&p.corners, &self.far.pipeline])
     }

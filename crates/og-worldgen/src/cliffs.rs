@@ -44,6 +44,7 @@
 //! channel and banks (within [`WATER_CLEAR`] of it), so a river falls over
 //! a ledge between faces, never through one.
 
+pub mod ageing;
 mod blocks;
 
 use crate::strata::Strata;
@@ -129,6 +130,10 @@ pub struct CliffMesh {
     pub layer: Option<u32>,
     /// Metres per colour band of its rock (its beds' mean thickness).
     pub bed: f32,
+    /// The cliffs stage whose rock it is of, counted from 0, if any.
+    pub stage: Option<usize>,
+    /// How it has weathered ([`ageing::age`]); empty: not at all.
+    pub aged: ageing::Aged,
 }
 
 /// Metres from the water a cliff keeps clear of: the channel's banks and
