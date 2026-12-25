@@ -920,19 +920,43 @@ fn shoe_skeleton() -> SkeletonAsset {
 #[test]
 fn walking_support_rolls_from_heel_to_bending_toe_then_releases() {
     for speed in [1.2, 1.6, 2.] {
-        check_walking_support(speed, false);
+        check_walking_support(speed, false, false);
     }
+    check_walking_support(1.6, false, true);
 }
 
 #[test]
 fn blended_stride_can_plant_the_bending_toe_without_a_heel_strike() {
-    check_walking_support(1.6, true);
+    check_walking_support(1.6, true, false);
+    check_walking_support(1.6, true, true);
 }
 
-fn check_walking_support(speed: f32, forefoot_first: bool) {
+fn check_walking_support(speed: f32, forefoot_first: bool, skinned: bool) {
     let (mut world, anim) = new_world();
     anim.set_environment(SlopedGround(None));
-    anim.add_skeleton(1, shoe_skeleton()).unwrap();
+    let mut skel = shoe_skeleton();
+    // The shoe extends past the toe marker. Its material point must stay
+    // planted even as the toe bends independently of the ankle.
+    let tip = Vec3::new(0., -0.02, if skinned { 0.14 } else { 0.10 });
+    let rig = skinned.then(|| {
+        skel.nodes[0].mesh = 0;
+        skel.skins[0].joints.push(8);
+        skel.skins[0].inverse_bind.push(Mat4::IDENTITY);
+        let mut rig = FootRig::new(HumanoidMap::detect(&skel));
+        rig.bind_soles(
+            &skel,
+            &[0],
+            &[cooked::SkinStream {
+                primitive: 0,
+                mesh: 0,
+                joints: vec![[7, 0, 0, 0], [8, 0, 0, 0]],
+                weights: vec![[1., 0., 0., 0.]; 2],
+            }],
+            |_| Some([Vec3::new(0., -0.1, -0.04), tip].into_iter()),
+        );
+        (1, std::sync::Arc::new(rig))
+    });
+    anim.add_skeleton(1, skel).unwrap();
     idle_walk_graph(&anim);
     let mut clip = make_dummy_clip("move");
     let pitch = if forefoot_first {
@@ -971,7 +995,7 @@ fn check_walking_support(speed: f32, forefoot_first: bool) {
                 .collect(),
         ),
     });
-    anim.add_clip(2, clip).unwrap();
+    anim.add_clip_with_rig(2, clip, rig).unwrap();
     let mut graph = AnimationGraph {
         asset: 1,
         speed: 6.,
@@ -1022,8 +1046,7 @@ fn check_walking_support(speed: f32, forefoot_first: bool) {
             let contact = step(world, z);
             assert!(i < 3 || contact.forefoot);
             if contact.forefoot {
-                let tip =
-                    anim.output(e).unwrap().nodes[8].transform_point3(Vec3::new(0., -0.02, 0.10));
+                let tip = anim.output(e).unwrap().nodes[8].transform_point3(tip);
                 assert!(contact.anchor.is_some());
                 let at = tip.z + z;
                 assert!((at - *last.get_or_insert(at)).abs() < 0.0001);

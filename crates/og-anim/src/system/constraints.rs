@@ -232,6 +232,7 @@ pub(super) fn prepare_foot_lock(
     let knee = scratch.model[leg[1] as usize].translation;
     let mut settled = false;
     let mut rolling = false;
+    let mut swivel = Vec3::ZERO;
     let mut swing_clearance = 0.;
     let mut heel_edge = None;
     let mut stopping = matches!(turn, Some(Turn::Watch(_)));
@@ -261,7 +262,12 @@ pub(super) fn prepare_foot_lock(
         // A dipped toe can put the clip minimum below the entire flat stance.
         // Follow the blended shoe while the walk outweighs idle and run.
         let radius = if estimated { 0.6 } else { 0.25 } * sole[0].length();
-        let back = (sole[0] - sole[1]).normalize_or_zero() * radius;
+        let skin = surface.and_then(|s| s.roll(&scratch.model));
+        let estimated = estimated && skin.is_none();
+        let back = skin.map_or_else(
+            || (sole[0] - sole[1]).normalize_or_zero() * radius,
+            |p| p[0] - sole[0],
+        );
         let heel_height = points[0].y + frame.transform_vector3(back).y - frame.w_axis.y;
         let heel_strike = matches!(old, Lock::Free)
             && walking
@@ -279,12 +285,14 @@ pub(super) fn prepare_foot_lock(
             && points[1].y <= frame.w_axis.y + 0.5 * landing
             && points[1].y < previous[1].y
             && travel[1] <= approach;
-        if let Some(tip) = tip
-            && surface.is_none()
+        // A retargeted clip can already report support before either ankle
+        // probe crosses the floor. Start that plant on the shoe as well.
+        let planted = skin.is_some() && walking && matches!(old, Lock::Free) && pivot.is_some();
+        if let Some(tip) = skin.map(|p| p[1]).or(tip.filter(|_| surface.is_none()))
             && projected
             && turn.is_none()
             && (walking || (!idle && !braking))
-            && (prev.roll_offset.is_some() || heel_strike || ball_strike)
+            && (prev.roll_offset.is_some() || heel_strike || ball_strike || planted)
         {
             rolling = true;
             // Only a measured tip can take over from the heel. Otherwise
@@ -316,7 +324,17 @@ pub(super) fn prepare_foot_lock(
             } else {
                 height[low] <= landing
             };
-            pivot = (supported && (!lift || grounded)).then_some(low);
+            pivot = (planted || (supported && (!lift || grounded))).then_some(low);
+            if skin.is_some() && prev.roll_offset.is_some() && release > landing {
+                // A flat shoe turns on the contact patch, not its extreme
+                // tip. Share sideways travel while both ends touch, without
+                // weakening the longitudinal lock during toe-off.
+                let span = previous[1 - low] - previous[low];
+                let side = Vec3::Y.cross(span).normalize_or_zero();
+                let delta = points[1 - low] - points[low] - span;
+                let flat = ((release - span.y.abs()) / (release - landing)).clamp(0., 1.);
+                swivel = -0.5 * flat * side.dot(delta) * side;
+            }
         } else if let Lock::Releasing(delta, t) = old
             && t < fl.release
             && delta.length() * (1. - t / fl.release) > dt * fl.max_plant_speed
@@ -389,7 +407,7 @@ pub(super) fn prepare_foot_lock(
         {
             at + offset + (fixed[j] - fixed[i])
         }
-        (Lock::Held(at, i), Some(j)) => at + (previous[j] - previous[i]),
+        (Lock::Held(at, i), Some(j)) => at + (previous[j] - previous[i]) + swivel,
         (_, Some(j)) if settled => previous[j],
         (_, Some(j)) => points[j],
         (_, None) => points[0],
