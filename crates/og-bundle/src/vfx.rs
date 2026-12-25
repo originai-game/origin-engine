@@ -464,6 +464,9 @@ pub enum VfxKind {
         size: f32,
         /// Covers the screen instead, under the HUD.
         fill: bool,
+        /// Its width runs along this direction of the element's, and it turns
+        /// about that to the camera; `None`, it faces the camera.
+        along: Option<glam::Vec3>,
         color: [f32; 4],
         /// A glow adds (an additive sprite, exposed and tone mapped with
         /// the scene as light is); every other look is alpha blended and
