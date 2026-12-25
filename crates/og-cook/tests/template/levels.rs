@@ -206,7 +206,7 @@ fn wall(root: &Path, charts: bool) {
 fn full_mesh_holds_what_draws_from_it(model: &mut CookedModel) {
     let whole = model.full_mesh(0);
     assert_eq!(whole.vertices, model.primitives[0].vertices);
-    let physical = model.materials[0].physical.clone();
+    let physical = model.materials[0].physical;
     model.materials[0].physical.present |= PhysicalExtensions::<usize>::IOR;
     model.materials[0].physical.ior = 1.45;
     let lone = model.full_mesh(0);
