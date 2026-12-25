@@ -729,33 +729,7 @@ fn turning_triangle(root: &std::path::Path) {
         "import {file} from '@origingame/engine/author';export default file.particles({shape:{kind:'mesh',mesh:'box'},rate:120,speed:[0,0],events:['birth']});").unwrap();
 }
 
-struct GarmentDraw(Rc<RefCell<Option<og_render::GarmentDeformation>>>);
-impl RenderBackend for GarmentDraw {
-    fn tier(&self) -> String {
-        "none".into()
-    }
-    fn size(&self) -> (u32, u32) {
-        (320, 180)
-    }
-    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
-        *self.0.borrow_mut() = scene
-            .objects
-            .deformed_vertices
-            .iter()
-            .find_map(|v| v.garment.clone());
-        Ok(())
-    }
-    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
-        None
-    }
-}
-#[test]
-fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
-    use og_cook::cook::asset::{self, Edit};
-    use og_core::glam::Vec3;
-    let root = super::temp::TempDir::new("garment-proxy");
-    turning_triangle(&root);
-    let assets = root.join("assets");
+fn split_triangle(assets: &std::path::Path) -> (Value, Vec<u8>) {
     let mut doc: Value =
         serde_json::from_slice(&std::fs::read(assets.join("body.gltf")).unwrap()).unwrap();
     // A fourth vertex inside the triangle lies in the first corner's cell.
@@ -789,6 +763,137 @@ fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
         .push(json!({"bufferView":6,"componentType":5123,"count":9,"type":"SCALAR"}));
     doc["meshes"][0]["primitives"][0]["indices"] = json!(6);
     doc["buffers"][0]["byteLength"] = json!(bytes.len());
+    (doc, bytes)
+}
+
+/// A model and its deformation are published together. A paused player
+/// keeps its clip and the next posed draw sees only matching vertex streams.
+#[cfg(not(feature = "publish"))]
+#[test]
+fn changing_vertex_count_on_a_live_rig_replaces_skin_and_mesh_together() {
+    struct Draw(Rc<std::cell::Cell<usize>>);
+    impl RenderBackend for Draw {
+        fn tier(&self) -> String {
+            "none".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (320, 180)
+        }
+        fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+            assert_eq!(scene.objects.skinned_instances.len(), 1);
+            let h = scene.objects.skinned_instances[0].mesh;
+            let n = scene.mesh(h).unwrap().vertices.len();
+            let skin = scene.skin(h).unwrap();
+            assert_eq!(skin.joints.len(), n);
+            assert_eq!(skin.weights.len(), n);
+            self.0.set(n);
+            Ok(())
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+            None
+        }
+    }
+
+    let root = super::temp::TempDir::new("resize-live-skin");
+    turning_triangle(&root);
+    let cook = || {
+        let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+    };
+    cook();
+    set_hooks(Rc::new(Fetched::default()));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed":5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": &*root}))).unwrap();
+    let count = Rc::new(std::cell::Cell::new(0));
+    set_render_backend(engine, Some(Box::new(Draw(count.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let anim = og_load_animation(engine, "base/body".into()).unwrap();
+    let e = og_world_spawn(engine, None).unwrap() as f64;
+    for (name, value) in [
+        ("og.Model", json!({"asset":model})),
+        ("og.Skeleton", json!({"asset":anim.skeleton})),
+        (
+            "og.AnimationPlayer",
+            json!({"clip":anim.clips[0].clip,"time":0.5,"speed":0}),
+        ),
+    ] {
+        og_world_insert(engine, e, name.into(), Some(&encode(value))).unwrap();
+    }
+    let draw = || {
+        count.set(0);
+        assert!(og_engine_advance(engine, 1).ok);
+        assert!(og_engine_frame(engine, 0.0).ok);
+        count.get()
+    };
+    assert_eq!(draw(), 3);
+    let assets = root.join("assets");
+    let (mut doc, bytes) = split_triangle(&assets);
+    std::fs::write(assets.join("body.bin"), &bytes).unwrap();
+    let change = |doc: &Value| {
+        std::fs::write(assets.join("body.gltf"), doc.to_string()).unwrap();
+        cook();
+        let hash = || {
+            let wire::DumpResult::World(world) = og_engine_probe_dump(engine, None).unwrap() else {
+                panic!("expected a world dump");
+            };
+            world.hash
+        };
+        let before = hash();
+        let refresh = dev_refresh(engine).unwrap();
+        assert_eq!(hash(), before);
+        refresh.warnings
+    };
+    doc["animations"][0]["name"] = json!("different");
+    let warnings = change(&doc);
+    assert!(
+        warnings.iter().any(|w| w.contains("missing clip")),
+        "{warnings:?}"
+    );
+    assert_eq!(draw(), 3);
+    doc["animations"][0]["name"] = json!("turn");
+    let warnings = change(&doc);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(draw() > 3);
+    let current = og_load_animation(engine, "base/body".into()).unwrap();
+    assert_eq!(current.clips[0].clip, anim.clips[0].clip);
+    assert_eq!(current.skeleton, anim.skeleton);
+    assert_eq!(
+        model,
+        og_load_gltf(engine, "base/body".into(), None).unwrap()
+    );
+    assert!(og_engine_destroy(engine));
+}
+
+struct GarmentDraw(Rc<RefCell<Option<og_render::GarmentDeformation>>>);
+impl RenderBackend for GarmentDraw {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        *self.0.borrow_mut() = scene
+            .objects
+            .deformed_vertices
+            .iter()
+            .find_map(|v| v.garment.clone());
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+#[test]
+fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
+    use og_cook::cook::asset::{self, Edit};
+    use og_core::glam::Vec3;
+    let root = super::temp::TempDir::new("garment-proxy");
+    turning_triangle(&root);
+    let assets = root.join("assets");
+    let (doc, bytes) = split_triangle(&assets);
     let paint = json!({"mesh":0,"primitive":0,"freedom":{"0":1,"3":1}});
     let (glb, _) = asset::process(
         &serde_json::to_vec(&doc).unwrap(),
