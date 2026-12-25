@@ -3,9 +3,10 @@
 
 use crate::support;
 
-use og_core::glam::Vec3;
+use og_core::glam::{Vec2, Vec3};
 use og_core::math::quat_from_axis_angle;
 use og_ecs::{Entity, World};
+use og_env::air::{Air, Gusts};
 use og_physics::*;
 use support::*;
 
@@ -390,6 +391,49 @@ fn a_flag_in_gusts_keeps_its_length() {
                     assert!(length < 1.1, "wind {way}, tick {t}: {i} to {j} is {length}");
                 }
             }
+        }
+    }
+}
+
+/// The wind blows them against the poles they hang from, and past on both sides.
+#[test]
+fn flags_blown_against_their_poles_do_not_stay_caught() {
+    let (mut w, p) = world(Physics::default(), 1);
+    let flag = Cloth {
+        columns: 20,
+        rows: 13,
+        spacing: 0.08,
+        pins: PIN_LEFT,
+        density: 0.15,
+        drag: 1.2,
+        lift: 0.6,
+        ..Cloth::default()
+    };
+    let flags: Vec<Entity> = (0..8)
+        .map(|i| {
+            let x = i as f32 * 7.0;
+            let pole = Collider::cuboid(Vec3::new(0.08, 4.2, 0.08));
+            spawn_static(&mut w, at(x - 0.05, 2.0, 0.0), pole);
+            w.spawn((at(x, 4.0, 0.0), flag)).unwrap()
+        })
+        .collect();
+    let way = Vec2::new(-1.0, -1e-7);
+    for t in 0..600 {
+        let blown = way.as_dvec2() * (9.0 * f64::from(t) / 60.0);
+        p.set_air(Air {
+            wind: Vec3::new(way.x, 0.0, way.y) * 9.0,
+            gusts: Gusts::new(0.8, 14.0, way, blown),
+            ..Air::default()
+        });
+        w.step().unwrap();
+        for (k, &e) in flags.iter().enumerate() {
+            let q = cloth_points(&p, e);
+            let rows = q.chunks(20).flat_map(|row| row.windows(2));
+            let length = rows.map(|l| l[0].distance(l[1])).fold(0.0, f32::max) / 0.08;
+            assert!(
+                length < 5.0,
+                "flag {k}, tick {t}: a link of {length} times its length"
+            );
         }
     }
 }
