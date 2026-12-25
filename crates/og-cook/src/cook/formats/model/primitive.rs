@@ -1326,28 +1326,6 @@ pub(super) fn prepare(
             thinned.push(Some((error, scale)));
         }
     }
-    // A cutout aggregate without levels of its own (a scan's needle cards,
-    // `pieces`): a thinned candidate for each fraction, weighed below
-    // against the simplified level by their errors. The fractions go on
-    // past the options' last at its ratio: simplifying stalls on pieces of
-    // a few triangles, and a ratio that ends leaves a crown as dense at
-    // any distance.
-    let pieces = (given.len() == 1
-        && foliage.is_none()
-        && prim.material().alpha_mode() == gltf::material::AlphaMode::Mask)
-        .then(|| {
-            let mut fractions = opts.fractions();
-            if let [.., a, b] = fractions[..]
-                && b > 0.0
-                && b < a
-            {
-                while fractions.len() < og_render_data::lod::MAX_LOD_LEVELS {
-                    fractions.push(fractions[fractions.len() - 1] * b / a);
-                }
-            }
-            super::pieces::Thinned::plan(&verts, &indices[given[0].clone()], &fractions)
-        })
-        .flatten();
     // Authored frames remain useful when the game replaces a material.
     // Only generating missing frames requires a normal map and UVs.
     let want_tangents =
@@ -1392,6 +1370,28 @@ pub(super) fn prepare(
         });
         return Ok(None);
     }
+    // A cutout aggregate without levels of its own (a scan's needle cards,
+    // `pieces`): a thinned candidate for each fraction, weighed below
+    // against the simplified level by their errors. The fractions go on
+    // past the options' last at its ratio: simplifying stalls on pieces of
+    // a few triangles, and a ratio that ends leaves a crown as dense at
+    // any distance.
+    let pieces = (given.len() == 1
+        && foliage.is_none()
+        && prim.material().alpha_mode() == gltf::material::AlphaMode::Mask)
+        .then(|| {
+            let mut fractions = opts.fractions();
+            if let [.., a, b] = fractions[..]
+                && b > 0.0
+                && b < a
+            {
+                while fractions.len() < og_render_data::lod::MAX_LOD_LEVELS {
+                    fractions.push(fractions[fractions.len() - 1] * b / a);
+                }
+            }
+            super::pieces::Thinned::plan(&verts, &indices[given[0].clone()], &fractions)
+        })
+        .flatten();
     // Quantise.
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     let (mut uvlo, mut uvhi) = ([f32::MAX; 2], [f32::MIN; 2]);

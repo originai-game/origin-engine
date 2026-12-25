@@ -149,7 +149,7 @@ impl MeshOptions {
     /// (`Conform::model_desc`); a setting left at its default adds nothing.
     pub(crate) fn describe(&self) -> String {
         let mut d = format!(
-            "lods {} ratio {} error {} overdraw {} tangents {} (bitangent up the image) quantize 16/oct16/uv16/rgba8 with sparse exact positions codec meshopt-v1 sparse paired UV seams, protected boundary fans, switch-footprint shared-source baked fallback and authored-chart atlas repacking (S20), solid clusters in a DAG{}",
+            "lods {} ratio {} error {} overdraw {} tangents {} (bitangent up the image) quantize 16/oct16/uv16/rgba8 with sparse exact positions codec meshopt-v1 sparse paired UV seams, protected boundary fans, switch-footprint shared-source baked fallback and authored-chart atlas repacking (S20), solid clusters in a DAG, thinned pieces simplified{}",
             self.lod_levels,
             self.lod_ratio,
             self.lod_max_error,

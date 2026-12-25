@@ -5,6 +5,9 @@
 //! whole pieces and draws the kept ones larger about their own centres,
 //! covering as much (`thin_leaves` does the same for authored leaves,
 //! which name their anchors; here a piece is found by its connectivity).
+//! The kept ones are then simplified one by one, within what the level's
+//! error is on the screen ([`simplify`]): a scanned needle card is some
+//! seventeen triangles that a far crown shows as a few pixels.
 //!
 //! A level has one error bound for every piece: a piece of radius `r`
 //! kept one in `s` grows by `√s` and its farthest vertex moves
@@ -33,6 +36,14 @@ pub(super) const BLOCK_TRIANGLES: usize = 1 << 17;
 
 /// The largest stride of a piece: its kept pieces draw 32 times as large.
 const STRIDE_MAX: u32 = 1024;
+
+/// The least share of its area a simplified piece keeps. It draws larger
+/// to cover what it lost, and more than this would change its outline.
+const AREA_KEPT: f32 = 0.75;
+
+/// How often a piece that lost more than [`AREA_KEPT`] allows is tried
+/// again at half the error, before it is drawn as it is.
+const TRIES: u32 = 6;
 
 struct Piece {
     centre: Vec3,
@@ -215,47 +226,149 @@ pub(super) fn blocks(
     Some(out)
 }
 
-/// An aggregate's thinned levels, decided from its full mesh before it is
-/// welded and made once its vertices are final ([`Thinned::level`]): a
-/// level's kept pieces draw copies of their vertices, moved to where the
-/// level draws them.
+/// Simplifies one piece, the triangles `corners` (places in the full mesh
+/// `indices`), as a level draws it, `scale` times its size, moving its
+/// surface no farther than `error`. Returns its corners and its size: at
+/// least [`AREA_KEPT`] of its area stays, and it grows by what it lost.
+/// Alone and about its own centre: beside pieces metres away, a millimetre
+/// is lost in the simplifier's rounding.
+fn simplify(
+    verts: &[FVertex],
+    indices: &[u32],
+    centre: Vec3,
+    corners: &[u32],
+    scale: f32,
+    error: f32,
+) -> (Vec<u32>, f32) {
+    let mut corner_of: Vec<u32> = Vec::new();
+    let mut used: Vec<u32> = Vec::new();
+    let mut local: HashMap<u32, u32> = HashMap::new();
+    let triangles: Vec<u32> = corners
+        .iter()
+        .map(|&c| {
+            let i = indices[c as usize];
+            *local.entry(i).or_insert_with(|| {
+                used.push(i);
+                corner_of.push(c);
+                used.len() as u32 - 1
+            })
+        })
+        .collect();
+    let points: Vec<[f32; 3]> = used
+        .iter()
+        .map(|&i| ((Vec3::from(verts[i as usize].p) - centre) * scale).to_array())
+        .collect();
+    let attributes: Vec<[f32; 9]> = used
+        .iter()
+        .map(|&i| {
+            let v = &verts[i as usize];
+            [
+                v.n[0], v.n[1], v.n[2], v.uv[0], v.uv[1], v.c[0], v.c[1], v.c[2], v.c[3],
+            ]
+        })
+        .collect();
+    let area = |triangles: &[u32]| -> f32 {
+        (triangles.as_chunks::<3>().0.iter())
+            .map(|t| {
+                let [a, b, c] = t.map(|v| Vec3::from(points[v as usize]));
+                (b - a).cross(c - a).length() * 0.5
+            })
+            .sum()
+    };
+    let chart: f32 = (triangles.as_chunks::<3>().0.iter())
+        .map(|t| {
+            let [a, b, c] = t.map(|v| glam::Vec2::from(verts[used[v as usize] as usize].uv));
+            (b - a).perp_dot(c - a).abs() * 0.5
+        })
+        .sum();
+    let full = area(&triangles);
+    // A texel sliding over the surface counts as far as it slides.
+    let metres_per_uv = if chart > 0.0 {
+        (full / chart).sqrt()
+    } else {
+        0.0
+    };
+    let adapter = meshopt::VertexDataAdapter::new(bytemuck::cast_slice(&points), 12, 0)
+        .expect("12-byte positions");
+    let mut tolerance = error;
+    for _ in 0..TRIES {
+        // A normal or a colour a third of the way to its opposite counts
+        // as the whole error.
+        let mut weights = [3.0 * tolerance; 9];
+        weights[3..5].fill(metres_per_uv);
+        let simple = meshopt::simplify_with_attributes_and_locks(
+            &triangles,
+            &adapter,
+            bytemuck::cast_slice(&attributes),
+            &weights,
+            std::mem::size_of::<[f32; 9]>(),
+            &vec![false; points.len()],
+            0,
+            tolerance,
+            meshopt::SimplifyOptions::ErrorAbsolute,
+            None,
+        );
+        let left = area(&simple);
+        if left > 0.0 && left >= AREA_KEPT * full {
+            let corners = simple.iter().map(|&v| corner_of[v as usize]).collect();
+            return (corners, scale * (full / left).sqrt().max(1.0));
+        }
+        tolerance *= 0.5;
+    }
+    (corners.to_vec(), scale)
+}
+
+/// One thinned level.
+struct Level {
+    /// How far its farthest vertex stands from where the full mesh has it.
+    moved: f32,
+    /// Its triangles' corners, each a place in the full mesh's indices.
+    corners: Vec<u32>,
+    /// How many times its size each piece is drawn.
+    scale: Vec<f32>,
+}
+
+/// An aggregate's thinned levels, decided from its welded full mesh and
+/// made once its vertices are quantised ([`Thinned::level`]): a level's
+/// kept pieces draw copies of their vertices, moved to where the level
+/// draws them.
 pub(super) struct Thinned {
     pieces: Vec<Piece>,
     /// Each triangle's piece, in the full mesh's order.
     of: Vec<u32>,
-    /// Each level's error bound, and how far its farthest vertex moves.
-    levels: Vec<(f32, f32)>,
+    levels: Vec<Level>,
 }
 
 impl Thinned {
     /// The thinned levels of the aggregate `indices` (the full mesh): for
     /// each of `fractions` after the first (the level's share of the full
-    /// mesh's triangles), the smallest error bound that draws no more. A
-    /// level that would keep too few pieces ends the list. `None` when
-    /// the mesh is not an aggregate or has no such level.
+    /// mesh's triangles), the smallest error bound that draws no more,
+    /// its pieces then simplified. A level that would keep too few pieces
+    /// ends the list. `None` when the mesh is not an aggregate or has no
+    /// such level.
     pub(super) fn plan(verts: &[FVertex], indices: &[u32], fractions: &[f32]) -> Option<Self> {
         let positions: Vec<[f32; 3]> = verts.iter().map(|v| v.p).collect();
         let (pieces, of) = pieces(&positions, indices)?;
         let total = indices.len() / 3;
-        // The triangles a level with this error bound draws, the pieces it
-        // keeps and how far its farthest vertex moves.
+        let mut corners_of: Vec<Vec<u32>> = vec![Vec::new(); pieces.len()];
+        for (c, &piece) in of.iter().enumerate() {
+            let c = 3 * c as u32;
+            corners_of[piece as usize].extend([c, c + 1, c + 2]);
+        }
+        // The triangles and pieces that stay with this error bound.
         let cost = |error: f32| {
             pieces
                 .iter()
-                .fold((0usize, 0usize, 0.0f32), |(triangles, kept, moved), p| {
-                    let stride = p.stride(error);
-                    if p.kept(stride) {
-                        let grown = p.radius * ((stride as f32).sqrt() - 1.0);
-                        (triangles + p.triangles as usize, kept + 1, moved.max(grown))
-                    } else {
-                        (triangles, kept, moved)
-                    }
+                .filter(|p| p.kept(p.stride(error)))
+                .fold((0usize, 0usize), |(triangles, kept), p| {
+                    (triangles + p.triangles as usize, kept + 1)
                 })
         };
         let widest = pieces.iter().map(|p| p.radius).fold(0.0f32, f32::max);
         // Past this every piece is at the largest stride.
         let most = widest * ((STRIDE_MAX as f32).sqrt() - 1.0);
-        let mut levels = Vec::new();
+        let mut levels: Vec<Level> = Vec::new();
+        let mut thinnest = total;
         let mut previous = total;
         for &fraction in fractions.iter().skip(1) {
             if !(fraction > 0.0 && fraction < 1.0) {
@@ -274,12 +387,48 @@ impl Thinned {
                     hi = mid;
                 }
             }
-            let (triangles, kept, moved) = cost(hi);
-            if kept < super::primitive::THIN_LEAVES_MIN || triangles >= previous {
+            let (triangles, kept) = cost(hi);
+            if kept < super::primitive::THIN_LEAVES_MIN || triangles >= thinnest {
                 break;
             }
-            previous = triangles;
-            levels.push((hi, moved));
+            thinnest = triangles;
+            let mut scale: Vec<f32> = pieces
+                .iter()
+                .map(|p| {
+                    let stride = p.stride(hi);
+                    if p.kept(stride) {
+                        (stride as f32).sqrt()
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            let farthest = |scale: &[f32]| {
+                pieces
+                    .iter()
+                    .zip(scale)
+                    .map(|(p, s)| p.radius * (s - 1.0))
+                    .fold(0.0f32, f32::max)
+            };
+            let error = farthest(&scale) / og_render_data::lod::LOD_THINNED_PIXELS;
+            let mut corners = Vec::new();
+            for ((piece, own), scale) in pieces.iter().zip(&corners_of).zip(&mut scale) {
+                if *scale > 0.0 {
+                    let simple = simplify(verts, indices, piece.centre, own, *scale, error);
+                    corners.extend(simple.0);
+                    *scale = simple.1;
+                }
+            }
+            if corners.len() / 3 >= previous {
+                continue;
+            }
+            previous = corners.len() / 3;
+            let finer = levels.last().map_or(0.0, |l| l.moved);
+            levels.push(Level {
+                moved: farthest(&scale).max(finer),
+                corners,
+                scale,
+            });
         }
         (!levels.is_empty()).then_some(Thinned { pieces, of, levels })
     }
@@ -292,22 +441,19 @@ impl Thinned {
     /// How far level `k`'s farthest vertex stands from where the full
     /// mesh has it: the level's error.
     pub(super) fn error(&self, k: usize) -> f32 {
-        self.levels[k].1
+        self.levels[k].moved
     }
 
     /// The box of everything the levels draw: a kept piece reaches past
     /// the full mesh's own.
     pub(super) fn bounds(&self) -> (Vec3, Vec3) {
-        let coarsest = self.levels.last().map_or(0.0, |l| l.0);
-        self.pieces.iter().fold(
-            (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-            |(lo, hi), p| {
-                // A piece is largest at the coarsest level that keeps it,
-                // and no larger than that level's stride makes it.
-                let reach = Vec3::splat(p.radius * (p.stride(coarsest) as f32).sqrt());
-                (lo.min(p.centre - reach), hi.max(p.centre + reach))
-            },
-        )
+        let mut out = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for (i, p) in self.pieces.iter().enumerate() {
+            let scale = self.levels.iter().map(|l| l.scale[i]).fold(1.0, f32::max);
+            let reach = Vec3::splat(p.radius * scale);
+            out = (out.0.min(p.centre - reach), out.1.max(p.centre + reach));
+        }
+        out
     }
 
     /// Level `k`'s triangles. `full` is the full mesh's indices in the
@@ -320,25 +466,19 @@ impl Thinned {
         full: &[u32],
         mut copy: impl FnMut(u32, Vec3, f32) -> u32,
     ) -> Vec<u32> {
-        let error = self.levels[k].0;
-        let mut out = Vec::new();
+        let level = &self.levels[k];
         let mut made: HashMap<u32, u32> = HashMap::new();
-        for (tri, &piece) in full.as_chunks::<3>().0.iter().zip(&self.of) {
-            let piece = &self.pieces[piece as usize];
-            let stride = piece.stride(error);
-            if !piece.kept(stride) {
-                continue;
-            }
-            let scale = (stride as f32).sqrt();
-            for &i in tri {
-                out.push(
-                    *made
-                        .entry(i)
-                        .or_insert_with(|| copy(i, piece.centre, scale)),
-                );
-            }
-        }
-        out
+        level
+            .corners
+            .iter()
+            .map(|&c| {
+                let piece = self.of[c as usize / 3] as usize;
+                let i = full[c as usize];
+                *made
+                    .entry(i)
+                    .or_insert_with(|| copy(i, self.pieces[piece].centre, level.scale[piece]))
+            })
+            .collect()
     }
 }
 
@@ -436,6 +576,46 @@ mod tests {
         };
         let finer = first(&levels[0].0);
         assert!(first(&levels[1].0).iter().all(|c| finer.contains(c)));
+    }
+
+    #[test]
+    fn a_level_simplifies_the_pieces_it_keeps() {
+        // Flat cards of 4 x 4 quads, every other two bent to a tent whose
+        // ridge (as high as a quarter of its width) a level must keep.
+        let (mut verts, mut indices) = (Vec::new(), Vec::new());
+        for i in 0..1024usize {
+            let at = Vec3::new((i % 32) as f32, (i / 32) as f32, (i * 5 % 11) as f32) * 2.0;
+            let base = verts.len() as u32;
+            for k in 0..25 {
+                let (x, y) = ((k % 5) as f32 / 4.0, (k / 5) as f32 / 4.0);
+                let z = if i / 2 % 2 == 0 {
+                    0.0
+                } else {
+                    0.25 - (x - 0.5).abs() * 0.5
+                };
+                verts.push(FVertex {
+                    p: (at + Vec3::new(x, y, z) * 0.1).to_array(),
+                    n: [0.0, 0.0, 1.0],
+                    uv: [x, y],
+                    ..Default::default()
+                });
+            }
+            for q in (0..20).filter(|q| q % 5 != 4) {
+                indices.extend([q, q + 1, q + 6, q + 6, q + 5, q].map(|v| v + base));
+            }
+        }
+        let whole = area(&verts, &indices);
+        let mut sources: Vec<u32> = (0..verts.len() as u32).collect();
+        let levels = thin(&mut verts, &indices, &mut sources, &[1.0, 0.5]);
+        let level = &levels[0].0;
+        // 512 cards stay: a flat one takes two triangles, a tent four.
+        let of = |bent: usize| {
+            (level.iter().step_by(3))
+                .filter(|&&i| sources[i as usize] as usize / 50 % 2 == bent)
+                .count()
+        };
+        assert_eq!((of(0), of(1)), (256 * 2, 256 * 4));
+        assert!((area(&verts, level) / whole - 1.0).abs() < 1e-3);
     }
 
     #[test]
