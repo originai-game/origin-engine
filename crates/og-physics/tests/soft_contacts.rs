@@ -1,4 +1,5 @@
-//! What a rope does to the solids it meets, and they to it.
+//! What a rope or a cloth does to the solids and the wind it meets, and they
+//! to it.
 
 use crate::support;
 
@@ -160,5 +161,40 @@ fn a_rope_weighs_on_what_it_lies_on() {
             (force - expected).abs() < 0.05 * expected,
             "profile {profile}: {force} N, not {expected}"
         );
+    }
+}
+
+fn cloth_points(p: &PhysicsSystem, e: Entity) -> Vec<Vec3> {
+    p.cloth_points(e).unwrap().points
+}
+
+/// The air's force over a whole step overshot, further each step.
+#[test]
+fn a_gale_drives_a_cloth_no_faster_than_it_blows() {
+    for lift in [0.0, 1.0] {
+        let (mut w, p) = scene(PROFILE_3D, -9.81);
+        let cloth = Cloth {
+            wind: Vec3::Z * 60.0,
+            drag: 2.0,
+            lift,
+            ..Cloth::default()
+        };
+        let gusts = cloth.wind.z * (1.0 + cloth.gust);
+        let cloth = w.spawn((at(-0.8, 4.0, 0.0), cloth)).unwrap();
+        run(&mut w, 1);
+        let mut before = cloth_points(&p, cloth);
+        for tick in 0..300 {
+            run(&mut w, 1);
+            let after = cloth_points(&p, cloth);
+            let moved = before.iter().zip(&after).map(|(a, b)| (*b - *a).length());
+            let speed = moved.fold(0.0, f32::max) * 60.0;
+            // A NaN is no speed, so `max` would pass over it.
+            let finite = after.iter().all(|p| p.is_finite());
+            assert!(
+                finite && speed < gusts,
+                "lift {lift}, tick {tick}: {speed} m/s in gusts of {gusts}"
+            );
+            before = after;
+        }
     }
 }
