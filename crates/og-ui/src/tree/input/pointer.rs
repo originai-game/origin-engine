@@ -155,7 +155,7 @@ impl Tree {
     pub(super) fn hover_to(&mut self, x: f32, y: f32) -> u32 {
         // CSS's `cursor`: the innermost element under the pointer that
         // names one, listening or not.
-        let mut e = self.topmost(x, y, |_| true, false);
+        let mut e = self.topmost(x, y, |_, _| true, false);
         self.input.cursor = nsh_tailwind::effects::Cursor::Auto;
         while e != NONE {
             let c = self.els[e as usize].record.cursor;
@@ -165,7 +165,7 @@ impl Tree {
             }
             e = self.els[e as usize].parent;
         }
-        let top = self.hit_where(x, y, |el| el.js != NONE);
+        let top = self.under(x, y);
         let mut next = std::mem::take(&mut self.input.next);
         next.clear();
         // A finger hovers nothing: `hover:` is the mouse's, so a tapped

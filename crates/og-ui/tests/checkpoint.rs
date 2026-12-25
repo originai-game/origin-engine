@@ -2257,3 +2257,47 @@ fn phase4_focus_links_vertical_slider_recovery_drag_and_scroll() {
         cp.scrolls
     );
 }
+
+#[test]
+fn the_pointer_is_over_what_a_press_would_take() {
+    let mut tree = pack_tree();
+    let mut b = Batch::default();
+    // 1 over 2: a play screen's button, and over it 3, a mount's empty root
+    // with 4, a drawn plate, on its left half.
+    for (id, class) in [
+        (1, "absolute inset-0"),
+        (2, "absolute left-0 top-0 w-[200px] h-[100px]"),
+        (3, "absolute inset-0"),
+        (4, "absolute left-0 top-0 w-[100px] h-[100px] bg-white"),
+    ] {
+        b.create(id, UiHostTag::View);
+        b.class(id, class);
+    }
+    b.listen(2, UiEventKind::Press);
+    b.listen(2, UiEventKind::PointerEnter);
+    b.listen(2, UiEventKind::PointerLeave);
+    b.insert(1, 2);
+    b.insert(3, 4);
+    b.insert(0, 1);
+    b.insert(0, 3);
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut face(), &mut Atlas::default(), &IconAtlas::default());
+    let _ = tree.take_events();
+    let mut at = |x: f32| -> Vec<(u32, UiEventKind)> {
+        tree.pointer(x, 50.0, false, false);
+        let moved = tree.take_events();
+        tree.pointer(x, 50.0, true, false);
+        tree.pointer(x, 50.0, false, true);
+        moved
+            .into_iter()
+            .chain(tree.take_events())
+            .map(|e| (e.id, e.event))
+            .collect()
+    };
+    assert_eq!(
+        at(150.0),
+        [(2, UiEventKind::PointerEnter), (2, UiEventKind::Press)]
+    );
+    // Under the plate it is neither lit nor pressed.
+    assert_eq!(at(50.0), [(2, UiEventKind::PointerLeave)]);
+}
