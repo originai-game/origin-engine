@@ -50,7 +50,7 @@ impl WaveSystem {
         let WaterForm::Sea(sea) = &body.form else {
             return;
         };
-        let Some(ocean) = self.ocean(&sea.state).filter(|_| body.foam > 0.0) else {
+        let Some((ocean, _)) = self.ocean(&sea.state).filter(|_| body.foam > 0.0) else {
             self.spray = Spray::default();
             return;
         };
