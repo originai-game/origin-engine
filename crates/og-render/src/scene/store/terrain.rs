@@ -1,5 +1,9 @@
 use super::*;
 
+/// The cover, in copies a square metre, whose reach the finest tiles keep
+/// under an instance set's copies: 178 m on the high row.
+const SET_GROUND_DENSITY: f32 = 2.0;
+
 impl RenderScene {
     /// Whether something blends into a terrain ([`crate::InstanceFx::seam`]).
     pub(crate) fn has_seams(&self) -> bool {
@@ -383,10 +387,65 @@ impl RenderScene {
                 // The farthest its copies are placed: its reach under the
                 // budget's most copies (a copy's size on screen only
                 // shortens it, cover/budget.rs).
+                // An instance set's are drawn as far as they can be seen;
+                // past this its ground's own error on screen, which its tiles
+                // are chosen by, is all a copy can stand off it by.
                 let b = crate::VegetationBudget::of(self.frame.quality.vegetation);
-                b.reach(f32::MAX, 1.0, s.scatter.density)
+                let density = match s.instances {
+                    Some(_) => SET_GROUND_DENSITY,
+                    None => s.scatter.density,
+                };
+                b.reach(f32::MAX, 1.0, density)
             })
             .fold(0.0, f32::max)
+    }
+}
+
+/// An instance set's copies are drawn for kilometres; the ground under them
+/// asks for its finest tiles near the camera alone.
+#[test]
+fn a_set_of_trees_does_not_ask_for_fine_ground_to_the_horizon() {
+    let mut scene = RenderScene::new();
+    let terrain = scene.add_terrain(crate::TerrainData::flat(glam::Vec2::splat(4096.0), 65, 65));
+    scene.world.terrains.push(crate::Terrain::new(terrain));
+    let tree = og_render_data::instances::Instance::new(
+        glam::Vec3::ZERO,
+        glam::Quat::IDENTITY,
+        glam::Vec3::ONE,
+        0,
+        0,
+    );
+    scene.world.instance_sets.insert(
+        0,
+        std::sync::Arc::new(crate::InstanceSet {
+            origin: [0.0; 3],
+            instances: vec![tree],
+        }),
+    );
+    let mesh = scene.add_mesh(crate::MeshData::default());
+    let material = scene.add_standard_material(Default::default());
+    for density in [0.0, 2.0] {
+        scene.world.scatters = vec![crate::ScatterDraw {
+            id: 1,
+            terrain: usize::MAX,
+            mesh,
+            material,
+            scatter: crate::TerrainScatter {
+                density,
+                ..Default::default()
+            },
+            impostor: None,
+            with: None,
+            lods: [None; 2],
+            lod_materials: [None; 2],
+            instances: Some(crate::ScatterInstances {
+                set: 0,
+                kind: 0,
+                transform: glam::Mat4::IDENTITY,
+            }),
+        }];
+        let detail = scene.scatter_detail(0);
+        assert!((50.0..500.0).contains(&detail), "{detail}");
     }
 }
 

@@ -457,22 +457,17 @@ impl ScatterRenderer {
                 .or(d.impostor)
                 .filter(|i| lod_bias > 0.0 && i.error > 0.0);
             let writer = impostor.map(|_| si);
-            // How far its copies are drawn: where one shrinks to the
-            // budget's least size on screen, under its most copies.
-            let reach_m =
-                crate::cover_place::reach(&vegetation, &placing[slots[si]].1, mesh_r, focal);
             // What places its copies: its chunks' keys, its rules, where
-            // they are drawn about (`at`), the frame they are placed in and
-            // that frame's extent (a density map's).
-            let (mut keys, s, at, frame, extent) = if let Some(inst) = d.instances {
+            // they are drawn about (`at`), the frame they are placed in, that
+            // frame's extent (a density map's) and how far they are drawn:
+            // where one shrinks to the budget's least size on screen, under
+            // its most copies.
+            let (mut keys, s, at, frame, extent, reach_m) = if let Some(inst) = d.instances {
                 let Some(set) = scene.world.instance_sets.get(&inst.set) else {
                     continue;
                 };
                 let s = placing[slots[si]].1;
-                if !(reach_m > 0.0 && reach_m.is_finite()) {
-                    continue;
-                }
-                let (keys, s, at, frame) = self.instance_chunks(
+                let (keys, s, at, frame, reach_m) = self.instance_chunks(
                     device,
                     queue,
                     set,
@@ -482,9 +477,10 @@ impl ScatterRenderer {
                     writer,
                     mesh_r,
                     camera,
-                    reach_m,
+                    &vegetation,
+                    focal,
                 );
-                (keys, s, at, frame, Vec2::ONE)
+                (keys, s, at, frame, Vec2::ONE, reach_m)
             } else {
                 let Some(t) = scene.world.terrains.get(d.terrain) else {
                     continue;
@@ -511,6 +507,7 @@ impl ScatterRenderer {
                 let along = horizontal_scale(model);
                 let local = model.inverse().transform_point3(camera);
                 let eye = Vec2::new(local.x, local.z);
+                let reach_m = crate::cover_place::reach(&vegetation, &s, mesh_r, focal);
                 let reach = reach_m / along;
                 let cell = s.cell();
                 let span = cell * crate::cover_place::CHUNK_CELLS as f32;
@@ -816,7 +813,7 @@ impl ScatterRenderer {
                         },
                     );
                 }
-                (keys, s, at, t.transform, layout.size)
+                (keys, s, at, t.transform, layout.size, reach_m)
             };
             let axes = Vec3::new(
                 frame.x_axis.length(),
