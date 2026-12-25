@@ -182,9 +182,10 @@ fn an_outline_is_read_a_field_a_line_and_a_long_union_a_page_each() {
     );
     assert_eq!(pages.len(), 9);
     assert_eq!(pages[2].variant.as_deref(), Some("b"));
+    assert_eq!(pages[2].doc, "A b. More.");
     assert_eq!(
         pages[2].text,
-        "{ kind: \"b\" } — A b. More.\n  size?: Size\n\nSize — How large.\n  wide?: number\n"
+        "{ kind: \"b\" }\n  size?: Size\n\nSize — How large.\n  wide?: number\n"
     );
 }
 
