@@ -328,6 +328,28 @@ pub struct StandardMaterialDesc {
     /// How strongly the normal map bends the normal, per tangent axis.
     #[og::default(1, 1)]
     pub normalScale: Vector2,
+    /// A second normal map of the fine grain (pores, scratches, sand, weave) laid over normalMap up close, so a surface a metre from the eye does not go smooth. Cook it as normalMap. It suits a small even tile without marks of its own, which would show as a grid; normalMap itself works on stone, plaster and earth, and not on what has a pattern (bricks, boards, lettering). It fades out by itself with distance. Not drawn with transparent, alphaTest, stochastic or mapArray materials, a material shader or og.GroundCover copies.
+    pub detailNormalMap: Option<Texture>,
+    /// How strongly detailNormalMap bends the normal.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub detailNormalScale: f32,
+    /// How often detailNormalMap repeats over one repeat of normalMap. A whole number keeps a tiling map's edges closed.
+    #[og::default(8)]
+    #[og::min(0)]
+    pub detailRepeat: f32,
+    /// How high the surface stands, from the texture's red channel: white is the mesh's own surface, darker lies under it. The maps then shift with the view as real relief would, near stones hiding the joints behind them (parallax occlusion): cobbles, rubble, brick, bark, deep planks. Read at map's offset and repeat times heightRepeat, so make the other maps match; cook it as linear data. The outline stays the mesh's, and the relief casts no shadow of its own. It fades out where it spans few pixels, and is left out at RenderSettings.terrainQuality low, in reflections and other cameras, and with every material detailNormalMap is not drawn with.
+    pub heightMap: Option<Texture>,
+    /// How deep heightMap's black lies, as a share of one repeat of map: 0.03 of a 2 m tile is 6 cm. Past about 0.08 the steps begin to show at grazing angles.
+    #[og::default(0.03)]
+    #[og::min(0)]
+    #[og::max(0.2)]
+    #[og::unit(ratio)]
+    pub heightScale: f32,
+    /// How often heightMap repeats over one repeat of map. Leave it at 1 when the two show the same stones; another suits a height of its own, such as waves over a plain colour.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub heightRepeat: f32,
     /// Ambient occlusion from the texture's red channel.
     pub aoMap: Option<Texture>,
     /// How strongly aoMap darkens the ambient light.
@@ -872,7 +894,7 @@ pub struct GraphicsQuality;
 
 /// What the terrain's shading spends (RenderSettings.terrainQuality), cheapest first.
 pub enum TerrainQualitySetting {
-    /// Each layer read once (no hex-tiling), no macro relief or detail normals, a stamp's sky in half the directions.
+    /// Each layer read once (no hex-tiling), no macro relief or detail normals, a stamp's sky in half the directions; and no material's heightMap shifts its maps.
     low,
     /// Hex tiles blended only along their seams, the macro relief's three largest sizes, no detail normals.
     medium,
