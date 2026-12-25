@@ -180,8 +180,8 @@ test("a component reads records, resources and ability facts at each tick bounda
   const read = {} as {
     mana: ReturnType<typeof useRecord<typeof og.Stat>>;
     time: ReturnType<typeof useResource<typeof og.Time>>;
-    slot: () => ReturnType<typeof og.abilities.view>;
-    statuses: () => ReturnType<typeof og.abilities.statuses>;
+    slot: () => ReturnType<typeof og.abilities.view> | undefined;
+    statuses: () => ReturnType<typeof og.abilities.statuses> | undefined;
   };
   const engine = start(og.game({
     systems: [...og.systems.abilities],
@@ -211,8 +211,8 @@ test("a component reads records, resources and ability facts at each tick bounda
   expect(rate).toBeGreaterThan(0);
   expect(read.mana()).toMatchObject({ base: 50, value: 50 });
   expect(read.slot()).toEqual({ action: "", cooldown: 0, cooldownMax: 0, charges: 1, maxCharges: 1, cost: 20, unaffordable: false, ready: true });
-  const [haste] = read.statuses();
-  expect(read.statuses().length).toBe(1);
+  const [haste] = read.statuses()!;
+  expect(read.statuses()!.length).toBe(1);
   expect(haste).toMatchObject({ id: String(world.find("haste")), status: world.find("haste"), kind: "haste", stacks: 2 });
   expect(haste!.remaining).toBeCloseTo(88 / rate, 5);
 
@@ -221,7 +221,7 @@ test("a component reads records, resources and ability facts at each tick bounda
   expect(engine.advance(1).ok).toBeTrue();
   expect(read.mana()).toBe(mana);
   expect(read.slot()).toBe(slot);
-  expect(read.statuses()[0]!.remaining).toBeCloseTo(87 / rate, 5);
+  expect(read.statuses()![0]!.remaining).toBeCloseTo(87 / rate, 5);
 
   // Used: its cost leaves the pool, and it waits for its recharge, in seconds.
   must(og.abilities.use(world, world.find("bolt") as Entity));
