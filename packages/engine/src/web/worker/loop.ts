@@ -66,7 +66,7 @@ export class FrameLoop {
       if (run.playing && probes.waiting > 0) engine.presentResume();
       if (run.playing && probes.waiting === 0) {
         // Keep servicing input and captures, but a full queue is not a frame or a heartbeat.
-        if (run.bitmapBusy()) return this.schedule();
+        if (run.presentBusy()) return this.schedule();
         const trace = run.trace.active;
         const start = trace?.now();
         const answered = engine.present(now);
@@ -112,10 +112,11 @@ export class FrameLoop {
    * (a display frame's interval, 16 ms).
    */
   schedule(): void {
-    const display = !!self.requestAnimationFrame || this.#pageFrames;
+    const own = !!self.requestAnimationFrame && !this.#run.canvasReplaced;
+    const display = own || this.#pageFrames;
     if (!this.#scheduled) {
       this.#scheduled = true;
-      if (self.requestAnimationFrame) self.requestAnimationFrame(this.#onFrame);
+      if (own) self.requestAnimationFrame!(this.#onFrame);
       else self.postMessage({ type: "vsync" });
     }
     // Also arm an already scheduled display callback: a capture may arrive
@@ -133,6 +134,29 @@ export class FrameLoop {
   vsync(now: number): void {
     this.#pageFrames = true;
     this.#onFrame(Math.max(now, this.#run.last));
+  }
+
+  /**
+   * The browser lost the GPU device. When its GPU process died, Chrome shows
+   * nothing more that is drawn to the canvas, and sends a Worker holding such
+   * a canvas no display frames. The renderer waits for the canvas the page
+   * puts over it, and from here on the page's display frames pace the loop: a
+   * hidden page has none, as before.
+   */
+  canvasLost(): void {
+    const run = this.#run;
+    if (!run.engine || !run.canvas || run.bitmapPending !== null) return;
+    run.glue!.og_web_replace_canvas(run.engine.id);
+    run.canvasReplaced = this.#pageFrames = true;
+    self.postMessage({ type: "canvas-lost" });
+    // The frame asked for may never come.
+    if (this.#scheduled) self.postMessage({ type: "vsync" });
+  }
+
+  /** The page's new canvas: the renderer is made again on it. */
+  canvas(canvas: OffscreenCanvas): void {
+    this.#run.canvas = canvas;
+    this.#run.glue!.og_web_replace_canvas(this.#run.engine!.id, canvas);
   }
 
   /** Start or stop the clock (the shell's `play`): the next drawn frame is handed no time from before. */

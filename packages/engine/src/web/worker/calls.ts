@@ -112,7 +112,7 @@ export function callsOf(run: Run): Calls {
       };
       const settled = async () => {
         await wait(() => compiling(run.glue), 16, "pipeline compilation");
-        if (run.bitmapPending !== null) await wait(() => Number(run.bitmapBusy()), 1, "bitmap presentation");
+        if (run.bitmapPending !== null) await wait(() => Number(run.presentBusy()), 1, "bitmap presentation");
       };
       if (run.prepared?.engine !== e || run.prepared.device !== device) {
         for (let i = 0; i < PREPARE_FRAMES; i++) {

@@ -56,6 +56,8 @@ export const BOOT_DEADLINE_MS = 120_000;
 export interface Booted {
   readonly ready: Ready;
   readonly platformCalls: PlatformCall[][];
+  /** The browser lost the canvas with the GPU device before the shell listened. */
+  readonly canvasLost: boolean;
   readonly ring: SharedArrayBuffer | undefined;
   readonly rpc: RpcRings | undefined;
   readonly dpr: number;
@@ -71,10 +73,12 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
   canvas.height = size.height;
   // GameDesc.start can ask for settings and saves before the shell installs its bridge.
   const platformCalls: PlatformCall[][] = [];
+  let canvasLost = false;
   // Logs and a crash during the boot reach the page as well as after it.
   const early = (e: MessageEvent) => {
     const m = e.data as { type: string; lines?: string[]; calls?: PlatformCall[] };
     if (m.type === "platform" && m.calls) platformCalls.push(m.calls);
+    if (m.type === "canvas-lost") canvasLost = true;
     if (m.type === "log" && m.lines) options.onLog?.(m.lines);
     if (m.type === "load-failure") options.onLoadFailure?.(m as unknown as { file: string; reason: string });
   };
@@ -188,5 +192,5 @@ export async function bootWorker(options: ShellOptions): Promise<Booted> {
   } finally {
     worker.removeEventListener("message", early);
   }
-  return { ready: answered, platformCalls, ring, rpc, dpr, displayKey };
+  return { ready: answered, platformCalls, canvasLost, ring, rpc, dpr, displayKey };
 }

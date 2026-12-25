@@ -162,12 +162,14 @@ fn take_resize(engine: u32) -> Option<(u32, u32)> {
     RESIZES.with(|r| r.borrow_mut().remove(&engine))
 }
 
-/// The engine is destroyed: what its attached renderer recorded and a
-/// resize it never drew are dropped.
+/// The engine is destroyed: what its attached renderer recorded, and a
+/// resize or a canvas it never drew, are dropped.
 pub(crate) fn forget_engine(engine: u32) {
     FORMATS.with(|f| f.borrow_mut().remove(&engine));
     GPUS.with(|g| g.borrow_mut().remove(&engine));
     RESIZES.with(|r| r.borrow_mut().remove(&engine));
+    #[cfg(target_arch = "wasm32")]
+    canvas::forget_canvas(engine);
 }
 
 /// What the engine holds (og-runtime's `memory_report`, the probe's

@@ -55,6 +55,8 @@ export class Run {
   canvas: OffscreenCanvas | undefined;
   /** Unconsumed images, or null when the browser presents the canvas directly. */
   bitmapPending: number | null = null;
+  /** The canvas is one the page made after the browser lost the first (FrameLoop.canvasLost). */
+  canvasReplaced = false;
   rendering = false;
   playing = false;
   /** A manual clock has taken over; the play gate no longer has idle time. */
@@ -152,9 +154,10 @@ export class Run {
     return this.uploadsPending() > 0 || (this.glue?.og_web_fonts_pending?.() ?? 0) > 0;
   }
 
-  /** A page consuming a bitmap does not imply that the GPU has finished its work. Bound both queues. */
-  bitmapBusy(): boolean {
-    return this.bitmapPending !== null && (this.bitmapPending >= 2 || this.glue!.og_web_frames_in_flight(this.engine!.id) >= 2);
+  /** Neither a page consuming a bitmap nor its display frame implies that the GPU has finished its work. Bound both queues. */
+  presentBusy(): boolean {
+    if (this.bitmapPending === null && !this.canvasReplaced) return false;
+    return (this.bitmapPending ?? 0) >= 2 || this.glue!.og_web_frames_in_flight(this.engine!.id) >= 2;
   }
 
   /** Gate, play and scripted frames race to present the first complete scene. */

@@ -18,6 +18,8 @@ type Adapter = { info?: { vendor?: string; architecture?: string } };
 /** Called with the adapter as the renderer asks it for its device (before any pipeline is made): auto's pick. */
 let onAdapter: ((adapter: Adapter) => void) | null = null;
 let onStall: ((message: string) => void) | null = null;
+/** Called when the browser lost the device, not when it was destroyed here. */
+let onLost: (() => void) | null = null;
 
 // Bound a stall, not the total cold compile time of a scene.
 export const GPU_STALL_MS = 60_000;
@@ -114,6 +116,7 @@ export function watchDevice(device: Device): Compiler {
     // CanvasBackend::recover_device needs the next frame to replace the
     // renderer. Stop this device's work, not the Worker's frame loop.
     compiler.cancel(new Error(`WebGPU device lost: reason=${l.reason} message=${l.message}`));
+    if (l.reason !== "destroyed") onLost?.();
   });
   return compiler;
 }
@@ -123,14 +126,16 @@ export function stopDevice(): void {
   request++;
   onAdapter = null;
   onStall = null;
+  onLost = null;
   chosen = null;
   current?.cancel(new Error("WebGPU renderer stopped"));
 }
 
-/** The adapter for auto's pick and the watchdog for a stalled compiler. */
-export function onDeviceAdapter(heard: (adapter: Adapter) => void, stalled: (message: string) => void): void {
+/** The adapter for auto's pick, the watchdog for a stalled compiler, and the device the browser lost. */
+export function onDeviceAdapter(heard: (adapter: Adapter) => void, stalled: (message: string) => void, lost: () => void): void {
   onAdapter = heard;
   onStall = stalled;
+  onLost = lost;
 }
 
 {
