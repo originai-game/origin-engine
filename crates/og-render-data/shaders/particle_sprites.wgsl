@@ -22,7 +22,7 @@ struct SpriteParams {
   z: f32,              // the system's z (the sprite order's)
   glow: f32,
   lit: f32,            // the light map its instances take
-  _pad1: f32,
+  grid: f32,           // the side of the pixels it moves by; 0: none
 };
 
 @group(0) @binding(0) var<uniform> emitter: EmitterDraw;
@@ -98,6 +98,11 @@ fn expand(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) l
     uv = vec4<f32>(col * du, row * dv, (col + 1.0) * du, (row + 1.0) * dv);
   }
   let anchor = vec2<f32>(0.5, 0.5) + emitter.pivot.xy;
+  if (params.grid > 0.0) {
+    // Sprite::snap (scene/sprites.rs).
+    let corner = select(anchor * size, vec2<f32>(0.0), rotation != 0.0);
+    pos = vec3<f32>(round((pos.xy - corner) / params.grid) * params.grid + corner, pos.z);
+  }
   put(at, vec4<f32>(pos.x, pos.y, params.z, rotation));
   put(at + 4u, vec4<f32>(size.x, size.y, anchor.x, anchor.y));
   put(at + 8u, uv);

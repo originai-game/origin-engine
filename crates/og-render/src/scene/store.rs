@@ -170,6 +170,7 @@ impl RenderScene {
                 range_limit: Default::default(),
             },
             sprite: SceneSprites {
+                grid: 0.0,
                 sprites: Vec::new(),
                 texts: Vec::new(),
                 sprite_order: Vec::new(),
