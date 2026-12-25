@@ -5,7 +5,7 @@
 use og_api::wire;
 use og_shape::generators::plant::{
     self, Bark, BarkPattern, Branch, Canopy, CrownShape, Flowers, Growth, Kind, LEVELS, LeafKind,
-    LeafOutline, LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh,
+    LeafOutline, LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh, Veteran,
 };
 
 fn flatten_plant_part(mesh: &og_shape::generators::Mesh, wind: &[[f32; 8]]) -> wire::PlantMeshPart {
@@ -86,6 +86,12 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         wire::PlantCanopy::Leaves => Canopy::Leaves,
         wire::PlantCanopy::Masses => Canopy::Masses,
     };
+    let veteran = Veteran {
+        opening: f64::from(d.veteran.opening),
+        rounding: f64::from(d.veteran.rounding),
+        snags: f64::from(d.veteran.snags),
+        snag_length: f64::from(d.veteran.snag_length),
+    };
     if let Some(k) = d.kind {
         if d.leaves.as_ref().is_some_and(|l| l.area_index.is_some()) {
             return Err("plant leaves area index is not read with a kind, whose leaves are its own: leave it out or describe the plant by levels".into());
@@ -100,6 +106,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 botanical: d.botanical,
                 seed: d.seed,
                 stand: f64::from(d.stand),
+                veteran,
                 canopy,
                 ..p
             },
@@ -166,6 +173,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             wire::PlantGrowth::Rosette => Growth::Rosette,
         },
         stand: f64::from(d.stand),
+        veteran,
         levels: d.levels,
         level,
         force_direction: d.force_direction.as_dvec3(),

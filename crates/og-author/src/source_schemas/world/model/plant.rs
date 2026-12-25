@@ -9,6 +9,8 @@ input!(Plant {
     /// Metres to its neighbours in the stand it grew up in, whose shade cleared its lower stem; 0: it stood alone.
     #[schemars(range(min = 0, max = 200), extend("x-og-unit" = "m"))]
     stand: Option<f64>,
+    /// What a long life did to it.
+    veteran: Option<Veteran>,
     growth: Option<Growth>,
     #[schemars(range(max = 3))]
     levels: Option<u32>,
@@ -108,6 +110,21 @@ pub enum CrownShape {
     Umbrella,
     Weeping,
 }
+
+input!(Veteran {
+    /// How far its crown has opened into clumps, most of its limbs gone.
+    #[schemars(range(min = 0, max = 1))]
+    opening: Option<f64>,
+    /// How far an evergreen's spire has become a crooked, rounded top.
+    #[schemars(range(min = 0, max = 1))]
+    rounding: Option<f64>,
+    /// The share of its dead limbs still there as stubs.
+    #[schemars(range(min = 0, max = 1))]
+    snags: Option<f64>,
+    /// The longest stub.
+    #[schemars(range(min = 0.02, max = 10), extend("x-og-unit" = "m"))]
+    snag_length: Option<f64>,
+});
 
 input!(Bark {
     #[schemars(inner(range(min = 0)))]
