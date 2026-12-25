@@ -990,7 +990,7 @@ impl Probes {
                         && scene.lighting.baked.meshes.is_empty()
                         && scene.lighting.environment_map.is_none()
                         && scene.effects.decals.is_empty()
-                        && scene.atmosphere.surface_weather.is_none()
+                        && scene.atmosphere.weather().is_none()
                         && scene.atmosphere.clouds.is_none()
                         && scene.atmosphere.aurora.is_none()
                         && scene.look.fog_of_war.is_none()
