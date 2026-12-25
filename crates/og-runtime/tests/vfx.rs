@@ -208,6 +208,12 @@ pub(crate) fn project() -> &'static Path {
             "fx/dart.ts",
             "file.vfx({duration:1,elements:[{life:1,node:{kind:'contact',vfx:ref('base/fx/mark')}}]})",
         );
+        // A ball that flies by its element's own speed.
+        write(
+            "fx/shot.ts",
+            "file.vfx({duration:1,elements:[{life:0.8,offset:[0,1,0],velocity:[0,-2,7],
+             node:{kind:'contact',radius:0.08,vfx:ref('base/fx/mark')}}]})",
+        );
         // A hit stop from 0.1 to 0.2 s, then a quarter speed to 0.3 s.
         write(
             "fx/slowed.ts",
@@ -1523,6 +1529,16 @@ fn an_effects_contacts_land_on_what_is_in_their_way() {
     assert!((11..=14).contains(&first.1), "{first:?}");
     og_world_restore(engine, start, None).unwrap();
     assert_eq!(fly(), first);
+
+    // A ball lands on the ground it is thrown at, once.
+    slab([50.0, -0.5, 0.0], [20.0, 1.0, 20.0]);
+    let shot = og_load_vfx(engine, "base/fx/shot".into()).unwrap();
+    ticks(engine, 2);
+    let before = marks();
+    let at = json!({ "asset": shot, "position": { "x": 50, "y": 0, "z": 0 } });
+    og_vfx_spawn(engine, Some(&wire(at))).unwrap();
+    ticks(engine, 60);
+    assert_eq!(marks() - before, 1);
     og_runtime::og_engine_destroy(engine);
 }
 
