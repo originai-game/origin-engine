@@ -316,11 +316,11 @@ mod tests {
 
     /// Ways this could fail: cards take another cluster's picture at their
     /// own size and thicken the crown, or stand on edge along a frond and
-    /// vanish from above.
+    /// vanish from above, or lie straight where a frond arches.
     #[test]
     fn a_crowns_cards_cover_what_its_leaves_do_from_the_side_and_from_above() {
         const SIDE: usize = 900;
-        for kind in [Kind::Birch, Kind::Palm] {
+        for kind in [Kind::Birch, Kind::Palm, Kind::Fern] {
             let (p, _) = kind.plant();
             let grown = plant(&p, 1.).unwrap();
             let atlas = raster::Cut {
@@ -330,8 +330,19 @@ mod tests {
             let reach =
                 (grown.full.leaves.positions.iter().flatten()).fold(0f32, |m, v| m.max(v.abs()));
             let scale = SIDE as f64 / f64::from(2. * reach);
-            // Two views from the side and one from above.
-            for [x, y] in [[0, 1], [2, 1], [0, 2]] {
+            let side = [[0, 1], [2, 1]];
+            let views = match kind {
+                Kind::Birch => vec![(0, side[0]), (0, side[1]), (0, [0, 2])],
+                Kind::Palm => vec![
+                    (0, side[0]),
+                    (0, side[1]),
+                    (0, [0, 2]),
+                    (1, side[0]),
+                    (1, side[1]),
+                ],
+                _ => vec![(0, side[0]), (0, side[1]), (1, side[0]), (1, side[1])],
+            };
+            for (level, [x, y]) in views {
                 let area = |m: &Mesh| {
                     let mut seen = raster::Target::new(SIDE);
                     for t in m.indices.as_chunks::<3>().0 {
@@ -348,8 +359,11 @@ mod tests {
                     }
                     seen.covered.iter().filter(|c| **c).count() as f64
                 };
-                let share = area(&grown.levels[0].leaves) / area(&grown.full.leaves);
-                assert!((share - 1.).abs() < 0.12, "{kind:?} [{x}, {y}]: {share}");
+                let share = area(&grown.levels[level].leaves) / area(&grown.full.leaves);
+                assert!(
+                    (share - 1.).abs() < 0.12,
+                    "{kind:?} {level} [{x}, {y}]: {share}"
+                );
             }
         }
     }
