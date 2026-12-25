@@ -3462,6 +3462,33 @@ pub struct PlantCrownDesc {
     pub fill: f32,
 }
 
+/// What a long life does to a tree: an open, clumped crown, a crooked rounded top, stubs of dead limbs. An old pine in a wood is { kind: 'pine', stand: 4, veteran: { opening: 0.7, rounding: 0.8, snags: 0.5 } }.
+#[og::desc]
+#[og::aliases("old tree, aged pine, gnarled, sparse crown, dead branches, snags, irregular treetop")]
+pub struct PlantVeteranDesc {
+    /// How far its crown has opened (0..1): up to three in four of the limbs on its stem are gone, and those left bear only on their outer part, so foliage stands in clumps with the sky between them.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub opening: f32,
+    /// How far an evergreen's stem has lost its lead (0..1): 0 a spire, 1 a crooked top under a rounded, uneven crown, up to a sixth shorter. Refused for other growths, whose crowns are round already.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub rounding: f32,
+    /// The share of its dead limbs that still stick out as stubs (0..1), fewer towards its foot. Limbs die of a `stand` or an `opening`; refused above 0 without either.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub snags: f32,
+    /// The longest stub.
+    #[og::default(0.6)]
+    #[og::min(0.02)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub snagLength: f32,
+}
+
 /// The pattern a bark's texture draws.
 pub enum PlantBarkPattern {
     /// Deep ridges along the stem: an oak, a pine's lower trunk.
@@ -3820,6 +3847,8 @@ pub struct PlantDesc {
     #[og::max(200)]
     #[og::unit(m)]
     pub stand: f32,
+    /// What a long life did to it. Applies to named kinds too; refused for a rosette and authored branches.
+    pub veteran: PlantVeteranDesc,
     /// Branching levels beyond the trunk (0 to 3).
     #[og::default(3)]
     #[og::max(3)]

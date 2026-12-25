@@ -56,6 +56,8 @@ pub(super) struct Limb {
     /// The limb it leaves and that limb's radius where it leaves it
     /// (`None` for the trunk).
     pub parent: Option<(usize, f64)>,
+    /// A stub of one that died: no part of the crown.
+    pub dead: bool,
 }
 
 /// A leaf or a flower: where it grows, its orientation and size, what it
@@ -364,6 +366,23 @@ fn bole(p: &Plant) -> f64 {
     double::exp(-2.6 * p.stand / p.level[0].length.max(1e-6)).min(0.95)
 }
 
+/// What is left of a limb that died, leaving its stem at `s`: bent once,
+/// its end broken off.
+fn stub(s: &Section, round: f64, angle: f64, length: f64, radius: f64) -> Vec<Section> {
+    let q = leaving(s.q, round, angle);
+    let bent = (q * turn(DVec3::X, -0.25)).normalize();
+    let elbow = s.origin + q * DVec3::Y * (0.6 * length);
+    let end = elbow + bent * DVec3::Y * (0.4 * length);
+    [
+        (s.origin, q, radius),
+        (elbow, bent, 0.7 * radius),
+        (end, bent, 0.45 * radius),
+        (end + bent * DVec3::Y * (0.5 * radius), bent, 1e-4),
+    ]
+    .map(|(origin, q, radius)| Section { origin, q, radius })
+    .into()
+}
+
 /// How many branches and leaves `p` grows at most.
 fn counts(p: &Plant, topo: &Topology) -> (u64, u64) {
     let levels = (p.levels as usize).min(LEVELS - 1);
@@ -403,13 +422,13 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
     let base = free
         .limbs
         .iter()
-        .filter(|l| l.level == 1)
+        .filter(|l| l.level == 1 && !l.dead)
         .map(|l| l.sections[0].origin.y)
         .fold(f64::INFINITY, f64::min);
     let points: Vec<DVec3> = free
         .limbs
         .iter()
-        .filter(|l| l.level >= 1)
+        .filter(|l| l.level >= 1 && !l.dead)
         .flat_map(|l| l.sections.iter().map(|s| s.origin))
         .chain(free.leaves.iter().map(|l| l.origin))
         .collect();
@@ -500,6 +519,11 @@ fn run(
     let mut flowering = rng.fork("plant flowers");
     let mut shading = rng.fork("plant shade");
     let mut vigour = rng.fork("conifer vigour");
+    let mut ageing = rng.fork("plant veteran");
+    let mut breaking = rng.fork("plant snags");
+    let old = p.veteran;
+    // The part of the stem the crown stands on.
+    let foot = bole(p).max(p.level[1].start).min(0.95);
     let target = p.force_direction.normalize_or(DVec3::Y);
     let trunk = p.level[0];
     let authored = p.branches.first();
@@ -511,7 +535,7 @@ fn run(
     queue.push_back(Bud {
         origin: root,
         q: DQuat::IDENTITY,
-        length: trunk.length.max(0.0),
+        length: trunk.length.max(0.0) * (1.0 - old.rounding * ageing.range(0.0, 0.16)),
         radius: authored.map_or(trunk.radius.max(1e-4), |b| b.radii[0]),
         level: 0,
         sections: if let Some(b) = authored {
@@ -530,6 +554,7 @@ fn run(
         parent: None,
     });
     let mut limbs: Vec<Limb> = Vec::new();
+    let mut stubs: Vec<Limb> = Vec::new();
     let mut twigs: Vec<Twig> = Vec::new();
     let mut leaves: Vec<Leaf> = Vec::new();
     let mut flowers: Vec<Leaf> = Vec::new();
@@ -595,7 +620,11 @@ fn run(
             origin += q * DVec3::Y * step;
             // Thin branches wander more (at most four times as much).
             let units = radius / UNIT;
-            let g = (1.0 / units.sqrt()).clamp(1.0, 4.0) * l.gnarliness;
+            let mut g = (1.0 / units.sqrt()).clamp(1.0, 4.0) * l.gnarliness;
+            if bud.level == 0 {
+                // Its leader dead or outgrown, the stem goes on crooked.
+                g += 0.2 * old.rounding * ((t - foot) / (1.0 - foot)).max(0.0);
+            }
             let (gx, gz) = (rng.range(-g, g), rng.range(-g, g));
             q = q * turn(DVec3::X, gx) * turn(DVec3::Z, gz) * turn(DVec3::Y, l.twist);
             // Towards the force's direction (up to `full`), or away from it
@@ -686,6 +715,7 @@ fn run(
             sway: bud.sway,
             level: bud.level,
             parent: bud.parent,
+            dead: false,
         });
         let sections = &limbs[me].sections;
         let shade = Shade {
@@ -787,22 +817,59 @@ fn run(
             // Laterals on a conifer form two ranks along the bough,
             // leaving gaps between tiers instead of a cylindrical brush.
             let lateral = p.growth == Growth::Evergreen && bud.level == 1;
+            // An open crown's limbs bear on their outer part alone.
+            let start = if bud.level == 1 {
+                c.start + old.opening * (0.55 - c.start).max(0.0)
+            } else {
+                c.start
+            };
             let places = if whorled {
-                spread_whorls(sections, child_count, per_whorl, (c.start, 1.0), &mut rng)
+                spread_whorls(sections, child_count, per_whorl, (start, 1.0), &mut rng)
             } else {
                 spread(
                     sections,
                     child_count,
-                    (c.start, 1.0),
+                    (start, 1.0),
                     if lateral { 2 } else { 0 },
                     &mut rng,
                 )
             };
             // Those the stand's shade has killed are gone from the stem.
             let bole = if bud.level == 0 { bole(p) } else { 0.0 };
-            for (at, s, round) in places.into_iter().filter(|b| b.0 >= bole) {
+            for (at, s, round) in places {
+                let lost = bud.level == 0 && ageing.next_f64() < 0.75 * old.opening;
+                if lost || at < bole {
+                    let left = old.snags
+                        * if at < bole {
+                            0.3 + 0.7 * at / bole
+                        } else {
+                            1.0
+                        };
+                    if breaking.next_f64() < left {
+                        let angle = c.angle + breaking.range(-14.0, 14.0);
+                        let length = old.snag_length * breaking.range(0.25, 1.0);
+                        let sway = child_sway(s.origin, c.radius * s.radius);
+                        let stub = stub(&s, round, angle, length, 0.8 * c.radius * s.radius);
+                        if stub.iter().all(|s| inside(p, s.origin)) {
+                            stubs.push(Limb {
+                                sections: stub,
+                                segments: c.segments.clamp(3, 5),
+                                base_radius: 0.8 * c.radius * s.radius,
+                                sway,
+                                level: 1,
+                                parent: Some((me, s.radius)),
+                                dead: true,
+                            });
+                        }
+                    }
+                    continue;
+                }
+                // How far up the crown.
+                let up = ((at - foot) / (1.0 - foot)).clamp(0.0, 1.0);
                 let angle = if whorled {
-                    (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0)).clamp(0.0, 175.0)
+                    (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0)
+                        - 35.0 * old.rounding * up * up)
+                        .clamp(0.0, 175.0)
                 } else if p.growth == Growth::Rosette && bud.level == 0 {
                     // The youngest stands up at the tip, the oldest hangs.
                     let age = (1.0 - at) / (1.0 - c.start).max(1e-6);
@@ -819,7 +886,14 @@ fn run(
                 let length = c.length.max(0.0)
                     * if p.growth == Growth::Evergreen {
                         if whorled {
-                            (1.0 - 0.92 * at) * vigour.range(0.72, 1.12)
+                            // A dome, broader than the spire was at its foot.
+                            let broad = 1.2 * (1.0 - 0.92 * (foot + 0.2 * (1.0 - foot)));
+                            let off = (up - 0.35) / 0.75;
+                            let dome = broad * (1.0 - off * off).max(0.0).sqrt();
+                            let spire = 1.0 - 0.92 * at;
+                            (spire + old.rounding * (dome - spire))
+                                * vigour.range(0.72, 1.12)
+                                * (1.0 + old.rounding * ageing.range(-0.5, 0.35))
                         } else if bud.level == 0 {
                             1.0 - 0.88 * at
                         } else {
@@ -896,6 +970,7 @@ fn run(
             }
         }
     }
+    limbs.extend(stubs);
     let (mut leaf_area, mut ground_area) = (0.0, 0.0);
     if let Some(lv) = &p.leaves {
         // How far a leaf reaches out from its twig.
@@ -1018,7 +1093,7 @@ fn attachment_radius(sections: &[Section], at: DVec3) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::generators::plant::{Branch, Kind, skeleton};
+    use crate::generators::plant::{Branch, Kind, Veteran, skeleton};
 
     #[test]
     fn authored_joint_tracks_the_parent_taper_and_its_wind_pivot() {
@@ -1154,6 +1229,85 @@ mod tests {
         assert!((0.27..0.4).contains(&open.0), "{open:?}");
         assert!((0.52..0.66).contains(&close.0), "{close:?}");
         assert!(close.1 > 0.9, "{close:?}");
+    }
+
+    /// Ways this could fail: the crown thins evenly instead of opening round
+    /// its stem, its top keeps the spire, the stubs bear leaves or lower the
+    /// crown's foot, or numbers that change nothing are taken quietly.
+    #[test]
+    fn an_old_pine_opens_rounds_off_and_keeps_its_stubs() {
+        let grown = |opening: f64, rounding: f64, snags: f64, seed: u32| {
+            let mut p = Kind::Pine.plant().0;
+            (p.seed, p.stand) = (seed, 4.0);
+            p.veteran = Veteran {
+                opening,
+                rounding,
+                snags,
+                ..p.veteran
+            };
+            grow(&p, &skeleton::check(&p).unwrap()).unwrap()
+        };
+        let boughs = |s: &Skeleton| s.limbs.iter().filter(|l| l.level == 1 && !l.dead).count();
+        // How far out its innermost lateral leaves a bough, a share of it.
+        let inner = |s: &Skeleton| {
+            let length = |l: &Limb| l.sections[0].origin.distance(l.sections[4].origin) * 1.5;
+            (s.limbs.iter().filter(|l| l.level == 2))
+                .map(|l| {
+                    let bough = &s.limbs[l.parent.unwrap().0];
+                    let out = l.sections[0].origin.distance(bough.sections[0].origin);
+                    out / length(bough)
+                })
+                .fold(1.0, f64::min)
+        };
+        // The longest bough in the crown's top quarter against its longest.
+        let top = |s: &Skeleton| {
+            let [lo, hi] = s.envelope.unwrap().bounds();
+            let longest = |from: f64| {
+                (s.limbs.iter())
+                    .filter(|l| l.level == 1 && !l.dead && l.sections[0].origin.y >= from)
+                    .map(|l| {
+                        l.sections[0]
+                            .origin
+                            .distance(l.sections.last().unwrap().origin)
+                    })
+                    .fold(0.0, f64::max)
+            };
+            longest(lo.y + 0.75 * (hi.y - lo.y)) / longest(lo.y)
+        };
+        let (mut spire, mut dome) = (0.0, 0.0);
+        for seed in 1..=6 {
+            let young = grown(0.0, 0.0, 0.0, seed);
+            let open = grown(0.8, 0.0, 0.0, seed);
+            assert!(boughs(&open) * 2 < boughs(&young) + 8, "{}", boughs(&open));
+            assert!(
+                inner(&young) < 0.2 && inner(&open) > 0.35,
+                "{}",
+                inner(&open)
+            );
+            (spire, dome) = (spire + top(&young), dome + top(&grown(0.0, 1.0, 0.0, seed)));
+            let stubby = grown(0.8, 0.0, 1.0, seed);
+            let stubs = || stubby.limbs.iter().enumerate().filter(|(_, l)| l.dead);
+            assert!(stubs().count() > 20);
+            assert!(stubby.leaves.iter().all(|l| !stubby.limbs[l.limb].dead));
+            let foot = |s: &Skeleton| s.envelope.unwrap().bounds();
+            assert_eq!(foot(&stubby), foot(&open));
+            assert!(stubs().any(|(_, l)| l.sections[0].origin.y < foot(&open)[0].y - 1.0));
+        }
+        assert!(dome > 1.3 * spire, "{dome} {spire}");
+
+        let refused = |change: fn(&mut Plant)| {
+            let mut p = Kind::Pine.plant().0;
+            change(&mut p);
+            p.check().is_err()
+        };
+        assert!(refused(|p| p.veteran.snags = 0.5));
+        assert!(!refused(|p| (p.veteran.snags, p.stand) = (0.5, 4.0)));
+        assert!(refused(
+            |p| (p.veteran.rounding, p.growth) = (0.5, Growth::Deciduous)
+        ));
+        assert!(refused(
+            |p| (p.veteran.opening, p.growth) = (0.5, Growth::Rosette)
+        ));
     }
 
     /// Ways this could fail: a frond grows on from the stem's end, or the
