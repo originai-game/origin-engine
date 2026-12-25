@@ -11,7 +11,7 @@ use serde_json::Value;
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BriefReq {
-    /// What to draw: `uiScreen` (a whole screen, to design first), `uiPart` and `uiState` (its pieces), `sprite`, `prop`, `character`, `icon`, `logo`, `keyArt`, `texture`, `effect` (one beat of a visual effect, over a frame of the game given as --reference: one image each for its gathering, the instant it strikes, its burst and what it leaves, which `og preview vfx --keys` then sets over the effect) or another art kind (a wrong one lists them all); or `audio`, or `materials`.
+    /// What to draw: `uiScreen` (a whole screen, to design first), `uiPart` and `uiState` (its pieces), `sprite`, `prop`, `character`, `icon`, `logo`, `keyArt`, `texture`, `effect` (one beat of a visual effect, over a frame of the game given as --reference: one image each for its gathering, the instant it strikes, its burst and what it leaves, which `og preview vfx --keys` then sets over the effect), `effectPart` (one flame, puff, slash or crack to build it from, grey on black: read it with `channel: "red"` in file.effect's `main` and colour it with `ramp`) or another art kind (a wrong one lists them all); or `audio`, or `materials`.
     pub target: String,
     /// Subject description (or material library `.ts` path for `"materials"`).
     #[serde(default)]
