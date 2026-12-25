@@ -159,16 +159,25 @@ pub(crate) fn link(
     correction / h
 }
 
-/// Quadratic aerodynamic force resolved along drag and lift directions.
-pub(crate) fn aero(relative: Vec3, normal: Vec3, drag: f32, lift: f32) -> Vec3 {
+/// How much a step changes the velocity of a point that the air passes at
+/// `relative`: quadratic drag, and lift across it. `step` is the step's
+/// length over the surface density. However strong the wind, drag only ever
+/// slows the air past the point, and lift only turns it: a force taken over
+/// the whole step overshot, each step further than the one before.
+pub(crate) fn aero(relative: Vec3, normal: Vec3, drag: f32, lift: f32, step: f32) -> Vec3 {
     let speed = relative.length();
-    if speed <= 1e-9 {
+    if speed <= 1e-9 || (drag <= 0.0 && lift <= 0.0) {
         return Vec3::ZERO;
     }
     let direction = relative / speed;
     let projected = normal.dot(direction);
-    relative * (drag.max(0.0) * speed * projected.abs())
-        + (normal - direction * projected) * (lift.max(0.0) * speed * speed * projected)
+    let share = speed * projected * step;
+    let mut turned = relative;
+    if lift > 0.0 {
+        let across = (normal - direction * projected) * (lift * share * speed);
+        turned = (relative - across).normalize_or_zero() * speed;
+    }
+    relative - turned / (1.0 + drag.max(0.0) * share.abs())
 }
 
 pub(crate) fn gust(p: Vec3, tick: u64) -> f32 {
@@ -662,11 +671,11 @@ impl ClothState {
                 } else {
                     scratch.normals[i].normalize_or_zero()
                 };
-                let acceleration = gravity * cloth.gravity_scale
-                    + solids.acceleration(p)
-                    + aero(air - self.velocities[i], normal, cloth.drag, cloth.lift)
-                        / cloth.density;
-                self.velocities[i] = self.velocities[i] * keep + acceleration * h;
+                let acceleration = gravity * cloth.gravity_scale + solids.acceleration(p);
+                let v = self.velocities[i];
+                let step = h / cloth.density;
+                let blown = aero(air - v, normal, cloth.drag, cloth.lift, step);
+                self.velocities[i] = v * keep + acceleration * h + blown;
                 if let Some((depth, wvel, wacc)) = solids.water(p) {
                     let ratio = (0.5 / cloth.density.max(0.25)).min(0.85);
                     apply_water(

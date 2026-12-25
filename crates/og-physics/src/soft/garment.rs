@@ -214,15 +214,11 @@ impl GarmentState {
                 }
                 let p = self.points[i];
                 let air = (g.wind + solids.air(p)) * (1.0 + g.gust * xpbd::gust(p, age));
-                let acceleration = gravity * g.gravity_scale
-                    + solids.acceleration(p)
-                    + xpbd::aero(
-                        air - self.velocities[i],
-                        pose.normals[i].normalize_or_zero(),
-                        g.drag,
-                        g.lift,
-                    ) / g.density;
-                self.velocities[i] = self.velocities[i] * keep + acceleration * h;
+                let acceleration = gravity * g.gravity_scale + solids.acceleration(p);
+                let v = self.velocities[i];
+                let normal = pose.normals[i].normalize_or_zero();
+                let blown = xpbd::aero(air - v, normal, g.drag, g.lift, h / g.density);
+                self.velocities[i] = v * keep + acceleration * h + blown;
                 if let Some((depth, wvel, wacc)) = solids.water(p) {
                     let ratio = (0.5 / g.density.max(0.25)).min(0.85);
                     xpbd::apply_water(
