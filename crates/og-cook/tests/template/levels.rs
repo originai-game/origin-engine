@@ -201,8 +201,8 @@ fn wall(root: &Path, charts: bool) {
 }
 
 /// Simplifying a wall of eased blocks takes the bevels away; the faces left
-/// must not keep the normals that turned round them, on a level that keeps
-/// its source's surface or on one given its own.
+/// must not keep the normals that turned round them, nor stand in the way
+/// of it for the seams of the charts they are drawn from.
 #[test]
 fn a_walls_levels_shade_the_way_the_full_mesh_does() {
     for charts in [false, true] {
@@ -216,7 +216,6 @@ fn a_walls_levels_shade_the_way_the_full_mesh_does() {
         let model = bundle.load_model("base/wall").unwrap();
         let wall = &model.primitives[0];
         assert!(wall.lods.len() > 2, "{} levels", wall.lods.len());
-        assert_eq!(wall.lods.iter().any(|l| l.material.is_some()), charts);
         for lod in 1..wall.lods.len() {
             let [off] = shading_off(&bundle, &model, wall, lod, [60.0]);
             assert!(

@@ -1507,18 +1507,39 @@ pub(super) fn prepare(
                 &locks,
                 scale.max_element() * opts.lod_max_error,
                 crate::cook::formats::texture::lanes(),
-                &|group: &[u32]| level_normals(&shaded, &least, group, GROUP_FAN),
+                &|corners: &[super::dag::Corner]| {
+                    let own: Vec<_> = corners.iter().map(|c| (c.0, c.1)).collect();
+                    let turns: Vec<_> = corners.iter().map(|c| least[c.2 as usize]).collect();
+                    let level: Vec<u32> = (0..own.len() as u32).collect();
+                    level_normals(&own, &turns, &level, GROUP_FAN)
+                },
+                &|uv: [f32; 2]| {
+                    [0, 1].map(|a| {
+                        let step = unorm16(uv[a], uvlo[a], uvscale[a]);
+                        uvlo[a] + step as f32 / 65535.0 * uvscale[a]
+                    })
+                },
             )
-        })
-        // Loose planes parted by their seams stay as they are in it.
-        .filter(|d| d.coarsest() * 6 <= lod0.len());
+        });
     if let Some(dag) = &mut dag {
+        for c in &dag.crossed {
+            let mut v = q[c.at as usize];
+            v.uv = [0, 1].map(|a| unorm16(c.uv[a], uvlo[a], uvscale[a]));
+            v.t = q[c.along as usize].t;
+            q.push(v);
+            uv_sources.push(None);
+            sources.push(sources[c.at as usize]);
+        }
         // Its rows are its levels; each group's faces shade as a level's.
         let shaded: Vec<(Vec3, Vec3)> = q
             .iter()
             .map(|v| (Vec3::from(v.position), format::oct_decode(v.n)))
             .collect();
-        let least = least_turns(&shaded, &lod0);
+        let mut least = least_turns(&shaded, &lod0);
+        let first = q.len() - dag.crossed.len();
+        for (k, c) in dag.crossed.iter().enumerate() {
+            least[first + k] = least[c.at as usize];
+        }
         let mut turned = std::collections::HashMap::new();
         dag.reshade(|group| {
             let normals = level_normals(&shaded, &least, group, GROUP_FAN);
