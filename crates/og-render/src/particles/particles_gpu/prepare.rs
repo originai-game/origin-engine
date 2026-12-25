@@ -235,7 +235,6 @@ impl ParticleRenderer {
                 history: scene.effects.particle_history.get(&sys.id).map(|h| &**h),
             });
         }
-        let wind = scene.atmosphere.wind.filter(|w| w.strength > 0.0);
         let mut internal_air = None;
         for s in internal {
             // No scene emitter: the run reads its emitter by its key.
@@ -248,15 +247,7 @@ impl ParticleRenderer {
             );
             sys.air = internal_air
                 .get_or_insert_with(|| {
-                    let origin = scene.frame.origin.as_dvec3();
-                    let drift =
-                        scene.atmosphere.wind_drift.at - glam::DVec2::new(origin.x, origin.z);
-                    std::sync::Arc::new(og_env::air::Air {
-                        wind: wind.map_or(Vec3::ZERO, |w| w.direction * w.speed),
-                        gusts: wind.map_or(Default::default(), |w| w.gusts(drift)),
-                        motors: scene.atmosphere.wind_motors.clone(),
-                        ..Default::default()
-                    })
+                    std::sync::Arc::new(scene.atmosphere.air(scene.frame.origin))
                 })
                 .clone();
             runs.push(SystemRun {

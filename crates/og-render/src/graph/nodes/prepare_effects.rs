@@ -42,7 +42,8 @@ impl Renderer {
                 (prep.camera.position, focal),
                 fall_fluids,
             ),
-            _ => &[],
+            Some(w) => w.no_spray(),
+            None => &[],
         };
         let textures = &self.rw.cache.textures;
         let particle_frame = self.particles.gpu.prepare(

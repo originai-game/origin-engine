@@ -156,6 +156,7 @@ fn a_rivers_surface_at_the_lens_lies_down_its_slope() {
             course: std::sync::Arc::new(course),
             mist: 0.0,
             fluids: Vec::new(),
+            air: Vec::new(),
         }),
         ..Default::default()
     };

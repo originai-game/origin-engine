@@ -260,16 +260,34 @@ impl WaterRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
-        view: (Vec3, f32),
+        (eye, focal): (Vec3, f32),
         fluid: bool,
     ) -> &[crate::particles::InternalSystem] {
         let quality = WaterQuality::preset(scene.frame.quality.water);
-        self.falls_frame =
-            self.falls
-                .prepare(device, queue, &scene.world.water, &quality, view, fluid);
+        let now = scene.frame.render_time_s();
+        self.falls_frame = self.falls.prepare(
+            device,
+            queue,
+            &scene.world.water,
+            &quality,
+            (eye, focal, now),
+            fluid,
+        );
         self.waves
-            .spray(scene, view.0, quality.spray, &mut self.falls_frame.spray);
+            .spray(scene, eye, quality.spray, &mut self.falls_frame.spray);
         &self.falls_frame.spray
+    }
+
+    /// Step 1 of a frame that sees no water.
+    pub(crate) fn no_spray(&mut self) -> &[crate::particles::InternalSystem] {
+        self.falls_frame = FallsFrame::default();
+        &[]
+    }
+
+    /// The water the wind drives at the lens out of the falls' mist this
+    /// frame ([`FallsFrame::driven`]).
+    pub(crate) fn driven(&self) -> Vec3 {
+        self.falls_frame.driven
     }
 
     /// Step 2 (the module documentation): the frame's systems and each

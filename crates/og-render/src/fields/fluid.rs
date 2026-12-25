@@ -83,6 +83,9 @@ pub struct VisualFluid {
     pub stiffness: f32,
     pub viscosity: f32,
     pub gravity: Vec3,
+    /// The air a lip's water falls through (m/s): it drags on what has torn
+    /// off the jet, and carries the spray and the mist.
+    pub wind: Vec3,
     /// Steps per tick, at least (more when gravity needs them).
     pub substeps: u32,
     pub seed: u32,
@@ -141,6 +144,7 @@ impl Default for VisualFluid {
             stiffness: 1.0,
             viscosity: 1.0,
             gravity: Vec3::new(0.0, -9.81, 0.0),
+            wind: Vec3::ZERO,
             substeps: 2,
             seed: 0,
             emit_rate: 0.0,

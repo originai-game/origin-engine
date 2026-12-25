@@ -105,6 +105,7 @@ mod tests {
                 course,
                 mist: 0.0,
                 fluids: Vec::new(),
+                air: Vec::new(),
             }),
             ..WaterBody::default()
         }

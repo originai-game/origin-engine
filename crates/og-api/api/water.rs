@@ -184,7 +184,7 @@ pub struct River {
     #[og::unit(mps)]
     #[og::tunable]
     pub speed: f32,
-    /// How much mist and spray its falls throw (0: none).
+    /// How much mist and spray its falls throw (0: none). The world's wind takes them along, and drives them onto an og.LensRain in their way.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(2)]

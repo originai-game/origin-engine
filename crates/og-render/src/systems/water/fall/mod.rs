@@ -16,7 +16,8 @@
 //!   takes a fluid's place comes down behind it, each breaking up
 //!   among the fluid's water;
 //! - its **mist** ([`mist`], `water_mist.wgsl`): soft clouds of droplets
-//!   over its pool, on every quality;
+//!   over its pool, on every quality, that the wind takes along
+//!   ([`drift`]) and drives at a lens in it ([`FallsFrame::driven`]);
 //! - its **drops and spray** ([`spray`]): emitters of the engine's particle
 //!   system, a share of their full counts by `WaterQuality::spray`;
 //! - its **impact** on the pool ([`FoamImpact`]): where and how hard it
@@ -29,6 +30,7 @@
 //! uniform, whose model is the identity.
 
 pub(crate) mod curtain;
+mod drift;
 mod fluid;
 mod jet;
 pub(crate) mod mist;
@@ -38,9 +40,12 @@ use super::body::{WaterBody, WaterForm};
 use super::foam::FoamImpact;
 use super::quality::WaterQuality;
 use crate::particles::InternalSystem;
+use drift::Drift;
 pub use fluid::FallFluids;
+use glam::Vec3;
 use jet::Jet;
 use og_env::river::River;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -63,6 +68,10 @@ pub(crate) struct FallsFrame {
     pub draws: Vec<FallDraw>,
     pub impacts: Vec<FoamImpact>,
     pub spray: Vec<InternalSystem>,
+    /// The water of their mist the wind drives through the eye's place: how
+    /// much (m³ to each m² and second, less what goes round a lens) and
+    /// which way.
+    pub driven: Vec3,
     /// Each river body's index, and the lips no curtain hangs from.
     bare: Vec<(usize, Vec<usize>)>,
 }
@@ -103,9 +112,10 @@ struct Course {
     spray: f32,
     left: Vec<usize>,
     curtain: Option<Curtains>,
-    /// Its mist in the body's frame, and the buffer the frame's sorted
+    /// Its mist in the body's frame, each cloud with its fall's
+    /// [`og_env::river::Fall::point`], and the buffer the frame's sorted
     /// copy is written to.
-    blobs: Vec<mist::MistBlob>,
+    blobs: Vec<(usize, mist::MistBlob)>,
     blob_buffer: Option<wgpu::Buffer>,
     impacts: Vec<FoamImpact>,
     /// Each fall emitter and the size of the fall (m) it adds detail to.
@@ -167,13 +177,19 @@ impl Course {
         // Simulated falls generate spray, mist and pressure from contacts.
         // Only the curtains need predicted emitters and impacts.
         jets.retain(|j| !left.contains(&j.fall.point));
-        let blobs: Vec<mist::MistBlob> = jets.iter().flat_map(|j| mist::blobs(j, mist)).collect();
+        let blobs: Vec<_> = jets
+            .iter()
+            .flat_map(|j| {
+                let of = j.fall.point;
+                mist::blobs(j, mist).into_iter().map(move |b| (of, b))
+            })
+            .collect();
         let blob_buffer = (!blobs.is_empty()).then(|| {
             crate::traffic::create_buffer(
                 device,
                 &wgpu::BufferDescriptor {
                     label: Some("water mist"),
-                    size: std::mem::size_of_val(blobs.as_slice()) as u64,
+                    size: (blobs.len() * size_of::<mist::MistBlob>()) as u64,
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 },
@@ -224,6 +240,8 @@ impl Course {
 #[derive(Default)]
 pub(crate) struct Falls {
     courses: Vec<Course>,
+    /// Where the air has gone over each fall drawn, by its [`super::body::FallAir::key`].
+    drifts: HashMap<u64, Drift>,
 }
 
 impl Falls {
@@ -236,19 +254,22 @@ impl Falls {
     /// their emitters at `quality`'s spray share, the mist sorted for `eye`
     /// (the frame's coordinates). What the host drew as a fluid
     /// ([`FallFluids`]) is left to it where the device simulates them
-    /// (`fluids`). Courses no body draws any more are let go.
+    /// (`fluids`). Courses no body draws any more are let go. `now`: the
+    /// time drawn (s), which the wind has carried their mist until.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         bodies: &[WaterBody],
         quality: &WaterQuality,
-        (eye, focal): (glam::Vec3, f32),
+        (eye, focal, now): (Vec3, f32, f64),
         fluids: bool,
     ) -> FallsFrame {
         for c in &mut self.courses {
             c.used = false;
         }
+        let mut plumes: HashMap<u64, Drift> = HashMap::new();
+        let mut driven = Vec3::ZERO;
         let mut slots = Vec::new();
         let mut every = Vec::new();
         for (i, body) in bodies.iter().enumerate() {
@@ -269,6 +290,23 @@ impl Falls {
                     (Jet::new(fall), mesh)
                 })
                 .collect();
+            let mut carried = Vec::with_capacity(falls.len());
+            for (jet, _) in &falls {
+                let Some(air) = river.air.iter().find(|a| a.point == jet.fall.point) else {
+                    continue;
+                };
+                let (wind, hang) = (air.wind, mist::hang(jet));
+                let mut drift =
+                    (self.drifts.remove(&air.key)).unwrap_or_else(|| Drift::new(now, wind));
+                drift.blow(now, wind, hang);
+                let plume = drift.plume(hang);
+                plumes.insert(air.key, drift);
+                carried.push((jet.fall.point, plume));
+                if wind != Vec3::ZERO && !dry(&river.course, jet.fall.point) {
+                    let water = mist::water(&mist::blobs(jet, mist), &plume, eye);
+                    driven += wind * (water * mist::strikes(wind.length()));
+                }
+            }
             let without = |of: &dyn Fn(&Jet, [f32; 2]) -> bool| -> Vec<usize> {
                 let falls = falls.iter().filter(|(j, m)| !m.is_some_and(|m| of(j, m)));
                 falls.map(|(jet, _)| jet.fall.point).collect()
@@ -322,9 +360,10 @@ impl Falls {
                     crate::traffic::write_buffer(queue, &made.parts, 0, parts);
                 }
             }
-            slots.push((i, slot, curtains));
+            slots.push((i, slot, curtains, carried));
             every.push((i, bare));
         }
+        self.drifts = plumes;
         // Let go of the courses no body drew, keeping the slots' order.
         let mut moved = Vec::with_capacity(self.courses.len());
         let mut kept = 0;
@@ -337,9 +376,10 @@ impl Falls {
         self.courses.retain(|c| c.used);
         let mut frame = FallsFrame {
             bare: every,
+            driven,
             ..FallsFrame::default()
         };
-        for (body, slot, curtains) in slots {
+        for (body, slot, curtains, carried) in slots {
             let Some(slot) = moved[slot] else {
                 continue;
             };
@@ -353,7 +393,11 @@ impl Falls {
                 }
             }
             if let Some(buffer) = &c.blob_buffer {
-                let sorted = mist::sorted(&c.blobs, eye);
+                let plume = |point| {
+                    let of = carried.iter().find(|(p, _)| *p == point);
+                    of.map_or_else(Default::default, |(_, plume)| *plume)
+                };
+                let sorted = mist::sorted(&c.blobs, plume, eye);
                 crate::traffic::write_buffer(queue, buffer, 0, bytemuck::cast_slice(&sorted));
             }
             if !curtains.is_empty() || c.blob_buffer.is_some() {

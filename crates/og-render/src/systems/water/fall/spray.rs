@@ -111,7 +111,10 @@ fn drops(jet: &Jet, share: f32) -> Option<(ParticleEmitter, Mat4)> {
             (1.0, [1.0, 1.0, 1.0, 0.0]),
         ]),
         gravity: Vec3::new(0.0, -G, 0.0),
+        // Down its way each falls in the wake of others; across it they
+        // meet the whole wind, a drop of 1.5 mm at some 1/s.
         drag: 0.05,
+        wind: 1.0 / 0.05,
         look: Some(FxLook::MEDIUM),
         space: SimulationSpace::World,
         align: ParticleAlign::Velocity {
