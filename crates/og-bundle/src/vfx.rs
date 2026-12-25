@@ -347,6 +347,8 @@ pub enum VfxKind {
     Mesh {
         shape: VfxShape,
         effect: String,
+        /// Along x, y and z, before `scale`.
+        size: glam::Vec3,
         scale: EffectValue,
         /// Degrees per second about x, y, z.
         spin: glam::Vec3,
@@ -420,6 +422,8 @@ pub enum VfxKind {
     Solid {
         shape: VfxShape,
         surface: VfxSurface,
+        /// Along x, y and z, before `scale`.
+        size: glam::Vec3,
         scale: EffectValue,
         /// Degrees per second about x, y, z.
         spin: glam::Vec3,

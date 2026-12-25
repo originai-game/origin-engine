@@ -1359,6 +1359,7 @@ mod tests {
                     mk(VfxKind::Mesh {
                         shape: og_bundle::vfx::VfxShape::Sphere,
                         effect: "fx/mat".into(),
+                        size: Vec3::ONE,
                         scale: og_render_data::EffectValue::Constant(1.0),
                         spin: Vec3::ZERO,
                         color: [1.0; 4],
