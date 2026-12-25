@@ -74,5 +74,6 @@ export default file.strings({
     "arena.sign.aard": "Aard",
     "arena.sign.quen": "Quen",
     "arena.sign.yrden": "Yrden",
+    "arena.ultimate": "Cinderfall",
   },
 });

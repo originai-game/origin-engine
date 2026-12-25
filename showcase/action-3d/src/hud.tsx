@@ -8,6 +8,7 @@ import { REVENANT, Revenant } from "./revenant.ts";
 import { screens } from "./screens.ts";
 import { Sighted } from "./sight.ts";
 import { ICON } from "./skin.ts";
+import { Ultimate } from "./ultimate.ts";
 import { Victory, bestTicks } from "./victory.ts";
 
 /** What the knight can do, the most used first: `ability` names the og.Ability a socket reads its cost and its waits from. */
@@ -22,6 +23,7 @@ const ACTIONS = [
   { action: "aard", icon: "base/ui/icon-aard", label: "arena.sign.aard", at: "bottom", part: "sign", size: 88, ability: "knight/aard" },
   { action: "quen", icon: "base/ui/icon-quen", label: "arena.sign.quen", at: "bottom", part: "sign", size: 88, ability: "knight/quen" },
   { action: "yrden", icon: "base/ui/icon-yrden", label: "arena.sign.yrden", at: "bottom", part: "sign", size: 88, ability: "knight/yrden" },
+  { action: "ultimate", icon: ICON.ultimate, label: "arena.ultimate", at: "bottom", part: "ultimate", button: "ultimate", size: 124, ability: "knight/ultimate" },
   { action: "kindle", icon: ICON.kindle, label: "arena.hint.kindle", part: "sign", only: "touch" },
   { action: "lock", icon: ICON.lock, label: "arena.hint.lock", part: "sign", only: "touch" },
 ] as const satisfies readonly HudAction[];
@@ -56,6 +58,9 @@ export function CombatHud(props: { onAgain?: () => void }) {
   const captions = useRead((world) => og.timeline.captions(world));
   const sighted = useResource(Sighted);
   const victory = useResource(Victory);
+  const ultimate = useResource(Ultimate);
+  /** Cinderfall has the screen to itself. */
+  const casting = () => (ultimate()?.ticks ?? 0) > 0;
   // Under 500 units tall (a phone on its side) the warden's lintel and the knight's medallion share the top edge.
   const short = () => viewport().height < 500;
   const bossWidth = () => Math.min(short() ? 340 : 536, viewport().width * (narrow() ? 0.94 : 0.5));
@@ -99,7 +104,7 @@ export function CombatHud(props: { onAgain?: () => void }) {
   const told = () => decided() && victory()?.stage !== 2;
 
   return (
-    <Hud stack={screens} hidden={!dueling() || told()} pause={t("shell.pause")} move="rig.move" look="rig.look" thumb={{ part: "sign" }}
+    <Hud stack={screens} hidden={!dueling() || told() || casting()} pause={t("shell.pause")} move="rig.move" look="rig.look" thumb={{ part: "sign" }}
       actions={() => ACTIONS.map((a) => ({ ...a, label: t(a.label) }))}
       top={() => (
         <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>

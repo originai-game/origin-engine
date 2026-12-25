@@ -21,8 +21,8 @@ const RISE = "starting:opacity-0 starting:translate-y-8 transition duration-500 
 const plate = (name: string): UiFrame => ({ src: art(name), slice: [30, 180, 30, 180], width: [10, 60, 10, 60], contentInset: [0, 36, 0, 36], fill: true, layer: "under" });
 
 /** An ability in its ring or rack. */
-const socket = (name: string, face: readonly [number, number, number, number, number?], icon: string): SkinPart => ({
-  art: { src: art(name), size: [256, 256], face: { icon: face } },
+const socket = (name: string, face: readonly [number, number, number, number, number?], icon: string, size: readonly [number, number] = [256, 256]): SkinPart => ({
+  art: { src: art(name), size, face: { icon: face } },
   pieces: {
     icon: `${icon} transition-opacity duration-200 group-data-dim/part:opacity-35 group-data-cooling/part:opacity-35`,
     shade: "bg-[#050304]/80",
@@ -49,6 +49,8 @@ export const SKIN: Skin = {
     posture: { class: "h-full", pieces: { fill: `${DROP} bg-gradient-to-b from-[#ffe1a0] via-[#e79a2c] to-[#8a4a0c]`, trail: LOST, rim: RIM } },
 
     sign: socket("socket-round", [46, 45, 209, 209, 82], "size-full object-cover"),
+    /** The ultimate's horned ring, wider than the signs beside it. */
+    ultimate: socket("socket-ultimate", [61, 69, 263, 272, 101], "size-full object-cover", [328, 380]),
     item: socket("socket-round", [46, 45, 209, 209, 82], "h-[84%] w-[84%] object-contain"),
     move: socket("socket-square", [42, 41, 215, 212], "size-full object-cover"),
     status: { ...socket("socket-square", [42, 41, 215, 212], "size-full object-cover"), class: RISE },
@@ -58,8 +60,6 @@ export const SKIN: Skin = {
       frame: { src: art("keycap"), slice: [0, 40, 0, 40], centerWidth: 28, mode: "three-center", layer: "under" },
       pieces: { label: "font-title text-xs font-bold text-[#e9dcc3]" },
     },
-    /** The sockets' rows, as they come in. */
-    cluster: { class: RISE },
     damage: { pieces: { hit: `${HIT} text-xl text-[#f4eee2]`, strong: `${HIT} text-3xl text-[#ffc552]` } },
     subtitles: { pieces: { speaker: "font-title text-xs tracking-widest uppercase text-[#fde68a] text-shadow-md", text: "font-serif text-lg text-[#fafaf9] text-shadow-lg" } },
 
@@ -109,4 +109,4 @@ export const SKIN: Skin = {
 };
 
 /** Pictures the HUD names itself: what a socket holds. */
-export const ICON = { flask: art("flask"), knives: art("knives"), kindle: art("icon-kindle"), lock: art("icon-lock"), portrait: art("portrait"), embers: art("embers") } as const;
+export const ICON = { flask: art("flask"), knives: art("knives"), kindle: art("icon-kindle"), lock: art("icon-lock"), ultimate: art("icon-ultimate"), portrait: art("portrait"), embers: art("embers") } as const;

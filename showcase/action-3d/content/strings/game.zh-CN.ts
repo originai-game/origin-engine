@@ -74,5 +74,6 @@ export default file.strings({
     "arena.sign.aard": "阿尔德",
     "arena.sign.quen": "昆恩",
     "arena.sign.yrden": "亚登",
+    "arena.ultimate": "烬落",
   },
 });
