@@ -4401,6 +4401,8 @@ pub struct GroundMesh {
     pub uvs: Float32Array,
     /// Counterclockwise triangles.
     pub indices: Uint32Array,
+    /// Whether it is of rock that runs into what it touches (BufferGeometryDesc.joins, which it is passed on as): a CoverShape.slab is.
+    pub joins: bool,
 }
 
 /// Grow eight tapered, folded and twisting blades per site. Use a double-sided foliage material.
