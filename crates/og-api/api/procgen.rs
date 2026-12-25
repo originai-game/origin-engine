@@ -3785,15 +3785,21 @@ pub struct PlantMeshLevel {
     pub leafKind: PlantLeafKind,
 }
 
-/// A square RGBA8 image the generator painted, rows from the top.
+/// A square RGBA8 image the generator painted. It is what og.load.imagePixels takes: give it one as it is.
 pub struct PlantImage {
-    /// Its side in texels.
-    pub side: u32,
-    /// side × side texels, r g b a each.
+    /// Its width in texels.
+    pub width: u32,
+    /// Its height in texels, as many as its width.
+    pub height: u32,
+    /// width × height texels, r g b a each, rows from the top.
     pub rgba: Uint8Array,
+    /// How its texels are read: color, or linear for a normal map or `finish`.
+    pub kind: ImageKind,
+    /// How many pictures `leaves` holds along each side, so its mips keep thin leaves from a distance; 0 for an image no material cuts.
+    pub cutout: u32,
 }
 
-/// The textures a plant's materials read; og.load.imagePixels makes each a Texture (bark and leaves of kind color, barkNormal of kind linear).
+/// The textures a plant's materials read; og.load.imagePixels(w, name, image) makes each a Texture.
 pub struct PlantTextures {
     /// Tangent-space microrelief of botanical blades and petals. Linear normalMap; flat on cluster cards.
     pub leafNormal: Option<PlantImage>,
@@ -3803,7 +3809,7 @@ pub struct PlantTextures {
     pub bark: PlantImage,
     /// The bark's tangent-space normal map (linear), for the wood's normalMap.
     pub barkNormal: PlantImage,
-    /// What every level's leaves read (sRGB colour near white for their vertex colours to tint, alpha their coverage), for one leaf material's map with alphaTest 0.5 that draws them all (give og.load.imagePixels cutout 4, or distant crowns go bare): the leaf-cluster cards' atlas when the plant has cards (the full level's leaves read its own tile of it: broad leaves' outlines, a tuft's needles, else white), the outlines or needles alone without; null when its leaves read no texture (vertex colours alone).
+    /// What every level's leaves read (sRGB colour near white for their vertex colours to tint, alpha their coverage), for one leaf material's map with alphaTest 0.5 that draws them all: the leaf-cluster cards' atlas when the plant has cards (the full level's leaves read its own tile of it: broad leaves' outlines, a tuft's needles, else white), the outlines or needles alone without; null when its leaves read no texture (vertex colours alone).
     pub leaves: Option<PlantImage>,
 }
 

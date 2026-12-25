@@ -206,10 +206,10 @@ test("botanical flowers keep wind anchors, separate petals from veins and preser
   expect(m.normals.every(Number.isFinite)).toBe(true);
   expect(m.indices.every(i => 3*i < m.positions.length)).toBe(true);
   for (const u of [0.25,0.75]) expect(m.uvs.some((x,i) => i%2 === 0 && x === u)).toBe(true);
-  const { side, rgba } = b.textures.finish!;
+  const { width: side, rgba } = b.textures.finish!;
   expect(a.textures.leafNormal).toBeNull();
   const normal=b.textures.leafNormal!;
-  expect(normal.side).toBe(side);
+  expect(normal.width).toBe(side);
   expect(normal.rgba.some((x,i)=>i%4===0 && x>145)).toBe(true);
   expect(normal.rgba.every((x,i)=>i%4!==2 || x>=128)).toBe(true);
   const depth = (u:number) => rgba[4*(side*side/2+side*u)];
@@ -217,10 +217,23 @@ test("botanical flowers keep wind anchors, separate petals from veins and preser
   expect(depth(0.25)).toBeGreaterThan(depth(0.75));
   // Leaves are cut to their outline, petals drawn whole beside them.
   const cut = b.textures.leaves!;
-  const alpha = (from:number,to:number) => cut.rgba.filter((_,i) => i%4 === 3 && (i>>2)%cut.side >= from*cut.side && (i>>2)%cut.side < to*cut.side);
+  const alpha = (from:number,to:number) => cut.rgba.filter((_,i) => i%4 === 3 && (i>>2)%cut.width >= from*cut.width && (i>>2)%cut.width < to*cut.width);
   expect(alpha(0.5,1).every(x => x === 255)).toBe(true);
   expect(alpha(0,0.5)).toContain(0);
   expect(alpha(0,0.5)).toContain(255);
+});
+
+test("a plant's images load as they are, its leaves saying how many pictures they hold", () => {
+  const cards = must(og.procgen.plant({ kind: "fern", botanical: true })).textures;
+  const alone = must(og.procgen.plant({ levels: 1, leaves: { count: 6 } })).textures;
+  expect([cards.leaves!.cutout, alone.leaves!.cutout, cards.bark.cutout, cards.leafNormal!.cutout]).toEqual([4, 1, 0, 0]);
+  expect([cards.leaves!.kind, cards.bark.kind, cards.barkNormal.kind, cards.leafNormal!.kind, cards.finish!.kind]).toEqual(["color", "color", "linear", "linear", "linear"]);
+  const loaded: boolean[] = [];
+  const engine = must(createEngine(og.game({ start(w) {
+    for (const [name, image] of Object.entries(cards)) loaded.push(og.load.imagePixels(w, name, image!).ok);
+  } }) as unknown as GameToken));
+  engine.destroy();
+  expect(loaded).toEqual([true, true, true, true, true]);
 });
 
 test("a plant's leaves are cut to the outline it is given, which only a blade takes", () => {

@@ -897,11 +897,11 @@ pub struct ImagePixelsDesc {
     #[og::default(1)]
     #[og::min(1)]
     pub height: u32,
-    /// width × height texels, r g b a each, rows from the top (as og.procgen.plant's PlantImage holds them).
+    /// width × height texels, r g b a each, rows from the top (og.procgen.plant's PlantImage is one of these).
     pub rgba: Uint8Array,
     /// How its texels are read: color (sRGB colour: a map, a leaf atlas), linear (data: a normal map, a mask) or pixel (sRGB, sampled nearest).
     pub kind: ImageKind,
-    /// For a map its material cuts at alphaTest 0.5: how many pictures it holds along each side (1 for one, 4 for a plant's textures.leaves). Its mips then keep the share of each picture the cut leaves, so thin leaves stay from a distance as a cooked material's do. 0 averages alpha alone, and they fade out.
+    /// For a map its material cuts at alphaTest 0.5: how many pictures it holds along each side (1 for one; a plant's textures.leaves says its own). Its mips then keep the share of each picture the cut leaves, so thin leaves stay from a distance as a cooked material's do. 0 averages alpha alone, and they fade out.
     #[og::max(64)]
     pub cutout: u32,
 }
