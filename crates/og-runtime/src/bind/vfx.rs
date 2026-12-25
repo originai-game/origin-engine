@@ -323,6 +323,18 @@ fn flash_material(eng: &crate::engine::Engine) -> EffectMaterialHandle {
     h
 }
 
+/// A body's outline's and hole edges' material, made once.
+fn plain_material(eng: &crate::engine::Engine) {
+    let mut rs = eng.render.borrow_mut();
+    if rs.effects.plain.is_none() {
+        let plain = EffectMaterial {
+            soft_depth: Some(0.0),
+            ..Default::default()
+        };
+        rs.effects.plain = Some(rs.scene.add_effect_material(plain));
+    }
+}
+
 fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
     Ok(match kind {
         VfxKind::Emitter { id, .. } => {
@@ -353,6 +365,11 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
                 .map(|e| crate::present::effect::load_effect(eng, e))
                 .transpose()?,
         ),
+        VfxKind::Body(b) => {
+            plain_material(eng);
+            let load = |e: &str| crate::present::effect::load_effect(eng, e);
+            Link::Effect(b.effect.as_deref().map(load).transpose()?)
+        }
         VfxKind::Glow { .. } => {
             Link::Mesh(builtin_mesh(eng, &VfxShape::Sphere)?, flash_material(eng))
         }
@@ -683,7 +700,10 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
                 };
                 if matches!(
                     el.kind,
-                    VfxKind::Shake { .. } | VfxKind::HitStop | VfxKind::SlowMotion { .. }
+                    VfxKind::Body(_)
+                        | VfxKind::Shake { .. }
+                        | VfxKind::HitStop
+                        | VfxKind::SlowMotion { .. }
                 ) {
                     return Err(format!(
                         "desc.anchors: {} element {i} has no position",
@@ -800,6 +820,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         }
         if let Some(target) = d.beam_target {
             v["beamTarget"] = json!(target);
+        }
+        if let Some(target) = d.body {
+            v["body"] = json!(target);
         }
         if let Some(target) = d.trail_target {
             v["trailTarget"] = json!(target);

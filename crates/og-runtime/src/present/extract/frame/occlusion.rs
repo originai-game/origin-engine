@@ -5,8 +5,9 @@ use crate::host::wire::record;
 use crate::present::camera_presentation::shot_blend;
 
 /// What a frame's passes over the finished list put on an instance: its
-/// sightlines and what lies on it of itself (`weathered::apply`).
-pub(crate) type Touch = (u8, u16);
+/// sightlines, what lies on it of itself (`weathered::apply`) and what an
+/// effect does to it (`crate::present::vfx`'s `Bodies`).
+pub(crate) type Touch = (u8, u16, u32);
 
 struct Subject {
     entity: u64,
@@ -108,17 +109,25 @@ pub(super) fn apply(
                 continue;
             };
             rs.scene.objects.instances[i].fx.sightlines |= mask;
-            touched.push((i as u32, (rs.scene.objects.instances[i].fx.sightlines, 0)));
+            touched.push((
+                i as u32,
+                (rs.scene.objects.instances[i].fx.sightlines, 0, 0),
+            ));
         }
     }
+}
+
+/// The touches in the instances' order, one an instance.
+pub(super) fn merge(touched: &mut Vec<(u32, Touch)>) {
     if touched.len() > 1 {
         og_core::sort::sort_by_key(touched, |&(i, _)| i);
         let mut write = 0usize;
         for read in 1..touched.len() {
             if touched[read].0 == touched[write].0 {
-                let (sightlines, worn) = touched[read].1;
+                let (sightlines, worn, body) = touched[read].1;
                 touched[write].1.0 |= sightlines;
                 touched[write].1.1 |= worn;
+                touched[write].1.2 |= body;
             } else {
                 write += 1;
                 touched[write] = touched[read];
@@ -212,8 +221,8 @@ mod tests {
             &mut k,
             &mut dirty,
             9,
-            &[(5, (1, 0)), (20, (2, 0))],
-            &[(5, (1, 0)), (20, (2, 0))],
+            &[(5, (1, 0, 0)), (20, (2, 0, 0))],
+            &[(5, (1, 0, 0)), (20, (2, 0, 0))],
         );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
@@ -226,8 +235,8 @@ mod tests {
             &mut k,
             &mut dirty,
             9,
-            &[(5, (1, 0)), (20, (2, 0))],
-            &[(5, (1, 0)), (12, (1, 0)), (20, (2, 0))],
+            &[(5, (1, 0, 0)), (20, (2, 0, 0))],
+            &[(5, (1, 0, 0)), (12, (1, 0, 0)), (20, (2, 0, 0))],
         );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
@@ -240,8 +249,8 @@ mod tests {
             &mut k,
             &mut dirty,
             9,
-            &[(5, (1, 0)), (20, (2, 0))],
-            &[(20, (2, 0))],
+            &[(5, (1, 0, 0)), (20, (2, 0, 0))],
+            &[(20, (2, 0, 0))],
         );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
@@ -254,8 +263,8 @@ mod tests {
             &mut k,
             &mut dirty,
             9,
-            &[(5, (1, 0)), (20, (2, 0))],
-            &[(5, (1, 0)), (20, (3, 0)), (120, (1, 0))],
+            &[(5, (1, 0, 0)), (20, (2, 0, 0))],
+            &[(5, (1, 0, 0)), (20, (3, 0, 0)), (120, (1, 0, 0))],
         );
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 100);
@@ -264,7 +273,7 @@ mod tests {
         // Mismatched prev_list resets count to 0 and clears dirty while keeping list intact.
         let mut k = kept(10, 9, 100);
         let mut dirty = vec![3];
-        clamp_kept_for_touched(&mut k, &mut dirty, 8, &[(5, (1, 0))], &[(5, (1, 0))]);
+        clamp_kept_for_touched(&mut k, &mut dirty, 8, &[(5, (1, 0, 0))], &[(5, (1, 0, 0))]);
         assert_eq!(k.list, 10);
         assert_eq!(k.count, 0);
         assert!(dirty.is_empty());

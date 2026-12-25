@@ -630,6 +630,12 @@ pub enum InlineVfxAsset<'a> {
 }
 
 /// An optional value, `default` without one.
+fn color_or(input: &Option<ColorInput>, default: [f32; 4]) -> Result<[f32; 4], String> {
+    input
+        .as_ref()
+        .map_or(Ok(default), ColorInput::resolve_default)
+}
+
 fn value_or(input: &Option<EffectValue>, default: f32) -> Result<render::EffectValue, String> {
     input
         .as_ref()
@@ -1034,6 +1040,47 @@ impl VfxInput {
                     spin: spin.unwrap_or([0.0; 3]).into(),
                     fade: fade.unwrap_or(0.0),
                 },
+                N::Body {
+                    effect,
+                    color,
+                    look,
+                    lift,
+                    whole,
+                    outline,
+                    dissolve,
+                } => K::Body(native::VfxBody {
+                    effect: effect
+                        .as_ref()
+                        .map(|e| resolve_effect(e, &mut inlines))
+                        .transpose()?,
+                    color: resolve_color(color)?,
+                    look: look
+                        .as_ref()
+                        .map_or(render::FxLook::EMISSIVE, EffectLookInput::native),
+                    lift: value_or(lift, 0.0)?,
+                    whole: whole.unwrap_or(false),
+                    outline: outline
+                        .as_ref()
+                        .map(|l| -> Result<_, String> {
+                            Ok(native::VfxOutline {
+                                width: value_or(&l.width, 2.0)?,
+                                color: color_or(&l.color, [1.0; 4])?,
+                            })
+                        })
+                        .transpose()?,
+                    dissolve: dissolve
+                        .as_ref()
+                        .map(|d| -> Result<_, String> {
+                            let width = if d.edge.is_some() { 0.1 } else { 0.0 };
+                            Ok(native::VfxDissolve {
+                                amount: value(&d.amount)?,
+                                grain: d.grain.unwrap_or(0.08),
+                                edge: color_or(&d.edge, [1.0; 4])?,
+                                edge_width: d.edge_width.unwrap_or(width),
+                            })
+                        })
+                        .transpose()?,
+                }),
                 N::Shake { trauma } => K::Shake {
                     trauma: trauma.unwrap_or(0.2),
                 },

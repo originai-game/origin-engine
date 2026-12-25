@@ -220,6 +220,13 @@ pub(crate) fn prepare(
                                 *id = asset(id)?;
                             }
                         }
+                        K::Body(b) => {
+                            if let Some(id) = &mut b.effect
+                                && !derived_ids.contains(id.as_str())
+                            {
+                                *id = asset(id)?;
+                            }
+                        }
                         K::Decal {
                             texture, normal, ..
                         } => {

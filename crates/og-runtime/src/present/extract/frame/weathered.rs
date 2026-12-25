@@ -97,7 +97,7 @@ pub(super) fn apply(
         let worn = of(&rs.worn_named, h, e);
         if worn != 0 {
             inst.fx.worn = worn;
-            touched.push((i as u32, (0, worn)));
+            touched.push((i as u32, (0, worn, 0)));
         }
     }
     let of_palette: IdMap<u32, u64> = rs.atmo.palettes.iter().map(|(e, p)| (*p, *e)).collect();

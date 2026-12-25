@@ -58,6 +58,11 @@ impl Renderer {
             prep.camera.position,
             prep.cam.forward,
             water_spray,
+            &crate::particles::effect_mesh::Posed {
+                data: &prep.skinned_data,
+                origins: &prep.skinned.origins,
+                skins: &self.rw.cache.skins,
+            },
         )?;
         for &m in &particle_frame.meshes {
             self.ensure_full(scene, m);

@@ -7,8 +7,7 @@ var<private> normal_layer: u32;
 
 @vertex
 fn vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<u32>) -> VsOut {
-  var o = shadow_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
-  o.clip = cast_clip(o.clip, look);
+  var o = cast_as(shadow_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v), look, v.position);
   o.layer = look_layer(look);
   return o;
 }

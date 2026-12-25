@@ -182,6 +182,7 @@ impl ParticleRenderer {
         eye: Vec3,
         forward: Vec3,
         internal: &[InternalSystem],
+        posed: &crate::particles::effect_mesh::Posed,
     ) -> Result<ParticleFrame, RenderError> {
         // Complete any deferred pool grow copies and apply committed GPU state.
         self.pool.flush_pending_copies(device, queue);
@@ -765,6 +766,7 @@ impl ParticleRenderer {
             &mut out.needs_depth,
             &mut out.soft,
             (budget.distortion, &mut out.distortion),
+            posed,
         )?;
         let strips = crate::ribbons::reads(scene);
         out.distortion |= strips.image && budget.distortion;

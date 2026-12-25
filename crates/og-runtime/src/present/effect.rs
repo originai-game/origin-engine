@@ -15,6 +15,9 @@ pub(crate) struct EffectState {
     pub vfx: Option<crate::bind::vfx::Registry>,
     /// The vfx flash's material, made once.
     pub flash: Option<og_render::EffectMaterialHandle>,
+    /// One that adds nothing to the colour it is drawn in (a body's outline
+    /// and the edges of its holes), made once.
+    pub plain: Option<og_render::EffectMaterialHandle>,
 }
 
 /// An effect material's renderer handle, loaded once per path.

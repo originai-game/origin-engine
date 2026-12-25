@@ -107,6 +107,7 @@ pub(super) fn models(
                             outline: 0,
                             reveal: 1.0,
                             fade_out: false,
+                            grain: 0.0,
                             sightlines: 0,
                             worn: 0,
                         },

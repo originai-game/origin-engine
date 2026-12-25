@@ -50,6 +50,15 @@ fn value_noise3_at(p: vec3<f32>, whole: vec3<i32>, seed: u32) -> f32 {
   return y0 + (y1 - y0) * u.z;
 }
 
+// The noise a thing dissolves by where it is worn thin first, in 0..1 and close
+// to even over it, at `at` of its mesh at rest. `step`, 1 to 15: 2^(step - 8)
+// cells a unit there (instances.rs `grain_step`).
+fn grain_noise(at: vec3<f32>, step: u32) -> f32 {
+  let p = at * exp2(f32(step) - 8.0);
+  let n = 0.6 * value_noise3(p, 17u) + 0.4 * value_noise3(p * 2.7 + vec3<f32>(5.2, 1.3, 7.7), 91u);
+  return saturate((n - 0.12) / 0.76);
+}
+
 // ── Unified C2 gradient, cellular and curl noise (matches og_core::noise) ──
 
 fn noise_hash2i(c: vec2<i32>, seed: u32) -> u32 {

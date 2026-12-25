@@ -499,7 +499,7 @@ pub(crate) fn build<'m>(
         f.previous.reserve(n);
     }
     // A member without a look of its own (most) takes these bits.
-    let no_look = crate::instances::fx_bits(&crate::InstanceFx::NONE);
+    let no_look = crate::instances::fx_bits(&crate::InstanceFx::NONE, 1.0);
     'crowd: for (ci, c) in crowds.iter().enumerate() {
         // A crowd with nothing to draw has no row (its draws would be
         // written by its first member).
@@ -610,7 +610,7 @@ pub(crate) fn build<'m>(
             let [fx_packed, flash_rgb, tint_rgb] = if m.fx == crate::InstanceFx::NONE {
                 no_look
             } else {
-                crate::instances::fx_bits(&m.fx)
+                crate::instances::fx_bits(&m.fx, 1.0)
             };
             f.members.push(MemberGpu {
                 columns: crate::instances::gpu_columns(&m.transform),

@@ -26,6 +26,13 @@ struct EffectMeshInst {
   // x: hashed seed, y: flags (bit 0: billboard, bit 1: soft enabled), zw: its look's parameters (f32 bits)
   @location(10) seed_flags: vec4<u32>,
 };
+// In the columns' w, unused by a transform: how it lies on the instance it
+// covers (EffectDress): x how far off the surface (m), y the share dissolved,
+// z the line's width round it (px at 720p; 0: over it), w the grain's step
+// (noise.wgsl `grain_noise`; 0: whole) plus the holes' lit edge (0 to 0.99).
+fn em_dress(inst: EffectMeshInst) -> vec4<f32> {
+  return vec4<f32>(inst.col0.w, inst.col1.w, inst.col2.w, inst.col3.w);
+}
 
 struct EffectMeshVert {
   @location(5) position: vec3<f32>,
@@ -46,19 +53,30 @@ struct EffectMeshOut {
   @location(7) @interpolate(flat, either) fx_b: vec4<f32>,
   @location(8) @interpolate(flat, either) fx_c1: vec4<f32>,
   @location(9) @interpolate(flat, either) fx_c2: vec4<f32>,
-  // x: hue, y: its look's kind, z: soft distance, w: unused
+  // x: hue, y: its look's kind, z: soft distance, w: em_dress's w
   @location(10) @interpolate(flat, either) fx_meta: vec4<f32>,
   // Its look (fx_look.wgsl's numbers).
   @location(11) @interpolate(flat, either) fx_look: vec4<f32>,
   // Where the point lies from the mesh's origin across the view (x right,
   // y up), over the mesh's largest scale.
   @location(12) out_from: vec2<f32>,
+  // xyz: the place on the mesh at rest, w: the share dissolved.
+  @location(13) rest: vec4<f32>,
 };
 
 @vertex
 fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
+  return effect_mesh_vertex(inst, em_placed(inst), m, m.position);
+}
+
+fn em_placed(inst: EffectMeshInst) -> mat4x4<f32> {
+  return mat4x4<f32>(vec4<f32>(inst.col0.xyz, 0.0), vec4<f32>(inst.col1.xyz, 0.0), vec4<f32>(inst.col2.xyz, 0.0), vec4<f32>(inst.col3.xyz, 1.0));
+}
+
+// `m` posed, `rest` where its vertex lies on the mesh at rest.
+fn effect_mesh_vertex(inst: EffectMeshInst, xform: mat4x4<f32>, m: EffectMeshVert, rest: vec3<f32>) -> EffectMeshOut {
   var o: EffectMeshOut;
-  let xform = mat4x4<f32>(inst.col0, inst.col1, inst.col2, inst.col3);
+  let dress = em_dress(inst);
   var world = (xform * vec4<f32>(m.position, 1.0)).xyz;
   // Cofactor matrix of the upper 3x3 preserves normal orthogonality under
   // non-uniform and mirrored scales.
@@ -83,7 +101,27 @@ fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
   } else {
     nrm = -view.cam_forward.xyz;
   }
+  world += nrm * dress.x;
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
+  if (dress.z > 0.0) {
+    let across = (frame.view_proj * vec4<f32>(nrm, 0.0)).xy * view.screen.xy;
+    let way = across / max(length(across), 1e-6);
+    // Eight of its widths behind the surface: it goes round the instance, and
+    // round what stands that far before the rest of it, not every crease.
+    let rows = frame.view_proj;
+    let tall = length(vec3<f32>(rows[0].y, rows[1].y, rows[2].y));
+    let behind = rows * vec4<f32>(world + view.cam_forward.xyz * (8.0 * dress.z / 360.0 * o.clip.w / tall), 1.0);
+    o.clip = vec4<f32>(
+      o.clip.xy + way * dress.z * (view.screen.y / 720.0) * 2.0 * view.screen.zw * o.clip.w,
+      behind.z / behind.w * o.clip.w,
+      o.clip.w,
+    );
+  } else if ((inst.seed_flags.y & 4u) != 0u) {
+    // Over the surface it covers, whose depth it is tested against: nearer by
+    // a thousandth of the way there.
+    o.clip.z *= 1.001;
+  }
+  o.rest = vec4<f32>(rest, dress.y);
   o.uv = m.uv;
   o.color = inst.color * m.color;
   o.depth = dot(world - view.cam_pos.xyz, view.cam_forward.xyz);
@@ -113,9 +151,22 @@ fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
       soft = 0.25 * min(length(m3[0]), length(m3[1]));
     }
   }
-  o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, soft, 0.0);
+  o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, soft, dress.w);
   o.fx_look = vec4<f32>(inst.life_hue.z, bitcast<f32>(inst.seed_flags.z), bitcast<f32>(inst.seed_flags.w), 0.0);
   return o;
+}
+
+// What a dissolving instance has left at a fragment: 0 in its holes, else 1, or
+// with a lit edge how near the hole is.
+fn em_left(in: EffectMeshOut) -> f32 {
+  let step = floor(in.fx_meta.w);
+  let edge = in.fx_meta.w - step;
+  if (step < 1.0) { return select(1.0, 0.0, edge > 0.0); }
+  let past = grain_noise(in.rest.xyz, u32(step)) - in.rest.w;
+  if (past < 0.0) { return 0.0; }
+  if (edge <= 0.0) { return 1.0; }
+  let near = 1.0 - saturate(past / edge);
+  return near * near;
 }
 
 // Metres from the fragment to the scene behind it.
@@ -155,7 +206,7 @@ fn effect_mesh_surface(in: EffectMeshOut, front: bool) -> vec4<f32> {
   if (in.fx_meta.x != 0.0) {
     c = vec4<f32>(hue_rotate(c.rgb, in.fx_meta.x), c.a);
   }
-  c.a *= em_soft(in);
+  c.a *= em_soft(in) * em_left(in);
   return c;
 }
 
@@ -200,7 +251,7 @@ fn fs_effect_mesh(in: EffectMeshOut, @builtin(front_facing) front: bool) -> Mark
 @fragment
 fn fs_effect_mesh_reactive(in: EffectMeshOut) -> @location(0) vec4<f32> {
   var c = in.color;
-  c.a *= em_soft(in);
+  c.a *= em_soft(in) * em_left(in);
   let kind = fx_kind(in.fx_look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) { o = fx_emissive(c, in.fx_look); }

@@ -1,4 +1,4 @@
-//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
+//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
 //! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
 #![og::module(vfx, core(VfxEvent, VfxEnded, spawn, VfxSpawnDesc))]
 
@@ -96,7 +96,9 @@ pub struct Vfx {
     pub trailTarget: Entity,
     /// End all beam elements at this entity's drawn world position. Zero uses each authored `to`. A missing target hides only the beams.
     pub beamTarget: Entity,
-    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal, solid, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
+    /// The entity whose model its body elements change, with the models attached under it. Zero: the one this entity is on, its own or the nearest above it (spawn it with the character as parent).
+    pub body: Entity,
+    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal, solid, body, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites.
     pub layer: i32,
@@ -177,7 +179,7 @@ pub struct VfxEnded {
 
 /// A spatial element to play at a named bone or socket.
 pub struct VfxAnchor {
-    /// Zero-based index in og.vfx.info's elements, including after og.vfx.select. Must be selected and not a shake or hit stop.
+    /// Zero-based index in og.vfx.info's elements, including after og.vfx.select. Must be selected and not a body, shake, hit stop or slow motion.
     pub element: u32,
     /// Name in the parent's og.Skeleton (1 to 64 UTF-8 bytes).
     pub bone: String,
@@ -263,6 +265,8 @@ pub struct VfxSpawnDesc {
     pub trailTarget: Option<Entity>,
     /// Follow a moving entity with the beams' far ends (og.Vfx.beamTarget).
     pub beamTarget: Option<Entity>,
+    /// The entity whose model its body elements change (og.Vfx.body). Omit for the parent's, or the nearest above it.
+    pub body: Option<Entity>,
     /// Draw it in the 2D sprite order at `layer` instead of with the 3D scene (og.Vfx.layered).
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites (og.Vfx.layer).
@@ -285,7 +289,7 @@ pub struct VfxInfo {
     /// Its impact's time, or -1 without one.
     #[og::unit(s)]
     pub impact: f32,
-    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, flipbook, shake, hit-stop, slow-motion, screen, sound).
+    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, body, flipbook, shake, hit-stop, slow-motion, screen, sound).
     pub elements: List<String>,
     /// Its `param` lines' names, in file order: og.Vfx.params' order.
     pub params: List<String>,
