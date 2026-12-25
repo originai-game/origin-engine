@@ -7,6 +7,8 @@ pub(super) struct MainPlan<'f> {
     pub(super) water_draws: &'f [water::WaterDraw],
     pub(super) fluid_frame: &'f Option<fluid3d::Fluid3dFrame>,
     pub(super) transmission_view: Option<(&'f wgpu::TextureView, &'f mips::MipChain)>,
+    /// The water refracts a blurred copy (`WaterQuality::refraction_blur`).
+    pub(super) water_blur: bool,
     pub(super) taa: bool,
     pub(super) frame_bind_group: &'f wgpu::BindGroup,
     pub(super) fx_group: &'f wgpu::BindGroup,
@@ -76,6 +78,7 @@ impl Renderer {
             water_draws,
             fluid_frame,
             transmission_view,
+            water_blur,
             taa,
             frame_bind_group,
             fx_group,
@@ -938,15 +941,24 @@ impl Renderer {
             }
             draws
         };
-        // The part the pass is currently in carries the reactive target at slot 1
-        // (`MainTargetConfig::HdrWithReactive`).
-        let mut marked = false;
-        let mut fog_depth_resolved = false;
-        if split {
-            drop(pass);
-            if transmission_view.is_some() {
-                self.encode_transmission_surfaces(plan, ctx, encoder, stats);
+        let copy_refracted = |encoder: &mut crate::Encoder| {
+            if let Some((view, chain)) = transmission_view {
+                encoder.copy_texture_to_texture(
+                    hdr.texture().as_image_copy(),
+                    view.texture().as_image_copy(),
+                    wgpu::Extent3d {
+                        width: self.width,
+                        height: self.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                self.mips.record_chain(encoder, chain);
             }
+        };
+        // What the surfaces that refract the scene see: all of it but what
+        // the order-independent passes draw, then of that what stands
+        // behind them.
+        let copy_for_glass = |encoder: &mut crate::Encoder, stats: &mut FrameStats| {
             if let Some(mode) = oit.filter(|m| m.arena())
                 && self.oit.arena.as_ref().is_some_and(oit::Arena::glass)
                 && let Some((rect, near)) = ctx.glass_reach()
@@ -977,13 +989,29 @@ impl Renderer {
                     stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked);
                 }
             }
-            let size = wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
-                depth_or_array_layers: 1,
-            };
+            copy_refracted(encoder);
+        };
+        // With water or a fluid they see it, the air over it and its falls
+        // too, so their copy waits for them; the water refracts one without
+        // itself.
+        let glass_over_water =
+            water_copy && post_resources::refracts(batches, blended_list, skinned_visible);
+        // The part the pass is currently in carries the reactive target at slot 1
+        // (`MainTargetConfig::HdrWithReactive`).
+        let mut marked = false;
+        let mut fog_depth_resolved = false;
+        if split {
+            drop(pass);
+            if transmission_view.is_some() {
+                self.encode_transmission_surfaces(plan, ctx, encoder, stats);
+            }
             if water_copy {
                 copy_scene(encoder, GraphTarget::SceneCopy);
+                if water_blur {
+                    copy_refracted(encoder);
+                }
+            } else {
+                copy_for_glass(encoder, stats);
             }
             // Without the water's prepass, the view depth under the water
             // from the depth drawn so far (systems/water/under_depth.rs).
@@ -993,14 +1021,6 @@ impl Renderer {
             {
                 resolve_depth(encoder, target);
                 stats.draw_calls += 1;
-            }
-            if let Some((view, chain)) = transmission_view {
-                encoder.copy_texture_to_texture(
-                    hdr.texture().as_image_copy(),
-                    view.texture().as_image_copy(),
-                    size,
-                );
-                self.mips.record_chain(encoder, chain);
             }
             if serial {
                 self.serial_cut(encoder);
@@ -1019,6 +1039,7 @@ impl Renderer {
             };
             marked = target_config.is_reactive();
             let keep = serial
+                || glass_over_water
                 || need_fog_resolve
                 || oit.is_some()
                 || distort
@@ -1079,8 +1100,11 @@ impl Renderer {
                     resolve_depth(encoder, depth);
                     stats.draw_calls += 1;
                     fog_depth_resolved = true;
-                    let keep_after =
-                        serial || oit.is_some() || distort || (reactive_attached && !marked);
+                    let keep_after = serial
+                        || glass_over_water
+                        || oit.is_some()
+                        || distort
+                        || (reactive_attached && !marked);
                     pass = begin(encoder, false, keep_after, "main (air)", target_config);
                     depth
                 } else {
@@ -1105,8 +1129,11 @@ impl Renderer {
                     drop(pass);
                     resolve_depth(encoder, depth);
                     stats.draw_calls += 1;
-                    let keep_after =
-                        serial || oit.is_some() || distort || (reactive_attached && !marked);
+                    let keep_after = serial
+                        || glass_over_water
+                        || oit.is_some()
+                        || distort
+                        || (reactive_attached && !marked);
                     pass = begin(encoder, false, keep_after, "main (fog)", target_config);
                 }
                 depth
@@ -1155,6 +1182,18 @@ impl Renderer {
                 pass.set_bind_group(2, fx_group, &[]);
             }
             stats.draw_calls += water.draw_over(&mut pass, water_draws, marked);
+        }
+        if glass_over_water {
+            drop(pass);
+            copy_for_glass(encoder, stats);
+            // As the surfaces themselves are drawn.
+            target_config = MainTargetConfig::HdrOnly {
+                samples: self.samples,
+            };
+            marked = false;
+            pass = begin(encoder, false, true, "main (glass)", target_config);
+            pass.set_bind_group(0, frame_bind_group, &[]);
+            pass.set_bind_group(2, fx_group, &[]);
         }
         match oit {
             None => {

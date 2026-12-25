@@ -4,6 +4,15 @@
 
 use super::*;
 
+/// Whether a drawn surface refracts the scene behind it.
+pub(super) fn refracts(batches: &[Batch], blended_list: &DrawList, skinned: &[Batch]) -> bool {
+    let rigid = blended_list.ranges.iter();
+    rigid
+        .map(|r| &batches[r.0 as usize])
+        .chain(skinned)
+        .any(|b| b.transmissive)
+}
+
 impl Renderer {
     /// Bakes the adjusted grading table; returns whether the frame adjusts.
     pub(super) fn prepare_colour_lut(&mut self, scene: &RenderScene) -> bool {
@@ -39,12 +48,7 @@ impl Renderer {
     ) -> bool {
         // Transmissive draws refract a copy of the opaque scene with its
         // mip chain: the main pass splits for it, as for water.
-        let transmission = water_blur
-            || blended_list
-                .ranges
-                .iter()
-                .any(|r| batches[r.0 as usize].transmissive)
-            || skinned_visible.iter().any(|b| b.transmissive);
+        let transmission = water_blur || refracts(batches, blended_list, skinned_visible);
         if transmission {
             self.mips.prepare(&self.device, HDR_FORMAT);
             let stale = self
