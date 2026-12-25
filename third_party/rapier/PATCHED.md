@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Five changes, each marked `og (PATCHED.md)` in place, the first three under
+Six changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -35,6 +35,12 @@ multibody hangs from it.
   groups keep the solver off that pair. Our characters are such colliders,
   moved by hand each tick; unpatched, a character standing still within the
   prediction distance of a box, or on it, wakes it on every tick.
+- `src/geometry/narrow_phase/two_sided_field.rs`: a height field that fixes its
+  inner edges is met from either side. parry has that for meshes alone:
+  unpatched, everything that comes from below passes through the field. A shape
+  whose center is above it meets its upper side alone, and the sweep of a fast
+  body (`src/dynamics/ccd/sweeps.rs`) takes the field for one-sided under the
+  same condition, no longer always.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all five.
+has all six.

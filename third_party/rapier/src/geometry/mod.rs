@@ -35,6 +35,8 @@ pub use self::interaction_groups::{Group, InteractionGroups, InteractionTestMode
 pub use self::mesh_converter::{MeshConverter, MeshConverterError};
 #[cfg(feature = "alloc")]
 pub use self::narrow_phase::NarrowPhase;
+#[cfg(feature = "dim3")]
+pub(crate) use self::narrow_phase::above_field;
 #[cfg(feature = "alloc")]
 pub(crate) use self::narrow_phase::soft_contacts;
 #[cfg(feature = "alloc")]
