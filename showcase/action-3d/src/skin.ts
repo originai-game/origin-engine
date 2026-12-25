@@ -12,6 +12,8 @@ const LOST = "bg-gradient-to-b from-[#f3e3b4] to-[#a98d55] transition-layout dur
 const DROP = "transition-layout duration-100 ease-out";
 const FIGURE = "font-title font-bold tabular-nums text-[#fff3dc] text-stroke-2 text-stroke-black/80 text-shadow-md";
 const HIT = "font-title font-bold tabular-nums text-stroke-2 text-stroke-black/90 text-shadow-lg starting:translate-y-2 transition duration-200 ease-out";
+/** A dark band that fades out at both ends, so a word reads over any sky. */
+const BAND = "bg-gradient-to-r from-transparent via-[#080405]/85 to-transparent";
 const FALL = "starting:opacity-0 starting:-translate-y-8 transition duration-500 ease-out";
 const RISE = "starting:opacity-0 starting:translate-y-8 transition duration-500 ease-out";
 
@@ -37,7 +39,7 @@ export const SKIN: Skin = {
     /** The warden's lintel: his broken crown over the name, the long channel, the thin one under it. */
     boss: { class: FALL, art: { src: art("boss"), size: [1536, 389], face: { name: [475, 114, 1055, 172], health: [150, 193, 1380, 243], posture: [250, 267, 1290, 291], phase: [400, 306, 1136, 366] } } },
     "boss-name": { class: "font-title font-semibold tracking-[0.14em] uppercase text-[#ece2cf] text-shadow-lg" },
-    phase: { class: "font-title text-sm font-bold tracking-[0.2em] uppercase text-[#ffcf7a] text-stroke-2 text-stroke-black/80 text-shadow-lg transition-opacity duration-200" },
+    phase: { class: `${BAND} px-8 py-1.5 whitespace-nowrap font-title text-sm font-bold tracking-[0.2em] uppercase text-[#ffcf7a] text-stroke-2 text-stroke-black/80 text-shadow-lg transition-opacity duration-200` },
     /** The knight's medallion and the two channels that grow out of it. */
     vitals: { class: RISE, art: { src: art("vitals"), size: [1280, 476], face: { portrait: [82, 92, 377, 388, 148], health: [403, 174, 1150, 247], stamina: [416, 281, 1093, 321] } } },
     portrait: { art: { src: art("portrait"), size: [320, 320] } },
@@ -79,8 +81,8 @@ export const SKIN: Skin = {
 
     /** The diamond over a warden in sight, and the word that the gate stands open. */
     "foe-mark": { class: "rotate-45 border border-amber-100 bg-red-600 shadow-plate" },
-    cue: { class: "px-4 py-1.5 rounded-xs bg-[#120d0a]/85 border border-amber-300/45 shadow-plate" },
-    "cue-text": { class: "font-title text-xs tracking-[0.22em] uppercase text-amber-200 text-shadow-sm" },
+    cue: { class: `${BAND} px-20 py-2.5 ${FALL}` },
+    "cue-text": { class: "font-title text-base font-semibold tracking-[0.22em] uppercase text-[#ffcf7a] text-shadow-lg" },
     /** How the duel ended: its word, its line, what was left and the record. */
     veil: { class: "bg-black/55 backdrop-blur-sm starting:opacity-0 transition duration-200" },
     outcome: { class: "corner-cut backdrop-blur-md bg-[#120d0a]/94 border border-amber-300/35 border-y-2 border-y-amber-400/65 surface-brushed surface-filigree surface-rim px-8 py-6 shadow-float starting:scale-95 transition duration-200 ease-out" },
