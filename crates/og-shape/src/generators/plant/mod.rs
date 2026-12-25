@@ -43,7 +43,7 @@ pub use clusters::{ATLAS_TEXELS, ATLAS_TILE, ATLAS_TILES};
 pub use desc::*;
 pub use kinds::{Kind, PlantLook};
 pub use outline::leaf_margin;
-pub use textures::{BARK_TEXELS, bark_texture, botanical_maps, leaf_texture};
+pub use textures::{bark_texture, botanical_maps, leaf_texture};
 pub use wood::BARK_TILE;
 
 use crate::generators::Mesh;
@@ -161,8 +161,8 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     let spans = leaves::grow_leaves(&mut grown, p, &sk, leaves::Detail::Full);
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     let mut full = match p.canopy {
-        Canopy::Leaves => levels::wood_of(&sk, |_| true, stride, detail),
-        Canopy::Masses => levels::wood_of(&sk, |l| l + 1 < deepest.max(2), stride, detail),
+        Canopy::Leaves => levels::wood_of(&sk, &p.bark, |_| true, stride, detail),
+        Canopy::Masses => levels::wood_of(&sk, &p.bark, |l| l + 1 < deepest.max(2), stride, detail),
     };
     match p.canopy {
         Canopy::Leaves => full.take_leaves(grown.clone()),
@@ -228,6 +228,7 @@ fn wind_of(sway: Sway, anchor: DVec3, flutter: f32) -> [f32; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3Swizzles;
 
     #[test]
     fn pine_shoots_fill_space_without_changing_the_tree_or_its_wind_anchors() {
@@ -369,6 +370,53 @@ mod tests {
                     "{kind:?} {level} [{x}, {y}]: {share}"
                 );
             }
+        }
+    }
+
+    /// Ways this could fail: a face reads both halves of the texture, the
+    /// young bark starts at another height than it is told to, a limb wears
+    /// the old, or the strips leave a gap in the stem.
+    #[test]
+    fn an_old_pines_young_bark_starts_up_its_trunk() {
+        let mut p = Kind::Pine.plant().0;
+        // Its foot is clear of limbs, which are young all the way down.
+        p.stand = 3.0;
+        let mut upper = p.bark.upper.unwrap();
+        (upper.from, upper.fade) = (0.5, 0.1);
+        p.bark.upper = Some(upper);
+        let grown = plant(&p, 1.0).unwrap();
+        p.bark.upper = None;
+        let plain = plant(&p, 1.0).unwrap();
+        for (m, plain) in std::iter::once((&grown.full, &plain.full))
+            .chain(grown.levels.iter().zip(&plain.levels))
+        {
+            let w = &m.wood;
+            let top = w.positions.iter().map(|p| p[1]).fold(0.0, f32::max);
+            let mut seen = [0, 0];
+            let mut area = 0.0;
+            for t in w.indices.as_chunks::<3>().0 {
+                let at = t.map(|i| glam::Vec3::from(w.positions[i as usize]));
+                area += (at[1] - at[0]).cross(at[2] - at[0]).length();
+                let u = t.map(|i| w.uvs[i as usize][0]);
+                let young = u.iter().all(|u| *u >= 0.5);
+                assert!(young || u.iter().all(|u| *u <= 0.5), "{u:?}");
+                let mid = (at[0] + at[1] + at[2]) / 3.0;
+                if mid.xz().length() < 0.4 && mid.y < 0.35 * top {
+                    assert!(!young, "{mid}");
+                    seen[0] += 1;
+                } else if mid.xz().length() > 0.8 || mid.y > 0.8 * top {
+                    assert!(young, "{mid}");
+                    seen[1] += 1;
+                }
+            }
+            assert!(seen[0] > 0 && seen[1] > 0);
+            let whole: f32 = (plain.wood.indices.as_chunks::<3>().0.iter())
+                .map(|t| {
+                    let at = t.map(|i| glam::Vec3::from(plain.wood.positions[i as usize]));
+                    (at[1] - at[0]).cross(at[2] - at[0]).length()
+                })
+                .sum();
+            assert!((area / whole - 1.0).abs() < 0.08, "{area} {whole}");
         }
     }
 

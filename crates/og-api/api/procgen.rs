@@ -3476,7 +3476,27 @@ pub enum PlantBarkPattern {
     ringed,
 }
 
-/// The wood's surface: a colour and normal texture the generator paints (PlantMeshResult.textures), tiling every 0.45 m of wood.
+/// Thin flakes of young bark over the top of a trunk whose foot has grown another, and on every limb, which is of the colour the trunk has where it leaves: an old pine's orange above its grey slabs.
+#[og::desc]
+pub struct PlantUpperBarkDesc {
+    /// Linear colour of a flake.
+    #[og::default(0.3, 0.193, 0.122)]
+    pub color: Color,
+    /// Where up the trunk it begins, as a share of its height. 0: from the ground.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub from: f32,
+    /// The share of the height over which its colour comes in.
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fade: f32,
+}
+
+/// The wood's surface: a colour and normal texture the generator paints (PlantMeshResult.textures), tiling every 0.45 m round the wood.
 #[og::desc]
 pub struct PlantBarkDesc {
     /// Linear colour the pattern is tinted by.
@@ -3489,6 +3509,13 @@ pub struct PlantBarkDesc {
     pub roughness: f32,
     /// The pattern.
     pub pattern: PlantBarkPattern,
+    /// How many times longer up the stem than across it a plate is: 1 a spruce's scales, 3 the long slabs of an old pine. Only for plates.
+    #[og::default(3)]
+    #[og::min(0.5)]
+    #[og::max(8)]
+    pub plateLength: f32,
+    /// The bark of the younger wood. None: as below.
+    pub upper: Option<PlantUpperBarkDesc>,
 }
 
 /// How the crown is drawn.
