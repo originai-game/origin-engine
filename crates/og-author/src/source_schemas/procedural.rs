@@ -1617,6 +1617,36 @@ pub enum VfxNode {
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         fade: Option<f32>,
     },
+    /// Stirs the water under the element for its life (an og.WaterStir there): the surface is
+    /// pressed down or raised, sends out waves and throws drops and foam. Seas, lakes and rivers
+    /// within the radius of its height take it; elsewhere it does nothing. It is drawn only: no
+    /// body floats differently, so push bodies with `force`. A blow is a life of 0.05; a column
+    /// that rises is a strength below 0.
+    Water {
+        /// disc (the default), ring (a shock wave: grow the radius), or strip (a slash, a dash, a
+        /// beam) along the element's -Z, the element in its middle.
+        footprint: Option<VfxFootprintInput>,
+        /// As the head of water that weighs as much (1), up to 2: held still, 1 presses a wide
+        /// disc 1 m down. Below 0 the water rises.
+        #[schemars(extend("x-og-unit" = "m"))]
+        strength: Option<EffectValue>,
+        /// The circle's, or half a strip's width (1). The waves are drawn in 0.5 m cells, so one
+        /// under that is mostly drops.
+        #[schemars(extend("x-og-unit" = "m"))]
+        radius: Option<EffectValue>,
+        /// A ring's thickness (1).
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        band: Option<f32>,
+        /// A strip's (4).
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        length: Option<f32>,
+        /// Which way it bears, turning with the element ([0, -1, 0], down). Along the water it
+        /// drives a wave that way, as a dash does.
+        direction: Option<[f32; 3]>,
+        /// How much of the water flies up as drops and churns to foam, 0 to 1 (0.5).
+        #[schemars(range(min = 0, max = 1))]
+        splash: Option<f32>,
+    },
     /// Changes the whole picture for the element's life. Of several at once the
     /// strongest of each field shows. brightness, contrast and saturation are added to
     /// og.PostEffects' own; the rest shows where it is stronger than og.PostEffects'.
@@ -1665,6 +1695,7 @@ pub enum VfxNode {
     },
 }
 words!(SpriteBlend { Alpha, Additive });
+words!(VfxFootprintInput { Disc, Ring, Strip });
 words!(VfxPushInput {
     Outward,
     Up,

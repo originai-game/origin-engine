@@ -1234,6 +1234,38 @@ impl VfxInput {
                         radius: value_or(radius, 2.0)?,
                     })
                 }
+                N::Water {
+                    footprint,
+                    strength,
+                    radius,
+                    band,
+                    length,
+                    direction,
+                    splash,
+                } => {
+                    use VfxFootprintInput as I;
+                    use native::VfxFootprint as F;
+                    let footprint = match (footprint, band, length) {
+                        (None | Some(I::Disc), None, None) => F::Disc,
+                        (Some(I::Ring), band, None) => F::Ring(band.unwrap_or(1.0)),
+                        (Some(I::Strip), None, length) => F::Strip(length.unwrap_or(4.0)),
+                        (_, Some(_), _) => {
+                            return Err("a band on water that is no ring: write footprint: 'ring', or leave the band out".into());
+                        }
+                        (_, _, Some(_)) => {
+                            return Err("a length on water that is no strip: write footprint: 'strip', or leave the length out".into());
+                        }
+                    };
+                    K::Field(native::VfxField {
+                        what: native::VfxFieldKind::Water {
+                            footprint,
+                            direction: direction.unwrap_or([0.0, -1.0, 0.0]),
+                            splash: splash.unwrap_or(0.5),
+                        },
+                        strength: value_or(strength, 1.0)?,
+                        radius: value_or(radius, 1.0)?,
+                    })
+                }
                 N::Shake { trauma } => K::Shake {
                     trauma: trauma.unwrap_or(0.2),
                 },
