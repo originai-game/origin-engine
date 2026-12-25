@@ -116,7 +116,9 @@ const LIP: u32 = 63u;
 const LIP_ACROSS: u32 = 64u;
 const LIP_HALF: u32 = 67u;
 const LIP_BRINK: u32 = 68u;
-const LIP_TABLE: u32 = 69u;
+// How the air it falls through blows (m/s).
+const WIND: u32 = 69u;
+const LIP_TABLE: u32 = 72u;
 const LIP_THREADS: u32 = 64u;
 const ALIVE: u32 = LIP_TABLE + 3u * (LIP_THREADS + 1u);
 // A frame's emission quotas follow its alive counts (header supplies offset).
@@ -904,6 +906,9 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
     let kept = max(abs(p.position.w) - 1.0, 0.0) * word(FOAM_KEEP);
     var foam = max(kept, max(saturate(2.0 * exposed) * smoothstep(0.25, 1.0, jolt), loose));
     if head[LIP] != 0u && !born {
+        // The jet's way through the air. The pool lies under it.
+        let blowing = select(vec(WIND) * word(METRE_SPEED), vec3f(0), pooled);
+        let through = v - blowing;
         // New interface costs surface energy. Include the longitudinal
         // expansion's variance over the stencil (I/4), but not the kinetic
         // energy of coherent translation, compression or rigid rotation.
@@ -918,7 +923,7 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
         // Only the excess pressure does work on the new interface.
         // Only the windward interface intercepts air. Using the entire
         // speed would atomise even a jet sliding parallel to its sides.
-        let normal_speed = max(0.0, -dot(v, vf_unit(inward)));
+        let normal_speed = max(0.0, -dot(through, vf_unit(inward)));
         let air_speed = normal_speed * sqrt(AIR_TO_WATER);
         let excess = max(0.0, air_speed * air_speed * per_ms * per_ms - 12.0 * CAPILLARY / word(H));
         let breakup = air_speed * saturate(0.5 * excess / surface_cost);
@@ -937,14 +942,14 @@ fn g2p(@builtin(global_invocation_id) id: vec3<u32>) {
             let radius = max(word(DROP_RADIUS), p.C[2].w * exp(-0.5 * extension * DT));
             let dt = DT * word(H) * word(METRE_SPEED);
             p.C[2].w = radius;
-            let gas = min(AIR_TO_WATER * dot(v, v) * per_ms * per_ms * radius / CAPILLARY, 16.0);
+            let gas = min(AIR_TO_WATER * dot(through, through) * per_ms * per_ms * radius / CAPILLARY, 16.0);
             let growth = 0.354 * exp(0.1 * gas) * sqrt(CAPILLARY / (radius * radius * radius));
             p.C[0].w = min(12.0, p.C[0].w + exposed * dt * growth);
         }
         // Quadratic drag on the exposed fraction. Integrate the speed
-        // analytically for a stationary atmosphere, without reversing it.
+        // analytically towards the air's, without passing it.
         let drag = 0.000225 * exposed * foam / word(DROP_RADIUS);
-        v /= 1.0 + drag * length(v) * word(H) * DT;
+        v = blowing + through / (1.0 + drag * length(through) * word(H) * DT);
     }
     if born { foam = 0.0; }
     let d = vec3<f32>(dims());
@@ -1152,12 +1157,14 @@ fn carrier(pos: vec3f) -> vec4f {
 }
 
 // Fixed solver steps in SI units. Linear drag for suspended mist and
-// buoyant bubbles; quadratic air drag for drops (Cd ~ 0.5). A drop sticks
-// on striking a solid.
+// buoyant bubbles; quadratic air drag for drops (Cd ~ 0.5), both in the air
+// as it blows. A drop sticks on striking a solid. What the wind carries out
+// of the grid flies on over the ground at its edge.
 fn advance_drop(s: Secondary) -> Secondary {
     var p = s;
     let dt = DT * word(METRE_SPEED) * word(H);
     let gravity = vec(GRAVITY) / word(ACCEL_SCALE);
+    let wind = vec(WIND);
     for (var k = 0u; k < head[SUBSTEPS]; k++) {
         p.remaining -= dt;
         if p.remaining <= 0.0 { return Secondary(); }
@@ -1165,16 +1172,15 @@ fn advance_drop(s: Secondary) -> Secondary {
         let fine = is_mist(p.radius);
         let before = to_world(p.position);
         var a = select(gravity, -gravity, bubble) + vf_field_acceleration(before);
-        let air_drag = select(0.000225 * length(p.velocity) / abs(p.radius), 18.0, fine);
+        let air_drag = select(0.000225 * length(p.velocity - wind) / abs(p.radius), 18.0, fine);
         let drag = select(air_drag, 32.0, bubble);
-        var flow = vec3f(0);
+        var flow = select(wind, vec3f(0), bubble);
         var immersed = false;
         if fine {
             // Fine drops follow the air entrained by the splash. Let it
             // spread radially, then slow as the cloud leaves the impact.
-            let radial = p.velocity.xz;
-            let lift = max(0.0, p.velocity.y);
-            flow = vec3f(radial.x, lift, radial.y) * (0.85 / (1.0 + 0.15 * length(p.velocity)));
+            let own = p.velocity - wind;
+            flow += vec3f(own.x, max(0.0, own.y), own.z) * (0.85 / (1.0 + 0.15 * length(own)));
         }
         if head[COUNT] != 0u && (bubble || (!fine && p.velocity.y < -1.0)) {
             let water = carrier(in_grid(p.position));
@@ -1202,7 +1208,8 @@ fn advance_drop(s: Secondary) -> Secondary {
             p.radius = -p.radius;
             p.remaining = BUBBLE_LIFE;
         }
-        if any(p.position < vec3f(0.0)) || any(p.position >= vec3f(dims())) { return Secondary(); }
+        let out = vec3f(p.position >= vec3f(dims())) - vec3f(p.position < vec3f(0.0));
+        if any(out != vec3f(0.0)) && (out.y != 0.0 || dot(out, wind) <= 0.0) { return Secondary(); }
     }
     return p;
 }

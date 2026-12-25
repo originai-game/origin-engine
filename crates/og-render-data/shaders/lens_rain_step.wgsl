@@ -12,7 +12,8 @@ struct Lens {
   // x: how much of the rain reaches the glass, y: the step (s), z: the
   // frame's width in heights, w: the step's number.
   step: vec4f,
-  // xy: the pull along the glass, in g.
+  // xy: the pull along the glass, in g, z: the water of a mist the wind
+  // drives at it (m³ to each m² and second).
   pull: vec4f,
 };
 @group(0) @binding(24) var<storage, read_write> drops: array<Drop>;
@@ -29,6 +30,12 @@ const LENS_LANDING: f32 = 95.0;
 const LENS_LANDING_POWER: f32 = 0.35;
 // The radius at which gravity alone moves a drop down an upright glass: 2 mm.
 const LENS_HELD: f32 = 0.0135;
+// A mist's droplets are too fine to see where they strike: what shows is the
+// beads they gather into, the glass's own number of them a second at most,
+// each the water that struck about it. A bead lies as a drop of the rain
+// does, 0.8 of its radius cubed.
+const LENS_BEADS: f32 = 400.0;
+const LENS_BEAD_LEAST: f32 = 0.0014;
 const LENS_NONE: u32 = 0xffffffffu;
 
 fn lens_random(i: u32, k: u32) -> f32 {
@@ -79,6 +86,16 @@ fn run(@builtin(global_invocation_id) id: vec3u) {
     let r = 0.87 * across / LENS_HIGH;
     d.place = vec4f(lens_random(i, 1u) * lens.step.z, lens_random(i, 2u), max(r, 0.0014), 0.0);
     d.more = vec4f(0.0, lens_random(i, 4u), 0.0, 1.0);
+    moved[i] = d;
+    return;
+  }
+  // The mist's water in this step, in the frame's heights cubed.
+  let mist = lens.step.x * lens.pull.z * dt * lens.step.z / (0.001 * LENS_HIGH);
+  let beads = min(mist / (0.8 * LENS_BEAD_LEAST * LENS_BEAD_LEAST * LENS_BEAD_LEAST), LENS_BEADS * dt);
+  if (mist > 0.0 && lens_random(i, 11u) < beads / f32(count)) {
+    let r = pow(mist / (0.8 * beads), 1.0 / 3.0) * mix(0.7, 1.2, lens_random(i, 12u));
+    d.place = vec4f(lens_random(i, 13u) * lens.step.z, lens_random(i, 14u), max(r, LENS_BEAD_LEAST), 0.0);
+    d.more = vec4f(0.0, lens_random(i, 15u), 0.0, 1.0);
   } else {
     // A bead left behind by a running drop.
     let from_drop = drops[min(u32(lens_random(i, 5u) * f32(count)), count - 1u)];

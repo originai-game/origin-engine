@@ -94,6 +94,21 @@ pub struct SceneAtmosphere {
     pub grass_pushers: Vec<crate::GrassPusher>,
 }
 
+impl SceneAtmosphere {
+    /// The air of the scene whose zero has gone to `origin`: what the
+    /// renderer's own drops, mist and spray are blown by.
+    pub fn air(&self, origin: Vec3) -> og_env::air::Air {
+        let wind = self.wind.filter(|w| w.strength > 0.0);
+        let drift = self.wind_drift.at - glam::DVec2::new(origin.x.into(), origin.z.into());
+        og_env::air::Air {
+            wind: wind.map_or(Vec3::ZERO, |w| w.direction * w.speed),
+            gusts: wind.map_or(Default::default(), |w| w.gusts(drift)),
+            motors: self.wind_motors.clone(),
+            ..Default::default()
+        }
+    }
+}
+
 /// The 3D lighting: the sun and the local lights, their cookies, the baked
 /// light and the irradiance field's regions, the reflection probes and the
 /// environment.

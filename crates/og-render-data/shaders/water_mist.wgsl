@@ -6,6 +6,9 @@
 // mist thins softly into what stands in it and lies on the water with no seam. Noise rising through the cloud at the
 // droplets' speed and tumbling slowly breaks its density, read at two points about the ray's nearest approach.
 //
+// The wind takes each cloud along in a plume (fall/drift.rs): MIST_PUFFS clouds down its way, by the age of the
+// droplets in them, each wider and thinner the further it has gone and less of it left; in still air they are one.
+//
 // It is lit as droplets of some tens of microns light: single scattering of the sun (Mie's forward lobe, a
 // Henyey–Greenstein of g 0.8 with a quarter even, the shadows' and clouds' included) and of the light around it
 // (the sky's, from every side), turning even as its optical depth grows (the light scattered more than once). The
@@ -18,12 +21,27 @@ const MIST_REACH: f32 = 3.0;
 // The points down a ray the sun's shadows are read at, over a radius and a half either side of the cloud's middle.
 const MIST_SUN_TAPS: i32 = 6;
 
+// The clouds of a plume, each this much further on than the last, to this age in the times a droplet hangs; and how
+// much wider one is for each metre it has gone (fall/mist.rs).
+const MIST_PUFFS: i32 = 12;
+const MIST_FURTHER: f32 = 1.25;
+const MIST_AGE: f32 = 2.4;
+const MIST_SPREAD: f32 = 0.15;
+// The optical depth from which a carried cloud is drawn: what is thinner nobody sees.
+const MIST_LEAST: f32 = 0.001;
+// Carried mist thinner than this reads the sun at MIST_THIN_TAPS: how much of it is lit shows as little as it does.
+const MIST_THIN: f32 = 0.04;
+const MIST_THIN_TAPS: i32 = 2;
+
 struct MistIn {
   // xyz its centre (the body's frame), w its radius (m)
   @location(0) centre: vec4<f32>,
   // x its extinction at the centre (1/m), y how fast its droplets rise (m/s), z its own number, w its pool's level
   // (the body's frame y)
   @location(1) look: vec4<f32>,
+  // The plume: what left it `a` hanging times ago is at along a + bend a²; w how far the air has gone, x and z
+  @location(2) along: vec4<f32>,
+  @location(3) bend: vec4<f32>,
 };
 
 struct MistOut {
@@ -33,7 +51,32 @@ struct MistOut {
   @location(1) centre: vec4<f32>,
   // x its extinction, y its rise, z its own number, w its pool's level (world y)
   @location(2) look: vec4<f32>,
+  @location(3) @interpolate(flat, either) along: vec4<f32>,
+  @location(4) @interpolate(flat, either) bend: vec4<f32>,
 };
+
+// A cloud of a plume: xyz how far it has gone, w its radius, its density's share of the source's.
+struct MistPuff { at: vec4<f32>, share: f32 };
+
+fn mist_still(along: vec3<f32>, bend: vec3<f32>) -> bool { return all(along == vec3<f32>(0.0)) && all(bend == vec3<f32>(0.0)); }
+
+fn mist_puff(k: i32, radius: f32, along: vec3<f32>, bend: vec3<f32>) -> MistPuff {
+  let scale = MIST_AGE / (pow(MIST_FURTHER, f32(MIST_PUFFS)) - 1.0);
+  let first = scale * (pow(MIST_FURTHER, f32(k)) - 1.0);
+  let last = scale * (pow(MIST_FURTHER, f32(k + 1)) - 1.0);
+  let age = 0.5 * (first + last);
+  let at = (along + bend * age) * age;
+  let wide = radius + MIST_SPREAD * length(at);
+  let thin = radius / wide;
+  let left = select(exp(-last), 0.0, k + 1 == MIST_PUFFS);
+  return MistPuff(vec4<f32>(at, wide), (exp(-first) - left) * thin * thin * thin);
+}
+
+// How far from its middle a cloud of a plume is thicker than MIST_LEAST, 0 where it nowhere is; `density` its source's.
+fn mist_reach(puff: MistPuff, density: f32) -> f32 {
+  let most = density * puff.share * puff.at.w * 1.7724539;
+  return puff.at.w * min(sqrt(max(log(max(most, 1e-12) / MIST_LEAST), 0.0)), MIST_REACH);
+}
 
 // erf(x) to some 1e-4 (Winitzki's approximation).
 fn mist_erf(x: f32) -> f32 {
@@ -50,14 +93,32 @@ fn vs_mist(@builtin(vertex_index) vi: u32, in: MistIn) -> MistOut {
   );
   let centre = (water.body.model * vec4<f32>(in.centre.xyz, 1.0)).xyz;
   let pool = (water.body.model * vec4<f32>(in.centre.x, in.look.w, in.centre.z, 1.0)).y;
-  let reach = MIST_REACH * in.centre.w;
+  var reach = MIST_REACH * in.centre.w;
+  var middle = centre;
+  let carried = !mist_still(in.along.xyz, in.bend.xyz);
+  var end = vec3<f32>(0.0);
+  if (carried) {
+    // About its root and every puff that shows.
+    var lo = centre - reach;
+    var hi = centre + reach;
+    for (var k = 0; k < MIST_PUFFS; k++) {
+      let puff = mist_puff(k, in.centre.w, in.along.xyz, in.bend.xyz);
+      let r = mist_reach(puff, in.look.x);
+      if (r <= 0.0) { continue; }
+      end = puff.at.xyz;
+      lo = min(lo, centre + end - r);
+      hi = max(hi, centre + end + r);
+    }
+    middle = 0.5 * (lo + hi);
+    reach = 0.5 * length(hi - lo);
+  }
   let eye = frame.view_pos.xyz;
-  var plane = centre - frame.view_forward.xyz * reach;
+  var plane = middle - frame.view_forward.xyz * reach;
   var size = reach;
   var right = frame.view_right.xyz;
   var up = frame.view_up.xyz;
   if (frame.view_pos.w < 0.5) {
-    let to = centre - eye;
+    let to = middle - eye;
     let d = length(to);
     if (d > reach * 1.02) {
       // The plane touching the sphere of reach on the eye's side, and the cone of the sphere through it.
@@ -72,20 +133,54 @@ fn vs_mist(@builtin(vertex_index) vi: u32, in: MistIn) -> MistOut {
       size = 1.2;
     }
   }
-  let world = plane + (right * corner.x + up * corner.y) * size;
+  var world = plane + (right * corner.x + up * corner.y) * size;
+  if (carried && frame.view_pos.w < 0.5) {
+    // A plume is long and thin: a quad along it as seen, about the cones of its puffs, on the near side of them all.
+    let dir = normalize(middle - eye + frame.view_forward.xyz * 1e-4);
+    let side = cross(dir, frame.view_up.xyz) + frame.view_right.xyz * 1e-4;
+    let along = normalize(end - dir * dot(end, dir) + side * 1e-4);
+    let over = cross(along, dir);
+    var lo = vec2<f32>(9.0);
+    var hi = vec2<f32>(-9.0);
+    var near = 1e9;
+    for (var k = 0; k < MIST_PUFFS; k++) {
+      let puff = mist_puff(k, in.centre.w, in.along.xyz, in.bend.xyz);
+      let r = mist_reach(puff, in.look.x);
+      if (r <= 0.0) { continue; }
+      let to = centre + puff.at.xyz - eye;
+      let z = dot(to, dir);
+      let at = vec2<f32>(dot(to, along), dot(to, over));
+      let angle = vec2<f32>(atan2(at.x, z), atan2(at.y, z));
+      let half = asin(min(r / max(sqrt(at * at + z * z), vec2<f32>(1e-6)), vec2<f32>(1.0)));
+      lo = min(lo, angle - half);
+      hi = max(hi, angle + half);
+      near = min(near, z - r);
+    }
+    if (near > 1e8) {
+      world = middle;
+    } else if (near > 0.3 && all(lo > vec2<f32>(-1.4)) && all(hi < vec2<f32>(1.4))) {
+      let t = tan(mix(lo, hi, 0.5 * corner + 0.5));
+      world = eye + (dir + along * t.x + over * t.y) * near;
+    } else {
+      // The eye in it: the whole view.
+      world = eye + (frame.view_forward.xyz + (frame.view_right.xyz * corner.x + frame.view_up.xyz * corner.y) * 4.0) * 0.3;
+    }
+  }
   var o: MistOut;
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   o.world = world;
   o.centre = vec4<f32>(centre, in.centre.w);
   o.look = vec4<f32>(in.look.xyz, pool);
+  o.along = in.along;
+  o.bend = in.bend;
   return o;
 }
 
 // The cloud's density at world point `p` over its mean (0 to about 2): two octaves of noise rising at the droplets'
-// speed, the finer drifting across the coarser, so the cloud billows and rolls upward.
-fn mist_billow(p: vec3<f32>, centre: vec4<f32>, look: vec4<f32>) -> f32 {
+// speed and gone `way` with the air, the finer drifting across the coarser, so the cloud billows and rolls upward.
+fn mist_billow(p: vec3<f32>, centre: vec4<f32>, look: vec4<f32>, way: vec2<f32>) -> f32 {
   let t = water.body.clock.x;
-  let q = (p - centre.xyz - vec3<f32>(0.0, look.y * t, 0.0)) / (0.6 * centre.w) + vec3<f32>(look.z * 31.0);
+  let q = (p - centre.xyz - vec3<f32>(way.x, look.y * t, way.y)) / (0.6 * centre.w) + vec3<f32>(look.z * 31.0);
   let a = grad_noise3(q + vec3<f32>(0.0, 0.0, t * 0.05), 81u);
   let b = grad_noise3(q * 2.3 + vec3<f32>(7.0, 0.0, -t * 0.15), 82u);
   return clamp(1.0 + 1.1 * (0.65 * a + 0.35 * b), 0.0, 2.2);
@@ -103,15 +198,31 @@ fn fs_mist(in: MistOut) -> @location(0) vec4<f32> {
   var t1 = select((under - view_depth_of(o)) / max(dot(r, frame.view_forward.xyz), 1e-3), 1e5, is_sky_depth(under));
   if (r.y < -1e-4 && o.y > in.look.w) { t1 = min(t1, (in.look.w - o.y) / r.y); }
   let c = in.centre.xyz;
-  let s = in.centre.w;
-  let tc = dot(c - o, r);
-  let d2 = max(dot(c - o, c - o) - tc * tc, 0.0);
   if (t1 <= 0.0) { return vec4<f32>(0.0); }
-  let line = in.look.x * exp(-d2 / (s * s)) * s * 0.8862269 * (mist_erf((t1 - tc) / s) - mist_erf(-tc / s));
-  if (line < 1e-4) { return vec4<f32>(0.0); }
+  // Through each cloud of the plume; the ray meets it where, and over what width, it meets most of it.
+  let puffs = select(MIST_PUFFS, 1, mist_still(in.along.xyz, in.bend.xyz));
+  var line = 0.0;
+  var s = in.centre.w;
+  var tc = 0.0;
+  for (var k = 0; k < puffs; k++) {
+    var puff = MistPuff(vec4<f32>(0.0, 0.0, 0.0, in.centre.w), 1.0);
+    if (puffs > 1) { puff = mist_puff(k, in.centre.w, in.along.xyz, in.bend.xyz); }
+    let to = c + puff.at.xyz - o;
+    let w = puff.at.w;
+    let tk = dot(to, r);
+    let d2 = max(dot(to, to) - tk * tk, 0.0);
+    if (k > 0 && d2 > MIST_REACH * MIST_REACH * w * w) { continue; }
+    let here = in.look.x * puff.share * exp(-d2 / (w * w)) * w * 0.8862269 * (mist_erf((t1 - tk) / w) - mist_erf(-tk / w));
+    line += here;
+    let most = select(here / max(line, 1e-12), 1.0, k == 0);
+    tc = mix(tc, tk, most);
+    s = mix(s, w, most);
+  }
+  if (line < select(1e-4, MIST_LEAST, puffs > 1)) { return vec4<f32>(0.0); }
+  let way = vec2<f32>(in.along.w, in.bend.w);
   let ta = clamp(tc - 0.5 * s, 0.0, t1);
   let tb = clamp(tc + 0.5 * s, 0.0, t1);
-  let tau = line * 0.5 * (mist_billow(o + r * ta, in.centre, in.look) + mist_billow(o + r * tb, in.centre, in.look));
+  let tau = line * 0.5 * (mist_billow(o + r * ta, in.centre, in.look, way) + mist_billow(o + r * tb, in.centre, in.look, way));
   let alpha = 1.0 - exp(-tau);
   if (alpha < 1e-4) { return vec4<f32>(0.0); }
 
@@ -126,8 +237,9 @@ fn fs_mist(in: MistOut) -> @location(0) vec4<f32> {
     let jitter = fract(ign(px) + turn);
     var lit = 0.0;
     var weight = 0.0;
-    for (var i = 0; i < MIST_SUN_TAPS; i++) {
-      let t = mix(t_lo, t_hi, (f32(i) + jitter) / f32(MIST_SUN_TAPS));
+    let taps = select(MIST_SUN_TAPS, MIST_THIN_TAPS, puffs > 1 && tau < MIST_THIN);
+    for (var i = 0; i < taps; i++) {
+      let t = mix(t_lo, t_hi, (f32(i) + jitter) / f32(taps));
       let w = exp(-(t - tc) * (t - tc) / (s * s)) + 1e-4;
       lit += w * light_visibility(SUN_LIGHT, o + r * t, l, INTEGRATED);
       weight += w;

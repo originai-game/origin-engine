@@ -362,6 +362,7 @@ fn bodies(
                 course: ctx.current(&course),
                 mist: river.mist.max(0.0),
                 fluids: Vec::new(),
+                air: Vec::new(),
             });
             // The course is in the scene's frame, the tick's own record.
             out(scene, body(w, Mat4::IDENTITY, optics, form));
@@ -407,6 +408,7 @@ fn bodies(
                     course: ctx.current(course),
                     mist: river.mist.max(0.0),
                     fluids: Vec::new(),
+                    air: Vec::new(),
                 });
                 let b = body(w, Mat4::IDENTITY, river_optics, form);
                 out(

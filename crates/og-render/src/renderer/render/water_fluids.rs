@@ -240,6 +240,7 @@ mod tests {
     /// pool's lattice has at each of `samples`.
     fn plunge(
         flows: impl Fn(u64) -> bool,
+        wind: Vec3,
         samples: &[u64],
         mut look: impl FnMut(u64, &[[f32; 16]], &[[f32; 16]], usize),
     ) {
@@ -254,12 +255,17 @@ mod tests {
                 course: Arc::new(River::new(&points, 5.0, 2.0).unwrap()),
                 mist: 1.0,
                 fluids: Vec::new(),
+                air: Vec::new(),
             }),
             ..WaterBody::default()
         };
+        let air = og_env::air::Air {
+            wind,
+            ..Default::default()
+        };
         let mut choice = crate::FallFluids::default();
         let f = choice
-            .draw(&mut [body], -Vec3::Y * 9.81, Vec3::ZERO, (0, 60.0))
+            .draw(&mut [body], (-Vec3::Y * 9.81, &air), Vec3::ZERO, (0, 60.0))
             .remove(0);
         let mut slot = crate::fluid3d::VisualSlot {
             fluid: f.visual.unwrap(),
@@ -329,6 +335,7 @@ mod tests {
         // second second on and threw it half a metre up.
         plunge(
             |_| false,
+            Vec3::ZERO,
             &[140, 160, 180, 200, 300],
             |tick, parcels, _, _| {
                 let pool = || parcels.iter().filter(|p| p[3] > 0.0);
@@ -351,6 +358,7 @@ mod tests {
         let mut standing = 0;
         plunge(
             |tick| tick < 200,
+            Vec3::ZERO,
             &[2, 75, 135, 480],
             |tick, parcels, spray, lattice| {
                 let live = parcels.iter().filter(|p| p[3] > 0.0).count();
@@ -414,5 +422,35 @@ mod tests {
                 }
             },
         );
+    }
+
+    #[test]
+    #[ignore = "requires GPU"]
+    fn the_wind_takes_a_falls_spray_and_mist_along() {
+        // How far across the fall the mist and the drops over the pool lie.
+        let lie = |wind: f32| {
+            let mut mean = [0.0; 2];
+            plunge(
+                |_| true,
+                Vec3::X * wind,
+                &[200],
+                |_, _, spray, _| {
+                    let over = spray.iter().filter(|p| p[3] > 0.0 && p[1] > 0.05);
+                    for (kind, mean) in mean.iter_mut().enumerate() {
+                        let kind = 1.0 + kind as f32;
+                        let of = over.clone().filter(|p| p[15] >= kind && p[15] < kind + 1.0);
+                        let (n, sum) = of.fold((0.0, 0.0), |(n, sum), p| (n + 1.0, sum + p[0]));
+                        assert!(n > 20.0, "{n} of kind {kind}");
+                        *mean = sum / n;
+                    }
+                },
+            );
+            mean
+        };
+        let (still, left, right) = (lie(0.0), lie(-8.0), lie(8.0));
+        eprintln!("drops, mist: still {still:?}, left {left:?}, right {right:?}");
+        for kind in 0..2 {
+            assert!(left[kind] < still[kind] - 0.4 && right[kind] > still[kind] + 0.4);
+        }
     }
 }

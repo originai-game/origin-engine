@@ -15,7 +15,11 @@
 //! beyond it; a wide fall stands in a row of clouds along its landing, a
 //! tall one in a plume up its curtain, and the air the plunge drives out
 //! carries some downstream.
+//!
+//! The wind takes each cloud along in a plume ([`super::drift`]): the
+//! droplets it holds at every age, spread wider the further they have gone.
 
+use super::drift::{AGE, Plume};
 use super::jet::Jet;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec3, Vec3Swizzles};
@@ -35,13 +39,21 @@ pub(crate) struct MistBlob {
     pub rise: f32,
     pub seed: f32,
     pub floor: f32,
+    /// The way of its plume ([`Plume`]), and how far the air has gone along
+    /// x and along z.
+    pub along: [f32; 3],
+    pub way_x: f32,
+    pub bend: [f32; 3],
+    pub way_z: f32,
 }
 
 /// The mist's instance buffer: one [`MistBlob`] a quad of six vertices.
 pub(crate) const MIST_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: std::mem::size_of::<MistBlob>() as u64,
     step_mode: wgpu::VertexStepMode::Instance,
-    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4
+    ],
 };
 
 /// The extinction at a cloud's centre where the jet shatters wholly (1/m),
@@ -58,6 +70,65 @@ const FULL: f32 = 2.5;
 /// The most clouds along a fall's landing.
 const ACROSS: usize = 5;
 
+/// The clouds a plume is told as along its way, closer by its root, each this
+/// much further on than the last (water_mist.wgsl `mist_puff`).
+const PUFFS: i32 = 12;
+const FURTHER: f32 = 1.25;
+/// How much wider a cloud is for each metre the air has taken it: a plume's
+/// standard deviation grows by a tenth of its way in neutral air (Pasquill's
+/// class D), and its radius here is √2 of them.
+const SPREAD: f32 = 0.15;
+/// A droplet's radius (m), and of water its share of the air for each 1/m of
+/// extinction: `2 r / 3`.
+const DROPLET: f32 = 3e-5;
+const WATER: f32 = 2.0 * DROPLET / 3.0;
+
+/// The radius of the clouds along the landing (m).
+fn radius(jet: &Jet) -> f32 {
+    0.5 * (jet.pool_radius() + 0.3 * jet.drop().min(30.0))
+}
+
+/// How fast the droplets rise with the air the plunge drives up (m/s),
+/// faster the harder it strikes.
+fn rise(jet: &Jet) -> f32 {
+    0.3 + 0.04 * jet.impact()
+}
+
+/// How long a droplet hangs in the mist (s): as long as the air the plunge
+/// stirs takes to cross it.
+pub(super) fn hang(jet: &Jet) -> f32 {
+    radius(jet) / rise(jet)
+}
+
+/// The share of the air at `p` that is water in `blobs` carried along
+/// `plume`.
+pub(super) fn water(blobs: &[MistBlob], plume: &Plume, p: Vec3) -> f32 {
+    let edge = |k: i32| AGE * (FURTHER.powi(k) - 1.0) / (FURTHER.powi(PUFFS) - 1.0);
+    let mut extinction = 0.0;
+    for b in blobs.iter().filter(|b| p.y > b.floor) {
+        for k in 0..PUFFS {
+            let (from, to) = (edge(k), edge(k + 1));
+            let left = if k + 1 == PUFFS { 0.0 } else { (-to).exp() };
+            let at = plume.at(0.5 * (from + to));
+            let r = b.radius + SPREAD * at.length();
+            let far = (Vec3::from(b.centre) + at).distance_squared(p) / (r * r);
+            let share = ((-from).exp() - left) * (b.radius / r).powi(3);
+            extinction += b.density * share * (-far).exp();
+        }
+    }
+    extinction * WATER
+}
+
+/// How much of the droplets of an air that blows at `speed` at a lens strike
+/// it (0 to 1): the finer they are and the slower it blows, the more go round
+/// it with the air (Langmuir and Blodgett 1946, a sphere's).
+pub(super) fn strikes(speed: f32) -> f32 {
+    const AIR_VISCOSITY: f32 = 1.8e-5;
+    const LENS: f32 = 0.075;
+    let stokes = 1000.0 * (2.0 * DROPLET).powi(2) * speed / (18.0 * AIR_VISCOSITY * LENS);
+    (stokes / (stokes + 0.25)).powi(2)
+}
+
 /// The clouds of a fall's mist, `amount` its river's mist (1 as nature
 /// makes it).
 pub(super) fn blobs(jet: &Jet, amount: f32) -> Vec<MistBlob> {
@@ -69,13 +140,11 @@ pub(super) fn blobs(jet: &Jet, amount: f32) -> Vec<MistBlob> {
     let fall = &jet.fall;
     let drop = jet.drop();
     let pool = jet.pool_radius();
+    let rise = rise(jet);
     let reach = 1.6 * pool + 0.3 * drop.min(30.0);
     let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
     let across = Vec3::Y.cross(heading).normalize_or(Vec3::Z);
     let foot = fall.foot;
-    // The droplets rise with the air the plunge drives up, faster the
-    // harder it strikes.
-    let rise = 0.3 + 0.04 * jet.impact();
     let mut seed = jet.seed;
     let mut blob = |centre: Vec3, radius: f32, density: f32| {
         seed = (seed * 7.31 + 0.137).fract();
@@ -86,13 +155,14 @@ pub(super) fn blobs(jet: &Jet, amount: f32) -> Vec<MistBlob> {
             rise,
             seed,
             floor: foot.y,
+            ..MistBlob::zeroed()
         }
     };
     let mut out = Vec::new();
     // Along the landing: a row of clouds as wide as the jet lands, each
     // as wide as the spray falls about it.
     let landing = jet.landing();
-    let radius = 0.5 * (pool + 0.3 * drop.min(30.0));
+    let radius = radius(jet);
     let n = ((2.0 * landing / (1.2 * radius)).round() as usize).clamp(1, ACROSS);
     for k in 0..n {
         let x = if n == 1 {
@@ -124,12 +194,26 @@ pub(super) fn blobs(jet: &Jet, amount: f32) -> Vec<MistBlob> {
     out
 }
 
-/// `blobs` sorted for drawing from `eye` (the frame's coordinates): the
-/// farthest first.
-pub(super) fn sorted(blobs: &[MistBlob], eye: Vec3) -> Vec<MistBlob> {
+/// `blobs` for drawing from `eye` (the frame's coordinates): the farthest
+/// first, each carried along its fall's plume.
+pub(super) fn sorted(
+    blobs: &[(usize, MistBlob)],
+    plume: impl Fn(usize) -> Plume,
+    eye: Vec3,
+) -> Vec<MistBlob> {
     let mut keyed: Vec<(f32, MistBlob)> = blobs
         .iter()
-        .map(|b| (Vec3::from(b.centre).distance_squared(eye), *b))
+        .map(|(point, b)| {
+            let Plume { along, bend, way } = plume(*point);
+            let carried = MistBlob {
+                along: along.to_array(),
+                way_x: way.x,
+                bend: bend.to_array(),
+                way_z: way.z,
+                ..*b
+            };
+            (Vec3::from(b.centre).distance_squared(eye), carried)
+        })
         .collect();
     keyed.sort_by(|a, b| b.0.total_cmp(&a.0));
     keyed.into_iter().map(|(_, b)| b).collect()

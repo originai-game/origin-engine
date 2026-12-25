@@ -120,7 +120,8 @@ mod h {
     pub const LIP_ACROSS: usize = 64;
     pub const LIP_HALF: usize = 67;
     pub const LIP_BRINK: usize = 68;
-    pub const LIP_TABLE: usize = 69;
+    pub const WIND: usize = 69;
+    pub const LIP_TABLE: usize = 72;
     pub const ALIVE: usize = LIP_TABLE + 3 * (super::LIP_THREADS + 1);
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
     /// The solid field's first word in the grid's buffer.
@@ -269,6 +270,7 @@ fn header(
         put3(&mut w, h::LIP_ACROSS, lip.across.normalize_or(Vec3::X));
         put(&mut w, h::LIP_HALF, lip.half_width.max(0.0));
         put(&mut w, h::LIP_BRINK, lip.brink.max(0.0));
+        put3(&mut w, h::WIND, f.wind);
         for (k, [fraction, depth, rise]) in lip.threads.iter().enumerate() {
             put3(
                 &mut w,
