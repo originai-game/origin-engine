@@ -13,7 +13,7 @@ pub enum CoreAction {
     touch_move_to,
     /// `touch_move:x,y`: move the pointer to CSS pixel coordinates.
     touch_move,
-    /// `touch_start`: press the pointer where it is.
+    /// `touch_start`: press the pointer where it is. It is the mouse: `touch:1:down:<x,y | ui id>` is a finger, and only a finger makes the game show its touch controls.
     touch_start,
     /// `touch_end`: release the pointer.
     touch_end,

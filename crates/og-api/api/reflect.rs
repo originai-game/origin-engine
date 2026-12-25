@@ -105,7 +105,7 @@ pub struct Color;
 #[og::column(array = Uint8Array, capacity, value = String)]
 pub struct str;
 
-/// At most `capacity` (1 to 1,024) values of one number or handle column (`f32`, `u32`, `Asset`, `Entity`, ...) stored inline as world state: a count, then the elements, zeros past it, so `[]` and `[0]` differ. It starts empty; never tunable.
+/// `list(f32(), 8)`: at most `capacity` (1 to 1,024) values of one number or handle column (`f32`, `u32`, `Asset`, `Entity`, ...) stored inline as world state: a count, then the elements, zeros past it, so `[]` and `[0]` differ. It starts empty; never tunable.
 /// A read is a frozen copy (`push`, `splice` and index writes throw); write a whole array. Over capacity is refused naming the fix (world.insert/set err, a resource setter throws), never truncated. Scene text and looks write it on one line (`passes 3 5`; empty, the key alone). Its view: the element's typed array, stride capacity + 1, count first.
 #[og::column(list)]
 pub struct list;
