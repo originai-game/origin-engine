@@ -81,6 +81,7 @@ fn particle_effect_color(in: ParticleOut, shape: f32, normal: vec3<f32>, front: 
   f.world = in.world;
   f.normal = normal;
   f.driven = particle_driven(in);
+  hook_gap = particle_scene(in) - in.depth.x;
   return effect_shade(f, sprite_tex);
 }
 

@@ -22,7 +22,8 @@
 
 @group(1) @binding(0) var sprite_tex: texture_2d<f32>;
 @group(1) @binding(1) var ribbon_sampler: sampler;
-// What a distortion bends: the image copied behind it and its depth.
+// The image copied behind a distortion, and the scene's depth (one texel
+// where the pass has none).
 @group(2) @binding(1) var strip_scene: texture_2d<f32>;
 @group(2) @binding(2) var strip_scene_depth: texture_2d<f32>;
 
@@ -157,6 +158,14 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
   return o;
 }
 
+// Metres from the fragment to the scene behind it.
+fn strip_gap(in: RibbonOut) -> f32 {
+  let size = vec2<i32>(textureDimensions(strip_scene_depth));
+  if (size.x <= 1) { return 1e6; }
+  let depth = dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz);
+  return textureLoad(strip_scene_depth, min(vec2<i32>(in.clip.xy), size - vec2<i32>(1)), 0).r - depth;
+}
+
 // What a strip shows before its look: its colour times its texture or
 // effect material, else soft across its width.
 fn ribbon_color(in: RibbonOut, front: bool) -> vec4<f32> {
@@ -192,6 +201,7 @@ fn ribbon_color(in: RibbonOut, front: bool) -> vec4<f32> {
     d.c1 = in.fx_c1;
     d.c2 = in.fx_c2;
     f.driven = d;
+    hook_gap = strip_gap(in);
     c = effect_shade(f, sprite_tex);
   } else if (in.textured > 0.5) {
     c *= tex;

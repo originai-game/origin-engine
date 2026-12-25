@@ -359,18 +359,36 @@ impl StripLook {
     }
 }
 
-/// Whether any strip of the 3D scene bends the image: the frame then copies
-/// it and its depth. (The sprite order has no copy to bend.)
-pub(crate) fn bends(scene: &crate::RenderScene) -> bool {
+/// What the strips of the 3D scene read of what lies behind them. (The sprite
+/// order has neither.)
+#[derive(Default)]
+pub(crate) struct StripReads {
+    /// The image: one bends it.
+    pub image: bool,
+    /// The scene's depth: one's hook asks for it.
+    pub depth: bool,
+}
+
+pub(crate) fn reads(scene: &crate::RenderScene) -> StripReads {
     let materials = scene.effect_materials();
-    let of = |look, effect| StripLook::of_strip(look, effect, materials) == StripLook::Distort;
+    let mut out = StripReads::default();
+    let mut of = |look, effect: Option<crate::EffectMaterialHandle>| {
+        out.image |= StripLook::of_strip(look, effect, materials) == StripLook::Distort;
+        out.depth |= effect
+            .and_then(|h| materials.get(h.index()))
+            .is_some_and(|m| crate::effect::reads_gap(scene, m));
+    };
     let fx = &scene.effects;
-    fx.ribbons.iter().any(|r| of(r.look, r.effect))
-        || fx.beams.iter().any(|b| of(b.look, b.effect))
-        || fx.trails.iter().any(|t| {
-            trail_layer(&fx.trail_layers, t.id).is_none()
-                && trail_style(scene.trail_styles(), t).is_ok_and(|s| of(s.look, s.effect))
-        })
+    fx.ribbons.iter().for_each(|r| of(r.look, r.effect));
+    fx.beams.iter().for_each(|b| of(b.look, b.effect));
+    for t in &fx.trails {
+        if trail_layer(&fx.trail_layers, t.id).is_none()
+            && let Ok(s) = trail_style(scene.trail_styles(), t)
+        {
+            of(s.look, s.effect);
+        }
+    }
+    out
 }
 
 /// How many ticks a point of `style` lasts at `tick_rate`.

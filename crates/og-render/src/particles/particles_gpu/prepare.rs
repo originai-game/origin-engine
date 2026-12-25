@@ -615,7 +615,8 @@ impl ParticleRenderer {
             let invisible_parent =
                 e.size[0] <= 0.0 && e.size[1] <= 0.0 && e.trail.is_none() && sprite.is_none();
             if !invisible_parent {
-                out.needs_depth |= soft != 0.0;
+                out.needs_depth |=
+                    soft != 0.0 || material.is_some_and(|m| crate::effect::reads_gap(scene, m));
                 out.soft |= soft != 0.0;
                 out.distortion |= kind == DrawKind::Distort && budget.distortion;
             }
@@ -765,10 +766,9 @@ impl ParticleRenderer {
             &mut out.soft,
             (budget.distortion, &mut out.distortion),
         )?;
-        if budget.distortion && crate::ribbons::bends(scene) {
-            out.distortion = true;
-            out.needs_depth = true;
-        }
+        let strips = crate::ribbons::reads(scene);
+        out.distortion |= strips.image && budget.distortion;
+        out.needs_depth |= strips.depth || (strips.image && budget.distortion);
 
         // Retire absent systems and return their GPU slabs to the Mega-Pool.
         let frame = self.frame;
