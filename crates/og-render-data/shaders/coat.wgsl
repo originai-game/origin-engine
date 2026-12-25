@@ -22,7 +22,7 @@ var<private> coat_beam: vec3<f32>;
 // How much hair lies round it, on the axes of its first coat, and those axes.
 var<private> coat_round: Around;
 var<private> coat_axes: mat3x3<f32>;
-// Between it and the light being shaded (`coat_along`).
+// Between it and the light being shaded (`coat_way`).
 var<private> coat_ahead: vec4<f32>;
 // The rows of the coats whose box holds the fragment: its own, and what
 // overlaps it (a beard under hair).
@@ -75,147 +75,91 @@ fn coat_missed(count: f32) -> f32 {
   return 1.0 / (half * half);
 }
 
-// How much of what a slice holds lies before `u` slices past its middle, its
-// strands shared with the slices beside it.
-fn coat_share(u: f32) -> f32 {
-  let c = clamp(u, -1.0, 1.0);
-  return 0.5 + c - 0.5 * c * abs(c);
-}
-
 // The strands before a point that a light's map shows `open` to it, of the
 // `count` its grid tells for all the points around: those the light meets have
 // none, so what hides the others, all but `missed` of them, is that much thicker.
 fn coat_before(count: f32, missed: f32, open: f32) -> f32 { return count * (1.0 - open) / max(1.0 - missed, 0.01); }
 
-// The light of `source` (towards `l`, `far` away) on its way to `p`: the
-// strands it crosses, how far from `p` it enters the hair (m), how much of it
-// the skin on its way leaves (the shadow map cannot tell skin from hair, and is
-// read past both), and how much of it meets no strand. The grid holds how many
-// strands there are but not where: a light's shadow map (`mapped`) knows which
-// points the light meets first (`coat_before`).
-fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far: f32) -> vec4<f32> {
-  var o = vec4<f32>(0.0, 0.0, -1.0, 1.0);
-  // Its map misses what is within a texel and a half of `p` (`tile_shadow`),
-  // which is as thick as the hair where the light shines wide: those strands
-  // are counted.
-  var missed = 0.0;
-  var near = 0.0;
-  if (mapped) {
-    o.w = light_visibility(source, p + l * coat_past(), l, INTEGRATED);
-    missed = coat_past() + 1.5 * shadow_tile(u32(source.light.direction_slot.w)).lens.x * far;
-  }
-  for (var k = 0u; k < coat_count; k++) {
-    let r = coat_ray(coat_rows[k], p, l, far);
-    // The grid blurs a strand over a cell and a half: nearer, it cannot tell
-    // those ahead from `p`'s own, and would lay more or fewer before the hair's
-    // face by where in a cell that lies.
-    let first = floor(r.start + 1.0);
-    let clear = max(r.start - r.here, 1.5);
-    let end = r.end - r.here;
-    let past = min(missed / r.metres, end);
-    var before_skin = vec2<f32>(COAT_NO_SKIN);
-    for (var j = 0u; j < r.sides[r.axis]; j++) {
-      let i = first + f32(j);
-      let ahead = i - r.here;
-      if (ahead >= end + 1.0 || coat_spent(o.x) || o.z >= COAT_UNDER) { break; }
-      let slice = coat_slice(r, i);
-      let under = coat_sinks(&before_skin, slice);
-      if (slice.x > 0.02) { o.y = max(o.y, min(ahead + 0.5, end) * r.metres); }
-      let before = coat_share(clear - ahead);
-      o.x += slice.x * max(coat_share(end - ahead) - before, 0.0);
-      near += slice.x * max(coat_share(past - ahead) - before, 0.0);
-      // The slice nearest `p` may lie behind it.
-      if (i > r.here) { o.z = max(o.z, under); }
-    }
-  }
-  let missed_all = coat_missed(o.x);
-  if (mapped) {
-    o.w *= coat_missed(near);
-    o.x = coat_before(o.x, missed_all, o.w);
-  } else { o.w = missed_all; }
-  return vec4<f32>(o.xy, coat_bare(o.z), o.w);
-}
-
-// `coat_along` for the sun, whose way through a coat coat_light.wgsl has
-// followed from every cell. How far under the skin it comes is read between
-// cells before it is judged: what the skin leaves of each cell's light would
-// blur its edge over a cell.
-fn coat_sun(mapped: bool, p: vec3<f32>, l: vec3<f32>) -> vec4<f32> {
+// A light (towards `l`, `far` away) on its way to `p`: the strands it crosses,
+// how far from `p` it enters the hair (m), how much of it the skin on its way
+// and the coat's contacts leave (the shadow map cannot tell skin from hair, and is
+// read past both), and how much of it meets no strand. coat_light.wgsl has
+// followed it from every cell: the sun (`lamp` 0) and each lamp. How far under the
+// skin or into a contact it comes is read between cells before it is judged: what
+// those leave of each cell's light would blur their edges over a cell.
+//
+// The cells tell how many strands there are but not where: its shadow map, which
+// shows it `open` to `p` where it has one (else below 0), knows which points it
+// meets first (`coat_before`). The map leaves out what is within `missed` of `p`:
+// those strands are counted, as if spread evenly over the way.
+fn coat_way(lamp: u32, p: vec3<f32>, l: vec3<f32>, far: f32, open: f32, missed: f32) -> vec4<f32> {
   var o = vec4<f32>(0.0, 0.0, 1.0, 1.0);
-  // The map is read past the hair's face, as a surface reads it past its own:
-  // hair that slants from the sun would shade itself in steps of a texel.
-  // `missed` is how much of the way to the sun that leaves out.
-  var missed = 0.0;
-  if (mapped) {
-    let cascade = cascade_index(p);
-    let out = coat_out(l);
-    let facing = dot(out, l);
-    let open = cascade_sample(cascade, p + l * coat_past(), out, clamp(facing, 0.0, 1.0), false);
-    o.w = select(open, 1.0, open < 0.0);
-    missed = coat_past() + cascade_past(cascade, facing) / max(facing, 0.1);
-  }
   for (var k = 0u; k < coat_count; k++) {
     let row = coat_rows[k];
     let lo = coat_row(row, 3u);
     let info = coat_row(row, 4u);
-    let lit = coat_row(row, 7u);
+    var lit = coat_row(row, 7u).xy;
+    if (lamp > 0u) {
+      let lamps = coat_row(row, 8u);
+      lit = vec2<f32>(lamps.x + f32(lamp - 1u) * lamps.z, lamps.y);
+    }
     let sides = coat_sides(lit.y);
     let n = vec2<u32>(sides.xy);
     let g = (coat_local(row, vec4<f32>(p, 1.0)) - lo.xyz) / (lo.w * coat_sides(info.y) / sides) - 0.5;
     let cells = coat_corners(g, sides);
     var way = vec3<f32>(0.0);
+    var held = 0.0;
+    var solid = 0.0;
     for (var c = 0u; c < 4u; c++) {
       let at = cells.at[c];
       let i = (at.z * n.y + at.y) * n.x + at.x;
-      way += shares_of(probe_data.v[u32(lit.x) + i / 4u][i % 4u]) * cells.share[c];
+      let two = probe_data.v[u32(lit.x) + i / 2u];
+      let told = select(two.xy, two.zw, i % 2u == 1u);
+      solid += told.y * cells.share[c];
+      // One without hair may lie under the skin.
+      if (told.x == 0.0) { continue; }
+      way += shares_of(told.x) * cells.share[c];
+      held += cells.share[c];
     }
+    o.z = min(o.z, 1.0 - smoothstep(0.0, 1.0, solid));
+    if (held <= 0.0) { continue; }
+    way /= held;
     let size = abs(coat_local(row, vec4<f32>(l, 0.0)) * info.z);
     let metres = lo.w / max(size.x, max(size.y, size.z)) * info.z;
     o.x += count_of(way.x);
-    o.y = max(o.y, (COAT_LONGEST * way.y + 1.0) * metres);
+    o.y = max(o.y, min((COAT_LONGEST * way.y + 1.0) * metres, far));
     o.z = min(o.z, coat_bare(way.z - 0.5));
   }
   let missed_all = coat_missed(o.x);
-  if (mapped) {
-    // Those strands are counted, as if spread evenly over the way.
-    o.w *= coat_missed(o.x * min(missed / max(o.y, 1e-6), 1.0));
-    o.x = coat_before(o.x, missed_all, o.w);
-  } else { o.w = missed_all; }
+  if (open < 0.0) {
+    o.w = missed_all;
+    return o;
+  }
+  o.w = open * coat_missed(o.x * min(missed / max(o.y, 1e-6), 1.0));
+  o.x = coat_before(o.x, missed_all, o.w);
   return o;
 }
 
-// How much of a light towards `l`, `far` away, the coats' contacts leave a
-// point: the head under the hair. A cell is too coarse for a solid's outline.
-fn coat_clear(p: vec3<f32>, l: vec3<f32>, far: f32) -> f32 {
-  var clear = 1.0;
-  for (var c = 0u; c < coat_count; c++) {
-    let row = coat_rows[c];
-    let first = u32(coat_row(row, 5u).w);
-    let count = u32(coat_row(row, 6u).w);
-    if (count == 0u) { continue; }
-    let scale = coat_row(row, 4u).z;
-    let q = coat_local(row, vec4<f32>(p, 1.0));
-    let way = coat_local(row, vec4<f32>(l, 0.0)) * scale;
-    for (var k = 0u; k < count; k++) {
-      let a = coat_row(first, 2u * k);
-      let b = coat_row(first, 2u * k + 1u);
-      let axis = b.xyz - a.xyz;
-      let size = dot(axis, axis);
-      let from_a = q - a.xyz;
-      let along = dot(axis, way);
-      // The nearest points of the ray and the axis.
-      let apart = size - along * along;
-      var t = 0.0;
-      if (apart > 1e-6 * size) { t = clamp((dot(axis, from_a) - along * dot(way, from_a)) / apart, 0.0, 1.0); }
-      let s = clamp(dot(a.xyz + axis * t - q, way), 0.0, far / scale);
-      if (size > 0.0) { t = clamp(dot(from_a + way * s, axis) / size, 0.0, 1.0); }
-      // A ray that only leaves the contact it starts on is clear of it.
-      if (s <= 0.0) { continue; }
-      let radius = mix(a.w, b.w, t);
-      clear *= 1.0 - smoothstep(0.0, 0.15 * radius + 1e-6, radius - distance(q + way * s, a.xyz + axis * t));
-    }
-  }
-  return clear;
+fn coat_sun(mapped: bool, p: vec3<f32>, l: vec3<f32>) -> vec4<f32> {
+  if (!mapped) { return coat_way(0u, p, l, 1e9, -1.0, 0.0); }
+  // The map is read past the hair's face, as a surface reads it past its own:
+  // hair that slants from the sun would shade itself in steps of a texel.
+  let cascade = cascade_index(p);
+  let out = coat_out(l);
+  let facing = dot(out, l);
+  let open = cascade_sample(cascade, p + l * coat_past(), out, clamp(facing, 0.0, 1.0), false);
+  return coat_way(0u, p, l, 1e9, select(open, 1.0, open < 0.0), coat_past() + cascade_past(cascade, facing) / max(facing, 0.1));
+}
+
+// A lamp no coat is lit by has no number.
+fn coat_along(source: ShadowLight, mapped: bool, p: vec3<f32>, l: vec3<f32>, far: f32) -> vec4<f32> {
+  let lamp = u32(source.light.source.y);
+  if (lamp == 0u) { return vec4<f32>(0.0, 0.0, 1.0, 1.0); }
+  if (!mapped) { return coat_way(lamp, p, l, far, -1.0, 0.0); }
+  // Its map misses what is within a texel and a half of `p` (`tile_shadow`),
+  // which is as thick as the hair where the light shines wide.
+  let open = light_visibility(source, p + l * coat_past(), l, INTEGRATED);
+  return coat_way(lamp, p, l, far, open, coat_past() + 1.5 * shadow_tile(u32(source.light.direction_slot.w)).lens.x * far);
 }
 
 // The colour one hair passes on across its middle in a coat of `color`. Light
