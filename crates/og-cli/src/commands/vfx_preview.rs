@@ -51,9 +51,11 @@
 //!    transparency overflow (`transparency`), tiled row-major into
 //!    `<out>/<effect>.png`, and the engine's warnings in that run that
 //!    quote the effect's id;
-//! 4. **cost**, one short traced run per effect: the 90th percentile of its
-//!    frames' GPU time over the empty frames before it in the same run,
-//!    with the simulation pass and the main pass's growth. Framed as the
+//! 4. **cost**, one short traced run per effect that plays it [`PLAYS`]
+//!    times alike: its dearest frame's GPU time over the empty frames before
+//!    it in the same run, each frame the median of the plays, so a burst of
+//!    two frames counts and one frame's scheduling noise does not. With when
+//!    that frame is and the passes that grew in it. Framed as the
 //!    shots are, so an effect is timed filling the view. `--no-cost` skips
 //!    it; `--cost-only` does nothing else and reads the rest from an
 //!    earlier preview in `--out` (a pack's previews take their shots
@@ -68,6 +70,14 @@
 //! time), and three frames of it tiled into
 //! `<out>/together.png`, written to `<out>/together.json`. Each effect starts
 //! at its origin on the ground, whatever its anchor.
+//!
+//! `--keys DIR` answers "is it the picture that was designed?": DIR holds one
+//! image per beat (`og brief effect`), named after the effect's `event` line it
+//! belongs to, with the ticks past it when the beat peaks later
+//! (`burst.png`, `burst+6.png`). The sheet is those key frames in time order
+//! over the effect's own frames at the same ticks, for the eye to compare:
+//! silhouette, size, brightness. Give it the key frames' own scene and camera
+//! (`--scene`, `--position`, `--camera`).
 //!
 //! `--release SECONDS` schedules og.Vfx.stopTick relative to every spawn,
 //! leaving the instance alive for its outro, particles and trails. The two
@@ -95,6 +105,7 @@ use og_anim::cooked::BundleAnim;
 use og_cook::runtime::Bundle;
 use og_cook::vfx::{IMPACT, Vfx, VfxKind, VfxParam};
 use og_core::reflect::source::schemars::{self, JsonSchema};
+use og_render_data::FxLook;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -112,6 +123,9 @@ pub struct PreviewVfxReq {
     /// Spawn-relative 60 Hz ticks in ascending order, e.g. 12 or 1,8-14,30. Up to 60 frames, row-major. Defaults to six frames, expanding for more distinct event ticks. Includes each reachable event's first occurrence.
     #[serde(default)]
     pub ticks: Option<String>,
+    /// Folder of key frames, one image per beat named after an `event` line of the one effect, plus ticks past it: burst.png, burst+6.png. The sheet puts them over the effect's frames at the same ticks.
+    #[serde(default)]
+    pub keys: Option<String>,
     /// Isolate zero-based file.vfx element indices from inspect vfx, e.g. 0,2-4. Keeps authored order, seed and when switches.
     #[serde(default)]
     pub layers: Option<String>,
@@ -407,6 +421,15 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         .as_deref()
         .map(|s| indices(s, "--layers", og_cook::vfx::MAX_ELEMENTS))
         .transpose()?;
+    if req.keys.is_some()
+        && (req.effects.len() != 1
+            || ticks.is_some()
+            || req.live.is_some()
+            || req.together
+            || req.cost_only)
+    {
+        return Err("--keys compares one effect's sheet: it takes its ticks from the images' names, so leave out --ticks, --live, --together and --cost-only".into());
+    }
     if let Some(frames) = &ticks {
         if req.together {
             return Err("--ticks requires individual previews, omit --together".into());
@@ -452,6 +475,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         effects: req.effects,
         live: req.live,
         ticks,
+        keys: req.keys.map(|dir| ctx.resolve_caller_path(&dir)),
         layers,
         hud_unit,
         params: req.params,
@@ -535,6 +559,8 @@ struct Args {
     effects: Vec<String>,
     live: Option<u16>,
     ticks: Option<Vec<u32>>,
+    /// Where its key frames are.
+    keys: Option<PathBuf>,
     layers: Option<Vec<u32>>,
     hud_unit: Option<f32>,
     params: BTreeMap<String, f32>,
@@ -559,6 +585,82 @@ struct Args {
     scene: String,
     position: [f64; 3],
     camera: Option<[f64; 7]>,
+}
+
+/// The most key frames one sheet holds.
+const MAX_KEYS: usize = 12;
+
+/// The design of one beat of an effect.
+#[derive(Clone, Debug, PartialEq)]
+struct Key {
+    /// From the effect's start to the frame it stands for.
+    tick: u32,
+    event: String,
+    image: PathBuf,
+}
+
+/// The key frames in `dir`, in time order. Each is an image named after one of
+/// `beats` (tick and event), and how many ticks past it: `burst+6.png`.
+fn key_frames(dir: &Path, beats: &[(u32, String)]) -> Result<Vec<Key>, String> {
+    let listed = std::fs::read_dir(dir).map_err(|e| format!("--keys {}: {e}", dir.display()))?;
+    let mut keys = Vec::new();
+    for entry in listed {
+        let image = entry
+            .map_err(|e| format!("--keys {}: {e}", dir.display()))?
+            .path();
+        let part = |s: Option<&std::ffi::OsStr>| s.and_then(|s| s.to_str()).map(str::to_owned);
+        let (Some(name), Some(kind)) = (part(image.file_stem()), part(image.extension())) else {
+            continue;
+        };
+        if !matches!(kind.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg") {
+            continue;
+        }
+        let (event, past) = match name.rsplit_once('+') {
+            Some((event, past)) => (event, past.parse::<u32>().ok()),
+            None => (name.as_str(), Some(0)),
+        };
+        let beat = beats.iter().find(|(_, n)| n == event);
+        let (Some((tick, _)), Some(past)) = (beat, past) else {
+            let names: Vec<&str> = beats.iter().map(|(_, n)| n.as_str()).collect();
+            return Err(format!(
+                "--keys {}: name it after an event of the effect ({}), with +<ticks> for a frame past it",
+                image.display(),
+                if names.is_empty() {
+                    "it has none: add `events`".to_owned()
+                } else {
+                    names.join(", ")
+                }
+            ));
+        };
+        keys.push(Key {
+            tick: tick.saturating_add(past).min(60_000),
+            event: event.to_owned(),
+            image,
+        });
+    }
+    if keys.is_empty() || keys.len() > MAX_KEYS {
+        return Err(format!(
+            "--keys {}: 1 to {MAX_KEYS} PNG or JPEG images, not {}",
+            dir.display(),
+            keys.len()
+        ));
+    }
+    keys.sort_by(|a, b| (a.tick, &a.image).cmp(&(b.tick, &b.image)));
+    Ok(keys)
+}
+
+/// `image` as large as it goes in `size`, in the middle, black round it.
+fn boxed(image: &RgbaImage, size: (u32, u32)) -> RgbaImage {
+    let fit = (f64::from(size.0) / f64::from(image.width()))
+        .min(f64::from(size.1) / f64::from(image.height()));
+    let side = |n: u32, most: u32| ((f64::from(n) * fit).round() as u32).clamp(1, most);
+    let (w, h) = (side(image.width(), size.0), side(image.height(), size.1));
+    let filter = image::imageops::FilterType::Triangle;
+    let small = image::imageops::resize(image, w, h, filter);
+    let mut out = RgbaImage::from_pixel(size.0, size.1, image::Rgba([0, 0, 0, 255]));
+    let at = (i64::from((size.0 - w) / 2), i64::from((size.1 - h) / 2));
+    image::imageops::overlay(&mut out, &small, at.0, at.1);
+    out
 }
 
 fn grid(n: usize) -> (u32, u32) {
@@ -605,9 +707,13 @@ struct Timing {
     /// Seconds it is shown and timed.
     show: f64,
     elements: Vec<String>,
+    /// Which of its elements only show by the scene's light.
+    lit: Vec<usize>,
     layers: Vec<Value>,
     beats: Vec<(u32, String)>,
     ticks: Option<Vec<u32>>,
+    /// The designs its sheet sets over its frames, one per tick of `ticks`.
+    keys: Vec<Key>,
 }
 
 /// What an effect was measured to cover: the box everything it drew
@@ -848,9 +954,11 @@ impl Timing {
             release: None,
             impact: impact.map(f64::from),
             elements,
+            lit: Vec::new(),
             layers: Vec::new(),
             beats: Vec::new(),
             ticks: None,
+            keys: Vec::new(),
             show: duration.max(if looping { LOOP_SHOW } else { 0.2 }),
         }
     }
@@ -988,6 +1096,14 @@ fn emitter_tail(bundle: &Bundle, id: &str, depth: u32) -> Result<f32, og_cook::r
     Ok(em.data.max_lifetime() + em.data.trail.as_ref().map_or(0.0, |t| t.lifetime) + child)
 }
 
+/// Whether an emitter of this look (its own default without one) shows by the scene's light.
+fn lit_by_the_scene(look: Option<FxLook>) -> bool {
+    matches!(
+        look,
+        None | Some(FxLook::Medium { .. } | FxLook::Surface { .. })
+    )
+}
+
 /// Read each timeline independently: no fixed observation window or scene events.
 fn timeline(
     bundle: &Bundle,
@@ -1056,6 +1172,7 @@ fn read_timeline(
             .map_err(|e| (1, e.to_string()))?
             .data;
         let mut timing = Timing::new(em.duration, em.looping, None, vec!["emitter".into()]);
+        timing.lit.extend(lit_by_the_scene(em.look).then_some(0));
         if !em.looping {
             timing.show = timing.show.max(f64::from(em.duration + em.max_lifetime()));
         }
@@ -1076,6 +1193,7 @@ fn read_timeline(
     let params = ordered_params(id, &vfx.params, params).map_err(|e| (2, e))?;
     let values = vfx.values(&params);
     let mut elements = Vec::new();
+    let mut lit = Vec::new();
     let mut tail = 0.0_f32;
     let mut layers = Vec::new();
     for (i, e) in vfx.elements.iter().enumerate() {
@@ -1087,6 +1205,15 @@ fn read_timeline(
             continue;
         }
         elements.push(e.kind.name().to_string());
+        let shows_by_light = match &e.kind {
+            VfxKind::Emitter { id, .. } => {
+                let em = bundle.read(id).and_then(|bytes| bundle.emitter(id, &bytes));
+                lit_by_the_scene(em.map_err(|e| (1, e.to_string()))?.data.look)
+            }
+            VfxKind::Solid { .. } | VfxKind::Debris(_) => true,
+            _ => false,
+        };
+        lit.extend(shows_by_light.then_some(i));
         if a.release_ticks.is_some() {
             tail = tail.max(match &e.kind {
                 VfxKind::Emitter { id, .. } => {
@@ -1100,6 +1227,7 @@ fn read_timeline(
     let mut timing = Timing::new(vfx.duration, vfx.looping, None, elements);
     timing.events(&vfx, a.release_ticks);
     timing.layers = layers;
+    timing.lit = lit;
     let mut variant = json!({"params":params,"seed":a.seed.unwrap_or(1)});
     if let Some(layers) = &a.layers {
         variant["layers"] = json!(layers);
@@ -1271,8 +1399,28 @@ fn shots(
             if timing[i].elements.is_empty() {
                 warnings.push("No elements active for these parameters".into());
             }
-            let (cols, rows) = grid(ticks.len());
-            let mut sheet = RgbaImage::new(size.0 * cols, size.1 * rows);
+            let context = &stage.context;
+            let lit = &timing[i].lit;
+            if context["stage"] == "dusk" && context["enabled"] != true && !lit.is_empty() {
+                let lit: Vec<_> = lit.iter().map(|i| format!("[{i}]")).collect();
+                warnings.push(format!(
+                    "{} show by the scene's light (smoke, dust, debris, solids), and this dusk is near black: add --stage day to see them",
+                    lit.join(", ")
+                ));
+            }
+            // Key frames are a row of their own, over their frames.
+            let keys = &timing[i].keys;
+            let (cols, rows) = if keys.is_empty() {
+                grid(ticks.len())
+            } else {
+                (keys.len() as u32, 1)
+            };
+            let top = if keys.is_empty() { 0 } else { size.1 };
+            let mut sheet = RgbaImage::new(size.0 * cols, top + size.1 * rows);
+            for (n, key) in keys.iter().enumerate() {
+                let key = boxed(&open(&key.image)?, size);
+                image::imageops::overlay(&mut sheet, &key, n as i64 * i64::from(size.0), 0);
+            }
             let mut draws = 0;
             let mut frames = Vec::new();
             for n in 0..ticks.len() as u32 {
@@ -1281,7 +1429,7 @@ fn shots(
                     &mut sheet,
                     &frame,
                     i64::from((n % cols) * size.0),
-                    i64::from((n / cols) * size.1),
+                    i64::from(top + (n / cols) * size.1),
                 );
                 if hud {
                     continue;
@@ -1494,7 +1642,10 @@ fn gpu_frames(trace: &Path) -> Result<Vec<GpuFrame>, String> {
         let name = e["name"].as_str().unwrap_or_default();
         let slot = frames.entry(f).or_default();
         if name.starts_with("gpu frame") {
-            slot.0 = ms;
+            // Waits between its passes are the driver's, and come and go.
+            slot.0 = ms - e["args"]["idle"].as_f64().unwrap_or(0.0);
+        } else if name.ends_with(" (in flight)") {
+            // The same pass again, waits included.
         } else if let Some(p) = slot.1.iter_mut().find(|p| p.0 == name) {
             p.1 += ms;
         } else {
@@ -1533,6 +1684,9 @@ fn round3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
+/// How often the cost run plays an effect.
+const PLAYS: usize = 3;
+
 /// Step 4: one effect's cost from its own traced run.
 fn cost(
     stage: &Stage,
@@ -1544,51 +1698,73 @@ fn cost(
     lift: f64,
 ) -> Result<Value, String> {
     let start = BASE_FROM + GAP;
-    let end = start + timing.show;
+    // Whole ticks, so that every play falls on the same frames.
+    let every = ((timing.show + GAP) * TICK).ceil();
+    let from = |play: usize| start * TICK + every * play as f64;
+    let end = (from(PLAYS - 1)) / TICK + timing.show;
     let trace = stage.scratch.join("trace.json");
     let _ = std::fs::remove_file(&trace);
-    let commands = vec![
+    let mut commands = vec![
         "0:stage:show".to_string(),
         format!("0.1:{}", view_command(b, lift)),
         format!("0.1:lift:{lift:.4}"),
-        format!("{start:.3}:play:{}", effect.id),
-        format!("{end:.3}:clear"),
     ];
+    for play in 0..PLAYS {
+        let at = from(play) / TICK;
+        commands.push(format!("{at:.4}:play:{}", effect.id));
+        commands.push(format!("{:.4}:clear", at + timing.show));
+    }
     let trace_arg = trace.to_string_lossy().into_owned();
     let (summary, dir) = stage.run(bundle, size, commands, end + 0.1, &["--trace", &trace_arg])?;
     stage.done(&dir);
     let frames = gpu_frames(&trace)?;
     let _ = std::fs::remove_file(&trace);
-    let pass = |f: &GpuFrame, name: &str| f.2.iter().find(|p| p.0 == name).map_or(0.0, |p| p.1);
-    let base: Vec<_> = frames
-        .iter()
+    let base: Vec<_> = (frames.iter())
         .filter(|f| f.0 >= BASE_FROM * TICK && f.0 < start * TICK)
         .collect();
-    let window: Vec<_> = frames
-        .iter()
-        .filter(|f| f.0 >= start * TICK + WARM && f.0 <= end * TICK)
-        .collect();
-    if base.is_empty() || window.is_empty() {
+    let Some((tick, top)) = dearest(&frames, &from, timing.show * TICK) else {
         return Err(format!(
             "{}: the trace has no GPU times (the renderer `{}` reports none)",
             effect.id,
             summary["renderer"].as_str().unwrap_or("?")
         ));
+    };
+    let was = median(base.iter().map(|f| f.1).collect());
+    let pass = |frames: &[&GpuFrame], name: &str| {
+        let of = |f: &&GpuFrame| f.2.iter().find(|p| p.0 == name).map_or(0.0, |p| p.1);
+        median(frames.iter().map(of).collect())
+    };
+    let mut passes = serde_json::Map::new();
+    for (name, _) in top.iter().flat_map(|f| &f.2) {
+        let more = pass(&top, name) - pass(&base, name);
+        if more >= 0.01 {
+            passes.insert(name.clone(), json!(round3(more)));
+        }
     }
-    let base_total = median(base.iter().map(|f| f.1).collect());
-    let base_main = median(base.iter().map(|f| pass(f, "main")).collect());
     Ok(json!({
         "renderer": summary["renderer"],
         "size": format!("{}x{}", size.0, size.1),
-        "baselineMs": round3(base_total),
-        "peakFrameMs": {
-            "total": round3((p90(window.iter().map(|f| f.1).collect(), base_total) - base_total).max(0.0)),
-            "sim": round3(p90(window.iter().map(|f| pass(f, "particles")).collect(), 0.0)),
-            // The main pass draws the blended surfaces, sprites and
-            // particles after the opaque scene: its growth is theirs.
-            "transparent": round3((p90(window.iter().map(|f| pass(f, "main")).collect(), base_main) - base_main).max(0.0)),
-        },
+        "baselineMs": round3(was),
+        "peakMs": round3((median(top.iter().map(|f| f.1).collect()) - was).max(0.0)),
+        "peakSeconds": round3(tick / TICK),
+        "peakPasses": passes,
     }))
+}
+
+/// The tick of an effect whose frame costs most, and that frame of each of its
+/// plays, which begin at tick `from(play)`: the median of them is what counts.
+fn dearest<'a>(
+    frames: &'a [GpuFrame],
+    from: &dyn Fn(usize) -> f64,
+    ticks: f64,
+) -> Option<(f64, Vec<&'a GpuFrame>)> {
+    let at = |t: f64| frames.iter().find(|f| f.0 == t);
+    let ms = |plays: &[&GpuFrame]| median(plays.iter().map(|f| f.1).collect());
+    (WARM as u32..=ticks as u32)
+        .map(f64::from)
+        .map(|t| (t, (0..PLAYS).filter_map(|p| at(from(p) + t)).collect()))
+        .filter(|(_, plays): &(f64, Vec<_>)| plays.len() * 2 > PLAYS)
+        .max_by(|a, b| ms(&a.1).total_cmp(&ms(&b.1)))
 }
 
 /// `--together`: every effect at once on a grid, one traced run.
@@ -1947,6 +2123,21 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         timing.push(tm);
         stage.variants.entry(e.id.clone()).or_insert(variant);
     }
+    let keys = match &a.keys {
+        Some(dir) => key_frames(dir, &timing[0].beats).map_err(|e| (2, e))?,
+        None => Vec::new(),
+    };
+    if !keys.is_empty() {
+        let cells = 2 * keys.len() as u64;
+        if u64::from(a.size.0) * u64::from(a.size.1) * cells > 64 * 1024 * 1024 {
+            return Err((
+                2,
+                "--keys sheet exceeds 64 megapixels; reduce --size".into(),
+            ));
+        }
+        timing[0].ticks = Some(keys.iter().map(|k| k.tick).collect());
+        timing[0].keys = keys;
+    }
     let show = match hud {
         Some(bundle) => bundle,
         None => stage.bundle(dim, a.size, "tier").map_err(fail)?,
@@ -2124,7 +2315,8 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 "shownSeconds": round3(tm.show),
                 "frameSeconds": s.ticks.iter().map(|&t| round3(f64::from(t) / TICK)).collect::<Vec<_>>(),
                 "frameTicks": s.ticks,
-                "columns": grid(s.ticks.len()).0,
+                "columns": if tm.keys.is_empty() { grid(s.ticks.len()).0 } else { tm.keys.len() as u32 },
+                "keys": tm.keys.iter().map(|k| json!({"event": k.event, "tick": k.tick, "image": k.image})).collect::<Vec<_>>(),
                 "layers": tm.layers,
                 "elements": tm.elements,
                 "bounds": bounds,
@@ -2263,14 +2455,17 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             }
         }
         if let Some(c) = r["cost"].as_object() {
-            let ms = &c["peakFrameMs"];
+            let passes = c["peakPasses"].as_object();
+            let of: Vec<String> = (passes.into_iter().flatten())
+                .map(|(name, ms)| format!("{name} +{ms}"))
+                .collect();
             let _ = writeln!(
                 human,
-                "  GPU +{} ms at its peak over an empty frame of {} ms (simulation {}, blended pass +{}) at {} on {}",
-                ms["total"],
+                "  GPU +{} ms at its peak, {} s in, over an empty frame of {} ms ({}) at {} on {}",
+                c["peakMs"],
+                c["peakSeconds"],
                 c["baselineMs"],
-                ms["sim"],
-                ms["transparent"],
+                of.join(", "),
                 c["size"].as_str().unwrap_or_default(),
                 c["renderer"].as_str().unwrap_or("?")
             );
@@ -2391,6 +2586,41 @@ mod tests {
         }
         assert_eq!(release_ticks(0.001), Ok(1));
         assert_eq!(release_ticks(0.304), Ok(18));
+    }
+
+    #[test]
+    fn a_short_burst_is_the_peak_and_one_plays_noise_is_not() {
+        let from = |play: usize| 100.0 + 50.0 * play as f64;
+        let mut frames = Vec::new();
+        for play in 0..PLAYS {
+            for t in 0..40 {
+                let burst = if t == 21 { 3.0 } else { 1.0 };
+                let noise = if play == 1 && t == 30 { 9.0 } else { 0.0 };
+                frames.push((from(play) + f64::from(t), burst + noise, Vec::new()));
+            }
+        }
+        let (tick, plays) = dearest(&frames, &from, 39.0).unwrap();
+        assert_eq!((tick, plays.len()), (21.0, PLAYS));
+    }
+
+    #[test]
+    fn key_frames_are_named_after_the_effects_events() {
+        let dir = std::env::temp_dir().join(format!("og-keys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let beats = [(12, "charge".to_string()), (30, "burst".to_string())];
+        for name in ["burst.png", "burst+6.png", "charge+3.jpg", "notes.txt"] {
+            std::fs::write(dir.join(name), b"").unwrap();
+        }
+        let keys = key_frames(&dir, &beats).unwrap();
+        let seen: Vec<_> = keys.iter().map(|k| (k.tick, k.event.as_str())).collect();
+        assert_eq!(seen, [(15, "charge"), (30, "burst"), (36, "burst")]);
+        std::fs::write(dir.join("fade.png"), b"").unwrap();
+        let why = key_frames(&dir, &beats).unwrap_err();
+        assert!(
+            why.contains("fade.png") && why.contains("charge, burst"),
+            "{why}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
