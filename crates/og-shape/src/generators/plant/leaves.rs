@@ -109,13 +109,8 @@ pub(super) fn grow_leaves(
             let u = colour.next_f64() as f32;
             let shade =
                 1.0 + lv.color_variation.clamp(0.0, 1.0) * (colour.next_f64() as f32 - 0.5) * 0.6;
-            let mut c: [f32; 3] =
+            let c: [f32; 3] =
                 std::array::from_fn(|k| (lv.color[k] + (lv.color2[k] - lv.color[k]) * u) * shade);
-            if p.botanical {
-                let age = (1. - u) * lv.color_variation.clamp(0., 1.);
-                c[0] *= 1. + 0.82 * age;
-                c[1] *= 1. - 0.42 * age;
-            }
             let wind = wind_of(leaf.sway, leaf.origin, 1.0);
             let (len, width) = (leaf.size, leaf.size * lv.width);
             // A leaf turns to the light it sees: the sky, and in a crown

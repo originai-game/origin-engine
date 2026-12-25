@@ -43,7 +43,7 @@ pub struct PlantLook {
 impl Default for PlantLook {
     fn default() -> Self {
         PlantLook {
-            translucency: 0.5,
+            translucency: 0.9,
             season: 0.0,
             autumn_color: None,
             autumn_color2: None,
@@ -190,7 +190,7 @@ impl Kind {
                     },
                     // Oak leaves run 7 to 15 cm, a closed crown's index 4 to 6.
                     area_index: Some(4.0),
-                    ..leaves(32, 0.11, 0.68, [0.055, 0.125, 0.028], [0.1, 0.19, 0.04])
+                    ..leaves(32, 0.11, 0.68, [0.026, 0.057, 0.007], [0.056, 0.091, 0.01])
                 });
                 p.crown.density = 0.7;
                 p.crown.competition = 0.5;
@@ -228,7 +228,7 @@ impl Kind {
                     // Birch leaves run 3 to 7 cm. Its index is an estimate:
                     // under an oak's, for a crown that lets light through.
                     area_index: Some(3.0),
-                    ..leaves(20, 0.055, 0.7, [0.16, 0.3, 0.04], [0.3, 0.4, 0.05])
+                    ..leaves(20, 0.055, 0.7, [0.038, 0.074, 0.008], [0.075, 0.107, 0.011])
                 });
                 (
                     p,
@@ -264,7 +264,7 @@ impl Kind {
                         base: 0.53,
                         ..LeafOutline::default()
                     },
-                    ..leaves(30, 0.26, 0.38, [0.1, 0.2, 0.045], [0.16, 0.28, 0.06])
+                    ..leaves(30, 0.26, 0.38, [0.036, 0.07, 0.011], [0.066, 0.099, 0.015])
                 });
                 (
                     p,
@@ -293,7 +293,7 @@ impl Kind {
                     angle: 44.0,
                     facing: 0.6,
                     size_variance: 0.24,
-                    ..leaves(14, 0.58, 0.85, [0.055, 0.145, 0.05], [0.095, 0.205, 0.068])
+                    ..leaves(14, 0.58, 0.85, [0.027, 0.05, 0.016], [0.047, 0.076, 0.022])
                 });
                 (
                     p,
@@ -319,7 +319,7 @@ impl Kind {
                     angle: 51.,
                     facing: 0.32,
                     size_variance: 0.32,
-                    ..leaves(15, 0.36, 0.71, [0.021, 0.060, 0.035], [0.081, 0.126, 0.054])
+                    ..leaves(15, 0.36, 0.71, [0.012, 0.03, 0.014], [0.028, 0.052, 0.018])
                 });
                 look.translucency = 0.24;
                 (p, look)
@@ -345,9 +345,13 @@ impl Kind {
                     facing: 0.7,
                     size_variance: 0.15,
                     outline: strap(),
-                    ..leaves(44, 0.7, 0.13, [0.06, 0.2, 0.04], [0.12, 0.3, 0.06])
+                    ..leaves(44, 0.7, 0.13, [0.028, 0.06, 0.01], [0.052, 0.09, 0.013])
                 });
-                (p, PlantLook::default())
+                let look = PlantLook {
+                    translucency: 0.5,
+                    ..PlantLook::default()
+                };
+                (p, look)
             }
             Kind::Bamboo => {
                 let mut p = base(
@@ -367,7 +371,7 @@ impl Kind {
                     angle: 30.0,
                     facing: 0.5,
                     outline: strap(),
-                    ..leaves(7, 0.22, 0.16, [0.1, 0.3, 0.04], [0.2, 0.42, 0.08])
+                    ..leaves(7, 0.22, 0.16, [0.043, 0.08, 0.009], [0.075, 0.107, 0.011])
                 });
                 (p, PlantLook::default())
             }
@@ -417,7 +421,7 @@ impl Kind {
                     start: 0.0,
                     angle: 55.0,
                     size_variance: 0.45,
-                    ..leaves(32, 0.13, 0.62, [0.065, 0.15, 0.028], [0.12, 0.22, 0.042])
+                    ..leaves(32, 0.13, 0.62, [0.034, 0.069, 0.008], [0.064, 0.097, 0.01])
                 });
                 p.flowers = Some(Flowers {
                     share: 0.55,
@@ -452,7 +456,7 @@ impl Kind {
                     angle: 72.0,
                     facing: 1.0,
                     size_variance: 0.1,
-                    ..leaves(30, 0.11, 0.3, [0.05, 0.2, 0.03], [0.1, 0.3, 0.05])
+                    ..leaves(30, 0.11, 0.3, [0.03, 0.075, 0.012], [0.055, 0.1, 0.016])
                 });
                 (
                     p,
@@ -480,7 +484,7 @@ impl Kind {
                     facing: 0.2,
                     size_variance: 0.3,
                     outline: strap(),
-                    ..leaves(4, 0.55, 0.05, [0.14, 0.3, 0.05], [0.3, 0.4, 0.1])
+                    ..leaves(4, 0.55, 0.05, [0.045, 0.08, 0.014], [0.08, 0.11, 0.02])
                 });
                 p.flowers = Some(Flowers {
                     share: 0.7,
@@ -517,7 +521,7 @@ impl Kind {
                     end: 0.3,
                     angle: 65.0,
                     facing: 1.0,
-                    ..leaves(7, 0.09, 0.38, [0.09, 0.24, 0.04], [0.17, 0.33, 0.06])
+                    ..leaves(7, 0.09, 0.38, [0.036, 0.075, 0.009], [0.064, 0.099, 0.012])
                 });
                 p.flowers = Some(Flowers {
                     petals: 14,
@@ -549,7 +553,7 @@ impl Kind {
                     angle: 18.0,
                     facing: 0.2,
                     outline: strap(),
-                    ..leaves(3, 0.26, 0.22, [0.07, 0.24, 0.06], [0.07, 0.24, 0.06])
+                    ..leaves(3, 0.26, 0.22, [0.045, 0.085, 0.03], [0.045, 0.085, 0.03])
                 });
                 p.flowers = Some(Flowers {
                     petals: 6,

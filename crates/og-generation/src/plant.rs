@@ -143,7 +143,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
     }
     let look = d.leaves.as_ref().map_or_else(
         || Look {
-            translucency: 0.5,
+            translucency: 0.9,
             season: wire::LeafSeason::default(),
         },
         |l| Look {

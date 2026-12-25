@@ -88,7 +88,7 @@ pub(super) fn plant(
             Look {
                 wood: None,
                 leaf: None,
-                translucency: 0.5,
+                translucency: 0.9,
                 season: og_render_data::foliage::LeafSeason::EVERGREEN,
             },
         ),
