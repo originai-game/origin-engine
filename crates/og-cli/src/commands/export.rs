@@ -433,7 +433,7 @@ pub fn to_glb(
             attributes["NORMAL"] = floats(&mut bin, &normals, "VEC3", n, Some(ARRAY_BUFFER)).into();
             let uvs: Vec<f32> = m.vertices.iter().flat_map(|v| v.uv).collect();
             attributes["TEXCOORD_0"] = floats(&mut bin, &uvs, "VEC2", n, Some(ARRAY_BUFFER)).into();
-            if !p.tangents.is_empty() && m.vertices.iter().all(|v| v.tangent[3] != 0.0) {
+            if n > 0 && m.vertices.iter().all(|v| v.tangent[3] != 0.0) {
                 let t: Vec<f32> = m.vertices.iter().flat_map(|v| v.tangent).collect();
                 attributes["TANGENT"] = floats(&mut bin, &t, "VEC4", n, Some(ARRAY_BUFFER)).into();
             }

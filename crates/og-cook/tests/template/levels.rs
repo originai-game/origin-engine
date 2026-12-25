@@ -28,16 +28,16 @@ pub(super) fn shading_off<const N: usize>(
         let mix = |f: &dyn Fn(usize) -> Vec3| f(0) * w.x + f(1) * w.y + f(2) * w.z;
         let n = mix(&|k| Vec3::from(v[k].normal)).normalize_or_zero();
         let Some((map, scale)) = map else { return n };
-        if p.tangents.is_empty() {
+        if p.vertices[0].tangent == [0.0; 4] {
             return n;
         }
         let uv = mix(&|k| Vec2::from(v[k].uv).extend(0.0));
         let at = |x: f32, side: u32| ((x.rem_euclid(1.0) * side as f32) as u32).min(side - 1);
         let texel = 4 * (at(uv.y, map.height) * map.width + at(uv.x, map.width)) as usize;
         let c = |k: usize| f32::from(map.rgba[texel + k]) / 127.5 - 1.0;
-        let tangent = mix(&|k| Vec3::from_slice(&p.tangents[t[k] as usize][..3]));
+        let tangent = mix(&|k| Vec3::from_slice(&v[k].tangent[..3]));
         let x = (tangent - n * n.dot(tangent)).normalize_or_zero();
-        let y = n.cross(x) * p.tangents[t[0] as usize][3];
+        let y = n.cross(x) * v[0].tangent[3];
         (x * c(0) * scale + y * c(1) * scale + n * c(2)).normalize_or_zero()
     };
     let triangles = |level: usize| {
