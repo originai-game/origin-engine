@@ -265,8 +265,14 @@ fn leaves_of(m: &PlantMesh) -> Option<wire::PlantMeshPart> {
     (!m.leaves.positions.is_empty()).then(|| flatten_plant_part(&m.leaves, &m.leaf_wind))
 }
 
-fn image(side: u32, rgba: Vec<u8>) -> wire::PlantImage {
-    wire::PlantImage { side, rgba }
+fn image(side: u32, rgba: Vec<u8>, kind: wire::ImageKind) -> wire::PlantImage {
+    wire::PlantImage {
+        width: side,
+        height: side,
+        rgba,
+        kind,
+        cutout: 0,
+    }
 }
 
 fn colour(c: [f32; 3]) -> wire::Color {
@@ -278,6 +284,7 @@ fn colour(c: [f32; 3]) -> wire::Color {
 }
 
 pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, String> {
+    use wire::ImageKind::{Color, Linear};
     let d: wire::PlantDesc = wire::decode(desc, "desc")?;
     let (spec, look) = described(d)?;
     let grown = plant::plant(&spec, 1.0)?;
@@ -286,19 +293,23 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
     // level's leaves read its own tile), else the leaves' own.
     let mut finish = None;
     let mut leaf_normal = None;
+    let pictures = grown.atlas.as_ref().map_or(1, |_| plant::ATLAS_TILES);
     let leaves = match grown.atlas {
         atlas if spec.botanical => {
             let (side, color, optics, normal) = plant::botanical_maps(&spec, atlas);
-            leaf_normal = Some(image(side, normal));
-            finish = Some(image(side, optics));
-            Some(image(side, color))
+            leaf_normal = Some(image(side, normal, Linear));
+            finish = Some(image(side, optics, Linear));
+            Some((side, color))
         }
-        Some(a) => Some(image(plant::ATLAS_TEXELS, a)),
+        Some(a) => Some((plant::ATLAS_TEXELS, a)),
         None => (grown.full.leaf_kind == LeafKind::Leaves)
             .then(|| plant::leaf_texture(&spec))
-            .flatten()
-            .map(|(side, rgba)| image(side, rgba)),
+            .flatten(),
     };
+    let leaves = leaves.map(|(side, rgba)| wire::PlantImage {
+        cutout: pictures,
+        ..image(side, rgba, Color)
+    });
     let full = &grown.full;
     let crown = grown.crown.map(|stats| {
         use og_core::glam::Vec3;
@@ -315,8 +326,8 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
             [1.0; 4],
             Some(0.5),
             leaves.as_ref().map(|i| og_render_data::crown::LeafImage {
-                width: i.side,
-                height: i.side,
+                width: i.width,
+                height: i.height,
                 rgba: &i.rgba,
             }),
         );
@@ -353,8 +364,8 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         textures: wire::PlantTextures {
             leaf_normal,
             finish,
-            bark: image(plant::BARK_TEXELS, bark),
-            bark_normal: image(plant::BARK_TEXELS, bark_normal),
+            bark: image(plant::BARK_TEXELS, bark, Color),
+            bark_normal: image(plant::BARK_TEXELS, bark_normal, Linear),
             leaves,
         },
         crown,
