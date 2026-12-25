@@ -250,6 +250,7 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
             layer: None,
             aged: None,
             strata: 0.0,
+            join: 0.0,
             cast_shadows: true,
         });
     let ground = |x: f32, z: f32| Vec3::new(x, cliff_ground(x, z), z);
@@ -291,6 +292,7 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
                 layer: None,
                 aged: None,
                 strata: 0.0,
+                join: 0.0,
                 cast_shadows: true,
             });
     };
