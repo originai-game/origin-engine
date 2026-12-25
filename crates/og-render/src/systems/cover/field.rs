@@ -1220,4 +1220,45 @@ mod tests {
             .count();
         assert_eq!(differ, 0, "of {} channels", after.len());
     }
+
+    /// Grass over a ground, by the density map it is given.
+    #[test]
+    #[ignore = "requires GPU; skipped under OG_RENDERER=none"]
+    fn blades_grow_by_a_density_map_uploaded_after_they_were_placed() {
+        let mut s = scene(&[(Vec3::ZERO, 1.0)], Vec3::new(-20.0, 2.0, 0.0));
+        s.world.grass[0].grass.noise_threshold = 0.0;
+        let mut r = renderer();
+        frames(&mut r, &s, 4);
+        // Two maps that each fill a display frame's upload budget, then the
+        // density map: nothing grows by it, and its stand-in is not black.
+        let side = 2048;
+        let texture = |side: u32| crate::TextureData {
+            width: side,
+            height: side,
+            rgba: [0, 0, 0, 255].repeat((side * side) as usize),
+            ..Default::default()
+        };
+        s.add_texture(texture(side));
+        s.add_texture(texture(side));
+        let bare = s.add_texture(texture(4));
+        s.world.grass[0].grass.density_map = Some(bare);
+        s.frame.display = true;
+        frames(&mut r, &s, 1);
+        assert!(
+            !r.texture_uploaded(&s, bare),
+            "the budget held the map back"
+        );
+        frames(&mut r, &s, 8);
+        assert!(r.texture_uploaded(&s, bare));
+        let late = picture(&mut r, &s);
+        let mut whole = renderer();
+        s.frame.display = false;
+        frames(&mut whole, &s, 12);
+        let differ = late
+            .iter()
+            .zip(&picture(&mut whole, &s))
+            .filter(|(a, b)| a.abs_diff(**b) > 1)
+            .count();
+        assert_eq!(differ, 0, "of {} channels", late.len());
+    }
 }
