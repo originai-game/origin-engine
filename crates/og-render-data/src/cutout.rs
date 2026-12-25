@@ -1,6 +1,9 @@
 //! Mips of a cut-out: a picture whose alpha its material tests, each level
 //! keeping the share of texels the test passes. The cook writes them into
-//! its textures.
+//! its textures; the renderer makes them for one made at run time
+//! ([`crate::Mips::Cutout`]).
+
+use crate::scene::{ColorSpace, TextureData};
 
 /// A decoded RGBA8 image, rows top to bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8,6 +11,18 @@ pub struct Image {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+/// Levels 1 to 1 × 1 of `texture`, an atlas of `tiles` a side tested at half.
+pub fn levels(texture: &TextureData, tiles: u32) -> Vec<Vec<u8>> {
+    let first = Image {
+        width: texture.width,
+        height: texture.height,
+        rgba: texture.rgba.clone(),
+    };
+    let mut levels = cutout_mips(&first, texture.color_space == ColorSpace::Srgb);
+    keep_coverage(&mut levels, &first, 128, tiles);
+    levels.into_iter().map(|l| l.rgba).collect()
 }
 
 /// A cut-out's mips (the base colour of an alpha-tested material), before [`keep_coverage`]: each level half the one before,

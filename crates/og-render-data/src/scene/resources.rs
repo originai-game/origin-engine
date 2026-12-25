@@ -153,6 +153,11 @@ pub enum Mips {
     /// Generate every level down to 1x1 on the GPU (box filter, linear space).
     #[default]
     Generate,
+    /// Every level down to 1x1, each keeping the share of texels a material's
+    /// alpha test at half passes, of every tile of an atlas of `tiles` a side
+    /// ([`crate::cutout`]): averaged alone, thin leaves fall under the test
+    /// and are gone from a distance.
+    Cutout { tiles: u32 },
     /// Upload level 0 only.
     None,
 }

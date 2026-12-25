@@ -142,7 +142,7 @@ pub(crate) struct GpuTexture {
 /// What an RGBA8 texture allocates on the GPU, every level.
 pub(crate) fn rgba_texture_bytes(texture: &TextureData) -> u64 {
     match texture.mips {
-        Mips::Generate => (0..mips::mip_count(texture.width, texture.height))
+        Mips::Generate | Mips::Cutout { .. } => (0..mips::mip_count(texture.width, texture.height))
             .map(|l| TextureFormat::Rgba8.level_bytes(texture.width, texture.height, l) as u64)
             .sum(),
         Mips::None => texture.rgba.len() as u64,
