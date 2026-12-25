@@ -682,6 +682,80 @@ fn reversing_a_crossfade_keeps_the_current_weights_and_phases() {
     assert!((y - expected).abs() < 1e-5, "expected {expected}, got {y}");
 }
 
+/// What swings from a pose is told where it jumps: at a seek and a change of clip
+/// or state without a fade, on the tick the pose is evaluated. Not where it
+/// plays on, loops, fades, or is played by a time written every tick.
+#[test]
+fn a_pose_that_does_not_follow_from_the_last_is_a_cut() {
+    let mut world = World::new(&Default::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    support::register(&anim);
+    let mut graph = support::graph_definition()
+        .build(&support::resolve)
+        .unwrap();
+    graph.layers.truncate(1);
+    // Into the gait with a fade and out of it at once.
+    graph.layers[0].transitions[1].fade = 0.0;
+    anim.add_graph(21, graph).unwrap();
+    let mut spawn = |update_every| {
+        world
+            .spawn((
+                Transform::default(),
+                Skeleton {
+                    asset: support::SKELETON,
+                    update_every,
+                    ..Default::default()
+                },
+            ))
+            .unwrap()
+    };
+    let (played, slow, driven, graphed) = (spawn(1), spawn(4), spawn(1), spawn(1));
+    let player = AnimationPlayer {
+        clip: support::WALK,
+        fade: 0.0,
+        ..Default::default()
+    };
+    for e in [played, slow, driven] {
+        world.insert(e, player).unwrap();
+    }
+    world.insert(graphed, AnimationGraph::new(21)).unwrap();
+    let mut cuts = [played, slow, driven, graphed].map(|e| (e, vec![]));
+    for tick in 0..240 {
+        for e in [played, slow] {
+            let mut p = world.get::<AnimationPlayer>(e).unwrap();
+            match tick {
+                101 => p.time = 0.4,
+                150 => (p.clip, p.fade) = (support::RUN, 0.2),
+                201 => (p.clip, p.fade) = (support::IDLE, 0.0),
+                _ => continue,
+            }
+            world.insert(e, p).unwrap();
+        }
+        if tick >= 50 {
+            let mut p = world.get::<AnimationPlayer>(driven).unwrap();
+            p.time = tick as f32 / 90.0 % 0.9;
+            world.insert(driven, p).unwrap();
+        }
+        let mut g = world.get::<AnimationGraph>(graphed).unwrap();
+        g.set_param(0, if (60..160).contains(&tick) { 1.5 } else { 0.0 });
+        world.insert(graphed, g).unwrap();
+        world.step().unwrap();
+        for (e, cuts) in &mut cuts {
+            if anim.cut(*e) {
+                cuts.push(tick);
+            }
+        }
+    }
+    let [(_, played), (_, slow), (_, driven), (_, graphed)] = cuts;
+    assert_eq!(played, [0, 101, 201]);
+    // On the ticks its pose is evaluated, within its period.
+    assert_eq!(slow.len(), 3, "{slow:?}");
+    assert!(slow[0] == 0 && (101..105).contains(&slow[1]) && (201..205).contains(&slow[2]));
+    assert_eq!(driven, [0, 50]);
+    // The graph's first tick, then its way out of the gait.
+    assert_eq!(graphed, [0, 160]);
+}
+
 #[test]
 fn repeated_interrupts_keep_markers_and_root_travel_at_reduced_pose_rates() {
     let mut world = World::new(&Default::default()).unwrap();

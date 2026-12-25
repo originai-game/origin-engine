@@ -85,7 +85,7 @@ pub struct GroomSkin {
 /// Inputs for one tick.
 #[og::desc]
 pub struct GroomStep {
-    /// The entity the coat's og.Mesh is on, e.g. one that og.BoneAttachment holds on a head. With it gravity, wind and capsules are in the world, the coat blows in the world's air (og.Wind with og.Weather's, and every og.WindMotor in reach) and swings as the entity moves and turns; call og.groom.reset after teleporting it. Omit to give them in the space of the surface vertices, which then stands still.
+    /// The entity the coat's og.Mesh is on, e.g. one that og.BoneAttachment holds on a head. With it gravity, wind and capsules are in the world, the coat blows in the world's air (og.Wind with og.Weather's, and every og.WindMotor in reach) and swings as the entity moves and turns. It goes along as it hangs, and swings on, where the entity or what it is under is moved by og.render.snap or past RenderSettings.snapDistance, and where the pose it is held by is cut: a clip sought, or a change of clip or graph state without a fade. Omit to give them in the space of the surface vertices, which then stands still.
     pub entity: Option<Entity>,
     /// New scalp positions with the original indexing, in the space of the surface vertices. Omit to keep the last surface.
     pub positions: Option<Float32Array>,
@@ -126,7 +126,7 @@ pub fn step(
 ) -> Result<Void> {
 }
 
-/// Return to the rest pose on the surface and discard velocity, e.g. after teleporting or og.WorldRestored.
+/// Return to the rest pose on the surface and discard velocity, e.g. after og.WorldRestored or for a character that respawns.
 #[og::returns("Refused for a geometry og.groom.create did not make, or positions that do not fit its scalp.")]
 pub fn reset(
     /// The world whose renderer owns the coat.

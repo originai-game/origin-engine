@@ -12,6 +12,8 @@ pub(crate) struct Coat {
     /// The scalp as created.
     scalp: Vec<Vec3>,
     held: Option<Held>,
+    /// The last og.render.snap it went along with, a tick.
+    snapped: Option<u64>,
 }
 
 /// Where a scalp lies on a model's primitive.
@@ -121,6 +123,47 @@ fn skinned(
         surface = points.iter().map(|p| p.at(at)).collect();
     })?;
     Ok(drawn.map(|()| surface))
+}
+
+/// Whether the coat at `index`, stepped to `now` on `entity` or on its skin, got
+/// there by no motion: the pose of a skeleton it is under was cut, or
+/// what it is on or under was snapped (og.render.snap) or went further than
+/// RenderSettings.snapDistance.
+fn cut(world: u32, index: usize, entity: u64, now: Option<Mat4>) -> Result<bool, String> {
+    let eng = engine(world)?;
+    let mut under = vec![og_ecs::Entity::from_bits(entity)];
+    let mut climb = |parent: &dyn Fn(og_ecs::Entity) -> Option<og_ecs::Entity>| {
+        while let Some(e) = parent(under[under.len() - 1]) {
+            under.push(e);
+        }
+    };
+    match running(world) {
+        // SAFETY: the frame is published while its system runs.
+        Some(f) => climb(&|e| unsafe { f.ctx() }.parent_of(e)),
+        None => {
+            let w = eng.world_ref()?;
+            climb(&|e| w.parent_of(e));
+        }
+    }
+    let mut rs = eng.render.borrow_mut();
+    let RenderState {
+        geo, fx, interp, ..
+    } = &mut *rs;
+    let coat = geo.grooms.get_mut(&index).expect("a coat");
+    let last = coat.groom.frame().zip(now);
+    let far = last.is_some_and(|(last, now)| {
+        let went = (now.as_dmat4().w_axis - last.w_axis).truncate().as_vec3();
+        interp.jumps(went)
+    });
+    // Each snap once: a coat stepped before its entity was moved sees it a tick on.
+    let snap = under
+        .iter()
+        .filter_map(|e| interp.snap_of(e.to_bits()))
+        .max();
+    let snapped = snap > coat.snapped;
+    coat.snapped = snap.max(coat.snapped);
+    let anim = fx.anim.as_ref();
+    Ok(far || snapped || anim.is_some_and(|a| under.iter().any(|e| a.cut(*e))))
 }
 
 /// `values` as points, refused unless it holds whole ones.
@@ -255,6 +298,7 @@ pub fn og_groom_create(
         scalp: groom.surface().to_vec(),
         groom,
         held: None,
+        snapped: None,
     };
     rs.geo.grooms.insert(index, coat);
     Ok(handle)
@@ -308,6 +352,14 @@ pub fn og_groom_step(
         }
         let index = coat_index(&engine(world)?.render.borrow(), geometry)?;
         surface = skinned(world, index, skin, frame)?;
+    }
+    if let Some(on) = d.entity.or(d.skin.as_ref().map(|s| s.entity)) {
+        let index = coat_index(&engine(world)?.render.borrow(), geometry)?;
+        if cut(world, index, on, frame)? {
+            let eng = engine(world)?;
+            let mut rs = eng.render.borrow_mut();
+            rs.geo.grooms.get_mut(&index).expect("a coat").groom.cut();
+        }
     }
     // An entity's coat is in the world's air; one in the space of its scalp
     // has only the wind it is given.

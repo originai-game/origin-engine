@@ -1301,6 +1301,43 @@ fn a_scalp_follows_the_skin_it_lies_on() {
         }
         assert!(guide[12] - guide[0] > 0.05, "{guide:?}");
     }
+    // How far the hair leans from the way out of its scalp a tick on.
+    let leans = || {
+        assert!(og_engine_advance(engine, 1).ok);
+        step(skin.clone()).unwrap();
+        let guides = og_groom_guides(engine, hair).unwrap();
+        let at = |g: usize, j: usize| glam::Vec3::from_slice(&guides[15 * g + 3 * j..]);
+        let out = (at(1, 0) - at(0, 0)).cross(at(2, 0) - at(0, 0)).normalize();
+        (0..4)
+            .map(|g| og_core::math::acos((at(g, 4) - at(g, 0)).normalize().dot(out).abs()))
+            .fold(0f32, f32::max)
+    };
+    let place = |z: f32| {
+        let at = json!({"position":{"x":5,"y":0,"z":z}});
+        og_world_set(engine, body, "og.Transform".into(), &encode(at)).unwrap();
+    };
+    let seek = |time: f32| {
+        let to = json!({"time":time});
+        og_world_set(engine, body, "og.AnimationPlayer".into(), &encode(to)).unwrap();
+    };
+    // It goes along where its model is said to be moved and where its clip is
+    // sought, but not where the model goes that far by itself.
+    let still = leans();
+    assert!(still < 0.1, "{still}");
+    place(3.0);
+    og_render_snap(engine, body).unwrap();
+    let snapped = leans();
+    assert!(snapped < 0.15, "{snapped}");
+    seek(0.0);
+    let sought = leans();
+    assert!(sought < 0.15, "{sought}");
+    seek(5.0);
+    for _ in 0..90 {
+        leans();
+    }
+    place(3.5);
+    let left = leans();
+    assert!(left > 0.3, "{left}");
     assert!(step(json!({"entity":coat,"primitive":0})).is_err());
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();

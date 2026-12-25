@@ -121,6 +121,15 @@ impl Skin {
         self.now.iter_mut().chain(&mut self.seen)
     }
 
+    /// Goes on to `surface` at once, the guides' nodes with it by `moved`, as
+    /// near the skin as they were.
+    pub fn jump(&mut self, surface: &[Vec3], moved: impl Fn(usize, Vec3) -> Vec3) {
+        self.now.copy_from_slice(surface);
+        for (i, p) in self.seen.iter_mut().enumerate() {
+            *p = moved(i, *p);
+        }
+    }
+
     /// Goes `share` of what is left of the way to `surface` and finds what each
     /// of the `guides`' nodes lies over there, in a coat of `size` metres a unit.
     pub fn follow(&mut self, surface: &[Vec3], share: f32, guides: &[Vec3], size: f32) {

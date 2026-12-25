@@ -49,6 +49,8 @@ pub(crate) struct InterpState {
     tick_view: Option<(u64, og_render::Camera, glam::DVec3)>,
     /// og.render.snap: entity bits → the tick it was asked at.
     snaps: IdMap<u64, u64>,
+    /// RenderSettings.snapDistance as the last tick started.
+    snap_distance: Option<f32>,
     /// og.render.snapCamera's tick.
     camera_snap: Option<u64>,
     /// The blend of the frame being extracted: alpha, the squared snap
@@ -223,6 +225,17 @@ impl InterpState {
             .is_some_and(|t| *t >= tick.saturating_sub(1))
     }
 
+    /// The tick `entity` (bits) was last snapped at, this one or the one before.
+    pub(crate) fn snap_of(&self, entity: u64) -> Option<u64> {
+        self.snaps.get(&entity).copied()
+    }
+
+    /// Whether something that went this far in a tick is taken to have jumped.
+    pub(crate) fn jumps(&self, went: Vec3) -> bool {
+        let most = self.snap_distance.unwrap_or(SNAP_DISTANCE);
+        most > 0.0 && went.length_squared() > most * most
+    }
+
     pub(crate) fn camera_snapped(&self, tick: u64) -> bool {
         self.camera_snap
             .is_some_and(|t| t >= tick.saturating_sub(1))
@@ -306,6 +319,8 @@ pub(crate) fn camera_pose(c: &crate::host::wire::record::Camera) -> (Vec3, Quat)
 /// ticks dropped.
 pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     let tick = world.time().tick;
+    let settings =
+        read_resource::<crate::host::wire::record::RenderSettings>(world, rs.settings.as_ref());
     let camera = read_resource::<crate::host::wire::record::Camera>(world, rs.camera.as_ref());
     let size = rs.submitted_frame().map_or_else(
         || rs.backend.as_ref().map_or((1, 1), |b| b.size()),
@@ -324,7 +339,9 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
             zero,
         )
     });
-    s.snaps.retain(|_, t| *t >= tick);
+    s.snap_distance = settings.map(|s| s.snap_distance);
+    // Those of the tick before too, for what is moved after a coat was stepped.
+    s.snaps.retain(|_, t| *t + 1 >= tick);
     s.camera_snap = s.camera_snap.filter(|t| *t >= tick);
     s.stale = false;
     s.generation += 1;
