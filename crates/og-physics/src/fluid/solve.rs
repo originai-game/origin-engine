@@ -410,6 +410,17 @@ pub(crate) fn step<V: Point>(
         }
         sought.clear();
         sought.extend_from_slice(positions);
+        let find_neighbours = |positions: &[V],
+                               scratch: &mut PairsScratch<V>,
+                               neighbours: &mut Neighbours,
+                               walls: &[Wall]| {
+            Pairs::find_neighbours(positions, h_skin, scratch, neighbours);
+            if walls.iter().any(|w| w.solid) {
+                let by = |i: usize| &walls[walls_at[i]..walls_at[i + 1]];
+                let at = |i: usize| sought[i].world(depth);
+                neighbours.part::<V>(|i, j| walls::between(at(i), by(i), at(j), by(j)));
+            }
+        };
         let mut verlet_valid = false;
         for iteration in 0..iterations {
             let need_rebuild = !verlet_valid
@@ -418,7 +429,7 @@ pub(crate) fn step<V: Point>(
                     .zip(verlet_positions.iter())
                     .any(|(p, vp)| (*p - *vp).length_squared() > margin2);
             if need_rebuild {
-                Pairs::find_neighbours(positions, h_skin, pairs_scratch, neighbours);
+                find_neighbours(positions, pairs_scratch, neighbours, walls);
                 verlet_positions.clear();
                 verlet_positions.extend_from_slice(positions);
                 verlet_valid = true;
@@ -459,7 +470,7 @@ pub(crate) fn step<V: Point>(
                     }
                     for w in &walls[walls_at[i]..walls_at[i + 1]] {
                         let gap = w.gap(positions[i].world(depth), &movers, ds);
-                        let b = backing[owner[i]].at(gap / h);
+                        let b = backing[owner[i]].at(gap / h, w.share);
                         rho += mass[i] * b.count;
                         let share = mass[i] / rest[i] / h;
                         let out = V::of_world(w.normal);
@@ -478,8 +489,9 @@ pub(crate) fn step<V: Point>(
                     // negative pressure that pulls isolated drops together.
                     // Every particle steps at once, each also moved by its
                     // neighbours' steps: half of its own keeps them from
-                    // overshooting together (the largest eigenvalue of the
-                    // whole step is 2 to 3.6 on lattices and in pools).
+                    // overshooting together. The largest eigenvalue of all
+                    // the steps taken whole is 2 to 3.6 on lattices and in
+                    // pools; halved it is under 2, where they converge.
                     *l = -0.5 * strength * (rho / rest[i] - 1.0).max(0.0) / (denom + 1e-6 / h2);
                 }
             });
@@ -521,7 +533,7 @@ pub(crate) fn step<V: Point>(
                 w.step = 0.0;
                 if lambda[i] != 0.0 {
                     let gap = w.gap(positions[i].world(depth), &movers, ds);
-                    let pull = backing[owner[i]].at(gap / h).pull;
+                    let pull = backing[owner[i]].at(gap / h, w.share).pull;
                     // Twice: the fluid it stands for is pressed as hard.
                     w.step = -2.0 * lambda[i] * pull / (h * rest[i]);
                     delta[i] += V::of_world(w.normal * w.step);
@@ -552,7 +564,7 @@ pub(crate) fn step<V: Point>(
                 .zip(verlet_positions.iter())
                 .any(|(p, vp)| (*p - *vp).length_squared() > margin2);
         if need_rebuild {
-            Pairs::find_neighbours(positions, h_skin, pairs_scratch, neighbours);
+            find_neighbours(positions, pairs_scratch, neighbours, walls);
             verlet_positions.clear();
             verlet_positions.extend_from_slice(positions);
         }
@@ -683,8 +695,11 @@ pub(crate) fn step<V: Point>(
                     .iter()
                     .map(|&k| previous[at + k].world(depth))
                     .collect();
-                solids.sweep_points(&from, &mut world_p);
+                solids.sweep_points(&from, &mut world_p, false);
+                let swept = world_p.clone();
                 solids.collide_points_batch(&mut world_p, &mut world_v, &radii, &weights, 0.04, ds);
+                // Pushed out of one solid, it does not pass through another.
+                solids.sweep_points(&swept, &mut world_p, true);
                 for ((&k, p), v) in near.iter().zip(&world_p).zip(&world_v) {
                     ps[k] = V::of_world(*p);
                     vs[k] = V::of_world(*v);

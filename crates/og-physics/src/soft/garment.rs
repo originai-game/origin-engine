@@ -341,7 +341,7 @@ impl GarmentState {
                 }
             }
             if g.radius > 0. {
-                solids.sweep_points(&scratch.before, &mut self.points);
+                solids.sweep_points(&scratch.before, &mut self.points, false);
             }
             for i in 0..n {
                 if scratch.w[i] == 0. {
