@@ -113,6 +113,47 @@ fn swimmer(w: &mut World, x: f32, y: f32, b: Option<Buoyancy>) -> Entity {
 }
 
 #[test]
+fn a_hull_floats_where_its_water_stands_over_the_waters_place() {
+    let raised = [Vec3::new(-9.0, 3.0, -9.0), Vec3::new(9.0, 3.0, -9.0)];
+    let mesh = WaterMesh::new([[raised[0], raised[1], Vec3::new(0.0, 3.0, 9.0)]]).unwrap();
+    let course = [Vec3::new(-20.0, 3.0, 0.0), Vec3::new(20.0, 3.0, 0.0)];
+    let river = og_env::river::River::new(&course, 8.0, 1.0).unwrap();
+    let tilted = Some((
+        Vec2::splat(200.0),
+        og_core::math::quat_from_axis_angle(Vec3::Z, 0.3),
+    ));
+    let shapes = [
+        sea(DVec3::ZERO).shape,
+        WaterShape::Mesh(std::sync::Arc::new(mesh)),
+        WaterShape::River(std::sync::Arc::new(river)),
+        WaterShape::Plane {
+            extent: tilted,
+            shore: None,
+        },
+    ];
+    for shape in shapes {
+        let (mut w, p) = world(1);
+        let water = WaterBody { shape, ..lake() };
+        // Where the water stands highest along a line over its place.
+        let height = |x: f32| water.height(f64::from(x), 0.0, 0.0).unwrap_or(0.0);
+        let x = (-600..600).map(|i| i as f32 * 0.1);
+        let x = x.max_by(|a, b| height(*a).total_cmp(&height(*b))).unwrap();
+        assert!(height(x) > 1.0, "{water:?}");
+        let b = spawn_body(
+            &mut w,
+            at(x, height(x), 0.0),
+            RigidBody::dynamic(),
+            Collider::cuboid(Vec3::splat(0.5)),
+        );
+        w.insert(b, Buoyancy::default()).unwrap();
+        p.set_waters(vec![water.clone()]);
+        w.step().unwrap();
+        let under = w.get::<Buoyancy>(b).unwrap().submerged;
+        assert!(under > 0.1, "{under} under {water:?}");
+    }
+}
+
+#[test]
 fn river_drag_balances_the_hull_on_the_selected_sub_body_each_substep() {
     use std::sync::{Arc, Mutex};
     let mut w = World::new(&og_ecs::WorldDesc {
