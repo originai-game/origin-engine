@@ -1,7 +1,9 @@
 // Light that spreads under a surface before it leaves (physical.rs
-// `subsurface`): skin, wax, marble, jade, milk. A forward renderer has no
-// image of the diffuse light to blur, so the light's falloff across the
-// surface is blurred instead, by the surface's own curvature
+// `subsurface`): skin, wax, marble, jade, milk. The camera's own opaque
+// surfaces leave their diffuse light on an image, which is blurred
+// (`Diffused`, diffusion.wgsl). Where there is none (a blended surface, a
+// frame without a depth prepass, one too far off) the light's falloff across
+// the surface is blurred instead, by the surface's own curvature
 // (pre-integrated subsurface scattering: Penner and Borshukov, GPU Pro 2,
 // 2011), in closed form where the paper bakes a table: the lit pipelines
 // have no texture slot for one.
@@ -69,4 +71,30 @@ fn subsurface_through(thickness: f32, radius: vec3<f32>) -> vec3<f32> {
 // from the front, already accounted for by the blurred cosine above.
 fn subsurface_back(n: vec3<f32>, l: vec3<f32>) -> f32 {
   return clamp(-dot(n, l), 0.0, 1.0);
+}
+
+// Drawn for diffusion.wgsl to spread the light over the screen: the lit
+// fragment leaves the light under the surface unblurred, on a target of its own.
+override OG_DIFFUSED: bool = false;
+
+// What such a fragment writes. Each is zero where no such surface is, so a
+// pixel's samples average to their share of it (its alpha).
+struct Diffused {
+  @location(0) color: vec4<f32>,   // what does not spread
+  @location(1) light: vec4<f32>,   // what does, over the surface's colour
+  @location(2) albedo: vec4<f32>,  // that colour's square root
+  @location(3) reach: vec4<f32>,   // the scatter distance per channel (m)
+}
+
+var<private> diffused: Diffused;
+
+// The colour the light leaves through is put back after the blur, which so
+// keeps the freckles in it. It divides as its target rounds it (ten bits).
+fn diffused_of(light: vec3<f32>, albedo: vec3<f32>, scatter: vec3<f32>) -> Diffused {
+  let kept = max(round(sqrt(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0))) * 1023.0), vec3<f32>(8.0)) / 1023.0;
+  var o: Diffused;
+  o.light = vec4<f32>(max(light, vec3<f32>(0.0)) / (kept * kept), 1.0);
+  o.albedo = vec4<f32>(kept, 1.0);
+  o.reach = vec4<f32>(scatter, 1.0);
+  return o;
 }

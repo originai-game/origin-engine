@@ -373,6 +373,7 @@ impl Renderer {
                     reactive: self.marking,
                     oit_frame_group: binds.oit_frame_group.as_ref(),
                     gi_copy: ug.gi_copy,
+                    diffusion: ug.diffusion,
                 },
             );
             plans.glow = GlowPass::bind(

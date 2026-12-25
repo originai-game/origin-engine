@@ -19,6 +19,7 @@ pub(crate) use config::*;
 use cx::PlanCx;
 pub(crate) use cx::needs_resolved_depth;
 pub(crate) use pass::*;
+pub(crate) use targets::DIFFUSED_HALF;
 
 /// Whether the prepass draws into the main pass's `depth`, which the main
 /// pass loads instead of clearing.

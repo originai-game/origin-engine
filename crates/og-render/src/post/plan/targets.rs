@@ -58,6 +58,20 @@ fn buffers(g: &mut RenderGraph) {
     }
 }
 
+/// The spread light's images at half the size: the light, its blur across and
+/// their sum.
+pub(crate) const DIFFUSED_HALF: [GraphTarget; 3] = [
+    GraphTarget::DiffusedHalfLight,
+    GraphTarget::DiffusedHalfAcross,
+    GraphTarget::DiffusedHalfSum,
+];
+
+/// The spread light's targets resolved into those it is blurred from.
+pub(super) const DIFFUSED_MSAA: [GraphTarget; 2] = [
+    GraphTarget::DiffusedLightMsaa,
+    GraphTarget::DiffusedReachMsaa,
+];
+
 fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     let cfg = cx.cfg;
     let has = |p| cx.has(p);
@@ -161,6 +175,28 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
             GraphTarget::FxHalf,
             desc(hw, hh, HDR_FORMAT, 1, ATTACH_BIND),
         );
+    }
+    if cfg.diffusion {
+        use crate::diffusion::ALBEDO_FORMAT;
+        for (target, format, samples) in [
+            (GraphTarget::DiffusedLight, HDR_FORMAT, 1),
+            (GraphTarget::DiffusedReach, HDR_FORMAT, 1),
+            (GraphTarget::DiffusedAcross, HDR_FORMAT, 1),
+            (GraphTarget::DiffusedSum, HDR_FORMAT, 1),
+            (GraphTarget::DiffusedAlbedo, ALBEDO_FORMAT, cfg.samples),
+        ] {
+            g.transient(target, desc(w, h, format, samples, ATTACH_BIND));
+        }
+        for target in DIFFUSED_HALF {
+            let (w, h) = (w.div_ceil(2), h.div_ceil(2));
+            g.transient(target, desc(w, h, HDR_FORMAT, 1, ATTACH_BIND));
+        }
+        if msaa {
+            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+            for target in DIFFUSED_MSAA {
+                g.transient(target, desc(w, h, HDR_FORMAT, cfg.samples, usage));
+            }
+        }
     }
     if cfg.taa && cfg.reactive {
         g.transient(
