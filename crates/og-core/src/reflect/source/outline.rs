@@ -66,6 +66,18 @@ pub fn outline(document: &Value, name: &str) -> Vec<Page> {
     pages
 }
 
+/// What the lines of a page declare: fields and the words of tagged variants.
+pub fn declared(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|line| {
+        if line.starts_with("{ ") {
+            return Some(word(line));
+        }
+        let line = line.strip_prefix("  ")?;
+        let name = line.split([':', ' ']).next()?.trim_end_matches('?');
+        (!name.is_empty()).then_some(name)
+    })
+}
+
 struct Outline<'a> {
     root: &'a Value,
     name: &'a str,
