@@ -31,6 +31,8 @@ struct Params {
   // x: the foam laid a step at full steepness, y: the edge's fade (a fraction of the side), z: the hulls' side foam a
   // step, w: the highest crest (m; a trough twice as deep)
   foam: vec4<f32>,
+  // x: the tick's first stir among the cuts, y: its stirs
+  stirs: vec4<f32>,
 };
 
 // A hull as it cut the water after the tick: its footprint's centre (frame xz) and own x axis (xz), then its half
@@ -38,6 +40,10 @@ struct Params {
 struct Cut {
   frame: vec4<f32>,
   extra: vec4<f32>,
+  // An og.WaterStir's. x: 0 a disc, 1 a ring, 2 a strip, y: the ring's band (m), z: the water it throws (0..1)
+  stir: vec4<f32>,
+  // xyz: the head of water it bears with (m), along the way it pushes
+  press: vec4<f32>,
 };
 
 const G: f32 = 9.81;
@@ -91,6 +97,29 @@ fn hull_cover(p: vec2<f32>, c: Cut, grow: f32, soft: f32) -> f32 {
   return 1.0 - smoothstep(-soft, soft, out);
 }
 
+// How much of the point at `p` a stir covers: at least a cell's width, softened like a hull.
+fn stir_cover(p: vec2<f32>, c: Cut) -> f32 {
+  let soft = max(1.5 * params.size.y, 0.3 * min(c.extra.x, c.extra.y));
+  if (c.stir.x > 1.5) { return hull_cover(p, c, 0.0, soft); }
+  let r = length(p - c.frame.xy);
+  if (c.stir.x < 0.5) { return 1.0 - smoothstep(-soft, soft, r - c.extra.x); }
+  let half = 0.5 * c.stir.y;
+  let edge = max(params.size.y, 0.5 * half);
+  return 1.0 - smoothstep(-edge, edge, abs(r - c.extra.x + half) - half);
+}
+
+// The head the stirs bear on the point with, down: a pressure patch as a hull's draft is, but with the water still
+// drawn under it. Added before the transform and taken off after it, so the water keeps its volume.
+fn stir_head(i: vec2<i32>) -> f32 {
+  var head = 0.0;
+  let first = u32(params.stirs.x);
+  for (var k = 0u; k < u32(params.stirs.y); k++) {
+    let c = cuts[first + k];
+    head -= c.press.y * stir_cover(frame_xz(i), c);
+  }
+  return clamp(head, -2.0, 2.0);
+}
+
 // 1 inside the square, falling to 0 over its last `params.foam.y` at each edge: the waves die there unseen.
 fn inside(i: vec2<i32>) -> f32 {
   let q = vec2<f32>(i) / f32(N - 1u);
@@ -129,6 +158,17 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   if (params.centre.w > 0.5) { s = vec4<f32>(-dent, 0.0, s.zw); }
   s.y += 0.25 * impact;
   s.z += 0.6 * smoothstep(0.5, 6.0, -impact);
+  let stirring = u32(params.stirs.x);
+  for (var k = 0u; k < u32(params.stirs.y); k++) {
+    let c = cuts[stirring + k];
+    // Driven along the water it piles up ahead and sinks behind, as much as it moves: the pressure's gradient.
+    let along = length(c.press.xz);
+    if (along > 0.0) {
+      let step_ = c.press.xz / along * cell;
+      s.y -= params.size.z * G * along * (stir_cover(p + step_, c) - stir_cover(p - step_, c)) / (2.0 * cell);
+    }
+    s.z += params.size.z * 8.0 * c.stir.z * stir_cover(p, c);
+  }
   if (params.size.x > 0.0) {
     let wind = stress_at(i);
     // Difference the pressure so sustained downwash never pumps the mean
@@ -147,7 +187,7 @@ fn rows(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t
   let z = wg.x;
   for (var e = t; e < N; e += HALF) {
     let s = textureLoad(state_in, vec2<u32>(e, z), 0);
-    wa[bitrev(e)] = vec4<f32>(s.x + s.w, 0.0, s.y, 0.0);
+    wa[bitrev(e)] = vec4<f32>(s.x + s.w + stir_head(vec2<i32>(i32(e), i32(z))), 0.0, s.y, 0.0);
   }
   workgroupBarrier();
   butterflies(t, -1.0);
@@ -210,7 +250,7 @@ fn unrows(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index)
     let i = vec2<i32>(i32(e), i32(z));
     let s = load(i);
     let edge = inside(i);
-    let h = clamp(wa[e].x * norm - s.w, -2.0 * cap, cap) * mix(0.96, 1.0, edge);
+    let h = clamp(wa[e].x * norm - s.w - stir_head(i), -2.0 * cap, cap) * mix(0.96, 1.0, edge);
     let v = wa[e].z * norm * mix(0.9, 1.0, edge);
     // Foam where a crest grows steep enough to break (slopes past some 0.3, a steepness ak that breaks in a group of
     // waves, towards Stokes' limit of 0.44; the step's start), spread to its neighbours a little and thinning: the

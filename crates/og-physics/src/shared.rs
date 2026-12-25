@@ -222,6 +222,9 @@ pub(crate) struct Shared {
     /// as the tick started ([`PhysicsSystem::set_waters`]; derived from the
     /// world's components, not world state).
     pub waters: Vec<WaterBody>,
+    /// The og.WaterStirs over them ([`PhysicsSystem::set_stirs`]; derived
+    /// from the world's components, not world state). They move no body.
+    pub stirs: Vec<og_env::stir::Stir>,
     /// How soaked each og.Cloth is, 0 dry to 1, that is not dry, as the host
     /// read it when the tick started ([`PhysicsSystem::set_soaked`]; derived
     /// from the world's components, not world state here).

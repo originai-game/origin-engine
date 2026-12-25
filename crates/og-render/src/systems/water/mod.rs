@@ -45,6 +45,7 @@ mod quality;
 mod reflection;
 mod river;
 mod shore;
+mod splash;
 mod two_d;
 mod under_depth;
 mod underwater;

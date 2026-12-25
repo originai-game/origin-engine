@@ -264,6 +264,7 @@ fn hull_cuts(
             axis,
             depth,
             speed,
+            stir: None,
         });
     }
 }
@@ -388,18 +389,24 @@ pub(crate) fn buoyancy_substep(
 }
 
 /// Records the tick's water surface cuts for the renderer's wakes/ripples
-/// once per tick after the substep loop.
+/// once per tick after the substep loop, and what stirs them (`stirs`, by water).
 pub(crate) fn record_water_wakes(
     sim: &mut Sim,
     dt: f32,
     tick: u64,
     cuts: BTreeMap<u64, Vec<crate::water::WaterCut>>,
+    stirs: Vec<(u64, crate::water::WaterCut)>,
 ) {
     for (key, list) in cuts {
         sim.wakes
             .entry(key)
             .or_default()
             .record_water(dt, tick, list);
+    }
+    for (key, stir) in stirs {
+        if let Some(wakes) = sim.wakes.get_mut(&key) {
+            wakes.stir(tick, stir);
+        }
     }
 }
 

@@ -3,6 +3,7 @@
 use super::{Crossing, Floater, WaterBody, WaterCut};
 use og_core::IdMap;
 use og_core::glam::{Vec2, Vec3};
+use og_env::stir::{PLACES, Stir, StirPush};
 use std::collections::BTreeMap;
 
 /// How near a water's surface a body's box is followed across it (m),
@@ -107,4 +108,65 @@ pub(crate) fn step<'a>(
     }
     *under = next;
     wet
+}
+
+/// How far over or under a surface a stir still reaches it (m), however small.
+const STIR_REACH: f32 = 0.5;
+
+/// The cuts of `stirs` in each og.Water one reaches, by its entity: the water
+/// under its footprint no further up or down than its radius, bearing on it
+/// less the further off. A stir over dry ground has none.
+pub(crate) fn stirred(waters: &[WaterBody], stirs: &[Stir], seconds: f64) -> Vec<(u64, WaterCut)> {
+    let mut out: Vec<(u64, WaterCut)> = Vec::new();
+    for s in stirs {
+        let (half, at) = (s.half(), Vec2::new(s.position.x, s.position.z));
+        let far = Vec2::splat(half.length());
+        let reach = s.radius.max(STIR_REACH);
+        for w in waters {
+            if let Some((lo, hi)) = w.shape.bounds_xz(w.position)
+                && (lo.cmpgt(at + far).any() || hi.cmplt(at - far).any())
+            {
+                continue;
+            }
+            let levels: [Option<f32>; PLACES] = std::array::from_fn(|i| {
+                let p = at + s.push.place(i, half, s.axis);
+                let (x, z) = (f64::from(p.x), f64::from(p.y));
+                let offset = w.surface(x, z, seconds)?.height;
+                let level = w.position.y + offset;
+                let wet = w.depth_at(offset, x, z) > 0.0;
+                (wet && (level - s.position.y).abs() < reach).then_some(level)
+            });
+            let near = |l: &f32| (l - s.position.y).abs() / reach;
+            let Some(off) = levels.iter().flatten().map(near).reduce(f32::min) else {
+                continue;
+            };
+            // A terrain's waters are one entity's: one cut stirs them all.
+            if let Some((_, cut)) = out
+                .iter_mut()
+                .find(|(e, c)| *e == w.entity && c.entity == s.entity)
+            {
+                let push = cut.stir.as_mut().expect("a stir's cut");
+                for (have, more) in push.levels.iter_mut().zip(levels) {
+                    *have = have.or(more);
+                }
+                continue;
+            }
+            let share = 1.0 - off * off;
+            let centre = at - Vec2::new(w.position.x, w.position.z);
+            let cut = WaterCut {
+                centre,
+                half,
+                axis: s.axis,
+                stir: Some(StirPush {
+                    press: s.push.press * share,
+                    splash: s.push.splash * share,
+                    levels,
+                    ..s.push
+                }),
+                ..WaterCut::boxed(s.entity, centre - far, centre + far, 0.0, 0.0)
+            };
+            out.push((w.entity, cut));
+        }
+    }
+    out
 }

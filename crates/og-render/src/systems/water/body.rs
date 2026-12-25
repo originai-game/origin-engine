@@ -233,6 +233,8 @@ pub struct WaterCut {
     pub axis: Vec2,
     pub depth: f32,
     pub speed: f32,
+    /// An og.WaterStir's, which is no body: what it does over its footprint.
+    pub stir: Option<og_env::stir::StirPush>,
 }
 
 /// The most ticks [`WaterWakes`] carries (og-physics keeps as many).

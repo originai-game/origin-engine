@@ -1,7 +1,8 @@
 //! The disturbance (`shaders/water_disturbance.wgsl`): a view-following
 //! square of dynamic waves (eWave, linear deep water solved per Fourier
 //! mode) over one body of water, stirred by what cuts it ([`WaterWakes`]:
-//! the bodies' footprints, drafts and motion) and by local wind motors,
+//! the bodies' footprints, drafts and motion, and the og.WaterStirs, which
+//! are no body) and by local wind motors,
 //! drawn on top of the body's own waves with its foam ([`Stir`]):
 //! a clipmap's vertices are
 //! displaced by it, every surface's normal and foam take its slopes and
@@ -32,6 +33,7 @@ use super::pipelines::WaterPipelines;
 use crate::Camera;
 use crate::fields::window;
 use glam::{DVec2, IVec2, Vec2, Vec3, Vec3Swizzles};
+use og_env::stir::StirKind;
 
 mod stress;
 
@@ -42,6 +44,8 @@ const CELL: f32 = 0.5;
 const MAX_CUTS: usize = 64;
 /// One uniform slot (the dynamic offset's alignment).
 const SLOT: u64 = 256;
+/// The og.WaterStirs one tick takes besides the hulls.
+const MAX_STIRS: usize = 16;
 /// The waves' own damping (1/s): a wake fades over some 15 s.
 const DAMPING: f32 = 0.07;
 /// The deepest dent a hull presses (m), and the highest crest drawn.
@@ -97,6 +101,7 @@ struct Params {
     shift: [f32; 4],
     centre: [f32; 4],
     foam: [f32; 4],
+    stirs: [f32; 4],
 }
 
 /// `Cut` in water_disturbance.wgsl.
@@ -105,6 +110,8 @@ struct Params {
 struct CutGpu {
     frame: [f32; 4],
     extra: [f32; 4],
+    stir: [f32; 4],
+    press: [f32; 4],
 }
 
 /// What [`Disturbance::prepare`] reads of a frame.
@@ -415,10 +422,30 @@ fn unstirred(quiet: f32, steps: &[(Option<&[WaterCut]>, &[WaterCut])], dt: f32) 
     )
 }
 
+/// A stir as the shader reads it, at `at` (the body's centre, frame xz): one
+/// under a cell bears with its share of it.
+fn stir_gpu(c: &WaterCut, at: Vec2) -> Option<CutGpu> {
+    let s = c.stir.as_ref()?;
+    let centre = at + c.centre;
+    let share = (2.0 * c.half.min_element() / CELL).min(1.0);
+    let kind = match s.kind {
+        StirKind::Disc => 0.0,
+        StirKind::Ring => 1.0,
+        StirKind::Strip => 2.0,
+    };
+    Some(CutGpu {
+        frame: [centre.x, centre.y, c.axis.x, c.axis.y],
+        extra: [c.half.x, c.half.y, 0.0, 0.0],
+        stir: [kind, s.band.min(c.half.x), s.splash * share, 0.0],
+        press: (s.press * share).extend(0.0).to_array(),
+    })
+}
+
 /// The hulls of `now` as the shader reads them, at `at` (the body's
 /// centre, frame xz): each one's speed from where it was the tick `before`.
 fn cuts_gpu(before: Option<&[WaterCut]>, now: &[WaterCut], at: Vec2, dt: f32) -> Vec<CutGpu> {
     now.iter()
+        .filter(|c| c.stir.is_none())
         .take(MAX_CUTS)
         .map(|c| {
             // A negative speed marks the single entry impulse. Sub-cell
@@ -435,6 +462,8 @@ fn cuts_gpu(before: Option<&[WaterCut]>, now: &[WaterCut], at: Vec2, dt: f32) ->
             CutGpu {
                 frame: [centre.x, centre.y, c.axis.x, c.axis.y],
                 extra: [c.half.x, c.half.y, c.depth.clamp(0.0, MAX_DRAFT), speed],
+                stir: [0.0; 4],
+                press: [0.0; 4],
             }
         })
         .collect()
@@ -658,7 +687,9 @@ impl Grid {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("water disturbance cuts"),
-                size: (std::mem::size_of::<CutGpu>() * MAX_CUTS * super::body::WAKE_TICKS) as u64,
+                size: (std::mem::size_of::<CutGpu>()
+                    * (MAX_CUTS + MAX_STIRS)
+                    * super::body::WAKE_TICKS) as u64,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
@@ -784,6 +815,7 @@ impl Grid {
             shift: [0.0; 4],
             centre: [centre.x, centre.y, 0.5f32.powf(dt / FOAM_HALF_LIFE), 0.0],
             foam: [0.08, EDGE_FADE, 0.05, CREST],
+            stirs: [0.0; 4],
         };
         // A frame planned and never recorded keeps its calm.
         let calm = !std::mem::replace(&mut self.cleared, true)
@@ -793,6 +825,8 @@ impl Grid {
         let mut cuts: Vec<CutGpu> = Vec::new();
         for (k, (before, now)) in ticks.steps.iter().enumerate() {
             let first = cuts.len();
+            cuts.extend(now.iter().filter_map(|c| stir_gpu(c, at)).take(MAX_STIRS));
+            let stirs = cuts.len() - first;
             cuts.extend(cuts_gpu(*before, now, at, dt));
             let moved = if k == 0 { shift } else { IVec2::ZERO };
             let settle = k == 0 && std::mem::take(&mut self.settle);
@@ -800,9 +834,10 @@ impl Grid {
                 shift: [
                     moved.x as f32,
                     moved.y as f32,
-                    first as f32,
-                    (cuts.len() - first) as f32,
+                    (first + stirs) as f32,
+                    (cuts.len() - first - stirs) as f32,
                 ],
+                stirs: [first as f32, stirs as f32, 0.0, 0.0],
                 centre: [
                     base.centre[0],
                     base.centre[1],
@@ -902,6 +937,7 @@ fn entry_stirs_once_even_when_the_first_frame_spans_the_crossing() {
         axis: Vec2::X,
         depth: 0.1,
         speed: -6.0,
+        stir: None,
     };
     let mut wakes = WaterWakes {
         epoch: 2,

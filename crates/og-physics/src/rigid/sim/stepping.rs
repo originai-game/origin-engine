@@ -709,7 +709,8 @@ fn step_here(
         }
     }
     super::vehicle_readback(scene, sim, &mut out);
-    ext::record_water_wakes(sim, dt, tick, cuts);
+    let stirs = crate::water::submersion::stirred(&shared.waters, &shared.stirs, scene.seconds);
+    ext::record_water_wakes(sim, dt, tick, cuts, stirs);
     laps.lap(Phase::Rapier);
     if split {
         laps.split(Phase::Rapier);
