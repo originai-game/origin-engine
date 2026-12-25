@@ -9,14 +9,21 @@
 // the lattice's layer `layer` (z), so two users with different layers draw
 // unrelated patterns.
 fn value_noise2(p: vec2<f32>, layer: i32) -> f32 {
+  return value_noise2_periodic(p, layer, 0);
+}
+
+// value_noise2 that repeats every `period` cells along x (0 = never).
+fn value_noise2_periodic(p: vec2<f32>, layer: i32, period: i32) -> f32 {
   let fl = floor(p);
   let f = p - fl;
   let u = f * f * (3.0 - 2.0 * f);
   let c = vec2<i32>(fl);
-  let a = lattice3(vec3<i32>(c, layer), 0u);
-  let b = lattice3(vec3<i32>(c + vec2<i32>(1, 0), layer), 0u);
-  let d = lattice3(vec3<i32>(c + vec2<i32>(0, 1), layer), 0u);
-  let e = lattice3(vec3<i32>(c + vec2<i32>(1, 1), layer), 0u);
+  let x0 = noise_wrap_i(c.x, period);
+  let x1 = noise_wrap_i(c.x + 1, period);
+  let a = lattice3(vec3<i32>(x0, c.y, layer), 0u);
+  let b = lattice3(vec3<i32>(x1, c.y, layer), 0u);
+  let d = lattice3(vec3<i32>(x0, c.y + 1, layer), 0u);
+  let e = lattice3(vec3<i32>(x1, c.y + 1, layer), 0u);
   return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
 }
 

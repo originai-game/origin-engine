@@ -257,7 +257,6 @@ fn made_once(
 
 /// A built-in effect mesh; one of its own shape is made once per shape.
 fn builtin_mesh(eng: &crate::engine::Engine, shape: &VfxShape) -> Result<MeshHandle, String> {
-    use og_render::geometry::primitives as p;
     use og_render::shapes;
     let (name, make): (String, Box<dyn FnOnce() -> og_render::MeshData + '_>) = match shape {
         VfxShape::Sphere => ("sphere".into(), Box::new(|| shapes::sphere(32, 20))),
@@ -266,13 +265,9 @@ fn builtin_mesh(eng: &crate::engine::Engine, shape: &VfxShape) -> Result<MeshHan
             format!("{g:?}"),
             Box::new(move || og_render::effect_shape(g)),
         ),
-        VfxShape::Ring(Some(r)) => (
-            format!("ring {r:?}"),
-            Box::new(move || og_render::effect_ring(r)),
-        ),
-        VfxShape::Ring(None) => (
-            "ring".into(),
-            Box::new(|| p::ring(0.5, 1.0, 64, 2, 0.0, std::f32::consts::TAU)),
+        VfxShape::Ring(ring) => (
+            format!("ring {ring:?}"),
+            Box::new(move || og_render::effect_ring(&ring.unwrap_or_default())),
         ),
         VfxShape::Box => ("box".into(), Box::new(|| shapes::cuboid(Vec3::ONE))),
         VfxShape::Cylinder => ("cylinder".into(), Box::new(og_render::effect_cylinder)),
