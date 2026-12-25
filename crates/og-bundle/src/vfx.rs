@@ -338,6 +338,38 @@ impl VfxScreen {
     }
 }
 
+/// How a mesh element turns to the camera.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum VfxFacing {
+    #[default]
+    Fixed,
+    /// Its spin and scale in the camera's frame, no rotation of its own.
+    Camera,
+    /// Its x along this direction of the element's, turned about that.
+    Along(glam::Vec3),
+}
+
+impl VfxFacing {
+    /// The turn of its own it has in the element.
+    fn turn(self) -> glam::Mat4 {
+        match self {
+            VfxFacing::Along(d) => glam::Mat4::from_quat(og_core::math::quat_from_rotation_arc(
+                glam::Vec3::X,
+                d.normalize(),
+            )),
+            _ => glam::Mat4::IDENTITY,
+        }
+    }
+
+    fn drawn(self) -> og_render_data::EffectFacing {
+        match self {
+            VfxFacing::Fixed => og_render_data::EffectFacing::Fixed,
+            VfxFacing::Camera => og_render_data::EffectFacing::Camera,
+            VfxFacing::Along(_) => og_render_data::EffectFacing::AboutX,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum VfxKind {
     Emitter {
@@ -355,8 +387,7 @@ pub enum VfxKind {
         color: [f32; 4],
         /// Its look where its effect material names none.
         look: FxLook,
-        /// `face camera`: turned to face the eye, its spin and scale kept.
-        face_camera: bool,
+        facing: VfxFacing,
     },
     Trail {
         effect: Option<String>,

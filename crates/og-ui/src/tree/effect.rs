@@ -1357,7 +1357,7 @@ mod tests {
                         spin: Vec3::ZERO,
                         color: [1.0; 4],
                         look: FxLook::EMISSIVE,
-                        face_camera: false,
+                        facing: Default::default(),
                     }),
                     mk(VfxKind::Beam {
                         effect: None,
