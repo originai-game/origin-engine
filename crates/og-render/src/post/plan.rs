@@ -60,6 +60,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::FarShadow
             | FramePass::LocalFace(_)
             | FramePass::Shelter
+            | FramePass::Lee
             | FramePass::GroundHeights
             | FramePass::Prepass
             | FramePass::WaterPrepass

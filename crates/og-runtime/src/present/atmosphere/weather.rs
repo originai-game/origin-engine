@@ -162,6 +162,7 @@ fn lightning_and_surfaces(
 ) {
     scene.atmosphere.surface_weather = None;
     scene.atmosphere.falling = falling.and_then(|look| look.falling());
+    scene.atmosphere.blown = falling.and_then(|look| look.blown());
     let Some(st) = read_resource::<record::WeatherState>(world, layouts.weather_state.as_ref())
     else {
         return;

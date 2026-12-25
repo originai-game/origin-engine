@@ -50,6 +50,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
     CascadePass::DESC,
     FarShadowPass::DESC,
     ShelterPass::DESC,
+    LeePass::DESC,
     GroundHeightsPass::DESC,
     LocalFacePass::DESC,
     PrepassPass::DESC,
@@ -208,6 +209,8 @@ pub(crate) struct PassDecisions<'a> {
     /// The sun's far static view is drawn again (pass_far_shadow.rs).
     pub far_shadow: bool,
     pub shelter: bool,
+    /// The map along the wind is drawn again.
+    pub lee: bool,
     /// The grounded ground's height map is drawn again (ground_heights.rs).
     pub ground_heights: bool,
     /// The shadowed local lights: a pass per face, from each one's layer.
@@ -306,6 +309,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     // the sun and local lights alongside the other dynamic geometry.
     if d.shelter {
         push(FramePass::Shelter);
+    }
+    if d.lee {
+        push(FramePass::Lee);
     }
     for i in 0..d.cascades {
         push(FramePass::Cascade(i));

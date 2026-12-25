@@ -124,6 +124,9 @@ pub enum FramePass {
     /// The weather occlusion map, the cascade array's last layer (weather.rs
     /// `shelter_view`): in the frames it is drawn again, not every frame.
     Shelter,
+    /// The weather occlusion map along the wind that blows dust
+    /// (weather/shelter.rs `lee`): in the frames it is drawn again.
+    Lee,
     /// The grounded ground's height map, a layer of the cascade array
     /// (environment/ground_heights.rs `ground_view`): in the frames it is drawn
     /// again, not every frame.
@@ -384,6 +387,7 @@ impl FramePass {
                 | FramePass::FarShadow
                 | FramePass::LocalFace(_)
                 | FramePass::Shelter
+                | FramePass::Lee
                 | FramePass::GroundHeights
                 | FramePass::LiveSky
                 | FramePass::GiProbes
@@ -451,6 +455,7 @@ impl FramePass {
             FramePass::FarShadow => "far-shadow".into(),
             FramePass::LocalFace(i) => format!("local-shadow.{i}"),
             FramePass::Shelter => "shelter".into(),
+            FramePass::Lee => "lee".into(),
             FramePass::GroundHeights => "ground-heights".into(),
             FramePass::Prepass => "prepass".into(),
             FramePass::WaterPrepass => "water prepass".into(),

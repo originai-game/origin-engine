@@ -93,7 +93,7 @@ mod pass_shadows;
 mod pre_graph;
 use pass_far_shadow::{FarIn, FarShadowPass};
 use pass_shadows::{
-    CascadeIn, CascadePass, Casters, GroundHeightsPass, LocalFacePass, ShelterPass,
+    CascadeIn, CascadePass, Casters, GroundHeightsPass, LeePass, LocalFacePass, ShelterPass,
 };
 mod pass_glow;
 use pass_glow::GlowPass;

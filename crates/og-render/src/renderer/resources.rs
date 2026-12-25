@@ -686,6 +686,9 @@ pub(crate) struct Shadows {
     pub(crate) shelter_key: Option<u64>,
     /// Where in the world that map was last centred.
     pub(crate) shelter_centre: Option<glam::DVec3>,
+    /// The same of the map along the wind, and the way it looks.
+    pub(crate) lee_key: Option<u64>,
+    pub(crate) lee_at: Option<(Vec3, glam::DVec3)>,
     /// The local lights' shadow views this frame (clusters.rs
     /// `shadow_tile`), which every light table repeats.
     pub(crate) tiles: Vec<crate::TileGpu>,

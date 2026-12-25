@@ -204,6 +204,7 @@ impl Renderer {
                     | FramePass::FarShadow
                     | FramePass::LocalFace(_)
                     | FramePass::Shelter
+                    | FramePass::Lee
             );
             // Both scripted warm-up and first presentation retry incomplete
             // secondary cameras in bind_and_encode. Don't synchronously compile
@@ -306,6 +307,7 @@ fn exposure_anchor(order: &[FramePass]) -> Option<FramePass> {
                     | FramePass::FarShadow
                     | FramePass::GiProbes
                     | FramePass::Shelter
+                    | FramePass::Lee
                     | FramePass::GroundHeights
                     | FramePass::LocalFace(_)
             )

@@ -1,33 +1,96 @@
-//! The weather occlusion map: where a roof keeps the rain and snow off.
+//! The weather occlusion maps: where a roof keeps the rain and snow off, and
+//! where walls keep out what the wind blows along.
+//!
+//! What falls is kept off by what stands over a point ([`shelter_view`]).
+//! Dust and sand blow in under a roof, so a second map looks along the wind
+//! ([`SceneAtmosphere::lee`]), and they thin out only where something stands
+//! both over a point and upwind of it (weather_lee.wgsl `blown_in`): in a
+//! room, not in an open shed, under a bridge or behind a wall. It follows
+//! the steady wind, not its gusts, and is drawn while dust blows alone.
+//!
+//! What it takes as shut though some dust would get in:
+//! - A shed open on its lee side alone: no dust eddies back into it.
+//! - The far end of a long shed: the wind is taken to come down one metre
+//!   in ten, so eaves 3 m high shut out what lies 1 m high more than some
+//!   20 m in.
+//!
+//! Trees let the wind through and are left out of it. A thing that moves, a
+//! door or a mill's wheel, is held where it last stood until it rests, so
+//! that it does not have the maps drawn again every frame.
 
 use crate::scene::SceneAtmosphere;
 use glam::{DVec3, Vec3};
 
-/// What roofs keep off, and how far round the eye they are looked at.
+/// What roofs (or walls) keep off, and how far round the eye they are looked
+/// at.
 #[derive(Clone, Copy)]
 pub(crate) struct Shelter {
     /// The side of the detailed map's square, in metres.
     pub side: f32,
-    /// Which way it falls.
+    /// Which way it falls (or blows).
     pub fall: Vec3,
+    /// How far along that way the map reaches from the eye's cell, both
+    /// ways (m).
+    pub reach: f32,
+    /// Whether what moves is held where it last stood, not drawn anew every
+    /// frame until it rests.
+    pub still: bool,
 }
 
 impl SceneAtmosphere {
     /// The shelter this scene draws: what lies on its surfaces is laid by it,
     /// and what falls is kept off by it whether any of it lies or not.
     pub(crate) fn shelter(&self) -> Option<Shelter> {
-        let (side, fall) = match (&self.surface_weather, self.falling) {
-            (Some(w), _) => (w.shelter, w.fall),
-            (None, Some(fall)) => (super::SurfaceWeather::default().shelter, fall),
-            (None, None) => return None,
+        let default = super::SurfaceWeather::default();
+        let (side, fall) = match (&self.surface_weather, self.falling, self.blown) {
+            (Some(w), ..) => (w.shelter, w.fall),
+            (None, Some(fall), _) => (default.shelter, fall),
+            (None, None, Some(_)) => (default.shelter, default.fall),
+            (None, None, None) => return None,
         };
-        (side > 0.0).then_some(Shelter { side, fall })
+        (side > 0.0).then_some(Shelter {
+            side,
+            fall,
+            reach: SHELTER_REACH,
+            // (Rain runs off a moving roof; dust round it hardly shows.)
+            still: self.surface_weather.is_none() && self.falling.is_none(),
+        })
+    }
+
+    /// What walls keep out, while the wind blows dust or sand along: the way
+    /// it blows, the one looked along `last` as long as the wind stays
+    /// within [`LEE_TURN`] of it.
+    pub(crate) fn lee(&self, last: Option<Vec3>) -> Option<Shelter> {
+        let side = self.shelter()?.side.clamp(4.0, 1024.0);
+        let wind = self.blown?;
+        let along = Vec3::new(wind.x, 0.0, wind.z).try_normalize()?;
+        let now = (along - 0.1 * Vec3::Y).normalize();
+        let held = last.filter(|l| l.dot(now) >= LEE_TURN.to_radians().cos());
+        Some(Shelter {
+            side,
+            fall: held.unwrap_or(now),
+            reach: LEE_REACH * side,
+            still: true,
+        })
+    }
+
+    /// How much of the dust walls keep out they do keep out: ever less in a
+    /// dying wind, which has no way to be out of.
+    pub(crate) fn lee_strength(&self) -> f32 {
+        let wind = self.blown.map_or(0.0, |w| w.x.hypot(w.z));
+        let t = ((wind - 0.5) / 1.5).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
     }
 }
 
 /// How far above and below the camera's cell the shelter map reaches, in
 /// metres along the fall.
-pub(crate) const SHELTER_REACH: f32 = 400.0;
+const SHELTER_REACH: f32 = 400.0;
+/// How far the map along the wind reaches up and down it, in sides of its
+/// square: a hill beyond is no wall.
+const LEE_REACH: f32 = 0.75;
+/// How far the wind turns before that map is drawn along it again (degrees).
+const LEE_TURN: f32 = 2.0;
 /// The shelter map's cells per side of its square: the camera moving a
 /// cell redraws it.
 pub(crate) const SHELTER_CELLS: f32 = 8.0;
@@ -89,11 +152,10 @@ pub(crate) fn shelter_view(
     let past = off.abs().cmpgt(DVec3::splat(0.6));
     let centre = last + axes.transpose() * DVec3::select(past, off.round(), DVec3::ZERO) * cell;
     let at = (centre - origin.as_dvec3()).as_vec3();
-    let eye = at - d * SHELTER_REACH;
+    let eye = at - d * s.reach;
     let view = glam::camera::rh::view::look_at_mat4(eye, at, up);
     let h = side * 0.5;
-    let proj =
-        glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.0, 2.0 * SHELTER_REACH);
+    let proj = glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.0, 2.0 * s.reach);
     (proj * view, centre)
 }
 
@@ -106,6 +168,8 @@ mod tests {
         let rain = Shelter {
             side: 64.0,
             fall: Vec3::NEG_Y,
+            reach: SHELTER_REACH,
+            still: false,
         };
         for z in [-0.1, 0.1] {
             let eye = Vec3::new(0.0, 2.0, z);
@@ -120,10 +184,37 @@ mod tests {
     }
 
     #[test]
+    fn the_map_along_the_wind_turns_with_it_in_steps() {
+        let mut air = crate::RenderScene::new().atmosphere;
+        assert!(air.lee(None).is_none(), "no dust, no map");
+        let mut way = None;
+        let mut turns = 0;
+        for tenth in 0..=900 {
+            let (s, c) = (tenth as f32 * 0.1).to_radians().sin_cos();
+            let wind = 14.0 * Vec3::new(c, 0.0, s);
+            air.blown = Some(wind);
+            let now = air.lee(way).expect("dust blows").fall;
+            let off = Vec3::new(now.x, 0.0, now.z).angle_between(wind);
+            assert!(off < 2.1_f32.to_radians(), "{off} off the wind");
+            turns += u32::from(way.is_some_and(|was| was != now));
+            way = Some(now);
+        }
+        assert!((40..46).contains(&turns), "{turns} views in a quarter turn");
+        air.blown = Some(Vec3::ZERO);
+        assert!(air.lee(way).is_none(), "still air blows no way");
+    }
+
+    #[test]
     fn what_the_map_is_filtered_over_stays_on_the_ground_as_the_eye_walks() {
         for fall in [Vec3::NEG_Y, Vec3::new(0.7, -1.0, 0.3)] {
             let texels = 4096.0;
-            let (rain, stone) = (Shelter { side: 64.0, fall }, Vec3::new(3.1, 0.2, -5.7));
+            let rain = Shelter {
+                side: 64.0,
+                fall,
+                reach: SHELTER_REACH,
+                still: false,
+            };
+            let stone = Vec3::new(3.1, 0.2, -5.7);
             let mut last = None;
             let mut first: Option<glam::Vec2> = None;
             for n in 0..200 {

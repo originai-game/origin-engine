@@ -153,6 +153,10 @@ struct Frame {
   // Where the puffs' optical depth towards the sun lies (particles/puff_depth.rs `Fit`): a point's place on the map
   // (rows 0 and 1) and its share of the box's depth (row 2), [3].x 1 when a puff casts.
   puffs: array<vec4<f32>, 4>,
+  // The map along the wind that blows dust (media/weather/shelter.rs `lee`): its view, then x its shadow atlas layer + 1
+  // (0: none), y how much of what walls keep out they keep out, z its depth over half its side, w its depth bias.
+  weather_lee_view: mat4x4<f32>,
+  weather_lee: vec4<f32>,
 };
 
 // The shelter map snaps by an eighth of its side. Even on the diagonal

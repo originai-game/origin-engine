@@ -930,6 +930,12 @@ impl ShadowCache {
         self.terrain = parts;
     }
 
+    /// The sorted slots of the instances that moved within the last
+    /// [`QUIET_FRAMES`] frames, as of the last split.
+    pub(crate) fn unquiet(&self) -> &[u32] {
+        &self.unquiet
+    }
+
     /// The frame's plans were encoded and submitted: its layers hold what
     /// they say.
     pub(crate) fn submitted(&mut self) {

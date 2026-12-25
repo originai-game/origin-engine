@@ -12,6 +12,7 @@ pub(super) struct PlanCullingInputs<'a> {
     pub view_plans: &'a [views::ViewPlan],
     pub reflection: Option<&'a camera::PlanarReflection>,
     pub shelter_redraw: bool,
+    pub lee_redraw: bool,
     pub ground_redraw: bool,
     pub sorted: u32,
     pub spheres: &'a [(Vec3, f32)],
@@ -99,6 +100,7 @@ impl Renderer {
             view_plans,
             reflection,
             shelter_redraw,
+            lee_redraw,
             ground_redraw,
             sorted,
             spheres,
@@ -139,6 +141,7 @@ impl Renderer {
         let max_passes = 2
             + view_plans.len()
             + shelter_redraw as usize
+            + lee_redraw as usize
             + ground_redraw as usize
             + reflection.is_some() as usize
             + if scene.lighting.light.cast_shadows {

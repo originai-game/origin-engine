@@ -87,9 +87,11 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
     center = (emitter.transform * vec4<f32>(center, 1.0)).xyz;
     vel = (emitter.transform * vec4<f32>(vel, 0.0)).xyz;
   }
+  let blown = emitter.info.w == 4u;
+  if (blown && p.misc.w >= blown_in(center)) { return o; }
   // A drop may be born under a roof. Test its world position, not
   // just crossings, against the first surface along the fall.
-  if ((vi < 6u || emitter.info.w == 3u) && emitter.info.w != 0u && ws.x > 0.5) {
+  if ((vi < 6u || emitter.info.w == 3u) && emitter.info.w != 0u && !blown && ws.x > 0.5) {
     let clip = frame.weather_view_proj * vec4f(center, 1.0);
     let outer = p.misc.w >= shelter_weight(center);
     let uv = clip.xy * vec2f(0.5, -0.5) * select(1.0, 0.25, outer) + 0.5;
@@ -218,7 +220,7 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   // a pixel (the dot's fall-off along it drew a short dash).
   o.local = c * profile_scale;
   o.shape_uv = vec2<f32>(c.x + 0.5, 0.5 - c.y);
-  if (emitter.info.w == 0u && align != 1u) {
+  if ((emitter.info.w == 0u || blown) && align != 1u) {
     puff_density(&o, t, p.misc.w, diameter / pixel);
   }
   particle_effect(&o, t, p.misc.w);
