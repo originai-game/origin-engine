@@ -654,7 +654,7 @@ impl Tree {
         self.topmost(
             x,
             y,
-            |el| {
+            |_, el| {
                 matches!(el.kind, Kind::Label | Kind::Text)
                     && el.leaf.is_some()
                     && el.inline == NONE

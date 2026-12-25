@@ -242,12 +242,18 @@ impl Tree {
     /// [`Tree::hit`] over the elements `want` accepts; a press needs them
     /// enabled too. Behind an open modal, nothing answers.
     pub(super) fn hit_where(&self, x: f32, y: f32, want: impl Fn(&El) -> bool) -> u32 {
-        self.topmost(x, y, want, true)
+        self.topmost(x, y, |_, el| want(el), true)
     }
 
     /// The topmost shown element at (x, y) that `want` accepts; a disabled
     /// control counts only when `enabled` is false (its cursor shows).
-    pub(super) fn topmost(&self, x: f32, y: f32, want: impl Fn(&El) -> bool, enabled: bool) -> u32 {
+    pub(super) fn topmost(
+        &self,
+        x: f32,
+        y: f32,
+        want: impl Fn(u32, &El) -> bool,
+        enabled: bool,
+    ) -> u32 {
         for &e in self.stacking.order.iter().rev() {
             let (e, el) = (e as usize, &self.els[e as usize]);
             // An element on its way out, or in one, answers nothing.
@@ -267,10 +273,10 @@ impl Tree {
                 if in_hole {
                     continue;
                 }
-                let takes = want(el) && !(enabled && el.clickable && el.disabled);
+                let takes = want(e as u32, el) && !(enabled && el.clickable && el.disabled);
                 return if takes { e as u32 } else { NONE };
             }
-            if !want(el) {
+            if !want(e as u32, el) {
                 continue;
             }
             let all = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
@@ -300,6 +306,33 @@ impl Tree {
             return e as u32;
         }
         NONE
+    }
+
+    /// The element the pointer is over: the topmost op node there, past the
+    /// ones it means nothing to. A press goes through a box that draws
+    /// nothing and hears nothing ([`Tree::hit`]), such as the root of a
+    /// mount laid over another, so a hover does too.
+    pub(super) fn under(&self, x: f32, y: f32) -> u32 {
+        self.topmost(x, y, |e, el| el.js != NONE && self.minds(e), true)
+    }
+
+    /// Whether `e`, or an element it is in, is drawn, hears or is styled by
+    /// the pointer, or can be carried.
+    fn minds(&self, mut e: u32) -> bool {
+        while e != NONE {
+            let el = &self.els[e as usize];
+            if self.blocks_hit(e as usize)
+                || el.record.tilt > 0.0
+                || el.record.magnet > 0.0
+                || self.classes.tracked(el.class) != 0
+                || self.classes.groups(el.class).next().is_some()
+                || self.input.per(e).is_some_and(|p| !p.drag.is_empty())
+            {
+                return true;
+            }
+            e = el.parent;
+        }
+        false
     }
 
     /// The pointer this frame, at (x, y) on the tree's surface. The op
