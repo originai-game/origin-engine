@@ -209,6 +209,11 @@ pub struct AnimOutput {
     /// changes over the period, not one tick.
     pub every: u32,
     pub held: u32,
+    /// The pose does not follow from the tick before's: a player was sought or
+    /// changed clips without a fade, or a graph went on to a state without
+    /// one. What swings from the pose goes along with it. False after a restore
+    /// until the next tick.
+    pub cut: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -225,12 +230,20 @@ struct PlayerState {
     prev_looping: bool,
     fade: f32,
     fade_duration: f32,
+    /// Whether the last tick was a seek: a time written every tick plays the
+    /// clip.
+    sought: bool,
+    /// Whether it was cut since the pose was last evaluated
+    /// ([`AnimOutput::cut`]). Neither is saved.
+    cut: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct GraphState {
     asset: u64,
     layers: Vec<LayerState>,
+    /// As [`PlayerState::cut`].
+    cut: bool,
 }
 
 /// Active C1 cubic-Hermite inertialization decay state per skeleton entity:
@@ -324,6 +337,7 @@ impl AnimOutput {
             stepped,
             every,
             held,
+            cut,
         } = src;
         self.skin = *skin;
         self.palette.clone_from(palette);
@@ -335,6 +349,7 @@ impl AnimOutput {
         self.stepped = *stepped;
         self.every = *every;
         self.held = *held;
+        self.cut = *cut;
     }
 
     fn empty() -> AnimOutput {
@@ -350,6 +365,7 @@ impl AnimOutput {
             stepped: false,
             every: 1,
             held: 0,
+            cut: false,
         }
     }
 }
@@ -789,6 +805,7 @@ impl Shared {
                         stepped: false,
                         every: 1,
                         held: st.held,
+                        cut: false,
                     },
                 );
             }
@@ -1343,6 +1360,12 @@ impl AnimationSystem {
     /// What the last tick produced for `entity`.
     pub fn output(&self, entity: Entity) -> Option<AnimOutput> {
         lock(&self.shared).outputs.get(&entity.to_bits()).cloned()
+    }
+
+    /// Whether `entity`'s last pose does not follow from the one before
+    /// ([`AnimOutput::cut`]).
+    pub fn cut(&self, entity: Entity) -> bool {
+        (lock(&self.shared).outputs.get(&entity.to_bits())).is_some_and(|o| o.cut)
     }
 
     /// The pose-driven weights of a pose drawn in place of the simulation's,
@@ -2428,6 +2451,8 @@ fn run(
             w.state.held = w.state.held.saturating_add(1);
             w.state.skipped += w.dt;
         }
+        w.output.cut = w.posed
+            && (std::mem::take(&mut w.state.player.cut) | std::mem::take(&mut w.state.graph.cut));
         w.output.every = every(&w);
         w.output.held = w.state.held;
         w.skeleton.joint_count = w.output.palette.len() as u32;

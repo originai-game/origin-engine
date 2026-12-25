@@ -94,6 +94,8 @@ pub struct Groom {
     /// What the last step was given, and how many it has lain still under it.
     given: Option<(f32, GroomForces)>,
     still: u32,
+    /// Whether the next step's motion is no motion ([`Groom::cut`]).
+    cut: bool,
 }
 
 /// What moves a coat through one [`Groom::step`]: in the world where `frame`
@@ -198,6 +200,7 @@ impl Groom {
             last_dt: 0.0,
             given: None,
             still: 0,
+            cut: false,
         };
         groom.reset(None)?;
         groom.hold();
@@ -338,6 +341,7 @@ impl Groom {
         self.last_dt = 0.0;
         self.given = None;
         self.still = 0;
+        self.cut = false;
         self.capsules.clear();
         self.frame = None;
         Ok(())
@@ -348,6 +352,47 @@ impl Groom {
         if let Some(frame) = &mut self.frame {
             frame.w_axis += d.extend(0.0);
         }
+    }
+
+    /// Says that the scalp and its entity get to where the next step has them by
+    /// no motion: a teleport, or an animation that was cut. The hair goes with
+    /// them as it hangs, and as fast as it swung.
+    pub fn cut(&mut self) {
+        self.cut = true;
+        self.still = 0;
+    }
+
+    /// The scalp's space in the world at the last step.
+    pub fn frame(&self) -> Option<DMat4> {
+        self.frame
+    }
+
+    /// Takes each guide along with its root, which lay on `before`.
+    fn jump(&mut self, before: &[Vec3]) {
+        let stride = self.coat.segments as usize + 1;
+        let at = |root: &Root, surface: &[Vec3]| {
+            let turn = glam::Mat3::from_cols_array_2d(&root.frame(surface).map(|a| a.to_array()));
+            (turn, root.position(surface))
+        };
+        let ways: Vec<_> = (self.roots.iter())
+            .map(|root| {
+                let ((was, from), (now, to)) = (at(root, before), at(root, &self.surface));
+                let turn = now * was.transpose();
+                (turn, to - turn * from)
+            })
+            .collect();
+        let moved = |i: usize, p: Vec3| ways[i / stride].0 * p + ways[i / stride].1;
+        for points in [
+            &mut self.guides,
+            &mut self.previous,
+            &mut self.loose,
+            &mut self.loose_before,
+        ] {
+            for (i, p) in points.iter_mut().enumerate() {
+                *p = moved(i, *p);
+            }
+        }
+        self.skin.jump(&self.surface, moved);
     }
 
     /// Goes on from where the guides and contacts were in the world: seen
@@ -423,11 +468,20 @@ impl Groom {
                 };
             }
         }
+        let cut = self.cut.then(|| self.surface.clone());
         if let Some(surface) = surface {
             self.bind(surface)?;
         }
         self.given = given;
-        self.carry(frame);
+        match cut {
+            Some(before) => {
+                self.jump(&before);
+                self.frame = frame;
+                self.capsules.clone_from(&capsules);
+                self.cut = false;
+            }
+            None => self.carry(frame),
+        }
         let start = (self.guides.clone(), self.loose.clone());
         let before = std::mem::replace(&mut self.capsules, capsules);
         let before = if before.len() == self.capsules.len() {
@@ -1418,6 +1472,43 @@ mod tests {
         let nod = |i: u32| DMat4::from_quat(DQuat::from_rotation_z(0.05 * i as f64));
         let nodding = tip(&nod, DVec3::ZERO);
         assert!(nodding.x < -0.05, "{nodding}");
+    }
+
+    /// A head that jumps by a cut takes its swinging hair along, which swings on
+    /// as if the head had gone on where it was; without one it is left behind.
+    #[test]
+    fn hair_goes_with_a_head_that_is_cut() {
+        let turn = DQuat::from_rotation_y(0.6);
+        let jump = DMat4::from_rotation_translation(turn, DVec3::new(0.05, 0.03, 0.02));
+        // Seen from the head, at each tick from the jump on.
+        let swing = |jump: DMat4, cut: bool| -> Vec<Vec3> {
+            let mut groom = lock(8, 2.0);
+            let mut seen = vec![];
+            for i in 0..40 {
+                let run = 0.4 * (f64::from(i) * 0.15).sin();
+                let mut frame = DMat4::from_translation(DVec3::Z * run);
+                if i >= 20 {
+                    frame = jump * frame;
+                }
+                if i == 20 && cut {
+                    groom.cut();
+                }
+                let f = forces(Some(frame), vec![]);
+                groom.step(1.0 / 60.0, None, f).unwrap();
+                if i >= 20 {
+                    seen.push(groom.guides()[8]);
+                }
+            }
+            seen
+        };
+        let apart = |a: &[Vec3], b: &[Vec3]| {
+            (a.iter().zip(b)).fold(0f32, |most, (a, b)| most.max(a.distance(*b)))
+        };
+        let (on, cut) = (swing(DMat4::IDENTITY, true), swing(jump, true));
+        assert!(apart(&on, &cut) < 1e-4, "{}", apart(&on, &cut));
+        assert!(apart(&on, &swing(jump, false)) > 0.03);
+        // It still swings: the head runs on under it.
+        assert!(cut.iter().any(|p| p.z.abs() > 0.05));
     }
 
     /// A lock that hangs still stops being solved; a breath of wind, a contact
