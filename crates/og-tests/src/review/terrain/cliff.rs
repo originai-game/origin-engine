@@ -249,7 +249,7 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
             blend,
             layer: None,
             aged: None,
-            strata: 0.0,
+            strata: og_render::Strata::None,
             join: 0.0,
             cast_shadows: true,
         });
@@ -291,7 +291,7 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
                 blend,
                 layer: None,
                 aged: None,
-                strata: 0.0,
+                strata: og_render::Strata::None,
                 join: 0.0,
                 cast_shadows: true,
             });
