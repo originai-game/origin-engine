@@ -19,7 +19,29 @@ pub(crate) struct SurfaceState {
     pub under: IdMap<u64, bool>,
 }
 
+/// Water that moves no faster than this (m/s) and stands no more uneven than
+/// this (m) has come to rest: too little of either to see.
+const STILL: f32 = 1e-5;
+const LEVEL: f32 = 1e-4;
+
 impl SurfaceState {
+    /// Whether the water rests. Waves that do not travel (`waves` false) leave
+    /// it as uneven as it is.
+    fn still(&self, waves: bool) -> bool {
+        // Whole rows at a time, not until the first that moves: moving water
+        // mostly answers in its first row, and still water is read fastest so.
+        let calm = |row: &[f32]| row.iter().fold(true, |calm, v| calm & (v.abs() <= STILL));
+        if !self.velocities.chunks_exact(self.n()).all(calm) {
+            return false;
+        }
+        let ends = |(lo, hi): (f32, f32), h: &f32| (lo.min(*h), hi.max(*h));
+        let (lo, hi) = self
+            .heights
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), ends);
+        !waves || hi - lo <= LEVEL
+    }
+
     pub fn new(w: &WaterSurface) -> SurfaceState {
         let n = w.resolution.clamp(8, 256) as usize;
         SurfaceState {
@@ -169,6 +191,10 @@ impl SurfaceState {
         let steps = ((2.0 * c * dt / cell).ceil().max(1.0) as u32).min(MAX_CFL_STEPS);
         let sub_dt = dt / steps as f32;
         let k = c * c / (cell * cell) * sub_dt;
+        if self.still(c > 0.0) {
+            self.velocities.fill(0.0);
+            return crossings;
+        }
         let base_damping = w.damping.max(0.0);
         let sponge_damping = w.sponge_damping.max(0.0);
         let interior_keep = og_core::math::exp(-base_damping * sub_dt);

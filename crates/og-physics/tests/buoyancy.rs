@@ -154,6 +154,34 @@ fn a_hull_floats_where_its_water_stands_over_the_waters_place() {
 }
 
 #[test]
+fn water_that_stands_uneven_starts_to_move_when_waves_can_travel() {
+    let (mut w, p) = world(1);
+    let held = WaterSurface {
+        wave_speed: 0.0,
+        damping: 100.0,
+        ..WaterSurface::default()
+    };
+    let pool = w.spawn((at(0.0, 0.0, 0.0), held)).unwrap();
+    let body = RigidBody::dynamic();
+    let b = spawn_body(&mut w, at(0.0, 1.0, 0.0), body, Collider::cuboid(Vec3::ONE));
+    run(&mut w, 60);
+    w.despawn(b).unwrap();
+    run(&mut w, 120);
+    let level = |p: &PhysicsSystem| p.water_ripple(pool, Vec3::ZERO, 0.0, 0.0).unwrap().abs();
+    let hollow = level(&p);
+    assert!(hollow > 1e-3, "{hollow}");
+    // So slow that no height gathers 0.01 mm/s in a tick.
+    let slow = WaterSurface {
+        wave_speed: 0.02,
+        damping: 0.0,
+        ..WaterSurface::default()
+    };
+    w.insert(pool, slow).unwrap();
+    run(&mut w, 3600);
+    assert!(level(&p) < 0.5 * hollow, "{} of {hollow}", level(&p));
+}
+
+#[test]
 fn river_drag_balances_the_hull_on_the_selected_sub_body_each_substep() {
     use std::sync::{Arc, Mutex};
     let mut w = World::new(&og_ecs::WorldDesc {
