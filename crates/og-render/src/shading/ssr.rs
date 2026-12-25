@@ -771,7 +771,6 @@ impl SsrRenderer {
         });
         let slot = (frame % 2) as usize;
         let wide = t.divisor > 1;
-        let groups = |(w, h): (u32, u32)| (w.div_ceil(8), h.div_ceil(8));
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("ssr"),
             timestamp_writes: None,
@@ -780,8 +779,9 @@ impl SsrRenderer {
         let mut dispatch = |pipeline: usize, group: &wgpu::BindGroup, size: (u32, u32)| {
             pass.set_pipeline(&p.passes[pipeline]);
             pass.set_bind_group(1, group, &[]);
-            let (x, y) = groups(size);
-            pass.dispatch_workgroups(x, y, 1);
+            // The trace's groups take a tile of 16x16 rays (`SSR_TILE`).
+            let tile = if pipeline == TRACE { 16 } else { 8 };
+            pass.dispatch_workgroups(size.0.div_ceil(tile), size.1.div_ceil(tile), 1);
         };
         // A group of 8x8 writes 8x8 texels of its first level.
         let (w, h) = pyramid_size(t.size.0, t.size.1);

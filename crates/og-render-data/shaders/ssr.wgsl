@@ -326,10 +326,10 @@ fn ssr_hiz(pos: vec2<f32>, res: vec2<f32>, level: i32) -> vec2<f32> {
 }
 
 // FidelityFX SSSR's hierarchical march (ffx_sssr.h, MIT) from `origin`
-// along `dir` (both screen space, (uv, q)) up to `t_max` of `dir`: the
-// point it stops at, w 1 where it reached a surface on the finest level, 2
-// where it came out from behind an occluder into a surface it crossed
-// while hidden, 0 where it reached none.
+// along `dir` (both screen space, (uv, q)) up to `t_max` of `dir`: it ends
+// under level 0 where it reached a surface on the finest level, `emerged`
+// where it came out from behind an occluder into a surface it crossed while
+// hidden, and on a level where it reached none.
 // The pyramid is min-max (Uludag 2014, "Hi-Z Screen-Space Cone-Traced
 // Reflections", GPU Pro 5): a ray more than the thickness behind the
 // farthest surface of a cell where it enters and where it leaves passed
@@ -339,83 +339,99 @@ fn ssr_hiz(pos: vec2<f32>, res: vec2<f32>, level: i32) -> vec2<f32> {
 // threw the hit away (a hole where the ray's neighbours reflect what lies
 // past the occluder), or a ray behind a wide occluder crept along it a
 // pixel a step until its iterations ran out (another hole).
-fn ssr_march(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec4<f32> {
+//
+// A ray's march is a state (ssr_march_start) and a step (ssr_march_step, a
+// cell crossed or a level climbed or descended), so that a thread whose ray
+// ended goes on with another while its neighbours' still march (trace).
+struct SsrMarch {
+  origin: vec3<f32>,
+  dir: vec3<f32>,
+  inv_dir: vec3<f32>,
+  t_max: f32,
+  pos: vec3<f32>,
+  t: f32,
+  level: i32,
+  steps: u32,
+  // The ray's view depth where it went behind an occluder, 0 while it is in
+  // view.
+  hidden_from: f32,
+  emerged: bool,
+};
+
+fn ssr_march_start(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> SsrMarch {
   let size0 = ssr.screen.xy;
-  let levels = i32(ssr.flags.w);
-  let iterations = u32(ssr.trace.z);
-  let thickness = ssr.trace.y;
-  let inv_dir = vec3<f32>(
+  var m: SsrMarch;
+  m.origin = origin;
+  m.dir = dir;
+  m.t_max = t_max;
+  m.inv_dir = vec3<f32>(
     select(SSR_BIG, 1.0 / dir.x, dir.x != 0.0),
     select(SSR_BIG, 1.0 / dir.y, dir.y != 0.0),
     select(SSR_BIG, 1.0 / dir.z, dir.z != 0.0));
-  // Boundaries a hair past the cell edge the ray leaves through, so a step
-  // lands inside the next cell.
-  let uv_offset = select(vec2<f32>(0.005), vec2<f32>(-0.005), dir.xy < vec2<f32>(0.0)) / size0;
-  let floor_offset = select(vec2<f32>(1.0), vec2<f32>(0.0), dir.xy < vec2<f32>(0.0));
-  var level = 0;
-  var res = size0;
   // First out of the starting pixel, so the ray does not hit itself.
-  var t: f32;
-  {
-    let plane = (floor(origin.xy * res) + floor_offset) / res + uv_offset;
-    let tt = (plane - origin.xy) * inv_dir.xy;
-    t = min(tt.x, tt.y);
+  let plane = (floor(origin.xy * size0) + ssr_floor_offset(dir)) / size0 + ssr_uv_offset(dir);
+  let tt = (plane - origin.xy) * m.inv_dir.xy;
+  m.t = min(tt.x, tt.y);
+  m.pos = origin + dir * m.t;
+  return m;
+}
+
+// The corner of a cell, in cells, the ray leaves through.
+fn ssr_floor_offset(dir: vec3<f32>) -> vec2<f32> {
+  return select(vec2<f32>(1.0), vec2<f32>(0.0), dir.xy < vec2<f32>(0.0));
+}
+
+// Boundaries a hair past the cell edge the ray leaves through, so a step
+// lands inside the next cell.
+fn ssr_uv_offset(dir: vec3<f32>) -> vec2<f32> {
+  return select(vec2<f32>(0.005), vec2<f32>(-0.005), dir.xy < vec2<f32>(0.0)) / ssr.screen.xy;
+}
+
+// Whether `m` has steps to go.
+fn ssr_marching(m: SsrMarch) -> bool {
+  return m.steps < u32(ssr.trace.z) && m.level >= 0 && m.t <= m.t_max;
+}
+
+fn ssr_march_step(m: ptr<function, SsrMarch>) {
+  let origin = (*m).origin;
+  let dir = (*m).dir;
+  let pos = (*m).pos;
+  let level = (*m).level;
+  let res = ssr.screen.xy * exp2(-f32(level));
+  let cell = ssr_hiz(pos.xy, res, level);
+  let surface = -1.0 / max(cell.x, 1e-6);
+  let plane = (floor(pos.xy * res) + ssr_floor_offset(dir)) / res + ssr_uv_offset(dir);
+  var tt = (vec3<f32>(plane, surface) - origin) * (*m).inv_dir;
+  // The depth plane only stops a ray moving away from the camera.
+  if (dir.z <= 0.0) { tt.z = SSR_BIG; }
+  let t_cell = min(tt.x, tt.y);
+  let above = surface > pos.z;
+  // Behind the cell's farthest surface by more than the thickness where
+  // the ray enters the cell and where it leaves it (view depth is -1/q).
+  let depth = -1.0 / pos.z;
+  let back = cell.y + ssr.trace.y;
+  let through = !above && depth > back && -1.0 / (origin.z + dir.z * t_cell) > back;
+  (*m).steps += 1u;
+  // Out from behind an occluder and behind a surface it was still in
+  // front of when it went hidden (by any amount, the thickness is the
+  // occluder's): it crossed that surface's depth where the occluder hides
+  // it, and hits there. A coarse cell's minimum could be anywhere:
+  // the entry pixel itself may still be beyond the ray (or sky).
+  // Descend in place before snapping the hit to the surface depth.
+  if (!above && (*m).hidden_from > 0.0 && cell.x > (*m).hidden_from) {
+    (*m).emerged = level == 0 || cell.y <= depth;
+    (*m).level = select(level - 1, -1, (*m).emerged);
+    return;
   }
-  var pos = origin + dir * t;
-  var i = 0u;
-  // The ray's view depth where it went behind an occluder, 0 while it is in
-  // view.
-  var hidden_from = 0.0;
-  var emerged = false;
-  while (i < iterations && level >= 0 && t <= t_max) {
-    let cell = ssr_hiz(pos.xy, res, level);
-    let surface = -1.0 / max(cell.x, 1e-6);
-    let plane = (floor(pos.xy * res) + floor_offset) / res + uv_offset;
-    var tt = (vec3<f32>(plane, surface) - origin) * inv_dir;
-    // The depth plane only stops a ray moving away from the camera.
-    if (dir.z <= 0.0) { tt.z = SSR_BIG; }
-    let t_cell = min(tt.x, tt.y);
-    let above = surface > pos.z;
-    // Behind the cell's farthest surface by more than the thickness where
-    // the ray enters the cell and where it leaves it (view depth is -1/q).
-    let depth = -1.0 / pos.z;
-    let back = cell.y + thickness;
-    let through = !above && depth > back && -1.0 / (origin.z + dir.z * t_cell) > back;
-    // Out from behind an occluder and behind a surface it was still in
-    // front of when it went hidden (by any amount, the thickness is the
-    // occluder's): it crossed that surface's depth where the occluder hides
-    // it, and hits there. A coarse cell's minimum could be anywhere:
-    // the entry pixel itself may still be beyond the ray (or sky).
-    // Descend in place before snapping the hit to the surface depth.
-    if (!above && hidden_from > 0.0 && cell.x > hidden_from) {
-      if (level > 0 && cell.y > depth) {
-        level -= 1;
-        res *= 2.0;
-        i++;
-        continue;
-      }
-      emerged = true;
-      level = -1;
-      break;
-    }
-    if (through && hidden_from == 0.0) { hidden_from = depth; }
-    if (above) { hidden_from = 0.0; }
-    // Through the cell's side without meeting its nearest surface, or
-    // behind all of it: up a level; else down to look closer.
-    let skipped = (above && t_cell < tt.z) || through;
-    if (above) { t = min(t_cell, tt.z); }
-    if (through) { t = t_cell; }
-    pos = origin + dir * t;
-    if (skipped) {
-      level = min(level + 1, levels - 1);
-    } else {
-      level -= 1;
-    }
-    res = size0 * exp2(-f32(max(level, 0)));
-    i++;
-  }
-  let found = level < 0 && t <= t_max;
-  return vec4<f32>(pos, select(0.0, select(1.0, 2.0, emerged), found));
+  if (through && (*m).hidden_from == 0.0) { (*m).hidden_from = depth; }
+  if (above) { (*m).hidden_from = 0.0; }
+  // Through the cell's side without meeting its nearest surface, or
+  // behind all of it: up a level; else down to look closer.
+  let skipped = (above && t_cell < tt.z) || through;
+  if (above) { (*m).t = min(t_cell, tt.z); }
+  if (through) { (*m).t = t_cell; }
+  (*m).pos = origin + dir * (*m).t;
+  (*m).level = select(level - 1, min(level + 1, i32(ssr.flags.w) - 1), skipped);
 }
 
 // The pixel a ray texel traces: itself, or at half resolution this frame's
@@ -425,11 +441,21 @@ fn ssr_ray_origin(rt: vec2<i32>) -> vec2<i32> {
   return ssr_clamp_px(rt * 2 + vec2<i32>(ssr.ray.zw));
 }
 
-// One ray a ray texel, and the guide of its denoiser texel.
-@compute @workgroup_size(8, 8)
-fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let rt = vec2<i32>(gid.xy);
-  if (any(rt >= vec2<i32>(ssr.ray.xy))) { return; }
+// A ray on its way, for ray texel `texel`.
+struct SsrRay {
+  texel: vec2<i32>,
+  // Where it starts on the screen and in view space, along what, over how
+  // likely a draw.
+  uv: vec2<f32>,
+  origin: vec3<f32>,
+  l: vec3<f32>,
+  pdf: f32,
+  end: vec3<f32>,
+};
+
+// Sets out the ray of ray texel `rt` and writes the guide of its denoiser
+// texel; false where it has none (written as none).
+fn ssr_ray_start(rt: vec2<i32>, ray: ptr<function, SsrRay>, march: ptr<function, SsrMarch>) -> bool {
   let q = ssr_rep(rt);
   let dr_rep = textureLoad(ssr_depth, q, 0).rg;
   let oct_rep = textureLoad(ssr_gbuffer, q, 0).xy;
@@ -444,7 +470,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (ssr.flags.x < 0.5) {
     textureStore(ray_radiance_out, rt, vec4<f32>(0.0));
     textureStore(ray_hit_out, rt, vec4<f32>(0.0));
-    return;
+    return false;
   }
   // The half-res origin cycles through the block, but the guide and
   // history belong to q. At silhouettes trace q instead of attributing
@@ -471,7 +497,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (ssr_is_sky(d) || roughness > ssr.trace.w) {
     textureStore(ray_radiance_out, rt, vec4<f32>(0.0));
     textureStore(ray_hit_out, rt, vec4<f32>(0.0));
-    return;
+    return false;
   }
   let uv = (vec2<f32>(px) + 0.5) * ssr.screen.zw;
   let p = ssr_view_pos(uv, d);
@@ -518,17 +544,30 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (dir.x < 0.0) { t_max = min(t_max, -s0.x / dir.x); }
   if (dir.y > 0.0) { t_max = min(t_max, (1.0 - s0.y) / dir.y); }
   if (dir.y < 0.0) { t_max = min(t_max, -s0.y / dir.y); }
+  (*ray).texel = rt;
+  (*ray).uv = uv;
+  (*ray).origin = origin;
+  (*ray).l = l;
+  (*ray).pdf = pdf;
+  (*ray).end = end;
+  *march = ssr_march_start(s0, dir, t_max);
+  return true;
+}
+
+// Writes what `ray` met, its march over.
+fn ssr_ray_end(ray: SsrRay, march: SsrMarch) {
+  let uv = ray.uv;
+  let origin = ray.origin;
+  let l = ray.l;
   var radiance = vec4<f32>(0.0);
-  var hit_view = end;
-  let march = ssr_march(s0, dir, t_max);
-  if (march.w > 0.5) {
-    let hit = march.xyz;
+  var hit_view = ray.end;
+  if (march.level < 0 && march.t <= march.t_max) {
+    let hit = march.pos;
     let hit_px = vec2<i32>(hit.xy * ssr.screen.xy);
     let surface_depth = ssr_view_depth(hit_px);
     // A ray out from behind an occluder met the surface where it is
     // hidden, at about the depth it shows past the occluder's edge.
-    let emerged = march.w > 1.5;
-    let ray_depth = select(-1.0 / min(hit.z, -1e-6), surface_depth, emerged);
+    let ray_depth = select(-1.0 / min(hit.z, -1e-6), surface_depth, march.emerged);
     hit_view = ssr_view_pos(hit.xy, ray_depth);
     // FidelityFX's validation: not on the starting pixel, not the sky, not
     // a back face, and within the thickness behind the surface.
@@ -563,9 +602,46 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
     }
   }
-  textureStore(ray_radiance_out, rt, finite_half(radiance));
-  textureStore(ray_hit_out, rt, vec4<f32>(hit_view, pdf));
+  textureStore(ray_radiance_out, ray.texel, finite_half(radiance));
+  textureStore(ray_hit_out, ray.texel, vec4<f32>(hit_view, ray.pdf));
 }
+
+// The ray texels a workgroup traces, each way.
+const SSR_TILE: u32 = 16u;
+// How many of them its threads have taken.
+var<workgroup> ssr_taken: atomic<u32>;
+
+// One ray a ray texel. A thread takes the tile's next texel when its ray
+// ends (Aila and Laine 2009, "Understanding the Efficiency of Ray Traversal
+// on GPUs"): the sky and rough surfaces have no ray, and one through leaves
+// takes many times a wall's steps, so with a texel a thread most of a
+// group's waited for its longest.
+@compute @workgroup_size(64)
+fn trace(@builtin(local_invocation_index) thread: u32, @builtin(workgroup_id) wg: vec3<u32>) {
+  if (thread == 0u) { atomicStore(&ssr_taken, 0u); }
+  workgroupBarrier();
+  var ray: SsrRay;
+  var march: SsrMarch;
+  var marching = false;
+  loop {
+    if (!marching) {
+      let k = atomicAdd(&ssr_taken, 1u);
+      if (k >= SSR_TILE * SSR_TILE) { break; }
+      // An 8x8 block after another, so the threads' rays lie together.
+      let at = vec2<u32>(k % 8u + (k / 64u) % 2u * 8u, (k / 8u) % 8u + k / 128u * 8u);
+      let rt = vec2<i32>(wg.xy * SSR_TILE + at);
+      if (any(rt >= vec2<i32>(ssr.ray.xy)) || !ssr_ray_start(rt, &ray, &march)) { continue; }
+    }
+    // Several steps before the next look at who is done.
+    for (var i = 0; i < 8; i++) {
+      marching = ssr_marching(march);
+      if (!marching) { break; }
+      ssr_march_step(&march);
+    }
+    if (!marching) { ssr_ray_end(ray, march); }
+  }
+}
+
 
 // ---- 3. The resolve: ray reuse.
 
