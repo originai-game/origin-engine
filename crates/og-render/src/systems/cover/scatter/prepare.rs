@@ -17,19 +17,24 @@ fn rest_bounds<'a>(
     let stem = 1.11 * (1.0 - 0.76 * t * t * (3.0 - 2.0 * t));
     for mesh in levels {
         let f = mesh.foliage.as_ref()?;
-        let (c, mut e) = f.rest?;
-        let b = f.deformation;
-        // Every level reads the first mesh's season. Growth may draw
-        // any point along the segment from vertex to anchor.
-        let growth = if seasonal { b.leaf_radius } else { 0.0 };
-        e += Vec3::splat(growth);
-        lo = lo.min(c - e);
-        hi = hi.max(c + e);
-        travel = travel.max(
-            (b.root_radius + growth) * stem
-                + (b.branch_radius + growth) * 0.41 * b.flexibility
-                + b.leaf_radius * 0.18 * b.flutter,
-        );
+        let mut include = |rest: Option<(Vec3, Vec3)>, b: &crate::foliage::FoliageBounds| {
+            let (c, e) = rest?;
+            lo = lo.min(c - e);
+            hi = hi.max(c + e);
+            travel = travel.max(
+                b.root_radius * stem
+                    + b.branch_radius * 0.41 * f.deformation.flexibility
+                    + b.leaf_radius * 0.18 * b.flutter,
+            );
+            Some(())
+        };
+        include(f.rest, &f.deformation)?;
+        // Every level reads the first mesh's season. Growth may draw any
+        // point along the segment from a vertex to its anchor: no farther
+        // out than the farther end.
+        if seasonal {
+            include(f.anchors.0, &f.anchors.1)?;
+        }
     }
     Some([
         ((hi + lo) * 0.5).extend(1.).to_array(),

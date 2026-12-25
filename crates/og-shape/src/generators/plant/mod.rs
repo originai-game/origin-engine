@@ -289,8 +289,10 @@ mod tests {
             assert_eq!(near.wood, full.wood);
             assert!(near.leaves.triangle_count() * 8 < full.leaves.triangle_count());
             let size = p.leaves.unwrap().size;
+            // How far out every full leaf is still drawn, a shrub's in two
+            // million triangles.
             assert!(
-                near.error > 0. && near.error < 0.25 * size,
+                near.error > 0. && near.error < 0.07 * size,
                 "{}",
                 near.error
             );

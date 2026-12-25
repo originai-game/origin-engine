@@ -67,7 +67,10 @@ pub(super) enum Detail {
 
 /// A lamina's cells along it and across it.
 const LAMINA: [u32; 2] = [16, 8];
-const BENT: [u32; 2] = [6, 2];
+// Six rows miss a shrub's margin by 11 mm where it is widest, seven by 8.
+// Every full leaf, millions of triangles a crown, is drawn out to where
+// that covers a pixel.
+const BENT: [u32; 2] = [7, 2];
 
 /// Every detail uses the same turns, colours and wind attachments.
 pub(super) fn grow_leaves(
