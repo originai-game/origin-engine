@@ -1979,7 +1979,7 @@ pub enum TerrainStage {
     cliffs(CliffsDesc),
 }
 
-/// Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`.
+/// Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`. The wall a fall comes down is of the same rock, its beds at the same heights. For thin beds that run on across a whole face, as in flagstone, take a `bed` of 0.25 to 0.35, a `joint` of 4 or more, a low `disorder`, and a low `fracture`; thin beds cost triangles, 0.25 some twice as many as 0.35.
 #[og::desc]
 pub struct CliffsDesc {
     /// The least slope a cliff's ground stands at.
@@ -2041,7 +2041,7 @@ pub struct CliffsDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub fracture: f32,
-    /// How far its breaks stray from its beds and joints: at 0 they run level and upright and faces lie parallel, at 1 they bend and two in three of the cracks fracture makes run aslant, neighbours the same way. Low, up to 0.3, hardly a crack is aslant; it adds none of its own.
+    /// How far its breaks stray from its beds and joints: at 0 they run level and upright, a bed keeps its height along the whole face and faces lie parallel; from 0.5 the beds slip by up to a third of `bed` between stretches of the face; at 1 they bend and two in three of the cracks fracture makes run aslant, neighbours the same way. Low, up to 0.3, hardly a crack is aslant; it adds none of its own.
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
