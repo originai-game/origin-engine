@@ -185,7 +185,7 @@ export interface PlaytestCeiling {
 export interface PlaytestBudget {
   /** Each frame's step + render on the CPU. */
   readonly frameMs?: PlaytestCeiling;
-  /** A render pass's GPU time, by its name in `timings.gpuPasses` (`main`, `tonemap`). */
+  /** A render pass's GPU time, by its name in `timings.gpuPasses` (`main`, `tonemap`), or one part's of it (`main: opaque`). */
   readonly gpuPasses?: Readonly<Record<string, PlaytestCeiling>>;
 }
 

@@ -609,14 +609,31 @@ pub fn report(
         // real frame's overlapped time is made of, pass by pass.
         let mut costs = Vec::new();
         if !serial_rows.is_empty() {
+            // A serial frame times a pass in parts (`"main: opaque"`): the
+            // pass's own line is all of them together.
+            let part = |k: usize| {
+                let whole = pf.passes[k].split_once(": ").map(|(whole, _)| whole);
+                whole.filter(|whole| pf.passes.iter().any(|n| n == whole))
+            };
+            let mut total = 0.0;
             for (i, name) in pf.passes.iter().enumerate() {
-                let v = sorted(serial_rows.iter().map(|r| r.gpu[i]));
+                let own: Vec<usize> = (0..pf.passes.len())
+                    .filter(|&k| k == i || part(k) == Some(name.as_str()))
+                    .collect();
+                let sum = |r: &&Row| {
+                    let timed = own.iter().map(|&k| r.gpu[k]).filter(|ms| ms.is_finite());
+                    timed.reduce(|a, b| a + b).unwrap_or(f32::NAN)
+                };
+                let v = sorted(serial_rows.iter().map(sum));
                 if !v.is_empty() {
-                    costs.push((name.as_str(), at(&v, 0.5), at(&v, 1.0)));
+                    let median = at(&v, 0.5);
+                    if part(i).is_none() {
+                        total += median;
+                    }
+                    costs.push((name.as_str(), median, at(&v, 1.0)));
                 }
             }
             costs.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let total: f64 = costs.iter().map(|c| c.1).sum();
             let gpu_frame = medians[1];
             text += &format!(
                 "gpu cost per pass, alone ({} serial frames, one in {SERIAL_EVERY}): {total:.2} ms in all, the real frame {gpu_frame:.2} ms\n",
