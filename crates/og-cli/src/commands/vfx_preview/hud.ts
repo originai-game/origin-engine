@@ -44,7 +44,7 @@ export default og.game({
       const id = args.map(String).join(":");
       play(world, id, variants[id]!);
     },
-    hudVariant(world, args) {
+    hud_variant(world, args) {
       play(world, String(args[0]), JSON.parse(String(args[1])));
     },
   },
