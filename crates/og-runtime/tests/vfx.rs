@@ -882,7 +882,7 @@ fn priority_preserves_a_contact_among_looping_effects() {
     let distant = og_vfx_spawn(
         engine,
         Some(&wire(
-            json!({"asset":hum, "position":{"x":0,"y":0,"z":-100}, "significanceRadius":0.01}),
+            json!({"asset":hum, "position":{"x":0,"y":0,"z":-400}}),
         )),
     )
     .unwrap();
