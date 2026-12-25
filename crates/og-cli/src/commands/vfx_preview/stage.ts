@@ -9,7 +9,9 @@
 //   stage:marks     a grey ground lit from straight above, a black sky, no
 //                   bloom: what an effect of decals alone leaves on it
 //                   differs from the empty frame
-//   stage:show      the ground, a moon (or the day's sun) and bloom, as a
+//   (what an effect does to the whole picture is off in all three: a flash
+//   would measure as large as the view)
+//   stage:show      the ground in metre squares, a moon (or the day's sun) and bloom, as a
 //                   game would show it
 //   eye:px:py:pz:tx:ty:tz:fov    the camera, looking from p at t
 //   lift:<metres>   how far above the origin the next effects play (one whose
@@ -33,7 +35,10 @@ const VIEW_WIDTH = __W__;
 const shown: Entity[] = [];
 const moving = new Map<Entity, { start: number; x: number; y: number; z: number; target: Entity | null }>();
 let lift = 0;
+let measuring = false;
 let ground: Entity | null = null;
+let squares: Entity | null = null;
+let floor: Entity | null = null;
 let moon: Entity | null = null;
 let contextReady = false;
 
@@ -41,6 +46,7 @@ function stage(world: World, mode: string): void {
   const cam = must(world.resource(og.Camera));
   const rs = must(world.resource(og.RenderSettings));
   const show = mode === "show";
+  measuring = !show;
   if (show && contextReady) return;
   // A fading layer must not brighten the neutral stage or change the next layer's exposure.
   if (!show || (!CONTEXT.look && !CONTEXT.scene)) rs.autoExposure = false;
@@ -63,9 +69,11 @@ function stage(world: World, mode: string): void {
     cam.position = { x: 0, y: 0, z: 10 };
     return;
   }
-  must(world.resource(og.Environment)).intensity = day ? 0.64 : show ? 0.27 : 0;
+  must(world.resource(og.Environment)).intensity = day ? 0.64 : show ? 1.2 : 0;
   if (ground !== null) world.despawn(ground);
   if (moon !== null) world.despawn(moon);
+  if (squares !== null) world.despawn(squares);
+  squares = null;
   const box = must(og.render.boxGeometry(world, {}));
   const tone = day ? 0.16 : show ? 0.12 : marks ? 0.5 : background;
   // Measured, the ground is a sheet: the front view, level with it, sees it
@@ -77,13 +85,19 @@ function stage(world: World, mode: string): void {
   // no light. A decal lands on lit surfaces alone, so marks are measured on
   // a lit one.
   must(world.insert(ground, og.Mesh, { geometry: box, material: must(og.render.standardMaterial(world, { color: { r: tone, g: tone, b: tone + (show && !day ? 0.01 : 0) }, roughness: 0.85, unlit: !show && !marks })) }));
+  // What bounces off colliders (debris, a contact) has a ground to meet.
+  if (floor === null) {
+    floor = must(world.spawn({ position: { x: 0, y: -0.5, z: 0 } }));
+    must(world.insert(floor, og.Collider, { shape: "box", size: { x: 200, y: 1, z: 200 } }));
+  }
+  if (show) squares = metres(world, tone * 0.62);
   moon = null;
   if (day) {
     moon = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.35, y: -0.8, z: -0.5 }) }));
     must(world.insert(moon, og.DirectionalLight, { color: { r: 1, g: 0.95, b: 0.88 }, intensity: 0.5, castShadow: true }));
   } else if (show) {
     moon = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.3, y: -0.6, z: -0.6 }) }));
-    must(world.insert(moon, og.DirectionalLight, { color: { r: 0.55, g: 0.6, b: 0.9 }, intensity: 0.083, castShadow: true }));
+    must(world.insert(moon, og.DirectionalLight, { color: { r: 0.55, g: 0.6, b: 0.9 }, intensity: 0.35, castShadow: true }));
   } else if (marks) {
     moon = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: -0.001 }) }));
     must(world.insert(moon, og.DirectionalLight, { color: { r: 1, g: 1, b: 1 }, intensity: 0.33, castShadow: false }));
@@ -93,12 +107,33 @@ function stage(world: World, mode: string): void {
     if (CONTEXT.scene) {
       if (ground !== null) world.despawn(ground);
       if (moon !== null) world.despawn(moon);
-      ground = moon = null;
+      if (squares !== null) world.despawn(squares);
+      if (floor !== null) world.despawn(floor);
+      ground = moon = squares = floor = null;
       must(world.instantiate(must(og.load.scene(world, CONTEXT.scene))));
     }
     if (QUALITY !== "") must(og.render.applyQuality(world, QUALITY as GraphicsQuality));
     contextReady = true;
   }
+}
+
+/** Every other square metre round the origin a little darker: the scale of what is drawn, and lines for a distortion to bend. */
+function metres(world: World, tone: number): Entity {
+  const HALF = 24;
+  const positions: number[] = [];
+  for (let x = -HALF; x < HALF; x++) {
+    for (let z = -HALF; z < HALF; z++) {
+      if ((x + z) % 2 !== 0) continue;
+      positions.push(x, 0, z, x, 0, z + 1, x + 1, 0, z + 1, x, 0, z, x + 1, 0, z + 1, x + 1, 0, z);
+    }
+  }
+  const e = must(world.spawn({ position: { x: 0, y: 0.002, z: 0 } }));
+  must(world.insert(e, og.Mesh, {
+    geometry: must(og.render.bufferGeometry(world, { positions: new Float32Array(positions) })),
+    material: must(og.render.standardMaterial(world, { color: { r: tone, g: tone, b: tone }, roughness: 0.85 })),
+    castShadow: false,
+  }));
+  return e;
 }
 
 function view(world: World, a: number[]): void {
@@ -150,7 +185,7 @@ function spawn(world: World, path: string, x: number, y: number, z: number): voi
   const initial = first ? pose(base, first) : null;
   const target = initial && CONTEXT.sockets ? must(world.spawn({ position: initial.end })) : null;
   if (target !== null) shown.push(target);
-  const e = must(og.vfx.spawn(world, { asset, params: variant.params!, seed: variant.seed!, position: initial?.position ?? base, ...(initial ? { quaternion: initial.quaternion } : {}),
+  const e = must(og.vfx.spawn(world, { asset, params: variant.params!, seed: variant.seed!, screen: measuring ? 0 : 1, position: initial?.position ?? base, ...(initial ? { quaternion: initial.quaternion } : {}),
     ...(target !== null ? { trailTarget: target, beamTarget: target, particleTarget: target } : initial ? { trailAxis: initial.trailAxis } : {}) }));
   // Schedule on the instance clock, not the run's absolute command times.
   if (variant.releaseTicks !== undefined) {
