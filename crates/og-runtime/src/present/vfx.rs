@@ -908,7 +908,7 @@ pub(crate) fn extract(
                         seed,
                         color,
                         look,
-                        billboard,
+                        facing,
                     },
                     Link::Mesh(mesh, material),
                 ) => {
@@ -923,7 +923,7 @@ pub(crate) fn extract(
                         look,
                         layers,
                         hue,
-                        billboard,
+                        facing,
                         layer,
                         time: Some(elapsed),
                         dress: None,
@@ -1396,7 +1396,7 @@ impl Bodies {
                     look,
                     layers: on.layers,
                     hue,
-                    billboard: false,
+                    facing: Default::default(),
                     layer: None,
                     time: Some(on.elapsed),
                     dress: Some(og_render::EffectDress {

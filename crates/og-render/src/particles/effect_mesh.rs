@@ -13,7 +13,7 @@ use crate::particles::hash_seed;
 use crate::particles_gpu::{MESH_LAYOUT, ParticlePart};
 use crate::scene::RenderScene;
 use glam::Vec3;
-use og_render_data::{EffectDress, FxBlend, FxLook};
+use og_render_data::{EffectDress, EffectFacing, FxBlend, FxLook};
 use std::collections::HashMap;
 
 const EFFECT_MESH_WGSL: &str = wgsl!("effect_mesh.wgsl");
@@ -437,7 +437,9 @@ impl EffectMeshRenderer {
                 && m.dress.is_none()
                 && material
                     .soft_depth
-                    .map_or(m.billboard && m.layer.is_none(), |d| d > 0.0);
+                    .map_or(m.facing != EffectFacing::Fixed && m.layer.is_none(), |d| {
+                        d > 0.0
+                    });
             *needs_depth |= soft || crate::effect::reads_gap(scene, material);
             *soft_out |= soft;
             let fx = if diagnostic {
@@ -521,9 +523,10 @@ impl EffectMeshRenderer {
                 ],
                 seed_flags: [
                     hash_seed(m.seed),
-                    u32::from(m.billboard)
+                    u32::from(m.facing == EffectFacing::Camera)
                         | (u32::from(soft) << 1)
-                        | (u32::from(m.dress.is_some()) << 2),
+                        | (u32::from(m.dress.is_some()) << 2)
+                        | (u32::from(m.facing == EffectFacing::AboutX) << 3),
                     look[1].to_bits(),
                     look[2].to_bits(),
                 ],

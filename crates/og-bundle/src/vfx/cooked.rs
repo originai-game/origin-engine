@@ -534,7 +534,7 @@ mod tests {
                     spin: Vec3::ZERO,
                     color: [1.0; 4],
                     look,
-                    face_camera: false,
+                    facing: Default::default(),
                 },
             }],
         }
