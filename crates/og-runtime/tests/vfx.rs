@@ -1410,6 +1410,55 @@ fn an_effects_contacts_land_on_what_is_in_their_way() {
     og_runtime::og_engine_destroy(engine);
 }
 
+/// Per frame: the ribbons' points (place and width) and the lights' intensities.
+type Strips = Rc<RefCell<(Vec<([f32; 3], f32)>, Vec<f32>)>>;
+
+struct Strip(Strips);
+
+impl RenderBackend for Strip {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let ribbons = scene.effects.ribbons.iter();
+        let points =
+            ribbons.flat_map(|r| r.points.iter().map(|p| (p.position.to_array(), p.width)));
+        let lights = scene.lighting.lights.iter().map(|l| l.intensity);
+        *self.0.borrow_mut() = (points.collect(), lights.collect());
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+        None
+    }
+}
+
+/// og.Vfx.amount multiplies what an element's own `amount` does, live.
+#[test]
+fn an_effect_is_turned_up_and_down_as_it_plays() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let seen = Strips::default();
+    set_render_backend(engine, Some(Box::new(Strip(seen.clone())))).unwrap();
+    let asset = og_load_vfx(engine, "base/fx/contact".into()).unwrap();
+    // Its light burns at 1 times its param `power`.
+    let desc = json!({ "asset": asset, "params": [3, 1], "amount": 2 });
+    let e = og_vfx_spawn(engine, Some(&wire(desc))).unwrap() as f64;
+    ticks(engine, 2);
+    let bright = seen.borrow().1.clone();
+    let quieter = wire(json!({ "amount": 0.5 }));
+    og_runtime::og_world_set(engine, e, "og.Vfx".into(), &quieter).unwrap();
+    ticks(engine, 1);
+    let dim = seen.borrow().1.clone();
+    assert_eq!((bright.len(), dim.len()), (1, 1));
+    assert!(
+        bright[0] > 0.0 && (bright[0] / dim[0] - 4.0).abs() < 1e-3,
+        "{bright:?} {dim:?}"
+    );
+    og_runtime::og_engine_destroy(engine);
+}
+
 #[test]
 fn a_stopped_effect_lives_out_then_ends_and_leaves_its_entity() {
     let (seen, drawn) = (Seen::default(), Drawn::default());
