@@ -323,9 +323,8 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     for (i, p) in model.primitives.iter().take(2).enumerate() {
         assert_eq!(p.lods[0].count, 3);
         assert_eq!(p.vertices.len(), 3);
-        assert_eq!(p.tangents.len(), 3);
         let (x, w) = if i == 0 { (1.0, -1.0) } else { (-1.0, 1.0) };
-        for (v, t) in p.vertices.iter().zip(&p.tangents) {
+        for (v, t) in p.vertices.iter().map(|v| (v, v.tangent)) {
             assert!((v.normal[2] - 1.0).abs() < 0.001);
             assert!((t[0] - x).abs() < 0.001 && t[1].abs() < 0.001 && t[2].abs() < 0.001);
             assert_eq!(t[3], w);
@@ -344,8 +343,8 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     }
     let mixed = &model.primitives[2];
     assert_eq!(mixed.lods[0].count, 6);
-    assert_eq!(mixed.tangents.len(), 6);
-    for (v, t) in mixed.vertices.iter().zip(&mixed.tangents) {
+    assert_eq!(mixed.vertices.len(), 6);
+    for (v, t) in mixed.vertices.iter().map(|v| (v, v.tangent)) {
         assert!((t[0] - 1.0).abs() < 0.001 && t[1].abs() < 0.001 && t[2].abs() < 0.001);
         // The supplied frame stays -1; the other triangle's decreasing V
         // gives an image-up bitangent along +Y, hence +1 for N=Z, T=X.
@@ -410,7 +409,7 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     let copy = bundle.load_model("base/a-copy").unwrap();
     let p = &copy.primitives[0];
     assert_eq!((p.min.x, p.max.x, p.min.y, p.max.y), (-6.0, 4.0, 2.0, 6.0));
-    for (v, t) in p.vertices.iter().zip(&p.tangents) {
+    for (v, t) in p.vertices.iter().map(|v| (v, v.tangent)) {
         assert!((t[0] + 1.0).abs() < 0.001);
         assert_eq!(t[3], 1.0);
         assert_eq!(v.color.iter().sum::<f32>(), 2.0);

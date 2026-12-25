@@ -39,9 +39,8 @@ impl Default for Lod {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CookedPrimitive {
     pub material: usize,
+    /// Each with its cooked tangent (`w` the bitangent sign), or zeros.
     pub vertices: Vec<Vertex>,
-    /// Per vertex `xyz` tangent and bitangent sign `w`; empty when not cooked.
-    pub tangents: Vec<[f32; 4]>,
     /// All LODs' triangles, LOD 0 first.
     pub indices: Vec<u32>,
     pub lods: Vec<Lod>,
@@ -773,7 +772,7 @@ impl CookedModel {
             if idx.iter().chain(&cluster_idx).any(|&v| v >= p.vertex_count) {
                 return Err(bad(format!("primitive {i}: index out of range")));
             }
-            let (mut verts, mut tangents) = dequantize(p, raw);
+            let mut verts = dequantize(p, raw);
             // Atlas corners below inherit the corrected base position.
             for row in exact.as_chunks::<16>().0 {
                 let [index, x, y, z] = row.as_chunks::<4>().0.try_into().expect("four words");
@@ -810,9 +809,6 @@ impl CookedModel {
                         u16::from_le_bytes([row[6], row[7]]) as f32 / 65535.0,
                     ];
                     vertex.color = [1.0; 4];
-                    if p.attributes & attr::TANGENT != 0 {
-                        tangents.push(vertex.tangent);
-                    }
                     verts.push(vertex);
                 }
             }
@@ -958,7 +954,6 @@ impl CookedModel {
                 collider: colliders.get(i).cloned().flatten(),
                 material: p.material as usize,
                 vertices: verts,
-                tangents,
                 indices: idx,
                 lods: prim_lods,
                 clusters: prim_clusters,
@@ -1859,14 +1854,13 @@ impl CookedModel {
     }
 }
 
-fn dequantize(p: &PrimitiveRow, raw: &[u8]) -> (Vec<Vertex>, Vec<[f32; 4]>) {
+fn dequantize(p: &PrimitiveRow, raw: &[u8]) -> Vec<Vertex> {
     let stride = p.vertex_stride as usize;
     let off = [p.pos_offset_x, p.pos_offset_y, p.pos_offset_z];
     let scale = [p.pos_scale_x, p.pos_scale_y, p.pos_scale_z];
     let u16_at = |v: &[u8], at: usize| u16::from_le_bytes([v[at], v[at + 1]]);
     let i16_at = |v: &[u8], at: usize| i16::from_le_bytes([v[at], v[at + 1]]);
     let mut verts = Vec::with_capacity(p.vertex_count as usize);
-    let mut tangents = Vec::new();
     for v in raw.chunks_exact(stride) {
         let mut position = [0.0f32; 3];
         for a in 0..3 {
@@ -1894,7 +1888,6 @@ fn dequantize(p: &PrimitiveRow, raw: &[u8]) -> (Vec<Vertex>, Vec<[f32; 4]>) {
         let mut tangent = [0.0f32; 4];
         if p.attributes & attr::TANGENT != 0 {
             tangent = format::tangent_unpack(n, u16_at(v, 6));
-            tangents.push(tangent);
         }
         verts.push(Vertex {
             tangent,
@@ -1904,7 +1897,7 @@ fn dequantize(p: &PrimitiveRow, raw: &[u8]) -> (Vec<Vertex>, Vec<[f32; 4]>) {
             color,
         });
     }
-    (verts, tangents)
+    verts
 }
 
 /// Runtime deduplication cache for textures, materials, and cook-time `geom_hash`-keyed meshes.
