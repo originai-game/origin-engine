@@ -68,10 +68,10 @@ fn gi_safe_inverse(d: vec3<f32>) -> vec3<f32> {
   return 1.0 / select(d, s * 1e-12, abs(d) < vec3<f32>(1e-12));
 }
 
-// The entry distance of the ray into node `n`'s box, or a miss (> t_max).
-fn gi_box(n: u32, o: vec3<f32>, inv: vec3<f32>, t_max: f32) -> f32 {
-  let a = (gi_bvh[n].xyz - o) * inv;
-  let b = (gi_bvh[n + 1u].xyz - o) * inv;
+// The entry distance of the ray into a box, or a miss (> t_max).
+fn gi_slab(lo: vec3<f32>, hi: vec3<f32>, o: vec3<f32>, inv: vec3<f32>, t_max: f32) -> f32 {
+  let a = (lo - o) * inv;
+  let b = (hi - o) * inv;
   let t0 = max(max(min(a.x, b.x), min(a.y, b.y)), max(min(a.z, b.z), 0.0));
   let t1 = min(min(max(a.x, b.x), max(a.y, b.y)), min(max(a.z, b.z), t_max));
   return select(GI_MISS * 2.0, t0, t0 <= t1);
@@ -106,9 +106,10 @@ fn gi_color(at: u32) -> vec3f {
 }
 
 // The first hit along the ray from `o` along unit `d` within `t_max`; with
-// `shadow`, accumulate thin sheets until an opaque hit. Both levels share one unified stack of
-// absolute vec4 links (TLAS in `[0, sp)`, BLAS in `[sp, ip)`), cutting
-// per-thread private stack memory nearly in half.
+// `shadow`, accumulate thin sheets until an opaque hit. Both levels are walked
+// by one loop, so that threads in one wait for none in the other, over one
+// stack of absolute vec4 links: the top level's in `[0, base_sp)`, the bottom
+// level's after them.
 fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
   var best: GiHit;
   best.t = t_max;
@@ -120,125 +121,112 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
   var stack: array<u32, GI_STACK>;
   var stack_t: array<f32, GI_STACK>;
   let root = bitcast<u32>(gi_params[gi_slice].trace.x);
-  let t_root = gi_box(root, o, inv, best.t);
+  if (gi_slab(gi_bvh[root].xyz, gi_bvh[root + 1u].xyz, o, inv, best.t) > best.t) { return best; }
   var sp = 0u;
-  var n = root;
-  var has_n = t_root <= best.t;
+  // The node to visit: what it links to, and how many (0: two nodes).
+  var link = bitcast<u32>(gi_bvh[root].w);
+  var count = bitcast<u32>(gi_bvh[root + 1u].w);
+  // The ray in the space of the level walked: the world's, or an instance's.
+  var ro = o;
+  var rd = d;
+  var ri = inv;
+  var inside = false;
+  var base_sp = 0u;
+  // The instance walked, and those of its leaf still to be.
+  var rec = 0u;
+  var next = 0u;
+  var left = 0u;
   loop {
-    if (!has_n) {
-      loop {
-        if (sp == 0u) { break; }
-        sp -= 1u;
-        if (stack_t[sp] <= best.t) {
-          n = stack[sp];
-          has_n = true;
-          break;
-        }
-      }
-      if (!has_n) { break; }
-    }
-    let link = bitcast<u32>(gi_bvh[n].w);
-    let count = bitcast<u32>(gi_bvh[n + 1u].w);
     if (count == 0u) {
       // Push-far-only, visit-near-immediately: caps stack at TLAS_MAX_DEPTH.
-      let tl = gi_box(link, o, inv, best.t);
-      let tr = gi_box(link + 2u, o, inv, best.t);
+      let l0 = gi_bvh[link];
+      let l1 = gi_bvh[link + 1u];
+      let r0 = gi_bvh[link + 2u];
+      let r1 = gi_bvh[link + 3u];
+      let tl = gi_slab(l0.xyz, l1.xyz, ro, ri, best.t);
+      let tr = gi_slab(r0.xyz, r1.xyz, ro, ri, best.t);
       let hit_l = tl <= best.t;
       let hit_r = tr <= best.t;
-      if (hit_l && hit_r) {
-        let l_near = tl <= tr;
-        if (sp < GI_STACK) {
+      if (hit_l || hit_r) {
+        let l_near = hit_l && (!hit_r || tl <= tr);
+        if (hit_l && hit_r && sp < GI_STACK) {
           stack[sp] = select(link, link + 2u, l_near);
           stack_t[sp] = select(tl, tr, l_near);
           sp += 1u;
         }
-        n = select(link + 2u, link, l_near);
-      } else if (hit_l) {
-        n = link;
-      } else if (hit_r) {
-        n = link + 2u;
-      } else {
-        has_n = false;
+        link = bitcast<u32>(select(r0.w, l0.w, l_near));
+        count = bitcast<u32>(select(r1.w, l1.w, l_near));
+        continue;
       }
-      continue;
+    } else if (inside) {
+      for (var j = 0u; j < count; j++) {
+        let tri = link + 3u * j;
+        let tuv = gi_triangle(tri, ro, rd);
+        if (tuv.x < best.t) {
+          let color = gi_color(tri) * (1.0 - tuv.y - tuv.z) + gi_color(tri + 1u) * tuv.y + gi_color(tri + 2u) * tuv.z;
+          best.record = rec;
+          if (shadow) {
+            let leaf = gi_bvh[rec + 4u];
+            // Do not shorten the segment: an opaque blocker may lie beyond this leaf.
+            best.visibility *= foliage_pigment(leaf.rgb * color, leaf.w).transmitted;
+            if (all(best.visibility == vec3f(0.0))) { return best; }
+            continue;
+          }
+          best.t = tuv.x;
+          best.color = color;
+          best.triangle = tri;
+          best.uv = tuv.yz;
+          best.normal = cross(gi_bvh[tri + 1u].xyz - gi_bvh[tri].xyz, gi_bvh[tri + 2u].xyz - gi_bvh[tri].xyz);
+        }
+      }
+    } else {
+      next = link;
+      left = count;
     }
-    for (var k = 0u; k < count; k++) {
-      let rec = link + 6u * k;
-      let r0 = gi_bvh[rec];
-      let r1 = gi_bvh[rec + 1u];
-      let r2 = gi_bvh[rec + 2u];
-      // The ray in the instance's space; its parameter keeps the world's
-      // scale, as the direction is not renormalised.
-      let lo = vec3<f32>(dot(r0, vec4<f32>(o, 1.0)), dot(r1, vec4<f32>(o, 1.0)), dot(r2, vec4<f32>(o, 1.0)));
-      let ld = vec3<f32>(dot(r0.xyz, d), dot(r1.xyz, d), dot(r2.xyz, d));
-      let linv = gi_safe_inverse(ld);
-      let blas_root = bitcast<u32>(gi_bvh[rec + 3u].x);
-      let t_blas = gi_box(blas_root, lo, linv, best.t);
-      var ip = sp;
-      var m = blas_root;
-      var has_m = t_blas <= best.t;
-      loop {
-        if (!has_m) {
-          loop {
-            if (ip <= sp) { break; }
-            ip -= 1u;
-            if (stack_t[ip] <= best.t) {
-              m = stack[ip];
-              has_m = true;
-              break;
-            }
-          }
-          if (!has_m) { break; }
+    // On to the next node: the level's, the leaf's next instance's, or the
+    // top level's.
+    var done = false;
+    loop {
+      if (inside && sp == base_sp) {
+        inside = false;
+        ro = o;
+        rd = d;
+        ri = inv;
+      }
+      if (!inside && left > 0u) {
+        rec = next;
+        next += 6u;
+        left -= 1u;
+        let r0 = gi_bvh[rec];
+        let r1 = gi_bvh[rec + 1u];
+        let r2 = gi_bvh[rec + 2u];
+        // Its parameter keeps the world's scale, as the direction is not
+        // renormalised.
+        ro = vec3<f32>(dot(r0, vec4<f32>(o, 1.0)), dot(r1, vec4<f32>(o, 1.0)), dot(r2, vec4<f32>(o, 1.0)));
+        rd = vec3<f32>(dot(r0.xyz, d), dot(r1.xyz, d), dot(r2.xyz, d));
+        ri = gi_safe_inverse(rd);
+        inside = true;
+        base_sp = sp;
+        let level = bitcast<u32>(gi_bvh[rec + 3u].x);
+        let n0 = gi_bvh[level];
+        let n1 = gi_bvh[level + 1u];
+        if (gi_slab(n0.xyz, n1.xyz, ro, ri, best.t) <= best.t) {
+          link = bitcast<u32>(n0.w);
+          count = bitcast<u32>(n1.w);
+          break;
         }
-        let l2 = bitcast<u32>(gi_bvh[m].w);
-        let c2 = bitcast<u32>(gi_bvh[m + 1u].w);
-        if (c2 == 0u) {
-          let tl = gi_box(l2, lo, linv, best.t);
-          let tr = gi_box(l2 + 2u, lo, linv, best.t);
-          let hit_l = tl <= best.t;
-          let hit_r = tr <= best.t;
-          if (hit_l && hit_r) {
-            let l_near = tl <= tr;
-            if (ip < GI_STACK) {
-              stack[ip] = select(l2, l2 + 2u, l_near);
-              stack_t[ip] = select(tl, tr, l_near);
-              ip += 1u;
-            }
-            m = select(l2 + 2u, l2, l_near);
-          } else if (hit_l) {
-            m = l2;
-          } else if (hit_r) {
-            m = l2 + 2u;
-          } else {
-            has_m = false;
-          }
-          continue;
-        }
-        for (var j = 0u; j < c2; j++) {
-          let tri = l2 + 3u * j;
-          let tuv = gi_triangle(tri, lo, ld);
-          if (tuv.x < best.t) {
-            let color = gi_color(tri) * (1.0 - tuv.y - tuv.z) + gi_color(tri + 1u) * tuv.y + gi_color(tri + 2u) * tuv.z;
-            if (shadow) {
-              let leaf = gi_bvh[rec + 4u];
-              best.record = rec;
-              best.visibility *= foliage_pigment(leaf.rgb * color, leaf.w).transmitted;
-              if (all(best.visibility == vec3f(0.0))) { return best; }
-              // Do not shorten the segment: an opaque blocker may lie beyond this leaf.
-              continue;
-            }
-            best.t = tuv.x;
-            best.color = color;
-            best.triangle = tri;
-            best.uv = tuv.yz;
-            best.record = rec;
-            best.normal = cross(gi_bvh[tri + 1u].xyz - gi_bvh[tri].xyz, gi_bvh[tri + 2u].xyz - gi_bvh[tri].xyz);
-          }
-        }
-        has_m = false;
+        continue;
+      }
+      if (sp == 0u) { done = true; break; }
+      sp -= 1u;
+      if (stack_t[sp] <= best.t) {
+        let n = stack[sp];
+        link = bitcast<u32>(gi_bvh[n].w);
+        count = bitcast<u32>(gi_bvh[n + 1u].w);
+        break;
       }
     }
-    has_n = false;
+    if (done) { break; }
   }
   return best;
 }
