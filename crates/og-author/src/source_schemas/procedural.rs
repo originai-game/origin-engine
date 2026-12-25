@@ -1429,6 +1429,26 @@ pub enum VfxNode {
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         fade: Option<f32>,
     },
+    /// Changes the model the effect is on for the element's life, posed as it is and
+    /// whatever it is made of: frozen, burning, charged, targeted, fading away. The model is
+    /// the effect's own entity's or the nearest above it (og.Vfx.body names another), with
+    /// the models attached under it. Not a crowd's members.
+    Body {
+        /// Laid over its surface: with `fresnel` a glowing rim, with `erosion` frost that
+        /// spreads, with look `distortion` a cloak.
+        effect: Option<EffectInputOrRef>,
+        color: Option<ColorInput>,
+        /// How the layer draws when its effect material names no look.
+        look: Option<EffectLookInput>,
+        /// How far off the surface the layer stands (0): a shell of flame, a shield.
+        #[schemars(extend("x-og-unit" = "m"))]
+        lift: Option<EffectValue>,
+        /// Draw the layer where the model has dissolved too (false): a cloak that bends
+        /// what stands behind the body it hides.
+        whole: Option<bool>,
+        outline: Option<VfxOutlineInput>,
+        dissolve: Option<VfxDissolveInput>,
+    },
     Shake {
         #[schemars(range(min = 0, max = 1))]
         trauma: Option<f32>,
@@ -1595,6 +1615,31 @@ pub enum VfxShape {
         width: Option<f32>,
         seed: Option<u32>,
     },
+}
+input! {
+    /// A line round the model.
+    VfxOutlineInput {
+        /// Pixels at 720p (2).
+        width: Option<EffectValue>,
+        /// White.
+        color: Option<ColorInput>,
+    }
+}
+input! {
+    /// Holes that open in the model, and in its shadow. It is whole again when the
+    /// element ends: hide or despawn it by then.
+    VfxDissolveInput {
+        /// The share of it gone: `[[0, 0], [1, 1]]` takes it away, the other way round brings it in.
+        amount: EffectValue,
+        /// About how large the holes start (0.08).
+        #[schemars(extend("x-og-unit" = "m"))]
+        grain: Option<f32>,
+        /// The light along their edges. Omit: none.
+        edge: Option<ColorInput>,
+        /// How far that light reaches into what is left, 0 to 1 (0.1).
+        #[schemars(range(min = 0, max = 1))]
+        edge_width: Option<f32>,
+    }
 }
 input! {
     /// What a `solid` is made of; the textures tile over the shape's uv.

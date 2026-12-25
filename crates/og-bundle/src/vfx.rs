@@ -140,6 +140,44 @@ pub struct VfxSurface {
     pub tile: [f32; 2],
 }
 
+/// How a `body` element changes the model the effect is on
+/// (`og.Vfx.body`), over its life; the model is as it was once it ends.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VfxBody {
+    /// An effect material laid over its surface.
+    pub effect: Option<String>,
+    pub color: [f32; 4],
+    /// The layer's look where its effect material names none.
+    pub look: FxLook,
+    /// How far off the surface the layer stands (m).
+    pub lift: EffectValue,
+    /// The layer covers the holes of a dissolve too.
+    pub whole: bool,
+    pub outline: Option<VfxOutline>,
+    pub dissolve: Option<VfxDissolve>,
+}
+
+/// A line round a `body` element's model.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VfxOutline {
+    /// Pixels at 720p.
+    pub width: EffectValue,
+    pub color: [f32; 4],
+}
+
+/// Holes that open in a `body` element's model.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VfxDissolve {
+    /// The share of the model gone, 0 to 1.
+    pub amount: EffectValue,
+    /// About how large the holes start (m).
+    pub grain: f32,
+    /// The light along their edges, and how far it reaches into what is left
+    /// (0 to 1 of the way to the last of it; 0: none).
+    pub edge: [f32; 4],
+    pub edge_width: f32,
+}
+
 /// What a `screen` element does to the whole picture, over its life. Of
 /// several at once the strongest of each shows; the colours are added to the
 /// game's own grade, the rest shows where it is stronger than the game's.
@@ -267,6 +305,8 @@ pub enum VfxKind {
         /// Seconds it dissolves over at its end.
         fade: f32,
     },
+    /// Changes how the model the effect is on looks.
+    Body(VfxBody),
     Shake {
         trauma: f32,
     },
@@ -307,6 +347,7 @@ impl VfxKind {
             VfxKind::Decal { .. } => "decal",
             VfxKind::Glow { .. } => "glow",
             VfxKind::Solid { .. } => "solid",
+            VfxKind::Body(_) => "body",
             VfxKind::Shake { .. } => "shake",
             VfxKind::HitStop => "hit-stop",
             VfxKind::SlowMotion { .. } => "slow-motion",
@@ -349,6 +390,11 @@ impl Vfx {
                 }
                 VfxKind::Trail { effect, .. } | VfxKind::Beam { effect, .. } => {
                     if let Some(f) = effect {
+                        push(&mut r.effects, f);
+                    }
+                }
+                VfxKind::Body(b) => {
+                    if let Some(f) = &b.effect {
                         push(&mut r.effects, f);
                     }
                 }
@@ -398,6 +444,7 @@ impl Vfx {
                 | VfxKind::Decal { color, .. }
                 | VfxKind::Glow { color, .. }
                 | VfxKind::Flipbook { color, .. } => *color = rgba,
+                VfxKind::Body(b) => b.color = rgba,
                 VfxKind::Light { color, .. } => *color = rgb,
                 VfxKind::Emitter { .. }
                 | VfxKind::Solid { .. }

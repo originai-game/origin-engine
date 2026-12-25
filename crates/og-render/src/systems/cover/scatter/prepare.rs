@@ -185,7 +185,7 @@ impl ScatterRenderer {
                     fade_out: d.fade_out,
                     ..crate::InstanceFx::NONE
                 };
-                let [fx_packed, flash_rgb, tint_rgb] = crate::instances::fx_bits(&fx);
+                let [fx_packed, flash_rgb, tint_rgb] = crate::instances::fx_bits(&fx, 1.0);
                 transforms.push(crate::instances::GpuTransform {
                     fx_packed,
                     flash_rgb,

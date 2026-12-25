@@ -484,6 +484,7 @@ pub(crate) fn posed_model(
                         .or_insert(scene.objects.skinned_instances.len());
                 }
                 scene.objects.skinned_instances.push(inst);
+                fx.skinned_of.push(entity);
             }
             None => {
                 scene.objects.instances.push(og_render::Instance {

@@ -347,9 +347,9 @@ pub use debris::{
     CHIP_VARIANTS, DEBRIS_POINTS, DEBRIS_SETTLE_TICKS, DebrisPiece, MAX_DEBRIS, chip,
 };
 pub use effect::{
-    EFFECT_DRIVERS, EFFECT_PARAMS, EffectChannel, EffectMaterial, EffectMaterialHandle, EffectMesh,
-    EffectRing, EffectTexture, EffectUv, EffectValue, Erosion, Flow, Fresnel, effect_cylinder,
-    effect_ring,
+    EFFECT_DRIVERS, EFFECT_PARAMS, EffectChannel, EffectDress, EffectMaterial,
+    EffectMaterialHandle, EffectMesh, EffectRing, EffectTexture, EffectUv, EffectValue, Erosion,
+    Flow, Fresnel, effect_cylinder, effect_ring,
 };
 pub use effects::*;
 #[cfg(feature = "bake")]

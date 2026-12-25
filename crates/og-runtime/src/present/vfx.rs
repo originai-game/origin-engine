@@ -13,6 +13,7 @@
 
 use crate::bind::vfx::{Link, UNSET, index, lock};
 use crate::host::codec::{Layout, Rec, Slot};
+use crate::present::extract::Touch;
 use crate::present::extract::{Hierarchy, RenderState};
 use glam::{Mat4, Vec3};
 use og_bundle::vfx::{Vfx, VfxDrawKind, VfxInstance};
@@ -100,6 +101,8 @@ struct Playing<'a> {
     edge: Edge,
     anchored_edges: IdMap<usize, Edge>,
     beam_target: u64,
+    /// og.Vfx.body.
+    body: u64,
     layers: u32,
     /// og.Vfx.layer when og.Vfx.layered: its nodes in the 2D sprite order.
     layer: Option<i32>,
@@ -253,6 +256,7 @@ fn collect_playing<'a>(
     let axis_s = Slot::of(layout, "trailAxis");
     let edge_s = Slot::of(layout, "trailTarget");
     let target_s = Slot::of(layout, "beamTarget");
+    let body_s = Slot::of(layout, "body");
     let layers_s = Slot::of(layout, "layers");
     let layered_s = Slot::of(layout, "layered");
     let layer_s = Slot::of(layout, "layer");
@@ -460,6 +464,7 @@ fn collect_playing<'a>(
                 _ => 2,
             },
             beam_target: v.uint(&target_s).unwrap_or(0),
+            body: v.uint(&body_s).unwrap_or(0),
             edge,
             anchored_edges,
             layers,
@@ -581,7 +586,7 @@ pub(crate) fn extract(
     world: &World,
     rs: &mut RenderState,
     h: &mut Hierarchy,
-    keys: &mut Vec<(u64, u32)>,
+    (keys, touched): (&mut Vec<(u64, u32)>, &mut Vec<(u32, Touch)>),
     tick: u64,
     frame: bool,
 ) {
@@ -628,6 +633,22 @@ pub(crate) fn extract(
     }
     let mut air = None;
     let mut picture = Picture::default();
+    let bodies = Bodies::new(world, rs, keys.len());
+    // Every body dissolves before one is dressed, whose layer is cut alike;
+    // and past the budget too: a body half gone does not come back whole.
+    for p in &playing {
+        for d in &p.draws {
+            let VfxDrawKind::Body { hidden, grain, .. } = d.kind else {
+                continue;
+            };
+            if hidden > 0.0
+                && p.layer.is_none()
+                && let Some(body) = bodies.of(world, h, p)
+            {
+                bodies.dissolve(rs, h, (keys, touched), body, (hidden, grain));
+            }
+        }
+    }
     for (p, share) in playing.into_iter().zip(kept) {
         #[cfg(not(feature = "publish"))]
         let mut record = frame.then(|| Layers {
@@ -667,6 +688,10 @@ pub(crate) fn extract(
             continue;
         }
         let behind = p.behind();
+        let body = (p.draws.iter())
+            .any(|d| matches!(d.kind, VfxDrawKind::Body { .. }))
+            .then(|| bodies.of(world, h, &p))
+            .flatten();
         let Playing {
             entity,
             l,
@@ -805,6 +830,7 @@ pub(crate) fn extract(
                         billboard,
                         layer,
                         time: Some(elapsed),
+                        dress: None,
                     });
                 }
                 (
@@ -949,6 +975,24 @@ pub(crate) fn extract(
                     });
                     keys.push((id, 0));
                 }
+                (kind @ VfxDrawKind::Body { .. }, Link::Effect(effect)) => {
+                    let Some(body) = body else { continue };
+                    #[cfg(not(feature = "publish"))]
+                    if let Some(layer) = record.as_mut().and_then(|r| r.layers.get_mut(d.element)) {
+                        layer.drawn = Some(matches!(
+                            kind,
+                            VfxDrawKind::Body { hidden, .. } if hidden > 0.0
+                        ));
+                    }
+                    let on = Dress {
+                        id,
+                        effect: *effect,
+                        hue,
+                        layers,
+                        elapsed,
+                    };
+                    bodies.dress(rs, h, (keys, touched), body, &kind, &on);
+                }
                 (kind @ VfxDrawKind::Screen { .. }, _) => {
                     picture.add(&kind, &rs.scene.frame.camera, screen);
                 }
@@ -967,6 +1011,213 @@ pub(crate) fn extract(
     }
     let (width, height) = crate::present::fx::viewport(rs);
     picture.apply(&mut rs.scene, width / height);
+}
+
+/// The models of the frame that `body` elements change.
+struct Bodies {
+    /// How many of the scene's instances are models' and meshes'.
+    rigid: usize,
+    /// The components that draw a model or a mesh.
+    kinds: Vec<og_ecs::SchemaId>,
+}
+
+/// What a `body` element's layers draw with beside their own looks.
+struct Dress {
+    id: u64,
+    effect: Option<og_render::EffectMaterialHandle>,
+    hue: f32,
+    layers: u32,
+    elapsed: f32,
+}
+
+impl Bodies {
+    fn new(world: &World, rs: &RenderState, rigid: usize) -> Self {
+        let kinds = [&rs.draw.model, &rs.draw.mesh].into_iter().flatten();
+        Bodies {
+            rigid,
+            kinds: kinds
+                .filter_map(|l| world.id_by_name(&l.schema).ok())
+                .collect(),
+        }
+    }
+
+    /// The entity whose model `p` is on: og.Vfx.body, else its own or the
+    /// nearest above it.
+    fn of(&self, world: &World, h: &Hierarchy, p: &Playing) -> Option<u64> {
+        if p.body != 0 {
+            return Some(p.body);
+        }
+        let draws = |e: u64| {
+            let e = og_ecs::Entity::from_bits(e);
+            self.kinds.iter().any(|&id| world.get_bytes(e, id).is_ok())
+        };
+        h.nearest(p.entity, |e| draws(e).then_some(e))
+    }
+
+    /// `body`'s instances and those of the models under it: the scene's, and
+    /// the skinned ones, by their place in either list.
+    fn drawn(
+        &self,
+        rs: &RenderState,
+        h: &Hierarchy,
+        keys: &[(u64, u32)],
+        body: u64,
+    ) -> (Vec<usize>, Vec<usize>) {
+        let of = |e: u64| h.descends(e, body);
+        let rigid = keys[..self.rigid].iter().map(|k| k.0).enumerate();
+        let skinned = rs.fx.skinned_of.iter().copied().enumerate();
+        (
+            rigid.filter(|&(_, e)| of(e)).map(|(i, _)| i).collect(),
+            skinned.filter(|&(_, e)| of(e)).map(|(i, _)| i).collect(),
+        )
+    }
+
+    /// Opens holes in `body`: `hidden` of it, about `grain` metres each.
+    fn dissolve(
+        &self,
+        rs: &mut RenderState,
+        h: &Hierarchy,
+        (keys, touched): (&[(u64, u32)], &mut Vec<(u32, Touch)>),
+        body: u64,
+        (hidden, grain): (f32, f32),
+    ) {
+        let (rigid, skinned) = self.drawn(rs, h, keys, body);
+        let open = |fx: &mut og_render::InstanceFx| {
+            // Of two at once the further gone shows.
+            if 1.0 - hidden < fx.reveal {
+                fx.reveal = 1.0 - hidden;
+                fx.fade_out = false;
+                fx.grain = grain;
+            }
+        };
+        for i in rigid {
+            open(&mut rs.scene.objects.instances[i].fx);
+            Self::touch(rs, touched, i);
+        }
+        for i in skinned {
+            open(&mut rs.scene.objects.skinned_instances[i].fx);
+        }
+    }
+
+    /// Instance `i` draws at its full detail, which what lies on it has, and
+    /// is told apart from the last frame's by its holes.
+    fn touch(rs: &mut RenderState, touched: &mut Vec<(u32, Touch)>, i: usize) {
+        let objects = &mut rs.scene.objects;
+        if let Some(level) = objects.instance_levels.get_mut(i)
+            && *level != u8::MAX
+        {
+            *level = 0;
+        }
+        let fx = objects.instances[i].fx;
+        let bits = (fx.reveal.to_bits() ^ fx.grain.to_bits().rotate_left(7)) | 1;
+        touched.push((i as u32, (0, 0, bits)));
+    }
+
+    /// Lays `kind`'s layer, hole edges and outline on `body`.
+    fn dress(
+        &self,
+        rs: &mut RenderState,
+        h: &Hierarchy,
+        (keys, touched): (&[(u64, u32)], &mut Vec<(u32, Touch)>),
+        body: u64,
+        kind: &VfxDrawKind,
+        on: &Dress,
+    ) {
+        let VfxDrawKind::Body {
+            life,
+            seed,
+            color,
+            look,
+            lift,
+            whole,
+            outline,
+            edge,
+            ..
+        } = *kind
+        else {
+            return;
+        };
+        let solid = |exposure_weight| og_render::FxLook::Emissive {
+            opacity: 1.0,
+            exposure_weight,
+        };
+        let bare = og_render::EffectDress::default();
+        let layer = on.effect.map(|m| {
+            let dress = og_render::EffectDress {
+                lift,
+                whole,
+                ..bare
+            };
+            (m, color, look, on.hue, dress)
+        });
+        let plain = rs.effects.plain;
+        let edges = plain.filter(|_| edge.0 > 0.0).map(|m| {
+            let dress = og_render::EffectDress {
+                edge: edge.0,
+                ..bare
+            };
+            (m, edge.1, solid(1.0), 0.0, dress)
+        });
+        // The line keeps its colour whatever the picture's exposure.
+        let line = plain.filter(|_| outline.0 > 0.0).map(|m| {
+            let dress = og_render::EffectDress {
+                outline: outline.0,
+                ..bare
+            };
+            (m, outline.1, solid(0.0), 0.0, dress)
+        });
+        let layers: Vec<_> = [layer, edges, line].into_iter().flatten().collect();
+        if layers.is_empty() {
+            return;
+        }
+        let (rigid, skinned) = self.drawn(rs, h, keys, body);
+        for &i in &rigid {
+            Self::touch(rs, touched, i);
+        }
+        let objects = &rs.scene.objects;
+        let rigid = rigid.into_iter().map(|i| {
+            let s = &objects.instances[i];
+            (s.mesh, s.material, s.transform, s.fx, None)
+        });
+        let skinned = skinned.into_iter().map(|i| {
+            let s = &objects.skinned_instances[i];
+            (s.mesh, s.material, s.transform, s.fx, Some(i as u32))
+        });
+        let mut made = Vec::new();
+        for (mesh, material, transform, fx, pose) in rigid.chain(skinned) {
+            if !rs.scene.dressable(mesh, material) {
+                continue;
+            }
+            for &(material, color, look, hue, dress) in &layers {
+                // Whole, it has no edges.
+                if dress.edge > 0.0 && fx.grain <= 0.0 {
+                    continue;
+                }
+                made.push(EffectMesh {
+                    id: on.id,
+                    mesh,
+                    material,
+                    transform,
+                    life,
+                    seed,
+                    color,
+                    look,
+                    layers: on.layers,
+                    hue,
+                    billboard: false,
+                    layer: None,
+                    time: Some(on.elapsed),
+                    dress: Some(og_render::EffectDress {
+                        pose,
+                        hidden: 1.0 - fx.reveal,
+                        grain: fx.grain,
+                        ..dress
+                    }),
+                });
+            }
+        }
+        rs.scene.effects.effect_meshes.extend(made);
+    }
 }
 
 /// What the frame's `screen` elements do to the picture together: the
@@ -1094,8 +1345,8 @@ impl Picture {
 /// Whether element `kind`, linked as `link`, has a draw in the 2D sprite
 /// order (a layered og.Vfx's): glows, meshes, trails, sprite-mode
 /// emitters, and what draws nothing or draws as a sprite of its own
-/// (flipbooks, sounds, shakes). Beams, lights, decals, solids, screens and billboard or
-/// mesh emitters have none.
+/// (flipbooks, sounds, shakes). Beams, lights, decals, solids, bodies, screens and
+/// billboard or mesh emitters have none.
 pub(crate) fn layered_draw(
     kind: &og_bundle::vfx::VfxKind,
     scene: &og_render::RenderScene,
@@ -1113,6 +1364,7 @@ pub(crate) fn layered_draw(
         | VfxKind::Light { .. }
         | VfxKind::Decal { .. }
         | VfxKind::Solid { .. }
+        | VfxKind::Body(_)
         | VfxKind::Screen(_) => false,
         VfxKind::Mesh { .. }
         | VfxKind::Glow { .. }

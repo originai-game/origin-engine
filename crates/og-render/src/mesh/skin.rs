@@ -722,6 +722,11 @@ impl GpuPalette {
         &self.morphs.texture.as_ref().expect("morphs uploaded").view
     }
 
+    /// Its bindings: the joints, the morph deltas and the baked clips.
+    pub(crate) fn resources(&self) -> [wgpu::BindingResource<'_>; 3] {
+        [&self.palette, &self.morphs, &self.baked].map(Vec4Array::resource)
+    }
+
     pub fn new() -> GpuPalette {
         GpuPalette {
             palette: Vec4Array::new(wgpu::TextureUsages::STORAGE_BINDING),
@@ -775,7 +780,7 @@ impl GpuPalette {
     /// garment and pre-skin output slots, eliminating 128 B/vtx zero uploads),
     /// reserving `total_slots` 4x4 slots in the palette texture, and, when
     /// `morphs_changed` (or their storage was recreated), the scene's morph
-    /// deltas; rebinds when a resource was recreated.
+    /// deltas; rebinds, and says so, when a resource was recreated.
     #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
@@ -788,7 +793,7 @@ impl GpuPalette {
         crowd_previous: Option<(u32, &[[[f32; 4]; 4]])>,
         morphs: &[[f32; 4]],
         morphs_changed: bool,
-    ) {
+    ) -> bool {
         let mut rebind = self.palette.reserve(device, total_slots * 4);
         self.palette
             .upload_at(queue, 0, bytemuck::cast_slice(cur_matrices));
@@ -807,26 +812,22 @@ impl GpuPalette {
         } else if self.bind_group.is_none() {
             rebind |= self.morphs.reserve(device, 0);
         }
-        if rebind || self.bind_group.is_none() {
-            self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let rebind = rebind || self.bind_group.is_none();
+        if rebind {
+            let entries: Vec<_> = (self.resources().into_iter().enumerate())
+                .map(|(i, resource)| wgpu::BindGroupEntry {
+                    binding: i as u32,
+                    resource,
+                })
+                .collect();
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("joint palette"),
                 layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.palette.resource(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: self.morphs.resource(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: self.baked.resource(),
-                    },
-                ],
-            }));
+                entries: &entries,
+            });
+            self.bind_group = Some(group);
         }
+        rebind
     }
 }
 

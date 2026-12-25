@@ -282,7 +282,11 @@ impl Renderer {
                         -(before.joints as f32),
                     ],
                     look: {
-                        let [fx_packed, flash_rgb, tint_rgb] = instances::fx_bits(&s.fx);
+                        let [fx_packed, flash_rgb, tint_rgb] = instances::fx_bits(
+                            &s.fx,
+                            instances::metres(&s.transform)
+                                * clip.frames.first().map_or(1.0, instances::metres),
+                        );
                         [
                             instances::meta_bits(None, 0.0, s.receive_shadows),
                             fx_packed,
@@ -406,7 +410,14 @@ impl Renderer {
                 ],
                 morph1: [0.0; 4],
                 look: {
-                    let [fx_packed, flash_rgb, tint_rgb] = instances::fx_bits(&s.fx);
+                    let [fx_packed, flash_rgb, tint_rgb] = instances::fx_bits(
+                        &s.fx,
+                        instances::metres(&s.transform)
+                            * scene.objects.joint_palettes[s.palette as usize]
+                                .matrices
+                                .first()
+                                .map_or(1.0, instances::metres),
+                    );
                     [
                         instances::meta_bits(None, 0.0, s.receive_shadows),
                         fx_packed,
@@ -611,6 +622,7 @@ impl Renderer {
             shader: m.shader,
             lean: false,
             reveal,
+            // (A skinned batch says nothing of it: `Batch::own_weather`.)
             worn: false,
             compact: false,
             array: m.array.is_some(),

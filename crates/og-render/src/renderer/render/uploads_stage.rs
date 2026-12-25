@@ -78,7 +78,7 @@ impl Renderer {
             } else {
                 Vec::new()
             };
-            self.rw.instances.palette.write(
+            let moved = self.rw.instances.palette.write(
                 &self.device,
                 &self.queue,
                 &self.shared.palette_layout,
@@ -88,6 +88,12 @@ impl Renderer {
                 crowd_previous_slot.map(|at| (at, crowd_frame.previous.as_slice())),
                 &packed_morphs,
                 morphs_changed,
+            );
+            self.particles.gpu.effect_meshes.bind_pose(
+                &self.device,
+                &self.rw.instances.palette,
+                moved,
+                (&self.shared.default_white, &self.sprite.sprite_sampler),
             );
         }
         // The crowds' cards' atlases, baked from the palette's clips.
