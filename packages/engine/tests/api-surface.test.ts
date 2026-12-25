@@ -109,7 +109,8 @@ function parseDts(src: string): ParsedDts {
   const interfaces = new Map<string, { extends?: string; members: Map<string, "fn" | "prop"> }>();
   const handles = new Set<string>();
 
-  const lines = src.split("\n");
+  // Without the comments: a doc's example declares names of its own.
+  const lines = src.replace(/\/\*[\s\S]*?\*\//g, "").split("\n");
   let mode: "top" | "iface" | "og" | "og-ns" = "top";
   let curIface = "";
   let curNs = "";
@@ -117,7 +118,7 @@ function parseDts(src: string): ParsedDts {
 
   for (const raw of lines) {
     const line = raw.trim();
-    if (!line || line.startsWith("//") || line.startsWith("/*") || line.startsWith("*")) continue;
+    if (!line || line.startsWith("//")) continue;
 
     if (mode === "top") {
       let m: RegExpExecArray | null;
