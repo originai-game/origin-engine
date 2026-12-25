@@ -2140,7 +2140,7 @@ pub struct CliffsDesc {
     pub swell: f32,
     /// The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the layers' slope rules decide by the face's slope, and a layer without one shows where the materials stage, which reads that slope too, or paint lays it.
     pub layer: Option<u32>,
-    /// The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.
+    /// The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none. Name `layer` with it: a face without one takes what is painted beside it, so this too.
     pub apron: Option<u32>,
     /// Which cliffs become this rock: each whole one that lies in it by half or more, found on the ground as it was before any cliffs stage; absent, all. Stages listed one after another so give one terrain several rocks, and a cliff an earlier one has taken stays its own.
     pub mask: Option<EditMaskDesc>,
@@ -2696,7 +2696,7 @@ pub struct BasinResult {
     pub cliffs: List<BasinCliff>,
     /// Thickness of thermal debris at each sample in metres, if generated.
     pub scree: Option<Float32Array>,
-    /// How much of each sample is a cliff's talus apron, 1 at its face to 0 at the toe, with a cliffs stage: where the blocks it has shed lie. The largest of them roll furthest.
+    /// How much of each sample is a cliff's talus apron, 1 at its face to 0 at the toe, with a cliffs stage: where the blocks it has shed lie. The largest of them roll furthest. The wall of a fall has one too, on its banks, as wide as that stage's talus makes it.
     pub apron: Option<Float32Array>,
     /// Distance to water in metres, if generated.
     pub shore: Option<Float32Array>,

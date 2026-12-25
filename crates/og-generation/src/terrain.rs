@@ -3,6 +3,7 @@ use crate::noise::noise_kind;
 use crate::spline::{corridor_section, corridor_wire};
 use og_api::wire;
 use og_core::glam::{Vec2, Vec3};
+use og_core::math::smoothstep;
 use og_core::noise::Fbm;
 use og_worldgen::ground::Ground;
 use og_worldgen::pavement::{Pavement, Road, Stretch, Tiles};
@@ -804,7 +805,14 @@ fn generate(
         Some(t) => (t.run(store, &mut |_, _| {})?, t.columns(), t.rows()),
         None => (recipe.run(store, &mut |_, _| {})?, d.columns, d.rows),
     };
-    let rock = sills(d, out.water.as_ref(), columns, &out.found, &mut out.heights)?;
+    let rock = sills(
+        d,
+        out.water.as_ref(),
+        columns,
+        &out.found,
+        &mut out.heights,
+        out.aprons.as_deref_mut(),
+    )?;
     out.cliffs.extend(rock);
     age_cliffs(d, &mut out.cliffs)?;
     Ok((out, columns, rows))
@@ -1100,13 +1108,15 @@ fn cliffs(
 /// `heights` step down behind its rock on the banks, or their ramp from one
 /// sample to the next would stand out through it. The headwall is of the rock
 /// of the first cliffs stage whose mask holds its lip by half, read as that
-/// stage read it: on `found`, the ground each one with a mask found.
+/// stage read it: on `found`, the ground each one with a mask found. Its
+/// talus joins `aprons`.
 pub fn sills(
     d: &og_api::wire::TerrainDesc,
     waters: Option<&og_worldgen::terrain::Waters>,
     columns: u32,
     found: &[Vec<f32>],
     heights: &mut [f32],
+    mut aprons: Option<&mut [f32]>,
 ) -> Result<Vec<og_worldgen::cliffs::CliffMesh>, String> {
     use og_core::glam::{DVec3, Mat3, Quat, Vec2, Vec3};
     let layer = d.stages.iter().find_map(|s| match s {
@@ -1176,6 +1186,7 @@ pub fn sills(
             .map_or((plain, None), |(stage, of)| (of.0, Some(stage)))
     };
     let mut under: Vec<(Vec3, usize, usize)> = Vec::new();
+    let mut feet = Vec::new();
     for (r, line) in waters.rivers.iter().enumerate() {
         for (i, w) in line.stations.windows(2).enumerate() {
             let (a, b) = (&w[0], &w[1]);
@@ -1195,6 +1206,7 @@ pub fn sills(
                     cell.max_element(),
                     |q| sample(q, heights).0,
                 );
+                feet.push((out.len(), of.talus, r));
                 out.push(og_worldgen::cliffs::CliffMesh { stage, ..mesh });
                 under.extend(rock.into_iter().map(|q| (q, i, r)));
                 continue;
@@ -1288,6 +1300,59 @@ pub fn sills(
             heights[k] = heights[k].min(q.y);
         }
     }
+    // What a fall's wall sheds lies on its banks as it does under a cliff,
+    // but the banks keep their shape and the river carries off its own share.
+    if let Some(aprons) = &mut aprons {
+        for (wall, talus, r) in feet.into_iter().filter(|f| f.1 > 0.) {
+            let mut tops = std::collections::BTreeMap::<(u32, u32), f32>::new();
+            for &[x, y, z] in &out[wall].positions {
+                let at = (Vec2::new(x, z) / cell).round().max(Vec2::ZERO);
+                let at = ((at.x as u32).min(columns - 1), (at.y as u32).min(rows - 1));
+                let top = tops.entry(at).or_insert(y);
+                *top = top.max(y);
+            }
+            let river: Vec<_> = (waters.rivers[r].stations.iter())
+                .map(|p| (Vec2::new(p.x, p.z), 0.5 * p.width))
+                .collect();
+            let repose = og_worldgen::cliffs::TALUS.to_radians();
+            let (sin, cos) = og_core::math::sin_cos(repose);
+            let foot = |top: f32, ground: f32| talus * (top - ground) * cos / sin;
+            let low = heights.iter().copied().fold(f32::INFINITY, f32::min);
+            for (&(c, z), &top) in &tops {
+                let [across, down] = (Vec2::splat(foot(top, low)) / cell)
+                    .ceil()
+                    .to_array()
+                    .map(|v| v.max(0.) as u32);
+                for j in z.saturating_sub(down)..=(z + down).min(rows - 1) {
+                    for i in c.saturating_sub(across)..=(c + across).min(columns - 1) {
+                        let k = (j * columns + i) as usize;
+                        // Not on the hill the wall holds up.
+                        if top - heights[k] < 1. {
+                            continue;
+                        }
+                        let at = Vec2::new(i as f32, j as f32) * cell;
+                        let far =
+                            (Vec2::new(i.abs_diff(c) as f32, j.abs_diff(z) as f32) * cell).length();
+                        let share = 1. - smoothstep(0.55, 1., far / foot(top, heights[k]));
+                        if share <= aprons[k] {
+                            continue;
+                        }
+                        let dry = river
+                            .windows(2)
+                            .map(|w| {
+                                let along = w[1].0 - w[0].0;
+                                let t = ((at - w[0].0).dot(along)
+                                    / along.length_squared().max(1e-6))
+                                .clamp(0., 1.);
+                                (at - w[0].0 - along * t).length() - w[0].1.max(w[1].1)
+                            })
+                            .fold(f32::INFINITY, f32::min);
+                        aprons[k] = aprons[k].max(share * smoothstep(0., 0.6, dry));
+                    }
+                }
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -1353,8 +1418,15 @@ mod tests {
                     .collect(),
                 ..Default::default()
             };
-            let mut walls =
-                sills(&d, Some(&waters), columns, &found, &mut heights.clone()).unwrap();
+            let mut walls = sills(
+                &d,
+                Some(&waters),
+                columns,
+                &found,
+                &mut heights.clone(),
+                None,
+            )
+            .unwrap();
             // Its rock alone, whichever stage gave it.
             walls.iter_mut().for_each(|m| m.stage = None);
             walls
