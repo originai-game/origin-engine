@@ -49,6 +49,12 @@ const ERROR_START: f32 = 1.0 / 1024.0;
 /// another way of simplifying it is tried.
 const SAID: f32 = 4.0;
 
+/// How far a group is lit from the full mesh, as a length: this share of the
+/// side of a square as large as its area by how far that turned. A bevel
+/// can lose its shade while no point of it moves a pixel, and that is what
+/// shows; at 0.1 a tower's stones are drawn whole from near.
+const SHADED: f32 = 0.07;
+
 /// What the clusters of one simplified group are selected by.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Group {
@@ -157,19 +163,32 @@ struct Simplified {
     samples: Vec<Vec<u32>>,
     /// Those points' distances.
     distances: Vec<(u32, f32)>,
+    /// Per new cluster, the full mesh's triangles nearest it.
+    faces: Vec<Vec<u32>>,
+    /// How far it shades from them, as a length ([`SHADED`]).
+    shaded: f32,
+}
+
+/// A triangle of the full mesh as it is lit.
+struct Lit {
+    center: Vec3,
+    area: f32,
+    normal: Vec3,
 }
 
 impl Dag {
     /// `v`: the vertices as the runtime decodes them; `full`: the full
     /// mesh's triangles; `locks`: vertices that never move (empty: none);
-    /// `max_error`: the most error, in the mesh's units, worth making. The
-    /// answer is the same on any number of `threads`.
+    /// `max_error`: the most error, in the mesh's units, worth making;
+    /// `shade`: the normals a group's corners take in place of their own
+    /// ([`Dag::reshade`]). The answer is the same on any number of `threads`.
     pub(crate) fn build(
         v: &[FVertex],
         full: &[u32],
         locks: &[bool],
         max_error: f32,
         threads: usize,
+        shade: &(impl Fn(&[u32]) -> Vec<Option<Vec3>> + Sync),
     ) -> Dag {
         let pos: Vec<[f32; 3]> = v.iter().map(|v| v.p).collect();
         // Per vertex, its point: the first vertex at its position.
@@ -189,6 +208,8 @@ impl Dag {
         }
         let mut dag = Dag::default();
         let mut samples: Vec<Vec<u32>> = Vec::new();
+        let mut faces: Vec<Vec<u32>> = Vec::new();
+        let mut lit: Vec<Lit> = Vec::with_capacity(full.len() / 3);
         let mut sampled = vec![false; v.len()];
         for (indices, bounds) in cut(&pos, full) {
             samples.push(
@@ -198,6 +219,20 @@ impl Dag {
                     .filter(|&p| !std::mem::replace(&mut sampled[p as usize], true))
                     .collect(),
             );
+            faces.push(
+                (0..indices.len() as u32 / 3)
+                    .map(|t| lit.len() as u32 + t)
+                    .collect(),
+            );
+            lit.extend(indices.as_chunks::<3>().0.iter().map(|t| {
+                let [a, b, c] = t.map(|i| Vec3::from(pos[i as usize]));
+                Lit {
+                    center: (a + b + c) / 3.0,
+                    area: (b - a).cross(c - a).length() * 0.5,
+                    normal: (t.iter().map(|&i| Vec3::from(v[i as usize].n)).sum::<Vec3>())
+                        .normalize_or_zero(),
+                }
+            }));
             dag.nodes.push(Node {
                 indices,
                 bounds,
@@ -246,7 +281,7 @@ impl Dag {
                     .fold(0.0f32, |e, g| e.max(dag.groups[g as usize].error));
                 simplify_group(
                     v, &pos, &points, &alike, &dag.nodes, &samples, members, locks, &held, &border,
-                    from, max_error,
+                    from, max_error, &faces, &lit, shade,
                 )
             };
             let made = crate::cook::each(&grouped, threads, simplify);
@@ -268,16 +303,18 @@ impl Dag {
                     let size = dropped.get(&pos[p as usize].map(f32::to_bits));
                     worst.max(d.min(size.copied().unwrap_or(f32::INFINITY)))
                 });
-                (members.iter().filter_map(under)).fold(own, |e, g| e.max(g.error))
+                let shown = own.max(s.shaded);
+                let shown = (members.iter().filter_map(under)).fold(shown, |e, g| e.max(g.error));
+                (own, shown)
             };
             let made: Vec<Option<(Simplified, Group)>> = grouped
                 .iter()
                 .zip(made)
                 .map(|(members, first)| {
                     let s = first?;
-                    let e = error(members, &s);
+                    let (own, e) = error(members, &s);
                     // (More clusters than it replaces would have no slots.)
-                    if e > max_error || s.nodes.len() > members.len() {
+                    if own > max_error || s.nodes.len() > members.len() {
                         return None;
                     }
                     let (center, radius) = around(members.iter().map(|m| {
@@ -320,8 +357,11 @@ impl Dag {
                     }
                     dag.nodes[m as usize].parent = Some(g);
                     samples[m as usize] = Vec::new();
+                    faces[m as usize] = Vec::new();
                 }
-                for ((node, at), slot) in s.nodes.into_iter().zip(s.samples).zip(slots) {
+                for (((node, at), lit), slot) in
+                    s.nodes.into_iter().zip(s.samples).zip(s.faces).zip(slots)
+                {
                     next.push(dag.nodes.len() as u32);
                     dag.nodes.push(Node {
                         made: Some(g),
@@ -330,6 +370,7 @@ impl Dag {
                         ..node
                     });
                     samples.push(at);
+                    faces.push(lit);
                 }
             }
             open = next;
@@ -625,6 +666,9 @@ fn simplify_group(
     border: &HashSet<u32>,
     from: f32,
     max_error: f32,
+    faces: &[Vec<u32>],
+    lit: &[Lit],
+    shade: &impl Fn(&[u32]) -> Vec<Option<Vec3>>,
 ) -> Option<Simplified> {
     let merged: Vec<u32> = members
         .iter()
@@ -733,7 +777,7 @@ fn simplify_group(
                 }
             }
         }
-        let s = measure(pos, points, samples, members, reduced);
+        let s = measure(v, pos, points, samples, members, reduced, faces, lit, shade);
         let worst = s.distances.iter().map(|d| d.1).fold(0.0, f32::max);
         if best.as_ref().is_none_or(|b| worst < b.1) {
             best = Some((s, worst));
@@ -749,11 +793,15 @@ fn simplify_group(
 /// full mesh's points that those stood for are from it.
 #[allow(clippy::too_many_arguments)]
 fn measure(
+    v: &[FVertex],
     pos: &[[f32; 3]],
     points: &[u32],
     samples: &[Vec<u32>],
     members: &[u32],
     reduced: Vec<u32>,
+    faces: &[Vec<u32>],
+    lit: &[Lit],
+    shade: &impl Fn(&[u32]) -> Vec<Option<Vec3>>,
 ) -> Simplified {
     let made: Vec<Node> = cut(pos, &reduced)
         .into_iter()
@@ -767,19 +815,19 @@ fn measure(
         })
         .collect();
     let mut on = HashMap::new();
-    // Each triangle's corners and a sphere about it.
-    let mut triangles = Vec::with_capacity(reduced.len() / 3);
+    // Per triangle, its cluster and its corners.
+    let mut of = Vec::with_capacity(reduced.len() / 3);
+    let mut corners = Vec::with_capacity(reduced.len() / 3);
     for (k, n) in made.iter().enumerate() {
         for t in n.indices.as_chunks::<3>().0 {
             for &i in t {
                 on.entry(points[i as usize]).or_insert(k);
             }
-            let t = t.map(|i| Vec3::from(pos[i as usize]));
-            let center = (t[0] + t[1] + t[2]) / 3.0;
-            let radius = t.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
-            triangles.push((k, center, radius, t));
+            of.push(k);
+            corners.push(t.map(|i| Vec3::from(pos[i as usize])));
         }
     }
+    let surface = og_bake::bvh::Bvh::new(corners);
     let mut at = vec![Vec::new(); made.len()];
     let mut distances = Vec::new();
     for &p in members.iter().flat_map(|&m| &samples[m as usize]) {
@@ -787,25 +835,40 @@ fn measure(
             at[k].push(p);
             continue;
         }
-        let from = Vec3::from(pos[p as usize]);
-        let mut best = (f32::INFINITY, 0);
-        for (k, center, radius, t) in &triangles {
-            let reach = best.0 + radius;
-            if from.distance_squared(*center) < reach * reach {
-                let d = og_core::bvh::closest_on_triangle(t, from).0.distance(from);
-                if d < best.0 {
-                    best = (d, *k);
-                }
-            }
-        }
-        at[best.1].push(p);
-        distances.push((p, best.0));
+        let nearest = surface.nearest(Vec3::from(pos[p as usize]), f32::INFINITY);
+        let (k, distance) = nearest.map_or((0, f32::INFINITY), |n| {
+            (of[n.triangle as usize], n.distance)
+        });
+        at[k].push(p);
+        distances.push((p, distance));
+    }
+    let shown: Vec<u32> = made
+        .iter()
+        .flat_map(|n| n.indices.iter().copied())
+        .collect();
+    let normals: Vec<Vec3> = (shade(&shown).into_iter().zip(&shown))
+        .map(|(n, &i)| n.unwrap_or(Vec3::from(v[i as usize].n)))
+        .collect();
+    let mut nearest = vec![Vec::new(); made.len()];
+    let mut turned = 0.0;
+    for &f in members.iter().flat_map(|&m| &faces[m as usize]) {
+        let from = &lit[f as usize];
+        let Some(n) = surface.nearest(from.center, f32::INFINITY) else {
+            continue;
+        };
+        let at = n.triangle as usize;
+        let [a, b, c] = [0, 1, 2].map(|k| normals[at * 3 + k]);
+        let normal = (a * (1.0 - n.u - n.v) + b * n.u + c * n.v).normalize_or_zero();
+        turned += normal.distance_squared(from.normal) * from.area;
+        nearest[of[at]].push(f);
     }
     Simplified {
         members: members.to_vec(),
         nodes: made,
         samples: at,
         distances,
+        faces: nearest,
+        shaded: turned.sqrt() * SHADED,
     }
 }
 
@@ -858,7 +921,7 @@ mod tests {
     #[test]
     fn a_cut_seen_from_anywhere_covers_the_surface_once_without_a_crack() {
         let (v, full) = ball();
-        let dag = Dag::build(&v, &full, &[], 0.1, 2);
+        let dag = Dag::build(&v, &full, &[], 0.1, 2, &|c| vec![None; c.len()]);
         dag.check(&v).unwrap();
         let mut first = HashMap::new();
         let points: Vec<u32> = (0..v.len() as u32)
@@ -902,7 +965,7 @@ mod tests {
     #[test]
     fn a_broken_dag_does_not_pass() {
         let (v, full) = ball();
-        let dag = Dag::build(&v, &full, &[], 0.1, 2);
+        let dag = Dag::build(&v, &full, &[], 0.1, 2, &|c| vec![None; c.len()]);
         let made = dag.nodes.iter().position(|n| n.made.is_some()).unwrap();
         let mut hole = dag.clone();
         hole.nodes[made].indices.truncate(3);
