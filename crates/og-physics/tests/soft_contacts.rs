@@ -164,6 +164,12 @@ fn a_rope_weighs_on_what_it_lies_on() {
     }
 }
 
+/// Turned to lie flat, its first corner at the entity.
+fn laid(t: Transform) -> Transform {
+    let q = og_core::math::quat_from_axis_angle(Vec3::X, -std::f32::consts::FRAC_PI_2);
+    rotated(t, q)
+}
+
 fn cloth_points(p: &PhysicsSystem, e: Entity) -> Vec<Vec3> {
     p.cloth_points(e).unwrap().points
 }
@@ -197,4 +203,122 @@ fn a_gale_drives_a_cloth_no_faster_than_it_blows() {
             before = after;
         }
     }
+}
+
+#[test]
+fn a_cloth_blown_hard_stops_at_a_thin_wall() {
+    for thickness in [0.02, 0.1] {
+        let (mut w, p) = scene(PROFILE_3D, -9.81);
+        let wall = Collider::cuboid(Vec3::new(20.0, 20.0, thickness));
+        spawn_static(&mut w, at(0.0, 2.0, 1.0), wall);
+        let cloth = Cloth {
+            wind: Vec3::Z * 60.0,
+            drag: 2.0,
+            ..Cloth::default()
+        };
+        let cloth = w.spawn((at(-0.8, 4.0, 0.0), cloth)).unwrap();
+        for tick in 0..240 {
+            run(&mut w, 1);
+            let points = cloth_points(&p, cloth);
+            let far = points.iter().map(|p| p.z).fold(0.0, f32::max);
+            assert!(far < 1.0, "{thickness} m, tick {tick}: {far}");
+        }
+    }
+}
+
+/// A sheet dropped on a light plate gives it no more than its own speed.
+#[test]
+fn a_cloth_drives_a_body_no_faster_than_it_falls() {
+    for mass in [0.01, 0.1, 1.0] {
+        let (mut w, _p) = scene(PROFILE_3D, -9.81);
+        let body = RigidBody {
+            mass,
+            gravity_scale: 0.0,
+            lock: LOCK_ROTATION_X | LOCK_ROTATION_Y | LOCK_ROTATION_Z,
+            ..RigidBody::dynamic()
+        };
+        let plate = Collider::cuboid(Vec3::new(4.0, 0.1, 4.0));
+        let e = spawn_body(&mut w, at(0.0, 0.0, 0.0), body, plate);
+        let cloth = Cloth {
+            pins: 0,
+            ..Cloth::default()
+        };
+        w.spawn((laid(at(-0.8, 1.0, -0.8)), cloth)).unwrap();
+        for tick in 1..=60 {
+            run(&mut w, 1);
+            // Of a free fall from the start.
+            let falling = 9.81 * tick as f32 / 60.0;
+            let pushed = -velocity(&w, e).linear.y;
+            assert!(
+                pushed < falling * 1.05,
+                "{mass} kg, tick {tick}: {pushed} m/s by a cloth at {falling}"
+            );
+        }
+        assert!(velocity(&w, e).linear.y < -1.0, "it was struck");
+    }
+}
+
+/// How far a sheet slides down a slope of so many `floors`, one in another.
+fn slides(floors: usize) -> f32 {
+    let settings = Physics {
+        profile: PROFILE_3D,
+        gravity: Vec3::new(3.0, -9.81, 0.0),
+        ..Physics::default()
+    };
+    let (mut w, p) = world(settings, 1);
+    for _ in 0..floors {
+        let floor = Collider::cuboid(Vec3::new(40.0, 1.0, 20.0));
+        spawn_static(&mut w, at(0.0, -0.5, 0.0), floor);
+    }
+    let cloth = Cloth {
+        pins: 0,
+        friction: 0.05,
+        ..Cloth::default()
+    };
+    let e = w.spawn((laid(at(-0.8, 0.04, -0.8)), cloth)).unwrap();
+    run(&mut w, 120);
+    let points = cloth_points(&p, e);
+    points.iter().map(|p| p.x).sum::<f32>() / points.len() as f32
+}
+
+#[test]
+fn a_floor_in_pieces_rubs_a_cloth_as_one_floor_does() {
+    let one = slides(1);
+    assert!(one > 0.3, "it slid {one} m");
+    for floors in [2, 4] {
+        let other = slides(floors);
+        assert!(
+            (other - one).abs() < 0.02 * one,
+            "{floors} floors: {other} m, not {one}"
+        );
+    }
+}
+
+#[test]
+fn a_cloth_weighs_on_what_it_lies_on() {
+    const PLATE: f32 = 1e6;
+    let (mut w, _p) = scene(PROFILE_3D, -9.81);
+    let body = RigidBody {
+        mass: PLATE,
+        gravity_scale: 0.0,
+        ..RigidBody::dynamic()
+    };
+    let plate = Collider::cuboid(Vec3::new(20.0, 1.0, 20.0));
+    let plate = spawn_body(&mut w, at(0.0, -0.5, 0.0), body, plate);
+    let cloth = Cloth {
+        pins: 0,
+        friction: 0.5,
+        ..Cloth::default()
+    };
+    let size = (cloth.columns - 1) as f32 * cloth.spacing * (cloth.rows - 1) as f32 * cloth.spacing;
+    w.spawn((laid(at(-0.8, 0.03, -0.8)), cloth)).unwrap();
+    run(&mut w, 600);
+    let before = velocity(&w, plate).linear.y;
+    run(&mut w, 120);
+    let force = (before - velocity(&w, plate).linear.y) * PLATE / 2.0;
+    let expected = size * cloth.density * 9.81;
+    assert!(
+        (force - expected).abs() < 0.05 * expected,
+        "{force} N, not {expected}"
+    );
 }
