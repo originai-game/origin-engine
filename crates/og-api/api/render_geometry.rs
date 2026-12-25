@@ -59,6 +59,8 @@ pub struct BufferGeometryDesc {
     /// Register it as a physics mesh too, so an og.Collider with it as `mesh` (shape trimesh or convex) collides with what is drawn; equivalent to og.physics.setMesh with its positions and indices. An update re-registers it.
     #[og::default(true)]
     pub physics: bool,
+    /// Whether it is of rock, as og.render.rockGeometry's: an og.Mesh of it under SeamMode's auto, or a GroundCover's copies of it with `seam`, then run into the rocks and cliffs they touch as SeamMode's join does. An update keeps it.
+    pub joins: bool,
 }
 
 /// What a geometry holds (og.render.geometryInfo).
@@ -108,7 +110,7 @@ pub fn destroyGeometry(
 ) -> Result<Void> {
 }
 
-/// Rewrite a dynamic geometry's attributes in place (desc as og.render.bufferGeometry's, every attribute given again; `dynamic` and `physics` keep their values from when it was made). The same vertex and index counts rewrite its GPU buffers in place; other counts reallocate them, which costs more and is fine now and then. Its physics mesh is re-registered (colliders made from it are rebuilt at the next step). Every og.Mesh, og.Lines and og.Points showing it changes.
+/// Rewrite a dynamic geometry's attributes in place (desc as og.render.bufferGeometry's, every attribute given again; `dynamic`, `physics` and `joins` keep their values from when it was made). The same vertex and index counts rewrite its GPU buffers in place; other counts reallocate them, which costs more and is fine now and then. Its physics mesh is re-registered (colliders made from it are rebuilt at the next step). Every og.Mesh, og.Lines and og.Points showing it changes.
 #[og::returns(
     "Refused for a dead or static geometry, or attributes og.render.bufferGeometry refuses."
 )]

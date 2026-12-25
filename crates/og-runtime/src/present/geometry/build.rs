@@ -47,9 +47,25 @@ pub fn og_render_buffer_geometry(
     let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc.as_deref(), "desc")?;
     drop(desc);
     let mesh = mesh_of_desc(&d)?;
-    let (physics, dynamic) = (d.physics, d.dynamic);
+    let (physics, dynamic, joins) = (d.physics, d.dynamic, d.joins);
     drop(d);
-    make(world, mesh, physics, dynamic)
+    let handle = make(world, mesh, physics, dynamic)?;
+    if joins {
+        join(world, handle)?;
+    }
+    Ok(handle)
+}
+
+/// Marks a geometry as rock: it runs into other rock where the two touch
+/// (`crate::present::seam`).
+fn join(world: u32, handle: u64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let mut rs = eng.render.borrow_mut();
+    let mesh = index_of(handle as f64).and_then(|i| rs.geometries.get(i).copied());
+    if let Some(mesh) = mesh {
+        rs.scene.join_mesh(mesh);
+    }
+    Ok(())
 }
 
 /// `og.render.destroyGeometry`: frees a geometry made at run time: the
@@ -718,13 +734,7 @@ pub fn og_render_rock_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, S
     let handle = generated(world, desc, |d: &wire::RockGeometryDesc| {
         og_shape::generators::rock(&og_generation::rock(d))
     })?;
-    // Rocks run into each other where they touch (`crate::present::seam`).
-    let eng = engine(world)?;
-    let mut rs = eng.render.borrow_mut();
-    let mesh = index_of(handle as f64).and_then(|i| rs.geometries.get(i).copied());
-    if let Some(mesh) = mesh {
-        rs.scene.join_mesh(mesh);
-    }
+    join(world, handle)?;
     Ok(handle)
 }
 

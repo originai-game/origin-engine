@@ -130,7 +130,9 @@ test("a slab is a closed block with flat, sharp faces, as thick as its rock's be
   const made=(thickness:number,seed:number,more:{aspect?:number,broken?:number,age?:number}={})=>must(og.procgen.landscape({terrain:{columns:3,rows:3,size:{x:4,y:4}},layers:[{kind:1,radius:1}],
     cover:[{kind:1,shape:"slab",prototype:true,size:0.5,seed,thickness,...more}]},new Float32Array(9))).cover[0]!;
   for(const [thickness,seed] of [[0.1,3],[0.35,4],[1,5]] as const){
-    const {positions:p,indices}=made(thickness,seed);
+    const {positions:p,indices,joins}=made(thickness,seed);
+    // It is rock: passed on to bufferGeometry, it runs into what it lies against.
+    expect(joins).toBe(true);
     const at=(i:number)=>[p[3*i]!,p[3*i+1]!,p[3*i+2]!] as [number,number,number];
     // Six times the volume its faces close round, and how often each edge is walked either way.
     let volume=0;
