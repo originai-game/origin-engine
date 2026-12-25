@@ -53,6 +53,8 @@ pub enum GraphTarget {
     MotionDepth,
     ObjectSpace,
     UnderDepth,
+    /// The depth the water's prepass is tested against and writes.
+    WaterDepth,
     // AO / GI
     AoRaw,
     AoBlur,
@@ -157,6 +159,7 @@ impl GraphTarget {
             Self::MotionDepth => "motion-depth".into(),
             Self::ObjectSpace => "object-space".into(),
             Self::UnderDepth => "under-depth".into(),
+            Self::WaterDepth => "water-depth".into(),
             Self::AoRaw => "ao.raw".into(),
             Self::AoBlur => "ao.blur".into(),
             Self::Ao => "ao".into(),
