@@ -731,6 +731,21 @@ impl VfxShape {
     }
 }
 
+/// What a contact looks for and leaves, from its author fields.
+fn contact(
+    vfx: &Option<ContentRef>,
+    radius: &Option<f32>,
+    every: &Option<f32>,
+    layers: &Option<u32>,
+) -> og_bundle::vfx::VfxContact {
+    og_bundle::vfx::VfxContact {
+        vfx: vfx.as_ref().map(|r| r.id.clone()),
+        radius: radius.unwrap_or(0.0),
+        every: every.unwrap_or(0.0),
+        layers: layers.unwrap_or(0),
+    }
+}
+
 impl VfxPushInput {
     fn native(this: Option<&Self>) -> og_bundle::vfx::VfxPush {
         use og_bundle::vfx::VfxPush;
@@ -947,6 +962,7 @@ impl VfxInput {
                     jitter,
                     jitter_rate,
                     forks,
+                    contact: meets,
                     stretch: s,
                 } => {
                     stretch = parameter(s)?;
@@ -971,6 +987,9 @@ impl VfxInput {
                             jitter_rate: jitter_rate.unwrap_or(60.0),
                             forks,
                         },
+                        contact: meets
+                            .as_ref()
+                            .map(|c| contact(&c.vfx, &c.radius, &c.every, &c.layers)),
                     }
                 }
                 N::Light {
@@ -1172,6 +1191,16 @@ impl VfxInput {
                 }
                 N::Shake { trauma } => K::Shake {
                     trauma: trauma.unwrap_or(0.2),
+                },
+                N::Contact {
+                    to,
+                    vfx,
+                    radius,
+                    every,
+                    layers,
+                } => K::Contact {
+                    contact: contact(vfx, radius, every, layers),
+                    to: to.map(Into::into),
                 },
                 N::HitStop {} => K::HitStop,
                 N::SlowMotion { pace } => K::SlowMotion {

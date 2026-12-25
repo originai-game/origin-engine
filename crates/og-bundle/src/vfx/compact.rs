@@ -350,8 +350,12 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             color,
             look,
             path,
+            contact,
         } => {
             n.insert("kind".into(), Value::String("beam".into()));
+            if let Some(c) = contact {
+                n.insert("contact".into(), native(c));
+            }
             if let Some(e) = effect {
                 n.insert("effect".into(), Value::String(e.clone()));
             }
@@ -489,6 +493,13 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
         VfxKind::Field(f) => {
             n.insert("kind".into(), Value::String(kind.name().into()));
             n.insert("field".into(), native(f));
+        }
+        VfxKind::Contact { contact, to } => {
+            n.insert("kind".into(), Value::String("contact".into()));
+            n.insert("contact".into(), native(contact));
+            if let Some(to) = to {
+                n.insert("to".into(), json_vec3(to.to_array()));
+            }
         }
         VfxKind::HitStop => {
             n.insert("kind".into(), Value::String("hit-stop".into()));
@@ -978,6 +989,10 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                     } else {
                         BeamPath::default()
                     },
+                    contact: node
+                        .contains_key("contact")
+                        .then(|| from_native(node, "contact"))
+                        .transpose()?,
                 }
             }
             Some("light") => VfxKind::Light {
@@ -1023,6 +1038,13 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
             Some("debris") => VfxKind::Debris(from_native(node, "debris")?),
             Some("body") => VfxKind::Body(from_native(node, "body")?),
             Some("wind" | "force" | "fog") => VfxKind::Field(from_native(node, "field")?),
+            Some("contact") => VfxKind::Contact {
+                contact: from_native(node, "contact")?,
+                to: node
+                    .contains_key("to")
+                    .then(|| opt_vec3(node, "to", [0.0; 3]).map(Vec3::from))
+                    .transpose()?,
+            },
             Some("hit-stop") => VfxKind::HitStop,
             Some("slow-motion") => VfxKind::SlowMotion {
                 pace: parse_effect_value(node.get("pace"), 0.2)?,

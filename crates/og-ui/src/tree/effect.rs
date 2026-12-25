@@ -192,6 +192,7 @@ impl EffectSource {
                 (
                     VfxKind::Screen(_)
                     | VfxKind::Field(_)
+                    | VfxKind::Contact { .. }
                     | VfxKind::HitStop
                     | VfxKind::SlowMotion { .. },
                     _,
@@ -1172,6 +1173,7 @@ mod tests {
                         color: [1.0; 4],
                         look: FxLook::EMISSIVE,
                         path: Default::default(),
+                        contact: None,
                     }),
                     mk(VfxKind::Emitter {
                         id: "fx/em".into(),

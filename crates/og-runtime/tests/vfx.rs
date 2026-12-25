@@ -175,6 +175,21 @@ pub(crate) fn project() -> &'static Path {
             "file.vfx({duration:0.2,elements:[{life:0.2,node:{kind:'body',
              effect:{fresnel:{power:2}},dissolve:{amount:0.5,grain:0.1}}}]})",
         );
+        // A beam that ends on what it meets and marks it five times a second,
+        // and a point that marks what it flies into.
+        write(
+            "fx/mark.ts",
+            "file.vfx({duration:0.1,events:[{time:0,name:'mark'}],elements:[{life:0.1,node:{kind:'glow'}}]})",
+        );
+        write(
+            "fx/laser.ts",
+            "file.vfx({duration:0.5,elements:[{life:0.5,node:{kind:'beam',to:[0,0,10],width:0.1,
+             contact:{vfx:ref('base/fx/mark'),every:0.2}}}]})",
+        );
+        write(
+            "fx/dart.ts",
+            "file.vfx({duration:1,elements:[{life:1,node:{kind:'contact',vfx:ref('base/fx/mark')}}]})",
+        );
         // A hit stop from 0.1 to 0.2 s, then a quarter speed to 0.3 s.
         write(
             "fx/slowed.ts",
@@ -1330,6 +1345,68 @@ fn an_effects_wind_and_force_act_for_their_life_and_a_restore_repeats_them() {
     assert_eq!(first.3, rest.1);
     og_world_restore(engine, start, None).unwrap();
     assert_eq!(run(), first);
+    og_runtime::og_engine_destroy(engine);
+}
+
+/// A beam with a contact ends at the first collider that is not its source's,
+/// marks it as often as it says and goes on once that is gone. A contact on a
+/// fast effect meets a wall thinner than its step, once, and a restore repeats
+/// it.
+#[test]
+fn an_effects_contacts_land_on_what_is_in_their_way() {
+    let (seen, drawn) = (Seen::default(), Drawn::default());
+    let engine = watched(&seen, &drawn);
+    let slab = |at: [f64; 3], size: [f64; 3]| {
+        let [x, y, z] = at;
+        let place = json!({ "position": { "x": x, "y": y, "z": z } });
+        let e = og_runtime::og_world_spawn(engine, Some(&wire(place))).unwrap() as f64;
+        let [x, y, z] = size;
+        let v = json!({ "shape": "box", "size": { "x": x, "y": y, "z": z } });
+        og_runtime::og_world_insert(engine, e, "og.Collider".into(), Some(&wire(v))).unwrap();
+        e
+    };
+    let end = || drawn.borrow().last().unwrap().5.unwrap()[2];
+    let marks = || seen.borrow().iter().filter(|s| s.1 == "mark").count();
+    let laser = og_load_vfx(engine, "base/fx/laser".into()).unwrap();
+    let dart = og_load_vfx(engine, "base/fx/dart".into()).unwrap();
+    let caster = slab([0.0, 0.0, 1.0], [1.0, 1.0, 0.2]);
+    let wall = slab([0.0, 0.0, 4.0], [2.0, 2.0, 0.5]);
+    ticks(engine, 2);
+    og_vfx_spawn(
+        engine,
+        Some(&wire(json!({ "asset": laser, "source": caster }))),
+    )
+    .unwrap();
+    ticks(engine, 20);
+    assert!((end() - 3.75).abs() < 0.01, "{}", end());
+    assert_eq!(marks(), 2);
+    og_runtime::og_world_despawn(engine, wall).unwrap();
+    ticks(engine, 3);
+    assert!((end() - 10.0).abs() < 0.01, "{}", end());
+    ticks(engine, 20);
+
+    // Half a metre a tick, through two centimetres of wall.
+    slab([5.2, 0.0, 0.0], [0.02, 2.0, 2.0]);
+    let e = og_vfx_spawn(engine, Some(&wire(json!({ "asset": dart })))).unwrap() as f64;
+    ticks(engine, 2);
+    let start = og_world_snapshot(engine, None).unwrap();
+    let fly = || {
+        let (before, mut landed) = (marks(), 0);
+        for i in 1..=20 {
+            let to = json!({ "position": { "x": f64::from(i) * 0.5, "y": 0, "z": 0 } });
+            og_runtime::og_world_set(engine, e, "og.Transform".into(), &wire(to)).unwrap();
+            ticks(engine, 1);
+            if marks() > before && landed == 0 {
+                landed = i;
+            }
+        }
+        (marks() - before, landed)
+    };
+    let first = fly();
+    assert_eq!(first.0, 1);
+    assert!((11..=14).contains(&first.1), "{first:?}");
+    og_world_restore(engine, start, None).unwrap();
+    assert_eq!(fly(), first);
     og_runtime::og_engine_destroy(engine);
 }
 

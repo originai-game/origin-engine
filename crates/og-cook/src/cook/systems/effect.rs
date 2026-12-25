@@ -64,6 +64,7 @@ impl Prepared {
                     r.sounds,
                     r.flipbooks,
                     r.textures,
+                    r.vfx,
                 ]
                 .concat()
             }
@@ -182,6 +183,20 @@ pub(crate) fn prepare(
                 }
                 use og_bundle::vfx::{VfxKind as K, VfxShape};
                 for (n, e) in v.elements.iter_mut().enumerate() {
+                    if let K::Contact { contact: c, .. }
+                    | K::Beam {
+                        contact: Some(c), ..
+                    } = &mut e.kind
+                        && let Some(id) = &mut c.vfx
+                    {
+                        *id = asset(id)?;
+                        if *id == s.rel {
+                            return Err(format!(
+                                "element {n} ({}) plays this effect again where it lands, without end: name another effect",
+                                e.kind.name()
+                            ));
+                        }
+                    }
                     match &mut e.kind {
                         K::Emitter { id, .. } => {
                             if !derived_ids.contains(id.as_str()) {
