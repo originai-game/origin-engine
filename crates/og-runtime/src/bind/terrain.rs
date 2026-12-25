@@ -127,6 +127,15 @@ pub(crate) struct LoadedTerrain {
     pub owned: Vec<(String, Option<usize>)>,
 }
 
+/// A loaded terrain as it is now ([`LoadedTerrain::generation`]), where it
+/// is drawn.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct GroundAt {
+    index: usize,
+    generation: u64,
+    transform: Mat4,
+}
+
 /// The loaded terrains by load index. A freed terrain's slot stays empty,
 /// so a handle never comes to name another terrain.
 #[derive(Default)]
@@ -139,6 +148,30 @@ impl Loaded {
 
     pub fn get_mut(&mut self, i: usize) -> Option<&mut LoadedTerrain> {
         self.0.get_mut(i)?.as_deref_mut()
+    }
+
+    /// Terrain `i` where an og.Terrain draws it.
+    pub fn placed(&self, i: usize, transform: Mat4) -> Option<GroundAt> {
+        Some(GroundAt {
+            index: i,
+            generation: self.get(i)?.generation,
+            transform,
+        })
+    }
+
+    /// How far (m) `at` lies over the surface of the nearest of `grounds`,
+    /// negative under it; `None` over none of them, or over a hole.
+    pub fn height_over(&self, grounds: &[GroundAt], at: Vec3) -> Option<f32> {
+        let over = grounds.iter().filter_map(|g| {
+            let t = self.get(g.index)?;
+            let (p, inside) = local(t.size(), g.transform.inverse(), at);
+            if !inside || t.hole(p) {
+                return None;
+            }
+            let height = t.with_heights(|h| h(p));
+            Some(at.y - g.transform.transform_point3(Vec3::new(p.x, height, p.y)).y)
+        });
+        over.min_by(|a, b| a.abs().total_cmp(&b.abs()))
     }
 
     /// The next load's index.

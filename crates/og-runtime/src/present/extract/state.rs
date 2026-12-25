@@ -263,6 +263,8 @@ pub(crate) struct RenderState {
     pub origin_memo: og_render::OriginMemo,
     /// The models and proxies fading in (`crate::present::reveal`).
     pub reveal: crate::present::reveal::Reveal,
+    /// What blends into the ground (`crate::present::seam`).
+    pub seams: crate::present::seam::Seams,
     /// og.render.compile asked for the renderer's pipelines, and some are
     /// still to make: each frame makes a few ([`crate::present::loading`]).
     pub compile: bool,
@@ -669,6 +671,7 @@ impl RenderState {
             lod_fades: IdMap::new(),
             lod_part_fades: IdMap::new(),
             kept_models: KeptModels::default(),
+            seams: Default::default(),
             origin_memo: og_render::OriginMemo::default(),
             reveal: Default::default(),
             compile: false,

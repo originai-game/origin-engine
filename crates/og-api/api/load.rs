@@ -244,6 +244,9 @@ pub struct Model {
     #[og::min(-1)]
     #[og::tunable]
     pub variant: i32,
+    /// Whether its foot blends into the ground it stands in, as Mesh.seam: auto (the default) blends what stands still.
+    #[og::default(auto)]
+    pub seam: SeamMode,
 }
 
 /// Open another cooked bundle and register its streaming groups, including cell groups. Loads and group residency use that bundle once ready. A group name already declared by another open bundle fails the open, naming both bundles.

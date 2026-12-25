@@ -19,7 +19,7 @@
 
 mod frame;
 mod hierarchy;
-mod kept;
+pub(crate) mod kept;
 mod sway;
 
 use crate::{
@@ -128,6 +128,10 @@ pub(crate) struct DrawLayouts {
     pub cover_pusher: Option<Layout>,
     /// og.Weathered (`crate::bind::weathered`).
     pub weathered: Option<Layout>,
+    /// og.RigidBody and og.CharacterController: what moves by itself keeps
+    /// its edges (`crate::present::seam`).
+    pub body: Option<Layout>,
+    pub character: Option<Layout>,
     /// og.CoverClearing (`crate::bind::terrain`): where nothing grows.
     pub cover_clearing: Option<Layout>,
     /// og.Collider: what CPU-simulated particles bounce off.
@@ -185,6 +189,8 @@ pub(crate) fn extract_layouts(
             stamp: get("og.TerrainStamp"),
             cover_pusher: get("og.CoverPusher"),
             weathered: get(crate::bind::weathered::NAME),
+            body: get("og.RigidBody"),
+            character: get("og.CharacterController"),
             cover_clearing: get("og.CoverClearing"),
             collider: get("og.Collider"),
             force_field: get("og.ForceField"),
