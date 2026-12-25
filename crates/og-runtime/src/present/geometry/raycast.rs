@@ -2,11 +2,15 @@
 
 use super::*;
 
-/// The BVH of a mesh, built now when it is missing or older than the mesh.
-pub(super) fn bvh_of(
+/// The BVH of a mesh the ray `origin + t·dir` may cross before `reach`, in
+/// the mesh's space. `None` where it misses the mesh's box. Built by the
+/// first ray that meets the box: over a large ground it takes hundreds of
+/// megabytes to make, which a game that never asks would hold for nothing.
+fn bvh_met(
     g: &mut GeoState,
     scene: &og_render::RenderScene,
     mesh: MeshHandle,
+    (origin, dir, reach): (Vec3, Vec3, f32),
 ) -> Option<Rc<Bvh>> {
     let rev = scene.mesh_revision(mesh.index());
     if let Some((r, b)) = g.bvh.get(&mesh.index())
@@ -14,6 +18,8 @@ pub(super) fn bvh_of(
     {
         return Some(b.clone());
     }
+    let (min, max) = g.mesh_bounds(scene, mesh)?;
+    og_core::bvh::slab(min, max, origin, dir.recip(), reach)?;
     let b = Rc::new(Bvh::build(scene.mesh(mesh)?));
     g.bvh.insert(mesh.index(), (rev, b.clone()));
     Some(b)
@@ -265,13 +271,14 @@ pub fn og_render_raycast(
             if !det.is_finite() || det.abs() < 1e-12 {
                 continue;
             }
-            let Some((mesh, bvh)) = scene.mesh(t.mesh).zip(bvh_of(g, scene, t.mesh)) else {
-                continue;
-            };
             let inv = t.transform.inverse();
             // Not normalised: t along it is the world distance.
             let lo = inv.transform_point3(origin);
             let ld = inv.transform_vector3(dir);
+            let bvh = bvh_met(g, scene, t.mesh, (lo, ld, reach));
+            let Some((mesh, bvh)) = scene.mesh(t.mesh).zip(bvh) else {
+                continue;
+            };
             let normal_m = inv.transpose();
             for hit in bvh.raycast(mesh, lo, ld, reach, first) {
                 let n = normal_m.transform_vector3(hit.normal).normalize_or_zero();
@@ -369,15 +376,10 @@ impl Sightline {
         // Not normalised: t along it is the world distance.
         let lo = inv.transform_point3(self.from);
         let ld = inv.transform_vector3(self.dir);
-        let end = lo + ld * self.reach;
-        let Some((data, bvh)) = scene.mesh(mesh).zip(bvh_of(g, scene, mesh)) else {
+        let bvh = bvh_met(g, scene, mesh, (lo, ld, self.reach));
+        let Some((data, bvh)) = scene.mesh(mesh).zip(bvh) else {
             return false;
         };
-        if let Some((min, max)) = bvh.bounds()
-            && (lo.min(end).cmpgt(max).any() || lo.max(end).cmplt(min).any())
-        {
-            return false;
-        }
         !bvh.raycast(data, lo, ld, self.reach, true).is_empty()
     }
 }

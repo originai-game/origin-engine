@@ -12,7 +12,7 @@ pub fn og_render_sprite_stack_geometry(world: u32, desc: Option<&[u8]>) -> Resul
 
 // ── geometry ────────────────────────────────────────────────────────────────
 
-/// Adds a made geometry: drawn, its BVH built, and (`physics`) a Collider.mesh.
+/// Adds a made geometry: drawn, and (`physics`) a Collider.mesh.
 fn make(
     world: u32,
     mesh: og_render::MeshData,
@@ -29,14 +29,11 @@ fn make(
     let eng = engine(world)?;
     let mut rs = eng.render.borrow_mut();
     let index = index_of(handle as f64).expect("just made");
-    let mesh = rs.geometries[index];
-    let RenderState { geo: g, scene, .. } = &mut *rs;
-    bvh_of(g, scene, mesh);
     if dynamic {
-        g.dynamic.insert(index);
+        rs.geo.dynamic.insert(index);
     }
     if physics {
-        g.physics.insert(index);
+        rs.geo.physics.insert(index);
     }
     Ok(handle)
 }
@@ -148,8 +145,8 @@ pub fn og_render_update_geometry(
     Ok(())
 }
 
-/// Gives geometry `index`, a dynamic one, another mesh: drawn, its BVH and
-/// its physics mesh.
+/// Gives geometry `index`, a dynamic one, another mesh: drawn, and its
+/// physics mesh.
 pub(crate) fn rewrite(
     eng: &Engine,
     index: usize,
@@ -161,8 +158,7 @@ pub(crate) fn rewrite(
         let physics = rs.geo.physics.contains(&index) && !mesh_data.indices.is_empty();
         let for_physics = physics.then(|| super::modules::mesh_of(&mesh_data));
         rs.scene.set_mesh(handle, mesh_data);
-        let RenderState { geo: g, scene, .. } = &mut *rs;
-        bvh_of(g, scene, handle);
+        rs.geo.bvh.remove(&handle.index());
         for_physics
     };
     if let Some(m) = physics {

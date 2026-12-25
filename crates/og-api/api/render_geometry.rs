@@ -83,7 +83,7 @@ pub struct GeometryInfo {
     pub dynamic: bool,
 }
 
-/// Make a geometry from attribute arrays (three.js BufferGeometry): procedural levels, 2D polygons, meshes a tool made. It draws as any geometry (og.Mesh), its BVH is built for og.render.raycast, and (desc.physics) it is a Collider.mesh at once. Free it with og.render.destroyGeometry.
+/// Make a geometry from attribute arrays (three.js BufferGeometry): procedural levels, 2D polygons, meshes a tool made. It draws as any geometry (og.Mesh), og.render.raycast tests it, and (desc.physics) it is a Collider.mesh at once. Free it with og.render.destroyGeometry.
 #[og::returns(
     "Refused for an attribute whose length does not fit the vertex count, an index past the vertices, or a number that is not finite (the reason names the attribute)."
 )]
@@ -108,7 +108,7 @@ pub fn destroyGeometry(
 ) -> Result<Void> {
 }
 
-/// Rewrite a dynamic geometry's attributes in place (desc as og.render.bufferGeometry's, every attribute given again; `dynamic` and `physics` keep their values from when it was made). The same vertex and index counts rewrite its GPU buffers in place; other counts reallocate them, which costs more and is fine now and then. Its BVH is rebuilt, and its physics mesh re-registered (colliders made from it are rebuilt at the next step). Every og.Mesh, og.Lines and og.Points showing it changes.
+/// Rewrite a dynamic geometry's attributes in place (desc as og.render.bufferGeometry's, every attribute given again; `dynamic` and `physics` keep their values from when it was made). The same vertex and index counts rewrite its GPU buffers in place; other counts reallocate them, which costs more and is fine now and then. Its physics mesh is re-registered (colliders made from it are rebuilt at the next step). Every og.Mesh, og.Lines and og.Points showing it changes.
 #[og::returns(
     "Refused for a dead or static geometry, or attributes og.render.bufferGeometry refuses."
 )]

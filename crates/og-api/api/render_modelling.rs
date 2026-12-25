@@ -677,7 +677,7 @@ pub struct GeometryHit {
     pub faceIndex: u32,
 }
 
-/// Every drawn triangle a ray crosses, nearest first, as three.js Raycaster.intersectObjects: what is drawn, not the colliders (og.physics.castRay answers those). It tests og.Mesh and og.Model entities at their world transforms through a BVH per geometry (built when the geometry is made, loaded or updated), both faces of each triangle, skinned models in their bind pose. Read the world as of the call; inside a system, its transforms as earlier systems left them.
+/// Every drawn triangle a ray crosses, nearest first, as three.js Raycaster.intersectObjects: what is drawn, not the colliders (og.physics.castRay answers those). It tests og.Mesh and og.Model entities at their world transforms through a BVH per geometry (a cooked model brings its own unless its `raycast` is false; any other is built by the first ray that meets the geometry's box after it is made or updated, about a second for a million triangles), both faces of each triangle, skinned models in their bind pose. Read the world as of the call; inside a system, its transforms as earlier systems left them.
 #[og::returns("Refused for a zero or non-finite direction.")]
 pub fn raycast(
     /// The world asked.
