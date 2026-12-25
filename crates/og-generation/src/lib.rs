@@ -74,8 +74,8 @@ pub use stages::DiskStore;
 pub use succession::og_procgen_succession;
 pub use surface::og_procgen_surface;
 pub use terrain::{
-    TerrainTiles, og_procgen_basin, og_procgen_heightmap, og_procgen_terrain_tile, settlement,
-    sills, terrain_recipe, terrain_tiled,
+    TerrainTiles, age_cliffs, aging, og_procgen_basin, og_procgen_heightmap,
+    og_procgen_terrain_tile, settlement, sills, terrain_recipe, terrain_tiled,
 };
 pub use volume::og_procgen_terrain_volume;
 pub use weathering::og_procgen_weathering;

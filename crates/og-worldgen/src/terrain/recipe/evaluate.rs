@@ -145,7 +145,7 @@ impl Recipe {
             None => None,
         };
         let mut cliffs = Vec::new();
-        for (_, layer, bed) in &out.cliffs {
+        for (stage, (_, layer, bed)) in out.cliffs.iter().enumerate() {
             let (Some(Layer::Table(v)), Some(Layer::Table(t))) = (layers.next(), layers.next())
             else {
                 return Err("a cliffs stage's faces are missing".into());
@@ -156,6 +156,7 @@ impl Recipe {
                     .map(|f| crate::cliffs::CliffMesh {
                         layer: *layer,
                         bed: *bed,
+                        stage: Some(stage),
                         ..f
                     }),
             );

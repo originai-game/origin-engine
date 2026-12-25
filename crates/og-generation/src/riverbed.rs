@@ -295,6 +295,7 @@ fn deposit(
             layer: Some(0),
             bed: 0.,
             mesh,
+            aging: None,
         });
     }
     sites.retain(|s| s.kind != 1);

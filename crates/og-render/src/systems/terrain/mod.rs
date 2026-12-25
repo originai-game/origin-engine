@@ -118,7 +118,23 @@ pub struct TerrainStampDraw {
     /// Metres per colour band of its own layer's rock, strata that wave
     /// and vary in tone up a cliff (0: none).
     pub strata: f32,
+    /// What weather has done to it, or none: its vertices' colours are then
+    /// how wet, stained, bleached and overgrown they are, 0 to 1.
+    pub aged: Option<StampAged>,
     pub cast_shadows: bool,
+}
+
+/// How a stamp's weathering looks: what the rock's colour is multiplied by
+/// where each change is complete.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StampAged {
+    pub fade: [f32; 3],
+    pub stain: [f32; 3],
+    pub moss: [f32; 3],
+    /// How wide its patches are (m), above 0, and how far it goes by them, 0
+    /// to 1.
+    pub patch: f32,
+    pub patchiness: f32,
 }
 
 /// `TerrainLayerGpu` in terrain.wgsl.
@@ -289,6 +305,8 @@ pub(crate) struct StampDraw {
     pub cast_shadows: bool,
     /// Its own transform mirrors its mesh ([`TerrainDraw::mirrored`]).
     pub mirrored: bool,
+    /// It has weathered ([`TerrainStampDraw::aged`]).
+    pub aged: bool,
 }
 
 /// `TerrainStampUniform` in terrain.wgsl.
@@ -299,6 +317,7 @@ pub(crate) struct StampGpu {
     normal: [[f32; 4]; 3],
     to_terrain: [[f32; 4]; 4],
     params: [f32; 4],
+    aged: [[f32; 4]; 3],
 }
 
 impl StampGpu {
@@ -309,6 +328,7 @@ impl StampGpu {
         blend: f32,
         layer: Option<u32>,
         strata: f32,
+        aged: Option<StampAged>,
     ) -> StampGpu {
         let n3 = glam::Mat3::from_mat4(transform).inverse().transpose();
         StampGpu {
@@ -325,6 +345,14 @@ impl StampGpu {
                 layer.map_or(0.0, |l| l as f32 + 1.0),
                 strata.max(0.0),
             ],
+            aged: aged.map_or([[0.0; 4]; 3], |a| {
+                let with = |[r, g, b]: [f32; 3], w| [r, g, b, w];
+                [
+                    with(a.fade, a.patch.max(1e-3)),
+                    with(a.stain, a.patchiness),
+                    with(a.moss, 0.0),
+                ]
+            }),
         }
     }
 }
@@ -529,8 +557,9 @@ pub(crate) struct TerrainPasses {
     pub lit: [[Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>; 2]; 2],
     pub prepass: [[Variants<Deferred<wgpu::RenderPipeline>>; 2]; 2],
     pub shadow: [Deferred<wgpu::RenderPipeline>; 2],
-    pub stamp_lit: [Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>; 2],
-    pub stamp_prepass: [Variants<Deferred<wgpu::RenderPipeline>>; 2],
+    /// The stamps', indexed `[aged][mirrored]`.
+    pub stamp_lit: [[Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>; 2]; 2],
+    pub stamp_prepass: [[Variants<Deferred<wgpu::RenderPipeline>>; 2]; 2],
     pub stamp_shadow: Deferred<wgpu::RenderPipeline>,
     /// The corner cache's writer (`terrain_corners.wgsl`).
     pub corners: Deferred<wgpu::ComputePipeline>,
@@ -559,6 +588,7 @@ pub(crate) struct TerrainPassLayouts<'a> {
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("terrain", crate::terrain::terrain_lit_source(false));
+    add("terrain aged", crate::terrain::terrain_aged_source(false));
     add(
         "terrain shadow",
         crate::terrain::terrain_shadow_source(false),
@@ -581,6 +611,11 @@ pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) 
     out.push(crate::ShaderSource::with_caps(
         "terrain (vertex storage)",
         lit,
+        caps,
+    ));
+    out.push(crate::ShaderSource::with_caps(
+        "terrain aged (vertex storage)",
+        crate::terrain::terrain_aged_source(true),
         caps,
     ));
     out.push(crate::ShaderSource::with_caps(

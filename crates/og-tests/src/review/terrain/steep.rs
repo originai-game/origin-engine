@@ -207,6 +207,7 @@ pub fn steep(g: &mut GfxScene) -> Result<(), String> {
                     * Mat4::from_translation(-mid),
                 blend,
                 layer: None,
+                aged: None,
                 strata: 0.0,
                 cast_shadows: true,
             });
