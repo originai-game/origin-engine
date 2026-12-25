@@ -72,7 +72,7 @@ fn incident_light_and_depth_follow_their_own_inputs() {
     scene.atmosphere.surface_weather = None;
     assert_eq!(draw(&scene), [false; 3]);
     // Roofs keep off what falls where nothing it leaves is drawn.
-    scene.atmosphere.falling = Some(Vec3::NEG_Y);
+    scene.atmosphere.falling = Some(SurfaceWeather::default());
     assert_eq!(draw(&scene), [false, false, true]);
     assert_eq!(draw(&scene), [false; 3]);
     scene.atmosphere.falling = None;
