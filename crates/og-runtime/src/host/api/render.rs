@@ -55,6 +55,18 @@ pub(crate) fn material(
     set!(roughness, num("roughness", t.roughness));
     set!(roughnessMap, tex("roughnessMap", t.roughness_map)?);
     set!(normalMap, tex("normalMap", t.normal_map)?);
+    set!(
+        detailNormalMap,
+        tex("detailNormalMap", t.detail_normal_map)?
+    );
+    set!(
+        detailNormalScale,
+        num("detailNormalScale", t.detail_normal_scale)
+    );
+    set!(detailRepeat, num("detailRepeat", t.detail_repeat));
+    set!(heightMap, tex("heightMap", t.height_map)?);
+    set!(heightScale, num("heightScale", t.height_scale));
+    set!(heightRepeat, num("heightRepeat", t.height_repeat));
     set!(aoMap, tex("aoMap", t.ao_map)?);
     set!(emissive, rgb("emissive", &t.emissive));
     set!(
