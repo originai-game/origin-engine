@@ -332,6 +332,19 @@ fn joint_data(j: &Joint, other: &rp::Pose, this: &rp::Pose) -> Result<rp::Generi
         }
     };
     patch_joint(&mut data, j)?;
+    // Rapier has no such multibody joint: it panics on one.
+    let turns = |a: &rp::JointAxis| rp::JointAxesMask::ANG_AXES.contains((*a).into());
+    let turning = || {
+        super::super::generic_free_axes(j.lock_axes)
+            .into_iter()
+            .filter(turns)
+    };
+    if j.multibody && j.kind == JOINT_GENERIC && turning().count() == 2 {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            "a `multibody` generic og.Joint turns about one axis or all three, not two: lock or free one more in `lockAxes`, or leave `multibody` off",
+        ));
+    }
     Ok(data)
 }
 
