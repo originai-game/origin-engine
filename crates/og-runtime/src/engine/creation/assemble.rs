@@ -195,8 +195,7 @@ pub(crate) fn assemble(
     mount: super::Mount<'_>,
     profile: u32,
     project: Option<&ProjectStartup>,
-    previous: Option<og_audio::AudioLink>,
-    previous_router: Option<crate::host::input_router::SharedInputRouter>,
+    previous: Option<(&Engine, &World)>,
 ) -> Result<Assembled, String> {
     let engine_id = mount.id;
     bump_layout_epoch();
@@ -334,7 +333,9 @@ pub(crate) fn assemble(
         .collect();
     let mut deferred = BTreeSet::new();
     for layout in &records {
-        if theirs.contains(&layout.schema) {
+        if theirs.contains(&layout.schema)
+            && !previous.is_some_and(|(_, w)| w.id_by_name(&layout.schema).is_ok())
+        {
             deferred.insert(layout.schema.clone());
             layouts.insert(layout.schema.clone(), layout.clone());
             continue;
@@ -358,7 +359,9 @@ pub(crate) fn assemble(
     // The probe, before any system that reads og.Input and before any snapshot.
     // Wired with RuntimeInputSink at the assembly layer so og-probe has zero
     // dependency on og-input.
-    let input_router = previous_router.unwrap_or_default();
+    let input_router = previous
+        .and_then(|(eng, _)| eng.state.borrow().input_router.clone())
+        .unwrap_or_default();
     let probe = og_probe::Probe::with_input(
         &mut world,
         Box::new(crate::host::input_router::RuntimeInputSink::new(
@@ -451,6 +454,13 @@ pub(crate) fn assemble(
         .iter()
         .map(|l| l.name)
         .filter(|&name| {
+            // An insert, command or resource read can register a lazy type
+            // after assembly. A reload does not rerun start. Carry forward
+            // only engine records already registered by this world, through
+            // the same grant and partner path as explicit declarations.
+            if previous.is_some_and(|(_, w)| w.id_by_name(name).is_ok()) {
+                return true;
+            }
             systems_decl.iter().any(|s| {
                 s.reads.iter().chain(&s.writes).any(|t| t.name == name)
                     || s.without
@@ -745,7 +755,7 @@ pub(crate) fn assemble(
         &mut world,
         engine_id,
         physics,
-        previous,
+        previous.and_then(|(eng, _)| og_audio::link(eng.id)),
         actions,
         input_router,
         &feel,

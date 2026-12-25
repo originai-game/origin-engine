@@ -35,6 +35,7 @@ test("a native editor can migrate a resource and reject a destructive edit at th
       return { default: og.game({ tick: 60, seed: 1, resources: [New] }) as unknown as GameToken };
     });
     expect(lost.ok).toBe(false);
+    if (!lost.ok) expect(lost.reason).toContain("Score");
     expect(read()).toBe(37);
     expect(engine.probe.tick()).toBe(tick);
 
@@ -54,6 +55,33 @@ test("a native editor can migrate a resource and reject a destructive edit at th
     expect(state.rank).toBe(4);
     expect(engine.frame(50).ok).toBe(true);
     expect(engine.probe.tick()).toBeGreaterThan(tick);
+  } finally {
+    engine.destroy();
+  }
+});
+
+test("reloading keeps lazy records first used outside the system declarations", async () => {
+  loadNativeHost();
+  beginBundle();
+  const game = () => og.game({ tick: 60, seed: 2 }) as unknown as GameToken;
+  const engine = must(createEngine(game()));
+  try {
+    must(await engine.prepare());
+    const w = engine.world;
+    const id = must(w.spawn({ name: "region" }));
+    must(w.insert(id, og.Volume, { size: { x: 2, y: 4, z: 8 }, fade: 3 }));
+    must(w.resource(og.LensFlare)).intensity = 0.375;
+    for (const preserveFields of [true, false, true]) {
+      const update = must(await reloadGame(engine, {
+        kind: "code", preserveFields, load: async () => ({ default: game() }),
+      }));
+      expect(update.kind).toBe("code");
+      if (update.kind === "code") expect(update.report.dropped).toEqual([]);
+      expect(must(w.resource(og.LensFlare)).intensity).toBe(0.375);
+      expect(must(w.get(id, og.Volume)).size.z).toBe(8);
+      expect(must(w.get(id, og.Volume)).fade).toBe(3);
+      expect(engine.frame(20).ok).toBe(true);
+    }
   } finally {
     engine.destroy();
   }

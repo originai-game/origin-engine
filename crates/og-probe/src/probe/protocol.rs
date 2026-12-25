@@ -693,19 +693,19 @@ impl Probe {
     /// `None` (the old bundle and world keep running, the reason in the log)
     /// without a reloader or when the bundle cannot be loaded or migrated.
     pub fn reload(&mut self, world: &mut World) -> Option<Value> {
-        self.reload_with(world, false)
+        self.reload_with(world, false).ok().flatten()
     }
 
     pub(crate) fn reload_with(
         &mut self,
         world: &mut World,
         preserve_fields: bool,
-    ) -> Option<Value> {
+    ) -> Result<Option<Value>, String> {
         let tick = world.time().tick;
         let Some(reloader) = self.host.reloader.as_mut() else {
             self.out
                 .note(tick, true, "reload: this host has no bundle loader".into());
-            return None;
+            return Ok(None);
         };
         let saved = world.snapshot();
         let rebuilt = match reloader.rebuild(world) {
@@ -718,14 +718,14 @@ impl Probe {
                         "reload: the new bundle failed to load ({why}); the old one keeps running"
                     ),
                 );
-                return None;
+                return Ok(None);
             }
         };
         let mut next = rebuilt.world;
         if let Err(err) = self.host.input.attach(&mut next) {
             self.out
                 .note(tick, true, format!("reload: input: {}", err.reason()));
-            return None;
+            return Ok(None);
         }
         // Types by name, fields by name (og-ecs `restore_migrating`): added
         // fields start at their defaults, removed fields and types are dropped.
@@ -740,7 +740,7 @@ impl Probe {
                         err.reason()
                     ),
                 );
-                return None;
+                return Ok(None);
             }
         };
         let warnings = report.warnings.clone();
@@ -757,24 +757,21 @@ impl Probe {
             .cloned()
             .collect();
         if preserve_fields && !dropped.is_empty() {
-            self.out.note(
-                tick,
-                true,
-                format!(
-                    "reload: kept the running world; this edit would discard {}",
-                    dropped.join(", ")
-                ),
+            let reason = format!(
+                "reload: kept the running world; this edit would discard {}",
+                dropped.join(", ")
             );
-            return None;
+            self.out.note(tick, true, reason.clone());
+            return Err(reason);
         }
         *world = next;
-        Some(json!({
+        Ok(Some(json!({
             "tick": world.time().tick,
             "ms": rebuilt.ms,
             "migrated": migrated,
             "dropped": dropped,
             "warnings": warnings,
-        }))
+        })))
     }
 
     /// `snapshot`: the world, pending script and checks, kept in this process.

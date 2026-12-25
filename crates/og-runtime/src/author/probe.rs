@@ -1131,11 +1131,10 @@ impl Reloader for RuntimeReloader {
             .ok_or("no game was declared; the bundle must export og.game(...)")?;
         let seed = current.resource::<og_core::Rng>().map(|r| r.seed()).ok();
         let eng = engine(self.engine)?;
-        let (profile, project, previous_router) = {
+        let (profile, project) = {
             let st = eng.state.borrow();
-            (st.profile, st.project.clone(), st.input_router.clone())
+            (st.profile, st.project.clone())
         };
-        let previous = og_audio::link(self.engine);
         let mut a = assemble(
             game as u32,
             seed,
@@ -1145,8 +1144,7 @@ impl Reloader for RuntimeReloader {
             },
             profile,
             project.as_ref(),
-            previous,
-            previous_router,
+            Some((&eng, current)),
         )?;
         // State blocks resolve asset handles while decoding the snapshot,
         // before the rebuilt world can be committed.

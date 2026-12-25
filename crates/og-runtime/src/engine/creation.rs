@@ -42,7 +42,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         id: engine_id,
         modules: &modules,
     };
-    let mut a = assemble(game, seed, mount, profile, project.as_ref(), None, None)?;
+    let mut a = assemble(game, seed, mount, profile, project.as_ref(), None)?;
     let probe = a.probe.take().expect("assemble makes a probe");
     let boot_flow = project
         .as_ref()
