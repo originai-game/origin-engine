@@ -621,7 +621,7 @@ fn cover_model(
         seen.push(mesh);
         // The coarser levels it draws (scatter_picks).
         let picks = lods.and_then(|l| l.parts.get(k)).map_or(Vec::new(), |l| {
-            crate::world::assets::models::scatter_picks(&rs.scene, mesh, l)
+            crate::world::assets::models::scatter_picks(&rs.geo, &rs.scene, mesh, l)
         });
         // The part placed where its nodes put it (the load placed every
         // part a node moves), or standing at the model's origin as made,
@@ -654,6 +654,9 @@ fn cover_model(
         return;
     }
     let impostor = lods.and_then(|l| l.impostor.map(|i| i.0));
+    for (level, _) in parts.iter().flat_map(|p| p.2.into_iter().flatten()) {
+        rs.geo.make_level(&mut rs.scene, level);
+    }
     let scatter = cover_placement(v, m.sway, m.density, density_map);
     push_parts(rs, e, terrain, scatter, impostor, instances, parts);
 }
