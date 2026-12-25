@@ -458,7 +458,7 @@ fn rest_step(look: vec4<u32>, m0: vec3<f32>, palette: f32) -> u32 {
 fn sheet_place(look: vec4<u32>, v: VertexIn, place: vec3<f32>) -> vec3<f32> {
   let size = length(v.tangent.xyz) - 2.0;
   if (!OG_WORN || look_worn(look) == 0u || size <= 0.0) { return place; }
-  return vec3<f32>(v.uv * vec2<f32>(size, abs(v.tangent.w) - 1.0), 0.0);
+  return vec3<f32>(v.uv * vec2<f32>(size, 1.0 / abs(v.tangent.w) - 1.0), 0.0);
 }
 
 // Where a skinned vertex's patterns are read: of an instance with a record
