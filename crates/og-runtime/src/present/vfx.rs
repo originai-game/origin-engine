@@ -58,7 +58,7 @@ pub(crate) struct Layers {
 /// `drawn` when the renderer was handed something for it (an emitter whose
 /// assets are loaded, a trail with a span, a beam with an end), and the
 /// particle system it ran as (`system`, the dump joins its counts). A cue
-/// (a shake, a sound, a flipbook) plays outside the frame's draws: `active`
+/// (a shake, a hit stop, a sound, a flipbook) plays outside the frame's draws: `active`
 /// and `drawn` are null.
 #[cfg(not(feature = "publish"))]
 #[derive(serde::Serialize)]
@@ -106,6 +106,8 @@ struct Playing<'a> {
     tint: Vec3,
     emission: f32,
     hue: f32,
+    /// og.Vfx.screen.
+    screen: f32,
     draws: Vec<og_bundle::vfx::VfxDraw>,
     drawn: Vec<Mat4>,
     alpha_behind: f32,
@@ -244,6 +246,7 @@ fn collect_playing<'a>(
     let tint_s = Slot::of(layout, "tint");
     let emission_s = Slot::of(layout, "emission");
     let hue_s = Slot::of(layout, "hue");
+    let screen_s = Slot::of(layout, "screen");
     let params_s = Slot::of(layout, "params");
     let priority_s = Slot::of(layout, "priority");
     let radius_s = Slot::of(layout, "significanceRadius");
@@ -463,6 +466,7 @@ fn collect_playing<'a>(
             tint,
             emission,
             hue,
+            screen: v.num(&screen_s).map_or(1.0, |x| x as f32).max(0.0),
             draws,
             alpha_behind: if drawn.is_empty() {
                 0.0
@@ -568,12 +572,15 @@ pub(crate) fn extract_particles(
 }
 
 /// Every playing og.Vfx expanded into the scene's systems, meshes, trails,
-/// beams, lights and decals for the frame at `tick`. A `frame`'s
-/// extraction also counts the effects drawn, thinned and left out (`kept`).
+/// beams, lights, decals and solids (scene instances, each keyed in `keys`)
+/// for the frame at `tick`, and into what they do to the picture. A
+/// `frame`'s extraction also counts the effects drawn, thinned and left out
+/// (`kept`).
 pub(crate) fn extract(
     world: &World,
     rs: &mut RenderState,
     h: &mut Hierarchy,
+    keys: &mut Vec<(u64, u32)>,
     tick: u64,
     frame: bool,
 ) {
@@ -619,6 +626,7 @@ pub(crate) fn extract(
         rs.vfx_thinned = kept.iter().filter(|k| **k > 0.0 && **k < 1.0).count() as u32;
     }
     let mut air = None;
+    let mut picture = Picture::default();
     for (p, share) in playing.into_iter().zip(kept) {
         #[cfg(not(feature = "publish"))]
         let mut record = frame.then(|| Layers {
@@ -636,6 +644,7 @@ pub(crate) fn extract(
                     let cue = matches!(
                         el.kind,
                         og_bundle::vfx::VfxKind::Shake { .. }
+                            | og_bundle::vfx::VfxKind::HitStop
                             | og_bundle::vfx::VfxKind::Sound { .. }
                             | og_bundle::vfx::VfxKind::Flipbook { .. }
                     );
@@ -669,6 +678,7 @@ pub(crate) fn extract(
             tint,
             emission,
             hue,
+            screen,
             draws,
             drawn,
             ..
@@ -682,6 +692,7 @@ pub(crate) fn extract(
                 + fx.beams.len()
                 + fx.decals.len()
                 + s.lighting.lights.len()
+                + s.objects.instances.len()
         };
         let before = made(&rs.scene);
         // Whether the draw before made anything (its arm may `continue`).
@@ -921,6 +932,26 @@ pub(crate) fn extract(
                         normal_scale,
                     });
                 }
+                (VfxDrawKind::Solid { transform, reveal }, Link::Solid { mesh, material, .. }) => {
+                    rs.scene.objects.instances.push(og_render::Instance {
+                        mesh: *mesh,
+                        material: *material,
+                        transform,
+                        material_layer: None,
+                        fx: og_render::InstanceFx {
+                            reveal,
+                            tint: tint.clamp(Vec3::ZERO, Vec3::ONE),
+                            ..og_render::InstanceFx::NONE
+                        },
+                        cast_shadows: true,
+                        receive_shadows: true,
+                        sway: 0.0,
+                    });
+                    keys.push((id, 0));
+                }
+                (kind @ VfxDrawKind::Screen { .. }, _) => {
+                    picture.add(&kind, &rs.scene.frame.camera, screen);
+                }
                 _ => {}
             }
         }
@@ -934,12 +965,136 @@ pub(crate) fn extract(
             rs.ids.vfx.push((entity, layers));
         }
     }
+    let (width, height) = crate::present::fx::viewport(rs);
+    picture.apply(&mut rs.scene, width / height);
+}
+
+/// What the frame's `screen` elements do to the picture together: the
+/// strongest of each, wherever it comes from.
+#[derive(Default)]
+struct Picture {
+    flash: (f32, Vec3),
+    /// With the place in the world it is about.
+    blur: (f32, Vec3),
+    lens: (f32, Vec3),
+    aberration: f32,
+    brightness: f32,
+    contrast: f32,
+    saturation: f32,
+    invert: f32,
+    vignette: f32,
+}
+
+impl Picture {
+    fn add(&mut self, kind: &VfxDrawKind, camera: &og_render::Camera, strength: f32) {
+        let VfxDrawKind::Screen {
+            position,
+            flash,
+            color,
+            blur,
+            aberration,
+            lens,
+            brightness,
+            contrast,
+            saturation,
+            invert,
+            vignette,
+            reach,
+        } = *kind
+        else {
+            return;
+        };
+        let near = if reach > 0.0 {
+            (1.0 - position.distance(camera.position) / reach).max(0.0)
+        } else {
+            1.0
+        };
+        let k = strength * near;
+        let stronger = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
+        let placed = |a: (f32, Vec3), b: (f32, Vec3)| if b.0.abs() > a.0.abs() { b } else { a };
+        self.flash = placed(self.flash, ((flash * k).min(1.0), color));
+        self.blur = placed(self.blur, (blur * k, position));
+        self.lens = placed(self.lens, ((lens * k).clamp(-1.0, 1.0), position));
+        self.aberration = stronger(self.aberration, aberration * k);
+        self.brightness = stronger(self.brightness, brightness * k);
+        self.contrast = stronger(self.contrast, contrast * k);
+        self.saturation = stronger(self.saturation, saturation * k);
+        self.invert = stronger(self.invert, (invert * k).min(1.0));
+        self.vignette = stronger(self.vignette, (vignette * k).min(1.0));
+    }
+
+    /// Onto the game's own post effects: its colours are added to the
+    /// game's grade, and the rest shows where it is stronger than the
+    /// game's.
+    fn apply(&self, scene: &mut og_render::RenderScene, aspect: f32) {
+        let camera = &scene.frame.camera;
+        // Behind the eye there is no place on the screen: its middle.
+        let centre = |p: Vec3| {
+            let view =
+                glam::camera::rh::view::look_at_mat4(camera.position, camera.target, camera.up);
+            let clip = camera
+                .projection
+                .matrix(aspect, camera.near.max(0.01), camera.far)
+                * view
+                * p.extend(1.0);
+            if clip.w <= 1e-3 {
+                return glam::Vec2::splat(0.5);
+            }
+            let at = glam::Vec2::new(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w);
+            at.clamp(glam::Vec2::splat(-0.5), glam::Vec2::splat(1.5))
+        };
+        let (blur_at, lens_at) = (centre(self.blur.1), centre(self.lens.1));
+        let post = &mut scene.look.post;
+        if self.flash.0 > post.flash.map_or(0.0, |f| f.amount) {
+            post.flash = Some(og_render::ScreenFlash {
+                color: self.flash.1,
+                amount: self.flash.0,
+            });
+        }
+        if self.blur.0 > post.screen_blur.map_or(0.0, |b| b.strength) {
+            post.screen_blur = Some(og_render::ScreenBlur {
+                strength: self.blur.0,
+                center: blur_at,
+                ..Default::default()
+            });
+        }
+        if self.lens.0.abs() > post.lens_distortion.map_or(0.0, |l| l.amount.abs()) {
+            post.lens_distortion = Some(og_render::LensDistortion {
+                amount: self.lens.0,
+                center: lens_at,
+            });
+        }
+        if self.aberration > post.chromatic_aberration.map_or(0.0, |a| a.intensity) {
+            post.chromatic_aberration = Some(og_render::ChromaticAberration {
+                intensity: self.aberration,
+            });
+        }
+        if self.vignette > post.vignette.map_or(0.0, |v| v.intensity) {
+            post.vignette = Some(og_render::Vignette {
+                intensity: self.vignette,
+                ..post.vignette.unwrap_or_default()
+            });
+        }
+        let graded = [self.brightness, self.contrast, self.saturation, self.invert];
+        if graded.iter().any(|v| *v != 0.0) {
+            let own = post.color_adjust.unwrap_or_default();
+            let add = |a: f32, b: f32, low: f32| (a + b).clamp(low, 1.0);
+            post.color_adjust = Some(og_render::ColorAdjust {
+                brightness: add(own.brightness, self.brightness, -1.0),
+                // At 1 the tones have no spread left to give.
+                contrast: add(own.contrast, self.contrast, -1.0).min(0.98),
+                saturation: add(own.saturation, self.saturation, -1.0),
+                invert: own.invert.max(self.invert),
+                ..own
+            });
+        }
+    }
 }
 
 /// Whether element `kind`, linked as `link`, has a draw in the 2D sprite
 /// order (a layered og.Vfx's): glows, meshes, trails, sprite-mode
 /// emitters, and what draws nothing or draws as a sprite of its own
-/// (flipbooks, sounds, shakes). Beams, lights, decals and billboard or
+/// (flipbooks, sounds, shakes). Beams, lights, decals, solids, screens and billboard or
 /// mesh emitters have none.
 pub(crate) fn layered_draw(
     kind: &og_bundle::vfx::VfxKind,
@@ -954,12 +1109,17 @@ pub(crate) fn layered_draw(
                 .emitter(*h)
                 .is_some_and(|e| matches!(e.render, og_render::ParticleRender::Sprite { .. }))
         ),
-        VfxKind::Beam { .. } | VfxKind::Light { .. } | VfxKind::Decal { .. } => false,
+        VfxKind::Beam { .. }
+        | VfxKind::Light { .. }
+        | VfxKind::Decal { .. }
+        | VfxKind::Solid { .. }
+        | VfxKind::Screen(_) => false,
         VfxKind::Mesh { .. }
         | VfxKind::Glow { .. }
         | VfxKind::Trail { .. }
         | VfxKind::Flipbook { .. }
         | VfxKind::Sound { .. }
-        | VfxKind::Shake { .. } => true,
+        | VfxKind::Shake { .. }
+        | VfxKind::HitStop => true,
     }
 }

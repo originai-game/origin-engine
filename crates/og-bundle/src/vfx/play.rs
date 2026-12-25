@@ -7,7 +7,7 @@
 //! the draws into the renderer's systems, meshes, trails, beams, lights
 //! and decals with the handles it linked at load, and plays the cues.
 
-use super::{MAX_PARAMS, Vfx, VfxEventKey, VfxKind};
+use super::{MAX_PARAMS, Vfx, VfxElement, VfxEventKey, VfxKind};
 use glam::{Mat4, Quat, Vec3};
 use og_core::hash::splitmix64 as splitmix;
 use og_render_data::FxLook;
@@ -171,6 +171,28 @@ pub enum VfxDrawKind {
         wet: bool,
         angle_fade: f32,
     },
+    /// A lit object of the scene with its element's surface.
+    Solid {
+        transform: Mat4,
+        /// How much of it has not dissolved, 0 to 1.
+        reveal: f32,
+    },
+    /// What a `screen` element does to the picture now
+    /// ([`super::VfxScreen`]'s fields).
+    Screen {
+        position: Vec3,
+        flash: f32,
+        color: Vec3,
+        blur: f32,
+        aberration: f32,
+        lens: f32,
+        brightness: f32,
+        contrast: f32,
+        saturation: f32,
+        invert: f32,
+        vignette: f32,
+        reach: f32,
+    },
 }
 
 /// One thing an instance does in the tick.
@@ -180,6 +202,10 @@ pub enum VfxCue<'a> {
     Event(&'a VfxEventKey),
     Shake {
         trauma: f32,
+    },
+    /// The game's time stops for this many of the effect's seconds.
+    HitStop {
+        seconds: f32,
     },
     /// A `sound` element starts, at the playback rate the seed picked, on
     /// `tick` of the instance's clock (counted from its start).
@@ -354,6 +380,9 @@ impl Vfx {
                 match &el.kind {
                     VfxKind::Shake { trauma } => out.push(VfxCue::Shake {
                         trauma: (trauma * self.amount(i, values)).min(1.0),
+                    }),
+                    VfxKind::HitStop => out.push(VfxCue::HitStop {
+                        seconds: el.life * self.amount(i, values),
                     }),
                     VfxKind::Sound { pitch, .. } => out.push(VfxCue::Sound {
                         element: i,
@@ -740,6 +769,12 @@ impl Vfx {
                         angle_fade: *angle_fade,
                     }
                 }
+                VfxKind::Solid { .. } | VfxKind::Screen(_) if alive => {
+                    match solid_or_screen(el, te, x, rnd, amount, at, local) {
+                        Some(kind) => kind,
+                        None => continue,
+                    }
+                }
                 _ => continue,
             };
             out.push(VfxDraw {
@@ -1067,7 +1102,7 @@ impl Vfx {
     fn eval_single_element(
         &self,
         i: usize,
-        el: &super::VfxElement,
+        el: &VfxElement,
         te: f32,
         begin: u64,
         stop_tick: Option<u64>,
@@ -1244,8 +1279,59 @@ impl Vfx {
                     angle_fade: *angle_fade,
                 }
             }
+            VfxKind::Solid { .. } | VfxKind::Screen(_) if alive => {
+                return solid_or_screen(el, te, x, rnd, amount, at, local);
+            }
             _ => return None,
         })
+    }
+}
+
+/// A `solid`'s or a `screen`'s draw `te` seconds (`x` of its life) in.
+fn solid_or_screen(
+    el: &VfxElement,
+    te: f32,
+    x: f32,
+    rnd: f32,
+    amount: f32,
+    at: &VfxInstance,
+    local: Mat4,
+) -> Option<VfxDrawKind> {
+    match &el.kind {
+        VfxKind::Solid {
+            scale, spin, fade, ..
+        } => {
+            let size = scale.eval(x, rnd) * amount;
+            // Nothing to light, and no normals, at no size.
+            (size > 0.0).then(|| VfxDrawKind::Solid {
+                transform: local
+                    * Mat4::from_quat(euler(*spin * te))
+                    * Mat4::from_scale(Vec3::splat(size)),
+                reveal: if *fade > 0.0 {
+                    ((el.life - te) / fade).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                },
+            })
+        }
+        VfxKind::Screen(s) => {
+            let v = |v: &og_render_data::EffectValue| v.eval(x, rnd) * amount;
+            Some(VfxDrawKind::Screen {
+                position: local.w_axis.truncate(),
+                flash: v(&s.flash),
+                color: hue_rotated(Vec3::from_array(s.color) * at.tint, at.hue),
+                blur: v(&s.blur),
+                aberration: v(&s.aberration),
+                lens: v(&s.lens),
+                brightness: v(&s.brightness),
+                contrast: v(&s.contrast),
+                saturation: v(&s.saturation),
+                invert: v(&s.invert),
+                vignette: v(&s.vignette),
+                reach: s.reach * at.scale,
+            })
+        }
+        _ => None,
     }
 }
 
@@ -1260,7 +1346,6 @@ fn trail_head(te: f32, life: f32, at: f32, stop: Option<f32>) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vfx::VfxElement;
 
     fn inst() -> VfxInstance {
         VfxInstance {
