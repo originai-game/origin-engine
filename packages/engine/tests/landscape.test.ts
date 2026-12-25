@@ -126,6 +126,52 @@ test("one local prototype replaces all stone copies without changing sediment or
   expect(b.cover[0].positions.every(x => Math.abs(x) < 0.2)).toBe(true);
 });
 
+test("a slab is a closed block with flat, sharp faces, as thick as its rock's bed",()=>{
+  const made=(thickness:number,seed:number,more:{aspect?:number,broken?:number}={})=>must(og.procgen.landscape({terrain:{columns:3,rows:3,size:{x:4,y:4}},layers:[{kind:1,radius:1}],
+    cover:[{kind:1,shape:"slab",prototype:true,size:0.5,seed,thickness,...more}]},new Float32Array(9))).cover[0]!;
+  for(const [thickness,seed] of [[0.1,3],[0.35,4],[1,5]] as const){
+    const {positions:p,indices}=made(thickness,seed);
+    const at=(i:number)=>[p[3*i]!,p[3*i+1]!,p[3*i+2]!] as [number,number,number];
+    // Six times the volume its faces close round, and how often each edge is walked either way.
+    let volume=0;
+    const walked=new Map<string,number>();
+    const name=(v:readonly number[])=>v.map(x=>Math.round(x*1e5)).join();
+    for(let i=0;i<indices.length;i+=3){
+      const t=[at(indices[i]!),at(indices[i+1]!),at(indices[i+2]!)] as const,[a,b,c]=t;
+      volume+=a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]);
+      for(const [u,v] of [[a,b],[b,c],[c,a]] as const){
+        const [m,n]=[name(u),name(v)];
+        walked.set(m<n?`${m} ${n}`:`${n} ${m}`,(walked.get(m<n?`${m} ${n}`:`${n} ${m}`)??0)+(m<n?1:-1));
+      }
+    }
+    expect([...walked.values()].every(n=>n===0)).toBe(true);
+    expect(volume).toBeGreaterThan(0);
+    const span=(k:number)=>{const v=p.filter((_,i)=>i%3===k);return Math.max(...v)-Math.min(...v);};
+    const length=Math.max(span(0),span(2));
+    expect(length).toBeGreaterThan(0.6);
+    expect(length).toBeLessThan(1.5);
+    expect(span(1)).toBeGreaterThan(0.6*thickness);
+    expect(span(1)).toBeLessThan(1.3*thickness+0.3);
+  }
+  expect(made(0.35,4)).toEqual(made(0.35,4));
+  expect(made(0.35,5).positions).not.toEqual(made(0.35,4).positions);
+  // A corner broken off gives a block one side more, of four corners; its bed and joints keep their lengths.
+  const corners=(broken:number)=>made(0.35,4,{broken}).positions.length;
+  expect(corners(0)).toBeLessThan(corners(0.5));
+  expect(corners(0.5)).toBeLessThan(corners(1));
+  // Narrower by the aspect: over many blocks, however each is turned.
+  const area=(aspect:number)=>[1,2,3,4,5,6,7,8].reduce((sum,seed)=>{
+    const {positions:p,indices}=made(0.35,seed,{aspect,broken:0});
+    for(let i=0;i<indices.length;i+=3){
+      const [a,b,c]=[0,1,2].map(k=>3*indices[i+k]!) as [number,number,number];
+      sum+=Math.abs((p[b]!-p[a]!)*(p[c+2]!-p[a+2]!)-(p[b+2]!-p[a+2]!)*(p[c]!-p[a]!));
+    }
+    return sum;
+  },0);
+  expect(area(0.3)/area(0.72)).toBeGreaterThan(0.3);
+  expect(area(0.3)/area(0.72)).toBeLessThan(0.55);
+});
+
 test("soil channels conserve weight and shade contacts without changing placement or masks", () => {
   const recipe: LandscapeDesc = {
     terrain: {columns: 33, rows: 17, size: {x: 2, y: 2}, stages: [

@@ -2601,6 +2601,8 @@ pub struct OutcropDesc {
     pub seed: u32,
     /// Long-term seepage habitat per sample, 0..1, not current weather. Above 0.5 selects the moss-line kinds offset by variants.
     pub seepage: Option<Float32Array>,
+    /// How far loose ground buries the rock at each sample, 0 bare to 1, such as og.procgen.basin's apron: the fewer blocks stand there, and none at 1.
+    pub buried: Option<Float32Array>,
 }
 
 /// What og.procgen.outcrop laid.
@@ -2694,6 +2696,8 @@ pub struct BasinResult {
     pub cliffs: List<BasinCliff>,
     /// Thickness of thermal debris at each sample in metres, if generated.
     pub scree: Option<Float32Array>,
+    /// How much of each sample is a cliff's talus apron, 1 at its face to 0 at the toe, with a cliffs stage: where the blocks it has shed lie. The largest of them roll furthest.
+    pub apron: Option<Float32Array>,
     /// Distance to water in metres, if generated.
     pub shore: Option<Float32Array>,
     /// Channels and lake meshes for rendering and buoyancy.
@@ -4192,6 +4196,8 @@ pub enum CoverShape {
     litter,
     /// A tapered, forked fallen twig.
     twig,
+    /// A block broken off bedded rock, flat above and below, its sides split along joints and sharp: what lies under a cliff. Place it on og.procgen.basin's apron, whose reach is the cliffs stage's talus, and give that to og.procgen.outcrop as buried.
+    slab,
 }
 
 /// Expand one kind once, using its vertical scale times size, upright at its placed position.
@@ -4211,6 +4217,24 @@ pub struct LandscapeCover {
     /// Blade length or stone radius in metres before instance scale.
     #[og::default(0.1)]
     pub size: f32,
+    /// A slab's thickness as a share of its length: the bed of the rock it fell from over the joint. No other shape takes it.
+    #[og::default(0.35)]
+    #[og::min(0.05)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub thickness: f32,
+    /// A slab's width as a share of its length, give or take a third: near 1 where joints cross evenly, less for the splinters of shale or slate. No other shape takes it.
+    #[og::default(0.72)]
+    #[og::min(0.1)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub aspect: f32,
+    /// How many of a slab's corners have broken off, 0 none to 1 all. No other shape takes it.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub broken: f32,
     /// Shape stream, independent of placement.
     pub seed: u32,
     /// Fraction of dry blades or earthen clods. Of litter with a plant, how far it has browned: 0 as it fell, in its autumn colours, 1 all brown.

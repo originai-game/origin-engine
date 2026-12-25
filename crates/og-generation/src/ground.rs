@@ -1,7 +1,7 @@
 //! Soil relief and indexed ground details. The caller owns placement and samples
 //! the final terrain, so a trail, an imported heightfield and a tiled world share the generators.
 use og_api::wire::{self, GroundMesh, GroundReliefDesc, GroundSitesDesc};
-use og_core::glam::Vec3;
+use og_core::glam::{Vec2, Vec3};
 use og_core::math::{exp, pow, sin_cos};
 use og_core::rng::Rng;
 use std::collections::BTreeMap;
@@ -632,6 +632,93 @@ pub(crate) fn gravel(d: GroundSitesDesc, weathering: f32) -> Result<GroundMesh, 
                 }
             }
         }
+    }
+    Ok(m)
+}
+
+/// Blocks of bedded rock, one per site: a flat slab whose outline a pair of
+/// joints and a few breaks have cut, a worn arris round its top and bottom.
+/// Its faces share no vertices, so each is lit flat.
+pub(crate) fn slabs(
+    d: GroundSitesDesc,
+    thickness: f32,
+    aspect: f32,
+    broken: f32,
+) -> Result<GroundMesh, String> {
+    sites(&d, 65536)?;
+    if !(0.05..=1.).contains(&thickness) {
+        return Err("a slab's thickness goes from 0.05 to 1".into());
+    }
+    if !(0.1..=1.).contains(&aspect) || !(0. ..=1.).contains(&broken) {
+        return Err("a slab's aspect goes from 0.1 to 1 and broken from 0 to 1".into());
+    }
+    let mut rng = Rng::new(d.seed);
+    let mut m = GroundMesh::default();
+    for &[x, y, z, r] in d.sites.as_chunks::<4>().0 {
+        let tone = 0.82 + 0.36 * rng.range_f32(0., 1.);
+        let aspect = (aspect * rng.range_f32(0.69, 1.31)).min(1.);
+        let skew = rng.range_f32(-0.35, 0.35);
+        let mut outline: Vec<Vec2> = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]]
+            .map(|[a, b]: [f32; 2]| r * Vec2::new(0.8 * (a + skew * b), 0.8 * b * aspect))
+            .to_vec();
+        // A corner takes up to half of each side with it.
+        for _ in 0..(4. * broken + rng.range_f32(0., 1.)) as usize {
+            let k = (rng.range_f32(0., 1.) * outline.len() as f32) as usize % outline.len();
+            let n = outline.len();
+            let (before, at, after) = (outline[(k + n - 1) % n], outline[k], outline[(k + 1) % n]);
+            let cut = [
+                at.lerp(before, rng.range_f32(0.12, 0.5)),
+                at.lerp(after, rng.range_f32(0.12, 0.5)),
+            ];
+            outline.splice(k..=k, cut);
+        }
+        let n = outline.len();
+        let half = r * thickness * rng.range_f32(0.75, 1.25);
+        // Joints stand nearly square to the bed; it parts a little out of level.
+        let lean = Vec2::new(rng.range_f32(-0.22, 0.22), rng.range_f32(-0.22, 0.22));
+        let slope = Vec2::new(rng.range_f32(-0.12, 0.12), rng.range_f32(-0.12, 0.12));
+        let arris = (0.16 * half).min(0.05 * r);
+        let middle = outline.iter().sum::<Vec2>() / n as f32;
+        // From the bed below up: its floor, the two edges of its sides, its top.
+        let rings = [(-1., true), (-1., false), (1., false), (1., true)].map(|(up, inset)| {
+            let inner = if inset { arris } else { 0. };
+            let height = up * (half - if inset { 0. } else { arris });
+            (outline.iter())
+                .map(|&q| {
+                    let q = q - (q - middle).normalize_or_zero() * inner;
+                    let p = q + lean * height;
+                    Vec3::new(p.x, height + up.max(0.) * q.dot(slope), p.y)
+                })
+                .collect::<Vec<_>>()
+        });
+        let (dz, dx) = sin_cos(rng.range_f32(0., TAU));
+        let mut face = |corners: &[Vec3]| {
+            let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+            let first = (m.positions.len() / 3) as u32;
+            let shade = tone * rng.range_f32(0.9, 1.08);
+            for &p in corners {
+                m.positions
+                    .extend([x + p.x * dx - p.z * dz, y + p.y, z + p.x * dz + p.z * dx]);
+                m.colors.extend([shade * 1.02, shade, shade * 0.97]);
+                m.uvs.extend(og_shape::boolean::fracture::box_uv(
+                    p.as_dvec3(),
+                    normal.as_dvec3(),
+                    2.,
+                ));
+            }
+            for k in 2..corners.len() as u32 {
+                m.indices.extend([first, first + k - 1, first + k]);
+            }
+        };
+        for (low, high) in [(0, 1), (1, 2), (2, 3)] {
+            for k in 0..n {
+                let l = (k + 1) % n;
+                face(&[rings[low][k], rings[high][k], rings[high][l], rings[low][l]]);
+            }
+        }
+        face(&rings[0]);
+        let top: Vec<_> = rings[3].iter().rev().copied().collect();
+        face(&top);
     }
     Ok(m)
 }
