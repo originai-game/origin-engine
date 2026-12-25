@@ -7,13 +7,13 @@
 
 fn distort_fx(in: ParticleOut, front: bool) -> FxOut {
   let tex = particle_tex(in);
-  let r = length(in.local) * 2.0;
+  let r = length(in.place.xy) * 2.0;
   let soft_dot = smoothstep(0.0, 0.6, clamp(1.0 - r, 0.0, 1.0));
   let rows = max(f32(textureDimensions(scene_color).y), 1.0);
   var bend: vec2<f32>;
   var w: f32;
   if (effect_on()) {
-    let fx = particle_effect_color(in, soft_dot, billboard_normal(in.facing), front);
+    let fx = particle_effect_color(in, soft_dot, billboard_normal(in.place.zw), front);
     w = fx.a;
     if ((effect.flags.x & FX_MAIN) != 0u || emitter.sheet2.y > 0.5) {
       bend = fx.rg * 2.0 - 1.0;
@@ -40,7 +40,7 @@ fn fs_distort(in: ParticleOut, @builtin(front_facing) front: bool) -> Marked {
 // A distortion's mark: how much it bends, as the scene drawn over it.
 @fragment
 fn fs_distort_reactive(in: ParticleOut) -> @location(0) vec4<f32> {
-  let r = length(in.local) * 2.0;
+  let r = length(in.place.xy) * 2.0;
   let soft_dot = smoothstep(0.0, 0.6, clamp(1.0 - r, 0.0, 1.0));
   return vec4<f32>(in.color.a * soft_dot * particle_soft(in, true), 0.0, 0.0, 0.0);
 }

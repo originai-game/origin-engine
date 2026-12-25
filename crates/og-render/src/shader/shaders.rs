@@ -167,7 +167,10 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     add("shadow keep", crate::shadow_keep::source());
     add(
         "particles",
-        crate::particles_gpu::draw_source(&crate::fluid_shared_source(), None),
+        crate::particles_gpu::draw_source(
+            &crate::particles_gpu::frame_source(&crate::fluid_shared_source(), false),
+            None,
+        ),
     );
     add("effect meshes", crate::particles::effect_mesh::source(None));
     add(

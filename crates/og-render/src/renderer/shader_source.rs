@@ -50,6 +50,14 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         mesh_snow::shadow_source(),
     ));
     crate::systems::crowd::subgroup_shader_sources(&mut out);
+    out.push(ShaderSource::with_caps(
+        "particles (vertex storage)",
+        crate::particles_gpu::draw_source(
+            &crate::particles_gpu::frame_source(&crate::fluid_shared_source(), true),
+            None,
+        ),
+        Caps::VERTEX_STORAGE,
+    ));
     crate::systems::cover::vertex_storage_shader_sources(&mut out);
     crate::systems::terrain::vertex_storage_shader_sources(&mut out);
     crate::systems::ui::vertex_storage_shader_sources(&mut out);

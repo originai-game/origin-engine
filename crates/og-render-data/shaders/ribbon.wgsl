@@ -230,7 +230,7 @@ fn ribbon_fx(in: RibbonOut, look: vec4<f32>, front: bool) -> FxOut {
   if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, look);
   } else if (kind == FX_MEDIUM) {
-    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, look.y, 1.0 - c.a, 0.0, 0.0, 0.0, AROUND_FIELD), c.a);
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, look.y, 1.0 - c.a, 0.0, 0.0, 0.0, AROUND_FIELD, vec4<f32>(0.0)), c.a);
   }
   o = fx_aired(o, kind, in.world, in.clip.xy);
   if (frame.light_color.w > 0.5) { return fx_covering(debug_unsupported(in.clip.xy).rgb, 1.0); }

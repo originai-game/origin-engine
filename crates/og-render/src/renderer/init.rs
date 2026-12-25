@@ -754,7 +754,10 @@ impl Renderer {
             effects,
             &frame_layout,
             &sprite_layout,
-            &off.leave_out(fluid_shared_source()),
+            &particles_gpu::frame_source(
+                &off.leave_out(fluid_shared_source()),
+                caps.contains(Caps::VERTEX_STORAGE),
+            ),
             if caps.contains(Caps::COMPUTE) {
                 desc.particles
             } else {

@@ -173,7 +173,7 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   let world = center + offset;
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   // Centred on the quad whatever its pivot or rotation.
-  o.facing = vec2<f32>(dot(centered_offset, view.cam_right.xyz), dot(centered_offset, view.cam_up.xyz)) / max(diameter, 1e-6);
+  let facing = vec2<f32>(dot(centered_offset, view.cam_right.xyz), dot(centered_offset, view.cam_up.xyz)) / max(diameter, 1e-6);
   // The sprite sheet frame.
   let columns = max(emitter.sheet.x, 1.0);
   let rows = max(emitter.sheet.y, 1.0);
@@ -216,7 +216,7 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   // along it: a drop crossing the exposure at its speed is as bright all
   // along its streak, its ends rounded over its own width, which is under
   // a pixel (the dot's fall-off along it drew a short dash).
-  o.local = c * profile_scale;
+  o.place = vec4<f32>(c * profile_scale, facing);
   o.shape_uv = vec2<f32>(c.x + 0.5, 0.5 - c.y);
   if (emitter.info.w == 0u && align != 1u) {
     puff_density(&o, t, p.misc.w, diameter / pixel);
@@ -244,6 +244,11 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   }
   o.world = world;
   o.normal = -view.cam_forward.xyz;
+  // The light around a puff turns slowly across it: its corners carry it, for
+  // a gather of the probes at each of millions of fragments.
+  if (fx_kind(emitter.look) == FX_MEDIUM && u32(emitter.render.w) == AROUND_FIELD && emitter.info.w == 0u) {
+    o.around = corner_around(world);
+  }
   return o;
 }
 

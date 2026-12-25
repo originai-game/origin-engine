@@ -32,7 +32,11 @@ struct ParticleIn {
 struct ParticleOut {
   @builtin(position) clip: vec4<f32>,
   @location(0) uv: vec2<f32>,
-  @location(1) local: vec2<f32>,
+  // xy: the corner before the particle's rotation, which the texture and the
+  // round dot use; zw: where the fragment lies on a billboard as drawn (turned
+  // by that rotation, along the camera's right and up, a half-size from the
+  // centre at 0.5): which side of its puff faces the sun.
+  @location(1) place: vec4<f32>,
   @location(2) color: vec4<f32>,
   // x: its view depth; y: the radius of the ball a billboard stands for
   // (half its larger side; a trail's half width; 0 for meshes); z: its
@@ -42,12 +46,9 @@ struct ParticleOut {
   @location(3) depth: vec4<f32>,
   @location(4) world: vec3<f32>,
   @location(5) normal: vec3<f32>,
-  // Where the fragment lies on a billboard as drawn (turned by the
-  // particle's rotation, along the camera's right and up, a half-size
-  // from the centre at 0.5): which side of its puff faces the sun.
-  // `local` is the corner before the rotation, which the texture and the
-  // round dot use.
-  @location(6) facing: vec2<f32>,
+  // The diffuse light around a billboard's puff at its corners (`corner_around`),
+  // w 1; 0 where each fragment gathers its own.
+  @location(6) around: vec4<f32>,
   // oit.wgsl `oit_key`: the particle and which of its triangles.
   @location(7) @interpolate(flat, either) oit_key: vec2<u32>,
   // The effect material's driven values (effect.wgsl EffectDriven) and
