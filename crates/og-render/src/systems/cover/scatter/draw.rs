@@ -195,11 +195,13 @@ impl ScatterRenderer {
 
     /// The still covers' chunks that cast (each its key's hash and world
     /// sphere): static casters the shadow cache keeps, a chunk that comes
-    /// or goes invalidating the layers it reaches
+    /// or goes, or whose mesh or cutting texture (`cast`: a mesh's and a
+    /// material's revisions) does, invalidating the layers it reaches
     /// (`ShadowCache::terrain`).
     pub(crate) fn still_shadow_parts(
         &self,
         all: &ScatterBatches,
+        cast: impl Fn(Option<usize>, Option<usize>) -> [Option<u64>; 2],
     ) -> Vec<crate::shadow_cache::Part> {
         use std::hash::{Hash, Hasher};
         let mut out = Vec::new();
@@ -208,12 +210,17 @@ impl ScatterRenderer {
             .iter()
             .filter(|b| b.cast_shadows && b.still_shadow)
         {
+            let drawn = (
+                cast(Some(b.mesh), Some(b.material)),
+                b.lods.map(|m| cast(m, None)),
+                b.lod_materials.map(|m| cast(None, m)),
+            );
             for k in &b.chunks {
                 let Some(c) = self.chunks.get(k).filter(|c| c.buffer.is_some()) else {
                     continue;
                 };
                 let mut h = std::collections::hash_map::DefaultHasher::new();
-                (k, b.cascades, b.at.to_array().map(f32::to_bits)).hash(&mut h);
+                (k, b.cascades, b.at.to_array().map(f32::to_bits), drawn).hash(&mut h);
                 let hash = h.finish();
                 out.push(crate::shadow_cache::Part {
                     hash,

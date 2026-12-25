@@ -230,7 +230,17 @@ impl Renderer {
             .flat_map(|d| d.shadow_parts.iter().copied())
             .collect();
         if let Some(x) = self.world.scatter.get() {
-            parts.extend(x.still_shadow_parts(&world_frame.scatter_batches));
+            let cache = &self.rw.cache;
+            parts.extend(
+                x.still_shadow_parts(&world_frame.scatter_batches, |mesh, material| {
+                    [
+                        mesh.and_then(|m| cache.meshes.get(m)).map(|m| m.revision),
+                        material
+                            .and_then(|m| cache.materials.get(m))
+                            .map(|m| m.cast_revision()),
+                    ]
+                }),
+            );
         }
         self.shadows.shadow_cache.terrain(parts);
         let casters = Casters::new(
