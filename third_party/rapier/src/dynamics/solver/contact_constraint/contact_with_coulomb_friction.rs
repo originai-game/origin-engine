@@ -46,6 +46,8 @@ pub(crate) struct ContactWithCoulombFrictionBuilder {
     /// The pair's restitution coefficient (needed by `update` to recompute the
     /// restitution rhs seed).
     restitution: SimdReal,
+    // og (PATCHED.md): 0 beside a body that turns freely, whose friction keeps to velocities.
+    holds: SimdReal,
 }
 
 impl ContactWithCoulombFrictionBuilder {
@@ -148,6 +150,9 @@ impl ContactWithCoulombFrictionBuilder {
         out_constraint.num_contacts = num_points as u8;
         out_builder.local_n1 = poses1.rotation.inverse() * force_dir1;
         out_builder.restitution = restitution;
+        let carries1 = solver_bodies.gather_carries(ids1);
+        let carries2 = solver_bodies.gather_carries(ids2);
+        out_builder.holds = carries1 * carries2;
         #[cfg(feature = "dim3")]
         {
             out_constraint.tangent1 = tangents1[0];
@@ -303,14 +308,15 @@ impl ContactWithCoulombFrictionBuilder {
             // Builder. The substep anchors are the frozen per-body arms (each body's frozen
             // contact point rides its own rigid motion — fixed-anchor separation
             // tracking); the base separation is reconstructed from the anchors above.
-            out_builder.infos[k].local_p1 = poses1.inverse_transform_point(world_com1 + dp1);
-            out_builder.infos[k].local_p2 = poses2.inverse_transform_point(world_com2 + dp2);
+            let point1 = world_com1 + dp1 * carries1;
+            let point2 = world_com2 + dp2 * carries2;
+            out_builder.infos[k].local_p1 = poses1.inverse_transform_point(point1);
+            out_builder.infos[k].local_p2 = poses2.inverse_transform_point(point2);
             out_builder.infos[k].tangent_vel = solver_contact.tangent_velocity;
             // Rebased so the per-substep tracking `info.dist + (p1 - p2)·n` is a pure delta
             // from the build-time poses (a base separation): with frozen arms, `p1 - p2`
             // is non-zero at build time on recycled pairs (drift since the freeze, already in `dist`).
-            out_builder.infos[k].dist =
-                dist - ((world_com1 + dp1) - (world_com2 + dp2)).gdot(force_dir1);
+            out_builder.infos[k].dist = dist - (point1 - point2).gdot(force_dir1);
             out_builder.infos[k].restitution_seed = restitution_seed;
         }
 
@@ -445,7 +451,7 @@ impl ContactWithCoulombFrictionBuilder {
                 tangent_part.impulse *= warmstart_coeff;
 
                 for j in 0..DIM - 1 {
-                    let bias = (p1 - p2).gdot(tangents1[j]) * inv_dt;
+                    let bias = (p1 - p2).gdot(tangents1[j]) * inv_dt * self.holds;
                     tangent_part.rhs[j] = tangent_part.rhs_wo_bias[j] + bias;
                 }
             }

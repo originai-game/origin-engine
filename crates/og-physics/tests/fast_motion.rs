@@ -1,7 +1,7 @@
 //! Balls roll as fast as they go, and nothing trips on the edges within a flat
 //! ground.
 
-use crate::support::{at, run, spawn_body, spawn_static, transform, velocity, world};
+use crate::support::{at, spawn_body, spawn_static, transform, velocity, world};
 use og_core::glam::{Vec2, Vec3};
 use og_core::math::{cos, sin};
 use og_physics::*;
@@ -165,10 +165,17 @@ fn a_ball_rolls_on_however_fast_it_turns() {
                 angular: Vec3::Z * -speed / radius,
             };
             w.insert(e, rolling).unwrap();
-            run(&mut w, 180);
-            let v = velocity(&w, e).linear.x;
             let what = format!("{profile}D ball of {radius} m at {speed} m/s");
-            assert!(v > 0.9 * speed && v <= speed, "{what}: {v} m/s after 3 s");
+            for _ in 0..180 {
+                w.step().unwrap();
+                let y = transform(&w, e).position.y;
+                assert!((y - radius).abs() < 1e-3, "{what}: {y} m up");
+            }
+            let v = velocity(&w, e).linear.x;
+            assert!(
+                (v - speed).abs() < 0.01 * speed,
+                "{what}: {v} m/s after 3 s"
+            );
         }
     }
 }

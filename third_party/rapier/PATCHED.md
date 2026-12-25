@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Six changes, each marked `og (PATCHED.md)` in place, the first three under
+Seven changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -41,6 +41,11 @@ multibody hangs from it.
   whose center is above it meets its upper side alone, and the sweep of a fast
   body (`src/dynamics/ccd/sweeps.rs`) takes the field for one-sided under the
   same condition, no longer always.
+- `src/dynamics/solver/solver_body.rs` and `contact_constraint/`: a body that
+  turns freely (`allow_fast_rotation`) is held from its center, and friction
+  keeps to its velocity. The solver carried its contact points around with it
+  over the substeps, right for a corner and wrong for a ball: unpatched, one of
+  0.11 m that rolls at 30 m/s runs 58 mm deep in the ground.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all six.
+has all seven.
