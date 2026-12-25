@@ -85,8 +85,6 @@ export {
 } from "./viewport-3d";
 export {
   TouchButton,
-  TouchLayout,
-  type TouchLayoutProps,
   TouchPause,
   type TouchPauseProps,
   VirtualJoystick,
@@ -98,7 +96,7 @@ export { VirtualList, type VirtualListProps } from "./virtual-list";
 export { WorldAnchor, type WorldAnchorProps } from "./world-anchor";
 
 // Layout & screen navigation
-export { HudRail, type HudRailProps } from "../layout/hud-rail";
+export { Hud, type HudAction, type HudProps } from "../layout/hud";
 export { SafeFrame, type SafeFrameProps } from "../layout/safe-frame";
 export { Screen, useScreen, type ScreenProps } from "../layout/screen";
 export {

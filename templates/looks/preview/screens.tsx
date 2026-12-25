@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { Show, Text, View, mount, useStore } from "@origingame/engine/ui";
-import { HudRail, MenuEntry, MenuList, QuestTracker, Readout, SafeFrame } from "@origingame/engine/ui/controls";
+import { MenuEntry, MenuList, QuestTracker, Readout, SafeFrame } from "@origingame/engine/ui/controls";
 
 const page = (world: World) => og.ui.scope(world, "look-review").writable("page", "play");
 
@@ -28,9 +28,10 @@ export function reviewUi(world: World) {
             </MenuList>
           </View>
         }>
-          <HudRail edge="top" end={() => <Readout label="Lantern shards" value={7} />}>
+          <View class="absolute inset-x-0 top-0 flex-row items-start justify-between p-5">
             <QuestTracker currentOnly quest={{ title: "Lantern Valley", objectives: [{ id: "path", text: "Find the path through the valley" }] }} />
-          </HudRail>
+            <Readout label="Lantern shards" value={7} />
+          </View>
         </Show>
       </SafeFrame>
     );

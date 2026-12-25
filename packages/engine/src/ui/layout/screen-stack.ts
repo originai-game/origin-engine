@@ -55,6 +55,8 @@ export interface ScreenRule {
   mix?: ScreenMix | null;
   /** The game may hold the pointer lock on it (mouse-look); never taken from under, so every other screen frees the pointer. */
   lock?: boolean;
+  /** The HUD (`Hud`) is up on it. A play screen sets it true; a pause menu false; a wheel or a map over play leaves it out and keeps it. */
+  hud?: boolean;
   /** Screen enter/exit transition (default `"fade"`). */
   transition?: ScreenTransition;
 }
@@ -91,6 +93,8 @@ export interface ScreenStack<Name extends string> {
   params<T extends Record<string, unknown> = Record<string, unknown>>(world: World): T;
   /** Rule declared for `screen`. */
   rule(screen: Name): ScreenRule;
+  /** What the HUD does on a stack of screens: `hidden`, `live`, or `still`, up over a held world and taking no touches. */
+  hud(stack: readonly string[]): "hidden" | "still" | "live";
   /** Tailwind enter/exit transition classes for `screen`'s configured `ScreenRule.transition`. */
   transitionClass(screen: Name): string;
   /** Leaves every screen and shows `screen` alone. */
@@ -176,7 +180,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     return r;
   };
   // The first value from the top down; a screen under the top answers `world` with its `above`.
-  function held<K extends "maps" | "music" | "mix">(stack: readonly string[], key: K): ScreenRule[K] | undefined {
+  function held<K extends "maps" | "music" | "mix" | "hud">(stack: readonly string[], key: K): ScreenRule[K] | undefined {
     for (let i = stack.length - 1; i >= 0; i--) {
       const v = rule(stack[i]!)[key];
       if (v !== undefined) return v;
@@ -300,6 +304,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
       return (list.at(-1) ?? s.scope.get(s.params) ?? {}) as T;
     },
     rule: (screen) => rule(screen),
+    hud: (stack) => (held(stack, "hud") !== true ? "hidden" : runs(stack) ? "live" : "still"),
     transitionClass: (screen) => {
       switch (rule(screen).transition ?? "fade") {
         case "none":

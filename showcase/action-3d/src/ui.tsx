@@ -1,6 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Effect, Image, Show, Text, View, mount, setSkin, t, useViewport } from "@origingame/engine/ui";
-import { MenuEntry, MenuList, Opening, Plate, Screen, useScreen } from "@origingame/engine/ui/controls";
+import { Effect, Image, Text, View, mount, setSkin, t, useViewport } from "@origingame/engine/ui";
+import { MenuEntry, MenuList, Opening, Plate, Screen } from "@origingame/engine/ui/controls";
 import { screens } from "./screens.ts";
 import { newGame } from "./checkpoint.ts";
 import { CombatHud } from "./hud.tsx";
@@ -73,14 +73,7 @@ export function mountUi(world: World) {
 
   mount(
     world,
-    () => {
-      const screen = useScreen(screens);
-      return (
-        <Show when={screen() === "playing"}>
-          <CombatHud onAgain={start} />
-        </Show>
-      );
-    },
+    () => <CombatHud onAgain={start} />,
     {},
     { layer: "hud" },
   );

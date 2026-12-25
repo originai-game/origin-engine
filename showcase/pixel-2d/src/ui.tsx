@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { Image, Show, Text, View, createEffect, createSignal, mount, setSkin, t, useViewport } from "@origingame/engine/ui";
-import { Confirm, KeyHints, MenuEntry, MenuList, Opening, Plate, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Confirm, KeyHints, MenuEntry, MenuList, Opening, Plate, Screen, defineScreenStack } from "@origingame/engine/ui/controls";
 import { PlatformerHud } from "./hud.tsx";
 import { pixel, skin } from "./skin.ts";
 import "../content/strings/game.en.ts";
@@ -12,8 +12,8 @@ export const screens = defineScreenStack<string>({
   initial: "title",
   screens: {
     title: { world: "run", maps: ["menu"], mix: null },
-    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: false },
-    paused: { maps: ["menu"], mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
+    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: false, hud: true },
+    paused: { hud: false, maps: ["menu"], mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
   },
   pause: { from: "playing", open: "paused" },
 });
@@ -35,14 +35,7 @@ export function mountUi(world: World, restart: (world: World) => void) {
 
   mount(
     world,
-    () => {
-      const screen = useScreen(screens);
-      return (
-        <Show when={screen() === "playing"}>
-          <PlatformerHud />
-        </Show>
-      );
-    },
+    () => <PlatformerHud stack={screens} />,
     {},
     { layer: "hud" },
   );

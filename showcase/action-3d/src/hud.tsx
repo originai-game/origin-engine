@@ -1,29 +1,30 @@
 import { og } from "@origingame/engine";
-import { For, Show, Text, View, createEffect, createSignal, t, untrack, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { AbilitySlot, DamageNumbers, InputGlyph, MenuEntry, MenuList, Opening, Plate, Progress, SafeFrame, StatusGrid, Subtitles, TouchButton, TouchLayout, TouchPause, WorldAnchor } from "@origingame/engine/ui/controls";
+import { Show, Text, View, createEffect, createSignal, t, untrack, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
+import { DamageNumbers, Hud, InputGlyph, MenuEntry, MenuList, Opening, Plate, Progress, StatusGrid, Subtitles, TouchButton, WorldAnchor, type HudAction } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
 import { Intro } from "./intro.ts";
 import { REVENANT, Revenant } from "./revenant.ts";
+import { screens } from "./screens.ts";
 import { Sighted } from "./sight.ts";
 import { ICON } from "./skin.ts";
 import { Victory, bestTicks } from "./victory.ts";
 
-/** The knight's four moves as the HUD's sockets show them; `ability` names the og.Ability a socket reads its cost and its waits from. */
-const ACTION_SLOTS = [
-  { action: "attack", icon: "base/ui/icon-slash", labelKey: "arena.hint.attack", ability: "" },
-  { action: "heavy", icon: "base/ui/icon-heavy", labelKey: "arena.hint.heavy", ability: "" },
-  { action: "dodge", icon: "base/ui/icon-dodge", labelKey: "arena.hint.dodge", ability: "knight/dodge" },
-  { action: "parry", icon: "base/ui/icon-parry", labelKey: "arena.hint.parry", ability: "knight/parry" },
-] as const;
-
-/** The knight's four signs, each socket reading its recharge from its og.Ability. */
-const SIGN_SLOTS = [
-  { action: "igni", icon: "base/ui/icon-igni", labelKey: "arena.sign.igni", ability: "knight/igni" },
-  { action: "aard", icon: "base/ui/icon-aard", labelKey: "arena.sign.aard", ability: "knight/aard" },
-  { action: "quen", icon: "base/ui/icon-quen", labelKey: "arena.sign.quen", ability: "knight/quen" },
-  { action: "yrden", icon: "base/ui/icon-yrden", labelKey: "arena.sign.yrden", ability: "knight/yrden" },
-] as const;
+/** What the knight can do, the most used first: `ability` names the og.Ability a socket reads its cost and its waits from. */
+const ACTIONS = [
+  { action: "attack", icon: "base/ui/icon-slash", label: "arena.hint.attack", part: "move", size: 80 },
+  { action: "dodge", icon: "base/ui/icon-dodge", label: "arena.hint.dodge", part: "move", size: 80, ability: "knight/dodge" },
+  { action: "heavy", icon: "base/ui/icon-heavy", label: "arena.hint.heavy", part: "move", size: 80 },
+  { action: "parry", icon: "base/ui/icon-parry", label: "arena.hint.parry", part: "move", size: 80, ability: "knight/parry" },
+  { action: "flask", icon: ICON.flask, label: "arena.flask", row: 1, part: "item", size: 72, ability: "knight/flask" },
+  { action: "throw", icon: ICON.knives, label: "arena.knives", row: 1, part: "item", size: 72, ability: "knight/knives" },
+  { action: "igni", icon: "base/ui/icon-igni", label: "arena.sign.igni", at: "bottom", part: "sign", size: 88, ability: "knight/igni" },
+  { action: "aard", icon: "base/ui/icon-aard", label: "arena.sign.aard", at: "bottom", part: "sign", size: 88, ability: "knight/aard" },
+  { action: "quen", icon: "base/ui/icon-quen", label: "arena.sign.quen", at: "bottom", part: "sign", size: 88, ability: "knight/quen" },
+  { action: "yrden", icon: "base/ui/icon-yrden", label: "arena.sign.yrden", at: "bottom", part: "sign", size: 88, ability: "knight/yrden" },
+  { action: "kindle", icon: ICON.kindle, label: "arena.hint.kindle", part: "sign", only: "touch" },
+  { action: "lock", icon: ICON.lock, label: "arena.hint.lock", part: "sign", only: "touch" },
+] as const satisfies readonly HudAction[];
 
 const STATUS_ICONS: Record<string, string> = {
   burning: "base/ui/icon-heavy",
@@ -51,43 +52,14 @@ export function CombatHud(props: { onAgain?: () => void }) {
   const foe = useRecord("revenant-0", Revenant);
   const foeGuard = useRecord("revenant-0", og.Guard);
   const stamina = useRecord("knight/stamina", og.Stat);
-  // What is left of the draughts and the knives: charges that no wait brings back.
-  const pack = useRead((world) =>
-    ["knight/flask", "knight/knives"].map((name) => {
-      const ability = world.find(name);
-      return ability === null ? null : og.abilities.view(world, ability);
-    }),
-  );
   const arena = useResource(Arena);
   const captions = useRead((world) => og.timeline.captions(world));
-  // Each socket's ability as the engine reads it: its cost against the stamina pool, its recharge and its charges.
-  const slots = useRead((world) =>
-    ACTION_SLOTS.map((slot) => {
-      const ability = slot.ability === "" ? null : world.find(slot.ability);
-      return ability === null ? null : og.abilities.view(world, ability);
-    }),
-  );
-  const signs = useRead((world) =>
-    SIGN_SLOTS.map((slot) => {
-      const ability = world.find(slot.ability);
-      return ability === null ? null : og.abilities.view(world, ability);
-    }),
-  );
   const sighted = useResource(Sighted);
   const victory = useResource(Victory);
-  const best = useRead(bestTicks);
   // Under 500 units tall (a phone on its side) the warden's lintel and the knight's medallion share the top edge.
   const short = () => viewport().height < 500;
   const bossWidth = () => Math.min(short() ? 340 : 536, viewport().width * (narrow() ? 0.94 : 0.5));
   const vitalsWidth = () => Math.min(touch() ? (short() ? 232 : 260) : 392, viewport().width * 0.62);
-  // Six thumbs across have to fit a phone held upright.
-  const thumbRow = () => `flex-row ${narrow() ? "gap-x-1.5" : "gap-x-3.5"}`;
-  const thumb = (part: "sign" | "item", action: string, label: string, icon: string, of?: ReturnType<typeof og.abilities.view> | null) => (
-    <TouchButton action={action} label={label}>
-      <AbilitySlot part={part} size={narrow() ? 64 : 78} {...of} icon={icon} name={label} />
-    </TouchButton>
-  );
-
   const heroVal = () => Math.round(heroHp()?.value ?? HERO_TUNING.health);
   const heroMax = () => Math.max(1, Math.round(heroHp()?.max ?? HERO_TUNING.health));
   const heroLow = () => heroVal() > 0 && heroVal() <= HERO_TUNING.health * 0.25;
@@ -120,27 +92,18 @@ export function CombatHud(props: { onAgain?: () => void }) {
     return "";
   };
 
-  return (
-    <SafeFrame class="pointer-events-none">
-      <DamageNumbers target={target()} value={foeHp()?.value} offset={[0, 2.55, 0]}
-        emphasize={(amount) => amount >= 25 || (hero()?.combo ?? 0) >= 3} />
+  /** The duel is on: no scene plays, and the opening has been seen or skipped. */
+  const dueling = () => (intro()?.done ?? false) && !captions()?.length;
+  const decided = () => (arena()?.victory || arena()?.defeat) ?? false;
+  /** Its outcome is on the screen; between the two panels the knight walks out through the gate. */
+  const told = () => decided() && victory()?.stage !== 2;
 
-      {/* The wake marker precedes the end of the final line. Leave that line alone. */}
-      <Subtitles captions={captions()} />
-      <Show when={intro()?.done && !captions()?.length}>
-        <View part="scene-top" class="absolute inset-x-0 top-0 h-32" />
-        <View part="scene-bottom" class="absolute inset-x-0 bottom-0 h-44" />
-        <Show when={heroLow()}>
-          <View part="dying" class="absolute inset-0" />
-        </Show>
+  return (
+    <Hud stack={screens} hidden={!dueling() || told()} pause={t("shell.pause")} move="rig.move" look="rig.look" thumb={{ part: "sign" }}
+      actions={() => ACTIONS.map((a) => ({ ...a, label: t(a.label) }))}
+      top={() => (
         <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>
-          <Show when={sighted()?.foeVisible && foe()?.phase !== "roar"}>
-            <WorldAnchor target={target()} offset={[0, 2.55, 0]} declutter="hide" class="size-2 -translate-x-1/2 -translate-y-1/2">
-              <View part="foe-mark" class="size-full" />
-            </WorldAnchor>
-          </Show>
-          <Plate part="boss" width={bossWidth()} data-anchor-obstacle cue="recoil" cueKey={foeVal()}
-            class={`${narrow() ? "absolute top-16 self-center" : "absolute top-1 self-center"} ${sighted()?.foeVisible ? "opacity-100" : "opacity-65"}`}>
+          <Plate part="boss" width={bossWidth()} data-anchor-obstacle cue="recoil" cueKey={foeVal()} class={sighted()?.foeVisible ? "opacity-100" : "opacity-65"}>
             <Opening name="health"><Progress part="blood" label={t("arena.foe.name")} value={foeVal()} max={foeMax()} segments={4} trail /></Opening>
             <Opening name="posture"><Progress part="posture" label={t("arena.posture")} value={staggerPct()} /></Opening>
             <Opening name="name" class="place-items-center">
@@ -152,9 +115,9 @@ export function CombatHud(props: { onAgain?: () => void }) {
             </Opening>
           </Plate>
         </Show>
-
-        {/* The knight: his medallion, the blood and the breath he has left, and what is on him. */}
-        <View class={`absolute flex-col ${touch() ? (narrow() ? "top-40 start-1" : "top-1 start-1") : "bottom-3 start-3 flex-col-reverse"}`}>
+      )}
+      bottomStart={() => (
+        <View class={touch() ? "flex-col" : "flex-col-reverse"}>
           <Plate part="vitals" width={vitalsWidth()} cue="shake" cueKey={hits()}>
             <Opening name="portrait"><Plate part="portrait" class="size-full" /></Opening>
             <Opening name="health"><Progress part="blood" label={t("arena.health")} value={heroVal()} max={heroMax()} trail /></Opening>
@@ -173,27 +136,31 @@ export function CombatHud(props: { onAgain?: () => void }) {
           <StatusGrid class="gap-x-1 ps-4" size={46}
             effects={(effects() ?? []).map(({ id, kind, remaining }) => ({ id, icon: STATUS_ICONS[kind] ?? ICON.portrait, name: t(`arena.status.${kind}`), stacks: Math.ceil(remaining) }))} />
         </View>
+      )}
+      topEnd={() => (
+        <Show when={!decided() && (hero()?.combo ?? 0) > 0}>
+          <Plate part="combo" width={96} cue="stamp" cueKey={hero()?.combo ?? 0}>
+            <Opening name="count" class="place-items-center"><Text part="combo-count" class="text-trim">{`${hero()?.combo ?? 0}×`}</Text></Opening>
+            <Opening name="word" class="place-items-center"><Text part="combo-word" class="text-trim">{t("arena.combo")}</Text></Opening>
+          </Plate>
+        </Show>
+      )}
+    >
+      <DamageNumbers target={target()} value={foeHp()?.value} offset={[0, 2.55, 0]}
+        emphasize={(amount) => amount >= 25 || (hero()?.combo ?? 0) >= 3} />
 
-        <Show when={!touch()}>
-          {/* The four signs, bottom centre */}
-          <View part="cluster" class="absolute bottom-4 inset-x-0 flex-row items-end justify-center gap-x-1">
-            {SIGN_SLOTS.map((slot, i) => (
-              <AbilitySlot part="sign" size={88} {...signs()?.[i]} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} />
-            ))}
-          </View>
-
-          {/* The knight's moves, and over them the flask's draughts and the knives in hand */}
-          <View part="cluster" class="absolute bottom-4 end-4 flex-col items-end gap-y-1">
-            <View class="flex-row gap-x-2 pe-2">
-              <AbilitySlot part="item" size={72} {...pack()?.[0]} action="flask" icon={ICON.flask} name={t("arena.flask")} />
-              <AbilitySlot part="item" size={72} {...pack()?.[1]} action="throw" icon={ICON.knives} name={t("arena.knives")} />
-            </View>
-            <View class="flex-row items-end gap-x-1">
-              {ACTION_SLOTS.map((slot, i) => (
-                <AbilitySlot part="move" size={80} {...slots()?.[i]} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} />
-              ))}
-            </View>
-          </View>
+      {/* The wake marker precedes the end of the final line. Leave that line alone. */}
+      <Subtitles captions={captions()} />
+      <Show when={dueling() && !told()}>
+        <View part="scene-top" class="absolute inset-x-0 top-0 h-32" />
+        <View part="scene-bottom" class="absolute inset-x-0 bottom-0 h-44" />
+        <Show when={heroLow()}>
+          <View part="dying" class="absolute inset-0" />
+        </Show>
+        <Show when={foeVal() > 0 && foe() && !foe()?.dead && sighted()?.foeVisible && foe()?.phase !== "dormant" && foe()?.phase !== "roar"}>
+          <WorldAnchor target={target()} offset={[0, 2.55, 0]} declutter="hide" class="size-2 -translate-x-1/2 -translate-y-1/2">
+            <View part="foe-mark" class="size-full" />
+          </WorldAnchor>
         </Show>
       </Show>
 
@@ -201,24 +168,6 @@ export function CombatHud(props: { onAgain?: () => void }) {
       <Show when={touch() && !intro()?.done}>
         <TouchButton action="skip" label={t("arena.hint.skip")} class="absolute start-4 top-4 w-40 h-14" />
       </Show>
-      <Show when={intro()?.done && !arena()?.defeat && !arena()?.victory}>
-        <TouchLayout move="rig.move" look="rig.look">
-          <View class={thumbRow()}>
-            {thumb("sign", "kindle", t("arena.hint.kindle"), ICON.kindle)}
-            {SIGN_SLOTS.map((slot, i) => thumb("sign", slot.action, t(slot.labelKey), slot.icon, signs()?.[i]))}
-            {thumb("sign", "lock", t("arena.hint.lock"), ICON.lock)}
-          </View>
-          <View class={thumbRow()}>
-            {thumb("item", "flask", t("arena.flask"), ICON.flask, pack()?.[0])}
-            {thumb("item", "throw", t("arena.knives"), ICON.knives, pack()?.[1])}
-            {thumb("sign", "parry", t("arena.hint.parry"), ACTION_SLOTS[3].icon, slots()?.[3])}
-          </View>
-          <View class={thumbRow()}>
-            {ACTION_SLOTS.slice(0, 3).map((slot, i) => thumb("sign", slot.action, t(slot.labelKey), slot.icon, slots()?.[i]))}
-          </View>
-        </TouchLayout>
-      </Show>
-
       {/* Gate-open objective cue while the player walks through the raised portcullis */}
       <Show when={(arena()?.victory ?? false) && victory()?.stage === 2}>
         <View part="cue" class="absolute top-6 self-center">
@@ -226,61 +175,60 @@ export function CombatHud(props: { onAgain?: () => void }) {
         </View>
       </Show>
 
-      {/* Slice-complete summary once the knight crosses into the inner causeway */}
-      <Show when={victory()?.stage === 3}>
-        <View part="veil" class="absolute inset-0 items-center justify-center pointer-events-auto">
-          <View part="outcome" class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3">
-            <Text part="outcome-title" class="text-2xl text-center">{t("arena.complete")}</Text>
-            <Text part="outcome-line" class="text-center">{t("arena.complete.sub")}</Text>
-            <View part="outcome-row" class="w-full flex-row items-center justify-between">
-              <Text part="outcome-label">{t("arena.achievements")}</Text>
-              <Text part="outcome-value">{`${victory()?.achievements ?? 0} / 2`}</Text>
-            </View>
-            <Show when={best() > 0}>
-              <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
-            </Show>
-            <Show when={props.onAgain !== undefined}>
-              <MenuList part="order" class="mt-2 w-72 pointer-events-auto">
-                <MenuEntry id="again" label={t("arena.again")} autofocus onPress={props.onAgain} />
-              </MenuList>
-            </Show>
-          </View>
-        </View>
-      </Show>
+      <Show when={told()}><Outcome onAgain={props.onAgain} /></Show>
+    </Hud>
+  );
+}
 
-      {/* Victory / Defeat centered banner, lifted once the gate opens */}
-      <Show when={(arena()?.victory && (victory()?.stage ?? 0) < 2) || arena()?.defeat}>
-        <View part="veil" class="absolute inset-0 items-center justify-center">
-          <View part="outcome" class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3">
-            <Text part="outcome-title" class="text-3xl text-center">{arena()?.victory ? t("arena.victory") : t("arena.defeat")}</Text>
-            <Text part="outcome-line" class="text-center">{arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}</Text>
-            <View part="outcome-row" class="w-full flex-row items-center justify-between">
-              <Text part="outcome-label">{t("arena.health")}</Text>
-              <Text part="outcome-value">{`${heroVal()} / ${heroMax()}`}</Text>
-            </View>
-            <Show when={(arena()?.victory ?? false) && best() > 0}>
-              <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
-            </Show>
-            <Show when={arena()?.defeat ?? false}>
-              <Show when={!touch()} fallback={<TouchButton action="retry" label={t("arena.retry")} class="w-64 h-14" />}>
-                <View class="flex-row items-center gap-x-2">
-                  <InputGlyph action="retry" size="sm" />
-                  <Text part="hint">{t("arena.retry")}</Text>
-                </View>
-              </Show>
-            </Show>
+/** How the duel ended: the slice's summary once the knight is through the gate, before it the victory or the defeat. */
+function Outcome(props: { onAgain?: (() => void) | undefined }) {
+  const touch = useRead((world) => og.input.device(world) === "touch");
+  const arena = useResource(Arena);
+  const victory = useResource(Victory);
+  const best = useRead(bestTicks);
+  const hp = useRecord("knight", og.Health);
+  return (
+    <Show when={victory()?.stage === 3} fallback={
+      <View part="veil" class="absolute inset-0 items-center justify-center">
+        <View part="outcome" class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3">
+          <Text part="outcome-title" class="text-3xl text-center">{arena()?.victory ? t("arena.victory") : t("arena.defeat")}</Text>
+          <Text part="outcome-line" class="text-center">{arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}</Text>
+          <View part="outcome-row" class="w-full flex-row items-center justify-between">
+            <Text part="outcome-label">{t("arena.health")}</Text>
+            <Text part="outcome-value">{`${Math.round(hp()?.value ?? 0)} / ${Math.round(hp()?.max ?? 1)}`}</Text>
           </View>
+          <Show when={(arena()?.victory ?? false) && best() > 0}>
+            <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
+          </Show>
+          <Show when={arena()?.defeat ?? false}>
+            <Show when={!touch()} fallback={<TouchButton action="retry" label={t("arena.retry")} class="w-64 h-14" />}>
+              <View class="flex-row items-center gap-x-2">
+                <InputGlyph action="retry" size="sm" />
+                <Text part="hint">{t("arena.retry")}</Text>
+              </View>
+            </Show>
+          </Show>
         </View>
-      </Show>
-      <View class={narrow() ? "absolute top-3 end-3 flex-col-reverse items-end gap-y-2" : "absolute top-6 end-6 flex-row items-start gap-x-3"}>
-        <Show when={intro()?.done && !captions()?.length && !arena()?.victory && !arena()?.defeat && (hero()?.combo ?? 0) > 0}>
-          <Plate part="combo" width={96} cue="stamp" cueKey={hero()?.combo ?? 0}>
-            <Opening name="count" class="place-items-center"><Text part="combo-count" class="text-trim">{`${hero()?.combo ?? 0}×`}</Text></Opening>
-            <Opening name="word" class="place-items-center"><Text part="combo-word" class="text-trim">{t("arena.combo")}</Text></Opening>
-          </Plate>
-        </Show>
-        <TouchPause label={t("shell.pause")} />
       </View>
-    </SafeFrame>
+    }>
+      <View part="veil" class="absolute inset-0 items-center justify-center pointer-events-auto">
+        <View part="outcome" class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3">
+          <Text part="outcome-title" class="text-2xl text-center">{t("arena.complete")}</Text>
+          <Text part="outcome-line" class="text-center">{t("arena.complete.sub")}</Text>
+          <View part="outcome-row" class="w-full flex-row items-center justify-between">
+            <Text part="outcome-label">{t("arena.achievements")}</Text>
+            <Text part="outcome-value">{`${victory()?.achievements ?? 0} / 2`}</Text>
+          </View>
+          <Show when={best() > 0}>
+            <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
+          </Show>
+          <Show when={props.onAgain !== undefined}>
+            <MenuList part="order" class="mt-2 w-72 pointer-events-auto">
+              <MenuEntry id="again" label={t("arena.again")} autofocus onPress={props.onAgain} />
+            </MenuList>
+          </Show>
+        </View>
+      </View>
+    </Show>
   );
 }

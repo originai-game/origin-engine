@@ -71,8 +71,8 @@ const uiRegistrationReads = new Set([
   "og_flow_history", "og_flow_chart",
   // What a quest log or dialogue panel reads as it mounts (useRead).
   "og_story_quest", "og_story_quests", "og_story_get", "og_story_view",
-  // An action's prompt glyph, and a data table's rows.
-  "og_input_glyph", "og_input_glyphs",
+  // An action's prompt glyph, the device it is for, and a data table's rows.
+  "og_input_glyph", "og_input_glyphs", "og_input_device",
   "og_table_get", "og_table_name", "og_table_row", "og_table_rows", "og_table_missing",
   // The surface viewport SafeFrame and useViewport read as they mount.
   "og_ui_viewport",

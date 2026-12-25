@@ -142,7 +142,7 @@ pub fn entries(
                     .join(", ")
             );
         }
-        body.push_str("`og create` connects menus and a pause action in the HUD. In `src/ui.tsx`, put persistent information in `HudRail` and secondary hints in its `end` slot. The game chooses its rules and components. `og api show <name>` prints an entry in full.\n");
+        body.push_str("`og create` connects menus and a pause action in the HUD. In `src/ui.tsx`, give `mountUi` what stays on screen by its place in `Hud` (`topStart`, `bottom`) and what the player does as its `actions`: sockets with keys, or buttons under the thumbs on touch. The game chooses its rules and components. `og api show <name>` prints an entry in full.\n");
         let needs = guide["needs"]
             .as_array()
             .filter(|needs| !needs.is_empty())
