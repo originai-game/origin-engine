@@ -211,7 +211,11 @@ pub(crate) fn prepare(
                     content.source(),
                     &entry.file,
                     "/source",
-                    format!("{input_path}: not a supported {} input", kind.name),
+                    format!(
+                        "{input_path}: not a supported {} input: write one of .{}",
+                        kind.name,
+                        kind.extensions.join(", .")
+                    ),
                 )
                 .to_string(),
             ));
