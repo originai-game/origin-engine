@@ -117,17 +117,17 @@ fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSam
     // of a cell it only stands in where nothing in front is seen.
     weight *= clamp(1.0 + 8.0 * dot(probe - p, n) / spacing, 0.05, 1.0);
     if (tested) {
-      // Chebyshev's bound on the probe seeing the biased point (variance
-      // shadow maps, Donnelly and Lauritzen 2006, eq. 5), sharpened.
+      // How far past the mean distance the probe sees along the way there the
+      // biased point lies, in deviations of it: hidden past one. The rays of
+      // a wide texel that graze a roof differ far more than its depth does,
+      // so the deviation is held to a tenth of the mean. Chebyshev's bound
+      // (Donnelly and Lauritzen 2006, eq. 5) never reaches zero, and a
+      // hundredth of the daylight over a roof is brighter than the room.
       let from_probe = e.biased - probe;
       let dist = length(from_probe);
-      let dist_n = dist * inv_range;
       let m = gi_moments_along(tile + flat, from_probe / max(dist, 1e-5));
-      let variance = abs(m.y - m.x * m.x);
-      let over = max(dist_n - m.x, 0.0);
-      var chebyshev = variance / max(variance + over * over, 1e-8);
-      chebyshev = max(chebyshev * chebyshev * chebyshev, 0.0);
-      weight *= select(chebyshev, 1.0, dist_n <= m.x);
+      let deviation = min(sqrt(abs(m.y - m.x * m.x)), 0.1 * m.x);
+      weight *= 1.0 - smoothstep(0.0, 1.0, (dist * inv_range - m.x) / max(deviation, 1e-4));
     }
     // Less than any probe that sees the point, however far behind.
     weight = max(weight, 0.001);
