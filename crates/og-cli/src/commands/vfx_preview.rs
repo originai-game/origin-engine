@@ -2317,7 +2317,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 );
             }
             let play = if a.hud_unit.is_some() {
-                json!(["hudVariant", effect.id, variant.to_string()])
+                json!(["hud_variant", effect.id, variant.to_string()])
             } else {
                 json!(["variant", effect.id, variant.to_string()])
             };
