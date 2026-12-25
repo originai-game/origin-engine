@@ -755,30 +755,45 @@ impl FxLookInput {
 input! {
     /// UV transform evaluated over the surface's life.
     UvInput {
+        /// How often it repeats ([1, 1]).
         tile: Option<[f32; 2]>,
+        /// [0, 0].
         offset: Option<[f32; 2]>,
+        /// What makes flames, energy and water flow ([0, 0]).
         #[schemars(extend("x-og-unit" = "uv/s"))]
         scroll: Option<[f32; 2]>,
+        /// About the middle (0).
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         rotate: Option<f32>,
+        /// u goes round the middle and v out from it (false): with `scroll` a portal's swirl, a
+        /// ring that runs outwards. It joins up all round when `tile`'s first number is whole.
         polar: Option<bool>,
     }
 }
 input! {
     EffectTextureSlot {
+        /// Omit in `noise`: smooth built-in noise, which needs no file.
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         texture: Option<ContentRef>,
+        /// The one that is read (rgba; red for noise).
         channel: Option<Channel>,
+        /// How it lies on the surface and moves.
         uv: Option<UvInput>,
     }
 }
 input! {
+    /// The burning edge: `width` 0 to 1 past the cut, its colour above 1 glows.
     ErosionEdge { width: f32, color: [f32; 4] }
 }
 input! {
+    /// How far the flow map pushes the texture (`strength`, in uv) and how often it starts over
+    /// (`frequency`, a second).
     FlowInput { strength: Option<f32>, frequency: Option<f32> }
 }
 input! {
+    /// Fades by the angle to the eye: shows the rim (a shield, a bubble), or with `invert` the
+    /// middle, so a sphere or a column has no hard outline (a glow, a shaft). A higher `power` is
+    /// narrower; `strength` how much of it (1).
     FresnelInput { power: f32, strength: Option<f32>, invert: Option<bool> }
 }
 /// Explicit linear RGBA literal or semantic Look / Mood colour inheritance.
@@ -905,34 +920,58 @@ input! {
 input! {
     /// Effect material input, not text containing another author language.
     EffectInput {
+        /// Its picture, and how that moves. Omit: a plain colour.
         main: Option<EffectTextureSlot>,
+        /// Colours by the picture's brightness, [value, rgba] in order: black to red to yellow
+        /// makes a grey texture fire.
         #[schemars(length(min = 1, max = 8))]
         ramp: Option<Vec<(f32, [f32; 4])>>,
+        /// Times the alpha: hides the ends or sides of a shape.
         mask: Option<EffectTextureSlot>,
+        /// What `erosion` eats by. Tile and scroll it by its `uv`.
         noise: Option<EffectTextureSlot>,
+        /// How much is eaten away, 0 whole to 1 gone. A curve over the life dissolves it: better
+        /// than fading for fire, slashes, energy.
         erosion: Option<EffectValue>,
+        /// How soft the holes' edges are (0.05).
         #[schemars(range(min = 0))]
         erosion_softness: Option<f32>,
+        /// A bright line along them.
         erosion_edge: Option<ErosionEdge>,
+        /// Bends the picture along its red and green.
         flow_map: Option<EffectTextureSlot>,
+        /// How far and how fast.
         flow: Option<FlowInput>,
+        /// By the angle to the eye.
         fresnel: Option<FresnelInput>,
         /// Fade against opaque geometry over this many metres. Omit for automatic
         /// billboard softness, or set zero for hard edges. A larger particle softDistance wins.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         soft_depth: Option<f32>,
+        /// Linear RGBA, times the picture (white). Above 1 it glows with bloom.
         color: Option<ColorInput>,
+        /// Times the colour, over the life (1).
         intensity: Option<EffectValue>,
+        /// Times the coverage, over the life (1). End a curve at 0, or it vanishes at once.
         alpha: Option<EffectValue>,
+        /// Moves the picture along u over the life, once instead of round and round: -1 to 1 sweeps
+        /// a slash.
         offset_u: Option<EffectValue>,
+        /// The same along v.
         offset_v: Option<EffectValue>,
+        /// Numbers for the shader (effect_custom1(), effect_custom2()).
         #[schemars(length(max = 8))]
         custom: Option<Vec<EffectValue>>,
+        /// What its colour means (the element's own).
         look: Option<EffectLookInput>,
+        /// Shows both faces (false): rings, slashes, open cylinders, a dome from inside.
         double_sided: Option<bool>,
+        /// A `file.shader` hook that has the last word on the colour.
         #[schemars(extend("x-og-ref-kinds" = ["shader"]))]
         shader: Option<ContentRef>,
+        /// Textures for that shader.
         shader_maps: Option<ShaderMaps>,
+        /// That shader's parameters, by name.
         params: Option<BTreeMap<String, ShaderParam>>,
     }
 }
@@ -972,6 +1011,8 @@ input! {
     /// Emitter declaration. Rendering-mode relationships, curve ordering and
     /// child-emitter cycles require the existing domain/graph validators.
     ParticlesInput {
+        /// The most alive at once (256): about rate times lifetime. Past it the newest replace the
+        /// oldest.
         #[schemars(range(min = 1, max = 1_048_576))]
         max_particles: Option<u32>,
         /// Emissive only. Share at most this many particles' worth of RGB
@@ -981,9 +1022,12 @@ input! {
         /// highlightLimit for bright individual fragments. Omit for additive RGB.
         #[schemars(extend("exclusiveMinimum" = 0))]
         emission_budget: Option<f32>,
+        /// Where they are born and which way they leave (a cone of 15 degrees, 0.05 m wide, up +Y).
         shape: Option<EmitterShape>,
+        /// How far each strays from that way (0); 180 is every way.
         #[schemars(extend("x-og-unit" = "degrees"))]
         spread: Option<f32>,
+        /// 40. 0 with `bursts` for a single blow.
         #[schemars(range(min = 0), extend("x-og-unit" = "particles/s"))]
         rate: Option<f32>,
         /// Additional particles per world metre. Each spawns where the moving
@@ -991,58 +1035,104 @@ input! {
         /// space for a wake; add rate for smoke while stationary.
         #[schemars(range(min = 0), extend("x-og-unit" = "particles/m"))]
         rate_over_distance: Option<f32>,
+        /// Many at one moment.
         bursts: Option<Vec<Burst>>,
+        /// One cycle of emission (1). In an effect the element's own `life` ends it first.
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
         duration: Option<f32>,
+        /// Cycles again and again (true); false stops after one, which a burst wants.
         looping: Option<bool>,
+        /// Starts as if it had run for a while (false): a fire already burning.
         prewarm: Option<bool>,
+        /// Where the quad hangs on its place, in its own size ([0, 0], the centre); [0, -0.5]
+        /// stands it on its lower edge, as a flame.
         pivot: Option<[f32; 2]>,
+        /// Each one's, drawn from this range ([1, 1.5]).
         #[schemars(extend("x-og-unit" = "s"))]
         lifetime: Option<[f32; 2]>,
+        /// Each one's at birth, along the shape's way ([1.5, 2.5]).
         #[schemars(extend("x-og-unit" = "m/s"))]
         speed: Option<[f32; 2]>,
+        /// Each one's side at birth ([0.08, 0.12]).
         #[schemars(extend("x-og-unit" = "m"))]
         size: Option<[f32; 2]>,
+        /// Times the size, by the share of its life gone: `[[0, 0], [0.2, 1], [1, 0]]` pops in and
+        /// shrinks away.
         size_over_life: Option<CurveInput>,
+        /// Times the colour, by the share of its life gone (white, fading out over the last
+        /// quarter). Alpha 0 at both ends hides birth and death.
         color_over_life: Option<ColorCurve>,
+        /// A second colour over life: each particle keeps to a mix of the two of its own.
         random_color_over_life: Option<ColorCurve>,
+        /// Linear RGBA (white). Above 1 it glows with bloom: [6, 3, 0.9, 1] is a hot spark.
         color: Option<ColorInput>,
+        /// Each one's turn at birth, drawn from this range ([0, 0]). [0, 360] hides that smoke
+        /// repeats.
         #[schemars(extend("x-og-unit" = "degrees"))]
         rotation: Option<[f32; 2]>,
+        /// How fast each turns, drawn from this range ([0, 0]).
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         angular_velocity: Option<[f32; 2]>,
+        /// [0, -2, 0]; [0, -9.8, 0] falls as things do, a positive y rises as hot smoke.
         #[schemars(extend("x-og-unit" = "m/s²"))]
         gravity: Option<[f32; 3]>,
+        /// How fast it slows, a second (0): 1 drifts to rest, 5 stops short after a burst.
         #[schemars(range(min = 0))]
         drag: Option<f32>,
+        /// How far `drag` brings it to the wind's speed instead of to rest (0).
         #[schemars(range(min = 0, max = 1))]
         wind: Option<f32>,
+        /// How much of an og.ForceField or a `force` element it feels (0).
         #[schemars(range(min = 0, max = 1))]
         force_fields: Option<f32>,
+        /// Turbulence that shakes its path.
         noise: Option<ParticleNoise>,
+        /// Omit: a soft round dot, or a torn puff with look `medium`.
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         texture: Option<ContentRef>,
+        /// The texture is a grid of frames.
         sheet: Option<Sheet>,
+        /// Frames in the layers of a texture array, for `render` sprite.
         array: Option<ParticleArray>,
+        /// What its colour means. Quads are smoke or dust lit by the scene (`medium`) unless this
+        /// says `emissive`, for fire, sparks and magic; meshes are lit pieces (`surface`).
         look: Option<FxLookInput>,
+        /// world (the default) leaves them where they were born; local carries them along with the
+        /// emitter.
         space: Option<Space>,
+        /// Which way the quads face (camera).
         align: Option<Align>,
+        /// Fades where it comes this near to a surface behind it (half its radius).
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         soft_distance: Option<f32>,
+        /// Bounces off what it meets. Omit: it passes through.
         collision: Option<Collision>,
+        /// A quad facing the camera (billboard), a small mesh, or a 2D sprite.
         render: Option<ParticleRender>,
+        /// Which moments of a particle send og.ParticleEvent to the game.
         events: Option<Vec<ParticleEvent>>,
+        /// Particles that make particles: a splash where a drop lands, a rocket's burst.
         #[schemars(length(max = 4))]
         sub_emitters: Option<Vec<SubEmitter>>,
+        /// Sprites only: fades each to a round edge (false).
         round: Option<bool>,
+        /// An effect material (`file.effect`) to draw them with: erosion, a ramp, a shader.
         #[schemars(extend("x-og-ref-kinds" = ["effect"]))]
         effect: Option<ContentRef>,
+        /// Times the height alone; the width follows `sizeOverLife`.
         height_over_life: Option<CurveInput>,
+        /// Times how fast it moves along its path (1).
         speed_over_life: Option<CurveInput>,
+        /// Times `angularVelocity` (1).
         spin_over_life: Option<CurveInput>,
+        /// Times `rate`, by the share of `duration` gone (1).
         rate_over_time: Option<CurveInput>,
+        /// A ribbon behind each one: streaks, comets.
         trail: Option<ParticleTrail>,
+        /// The share of the emitter's own speed they start with (0): exhaust, sparks off a moving
+        /// blade.
         inherit_velocity: Option<f32>,
+        /// Points that pull them in, push them out or whirl them round.
         #[schemars(length(max = 4))]
         attractors: Option<Vec<Attractor>>,
         /// From this share of its life (0 to 1) each particle turns towards the effect's
@@ -1052,6 +1142,7 @@ input! {
         /// arrive one after another. 0.3 lets a burst open first.
         #[schemars(range(min = 0, max = 0.99))]
         seek: Option<f32>,
+        /// A field of forces that carries them along: curling smoke, a flow.
         field: Option<ParticleField>,
     }
 }
@@ -1089,26 +1180,25 @@ pub enum MeshInput {
     deny_unknown_fields
 )]
 pub enum EmitterShape {
+    /// One point, leaving along +Y; `spread` 180 for every way.
     Point,
-    Sphere {
-        radius: f32,
-        surface: Option<bool>,
-    },
-    Cone {
-        angle_degrees: f32,
-        radius: f32,
-    },
-    Box {
-        half_extents: [f32; 3],
-    },
+    /// In a ball, leaving outwards; with `surface` from its skin alone. A negative speed gathers
+    /// them in.
+    Sphere { radius: f32, surface: Option<bool> },
+    /// From a disc of `radius` lying flat, within `angleDegrees` of +Y: a fountain, a jet.
+    Cone { angle_degrees: f32, radius: f32 },
+    /// Anywhere in a box, this far from its middle each way, leaving along +Y. Speed [0, 0] for
+    /// what floats: dust, fireflies.
+    Box { half_extents: [f32; 3] },
+    /// Along a smooth curve through these points, leaving along it: a blade's arc, a portal's rim
+    /// (`closed`).
     Spline {
         #[schemars(length(min = 2, max = 8), extend("x-og-unit" = "m"))]
         points: Vec<[f32; 3]>,
         closed: Option<bool>,
     },
-    Mesh {
-        mesh: MeshInput,
-    },
+    /// On a model's surface, leaving along its normals.
+    Mesh { mesh: MeshInput },
 }
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
@@ -1122,22 +1212,40 @@ pub enum ParticleRender {
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Align {
+    /// Facing the camera.
     Camera,
+    /// Drawn out along its path: `stretch` is seconds of its motion added to its length (0.05).
+    /// Sparks, rain.
     Velocity { stretch: Option<f32> },
+    /// Turns about `axis` alone to face the camera: flames, grass.
     Upright { axis: [f32; 3] },
+    /// Its face always along `normal`: [0, 1, 0] lies on the ground.
     Facing { normal: [f32; 3] },
 }
 input! {
     Burst {
+        /// Into each cycle.
         #[schemars(extend("x-og-unit" = "s"))]
         time: f32,
         count: u32,
+        /// How often it comes in one cycle (1).
         cycles: Option<u32>,
+        /// Between those.
         #[schemars(extend("x-og-unit" = "s"))]
         interval: Option<f32>,
     }
 }
-input! { ParticleNoise { strength: f32, frequency: Option<f32>, scroll: Option<f32> } }
+input! {
+    ParticleNoise {
+        /// A smooth random force.
+        #[schemars(extend("x-og-unit" = "m/s²"))]
+        strength: f32,
+        /// Swirls a metre (0.5).
+        frequency: Option<f32>,
+        /// How fast they change (0.3).
+        scroll: Option<f32>,
+    }
+}
 input! {
     Sheet {
         #[schemars(range(min = 1))]
@@ -1152,7 +1260,10 @@ input! {
         /// Example: 4 directions × 8 times = 32 frames, life cycles 1.
         #[schemars(range(min = 1))]
         directions: Option<u32>,
+        /// Which frame shows: off (the first), random (one each), life (all, `cycles` times over
+        /// its life) or fps.
         mode: Option<SheetMode>,
+        /// Fades from frame to frame (false).
         blend: Option<bool>,
     }
 }
@@ -1175,7 +1286,17 @@ input! {
     }
 }
 input! {
-    Collision { bounce: Option<f32>, friction: Option<f32>, against: Option<CollisionTarget>, die: Option<bool> }
+    Collision {
+        /// The share of its speed into the surface it keeps (0.4): 0 sticks.
+        bounce: Option<f32>,
+        /// The share of its speed along the surface it loses a hit (0.2).
+        friction: Option<f32>,
+        /// The physics colliders (colliders), or whatever the camera sees (depth): surfaces without
+        /// a collider too, but nothing hidden or off the screen.
+        against: Option<CollisionTarget>,
+        /// Ends where it first hits (false): rain, a spark that goes out; a death event there.
+        die: Option<bool>,
+    }
 }
 input! {
     SubEmitter {
@@ -1190,8 +1311,10 @@ input! {
 }
 input! {
     ParticleTrail {
+        /// How long it stays behind.
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
         lifetime: f32,
+        /// 1 m?
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         width: Option<f32>,
         head: Option<bool>,
@@ -1199,11 +1322,16 @@ input! {
 }
 input! {
     Attractor {
+        /// In the emitter's space.
         #[schemars(extend("x-og-unit" = "m"))]
         position: [f32; 3],
+        /// m/s² towards it; below 0 pushes away. Give `drag` some 1 to 3, or they swing past.
         strength: f32,
+        /// Full at the point, nothing this far off. Omit: it weakens with the distance and never
+        /// ends.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         radius: Option<f32>,
+        /// Round the emitter's +Y on top (0): a vortex, a portal.
         #[schemars(extend("x-og-unit" = "m/s²"))]
         swirl: Option<f32>,
     }
@@ -1212,11 +1340,14 @@ input! {
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ParticleField {
+    /// Swirls that never bunch up, in m/s²: `frequency` swirls a metre (0.5), `scroll` how fast
+    /// they change (0.2). Smoke, wisps, embers.
     Curl {
         strength: f32,
         frequency: Option<f32>,
         scroll: Option<f32>,
     },
+    /// A flow painted in a texture or a `file.field`, tiling every `size` metres.
     Asset {
         #[schemars(extend("x-og-ref-kinds" = ["field", "texture"]))]
         asset: ContentRef,
@@ -1224,6 +1355,7 @@ pub enum ParticleField {
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
         size: f32,
     },
+    /// `cells`³ vectors, x fastest, tiling every `size` metres.
     Grid {
         #[schemars(range(min = 1, max = 16))]
         cells: u32,
@@ -1259,15 +1391,21 @@ input! {
     /// A composed effect timeline. Element end times, parameter identities and
     /// duplicate event names are checked by the domain validator.
     VfxInput {
+        /// When it ends. What an emitter or a trail left lives out after it.
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
         duration: f32,
+        /// Plays again and again until og.Vfx.stopTick (false).
         looping: Option<bool>,
         /// Optional `[start, end]` sustain loop window in seconds (`0 <= start < end <= duration`).
         /// Mutually exclusive with `looping`.
         #[schemars(extend("x-og-unit" = "s", "items" = {"type": "number", "format": "float", "minimum": 0}))]
         sustain: Option<[f32; 2]>,
+        /// The beats, by name: write `at` and `until` against them, and the game gets og.VfxEvent
+        /// at each. A beat called `impact` is where the blow lands.
         #[schemars(length(max = 16))]
         events: Option<Vec<VfxEvent>>,
+        /// Numbers the game sets for one instance (og.vfx.spawn's `params`), used by `when`,
+        /// `amount` and `stretch`.
         #[schemars(length(max = 4))]
         params: Option<Vec<VfxParam>>,
         #[schemars(length(max = 64))]
@@ -1296,21 +1434,32 @@ pub enum VfxTime {
 }
 input! {
     VfxElement {
+        /// When it starts (0).
         at: Option<VfxTime>,
+        /// How long it lasts. Curves run over it, 0 to 1. Every kind needs `life` or `until` but
+        /// emitter, flipbook, shake and sound; an emitter without one goes by its own `duration`.
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         life: Option<f32>,
         /// End time instead of life; both together are a domain error.
         until: Option<VfxTime>,
+        /// From the effect's origin, which is on the ground for most ([0, 0, 0]). +Y is up; the
+        /// effect points along +Z.
         #[schemars(extend("x-og-unit" = "m"))]
         offset: Option<[f32; 3]>,
+        /// About x, y and z ([0, 0, 0]). [-90, 0, 0] lays a ring or a quad on the ground.
         #[schemars(extend("x-og-unit" = "degrees"))]
         rotate: Option<[f32; 3]>,
+        /// Moves it from there ([0, 0, 0]).
         #[schemars(extend("x-og-unit" = "m/s"))]
         velocity: Option<[f32; 3]>,
+        /// And speeds that up ([0, 0, 0]).
         #[schemars(extend("x-og-unit" = "m/s²"))]
         acceleration: Option<[f32; 3]>,
+        /// A param: it plays only where that is above 0.
         when: Option<String>,
+        /// A param that multiplies how much of it there is.
         amount: Option<String>,
+        /// What it is.
         node: VfxNode,
     }
 }
@@ -1323,29 +1472,46 @@ input! {
     deny_unknown_fields
 )]
 pub enum VfxNode {
+    /// Particles: sparks, smoke, dust, embers, fire, motes, rain. Most of what an effect throws
+    /// off.
     Emitter {
+        /// Written here, or a `file.particles`.
         asset: EmitterInputOrRef,
+        /// Fixes its chance; omit to take the instance's.
         seed: Option<u32>,
     },
+    /// A shape drawn with an effect material, unlit: a shock wave, a slash, a dome, a beam of
+    /// energy, a flash of rays.
     Mesh {
         shape: VfxShape,
+        /// Omit: a plain colour, soft at its sides.
         effect: EffectInputOrRef,
         /// How many times the shape's own width, height and depth ([1, 1, 1]): [0.7, 1, 1] makes a
         /// ring an oval, [0.04, 1, 1] a quad a strip.
         size: Option<[f32; 3]>,
+        /// Times its size, over its life (1): `[[0, 0.2], [0.2, 1], [1, 1.2]]` bursts out and settles.
         scale: Option<EffectValue>,
+        /// [0, 0, 0].
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         spin: Option<[f32; 3]>,
+        /// Times the drawing (white).
         color: Option<ColorInput>,
+        /// Where its effect material names none (emissive).
         look: Option<EffectLookInput>,
+        /// Turns it to the camera (false): a flash, rays.
         face_camera: Option<bool>,
+        /// A param that multiplies its length along +Y.
         stretch: Option<String>,
     },
+    /// A ribbon along the path the element takes, in the world: a blade's wake, a bolt's tail. It
+    /// draws nothing standing still: attach the effect to what moves, or give it `velocity` or
+    /// `orbit`.
     Trail {
         effect: Option<EffectInputOrRef>,
         /// At its head and at its tail.
         #[schemars(extend("x-og-unit" = "m", "items" = {"type": "number", "format": "float", "minimum": 0}))]
         width: Option<[f32; 2]>,
+        /// How long it stays behind (0.4).
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         lifetime: Option<f32>,
         color: Option<ColorInput>,
@@ -1355,6 +1521,7 @@ pub enum VfxNode {
         look: Option<EffectLookInput>,
         /// Radius in metres and turns per second about local Y.
         orbit: Option<[f32; 2]>,
+        /// Upwards with that (0): a helix.
         #[schemars(extend("x-og-unit" = "m/s"))]
         rise: Option<f32>,
         /// Lays the strip on the og.Colliders under it, no further down than this: tyre marks, the
@@ -1363,10 +1530,13 @@ pub enum VfxNode {
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         ground: Option<f32>,
     },
+    /// A strip from the element to `to`: a laser, a tether, lightning.
     Beam {
         effect: Option<EffectInputOrRef>,
+        /// Its other end, from the element ([0, 1, 0]). og.Vfx.beamTarget puts it on an entity.
         #[schemars(extend("x-og-unit" = "m"))]
         to: Option<[f32; 3]>,
+        /// 0.2.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         width: Option<f32>,
         color: Option<ColorInput>,
@@ -1390,17 +1560,26 @@ pub enum VfxNode {
         contact: Option<ContactInput>,
         stretch: Option<String>,
     },
+    /// Lights the scene round it. It is what ties an effect to its place: give each bright beat
+    /// one.
     Light {
         color: Option<RgbColorInput>,
+        /// As og.PointLight.intensity, over its life (1): some 5 for a spell in the hand, 20 and
+        /// more for a blast. End a curve at 0.
         intensity: Option<EffectValue>,
+        /// How far it reaches (5).
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         distance: Option<f32>,
     },
+    /// A mark laid on the ground under the element: scorch, blood, frost, a rune. It goes along the
+    /// element's -Y on what its box holds: rotate [90, 0, 0] marks the wall towards -Z.
     Decal {
         /// Region of this decal's texture and normal, not a global atlas.
         uv: Option<[f32; 4]>,
+        /// Its height (1).
         #[schemars(extend("x-og-unit" = "m", "items" = {"type": "number", "format": "float", "minimum": 0}))]
         size: Option<[f32; 3]>,
+        /// Fades out over this long at its end (0).
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         fade: Option<f32>,
         color: Option<ColorInput>,
@@ -1411,6 +1590,7 @@ pub enum VfxNode {
         /// Shares the colour texture's UV region; omitted leaves normals alone.
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         normal: Option<ContentRef>,
+        /// 1.
         #[schemars(range(min = 0, max = 4))]
         normal_scale: Option<f32>,
         /// Linear emission; HDR values above one are allowed.
@@ -1422,13 +1602,17 @@ pub enum VfxNode {
         /// Omitted preserves the receiving surface's metallic value.
         #[schemars(range(min = 0, max = 1))]
         metallic: Option<f32>,
+        /// Darkens and smooths what it lies on, as water does (false).
         wet: Option<bool>,
+        /// Leaves surfaces turned further than this from it (75).
         #[schemars(range(min = 0, max = 90), extend("x-og-unit" = "degrees"))]
         angle_fade: Option<f32>,
         /// Seeded per-instance rotation interval about the projection axis.
         #[schemars(extend("x-og-unit" = "degrees"))]
         turn: Option<[f32; 2]>,
     },
+    /// A soft ball of light seen from anywhere: a flash, a charge, a core. Cheap; one behind most
+    /// bright beats.
     Glow {
         size: Option<EffectValue>,
         color: Option<ColorInput>,
@@ -1442,6 +1626,7 @@ pub enum VfxNode {
         surface: Option<VfxSurfaceInput>,
         /// How many times the shape's own width, height and depth ([1, 1, 1]).
         size: Option<[f32; 3]>,
+        /// Times its size, over its life (1).
         scale: Option<EffectValue>,
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         spin: Option<[f32; 3]>,
@@ -1504,7 +1689,9 @@ pub enum VfxNode {
         outline: Option<VfxOutlineInput>,
         dissolve: Option<VfxDissolveInput>,
     },
+    /// Shakes the camera once, at `at`.
     Shake {
+        /// 0.2 a light hit, 0.5 heavy, 1 the most.
         #[schemars(range(min = 0, max = 1))]
         trauma: Option<f32>,
     },
@@ -1680,15 +1867,18 @@ pub enum VfxNode {
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         reach: Option<f32>,
     },
+    /// Plays a sound once, at `at`, from its place.
     Sound {
         #[schemars(extend("x-og-ref-kinds" = ["sound"]))]
         asset: ContentRef,
+        /// 1.
         #[schemars(range(min = 0, max = 4))]
         volume: Option<f32>,
         /// Playback-rate interval; 1 is the recording's original pitch.
         #[schemars(extend("items" = {"type": "number", "format": "float", "minimum": 0.0625, "maximum": 16}))]
         pitch: Option<[f32; 2]>,
     },
+    /// A drawn animation (`file.vfx2d` or a sprite sheet) as a sprite that faces the camera.
     Flipbook {
         #[schemars(extend("x-og-ref-kinds" = ["flipbook"]))]
         asset: ContentRef,
@@ -1710,20 +1900,27 @@ words!(VfxPushInput {
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum VfxShape {
+    /// Radius 0.5. A dome, a shield, a glow (`fresnel` with `invert`). u runs round it, v from
+    /// its top down.
     Sphere,
+    /// 1 m by 1 m, upright, facing +Z. `uv.polar` in its effect draws round its middle.
     Quad,
+    /// 1 m each way.
     Box,
+    /// 1 m tall about the origin, radius 0.5; open at both ends in a `mesh`. u runs round it, v up.
     Cylinder,
-    Ring {
-        ring: Option<RingInput>,
-    },
+    /// Flat, radius 1, upright facing +Z: rotate [-90, 0, 0] lays it on the ground. A shock wave;
+    /// part of one is a slash. u runs along it and v from its outer edge in, so `uv.scroll` turns
+    /// it or draws it inwards without `polar`.
+    Ring { ring: Option<RingInput> },
+    /// A model's first mesh.
     Model {
         #[schemars(extend("x-og-ref-kinds" = ["model"]))]
         asset: ContentRef,
     },
     /// Jagged spires standing on the ground in a fan about +Z, tallest in its
-    /// middle. In this and the shapes below u runs from a piece's root (0) to
-    /// its tip (1) and v across it, plus the piece's index: floor(v) tells pieces apart.
+    /// middle. u runs from a piece's root (0) to its tip (1) and v across it, plus the piece's
+    /// index: floor(v) tells pieces apart.
     Spikes {
         /// 1 to 64 (9).
         #[schemars(range(min = 1, max = 64))]
@@ -1772,6 +1969,7 @@ pub enum VfxShape {
         seed: Option<u32>,
     },
     /// Bands wound about +Y that swell and taper: part of a turn is a crescent, several turns a helix.
+    /// u runs from root (0) to tip (1), v across, plus the band's index.
     Spiral {
         #[schemars(range(min = 1, max = 64))]
         count: Option<u32>,
@@ -1793,6 +1991,7 @@ pub enum VfxShape {
         tilt: Option<f32>,
     },
     /// Thin spikes of light from the origin in the xy plane, few long among many short: use with faceCamera.
+    /// u runs from root (0) to tip (1), v across, plus the ray's index.
     Rays {
         /// 1 to 64 (24).
         #[schemars(range(min = 1, max = 64))]
@@ -1876,20 +2075,27 @@ input! {
 }
 input! {
     RingInput {
+        /// The inner radius (0.5); the outer is 1.
         #[schemars(range(min = 0, max = 16))]
         inner: Option<f32>,
+        /// Where the middle colour lies, 0 at the inner edge to 1 at the outer (0.5).
         #[schemars(range(min = 0, max = 1))]
         band: Option<f32>,
+        /// How far the outer and the inner edge stand out along +Z ([0, 0]): a cone, a crown.
         height: Option<[f32; 2]>,
+        /// Where the arc begins, counter-clockwise from +X (0).
         #[schemars(extend("x-og-unit" = "degrees"))]
         start: Option<f32>,
+        /// 360 is the whole ring.
         #[schemars(extend("x-og-unit" = "degrees"))]
         length: Option<f32>,
         /// How wide the band is at the arc's start, middle and end, shares of its full width, drawn in
         /// towards the `band` line ([1, 1, 1]). [0, 1, 0] with band 1 is a slash: a crescent on the outer edge.
         width: Option<[f32; 3]>,
+        /// 64.
         #[schemars(range(min = 3, max = 256))]
         segments: Option<u32>,
+        /// Linear RGBA at the outer edge, the band and the inner edge (white).
         colors: Option<[[f32; 4]; 3]>,
     }
 }
