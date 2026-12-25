@@ -59,6 +59,8 @@ export interface ScreenRule {
   hud?: boolean;
   /** The input action that opens it over the screen `from` and, pressed again, closes it: a bag, a map, a journal. `hold` keeps it up only while the action is down: a wheel, which closes too when the release is never seen (the window lost its focus, a save was loaded). Its own `maps`, if it sets any, must keep the action's map. */
   open?: { action: string; from: string; hold?: boolean };
+  /** The entity, by name, whose og.VirtualCamera frames the scene while the screen is up, over any other: a title in the courtyard, a loadout at the smith's bench. The view blends to it by its `blendTime` while the world runs, and cuts to it while the world is held. */
+  camera?: string;
   /** Screen enter/exit transition (default `"fade"`). */
   transition?: ScreenTransition;
 }
@@ -186,7 +188,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     return r;
   };
   // The first value from the top down; a screen under the top answers `world` with its `above`.
-  function held<K extends "maps" | "music" | "mix" | "hud">(stack: readonly string[], key: K): ScreenRule[K] | undefined {
+  function held<K extends "maps" | "music" | "mix" | "hud" | "camera">(stack: readonly string[], key: K): ScreenRule[K] | undefined {
     for (let i = stack.length - 1; i >= 0; i--) {
       const v = rule(stack[i]!)[key];
       if (v !== undefined) return v;
@@ -253,6 +255,21 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     const s = stores(world);
     return s.scope.get(s.stack);
   };
+  const cameras = names.flatMap((name) => desc.screens[name].camera ?? []);
+  // Each tick, so a restored world and a camera made after the stack are framed too.
+  const frame = (world: World) => {
+    const stack = current(world), name = held(stack, "camera"), brain = must(world.resource(og.CameraBrain));
+    if (name === undefined) {
+      if (cameras.some((c) => world.find(c) === brain.solo)) brain.solo = 0 as typeof brain.solo;
+      return;
+    }
+    const camera = world.find(name);
+    if (camera === null) throw new Error(`screen stack ${desc.id}: no entity named "${name}" for the camera of "${stack.at(-1)}"`);
+    if (brain.solo === camera) return;
+    brain.solo = camera;
+    // The brain's blends stand still with the world.
+    brain.soloBlend = runs(stack) ? -1 : 0;
+  };
   const currentParams = (world: World) => {
     const s = stores(world);
     return s.scope.get(s.paramsStack);
@@ -287,7 +304,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
   };
   const router = defineSystem(
     `${pascal}ScreenRouter`,
-    { reads: [Request], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock] },
+    { reads: [Request], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock, ...(cameras.length > 0 ? [og.CameraBrain] : [])] },
     (_query, _time, world) => {
       sync(world);
       const top = current(world).at(-1);
@@ -307,6 +324,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
         else if (move === "replace") replace(world, name);
         else if (move === "back") back(world, name);
       }
+      if (cameras.length > 0) frame(world);
     },
   );
   return {
