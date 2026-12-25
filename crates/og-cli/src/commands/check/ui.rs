@@ -1,5 +1,6 @@
-//! UI checks run by `og check`: Tailwind class resolution (OG9105) and
-//! missing companion declarations (OG9106).
+//! UI checks run by `og check`: Tailwind class resolution (OG9105), looks
+//! written outside the skin (OG9111) and missing companion declarations
+//! (OG9106).
 
 use super::*;
 
@@ -115,28 +116,46 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
         let file = typescript_path(path.strip_prefix(&p.root).unwrap_or(&path));
         let found =
             nsh_jsx::unknown_classes_with(&path.to_string_lossy(), &text, |s| classes.unknown(s));
-        for u in found {
-            let message = match nearest_class(&u.class, &names, &mut classes) {
-                Some(near) => format!("unknown class `{}`: use `{near}`", u.class),
-                None => format!("unknown class `{}`", u.class),
-            };
+        let mut tell = |u: &nsh_jsx::UnknownClass, code: u32, message: String| {
             report.raw.push_str(&format!(
-                "{file}({},{}): error OG{UNKNOWN_CLASS}: {message}\n",
+                "{file}({},{}): error OG{code}: {message}\n",
                 u.line, u.column
             ));
             report.diagnostics.push(Diagnostic {
                 file: Some(file.clone()),
                 line: Some(u.line as u32),
                 col: Some(u.column as u32),
-                code: UNKNOWN_CLASS,
+                code,
                 message,
             });
+        };
+        for u in found {
+            let message = match nearest_class(&u.class, &names, &mut classes) {
+                Some(near) => format!("unknown class `{}`: use `{near}`", u.class),
+                None => format!("unknown class `{}`", u.class),
+            };
+            tell(&u, UNKNOWN_CLASS, message);
+        }
+        if nsh_jsx::writes_skin(&path.to_string_lossy(), &text) {
+            continue;
+        }
+        for u in
+            nsh_jsx::unknown_classes_with(&path.to_string_lossy(), &text, |s| classes.paints(s))
+        {
+            let message = format!(
+                "`{}` is a look, which the skin says: write it in a part of the skin given to setSkin and name the part here (`part=\"…\"`)",
+                u.class
+            );
+            tell(&u, LOOK, message);
         }
     }
 }
 
 /// The diagnostic code of an unknown class in a game's TSX.
 const UNKNOWN_CLASS: u32 = 9105;
+
+/// The diagnostic code of a class that paints, written outside a skin.
+const LOOK: u32 = 9111;
 
 /// The diagnostic code of a string table a source imports that is not there.
 const MISSING_TABLE: u32 = 9106;

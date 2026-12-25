@@ -69,6 +69,12 @@ pub fn unknown_classes(path: &str, source: &str, theme: &Theme) -> Vec<UnknownCl
     })
 }
 
+/// Whether `source` (the module at `path`) writes a skin or parts of one: it
+/// imports their types.
+pub fn writes_skin(path: &str, source: &str) -> bool {
+    oxc::span::SourceType::from_path(path).is_ok_and(|kind| classes::is_skin(source, kind))
+}
+
 /// Checks static JSX class strings with the host's runtime resolver, so
 /// host-owned utilities and pack images have the same contract at check
 /// time and at paint time.

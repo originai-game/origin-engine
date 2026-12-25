@@ -467,6 +467,21 @@ fn every_class_the_vocabulary_names_resolves() {
 }
 
 #[test]
+fn a_class_that_paints_is_told_from_one_that_places() {
+    let (mut classes, _) = Classes::new(Some(&Pack::default_pack().theme_json())).unwrap();
+    let paints = "bg-black/50 hover:bg-layer-1 border border-s-4 rounded-md md:shadow-float text-fg \
+                  text-white/70 text-[#fff3dc] group-data-[lit=true]/part:text-accent \
+                  data-[a:b]:from-shade/75 text-shadow-lg surface-brushed";
+    let places = "absolute -start-2 inset-x-0 w-[46%] text-sm text-center text-[12px] text-trim \
+                  text-fit hover:scale-105 opacity-65 transition top-hud-4 font-bold tracking-wide \
+                  bottom-6";
+    assert_eq!(
+        classes.paints(&format!("{paints} {places}")),
+        paints.split_whitespace().collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn a_skin_layer_recolours_the_classes_that_name_its_roles() {
     let skin = |json: &str| -> serde_json::Map<String, serde_json::Value> {
         serde_json::from_str(json).unwrap()

@@ -996,6 +996,66 @@ impl Classes {
         out
     }
 
+    /// The classes that paint: colours, borders, radii, shadows and finishes,
+    /// which a game writes in its skin.
+    pub fn paints(&mut self, classes: &str) -> Vec<String> {
+        const PAINT: [&str; 25] = [
+            "bg",
+            "from",
+            "via",
+            "to",
+            "border",
+            "divide",
+            "rounded",
+            "shadow",
+            "inset-shadow",
+            "drop-shadow",
+            "text-shadow",
+            "text-stroke",
+            "ring",
+            "inset-ring",
+            "outline",
+            "backdrop",
+            "decoration",
+            "fill",
+            "stroke",
+            "caret",
+            "accent",
+            "surface",
+            "corner",
+            "glow",
+            "nine",
+        ];
+        let named = |utility: &str, name: &str| {
+            utility
+                .strip_prefix(name)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        };
+        classes
+            .split_whitespace()
+            .filter(|class| {
+                // A variant ends at a colon outside its brackets.
+                let mut depth = 0;
+                let mut cut = 0;
+                for (i, c) in class.char_indices() {
+                    match c {
+                        '[' | '(' => depth += 1,
+                        ']' | ')' => depth -= 1,
+                        ':' if depth == 0 => cut = i + 1,
+                        _ => {}
+                    }
+                }
+                let utility = class[cut..].trim_start_matches(['-', '!']);
+                // `text-` takes a size or a colour, and so does no other.
+                PAINT.iter().any(|name| named(utility, name))
+                    || utility
+                        .strip_prefix("text-")
+                        .is_some_and(|ink| self.unknown(&format!("caret-{ink}")).is_empty())
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// The state bits `classes` reads (`hover:` …): an element whose
     /// classes read none keeps one record.
     pub fn tracked(&mut self, classes: &str) -> u16 {
