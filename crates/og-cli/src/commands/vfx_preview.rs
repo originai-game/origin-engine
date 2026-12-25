@@ -1352,6 +1352,20 @@ fn framing(b: Option<Bounds>) -> ([f64; 3], f64) {
     (centre, distance)
 }
 
+/// Waits until no other preview runs in this project.
+fn turn(path: &Path) -> Result<std::fs::File, String> {
+    let why = |e: std::io::Error| format!("{}: {e}", path.display());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(why)?;
+    }
+    let file = std::fs::File::create(path).map_err(why)?;
+    if file.try_lock().is_err() {
+        eprintln!("og preview vfx: waiting for this project's other preview to finish");
+        file.lock().map_err(why)?;
+    }
+    Ok(file)
+}
+
 fn view_command(b: Option<Bounds>, lift: f64, layered: bool) -> String {
     let (mut c, distance) = framing(b);
     c[1] += lift;
@@ -2185,6 +2199,12 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             .work_dir()
             .join(format!("vfx-live-{port}-{}", std::process::id())),
         None => p.work_dir().join("vfx-preview"),
+    };
+    // One at a time in a project: two would draw into each other's stage, and
+    // time each other's work. Freed when this returns.
+    let _turn = match a.live {
+        Some(_) => None,
+        None => Some(turn(&scratch.with_extension("lock")).map_err(fail)?),
     };
     live::prepare(&p, &scratch, dim).map_err(fail)?;
     let mut context = if let Some(unit) = a.hud_unit {
