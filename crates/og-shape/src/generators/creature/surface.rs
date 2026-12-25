@@ -16,6 +16,9 @@ pub(super) struct Net {
 /// Rounds of evening out.
 const RELAX: usize = 3;
 
+/// A shell shorter than this many cells is not a limb's.
+const CRUMB: f64 = 3.5;
+
 /// The lattice samples a block's side holds.
 const BLOCK: usize = 4;
 
@@ -183,7 +186,8 @@ pub(super) fn net(part: &str, field: &Field<'_>, cell: f64) -> Result<Net, Strin
     if triangles.is_empty() {
         return Err(format!("{who} is thinner than its cell everywhere"));
     }
-    let count = shells(points.len(), &triangles);
+    crumbs(&mut points, &mut triangles, CRUMB * cell);
+    let count = shells(points.len(), &triangles).1;
     let want = if field.strands.is_empty() {
         field.loose.len()
     } else {
@@ -230,8 +234,40 @@ pub(super) fn net(part: &str, field: &Field<'_>, cell: f64) -> Result<Net, Strin
     })
 }
 
-/// Separate closed shells of a mesh.
-fn shells(points: usize, triangles: &[[u32; 3]]) -> usize {
+/// Leaves out the shells smaller than `size`, beside the largest: where a
+/// limb tapers to a point thinner than a cell, the lattice finds only beads
+/// of it, and its flesh ends before them.
+fn crumbs(points: &mut Vec<DVec3>, triangles: &mut Vec<[u32; 3]>, size: f64) {
+    let (shell, count) = shells(points.len(), triangles);
+    if count == 1 {
+        return;
+    }
+    let mut boxes = vec![(DVec3::INFINITY, DVec3::NEG_INFINITY); points.len()];
+    for (p, &s) in points.iter().zip(&shell) {
+        let b = &mut boxes[s as usize];
+        *b = (b.0.min(*p), b.1.max(*p));
+    }
+    let long = |s: u32| (boxes[s as usize].1 - boxes[s as usize].0).length();
+    let most = shell.iter().map(|&s| long(s)).fold(0.0, f64::max);
+    let kept = |i: u32| long(shell[i as usize]) >= size.min(most);
+    let mut to = vec![NONE; points.len()];
+    let mut n = 0;
+    for i in 0..points.len() {
+        if kept(i as u32) {
+            to[i] = n;
+            points[n as usize] = points[i];
+            n += 1;
+        }
+    }
+    points.truncate(n as usize);
+    triangles.retain(|t| kept(t[0]));
+    triangles
+        .iter_mut()
+        .for_each(|t| *t = t.map(|i| to[i as usize]));
+}
+
+/// Which closed shell of a mesh each point is on, and how many there are.
+fn shells(points: usize, triangles: &[[u32; 3]]) -> (Vec<u32>, usize) {
     let mut root: Vec<u32> = (0..points as u32).collect();
     fn find(root: &mut [u32], mut i: u32) -> u32 {
         while root[i as usize] != i {
@@ -250,7 +286,8 @@ fn shells(points: usize, triangles: &[[u32; 3]]) -> usize {
             }
         }
     }
-    n
+    let of = (0..points as u32).map(|i| find(&mut root, i)).collect();
+    (of, n)
 }
 
 /// The most shells a part's limbs should make (they may touch and make

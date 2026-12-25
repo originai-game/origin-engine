@@ -2,7 +2,7 @@
 //! roots, and each bone's flesh as a capsule. All of it is read from where a
 //! vertex falls on the limbs, so it follows any description.
 
-use super::body::{Body, Ring, STEPS, Strand};
+use super::body::{Blob, Body, Ring, STEPS, Strand};
 use super::desc::Creature;
 use super::field::{Field, Hit, Tiles, blob};
 use super::surface::Net;
@@ -17,10 +17,10 @@ use std::collections::BTreeMap;
 const SMOOTH: usize = 6;
 
 /// A vertex's share of each strand near it.
-struct Near {
-    strand: usize,
-    share: f64,
-    hit: Hit,
+pub(super) struct Near {
+    pub strand: usize,
+    pub share: f64,
+    pub hit: Hit,
 }
 
 /// What is smoothed over the surface.
@@ -34,7 +34,7 @@ struct Bound {
 }
 
 /// The strands whose flesh a vertex is on, nearest first.
-fn near(field: &Field<'_>, p: DVec3, cell: f64) -> Vec<Near> {
+pub(super) fn near(field: &Field<'_>, p: DVec3, cell: f64) -> Vec<Near> {
     let mut all: Vec<(usize, Hit, f64, f64)> = field
         .hits(p)
         .map(|(i, h, flesh)| {
@@ -237,7 +237,7 @@ pub(super) fn four(mut list: Vec<(u16, f64)>) -> ([u16; 4], [f32; 4]) {
 
 /// Where a point lies on an unrolled tube: the angle round it from its
 /// `up`, its radius there and the way along, over the caps too.
-fn unroll(h: &Hit, end: f64) -> (f64, f64, f64) {
+pub(super) fn unroll(h: &Hit, end: f64) -> (f64, f64, f64) {
     let round = (h.across * h.across + h.through * h.through).sqrt();
     let cap = (0.5 * (h.ring.width + h.ring.height) - round).max(0.0) + h.past.abs();
     let v = if h.past == 0.0 {
@@ -250,8 +250,29 @@ fn unroll(h: &Hit, end: f64) -> (f64, f64, f64) {
     (atan2(h.across, h.through), round, v)
 }
 
+/// An ellipsoid's axis it is thinnest along, and the two across it.
+fn thinnest(b: &Blob) -> [usize; 3] {
+    let r = b.radius;
+    let t = (0..3).fold(0, |t, k| if r[k] < r[t] { k } else { t });
+    [t, (t + 1) % 3, (t + 2) % 3]
+}
+
+/// Where a point of a hollow's wall lies on one half of it spread flat: a
+/// half is what faces the other over its thinnest axis.
+fn spread(b: &Blob, high: bool, p: DVec3) -> DVec2 {
+    let v = DVec3::from(b.axes.map(|a| (p - b.at).dot(a)));
+    let [t, x, y] = thinnest(b);
+    let unit = (v / b.radius).normalize_or_zero();
+    let off = acos(if high { unit[t] } else { -unit[t] }.clamp(-1.0, 1.0));
+    let q = DVec2::new(v[x], v[y]) * if off > 1e-6 { off / sin(off) } else { 1.0 };
+    // Its wall is seen from inside.
+    let hand = b.axes[x].cross(b.axes[y]).dot(b.axes[t]);
+    DVec2::new(if (hand > 0.0) == high { q.x } else { -q.x }, q.y)
+}
+
 /// Binds a net to the skeleton and lays its uvs out: a chart per limb, cut
-/// along the side its `up` turns from.
+/// along the side its `up` turns from, and one for each wall of a slit, which
+/// its limb's chart would press flat.
 pub(super) fn bind(name: &str, field: &Field<'_>, net: &Net, cell: f64) -> Result<Part, String> {
     let mut bound: Vec<Bound> = Vec::with_capacity(net.points.len());
     // The limb (or, past them, the loose ellipsoid) each vertex is on most.
@@ -310,13 +331,56 @@ pub(super) fn bind(name: &str, field: &Field<'_>, net: &Net, cell: f64) -> Resul
         let (a, r, v) = unroll(&s.hit(p), s.rings[s.rings.len() - 1].arc);
         (if s.reflected { -a } else { a }, r, v)
     };
-    let charts = field.strands.len().max(field.loose.len());
+    let limbs = field.strands.len().max(field.loose.len());
+    let charts = limbs + 2 * field.hollows.len();
     let mut made: BTreeMap<(u32, usize, bool), u32> = BTreeMap::new();
     let mut from: Vec<(u32, usize)> = Vec::new();
     let mut unrolled: Vec<DVec2> = Vec::new();
     let mut indices: Vec<u32> = Vec::with_capacity(net.triangles.len() * 3);
     let pi = core::f64::consts::PI;
+    // How far a point is from the limbs without what is cut into them.
+    let limb = |p: DVec3| {
+        let all = field.strands.iter().map(|s| s.hit(p).distance);
+        all.fold(f64::INFINITY, f64::min)
+    };
+    // The hollow whose wall across its thinnest axis, or whose back where the
+    // two meet, a triangle is on, and which half of it.
+    let wall = |t: &[u32; 3]| {
+        let [p, q, r] = t.map(|i| net.points[i as usize]);
+        let middle = (p + q + r) / 3.0;
+        let out = (q - p).cross(r - p).normalize_or_zero();
+        field.hollows.iter().enumerate().find_map(|(h, b)| {
+            let axis = b.axes[thinnest(b)[0]];
+            let high = (middle - b.at).dot(axis) > 0.0;
+            let facing = if high { -out.dot(axis) } else { out.dot(axis) };
+            let off = blob(b, middle).abs() / (b.mass.blend + cell);
+            let deep = limb(middle) < -b.mass.blend;
+            (off < 0.5 && facing > 0.5 || off < 1.0 && deep).then_some((h, high))
+        })
+    };
+    // A hollow pressed into its limb (an eye's) lies in the limb's chart as
+    // it is; one cut into it on edge (a mouth) does not.
+    let slits: Vec<bool> = (field.hollows.iter())
+        .map(|b| {
+            let axis = b.axes[thinnest(b)[0]];
+            let slope = |a: DVec3| limb(b.at + a * cell) - limb(b.at - a * cell);
+            let out = DVec3::new(slope(DVec3::X), slope(DVec3::Y), slope(DVec3::Z));
+            out.normalize_or_zero().dot(axis).abs() < 0.5
+        })
+        .collect();
     for t in &net.triangles {
+        if let Some((h, high)) = wall(t).filter(|w| slits[w.0]) {
+            let b = field.hollows[h];
+            let chart = limbs + 2 * h + usize::from(high);
+            for &i in t {
+                indices.push(*made.entry((i, chart, false)).or_insert_with(|| {
+                    from.push((i, chart));
+                    unrolled.push(spread(b, high, net.points[i as usize]));
+                    from.len() as u32 - 1
+                }));
+            }
+            continue;
+        }
         let own = t.map(|i| most[i as usize]);
         let chart = if own[1] == own[2] { own[1] } else { own[0] };
         let at = t.map(|i| flat(chart, net.points[i as usize]));
@@ -355,6 +419,7 @@ pub(super) fn bind(name: &str, field: &Field<'_>, net: &Net, cell: f64) -> Resul
         joints: Vec::with_capacity(from.len()),
         weights: Vec::with_capacity(from.len()),
         coat: Coat::default(),
+        maps: None,
     };
     for (i, _) in &from {
         let b = &bound[*i as usize];
@@ -538,7 +603,9 @@ pub(super) fn capsules(parts: &[Part], body: &Body) -> Vec<Capsule> {
 pub(super) fn legs(c: &Creature, nets: &[Net], body: &Body) -> Vec<Leg> {
     let nearest = |p: DVec3| {
         let far = |j: &Joint| segment(p, j.head, j.tail).0;
-        let all = body.joints.iter().map(far).enumerate();
+        // Blades' bones come after the limbs'.
+        let limbs = body.strands.iter().map(|s| s.bones).sum();
+        let all = body.joints[..limbs].iter().map(far).enumerate();
         all.min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |(i, _)| i)
     };
     body.strands
