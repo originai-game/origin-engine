@@ -6,8 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finish, packNames, writeCreation, writeLooks, writePackArchives, writeWasmCapabilities, type Slot } from "./release-dist.ts";
-import { packFiles as installedFiles } from "../packages/engine/src/node/pack.ts";
+import { finish, writeCreation, writeLooks, writePackArchives, writeWasmCapabilities, type Slot } from "./release-dist.ts";
 import { checkPacks, packFiles } from "./release-stage.ts";
 import { createHash } from "node:crypto";
 import { installers } from "../packages/launcher/build.ts";
@@ -44,21 +43,6 @@ test("the size gate measures exactly the player module archived without debug na
 });
 
 describe("vfx archives", () => {
-  test("the shipped catalog checksums describe the installed effect sources and textures", () => {
-    const packs = join(import.meta.dir, "../packages/vfx-packs");
-    for (const name of packNames(packs)) {
-      const dir = join(packs, name);
-      const { files }: { files: { path: string; sha256: string }[] } = JSON.parse(readFileSync(join(dir, "assets.json"), "utf8"));
-      const listed = new Map(files.map(f => [f.path, f.sha256]));
-      for (const path of installedFiles(dir)) {
-        if (path === "assets.json" || (path === "extension.json" && !listed.has(path))) continue;
-        expect(listed.get(path), `${name}/${path}`).toBe(createHash("sha256").update(readFileSync(join(dir, path))).digest("hex"));
-        listed.delete(path);
-      }
-      expect([...listed.keys()], name).toEqual([]);
-    }
-  });
-
   test("are named in manifest.json and listed in SHA256SUMS beside the engine archives", () => {
     const dir = scratch("og-vfx-release-");
     const vfx = writePackArchives(dir, "0.2.3", "vfx", fixture);

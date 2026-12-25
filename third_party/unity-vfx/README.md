@@ -10,7 +10,7 @@ Original downloads:
 - https://unity3d.com/files/labs/downloads/vfx/assets01/Explosion02/Explosion02-flipbooks.zip
 - https://unity3d.com/files/labs/downloads/vfx/assets01/DiscSmoke01/DiscSmoke01-flipbooks.zip
 
-The cinematic-realism downloadable pack uses PNG RGBA conversions.
+The effect textures made from them are PNG RGBA conversions.
 Explosion02_5x5 uses the linear HDR EXR, not the highlight-clipped TGA.
 Clamp negative RGB to zero, divide RGB by 1 + max(R, G, B), then encode
 sRGB; alpha is unchanged. This hue-preserving range compression keeps

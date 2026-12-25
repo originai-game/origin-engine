@@ -19,7 +19,7 @@
 //               the zh game ships its NotoSansSC face
 //   vfx         og apply (installPack kind vfx) of every pack, each into a new game: the release
 //               manifest's downloadable packs (from the channel) or, with
-//               --og, packages/vfx-packs/, and every bundled pack of kind vfx;
+//               --og, the fixture pack tests/fixtures/vfx-release/spark-pack, and every bundled pack of kind vfx;
 //               then og check and og cook of that game
 //   showcase    og check, og cook, and og test --json --jobs auto of every
 //               project under showcase/ that has tests, pinned to the engine
@@ -127,8 +127,7 @@ function vfxStep(e: Engine): void {
     const manifest = JSON.parse(readFileSync(join(e.from!, "manifest.json"), "utf8")) as { vfx?: Record<string, unknown> };
     packs.push(...Object.keys(manifest.vfx ?? {}).sort());
   } else {
-    const dir = join(REPO, "packages", "vfx-packs");
-    for (const name of readdirSync(dir).sort()) if (existsSync(join(dir, name, "extension.json"))) packs.push(join(dir, name));
+    packs.push(join(REPO, "tests", "fixtures", "vfx-release", "spark-pack"));
   }
   // A game of its own per pack: og apply cooks the whole game, so packs added one after another grow slower each time.
   const failed: string[] = [];

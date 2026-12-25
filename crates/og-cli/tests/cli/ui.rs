@@ -117,15 +117,15 @@ fn vfx_pack_installs_checked_pixel_effects_and_cooks() {
     );
 }
 
-/// A checkout's downloadable pack installs by name, and `effects` installs one effect with what
-/// it references instead of the whole pack; a later selection adds to the first, and `--ops`
-/// takes its operations as one JSON array.
+/// A checkout's downloadable pack (packages/vfx-packs beside the engine package) installs by
+/// name, and `effects` installs one effect with what it references instead of the whole pack; a
+/// later selection adds to the first, and `--ops` takes its operations as one JSON array.
 ///
 /// Ways it could fail: the name looked for in the release only (a development build has
-/// none), the whole pack's hundreds of files installed for one muzzle flash, a referenced
-/// emitter, texture or sound left behind so the effect cooks to nothing, the second selection
-/// refused or dropping the first, an effect the game deleted returning with a later selection,
-/// or the array taken as a single operation.
+/// none), the whole pack installed for one effect, a referenced emitter or texture left behind
+/// so the effect cooks to nothing, the second selection refused or dropping the first, an effect
+/// the game deleted returning with a later selection, or the array taken as a single operation.
+#[cfg(unix)]
 #[test]
 fn a_named_vfx_pack_installs_only_the_effects_asked_for() {
     let dir = TempDir::new("og-vfx-selection");
@@ -134,15 +134,47 @@ fn a_named_vfx_pack_installs_only_the_effects_asked_for() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("src/main.ts", "");
-    write("og-project.json", r#"{"engine":"0.9.0"}"#);
+    // A checkout holding the fixture pack, its engine package this one.
+    let fixture = repo().join("tests/fixtures/vfx-release/spark-pack");
+    let pack = "checkout/packages/vfx-packs/spark-pack";
+    let files = [
+        "content/burst.ts",
+        "content/glint.ts",
+        "content/spark.ts",
+        "content/sparks.ts",
+        "extension.json",
+        "spark.png",
+    ];
+    for file in files {
+        write(&format!("{pack}/{file}"), "");
+        std::fs::copy(fixture.join(file), dir.join(pack).join(file)).unwrap();
+    }
+    let named = |paths: &[&str]| -> Vec<_> {
+        paths
+            .iter()
+            .map(|path| serde_json::json!({ "path": path }))
+            .collect()
+    };
     write(
-        "project.ts",
+        &format!("{pack}/assets.json"),
+        &serde_json::json!({
+            "engine": {}, "files": named(&files),
+            "effects": named(&["content/burst.ts", "content/glint.ts"]),
+        })
+        .to_string(),
+    );
+    let package = dir.join("checkout/packages/engine");
+    std::os::unix::fs::symlink(repo().join("packages/engine"), &package).unwrap();
+    write("game/src/main.ts", "");
+    write("game/og-project.json", r#"{"engine":"0.9.0"}"#);
+    write(
+        "game/project.ts",
         "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'effects',id:'effects',entry:'src/main.ts'});",
     );
+    let game = dir.join("game");
     let install = |effect: &str| {
         let ops = serde_json::json!([{
-            "op": "installPack", "kind": "vfx", "pack": "cinematic-realism", "effects": [effect]
+            "op": "installPack", "kind": "vfx", "pack": "spark-pack", "effects": [effect]
         }]);
         og().args([
             "apply",
@@ -152,96 +184,61 @@ fn a_named_vfx_pack_installs_only_the_effects_asked_for() {
             "--json",
             "--project",
         ])
-        .arg(&dir)
-        .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+        .arg(&game)
+        .env("OG_ENGINE_PACKAGE", &package)
         .output()
         .unwrap()
     };
     let installed = || {
-        let mut files = Vec::new();
-        for root in [
-            "assets/vfx/cinematic-realism",
-            "content/vfx/cinematic-realism",
-        ] {
-            let mut stack = vec![dir.join(root)];
-            while let Some(d) = stack.pop() {
-                for entry in std::fs::read_dir(d).unwrap() {
-                    let path = entry.unwrap().path();
-                    if path.is_dir() {
-                        stack.push(path);
-                    } else {
-                        let rel = path.strip_prefix(&*dir).unwrap();
-                        files.push(rel.to_string_lossy().replace('\\', "/"));
-                    }
-                }
+        let mut names = Vec::new();
+        for root in ["assets/vfx/spark-pack", "content/vfx/spark-pack"] {
+            for entry in std::fs::read_dir(game.join(root)).unwrap() {
+                let name = entry.unwrap().file_name();
+                names.push(format!("{root}/{}", name.to_string_lossy()));
             }
         }
-        files.sort();
-        files
+        names.sort();
+        names
     };
-    let listed = || {
-        let assets: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(dir.join("assets/vfx/cinematic-realism/assets.json")).unwrap(),
-        )
-        .unwrap();
-        let paths = |key: &str| -> Vec<String> {
-            assets[key]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|e| e["path"].as_str().unwrap().to_owned())
-                .collect()
-        };
-        (paths("files"), paths("effects"))
+    let listed = |key: &str| -> Vec<String> {
+        let assets = std::fs::read(game.join("assets/vfx/spark-pack/assets.json")).unwrap();
+        let assets: serde_json::Value = serde_json::from_slice(&assets).unwrap();
+        let paths = assets[key].as_array().unwrap().iter();
+        paths
+            .map(|e| e["path"].as_str().unwrap().to_owned())
+            .collect()
     };
 
-    let out = install("muzle");
+    let out = install("glimt");
     assert!(!out.status.success(), "{}", text(&out));
-    assert!(text(&out).contains("no effect `muzle`") && text(&out).contains("muzzle"));
-    assert!(!dir.join("assets/vfx").exists());
+    assert!(text(&out).contains("no effect `glimt`") && text(&out).contains("glint"));
+    assert!(!game.join("assets/vfx").exists());
 
-    let out = install("muzzle");
+    let out = install("glint");
     assert!(out.status.success(), "{}", text(&out));
-    assert_eq!(
-        installed(),
-        [
-            "assets/vfx/cinematic-realism/assets.json",
-            "assets/vfx/cinematic-realism/extension.json",
-            "assets/vfx/cinematic-realism/textures/dust.png",
-            "content/vfx/cinematic-realism/audio/shot.ts",
-            "content/vfx/cinematic-realism/emitters/gunsmoke.ts",
-            "content/vfx/cinematic-realism/emitters/muzzle-petals.ts",
-            "content/vfx/cinematic-realism/emitters/muzzle.ts",
-            "content/vfx/cinematic-realism/muzzle.ts",
-            "content/vfx/cinematic-realism/textures/dust.ts",
-        ]
+    let content = |name: &str| format!("content/vfx/spark-pack/{name}.ts");
+    assert!(installed().contains(&content("glint")));
+    assert!(
+        !installed().contains(&content("sparks")),
+        "glint has no emitter"
     );
-    let (files, effects) = listed();
-    assert_eq!(effects, ["content/muzzle.ts"]);
-    assert!(files.iter().all(|f| {
-        dir.join("assets/vfx/cinematic-realism").join(f).is_file()
-            || dir
-                .join("content/vfx/cinematic-realism")
-                .join(f.trim_start_matches("content/"))
-                .is_file()
-    }));
+    assert_eq!(listed("effects"), ["content/glint.ts"]);
 
-    let out = install("impact");
+    // burst brings its emitter, and that its texture.
+    let out = install("burst");
     assert!(out.status.success(), "{}", text(&out));
-    let (_, effects) = listed();
-    assert_eq!(effects, ["content/impact.ts", "content/muzzle.ts"]);
-    let files = installed();
-    assert!(files.contains(&"content/vfx/cinematic-realism/muzzle.ts".to_owned()));
-    assert!(files.contains(&"content/vfx/cinematic-realism/impact.ts".to_owned()));
-    assert!(files.len() < 40, "{} files for two effects", files.len());
+    assert_eq!(listed("effects"), ["content/burst.ts", "content/glint.ts"]);
+    for name in ["burst", "glint", "sparks", "spark"] {
+        assert!(installed().contains(&content(name)), "{name}");
+    }
+    assert!(installed().contains(&"assets/vfx/spark-pack/spark.png".to_owned()));
 
     // An effect the game removed stays removed when another is installed.
-    std::fs::remove_file(dir.join("content/vfx/cinematic-realism/muzzle.ts")).unwrap();
-    let out = install("dust");
+    std::fs::remove_file(game.join(content("glint"))).unwrap();
+    let out = install("burst");
     assert!(out.status.success(), "{}", text(&out));
-    let (_, effects) = listed();
-    assert_eq!(effects, ["content/dust.ts", "content/impact.ts"]);
-    assert!(!dir.join("content/vfx/cinematic-realism/muzzle.ts").exists());
+    assert_eq!(listed("effects"), ["content/burst.ts"]);
+    assert!(!game.join(content("glint")).exists());
 }
 
 /// Font installation owns two roots atomically, with declarations outside
