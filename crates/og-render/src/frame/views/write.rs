@@ -89,8 +89,7 @@ impl Views {
                     height: p.size.1,
                 },
             );
-            let records =
-                crate::frame::view_records(scene, kept, lights, &slot.clusters.kept, p.position);
+            let records = crate::frame::view_records(scene, kept, lights, &slot.clusters.kept);
             crate::clusters::write_tables(
                 queue,
                 &slot.light_tables,

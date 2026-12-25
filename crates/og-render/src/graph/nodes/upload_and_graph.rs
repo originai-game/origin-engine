@@ -282,7 +282,7 @@ impl Renderer {
             g.relight(
                 &self.queue,
                 &frame_uniforms.uniform,
-                &cw.lights_frame.lights_gpu,
+                &scene.lighting.lights,
                 self.lights.baked_environment,
                 stirred,
             );
