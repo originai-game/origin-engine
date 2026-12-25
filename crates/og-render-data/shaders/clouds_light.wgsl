@@ -45,7 +45,7 @@ fn cloud_phases(cos_t: f32) -> vec4<f32> {
 // that light and of the cloud's extinction there. `od`: the optical depth
 // of cloud between the point and the sun; `near`: that of its first tens
 // of metres; `deep`: that of the cloud's envelope, the cloud without its
-// billows (cloud_key_depth); `phase`: cloud_phases; `inner`: the share
+// billows (CloudKeyWay); `phase`: cloud_phases; `inner`: the share
 // of the light scattered more than once that reaches the eye from there
 // (less at a cloud's skin, where half its directions are clear air, than
 // in its body: Schneider's in-scatter probability, which draws the dark
@@ -100,35 +100,66 @@ fn cloud_sunlit(od: f32, near: f32, deep: f32, phase: vec4<f32>, inner: f32, cos
 // the layer's bounds hold no cloud reads none. (Read past the first
 // tens of metres alone, the map drew a heap's dome as one smooth shade and
 // no billow shadowed the next.)
-fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: vec3<f32>, fine: bool, samples: u32) -> vec3<f32> {
+//
+// Its caller marches it a sample at a time, reading the cloud itself: a
+// CloudKeyWay from cloud_key_way, cloud_key_next's points until there is
+// none, each read's cloud added by cloud_key_add, then cloud_key_past.
+struct CloudKeyWay {
+  od: f32,
+  near: f32,
+  deep: f32,
+  // The next sample's length and how far along it starts.
+  span: f32,
+  along: f32,
+  // How many are taken, of how many.
+  taken: u32,
+  samples: u32,
+  fine: bool,
+};
+
+fn cloud_key_way(fine: bool, samples: u32) -> CloudKeyWay {
+  let light = frame.clouds[CLOUD_LIGHT];
+  return CloudKeyWay(0.0, 0.0, 0.0, light.y, 0.0, 0u, min(u32(light.x), samples), fine);
+}
+
+// The field's point of the way's next sample that may hold cloud, and its
+// length in w (0: none is left).
+fn cloud_key_next(way: ptr<function, CloudKeyWay>, layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: vec3<f32>) -> vec4<f32> {
   let radius = cloud_radius();
   let top_h = cloud_row(layer, 3u).x;
-  let light = frame.clouds[CLOUD_LIGHT];
-  var od = 0.0;
-  var near = 0.0;
-  var deep = 0.0;
-  var span = light.y;
-  var along = 0.0;
   let bounded = frame.clouds[CLOUD_MARCH].x > 0.5;
-  for (var k = 0u; k < min(u32(light.x), samples); k++) {
-    let delta = to_light * (along + span * (0.25 + 0.5 * ray.light_jitter));
+  while ((*way).taken < (*way).samples) {
+    let span = (*way).span;
+    let delta = to_light * ((*way).along + span * (0.25 + 0.5 * ray.light_jitter));
     let q = p + delta;
     let q_h = cloud_height_offset(p, h, delta, q, radius);
     if (q_h > top_h) { break; }
+    (*way).along += span;
+    (*way).span = span * frame.clouds[CLOUD_LIGHT].z;
+    (*way).taken += 1u;
     let at = cloud_field_at(layer, ray, q, q_h);
-    if (!bounded || cloud_bounded(layer, at)) {
-      let sample = cloud_density_in(layer, at, span, fine && k < 2u) * span;
-      od += sample.x;
-      deep += sample.y;
-    }
-    along += span;
-    span *= light.z;
-    if (k == 1u) { near = od; }
+    if (!bounded || cloud_bounded(layer, at)) { return vec4<f32>(at, span); }
   }
-  if (min(light.x, f32(samples)) < 2.0) { near = od; }
-  if (bounded) {
+  return vec4<f32>(0.0);
+}
+
+fn cloud_key_add(way: ptr<function, CloudKeyWay>, sigma: f32, envelope: f32, span: f32) {
+  (*way).od += sigma * span;
+  (*way).deep += envelope * span;
+  if ((*way).taken <= 2u) { (*way).near = (*way).od; }
+}
+
+// The depths (x, y and z above) of the way once marched, with the rest of it.
+fn cloud_key_past(way: CloudKeyWay, layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: vec3<f32>) -> vec3<f32> {
+  var od = way.od;
+  var deep = way.deep;
+  // (None where the way left the layer before its second sample.)
+  let near = select(0.0, way.near, way.taken >= 2u || way.samples < 2u);
+  if (frame.clouds[CLOUD_MARCH].x > 0.5) {
+    let radius = cloud_radius();
+    let top_h = cloud_row(layer, 3u).x;
     let base = cloud_row(layer, 0u).z;
-    let delta = to_light * along;
+    let delta = to_light * way.along;
     let q = p + delta;
     let q_h = cloud_height_offset(p, h, delta, q, radius);
     let hf = (q_h - base) / max(top_h - base, 1.0);

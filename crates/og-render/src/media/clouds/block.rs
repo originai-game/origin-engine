@@ -37,7 +37,7 @@ const RAIN_STEPS: f32 = 12.0;
 const RAIN_FALL: f32 = 7.0;
 /// The key's samples from a point of cloud at
 /// [`crate::RenderQuality::cloud_step_scale`] 1 (clouds_light.wgsl
-/// `cloud_key_depth`), the first's length and their reach, of the scale:
+/// `CloudKeyWay`), the first's length and their reach, of the scale:
 /// some 25 m and 1.5 km at the default scale, the billows' size and a
 /// cumulus' height.
 const LIGHT_SAMPLES: f32 = 5.0;

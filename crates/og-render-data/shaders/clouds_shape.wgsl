@@ -606,23 +606,27 @@ fn cloud_clear(col: CloudColumn, under: f32) -> f32 {
   return under * frame.clouds[CLOUD_FIELD].x / (CLOUD_SLOPE * pitch * max(cloud_erosion(col) * (1.0 - cloud_detail_share()), 1e-3));
 }
 
-// The cloud of layer `layer` at the field's point `at`, read over `texel`
-// metres, with the detail where `fine`: the light's samples (clouds_light.wgsl
-// cloud_key_depth). x its extinction; y its envelope's, the cloud without
+// The extinction of the envelope of layer `layer`'s cloud in the column `col`,
+// `y` metres over its low, of the profile `profile` there: the cloud without
 // its billows (its core, where the noise leaves the cloud whole in most
 // places), which the light scattered many times
 // crosses: diffusing through a cloud, that light does not keep the shadow
 // of every billow it passed (shaded by the billows themselves, a heap's
 // flank turned from the sun drew each one's shadow as a streak down it).
-fn cloud_density_in(layer: u32, at: vec3<f32>, texel: f32, fine: bool) -> vec2<f32> {
+fn cloud_envelope(layer: u32, col: CloudColumn, y: f32, profile: f32) -> f32 {
+  let mean = 0.75 * cloud_erosion(col) * (1.0 - cloud_detail_share());
+  let body = cloud_row(layer, 0u).y * col.kind.erode.z * cloud_thin(col) * cloud_height_density(col, cloud_up(col, y));
+  return body * smoothstep(0.0, 0.3, (profile - mean) / max(1.0 - mean, 1e-3));
+}
+
+// The extinction of layer `layer` at the field's point `at`, read over
+// `texel` metres, without the detail (cloud_distant).
+fn cloud_density_in(layer: u32, at: vec3<f32>, texel: f32) -> f32 {
   let col = cloud_column(layer, at, false);
   let y = at.y - col.low;
   let profile = cloud_profile(col, y);
-  if (profile <= 0.0) { return vec2<f32>(0.0); }
-  let mean = 0.75 * cloud_erosion(col) * (1.0 - cloud_detail_share());
-  let body = cloud_row(layer, 0u).y * col.kind.erode.z * cloud_thin(col) * cloud_height_density(col, cloud_up(col, y));
-  let envelope = body * smoothstep(0.0, 0.3, (profile - mean) / max(1.0 - mean, 1e-3));
-  return vec2<f32>(cloud_density_from(layer, at, col, y, profile, texel, fine).x, envelope);
+  if (profile <= 0.0) { return 0.0; }
+  return cloud_density_from(layer, at, col, y, profile, texel, false).x;
 }
 
 // The shadow bake's cloud at `at` read over `texel` metres, the bake's step

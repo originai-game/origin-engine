@@ -435,30 +435,134 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
     let sample_h = select(base, top_h, k % 2u == 1u);
     sun_at[k] = cloud_sun(up * (radius + sample_h), sample_h, lit.to_light, lit.light, lit.physical);
   }
-  for (var i = 0u; i < u32(steps) * select(8u, 16u, ray.centred); i++) {
-    if (t >= last) { break; }
+  // The sample whose way to the key is being marched (CloudKeyWay), one of
+  // its samples a turn of the loop: the sample's cloud, and the depths of its
+  // column where no map holds them. (Marched in a loop of its own inside this
+  // one, every ray of a group waited at each sample any of them lit.)
+  var way: CloudKeyWay;
+  var keyed = false;
+  var body = vec3<f32>(0.0);
+  var bare = vec3<f32>(0.0);
+  var i = 0u;
+  let most = u32(steps) * select(8u, 16u, ray.centred);
+  loop {
     let p = o + d * t;
     let h = cloud_height_at(ray.viewer, d, t, p, radius);
-    let at = cloud_field_at(layer, ray, p, h);
     let stride = cloud_stride(t, grow, least, max(max_stride, min(grazing, t * widen)));
-    if (fine == 0u) {
-      // Across the air the bounds say no cloud stands in, whole strides
-      // at once (so a pixel's samples keep their dither), and at least the
-      // one stride from a sample the bounds hold no cloud at, without its
-      // column read (which would find none there).
-      if (mapped) {
-        let run = cloud_bounds_run(layer, ray, t, at.xz, stride);
-        let skip = max(floor((run - t) / stride), select(0.0, 1.0, run > t));
-        if (skip >= 1.0) {
-          t += skip * stride;
-          strode = true;
-          continue;
+    let near_w = smoothstep(0.25, 0.70, transmittance);
+    // What this turn reads the cloud for, and where.
+    var at = vec3<f32>(0.0);
+    var texel = 0.0;
+    var exact = false;
+    var detailed = false;
+    if (keyed) {
+      let next = cloud_key_next(&way, layer, ray, p, h, lit.to_light);
+      if (next.w <= 0.0) {
+        // The way is marched: the sample's light.
+        keyed = false;
+        let hf = (h - base) / active_thick;
+        let here = cloud_field_at(layer, ray, p, h);
+        var sun_here: vec3<f32>;
+        if (exact_terminator) {
+          sun_here = cloud_sun(p, h, lit.to_light, lit.light, lit.physical);
+        } else {
+          let along = clamp((t - start) / span, 0.0, 1.0);
+          let hf_s = clamp(hf, 0.0, 1.0);
+          sun_here = mix(mix(sun_at[0], sun_at[1], hf_s), mix(sun_at[2], sun_at[3], hf_s), along);
         }
+        if (mapped && distance(here, around_at) > around) {
+          around_at = here;
+          over_through = cloud_over_through(layer, ray, p, h);
+          sky_moments = cloud_baked_soft(layer + 2u, here.xz, 2.0 * around);
+          others = vec2<f32>(cloud_others_depth(layer, ray, p, true), cloud_others_depth(layer, ray, p, false));
+        }
+        sun_here *= over_through;
+        // The key through the cloud towards it (clouds_light.wgsl).
+        let key = cloud_key_past(way, layer, ray, p, h, lit.to_light);
+        let within = mix(0.6, 1.0, smoothstep(0.0, 0.3, body.y));
+        var sun = sun_here * cloud_sunlit(key.x, key.y, key.z, lit.phase, within, lit.cos_t);
+        if (flash.w > 0.0) {
+          let to = flash_at - p;
+          let dist2 = dot(to, to);
+          sun += vec3<f32>(0.75, 0.82, 1.0) * flash.w * (0.25 / PI) * exp(-sqrt(dist2) * l0.y * 0.03) / (1.0 + dist2 / 3.6e5);
+        }
+        // The sky's and the ground's light through the cloud over and under
+        // the point: its baked sky (a thick core's base dark, a thin cloud's
+        // and a gap's edge light) and the other layers'; without the maps
+        // its column's envelope.
+        var tau_up = bare.x;
+        var tau_down = bare.y;
+        var column_depth = bare.z;
+        if (mapped) {
+          let sky = sky_moments;
+          tau_up = cloud_slab(sky, hf).x;
+          tau_down = max(sky.r - tau_up, 0.0);
+          column_depth = sky.r;
+          tau_up += others.x;
+          tau_down += others.y;
+        }
+        let open = cloud_open(body.z);
+        let below = lit.sky_low * (open * (1.0 - overhead * (1.0 - 1.0 / (1.0 + CLOUD_DIFFUSION * column_depth))));
+        var ambient = cloud_skylit(lit.sky_up * open, below, tau_up, tau_down);
+        let storm_grey = smoothstep(0.65, 1.0, l0.x) * smoothstep(0.3, 1.0, tau_up * 0.2) * 0.35;
+        ambient = mix(ambient, vec3<f32>(luma(ambient)), storm_grey);
+        ambient += (lit.aurora_top / (1.0 + CLOUD_DIFFUSION * tau_up) + lit.aurora_side * 0.6 * (1.0 - l0.x)) * open;
+        let s = (sun + ambient) * frame.clouds[CLOUD_LOOK].rgb;
+        // Clip the final step cleanly at `end` (opaque terrain / mountain / aircraft surface).
+        dt = min(min(dt, max(CLOUD_STEP_TAU / body.x, dt0 * 0.125)), max(last - t, 0.0));
+        let seg = exp(-body.x * dt);
+        scattered += transmittance * (1.0 - seg) * s;
+        depth += (t + 0.5 * dt) * transmittance * (1.0 - seg);
+        transmittance *= seg;
+        if (transmittance < CLOUD_OPAQUE) { break; }
+        dt = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
+        t += dt;
+        continue;
       }
-      let far_col = cloud_column(layer, at, false);
-      let far_y = h - far_col.low;
-      let far_profile = cloud_profile(far_col, far_y);
-      if (far_profile <= 0.0 || far_profile <= cloud_coarse(far_col, at, cloud_up(far_col, far_y), stride * 0.5, CLOUD_COARSE_MIP)) {
+      at = next.xyz;
+      texel = next.w;
+      detailed = way.fine && way.taken <= 2u;
+    } else {
+      if (i >= most || t >= last) { break; }
+      i++;
+      at = cloud_field_at(layer, ray, p, h);
+      if (fine == 0u) {
+        // Across the air the bounds say no cloud stands in, whole strides
+        // at once (so a pixel's samples keep their dither), and at least the
+        // one stride from a sample the bounds hold no cloud at, without its
+        // column read (which would find none there).
+        if (mapped) {
+          let run = cloud_bounds_run(layer, ray, t, at.xz, stride);
+          let skip = max(floor((run - t) / stride), select(0.0, 1.0, run > t));
+          if (skip >= 1.0) {
+            t += skip * stride;
+            strode = true;
+            continue;
+          }
+        }
+        texel = stride * 0.5;
+      } else {
+        // The map between its texels by a cubic while a texel of it spans four
+        // of the march's (beyond, its bilinear kinks are under a texel).
+        texel = t * ray.spread.x + ray.spread.y;
+        exact = detail && near_w > 0.25 && 4.0 * texel < cloud_period() / f32(textureDimensions(cloud_map).x);
+        detailed = true;
+      }
+    }
+
+    let col = cloud_column(layer, at, exact);
+    let y = at.y - col.low;
+    let profile = cloud_profile(col, y);
+    var cloud = vec3<f32>(0.0);
+    if (profile > 0.0) { cloud = cloud_density_from(layer, at, col, y, profile, texel, detailed); }
+
+    if (keyed) {
+      if (profile > 0.0) { cloud_key_add(&way, cloud.x, cloud_envelope(layer, col, y, profile), texel); }
+      continue;
+    }
+    if (fine == 0u) {
+      // (A coarse surface short of the profile: `cloud.z`.)
+      if (profile <= 0.0 || cloud.z > 0.0) {
         t += stride;
         strode = true;
         continue;
@@ -470,19 +574,11 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       if (strode) {
         t = max(t - stride, first) + dt * ray.jitter;
         strode = false;
-        continue;
       }
+      // (From the coarse read's own point, the march reads it again, fine.)
+      continue;
     }
     dt0 = stride / f32(CLOUD_FINE);
-    let near_w = smoothstep(0.25, 0.70, transmittance);
-    // The map between its texels by a cubic while a texel of it spans four
-    // of the march's (beyond, its bilinear kinks are under a texel).
-    let footprint = t * ray.spread.x + ray.spread.y;
-    let col = cloud_column(layer, at, detail && near_w > 0.25 && 4.0 * footprint < cloud_period() / f32(textureDimensions(cloud_map).x));
-    let y = h - col.low;
-    let profile = cloud_profile(col, y);
-    var cloud = vec3<f32>(0.0);
-    if (profile > 0.0) { cloud = cloud_density_from(layer, at, col, y, profile, footprint, true); }
     let sigma = cloud.x;
     if (sigma > 0.0 && lengthened) {
       recross = t;
@@ -496,75 +592,22 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
     if (sigma > 0.0) {
       lengthened = false;
       fine = CLOUD_FINE + 1u;
-      let hf = (h - base) / active_thick;
-      var sun_here: vec3<f32>;
-      if (exact_terminator) {
-        sun_here = cloud_sun(p, h, lit.to_light, lit.light, lit.physical);
-      } else {
-        let along = clamp((t - start) / span, 0.0, 1.0);
-        let hf_s = clamp(hf, 0.0, 1.0);
-        sun_here = mix(mix(sun_at[0], sun_at[1], hf_s), mix(sun_at[2], sun_at[3], hf_s), along);
-      }
-      if (mapped && distance(at, around_at) > around) {
-        around_at = at;
-        over_through = cloud_over_through(layer, ray, p, h);
-        sky_moments = cloud_baked_soft(layer + 2u, at.xz, 2.0 * around);
-        others = vec2<f32>(cloud_others_depth(layer, ray, p, true), cloud_others_depth(layer, ray, p, false));
-      }
-      sun_here *= over_through;
-      // The key through the cloud towards it (clouds_light.wgsl).
-      let key = cloud_key_depth(layer, ray, p, h, lit.to_light, detail && near_w > 0.4 && t < 6000.0, cloud_light_samples(transmittance, t));
-      let within = mix(0.6, 1.0, smoothstep(0.0, 0.3, cloud.y));
-      var sun = sun_here * cloud_sunlit(key.x, key.y, key.z, lit.phase, within, lit.cos_t);
-      if (flash.w > 0.0) {
-        let to = flash_at - p;
-        let dist2 = dot(to, to);
-        sun += vec3<f32>(0.75, 0.82, 1.0) * flash.w * (0.25 / PI) * exp(-sqrt(dist2) * l0.y * 0.03) / (1.0 + dist2 / 3.6e5);
-      }
-      // The sky's and the ground's light through the cloud over and under
-      // the point: its baked sky (a thick core's base dark, a thin cloud's
-      // and a gap's edge light) and the other layers'; without the maps
-      // its column's envelope.
-      var tau_up = 0.0;
-      var tau_down = 0.0;
-      var column_depth = 0.0;
-      if (mapped) {
-        let sky = sky_moments;
-        tau_up = cloud_slab(sky, hf).x;
-        tau_down = max(sky.r - tau_up, 0.0);
-        column_depth = sky.r;
-        tau_up += others.x;
-        tau_down += others.y;
-      } else {
+      body = vec3<f32>(sigma, cloud.y, profile);
+      if (!mapped) {
         let solid = l0.y * col.kind.erode.z * 0.7 * cloud_ease(col.inside / CLOUD_SIDE);
-        tau_up = solid * max(col.top - y, 0.0);
-        tau_down = solid * max(y, 0.0) * cloud_base(col, y);
-        column_depth = solid * col.top;
+        bare = solid * vec3<f32>(max(col.top - y, 0.0), max(y, 0.0) * cloud_base(col, y), col.top);
       }
-      let open = cloud_open(profile);
-      let below = lit.sky_low * (open * (1.0 - overhead * (1.0 - 1.0 / (1.0 + CLOUD_DIFFUSION * column_depth))));
-      var ambient = cloud_skylit(lit.sky_up * open, below, tau_up, tau_down);
-      let storm_grey = smoothstep(0.65, 1.0, l0.x) * smoothstep(0.3, 1.0, tau_up * 0.2) * 0.35;
-      ambient = mix(ambient, vec3<f32>(luma(ambient)), storm_grey);
-      ambient += (lit.aurora_top / (1.0 + CLOUD_DIFFUSION * tau_up) + lit.aurora_side * 0.6 * (1.0 - l0.x)) * open;
-      let s = (sun + ambient) * frame.clouds[CLOUD_LOOK].rgb;
-      // Clip the final step cleanly at `end` (opaque terrain / mountain / aircraft surface).
-      dt = min(min(dt, max(CLOUD_STEP_TAU / sigma, dt0 * 0.125)), max(last - t, 0.0));
-      let seg = exp(-sigma * dt);
-      scattered += transmittance * (1.0 - seg) * s;
-      depth += (t + 0.5 * dt) * transmittance * (1.0 - seg);
-      transmittance *= seg;
-      if (transmittance < CLOUD_OPAQUE) { break; }
-      dt = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
+      way = cloud_key_way(detail && near_w > 0.4 && t < 6000.0, cloud_light_samples(transmittance, t));
+      keyed = true;
+      continue;
+    }
+    if (t >= recross) {
+      let clear = min(cloud_clear(col, cloud.z), stride);
+      let fine_step = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
+      lengthened = clear > fine_step * 1.2;
+      dt = max(fine_step, clear);
     } else {
-      if (t >= recross) {
-        let clear = min(cloud_clear(col, cloud.z), stride);
-        let fine_step = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
-        lengthened = clear > fine_step * 1.2;
-        dt = max(fine_step, clear);
-      } else {
-        lengthened = false;
-      }
+      lengthened = false;
     }
     t += dt;
   }
@@ -586,7 +629,7 @@ fn cloud_distant(layer: u32, ray: CloudRay, start: f32, end: f32, lit: CloudLit)
     let p = ray.o + ray.d * t;
     let h = cloud_height_at(ray.viewer, ray.d, t, p, radius);
     let at = cloud_field_at(layer, ray, p, h);
-    let sigma = cloud_density_in(layer, at, max(t * ray.spread.x + ray.spread.y, stride), false).x;
+    let sigma = cloud_density_in(layer, at, max(t * ray.spread.x + ray.spread.y, stride));
     let absorbed = through * (1.0 - exp(-sigma * stride));
     depth += absorbed * t;
     through -= absorbed;

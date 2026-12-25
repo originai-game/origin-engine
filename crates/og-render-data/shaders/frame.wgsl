@@ -391,7 +391,7 @@ const CLOUD_LAYER_ROWS: u32 = 15u;
 // its halo.
 const CLOUD_HIGH: u32 = 41u;
 // The key's samples from a point of cloud (clouds_light.wgsl
-// cloud_key_depth, RenderQuality): x how many, y the first's length (m), z
+// CloudKeyWay, RenderQuality): x how many, y the first's length (m), z
 // how much longer each is than the last, w their reach (m).
 const CLOUD_LIGHT: u32 = 46u;
 
