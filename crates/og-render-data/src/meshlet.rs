@@ -108,8 +108,41 @@ pub struct MeshClusters {
     pub clusters: Vec<Cluster>,
     /// Every level's triangles, level 0 first, indexing the mesh's
     /// vertices (the mesh's own indices are level 0's alone: every pass
-    /// but the meshlet path draws them).
+    /// but the meshlet path draws them): a vertex in 24 bits, above it the
+    /// first corner of its cluster there ([`share_corners`]).
     pub indices: Vec<u32>,
+}
+
+/// The most vertices of a clustered mesh: what [`share_corners`] leaves of
+/// an index.
+pub const CLUSTERED_VERTICES: usize = 1 << 24;
+
+/// Writes above each vertex of `indices` the first corner of its cluster at
+/// it, so a vertex the corners of a cluster share is shaded once
+/// (meshlet_index.wgsl). `indices` name at most [`CLUSTERED_VERTICES`]
+/// vertices; a cluster out of its range or limit is left as it is.
+pub fn share_corners(clusters: &[Cluster], indices: &mut [u32]) {
+    // Open addressing, a slot taken in this cluster when its stamp says so.
+    let mut slots = [(u32::MAX, 0u32, 0u32); 512];
+    for (stamp, c) in clusters.iter().enumerate() {
+        if c.triangles as usize > CLUSTER_TRIANGLES {
+            continue;
+        }
+        let first = c.first as usize;
+        let Some(corners) = indices.get_mut(first..first + c.triangles as usize * 3) else {
+            continue;
+        };
+        for (corner, i) in corners.iter_mut().enumerate() {
+            let mut s = (i.wrapping_mul(0x9e37_79b1) >> 23) as usize;
+            while slots[s].0 == stamp as u32 && slots[s].1 != *i {
+                s = (s + 1) & 511;
+            }
+            if slots[s].0 != stamp as u32 {
+                slots[s] = (stamp as u32, *i, corner as u32);
+            }
+            *i |= slots[s].2 << 24;
+        }
+    }
 }
 
 impl MeshClusters {

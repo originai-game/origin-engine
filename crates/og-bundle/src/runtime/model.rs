@@ -49,6 +49,7 @@ pub struct CookedPrimitive {
     /// `cluster_indices`; empty for a primitive made without them.
     pub clusters: Vec<og_render_data::meshlet::Cluster>,
     /// Draw order only: the simulation mesh keeps `indices` and its vertex order.
+    /// As [`og_render_data::meshlet::MeshClusters::indices`].
     pub cluster_indices: Vec<u32>,
     /// Exact local bounds of the source positions.
     pub min: Vec3,
@@ -750,7 +751,7 @@ impl CookedModel {
             // None for a model cooked without clusters (`cook { clusters
             // false }`). The stream holds LOD 0's draw order; the coarser
             // levels are in `indices` in draw order already.
-            let cluster_idx = if p.cluster_index_size == 0 {
+            let mut cluster_idx = if p.cluster_index_size == 0 {
                 Vec::new()
             } else {
                 let cb = &cluster_indices[range(
@@ -879,6 +880,9 @@ impl CookedModel {
                         group: c.group,
                     }
                 }));
+            }
+            if p.vertex_count as usize <= og_render_data::meshlet::CLUSTERED_VERTICES {
+                og_render_data::meshlet::share_corners(&prim_clusters, &mut cluster_idx);
             }
             if prim_lods.is_empty() {
                 return Err(bad(format!("primitive {i} has no LOD")));
