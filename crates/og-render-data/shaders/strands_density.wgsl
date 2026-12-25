@@ -48,19 +48,13 @@ fn sides() -> vec3<u32> { return vec3<u32>(coat_sides(coat[1].w)); }
 fn cell_of(c: vec3<u32>) -> u32 { return (c.z * sides().y + c.y) * sides().x + c.x; }
 fn cells() -> u32 { return sides().x * sides().y * sides().z; }
 
-// Shares `crossed` among the eight cells round `p`, in the three counts from
-// `first` of each.
+// Shares `crossed` among the four cells round `p` a point there reads, in the
+// three counts from `first` of each.
 fn spread(p: vec3<f32>, crossed: vec3<f32>, first: u32) {
-  let g = (p - coat[0].xyz) / coat[0].w - 0.5;
-  let base = floor(g);
-  let f = g - base;
-  for (var k = 0u; k < 8u; k++) {
-    let o = vec3<f32>(f32(k & 1u), f32((k >> 1u) & 1u), f32(k >> 2u));
-    let at = base + o;
-    if (any(at < vec3<f32>(0.0)) || any(at >= coat_sides(coat[1].w))) { continue; }
-    let w = mix(vec3<f32>(1.0) - f, f, o);
-    let parts = bitcast<vec3<u32>>(vec3<i32>(round(crossed * (w.x * w.y * w.z * PARTS))));
-    let i = COUNTS * cell_of(vec3<u32>(at)) + first;
+  let cells = coat_corners((p - coat[0].xyz) / coat[0].w - 0.5, coat_sides(coat[1].w));
+  for (var k = 0u; k < 4u; k++) {
+    let parts = bitcast<vec3<u32>>(vec3<i32>(round(crossed * (cells.share[k] * PARTS))));
+    let i = COUNTS * cell_of(cells.at[k]) + first;
     atomicAdd(&crossings[i], parts.x);
     atomicAdd(&crossings[i + 1u], parts.y);
     atomicAdd(&crossings[i + 2u], parts.z);
@@ -118,7 +112,7 @@ fn deposit(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = length(b - a);
     if (size <= 1e-7) { continue; }
     let along = (b - a) / size;
-    // A cell apart, each shared among eight, they fill the line evenly.
+    // A cell apart, each shared among four, they fill the line evenly.
     let steps = clamp(u32(ceil(size / cell)), 1u, 32u);
     // The strand's shadow along each axis over a cell's face.
     let crossed = sqrt(max(vec3<f32>(1.0) - along * along, vec3<f32>(0.0))) * (every * size / f32(steps) * width / (cell * cell));
