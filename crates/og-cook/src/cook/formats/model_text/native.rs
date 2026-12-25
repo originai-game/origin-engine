@@ -203,6 +203,8 @@ pub(crate) fn build(
                     &grown,
                     &c.1,
                     &material_index,
+                    &mut materials,
+                    &mut embedded,
                     &mut bin,
                 )?);
                 drawn += grown

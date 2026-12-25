@@ -1,6 +1,7 @@
 //! A description laid out in space: the skeleton, and each limb's
 //! centreline with its sections resolved along it, on both sides.
 
+use super::blade::quills;
 use super::desc::{Creature, Limb, Mass, MassKind};
 use super::field::blob;
 use glam::DVec3;
@@ -55,6 +56,10 @@ pub(super) struct Ring {
     pub lift: f64,
     /// How far its flesh runs into its parent's here.
     pub blend: f64,
+    /// How far the flesh reaches past here, at either end of a limb, and how
+    /// it closes: 0 as half an ellipsoid, 1 a paraboloid, 2 a cone.
+    pub end: f64,
+    pub taper: f64,
 }
 
 /// An ellipsoid placed.
@@ -85,6 +90,8 @@ pub(super) struct Strand {
     pub bones: usize,
     pub rings: Vec<Ring>,
     pub blobs: Vec<Blob>,
+    /// The first of each of its rows of blades' own bones.
+    pub quills: Vec<Option<usize>>,
     /// The box its flesh stays in.
     pub low: DVec3,
     pub high: DVec3,
@@ -100,6 +107,11 @@ pub(super) struct Body {
 /// Monotone cubic through `(x, y)` at `at` (Fritsch and Butland 1984), level
 /// at both ends so a limb runs into its round caps without a crease.
 pub(super) fn along(points: &[(f64, f64)], at: f64) -> f64 {
+    along_from(points, at, [false; 2])
+}
+
+/// [`along`], but running on at the ends that are `open` instead of level.
+fn along_from(points: &[(f64, f64)], at: f64, open: [bool; 2]) -> f64 {
     let n = points.len();
     if at <= points[0].0 {
         return points[0].1;
@@ -110,8 +122,11 @@ pub(super) fn along(points: &[(f64, f64)], at: f64) -> f64 {
     let k = points.partition_point(|p| p.0 <= at) - 1;
     let slope = |i: usize| (points[i + 1].1 - points[i].1) / (points[i + 1].0 - points[i].0);
     let tangent = |i: usize| {
-        if i == 0 || i == n - 1 {
-            return 0.0;
+        if i == 0 {
+            return if open[0] { slope(0) } else { 0.0 };
+        }
+        if i == n - 1 {
+            return if open[1] { slope(n - 2) } else { 0.0 };
         }
         let (a, b) = (slope(i - 1), slope(i));
         if a * b <= 0.0 {
@@ -163,6 +178,7 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
     let coat = channel(|s| s.coat);
     let density = channel(|s| s.density);
     let stand = channel(|s| s.stand);
+    let open = limb.ends.map(|e| e > 0.0);
     let mut rings: Vec<Ring> = Vec::with_capacity(bones * STEPS + 1);
     let mut arc = 0.0;
     let mut last = root;
@@ -193,19 +209,21 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
         last = at;
         let u = i as f64 + t;
         rings.push(Ring {
-            at: at + up * along(&lift, u) * girth,
+            at: at + up * along_from(&lift, u, open) * girth,
             tangent,
             side,
             up,
             arc,
-            width: along(&width, u) * girth,
-            height: along(&height, u) * girth,
+            width: along_from(&width, u, open) * girth,
+            height: along_from(&height, u, open) * girth,
             coat: along(&coat, u) * girth,
             density: along(&density, u),
             stand: along(&stand, u),
             flow: DVec3::ZERO,
-            lift: along(&lift, u) * girth,
+            lift: along_from(&lift, u, open) * girth,
             blend: 0.0,
+            end: 0.0,
+            taper: 0.0,
         });
     }
     for r in &mut rings {
@@ -216,6 +234,19 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
         let grown = r.coat * fill * closed;
         r.width += grown;
         r.height += grown;
+    }
+    let last = bones * STEPS;
+    for (k, next, end) in [(0, 1, limb.ends[0]), (last, last - 1, limb.ends[1])] {
+        let step = (rings[next].arc - rings[k].arc).abs();
+        let wide = |r: &Ring| r.width + r.height;
+        let slope = (wide(&rings[next]) - wide(&rings[k])) / step;
+        let r = &mut rings[k];
+        (r.end, r.taper) = if end > 0.0 {
+            let end = end * girth;
+            (end, (2.0 * end * slope / wide(r)).clamp(0.0, 2.0))
+        } else {
+            ((r.width * r.height).sqrt(), 0.0)
+        };
     }
     rings
 }
@@ -278,6 +309,8 @@ impl Strand {
             flow: a.flow.lerp(b.flow, t),
             lift: mix(a.lift, b.lift),
             blend: mix(a.blend, b.blend),
+            end: if t < 0.5 { a.end } else { b.end },
+            taper: if t < 0.5 { a.taper } else { b.taper },
         }
     }
 
@@ -304,7 +337,7 @@ impl Strand {
         self.low = DVec3::splat(f64::INFINITY);
         self.high = DVec3::splat(f64::NEG_INFINITY);
         for r in &self.rings {
-            let e = DVec3::splat(r.width.max(r.height));
+            let e = DVec3::splat(r.width.max(r.height).max(r.end));
             self.low = self.low.min(r.at - e);
             self.high = self.high.max(r.at + e);
         }
@@ -370,6 +403,7 @@ impl Body {
                 bones: l.bones.len(),
                 rings,
                 blobs: Vec::new(),
+                quills: Vec::new(),
                 low: DVec3::ZERO,
                 high: DVec3::ZERO,
             };
@@ -459,6 +493,23 @@ impl Body {
             }
             for (k, b) in l.bones.iter().enumerate() {
                 found.push((&b.name, first + k, right.map(|r| r + k)));
+            }
+        }
+        // The blades' own bones, after every limb's.
+        for i in 0..strands.len() {
+            let l = &c.limbs[strands[i].limb];
+            let sides = strands.iter().filter(|s| s.limb == strands[i].limb).count();
+            let side = match (sides, strands[i].reflected) {
+                (1, _) => "",
+                (_, false) => ".L",
+                (_, true) => ".R",
+            };
+            for row in &l.blades {
+                let first = (!row.bones.is_empty()).then_some(joints.len());
+                if first.is_some() {
+                    joints.extend(quills(&strands[i], row, side));
+                }
+                strands[i].quills.push(first);
             }
         }
         Body { joints, strands }
