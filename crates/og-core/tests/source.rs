@@ -71,6 +71,89 @@ enum TaggedSource {
     Ktx2(String),
 }
 
+/// A refused value names the field at fault and what to write there, through the
+/// unions round it.
+#[test]
+#[expect(dead_code, reason = "the types are only decoded into")]
+fn a_mistake_names_its_field_and_what_to_write() {
+    #[derive(Debug, Deserialize, JsonSchema)]
+    #[schemars(crate = "og_core::reflect::source::schemars")]
+    #[serde(untagged)]
+    enum Amount {
+        One(f32),
+        Curve(Curve),
+    }
+    #[derive(Debug, Deserialize, JsonSchema)]
+    #[schemars(crate = "og_core::reflect::source::schemars")]
+    #[serde(deny_unknown_fields)]
+    struct Curve {
+        #[schemars(length(max = 2))]
+        keys: Vec<[f32; 2]>,
+    }
+    #[derive(Debug, Deserialize, JsonSchema)]
+    #[schemars(crate = "og_core::reflect::source::schemars")]
+    #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+    enum Shape {
+        Cone {
+            #[serde(rename = "angleDegrees")]
+            angle_degrees: f32,
+            radius: Option<Amount>,
+        },
+        Box {
+            size: [f32; 3],
+        },
+    }
+    #[derive(Debug, Deserialize, JsonSchema)]
+    #[schemars(crate = "og_core::reflect::source::schemars")]
+    #[serde(untagged)]
+    enum Asset {
+        Named { asset: String },
+        Written { shape: Shape, rate: Option<Amount> },
+    }
+    let schema = InputSchema::<Vec<Asset>>::new().unwrap();
+    for (wrong, path, said) in [
+        (
+            json!({"shape": {"kind": "cone", "angle": 20}}),
+            "/0/shape",
+            "angle is no field here: write angleDegrees",
+        ),
+        (
+            json!({"shape": {"kind": "conne", "angleDegrees": 20}}),
+            "/0/shape/kind",
+            "write \"cone\". It takes \"cone\", \"box\"",
+        ),
+        (
+            json!({"shape": {"size": [1, 2, 3]}}),
+            "/0/shape/kind",
+            "kind is missing: one of \"cone\", \"box\"",
+        ),
+        (
+            json!({"shape": {"kind": "box"}}),
+            "/0/shape",
+            "size is missing",
+        ),
+        (
+            json!({"shape": {"kind": "cone", "angleDegrees": 2, "radius": {"keys": [[0, 1], [0.5, 2], [1, 1]]}}}),
+            "/0/shape/radius/keys",
+            "more than 2 items",
+        ),
+        (
+            json!({"shape": {"kind": "box", "size": 2}}),
+            "/0/shape/size",
+            "2 is not what this takes: a list of 3",
+        ),
+        (
+            json!({"shape": {"kind": "box", "size": [1, 2, 3]}, "rate": "fast"}),
+            "/0/rate",
+            "\"fast\" is none of what this takes: a number, { keys }",
+        ),
+    ] {
+        let error = schema.decode(json!([wrong])).unwrap_err();
+        assert_eq!(error.path, path, "{error}");
+        assert!(error.message.contains(said), "{error}");
+    }
+}
+
 #[test]
 fn one_author_schema_checks_values_and_typescript() {
     let tagged = InputSchema::<Mode>::new().unwrap();
@@ -78,13 +161,8 @@ fn one_author_schema_checks_values_and_typescript() {
         .decode(json!({"kind":"grid","cell-size":[1,2,"bad"]}))
         .unwrap_err();
     assert_eq!(error.path, "/cell-size/2");
-    assert!(
-        tagged
-            .decode(json!({"kind":"missing","value":3}))
-            .unwrap_err()
-            .path
-            .is_empty()
-    );
+    let unknown = tagged.decode(json!({"kind":"missing","value":3}));
+    assert_eq!(unknown.unwrap_err().path, "/kind");
     let branches = InputSchema::<serde_json::Value>::from_document(json!({
         "type": "object", "properties": {
             "界~/#": {"anyOf": [{"$ref":"#/$defs/positive"}, {"type":"null"}]}
@@ -217,8 +295,7 @@ fn one_author_schema_checks_values_and_typescript() {
     let mut nested = valid.clone();
     nested["child"] = valid.clone();
     nested["child"]["tuple"][1] = json!(-1);
-    // A nullable union fails at its branch root, not an invented chosen branch.
-    assert_eq!(schema.decode(nested).unwrap_err().path, "/child");
+    assert_eq!(schema.decode(nested).unwrap_err().path, "/child/tuple/1");
     let mut tuple = valid.clone();
     tuple["tuple"][1] = json!(-1);
     assert_eq!(schema.decode(tuple).unwrap_err().path, "/tuple/1");
