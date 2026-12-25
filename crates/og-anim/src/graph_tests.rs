@@ -278,6 +278,39 @@ fn gait_blend_keeps_the_last_low_footprint_until_the_leg_runs_out_of_reach() {
     step(&mut world, 0.59);
     step(&mut world, 0.61);
     assert!(world.snapshot() == released);
+
+    // When braking, keep the reachable footprint even if the idle shoe
+    // sweeps away. Beyond reach the foot must lift before it replants.
+    world.restore(&saved).unwrap();
+    graph.set_param(0, 0.);
+    world.insert(actor, graph).unwrap();
+    // A 1 cm rise in one tick trips the lift threshold, though both
+    // source clips still report support and the same anchor is reachable.
+    world
+        .insert(
+            actor,
+            Transform {
+                position: Vec3::new(0.55, 0.01, 0.),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    world.step().unwrap();
+    assert_eq!(anim.foot_contact(foot).unwrap().anchor, Some(Vec3::ZERO));
+    assert_eq!(step(&mut world, 0.61), None);
+    let mut peak = 0_f32;
+    for _ in 0..30 {
+        let before = world.snapshot();
+        step(&mut world, 0.61);
+        let after = world.snapshot();
+        world.restore(&before).unwrap();
+        step(&mut world, 0.61);
+        assert!(world.snapshot() == after);
+        let sole = anim.foot_contact(foot).unwrap().solved_model.unwrap()[0];
+        peak = peak.max(sole.y);
+    }
+    assert!(peak > 0.08);
+    assert!(anim.foot_contact(foot).unwrap().anchor.is_some());
 }
 
 #[test]

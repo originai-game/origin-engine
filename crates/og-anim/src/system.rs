@@ -411,6 +411,8 @@ enum Lock {
     Held(Vec3, usize),
     /// Takeoff pivot, progress and the last world-space correction (including lift).
     Turning(Vec3, usize, f32, Vec3),
+    /// A braking foot ran out of reach. Step from its pivot to the idle shoe.
+    Stepping(Vec3, usize, f32, Vec3),
     /// An interrupted swing cannot replant until the lift has faded.
     TurnRelease(Vec3, f32),
     /// The correction to fade out and elapsed time since lift-off.
@@ -454,7 +456,7 @@ impl LockState {
             let forward = frame.transform_vector3(og_core::facing::from_heading(*h) * Vec3::Z);
             *h = og_core::math::atan2(forward.x, forward.z);
         }
-        if let Lock::Held(p, _) | Lock::Turning(p, ..) = &mut self.lock {
+        if let Lock::Held(p, _) | Lock::Turning(p, ..) | Lock::Stepping(p, ..) = &mut self.lock {
             *p = frame.transform_point3(*p);
         }
         if let Some((_, points)) = &mut self.sample {
@@ -467,7 +469,7 @@ impl LockState {
             return;
         }
         let m = |p: &mut Vec3| *p = (p.as_dvec3() + d).as_vec3();
-        if let Lock::Held(p, _) | Lock::Turning(p, ..) = &mut self.lock {
+        if let Lock::Held(p, _) | Lock::Turning(p, ..) | Lock::Stepping(p, ..) = &mut self.lock {
             m(p);
         }
         if let Some((_, points)) = &mut self.sample {

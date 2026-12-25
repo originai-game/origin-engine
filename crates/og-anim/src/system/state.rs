@@ -118,6 +118,7 @@ fn encode(
                     (4 + point as u8, at, l.facing.unwrap())
                 }
                 Lock::Turning(at, point, phase, _) => (6 + point as u8, at, phase),
+                Lock::Stepping(at, point, phase, _) => (11 + point as u8, at, phase),
                 Lock::TurnRelease(delta, t) => (8, delta, t),
                 Lock::Held(at, point) if l.roll_offset.is_some() => {
                     (9 + point as u8, at, l.gait_speed)
@@ -128,7 +129,7 @@ fn encode(
             w.u8(mode);
             w.vec3(at);
             w.f32(t);
-            if let Lock::Turning(_, _, _, delta) = l.lock {
+            if let Lock::Turning(_, _, _, delta) | Lock::Stepping(_, _, _, delta) = l.lock {
                 w.vec3(delta);
             }
             if let Some(offset) = l.roll_offset {
@@ -410,6 +411,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                         6 | 7 => Lock::Turning(at, usize::from(mode - 6), t, r.vec3()?),
                         8 => Lock::TurnRelease(at, t),
                         9 | 10 => Lock::Held(at, usize::from(mode - 9)),
+                        11 | 12 => Lock::Stepping(at, usize::from(mode - 11), t, r.vec3()?),
                         2 => Lock::Releasing(at, t),
                         m => {
                             return Err(Error::new(
@@ -820,6 +822,9 @@ impl StateBlock for AnimState {
                     (if i == 0 { "turn heel" } else { "turn ball" }, at, phase)
                 }
                 Lock::TurnRelease(delta, t) => ("turn release", delta, t),
+                Lock::Stepping(at, i, phase, _) => {
+                    (if i == 0 { "step heel" } else { "step ball" }, at, phase)
+                }
                 Lock::Releasing(from, t) => ("releasing", from, t),
             };
             let mut record = Record::new(e, "lock")
@@ -827,7 +832,7 @@ impl StateBlock for AnimState {
                 .field("mode", Field::of(&mode))
                 .field("at", Field::of(&at.to_array()))
                 .field("t", Field::of(&t));
-            if let Lock::Turning(_, _, _, delta) = l.lock {
+            if let Lock::Turning(_, _, _, delta) | Lock::Stepping(_, _, _, delta) = l.lock {
                 record = record.field("correction", Field::of(&delta.to_array()));
             }
             if let Some(offset) = l.roll_offset {
