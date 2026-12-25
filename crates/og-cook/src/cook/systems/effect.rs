@@ -206,10 +206,15 @@ pub(crate) fn prepare(
                             if let VfxShape::Model(id) = shape {
                                 *id = asset(id)?;
                             }
-                            for id in [&mut surface.map, &mut surface.normal, &mut surface.arm]
-                                .into_iter()
-                                .flatten()
-                            {
+                            for id in surface.textures() {
+                                *id = asset(id)?;
+                            }
+                        }
+                        K::Debris(d) => {
+                            if let Some(VfxShape::Model(id)) = &mut d.shape {
+                                *id = asset(id)?;
+                            }
+                            for id in d.surface.textures() {
                                 *id = asset(id)?;
                             }
                         }

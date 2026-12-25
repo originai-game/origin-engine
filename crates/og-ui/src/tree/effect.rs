@@ -187,6 +187,7 @@ impl EffectSource {
                 (VfxKind::Light { .. }, _) => push("light"),
                 (VfxKind::Decal { .. }, _) => push("decal"),
                 (VfxKind::Solid { .. }, _) => push("solid"),
+                (VfxKind::Debris(_), _) => push("debris"),
                 (VfxKind::Body(_), _) => push("body"),
                 (VfxKind::Screen(_), _) => push("screen"),
                 (_, EffectPart::Emitter(e)) => {

@@ -13,6 +13,7 @@ mod weathered;
 use colliders::*;
 pub(crate) use colliders::{ColliderHistory, SolidMesh};
 use debris::*;
+pub(crate) use debris::{Seeded, chip_id, chip_meshes, push_piece};
 use lights::*;
 use models::*;
 pub(crate) use occlusion::Touch;

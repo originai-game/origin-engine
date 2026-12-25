@@ -478,6 +478,10 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
                 n.insert("fade".into(), json_num(*fade));
             }
         }
+        VfxKind::Debris(d) => {
+            n.insert("kind".into(), Value::String("debris".into()));
+            n.insert("debris".into(), native(d));
+        }
         VfxKind::Body(b) => {
             n.insert("kind".into(), Value::String("body".into()));
             n.insert("body".into(), native(b));
@@ -1012,6 +1016,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 spin: Vec3::from(opt_vec3(node, "spin", [0.0; 3])?),
                 fade: opt_f32(node, "fade", 0.0)?,
             },
+            Some("debris") => VfxKind::Debris(from_native(node, "debris")?),
             Some("body") => VfxKind::Body(from_native(node, "body")?),
             Some("hit-stop") => VfxKind::HitStop,
             Some("slow-motion") => VfxKind::SlowMotion {

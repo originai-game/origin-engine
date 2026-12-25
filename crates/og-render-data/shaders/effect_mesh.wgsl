@@ -55,7 +55,7 @@ struct EffectMeshOut {
   @location(9) @interpolate(flat, either) fx_c2: vec4<f32>,
   // x: hue, y: its look's kind, z: soft distance, w: em_dress's w
   @location(10) @interpolate(flat, either) fx_meta: vec4<f32>,
-  // Its look (fx_look.wgsl's numbers).
+  // Its look (fx_look.wgsl's numbers); w: 1 over an instance's surface.
   @location(11) @interpolate(flat, either) fx_look: vec4<f32>,
   // Where the point lies from the mesh's origin across the view (x right,
   // y up), over the mesh's largest scale.
@@ -152,7 +152,7 @@ fn effect_mesh_vertex(inst: EffectMeshInst, xform: mat4x4<f32>, m: EffectMeshVer
     }
   }
   o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, soft, dress.w);
-  o.fx_look = vec4<f32>(inst.life_hue.z, bitcast<f32>(inst.seed_flags.z), bitcast<f32>(inst.seed_flags.w), 0.0);
+  o.fx_look = vec4<f32>(inst.life_hue.z, bitcast<f32>(inst.seed_flags.z), bitcast<f32>(inst.seed_flags.w), f32((inst.seed_flags.y >> 2u) & 1u));
   return o;
 }
 
@@ -213,11 +213,16 @@ fn effect_mesh_surface(in: EffectMeshOut, front: bool) -> vec4<f32> {
 // A distortion mesh's fragment: the scene behind it bent along its main
 // texture's red and green (a normal map), else outwards from the mesh's
 // origin, so a ring or a shell is a shock front; nothing at the origin and
-// where the surface turns edge on, so a round mesh has no outline.
+// where the surface turns edge on, so a round mesh has no outline. Over an
+// instance's surface it is glass of that shape: bent as the surface turns away.
 fn effect_mesh_bent(in: EffectMeshOut, c: vec4<f32>) -> FxOut {
   let reach = length(in.out_from);
   let facing = abs(dot(normalize(in.normal), toward_eye(in.world)));
   var bend = in.out_from / max(reach, 1e-4) * smoothstep(0.0, 0.3, reach) * smoothstep(0.0, 0.6, facing);
+  if (in.fx_look.w > 0.5) {
+    let n = normalize(in.normal);
+    bend = vec2<f32>(dot(n, view.cam_right.xyz), dot(n, view.cam_up.xyz));
+  }
   if ((effect.flags.x & FX_MAIN) != 0u) { bend = c.rg * 2.0 - 1.0; }
   return fx_bent(scene_color, sprite_sampler, scene_depth, in.clip.xy, in.depth, bend, in.fx_look.y, clamp(c.a, 0.0, 1.0));
 }
