@@ -497,6 +497,9 @@ pub(crate) struct TerrainRenderer {
     /// The fades a restore brought back, for tiles uploaded at the next sync.
     restored: Option<TerrainSave>,
     slots: Vec<Slot>,
+    /// What [`TerrainRenderer::prepare`] last planned is not encoded yet:
+    /// the slots' keys name corners and far albedo nothing wrote.
+    unwritten: bool,
     generations: u64,
     max_layers: u32,
     /// Tiles uploaded in the last prepare and resident after it.

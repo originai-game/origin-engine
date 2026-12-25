@@ -54,9 +54,10 @@ impl TerrainRenderer {
 pub(crate) fn encode_corners(
     encoder: &mut crate::Encoder,
     draws: &[TerrainDraw],
-    passes: &TerrainPasses,
-    far_pipeline: &Deferred<wgpu::ComputePipeline>,
+    terrain: &mut TerrainRenderer,
 ) {
+    terrain.unwritten = false;
+    let passes = &terrain.passes;
     if !draws
         .iter()
         .any(|d| d.corners_dirty_mask != 0 || d.far_bake.is_some())
@@ -67,7 +68,7 @@ pub(crate) fn encode_corners(
         label: Some("terrain corners"),
         timestamp_writes: None,
     });
-    encode_far(&mut pass, draws, far_pipeline);
+    encode_far(&mut pass, draws, &terrain.far.pipeline);
     for d in draws {
         if d.corners_dirty_mask == 0 {
             continue;

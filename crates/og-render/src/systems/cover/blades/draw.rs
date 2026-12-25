@@ -65,6 +65,7 @@ impl GrassRenderer {
                 }
             }
         }
+        self.unfilled = false;
         // Commit `light_key` only after `light` actually dispatched so skipped
         // or empty-draw frames never mark stale light textures clean.
         for field in &frame.fields {

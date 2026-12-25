@@ -23,6 +23,16 @@ impl TerrainRenderer {
         textures: impl Fn(TextureHandle) -> Option<(&'t wgpu::TextureView, u64, bool)>,
     ) -> Result<Vec<TerrainDraw>, crate::RenderError> {
         self.forget_undrawn(scene);
+        // A frame can be planned and left (draw_frame.rs, while the browser
+        // compiles): what it was to write is written by the next.
+        if std::mem::take(&mut self.unwritten) {
+            for slot in &mut self.slots {
+                slot.corners_content = None;
+                if let Some(far) = &mut slot.far {
+                    far.forget();
+                }
+            }
+        }
         self.seams = self
             .features
             .contains(crate::pipeline_features::Features::SEAM)
@@ -636,6 +646,7 @@ impl TerrainRenderer {
             } else {
                 Vec::new()
             };
+            self.unwritten |= corners_dirty_mask != 0 || far_bake.is_some();
             let (_, corners, corners_write) = slot.corners.as_ref().expect("made above");
             draws.push(TerrainDraw {
                 group: slot.group.as_ref().expect("made above").1.clone(),

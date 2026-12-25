@@ -490,4 +490,7 @@ pub(crate) struct GrassRenderer {
     tile: wgpu::Buffer,
     indices: wgpu::Buffer,
     fields: Vec<cache::FieldCache>,
+    /// The fills [`GrassRenderer::prepare`] last planned are not encoded
+    /// yet: the caches hold chunks without blades.
+    unfilled: bool,
 }

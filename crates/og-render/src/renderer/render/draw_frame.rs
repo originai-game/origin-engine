@@ -254,19 +254,7 @@ impl Renderer {
         #[cfg(target_arch = "wasm32")]
         if blocked {
             self.planned_display = true;
-            // Normally upload_instances returns these to the sort cache.
-            for &(s, old) in &prep.debris_saved_spheres {
-                prep.spheres[s as usize] = old;
-            }
-            self.rw.instances.sorted.restore(
-                cw.frame_cull.transforms,
-                prep.spheres,
-                prep.submission,
-            );
-            self.sprite.scratch.instances = std::mem::take(&mut fx.arenas.sprite_instances);
-            if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
-                gc.dropped();
-            }
+            self.leave_planned(prep, fx, cw);
             crate::deferred::skip();
             return Ok(FrameStats::default());
         }
@@ -310,6 +298,28 @@ impl Renderer {
         }
         self.timing.stage_ms = stages.done;
         Ok(stats)
+    }
+
+    /// Leaves a frame whose passes are planned and will not be encoded.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn leave_planned(
+        &mut self,
+        mut prep: ScenePrepBoard,
+        mut fx: EffectsBoard,
+        cw: CullWorldBoard,
+    ) {
+        // Normally upload_instances returns these to the sort cache.
+        for &(s, old) in &prep.debris_saved_spheres {
+            prep.spheres[s as usize] = old;
+        }
+        self.rw
+            .instances
+            .sorted
+            .restore(cw.frame_cull.transforms, prep.spheres, prep.submission);
+        self.sprite.scratch.instances = std::mem::take(&mut fx.arenas.sprite_instances);
+        if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
+            gc.dropped();
+        }
     }
 
     /// Asks for the pipelines of the passes drawn outside a skipping pass
@@ -413,6 +423,7 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::pipeline_features::Features;
     use crate::{RenderDesc, RenderScene, RenderTarget, Renderer, StandardMaterial};
 
@@ -445,6 +456,91 @@ mod tests {
                 renderer.frame_features.contains(Features::DISSOLVE),
                 dissolve > 0.0
             );
+        }
+    }
+
+    /// A browser plans a frame while its pipelines compile, and leaves it:
+    /// the ground, its cover field and its grass are then as empty as before.
+    #[test]
+    #[ignore = "requires GPU"]
+    fn what_a_frame_planned_and_left_was_to_write_the_next_one_does() {
+        let mut heights = crate::TerrainData::flat(glam::Vec2::splat(64.0), 65, 65);
+        for (i, h) in std::sync::Arc::make_mut(&mut heights.heights)
+            .iter_mut()
+            .enumerate()
+        {
+            *h = 3.0 * og_core::math::sin((i % 65) as f32 * 0.4);
+        }
+        let mut scene = RenderScene::new();
+        let ground = scene.add_terrain(heights);
+        scene.world.terrains.push(crate::Terrain {
+            layers: vec![crate::TerrainLayer::default()],
+            ..crate::Terrain::new(ground)
+        });
+        scene.world.grass.push(crate::GrassDraw {
+            terrain: 0,
+            grass: crate::Grass {
+                density: 60.0,
+                noise_threshold: 0.0,
+                ..Default::default()
+            },
+        });
+        scene.frame.camera = crate::Camera {
+            position: glam::Vec3::new(-20.0, 6.0, 0.0),
+            target: glam::Vec3::new(10.0, 0.0, 4.0),
+            ..Default::default()
+        };
+        scene.frame.reference = true;
+        let picture = |left: bool| {
+            let mut renderer = Renderer::new_blocking(&RenderDesc {
+                width: 320,
+                height: 180,
+                ..Default::default()
+            })
+            .unwrap();
+            if left {
+                renderer.plan_and_leave(&scene);
+            }
+            for _ in 0..4 {
+                renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+            }
+            let shot = renderer.capture_frame(&scene, 0, 0).unwrap().1;
+            let wait = std::time::Duration::from_secs(60);
+            shot.wait(&renderer, wait).unwrap().pixels
+        };
+        let whole = picture(false);
+        let differ = (picture(true).iter().zip(&whole))
+            .filter(|(a, b)| a.abs_diff(**b) > 1)
+            .count();
+        assert_eq!(differ, 0, "of {} channels", whole.len());
+    }
+
+    impl Renderer {
+        /// `draw_frame` as far as a browser takes it while pipelines compile,
+        /// with those of the ground ready.
+        fn plan_and_leave(&mut self, scene: &RenderScene) {
+            let _policy = crate::deferred::FramePolicy::open(true);
+            let mut stages = Stages::start(None);
+            let (mut frames, mut plans) = (PassFrames::default(), FramePlans::default());
+            self.frame_features = super::super::setup::scene_features(scene);
+            self.sync(scene).unwrap();
+            let (mut prep, _) = self.node_prepare_scene(scene, &mut stages).unwrap();
+            let fx = self
+                .node_prepare_effects(scene, &mut prep, &mut frames, &mut plans, &mut stages)
+                .unwrap();
+            let cw = self
+                .node_prepare_cull_world(
+                    scene,
+                    &mut prep,
+                    &fx,
+                    &mut frames,
+                    &mut plans,
+                    &mut stages,
+                )
+                .unwrap();
+            assert!(!cw.world_frame.terrain_draws.is_empty());
+            assert!(cw.world_frame.cover_frame.has_work());
+            self.leave_planned(prep, fx, cw);
         }
     }
 }

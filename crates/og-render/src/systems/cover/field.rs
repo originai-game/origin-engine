@@ -264,6 +264,9 @@ pub(crate) struct CoverField {
     view: wgpu::Buffer,
     revision: u64,
     windows: [Option<[i32; 2]>; MAX_LEVELS],
+    /// The update [`CoverField::prepare`] last planned is not encoded yet:
+    /// `windows` name texels nothing wrote.
+    unwritten: bool,
     band: u32,
     remaining: u32,
     /// What the rolling refresh was started by: the year, and each drawn
@@ -341,6 +344,7 @@ impl CoverField {
             view,
             revision: 0,
             windows: [None; MAX_LEVELS],
+            unwritten: false,
             band: 0,
             remaining: 0,
             year: 0,
@@ -472,6 +476,10 @@ impl CoverField {
             view.info[0] = 0.0;
             crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));
             return frame;
+        }
+        // The texels of a frame that was planned and left are written whole.
+        if std::mem::take(&mut self.unwritten) {
+            self.windows = [None; MAX_LEVELS];
         }
         self.looks.keep(scene);
         // Each drawn terrain's covers as the kernel's job and the field's table.
@@ -751,12 +759,13 @@ impl CoverField {
             );
             frame.dispatches[n].2 = (n as u64 * SLOT) as u32;
         }
+        self.unwritten = frame.has_work();
         frame
     }
 
     /// Records the frame's update (before every pass that reads it).
     pub(crate) fn encode(
-        &self,
+        &mut self,
         encoder: &mut crate::Encoder,
         frame: &CoverFieldFrame,
         draws: &[impl GroundDraw],
@@ -768,6 +777,7 @@ impl CoverField {
         let Some([sites, pipeline]) = u.pipeline.as_ref().map(|p| p.wait()) else {
             return;
         };
+        self.unwritten = false;
         let growth = u.growth.pipeline().wait();
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cover field"),
