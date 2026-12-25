@@ -244,9 +244,7 @@ impl GrowableSlab {
                 queue.submit([encoder.finish()]);
             }
         }
-        self.buffer = new_buf;
-        self.capacity_elems = new_cap;
-        self.generation += 1;
+        self.replace_buffer(new_buf, new_cap).destroy();
         true
     }
 
@@ -257,19 +255,31 @@ impl GrowableSlab {
         }
     }
 
-    /// Replaces the backing buffer with a freshly allocated compacted buffer of
-    /// `new_cap` elements (caller copies live spans into `new_buf` before
-    /// calling this, or calls this after swapping).
-    pub(crate) fn replace_buffer(&mut self, new_buf: wgpu::Buffer, new_cap: u64) {
-        self.buffer = new_buf;
+    /// Replaces the backing buffer with one of `new_cap` elements and returns
+    /// the old one, which the caller destroys once the copies out of it are
+    /// submitted.
+    #[must_use]
+    pub(crate) fn replace_buffer(&mut self, new_buf: wgpu::Buffer, new_cap: u64) -> wgpu::Buffer {
         self.capacity_elems = new_cap;
         self.generation += 1;
+        std::mem::replace(&mut self.buffer, new_buf)
     }
 
     /// Allocated GPU bytes of this slab.
     #[inline]
     pub(crate) fn bytes(&self) -> u64 {
         self.buffer.size()
+    }
+}
+
+/// Freed at once, as a buffer outgrown is: a browser keeps what is only
+/// dropped until it collects garbage, which the bytes on the GPU do not hurry
+/// (a forest's outgrown slabs held 8 GB at its first frame). Slabs grow and go
+/// in the frame's sync, before anything is encoded, and WebGPU finishes what
+/// is submitted before it frees.
+impl Drop for GrowableSlab {
+    fn drop(&mut self) {
+        self.buffer.destroy();
     }
 }
 
