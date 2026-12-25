@@ -632,8 +632,10 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                         .into_iter()
                         .flatten()
                         .any(|t| candidate_textures.contains(t)),
-                    crate::bind::vfx::Link::Solid { mesh, textures, .. } => {
-                        candidate_meshes.contains(mesh)
+                    crate::bind::vfx::Link::Solid {
+                        meshes, textures, ..
+                    } => {
+                        meshes.iter().any(|(m, _)| candidate_meshes.contains(m))
                             || textures.iter().any(|t| candidate_textures.contains(t))
                     }
                     _ => false,

@@ -155,6 +155,12 @@ pub(crate) fn project() -> &'static Path {
              {at:'impact',until:['over',-0.1],node:{kind:'solid',shape:{kind:'spikes',count:3}}},
              {at:['impact',0.05],until:'over',node:{kind:'screen',flash:0.5,contrast:0.4}}]})",
         );
+        // Pieces thrown at once, held in the air from 0.1 to 0.2 s.
+        write(
+            "fx/rubble.ts",
+            "file.vfx({duration:0.5,elements:[{life:0.5,node:{kind:'debris',count:5}},
+             {at:0.1,life:0.1,node:{kind:'hit-stop'}}]})",
+        );
         // Half of what it is on goes, with a layer over the rest.
         write(
             "fx/burn.ts",
@@ -1199,6 +1205,62 @@ fn a_body_effect_changes_its_own_model_and_what_it_carries() {
     ticks(engine, 3);
     let half = vec![(1.0, 1.0), (2.0, 1.0), (9.0, 0.5)];
     assert_eq!(*seen.borrow(), (half, vec![9.0]));
+    og_runtime::og_engine_destroy(engine);
+}
+
+/// Per frame each debris piece: its id, where it was thrown and its clock's
+/// tick.
+type Pieces = Rc<RefCell<Vec<Vec<(u64, [f32; 3], u64)>>>>;
+
+struct Rubble(Pieces);
+
+impl RenderBackend for Rubble {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let pieces = scene.objects.debris.iter();
+        let of = |d: &og_render::DebrisPiece| (d.id, d.position.into(), d.clock.unwrap().tick);
+        self.0.borrow_mut().push(pieces.map(of).collect());
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+        None
+    }
+}
+
+/// Debris leaves from where its element started, wherever its parent goes
+/// after, and stands still through a hit stop.
+#[test]
+fn debris_keeps_where_it_was_thrown_and_the_effects_clock() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let seen = Pieces::default();
+    set_render_backend(engine, Some(Box::new(Rubble(seen.clone())))).unwrap();
+    let hero = og_runtime::og_world_spawn(engine, None).unwrap();
+    let asset = og_load_vfx(engine, "base/fx/rubble".into()).unwrap();
+    let desc = json!({ "asset": asset, "parent": hero, "pauseOnHitStop": true });
+    og_vfx_spawn(engine, Some(&wire(desc))).unwrap();
+    ticks(engine, 2);
+    let first = seen.borrow().last().unwrap().clone();
+    assert_eq!(first.len(), 5);
+    let far = json!({ "position": { "x": 50, "y": 0, "z": 0 } });
+    og_runtime::og_world_set(engine, hero as f64, "og.Transform".into(), &wire(far)).unwrap();
+    ticks(engine, 20);
+    {
+        let seen = seen.borrow();
+        for (a, b) in first.iter().zip(seen.last().unwrap()) {
+            assert_eq!((a.0, a.1), (b.0, b.1));
+        }
+        let clocks: Vec<u64> = seen.iter().filter_map(|f| Some(f.first()?.2)).collect();
+        let held = clocks.windows(2).filter(|w| w[0] == w[1]).count();
+        assert!((5..=7).contains(&held), "{clocks:?}");
+        assert!(clocks.windows(2).all(|w| w[1] - w[0] <= 1), "{clocks:?}");
+    }
+    ticks(engine, 40);
+    assert!(seen.borrow().last().unwrap().is_empty());
     og_runtime::og_engine_destroy(engine);
 }
 

@@ -72,9 +72,10 @@ pub(crate) enum Link {
         texture: Option<og_render::TextureHandle>,
         normal: Option<og_render::TextureHandle>,
     },
-    /// A solid's mesh, its material and the textures that samples.
+    /// A solid's mesh, or those debris is of (each piece one of them), with
+    /// the points of its hull; the material and the textures that samples.
     Solid {
-        mesh: MeshHandle,
+        meshes: Vec<(MeshHandle, Vec<Vec3>)>,
         material: og_render::MaterialHandle,
         textures: Vec<og_render::TextureHandle>,
     },
@@ -212,44 +213,62 @@ fn invalid(m: impl Into<String>) -> Error {
 
 // ── loading ─────────────────────────────────────────────────────────────────
 
-/// A built-in effect mesh, made once.
+/// The mesh called `name`, made once.
+fn made_once(
+    eng: &crate::engine::Engine,
+    name: String,
+    make: impl FnOnce() -> og_render::MeshData,
+) -> MeshHandle {
+    let mut rs = eng.render.borrow_mut();
+    if let Some(&h) = rs.fx.particle_meshes.get(&name) {
+        return h;
+    }
+    let h = rs.scene.add_mesh(make());
+    rs.fx.particle_meshes.insert(name, h);
+    h
+}
+
+/// A built-in effect mesh; one of its own shape is made once per shape.
 fn builtin_mesh(eng: &crate::engine::Engine, shape: &VfxShape) -> Result<MeshHandle, String> {
     use og_render::geometry::primitives as p;
-    // One of its own shape, made once per shape.
-    let own = match shape {
-        VfxShape::Ring(Some(r)) => Some((format!("vfx:ring {r:?}"), og_render::effect_ring(r))),
-        VfxShape::Generated(g) => Some((format!("vfx:{g:?}"), og_render::effect_shape(g))),
-        _ => None,
-    };
-    if let Some((name, mesh)) = own {
-        let mut rs = eng.render.borrow_mut();
-        if let Some(&h) = rs.fx.particle_meshes.get(&name) {
-            return Ok(h);
-        }
-        let h = rs.scene.add_mesh(mesh);
-        rs.fx.particle_meshes.insert(name, h);
-        return Ok(h);
-    }
-    let (name, make): (&'static str, fn() -> og_render::MeshData) = match shape {
-        VfxShape::Sphere => ("vfx:sphere", || og_render::shapes::sphere(32, 20)),
-        VfxShape::Quad => ("vfx:quad", || og_render::shapes::plane_xy(1.0, 1.0)),
-        VfxShape::Generated(_) => unreachable!("made above"),
-        VfxShape::Ring(_) => ("vfx:ring", || {
-            p::ring(0.5, 1.0, 64, 2, 0.0, std::f32::consts::TAU)
-        }),
-        VfxShape::Box => ("vfx:box", || og_render::shapes::cuboid(Vec3::ONE)),
-        VfxShape::Cylinder => ("vfx:cylinder", og_render::effect_cylinder),
+    use og_render::shapes;
+    let (name, make): (String, Box<dyn FnOnce() -> og_render::MeshData + '_>) = match shape {
+        VfxShape::Sphere => ("sphere".into(), Box::new(|| shapes::sphere(32, 20))),
+        VfxShape::Quad => ("quad".into(), Box::new(|| shapes::plane_xy(1.0, 1.0))),
+        VfxShape::Generated(g) => (
+            format!("{g:?}"),
+            Box::new(move || og_render::effect_shape(g)),
+        ),
+        VfxShape::Ring(Some(r)) => (
+            format!("ring {r:?}"),
+            Box::new(move || og_render::effect_ring(r)),
+        ),
+        VfxShape::Ring(None) => (
+            "ring".into(),
+            Box::new(|| p::ring(0.5, 1.0, 64, 2, 0.0, std::f32::consts::TAU)),
+        ),
+        VfxShape::Box => ("box".into(), Box::new(|| shapes::cuboid(Vec3::ONE))),
+        VfxShape::Cylinder => ("cylinder".into(), Box::new(og_render::effect_cylinder)),
         VfxShape::Model(m) => {
             return crate::present::fx::particle_mesh(eng, og_bundle::fx::ParticleMesh::Asset(m));
         }
     };
-    let mut rs = eng.render.borrow_mut();
-    if let Some(&h) = rs.fx.particle_meshes.get(name) {
-        return Ok(h);
+    Ok(made_once(eng, format!("vfx:{name}"), make))
+}
+
+/// [`builtin_mesh`] of a lit object: a cylinder has its ends.
+fn solid_mesh(eng: &crate::engine::Engine, shape: &VfxShape) -> Result<MeshHandle, String> {
+    use og_render::geometry::primitives as p;
+    if *shape != VfxShape::Cylinder {
+        return builtin_mesh(eng, shape);
     }
-    let h = rs.scene.add_mesh(make());
-    rs.fx.particle_meshes.insert(name.to_string(), h);
-    Ok(h)
+    Ok(made_once(eng, "vfx:closed cylinder".into(), || {
+        p::cylinder(&p::Cylinder {
+            radius_top: 0.5,
+            radius_bottom: 0.5,
+            ..Default::default()
+        })
+    }))
 }
 
 /// A ring that bends the image: without colours of its own it bends most at
@@ -264,13 +283,29 @@ fn shock_ring(ring: Option<og_render::EffectRing>) -> og_render::EffectRing {
     ring
 }
 
-/// A solid's material, one of its own: its shape is told apart by it.
+/// Points of a mesh's hull: its farthest along the axes and the diagonals.
+fn hull(mesh: &og_render::MeshData) -> Vec<Vec3> {
+    let mut out: Vec<Vec3> = Vec::new();
+    for k in 0..27 {
+        let way = Vec3::new((k % 3) as f32, (k / 3 % 3) as f32, (k / 9) as f32) - Vec3::ONE;
+        // The axes and the corners, as many as a piece collides at.
+        if way.abs().element_sum() as u32 % 2 == 0 {
+            continue;
+        }
+        let points = mesh.vertices.iter().map(|v| Vec3::from(v.position));
+        let far = points.max_by(|a, b| a.dot(way).total_cmp(&b.dot(way)));
+        out.extend(far.filter(|p| !out.contains(p)));
+    }
+    out
+}
+
+/// A solid's or debris's material, one of its own: its shape is told apart by
+/// it.
 fn solid(
     eng: &crate::engine::Engine,
-    shape: &VfxShape,
+    meshes: Vec<(MeshHandle, Vec<Vec3>)>,
     surface: &og_bundle::vfx::VfxSurface,
 ) -> Result<Link, String> {
-    let mesh = builtin_mesh(eng, shape)?;
     let mut textures = Vec::new();
     let mut slot = |id: &Option<String>| -> Result<u32, String> {
         let Some(id) = id else { return Ok(0) };
@@ -306,7 +341,7 @@ fn solid(
         .scene
         .add_standard_material(material);
     Ok(Link::Solid {
-        mesh,
+        meshes,
         material,
         textures,
     })
@@ -403,7 +438,20 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
                 normal: load(normal)?,
             }
         }
-        VfxKind::Solid { shape, surface, .. } => solid(eng, shape, surface)?,
+        VfxKind::Solid { shape, surface, .. } => {
+            solid(eng, vec![(solid_mesh(eng, shape)?, Vec::new())], surface)?
+        }
+        VfxKind::Debris(d) => {
+            let meshes = match &d.shape {
+                Some(shape) => {
+                    let mesh = solid_mesh(eng, shape)?;
+                    let points = eng.render.borrow().scene.mesh(mesh).map(hull);
+                    vec![(mesh, points.unwrap_or_default())]
+                }
+                None => crate::present::extract::chip_meshes(&mut eng.render.borrow_mut()).to_vec(),
+            };
+            solid(eng, meshes, &d.surface)?
+        }
         VfxKind::Light { .. }
         | VfxKind::Shake { .. }
         | VfxKind::HitStop

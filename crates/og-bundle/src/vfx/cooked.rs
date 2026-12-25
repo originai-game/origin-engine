@@ -54,6 +54,14 @@ fn wrong_shape(shape: &VfxShape) -> Option<&'static str> {
     }
 }
 
+/// What is wrong with a solid's or debris's surface, and what to write instead.
+fn wrong_surface(surface: &super::VfxSurface) -> Option<&'static str> {
+    let numbers = finite(&surface.color)
+        && finite(&surface.tile)
+        && finite(&[surface.roughness, surface.metalness]);
+    (!numbers).then_some("a surface with a non-finite field: write numbers")
+}
+
 /// What is wrong with an element's own fields, and what to write instead.
 fn wrong(kind: &VfxKind) -> Option<&'static str> {
     use VfxKind as K;
@@ -94,13 +102,26 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
                 Some("a negative or non-finite scale or spin: write a scale of 0 or more")
             } else if !fade.is_finite() || *fade < 0.0 {
                 Some("a negative fade: write 0 or more seconds")
-            } else if !finite(&surface.color)
-                || !finite(&surface.tile)
-                || !finite(&[surface.roughness, surface.metalness])
-            {
-                Some("a surface with a non-finite field: write numbers")
             } else {
-                wrong_shape(shape)
+                wrong_surface(surface).or_else(|| wrong_shape(shape))
+            }
+        }
+        K::Debris(d) => {
+            let range = |r: [f32; 2]| finite(&r) && r[0] >= 0.0 && r[1] >= r[0];
+            if d.count == 0 || d.count > super::MAX_DEBRIS {
+                Some("a debris count outside 1 to 256")
+            } else if !range(d.size) || d.size[1] <= 0.0 || !range(d.speed) {
+                Some("a debris size or speed that is no range: write [least, most], 0 or more")
+            } else if !d.proportions.iter().all(|v| v.is_finite() && *v > 0.0) {
+                Some("debris proportions of 0 or less: write how long it is along each axis")
+            } else if ![d.spread, d.radius, d.spin, d.bounce, d.fade]
+                .iter()
+                .all(|v| v.is_finite() && *v >= 0.0)
+            {
+                Some("a negative or non-finite debris field: write 0 or more")
+            } else {
+                let shape = d.shape.as_ref().and_then(wrong_shape);
+                wrong_surface(&d.surface).or(shape)
             }
         }
         K::Screen(s) => {
