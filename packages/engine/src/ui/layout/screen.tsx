@@ -13,7 +13,7 @@ export interface ScreenProps {
   stack: ScreenStack<string>;
   /** The screen this draws: shown while it is the top of the stack, entering and leaving by its rule's transition. Under a screen pushed over it (the settings over a pause menu) it stays made but hidden, so it comes back with its focus where it was. */
   name: string;
-  /** Dims and blurs the scene behind it: a pause menu over the held world. */
+  /** Lays the skin's part `scrim` over the scene behind it, which dims it: a pause menu over the held world. */
   scrim?: boolean | undefined;
   /** Drawn behind the content across the whole screen, outside the safe area: key art, a gradient. */
   backdrop?: UiChild | (() => UiChild) | undefined;
@@ -58,8 +58,9 @@ export function Screen(props: ScreenProps): UiChild {
             focusMemory
             label={props.label}
             onAction={back === undefined ? undefined : { back, start: back }}
-            class={`${top() ? "absolute inset-0" : "hidden"} pointer-events-auto ${props.stack.transitionClass(props.name)} ${props.scrim ? "bg-shade/65 backdrop-blur-sm" : ""}`}
+            class={`${top() ? "absolute inset-0" : "hidden"} pointer-events-auto ${props.stack.transitionClass(props.name)}`}
           >
+            <Show when={props.scrim}><View part="scrim" class="absolute inset-0 pointer-events-none" /></Show>
             {backdrop}
             <SafeFrame class={`pointer-events-auto ${props.class ?? ""}`}>{props.children}</SafeFrame>
           </View>

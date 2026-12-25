@@ -6,6 +6,7 @@ import {
   createSignal,
   createPanViewport,
   untrack,
+  usePart,
   useClock,
   useWorld,
   type ChangeDetails,
@@ -40,6 +41,8 @@ export interface PanZoomProps {
   label?: string | undefined;
   /** Additional Tailwind utility classes applied to the outer clipping frame. */
   class?: string | undefined;
+  /** The skin's part it is drawn with (default `pan-zoom`): its ground, and how it shows the focus. */
+  part?: string | undefined;
   /** Additional Tailwind classes applied to the transformed inner content plane. */
   contentClass?: string | undefined;
   /** Pannable and zoomable content elements. */
@@ -77,6 +80,7 @@ export function PanZoom(props: PanZoomProps): UiChild {
     return true;
   };
 
+  const look = usePart("pan-zoom", () => props.part);
   const vp = createPanViewport({
     value: currentValue,
     setValue,
@@ -113,7 +117,7 @@ export function PanZoom(props: PanZoomProps): UiChild {
         else if (e.key === "zoomOut") vp.zoomBy(0.8, undefined, undefined, { reason: "step", source: "agent", event: e });
       }}
       label={props.label}
-      class={`relative overflow-hidden select-none focus-visible:outline-2 focus-visible:outline-focus/75 ${props.class ?? "w-full h-full"}`}
+      class={`relative overflow-hidden select-none ${look().class} ${props.class ?? "w-full h-full"}`}
     >
       <View
         {...vp.contentProps()}

@@ -12,9 +12,9 @@ export function Frame(props: { texture: Texture | 0; swatches: boolean }) {
   return (
     <>
       <Show when={props.swatches}>
-        <View class="absolute left-1/32 top-1/4 w-1/16 h-1/9 bg-white opacity-25" />
-        <View class="absolute left-5/32 top-1/4 w-1/16 h-1/9 bg-white opacity-50" />
-        <View class="absolute left-9/32 top-1/4 w-1/16 h-1/9 bg-white opacity-75" />
+        <View part="swatch" class="absolute left-1/32 top-1/4 w-1/16 h-1/9 opacity-25" />
+        <View part="swatch" class="absolute left-5/32 top-1/4 w-1/16 h-1/9 opacity-50" />
+        <View part="swatch" class="absolute left-9/32 top-1/4 w-1/16 h-1/9 opacity-75" />
       </Show>
       <Show when={props.texture !== 0}>
         <Image class="absolute left-1/2 top-1/4 w-1/2 h-1/2" src={props.texture} label="" />
