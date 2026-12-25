@@ -16,7 +16,7 @@ use crate::host::codec::{Layout, Rec, Slot};
 use crate::present::extract::Touch;
 use crate::present::extract::{Hierarchy, RenderState};
 use glam::{Mat4, Vec3};
-use og_bundle::vfx::{Vfx, VfxDrawKind, VfxInstance};
+use og_bundle::vfx::{Vfx, VfxDraw, VfxDrawKind, VfxInstance};
 use og_core::IdMap;
 use og_ecs::World;
 use og_render::{
@@ -416,7 +416,7 @@ fn collect_playing<'a>(
                 })
         };
         let mut drawn = Vec::new();
-        let draws = if alpha.is_some() && l.has_sim_elements {
+        let mut draws = if alpha.is_some() && l.has_sim_elements {
             let tick_draws = evaluate(false);
             let drawn_draws = evaluate(true);
             let mut merged = Vec::with_capacity(tick_draws.len());
@@ -448,6 +448,20 @@ fn collect_playing<'a>(
         };
         if draws.is_empty() {
             continue;
+        }
+        if rs.display.settings.reduce_flashing {
+            let instance = VfxInstance {
+                id: e,
+                seed,
+                transform: Mat4::IDENTITY,
+                scale,
+                tint,
+                hue,
+                values,
+            };
+            steady(&mut draws, |ago| {
+                (l.vfx).draws_at(&instance, elapsed_now - ago, start, rate, stopped)
+            });
         }
         for (i, el) in l.vfx.elements.iter().enumerate() {
             if let og_bundle::vfx::VfxKind::Trail { ground, .. } = &el.kind
@@ -510,6 +524,33 @@ fn collect_playing<'a>(
         });
     }
     playing
+}
+
+/// DisplaySettings.reduceFlashing: the most times a second a light may flash or
+/// a bolt jump, which WCAG 2.2 puts at three.
+const FLASHES: f32 = 3.0;
+
+/// Gives each light of `draws` its mean over the last flash's length, so that
+/// it swells and sinks where it flickered. `then` has the effect's draws some
+/// seconds ago.
+fn steady(draws: &mut [VfxDraw], then: impl Fn(f64) -> Vec<VfxDraw>) {
+    const SAMPLES: usize = 8;
+    let light = |d: &VfxDraw| match d.kind {
+        VfxDrawKind::Light { intensity, .. } => Some(intensity),
+        _ => None,
+    };
+    if !draws.iter().any(|d| light(d).is_some()) {
+        return;
+    }
+    let step = 1.0 / f64::from(FLASHES) / SAMPLES as f64;
+    let before: Vec<_> = (1..SAMPLES).map(|k| then(k as f64 * step)).collect();
+    for d in draws {
+        let element = d.element;
+        if let VfxDrawKind::Light { intensity, .. } = &mut d.kind {
+            let past = before.iter().flatten().filter(|b| b.element == element);
+            *intensity = (*intensity + past.filter_map(light).sum::<f32>()) / SAMPLES as f32;
+        }
+    }
 }
 
 /// The ticks of its clock an effect's emitter `id` skipped since its
@@ -950,6 +991,10 @@ pub(crate) fn extract(
                     },
                     Link::Effect(effect),
                 ) => {
+                    let mut path = path;
+                    if rs.display.settings.reduce_flashing {
+                        path.jitter_rate = path.jitter_rate.min(FLASHES);
+                    }
                     let Some(end) = crate::present::fx::beam_end(world, h, beam_target, end) else {
                         continue;
                     };
