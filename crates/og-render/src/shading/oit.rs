@@ -729,9 +729,8 @@ pub(crate) enum Source {
     /// Particle systems of an ordered look (billboards, trails, meshes):
     /// kind, `double_sided` (for meshes), optional effect hook shader index.
     Particles(ParticleOit, bool, Option<usize>),
-    /// Instanced effect meshes of an ordered look (`double_sided`, optional
-    /// hook shader index).
-    EffectMesh(bool, Option<usize>),
+    /// Instanced effect meshes of an ordered look.
+    EffectMesh(crate::particles::effect_mesh::Kind),
 }
 
 /// The lit module a blended mesh draws with.
@@ -789,7 +788,7 @@ impl Source {
                 | Source::RibbonHook(_, _)
                 | Source::StripHook(_, _)
                 | Source::Particles(_, _, Some(_))
-                | Source::EffectMesh(_, Some(_))
+                | Source::EffectMesh(crate::particles::effect_mesh::Kind { hook: Some(_), .. })
         )
     }
 }

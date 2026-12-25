@@ -2,7 +2,9 @@
 //! sharing `(mesh, material, blend, double_sided, hook, layers)` into single
 //! instanced `draw_indexed` calls with full OIT support and zero per-mesh
 //! particle uniform overhead; each instance carries its look
-//! (`FxLook::gpu`).
+//! (`FxLook::gpu`). One may cover a drawn instance's own surface
+//! ([`og_render_data::EffectDress`]): it follows a skinned one's pose from the
+//! frame's joint palette, and is cut where that instance has dissolved.
 
 use crate::RenderError;
 use crate::deferred::Deferred;
@@ -11,10 +13,11 @@ use crate::particles::hash_seed;
 use crate::particles_gpu::{MESH_LAYOUT, ParticlePart};
 use crate::scene::RenderScene;
 use glam::Vec3;
-use og_render_data::{FxBlend, FxLook};
+use og_render_data::{EffectDress, FxBlend, FxLook};
 use std::collections::HashMap;
 
 const EFFECT_MESH_WGSL: &str = wgsl!("effect_mesh.wgsl");
+const POSED_WGSL: &str = wgsl!("effect_mesh_posed.wgsl");
 const COMMON_WGSL: &str = wgsl!("particle_common.wgsl");
 
 /// Per-instance vertex data for [`EffectMeshRenderer`] (`EffectMeshInst` in
@@ -22,6 +25,7 @@ const COMMON_WGSL: &str = wgsl!("particle_common.wgsl");
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct EffectMeshInstance {
+    /// The transform's columns; in their w, `em_dress`.
     pub col0: [f32; 4],
     pub col1: [f32; 4],
     pub col2: [f32; 4],
@@ -29,9 +33,13 @@ pub(crate) struct EffectMeshInstance {
     pub color: [f32; 4],
     /// x: life (0..1), y: hue (rad), z: its look's kind, w: instance clock seconds (<0 uses frame time).
     pub life_hue: [f32; 4],
-    /// x: hashed seed, y: flags (bit 0: billboard, bit 1: soft enabled), z/w: its look's
-    /// parameters (f32 bits).
+    /// x: hashed seed, y: flags (bit 0: billboard, bit 1: soft enabled, bit 2: over
+    /// an instance's surface), z/w: its look's parameters (f32 bits).
     pub seed_flags: [u32; 4],
+    /// A posed one's joints and morphs, as the instance's it covers
+    /// ([`crate::skin::SkinnedInstanceGpu`]).
+    pub palette: [f32; 4],
+    pub morph0: [f32; 4],
 }
 
 const INSTANCE_STRIDE: u64 = std::mem::size_of::<EffectMeshInstance>() as u64;
@@ -79,17 +87,119 @@ pub(crate) const EFFECT_MESH_INSTANCE_LAYOUT: wgpu::VertexBufferLayout<'static> 
         ],
     };
 
+const fn vec4(offset: u64, shader_location: u32) -> wgpu::VertexAttribute {
+    wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Float32x4,
+        offset,
+        shader_location,
+    }
+}
+
+/// A posed one's joints and morphs, beside [`EFFECT_MESH_INSTANCE_LAYOUT`]'s.
+const POSED_ATTRIBUTES: [wgpu::VertexAttribute; 9] = {
+    let a = EFFECT_MESH_INSTANCE_LAYOUT.attributes;
+    [
+        a[0],
+        a[1],
+        a[2],
+        a[3],
+        a[4],
+        a[5],
+        a[6],
+        vec4(112, 11),
+        vec4(128, 12),
+    ]
+};
+
+const POSED_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
+    Some(wgpu::VertexBufferLayout {
+        attributes: &POSED_ATTRIBUTES,
+        ..EFFECT_MESH_INSTANCE_LAYOUT
+    }),
+    Some(MESH_LAYOUT),
+    Some(wgpu::VertexBufferLayout {
+        attributes: &wgpu::vertex_attr_array![13 => Uint16x4, 14 => Float32x4],
+        ..crate::skin::SKIN_VERTEX_LAYOUT
+    }),
+];
+
 pub(crate) const EFFECT_MESH_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] =
     &[Some(EFFECT_MESH_INSTANCE_LAYOUT), Some(MESH_LAYOUT)];
 
+/// Which faces a batch draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum Sides {
+    Front,
+    /// The far side alone, of a line round an instance.
+    Back,
+    Both,
+}
+
+/// What an effect mesh's pipelines differ by, beside its blend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct Kind {
+    pub sides: Sides,
+    pub hook: Option<usize>,
+    /// It follows a skinned instance's pose.
+    pub posed: bool,
+}
+
+impl Kind {
+    fn rigid(double_sided: bool) -> Kind {
+        Kind {
+            sides: if double_sided {
+                Sides::Both
+            } else {
+                Sides::Front
+            },
+            hook: None,
+            posed: false,
+        }
+    }
+
+    pub(crate) fn cull(self) -> Option<wgpu::Face> {
+        match self.sides {
+            Sides::Front => Some(wgpu::Face::Back),
+            Sides::Back => Some(wgpu::Face::Front),
+            Sides::Both => None,
+        }
+    }
+
+    pub(crate) fn vs(self) -> &'static str {
+        if self.posed {
+            "vs_effect_mesh_posed"
+        } else {
+            "vs_effect_mesh"
+        }
+    }
+
+    pub(crate) fn buffers(self) -> &'static [Option<wgpu::VertexBufferLayout<'static>>] {
+        if self.posed {
+            POSED_BUFFERS
+        } else {
+            EFFECT_MESH_BUFFERS
+        }
+    }
+}
+
+/// The skinned instances of the frame as an effect over one reads them.
+pub(crate) struct Posed<'a> {
+    pub data: &'a [crate::skin::SkinnedInstanceGpu],
+    /// Per entry of `data` its place in the scene's list.
+    pub origins: &'a [u32],
+    /// Per mesh its joints and weights.
+    pub skins: &'a [Option<wgpu::Buffer>],
+}
+
 /// One instanced draw batch of effect meshes sharing state.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct EffectMeshBatch {
     pub mesh: crate::MeshHandle,
     pub material: crate::EffectMaterialHandle,
     pub blend: FxBlend,
-    pub double_sided: bool,
-    pub hook: Option<usize>,
+    pub kind: Kind,
+    /// A posed one's joints and weights.
+    skin: Option<wgpu::Buffer>,
     pub layers: u32,
     /// A layered effect mesh's sprite layer ([`crate::EffectMesh::layer`]):
     /// a batch of its own, drawn among the sprites (`RunSource::EffectMesh`)
@@ -107,7 +217,7 @@ impl EffectMeshBatch {
     }
 
     pub(crate) fn oit_source(&self) -> crate::oit::Source {
-        crate::oit::Source::EffectMesh(self.double_sided, self.hook)
+        crate::oit::Source::EffectMesh(self.kind)
     }
 }
 
@@ -120,6 +230,14 @@ pub(crate) struct EffectMeshFrame {
 /// WGSL source for the standalone instanced effect mesh module, after the
 /// lit prelude (a medium mesh is lit).
 pub(crate) fn source(hook: Option<&crate::MaterialShader>) -> String {
+    // The palette lies in group 1 after the sprite's texture and sampler
+    // ([`posed_layout`]).
+    let skin = [2, 1, 0].iter().fold(crate::skin::palette_wgsl(1), |s, b| {
+        s.replace(
+            &format!("@group(1) @binding({b})"),
+            &format!("@group(1) @binding({})", b + 2),
+        )
+    });
     crate::assemble(
         &[
             &crate::fluid_shared_source(),
@@ -131,6 +249,8 @@ pub(crate) fn source(hook: Option<&crate::MaterialShader>) -> String {
             FX_LOOK_WGSL,
             FX_LIGHT_WGSL,
             EFFECT_MESH_WGSL,
+            &skin,
+            POSED_WGSL,
         ],
         &[crate::Capability::ScreenAo],
     )
@@ -140,8 +260,7 @@ pub(crate) fn source(hook: Option<&crate::MaterialShader>) -> String {
 struct BatchKey {
     layers: u32,
     blend: u8,
-    double_sided: bool,
-    hook: Option<usize>,
+    kind: Kind,
     material: usize,
     mesh: usize,
 }
@@ -149,11 +268,15 @@ struct BatchKey {
 pub(crate) struct EffectMeshRenderer {
     pub(crate) module: crate::deferred::Module,
     hook_modules: HashMap<usize, wgpu::ShaderModule>,
-    pipelines: HashMap<(FxBlend, u32, bool, Option<usize>), Deferred<wgpu::RenderPipeline>>,
+    pipelines: HashMap<(FxBlend, u32, Kind), Deferred<wgpu::RenderPipeline>>,
+    /// Group 1 of a posed one: the sprite's, then the frame's joint palette.
+    pub(crate) posed_layout: wgpu::BindGroupLayout,
+    posed_pl: wgpu::PipelineLayout,
+    posed_group: Option<wgpu::BindGroup>,
     filter: crate::pipeline_features::Features,
-    /// Their marks in the reactive target (post/reactive.rs), by sides and
-    /// hook (the blend is each instance's).
-    reactive: crate::post::reactive::Pipelines<(bool, Option<usize>)>,
+    /// Their marks in the reactive target (post/reactive.rs), by kind (the
+    /// blend is each instance's).
+    reactive: crate::post::reactive::Pipelines<Kind>,
     reachable: Vec<(FxBlend, bool)>,
     instances: wgpu::Buffer,
     scratch: Vec<EffectMeshInstance>,
@@ -174,8 +297,8 @@ fn instance_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 impl EffectMeshRenderer {
     pub(crate) fn clear_hooked(&mut self) {
         self.hook_modules.clear();
-        self.pipelines.retain(|k, _| k.3.is_none());
-        self.reactive.retain(|k| k.1.is_none());
+        self.pipelines.retain(|k, _| k.2.hook.is_none());
+        self.reactive.retain(|k| k.hook.is_none());
     }
 
     pub(crate) fn reset_scene(&mut self) {
@@ -183,18 +306,60 @@ impl EffectMeshRenderer {
         self.reachable.clear();
     }
 
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    /// `layouts`: the frame's group, the particles' draw group and the effect
+    /// materials'.
+    pub(crate) fn new(device: &wgpu::Device, layouts: [&wgpu::BindGroupLayout; 3]) -> Self {
         let module = crate::deferred::module(device, "effect meshes", source(None));
+        let posed_layout = posed_layout(device);
+        let [frame, draw, effects] = layouts.map(Some);
+        let posed_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("effect meshes (posed)"),
+            bind_group_layouts: &[frame, Some(&posed_layout), draw, effects],
+            immediate_size: 0,
+        });
         EffectMeshRenderer {
             module,
             hook_modules: HashMap::new(),
             pipelines: HashMap::new(),
+            posed_layout,
+            posed_pl,
+            posed_group: None,
             filter: Default::default(),
             reactive: Default::default(),
             reachable: Vec::new(),
             instances: instance_buffer(device, INSTANCE_STRIDE * 64),
             scratch: Vec::new(),
         }
+    }
+
+    /// Binds the frame's joint palette, whose textures were made anew when
+    /// `moved`; `sprite` as an unposed one's group 1.
+    pub(crate) fn bind_pose(
+        &mut self,
+        device: &wgpu::Device,
+        palette: &crate::skin::GpuPalette,
+        moved: bool,
+        (white, sampler): (&wgpu::TextureView, &wgpu::Sampler),
+    ) {
+        if self.posed_group.is_some() && !moved {
+            return;
+        }
+        let resources = [
+            wgpu::BindingResource::TextureView(white),
+            wgpu::BindingResource::Sampler(sampler),
+        ];
+        let entries: Vec<_> = (resources.into_iter().chain(palette.resources()))
+            .enumerate()
+            .map(|(i, resource)| wgpu::BindGroupEntry {
+                binding: i as u32,
+                resource,
+            })
+            .collect();
+        self.posed_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("effect meshes (posed)"),
+            layout: &self.posed_layout,
+            entries: &entries,
+        }));
     }
 
     /// Returns the shader module for `hook` (creating and caching hooked
@@ -239,6 +404,7 @@ impl EffectMeshRenderer {
         soft_out: &mut bool,
         // Whether the frame's budget draws distortions, and set when one does.
         (bends, distortion_out): (bool, &mut bool),
+        posed: &Posed,
     ) -> Result<EffectMeshFrame, RenderError> {
         self.scratch.clear();
         let src = &scene.effects.effect_meshes;
@@ -266,7 +432,9 @@ impl EffectMeshRenderer {
                 )));
             }
             meshes_out.push(m.mesh.index());
+            // What lies on a surface has nothing to fade against.
             let soft = soft_quality
+                && m.dress.is_none()
                 && material
                     .soft_depth
                     .map_or(m.billboard && m.layer.is_none(), |d| d > 0.0);
@@ -289,14 +457,53 @@ impl EffectMeshRenderer {
                 *needs_depth = true;
             }
             let look = fx.gpu();
-            let cols = m.transform.to_cols_array_2d();
+            let mut cols = m.transform.to_cols_array_2d();
+            let mut kind = Kind {
+                hook: material.shader.map(|h| h.index()),
+                ..Kind::rigid(material.double_sided)
+            };
+            let (mut palette, mut morph0) = ([0.0; 4], [0.0; 4]);
+            if let Some(dress) = m.dress {
+                let mut left = left_bits(&dress, &m.transform);
+                if let Some(at) = dress.pose {
+                    // One the frame does not draw has nothing to cover.
+                    let Some(p) = (posed.origins.iter())
+                        .position(|&o| o == at)
+                        .and_then(|k| posed.data.get(k))
+                    else {
+                        continue;
+                    };
+                    left = p.look[1];
+                    (palette, morph0) = (p.palette, p.morph0);
+                    kind.posed = true;
+                }
+                if dress.whole {
+                    left = 0;
+                }
+                if dress.outline > 0.0 {
+                    kind.sides = if crate::instances::mirrors(&m.transform) {
+                        Sides::Front
+                    } else {
+                        Sides::Back
+                    };
+                }
+                let grain = (left >> 28) as f32 + dress.edge.clamp(0.0, 0.99);
+                let hidden = ((left >> 16) & 0xFF) as f32 / 255.0;
+                let on = [dress.lift, hidden, dress.outline.max(0.0), grain];
+                for (c, w) in cols.iter_mut().zip(on) {
+                    c[3] = w;
+                }
+            } else {
+                for c in &mut cols {
+                    c[3] = 0.0;
+                }
+            }
             let depth = (m.transform.w_axis.truncate() - eye).dot(forward);
             let order_sensitive = fx.blend() == FxBlend::Ordered && !oit_order_free;
             let key = BatchKey {
                 layers: m.layers,
                 blend: blend_order(fx.blend()),
-                double_sided: material.double_sided,
-                hook: material.shader.map(|h| h.index()),
+                kind,
                 material: m.material.index(),
                 mesh: m.mesh.index(),
             };
@@ -314,10 +521,14 @@ impl EffectMeshRenderer {
                 ],
                 seed_flags: [
                     hash_seed(m.seed),
-                    u32::from(m.billboard) | (u32::from(soft) << 1),
+                    u32::from(m.billboard)
+                        | (u32::from(soft) << 1)
+                        | (u32::from(m.dress.is_some()) << 2),
                     look[1].to_bits(),
                     look[2].to_bits(),
                 ],
+                palette,
+                morph0,
             };
             match m.layer {
                 Some(layer) => layered.push((key, layer, depth, inst)),
@@ -345,8 +556,7 @@ impl EffectMeshRenderer {
                 Some(b)
                     if b.layers == key.layers
                         && b.blend == blend
-                        && b.double_sided == key.double_sided
-                        && b.hook == key.hook
+                        && b.kind == key.kind
                         && b.material.index() == key.material
                         && b.mesh.index() == key.mesh =>
                 {
@@ -357,8 +567,8 @@ impl EffectMeshRenderer {
                     mesh: crate::MeshHandle::from_index(key.mesh),
                     material: crate::EffectMaterialHandle(key.material as u32),
                     blend,
-                    double_sided: key.double_sided,
-                    hook: key.hook,
+                    kind: key.kind,
+                    skin: skin_of(posed, &key),
                     layers: key.layers,
                     layer: None,
                     depth,
@@ -373,8 +583,8 @@ impl EffectMeshRenderer {
                 mesh: crate::MeshHandle::from_index(key.mesh),
                 material: crate::EffectMaterialHandle(key.material as u32),
                 blend: blend_from_order(key.blend),
-                double_sided: key.double_sided,
-                hook: key.hook,
+                kind: key.kind,
+                skin: skin_of(posed, &key),
                 layers: key.layers,
                 layer: Some(layer),
                 depth,
@@ -410,7 +620,7 @@ impl EffectMeshRenderer {
             if oit_only && b.in_oit() {
                 continue;
             }
-            let key = (b.blend, samples, b.double_sided, b.hook);
+            let key = (b.blend, samples, b.kind);
             if !self.pipelines.contains_key(&key) {
                 self.make_pipeline(device, layout, key, shaders);
             }
@@ -437,7 +647,7 @@ impl EffectMeshRenderer {
     pub(crate) fn loaded_oit(&self) -> impl Iterator<Item = crate::oit::Source> + '_ {
         (self.reachable.iter())
             .filter(|(b, _)| *b == FxBlend::Ordered)
-            .map(|&(_, double_sided)| crate::oit::Source::EffectMesh(double_sided, None))
+            .map(|&(_, double_sided)| crate::oit::Source::EffectMesh(Kind::rigid(double_sided)))
     }
 
     pub(crate) fn warm_loaded(
@@ -449,7 +659,7 @@ impl EffectMeshRenderer {
         let next = self
             .reachable
             .iter()
-            .flat_map(|&(b, ds)| samples.iter().map(move |&s| (b, s, ds, None)))
+            .flat_map(|&(b, ds)| samples.iter().map(move |&s| (b, s, Kind::rigid(ds))))
             .find(|key| !self.pipelines.contains_key(key));
         match next {
             Some(key) => {
@@ -464,11 +674,12 @@ impl EffectMeshRenderer {
         &mut self,
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
-        key: (FxBlend, u32, bool, Option<usize>),
+        key: (FxBlend, u32, Kind),
         shaders: &[crate::MaterialShader],
     ) {
-        let (blend_of, samples, double_sided, hook) = key;
-        let module = self.shader_module(device, hook, shaders);
+        let (blend_of, samples, kind) = key;
+        let module = self.shader_module(device, kind.hook, shaders);
+        let layout = if kind.posed { &self.posed_pl } else { layout };
         let blend = blend_state(blend_of);
         let (device, layout) = (device.clone(), layout.clone());
         let filter = self.filter.filter_constant();
@@ -486,10 +697,10 @@ impl EffectMeshRenderer {
                     label: "effect meshes",
                     layout: &layout,
                     module: &module,
-                    vs: "vs_effect_mesh",
+                    vs: kind.vs(),
                     fs: "fs_effect_mesh",
-                    buffers: EFFECT_MESH_BUFFERS,
-                    cull: (!double_sided).then_some(wgpu::Face::Back),
+                    buffers: kind.buffers(),
+                    cull: kind.cull(),
                     depth_write: false,
                     depth_compare: wgpu::CompareFunction::GreaterEqual,
                     blend: Some(blend),
@@ -501,41 +712,39 @@ impl EffectMeshRenderer {
         self.pipelines.insert(key, p);
     }
 
-    /// The reactive pipeline of a batch with `double_sided` faces and
-    /// `hook` (post/reactive.rs), made on first use.
+    /// The reactive pipeline of a batch of `kind` (post/reactive.rs), made on
+    /// first use.
     fn reactive_pipeline(
         &self,
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
-        double_sided: bool,
-        hook: Option<usize>,
+        kind: Kind,
     ) -> Option<wgpu::RenderPipeline> {
-        let module = match hook {
+        let module = match kind.hook {
             None => self.module.get().clone(),
             Some(h) => self.hook_modules.get(&h)?.clone(),
         };
-        let layout = layout.clone();
-        self.reactive
-            .get(device, (double_sided, hook), move |device| {
-                crate::post::reactive::pipeline(
-                    device,
-                    &[],
-                    crate::HdrPipeline {
-                        alpha_to_coverage: false,
-                        label: "effect meshes",
-                        layout: &layout,
-                        module: &module,
-                        vs: "vs_effect_mesh",
-                        fs: "fs_effect_mesh",
-                        buffers: EFFECT_MESH_BUFFERS,
-                        cull: (!double_sided).then_some(wgpu::Face::Back),
-                        depth_write: false,
-                        depth_compare: wgpu::CompareFunction::GreaterEqual,
-                        blend: None,
-                        samples: 1,
-                    },
-                )
-            })
+        let layout = if kind.posed { &self.posed_pl } else { layout }.clone();
+        self.reactive.get(device, kind, move |device| {
+            crate::post::reactive::pipeline(
+                device,
+                &[],
+                crate::HdrPipeline {
+                    alpha_to_coverage: false,
+                    label: "effect meshes",
+                    layout: &layout,
+                    module: &module,
+                    vs: kind.vs(),
+                    fs: "fs_effect_mesh",
+                    buffers: kind.buffers(),
+                    cull: kind.cull(),
+                    depth_write: false,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    blend: None,
+                    samples: 1,
+                },
+            )
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -560,6 +769,8 @@ impl EffectMeshRenderer {
         }
         let mut draws = 0;
         let mut bound_shared = false;
+        // Whether group 1 holds a pose.
+        let mut posed = None;
         for b in &frame.batches {
             if b.layers & mask == 0 {
                 continue;
@@ -589,20 +800,31 @@ impl EffectMeshRenderer {
             let pipeline = match part {
                 ParticlePart::Oit => oit_lookup(b.oit_source()),
                 ParticlePart::Reactive { .. } => {
-                    reactive = self.reactive_pipeline(device, layout, b.double_sided, b.hook);
+                    reactive = self.reactive_pipeline(device, layout, b.kind);
                     reactive.as_ref()
                 }
                 _ => self
                     .pipelines
-                    .get(&(b.blend, samples, b.double_sided, b.hook))
+                    .get(&(b.blend, samples, b.kind))
                     .and_then(|p| p.get()),
             };
             let Some(pipeline) = pipeline else {
                 continue;
             };
+            let one = match (b.kind.posed, &self.posed_group) {
+                (false, _) => white_sprite,
+                (true, Some(g)) => g,
+                (true, None) => continue,
+            };
             pass.set_pipeline(pipeline);
+            if posed != Some(b.kind.posed) {
+                pass.set_bind_group(1, one, &[]);
+                posed = Some(b.kind.posed);
+            }
+            if let Some(skin) = &b.skin {
+                pass.set_vertex_buffer(2, skin.slice(..));
+            }
             if !bound_shared {
-                pass.set_bind_group(1, white_sprite, &[]);
                 pass.set_bind_group(2, group, &[0]);
                 pass.set_vertex_buffer(0, self.instances.slice(..));
                 bound_shared = true;
@@ -642,7 +864,7 @@ impl EffectMeshRenderer {
         };
         let Some(pipeline) = self
             .pipelines
-            .get(&(b.blend, samples, b.double_sided, b.hook))
+            .get(&(b.blend, samples, b.kind))
             .and_then(|p| p.get())
         else {
             return 0;
@@ -658,6 +880,37 @@ impl EffectMeshRenderer {
         pass.draw_indexed(0..index_count, 0, b.first..b.first + b.count);
         1
     }
+}
+
+/// Group 1 of a posed one's draws: the sprite's texture and sampler, then the
+/// joint palette, the morph deltas and the baked clips.
+fn posed_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let data =
+        |binding| crate::gpu::data_texture::data_entry(binding, wgpu::ShaderStages::VERTEX, false);
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("effect meshes (posed)"),
+        entries: &[
+            crate::tex2d(0),
+            crate::sampler_entry(1, wgpu::SamplerBindingType::Filtering),
+            data(2),
+            data(3),
+            data(4),
+        ],
+    })
+}
+
+fn skin_of(posed: &Posed, key: &BatchKey) -> Option<wgpu::Buffer> {
+    (key.kind.posed).then(|| posed.skins.get(key.mesh).cloned().flatten())?
+}
+
+/// The packed word an instance with this much dissolved would carry.
+fn left_bits(dress: &EffectDress, transform: &glam::Mat4) -> u32 {
+    let fx = crate::InstanceFx {
+        reveal: 1.0 - dress.hidden,
+        grain: dress.grain,
+        ..crate::InstanceFx::NONE
+    };
+    crate::instances::fx_bits(&fx, crate::instances::metres(transform))[0]
 }
 
 /// A batch's blend as its sort key: ordered looks first (their depth

@@ -209,8 +209,9 @@ fn worn_prepass(p_in: PrepassOut, look: vec4<u32>, step: u32) -> PrepassOut {
   var p = p_in;
   let k = look_worn(look);
   if (!OG_WORN) { return p; }
-  // (A strand of hair keeps its skin there: strands.wgsl.)
-  if (k == 0u) {
+  // (A strand of hair keeps its skin there: strands.wgsl. One dissolving
+  // holds its grain in the bits.)
+  if (k == 0u || look_grain(look.y) != 0u) {
     p.tangent.w = signed_as(p.tangent.w, 1.0);
     return p;
   }
@@ -240,10 +241,10 @@ fn look_outline(look: vec4<u32>) -> u32 {
 
 // An instance's id in the outline target: its group's, else its transform's.
 // Above it, in bits 16 to 24, how much of an instance fading in is hidden
-// (`look_hidden_steps`): the prepass has no look of its own to cut by
+// and by what (`look_cut`): the prepass has no look of its own to cut by
 // (pbr_prepass.wgsl).
 fn outline_object(m0: vec3<f32>, m1: vec3<f32>, m2: vec3<f32>, m3: vec3<f32>, look: vec4<u32>) -> u32 {
-  let hidden = look.y & 0x0fff0000u;
+  let hidden = look.y & 0xffff0000u;
   let group = look_outline(look);
   if (group > 0u) { return group | hidden; }
   return object_id(m0, m1, m2, m3) | hidden;
@@ -463,9 +464,10 @@ fn sheet_place(look: vec4<u32>, v: VertexIn, place: vec3<f32>) -> vec3<f32> {
 
 // Where a skinned vertex's patterns are read: of an instance with a record
 // of its own at rest, whoever posed it (`preskinned_vertex` leaves only the
-// posed place), so what lies on it stays there as it walks.
+// posed place), so what lies on it stays there as it walks; so of one
+// dissolving, whose holes would crawl over it.
 fn worn_at(look: vec4<u32>, rest: vec3<f32>, posed: vec3<f32>) -> vec3<f32> {
-  if (!OG_WORN || look_worn(look) == 0u) { return posed; }
+  if ((!OG_WORN || look_worn(look) == 0u) && look_grain(look.y) == 0u) { return posed; }
   return rest;
 }
 

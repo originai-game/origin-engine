@@ -187,6 +187,7 @@ impl EffectSource {
                 (VfxKind::Light { .. }, _) => push("light"),
                 (VfxKind::Decal { .. }, _) => push("decal"),
                 (VfxKind::Solid { .. }, _) => push("solid"),
+                (VfxKind::Body(_), _) => push("body"),
                 (VfxKind::Screen(_), _) => push("screen"),
                 (_, EffectPart::Emitter(e)) => {
                     for label in undrawn_emitter(e) {

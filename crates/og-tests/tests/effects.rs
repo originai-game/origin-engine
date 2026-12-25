@@ -384,6 +384,7 @@ fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_me
             billboard: false,
             layer: None,
             time: Some(0.25),
+            dress: None,
         });
         scene.effects.effect_meshes.push(EffectMesh {
             id: 2,
@@ -400,6 +401,7 @@ fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_me
             billboard: false,
             layer: None,
             time: Some(0.25),
+            dress: None,
         });
         let em = scene.add_emitter(ParticleEmitter {
             effect: Some(mat),

@@ -155,6 +155,12 @@ pub(crate) fn project() -> &'static Path {
              {at:'impact',until:['over',-0.1],node:{kind:'solid',shape:{kind:'spikes',count:3}}},
              {at:['impact',0.05],until:'over',node:{kind:'screen',flash:0.5,contrast:0.4}}]})",
         );
+        // Half of what it is on goes, with a layer over the rest.
+        write(
+            "fx/burn.ts",
+            "file.vfx({duration:0.2,elements:[{life:0.2,node:{kind:'body',
+             effect:{fresnel:{power:2}},dissolve:{amount:0.5,grain:0.1}}}]})",
+        );
         // A hit stop from 0.1 to 0.2 s, then a quarter speed to 0.3 s.
         write(
             "fx/slowed.ts",
@@ -1124,6 +1130,76 @@ fn solids_and_screens_draw_for_their_life_and_write_no_world_state() {
         assert_eq!(*seen.borrow().last().unwrap(), (0, 0.0, 0.0));
         og_runtime::og_engine_destroy(engine);
     }
+}
+
+/// By where each instance stands, in x: how much of it is drawn; and where
+/// each effect mesh lies.
+type Bodies = Rc<RefCell<(Vec<(f32, f32)>, Vec<f32>)>>;
+
+struct Body(Bodies);
+
+impl RenderBackend for Body {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let mut out = self.0.borrow_mut();
+        out.0 = (scene.objects.instances.iter())
+            .map(|i| (i.transform.w_axis.x, i.fx.reveal))
+            .collect();
+        out.1 = (scene.effects.effect_meshes.iter())
+            .map(|m| m.transform.w_axis.x)
+            .collect();
+        out.0.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.1.sort_by(f32::total_cmp);
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+        None
+    }
+}
+
+/// A `body` element changes the model above it with what it carries, or the
+/// one og.Vfx.body names, no other, and only for its life.
+#[test]
+fn a_body_effect_changes_its_own_model_and_what_it_carries() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let seen = Bodies::default();
+    set_render_backend(engine, Some(Box::new(Body(seen.clone())))).unwrap();
+    let geometry = og_runtime::og_render_box_geometry(engine, None).unwrap();
+    let material = og_runtime::og_render_standard_material(engine, None).unwrap();
+    let model = |desc: Value| {
+        let e = og_runtime::og_world_spawn(engine, Some(&wire(desc))).unwrap() as f64;
+        let mesh = json!({ "geometry": geometry, "material": material });
+        og_runtime::og_world_insert(engine, e, "og.Mesh".into(), Some(&wire(mesh))).unwrap();
+        e
+    };
+    let hero = model(json!({ "position": { "x": 1 } }));
+    model(json!({ "position": { "x": 1 }, "parent": hero }));
+    let other = model(json!({ "position": { "x": 9 } }));
+    let asset = og_load_vfx(engine, "base/fx/burn".into()).unwrap();
+    let whole = vec![(1.0, 1.0), (2.0, 1.0), (9.0, 1.0)];
+
+    og_vfx_spawn(
+        engine,
+        Some(&wire(json!({ "asset": asset, "parent": hero }))),
+    )
+    .unwrap();
+    ticks(engine, 3);
+    let half = vec![(1.0, 0.5), (2.0, 0.5), (9.0, 1.0)];
+    assert_eq!(*seen.borrow(), (half, vec![1.0, 2.0]));
+    ticks(engine, 15);
+    assert_eq!(*seen.borrow(), (whole.clone(), vec![]));
+
+    let desc = json!({ "asset": asset, "parent": hero, "body": other });
+    og_vfx_spawn(engine, Some(&wire(desc))).unwrap();
+    ticks(engine, 3);
+    let half = vec![(1.0, 1.0), (2.0, 1.0), (9.0, 0.5)];
+    assert_eq!(*seen.borrow(), (half, vec![9.0]));
+    og_runtime::og_engine_destroy(engine);
 }
 
 #[test]

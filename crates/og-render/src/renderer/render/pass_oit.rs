@@ -470,16 +470,23 @@ impl Renderer {
                     });
                     (filter, job)
                 }
-                Source::EffectMesh(double_sided, hook) => {
+                Source::EffectMesh(kind) => {
+                    let (label, one) = match kind.posed {
+                        false => ("effect meshes (oit)", &self.sprite.sprite_layout),
+                        true => (
+                            "effect meshes (posed, oit)",
+                            &self.particles.gpu.effect_meshes.posed_layout,
+                        ),
+                    };
                     let layout = self
                         .oit
                         .layout(
                             &device,
-                            "effect meshes (oit)",
+                            label,
                             mode,
                             frame,
                             &[
-                                &self.sprite.sprite_layout,
+                                one,
                                 &self.particles.gpu.draw_layout,
                                 &self.particles.gpu.effects.layout,
                             ],
@@ -489,7 +496,7 @@ impl Renderer {
                         .particles
                         .gpu
                         .effect_meshes
-                        .shader_module(&device, hook, shaders);
+                        .shader_module(&device, kind.hook, shaders);
                     let job = variant_job(move |off| {
                         Made::Desc(oit::pipeline_desc(
                             off,
@@ -499,10 +506,10 @@ impl Renderer {
                                 label: "effect meshes (oit)",
                                 layout: &layout,
                                 module: &shader,
-                                vs: "vs_effect_mesh",
+                                vs: kind.vs(),
                                 fs: "fs_effect_mesh",
-                                buffers: crate::particles::effect_mesh::EFFECT_MESH_BUFFERS,
-                                cull: (!double_sided).then_some(wgpu::Face::Back),
+                                buffers: kind.buffers(),
+                                cull: kind.cull(),
                                 depth_write: false,
                                 depth_compare: wgpu::CompareFunction::GreaterEqual,
                                 blend: None,

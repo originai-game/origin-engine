@@ -409,6 +409,32 @@ pub struct EffectMesh {
     /// Instance-scaled effect clock in seconds (`og.Vfx.elapsed`); `None` uses
     /// the frame clock (`frame.time.x`).
     pub time: Option<f32>,
+    /// It covers a drawn instance's own surface, rather than being a mesh of
+    /// its own.
+    pub dress: Option<EffectDress>,
+}
+
+/// How an [`EffectMesh`] lies on the instance it covers.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EffectDress {
+    /// The skinned instance (its place in the scene's list) whose pose it
+    /// follows; `None`: it stands as its transform says.
+    pub pose: Option<u32>,
+    /// How far off the surface it stands (m).
+    pub lift: f32,
+    /// Drawn round the instance as a line this wide (pixels at 720p) instead
+    /// of over it. 0: over it.
+    pub outline: f32,
+    /// How much of the instance has dissolved, 0 to 1, and the size of the
+    /// holes (m): it is cut where the instance is. A posed one takes both from
+    /// the instance.
+    pub hidden: f32,
+    pub grain: f32,
+    /// Not cut there: it covers the holes too.
+    pub whole: bool,
+    /// Drawn along the edges of the holes alone, this much of the way (0 to 1)
+    /// into what is left. 0: over all of it.
+    pub edge: f32,
 }
 
 /// An effect ring with its own shape (a `type vfx` mesh element's `mesh

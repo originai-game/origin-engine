@@ -416,6 +416,19 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
                 push_unique(&mut layered2d_unsupported, "solid");
                 push_unique(&mut ui_unsupported, "solid");
             }
+            VfxKind::Body(b) => {
+                push_unique(&mut layered2d_unsupported, "body");
+                push_unique(&mut ui_unsupported, "body");
+                if let Some(ef_id) = &b.effect {
+                    inspect_effect_blob(
+                        bundle,
+                        ef_id,
+                        &mut color_sources,
+                        &mut hook_shaders,
+                        &mut derived_inline_assets,
+                    );
+                }
+            }
             VfxKind::Screen(_) => {
                 push_unique(&mut layered2d_unsupported, "screen");
                 push_unique(&mut ui_unsupported, "screen");

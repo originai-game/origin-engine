@@ -54,7 +54,8 @@ const _: () = assert!(std::mem::size_of::<GpuTransform>() == 64);
 /// Packs an instance's look (`fx_packed`, `flash_rgb`, `tint_rgb`) into three
 /// lossless `u32` words (`pbr.wgsl` `InstanceFxIn` `look.yzw`).
 /// [`crate::InstanceFx::NONE`] is `[0, 0, 0]`, matching zero-initialized memory.
-pub(crate) fn fx_bits(fx: &crate::InstanceFx) -> [u32; 3] {
+/// `scale`: the metres in a unit of its mesh at rest.
+pub(crate) fn fx_bits(fx: &crate::InstanceFx, scale: f32) -> [u32; 3] {
     let pack_rgb = |c: Vec3| -> u32 {
         let q = |x: f32| (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
         (q(c.x) << 16) | (q(c.y) << 8) | q(c.z)
@@ -75,17 +76,37 @@ pub(crate) fn fx_bits(fx: &crate::InstanceFx) -> [u32; 3] {
     } & 0xFF;
     // Bits [16..24]: hidden steps (0..=255); bit [24]: fade_cross (bit 8 of hidden_bits).
     let hidden = fx.hidden_bits() & 0x1FF;
-    let fx_packed = flash_q | (group << 8) | (hidden << 16) | (u32::from(fx.sightlines) << 25);
+    // Bits [28..32]: the step of the noise it dissolves by.
+    let grain = if fx.dissolving() {
+        grain_step(fx.grain, scale)
+    } else {
+        0
+    };
+    let fx_packed =
+        flash_q | (group << 8) | (hidden << 16) | (u32::from(fx.sightlines) << 25) | (grain << 28);
     let tint_rgb = pack_rgb(Vec3::ONE - fx.tint.clamp(Vec3::ZERO, Vec3::ONE));
     let [low, high] = fx.worn.to_le_bytes().map(u32::from);
     [fx_packed, flash_rgb | (low << 24), tint_rgb | (high << 24)]
+}
+
+/// The step of the noise whose cells are about `grain` metres on a mesh with
+/// `scale` metres to its unit: 1 to 15, 2^(step - 8) cells a unit
+/// (noise.wgsl `grain_noise`).
+pub(crate) fn grain_step(grain: f32, scale: f32) -> u32 {
+    let cells = scale / grain.max(1e-6);
+    (cells.max(1e-6).log2().round() + 8.0).clamp(1.0, 15.0) as u32
+}
+
+/// The metres in a unit of what `m` places.
+pub(crate) fn metres(m: &Mat4) -> f32 {
+    m.x_axis.truncate().length()
 }
 
 /// Whether an instance with this [`GpuTransform::fx_packed`] casts
 /// (instance.wgsl `look_casts`).
 pub(crate) fn casts(fx_packed: u32) -> bool {
     let steps = (fx_packed >> 16) & 0x1FF;
-    (steps & 0xFF) <= 127 + (steps >> 8)
+    fx_packed >> 28 != 0 || (steps & 0xFF) <= 127 + (steps >> 8)
 }
 
 /// Packs [`GpuTransform::meta_bits`] (`InstanceFxIn` `look.x`):
@@ -195,7 +216,7 @@ fn run_transform(m: &Mat4, inst: &Instance, run: &Run) -> GpuTransform {
         Some(d) => gpu_transform(&(*m * d)),
         None => gpu_transform(m),
     };
-    let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&inst.fx);
+    let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&inst.fx, metres(&inst.transform));
     t.meta_bits = run_meta(inst, run);
     t.fx_packed = fx_packed;
     t.flash_rgb = flash_rgb;
@@ -521,7 +542,7 @@ fn run_flags(inst: &Instance, is_static: bool) -> u8 {
         | (u8::from(revealing(inst)) << 1)
         | (u8::from(hidden(inst)) << 2)
         | (u8::from(is_static) << 3)
-        | (u8::from(inst.fx.worn != 0) << 4)
+        | (u8::from(inst.fx.own_place()) << 4)
 }
 
 /// What a still hidden instance will draw with once its fade starts: the
@@ -569,6 +590,7 @@ fn same_fx(a: &crate::InstanceFx, b: &crate::InstanceFx) -> bool {
             f.tint.z.to_bits(),
             f.outline,
             f.reveal.to_bits(),
+            f.grain.to_bits(),
             u32::from(f.sightlines) | (u32::from(f.fade_out) << 8) | (u32::from(f.worn) << 9),
         ]
     };
@@ -1027,7 +1049,7 @@ impl SortedInstances {
                 inst.mesh,
                 drawn(scene, &self.params_moved, inst.material.index()),
                 !inst.cast_shadows,
-                (revealing(inst), inst.fx.worn != 0),
+                (revealing(inst), inst.fx.own_place()),
                 layers(i),
                 mirrors(&inst.transform),
                 !(i < static_count),
@@ -1054,7 +1076,7 @@ impl SortedInstances {
                 drawn(scene, &self.params_moved, inst.material.index()),
                 inst.cast_shadows,
                 revealing(inst),
-                inst.fx.worn != 0,
+                inst.fx.own_place(),
                 layers(i),
                 mirrors(&inst.transform),
                 i < static_count,
@@ -1430,7 +1452,7 @@ impl SortedInstances {
                 material: new_mat,
                 cast: inst.cast_shadows,
                 reveal: revealing(inst),
-                worn: inst.fx.worn != 0,
+                worn: inst.fx.own_place(),
                 layers: crate::views::layer_of(layers, i),
                 mirrored: mirrors(&inst.transform),
                 is_static: i < static_count,
@@ -1445,7 +1467,7 @@ impl SortedInstances {
             if same_bin {
                 let k = cur_k as usize;
                 let run_idx = self.bin_of_key[&new_key];
-                let fx = fx_bits(&inst.fx);
+                let fx = fx_bits(&inst.fx, metres(&inst.transform));
                 let meta = run_meta(inst, &self.runs[run_idx]);
                 let seen_look = look(inst);
                 if !same_bits(&inst.transform, &self.matrices[k]) {
@@ -1545,7 +1567,7 @@ impl SortedInstances {
                     material: new_mat,
                     cast: inst.cast_shadows,
                     reveal: revealing(inst),
-                    worn: inst.fx.worn != 0,
+                    worn: inst.fx.own_place(),
                     layers: crate::views::layer_of(layers, i),
                     mirrored: mirrors(&inst.transform),
                     is_static: i < static_count,
@@ -1721,7 +1743,7 @@ impl SortedInstances {
                         let t = &self.transforms[k];
                         [t.fx_packed, t.flash_rgb, t.tint_rgb]
                     } else {
-                        fx_bits(&inst.fx)
+                        fx_bits(&inst.fx, metres(&inst.transform))
                     };
                     if prev_seen.sway.to_bits() != inst.sway.to_bits() {
                         sway_changed = true;
@@ -1836,18 +1858,21 @@ mod tests {
         assert_eq!(zero.flash_rgb, 0);
         assert_eq!(zero.tint_rgb, 0);
         assert_eq!(meta_bits(None, 0.0, true), 0);
-        assert_eq!(fx_bits(&crate::InstanceFx::NONE), [0, 0, 0]);
+        assert_eq!(fx_bits(&crate::InstanceFx::NONE, 1.0), [0, 0, 0]);
     }
 
     #[test]
     fn one_of_a_cross_fade_casts_throughout() {
         let of = |reveal: f32, fade_out: bool| {
             casts(
-                fx_bits(&crate::InstanceFx {
-                    reveal,
-                    fade_out,
-                    ..crate::InstanceFx::NONE
-                })[0],
+                fx_bits(
+                    &crate::InstanceFx {
+                        reveal,
+                        fade_out,
+                        ..crate::InstanceFx::NONE
+                    },
+                    1.0,
+                )[0],
             )
         };
         assert!(of(1.0, false) && !of(0.0, false) && !of(0.0, true));
@@ -1886,10 +1911,11 @@ mod tests {
             outline: 19,
             reveal: 0.35,
             fade_out: true,
+            grain: 0.0,
             sightlines: 5,
             worn: 0x1234,
         };
-        let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&fx);
+        let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&fx, 1.0);
         // Full 8-bit flash precision preserved even with fade + outline active!
         assert_eq!(fx_packed & 0xFF, 173);
         assert_eq!((fx_packed >> 8) & 0xFF, 20); // 1 + 19 % 255

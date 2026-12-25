@@ -238,6 +238,17 @@ impl RenderScene {
         true
     }
 
+    /// Whether an [`EffectMesh`](crate::EffectMesh) can lie on what is drawn
+    /// with `mesh` and `material`: a coat's strands, and what a texture cuts
+    /// out or lets show through (hair cards, leaves, glass), have no surface
+    /// of the mesh's shape.
+    pub fn dressable(&self, mesh: MeshHandle, material: crate::MaterialHandle) -> bool {
+        let strands = self.mesh_strands.get(mesh.index());
+        !strands.is_some_and(Option::is_some)
+            && (self.standard_material(material))
+                .is_none_or(|m| !m.is_transparent() && m.alphaTest <= 0.0)
+    }
+
     /// Whether the renderer writes mesh `i`'s vertices in compute: a
     /// simulation surface or a coat's strands.
     pub(crate) fn mesh_simulated(&self, i: usize) -> bool {

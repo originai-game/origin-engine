@@ -351,6 +351,10 @@ impl ParticleRenderer {
             ],
             immediate_size: 0,
         });
+        let effect_meshes = crate::particles::effect_mesh::EffectMeshRenderer::new(
+            device,
+            [frame_layout, &draw_layout, &effects.layout],
+        );
         let emitter_draw_buffer = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -393,7 +397,7 @@ impl ParticleRenderer {
             reactive: Default::default(),
             device: device.clone(),
             half_res: crate::particles::half_res::HalfResFx::new(device, samples),
-            effect_meshes: crate::particles::effect_mesh::EffectMeshRenderer::new(device),
+            effect_meshes,
             effects,
             emitter_draw_buffer,
             emitter_draw_gen: 1,

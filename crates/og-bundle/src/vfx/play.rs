@@ -176,6 +176,25 @@ pub enum VfxDrawKind {
         /// How much of it has not dissolved, 0 to 1.
         reveal: f32,
     },
+    /// What a `body` element does to its model now ([`super::VfxBody`]).
+    Body {
+        /// The layer over the surface: its life, 0 to 1, its seed, how far off
+        /// it stands (m).
+        life: f32,
+        seed: u64,
+        color: [f32; 4],
+        look: FxLook,
+        lift: f32,
+        /// Over the holes too.
+        whole: bool,
+        /// The line's width (pixels at 720p; 0: none) and colour.
+        outline: (f32, [f32; 4]),
+        /// The share of the model gone, the holes' size (m), their edges'
+        /// width (0: dark) and colour.
+        hidden: f32,
+        grain: f32,
+        edge: (f32, [f32; 4]),
+    },
     /// What a `screen` element does to the picture now
     /// ([`super::VfxScreen`]'s fields).
     Screen {
@@ -808,8 +827,8 @@ impl Vfx {
                         angle_fade: *angle_fade,
                     }
                 }
-                VfxKind::Solid { .. } | VfxKind::Screen(_) if alive => {
-                    match solid_or_screen(el, te, x, rnd, amount, at, local) {
+                VfxKind::Solid { .. } | VfxKind::Screen(_) | VfxKind::Body(_) if alive => {
+                    match of_scene((i, el), te, x, rnd, amount, at, local) {
                         Some(kind) => kind,
                         None => continue,
                     }
@@ -1319,17 +1338,18 @@ impl Vfx {
                     angle_fade: *angle_fade,
                 }
             }
-            VfxKind::Solid { .. } | VfxKind::Screen(_) if alive => {
-                return solid_or_screen(el, te, x, rnd, amount, at, local);
+            VfxKind::Solid { .. } | VfxKind::Screen(_) | VfxKind::Body(_) if alive => {
+                return of_scene((i, el), te, x, rnd, amount, at, local);
             }
             _ => return None,
         })
     }
 }
 
-/// A `solid`'s or a `screen`'s draw `te` seconds (`x` of its life) in.
-fn solid_or_screen(
-    el: &VfxElement,
+/// The draw, `te` seconds (`x` of its life) in, of an element that is an object
+/// of the scene, or changes one or the picture.
+fn of_scene(
+    (i, el): (usize, &VfxElement),
     te: f32,
     x: f32,
     rnd: f32,
@@ -1352,6 +1372,26 @@ fn solid_or_screen(
                 } else {
                     1.0
                 },
+            })
+        }
+        VfxKind::Body(b) => {
+            let line = b.outline.as_ref();
+            let holes = b.dissolve.as_ref();
+            let of = |c: [f32; 4]| shaded(c, at.tint, at.hue);
+            let color = tinted(b.color, at.tint);
+            Some(VfxDrawKind::Body {
+                life: x,
+                seed: u64::from(at.seed) ^ i as u64,
+                color: [color[0], color[1], color[2], color[3] * amount],
+                look: b.look,
+                lift: b.lift.eval(x, rnd) * at.scale,
+                whole: b.whole,
+                outline: line.map_or((0.0, [1.0; 4]), |l| {
+                    ((l.width.eval(x, rnd) * amount).max(0.0), of(l.color))
+                }),
+                hidden: holes.map_or(0.0, |d| (d.amount.eval(x, rnd) * amount).clamp(0.0, 1.0)),
+                grain: holes.map_or(0.0, |d| d.grain),
+                edge: holes.map_or((0.0, [1.0; 4]), |d| (d.edge_width, of(d.edge))),
             })
         }
         VfxKind::Screen(s) => {

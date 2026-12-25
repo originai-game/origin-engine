@@ -69,14 +69,15 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     // and lightning modulate its intensity rather than being overwritten).
     super::environment::extract(world, rs);
     lights(world, rs, &mut h);
-    let (vp, tick) = effects(world, rs, &mut h, &mut keys);
-    rs.scene.frame.sightlines = Default::default();
     let mut touched = std::mem::take(&mut rs.touched_scratch);
     touched.clear();
+    let (vp, tick) = effects(world, rs, &mut h, &mut keys, &mut touched);
+    rs.scene.frame.sightlines = Default::default();
     weathered::apply(rs, &h, &keys[..rigid], &mut touched);
     if rs.review.is_none() {
         occlusion::apply(world, rs, &mut h, &keys[..rigid], &mut touched);
     }
+    occlusion::merge(&mut touched);
     texts(rs, b.fresh, vp);
     finish(world, rs, h, &b, &view, &keys, vp, tick);
     occlusion::clamp_kept_for_touched(
@@ -167,6 +168,7 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     scene.objects.deformed_vertices.clear();
     scene.objects.previous_deformed_vertices.clear();
     rs.fx.deformed_keys.clear();
+    rs.fx.skinned_of.clear();
     rs.fx.driven_instances.clear();
     rs.fx.drawn_baked = std::mem::take(&mut rs.fx.baked_now);
     scene.sprite.sprite_order.clear();
@@ -427,13 +429,14 @@ fn effects(
     rs: &mut RenderState,
     h: &mut Hierarchy,
     keys: &mut Vec<(u64, u32)>,
+    touched: &mut Vec<(u32, Touch)>,
 ) -> ((f32, f32), u64) {
     // The effects games declare: the post stack, shake and 2D lighting,
     // then the effect components.
     let tick = world.time().tick;
     super::fx::settings(world, rs);
     super::fx::components(world, rs, h, tick);
-    crate::present::vfx::extract(world, rs, h, keys, tick, true);
+    crate::present::vfx::extract(world, rs, h, (keys, touched), tick, true);
     super::fx::particle_surfaces(world, rs);
     rs.fx.reclaim_trail_styles();
     if rs.particle_history.is_empty() {

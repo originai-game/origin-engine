@@ -87,6 +87,11 @@ pub struct InstanceFx {
     /// proxy and the models it stands in for so). Read only while
     /// `reveal` is under 1.
     pub fade_out: bool,
+    /// Cut by `reveal` in holes of about this size over its own surface (m),
+    /// which stay where they opened as it moves, instead of by the screen's
+    /// dither: a body burning away. 0: the dither. Read only while `reveal`
+    /// is under 1; its shadow has the same holes.
+    pub grain: f32,
     /// Main camera only: bits 0/1 select sightlines, bit 2 hides the subject.
     pub sightlines: u8,
     /// What the weather and the water left on it, wherever it stands: one
@@ -124,6 +129,7 @@ impl InstanceFx {
         outline: 0,
         reveal: 1.0,
         fade_out: false,
+        grain: 0.0,
         sightlines: 0,
         worn: 0,
     };
@@ -137,6 +143,18 @@ impl InstanceFx {
         } else {
             0
         }
+    }
+
+    /// Whether it is cut by its own surface now ([`Self::grain`]).
+    pub(crate) fn dissolving(&self) -> bool {
+        self.grain > 0.0 && self.hidden_steps() != 0
+    }
+
+    /// Whether what it draws goes by the place on its own mesh at rest: it
+    /// carries its own weather, or it is dissolving. Such a run draws from the
+    /// mesh's own vertices (`instances::Run::worn`).
+    pub(crate) fn own_place(&self) -> bool {
+        self.worn != 0 || self.dissolving()
     }
 
     /// [`Self::hidden_steps`] with [`Self::fade_out`] in bit 8 (set only

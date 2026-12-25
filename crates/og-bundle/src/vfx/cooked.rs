@@ -112,6 +112,34 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
                 None
             }
         }
+        K::Body(b) => {
+            let line = b.outline.as_ref();
+            let holes = b.dissolve.as_ref();
+            if b.effect.is_none() && line.is_none() && holes.is_none() {
+                Some(
+                    "nothing to do: name an effect to lay over the model, an outline or a dissolve",
+                )
+            } else if b.effect.as_ref().is_some_and(String::is_empty) {
+                Some("no effect: name one, or leave it out")
+            } else if !value(&b.lift)
+                || !finite(&b.color)
+                || line.is_some_and(|l| !value(&l.width) || !finite(&l.color))
+            {
+                Some("a non-finite color, lift or outline: write numbers")
+            } else if holes.is_some_and(|d| !(d.grain.is_finite() && d.grain > 0.0)) {
+                Some(
+                    "a dissolve grain of 0 or less: write how large its holes start, such as 0.08 metres",
+                )
+            } else if holes.is_some_and(|d| {
+                !value(&d.amount) || !finite(&d.edge) || !(0.0..1.0).contains(&d.edge_width)
+            }) {
+                Some(
+                    "a dissolve with a non-finite field or an edgeWidth outside 0 to 1: write a share such as 0.1",
+                )
+            } else {
+                None
+            }
+        }
         K::HitStop => None,
         K::SlowMotion { pace } => {
             let paces = MIN_PACE..=og_core::time::MAX_TIME_SCALE;
