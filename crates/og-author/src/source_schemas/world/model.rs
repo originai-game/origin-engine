@@ -256,7 +256,7 @@ input!(Girths {
 });
 
 input!(CreatureLook {
-    /// The body's material, declared above it.
+    /// The body's material, declared above it. A part the creature paints (its `texels`) wears a copy of its material under its paint, so that one carries no maps.
     material: Option<String>,
     /// Its other parts' (an eye, a hoof), by part name.
     #[serde(default)]

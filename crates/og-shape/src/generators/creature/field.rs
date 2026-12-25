@@ -34,6 +34,30 @@ fn ellipsoid(p: DVec3, r: DVec3) -> f64 {
     }
 }
 
+/// The distance to a limb's end, `p` across, through and past its last
+/// ring: [`ellipsoid`]'s, whose square falls off along it evenly by as much
+/// as it tapers.
+fn cap(p: DVec3, ring: &Ring) -> f64 {
+    let r = DVec3::new(ring.width, ring.height, ring.end);
+    if ring.taper == 0.0 {
+        return ellipsoid(p, r);
+    }
+    let q = p / r;
+    // Past its tip it goes on as steeply as there, or one that tapers fast
+    // would turn back in.
+    let (past, over) = (q.z.abs().min(1.0), (q.z.abs() - 1.0).max(0.0));
+    let along = 0.5 * ring.taper + (1.0 - ring.taper) * past + over;
+    let fall = past * (ring.taper + (1.0 - ring.taper) * past);
+    let fall = fall + over * ((2.0 - ring.taper).max(0.0) + over);
+    let k0 = (q.x * q.x + q.y * q.y + fall).max(0.0).sqrt();
+    let k1 = (DVec3::new(q.x, q.y, along) / r).length();
+    if k1 < 1e-12 {
+        -r.min_element()
+    } else {
+        k0 * (k0 - 1.0) / k1
+    }
+}
+
 pub(super) fn blob(b: &Blob, p: DVec3) -> f64 {
     let v = p - b.at;
     ellipsoid(DVec3::from(b.axes.map(|a| v.dot(a))), b.radius)
@@ -106,9 +130,13 @@ impl Strand {
             v.dot(ring.up),
             if end { v.dot(ring.tangent) } else { 0.0 },
         );
-        let r = DVec3::new(ring.width, ring.height, (ring.width * ring.height).sqrt());
+        let distance = if end {
+            cap(local, &ring)
+        } else {
+            ellipsoid(local, DVec3::new(ring.width, ring.height, 1.0))
+        };
         Hit {
-            distance: ellipsoid(local, r),
+            distance,
             at: (k as f64 + t) / STEPS as f64,
             ring,
             across: local.x,
@@ -144,7 +172,10 @@ impl Strand {
         for (i, w) in self.rings.windows(2).enumerate() {
             let d = w[1].at - w[0].at;
             let t = ((p - w[0].at).dot(d) / d.length_squared().max(1e-18)).clamp(0.0, 1.0);
-            let r = w.iter().map(|r| r.width.max(r.height)).fold(0.0, f64::max);
+            let r = w
+                .iter()
+                .map(|r| r.width.max(r.height).max(r.end))
+                .fold(0.0, f64::max);
             if (p - w[0].at - d * t).length() - r <= reach {
                 take(i, i + 1);
             }
@@ -168,7 +199,7 @@ pub(super) struct Field<'a> {
     pub ids: Vec<usize>,
     /// Each one's own flesh ellipsoids that reach here.
     flesh: Vec<Vec<&'a Blob>>,
-    hollows: Vec<&'a Blob>,
+    pub hollows: Vec<&'a Blob>,
     /// Ellipsoids of this part on limbs of another.
     pub loose: Vec<&'a Blob>,
     /// Past this from everything, only the bound is answered.
@@ -216,7 +247,7 @@ impl<'a> Field<'a> {
             .iter()
             .filter(|_| !body)
             .flat_map(|s| &s.rings)
-            .map(|r| r.width.min(r.height));
+            .map(|r| r.width.min(r.height) / 1.5);
         loose.chain(limbs).fold(cell, f64::min)
     }
 

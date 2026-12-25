@@ -7,13 +7,14 @@ mod blade;
 mod body;
 mod desc;
 mod field;
+mod paint;
 mod skin;
 mod surface;
 
 pub use body::Joint;
 pub use desc::{
-    Blade, Blades, Bone, Creature, Limb, MAX_BLADES, MAX_BONES, MAX_LIMBS, MAX_SAMPLES, Mass,
-    MassKind, Section,
+    Blade, Blades, Bone, Creature, Limb, Look, MAX_BLADES, MAX_BONES, MAX_LIMBS, MAX_SAMPLES,
+    MAX_TEXELS, Mark, Mass, MassKind, Scales, Section, Tone,
 };
 
 use super::Mesh;
@@ -31,6 +32,20 @@ pub struct Part {
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
     pub coat: Coat,
+    /// Its paint, if the description asks for any and it has some.
+    pub maps: Option<Maps>,
+}
+
+/// Square images over a part's uvs, rows from the top, rgba each.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Maps {
+    pub side: u32,
+    /// sRGB, opacity in alpha.
+    pub color: Vec<u8>,
+    /// In the uvs' tangent frame, green up the image.
+    pub normal: Vec<u8>,
+    /// Occlusion, roughness and metalness.
+    pub orm: Vec<u8>,
 }
 
 /// Where and how a part's coat grows, per vertex.
@@ -122,10 +137,14 @@ pub fn creature(c: &Creature) -> Result<Grown, String> {
         let field = Field::of(name, &body.strands, cell);
         let mut part = skin::bind(name, &field, net, cell)?;
         skin::plant(&mut part, c.seed, c.roots);
+        part.maps = paint::flesh(c, &field, &part, cell);
         parts.push(part);
     }
     let capsules = skin::capsules(&parts, &body);
-    parts.extend(blade::parts(c, &body.strands));
+    for (mut part, rows) in blade::parts(c, &body.strands) {
+        part.maps = paint::blades(c, &rows);
+        parts.push(part);
+    }
     Ok(Grown {
         capsules,
         parts,
