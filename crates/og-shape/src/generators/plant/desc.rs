@@ -198,8 +198,8 @@ pub struct Leaves {
     pub outline: LeafOutline,
     /// Each leaf's size varies by this share either way (0..1).
     pub size_variance: f64,
-    /// Linear colours: each leaf takes one between the two, lighter or
-    /// darker by `color_variation` (0..1).
+    /// Diffuse reflectance (linear): each leaf takes one between the two,
+    /// lighter or darker by `color_variation` (0..1).
     pub color: [f32; 3],
     pub color2: [f32; 3],
     pub color_variation: f32,
@@ -332,8 +332,8 @@ impl Default for Leaves {
             width: 0.55,
             outline: LeafOutline::default(),
             size_variance: 0.35,
-            color: [0.07, 0.17, 0.035],
-            color2: [0.13, 0.25, 0.05],
+            color: [0.032, 0.067, 0.008],
+            color2: [0.064, 0.097, 0.01],
             color_variation: 0.3,
         }
     }
