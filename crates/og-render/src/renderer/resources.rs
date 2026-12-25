@@ -31,8 +31,9 @@ pub(crate) const INSTANCE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::Vert
 
 pub(crate) struct GpuMaterial {
     pub(crate) revision: u64,
-    /// How often a texture that cuts it was uploaded again: its own
-    /// `revision` stands ([`GpuMaterial::cast_revision`]).
+    /// How often a texture its shadow reads ([`GpuMaterial::cast_textures`])
+    /// was uploaded again: its own `revision` stands
+    /// ([`GpuMaterial::cast_revision`]).
     pub(crate) cut: u64,
     /// Its standard uniform (the group's binding 0) and the shader
     /// parameters it holds: a parameter change is written into it in place.
@@ -102,10 +103,23 @@ pub(crate) struct GpuMaterial {
 
 impl GpuMaterial {
     /// What a shadow drawn with it is known by: another after an edit, and
-    /// after a texture that cuts it came (over its stand-in, a clear one)
-    /// or changed.
+    /// after a texture it reads came (over its stand-in, a clear one) or
+    /// changed.
     pub(crate) fn cast_revision(&self) -> u64 {
         self.revision ^ self.cut.rotate_left(32)
+    }
+
+    /// The textures of `m`, its material, that a shadow drawn with it reads,
+    /// as `shadow_pipeline_desc` picks the caster's fragment stage: with a
+    /// material shader (`fs_hooked`) any, for the shader to say; cutting
+    /// texels ([`Batch::shadow_cut`], `fs_dissolve`) the colour's and the
+    /// dissolve's; else none.
+    pub(crate) fn cast_textures(&self, m: &StandardMaterial) -> [Option<TextureHandle>; 8] {
+        let cuts = self.dissolve || self.transparent;
+        let all = m.textures();
+        std::array::from_fn(|i| {
+            all[i].filter(|_| self.shader.is_some() || (cuts && matches!(i, 0 | 7)))
+        })
     }
 }
 

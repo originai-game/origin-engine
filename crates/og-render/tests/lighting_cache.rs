@@ -360,6 +360,60 @@ fn a_cutout_whose_texture_comes_later_casts_its_shadow_again() {
     // An opaque caster's shadow is its mesh's alone.
     assert!(scene.set_texture(solid, texture(255)));
     assert_eq!(settle(&scene), [0; 40]);
+
+    // The cascades draw a blended caster and one with a material shader
+    // every frame. The shelter's map keeps them while the clock stands.
+    // Any of its material's textures may be what a shader cuts by.
+    let holes = scene.add_shader(og_render::MaterialShader {
+        name: "holes".into(),
+        code: "fn fragment(f: FragmentInput, p: Params) -> SurfaceOutput {
+  if (tex4(f.uv).a < 0.5) { discard; }
+  return standard_surface(f);
+}"
+        .into(),
+        params: Vec::new(),
+        mode: og_render::ShaderMode::Full { lit: true },
+    });
+    let maps = [0, 1, 2].map(|kind| {
+        let map = scene.add_texture(texture(0));
+        let material = scene.add_material(match kind {
+            0 => Material {
+                base_color_texture: Some(map),
+                alpha_mode: og_render::AlphaMode::Blend,
+                ..Default::default()
+            },
+            _ => Material {
+                emissive_texture: Some(map),
+                ..Default::default()
+            },
+        });
+        if kind == 1 {
+            assert!(scene.set_material_shader(material, Some(holes)));
+        }
+        let at = Vec3::new(0.0, 0.0, 2.0 * kind as f32);
+        scene.add_instance(mesh, material, Mat4::from_translation(at));
+        map
+    });
+    scene.atmosphere.surface_weather = Some(SurfaceWeather {
+        shelter: 32.0,
+        ..Default::default()
+    });
+    renderer.set_pass_clock(Some(|| 0.0), false);
+    let mut sheltered = |scene: &RenderScene| {
+        [(); 2].map(|()| {
+            renderer
+                .render(scene, &RenderTarget::Offscreen)
+                .expect("render");
+            renderer.pass_timings().iter().any(|p| p.name == "shelter")
+        })
+    };
+    assert_eq!(sheltered(&scene), [true, false]);
+    let again = maps.map(|map| {
+        assert!(scene.set_texture(map, texture(255)));
+        sheltered(&scene)
+    });
+    // A blended caster's, a shader's, and an opaque one's.
+    assert_eq!(again, [[true, false], [true, false], [false; 2]]);
 }
 
 #[test]
