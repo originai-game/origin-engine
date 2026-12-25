@@ -94,6 +94,7 @@ fn coat_before(count: f32, missed: f32, open: f32) -> f32 { return count * (1.0 
 // those strands are counted, as if spread evenly over the way.
 fn coat_way(lamp: u32, p: vec3<f32>, l: vec3<f32>, far: f32, open: f32, missed: f32) -> vec4<f32> {
   var o = vec4<f32>(0.0, 0.0, 1.0, 1.0);
+  var skin = vec2<f32>(0.0);
   for (var k = 0u; k < coat_count; k++) {
     let row = coat_rows[k];
     let lo = coat_row(row, 3u);
@@ -123,13 +124,17 @@ fn coat_way(lamp: u32, p: vec3<f32>, l: vec3<f32>, far: f32, open: f32, missed: 
     }
     o.z = min(o.z, 1.0 - smoothstep(0.0, 1.0, solid));
     if (held <= 0.0) { continue; }
+    // Overlapping coats see the same skin. Give its deepest crossing the
+    // coverage of the best sampled coat: a single corner from across a
+    // parting must not cast its full shadow on the other side.
+    skin = max(skin, vec2<f32>(way.z, held));
     way /= held;
     let size = abs(coat_local(row, vec4<f32>(l, 0.0)) * info.z);
     let metres = lo.w / max(size.x, max(size.y, size.z)) * info.z;
     o.x += count_of(way.x);
     o.y = max(o.y, min((COAT_LONGEST * way.y + 1.0) * metres, far));
-    o.z = min(o.z, coat_bare(way.z - 0.5));
   }
+  o.z = min(o.z, coat_bare(skin.x / max(skin.y, 1e-6) - 0.5));
   let missed_all = coat_missed(o.x);
   if (open < 0.0) {
     o.w = missed_all;
