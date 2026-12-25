@@ -123,7 +123,7 @@ pub struct PreviewVfxReq {
     /// CLI only: loop one effect on a fixed stage, recook on save and serve `og probe capture --port PORT`. Reconnect after each ready event. --ticks writes individual PNGs per revision under --out. No sheet or timing passes.
     #[serde(default)]
     pub live: Option<u16>,
-    /// Spawn-relative 60 Hz ticks in ascending order, e.g. 12 or 1,8-14,30. Up to 60 frames, row-major. Defaults to six frames, expanding for more distinct event ticks. Includes each reachable event's first occurrence.
+    /// Spawn-relative 60 Hz ticks in ascending order, e.g. 12 or 1,8-14,30. Up to 60 frames, row-major, each labelled with its time, tick and beat; past the last tick the effect draws in, the error names the limit. 0 is before the first tick has run: a flipbook shows from 1. Defaults to six frames, expanding for more distinct event ticks. Includes each reachable event's first occurrence.
     #[serde(default)]
     pub ticks: Option<String>,
     /// Folder of key frames, one image per beat named after an `event` line of the one effect, plus ticks past it: burst.png, burst+6.png. The sheet puts them over the effect's frames at the same ticks.
@@ -135,7 +135,7 @@ pub struct PreviewVfxReq {
     /// Preview file.vfx or file.particles on a full-screen HUD Effect instead of a world stage. No bounds or GPU cost pass.
     #[serde(default)]
     pub hud: bool,
-    /// Show file.vfx as a 2D game draws it (og.Vfx.layered): flat, from the front, over a wall of metre squares. With --project-look, on a pixel look's own grid.
+    /// Show file.vfx as a 2D game draws it (og.Vfx.layered): flat, from the front, over a wall of metre squares. With --project-look, a pixel look shows it at the size the game does, a view of ArtPixels.logicalHeight rows; --size a whole multiple of those rows keeps every pixel square.
     #[serde(default)]
     pub layered: bool,
     /// CSS pixels per effect unit with --hud (positive, default 1). The origin is the viewport centre; box emitters fill the viewport.
@@ -531,6 +531,9 @@ const MARK_TAIL: f64 = 1.25;
 const SAMPLES: [f64; 10] = [0.03, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.95];
 /// Effects per shot or measuring run.
 const CHUNK: usize = 6;
+/// The least GPU time told apart from the empty stage's own wavering (ms).
+const LEAST_MS: f64 = 0.01;
+
 /// The measuring views' side in pixels.
 const MEASURE_PX: u32 = 768;
 /// Half the measuring view's side at the origin, metres, to start with,
@@ -1526,6 +1529,20 @@ fn shots(
                     &frame,
                     i64::from((n % cols) * size.0),
                     i64::from(top + (n / cols) * size.1),
+                );
+                let tick = ticks[n as usize];
+                let beats = timing[i].beats.iter();
+                let beat = beats.take_while(|b| b.0 <= tick).last();
+                crate::contact_sheet::text(
+                    &mut sheet,
+                    (n % cols) * size.0 + 8,
+                    top + (n / cols) * size.1 + 8,
+                    &format!(
+                        "{} {}",
+                        crate::contact_sheet::label(f64::from(tick) / TICK, u64::from(tick)),
+                        beat.map_or(String::new(), |b| b.1.to_uppercase())
+                    ),
+                    2,
                 );
                 if hud {
                     continue;
@@ -2603,13 +2620,21 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             let of: Vec<String> = (passes.into_iter().flatten())
                 .map(|(name, ms)| format!("{name} +{ms}"))
                 .collect();
+            let grown = match c["peakMs"].as_f64() {
+                Some(ms) if ms >= LEAST_MS => format!(
+                    "+{ms} ms at its peak, {} s in, over an empty frame of {} ms ({})",
+                    c["peakSeconds"],
+                    c["baselineMs"],
+                    of.join(", ")
+                ),
+                _ => format!(
+                    "too little to tell from the wavering of an empty frame of {} ms",
+                    c["baselineMs"]
+                ),
+            };
             let _ = writeln!(
                 human,
-                "  GPU +{} ms at its peak, {} s in, over an empty frame of {} ms ({}) at {} on {}",
-                c["peakMs"],
-                c["peakSeconds"],
-                c["baselineMs"],
-                of.join(", "),
+                "  GPU {grown} at {} on {}",
                 c["size"].as_str().unwrap_or_default(),
                 c["renderer"].as_str().unwrap_or("?")
             );
