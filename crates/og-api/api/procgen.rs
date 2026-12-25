@@ -4117,7 +4117,7 @@ pub struct SurfaceDesc {
     /// Linear base reflectance, before grain and moisture. Use near white for vertex-tinted meshes.
     #[og::default(0.12, 0.075, 0.04)]
     pub color: Color,
-    /// Moisture in 0..1. Darkens and smooths the surface, starting in depressions.
+    /// Moisture in 0..1. Darkens all of the surface; a glossy film of water stands in its deepest hollows from about 0.4 and over most of a stone at 1, so a wet stone glints in patches.
     pub moisture: f32,
     /// Exposure in 0..1. Wear follows the material structure, independently of current moisture.
     pub weathering: f32,

@@ -405,6 +405,9 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
         .as_ref()
         .map(|c| solid::Section::new(c, &d))
         .transpose()?;
+    // Water soaks the whole surface, but a film stands only in the deepest of
+    // its relief: from less than half wet on, and over most of a stone at 1.
+    let level = 0.7 * d.moisture - 0.1;
     let mut height = vec![0.; (n + 2) * (n + 2)];
     let stride = n + 2;
     let mut albedo = Vec::with_capacity(n * n * 4);
@@ -438,12 +441,11 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
                 albedo.push(linear_to_srgb8(value));
             }
             albedo.push(byte(h));
-            orm.extend([
-                255,
-                byte(grain.roughness * (1. - 0.73 * wet)),
-                byte(grain.metal),
-                255,
-            ]);
+            // What stands out of the film is dark but hardly smoother: its
+            // pores are full, its grain is bare. The gloss lies in patches.
+            let damp = grain.roughness * (1. - 0.1 * wet);
+            let sheen = damp + (damp.min(0.3) - damp) * smoothstep(-0.06, 0.06, level - h);
+            orm.extend([255, byte(sheen), byte(grain.metal), 255]);
         }
     }
     if d.bands > 0 {
