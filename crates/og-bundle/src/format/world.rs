@@ -991,8 +991,10 @@ row!(
 
 row!(
     /// One vertex of a cliff face: its position about the terrain's
-    /// centre, its normal, its uv (metres along the face and up it) and how
-    /// wet, stained, bleached and overgrown it is, a byte each.
+    /// centre, its normal, its uv (metres along the face and up it), how
+    /// wet, stained, bleached and overgrown it is, a byte each, and what
+    /// its bed's rock multiplies the layer's colour by, a byte each and 128
+    /// for one, under a byte that is 1 (0: nothing).
     TerrainCliffVertexRow, "og.Terrain.cliffVertex" {
         x: f32,
         y: f32,
@@ -1003,6 +1005,7 @@ row!(
         u: f32,
         v: f32,
         aged: u32,
+        tint: u32,
     }
 );
 

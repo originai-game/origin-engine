@@ -807,6 +807,7 @@ fn generate(
     let rock = sills(d, out.water.as_ref(), columns, &out.found, &mut out.heights)?;
     out.cliffs.extend(rock);
     age_cliffs(d, &mut out.cliffs)?;
+    tint_cliffs(d, &mut out.cliffs)?;
     Ok((out, columns, rows))
 }
 
@@ -822,6 +823,7 @@ pub fn og_procgen_basin(
         .drain(..)
         .map(|c| wire::BasinCliff {
             aging: aging(&d, &c),
+            tint: (!c.tint.is_empty()).then(|| c.tint.into_flattened()),
             layer: c.layer,
             bed: c.bed,
             mesh: wire::SplineMesh {
@@ -964,15 +966,59 @@ pub fn settlement(
 }
 
 /// The weathering of the cliffs stage a face is of, if it says any.
-fn weathered(d: &wire::TerrainDesc, stage: Option<usize>) -> Option<&wire::CliffWeatheringDesc> {
+fn cliffs_stage(d: &wire::TerrainDesc, stage: Option<usize>) -> Option<&wire::CliffsDesc> {
     (d.stages.iter())
         .filter_map(|s| match s {
             wire::TerrainStage::Cliffs(c) => Some(c),
             _ => None,
         })
-        .nth(stage?)?
-        .weathering
-        .as_ref()
+        .nth(stage?)
+}
+
+fn weathered(d: &wire::TerrainDesc, stage: Option<usize>) -> Option<&wire::CliffWeatheringDesc> {
+    cliffs_stage(d, stage)?.weathering.as_ref()
+}
+
+/// Colours the `faces` by the rocks their stages say their beds are of.
+pub fn tint_cliffs(
+    d: &wire::TerrainDesc,
+    faces: &mut [og_worldgen::cliffs::CliffMesh],
+) -> Result<(), String> {
+    let unit = |h: u64| og_core::hash::unit24_of64(og_core::hash::mix64(h));
+    let salt = og_core::hash::mix64(u64::from(d.seed) ^ 0x70c5);
+    for m in faces {
+        let Some(rocks) = cliffs_stage(d, m.stage).and_then(|c| c.rocks.as_ref()) else {
+            continue;
+        };
+        let all: f32 = rocks.iter().map(|r| r.share).sum();
+        let sound = |r: &wire::CliffRockDesc| {
+            let c = [r.color.r, r.color.g, r.color.b];
+            c.iter().all(|v| (0.0..=1.99).contains(v)) && (0.0..=1e3).contains(&r.share)
+        };
+        if rocks.len() > 16 || !rocks.iter().all(sound) || all <= 0.0 {
+            return Err(
+                "cliffs: rocks are 1 to 16, their colors 0 to 1.99, their shares 0 to 1000 and not all 0"
+                    .into(),
+            );
+        }
+        let of = |bed: i32| {
+            // Beds are laid down in runs of one rock with others between them.
+            let own = salt ^ u64::from(bed.cast_unsigned());
+            let run = salt.rotate_left(17) ^ u64::from(bed.div_euclid(4).cast_unsigned());
+            let pick = if unit(own ^ 1 << 40) < 0.45 { own } else { run };
+            let mut left = unit(pick ^ 2 << 40) * all;
+            let rock = rocks.iter().find(|r| {
+                left -= r.share;
+                left < 0.0
+            });
+            let c = &rock.or(rocks.last()).expect("checked above").color;
+            // No two beds are quite alike.
+            let tone = 128.0 * (0.86 + 0.28 * unit(own ^ 3 << 40));
+            [c.r, c.g, c.b].map(|v| (v * tone).round().min(255.0) as u8)
+        };
+        m.tint = m.beds.iter().map(|&bed| of(bed)).collect();
+    }
+    Ok(())
 }
 
 /// Ages the `faces` whose stages say how.

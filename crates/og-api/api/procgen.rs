@@ -2046,6 +2046,19 @@ pub struct CliffWeatheringDesc {
     pub moss: Color,
 }
 
+/// One of the rocks a cliff's beds are of.
+#[og::desc]
+pub struct CliffRockDesc {
+    /// What the layer's colour is multiplied by, linear, 0 to 1.99 each. Sandstone stained by iron over a grey layer: 1.7, 1.05, 0.6; dark shale: 0.45, 0.45, 0.48.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// How many of the beds are of it, beside the other rocks' shares.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    pub share: f32,
+}
+
 /// Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`. The wall a fall comes down is of the same rock, its beds at the same heights. For thin beds that run on across a whole face, as in flagstone, take a `bed` of 0.25 to 0.35, a `joint` of 4 or more, a low `disorder`, and a low `fracture`; thin beds cost triangles, 0.25 some twice as many as 0.35.
 #[og::desc]
 pub struct CliffsDesc {
@@ -2142,6 +2155,8 @@ pub struct CliffsDesc {
     pub layer: Option<u32>,
     /// The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.
     pub apron: Option<u32>,
+    /// The rocks its beds are of, up to 16: each bed, or a few that follow one another, is one of them by its share, along the whole face and in the wall a fall comes down. Absent: all of one rock, a little lighter here than there.
+    pub rocks: Option<List<CliffRockDesc>>,
     /// Which cliffs become this rock: each whole one that lies in it by half or more, found on the ground as it was before any cliffs stage; absent, all. Stages listed one after another so give one terrain several rocks, and a cliff an earlier one has taken stays its own.
     pub mask: Option<EditMaskDesc>,
     /// How its faces have aged in sun and rain, and what water comes out of them; absent, they are as fresh as their layer.
@@ -2645,6 +2660,8 @@ pub struct BasinCliff {
     pub bed: f32,
     /// Indexed rock face, with its generated normals and UVs.
     pub mesh: SplineMesh,
+    /// What the rock of each vertex's bed multiplies the layer's colour by: red, green and blue, 128 for one. Absent: nothing.
+    pub tint: Option<Uint8Array>,
     /// How it has aged; absent: not at all.
     #[og::optional]
     pub aging: CliffAging,

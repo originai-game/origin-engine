@@ -254,12 +254,12 @@ pub(crate) struct TerrainState {
 }
 
 /// A cliff face's mesh in the scene and the terrain layer it is drawn with,
-/// the metres per colour band of its rock, the metres over which its foot
+/// how its colour goes by its beds, the metres over which its foot
 /// takes the ground's look and how it has aged.
 pub(crate) type CliffMesh = (
     og_render::MeshHandle,
     Option<u32>,
-    f32,
+    og_render::Strata,
     f32,
     Option<og_render::StampAged>,
 );
@@ -998,6 +998,7 @@ pub fn og_terrain_create(
                 .is_some_and(|l| l as usize >= og_render::MAX_TERRAIN_LAYERS)
             || !c.bed.is_finite()
             || c.bed < 0.0
+            || (c.tint.as_ref()).is_some_and(|t| t.len() != vertices.len() * 3)
             || c.aging.as_ref().is_some_and(|a| {
                 let looks = [&a.fade, &a.stain, &a.moss].map(|c| [c.r, c.g, c.b]);
                 a.amounts.len() != vertices.len() * 4
@@ -1010,7 +1011,7 @@ pub fn og_terrain_create(
             })
         {
             return Err(format!(
-                "invalid desc.cliffs[{i}] mesh, layer, bedding or aging"
+                "invalid desc.cliffs[{i}] mesh, layer, bedding, tint or aging"
             ));
         }
         cliffs.push(og_bundle::runtime::TerrainCliff {
@@ -1023,6 +1024,7 @@ pub fn og_terrain_create(
             indices: m.indices,
             layer: c.layer,
             bed: c.bed,
+            tint: (c.tint.as_ref()).map_or_else(Vec::new, |t| t.as_chunks::<3>().0.to_vec()),
             aging: c.aging.map(|a| {
                 let color = |c: og_api::wire::Color| [c.r, c.g, c.b];
                 og_bundle::runtime::TerrainCliffAging {

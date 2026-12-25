@@ -132,6 +132,12 @@ pub struct CliffMesh {
     pub bed: f32,
     /// The cliffs stage whose rock it is of, counted from 0, if any.
     pub stage: Option<usize>,
+    /// Which bed of the pile each vertex is of, as [`Beds`] counts them (empty:
+    /// it was not cut from one).
+    pub beds: Vec<i32>,
+    /// What each vertex's rock multiplies its layer's colour by, 128 for one
+    /// (empty: nothing).
+    pub tint: Vec<[u8; 3]>,
     /// How it has weathered ([`ageing::age`]); empty: not at all.
     pub aged: ageing::Aged,
 }
@@ -1549,12 +1555,15 @@ fn crease(m: &mut CliffMesh, rest: &blocks::Rest, wear: f32) {
     let count = count as usize;
     let mut positions = vec![[0.; 3]; count];
     let mut uvs = vec![[0.; 2]; count];
+    let mut beds = vec![0; count];
     for (group, &source) in groups.iter().flatten().zip(&m.indices) {
         positions[*group as usize] = m.positions[source as usize];
         uvs[*group as usize] = m.uvs[source as usize];
+        beds[*group as usize] = m.beds[source as usize];
     }
     m.positions = positions;
     m.uvs = uvs;
+    m.beds = beds;
     m.indices = groups.into_iter().flatten().collect();
     normals(m);
 }

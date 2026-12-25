@@ -296,6 +296,7 @@ fn deposit(
             bed: 0.,
             mesh,
             aging: None,
+            tint: None,
         });
     }
     sites.retain(|s| s.kind != 1);

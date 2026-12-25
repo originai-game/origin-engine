@@ -577,6 +577,42 @@ test("a cliff ages only where its stage says, by what its climate gives it", () 
   expect(og.procgen.basin({ columns, rows, size, stages: [{ kind: "cliffs", weathering: { seep: 2 } }] }, heights).ok).toBe(false);
 });
 
+test("each bed of a cliff is of one of its rocks, wherever its dip takes it", () => {
+  const [red, blue] = [{ color: { r: 1, g: 0, b: 0 }, share: 2 }, { color: { r: 0, g: 0, b: 1 } }];
+  const faces = (rocks?: object[]) => og.procgen.basin({ columns, rows, size, strata: { thickness: 1.6, dip: 12, azimuth: 90 },
+    stages: [{ kind: "cliffs", slope: 42, height: 3, disorder: 0, ...(rocks && { rocks }) }] }, heights);
+  const plain = must(faces()).cliffs, tinted = must(faces([red, blue])).cliffs;
+  expect(plain.every(c => c.tint === null)).toBe(true);
+  // How far the rock is one at one height, in the pile and in the world.
+  const alike = (height: (c: typeof plain[number], i: number) => number) => {
+    const at = new Map<number, [number, number]>();
+    for (const c of tinted) for (let i = 0; i < c.tint!.length / 3; i++) {
+      const key = Math.floor(height(c, i) / 0.1), n = at.get(key) ?? [0, 0];
+      n[c.tint![3 * i]! > 0 ? 0 : 1]++;
+      at.set(key, n);
+    }
+    const all = [...at.values()];
+    return all.reduce((s, n) => s + Math.max(...n), 0) / all.reduce((s, n) => s + n[0] + n[1], 0);
+  };
+  let [reds, all] = [0, 0];
+  tinted.forEach(({ mesh, tint }, i) => {
+    expect(mesh).toEqual(plain[i]!.mesh);
+    expect(tint!.length).toBe(mesh.positions.length);
+    for (let k = 0; k < tint!.length; k += 3) {
+      // Never between the two.
+      expect([tint![k]! > 0, tint![k + 1], tint![k + 2] === 0]).toEqual([tint![k]! > 0, 0, tint![k]! > 0]);
+      reds += +(tint![k]! > 0); all++;
+    }
+  });
+  expect(reds / all).toBeGreaterThan(0.4);
+  expect(reds / all).toBeLessThan(0.9);
+  const [pile, level] = [alike((c, i) => c.mesh.uvs[2 * i + 1]!), alike((c, i) => c.mesh.positions[3 * i + 1]!)];
+  expect(pile).toBeGreaterThan(0.85);
+  expect(pile).toBeGreaterThan(level + 0.05);
+  expect(must(faces([red, { ...blue, share: 0 }])).cliffs.every(c => c.tint!.every((v, i) => (v > 0) === (i % 3 === 0)))).toBe(true);
+  for (const rocks of [[], [{ share: 0 }], [{ color: { r: 2.5, g: 1, b: 1 } }]]) expect(faces(rocks).ok).toBe(false);
+});
+
 test("runtime terrain accepts basin water and rejects partial reaches and invalid lake triangles", () => {
   const bowl = heights.map((_, i) => Math.min(10, Math.hypot(i % columns - 43, Math.floor(i / columns) - 24) / 2));
   const desc = {columns, rows, size, stages: [{kind: "water", source: 480, minLength: 4, rock: 0}]} as const;
@@ -613,6 +649,7 @@ test("runtime terrain accepts basin water and rejects partial reaches and invali
       expect(aged({amounts:aging.amounts.subarray(1)})).toBe(false);
       expect(aged({patch:0})).toBe(false);
       expect(aged({patchiness:1.5})).toBe(false);
+      expect(og.terrain.create(w, {columns, rows, size, heights, cliffs:[{...c,tint:new Uint8Array(3)}]}).ok).toBe(false);
     });
   } finally {
     engine.destroy();

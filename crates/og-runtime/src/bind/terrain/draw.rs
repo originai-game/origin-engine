@@ -421,7 +421,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 transform: h.world_of(e),
                 blend: v.blend,
                 layer: None,
-                strata: 0.0,
+                strata: og_render::Strata::None,
                 aged: None,
                 cast_shadows: v.cast_shadows,
             });
@@ -852,8 +852,11 @@ fn cliff_meshes(
                             .aging
                             .as_ref()
                             .map_or([1.0; 4], |a| a.amounts[k].map(|v| f32::from(v) / 255.0)),
-                        // Generated from the positions, normals and uvs.
-                        tangent: [0.0; 4],
+                        // Stamps read their layers without one: it holds the
+                        // colour of their bed.
+                        tangent: c.tint.get(k).map_or([0.0; 4], |&[r, g, b]| {
+                            [r, g, b, 128].map(|v| f32::from(v) / 128.0)
+                        }),
                     })
                     .collect(),
                 indices: c.indices.clone(),
@@ -872,7 +875,12 @@ fn cliff_meshes(
                 patch: a.patch,
                 patchiness: a.patchiness,
             });
-            (mesh, c.layer, c.bed, blend, aged)
+            let strata = if c.tint.is_empty() {
+                og_render::Strata::Bands(c.bed)
+            } else {
+                og_render::Strata::Tinted
+            };
+            (mesh, c.layer, strata, blend, aged)
         })
         .collect()
 }

@@ -208,7 +208,7 @@ pub fn steep(g: &mut GfxScene) -> Result<(), String> {
                 blend,
                 layer: None,
                 aged: None,
-                strata: 0.0,
+                strata: og_render::Strata::None,
                 cast_shadows: true,
             });
     };

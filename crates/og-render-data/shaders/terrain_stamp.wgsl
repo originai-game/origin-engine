@@ -15,6 +15,9 @@
 struct StampIn {
   @location(0) position: vec3<f32>,
   @location(1) normal: vec3<f32>,
+  // What its bed's rock multiplies the layer's colour by, where params.w is
+  // below 0.
+  @location(15) tint: vec4<f32>,
 //#hook stamp_aged_in
 };
 
@@ -25,6 +28,7 @@ struct StampOut {
   @location(1) normal: vec3<f32>,
   @location(2) cur_clip: vec4<f32>,
   @location(3) prev_clip: vec4<f32>,
+  @location(5) tint: vec3<f32>,
 //#hook stamp_aged_out
 };
 
@@ -37,6 +41,7 @@ fn vs_stamp(v: StampIn) -> StampOut {
   o.normal = stamp.normal * v.normal;
   o.cur_clip = terrain.view_proj * vec4<f32>(p, 1.0);
   o.prev_clip = terrain.prev_view_proj * vec4<f32>(p, 1.0);
+  o.tint = v.tint.xyz;
 //#hook stamp_aged_vertex
   return o;
 }
@@ -191,11 +196,14 @@ fn stamp_sky(local: vec3<f32>) -> f32 {
 // The tone of a stamp's own rock at `local` (the terrain's space), past its
 // blend (`k`): bands every `params.w` metres up it, each its own shade and
 // waving along the face as its beds do, over patches metres wide, so a cliff
-// of one layer reads as strata at any distance instead of one grey.
-fn stamp_strata(local: vec3<f32>, k: f32) -> vec3<f32> {
+// of one layer reads as strata at any distance instead of one grey. Below 0,
+// its beds' own colours (`tint`) stand for the bands.
+fn stamp_strata(local: vec3<f32>, tint: vec3<f32>, k: f32) -> vec3<f32> {
   let band = stamp.params.w;
-  if (band <= 0.0 || k <= 0.0) { return vec3<f32>(1.0); }
+  if (band == 0.0 || k <= 0.0) { return vec3<f32>(1.0); }
   let along = (local.x + local.z) * 0.7071;
+  let blotch = 0.86 + 0.28 * value_noise(vec2<f32>(along / 9.0, local.y / 11.0));
+  if (band < 0.0) { return mix(vec3<f32>(1.0), tint * blotch, k); }
   let b = (local.y + band * 0.45 * (value_noise(vec2<f32>(along / 13.0, 3.5)) - 0.5)) / band;
   let i = floor(b);
   let h0 = hex_hash(vec2<i32>(i32(i), 911));
@@ -204,7 +212,6 @@ fn stamp_strata(local: vec3<f32>, k: f32) -> vec3<f32> {
   let shade = mix(h0.x, h1.x, edge);
   let warm = mix(h0.y, h1.y, edge);
   let tone = vec3<f32>(0.8, 0.79, 0.77) + vec3<f32>(0.34, 0.32, 0.28) * shade + vec3<f32>(0.06, 0.02, -0.04) * (warm - 0.5);
-  let blotch = 0.86 + 0.28 * value_noise(vec2<f32>(along / 9.0, local.y / 11.0));
   return mix(vec3<f32>(1.0), tone * blotch, k);
 }
 
@@ -215,7 +222,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let dpy = dpdyFine(p);
   let g = stamp_ground(p, normalize(in.normal));
   var look = terrain_look(p, g.normal, g.pick, stamp_lay(in.normal, g.under), g.normal, 0.0, dpx, dpy);
-  look.albedo *= stamp_strata(g.local, 1.0 - g.ground);
+  look.albedo *= stamp_strata(g.local, in.tint, 1.0 - g.ground);
 //#hook stamp_aged_look
   // What grows on the ground stands only at the very foot: it fades out
   // over the blend's lower part, the ground's own layers on above it.

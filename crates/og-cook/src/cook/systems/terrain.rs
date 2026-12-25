@@ -762,6 +762,7 @@ impl Cliffs {
                     u,
                     v,
                     aged: m.aged.get(k).map_or(0, |a| u32::from_le_bytes(*a)),
+                    tint: (m.tint.get(k)).map_or(0, |&[r, g, b]| u32::from_le_bytes([r, g, b, 1])),
                 }
             }));
             out.indices.extend_from_slice(&m.indices);
@@ -1227,6 +1228,7 @@ pub(crate) fn field(
         made.cliffs.extend(sills);
         made.cliffs.extend(foundations(d, &made.plots)?);
         og_generation::age_cliffs(d, &mut made.cliffs)?;
+        og_generation::tint_cliffs(d, &mut made.cliffs)?;
         // The materials' pages, then empty ones up to the layers'.
         let control = match made.control {
             Some(mut rgba) => {
