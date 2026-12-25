@@ -1394,7 +1394,7 @@ pub enum EffectInputOrRef {
 
 input! {
     /// A composed effect: elements on a timeline of named beats. Look at it with `og preview vfx`
-    /// and change what is wrong, one thing at a time:
+    /// (`--layered` for a 2D game) and change what is wrong, one thing at a time:
     ///
     /// - It reads as sparks and thin light: it has no main shape. Give the blow one large `mesh`
     ///   or `solid`, as tall as what it hits; particles come second.

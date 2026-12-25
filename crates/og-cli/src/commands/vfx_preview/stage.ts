@@ -12,7 +12,8 @@
 //   (what an effect does to the whole picture is off in all three: a flash
 //   would measure as large as the view)
 //   stage:show      the ground in metre squares, a moon (or the day's sun) and bloom, as a
-//                   game would show it
+//                   game would show it; a 2D game's (`--layered`) is a flat
+//                   wall of the same squares behind the effect
 //   eye:px:py:pz:tx:ty:tz:fov    the camera, looking from p at t
 //   lift:<metres>   how far above the origin the next effects play (one whose
 //                   origin is its centre is raised to stand on the ground)
@@ -23,13 +24,14 @@ import { defineSystem, og } from "@origingame/engine";
 import type { Entity, GraphicsQuality, World } from "@origingame/engine";
 
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
-  if (!r.ok) throw new Error(r.reason);
+  // The command that runs this stage finds the mark and fails with the reason.
+  if (!r.ok) throw new Error(`preview stage refused: ${r.reason}`);
   return r.value;
 }
 const DIM: string = "__DIM__";
 const VARIANTS: Record<string, { layers?: number[]; params?: number[]; seed?: number; releaseTicks?: number; pivot?: [number, number] }> = __VARIANTS__;
 const QUALITY: string = "__QUALITY__";
-const CONTEXT: { motion: [number, number, number, number, number, number, number, number, number, number][]; sockets: boolean; stage?: string; enabled?: boolean; look?: string; scene?: string; position?: number[]; camera?: number[] | null; size?: number[]; quality?: string; engine?: string | null } = __CONTEXT__;
+const CONTEXT: { motion: [number, number, number, number, number, number, number, number, number, number][]; sockets: boolean; layered?: boolean; stage?: string; enabled?: boolean; look?: string; scene?: string; position?: number[]; camera?: number[] | null; size?: number[]; quality?: string; engine?: string | null } = __CONTEXT__;
 const VIEW_HEIGHT = __H__;
 const VIEW_WIDTH = __W__;
 const shown: Entity[] = [];
@@ -76,6 +78,18 @@ function stage(world: World, mode: string): void {
   squares = null;
   const box = must(og.render.boxGeometry(world, {}));
   const tone = day ? 0.16 : show ? 0.12 : marks ? 0.5 : background;
+  if (CONTEXT.layered && show) {
+    const wall = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 };
+    ground = must(world.spawn({ position: { x: 0, y: 0, z: -1.1 } }));
+    must(world.set(ground, og.Transform, { scale: { x: 200, y: 200, z: 0.1 } }));
+    must(world.insert(ground, og.Mesh, { geometry: box, material: must(og.render.standardMaterial(world, { color: { r: tone * 0.5, g: tone * 0.5, b: tone * 0.55 }, unlit: true })), castShadow: false }));
+    squares = metres(world, tone * 0.36, true);
+    must(world.set(squares, og.Transform, { position: { x: 0, y: 0, z: -1 }, quaternion: wall }));
+    if (CONTEXT.look && !contextReady) must(og.render.applyLook(world, must(og.load.look(world, CONTEXT.look))));
+    if (QUALITY !== "") must(og.render.applyQuality(world, QUALITY as GraphicsQuality));
+    contextReady = true;
+    return;
+  }
   // Measured, the ground is a sheet: the front view, level with it, sees it
   // edge on and so sees what the effect draws under it.
   const thick = show ? 0.5 : 0.02;
@@ -118,7 +132,7 @@ function stage(world: World, mode: string): void {
 }
 
 /** Every other square metre round the origin a little darker: the scale of what is drawn, and lines for a distortion to bend. */
-function metres(world: World, tone: number): Entity {
+function metres(world: World, tone: number, unlit = false): Entity {
   const HALF = 24;
   const positions: number[] = [];
   for (let x = -HALF; x < HALF; x++) {
@@ -130,7 +144,7 @@ function metres(world: World, tone: number): Entity {
   const e = must(world.spawn({ position: { x: 0, y: 0.002, z: 0 } }));
   must(world.insert(e, og.Mesh, {
     geometry: must(og.render.bufferGeometry(world, { positions: new Float32Array(positions) })),
-    material: must(og.render.standardMaterial(world, { color: { r: tone, g: tone, b: tone }, roughness: 0.85 })),
+    material: must(og.render.standardMaterial(world, { color: { r: tone, g: tone, b: tone }, roughness: 0.85, unlit })),
     castShadow: false,
   }));
   return e;
@@ -145,6 +159,10 @@ function view(world: World, a: number[]): void {
   cam.quaternion = og.transform.lookAt(cam.position, { x: a[3]!, y: a[4]!, z: a[5]! });
   cam.fov = a[6]!;
   const reach = Math.hypot(a[0]! - a[3]!, a[1]! - a[4]!, a[2]! - a[5]!);
+  if (CONTEXT.layered) {
+    cam.orthographic = true;
+    cam.height = 2 * reach * Math.tan((a[6]! * Math.PI) / 360);
+  }
   cam.near = Math.max(0.05, reach * 0.02);
   cam.far = reach * 4 + 100;
 }
@@ -185,7 +203,7 @@ function spawn(world: World, path: string, x: number, y: number, z: number): voi
   const initial = first ? pose(base, first) : null;
   const target = initial && CONTEXT.sockets ? must(world.spawn({ position: initial.end })) : null;
   if (target !== null) shown.push(target);
-  const e = must(og.vfx.spawn(world, { asset, params: variant.params!, seed: variant.seed!, screen: measuring ? 0 : 1, position: initial?.position ?? base, ...(initial ? { quaternion: initial.quaternion } : {}),
+  const e = must(og.vfx.spawn(world, { asset, params: variant.params!, seed: variant.seed!, layered: CONTEXT.layered === true, screen: measuring ? 0 : 1, position: initial?.position ?? base, ...(initial ? { quaternion: initial.quaternion } : {}),
     ...(target !== null ? { trailTarget: target, beamTarget: target, particleTarget: target } : initial ? { trailAxis: initial.trailAxis } : {}) }));
   // Schedule on the instance clock, not the run's absolute command times.
   if (variant.releaseTicks !== undefined) {
