@@ -82,6 +82,7 @@ pub(super) fn eval_graph(
     if gs.asset != comp.asset || gs.layers.len() != graph.layers.len() {
         gs.asset = comp.asset;
         gs.layers = graph.layers.iter().map(LayerState::entry).collect();
+        gs.cut |= comp.weight > 0.0;
     }
     let params = comp.params();
     let speed = comp.speed.max(0.0);
@@ -107,6 +108,7 @@ pub(super) fn eval_graph(
             ls.inertialize = false;
         }
         let layer_weight = layer.weight(&params);
+        gs.cut |= fired_trans && ls.fade_duration <= 0.0 && graph_weight * layer_weight > 0.0;
         // The cross-fade's progress after this tick.
         let alpha = ls.fade_alpha(dt);
         let base = li == 0;
@@ -321,12 +323,15 @@ pub(super) fn eval_player(
             ps.fade_duration = comp.fade;
         } else {
             ps.prev_clip = 0;
+            ps.cut |= comp.weight > 0.0;
         }
         ps.clip = comp.clip;
         ps.time = if seek { comp.time } else { 0.0 };
     } else if seek {
         ps.time = comp.time;
+        ps.cut |= !ps.sought && comp.weight > 0.0;
     }
+    ps.sought = seek;
     ps.speed = comp.speed;
     ps.looping = comp.looping;
     if ps.clip == 0 {

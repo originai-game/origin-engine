@@ -378,6 +378,11 @@ impl<'w> SystemContext<'w> {
         self.world.matrix_world(entity)
     }
 
+    /// What the entity's og.Parent names, which its matrix goes through.
+    pub fn parent_of(&self, child: Entity) -> Option<Entity> {
+        self.world.parent_of(child)
+    }
+
     /// The component types `e` has (archetype membership, not component
     /// data, so no declaration is needed). `DeadHandle` for a dead entity.
     pub fn components_of(&self, e: Entity) -> Result<Vec<SchemaId>> {

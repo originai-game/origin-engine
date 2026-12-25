@@ -348,6 +348,8 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
             prev_looping: r.u8()? != 0,
             fade: r.f32()?,
             fade_duration: r.f32()?,
+            sought: false,
+            cut: false,
         };
         let asset = r.u64()?;
         let layers_n = r.count(32)?;
@@ -377,7 +379,11 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                 drivers: Vec::new(),
                 visible,
                 player,
-                graph: GraphState { asset, layers },
+                graph: GraphState {
+                    asset,
+                    layers,
+                    cut: false,
+                },
                 held: 0,
                 skipped: 0.0,
                 inertialize: None,
