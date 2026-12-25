@@ -2,7 +2,7 @@
 //! A coat is for looks: it is not world state, so no snapshot carries it. Call og.groom.reset after og.WorldRestored.
 #![og::module(groom, core(create, step, GroomDesc, GroomStep, GroomSkin))]
 
-/// How to grow a coat. The scalp, guide curves and all motion are in the same space, in metres. The scalp triangles face outwards.
+/// How to grow a coat. The scalp, guide curves and all motion are in the same space, in metres. The scalp triangles face outwards. Hair lies on the skin that triangles join to its root's (vertices in the same place count as one) and passes through any other: join a patch it grows from to the head with triangles of density 0.
 #[og::desc]
 pub struct GroomDesc {
     /// Stable distribution of roots, lengths and flyaways.

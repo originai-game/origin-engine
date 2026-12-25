@@ -32,6 +32,16 @@ struct Over {
     carried: Vec3,
 }
 
+/// Guides that pass through skin theirs is not joined to: how many, and of the
+/// first its number, its root's triangle and how far that is from there (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Apart {
+    pub guides: usize,
+    pub guide: usize,
+    pub triangle: u32,
+    pub gap: f32,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Skin {
     corners: Vec<[u32; 3]>,
@@ -114,6 +124,59 @@ impl Skin {
         for (under, root) in self.under.chunks_exact_mut(stride).zip(&self.roots) {
             under.fill(*root);
         }
+    }
+
+    /// The guides that reach a larger piece of the skin than theirs, which no
+    /// triangle joins to it: they never lie on it. `guide` tells where each is
+    /// rooted and how long it is.
+    pub fn apart(&self, guide: impl Fn(usize) -> (Vec3, f32)) -> Option<Apart> {
+        const NONE: u32 = u32::MAX;
+        let mut piece = vec![NONE; self.now.len()];
+        let mut sizes: Vec<usize> = vec![];
+        let mut next = vec![];
+        for start in self.whole.iter().map(|c| c[0]) {
+            if piece[start as usize] != NONE {
+                continue;
+            }
+            piece[start as usize] = sizes.len() as u32;
+            next.push(start);
+            let mut size = 0;
+            while let Some(v) = next.pop() {
+                size += 1;
+                for c in self.around[v as usize]
+                    .iter()
+                    .flat_map(|t| self.whole[*t as usize])
+                {
+                    if piece[c as usize] == NONE {
+                        piece[c as usize] = sizes.len() as u32;
+                        next.push(c);
+                    }
+                }
+            }
+            sizes.push(size);
+        }
+        let mut found: Option<Apart> = None;
+        for (i, &triangle) in self.roots.iter().enumerate() {
+            let own = sizes[piece[self.whole[triangle as usize][0] as usize] as usize];
+            if sizes.iter().all(|size| *size <= own) {
+                continue;
+            }
+            let (root, reach) = guide(i);
+            let gap = (piece.iter().zip(&self.now))
+                .filter(|(p, _)| **p != NONE && sizes[**p as usize] > own)
+                .fold(f32::MAX, |gap, (_, at)| gap.min(at.distance_squared(root)))
+                .sqrt();
+            if gap < reach {
+                let first = Apart {
+                    guides: 0,
+                    guide: i,
+                    triangle,
+                    gap,
+                };
+                found.get_or_insert(first).guides += 1;
+            }
+        }
+        found
     }
 
     /// What it remembers of the coat's space, for what moves that.

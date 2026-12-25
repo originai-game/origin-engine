@@ -13,6 +13,7 @@ pub(crate) mod strands;
 
 pub(crate) use density::{CoatAt, boxed, keep_largest};
 pub use grow::{GroomStyle, Scalp};
+pub use skin::Apart;
 pub use solve::{Groom, GroomForces};
 pub use strands::StrandCoat;
 
