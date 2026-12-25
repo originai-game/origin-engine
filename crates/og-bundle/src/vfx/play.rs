@@ -1733,6 +1733,7 @@ mod tests {
             look: FxLook::EMISSIVE,
             orbit: [1.0, 1.0],
             rise: 0.0,
+            ground: 0.0,
         });
         el.life = 0.8;
         let vfx = Vfx {
@@ -1765,6 +1766,7 @@ mod tests {
             look: FxLook::EMISSIVE,
             orbit: [0.0, 0.0],
             rise: 0.0,
+            ground: 0.0,
         });
         el.life = 0.5;
         el.velocity = Vec3::new(10.0, 0.0, 0.0);
