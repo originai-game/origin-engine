@@ -36,7 +36,7 @@ fn relief_size() -> vec2<f32> { return vec2<f32>(textureDimensions(dissolve_tex)
 // The dissolve noise of a fragment: the map's red channel by UV, or value
 // noise over the object-space position.
 fn dissolve_noise(uv: vec2<f32>, local_pos: vec3<f32>) -> f32 {
-  if (material.dissolve.w < 0.0) { return textureSampleLevel(dissolve_tex, material_sampler, uv, 0.0).r; }
+  if (material.dissolve.w < 0.0) { return textureSampleLevel(dissolve_tex, material_sampler, uv * -material.dissolve.w, 0.0).r; }
   let p = local_pos * material.dissolve.w;
   return 0.6 * value_noise3(p, 17u) + 0.4 * value_noise3(p * 2.7 + vec3<f32>(5.2, 1.3, 7.7), 91u);
 }

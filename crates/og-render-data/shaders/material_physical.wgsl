@@ -68,7 +68,7 @@ fn pack_sample(layer: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<
 // value noise over the object-space position.
 fn dissolve_noise(uv: vec2<f32>, local_pos: vec3<f32>) -> f32 {
   if (material.dissolve.w < 0.0) {
-    return textureSampleLevel(material_pack, material_sampler, uv, i32(max(physical.layers.x, 0.0)), 0.0).a;
+    return textureSampleLevel(material_pack, material_sampler, uv * -material.dissolve.w, i32(max(physical.layers.x, 0.0)), 0.0).a;
   }
   let p = local_pos * material.dissolve.w;
   return 0.6 * value_noise3(p, 17u) + 0.4 * value_noise3(p * 2.7 + vec3<f32>(5.2, 1.3, 7.7), 91u);

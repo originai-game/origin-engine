@@ -219,6 +219,9 @@ pub struct StandardMaterial {
     /// The dissolve noise from the texture's red channel (by UV); without
     /// one, value noise over the object-space position.
     pub dissolveMap: u32,
+    /// How often `dissolveMap` repeats over the mesh's UV.
+    #[reflect(min = 0.0, default = 1.0, tunable)]
+    pub dissolveRepeat: f32,
     /// The glowing edge (linear RGB, usually above 1 so it blooms).
     #[reflect(min = 0.0, default = [4.0, 1.5, 0.375], tunable)]
     pub dissolveEdgeColor: Vec3,
@@ -584,6 +587,7 @@ impl Default for StandardMaterial {
             flash: 0.0,
             dissolve: 0.0,
             dissolveMap: 0,
+            dissolveRepeat: 1.0,
             dissolveEdgeColor: Vec3::new(4.0, 1.5, 0.375),
             dissolveEdgeWidth: 0.0625,
             dissolveScale: 4.0,

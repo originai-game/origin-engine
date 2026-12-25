@@ -249,7 +249,7 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
             m.dissolveEdgeColor.y,
             m.dissolveEdgeColor.z,
             if m.dissolveMap != 0 {
-                -1.0
+                -m.dissolveRepeat.max(1e-3)
             } else {
                 m.dissolveScale.max(1e-3)
             },

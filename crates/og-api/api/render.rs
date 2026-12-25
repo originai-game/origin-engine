@@ -419,6 +419,10 @@ pub struct StandardMaterialDesc {
     pub dissolve: f32,
     /// The dissolve noise from the texture's red channel; without one, value noise over the object-space position.
     pub dissolveMap: Option<Texture>,
+    /// How often dissolveMap repeats over the mesh's UV, on its own: map, heightMap and detailNormalMap keep theirs.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub dissolveRepeat: f32,
     /// The glowing edge (linear, usually above 1 so it blooms).
     #[og::default(4, 1.5, 0.375)]
     pub dissolveEdgeColor: Color,

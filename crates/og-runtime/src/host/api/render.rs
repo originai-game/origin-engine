@@ -121,6 +121,7 @@ pub(crate) fn material(
     set!(flash, num("flash", t.flash));
     set!(dissolve, num("dissolve", t.dissolve));
     set!(dissolveMap, tex("dissolveMap", t.dissolve_map)?);
+    set!(dissolveRepeat, num("dissolveRepeat", t.dissolve_repeat));
     set!(
         dissolveEdgeColor,
         rgb("dissolveEdgeColor", &t.dissolve_edge_color)
