@@ -34,6 +34,8 @@
 //!   boot's cache fill (`og_web_prepare_textures`) asks for the game's
 //!   bundle's textures the same way before the game starts.
 
+#![cfg_attr(target_arch = "wasm32", feature(alloc_error_hook))]
+
 /// The exports, one per binding symbol (`og api gen`).
 #[doc(hidden)]
 #[rustfmt::skip]
@@ -55,6 +57,7 @@ static HEAP: og_runtime::CountingAlloc<std::alloc::System> =
     og_runtime::CountingAlloc(std::alloc::System);
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use wasm_bindgen::prelude::*;
 
 /// Registers the compiled identity before the loader checks it or binds an ABI.
@@ -559,6 +562,27 @@ pub fn og_web_panic(engine: u32) -> Vec<u8> {
     }))
 }
 
+/// The bytes of the allocation Rust aborted on, 0 before it does.
+static ABORTED_ON: AtomicUsize = AtomicUsize::new(0);
+/// Whether Rust panicked before it aborted on an allocation, if it did.
+static PANICKED: AtomicBool = AtomicBool::new(false);
+
+/// The bytes of the failed allocation that explains a trap, or 0 when a
+/// panic explains it or none failed. The engine Worker asks after a trap:
+/// Rust aborts on a failed allocation without a panic. An allocation whose
+/// caller went on without it counts only while nothing has panicked:
+/// wasm-bindgen aborts on its own without telling the error hook. It
+/// allocates nothing itself.
+#[wasm_bindgen]
+pub fn og_web_refused_allocation() -> u32 {
+    let bytes = match ABORTED_ON.load(Ordering::Relaxed) {
+        0 if PANICKED.load(Ordering::Relaxed) => 0,
+        0 => og_core::alloc::refused().unwrap_or(0),
+        bytes => bytes,
+    };
+    bytes as u32
+}
+
 /// `console.warn(message)` on this thread.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 fn console_warn(message: &str) {
@@ -578,7 +602,15 @@ fn console_warn(message: &str) {
 pub fn og_web_init() {
     std::panic::set_hook(Box::new(|info| {
         og_runtime::record_panic(info);
-        let message = format!("origin-engine panicked: {info}");
+        // The abort let go of no borrow, so what panics after it may only follow from it.
+        let after = match ABORTED_ON.load(Ordering::Relaxed) {
+            0 => {
+                PANICKED.store(true, Ordering::Relaxed);
+                String::new()
+            }
+            bytes => format!(" after an allocation of {bytes} bytes failed"),
+        };
+        let message = format!("origin-engine panicked{after}: {info}");
         let console = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("console"));
         if let Ok(console) = console
             && let Ok(error) = js_sys::Reflect::get(&console, &JsValue::from_str("error"))
@@ -587,6 +619,18 @@ pub fn og_web_init() {
             let _ = f.call1(&console, &JsValue::from_str(&message));
         }
     }));
+    // A lane out of memory aborts its pool Worker: recorded as a panic is, it
+    // ends the engine thread's wait for it. Once, as the record allocates too.
+    #[cfg(target_arch = "wasm32")]
+    std::alloc::set_alloc_error_hook(|layout| {
+        let bytes = layout.size();
+        let first = ABORTED_ON.compare_exchange(0, bytes, Ordering::Relaxed, Ordering::Relaxed);
+        if first.is_ok() {
+            og_runtime::record_abort(&format!(
+                "out of memory: an allocation of {bytes} bytes failed"
+            ));
+        }
+    });
 }
 
 #[cfg(target_arch = "wasm32")]

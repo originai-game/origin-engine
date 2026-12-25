@@ -257,6 +257,37 @@ test("a trapped frame preserves its first error without re-entering the borrowed
   expect(events).toEqual(["scripted"]);
 });
 
+test("a crash names the allocation that failed and leaves the engine alone, and any other keeps its panic and its log", () => {
+  const scope = globalThis as unknown as { self?: unknown };
+  const was = { self: scope.self, error: console.error };
+  const crash = (refused: number, message = "unreachable") => {
+    const posted: Array<{ type: string; message?: string; lines?: string[] }> = [];
+    const said: unknown[] = [];
+    scope.self = { postMessage: (m: (typeof posted)[number]) => posted.push(m) };
+    console.error = (line: unknown) => said.push(line);
+    const run = new Run(() => {});
+    run.ready = true;
+    run.engine = { id: 1, takeLog: () => [{ tick: 7, warning: true, text: "a last word" }] } as unknown as Engine;
+    run.glue = {
+      og_web_refused_allocation: () => refused,
+      og_web_panic: () => encodeWire({ kind: "panic", message: "boom", location: "a.rs:1:2", tick: 7, lane: null }),
+    } as unknown as Glue;
+    run.crash(message);
+    return { said, logged: posted.flatMap((m) => m.lines ?? []), why: posted.find((m) => m.type === "crash")?.message };
+  };
+  try {
+    const memory = "out of memory: an allocation of 53056640 bytes failed";
+    expect(crash(53_056_640)).toEqual({ said: [`${memory}\nunreachable`], logged: [], why: memory });
+    const other = { said: [], logged: ["tick 7: warning: a last word"], why: "panic at tick 7: boom (a.rs:1:2)" };
+    expect(crash(0)).toEqual(other);
+    // An allocation something went on without does not explain a later error.
+    expect(crash(53_056_640, "system 'walk' threw")).toEqual(other);
+  } finally {
+    scope.self = was.self;
+    console.error = was.error;
+  }
+});
+
 test("only outstanding queue work extends a pending capture, bounded by the GPU deadline", async () => {
   jest.useFakeTimers();
   const replies: unknown[] = [];
