@@ -197,6 +197,9 @@ pub enum FramePass {
     /// The physical sky's air through the frustum (aerial.rs, compute),
     /// which the main pass blends over its opaque surfaces.
     Aerial,
+    /// The tiles where objects' feet blend into the ground
+    /// (terrain/seam.rs, compute), which the main pass draws.
+    SeamTiles,
     /// Opaque meshes, sky, transparent meshes, particles, strips, sprites
     /// and text into the HDR target.
     Main,
@@ -480,6 +483,7 @@ impl FramePass {
             FramePass::View(i) => format!("view-{i}"),
             FramePass::Volumetric => "volumetric".into(),
             FramePass::Aerial => "aerial".into(),
+            FramePass::SeamTiles => "seam-tiles".into(),
             FramePass::Main => "main".into(),
             FramePass::Ssr => "ssr".into(),
             FramePass::Glow => "glow".into(),

@@ -49,6 +49,7 @@ fn buffers(g: &mut RenderGraph) {
         GraphBuffer::TerrainCorners,
         GraphBuffer::CoverField,
         GraphBuffer::GrassBlades,
+        GraphBuffer::SeamTiles,
         GraphBuffer::ScatterDraw,
         GraphBuffer::ParticleState,
         GraphBuffer::GiProbes,

@@ -77,6 +77,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::View(_)
             | FramePass::Volumetric
             | FramePass::Aerial
+            | FramePass::SeamTiles
             | FramePass::Main
             | FramePass::Ssr
             | FramePass::Glow

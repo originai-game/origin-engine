@@ -28,11 +28,9 @@ impl MeshletGpu {
 
     pub(crate) fn compiling(&self, features: Features) -> bool {
         self.lit.values().any(|v| v.compiling(features))
+            || self.prepass.values().any(|v| v.compiling(features))
             || self.vis_buffer.compiling(features)
-            || self
-                .prepass
-                .values()
-                .chain(self.shadow.values())
+            || (self.shadow.values())
                 .chain(self.depth_pipelines.values())
                 .any(|p| p.asked() && p.poll().is_none())
     }
@@ -115,21 +113,25 @@ impl MeshletGpu {
                 let (faces, dissolve) = prepass_key;
                 let dev = device.clone();
                 let module = self.lit_module.as_ref().expect("made above").1.clone();
-                let p = Deferred::anywhere(move || {
-                    crate::prepass_pipeline(
-                        &dev,
-                        (&pl, &pl),
-                        module.get(),
-                        faces,
-                        false,
-                        dissolve,
-                        None,
-                        Some(("vs_prepass_meshlet", "fs_prepass", false)),
-                        // (plan.rs `takes` leaves out what carries its own.)
-                        &Features::worn_constants(false),
-                    )
+                let p = Variants::new(Features::SEAM, move |f: Features| {
+                    let (dev, pl, module) = (dev.clone(), pl.clone(), module.clone());
+                    // (plan.rs `takes` leaves out what carries its own.)
+                    let constants = Features::seam_constants(&f.constants(Features::SEAM), false);
+                    Deferred::anywhere(move || {
+                        crate::prepass_pipeline(
+                            &dev,
+                            (&pl, &pl),
+                            module.get(),
+                            faces,
+                            false,
+                            dissolve,
+                            None,
+                            Some(("vs_prepass_meshlet", "fs_prepass", false)),
+                            &constants,
+                        )
+                    })
                 });
-                p.start();
+                p.start(features);
                 self.prepass.insert((faces, dissolve), p);
             }
         }
@@ -154,7 +156,7 @@ impl MeshletGpu {
             .as_ref()
             .expect("made with the frame's pipelines")
             .1;
-        let declared = module.declared & !Features::EFFECTS;
+        let declared = module.declared.lit() & !Features::EFFECTS;
         let pl = layout
             .get_or_insert_with(|| {
                 device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

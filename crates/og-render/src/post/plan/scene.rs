@@ -388,6 +388,15 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 b.read_buf(GraphBuffer::SkyLut, BufferAccess::StorageRead);
             }
         }
+        FramePass::SeamTiles => {
+            g.pass(
+                key,
+                PassKind::Compute,
+                &[GraphTarget::LinDepth, GraphTarget::OutlineId],
+                &[],
+            )
+            .write_buf(GraphBuffer::SeamTiles, BufferAccess::StorageWrite);
+        }
         FramePass::Main => {
             let mut reads = vec![GraphTarget::Cascades, GraphTarget::LocalShadows];
             if passes.iter().any(|p| matches!(p, FramePass::View(_))) {
@@ -404,6 +413,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
             if prepass {
                 reads.push(GraphTarget::LinDepth);
+            }
+            if prepass && cfg.seams {
+                reads.push(GraphTarget::OutlineId);
             }
             if has(FramePass::WaterPrepass) {
                 reads.push(GraphTarget::UnderDepth);
@@ -521,6 +533,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
             if has(FramePass::TerrainCorners) {
                 b.read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead);
+            }
+            if has(FramePass::SeamTiles) {
+                b.read_buf(GraphBuffer::SeamTiles, BufferAccess::Indirect);
             }
             if has(FramePass::Grass) {
                 b.read_buf(GraphBuffer::GrassBlades, BufferAccess::Indirect);

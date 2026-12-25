@@ -115,6 +115,7 @@ impl Renderer {
                     gi: gi.is_some(),
                     ssr: ssr.is_some(),
                     bent,
+                    seams: self.world.terrain.get().is_some_and(|t| t.seams),
                     water: !scene_water.is_empty() || fluids_3d || distortion,
                     water_bodies: !scene_water.is_empty(),
                     fog_depth,
