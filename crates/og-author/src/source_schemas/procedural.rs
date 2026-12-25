@@ -1344,8 +1344,9 @@ input! {
         position: [f32; 3],
         /// m/s² towards it; below 0 pushes away. Give `drag` some 1 to 3, or they swing past.
         strength: f32,
-        /// Full at the point, nothing this far off. Omit: it weakens with the distance and never
-        /// ends.
+        /// Full at the point, nothing this far off, and even between. Omit: it weakens with the
+        /// square of the distance and never ends, a fifth at 2 m and a sixty-fifth at 8 m, so to
+        /// gather from afar write one.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         radius: Option<f32>,
         /// Round the emitter's +Y on top (0): a vortex, a portal.
@@ -1412,7 +1413,8 @@ input! {
     ///   or `solid`, as tall as what it hits; particles come second.
     /// - It has no force: nothing was still before it. Hold a moment (`hit-stop` 0.05 for a blow,
     ///   0.2 for an ultimate, the picture dimmed by `screen`), then let the shape's `scale` pass 1
-    ///   within a twentieth of a second and settle.
+    ///   within a twentieth of a second and settle. Particles outlive their emitter: end those that
+    ///   gather one `lifetime` before the hold, or they fly through it.
     /// - It is a white blob: too many bright layers in one place. Lower their look's `opacity`,
     ///   keep one channel of a colour high, shrink the glow.
     /// - Square cards show: give the particles a `rotation` range, a `colorOverLife` whose alpha
@@ -1585,6 +1587,10 @@ pub enum VfxNode {
     /// A strip from the element to `to`: a laser, a tether, lightning. A drawn one, which keeps
     /// its colours and its hard edge, is a `flipbook` with `along`.
     Beam {
+        /// The picture's u runs along the beam and repeats every metre (`uv.tile` [0.25, 1]: every
+        /// four), v across it. Curves run from its start to its end, not over its life. It fades
+        /// in over its width at both ends, and out to its sides unless there is a `mask`, which
+        /// is then its cross-section.
         effect: Option<EffectInputOrRef>,
         /// Its other end, from the element ([0, 1, 0]). og.Vfx.beamTarget puts it on an entity.
         #[schemars(extend("x-og-unit" = "m"))]
@@ -1611,6 +1617,7 @@ pub enum VfxNode {
         /// Ends it at the first collider on its way (`{}` is enough), and may play an effect
         /// there: a laser that burns what it touches, lightning that jumps to a wall.
         contact: Option<ContactInput>,
+        /// A param that multiplies its length.
         stretch: Option<String>,
     },
     /// Lights the scene round it. It is what ties an effect to its place: give each bright beat
@@ -1674,6 +1681,7 @@ pub enum VfxNode {
         /// White. Brightest channel 1 to 2 by day and for an instant, 0.1 to 0.4 for one that
         /// lasts in the dark: brighter, it reads as a ball with an edge.
         color: Option<ColorInput>,
+        /// A param that multiplies its length along +Y.
         stretch: Option<String>,
     },
     /// A lit, opaque object of the scene for the element's life: rock that
@@ -1832,6 +1840,7 @@ pub enum VfxNode {
         /// 6.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         height: Option<f32>,
+        /// Brightest channel 0.3 to 0.5 in the dark: near 1 it is a solid pillar.
         color: Option<ColorInput>,
         /// Multiplies its colour over the element's life (1): start and end a curve at 0.
         brightness: Option<EffectValue>,
@@ -1954,6 +1963,11 @@ pub enum VfxNode {
         /// 16 by 9 with what matters in its middle. og.Vfx.screen turns it down with the
         /// `screen` elements.
         fill: Option<bool>,
+        /// Lays the drawing's width along this direction from the element ([0, 0, 1] ahead),
+        /// turned about it to the camera, instead of facing the camera: a drawn jet, a slash, a
+        /// laser. The sheet's `pivot` is the point of it that stands on the element, [0, 0.5] the
+        /// left end.
+        along: Option<[f32; 3]>,
         color: Option<ColorInput>,
         /// alpha (the default) lays the drawing over the scene in the colours it was drawn in, outside exposure, bloom, fog and the tone curve (a look that posterizes still rounds them); additive adds it as light, exposed and tone mapped with the scene.
         blend: Option<SpriteBlend>,
@@ -1963,11 +1977,6 @@ words!(SpriteBlend { Alpha, Additive });
 words!(VfxFootprintInput { Disc, Ring, Strip });
 words!(VfxPushInput {
     Outward,
-        /// Lays the drawing's width along this direction from the element ([0, 0, 1] ahead),
-        /// turned about it to the camera, instead of facing the camera: a drawn jet, a slash, a
-        /// laser. The sheet's `pivot` is the point of it that stands on the element, [0, 0.5] the
-        /// left end.
-        along: Option<[f32; 3]>,
     Up,
     Around
 });
@@ -2155,7 +2164,8 @@ input! {
         /// The inner radius (0.5); the outer is 1.
         #[schemars(range(min = 0, max = 16))]
         inner: Option<f32>,
-        /// Where the middle colour lies, 0 at the inner edge to 1 at the outer (0.5).
+        /// Where the middle colour lies, 0 at the inner edge to 1 at the outer (0.5). It is always
+        /// at v 0.5: with band 1 the outer edge is, and what shows runs from there to v 1.
         #[schemars(range(min = 0, max = 1))]
         band: Option<f32>,
         /// How far the outer and the inner edge stand out along +Z ([0, 0]): a cone, a crown.
