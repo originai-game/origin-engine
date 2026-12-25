@@ -1354,6 +1354,11 @@ pub enum VfxNode {
         orbit: Option<[f32; 2]>,
         #[schemars(extend("x-og-unit" = "m/s"))]
         rise: Option<f32>,
+        /// Lays the strip on the og.Colliders under it, no further down than this: tyre marks, the
+        /// scorch behind a dash, a slug's slime. Past that it leaves none, so a jump breaks it.
+        /// Dark marks want look `multiply`, dust and mud a `medium`. Omit: it hangs in the air.
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        ground: Option<f32>,
     },
     Beam {
         effect: Option<EffectInputOrRef>,
