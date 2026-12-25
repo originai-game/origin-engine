@@ -158,6 +158,7 @@ pub(crate) static SYSTEMS: &[&[&KindDef]] = &[
     look::KINDS,
     effect::KINDS,
     effect_texture::KINDS,
+    ui_part::KINDS,
     vfx::KINDS,
     shader_check::KINDS,
     anim::KINDS,

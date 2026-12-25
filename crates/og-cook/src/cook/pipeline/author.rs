@@ -8,6 +8,7 @@ use crate::cook::{source_content, source_index, source_project, source_records, 
 /// separate from legacy type claims; the scanner must not accept their OGT.
 pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("effect-texture", &effect_texture::TEXTURE),
+    ("ui-part", &ui_part::UI_PART),
     ("particles", &effect::EMITTER),
     ("effect", &effect::EFFECT),
     ("vfx", &vfx::VFX),

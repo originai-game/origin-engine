@@ -31,5 +31,6 @@ pub mod strings_extract;
 pub(super) mod table;
 pub(super) mod terrain;
 pub mod tilemap;
+pub(super) mod ui_part;
 pub(super) mod vfx;
 pub mod vfx2d;

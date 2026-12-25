@@ -32,7 +32,7 @@ pub use systems::{animated, look, probes, strings_extract, tilemap, vfx2d};
 use systems::{
     animgraph, behaviour, district, effect, effect_texture, environment, field, flipbook, fracture,
     fracture_cache, hlod, lightmap, navmesh, rig2d, shader_check, story, story_functions, strings,
-    table, terrain, vfx,
+    table, terrain, ui_part, vfx,
 };
 mod formats;
 pub use formats::model::{asset, issues as model_issues, mesh_ops};
