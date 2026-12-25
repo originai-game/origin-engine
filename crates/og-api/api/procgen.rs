@@ -2748,6 +2748,12 @@ pub struct RiparianDesc {
     /// Long-term sunward aspect for riverbed moss, degrees from +Z towards +X. The opposite face retains more water.
     #[og::unit(deg)]
     pub dryingAzimuth: f32,
+    /// Over how many metres riverbed moss thins out from a closed mat to its last shoots, a third of it past where the mat would end. 0: it ends at a line.
+    #[og::unit(m)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::default(0.14)]
+    pub mossFringe: f32,
     /// Placement stream.
     pub seed: u32,
 }
@@ -2772,7 +2778,7 @@ pub struct RiverbedResult {
     pub boulders: List<BasinCliff>,
     /// Decorative skin on wet faces, empty without seepage. Draw once without collision.
     pub moss: SplineMesh,
-    /// Linear RGBA per moss vertex. Multiply by a mottled alpha map for a feathered margin.
+    /// Linear RGBA per moss vertex, alpha how closely the shoots stand. Draw it with og.procgen.surface's moss albedo as it is and alphaTest 0.15: the mat then thins out over mossFringe, tallest shoots last.
     pub mossColors: Float32Array,
     /// Centred, unit-extent water-worn prototypes in gravelVariants order. Use their positions, indices and UVs with the gravel instances.
     pub gravel: List<GroundMesh>,

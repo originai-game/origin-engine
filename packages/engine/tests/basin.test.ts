@@ -384,7 +384,7 @@ test("moss shares a clipped edge across split UV vertices and vanishes on dry st
   // A narrow seam: both wet corners lie in the same drainage streak.
   const mesh={positions:new Float32Array([0,0,0,0,0,0.02,1,0,0, 1,0,0,0,0,0.02,1,0,0.02]),
     normals:new Float32Array(18),uvs:new Float32Array(12),indices:new Uint32Array([0,1,2,3,4,5])};
-  const d={columns:2,size:{x:1,y:1},heights:new Float32Array(4).fill(-1),rivers:[],seed:84,cliffs:[{layer:0,bed:1,mesh}]};
+  const d={columns:2,size:{x:1,y:1},heights:new Float32Array(4).fill(-1),rivers:[],seed:84,mossFringe:0,cliffs:[{layer:0,bed:1,mesh}]};
   const {moss:wet,mossColors}=must(og.procgen.riverbed({...d,seepage:new Float32Array([1,0,1,0])}));
   const alpha=mossColors.filter((_,i)=>i%4===3);
   expect(mossColors.every(c=>c>=0 && c<=1)).toBe(true);
@@ -408,6 +408,31 @@ test("moss shares a clipped edge across split UV vertices and vanishes on dry st
   expect(must(og.procgen.riverbed({...d,seepage:new Float32Array(4)})).moss.indices.length).toBe(0);
   mesh.indices[4]=6;
   expect(og.procgen.riverbed(d).ok).toBe(false);
+});
+
+test("moss thins out on both sides of where its mat would end",()=>{
+  // A level slab, wet all over.
+  const mesh={positions:new Float32Array([0,0,0,0,0,3,3,0,3,3,0,0]),
+    normals:new Float32Array(12),uvs:new Float32Array(8),indices:new Uint32Array([0,1,2,0,2,3])};
+  const spread=(mossFringe:number)=>{
+    const {moss,mossColors}=must(og.procgen.riverbed({columns:2,size:{x:3,y:3},heights:new Float32Array(4).fill(-1),rivers:[],seed:5,mossFringe,
+      seepage:new Float32Array(4).fill(0.5),cliffs:[{layer:0,bed:1,mesh}]}));
+    let reach=0,closed=0;
+    for(let i=0;i<moss.indices.length;i+=3){
+      const [a,b,c]=[0,1,2].map(k=>moss.indices[i+k]!) as [number,number,number],p=moss.positions;
+      const area=Math.abs((p[3*b]!-p[3*a]!)*(p[3*c+2]!-p[3*a+2]!)-(p[3*b+2]!-p[3*a+2]!)*(p[3*c]!-p[3*a]!))/2;
+      reach+=area;
+      if([a,b,c].every(k=>mossColors[4*k+3]===1))closed+=area;
+    }
+    return {reach,closed};
+  };
+  const line=spread(0),fringe=spread(0.2);
+  expect(line.closed).toBeGreaterThan(0.6*line.reach);
+  expect(fringe.reach).toBeGreaterThan(1.1*line.reach);
+  expect(fringe.closed).toBeLessThan(0.8*line.closed);
+  // Closed, it has no hole at the alphaTest its colours are made for.
+  const {albedo}=must(og.procgen.surface({pattern:"moss",side:256,seed:5}));
+  expect(albedo.every((v,i)=>i%4!==3||v/255>0.15)).toBe(true);
 });
 
 test("moss on slivers of rock at the edge of the wet comes to an end",()=>{

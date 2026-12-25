@@ -203,7 +203,8 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
             let tuft = 1. - smoothstep(0.04, 0.78, patch.f1);
             let shoot = 1. - smoothstep(0., 0.51, grit.f1);
             let tip = shoot * (0.4 + mineral);
-            let height = 0.24 + 0.35 * tuft + 0.23 * tip + 0.19 * chips + 0.17 * fine;
+            // A mat has a floor of shoots: an alpha test of 0.15 leaves no hole in it.
+            let height = (0.24 + 0.35 * tuft + 0.23 * tip + 0.19 * chips + 0.17 * fine).max(0.2);
             let dry = age * smoothstep(0.52, 0.74, height) * smoothstep(0.12, 0.65, tip);
             let green = 0.51 + 0.51 * tuft + 0.72 * tip + 0.42 * fine + 0.28 * chips;
             return matte(

@@ -28,6 +28,9 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     if !d.drying_azimuth.is_finite() {
         return Err("dryingAzimuth must be finite".into());
     }
+    if !(0. ..=1.).contains(&d.moss_fringe) {
+        return Err("mossFringe must be 0..1 m".into());
+    }
     let n = d.columns as usize;
     let h = &d.heights;
     if !(2..=4097).contains(&n)
