@@ -588,14 +588,14 @@ words!(Ease {
 });
 
 /// A scalar constant, per-instance range or ordered lifetime curve.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(untagged)]
 pub enum EffectValue {
     Constant(f32),
     Variable(ValueInput),
 }
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ValueInput {
@@ -1570,6 +1570,31 @@ pub enum VfxNode {
         /// Fades to nothing over this far past the radius (1).
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         fade: Option<f32>,
+    },
+    /// A column of light standing on the element (+Y): a blessing, a level gained, a loot beacon, a
+    /// pillar of fire's glow. Soft at its sides, at both ends and against what it stands in, with
+    /// bright streaks rising in it. It lights nothing: add a `light`. A `fog` with a spot light in
+    /// it is a shaft that things cast shadows in.
+    Shaft {
+        /// At the foot and at the top ([0.8, 0.8]).
+        #[schemars(extend("x-og-unit" = "m"))]
+        radius: Option<[f32; 2]>,
+        /// 6.
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        height: Option<f32>,
+        color: Option<ColorInput>,
+        /// Multiplies its colour over the element's life (1): start and end a curve at 0.
+        brightness: Option<EffectValue>,
+        /// The shares of its height it comes in over at the foot and goes out over at the top ([0.05, 0.7]).
+        fade: Option<[f32; 2]>,
+        /// How far the light parts into streaks, 0 (even) to 1 (0.4).
+        #[schemars(range(min = 0, max = 1))]
+        streaks: Option<f32>,
+        /// How fast they rise (0.8); below 0 they fall.
+        #[schemars(extend("x-og-unit" = "m/s"))]
+        rise: Option<f32>,
+        /// Its size over the element's life (1).
+        scale: Option<EffectValue>,
     },
     /// Fog in one place for the element's life (an og.FogVolume there), lit by the sun, the
     /// lights and this effect's own `light` elements, so shafts and glows show in it. For a
