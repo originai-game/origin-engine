@@ -834,12 +834,6 @@ pub(crate) fn extract(
         let mut last = None;
         for (k, d) in draws.into_iter().enumerate() {
             let id = d.id;
-            let seen = |_record: &mut Option<Layers>| {
-                #[cfg(not(feature = "publish"))]
-                if let Some(layer) = _record.as_mut().and_then(|r| r.layers.get_mut(d.element)) {
-                    layer.drawn = Some(true);
-                }
-            };
             #[cfg(not(feature = "publish"))]
             {
                 settle(&mut record, last, made(&rs.scene));
@@ -1133,10 +1127,12 @@ pub(crate) fn extract(
                 }
                 (kind @ VfxDrawKind::Screen { .. }, _) => {
                     picture.add(&kind, &rs.scene.frame.camera, screen);
-                    seen(&mut record);
+                    #[cfg(not(feature = "publish"))]
+                    seen(&mut record, d.element);
                 }
                 (VfxDrawKind::Flipbook { seconds, color }, link) => {
-                    seen(&mut record);
+                    #[cfg(not(feature = "publish"))]
+                    seen(&mut record, d.element);
                     let el = &l.vfx.elements[d.element];
                     if let og_bundle::vfx::VfxKind::Flipbook { fill: true, .. } = &el.kind {
                         fill(rs, link, seconds, color, screen);
@@ -1161,6 +1157,14 @@ pub(crate) fn extract(
         picture.calm();
     }
     picture.apply(&mut rs.scene, width / height);
+}
+
+/// Notes in the frame's record that `element` was drawn.
+#[cfg(not(feature = "publish"))]
+fn seen(record: &mut Option<Layers>, element: usize) {
+    if let Some(layer) = record.as_mut().and_then(|r| r.layers.get_mut(element)) {
+        layer.drawn = Some(true);
+    }
 }
 
 /// Lays a flipbook element's drawing over the whole picture, under the HUD:
