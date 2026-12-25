@@ -59,6 +59,46 @@ fn at(s: &SkeletonAsset, c: &ClipAsset, t: f32) -> Vec<Trs> {
 }
 
 #[test]
+fn natural_stance_keeps_hip_width_without_the_bind_spread() {
+    let source = skeleton();
+    let mut target = source.clone();
+    target.nodes[2].rest.translation.z = -0.08;
+    target.nodes[4].rest.translation.x = 0.19;
+    target.nodes[5].rest.translation.x = 0.06;
+    target.nodes[8].rest.translation.x = -0.04;
+    let map = HumanoidMap::detect(&source);
+    let hold = clip(
+        "stand",
+        1.,
+        &[],
+        vec![(
+            1,
+            "hips",
+            ChannelPath::Rotation,
+            4,
+            Box::new(|_| Quat::IDENTITY.to_array().to_vec()),
+        )],
+    );
+    for natural_stance in [false, true] {
+        let options = RetargetOptions {
+            natural_stance,
+            ..Default::default()
+        };
+        let out = retarget(&source, &map, &target, &map, &hold, &options).unwrap();
+        let p = at(&target, &out.clip, 0.5);
+        let (left, right, spine) = if natural_stance {
+            (0.19, -0.15, 0.)
+        } else {
+            (0.25, -0.19, -0.08)
+        };
+        for (joint, x) in [(6, left), (9, right)] {
+            assert!((p[joint].translation.x - x).abs() < 1e-4);
+        }
+        assert!((p[2].translation.z - spine).abs() < 1e-5);
+    }
+}
+
+#[test]
 fn palm_roll_uses_the_knuckles_without_moving_the_middle_axis() {
     let mut source = skeleton();
     for (name, z) in [
@@ -406,9 +446,19 @@ fn foot_ik_keeps_the_ball_above_ground_when_the_ankle_turns() {
     let pose = |foot_ik| {
         at(
             &s,
-            &retarget(&s, &map, &s, &map, &c, &RetargetOptions { foot_ik })
-                .unwrap()
-                .clip,
+            &retarget(
+                &s,
+                &map,
+                &s,
+                &map,
+                &c,
+                &RetargetOptions {
+                    foot_ik,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .clip,
             0.5,
         )
     };
