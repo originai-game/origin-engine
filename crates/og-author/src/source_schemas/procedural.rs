@@ -1330,6 +1330,9 @@ pub enum VfxNode {
     Mesh {
         shape: VfxShape,
         effect: EffectInputOrRef,
+        /// How many times the shape's own width, height and depth ([1, 1, 1]): [0.7, 1, 1] makes a
+        /// ring an oval, [0.04, 1, 1] a quad a strip.
+        size: Option<[f32; 3]>,
         scale: Option<EffectValue>,
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         spin: Option<[f32; 3]>,
@@ -1437,6 +1440,8 @@ pub enum VfxNode {
     Solid {
         shape: VfxShape,
         surface: Option<VfxSurfaceInput>,
+        /// How many times the shape's own width, height and depth ([1, 1, 1]).
+        size: Option<[f32; 3]>,
         scale: Option<EffectValue>,
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         spin: Option<[f32; 3]>,
