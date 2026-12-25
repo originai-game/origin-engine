@@ -115,7 +115,7 @@ pub(crate) fn resolve_asset_id(bundle: &Bundle, raw: &str) -> Result<String, Str
         }
     }
     Err(format!(
-        "cooked asset `{raw}` not found in bundle (tried `{norm}`)"
+        "no `{norm}` in the cooked project: it is written in content/ (`base/fx/hit` in content/fx/hit.ts); `og check` lists what a file of that name has wrong"
     ))
 }
 

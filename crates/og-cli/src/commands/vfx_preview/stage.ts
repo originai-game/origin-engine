@@ -162,6 +162,14 @@ function view(world: World, a: number[]): void {
   if (CONTEXT.layered) {
     cam.orthographic = true;
     cam.height = 2 * reach * Math.tan((a[6]! * Math.PI) / 360);
+    // Pixel art is judged at the size and on the grid the game draws it.
+    const art = CONTEXT.look && !measuring && !CONTEXT.camera ? world.resource(og.ArtPixels) : null;
+    if (art?.ok && art.value.unit > 0 && art.value.logicalHeight > 0) {
+      const { unit, logicalHeight } = art.value;
+      const on = (v: number) => Math.round(v * unit) / unit;
+      cam.height = logicalHeight / unit;
+      cam.position = { x: on(cam.position.x), y: on(cam.position.y), z: cam.position.z };
+    }
   }
   cam.near = Math.max(0.05, reach * 0.02);
   cam.far = reach * 4 + 100;
