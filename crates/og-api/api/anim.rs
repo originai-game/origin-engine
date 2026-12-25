@@ -1485,6 +1485,18 @@ pub struct HumanBone {
     pub joint: Option<u32>,
     /// custom, embedded, topology or the naming scheme that identified this role.
     pub source: String,
+    /// Rest joint in model space (metres, Y up), including transforms above the hips.
+    pub restPosition: Vector3,
+    /// Model-space rest rotation, including the imported bind axes.
+    pub restRotation: Quaternion,
+    /// Rest vector to the next mapped role in metres. Its length is the segment length. Null at tips.
+    pub segment: Option<Vector3>,
+    /// Unit normal from wrist-to-middle crossed with little-to-index, mirrored on the right. Null without a reliable hand plane.
+    pub palmNormal: Option<Vector3>,
+    /// For feet, ankle height above the sole used by retargeting (rig override or rest height), in metres.
+    pub footHeight: Option<f32>,
+    /// Whether any vertex in the selected skin takes positive weight from this joint.
+    pub weighted: bool,
 }
 
 /// Which node of a skeleton is each standard humanoid bone (what retargeting maps).
@@ -1495,6 +1507,12 @@ pub struct Humanoid {
     pub bones: List<HumanBone>,
     /// Standard roles with no matching node, in standard order.
     pub missing: List<String>,
+    /// Missing hips, spine, head or major arm and leg joints. Optional chest, neck, shoulders, toes and fingers do not block basic locomotion.
+    pub missingCore: List<String>,
+    /// Mapped roles outside their nearest mapped ancestor's chain or with a collapsed segment. Helpers between roles are allowed.
+    pub invalidChains: List<String>,
+    /// Horizontal facing from the thighs (upper arms if unavailable), null if indeterminate. A canonical rig faces +Z, left +X.
+    pub forward: Option<Vector3>,
 }
 
 /// A skeleton and, optionally, the rig that says how its bones are named.

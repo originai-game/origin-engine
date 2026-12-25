@@ -3,14 +3,14 @@ use super::*;
 
 type Nodes = [u32; HUMAN_BONE_COUNT];
 
-fn ancestor(s: &SkeletonAsset, mut n: u32, parent: u32) -> bool {
+pub(super) fn ancestor(s: &SkeletonAsset, mut n: u32, parent: u32) -> bool {
     while n != NONE && n > parent {
         n = s.nodes[n as usize].parent;
     }
     n == parent && n != NONE
 }
 
-fn mapped_parent(nodes: &Nodes, b: usize) -> u32 {
+pub(super) fn mapped_parent(nodes: &Nodes, b: usize) -> u32 {
     let mut p = parent_bone(b);
     while p != usize::MAX && nodes[p] == NONE {
         p = parent_bone(p);

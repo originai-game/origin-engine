@@ -466,7 +466,7 @@ fn facing(pairs: &[(Vec3, Vec3)]) -> (u32, Quat) {
 
 /// The height of the foot of `leg` (0 left, 1 right) above the ground the
 /// character stands on: the rig's `footHeight`, else the rest pose's.
-fn foot_y(rest: &[Trs], map: &HumanoidMap, leg: usize) -> f32 {
+pub(super) fn foot_y(rest: &[Trs], map: &HumanoidMap, leg: usize) -> f32 {
     map.foot_height
         .map_or(rest[map.nodes[LEG[leg] + 2] as usize].translation.y, |h| {
             h[leg]
@@ -947,10 +947,27 @@ impl PreparedRetarget {
             correction[b] = match children(b).iter().find(|&&c| both(c)) {
                 Some(&c) => {
                     let (sc, tc) = (source_map.nodes[c] as usize, target_map.nodes[c] as usize);
-                    rotation_arc(
+                    let swing = rotation_arc(
                         t_rest[tc].translation - t_rest[tb].translation,
                         s_rest[sc].translation - s_rest[sb].translation,
-                    )
+                    );
+                    // A single finger direction leaves roll unconstrained. Resolve
+                    // it about the aligned finger, even for opposite palm normals.
+                    if let (Some(src), Some(dst)) =
+                        (source_map.palm(&s_rest, b), target_map.palm(&t_rest, b))
+                    {
+                        let axis = (s_rest[sc].translation - s_rest[sb].translation).normalize();
+                        let from = swing * dst;
+                        let cos = from.dot(src);
+                        let roll = if cos < -0.999999 {
+                            Quat::from_xyzw(axis.x, axis.y, axis.z, 0.)
+                        } else {
+                            rotation_arc(from, src)
+                        };
+                        unit(roll * swing)
+                    } else {
+                        swing
+                    }
                 }
                 None if b == HEAD => Quat::IDENTITY,
                 None => {
