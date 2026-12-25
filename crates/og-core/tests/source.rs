@@ -1,5 +1,7 @@
 //! The author schema is shared by validation, serde decoding and emitted TS.
-use og_core::reflect::source::{AuthorSchema, InputSchema, schemars::JsonSchema, typescript};
+use og_core::reflect::source::{
+    AuthorSchema, InputSchema, outline, schemars::JsonSchema, typescript,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -152,6 +154,38 @@ fn a_mistake_names_its_field_and_what_to_write() {
         assert_eq!(error.path, path, "{error}");
         assert!(error.message.contains(said), "{error}");
     }
+}
+
+/// An outline says each field's type, unit, range and meaning, and gives the
+/// variants of a long union a page each.
+#[test]
+fn an_outline_is_read_a_field_a_line_and_a_long_union_a_page_each() {
+    let part = |kind: &str| {
+        json!({"type": "object", "description": format!("A {kind}. More."), "required": ["kind"],
+            "properties": {"kind": {"type": "string", "const": kind}, "size": {"$ref": "#/$defs/Size"}}})
+    };
+    let kinds = ["a", "b", "c", "d", "e", "f", "g", "h"].map(part);
+    let pages = outline(
+        &json!({"type": "object", "required": ["part"], "properties": {
+                "part": {"$ref": "#/$defs/Part"},
+                "wait": {"type": ["number", "null"], "minimum": 0, "maximum": 2, "x-og-unit": "s", "description": "Before\nit starts."}
+            }, "$defs": {"Part": {"oneOf": kinds}, "Size": {"type": "object", "description": "How large.",
+                "properties": {"wide": {"type": "number"}}}}}),
+        "file:thing",
+    );
+    assert_eq!(
+        pages[0].text,
+        "Input\n  part: Part\n  wait?: number (s, 0 to 2) — Before it starts.\n\nPart: one of these, by its `kind`.\n"
+            .to_owned()
+            + &["a", "b", "c", "d", "e", "f", "g", "h"].map(|k| format!("  {k} — A {k}.\n")).concat()
+            + "The fields of one: `og api show file:thing/a`.\n"
+    );
+    assert_eq!(pages.len(), 9);
+    assert_eq!(pages[2].variant.as_deref(), Some("b"));
+    assert_eq!(
+        pages[2].text,
+        "{ kind: \"b\" } — A b. More.\n  size?: Size\n\nSize — How large.\n  wide?: number\n"
+    );
 }
 
 #[test]

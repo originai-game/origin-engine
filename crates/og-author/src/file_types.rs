@@ -1,8 +1,9 @@
 //! Per-file reference entries, generated directly from the checked inputs.
 use super::source_schemas;
-use og_core::reflect::source::{InputSchema, typescript};
+use og_core::reflect::source::{InputSchema, outline, typescript};
 
-/// `(name, body)` entries for the shipped API reference. Project-specific
+/// `(name, body)` entries for the shipped API reference: one a file kind, and one
+/// (`vfx/beam`) a variant of what is too long for a page. Project-specific
 /// component fields are bound by `og check`, not guessed from prose.
 pub fn entries() -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
@@ -23,14 +24,22 @@ pub fn entries() -> Result<Vec<(String, String)>, String> {
         if let Some(aliases) = document.get("x-og-aliases").and_then(|a| a.as_str()) {
             lead.push_str(&format!("Also known as: {aliases}\n\n"));
         }
-        out.push((
-            kind.name.to_string(),
-            format!(
-                "{lead}Checked `file[{:?}](input)` declaration from `@origingame/engine/author`.\n\n```ts\n{}```\n",
-                kind.name,
-                typescript(document, "Input").map_err(|e| format!("file:{}: {e}", kind.name))?
-            ),
-        ));
+        let name = format!("file:{}", kind.name);
+        for page in outline(document, &name) {
+            let (entry, text) = (kind.name, page.text);
+            out.push(match page.variant {
+                None => (
+                    entry.to_string(),
+                    format!(
+                        "{lead}Checked `file[{entry:?}](input)` declaration from `@origingame/engine/author`. A field with `?` can be left out.\n\n```text\n{text}```\n"
+                    ),
+                ),
+                Some(word) => (
+                    format!("{entry}/{word}"),
+                    format!("Part of a `file.{entry}` input (`og api show {name}`).\n\n```text\n{text}```\n"),
+                ),
+            });
+        }
     }
     let scene = InputSchema::<source_schemas::world::scene::SceneInput>::new()?;
     let prefab = InputSchema::<source_schemas::world::scene::PrefabInput>::new()?;
