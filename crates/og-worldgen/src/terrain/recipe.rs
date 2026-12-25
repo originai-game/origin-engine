@@ -17,8 +17,11 @@ use std::sync::Arc;
 
 mod check;
 mod compile;
+mod edge;
 mod erosion_filter;
 mod evaluate;
+
+pub use edge::Edge;
 
 /// A terrain: `columns` × `rows` samples over `size` metres, made by its
 /// source and then each step in order.
@@ -83,6 +86,8 @@ pub enum Step {
     Water(Water),
     /// Limits the heights to `[low, high]` metres.
     Clamp([f32; 2]),
+    /// The ground eased to one height at an outline ([`Edge`]).
+    Edge(Edge),
     Channels(Vec<constraints::Channel>),
     /// Blends toward the source's heights: `weights` (empty: none) per
     /// sample, 1 within `border` samples of the edge.
@@ -142,6 +147,7 @@ impl Step {
             Step::Shore { .. } => "shore",
             Step::Water(_) => "water",
             Step::Clamp(_) => "clamp",
+            Step::Edge(_) => "edge",
             Step::Channels(_) => "channels",
             Step::Preserve { .. } => "preserve",
             Step::Roads(_) => "roads",
@@ -189,6 +195,8 @@ pub struct Outputs {
     pub shore: Option<Port>,
     /// The latest thermal step's scree.
     pub scree: Option<Port>,
+    /// How far each edge step levelled each sample (0 to 1).
+    pub levelled: Vec<Port>,
     /// Every cliffs step's aprons, read as their largest.
     pub aprons: Vec<Port>,
     /// The latest flow step's samples gathered through each sample.

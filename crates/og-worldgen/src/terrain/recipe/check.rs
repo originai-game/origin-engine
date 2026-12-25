@@ -236,6 +236,7 @@ impl Recipe {
                     }
                 }
                 Step::Clamp(r) => range(&at("minHeight..maxHeight"), *r)?,
+                Step::Edge(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,
                 Step::Channels(c) => {
                     constraints::check_channels(c).map_err(|e| format!("stages[{i}]: {e}"))?
                 }

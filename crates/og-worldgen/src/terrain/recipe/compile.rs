@@ -94,6 +94,8 @@ impl Recipe {
         // The latest thermal step's scree.
         let mut scree: Option<Port> = None;
         let mut ridges = None;
+        // How far each edge step levelled the ground.
+        let mut levelled = Vec::new();
         // Every cliffs step's aprons.
         let mut aprons: Vec<Port> = Vec::new();
         // The ground each cliffs step with a mask reads it on.
@@ -150,6 +152,16 @@ impl Recipe {
                     at
                 }
                 Step::Clamp(range) => g.add(ClampStage(*range), &[heights])?,
+                Step::Edge(e) => {
+                    let stage = edge::EdgeStage {
+                        edge: e.clone(),
+                        origin: centre,
+                        size,
+                    };
+                    let at = g.add(stage, &[heights])?;
+                    levelled.push(g.port(at, "levelled")?);
+                    at
+                }
                 Step::Volumes(v) => {
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
                     let shift3 = |p: [f64; 3]| [p[0] + half[0], p[1], p[2] + half[1]];
@@ -458,6 +470,7 @@ impl Recipe {
                 cliffs,
                 shore,
                 scree,
+                levelled,
                 aprons,
                 found: masked,
                 gathered: Some(gathered),

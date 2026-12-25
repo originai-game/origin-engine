@@ -77,6 +77,7 @@ pub fn terrain_recipe(
                 lake_area: w.lake_area,
             }),
             wire::TerrainStage::Clamp(c) => Step::Clamp([c.min_height, c.max_height]),
+            wire::TerrainStage::Edge(e) => Step::Edge(edge(e)),
             wire::TerrainStage::Cliffs(c) => Step::Cliffs(
                 cliffs(d, c, laid),
                 c.mask.as_ref().map(crate::edit::edit_mask),
@@ -1050,6 +1051,25 @@ pub fn aging(
         stain: w.stain.clone(),
         moss: w.moss.clone(),
     })
+}
+
+fn edge(e: &wire::TerrainEdgeDesc) -> og_worldgen::terrain::Edge {
+    use og_core::bounds::Form;
+    og_worldgen::terrain::Edge {
+        form: match e.shape {
+            wire::BoundsShape::Box => Form::Box,
+            wire::BoundsShape::Ellipse => Form::Ellipse,
+            wire::BoundsShape::Polygon => Form::Polygon,
+        },
+        min: e.min.map(|v| [v.x, v.y]),
+        max: e.max.map(|v| [v.x, v.y]),
+        corners: e.corners.iter().flat_map(|c| [c.x, c.y]).collect(),
+        height: e.height,
+        keep: e.keep,
+        width: e.width,
+        wander: e.wander,
+        wavelength: e.wavelength,
+    }
 }
 
 /// A cliffs stage's rock and how it stands, in beds as they are `laid`.

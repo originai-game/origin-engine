@@ -1370,6 +1370,51 @@ pub struct ClampDesc {
     pub maxHeight: f32,
 }
 
+/// Where the ground ends, whatever the seed made there: over `width` metres inside an outline it eases to one height, and past the outline it stands at it. A height under the sea leaves an island; a high one with `keep` 1 rings it with mountains. The ground farther in keeps its bits. List it after the macro erosion. Water inside a closed ring has nowhere to run, and erosion cuts it one straight way out: leave the ring open where the rivers leave, by an outline that runs past the terrain there. A tiled terrain's detail keeps off the levelled share of it, so no noise breaks the sea it falls to.
+/// The outline is og.WorldBounds': the same shape, min, max and corners bound the ground and what moves over it.
+#[og::desc]
+pub struct TerrainEdgeDesc {
+    /// The outline.
+    pub shape: BoundsShape,
+    /// The outline's lowest x and z about the terrain's centre; absent, the terrain's own.
+    #[og::unit(m)]
+    pub min: Option<Vector2>,
+    /// Its highest x and z; absent, the terrain's own.
+    #[og::unit(m)]
+    pub max: Option<Vector2>,
+    /// polygon: three or more corners in metres from the middle of min and max, in order around it.
+    #[og::unit(m)]
+    pub corners: List<Vector2>,
+    /// The height at the outline and past it.
+    #[og::default(-20)]
+    #[og::min(-100000)]
+    #[og::max(100000)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// How much of the ground stays on top of `height`: 0 levels it, 1 lifts or sinks it by `height` with every ridge it had.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub keep: f32,
+    /// How far inside the outline the ground begins to leave.
+    #[og::default(80)]
+    #[og::min(0)]
+    #[og::max(100000)]
+    #[og::unit(m)]
+    pub width: f32,
+    /// How far in from the outline the edge wanders at most, in bays and headlands; it begins that much farther in. 0: as straight as the outline.
+    #[og::min(0)]
+    #[og::max(100000)]
+    #[og::unit(m)]
+    pub wander: f32,
+    /// How long the largest bay is.
+    #[og::default(200)]
+    #[og::min(1)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub wavelength: f32,
+}
+
 /// Authored valley and river centre lines, carved after the steps before them.
 #[og::desc]
 pub struct ChannelsDesc {
@@ -1967,6 +2012,8 @@ pub enum TerrainStage {
     channels(ChannelsDesc),
     /// Blends back toward the source.
     preserve(PreserveDesc),
+    /// The ground eased to one height at the edge of the world: into the sea, or up into mountains.
+    edge(TerrainEdgeDesc),
     /// The material control map over the final heights: listed after every stage that moves the ground (roads, plots and edits that move it included), so its slopes, heights and cuts are the ones drawn; what roads, plots and edits paint lies over it.
     materials(MaterialsDesc),
     /// Roads routed over the heights and conformed into them; a later stage that moves the ground carries their stations with it, except on bridges.
