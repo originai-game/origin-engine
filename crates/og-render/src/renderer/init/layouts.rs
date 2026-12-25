@@ -38,6 +38,13 @@ impl Renderer {
         }: LayoutsInputs<'_>,
     ) -> LayoutsOutputs {
         // Layouts.
+        // The irradiance field is the vertex stage's too where it may read
+        // storage: a puff's corners gather it (particles_gpu.rs `draw_source`).
+        let field_stages = if info.caps.contains(Caps::VERTEX_STORAGE) {
+            wgpu::ShaderStages::VERTEX_FRAGMENT
+        } else {
+            wgpu::ShaderStages::FRAGMENT
+        };
         let frame_entries = [
             uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
             // The shadow atlas and its comparison sampler (shadow_atlas.rs):
@@ -49,7 +56,7 @@ impl Renderer {
             reflection_atlas::layout_entry(3, wgpu::ShaderStages::FRAGMENT),
             // The irradiance field's moments (field_moments.rs): its live
             // probes' visibility, a bilinear read each.
-            field_moments::layout_entry(4, wgpu::ShaderStages::FRAGMENT),
+            field_moments::layout_entry(4, field_stages),
             // What lies on things of themselves (`SceneObjects::worn`): the
             // vertex stage's alone, whose texture slots are free.
             wgpu::BindGroupLayoutEntry {
@@ -68,7 +75,7 @@ impl Renderer {
             // probes' table, and the rect lights' LTC table (field.rs,
             // sky_sh.rs, reflection_atlas.rs, area.rs): buffers, as the
             // light tables.
-            field::layout_entry(),
+            field::layout_entry(field_stages),
             area::ltc_layout_entry(),
             // A sea's caustics (W2, water.rs `Caustics`): a uniform, as the
             // storage buffers a lit pipeline may bind are spent.

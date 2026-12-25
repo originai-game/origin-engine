@@ -96,10 +96,10 @@ fn particle_hue(c: vec4<f32>) -> vec4<f32> {
 // its texture or effect, else a soft round dot; its hue turned.
 fn board_color(in: ParticleOut, front: bool) -> vec4<f32> {
   let tex = particle_tex(in);
-  let dot_d = clamp(1.0 - length(in.local) * 2.0, 0.0, 1.0);
+  let dot_d = clamp(1.0 - length(in.place.xy) * 2.0, 0.0, 1.0);
   var c = in.color;
   if (effect_on()) {
-    c = particle_effect_color(in, dot_d * dot_d, billboard_normal(in.facing), front);
+    c = particle_effect_color(in, dot_d * dot_d, billboard_normal(in.place.zw), front);
   } else if (emitter.sheet2.y > 0.5) {
     c *= tex;
   } else {
@@ -126,7 +126,7 @@ fn particle_covered(in: ParticleOut, c: vec4<f32>, depth_tested: bool) -> vec4<f
   let shown = particle_soft(in, depth_tested);
   var cover = c.a;
   // (What the scene hides whole needs no turbulence.)
-  if (shown > 0.0 && !oit_left_out && !effect_on() && emitter.sheet2.y <= 0.5) { cover = puff_cover(cover, in.fx_a, in.local); }
+  if (shown > 0.0 && !oit_left_out && !effect_on() && emitter.sheet2.y <= 0.5) { cover = puff_cover(cover, in.fx_a, in.place.xy); }
   // A share of a ball's medium takes that share of its optical depth.
   if (in.depth.z < 0.0) { cover = 1.0 - pow(max(1.0 - cover, 1e-4), shown); } else { cover *= shown; }
   let a = cover * particle_near(in);
@@ -146,8 +146,8 @@ fn puff_toward_sun(facing: vec2<f32>) -> f32 {
 // fragment is (`facing`, a half-size from the centre at 0.5; `depth.y`
 // its radius): a trail's, a flat strip's, is 0.
 fn puff_chord(in: ParticleOut) -> f32 {
-  let q = min(length(in.facing) * 2.0, 1.0);
-  return 2.0 * in.depth.y * sqrt(1.0 - q * q) * f32(in.facing.x != 0.0 || in.facing.y != 0.0);
+  let q = min(length(in.place.zw) * 2.0, 1.0);
+  return 2.0 * in.depth.y * sqrt(1.0 - q * q) * f32(in.place.zw.x != 0.0 || in.place.zw.y != 0.0);
 }
 
 // Where a fragment's medium takes its light, and how much depth of it there
@@ -176,7 +176,7 @@ fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: b
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_MEDIUM) {
     let lit = puff_lit(in);
-    let light = medium_light(lit.xyz, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.facing), lit.w, in.depth.y, u32(emitter.render.w));
+    let light = medium_light(lit.xyz, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.place.zw), lit.w, in.depth.y, u32(emitter.render.w), in.around);
     o = fx_covering(c.rgb * light, c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
@@ -194,7 +194,7 @@ fn mesh_fx(in: ParticleOut, front: bool) -> FxOut {
   if (kind == FX_SURFACE) {
     o = surface_look(in.clip.xy, in.world, n, c, emitter.look);
   } else if (kind == FX_MEDIUM) {
-    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, emitter.look.y, 1.0 - source.a, 0.0, 0.0, 0.0, u32(emitter.render.w)), c.a);
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, emitter.look.y, 1.0 - source.a, 0.0, 0.0, 0.0, u32(emitter.render.w), in.around), c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
   }

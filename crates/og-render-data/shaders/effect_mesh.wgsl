@@ -180,7 +180,7 @@ fn effect_mesh_fx(in: EffectMeshOut, front: bool) -> FxOut {
   if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, in.fx_look);
   } else if (kind == FX_MEDIUM) {
-    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, in.fx_look.y, 1.0 - c.a, 0.0, 0.0, 0.0, AROUND_FIELD), c.a);
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, in.fx_look.y, 1.0 - c.a, 0.0, 0.0, 0.0, AROUND_FIELD, vec4<f32>(0.0)), c.a);
   } else if (kind == FX_DISTORT) {
     o = effect_mesh_bent(in, c);
   }
