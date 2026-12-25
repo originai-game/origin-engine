@@ -401,7 +401,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
     s.metallic = 0.0;
     s.roughness = 0.8;
   }
-  s.f0 = mix(material.reflectance.rgb, s.albedo, s.metallic);
+  s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
   if (material.flags.x > 0.5) {
     let normal_uv = material_uv(UV_NORMAL, uv);
     var normal_sample: vec4<f32>;
@@ -521,7 +521,7 @@ fn lit_before_fog(in: VertexOut) -> vec4<f32> {
       let facing = abs(det) / max(length(cross(dpx, dpy)), 1e-20);
       let bumped = abs(det) * n - grad * smoothstep(0.02, 0.1, facing);
       n = select(n, normalize(bumped), dot(bumped, bumped) > 1e-30);
-      s.f0 = mix(material.reflectance.rgb, s.albedo, s.metallic);
+      s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
     }
   }
   let geo_n = normalize(n_vertex * face);

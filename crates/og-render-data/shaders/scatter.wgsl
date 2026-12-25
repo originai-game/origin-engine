@@ -264,7 +264,7 @@ fn scatter_shaded(in: ScatterOut, h: Hook, params: Params, base: vec3f, emissive
   s.metallic = mr.x;
   s.roughness = mr.y;
   s.albedo = base;
-  s.f0 = mix(material.reflectance.rgb, s.albedo, s.metallic);
+  s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
   // A leaf lets the sun through (brdf's foliage_transmission), as pbr_fs.wgsl.
   s.translucency = material.coat.z;
   if (OG_LEAF_DEPTH && material.coat.w > 0.0) {
