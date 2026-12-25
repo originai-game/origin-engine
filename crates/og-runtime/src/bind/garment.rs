@@ -486,6 +486,12 @@ pub(crate) fn deformed(
         let turn = world.inverse().transpose();
         let targets: std::sync::Arc<Vec<Vec3>> =
             std::sync::Arc::new(posed.iter().map(|p| world.transform_point3(*p)).collect());
+        // The air where it is worn, in its gusts and the motors' pushes there,
+        // as the tick's garments take it.
+        let (min, max) = targets.iter().fold(
+            (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+            |(min, max), p| (min.min(*p), max.max(*p)),
+        );
         let body = visual_body(
             &garment,
             w,
@@ -498,7 +504,7 @@ pub(crate) fn deformed(
             physics
                 .and_then(|p| p.gravity())
                 .unwrap_or(Vec3::new(0.0, -9.81, 0.0)),
-            physics.map_or(Vec3::ZERO, |p| p.wind()),
+            physics.map_or(Vec3::ZERO, |p| p.air_at((min + max) * 0.5)),
             1.0 / scene.frame.tick_rate.max(1e-3),
         );
         (targets.clone(), targets, Some(std::sync::Arc::new(body)))
