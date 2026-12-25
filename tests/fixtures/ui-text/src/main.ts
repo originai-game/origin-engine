@@ -105,7 +105,7 @@ const Casework = defineSystem(
       ui.found.set({ text, clues: record.ok ? (record.value[0]?.value as { clues: number }).clues : 0 });
       edit.value.close();
     }
-    const picked = screens.top(world) === "playing" && !ui.scope.get(ui.journal) && og.input.isActionJustPressed(world, "file");
+    const picked = screens.top(world) === "playing" && og.input.isActionJustPressed(world, "file");
     const asks = world.events(Ask).map((a) => a.action);
     if (asks.includes("continue")) {
       const found = ui.scope.get(ui.found);
@@ -124,15 +124,6 @@ const Casework = defineSystem(
   },
 );
 
-/** The journal and the action wheel, from their keys. */
-const Shell = defineSystem("Shell", {}, (_q, _t, world) => {
-  const ui = stores(world);
-  const playing = screens.top(world) === "playing";
-  if (playing && og.input.isActionJustPressed(world, "journal")) ui.journal.set(!ui.scope.get(ui.journal));
-  if (!playing || !og.input.isActionDown(world, "wheel")) ui.wheel.set(false);
-  else if (og.input.isActionJustPressed(world, "wheel")) ui.wheel.set(true);
-});
-
 /** The case's figures as the active language writes them. */
 export function figures(world: World) {
   const file = world.resource(Case);
@@ -145,7 +136,7 @@ export function figures(world: World) {
 export default og.game({
   states: screens.states,
   resources: [Case, Preferences, Saves, Keys],
-  systems: [screens.router, Shell, Settings, Casework],
+  systems: [screens.router, Settings, Casework],
   commands: screens.commands,
   start(world) {
     for (const [name, ...controls] of [["file", "Digit1"], ["skip", "KeyS"], ["journal", "KeyJ"], ["wheel", "KeyQ"], ["language", "KeyL"]] as const) {
@@ -186,8 +177,8 @@ export default og.game({
       restored: saves.ok ? saves.value.restored : 0,
       found: ui.scope.get(ui.found)?.clues ?? -1,
       settings: ui.scope.get(ui.settings) ? 1 : 0,
-      journal: ui.scope.get(ui.journal) ? 1 : 0,
-      wheel: ui.scope.get(ui.wheel) ? 1 : 0,
+      journal: screens.top(world) === "journal" ? 1 : 0,
+      wheel: screens.top(world) === "wheel" ? 1 : 0,
       tab: ui.scope.get(ui.tab),
       entry: ui.scope.get(ui.entry),
     };

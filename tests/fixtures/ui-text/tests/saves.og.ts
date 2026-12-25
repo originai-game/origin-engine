@@ -54,7 +54,9 @@ test("the journal's entries are one tab stop, picked by keys, pad and touch", as
       "0.23:touch_start",
       "0.26:touch_end",
       "0.35:expect:state:journal==1",
-      ...press(0.40, "Tab"),
+      // A key after a touch only shows where the focus is.
+      ...press(0.36, "Tab"),
+      ...press(0.41, "Tab"),
       ...press(0.46, "End"),
       ...press(0.52, "Enter"),
       "0.60:expect:state:entry==cipher",

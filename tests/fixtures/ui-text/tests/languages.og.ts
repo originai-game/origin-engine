@@ -36,7 +36,7 @@ test("three languages switch at run time, with plurals, formats, a mirrored scre
   });
   expect(run.hashes[0]).toBe(run.hashes[1]);
   const dump = (name: string) => run.json<UiDump>(`${name}.json`);
-  const journal = (name: string) => dump(name).elements.find((e) => e.id === "toggle-journal")!;
+  const journal = (name: string) => dump(name).elements.find((e) => e.id === "open-journal")!;
   expect(texts(dump("zh"))).toContain("案卷");
   expect(texts(dump("ar"))).toContain("السجل");
   expect(journal("en").x).toBeGreaterThan(640);
@@ -52,13 +52,13 @@ test("a long line wraps in every language, on a phone too, and none of it leaves
       size,
       commands: [
         "0.02:show:playing",
-        "0.10:ui:activate:#toggle-journal",
+        "0.10:ui:activate:#open-journal",
         ...["en", "zh", "ar"].flatMap((name, i) => [
           `${(0.3 + i).toFixed(2)}:dump_ui:journal-${name}.json`,
-          `${(0.4 + i).toFixed(2)}:ui:activate:#toggle-journal`,
+          `${(0.4 + i).toFixed(2)}:ui:activate:#close-journal`,
           `${(0.7 + i).toFixed(2)}:dump_ui:line-${name}.json`,
           `${(0.7 + i).toFixed(2)}:screenshot:line-${name}.png`,
-          `${(0.8 + i).toFixed(2)}:ui:activate:#toggle-journal`,
+          `${(0.8 + i).toFixed(2)}:ui:activate:#open-journal`,
           ...press(0.95 + i, "KeyL"),
         ]),
         "3.40:quit",
