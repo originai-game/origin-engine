@@ -665,24 +665,24 @@ const UNSET_TARGET = Symbol("unset-target");
  * fact such as `og.abilities.view` or `og.story.quests`) without copying it
  * into a store each tick.
  *
- * - Deferred first read: if mounted inside a system execution frame, skips the
- *   initial read (zero system permission pollution) and evaluates at the first
- *   tick boundary outside every system.
+ * - Deferred first read: `undefined` until the first tick boundary when it is
+ *   mounted inside a system, as what a screen shows is when a system opens it:
+ *   `read()?.hp ?? 0`, or a `Show` around what needs it.
  * - O(1) idle skip: when `FrameHeader` is active, checks `world_change_rev`
  *   (`0xA8`) so idle ticks perform 0 FFI reads and 0 allocations.
  * - Structural deduplication: unchanged plain data preserves referential
  *   identity so only changed bindings redraw.
  */
-export function useRead<T>(read: (world: World) => T): Accessor<T> {
+export function useRead<T>(read: (world: World) => T): Accessor<T | undefined> {
   const world = useWorld(), clock = useClock();
   let hasRead = false;
   let lastRev = -1;
-  return createMemo<T>((prev) => {
+  return createMemo<T | undefined>((prev) => {
     clock();
-    if (isInSystem()) return prev as T;
+    if (isInSystem()) return prev;
     const gated = isFrameHeaderActive();
     const rev = gated ? worldChangeRev() >>> 0 : -1;
-    if (gated && hasRead && rev === lastRev) return prev as T;
+    if (gated && hasRead && rev === lastRev) return prev;
     const next = untrack(() => read(world));
     hasRead = true;
     lastRev = rev;
