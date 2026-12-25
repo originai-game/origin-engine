@@ -23,6 +23,7 @@ pub(super) struct PrepareGraphInputs<'a> {
     pub object_space: bool,
     pub oit_mode: Option<oit::Oit>,
     pub fx_half: bool,
+    pub diffusion: bool,
     pub adjusted: bool,
     pub lut_index: Option<usize>,
     pub stylise_key: u64,
@@ -51,6 +52,7 @@ impl Renderer {
             object_space,
             oit_mode,
             fx_half,
+            diffusion,
             adjusted,
             lut_index,
             stylise_key,
@@ -140,6 +142,7 @@ impl Renderer {
                             || !scene.objects.impostors.is_empty()
                             || !scene.objects.crowds.is_empty()),
                     fx_half,
+                    diffusion,
                     compute_bloom: self.info.caps.contains(Caps::COMPUTE),
                 },
                 &self.post,

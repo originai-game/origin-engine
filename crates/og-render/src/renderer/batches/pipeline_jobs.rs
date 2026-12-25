@@ -177,59 +177,68 @@ impl Renderer {
                 if b.coat == Coat::Hair {
                     coat.push(("OG_ONLY_HAIR", 1.0));
                 }
-                match b.shader {
-                    None => {
-                        for cut in cuts.into_iter().flatten() {
-                            let key = (b.faces, b.blend, is_skinned, cut);
-                            let map_key = (key, b.coat);
+                // Where the camera spreads the light under it, the pipeline that
+                // leaves it that light besides the one that does not.
+                let spreads = prepass && self.diffuses(b);
+                for diffused in [false, true].into_iter().take(1 + usize::from(spreads)) {
+                    let leave = move |d| match diffused {
+                        true => crate::diffusion::diffused(d),
+                        false => d,
+                    };
+                    match b.shader {
+                        None => {
+                            for cut in cuts.into_iter().flatten() {
+                                let key = (b.faces, b.blend, is_skinned, cut);
+                                let map_key = (key, b.coat, diffused);
+                                add_job!(
+                                    jobs,
+                                    Slot::Physical(map_key),
+                                    physical.pipelines.contains_key(&map_key),
+                                    {
+                                        let layouts = physical.layouts.clone();
+                                        let module = physical.module.clone();
+                                        let coat = coat.clone();
+                                        Work::Variants(variant_job(move |off| {
+                                            Made::Desc(leave(lit_pipeline_desc(
+                                                (&layouts.0, &layouts.1),
+                                                &module,
+                                                key,
+                                                samples,
+                                                true,
+                                                &[off, &coat].concat(),
+                                            )))
+                                        }))
+                                    }
+                                );
+                            }
+                        }
+                        Some(sh) => {
+                            let hook_key = (b.faces, b.blend, is_skinned, Cut::Writes);
+                            let map_key = (sh, hook_key, filter_idx, b.coat, own, diffused);
                             add_job!(
                                 jobs,
-                                Slot::Physical(map_key),
-                                physical.pipelines.contains_key(&map_key),
+                                Slot::PhysicalHook(map_key),
+                                self.rw.cache.physical_hook_pipelines.contains_key(&map_key),
                                 {
                                     let layouts = physical.layouts.clone();
-                                    let module = physical.module.clone();
-                                    let coat = coat.clone();
-                                    Work::Variants(variant_job(move |off| {
-                                        Made::Desc(lit_pipeline_desc(
+                                    let module = self.rw.cache.physical_shaders[&sh].clone();
+                                    let mut constants =
+                                        self.frame_features.constants(Features::FILTERS);
+                                    constants.extend_from_slice(&coat);
+                                    constants.extend(Features::worn_constants(own));
+                                    Work::Once(Box::new(move || {
+                                        Made::Desc(leave(lit_pipeline_desc(
                                             (&layouts.0, &layouts.1),
                                             &module,
-                                            key,
+                                            hook_key,
                                             samples,
                                             true,
-                                            &[off, &coat].concat(),
-                                        ))
+                                            &constants,
+                                        )))
                                     }))
                                 }
                             );
                         }
-                    }
-                    Some(sh) => {
-                        let hook_key = (b.faces, b.blend, is_skinned, Cut::Writes);
-                        let map_key = (sh, hook_key, filter_idx, b.coat, own);
-                        add_job!(
-                            jobs,
-                            Slot::PhysicalHook(map_key),
-                            self.rw.cache.physical_hook_pipelines.contains_key(&map_key),
-                            {
-                                let layouts = physical.layouts.clone();
-                                let module = self.rw.cache.physical_shaders[&sh].clone();
-                                let mut constants =
-                                    self.frame_features.constants(Features::FILTERS);
-                                constants.extend_from_slice(&coat);
-                                constants.extend(Features::worn_constants(own));
-                                Work::Once(Box::new(move || {
-                                    Made::Desc(lit_pipeline_desc(
-                                        (&layouts.0, &layouts.1),
-                                        &module,
-                                        hook_key,
-                                        samples,
-                                        true,
-                                        &constants,
-                                    ))
-                                }))
-                            }
-                        );
                     }
                 }
             }
@@ -452,8 +461,8 @@ pub(super) enum Slot {
     ArrayLit((PbrKey, usize, bool)),
     ArrayPrepass((Faces, bool, bool, bool)),
     ArrayShadow((Faces, bool)),
-    Physical((PbrKey, Coat)),
-    PhysicalHook((usize, PbrKey, usize, Coat, bool)),
+    Physical((PbrKey, Coat, bool)),
+    PhysicalHook(PhysicalHookKey),
     Hook(HookKey),
     HookShadow((usize, Faces, bool, bool)),
     HookPrepass((usize, Faces, bool, bool)),

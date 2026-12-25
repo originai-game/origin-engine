@@ -106,6 +106,7 @@ pub(super) struct UploadGraphBoard {
     pub hdr_curve: [f32; 4],
     pub viewport_format: wgpu::TextureFormat,
     pub gi_copy: bool,
+    pub diffusion: Option<crate::diffusion::Spread>,
     pub taa_blend: bool,
     pub slot: usize,
     pub gtao: bool,

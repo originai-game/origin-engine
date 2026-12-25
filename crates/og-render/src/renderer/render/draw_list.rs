@@ -81,6 +81,8 @@ pub(super) struct DrawListInputs<'a, P, F0> {
     /// The main camera's order-independent pass (oit.rs) this list's
     /// blended batches draw into, with their OIT pipelines.
     pub(super) oit: Option<oit::Oit>,
+    /// Its surfaces leave their light to be spread (`Renderer::diffuses`).
+    pub(super) diffused: bool,
 }
 
 impl Renderer {
@@ -98,6 +100,7 @@ impl Renderer {
             culled_gpu,
             fx_lean_of,
             oit,
+            diffused,
         }: DrawListInputs<
             '_,
             impl Encode,
@@ -235,7 +238,7 @@ impl Renderer {
                             Some(m) => {
                                 self.oit_pipeline(Self::oit_lit_source(batch, false, physical), m)
                             }
-                            None => self.lit_pipeline_of(batch, false, physical, over),
+                            None => self.lit_pipeline_of(batch, false, physical, over, diffused),
                         }) else {
                             idx += 1;
                             continue;

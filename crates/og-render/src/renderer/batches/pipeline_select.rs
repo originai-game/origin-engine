@@ -41,12 +41,14 @@ impl Renderer {
     /// its material shader's or the built-in one, physical or standard.
     /// `over`: drawn over its own depth in the prepass's
     /// ([`Renderer::over_prepass`], the prepass having drawn it).
+    /// `diffused`: leaving its light to be spread (`Renderer::diffuses`).
     pub(crate) fn lit_pipeline_of(
         &self,
         b: &Batch,
         skinned: bool,
         physical: bool,
         over: bool,
+        diffused: bool,
     ) -> Option<&wgpu::RenderPipeline> {
         if b.lean && !skinned {
             return self.lit.lean_pipelines[&(b.faces, b.lit_discard(self.samples), b.compact)]
@@ -66,11 +68,12 @@ impl Renderer {
                 .physical
                 .as_ref()
                 .expect("a physical batch")
-                .pipelines[&(key, b.coat)]
+                .pipelines[&(key, b.coat, diffused)]
                 .get(self.frame_features),
             (true, Some(sh)) => {
                 let hook_key = (b.faces, b.blend, skinned, Cut::Writes);
-                self.rw.cache.physical_hook_pipelines[&(sh, hook_key, filter_idx, b.coat, own)]
+                self.rw.cache.physical_hook_pipelines
+                    [&(sh, hook_key, filter_idx, b.coat, own, diffused)]
                     .get()
             }
             (false, Some(sh)) => self.rw.cache.hook_pipelines

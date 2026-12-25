@@ -847,6 +847,15 @@ impl Renderer {
                 volumetric: transmissive && material.thickness > 0.0,
                 hair: material.hair > 0.0,
                 only_hair: material.is_only_hair(),
+                scatter: if material.subsurface > 0.0
+                    && material.hair <= 0.0
+                    && !material.is_transparent()
+                    && !transmissive
+                {
+                    material.subsurfaceRadius.max_element().max(0.0)
+                } else {
+                    0.0
+                },
                 // Also alpha-tested materials: they cast through the shadow
                 // pass that reads the material (fs_dissolve), cut by alpha.
                 dissolve: material.dissolves() || material.alphaTest > 0.0,

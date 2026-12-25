@@ -54,6 +54,9 @@ pub(crate) struct GpuMaterial {
     pub(crate) hair: bool,
     /// And no layer besides ([`StandardMaterial::is_only_hair`]).
     pub(crate) only_hair: bool,
+    /// The widest scatter distance of an opaque material light spreads under
+    /// ([`StandardMaterial::subsurface`], metres; 0: none).
+    pub(crate) scatter: f32,
     /// Discards pixels (shadows draw it with the material).
     pub(crate) dissolve: bool,
     /// Turns its alpha test into sample coverage (`alphaToCoverage`): its
@@ -177,11 +180,9 @@ pub(crate) struct SceneCache {
         HashMap<(Option<usize>, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) garments: HashMap<(u64, usize), crate::garment_gpu::Mesh>,
     /// The physical lit shader with a material shader, made when a physical
-    /// material first uses it, and its pipelines by (shader, key, shadow_filter_index, coat,
-    /// `Batch::own_weather`).
+    /// material first uses it, and its pipelines.
     pub(crate) physical_shaders: HashMap<usize, wgpu::ShaderModule>,
-    pub(crate) physical_hook_pipelines:
-        HashMap<(usize, PbrKey, usize, Coat, bool), Deferred<wgpu::RenderPipeline>>,
+    pub(crate) physical_hook_pipelines: HashMap<PhysicalHookKey, Deferred<wgpu::RenderPipeline>>,
     /// Physical materials' packed maps, shared by materials with the same maps.
     pub(crate) packs: HashMap<physical::PackKey, wgpu::TextureView>,
     pub(crate) textures: Vec<GpuTexture>,
@@ -425,6 +426,10 @@ pub(crate) type PbrKey = (Faces, bool, bool, Cut);
 /// The material shaders' lit pipelines: (shader, side, blended, skinned,
 /// `Features::filter_index`, [`Batch::own_weather`]).
 pub(crate) type HookKey = (usize, Faces, bool, bool, usize, bool);
+/// The material shaders' physical lit pipelines: (shader, key,
+/// `Features::filter_index`, coat, [`Batch::own_weather`], whether the light
+/// under it is spread over the screen: diffusion.rs).
+pub(crate) type PhysicalHookKey = (usize, PbrKey, usize, Coat, bool, bool);
 /// The shadow pipelines: (side, skinned, cutting texels:
 /// [`Batch::shadow_cut`], or a simulated surface's).
 pub(crate) type ShadowKey = (Faces, bool, bool, bool);

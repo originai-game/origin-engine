@@ -213,6 +213,7 @@ impl DrawCtx<'_> {
                         culled_gpu,
                         fx_lean_of: &|fx: &wgpu::BindGroup| self.fx_lean_of(fx),
                         oit: None,
+                        diffused: false,
                     });
                     if static_rest {
                         draw_static_rest(d, stats);

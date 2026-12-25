@@ -9,6 +9,8 @@ mod gpu_tests;
 
 #[path = "../cookies.rs"]
 mod cookies;
+#[path = "../diffusion.rs"]
+mod diffusion;
 #[path = "../fluid_over_water.rs"]
 mod fluid_over_water;
 #[path = "../garment.rs"]

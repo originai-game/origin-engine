@@ -470,6 +470,19 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if cfg.fx_half {
                 writes.extend([GraphTarget::FxHalfDepth, GraphTarget::FxHalf]);
             }
+            if cfg.diffusion {
+                writes.extend([
+                    GraphTarget::DiffusedLight,
+                    GraphTarget::DiffusedAlbedo,
+                    GraphTarget::DiffusedReach,
+                    GraphTarget::DiffusedAcross,
+                    GraphTarget::DiffusedSum,
+                ]);
+                writes.extend(super::targets::DIFFUSED_HALF);
+                if msaa {
+                    writes.extend(super::targets::DIFFUSED_MSAA);
+                }
+            }
             if cfg.taa && cfg.reactive {
                 writes.push(GraphTarget::Reactive);
             }
