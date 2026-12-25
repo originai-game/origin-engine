@@ -1,7 +1,7 @@
 // The duel's shots (og.VirtualCamera under og.CameraBrain): the knight's
 // orbit writes the play shot; the revenant's roar cuts to a wide two-shot; its
 // death is a slow-motion finisher held solo. Lock-on turns the orbit towards
-// the revenant while the knight can see it, and blows kick and shake the view.
+// the revenant while the knight can see it, and blows kick the view.
 // Backed against a wall, the orbit's eye is pulled into the knight: he is not
 // drawn while it is inside him, so the shot never looks out through his body.
 import { defineResource, defineSystem, og, u32, type World } from "@origingame/engine";
@@ -68,7 +68,7 @@ export function startCamera(world: World): void {
 export const Cinematography = defineSystem(
   "Cinematography",
   {
-    reads: [og.CameraCut, og.Damaged, og.Parried, og.Died, Revenant, Sighted, og.Input, og.Transform],
+    reads: [og.CameraCut, og.Damaged, og.Died, Revenant, Sighted, og.Input, og.Transform],
     writes: [Shots, og.VirtualCamera, og.CameraBrain, og.OrbitCamera],
     after: ["Duel", "Sightlines"],
     state: "session",
@@ -85,16 +85,11 @@ export const Cinematography = defineSystem(
       if (cut.to === world.find("cam/finisher")) og.assert.reachable("the finisher shot goes live");
     }
     for (const d of world.events(og.Damaged)) {
-      if (d.target === k) {
-        og.camera.shake(world, 0.3);
-        continue;
-      }
+      if (d.target === k) continue;
       const heavy = d.amount >= 35;
-      og.camera.shake(world, heavy ? 0.45 : 0.22);
       if (heavy) must(og.camera.punch(world, 0.6));
       must(og.camera.kick(world, { x: -d.knockback.x, y: 0, z: -d.knockback.z }, heavy ? 0.12 : 0.05));
     }
-    for (const _ of world.events(og.Parried)) og.camera.shake(world, 0.35);
 
     // Hold the two-shot while the revenant screams.
     const r = must(world.get(foe, Revenant));

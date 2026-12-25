@@ -1,5 +1,6 @@
-// The duel's outcome and its weight: every blow og.combat lands stops time
-// for a moment, sparks and shakes the pad; a parry rings; a death throws the
+// The duel's outcome and its weight: every blow og.combat lands sparks, shakes
+// the pad and plays its weight, the moment it holds and the jolt of the view
+// (content/fx/{blow,blow-heavy,wound}.ts); a parry rings; a death throws the
 // body into its ragdoll and decides victory or defeat. A blade that meets the
 // courtyard is answered by its og.ContactResponse (courtyard.ts). Strikes are
 // counted: the sword's swept volume meets each target (the revenant, stone, a
@@ -84,8 +85,9 @@ export const Duel = defineSystem(
       }
       const heavy = d.amount >= 35;
       arena.lastDamage = d.amount;
-      // A swing's blow stops time for a moment; a knife, a cinder or a burn does not.
-      if (d.move !== 0) og.time.hitStop(world, heavy ? 5 : 3);
+      const swing = d.move !== 0 ? 1 : 0;
+      const [weight, params] = d.target === knight ? ["wound", { swing, heavy: heavy ? swing : 0 }] as const : [heavy ? "blow-heavy" : "blow", { swing }] as const;
+      must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, `base/fx/${weight}`)), position: d.point, params, priority: 3 }));
       burst(world, d.target === knight ? "impact" : "impact-flesh", d.point);
       if (heavy && d.move !== 0 && d.target === foe) {
         const at = must(world.get(foe, og.Transform)).position;
@@ -106,7 +108,6 @@ export const Duel = defineSystem(
     for (const p of world.events(og.Parried)) {
       arena.parries += 1;
       og.assert.reachable("the guard deflects a hit", { x: p.point.x, y: p.point.y, z: p.point.z });
-      og.time.hitStop(world, 6);
       must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/parry")), position: p.point, scale: 1, seed: world.tick, priority: 3 }));
       must(og.input.rumble(world, { high: 0.9, ms: 120 }));
     }
