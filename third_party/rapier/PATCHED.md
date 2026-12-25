@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Eleven changes, each marked `og (PATCHED.md)` in place, the first three under
+Thirteen changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -80,5 +80,15 @@ multibody hangs from it.
   were told. Unpatched, a ball that rolls from one voxel shape onto the next
   panics in the solver graph.
 
+- `src/geometry/narrow_phase/pair_update.rs`: a pair with voxels that has no
+  contact is looked at again on every step. Such a pair is otherwise left alone
+  until it moved by the prediction distance, 2 cm, for the two are farther apart
+  than that; but parry finds what a ball has with voxels within half of it, and
+  a compound only what overlaps. Unpatched, a ball that a sweep stopped at the
+  ground goes on through it, 2 of 200 from various heights at 60 m/s.
+- `src/dynamics/ccd/sweeps.rs`: what meets voxels is swept against their cubes,
+  not cast as a whole by the nonlinear cast. Unpatched, at 60 m/s 63 of 400
+  tumbling cylinders pass a floor of voxels 1 m thick.
+
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all eleven.
+has all thirteen.
