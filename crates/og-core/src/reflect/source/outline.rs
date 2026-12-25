@@ -14,6 +14,9 @@ const SHORT: usize = 90;
 pub struct Page {
     /// The variant's tag; `None` is the input.
     pub variant: Option<String>,
+    /// What it is, and the words it is asked for by (`x-og-aliases`).
+    pub doc: String,
+    pub aliases: String,
     pub text: String,
 }
 
@@ -28,21 +31,34 @@ pub fn outline(document: &Value, name: &str) -> Vec<Page> {
     let mut text = String::new();
     outline.section(&mut text, "Input", document);
     outline.rest(&mut text, vec!["Input".to_owned()]);
+    let told = |schema: &Value, key: &str| {
+        let text = schema.get(key).and_then(Value::as_str);
+        text.unwrap_or_default().to_owned()
+    };
     let mut pages = vec![Page {
         variant: None,
+        doc: told(document, "description"),
+        aliases: told(document, "x-og-aliases"),
         text,
     }];
     let mut turned = 0;
     while let Some((union, tag, variant)) = outline.paged.get(turned).cloned() {
         turned += 1;
+        let same = (pages.iter()).position(|p| p.variant.as_deref() == Some(word(&tag)));
         let mut text = String::new();
-        outline.variant(&mut text, &tag, variant);
+        match same {
+            Some(_) => outline.variant(&mut text, &tag, variant),
+            // The page's `doc` says what it is.
+            None => outline.tagged(&mut text, &tag, variant, ""),
+        }
         // A page holds all it names, but for the unions with pages of their own.
         outline.rest(&mut text, vec!["Input".to_owned(), union]);
-        match (pages.iter_mut()).find(|p| p.variant.as_deref() == Some(word(&tag))) {
-            Some(page) => page.text += &format!("\n{text}"),
+        match same {
+            Some(page) => pages[page].text += &format!("\n{text}"),
             None => pages.push(Page {
                 variant: Some(word(&tag).to_owned()),
+                doc: told(variant, "description"),
+                aliases: told(variant, "x-og-aliases"),
                 text,
             }),
         }
@@ -112,7 +128,11 @@ impl<'a> Outline<'a> {
     }
 
     fn variant(&mut self, out: &mut String, tag: &str, schema: &'a Value) {
-        let _ = writeln!(out, "{{ {tag} }}{}", said(schema));
+        self.tagged(out, tag, schema, &said(schema));
+    }
+
+    fn tagged(&mut self, out: &mut String, tag: &str, schema: &'a Value, doc: &str) {
+        let _ = writeln!(out, "{{ {tag} }}{doc}");
         self.fields(out, schema, tag.split(':').next().unwrap_or_default());
     }
 
