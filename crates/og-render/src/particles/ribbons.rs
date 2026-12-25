@@ -11,12 +11,12 @@
 //!   style's curves over the trail's length (0 at the head, 1 at the tail).
 //! - A [`Ribbon`] is an explicit polyline with a width and colour per point.
 //! - A [`Beam`] joins two points (lasers, lightning, tethers): its texture
-//!   scrolls along it with the scene's clock and it can jitter.
+//!   scrolls along it with the scene's clock and it can jitter and fork.
 
-use crate::particles::{ColorCurve, Curve, hash_seed, noise1};
+use crate::particles::{ColorCurve, Curve, hash_seed};
 use crate::scene::TextureHandle;
 use glam::{Vec3, Vec4};
-use og_render_data::{FxBlend, FxLook};
+use og_render_data::{BeamPath, FxBlend, FxLook};
 use std::collections::{HashMap, VecDeque};
 
 /// How a strip's texture runs along it.
@@ -177,10 +177,8 @@ pub struct Beam {
     pub uv: RibbonUv,
     /// Texture scroll in repeats per second (by the scene's tick).
     pub scroll: f32,
-    /// Segments (1 straight; more to jitter).
-    pub segments: u32,
-    /// Sideways jitter in world units (lightning), changing every tick.
-    pub jitter: f32,
+    /// Straight, or the way of lightning.
+    pub path: BeamPath,
     pub seed: u64,
     pub look: FxLook,
     /// An effect material drawing it: its life runs from `start` (0) to
@@ -198,8 +196,7 @@ impl Default for Beam {
             texture: None,
             uv: RibbonUv::Tile { length: 1.0 },
             scroll: 0.0,
-            segments: 1,
-            jitter: 0.0,
+            path: BeamPath::default(),
             seed: 0,
             look: FxLook::EMISSIVE,
             effect: None,
@@ -469,7 +466,7 @@ pub(crate) fn strip_points(s: &Strip, out: &mut Vec<StripPoint>) {
             color: p.color,
             u,
             flags,
-            life: l / total,
+            life: s.life_at(l / total),
             seed,
         });
     }
@@ -517,6 +514,16 @@ pub(crate) struct Strip {
     /// 0 to 0.5 (a beam's: one width of its length; 0 for trails and
     /// ribbons, whose ends are their curves').
     pub cap: f32,
+    /// Its life at its first and its last point (0 to 1; a fork's starts
+    /// where it leaves its beam).
+    pub life: [f32; 2],
+}
+
+impl Strip {
+    /// The life `along` it (0 to 1).
+    fn life_at(&self, along: f32) -> f32 {
+        self.life[0] + (self.life[1] - self.life[0]) * along
+    }
 }
 
 /// Resolves the shader hook index for an effect material handle.
@@ -702,6 +709,7 @@ impl Trails {
                 hook: effect_hook(style.effect, effect_materials),
                 seed: strip_seed(t.id),
                 cap: 0.0,
+                life: [0.0, 1.0],
             });
         }
         let frame = self.frame;
@@ -850,66 +858,58 @@ pub(crate) fn fixed_strips(
             hook: effect_hook(r.effect, effect_materials),
             seed: 0,
             cap: 0.0,
+            life: [0.0, 1.0],
         });
     }
     let time = tick as f32 / tick_rate;
     for b in beams {
-        let segments = b.segments.clamp(1, 256);
-        let axis = b.end - b.start;
-        let dir = axis.normalize_or(Vec3::Y);
-        let helper = if dir.y.abs() < 0.99 { Vec3::Y } else { Vec3::X };
-        let side = dir.cross(helper).normalize();
-        let up = dir.cross(side);
-        let seed = hash_seed(b.seed) ^ (tick as u32).wrapping_mul(0x85eb_ca6b);
-        let joints: Vec<Vec3> = (0..=segments)
-            .map(|i| {
-                let f = i as f32 / segments as f32;
-                let mut p = b.start + axis * f;
-                if b.jitter > 0.0 && i > 0 && i < segments {
-                    // Zero at the ends, a sine envelope between.
-                    let env = (f * std::f32::consts::PI).sin();
-                    p += (side * noise1(f * 5.0, seed) + up * noise1(f * 5.0 + 17.0, seed))
-                        * b.jitter
-                        * env;
-                }
-                p
-            })
-            .collect();
-        // An effect material's driven values are evaluated at the strip's
-        // points and interpolated between them: the two ends of a straight
-        // beam miss every key of a curve over its life. A beam drawn with
-        // one is cut finer along its segments; its shape stays its joints'.
-        let cuts = match b.effect {
-            Some(_) => EFFECT_BEAM_POINTS.div_ceil(segments),
-            None => 1,
-        };
         let color = StripLook::color(b.look, b.effect, effect_materials, b.color);
-        let points = joints
-            .windows(2)
-            .enumerate()
-            .flat_map(|(i, w)| {
-                let (from, to) = (w[0], w[1]);
-                (u32::from(i > 0)..=cuts).map(move |k| from.lerp(to, k as f32 / cuts as f32))
-            })
-            .map(|position| RibbonPoint {
-                axis: Vec3::ZERO,
-                position,
-                width: b.width,
-                color,
-            })
-            .collect();
-        strips.push(Strip {
-            layer: None,
-            texture: b.texture,
-            look: StripLook::of_strip(b.look, b.effect, effect_materials),
-            uv: b.uv,
-            points,
-            u_offset: -time * b.scroll,
-            effect: b.effect,
-            hook: effect_hook(b.effect, effect_materials),
-            seed: hash_seed(b.seed) & 0x00ff_ffff,
-            cap: (b.width / axis.length().max(1e-6)).min(0.5),
-        });
+        let look = StripLook::of_strip(b.look, b.effect, effect_materials);
+        let cap = (b.width / b.start.distance(b.end).max(1e-6)).min(0.5);
+        for line in b.path.lines(b.start, b.end, b.seed, tick, tick_rate) {
+            // An effect material's driven values are evaluated at the strip's
+            // points and interpolated between them: the two ends of a straight
+            // beam miss every key of a curve over its life. A beam drawn with
+            // one is cut finer along its segments; its shape stays its joints'.
+            let runs = line.joints.len() as u32 - 1;
+            let cuts = match b.effect {
+                Some(_) => EFFECT_BEAM_POINTS.div_ceil(runs),
+                None => 1,
+            };
+            let width = b.width * line.width;
+            let points = (line.joints.windows(2).enumerate())
+                .flat_map(|(i, w)| {
+                    let (from, to) = (w[0], w[1]);
+                    (u32::from(i > 0)..=cuts).map(move |k| {
+                        let along = k as f32 / cuts as f32;
+                        (from.lerp(to, along), (i as f32 + along) / runs as f32)
+                    })
+                })
+                .map(|(position, f)| RibbonPoint {
+                    axis: Vec3::ZERO,
+                    position,
+                    width: if line.tapers {
+                        width * (1.0 - f)
+                    } else {
+                        width
+                    },
+                    color,
+                })
+                .collect();
+            strips.push(Strip {
+                layer: None,
+                texture: b.texture,
+                look,
+                uv: b.uv,
+                points,
+                u_offset: -time * b.scroll,
+                effect: b.effect,
+                hook: effect_hook(b.effect, effect_materials),
+                seed: hash_seed(b.seed) & 0x00ff_ffff,
+                cap,
+                life: line.life,
+            });
+        }
     }
     strips
 }
@@ -938,8 +938,11 @@ fn a_beam_with_an_effect_material_has_points_along_it() {
     }
     // Lightning keeps its joints: three segments, each cut, bend only there.
     let jagged = points(Beam {
-        segments: 3,
-        jitter: 0.4,
+        path: BeamPath {
+            segments: 3,
+            jitter: 0.4,
+            ..Default::default()
+        },
         ..beam(Some(crate::EffectMaterialHandle(0)))
     });
     let cuts = EFFECT_BEAM_POINTS.div_ceil(3) as usize;
@@ -1012,7 +1015,10 @@ fn emit_strip(
     for i in 1..n {
         let current = edge(i);
         let (c0, c1) = (s.points[i - 1].color, s.points[i].color);
-        let (l0, l1) = (lengths[i - 1] / total, lengths[i] / total);
+        let (l0, l1) = (
+            s.life_at(lengths[i - 1] / total),
+            s.life_at(lengths[i] / total),
+        );
         let (a0, b0, u0) = previous;
         let (a1, b1, u1) = current;
         out.extend_from_slice(&[

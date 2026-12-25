@@ -1163,8 +1163,7 @@ mod tests {
                         width: 0.2,
                         color: [1.0; 4],
                         look: FxLook::EMISSIVE,
-                        segments: 1,
-                        jitter: 0.0,
+                        path: Default::default(),
                     }),
                     mk(VfxKind::Emitter {
                         id: "fx/em".into(),

@@ -12,7 +12,7 @@
 
 use super::{Vfx, VfxElement, VfxEventKey, VfxKind, VfxParam, VfxScreen, VfxShape};
 use glam::Vec3;
-use og_render_data::{ColorSource, Curve, EffectRing, EffectValue, FxLook};
+use og_render_data::{BeamPath, ColorSource, Curve, EffectRing, EffectValue, FxLook};
 use serde_json::{Map, Number, Value};
 
 const FLOAT_EPS: f64 = 1e-5;
@@ -349,8 +349,7 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             width,
             color,
             look,
-            segments,
-            jitter,
+            path,
         } => {
             n.insert("kind".into(), Value::String("beam".into()));
             if let Some(e) = effect {
@@ -368,11 +367,8 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             if *look != FxLook::EMISSIVE {
                 n.insert("look".into(), fx_look_to_json(*look));
             }
-            if *segments != 1 {
-                n.insert("segments".into(), Value::Number(Number::from(*segments)));
-            }
-            if *jitter != 0.0 {
-                n.insert("jitter".into(), json_num(*jitter));
+            if *path != BeamPath::default() {
+                n.insert("path".into(), native(path));
             }
             if let Some(s) = param_name(stretch) {
                 n.insert("stretch".into(), Value::String(s));
@@ -965,8 +961,11 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                     width: opt_f32(node, "width", 0.2)?,
                     color: opt_vec4(node, "color", [1.0; 4])?,
                     look: parse_fx_look(node.get("look"))?,
-                    segments: node.get("segments").and_then(Value::as_u64).unwrap_or(1) as u32,
-                    jitter: opt_f32(node, "jitter", 0.0)?,
+                    path: if node.contains_key("path") {
+                        from_native(node, "path")?
+                    } else {
+                        BeamPath::default()
+                    },
                 }
             }
             Some("light") => VfxKind::Light {

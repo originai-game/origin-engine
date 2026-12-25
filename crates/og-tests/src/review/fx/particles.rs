@@ -234,8 +234,11 @@ fn orb(scene: &mut RenderScene) {
             end: from + d + to_fire.normalize() * 0.12,
             width: 0.018,
             color: [4.0, 6.0, 12.0, 1.0],
-            segments: 10,
-            jitter: 0.05,
+            path: og_render::BeamPath {
+                segments: 10,
+                jitter: 0.05,
+                ..Default::default()
+            },
             seed: 31 + k as u64,
             ..Default::default()
         });

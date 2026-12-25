@@ -404,7 +404,10 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         end: BEAM_FOOT + Vec3::Y * 3.4,
         width: 0.5,
         uv: RibbonUv::Tile { length: 1.0 },
-        segments: 8,
+        path: og_render::BeamPath {
+            segments: 8,
+            ..Default::default()
+        },
         effect: Some(core),
         ..Default::default()
     });
@@ -521,8 +524,11 @@ fn ward(scene: &mut RenderScene, fire: Vec3) {
         end: Vec3::new(1.9, 0.4, -1.8),
         width: 0.05,
         color: [8.0, 7.0, 14.0, 1.0],
-        segments: 28,
-        jitter: 0.22,
+        path: og_render::BeamPath {
+            segments: 28,
+            jitter: 0.22,
+            ..Default::default()
+        },
         seed: 9,
         ..Default::default()
     });

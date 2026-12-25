@@ -1357,10 +1357,19 @@ pub enum VfxNode {
         color: Option<ColorInput>,
         /// How the beam draws when its effect material names no look.
         look: Option<EffectLookInput>,
+        /// Straight runs it is made of (1; 32 with jitter or forks).
         #[schemars(range(min = 1, max = 256))]
         segments: Option<u32>,
+        /// How far it strays sideways: lightning (0; a twentieth of its length with forks).
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         jitter: Option<f32>,
+        /// New jagged paths a second, at most one a tick (60); 0 keeps one. Lightning reads best at 8 to 20.
+        #[schemars(range(min = 0))]
+        jitter_rate: Option<f32>,
+        /// Side branches that taper to nothing (0). Their life runs on from where they leave the
+        /// beam, so a material that grows by its life grows them with it.
+        #[schemars(range(min = 0, max = 16))]
+        forks: Option<u32>,
         stretch: Option<String>,
     },
     Light {

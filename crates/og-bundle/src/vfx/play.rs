@@ -145,8 +145,7 @@ pub enum VfxDrawKind {
         width: f32,
         color: [f32; 4],
         look: FxLook,
-        segments: u32,
-        jitter: f32,
+        path: og_render_data::BeamPath,
         seed: u64,
     },
     /// A point light.
@@ -744,8 +743,7 @@ impl Vfx {
                     width,
                     color,
                     look,
-                    segments,
-                    jitter,
+                    path,
                     ..
                 } if alive => VfxDrawKind::Beam {
                     start: local.transform_point3(Vec3::ZERO),
@@ -753,8 +751,10 @@ impl Vfx {
                     width: width * scale * amount,
                     color: shaded(*color, tint, hue),
                     look: *look,
-                    segments: *segments,
-                    jitter: jitter * scale,
+                    path: og_render_data::BeamPath {
+                        jitter: path.jitter * scale,
+                        ..*path
+                    },
                     seed: u64::from(seed) ^ i as u64,
                 },
                 VfxKind::Light {
@@ -1256,8 +1256,7 @@ impl Vfx {
                 width,
                 color,
                 look,
-                segments,
-                jitter,
+                path,
                 ..
             } if alive => VfxDrawKind::Beam {
                 start: local.transform_point3(Vec3::ZERO),
@@ -1265,8 +1264,10 @@ impl Vfx {
                 width: width * scale * amount,
                 color: shaded(*color, tint, hue),
                 look: *look,
-                segments: *segments,
-                jitter: jitter * scale,
+                path: og_render_data::BeamPath {
+                    jitter: path.jitter * scale,
+                    ..*path
+                },
                 seed: u64::from(seed) ^ i as u64,
             },
             VfxKind::Light {

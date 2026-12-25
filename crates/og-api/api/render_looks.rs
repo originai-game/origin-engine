@@ -909,10 +909,17 @@ pub struct Beam {
     #[og::min(1)]
     #[og::max(64)]
     pub segments: u32,
-    /// Sideways jitter in world units, new every tick (lightning).
+    /// How far it strays sideways: lightning. From 20 segments up it kinks finer too.
     #[og::min(0)]
     #[og::unit(m)]
     pub jitter: f32,
+    /// New jagged paths a second, at most one a tick; 0 keeps one. Lightning reads best at 8 to 20.
+    #[og::default(60)]
+    #[og::min(0)]
+    pub jitterRate: f32,
+    /// Side branches that taper to nothing; they need segments of 4 or more.
+    #[og::max(16)]
+    pub forks: u32,
     /// The jitter's seed.
     pub seed: u32,
     /// How it draws: a glow (emissive, the default), solid, a lit medium, a multiply or a subtraction.

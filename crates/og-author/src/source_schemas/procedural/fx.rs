@@ -927,22 +927,32 @@ impl VfxInput {
                     look,
                     segments,
                     jitter,
+                    jitter_rate,
+                    forks,
                     stretch: s,
                 } => {
                     stretch = parameter(s)?;
+                    let to: glam::Vec3 = to.unwrap_or([0.0, 1.0, 0.0]).into();
+                    let forks = forks.unwrap_or(0);
+                    let jitter = jitter.unwrap_or(if forks > 0 { to.length() * 0.05 } else { 0.0 });
+                    let bent = forks > 0 || jitter > 0.0;
                     K::Beam {
                         effect: effect
                             .as_ref()
                             .map(|e| resolve_effect(e, &mut inlines))
                             .transpose()?,
-                        to: to.unwrap_or([0.0, 1.0, 0.0]).into(),
+                        to,
                         width: width.unwrap_or(0.2),
                         color: resolve_color(color)?,
                         look: look
                             .as_ref()
                             .map_or(render::FxLook::EMISSIVE, EffectLookInput::native),
-                        segments: segments.unwrap_or(1),
-                        jitter: jitter.unwrap_or(0.0),
+                        path: render::BeamPath {
+                            segments: segments.unwrap_or(if bent { 32 } else { 1 }),
+                            jitter,
+                            jitter_rate: jitter_rate.unwrap_or(60.0),
+                            forks,
+                        },
                     }
                 }
                 N::Light {
