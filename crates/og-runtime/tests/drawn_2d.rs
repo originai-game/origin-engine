@@ -300,3 +300,97 @@ fn water_answers_in_dump_drawn() {
         );
     }
 }
+
+/// Where a drawing's right and top edges point on screen, as whole eighths of a turn
+/// from the right: (0, 2) as drawn, (4, 2) mirrored, (4, 6) upside down.
+type Stands = Rc<std::cell::RefCell<Vec<(i32, i32)>>>;
+
+struct Edges(Stands, FrameStats);
+
+impl RenderBackend for Edges {
+    fn tier(&self) -> String {
+        "vulkan".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let edges = scene.sprite.sprites.iter().map(|s| {
+            let [u0, v0, u1, v1] = s.uv_rect;
+            let eighth = |x: f32, y: f32| {
+                let turn = (y.atan2(x) + s.rotation) / std::f32::consts::FRAC_PI_4;
+                (turn.round() as i32).rem_euclid(8)
+            };
+            (eighth(u1 - u0, 0.0), eighth(0.0, v1 - v0))
+        });
+        *self.0.borrow_mut() = edges.collect();
+        Ok(())
+    }
+    fn frame_stats(&self) -> FrameStats {
+        self.1
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+/// A character that faces left is turned half round y, or scaled by -1: what is drawn on it
+/// is mirrored, never upside down. A billboard shows the same face whichever way its parent
+/// faces.
+#[test]
+fn a_sprite_turned_round_is_mirrored_and_a_billboard_keeps_its_face() {
+    let root = crate::temp::TempDir::new("sprite-turned");
+    crate::init_project(&root);
+    set_hooks(Rc::new(Files));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+    let engine = og_engine_create(game, &wire(json!({ "root": root.to_str().unwrap() }))).unwrap();
+    let drawn = Stands::default();
+    set_render_backend(
+        engine,
+        Some(Box::new(Edges(drawn.clone(), Default::default()))),
+    )
+    .unwrap();
+    // Turned `yaw` about y, then rolled by `roll` in its own plane (quarter turns).
+    let stands = |yaw: f64, roll: f64, scale: f64, facing: &str| {
+        let half = |q: f64| (q * std::f64::consts::FRAC_PI_4).sin_cos();
+        let ((ys, yc), (zs, zc)) = (half(yaw), half(roll));
+        let e = og_world_spawn(
+            engine,
+            Some(&wire(json!({
+                "quaternion": { "x": ys * zs, "y": ys * zc, "z": yc * zs, "w": yc * zc },
+                "scale": { "x": scale, "y": 1, "z": 1 },
+            }))),
+        )
+        .unwrap() as f64;
+        let sprite = json!({ "facing": facing, "width": 2, "height": 1 });
+        og_world_insert(engine, e, "og.Sprite".into(), Some(&wire(sprite))).unwrap();
+        ticks(engine, 1);
+        let seen = drawn.borrow().clone();
+        assert_eq!(seen.len(), 1);
+        og_runtime::og_world_despawn(engine, e).unwrap();
+        ticks(engine, 1);
+        seen[0]
+    };
+    // [yaw, roll, x scale], then in the plane, and as a billboard.
+    for (yaw, roll, scale, plane, billboard) in [
+        (0.0, 0.0, 1.0, (0, 2), (0, 2)),
+        (0.0, 1.0, 1.0, (2, 4), (2, 4)),
+        (2.0, 0.0, 1.0, (4, 2), (0, 2)),
+        (2.0, 1.0, 1.0, (2, 0), (2, 4)),
+        (1.5, 0.0, 1.0, (4, 2), (0, 2)),
+        (0.0, 0.0, -1.0, (4, 2), (4, 2)),
+    ] {
+        let at = (yaw, roll, scale);
+        assert_eq!(
+            stands(yaw, roll, scale, "none"),
+            plane,
+            "{at:?} in the plane"
+        );
+        assert_eq!(
+            stands(yaw, roll, scale, "camera"),
+            billboard,
+            "{at:?} billboard"
+        );
+    }
+}
