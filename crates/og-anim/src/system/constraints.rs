@@ -234,6 +234,7 @@ pub(super) fn prepare_foot_lock(
     let mut rolling = false;
     let mut swing_clearance = 0.;
     let mut heel_edge = None;
+    let mut stopping = matches!(turn, Some(Turn::Watch(_)));
     if let Some(Gait {
         speed,
         idle,
@@ -243,6 +244,7 @@ pub(super) fn prepare_foot_lock(
         // A hard stop can pass through every walk weight in a few ticks.
         // Let braking keep its footprint instead of starting another roll.
         let braking = prev.gait_speed - speed > dt * 0.1 * 9.81;
+        stopping |= idle && (braking || speed == 0.);
         let walking = walk_weight >= 0.5 && speed > 0. && !braking;
         let length = frame.transform_vector3(hip - knee).length()
             + frame
@@ -322,10 +324,10 @@ pub(super) fn prepare_foot_lock(
             // Replanting at the raw sample would skip the remaining fade.
             pivot = None;
         } else if let Lock::Held(_, i) = old
-            && !lift
+            && (!lift || (stopping && contact[i]))
         {
-            // A blend can drag even a stationary shoe across the ground.
-            // Once planted, horizontal speed alone cannot break support.
+            // Blending to idle can raise and sweep a planted shoe. Trust the
+            // clips' weighted support until the leg actually runs out of reach.
             pivot = Some(if height[i] <= height[low] + release {
                 i
             } else {
@@ -352,7 +354,21 @@ pub(super) fn prepare_foot_lock(
         }
     }
     let mut swing = None;
+    let mut step_lift = None;
+    let settling = stopping || gait.as_ref().is_some_and(|g| g.idle);
     match (turn, old) {
+        (_, Lock::Stepping(at, i, phase, _)) if settling => {
+            // Aim at the live idle pose: it can still move as the blend ends.
+            // Scale swing time with pendulum time and lift with step length.
+            let distance = (points[i] - at).with_y(0.).length();
+            let t = phase + dt / (0.12 + (distance / 9.81).sqrt());
+            pivot = Some(i);
+            if t < 1. {
+                swing = Some((at, i, t));
+                step_lift = Some(0.2 * distance * 4. * t * (1. - t));
+            }
+        }
+        (Some(Turn::Watch(_)), Lock::Held(_, i)) if contact[i] => pivot = Some(i),
         (Some(Turn::Hold(_)), Lock::Held(_, i)) => pivot = Some(i),
         (Some(Turn::Land(_)), Lock::Turning(_, i, ..)) => pivot = Some(i),
         (Some(Turn::Step(t)), Lock::Held(at, i) | Lock::Turning(at, i, ..)) => {
@@ -404,7 +420,10 @@ pub(super) fn prepare_foot_lock(
     } else {
         ray_at
     };
-    if changed && matches!((old, pivot), (Lock::Held(..) | Lock::Turning(..), Some(_))) {
+    if changed
+        && pivot.is_some()
+        && matches!(old, Lock::Held(..) | Lock::Turning(..) | Lock::Stepping(..))
+    {
         ground = cast(ray_at)?;
     }
     if gait.is_some()
@@ -419,7 +438,8 @@ pub(super) fn prepare_foot_lock(
     }
     let ground = ground.filter(|h| {
         h.normal.y > 1e-4
-            && (fl.max_distance <= 0.
+            && (step_lift.is_some()
+                || fl.max_distance <= 0.
                 || h.point.distance(points[pivot.unwrap_or(0)]) <= fl.max_distance)
     });
     let at = ground.map_or(ray_at, |hit| hit.point);
@@ -430,6 +450,12 @@ pub(super) fn prepare_foot_lock(
             || (fl.ground_reach > 0. && sh.environment.is_some() && ground.is_none()) =>
         {
             Lock::Free
+        }
+        _ if let Some((from, i, t)) = swing
+            && step_lift.is_some()
+            && !changed =>
+        {
+            Lock::Stepping(from, i, t, Vec3::ZERO)
         }
         (_, Some(i)) if fl.max_distance > 0. && at.distance(points[i]) > fl.max_distance => {
             Lock::Free
@@ -447,9 +473,17 @@ pub(super) fn prepare_foot_lock(
         (Lock::Releasing(delta, t), None) if t + dt < fl.release => Lock::Releasing(delta, t + dt),
         _ => Lock::Free,
     };
-    // A turn can lose its plan, its support body or its reachable landing.
+    // A swing can lose its plan, its support body or its reachable landing.
     // In all three cases fade the airborne correction, not the takeoff pivot.
     match old {
+        Lock::Stepping(_, _, _, delta)
+            if fl.release > 0.
+                && (!settling
+                    || changed
+                    || !matches!(lock, Lock::Stepping(..) | Lock::Held(..))) =>
+        {
+            lock = Lock::TurnRelease(delta, 0.);
+        }
         Lock::Turning(_, _, _, delta)
             if fl.release > 0.
                 && (changed
@@ -490,6 +524,7 @@ pub(super) fn prepare_foot_lock(
     let mut target = match lock {
         Lock::Free => None,
         Lock::Held(at, i) => Some(at - soles[i]),
+        Lock::Stepping(_, i, _, _) => Some(at - soles[i] + Vec3::Y * step_lift.unwrap()),
         Lock::Turning(_, i, t, _) => {
             let length = frame.transform_vector3(hip - knee).length()
                 + frame
@@ -565,7 +600,13 @@ pub(super) fn prepare_foot_lock(
             };
             // A clamped IK solution cannot keep the promised pivot.
             if check_reach && (to - down * drop).length() > reach + 1e-5 {
-                lock = if fl.release > 0. {
+                lock = if stopping
+                    && matches!(old, Lock::Held(..))
+                    && !changed
+                    && let Lock::Held(at, i) = lock
+                {
+                    Lock::Stepping(at, i, 0., Vec3::ZERO)
+                } else if fl.release > 0. {
                     Lock::Releasing(tgt - animated, 0.)
                 } else {
                     target = ground.map(|_| animated.with_y(tgt.y.max(animated.y)));
@@ -576,7 +617,7 @@ pub(super) fn prepare_foot_lock(
         }
         _ => 0.0,
     };
-    if let Lock::Turning(_, _, _, delta) = &mut lock {
+    if let Lock::Turning(_, _, _, delta) | Lock::Stepping(_, _, _, delta) = &mut lock {
         *delta = target.unwrap() - animated;
     }
     fl.planted = contact[0] || contact[1];
