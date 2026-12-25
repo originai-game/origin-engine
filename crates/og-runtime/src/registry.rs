@@ -17,8 +17,8 @@ use crate::{
     bind::forces, bind::i18n, bind::mind, bind::modules, bind::motion, bind::net, bind::particles,
     bind::play, bind::shared, bind::sight, bind::story, bind::table, bind::terrain, bind::timeline,
     bind::vfx, bind::video, bind::water, bind::wind, engine::invariants, host::platform,
-    host::server, present::loading, world::assets, world::origin, world::scenes, world::stream,
-    world::tiles,
+    host::server, present::loading, world::assets, world::buildings, world::origin, world::scenes,
+    world::stream, world::tiles,
 };
 use og_core::Reflect;
 use og_ecs::World;
@@ -43,6 +43,7 @@ pub(crate) struct Modules {
     pub cells: stream::cells::ModuleState,
     pub stream: stream::ModuleState,
     pub tiles: tiles::ModuleState,
+    pub buildings: buildings::ModuleState,
     /// The assets the world's ticks made.
     pub numbers: assets::numbers::Count,
     pub made: std::cell::RefCell<assets::numbers::Made>,
@@ -938,6 +939,8 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
     stream::cells::before_tick,
     // The tiles of a generated world due by this tick are ready.
     tiles::before_tick,
+    // The buildings asked for and due by it too.
+    buildings::before_tick,
     // The gusts go on with the wind the last tick left.
     crate::bind::wind::before_tick,
     // What each team sees this tick (og.sight), from where things stand.
@@ -978,6 +981,10 @@ pub(crate) const LAZY_BLOCKS: &[LazyBlock] = &[
     LazyBlock {
         name: tiles::BLOCK,
         add: tiles::add_block,
+    },
+    LazyBlock {
+        name: buildings::BLOCK,
+        add: buildings::add_block,
     },
 ];
 

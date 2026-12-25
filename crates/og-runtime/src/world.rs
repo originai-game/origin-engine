@@ -4,6 +4,7 @@
 //! ([`region`]) and saves ([`save`]).
 
 pub(crate) mod assets;
+pub(crate) mod buildings;
 pub(crate) mod data;
 pub(crate) mod making;
 pub(crate) mod origin;

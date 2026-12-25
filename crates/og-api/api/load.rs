@@ -855,7 +855,7 @@ pub struct ImageInfo {
 
 /// When a host-timed load finished: an uncooked load put in place or a runtime bundle opened. The journal a replay applies again (og.load.completions).
 pub struct LoadCompletion {
-    /// `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack), `data` (og.load.data) or `tile` (a tile og.terrain.streamTiles asked for, made ready).
+    /// `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack), `data` (og.load.data), `tile` (a tile og.terrain.streamTiles asked for, made ready) or `building` (one og.procgen.buildingLater asked for, made ready).
     pub kind: String,
     /// The load's number within its kind: 0 for the world's first, then one more for each.
     pub request: u32,

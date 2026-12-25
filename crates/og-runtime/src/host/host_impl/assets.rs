@@ -516,6 +516,14 @@ macro_rules! __og_host_bindings_assets {
             fn og_procgen_building(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_building(desc.as_deref()))
             }
+            fn og_procgen_building_later(
+                &self,
+                world: u32,
+                desc: Self::Bytes,
+                delay_ticks: u32,
+            ) -> Self::Bytes {
+                Self::bytes_out($crate::og_procgen_building_later(world, &desc, delay_ticks))
+            }
             fn og_procgen_modular(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_modular(desc.as_deref()))
             }
