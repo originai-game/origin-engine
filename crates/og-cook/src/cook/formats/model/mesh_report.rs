@@ -14,7 +14,7 @@
 //! Entry: [`report`].
 
 use og_shape::mesh::Solid;
-use og_shape_tools::{Import, Measure, apply_transform, join, measure};
+use og_shape_tools::{Import, Measure, apply_transform, join_owned, measure};
 use serde_json::{Value, json};
 
 use super::GltfSource;
@@ -44,16 +44,16 @@ pub(crate) fn report(
             .map(|(_, bytes)| bytes.to_vec())
             .ok_or_else(|| format!("{uri}: not among the model's files"))
     };
-    let imported =
+    let mut imported =
         og_interop::import(bytes, &Import::default(), &resolve).map_err(|e| e.to_string())?;
     let skinned = imported.parts.iter().any(|p| p.solid.skin.is_some());
     let mut parts = Vec::new();
-    for p in &imported.parts {
+    for p in &mut imported.parts {
         // A skinned part as it is: its bones place it, in its bind pose.
         let m = if p.solid.skin.is_some() {
-            measures(&p.solid)?
+            measures(&mut p.solid)?
         } else {
-            measures(&apply_transform(p).map_err(|e| e.to_string())?)?
+            measures(&mut apply_transform(p).map_err(|e| e.to_string())?)?
         };
         parts.push(json!({ "measures": m }));
     }
@@ -61,14 +61,17 @@ pub(crate) fn report(
     let whole = if skinned || imported.parts.is_empty() {
         Value::Null
     } else {
-        measures(&join(&imported.parts).map_err(|e| e.to_string())?)?
+        measures(&mut join_owned(&mut imported.parts).map_err(|e| e.to_string())?)?
     };
     let found = issues(&totals(&json!({ "parts": parts, "whole": whole })), None);
     Ok(line(&found, file))
 }
 
-/// A solid's measures as `og inspect model` reports them.
-fn measures(s: &Solid) -> Result<Value, String> {
+/// Only topology enters `issues::totals`. The placed or skinned solid is
+/// no longer needed here. Do not rasterise a UV coverage image for it.
+/// The original parts still carry their UVs when being placed and joined.
+fn measures(s: &mut Solid) -> Result<Value, String> {
+    s.uvs = None;
     serde_json::from_str(&measure(s, &Measure::default()).to_json()).map_err(|e| e.to_string())
 }
 
@@ -101,6 +104,28 @@ fn line(found: &[Value], file: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mesh_warnings_match_inspection_on_overlapping_uvs() {
+        let mut s = Solid::default();
+        s.positions.resize(3, Default::default());
+        s.positions[1].x = 1.;
+        s.positions[2].y = 1.;
+        s.push_triangle([0, 1, 2], 0, &[]);
+        s.push_triangle([0, 1, 2], 0, &[]);
+        s.uvs = Some(vec![Default::default(); 2]);
+        for uv in s.uvs.as_mut().unwrap() {
+            uv[1].x = 0.25;
+            uv[2].y = 0.25;
+        }
+        let full: Value =
+            serde_json::from_str(&measure(&s, &Measure::default()).to_json()).unwrap();
+        let topology = measures(&mut s).unwrap();
+        let counts = |m: Value| totals(&json!({"parts":[{"measures":m}]}));
+        let expected = counts(full);
+        assert_eq!(expected["duplicate_triangles"], 1);
+        assert_eq!(counts(topology), expected);
+    }
 
     #[test]
     fn a_models_defects_are_one_warning_that_names_the_command_listing_their_fixes() {
