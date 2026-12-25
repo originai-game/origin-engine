@@ -762,12 +762,8 @@ pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
         return (Vec::new(), Vec::new());
     }
     let (mut loaded, mut failed) = (Vec::new(), Vec::new());
-    for update in delta.animations {
-        match update.apply(eng) {
-            Ok(id) => loaded.push(id),
-            Err(e) => failed.push(e),
-        }
-    }
+    let mut animations = delta.animations;
+    let mut verified = delta.verified;
     let changed = delta.ids;
     let models: Vec<_> = {
         let assets = eng.assets.borrow();
@@ -875,13 +871,25 @@ pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
             .hlod
             .proxies
             .contains_key(&handle(index));
-        match add_gltf(eng, &id, owner, Some(index), shared) {
+        match add_gltf(eng, &id, owner, Some(index), shared, verified.remove(&id)) {
             Ok(_) => {
                 let rs = &mut *eng.render.borrow_mut();
                 crate::present::fx::forget_skinned(&mut rs.scene, &mut rs.fx, &id);
                 loaded.push(id);
             }
-            Err(e) => failed.push(format!("{id}: {e}")),
+            Err(e) => {
+                // Keep the previous skin if its replacement mesh failed.
+                animations.remove(&id);
+                failed.push(format!("{id}: {e}"));
+            }
+        }
+    }
+    // Anything not resident yet loads from the validated manifest on demand.
+    // No frame can observe a new skin paired with the previous geometry.
+    for update in animations.into_values() {
+        match update.apply(eng) {
+            Ok(id) => loaded.push(id),
+            Err(e) => failed.push(e),
         }
     }
     for (index, id) in terrains {

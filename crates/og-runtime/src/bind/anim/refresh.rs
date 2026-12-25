@@ -10,7 +10,8 @@ pub(crate) struct Revision {
     owner: usize,
     // The old order and handles also keep code that stored a clip index safe.
     edits: Vec<(u64, ClipAsset)>,
-    deformation: Option<Deformation>,
+    pub(crate) deformation: Option<Deformation>,
+    pub(crate) needs_mesh: bool,
 }
 
 fn restart(id: &str, why: &str) -> String {
@@ -48,6 +49,53 @@ fn replacements(
         .collect()
 }
 
+impl Deformation {
+    // Compare primitive indices in the cooked model's global order. A
+    // per-mesh primitive index can accidentally validate a different mesh.
+    pub(crate) fn check_model(
+        &self,
+        model: &og_bundle::runtime::CookedModel,
+    ) -> Result<(), String> {
+        self.check_streams(&model.id, |mesh, primitive| {
+            if !model.meshes.get(mesh)?.primitives.contains(&primitive) {
+                return None;
+            }
+            Some(model.primitives.get(primitive)?.vertices.len())
+        })
+    }
+
+    fn check_streams(
+        &self,
+        id: &str,
+        count: impl Fn(usize, usize) -> Option<usize>,
+    ) -> Result<(), String> {
+        let mismatch = |mesh, p| {
+            format!(
+                "{id}: deformation does not fit mesh {mesh}, primitive {p}; publish the model and its animation together"
+            )
+        };
+        for s in &*self.streams {
+            if count(s.mesh, s.primitive) != Some(s.joints.len())
+                || s.joints.len() != s.weights.len()
+            {
+                return Err(mismatch(s.mesh, s.primitive));
+            }
+        }
+        for m in &*self.morphs {
+            let n = count(m.mesh, m.primitive).ok_or_else(|| mismatch(m.mesh, m.primitive))?;
+            if m.positions.len() != m.names.len()
+                || m.positions.iter().any(|v| v.len() != n)
+                || m.normals
+                    .as_ref()
+                    .is_some_and(|a| a.len() != m.names.len() || a.iter().any(|v| v.len() != n))
+            {
+                return Err(mismatch(m.mesh, m.primitive));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl AnimAssets {
     pub(crate) fn live(&self, id: &str) -> bool {
         self.loaded.contains_key(id)
@@ -75,34 +123,48 @@ impl AnimAssets {
                 "changed skeleton, bind pose or skin assignment",
             ));
         }
-        let deformation = if *saved.streams == data.skin_streams[..]
-            && *saved.morphs == data.morphs[..]
-        {
-            None
-        } else {
-            if saved.streams.len() != data.skin_streams.len()
-                || saved.morphs.len() != data.morphs.len()
-                || saved.streams.iter().zip(&data.skin_streams).any(|(a, b)| {
-                    (a.mesh, a.primitive, a.joints.len()) != (b.mesh, b.primitive, b.joints.len())
+        let deformation =
+            if *saved.streams == data.skin_streams[..] && *saved.morphs == data.morphs[..] {
+                None
+            } else {
+                if saved.streams.len() != data.skin_streams.len()
+                    || saved.morphs.len() != data.morphs.len()
+                    || saved
+                        .streams
+                        .iter()
+                        .zip(&data.skin_streams)
+                        .any(|(a, b)| (a.mesh, a.primitive) != (b.mesh, b.primitive))
+                    || saved.morphs.iter().zip(&data.morphs).any(|(a, b)| {
+                        a.mesh != b.mesh
+                            || a.primitive != b.primitive
+                            || a.names != b.names
+                            || a.positions.len() != b.positions.len()
+                    })
+                {
+                    return Err(restart(id, "changed skin or morph topology"));
+                }
+                Some(Deformation {
+                    node_skins: data.node_skins.into(),
+                    streams: data.skin_streams.into(),
+                    morphs: data.morphs.into(),
                 })
-                || saved.morphs.iter().zip(&data.morphs).any(|(a, b)| {
-                    a.mesh != b.mesh
-                        || a.primitive != b.primitive
-                        || a.names != b.names
-                        || a.positions
-                            .iter()
-                            .map(Vec::len)
-                            .ne(b.positions.iter().map(Vec::len))
+            };
+        // A new vertex count is safe when the matching geometry is staged.
+        // Renaming a take or changing the joint/primitive layout is not.
+        let needs_mesh =
+            deformation.as_ref().is_some_and(|d| {
+                saved.streams.iter().zip(d.streams.iter()).any(|(a, b)| {
+                    a.joints.len() != b.joints.len() || b.joints.len() != b.weights.len()
+                }) || saved.morphs.iter().zip(d.morphs.iter()).any(|(a, b)| {
+                    a.positions
+                        .iter()
+                        .map(Vec::len)
+                        .ne(b.positions.iter().map(Vec::len))
+                        || b.normals.as_ref().is_some_and(|n| {
+                            n.iter().map(Vec::len).ne(b.positions.iter().map(Vec::len))
+                        })
                 })
-            {
-                return Err(restart(id, "changed skin or morph topology"));
-            }
-            Some(Deformation {
-                node_skins: data.node_skins.into(),
-                streams: data.skin_streams.into(),
-                morphs: data.morphs.into(),
-            })
-        };
+            });
         let mut edits = replacements(id, &loaded.clips, data.clips)?;
         edits.retain(|(h, c)| self.clips.get(h) != Some(c));
         let changed: BTreeSet<_> = edits.iter().map(|x| x.0).collect();
@@ -127,6 +189,7 @@ impl AnimAssets {
             owner,
             edits,
             deformation,
+            needs_mesh,
         })
     }
 }
@@ -138,6 +201,7 @@ impl Revision {
             owner,
             edits,
             deformation,
+            ..
         } = self;
         let sys = system(eng)?;
         let mut state = eng.state.borrow_mut();
@@ -178,6 +242,48 @@ impl Revision {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skin_replacement_checks_mesh_primitive_and_both_streams() {
+        let mut stream = og_anim::cooked::SkinStream {
+            mesh: 1,
+            primitive: 3,
+            joints: vec![[0; 4]; 5],
+            weights: vec![[1., 0., 0., 0.]; 5],
+        };
+        let mut d = Deformation {
+            streams: vec![stream.clone()].into(),
+            ..Default::default()
+        };
+        let matching = |mesh, primitive| ((mesh, primitive) == (1, 3)).then_some(5);
+        assert!(d.check_streams("pilot", matching).is_ok());
+        assert!(d.check_streams("pilot", |_, _| Some(4)).is_err());
+        assert!(d.check_streams("pilot", |_, _| None).is_err());
+        stream.weights.pop();
+        d.streams = vec![stream].into();
+        assert!(d.check_streams("pilot", matching).is_err());
+    }
+
+    #[test]
+    fn check_every_morph_position_and_normal_before_swapping_the_mesh() {
+        let mut morph = og_anim::cooked::MorphTargets {
+            mesh: 0,
+            primitive: 1,
+            names: vec!["open".into()],
+            default_weights: vec![0.],
+            positions: vec![vec![glam::Vec3::ZERO; 5]],
+            normals: Some(vec![vec![glam::Vec3::ZERO; 4]]),
+        };
+        let mut d = Deformation {
+            morphs: vec![morph.clone()].into(),
+            ..Default::default()
+        };
+        assert!(d.check_streams("gate", |_, _| Some(5)).is_err());
+        morph.normals = None;
+        d.morphs = vec![morph].into();
+        assert!(d.check_streams("gate", |_, _| Some(5)).is_ok());
+        assert!(d.check_streams("gate", |_, _| Some(6)).is_err());
+    }
 
     fn clip(name: &str) -> ClipAsset {
         ClipAsset {

@@ -125,7 +125,7 @@ pub(crate) fn load_gltf_from(
     {
         return Ok(i);
     }
-    add_gltf(eng, &id, bundle, None, true)
+    add_gltf(eng, &id, bundle, None, true, None)
 }
 
 /// HLOD proxies belong to their placements, not the public model cache.
@@ -138,7 +138,7 @@ pub(crate) fn load_hlod_proxy(eng: &Engine, id: &str, owner: usize) -> Result<us
         .by_path
         .get(&format!("gltf:{owner}:{id}"))
         .copied();
-    add_gltf(eng, id, owner, into, false)
+    add_gltf(eng, id, owner, into, false, None)
 }
 
 /// Adds glTF `id` to the renderer as a new asset, or `into` an existing
@@ -149,6 +149,7 @@ pub(super) fn add_gltf(
     owner: usize,
     into: Option<usize>,
     shared: bool,
+    verified: Option<og_bundle::runtime::CookedModel>,
 ) -> Result<usize, String> {
     let start = crate::author::trace::start();
     let id = id.to_string();
@@ -162,23 +163,27 @@ pub(super) fn add_gltf(
     let mut pending = std::collections::BTreeSet::new();
     let (model, textures, impostor) = {
         let assets = eng.assets.borrow();
-        // An animated model's mesh is read again by what follows its pose (a
-        // particle surface, a coat's scalp, a foot rig), which cannot wait
-        // for a fetch; an HLOD proxy loads once per placement.
-        let animated = assets
-            .bundle_from(&id, Some(owner))?
-            .0
-            .output(&og_bundle::runtime::anim_id(&id))
-            .is_ok();
-        let (bytes, bundle) = if shared && !animated {
-            assets.take_blob_from(&source, owner)?
+        let model = if let Some(model) = verified {
+            debug_assert_eq!(model.id, source);
+            model
         } else {
-            assets.blob_from(&source, Some(owner))?
+            // An animated model's mesh is read again by what follows its pose (a
+            // particle surface, a coat's scalp, a foot rig), which cannot wait
+            // for a fetch; an HLOD proxy loads once per placement.
+            let animated = assets
+                .bundle_from(&id, Some(owner))?
+                .0
+                .output(&og_bundle::runtime::anim_id(&id))
+                .is_ok();
+            let (bytes, bundle) = if shared && !animated {
+                assets.take_blob_from(&source, owner)?
+            } else {
+                assets.blob_from(&source, Some(owner))?
+            };
+            bundle
+                .model(&source, bytes.bytes())
+                .map_err(|e| e.to_string())?
         };
-        let model = bundle
-            .model(&source, bytes.bytes())
-            .map_err(|e| e.to_string())?;
-        drop(bytes);
         let mut texture = |id: &str| {
             let answer = match assets.texture_from(id, Some(owner), formats.as_ref()) {
                 Fetch::Ready(tex) => prepare_texture(eng, &tex, formats.as_ref()),

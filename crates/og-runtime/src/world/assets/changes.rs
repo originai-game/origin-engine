@@ -8,7 +8,10 @@ use og_anim::cooked::BundleAnim;
 #[derive(Default)]
 pub(super) struct Changes {
     pub ids: BTreeSet<String>,
-    pub animations: Vec<Revision>,
+    pub animations: BTreeMap<String, Revision>,
+    // A verified model is consumed directly when reloading, never read
+    // again from a path the author may already be editing.
+    pub verified: BTreeMap<String, og_bundle::runtime::CookedModel>,
 }
 
 impl Changes {
@@ -37,15 +40,32 @@ impl Changes {
                 }
             }
         }
+        let mut models = Vec::new();
         for (owner, bundle, dir) in fresh {
             for output in bundle.manifest().outputs() {
                 let id = output.id.as_str();
-                if previous.remove(id) == Some((*owner, output.hash)) {
+                let old = previous.remove(id);
+                if old == Some((*owner, output.hash)) {
                     continue;
                 }
                 change.mark(id);
-                if !id.ends_with("#anim") || !live.live(id) {
+                if let Some(d) = live.deformation.get(id)
+                    && (!d.streams.is_empty() || !d.morphs.is_empty())
+                {
+                    if old.is_none_or(|(i, _)| i != *owner) || output.group.is_some() {
+                        return Err(format!(
+                            "{id}: reopen the pack before moving or streaming a live skinned model"
+                        ));
+                    }
+                    models.push((id, d, bundle, dir, &output.file));
+                }
+                let Some(model) = id.strip_suffix("#anim").filter(|_| live.live(id)) else {
                     continue;
+                };
+                if live.anim_bundles.get(id) != Some(owner) {
+                    return Err(format!(
+                        "{id}: reopen the pack before moving a live animation"
+                    ));
                 }
                 if output.group.is_some() {
                     return Err(format!(
@@ -61,15 +81,41 @@ impl Changes {
                 let animation = bundle
                     .animation(id, bytes.bytes())
                     .map_err(|e| e.to_string())?;
-                change
-                    .animations
-                    .push(live.prepare_revision(id, *owner, animation)?);
+                change.animations.insert(
+                    model.to_owned(),
+                    live.prepare_revision(id, *owner, animation)?,
+                );
+            }
+        }
+        // Manifest order is arbitrary. Check both halves together, before
+        // publishing any manifest, including geometry-only edits to a rig.
+        for (id, saved, bundle, dir, file) in models {
+            let path = format!("{dir}/{file}");
+            let bytes = match read(&path) {
+                Fetch::Ready(bytes) => og_blob_bytes::Aligned::new(&bytes),
+                Fetch::Pending => return Ok(None),
+                Fetch::Failed(e) => return Err(format!("{path}: {e}")),
+            };
+            let model = bundle.model(id, bytes.bytes()).map_err(|e| e.to_string())?;
+            let deformation = change
+                .animations
+                .get(id)
+                .and_then(|a| a.deformation.as_ref())
+                .unwrap_or(saved);
+            deformation.check_model(&model)?;
+            change.verified.insert(id.to_owned(), model);
+        }
+        for (id, revision) in &change.animations {
+            if revision.needs_mesh && !change.verified.contains_key(id) {
+                return Err(format!(
+                    "{id}: changed vertex count without a matching model; publish both files together"
+                ));
             }
         }
         for id in previous.into_keys() {
-            if live.live(id) {
+            if live.live(id) || live.deformation.contains_key(id) {
                 return Err(format!(
-                    "{id}: removing a running animation requires a restart"
+                    "{id}: removing an animated model or its running animation requires a restart"
                 ));
             }
             change.mark(id);
