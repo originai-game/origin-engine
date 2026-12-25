@@ -305,6 +305,41 @@ fn schlick_to_f0(f: vec3<f32>, cos_theta: f32) -> vec3<f32> {
   return clamp((f - vec3<f32>(x5)) / (1.0 - x5), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// How much of its own reflection a surface keeps under its coat: an eye's lies
+// in tears, which bend light as it does, and reflects none.
+fn base_facing(s: Surface) -> f32 { return select(1.0, 1.0 - s.coat, OG_EYE); }
+
+// Where the light being shaded gets to the iris, of `physical_source_brdf`.
+var<private> iris_lit: IrisLight;
+
+// How much of it gets there: the shadow on the cornea there.
+fn iris_open(source: ShadowLight, p: vec3<f32>) -> f32 {
+  return light_visibility(source, p + iris_lit.from_here, iris_lit.n, ShadowReceiver(true, vec2f(-1)));
+}
+
+// A rect light on an eye: its reflection in the tears, and its light on the iris.
+fn eye_area(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, receives: bool) -> Shade {
+  let source = ShadowLight(light, false);
+  let away = light.position_range.xyz - p;
+  let shadow = select(1.0, light_visibility(source, p, geo, ShadowReceiver(true, frag)), receives);
+  var o: Shade;
+  let base = area_shade(light, s, p, n, geo, v);
+  o.diffuse = base.diffuse * shadow * (1.0 - iris.share);
+  var tears = s;
+  tears.f0 = vec3<f32>(0.04);
+  tears.roughness = s.coat_roughness;
+  tears.metallic = 1.0;
+  o.specular = (base.specular * base_facing(s) + area_shade(light, tears, p, s.coat_normal, geo, v).specular * s.coat) * shadow;
+  if (iris.share > 0.0) {
+    iris_lit = iris_light(normalize(away), physical.transmission.z);
+    if (iris_lit.gain > 0.0) {
+      let open = select(1.0, iris_open(source, p), receives);
+      o.diffuse += area_shade(light, s, p + iris_lit.from_here, iris_lit.n, iris_lit.n, v).diffuse * (iris_lit.gain * open * iris.share);
+    }
+  }
+  return o;
+}
+
 // One light's shading: the GGX lobe (anisotropic, with the film's Fresnel)
 // and the diffuse base, or hair's lobes in their place, the sheen over
 // them and the coat over all.
@@ -324,7 +359,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
   let n_dot_h = max(dot(n, h), 0.0);
   let h_dot_v = max(dot(h, v), 0.0);
-  var f = f_schlick(h_dot_v, s.f0);
+  var f = f_schlick(h_dot_v, s.f0) * base_facing(s);
   if (k.iridescence > 0.0) {
     let outside_ior = mix(1.0, 1.5, s.coat);
     let irid = eval_iridescence(outside_ior, k.iridescence_ior, h_dot_v, k.iridescence_thickness, s.f0);
@@ -365,6 +400,11 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
     o.through = k.diffusion * pigment.reflected / PI * (k.through * subsurface_back(geo, l) + crossed);
   }
   o.diffuse = pigment.reflected / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
+  if (OG_EYE && iris.share > 0.0) {
+    iris_lit = iris_light(l, physical.transmission.z);
+    o.diffuse *= 1.0 - iris.share;
+    o.through = mix(o.through, pigment.reflected * ((1.0 - s.metallic) / PI * iris_lit.gain * max(dot(iris_lit.n, l), 0.0)), iris.share);
+  }
   if (OG_COAT) {
     let strand = coat_shade(s, k, v, l, wide);
     o.diffuse = mix(o.diffuse, strand.diffuse, k.hair);
@@ -439,6 +479,7 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
       o.specular = b.specular * beam.rgb * lit;
       return o;
     }
+    if (OG_EYE) { return eye_area(light, s, p, n, geo, v, frag, receives); }
     let a = area_shade(light, s, p, n, geo, v);
     let away = light.position_range.xyz - p;
     let shadow = select(1.0, light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, away), ShadowReceiver(true, frag)), receives);
@@ -450,7 +491,7 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
     }
     return o;
   }
-  let r = local_reach(light, max(s.translucency, max(k.subsurface, k.hair)), p, n);
+  let r = local_reach(light, max(select(s.translucency, 1.0, OG_EYE), max(k.subsurface, k.hair)), p, n);
   if (!r.lit) { return o; }
   var radiance = r.radiance;
   if (OG_COAT) { coat_ahead = coat_along(ShadowLight(light, false), receives && light.direction_slot.w >= 0.0, p, r.l, distance(p, light.position_range.xyz)); }
@@ -468,7 +509,9 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   if (any(b.through > vec3<f32>(0.0))) {
     // The light that comes through from behind: shadowed where it enters.
     var open = 1.0;
-    if (receives && k.thickness > 0.0) { open = light_visibility(ShadowLight(light, false), p + r.l * b.enters, r.l, OFF_SURFACE); }
+    if (OG_EYE && receives && iris.share > 0.0) {
+      open = iris_open(ShadowLight(light, false), p);
+    } else if (receives && k.thickness > 0.0) { open = light_visibility(ShadowLight(light, false), p + r.l * b.enters, r.l, OFF_SURFACE); }
     o.diffuse += b.through * r.radiance * open;
   }
   return o;
@@ -850,16 +893,22 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // An eye: the base colour inside the iris lies under the cornea (eye.wgsl).
   // Take screen derivatives before iris_uv's non-uniform rim branch.
   var base_sample = vec4<f32>(1.0);
+  var base_at = uv;
   if ((mode & 64u) != 0u) {
     let base_uv_ref = material_uv(UV_MAP, uv);
     let base_dx = dpdxFine(base_uv_ref);
     let base_dy = dpdyFine(base_uv_ref);
-    var base_at = uv;
     if (physical.layers2.y > 0.0) {
       base_at = iris_uv(uv, t, bt, geo_n, v, physical.transmission.z, physical.layers2.y, physical.layers2.z);
     }
     let base_uv = material_uv(UV_MAP, base_at);
     base_sample = base_texel(base_uv, base_dx, base_dy);
+  }
+  if (OG_EYE) {
+    let ux = dpdxFine(uv);
+    let uy = dpdyFine(uv);
+    let metres = sqrt((dot(dpx, dpx) + dot(dpy, dpy)) / max(dot(ux, ux) + dot(uy, uy), 1e-12));
+    iris = iris_at(uv, base_at, t, bt, geo_n, max(physical.layers2.y, 1e-4), physical.layers2.z, metres);
   }
   var hook: Hook;
   hook.world = in.world_pos;
@@ -1076,7 +1125,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (!OG_ONLY_HAIR && any(sun.through > vec3<f32>(0.0))) {
     // The sun through it from behind: shadowed where it enters.
     var open = 1.0;
-    if (shadowed && k.thickness > 0.0) { open = light_visibility(SUN_LIGHT, in.world_pos + l * sun.enters, l, OFF_SURFACE); }
+    if (OG_EYE && shadowed && iris.share > 0.0) {
+      open = iris_open(SUN_LIGHT, in.world_pos);
+    } else if (shadowed && k.thickness > 0.0) { open = light_visibility(SUN_LIGHT, in.world_pos + l * sun.enters, l, OFF_SURFACE); }
     diffuse += sun.through * sun_color * open;
   }
   diffuse += s.albedo * sun_color * n_dot_l * shadow * caustics(in.world_pos) * keep;
@@ -1099,7 +1150,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let weight = (1.0 - w * w * w * w) * select(1.0, smoothstep(0.0, HAIR_TILT, length(across)), k.hair > 0.0);
     bent = safe_normalize(mix(n, safe_normalize(across, n), weight), n);
   }
-  let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, styled);
+  var at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, styled);
+  if (OG_EYE) { at.n = safe_normalize(mix(n, iris.axis, iris.share), n); }
   var around: Gathered;
   if (OG_COAT) {
     around = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), bent, n, s.roughness, coat_gi(at.p));
@@ -1108,7 +1160,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   }
   let irradiance = around.irradiance;
   let prefiltered = around.prefiltered;
-  let env_brdf = multi_scatter_ibl(f0_ibl, around.lut);
+  let env_brdf = multi_scatter_ibl(f0_ibl, around.lut) * base_facing(s);
   let kd_ibl = max(vec3<f32>(1.0) - env_brdf, vec3<f32>(0.0)) * (1.0 - s.metallic);
 
   // What the material's AO map and the style's shadow darkness keep of

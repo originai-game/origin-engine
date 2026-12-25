@@ -59,6 +59,8 @@ pub(crate) struct GpuMaterial {
     pub(crate) hair: bool,
     /// And no layer besides ([`StandardMaterial::is_only_hair`]).
     pub(crate) only_hair: bool,
+    /// An eye ([`StandardMaterial::irisRadius`]).
+    pub(crate) eye: bool,
     /// The widest scatter distance of an opaque material light spreads under
     /// ([`StandardMaterial::subsurface`], metres; 0: none).
     pub(crate) scatter: f32,
@@ -308,11 +310,22 @@ pub(crate) enum Coat {
     Layered,
     /// Hair alone (coat.wgsl `OG_ONLY_HAIR`).
     Hair,
+    /// No strands, but an eye, whose iris a pipeline of its own lights through
+    /// the cornea (eye.wgsl `OG_EYE`).
+    Eye,
 }
 
 impl Coat {
     pub(crate) fn is_some(self) -> bool {
-        self != Self::No
+        matches!(self, Self::Layered | Self::Hair)
+    }
+
+    /// Of a batch that draws no strands with `m`.
+    pub(crate) fn bare(m: &GpuMaterial) -> Self {
+        match m.physical.is_some() && m.eye {
+            true => Self::Eye,
+            false => Self::No,
+        }
     }
 }
 

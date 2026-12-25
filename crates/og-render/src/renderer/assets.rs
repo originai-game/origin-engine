@@ -851,6 +851,7 @@ impl Renderer {
                 volumetric: transmissive && material.thickness > 0.0,
                 hair: material.hair > 0.0,
                 only_hair: material.is_only_hair(),
+                eye: material.irisRadius > 0.0,
                 scatter: if material.subsurface > 0.0
                     && material.hair <= 0.0
                     && !material.is_transparent()

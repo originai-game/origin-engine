@@ -536,7 +536,7 @@ pub struct StandardMaterialDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub hair: f32,
-    /// An eye: the radius of the iris in uv, round the centre of the uv square. The base colour within it lies under the cornea and is seen refracted by ior, so the iris has depth and stays in view from the side. 0 is no eye.
+    /// An eye: the radius of the iris in uv, round the centre of the uv square. The base colour within it lies under the cornea and is seen refracted by ior, so the iris has depth and stays in view from the side, and lights reach it through the cornea, which gathers them on the side of the iris away from each. Give it a clearcoat for the tears over it: the eye then reflects by that alone. 0 is no eye.
     #[og::min(0)]
     #[og::max(0.5)]
     pub irisRadius: f32,
