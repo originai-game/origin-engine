@@ -487,12 +487,93 @@ pub(crate) struct SelfCollideScratch {
     ee_candidates: Vec<ContactPair>,
 }
 
+/// A row or a column of a cloth as it is solved at once, one entry a link.
+#[derive(Debug, Default)]
+struct Line {
+    along: Vec<Vec3>,
+    /// The system's eliminated upper diagonal and right-hand side.
+    upper: Vec<f32>,
+    change: Vec<f32>,
+}
+
+impl Line {
+    /// Solves the links of the chain of `n` points `first`, `first + stride`,
+    /// ... together: the same constraints as [`link`], which one at a time
+    /// carry a pull no further than a few links in an iteration. Each link
+    /// shares a point with the next alone, so the system is tridiagonal.
+    #[allow(clippy::too_many_arguments)]
+    fn solve(
+        &mut self,
+        points: &mut [Vec3],
+        w: &[f32],
+        (first, stride, n): (usize, usize, usize),
+        rest: f32,
+        alpha: f32,
+        lambda: &mut [f32],
+    ) {
+        self.along.clear();
+        self.upper.clear();
+        self.change.clear();
+        let at = |k: usize| first + k * stride;
+        let (mut upper, mut change) = (0.0, 0.0);
+        for (k, &so_far) in lambda.iter().enumerate() {
+            let (a, b) = (at(k), at(k + 1));
+            let d = points[b] - points[a];
+            let len = d.length();
+            let along = if len > 1e-9 { d / len } else { Vec3::ZERO };
+            // What this link and the one before do to each other, through a.
+            let lower = match self.along.last() {
+                Some(before) => -w[a] * before.dot(along),
+                None => 0.0,
+            };
+            if let Some(last) = self.upper.last_mut() {
+                *last = lower / upper;
+            }
+            let pivot = w[a] + w[b] + alpha - self.upper.last().map_or(0.0, |u| u * lower);
+            let error = if len > 1e-9 { rest - len } else { 0.0 };
+            change = (error - alpha * so_far - lower * change) / pivot;
+            upper = pivot;
+            self.along.push(along);
+            self.upper.push(0.0);
+            self.change.push(change);
+        }
+        let mut next = 0.0;
+        for k in (0..n - 1).rev() {
+            next = self.change[k] - self.upper[k] * next;
+            lambda[k] += next;
+            let push = self.along[k] * next;
+            points[at(k)] -= push * w[at(k)];
+            points[at(k + 1)] += push * w[at(k + 1)];
+        }
+    }
+}
+
+/// Every link of a cloth's grid, once, as chains of points in a line: the
+/// diagonals its triangles have, its columns and its rows, each with its first
+/// point, the way to the next and how many there are, and how many spacings a
+/// link is long.
+fn chains(cols: usize, rows: usize) -> impl Iterator<Item = ((usize, usize, usize), f32)> {
+    // Down and to the left, from the top row and then from the right column.
+    let slant = (1..cols + rows - 2).map(move |k| {
+        let (x, y) = (k.min(cols - 1), k.saturating_sub(cols - 1));
+        let n = (x + 1).min(rows - y);
+        ((y * cols + x, cols - 1, n), std::f32::consts::SQRT_2)
+    });
+    let down = (0..cols).map(move |x| ((x, cols, rows), 1.0));
+    let across = (0..rows).map(move |y| ((y * cols, 1, cols), 1.0));
+    slant.chain(down).chain(across)
+}
+
+/// Passes over a cloth's constraints in one of its iterations.
+const PASSES: u32 = 2;
+
 #[derive(Debug, Default)]
 struct ClothScratch {
     w: Vec<f32>,
     before: Vec<Vec3>,
     normals: Vec<Vec3>,
     lambda: Vec<f32>,
+    line: Line,
     bending: Vec<f32>,
     tether: Vec<f32>,
     collide: SelfCollideScratch,
@@ -616,7 +697,7 @@ impl ClothState {
         let _ = tick;
         let age = self.age;
         self.age = self.age.saturating_add(1);
-        let (cols, _) = self.dims();
+        let (cols, rows) = self.dims();
         let steps = cloth.substeps.min(16);
         let h = dt / steps as f32;
         if self.edges.0.is_empty() && !self.triangles.is_empty() {
@@ -696,18 +777,18 @@ impl ClothState {
             scratch.bending.resize(self.bends.len(), 0.0);
             scratch.tether.clear();
             scratch.tether.resize(self.tethers.len(), 0.0);
-            for _ in 0..cloth.iterations.min(64) {
-                for (k, &(a, b, factor)) in edges.iter().enumerate() {
-                    link(
-                        &mut self.points,
-                        a,
-                        b,
-                        cloth.spacing * factor,
-                        (scratch.w[a], scratch.w[b]),
-                        cloth.stiffness,
-                        h,
-                        &mut scratch.lambda[k],
-                    );
+            for _ in 0..PASSES * cloth.iterations.min(64) {
+                if cloth.stiffness > 0.0 {
+                    let alpha = 1.0 / (cloth.stiffness * h * h);
+                    let mut done = 0;
+                    for (chain, factor) in chains(cols as usize, rows as usize) {
+                        let own = &mut scratch.lambda[done..done + chain.2 - 1];
+                        done += own.len();
+                        let points = &mut self.points;
+                        let line = &mut scratch.line;
+                        let rest = cloth.spacing * factor;
+                        line.solve(points, &scratch.w, chain, rest, alpha, own);
+                    }
                 }
                 for (k, b) in self.bends.iter().enumerate() {
                     bend(
