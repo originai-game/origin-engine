@@ -43,8 +43,11 @@ export const DEFAULT_PARTS: Readonly<Record<string, SkinPart>> = {
       wait: "text-sm font-mono font-bold tabular-nums text-fg",
       count: "bottom-0 -end-1 px-1.5 py-px rounded-xs bg-shade/85 text-xs leading-tight font-mono font-bold tabular-nums text-fg",
       name: "text-xs font-semibold text-fg-soft",
+      focus: FOCUS,
     },
   },
+  "pan-zoom": { class: FOCUS },
+  scrim: { class: "bg-shade/65 backdrop-blur-sm" },
   status: {
     class: "rounded-control bg-layer-2/90 border border-tint/20 group-data-harmful/part:border-danger/70 group-data-helpful/part:border-success/70 shadow-plate",
     pieces: {

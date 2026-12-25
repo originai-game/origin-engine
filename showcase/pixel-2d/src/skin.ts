@@ -74,6 +74,9 @@ export const skin = (px: number): Skin => {
       answer: { class: `h-[${n(25)}] px-[${n(10)}] hover:brightness-125 active:translate-y-[${n(1)}]`, frame: order("order"), pieces: { yes: words(BONE), danger: words("#ff9a7a"), no: words(BONE) } },
       key: cap,
 
+      /** The dark the words lie on: over the key art, and over the held cavern. */
+      "title-ground": { class: "bg-gradient-to-r from-[#0c0815]/90 via-[#0c0815]/35 to-transparent" },
+      held: { class: "bg-gradient-to-r from-[#0d0916]/80 via-[#0d0916]/55 to-[#0d0916]/30" },
       title: { class: `${words(BONE)} text-[${n(24)}] leading-[${n(26)}]` },
       subtitle: { class: `${words(EMBER)} tracking-[${n(5)}]` },
 

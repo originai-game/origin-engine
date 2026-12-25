@@ -31,8 +31,8 @@ function Switch(props: { label: string; on: boolean; onToggle: (e: UiEvent) => v
   return (
     <View class="flex-row items-center justify-between w-full min-h-touch gap-3" role="switch" tabIndex={0} checked={props.on} onPress={props.onToggle}>
       <Text>{props.label}</Text>
-      <View class="w-10 p-0.5 rounded-capsule bg-tile data-on:bg-accent data-on:items-end" data-on={props.on}>
-        <View class="size-xs rounded-full bg-fg" />
+      <View part="track" class="w-10 p-0.5 data-on:items-end" data-on={props.on}>
+        <View part="thumb" class="size-2" />
       </View>
     </View>
   );
@@ -56,8 +56,8 @@ function Volume(props: { label: string; value: number; onSet: (e: UiEvent, value
         onChange={(e) => set(e, Number(e.value))}
         onKey={(e) => (e.key === "ArrowLeft" || e.key === "ArrowDown" ? set(e, props.value - STEP) : e.key === "ArrowRight" || e.key === "ArrowUp" ? set(e, props.value + STEP) : undefined)}
       >
-        <View class="h-meter w-full rounded-capsule bg-tile">
-          <View class="h-full rounded-capsule bg-accent" style={{ width: `${props.value * 100}%` }} />
+        <View part="track" class="h-meter w-full">
+          <View part="level" class="h-full" style={{ width: `${props.value * 100}%` }} />
         </View>
       </View>
     </View>
@@ -69,13 +69,13 @@ export function A11y(props: A11yProps) {
   return (
     <View class="absolute inset-0 items-center justify-center">
       <Show when={props.settings}>
-        <View class="w-pane-md max-w-full gap-3 p-6 rounded-panel bg-surface shadow-overlay" role="dialog" modal={true} label="Settings">
+        <View part="dialog" class="w-pane-md max-w-full gap-3 p-6" role="dialog" modal={true} label="Settings">
           <Text class="text-xl font-bold" role="heading" level={2}>Settings</Text>
           <View class="flex-row w-full gap-2" role="radiogroup" label="Section">
             <For each={TABS}>
               {(tab) => (
                 <View
-                  class="min-h-touch px-4 justify-center rounded-control bg-tile data-on:bg-accent data-on:text-bg"
+                  part="section" class="min-h-touch px-4 justify-center"
                   role="radio"
                   tabIndex={0}
                   checked={props.tab === tab().id}
@@ -94,23 +94,23 @@ export function A11y(props: A11yProps) {
             <Switch label="Subtitles" on={props.subtitles} onToggle={(e) => props.onSwitch(e, "subtitles")} />
           </Show>
           <View class="flex-row justify-end w-full">
-            <View class="min-h-touch px-6 justify-center rounded-button bg-accent text-bg font-semibold" role="button" tabIndex={0} onPress={props.onDone}>
+            <View part="order" class="min-h-touch px-6 justify-center" role="button" tabIndex={0} onPress={props.onDone}>
               <Text>Done</Text>
             </View>
           </View>
         </View>
       </Show>
       <Show when={props.pause}>
-        <View class="gap-3 p-6 rounded-panel bg-surface shadow-overlay transition duration-200 starting:opacity-0 starting:scale-90 motion-reduce:starting:scale-100" role="dialog" modal={true} label="Paused">
+        <View part="dialog" class="gap-3 p-6 transition duration-200 starting:opacity-0 starting:scale-90 motion-reduce:starting:scale-100" role="dialog" modal={true} label="Paused">
           <Text class="text-xl font-bold" role="heading" level={2}>Paused</Text>
-          <View class="min-h-touch px-6 justify-center rounded-button bg-accent text-bg font-semibold" role="button" tabIndex={0} onPress={props.onResume}>
+          <View part="order" class="min-h-touch px-6 justify-center" role="button" tabIndex={0} onPress={props.onResume}>
             <Text>Resume</Text>
           </View>
         </View>
       </Show>
       <View class="absolute bottom-xl inset-x-0 items-center" role="status" live="polite">
         <Show when={props.saved}>
-          <Text class="px-4 py-2 rounded-capsule bg-surface-raised">{props.saved}</Text>
+          <Text part="notice" class="px-4 py-2">{props.saved}</Text>
         </Show>
       </View>
     </View>
