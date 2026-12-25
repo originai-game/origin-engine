@@ -224,9 +224,12 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             tail_color,
             orbit,
             rise,
+            ground,
             ..
         } => {
-            if !finite(width) || width.iter().any(|w| *w < 0.0) {
+            if !(ground.is_finite() && *ground >= 0.0) {
+                Some("a negative ground: write how far below it the ground may be, in metres")
+            } else if !finite(width) || width.iter().any(|w| *w < 0.0) {
                 Some("a negative or non-finite width: write widths of 0 or more")
             } else if !lifetime.is_finite() || *lifetime < 0.0 {
                 Some("a negative lifetime: write 0 or more seconds")

@@ -105,6 +105,8 @@ struct Playing<'a> {
     beam_target: u64,
     /// Where og.Vfx.particleTarget is at the tick, which its particles step with.
     particle_target: Option<Vec3>,
+    /// og.Vfx.source.
+    source: u64,
     /// og.Vfx.body.
     body: u64,
     layers: u32,
@@ -262,6 +264,7 @@ fn collect_playing<'a>(
     let edge_s = Slot::of(layout, "trailTarget");
     let target_s = Slot::of(layout, "beamTarget");
     let sought_s = Slot::of(layout, "particleTarget");
+    let source_s = Slot::of(layout, "source");
     let body_s = Slot::of(layout, "body");
     let layers_s = Slot::of(layout, "layers");
     let layered_s = Slot::of(layout, "layered");
@@ -443,6 +446,14 @@ fn collect_playing<'a>(
         if draws.is_empty() {
             continue;
         }
+        for (i, el) in l.vfx.elements.iter().enumerate() {
+            if let og_bundle::vfx::VfxKind::Trail { ground, .. } = &el.kind
+                && *ground > 0.0
+                && layer.is_none()
+            {
+                anchored_edges.insert(i, Edge::Ground(*ground * scale));
+            }
+        }
         let slots = draws
             .iter()
             .map(|d| match &l.links[d.element] {
@@ -474,6 +485,7 @@ fn collect_playing<'a>(
             particle_target: (v.uint(&sought_s))
                 .filter(|&t| t != 0 && world.is_alive(og_ecs::Entity::from_bits(t)))
                 .map(|t| h.tick_world_of(t).w_axis.truncate()),
+            source: v.uint(&source_s).unwrap_or(0),
             body: v.uint(&body_s).unwrap_or(0),
             edge,
             anchored_edges,
@@ -541,7 +553,15 @@ pub(crate) fn extract_particles(
     }
     let rate = rate.max(1.0);
     let playing = collect_playing(world, rs, h, &loaded, tick, rate, false);
-    rs.sweeps.record(&playing, rate);
+    let physics = rs.draw.atmo.physics.clone();
+    rs.sweeps.record(&playing, rate, |p, at, reach| {
+        let own = crate::bind::vfx::contact::lineage(p.source, p.entity, |e| world.parent_of(e));
+        // From a hand's breadth over it: what lies on the ground is not under it.
+        let way = (at + Vec3::Y * 0.1, at - Vec3::Y * reach);
+        let physics = physics.as_ref()?;
+        let on = crate::bind::vfx::contact::meet(physics, way, 0.0, 0, &own).ok()??;
+        Some((on.point, on.normal.try_normalize()?))
+    });
     if playing.is_empty() {
         return;
     }
@@ -886,6 +906,12 @@ pub(crate) fn extract(
                         ..Default::default()
                     };
                     let edge = anchored_edges.get(&d.element).copied().unwrap_or(edge);
+                    if matches!(edge, Edge::Ground(_)) {
+                        let head = sampling.then(|| position + moved.w_axis.truncate());
+                        let mark = rs.sweeps.mark(id, clock, rate, head, &style);
+                        rs.scene.effects.ribbons.extend(mark);
+                        continue;
+                    }
                     if !matches!(edge, Edge::Camera) {
                         let tip = position + moved.w_axis.truncate();
                         let Some(axis) = edge.span(tip) else { continue };
