@@ -901,6 +901,9 @@ pub struct ImagePixelsDesc {
     pub rgba: Uint8Array,
     /// How its texels are read: color (sRGB colour: a map, a leaf atlas), linear (data: a normal map, a mask) or pixel (sRGB, sampled nearest).
     pub kind: ImageKind,
+    /// For a map its material cuts at alphaTest 0.5: how many pictures it holds along each side (1 for one, 4 for a plant's textures.leaves). Its mips then keep the share of each picture the cut leaves, so thin leaves stay from a distance as a cooked material's do. 0 averages alpha alone, and they fade out.
+    #[og::max(64)]
+    pub cutout: u32,
 }
 
 /// What og.load.imagePixels made.
@@ -911,7 +914,7 @@ pub struct ImagePixelsInfo {
     pub texture: Texture,
 }
 
-/// Make a texture of RGBA8 texels the game holds (og.procgen.plant's textures, a generator's or a painting's), at once: no file, no decode, no wait, so it is ready (and deterministic) at the call. It is an uncooked image like og.load.imageData's: its mips are made when it is uploaded (a box filter, colour in linear light, alpha as stored), one of kind pixel is sampled nearest, and og.load.release frees it.
+/// Make a texture of RGBA8 texels the game holds (og.procgen.plant's textures, a generator's or a painting's), at once: no file, no decode, no wait, so it is ready (and deterministic) at the call. It is an uncooked image like og.load.imageData's: its mips are made when it is uploaded (a box filter, colour in linear light, alpha as stored unless `cutout`), one of kind pixel is sampled nearest, and og.load.release frees it.
 #[og::aliases("DataTexture, texture from pixels, texture from bytes, RGBA texture, raw image, Texture2D.SetPixels, ImageTexture.create_from_image")]
 #[og::returns(
     "Refused for rgba that is not width × height × 4 bytes, or a side past the device's largest texture (RenderCapabilities.maxRenderTargetSize)."

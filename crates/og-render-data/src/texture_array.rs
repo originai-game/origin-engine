@@ -47,7 +47,9 @@ impl TextureArrayData {
                     TextureFormat::Rgba8,
                     t.color_space,
                     match t.mips {
-                        Mips::Generate => TextureDesc::full_chain(t.width, t.height),
+                        Mips::Generate | Mips::Cutout { .. } => {
+                            TextureDesc::full_chain(t.width, t.height)
+                        }
                         Mips::None => 1,
                     },
                     false,

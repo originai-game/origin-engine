@@ -315,6 +315,27 @@ fn restart_compares_a_cloth_material_by_its_pixels_not_the_texture_slot() {
 }
 
 #[test]
+fn an_image_said_to_be_cut_out_keeps_its_coverage_in_its_mips() {
+    let e = make_engine();
+    let mips = |cutout: f64| {
+        let desc = [
+            ("rgba".into(), WireValue::U8(vec![255; 4])),
+            ("cutout".into(), WireValue::Number(cutout)),
+        ];
+        let desc = encode_value(&WireValue::Object(desc.into()));
+        let image = crate::og_load_image_pixels(e, "leaves".into(), Some(&desc)).unwrap();
+        let eng = crate::engine::engine(e).unwrap();
+        let rs = eng.render.borrow();
+        let slot = crate::world::assets::index_of(image.texture as f64).unwrap();
+        let texture = rs.textures.get(slot).copied().unwrap();
+        rs.scene.texture(texture).unwrap().mips
+    };
+    assert_eq!(mips(0.), og_render::Mips::Generate);
+    assert_eq!(mips(4.), og_render::Mips::Cutout { tiles: 4 });
+    let _ = og_engine_destroy(e);
+}
+
+#[test]
 fn a_material_made_freed_and_made_again_holds_one() {
     let red = |e: u32| {
         crate::og_render_standard_material(

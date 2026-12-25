@@ -171,7 +171,7 @@ impl Renderer {
             ColorSpace::Linear => wgpu::TextureFormat::Rgba8Unorm,
         };
         let mip_level_count = match texture.mips {
-            Mips::Generate => mips::mip_count(texture.width, texture.height),
+            Mips::Generate | Mips::Cutout { .. } => mips::mip_count(texture.width, texture.height),
             Mips::None => 1,
         };
         let mut usage = wgpu::TextureUsages::TEXTURE_BINDING
@@ -196,23 +196,35 @@ impl Renderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        crate::traffic::write_texture(
-            &self.queue,
-            wgpu::TexelCopyTextureInfo {
-                texture: &tex,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &texture.rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(texture.width * 4),
-                rows_per_image: Some(texture.height),
-            },
-            size,
-        );
-        if mip_level_count > 1 {
+        let write = |level: u32, rgba: &[u8]| {
+            let (width, height) = ((size.width >> level).max(1), (size.height >> level).max(1));
+            crate::traffic::write_texture(
+                &self.queue,
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        };
+        write(0, &texture.rgba);
+        if let Mips::Cutout { tiles } = texture.mips {
+            for (level, rgba) in (1..).zip(og_render_data::cutout::levels(texture, tiles)) {
+                write(level, &rgba);
+            }
+        } else if mip_level_count > 1 {
             // Batch mip generation across textures while capping passes per
             // command buffer below Metal's MAX_COMMAND_BUFFERS budget.
             let enc = batch.reserve_passes(&self.device, &self.queue, mip_level_count - 1);

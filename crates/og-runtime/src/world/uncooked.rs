@@ -293,7 +293,7 @@ fn apply(eng: &Engine, job: Job, recorded_failure: bool) -> bool {
                 linear,
             } => take_image(image, &name).map(|d| {
                 let (width, height) = (d.width, d.height);
-                let texture = add_image(eng, d, pixel, linear);
+                let texture = add_image(eng, d, pixel, linear, og_render::Mips::Generate);
                 eng.assets.borrow_mut().entries[job.entry].payload = Payload::Image {
                     texture,
                     width,

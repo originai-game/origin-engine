@@ -67,9 +67,15 @@ pub(crate) fn image_data(
     }))
 }
 
-/// An image's texels as a texture of the world's renderer, mips made on
+/// An image's texels as a texture of the world's renderer, `mips` made on
 /// upload, a `pixel` one sampled nearest: its index in `RenderState::textures`.
-pub(super) fn add_image(eng: &Engine, d: Decoded, pixel: bool, linear: bool) -> usize {
+pub(super) fn add_image(
+    eng: &Engine,
+    d: Decoded,
+    pixel: bool,
+    linear: bool,
+    mips: og_render::Mips,
+) -> usize {
     let mut rs = eng.render.borrow_mut();
     let handle = rs.scene.add_texture(og_render::TextureData {
         width: d.width,
@@ -80,7 +86,7 @@ pub(super) fn add_image(eng: &Engine, d: Decoded, pixel: bool, linear: bool) -> 
         } else {
             og_render::ColorSpace::Srgb
         },
-        mips: og_render::Mips::Generate,
+        mips,
     });
     if pixel {
         rs.scene
@@ -130,6 +136,10 @@ pub(crate) fn image_pixels(
         },
         pixel,
         linear,
+        match desc.cutout {
+            0 => og_render::Mips::Generate,
+            tiles => og_render::Mips::Cutout { tiles },
+        },
     );
     let mut assets = eng.assets.borrow_mut();
     let entry = assets.entries.len();
