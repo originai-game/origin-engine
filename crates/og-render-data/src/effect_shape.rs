@@ -231,7 +231,7 @@ fn facet(m: &mut MeshData, points: [(Vec3, [f32; 2]); 3]) {
 }
 
 /// Appends a band along `line` (centre, half its width as a vector, u) as
-/// piece `piece`; `normal` faces its lit side.
+/// piece `piece`, wound counter-clockwise seen from the side `normal` faces.
 fn band(m: &mut MeshData, line: &[(Vec3, Vec3, f32)], piece: u32, normal: impl Fn(usize) -> Vec3) {
     let first = m.vertices.len() as u32;
     let v = piece as f32;
@@ -243,7 +243,12 @@ fn band(m: &mut MeshData, line: &[(Vec3, Vec3, f32)], piece: u32, normal: impl F
     }
     for k in 0..line.len() as u32 - 1 {
         let a = first + k * 2;
-        m.indices.extend([a, a + 1, a + 3, a, a + 3, a + 2]);
+        let ((p, half, _), (q, half_on, _)) = (line[k as usize], line[k as usize + 1]);
+        let faces = (half + half_on).cross(q - p).dot(normal(k as usize)) >= 0.0;
+        m.indices.extend(match faces {
+            true => [a, a + 1, a + 3, a, a + 3, a + 2],
+            false => [a, a + 3, a + 1, a, a + 2, a + 3],
+        });
     }
 }
 
@@ -645,6 +650,18 @@ mod tests {
                 3,
             ),
             (
+                EffectShape::Spiral {
+                    count: 2,
+                    turns: -0.5,
+                    radius: [1.0, 1.5],
+                    height: [0.0, 0.0],
+                    width: 0.3,
+                    peak: 0.5,
+                    tilt: 0.0,
+                },
+                2,
+            ),
+            (
                 EffectShape::Rays {
                     count: 20,
                     inner: 0.1,
@@ -678,6 +695,14 @@ mod tests {
             assert!(us.clone().fold(0.0, f32::max) > 0.9 && us.fold(0.0, f32::max) <= 1.0);
             let last = m.vertices.iter().map(|v| v.uv[1].floor() as u32).max();
             assert_eq!(last, Some(pieces - 1), "{shape:?}");
+            // Shown on the side its normals face: a one-sided material culls the other.
+            for t in m.indices.chunks(3) {
+                let corners = [t[0], t[1], t[2]].map(|i| &m.vertices[i as usize]);
+                let [a, b, c] = corners.map(|v| Vec3::from_array(v.position));
+                let wound = (b - a).cross(c - a);
+                let normal: Vec3 = corners.map(|v| Vec3::from_array(v.normal)).iter().sum();
+                assert!(wound.dot(normal) >= -1e-6, "{shape:?} faces away");
+            }
         }
     }
 
