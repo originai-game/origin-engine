@@ -1,11 +1,11 @@
 //! `og preview vfx <content-id>... [--project DIR] [--out DIR] [--size WxH]
 //! [--params '{"power":0.5}'] [--seed 42] [--release SECONDS] [--live PORT]
-//! [--hud [--unit PX]] [--layers 0,2-4] [--ticks 1,8-14,30]
+//! [--hud [--unit PX]] [--layered] [--layers 0,2-4] [--ticks 1,8-14,30]
 //! [--stage dusk|day] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]`: what an effect looks like, how big
 //! it is and what it costs, without writing a scene for it.
 //!
 //! `--hud` plays file.vfx or file.particles on a full-viewport HUD
-//! `<Effect>` instead. One run per asset fixes the first paint tick and
+//! `<Effect>` instead, `--layered` a file.vfx flat, as a 2D game draws it. One run per asset fixes the first paint tick and
 //! attributes UI warnings (which don't name the asset). No world metrics.
 //!
 //! Each checked file.vfx (3D) or file.vfx2d (2D) declaration is played
@@ -135,6 +135,9 @@ pub struct PreviewVfxReq {
     /// Preview file.vfx or file.particles on a full-screen HUD Effect instead of a world stage. No bounds or GPU cost pass.
     #[serde(default)]
     pub hud: bool,
+    /// Show file.vfx as a 2D game draws it (og.Vfx.layered): flat, from the front, over a wall of metre squares. With --project-look, on a pixel look's own grid.
+    #[serde(default)]
+    pub layered: bool,
     /// CSS pixels per effect unit with --hud (positive, default 1). The origin is the viewport centre; box emitters fill the viewport.
     #[serde(default)]
     pub unit: Option<f32>,
@@ -260,6 +263,7 @@ fn hud_unit(req: &PreviewVfxReq) -> Result<Option<f32>, String> {
         (req.camera.is_some(), "--camera"),
         (req.quality.is_some(), "--quality"),
         (req.together, "--together"),
+        (req.layered, "--layered"),
         (req.cost_only, "--cost-only"),
     ] {
         if given {
@@ -496,6 +500,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         stage,
         keep: req.keep,
         together: req.together,
+        layered: req.layered,
         project_look: req.project_look,
         look,
         scene: req.scene.unwrap_or_default(),
@@ -559,6 +564,8 @@ const FLAT_SHARE: f64 = 0.05;
 /// across: from its side, +Z to the right.
 const VIEW_DIR_LONG: [f64; 3] = [-5.0, 1.4, 1.4];
 const LONG_SHARE: f64 = 1.6;
+/// A 2D game has one side.
+const VIEW_DIR_LAYERED: [f64; 3] = [0.0, 0.0, 1.0];
 /// The timed run: empty frames from `BASE_FROM` seconds, the effect at
 /// `BASE_FROM + GAP`, its first `WARM` ticks (one-off uploads) not counted.
 const BASE_FROM: f64 = 0.4;
@@ -592,6 +599,7 @@ struct Args {
     stage: String,
     keep: bool,
     together: bool,
+    layered: bool,
     project_look: bool,
     look: String,
     scene: String,
@@ -875,6 +883,11 @@ impl Stage<'_> {
             .rev()
             .find(|l| l.starts_with('{'))
             .and_then(|l| serde_json::from_str::<Value>(l).ok());
+        let err = String::from_utf8_lossy(&output.stderr);
+        // A command that threw leaves the run going: an empty sheet.
+        if let Some((_, why)) = err.split_once("preview stage refused: ") {
+            return Err(why.lines().next().unwrap_or_default().to_string());
+        }
         match summary {
             Some(s) if s["renderer"] == "none" => Err(format!(
                 "the VFX stage needs a renderer: {}",
@@ -882,7 +895,6 @@ impl Stage<'_> {
             )),
             Some(s) if output.status.success() => Ok((s, out)),
             _ => {
-                let err = String::from_utf8_lossy(&output.stderr);
                 let tail: Vec<&str> = err.lines().rev().take(12).collect();
                 Err(format!(
                     "the stage's run failed ({}):\n{}",
@@ -1340,7 +1352,7 @@ fn framing(b: Option<Bounds>) -> ([f64; 3], f64) {
     (centre, distance)
 }
 
-fn view_command(b: Option<Bounds>, lift: f64) -> String {
+fn view_command(b: Option<Bounds>, lift: f64, layered: bool) -> String {
     let (mut c, distance) = framing(b);
     c[1] += lift;
     // A mark on the ground (a decal, a ground ring) is looked down on: from
@@ -1352,6 +1364,7 @@ fn view_command(b: Option<Bounds>, lift: f64) -> String {
     // A jet, a bolt or a slash's reach is a dot from its front.
     let long = b.is_some_and(|b| b.max[2] - b.min[2] > (b.max[0] - b.min[0]) * LONG_SHARE);
     let dir = match (flat, long) {
+        _ if layered => VIEW_DIR_LAYERED,
         (true, _) => VIEW_DIR_FLAT,
         (_, true) => VIEW_DIR_LONG,
         _ => VIEW_DIR,
@@ -1424,7 +1437,11 @@ fn shots(
                 commands.push(format!(
                     "{:.3}:{}",
                     t + 0.1,
-                    view_command(boxes[i].map(|m| m.core), lift)
+                    view_command(
+                        boxes[i].map(|m| m.core),
+                        lift,
+                        stage.context["layered"] == true
+                    )
                 ));
                 commands.push(format!("{:.3}:lift:{lift:.4}", t + 0.1));
             }
@@ -1771,7 +1788,10 @@ fn cost(
     let _ = std::fs::remove_file(&trace);
     let mut commands = vec![
         "0:stage:show".to_string(),
-        format!("0.1:{}", view_command(b, lift)),
+        format!(
+            "0.1:{}",
+            view_command(b, lift, stage.context["layered"] == true)
+        ),
         format!("0.1:lift:{lift:.4}"),
     ];
     for play in 0..PLAYS {
@@ -1869,7 +1889,10 @@ fn together(
     };
     let mut commands = vec![
         "0:stage:show".to_string(),
-        format!("0.1:{}", view_command(Some(grid), 0.0)),
+        format!(
+            "0.1:{}",
+            view_command(Some(grid), 0.0, stage.context["layered"] == true)
+        ),
     ];
     for (i, e) in effects.iter().enumerate() {
         let (x, z) = place(i);
@@ -2102,6 +2125,12 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 .into(),
         ));
     }
+    if a.layered && effects.iter().any(|e| e.factory != "vfx") {
+        return Err((
+            2,
+            "--layered shows file.vfx in 2D; file.vfx2d always is".into(),
+        ));
+    }
     if dim == "2d"
         && (a.project_look
             || !a.look.is_empty()
@@ -2166,6 +2195,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             "look": look, "scene": a.scene, "position": a.position, "camera": a.camera,
             "motion": a.motion,
             "sockets": a.sockets,
+            "layered": a.layered,
             "stage": a.stage, "size": a.size, "quality": a.quality, "engine": p.engine,
         })
     };
@@ -2243,7 +2273,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             let mut setup = vec![];
             if a.hud_unit.is_none() && dim == "3d" {
                 setup.push(
-                    view_command(None, 0.)
+                    view_command(None, 0., a.layered)
                         .split(':')
                         .map(str::to_owned)
                         .collect::<Vec<_>>(),
