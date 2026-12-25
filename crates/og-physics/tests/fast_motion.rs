@@ -317,6 +317,215 @@ fn nothing_trips_on_the_edges_within_a_flat_ground() {
     }
 }
 
+/// A flat height field of `columns` samples 0.5 m apart, its middle at `middle`.
+fn heights(w: &mut World, p: &PhysicsSystem, columns: u32, middle: f32) {
+    let long = (columns - 1) as f32 * 0.5;
+    let field = HeightfieldDesc {
+        columns,
+        rows: 9,
+        size: Vec2::new(long, 4.0),
+        heights: vec![0.0; columns as usize * 9].into(),
+        holes: None,
+        stamps: Default::default(),
+    };
+    p.set_heightfield(9, field).unwrap();
+    let ground = Collider {
+        shape: SHAPE_HEIGHTFIELD,
+        mesh: 9,
+        friction: 0.0,
+        ..Collider::default()
+    };
+    spawn_static(w, at(middle, 0.0, 0.0), ground);
+}
+
+/// Balls, boxes and capsules sent along flat `ground` go on as they went.
+fn none_trips_on(ground: &str, profile: u32) {
+    let smooth = |c| Collider { friction: 0.0, ..c };
+    let slides = [
+        ("ball", ball(), 0.1),
+        ("box", Collider::cuboid(Vec3::splat(0.2)), 0.1),
+        ("capsule", Collider::capsule(0.1, 0.2), 0.2),
+    ];
+    for (name, slider, half) in slides {
+        for (speed, k) in [2.0, 10.0, 30.0]
+            .iter()
+            .flat_map(|s| (0..6).map(move |k| (*s, k)))
+        {
+            let settings = Physics {
+                profile,
+                ..Physics::default()
+            };
+            let (mut w, p) = world(settings, 1);
+            match ground {
+                // Its chunks meet 128 m from its start, 1 m ahead of the slider.
+                "the chunks of a height field" => heights(&mut w, &p, 601, 24.0),
+                "a 2D height field" => heights(&mut w, &p, 121, 28.0),
+                "a 2D mesh" => {
+                    // Not quite straight, or its outline would be one edge.
+                    let x = |i: u32| i as f32 * 0.5;
+                    let top = |i: u32| Vec3::new(x(i), (i % 2) as f32 * -1e-5, 0.0);
+                    let bottom = |i: u32| Vec3::new(x(i), -1.0, 0.0);
+                    let quad = |i: u32| [[i, 101 + i, i + 1], [i + 1, 101 + i, 102 + i]];
+                    let mesh = MeshDesc {
+                        positions: (0..101).map(top).chain((0..101).map(bottom)).collect(),
+                        indices: (0..100).flat_map(quad).collect(),
+                    };
+                    p.set_mesh(7, mesh).unwrap();
+                    spawn_static(&mut w, at(0.0, 0.0, 0.0), smooth(Collider::trimesh(7)));
+                }
+                "a 2D polyline" => {
+                    let line = MeshDesc {
+                        positions: (0..101).map(|i| Vec3::X * i as f32 * 0.5).collect(),
+                        indices: (0..100).map(|i| [i, i + 1, i + 1]).collect(),
+                    };
+                    p.set_mesh(7, line).unwrap();
+                    let line = Collider {
+                        shape: SHAPE_POLYLINE,
+                        ..Collider::trimesh(7)
+                    };
+                    spawn_static(&mut w, at(0.0, 0.0, 0.0), smooth(line));
+                }
+                _ => {
+                    for i in 0..100 {
+                        let tile = Collider::cuboid(Vec3::splat(0.5));
+                        let place = at(i as f32 * 0.5 + 0.25, -0.25, 0.0);
+                        spawn_static(&mut w, place, smooth(tile));
+                    }
+                }
+            }
+            let start = at(1.0 + speed / 60.0 * k as f32 / 6.0, half, 0.13);
+            let body = RigidBody {
+                lock: LOCK_ROTATION_X | LOCK_ROTATION_Y | LOCK_ROTATION_Z,
+                ..RigidBody::dynamic()
+            };
+            let e = spawn_body(&mut w, start, body, smooth(slider));
+            let going = Velocity {
+                linear: Vec3::X * speed,
+                ..Velocity::default()
+            };
+            w.insert(e, going).unwrap();
+            for _ in 0..60 {
+                w.step().unwrap();
+                let y = transform(&w, e).position.y;
+                let what = format!("a {name} at {speed} m/s on {ground}, start {k}");
+                assert!((y - half).abs() < 1e-3, "{what}: at {y}");
+                let v = velocity(&w, e).linear;
+                assert!(v.distance(Vec3::X * speed) < 0.01, "{what}: now {v}");
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_trips_on_the_chunks_of_a_height_field() {
+    none_trips_on("the chunks of a height field", PROFILE_3D);
+}
+
+#[test]
+fn nothing_trips_on_a_2d_height_field() {
+    none_trips_on("a 2D height field", PROFILE_2D);
+}
+
+#[test]
+fn nothing_trips_on_a_2d_mesh() {
+    none_trips_on("a 2D mesh", PROFILE_2D);
+}
+
+#[test]
+fn nothing_trips_on_a_2d_polyline() {
+    none_trips_on("a 2D polyline", PROFILE_2D);
+}
+
+#[test]
+fn nothing_trips_on_a_row_of_2d_boxes() {
+    none_trips_on("a row of 2D boxes", PROFILE_2D);
+}
+
+/// What the ground beside a box hides is no wall; what stands out of it is.
+#[test]
+fn a_step_in_a_row_of_2d_boxes_still_stops_and_a_ridge_still_holds() {
+    let flat = Physics {
+        profile: PROFILE_2D,
+        ..Physics::default()
+    };
+    let tile = Collider::cuboid(Vec3::splat(1.0));
+    let smooth = |c| Collider { friction: 0.0, ..c };
+    for (name, slider) in [
+        ("ball", ball()),
+        ("box", Collider::cuboid(Vec3::splat(0.2))),
+    ] {
+        // Up a step of 15 cm: stopped. The same way down it: not.
+        for (up, way) in [(true, 1.0), (false, -1.0)] {
+            let (mut w, _) = world(flat, 1);
+            spawn_static(&mut w, at(-0.5, -0.5, 0.0), smooth(tile));
+            spawn_static(&mut w, at(-1.5, -0.5, 0.0), smooth(tile));
+            spawn_static(&mut w, at(0.5, -0.35, 0.0), smooth(tile));
+            let start = if up {
+                at(-0.5, 0.1, 0.0)
+            } else {
+                at(0.5, 0.25, 0.0)
+            };
+            let body = RigidBody {
+                lock: LOCK_ROTATION_Z,
+                ..RigidBody::dynamic()
+            };
+            let e = spawn_body(&mut w, start, body, smooth(slider));
+            let going = Velocity {
+                linear: Vec3::X * way * 2.0,
+                ..Velocity::default()
+            };
+            w.insert(e, going).unwrap();
+            run(&mut w, 30);
+            let x = transform(&w, e).position.x;
+            let there = if up { x < -0.09 } else { x < -0.3 };
+            assert!(there, "a {name}, up: {up}: at {x}");
+        }
+    }
+    // A wall that rises from the row holds what only its foot is met by.
+    let (mut w, _) = world(flat, 1);
+    spawn_static(&mut w, at(-0.5, -0.5, 0.0), smooth(tile));
+    spawn_static(&mut w, at(0.5, 0.0, 0.0), smooth(tile));
+    let turn = quat_from_axis_angle(Vec3::Z, 0.3);
+    let low = 0.1 * (cos(0.3) + sin(0.3));
+    let held = RigidBody {
+        lock: LOCK_ROTATION_Z,
+        ..RigidBody::dynamic()
+    };
+    let slider = smooth(Collider::cuboid(Vec3::splat(0.2)));
+    let e = spawn_body(&mut w, rotated(at(-0.5, low, 0.0), turn), held, slider);
+    let going = Velocity {
+        linear: Vec3::X * 2.0,
+        ..Velocity::default()
+    };
+    w.insert(e, going).unwrap();
+    run(&mut w, 30);
+    let x = transform(&w, e).position.x;
+    assert!(
+        x < 0.005 - low,
+        "a leaning box against the foot of a wall: at {x}"
+    );
+    // Two boxes leant together, their upper corners at the origin.
+    for lean in [0.1f32, 0.5] {
+        let (mut w, _) = world(flat, 1);
+        for side in [-1.0, 1.0] {
+            let turn = quat_from_axis_angle(Vec3::Z, -side * lean);
+            let middle = turn * Vec3::new(side * 0.5, -0.5, 0.0);
+            spawn_static(&mut w, rotated(Transform::at(middle), turn), tile);
+        }
+        let held = RigidBody {
+            lock: LOCK_TRANSLATION_X,
+            ..RigidBody::dynamic()
+        };
+        let e = spawn_body(&mut w, at(0.0, 0.1, 0.0), held, ball());
+        run(&mut w, 60);
+        let y = transform(&w, e).position.y;
+        assert!(
+            (y - 0.1).abs() < 2e-3,
+            "a ball on a ridge of {lean}: at {y}"
+        );
+    }
+}
+
 /// Bodies of `shape` sent at 16 by 16 m of ground from 40 places, up from
 /// below it or down from above: none gets through.
 fn none_passes(name: &str, shape: Collider, speed: f32, up: bool, height: fn(f32, f32) -> f32) {

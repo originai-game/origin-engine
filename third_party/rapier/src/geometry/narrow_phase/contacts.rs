@@ -2,6 +2,7 @@
 //! (single-threaded loop and broadcast parallel-for over the update
 //! candidates), plus the deferred solver-graph coloring pass.
 
+use super::inner_edges::{Grounds, is_ground};
 use super::pair_update::{
     self, HintsPtr, OUTCOME_CLEARED_IN_GRAPH, OUTCOME_FULL, OUTCOME_FULL_COMPOSITE,
     OUTCOME_RECYCLED_REQUALIFIED, PairTransition,
@@ -94,6 +95,9 @@ impl NarrowPhase {
             |gid| gid.contact_graph_index,
         );
 
+        // og (PATCHED.md): the grounds that may be joined to one another.
+        let grounds = self.joined_grounds(&update_candidates, bodies, colliders);
+
         // Begin/end-touch transitions detected during the update; applied by the
         // sorted post-loop pass (see `PairTransition`).
         #[cfg(not(feature = "parallel"))]
@@ -115,6 +119,7 @@ impl NarrowPhase {
                 query_dispatcher,
                 &awake_body_mask,
                 hints_ptr,
+                &grounds,
                 soft_ctx,
                 &mut transitions,
             )
@@ -142,6 +147,7 @@ impl NarrowPhase {
                 query_dispatcher,
                 &awake_body_mask,
                 hints_ptr,
+                &grounds,
                 soft_ctx,
                 &snd,
             )
@@ -321,6 +327,44 @@ impl NarrowPhase {
                 self.solver_graph_valid = false;
             }
         }
+    }
+
+    /// og (PATCHED.md): the [`Grounds`] of what `candidates` are pairs of.
+    fn joined_grounds(
+        &self,
+        candidates: &[u32],
+        bodies: &RigidBodySet,
+        colliders: &ColliderSet,
+    ) -> Grounds {
+        let graph = &self.contact_graph.graph;
+        let ground = |h: ColliderHandle| colliders.get(h).is_some_and(|co| is_ground(co, bodies));
+        let mut held = Vec::new();
+        for id in candidates {
+            let edge = &graph.raw_edges()[*id as usize];
+            let ends = [edge.source(), edge.target()];
+            match ends.map(|node| ground(graph[node])) {
+                [true, false] => held.push((graph[ends[1]].into_raw_parts().0, ends[1])),
+                [false, true] => held.push((graph[ends[0]].into_raw_parts().0, ends[0])),
+                _ => {}
+            }
+        }
+        held.sort_unstable_by_key(|(raw, _)| *raw);
+        let mut grounds = Grounds::new();
+        // From the graph: a pair may be left out of the candidates.
+        held.dedup();
+        for (raw, node) in held {
+            let from = grounds.len();
+            for (a, b, _) in self.contact_graph.interactions_with(node) {
+                let other = if a.into_raw_parts().0 == raw { b } else { a };
+                if ground(other) {
+                    grounds.push((raw, other));
+                }
+            }
+            if grounds.len() - from < 2 {
+                grounds.truncate(from);
+            }
+        }
+        grounds
     }
 
     /// Applies the begin/end-touch transitions recorded by the pair update, in

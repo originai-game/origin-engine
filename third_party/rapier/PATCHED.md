@@ -35,12 +35,22 @@ multibody hangs from it.
   groups keep the solver off that pair. Our characters are such colliders,
   moved by hand each tick; unpatched, a character standing still within the
   prediction distance of a box, or on it, wakes it on every tick.
-- `src/geometry/narrow_phase/inner_edges.rs`: a height field that fixes its
-  inner edges is met from either side. parry has that for meshes alone:
-  unpatched, everything that comes from below passes through the field. A shape
-  whose center is above it meets its upper side alone, and the sweep of a fast
-  body (`src/dynamics/ccd/sweeps.rs`) takes the field for one-sided under the
-  same condition, no longer always.
+- `src/geometry/narrow_phase/inner_edges.rs`: what slides over flat ground meets
+  no edge within it. parry sees to that for triangle meshes and, from above,
+  for one 3D height field; this for the rest:
+  - A 3D height field that fixes its inner edges is met from either side.
+    Unpatched, everything that comes from below passes through the field. A
+    shape whose center is above it meets its upper side alone, and the sweep of
+    a fast body (`src/dynamics/ccd/sweeps.rs`) takes the field for one-sided
+    under the same condition, no longer always.
+  - 3D height fields that lie beside one another, and fixed boxes in a row in
+    2D, know each other: `joined_grounds` in `contacts.rs` lists the grounds
+    each collider has a pair with. Unpatched, a box that slides at 10 m/s over
+    the seam of two fields goes 4.7 m aside.
+  - 2D height fields and polylines have the ways their segments may push.
+    Unpatched, a ball that rolls at 10 m/s over a flat one is thrown up 1 m.
+    parry's search also takes a face that just touches a segment for apart at
+    times; `lay_flat` asks again.
 - `src/dynamics/solver/solver_body.rs` and `contact_constraint/`: a body that
   turns freely (`allow_fast_rotation`) is held from its center, and friction
   keeps to its velocity. The solver carried its contact points around with it

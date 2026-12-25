@@ -2,6 +2,7 @@
 //! parallel dispatch paths: contact recycling, pair filtering, manifold
 //! computation, solver-contact generation, and begin/end-touch bookkeeping.
 
+use super::inner_edges::{Beside, Grounds};
 use super::{
     PAIR_HINT_COUNT_MASK, PAIR_HINT_DYN_BIT, clear_filtered_pair, pair_qualified_manifold_count,
     single_manifold_bucket_drift,
@@ -83,6 +84,8 @@ pub(super) fn process_pair(
     query_dispatcher: &dyn PersistentQueryDispatcher<ContactManifoldData, ContactData>,
     awake_body_mask: &[bool],
     hints_ptr: &HintsPtr,
+    // og (PATCHED.md): what lies beside a ground.
+    grounds: &Grounds,
     soft: Option<&super::soft_contacts::SoftDetectionCtx>,
     #[cfg(not(feature = "parallel"))] transitions: &mut Vec<PairTransition>,
     #[cfg(feature = "parallel")] snd: &std::sync::mpsc::Sender<PairTransition>,
@@ -468,21 +471,17 @@ pub(super) fn process_pair(
 
         // Rigid-vs-rigid and soft-vs-rigid collisions.
         let pos12 = meeting.map_or(pos12, |_| at1.inv_mul(&at2));
-        #[cfg(feature = "dim3")]
         super::inner_edges::contact_manifolds(
             query_dispatcher,
+            [&at1, &at2],
             &pos12,
-            &*co1.shape,
-            &*co2.shape,
-            effective_prediction_distance,
-            &mut rigid.manifolds,
-            &mut rigid.workspace,
-        );
-        #[cfg(feature = "dim2")]
-        let _ = query_dispatcher.contact_manifolds(
-            &pos12,
-            &*co1.shape,
-            &*co2.shape,
+            [&*co1.shape, &*co2.shape],
+            Beside::new(
+                colliders,
+                grounds,
+                [collider1, collider2],
+                prediction_distance / 2.0,
+            ),
             effective_prediction_distance,
             &mut rigid.manifolds,
             &mut rigid.workspace,
