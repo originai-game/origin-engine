@@ -150,6 +150,9 @@ pub struct GroundCover {
     #[og::unit(ratio)]
     #[og::tunable]
     pub hueVariation: f32,
+    /// Whether its copies' feet (og.CoverMesh, og.CoverModel) blend into the ground they stand in, over their material's seamWidth, as Mesh.seam: rocks and trunks grow out of it instead of standing on it. Blades have no foot to blend, and cut-out leaves keep their edges.
+    #[og::default(true)]
+    pub seam: bool,
     /// Whether its leaves and blades follow og.Season: they turn, dry, brown and fall by the leaf calendar (a mesh only where it carries leaf data). False: evergreen.
     #[og::default(true)]
     pub seasonal: bool,
