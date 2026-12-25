@@ -1,22 +1,10 @@
 //! A cooked rigid-node animation must reach the host's submitted instances,
 //! not only the simulation pose queried by og.anim.
+use super::fetched::Fetched;
 use og_render::{RenderScene, RgbaImage};
 use og_runtime::*;
 use serde_json::{Value, json};
 use std::{cell::RefCell, rc::Rc};
-
-struct Assets;
-impl Hooks for Assets {
-    fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
-        Ok(Value::Null)
-    }
-    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
-        match std::fs::read(path) {
-            Ok(bytes) => Fetch::Ready(bytes),
-            Err(e) => Fetch::Failed(e.to_string()),
-        }
-    }
-}
 
 struct Recorder(Rc<RefCell<Vec<og_core::glam::Mat4>>>);
 impl RenderBackend for Recorder {
@@ -69,7 +57,7 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     ).unwrap();
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire::encode_value(&wire::WireValue::from(
         json!({"seed": 1}),
@@ -277,7 +265,7 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     .unwrap();
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     let game = og_game_game(Some(&encode(json!({"seed": 1}))));
@@ -464,7 +452,7 @@ impl Hooks for Held {
         if self.0.get() && path.ends_with("stream/cast.ogb") {
             return Fetch::Pending;
         }
-        Assets.read_asset(path)
+        Fetched::default().read_asset(path)
     }
 }
 
@@ -514,7 +502,7 @@ fn a_close_up_skips_the_coarse_mesh_but_a_normal_lod_change_still_fades() {
         "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/panel.gltf'});").unwrap();
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     og_host_begin_bundle();
     let game = og_game_game(Some(&encode(json!({"seed": 5}))));
@@ -613,7 +601,7 @@ fn a_part_draws_its_own_level_seen_from_where_it_stands() {
         "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/panels.gltf'});").unwrap();
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     og_host_begin_bundle();
     let game = og_game_game(Some(&encode(json!({"seed": 5}))));
@@ -778,7 +766,7 @@ fn painted_garment_simulates_a_proxy_and_draws_the_original_surface() {
     std::fs::write(root.join("content/body.ts"),"import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/cloth.glb'});").unwrap();
     let report = og_cook::cook_project(&root, &Default::default()).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     let game = og_game_game(Some(&encode(json!({"seed":5}))));
@@ -984,7 +972,7 @@ fn incompatible_palette_and_unknown_crowd_clip_draw_the_static_model() {
     std::fs::write(root.join("content/other.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/other.gltf'});").unwrap();
     let cooked = og_cook::cook_project(&root, &Default::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     let game = og_game_game(Some(&encode(json!({"seed": 5}))));
@@ -1056,7 +1044,7 @@ fn shared_mesh_uses_each_nodes_skin_even_with_equal_joint_counts() {
     std::fs::write(path, doc.to_string()).unwrap();
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     let game = og_game_game(Some(&encode(json!({"seed": 5}))));
@@ -1156,7 +1144,7 @@ fn particle_events_follow_tick_skin_and_morph_restore_and_fall_back_after_despaw
     turning_triangle(&root);
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     let game = og_game_game(Some(&encode(json!({"seed":5}))));
@@ -1250,7 +1238,7 @@ fn a_scalp_follows_the_skin_it_lies_on() {
     turning_triangle(&root);
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     og_host_begin_bundle();
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     let game = og_game_game(Some(&encode(json!({"seed":5}))));
@@ -1481,7 +1469,7 @@ fn a_model_whose_group_is_never_asked_for_stays_unloaded() {
     .unwrap();
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(cooked.ok(), "{:?}", cooked.errors());
-    set_hooks(Rc::new(Assets));
+    set_hooks(Rc::new(Fetched::default()));
     let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
     og_host_begin_bundle();
     let game = og_game_game(Some(&encode(json!({"seed": 5}))));

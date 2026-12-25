@@ -40,7 +40,7 @@ pub(super) fn poll(assets: &mut Assets, root: usize) {
             // before start (the web's preload): a synchronous load
             // (og.story.load, og.i18n.load) right after it finds them. Asking
             // starts each fetch.
-            if eager_pending(bundle, dir) {
+            if eager_pending(assets, bundle, dir) {
                 continue;
             }
             if let Err(e) = assets.stream.add_bundle(i, bundle, dir) {
@@ -279,7 +279,10 @@ fn dependency_dir(dir: &str, file: &str) -> Result<String, String> {
 /// its outputs no streaming group holds, less sound and video chunks, mip
 /// chains, font faces nothing names and word dictionaries, which arrive on
 /// demand (as `web/boot.ts`'s preloadDirectory takes them).
-fn eager_files(bundle: &Bundle, dir: &str) -> Vec<(String, u64)> {
+fn eager_files<'a>(
+    bundle: &'a Bundle,
+    dir: &str,
+) -> Vec<(String, &'a og_bundle::runtime::ManifestOutput)> {
     let preload: BTreeSet<&str> = bundle
         .manifest()
         .preload
@@ -298,7 +301,7 @@ fn eager_files(bundle: &Bundle, dir: &str) -> Vec<(String, u64)> {
             || (o.file.ends_with(".face.ogb") && !preload.contains(o.file.as_str()))
             || o.file.ends_with(".words.ogb");
         if !on_demand && seen.insert(o.file.as_str()) {
-            files.push((format!("{dir}/{}", o.file), o.bytes));
+            files.push((format!("{dir}/{}", o.file), o));
         }
     }
     files
@@ -306,27 +309,28 @@ fn eager_files(bundle: &Bundle, dir: &str) -> Vec<(String, u64)> {
 
 /// Whether any of a bundle's eager outputs is still on its way. Asking
 /// starts each fetch and leaves what landed for the load that reads it (a
-/// host hands a model over once); a failed one fails that load.
-fn eager_pending(bundle: &Bundle, dir: &str) -> bool {
+/// host hands some over once); a failed one fails that load. One already
+/// loaded is not fetched again.
+fn eager_pending(assets: &Assets, bundle: &Bundle, dir: &str) -> bool {
     let Some(h) = hooks() else { return false };
     let mut pending = false;
-    for (path, _) in eager_files(bundle, dir) {
-        pending |= h.fetching(&path);
+    for (path, out) in eager_files(bundle, dir) {
+        pending |= !assets.was_taken(dir, out) && h.fetching(&path);
     }
     pending
 }
 
 /// How much of a bundle's eager outputs has arrived, in bytes received and
 /// in all (og.load.progress, presentation only).
-pub(crate) fn eager_progress(bundle: &Bundle, dir: &str) -> (f64, f64) {
+pub(crate) fn eager_progress(assets: &Assets, bundle: &Bundle, dir: &str) -> (f64, f64) {
     let Some(h) = hooks() else { return (0.0, 0.0) };
     let (mut received, mut all) = (0.0, 0.0);
-    for (path, bytes) in eager_files(bundle, dir) {
-        let bytes = bytes as f64;
+    for (path, out) in eager_files(bundle, dir) {
+        let bytes = out.bytes as f64;
         all += bytes;
         received += match h.read_progress(&path) {
             Some((r, _)) => r.min(bytes),
-            None if h.fetching(&path) => 0.0,
+            None if !assets.was_taken(dir, out) && h.fetching(&path) => 0.0,
             None => bytes,
         };
     }

@@ -586,7 +586,7 @@ fn decide(a: &super::assets::Assets, m: &mut Mips, rs: &mut extract::RenderState
             let Some(path) = path_of(a, &m.entries[i].id, m.entries[i].bundle) else {
                 continue;
             };
-            match hooks().map(|h| h.read_asset(&path)) {
+            match hooks().map(|h| h.take_asset(&path)) {
                 Some(super::assets::Fetch::Ready(b)) => land(a, m, i, rs, Ok(b)),
                 Some(super::assets::Fetch::Failed(e)) => land(a, m, i, rs, Err(e)),
                 Some(super::assets::Fetch::Pending) => m.entries[i].state = State::Reading,

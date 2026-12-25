@@ -167,15 +167,18 @@ pub trait Hooks {
     }
     /// The bytes of a cooked file (`<root>/cooked/...`): read now (native),
     /// answered from what was fetched (web), or `Pending` while it is fetched.
-    /// A streaming group's pack (`cooked/stream/<name>.ogb`) is read once
-    /// per load: a host may hand it over and forget it.
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
         Fetch::Failed(format!("{path}: this host reads no files"))
     }
+    /// [`Hooks::read_asset`] for a reader that keeps what it needs of the
+    /// file: a host that holds fetched files hands its copy over and
+    /// forgets it, and fetches the file again the next time it is asked for.
+    fn take_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        self.read_asset(path)
+    }
     /// Whether `path` is still on its way: asking starts its fetch, and an
-    /// answer of false leaves it for [`Hooks::read_asset`] (a host that
-    /// hands a file over once must not take it here). A host whose reads
-    /// complete at once answers false.
+    /// answer of false leaves it for the read. A host whose reads complete
+    /// at once answers false.
     fn fetching(&self, path: &str) -> bool {
         matches!(self.read_asset(path), Fetch::Pending)
     }

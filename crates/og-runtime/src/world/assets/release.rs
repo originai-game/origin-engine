@@ -1233,6 +1233,10 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         a.rig2d_bundles.remove(&h);
     }
     a.required.remove(&bundle);
+    if let Payload::Bundle { dir, .. } = &a.entries[bundle].payload {
+        let within = format!("{dir}/");
+        a.taken.borrow_mut().retain(|f, _| !f.starts_with(&within));
+    }
     let path = a.entries[bundle].path.clone();
     for &i in &indices {
         let e = &mut a.entries[i];

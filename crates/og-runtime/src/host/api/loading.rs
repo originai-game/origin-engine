@@ -348,7 +348,9 @@ pub fn og_load_progress(world: u32, asset: f64) -> Result<wire::LoadProgress, St
                 .unwrap_or((0.0, 0.0))
         }
         // The manifest is in; its eager outputs are on their way.
-        (Status::Pending, Payload::Bundle { bundle, dir }) => assets::eager_progress(bundle, dir),
+        (Status::Pending, Payload::Bundle { bundle, dir }) => {
+            assets::eager_progress(&a, bundle, dir)
+        }
         _ => (0.0, 0.0),
     };
     let fraction = match status {
