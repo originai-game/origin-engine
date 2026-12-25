@@ -14,6 +14,7 @@
 //! chunk, not leaf by leaf.
 
 use super::*;
+use crate::VegetationBudget;
 use og_render_data::instances::InstanceSet;
 use std::collections::BTreeMap;
 
@@ -26,9 +27,12 @@ const INSTANCE_CHUNK_MOST: f32 = 128.0;
 /// so few chunks pass it (one that does is halved, [`halve`]).
 const INSTANCE_CHUNK_FILL: usize = crate::scatter_cull::MAX_CHUNK_COPIES as usize / 2;
 
-/// A set's instances of one kind by chunk, one workgroup's at most, and
-/// the range of the instances' scale.
+/// A set's instances of one kind by chunk, one workgroup's at most, how many
+/// they are, how many stand on a square metre of the cells they stand in, and
+/// the range of their scale.
 pub(super) struct Buckets {
+    count: usize,
+    density: f32,
     scale: [f32; 2],
     chunks: Vec<Part>,
 }
@@ -102,21 +106,38 @@ fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
         }
         side *= 0.5;
     };
+    let density = members.len() as f32 / (chunks.len().max(1) as f32 * side * side);
     let mut parts = Vec::with_capacity(chunks.len());
     for members in chunks.into_values() {
         halve(set, members, &mut parts);
     }
     Buckets {
+        count: members.len(),
+        density,
         scale,
         chunks: parts,
     }
 }
 
+impl Buckets {
+    /// How far its copies of a mesh of radius `mesh_r` are drawn, in metres:
+    /// to where the largest shrinks to the budget's least size on screen,
+    /// held under the budget's most copies only where the set has more.
+    fn reach(&self, budget: &VegetationBudget, mesh_r: f32, focal: f32) -> f32 {
+        let density = if self.count > budget.max_copies as usize {
+            self.density
+        } else {
+            0.0
+        };
+        budget.reach(mesh_r * self.scale[1], focal, density)
+    }
+}
+
 impl ScatterRenderer {
-    /// The chunks of `inst`'s copies within `reach` of `camera`, built
+    /// The chunks of `inst`'s copies within their reach of `camera`, built
     /// where they are not yet: their keys, the rules they are drawn by (the
-    /// set's scale range, no density map), where they are drawn about and
-    /// the frame they are placed in.
+    /// set's scale range, no density map), where they are drawn about, the
+    /// frame they are placed in and the reach, in metres.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn instance_chunks(
         &mut self,
@@ -129,8 +150,9 @@ impl ScatterRenderer {
         writer: Option<usize>,
         mesh_r: f32,
         camera: Vec3,
-        reach: f32,
-    ) -> (Vec<ChunkKey>, TerrainScatter, Vec3, Mat4) {
+        budget: &VegetationBudget,
+        focal: f32,
+    ) -> (Vec<ChunkKey>, TerrainScatter, Vec3, Mat4, f32) {
         let origin = Vec3::from_array(set.origin.map(|o| o as f32));
         let model = inst.transform * Mat4::from_translation(origin);
         let at = model.w_axis.truncate();
@@ -138,7 +160,6 @@ impl ScatterRenderer {
         turned.w_axis = glam::Vec4::W;
         let local = model.inverse().transform_point3(camera);
         let eye = Vec2::new(local.x, local.z);
-        let reach = reach / horizontal_scale(model).max(1e-6);
         let ptr = Arc::as_ptr(set) as usize;
         let buckets = self
             .instance_buckets
@@ -146,6 +167,8 @@ impl ScatterRenderer {
             .or_insert_with(|| (set.clone(), Arc::new(bucket(set, inst.kind))))
             .1
             .clone();
+        let reach_m = buckets.reach(budget, mesh_r, focal);
+        let reach = reach_m / horizontal_scale(model).max(1e-6);
         s.scale = buckets.scale;
         s.density_map = None;
         let shared = SharedKey::new(ScatterKey {
@@ -218,7 +241,7 @@ impl ScatterRenderer {
             );
             keys.push(key);
         }
-        (keys, s, at, model)
+        (keys, s, at, model, reach_m)
     }
 }
 
@@ -237,6 +260,28 @@ mod tests {
                 Instance::new(at, Quat::IDENTITY, Vec3::ONE, kind, 0)
             })
             .collect()
+    }
+
+    /// A lone tree is drawn while it is large enough to see, whatever the
+    /// budget's most copies would allow a cover of its component's density;
+    /// a set of more than those copies is held to them.
+    #[test]
+    fn a_sets_reach_follows_its_own_copies() {
+        let budget = VegetationBudget::of(crate::QualityPreset::High);
+        let (radius, focal) = (7.0, 1400.0);
+        let reach = |instances| {
+            let origin = [0.0; 3];
+            bucket(&InstanceSet { origin, instances }, 0).reach(&budget, radius, focal)
+        };
+        let lone = reach(grid(10.0, 10.0, 0));
+        assert!((lone * budget.min_pixels / (2.0 * radius * focal) - 1.0).abs() < 1e-3);
+        // Four copies a square metre, 262144 of them.
+        let dense = reach(grid(256.0, 0.5, 0));
+        let held = std::f32::consts::PI * dense * dense * 4.0;
+        assert!(
+            (held / budget.max_copies as f32 - 1.0).abs() < 1e-3,
+            "{dense}"
+        );
     }
 
     /// A kind's chunks are sized by how densely it stands: a wood's hold

@@ -324,7 +324,7 @@ pub struct CoverMesh {
     pub farError: f32,
     /// Its material.
     pub material: Material,
-    /// Copies per square metre where its layers' presence is 1.
+    /// Copies per square metre where its layers' presence is 1. Not read with GroundCover.instances.
     #[og::default(2)]
     #[og::min(0)]
     #[og::max(400)]
@@ -342,7 +342,7 @@ pub struct CoverMesh {
 pub struct CoverModel {
     /// The glTF.
     pub model: Asset,
-    /// Copies per square metre where its layers' presence is 1 (0.02: a tree every 50 m², a wood).
+    /// Copies per square metre where its layers' presence is 1 (0.02: a tree every 50 m², a wood). Not read with GroundCover.instances.
     #[og::default(0.02)]
     #[og::min(0)]
     #[og::max(400)]
