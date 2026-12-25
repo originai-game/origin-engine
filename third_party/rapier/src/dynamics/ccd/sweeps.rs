@@ -3,7 +3,7 @@
 //! and the per-body continuous solve.
 
 use crate::alloc_prelude::*;
-use crate::dynamics::{RigidBody, RigidBodyHandle, RigidBodySet, SoftBodySet};
+use crate::dynamics::{IslandManager, RigidBody, RigidBodyHandle, RigidBodySet, SoftBodySet};
 use crate::geometry::{Collider, ColliderHandle, ColliderSet};
 use crate::math::{Pose, Real, Vector};
 use crate::parry::bounding_volume::Aabb;
@@ -375,6 +375,8 @@ pub(super) struct BodyContinuousResult {
     pub(super) handle: RigidBodyHandle,
     /// The earliest solid impact fraction in `[0, 1]`; `1.0` if the body sweeps freely.
     pub(super) fraction: Real,
+    // og (PATCHED.md): where the body started as seen from what it hits.
+    pub(super) start: Pose,
     pub(super) pseudo_hits: Vec<PseudoHit>,
 }
 
@@ -603,6 +605,149 @@ pub(super) enum PseudoHitMode {
     Ignore,
 }
 
+/// When two colliders first touch if both go on as they do for a step: [`meeting`].
+pub(crate) enum Meeting {
+    /// They stay apart, or touch already.
+    None,
+    /// After this share of the step, in `]0, 1[`.
+    At(Real),
+    /// No sweep handles the two shapes: voxels, half-spaces, custom ones.
+    Unknown,
+}
+
+/// The farthest one of two colliders turns (rad) in one piece of its way: within one, a sweep
+/// takes the way of the one as seen from the other for straight.
+const TURN_PER_PIECE: Real = 0.1;
+
+/// og (PATCHED.md): when `co1` and `co2` first touch in the next `dt` at the velocities their
+/// bodies have, turning included. What they touch already is passed over, unlike what lies beyond
+/// it in the same composite shape. Meshes are met from either side.
+pub(crate) fn meeting(
+    (co1, rb1): (&Collider, Option<&RigidBody>),
+    (co2, rb2): (&Collider, Option<&RigidBody>),
+    dt: Real,
+    linear_slop: Real,
+) -> Meeting {
+    // The one that is swept, as the other sees it, has to be made of convex pieces.
+    let convex = |s: &dyn Shape| Rims::of(s).proxy(s).is_some();
+    let sweepable = |co: &Collider| match co.shape.as_typed_shape() {
+        TypedShape::Compound(c) => c.shapes().iter().all(|(_, s)| convex(s.as_ref())),
+        _ => convex(co.shape.as_ref()),
+    };
+    let met = |co: &Collider| {
+        let shape = co.shape.as_ref();
+        sweepable(co)
+            || is_composite_shape(shape)
+                && !matches!(shape.as_typed_shape(), TypedShape::Compound(_))
+    };
+    let ((fast, rb1), (target, rb2)) = if sweepable(co1) && met(co2) {
+        ((co1, rb1), (co2, rb2))
+    } else if sweepable(co2) && met(co1) {
+        ((co2, rb2), (co1, rb1))
+    } else {
+        return Meeting::Unknown;
+    };
+
+    let turn = |rb: Option<&RigidBody>| {
+        #[cfg(feature = "dim2")]
+        return rb.map_or(0.0, |rb| rb.angvel().abs() * dt);
+        #[cfg(feature = "dim3")]
+        return rb.map_or(0.0, |rb| rb.angvel().length() * dt);
+    };
+    let pieces = (turn(rb1).max(turn(rb2)) / TURN_PER_PIECE)
+        .ceil()
+        .clamp(1.0, 32.0);
+    // The swept collider in the target's frame, after `t` seconds.
+    let seen = |t: Real| target.pose_after(rb2, t).inv_mul(&fast.pose_after(rb1, t));
+    let start = seen(0.0);
+
+    for piece in 0..pieces as u32 {
+        let from = piece as Real / pieces;
+        let (a, b) = (seen(from * dt), seen((piece + 1) as Real / pieces * dt));
+        let mut first: Real = 1.0;
+        let mut found = false;
+        let mut sweep = |shape: &dyn Shape, pose: &Pose, com: Vector| {
+            let rims = Rims::of(shape);
+            let Some(swept) = rims.proxy(shape) else {
+                return;
+            };
+            let place = |of: &Pose| *of * *pose;
+            let com = pose.inverse_transform_point(com);
+            let way = Sweep::from_poses(&place(&a), &place(&b), com);
+            let bounds = swept
+                .compute_aabb(&way.transform_at(0.0))
+                .merged(&swept.compute_aabb(&way.transform_at(1.0)))
+                .loosened(linear_slop);
+            each_convex_part(target.shape.as_ref(), &bounds, &mut |part, at| {
+                let rims = Rims::of(part);
+                let Some(part) = rims.proxy(part) else {
+                    return;
+                };
+                let still = Sweep::constant(at, Vector::ZERO);
+                let touch = |way: &Sweep, max| {
+                    sweep_time_of_impact(&part, &still, &swept, way, max, linear_slop).fraction
+                };
+                let share = touch(&way, first);
+                let met = 0.0 < share && share < first
+                    // Between two pieces: unless they touch from the start.
+                    || share == 0.0
+                        && piece > 0
+                        && touch(&Sweep::constant(&place(&start), com), 1.0) > 0.0;
+                if met {
+                    (first, found) = (share, true);
+                }
+            });
+        };
+        let com = match (rb1, fast.parent.as_ref()) {
+            (Some(rb), Some(parent)) => parent
+                .pos_wrt_parent
+                .inverse_transform_point(rb.mprops.local_mprops.local_com),
+            _ => Vector::ZERO,
+        };
+        match fast.shape.as_typed_shape() {
+            TypedShape::Compound(c) => {
+                for (pose, shape) in c.shapes() {
+                    sweep(shape.as_ref(), pose, com);
+                }
+            }
+            _ => sweep(fast.shape.as_ref(), &Pose::IDENTITY, com),
+        }
+        if found {
+            return Meeting::At(from + first / pieces);
+        }
+    }
+    Meeting::None
+}
+
+/// Every convex part of `shape` in reach of `bounds` (in its frame), with its place in it.
+fn each_convex_part(shape: &dyn Shape, bounds: &Aabb, part: &mut dyn FnMut(&dyn Shape, &Pose)) {
+    if let TypedShape::HeightField(field) = shape.as_typed_shape() {
+        field.map_elements_in_local_aabb(bounds, &mut |_, element| part(element, &Pose::IDENTITY));
+    } else if let Some(composite) = shape.as_composite_shape() {
+        for id in composite.bvh().intersect_aabb(bounds) {
+            composite.map_part_at(id, &mut |pose, shape, _| {
+                part(shape, pose.unwrap_or(&Pose::IDENTITY));
+            });
+        }
+    } else {
+        part(shape, &Pose::IDENTITY);
+    }
+}
+
+/// og (PATCHED.md): the farthest any point of the active bodies `of` goes in `dt`. Their boxes
+/// in the broad phase hold where they stand at its start.
+pub(crate) fn farthest_way(
+    islands: &IslandManager,
+    bodies: &RigidBodySet,
+    dt: Real,
+    of: impl Fn(&RigidBody) -> bool,
+) -> Real {
+    (islands.active_bodies().map(|h| &bodies[h]))
+        .filter(|rb| of(rb))
+        .map(|rb| rb.linvel().length() * dt + rb.turn_reach(dt))
+        .fold(0.0, Real::max)
+}
+
 /// Runs the continuous sweep of a single fast body from its current pose to `end_body_pose`:
 /// sweeps each of its colliders through `targets`, keeps the earliest solid impact fraction,
 /// and records sensor crossings in [`PseudoHitMode::Record`] mode. Shared by the continuous
@@ -620,9 +765,11 @@ pub(super) fn sweep_fast_body(
     dt: Real,
     linear_slop: Real,
     pseudo_mode: PseudoHitMode,
+    others_way: Real,
 ) -> BodyContinuousResult {
     let rb1 = &bodies[handle];
     let mut fraction: Real = 1.0;
+    let mut from = rb1.pos.position;
     let mut pseudo_hits = Vec::new();
 
     for ch1 in &rb1.colliders.0 {
@@ -683,9 +830,25 @@ pub(super) fn sweep_fast_body(
             ) {
                 return;
             }
+            // og (PATCHED.md): the target stands at its end-of-step pose, so the sweep begins
+            // where the collider was as seen from the target, and tells what the two did to
+            // each other. From where it was in the world, a target that overtook it would be
+            // hit from behind. The body is stopped on that same way.
+            let seen = match rb2 {
+                Some(rb2) if !rb2.is_fixed() => {
+                    rb2.pos.next_position * rb2.pos.position.inverse() * rb1.pos.position
+                }
+                _ => rb1.pos.position,
+            };
+            let carried = if seen == rb1.pos.position {
+                None
+            } else {
+                let start = seen * parent1.pos_wrt_parent;
+                FastColliderInfo::new(co1, &rims, rb1, &start, &end, local_com)
+            };
             if let Some(hit_fraction) = cast_collider_pair(
                 dispatcher,
-                &fast,
+                carried.as_ref().unwrap_or(&fast),
                 co2,
                 rb2,
                 fraction,
@@ -701,6 +864,7 @@ pub(super) fn sweep_fast_body(
                     });
                 } else {
                     fraction = hit_fraction;
+                    from = seen;
                 }
             }
         };
@@ -714,7 +878,9 @@ pub(super) fn sweep_fast_body(
                 }
             }
             CcdTargets::FullBvh(bvh) => {
-                for (ch2, co2) in intersect_swept_aabb(bvh, colliders, swept_aabb) {
+                for (ch2, co2) in
+                    intersect_swept_aabb(bvh, colliders, swept_aabb.loosened(others_way))
+                {
                     handle_candidate(ch2, co2);
                 }
             }
@@ -724,6 +890,7 @@ pub(super) fn sweep_fast_body(
     BodyContinuousResult {
         handle,
         fraction,
+        start: from,
         pseudo_hits,
     }
 }

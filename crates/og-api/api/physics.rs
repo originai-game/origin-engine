@@ -57,7 +57,9 @@ pub struct RigidBodyType;
 
 /// A body the physics step simulates. It needs an og.Transform and usually has an og.Collider; a dynamic body without an og.Velocity gets one.
 /// Changing a RigidBody, a Collider or Transform.scale rebuilds the body (it loses its contacts' warm starts); a Transform or Velocity that game code changed moves it (a teleport).
-#[og::aliases("physics body, Rigidbody, RigidBody3D, dynamic body, kinematic body")]
+#[og::aliases(
+    "physics body, Rigidbody, RigidBody3D, dynamic body, kinematic body, continuous collision detection, bullet passes through a wall, tunneling"
+)]
 #[og::component]
 pub struct RigidBody {
     /// dynamic is simulated, fixed is not moved by the solver, kinematic follows Velocity and Transform writes.
@@ -90,7 +92,7 @@ pub struct RigidBody {
     #[og::min(0)]
     #[og::max(63)]
     pub lock: u32,
-    /// Enable continuous collision detection for fast small bodies that must not tunnel.
+    /// Meets what it would otherwise pass through within a tick. Set it on what moves fast, dynamic or kinematic: a bullet, a thrown ball, a swung bat; of two that meet it is enough that one has it. Without it a fast dynamic body is still stopped by static colliders, and passes moving bodies thinner than the way it goes in a tick; a kinematic body passes them too. A body that turns more than a quarter turn in a tick can still miss: raise Physics.substeps. In a pile where every body has it, physics costs 10 to 20 percent more in 3D and 25 to 40 percent more in 2D.
     pub ccd: bool,
     /// Moves the centre of mass from where the collider puts it (its shape's centre), in the entity's own frame and scaled by og.Transform.scale like Collider.offset; the inertia stays the shape's. Needs an og.Collider.
     #[og::unit(m)]
@@ -314,7 +316,7 @@ pub struct ForceField {
 /// Linear and angular velocity, in world space (for a body under a parent too: physics steps every body in the world's frame and writes only its og.Transform back in its parent's). Written for dynamic bodies every tick (added to them by the step when missing); a kinematic body moves by it each tick (never added, never written). Set it to launch or stop a body; push one with og.physics.applyForce, applyImpulse, applyTorque or applyTorqueImpulse.
 #[og::component]
 pub struct Velocity {
-    /// The linear velocity (2D uses x and y).
+    /// The linear velocity (2D uses x and y). The solver holds a dynamic body to 400 m/s.
     #[og::unit(mps)]
     #[og::tunable]
     pub linear: Vector3,

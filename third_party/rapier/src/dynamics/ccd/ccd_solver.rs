@@ -11,7 +11,7 @@ use parry::query::sweep_toi::Sweep;
 
 use super::sweeps::{
     BodyContinuousResult, CcdTargets, PseudoHitMode, collect_fixed_targets, collect_soft_targets,
-    is_bullet, map_bodies_parallel, sweep_fast_body,
+    farthest_way, is_bullet, map_bodies_parallel, sweep_fast_body,
 };
 
 /// Continuous Collision Detection solver preventing fast objects from tunneling:
@@ -150,6 +150,7 @@ impl CCDSolver {
                 dt,
                 linear_slop,
                 PseudoHitMode::Ignore,
+                0.0,
             )
             .fraction
         });
@@ -233,6 +234,7 @@ impl CCDSolver {
                     dt,
                     linear_slop,
                     PseudoHitMode::Record,
+                    0.0,
                 )
             });
             all_results.extend(results);
@@ -242,6 +244,7 @@ impl CCDSolver {
         // Pass 2: bullets vs everything except other bullets. Targets read the (already
         // clamped) `next_position` from pass 1 (deferred bullet stage).
         if !bullets.is_empty() {
+            let others_way = farthest_way(islands, bodies, dt, |rb| !is_bullet(rb));
             let bullet_results = {
                 let query_pipeline = broad_phase.as_query_pipeline(
                     narrow_phase.query_dispatcher(),
@@ -262,6 +265,7 @@ impl CCDSolver {
                         dt,
                         linear_slop,
                         PseudoHitMode::Record,
+                        others_way,
                     )
                 })
             };
@@ -339,7 +343,7 @@ impl CCDSolver {
             if result.fraction < 1.0 {
                 let rb = bodies.index_mut_internal(result.handle);
                 let sweep = Sweep::from_poses(
-                    &rb.pos.position,
+                    &result.start,
                     &rb.pos.next_position,
                     rb.mprops.local_mprops.local_com,
                 );

@@ -1,5 +1,7 @@
 use crate::alloc_prelude::*;
-use crate::dynamics::{CoefficientCombineRule, MassProperties, RigidBodyHandle, RigidBodySet};
+use crate::dynamics::{
+    CoefficientCombineRule, MassProperties, RigidBody, RigidBodyHandle, RigidBodySet,
+};
 #[cfg(feature = "dim3")]
 use crate::geometry::HeightFieldFlags;
 use crate::geometry::{
@@ -395,6 +397,16 @@ impl Collider {
         &self.pos
     }
 
+    // og (PATCHED.md): where it is `t` seconds on, if its body goes on as it does.
+    pub(crate) fn pose_after(&self, body: Option<&RigidBody>, t: Real) -> Pose {
+        match (body, self.parent.as_ref()) {
+            (Some(rb), Some(parent)) => {
+                rb.predict_position_using_velocity(t) * parent.pos_wrt_parent
+            }
+            _ => self.pos.0,
+        }
+    }
+
     /// The current position vector of this collider (world coordinates).
     pub fn translation(&self) -> Vector {
         self.pos.0.translation
@@ -645,6 +657,8 @@ impl Collider {
                 .compute_aabb(&next_pose)
                 .loosened(self.contact_skin() + prediction_distance / 2.0);
             aabb.merge(&next_aabb);
+            // og (PATCHED.md): and the turn, and what comes to meet it.
+            aabb = aabb.loosened(parent.map_or(0.0, |(_, parent)| parent.ccd.soft_ccd_margin));
         }
 
         aabb

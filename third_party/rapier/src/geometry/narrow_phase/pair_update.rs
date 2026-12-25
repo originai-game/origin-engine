@@ -9,14 +9,14 @@ use super::{
 #[cfg(not(feature = "parallel"))]
 use crate::alloc_prelude::*;
 use crate::dynamics::{
-    CoefficientCombineRule, ImpulseJointSet, MultibodyJointSet, RigidBodyDominance, RigidBodySet,
-    RigidBodyType,
+    CoefficientCombineRule, ImpulseJointSet, Meeting, MultibodyJointSet, RigidBody,
+    RigidBodyDominance, RigidBodySet, RigidBodyType,
 };
 use crate::geometry::{
-    BoundingVolume, ColliderChanges, ColliderSet, ContactData, ContactManifoldData, ContactPair,
-    SolverContact, SolverFlags,
+    BoundingVolume, Collider, ColliderChanges, ColliderSet, ContactData, ContactManifoldData,
+    ContactPair, SolverContact, SolverFlags,
 };
-use crate::math::{MAX_MANIFOLD_POINTS, Real};
+use crate::math::{MAX_MANIFOLD_POINTS, Pose, Real};
 use crate::pipeline::{
     ActiveHooks, ContactModificationContext, ModifiableContacts, ModifiableManifold,
     PairFilterContext, PhysicsHooks,
@@ -326,34 +326,49 @@ pub(super) fn process_pair(
         let contact_skin_sum = co1.contact_skin() + co2.contact_skin();
         let soft_ccd_prediction1 = rb1.map(|rb| rb.soft_ccd_prediction()).unwrap_or(0.0);
         let soft_ccd_prediction2 = rb2.map(|rb| rb.soft_ccd_prediction()).unwrap_or(0.0);
-        let effective_prediction_distance = if soft_ccd_prediction1 > 0.0
-            || soft_ccd_prediction2 > 0.0
-        {
-            let aabb1 = co1.compute_collision_aabb(0.0);
-            let aabb2 = co2.compute_collision_aabb(0.0);
-            let inv_dt = crate::utils::inv(dt);
+        // og (PATCHED.md): the share of the step after which the two touch.
+        let mut meeting = None;
+        let effective_prediction_distance =
+            if soft_ccd_prediction1 > 0.0 || soft_ccd_prediction2 > 0.0 {
+                // og (PATCHED.md): all of both bodies' ways count, a turn carries a body's far points
+                // as its speed does, and what is within the prediction distance touches, as without
+                // soft-CCD.
+                let turn1 = rb1.map_or(0.0, |rb| rb.turn_reach(dt));
+                let turn2 = rb2.map_or(0.0, |rb| rb.turn_reach(dt));
+                let aabb1 = co1.compute_collision_aabb(prediction_distance / 2.0 + turn1);
+                let aabb2 = co2.compute_collision_aabb(prediction_distance / 2.0 + turn2);
+                let linvel1 = rb1.map(|rb| rb.linvel()).unwrap_or_default();
+                let linvel2 = rb2.map(|rb| rb.linvel()).unwrap_or_default();
 
-            let linvel1 = rb1
-                .map(|rb| rb.linvel().clamp_length_max(soft_ccd_prediction1 * inv_dt))
-                .unwrap_or_default();
-            let linvel2 = rb2
-                .map(|rb| rb.linvel().clamp_length_max(soft_ccd_prediction2 * inv_dt))
-                .unwrap_or_default();
-
-            if !aabb1.intersects(&aabb2) && !aabb1.intersects_moving_aabb(&aabb2, linvel2 - linvel1)
-            {
-                if clear_filtered_pair(pair) {
-                    outcome = OUTCOME_CLEARED_IN_GRAPH;
+                let way = (linvel2 - linvel1) * dt;
+                if !aabb1.intersects(&aabb2) && !aabb1.intersects_moving_aabb(&aabb2, way) {
+                    if clear_filtered_pair(pair) {
+                        outcome = OUTCOME_CLEARED_IN_GRAPH;
+                    }
+                    break 'emit_events;
                 }
-                break 'emit_events;
-            }
 
-            prediction_distance.max(dt * (linvel1 - linvel2).length())
-                + contact_skin_sum
-                + soft_body_prediction
-        } else {
-            prediction_distance + contact_skin_sum + soft_body_prediction
-        };
+                // og (PATCHED.md): what is farther than the prediction distance is a contact only if
+                // they get there within the step, and is then found where they do. Where they are
+                // nearest now says nothing of that: past an edge it is a wall in the way.
+                let travel = way.length() + turn1 + turn2;
+                let mut reach = prediction_distance;
+                if travel > prediction_distance {
+                    match crate::dynamics::meeting(
+                        (co1, rb1),
+                        (co2, rb2),
+                        dt,
+                        prediction_distance / 2.0,
+                    ) {
+                        Meeting::At(share) => meeting = Some(share * dt),
+                        Meeting::None => {}
+                        Meeting::Unknown => reach = travel,
+                    }
+                }
+                reach + contact_skin_sum + soft_body_prediction
+            } else {
+                prediction_distance + contact_skin_sum + soft_body_prediction
+            };
 
         outcome = OUTCOME_FULL;
         let friction = CoefficientCombineRule::combine(
@@ -435,7 +450,24 @@ pub(super) fn process_pair(
             rigid.workspace = None;
         }
 
+        // og (PATCHED.md): the poses the contacts are found at, for two that meet later.
+        let (at1, at2) = match meeting {
+            Some(t) => (co1.pose_after(rb1, t), co2.pose_after(rb2, t)),
+            None => (co1.pos.0, co2.pos.0),
+        };
+        // And the poses they are held from until then: now, but a ball touches with the same side
+        // however it turns.
+        let turned = |co: &Collider, rb: Option<&RigidBody>, at: &Pose| {
+            let ball = meeting.is_some() && rb.is_some_and(|rb| rb.is_fast_rotation_allowed());
+            Pose::from_parts(
+                co.pos.translation,
+                if ball { at.rotation } else { co.pos.rotation },
+            )
+        };
+        let (from1, from2) = (turned(co1, rb1, &at1), turned(co2, rb2, &at2));
+
         // Rigid-vs-rigid and soft-vs-rigid collisions.
+        let pos12 = meeting.map_or(pos12, |_| at1.inv_mul(&at2));
         #[cfg(feature = "dim3")]
         super::two_sided_field::contact_manifolds(
             query_dispatcher,
@@ -502,7 +534,7 @@ pub(super) fn process_pair(
             // The plain manifolds won't be seen by the solver, but keep their
             // user-facing data coherent.
             for manifold in &mut rigid.manifolds {
-                let world_pos1 = manifold.subshape_pos1().prepend_to(&co1.pos);
+                let world_pos1 = manifold.subshape_pos1().prepend_to(&from1);
                 manifold.data.solver_contacts.clear();
                 manifold.data.rigid_body1 = rb_handle1;
                 manifold.data.rigid_body2 = rb_handle2;
@@ -532,8 +564,8 @@ pub(super) fn process_pair(
         };
 
         for manifold in solver_manifolds {
-            let world_pos1 = manifold.subshape_pos1().prepend_to(&co1.pos);
-            let world_pos2 = manifold.subshape_pos2().prepend_to(&co2.pos);
+            let world_pos1 = manifold.subshape_pos1().prepend_to(&from1);
+            let world_pos2 = manifold.subshape_pos2().prepend_to(&from2);
             manifold.data.solver_contacts.clear();
             manifold.data.rigid_body1 = rb_handle1;
             manifold.data.rigid_body2 = rb_handle2;
@@ -542,7 +574,8 @@ pub(super) fn process_pair(
             manifold.data.restitution = restitution;
             manifold.data.relative_dominance =
                 dominance1.effective_group(&rb_type1) - dominance2.effective_group(&rb_type2);
-            manifold.data.normal = world_pos1.rotation * manifold.local_n1;
+            manifold.data.normal =
+                manifold.subshape_pos1().prepend_to(&at1).rotation * manifold.local_n1;
 
             // Generate solver contacts.
             #[allow(unused_mut)] // Mut not needed in 2D.
@@ -590,7 +623,8 @@ pub(super) fn process_pair(
             for contact_id in &selected[..num_selected] {
                 //     // manifold.points.iter().enumerate() {
                 let contact = &manifold.points[*contact_id];
-                let effective_contact_dist = contact.dist - co1.contact_skin() - co2.contact_skin();
+                let mut effective_contact_dist =
+                    contact.dist - co1.contact_skin() - co2.contact_skin();
 
                 let keep_solver_contact =
                     effective_contact_dist < prediction_distance + soft_body_prediction || {
@@ -611,6 +645,13 @@ pub(super) fn process_pair(
                     // below, so the contact-modification hook sees fresh world data.
                     let world_pt1 = world_pos1 * contact.local_p1;
                     let world_pt2 = world_pos2 * contact.local_p2;
+
+                    // og (PATCHED.md): how far the two still are from it.
+                    if meeting.is_some() {
+                        effective_contact_dist = (world_pt2 - world_pt1).dot(manifold.data.normal)
+                            - co1.contact_skin()
+                            - co2.contact_skin();
+                    }
 
                     let is_new =
                         (contact.data.impulse == 0.0) as crate::geometry::contact_pair::ContactId;
@@ -687,17 +728,21 @@ pub(super) fn process_pair(
                     // Freeze the solver's lever arms (world-space, CoM-relative; plain
                     // world for a world-attached side) at this full update. They stay
                     // verbatim while recycled: anchor freezing (see `ContactData::solver_dp1`).
-                    let point = (p1 + sc.anchor2) * 0.5;
+                    // og (PATCHED.md): of two that meet later, each body has its own.
+                    let (point1, point2) = match meeting {
+                        Some(_) => (p1, sc.anchor2),
+                        None => ((p1 + sc.anchor2) * 0.5, (p1 + sc.anchor2) * 0.5),
+                    };
                     let cid = (sc.contact_id[0] & !crate::geometry::contact_pair::NEW_CONTACT_BIT)
                         as usize;
                     let pt_data = &mut manifold_points[cid].data;
                     pt_data.solver_dp1 = match &com_pose1 {
-                        Some(pose) => point - pose.translation,
-                        None => point,
+                        Some(pose) => point1 - pose.translation,
+                        None => point1,
                     };
                     pt_data.solver_dp2 = match &com_pose2 {
-                        Some(pose) => point - pose.translation,
-                        None => point,
+                        Some(pose) => point2 - pose.translation,
+                        None => point2,
                     };
 
                     sc.anchor1 = match &com_pose1 {
@@ -714,7 +759,10 @@ pub(super) fn process_pair(
 
         // Remember the relative configuration this full update ran at, so
         // subsequent steps can recycle the pair while it stays close to it.
-        if contact_recycle_distance > 0.0 {
+        if meeting.is_some() {
+            // og (PATCHED.md): found where they will be, not where they are.
+            rigid.recycle_state = None;
+        } else if contact_recycle_distance > 0.0 {
             // Computing the local AABBs goes through a dyn Shape call per
             // collider per full update; the extents only change when a
             // shape does, so reuse the previous full update's value.

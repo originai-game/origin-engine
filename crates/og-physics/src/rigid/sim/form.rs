@@ -364,7 +364,7 @@ fn contact_records(w: &rp::PhysicsWorld, out: &mut Vec<Record>) {
     type Sums = (u32, u32, u32, Vec<(PointKey, f32, f32)>);
     let mut touching: BTreeMap<(u64, u64), Sums> = BTreeMap::new();
     for p in w.narrow_phase.contact_pairs() {
-        if !p.has_any_active_contact() {
+        if !in_touch(p, w) {
             continue;
         }
         let (a, b) = (entity(p.collider1), entity(p.collider2));

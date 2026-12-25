@@ -81,7 +81,7 @@ pub(super) fn after_step(
     };
     let parts = crate::lanes::map_ranges(edges.len(), pairs, |r| {
         r.map(|i| (i, &edges[i].weight))
-            .filter(|(_, pair)| pair.has_any_active_contact())
+            .filter(|(_, pair)| in_touch(pair, w))
             .map(read_pair)
             .collect::<Vec<_>>()
     });

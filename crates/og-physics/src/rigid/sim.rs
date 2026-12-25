@@ -694,6 +694,9 @@ impl Sim {
         let mut touches = Vec::new();
         for h in own {
             for pair in w.narrow_phase.contact_pairs_with(h) {
+                if !in_touch(pair, w) {
+                    continue;
+                }
                 let theirs = if pair.collider1 == h {
                     pair.collider2
                 } else {
