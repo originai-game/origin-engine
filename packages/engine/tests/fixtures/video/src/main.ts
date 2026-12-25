@@ -13,7 +13,7 @@
 // on a UI image on the right half (Surfaces binds it every tick).
 import { og, defineSystem } from "@origingame/engine";
 import type { Texture, World } from "@origingame/engine";
-import { mount, useStore } from "@origingame/engine/ui";
+import { mount, setSkin, useStore, type Skin } from "@origingame/engine/ui";
 import { Frame } from "./frame.tsx";
 
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
@@ -42,6 +42,8 @@ export const Surfaces = defineSystem("Surfaces", { reads: [og.VideoPlayer] }, (_
   must(og.ui.scope(world, "video").writable("texture", 0).set(must(world.get(screen, og.VideoPlayer)).texture as number));
 });
 
+const SKIN: Skin = { parts: { swatch: { class: "bg-white" } } };
+
 export default og.game({
   tick: 30,
   systems: [Show, Surfaces],
@@ -60,6 +62,7 @@ export default og.game({
     must(world.insert(screen, og.AudioSource, {}));
   },
   ui(world) {
+    setSkin(world, SKIN);
     const texture = og.ui.scope(world, "video").writable("texture", 0);
     const swatches = og.ui.scope(world, "video").writable("swatches", false);
     mount(world, () => {

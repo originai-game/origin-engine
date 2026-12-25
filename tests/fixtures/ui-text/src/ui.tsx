@@ -1,6 +1,7 @@
 import { og, type World } from "@origingame/engine";
-import { For, Scroll, Show, Text, View, createEffect, createToastQueue, mount, t, useClock, useRead, useResource, useStore, useWorld } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, View, createEffect, createToastQueue, mount, setSkin, t, useClock, useRead, useResource, useStore, useWorld } from "@origingame/engine/ui";
 import { BindingList, Button, ChoiceList, DialogueBox, Hud, Listbox, MenuEntry, MenuList, MenuPage, RadialMenu, Screen, Select, SettingRow, Slider, Switch, Tab, Tabs, TextField, Toaster, defineScreenStack } from "@origingame/engine/ui/controls";
+import { SKIN } from "./skin.ts";
 import { LOCALES, Preferences, Saves, ask, figures } from "./main.ts";
 
 export const screens = defineScreenStack<string>({
@@ -85,10 +86,10 @@ function Journal(props: { ui: Stores }) {
   const entry = useStore(props.ui.entry);
   const written = useRead(figures);
   return (
-    <View role="region" label={t("case.journal.title")} class="absolute end-3 inset-y-3 w-[46%] flex-col bg-layer-1 p-3 pointer-events-auto">
+    <View part="page" role="region" label={t("case.journal.title")} class="absolute end-3 inset-y-3 w-[46%] flex-col p-3 pointer-events-auto">
       <View class="flex-row items-center justify-between">
-        <Text role="heading" level={2} class="text-lg text-fg">{t("case.journal.title")}</Text>
-        <Text class="text-sm text-fg-muted">{written()?.clues}</Text>
+        <Text role="heading" level={2} part="page-title">{t("case.journal.title")}</Text>
+        <Text part="note">{written()?.clues}</Text>
         <Button id="close-journal" size="sm" label={t("case.journal")} onPress={() => screens.request(world, "back")}>
           <Text class="text-sm">{t("case.journal")}</Text>
         </Button>
@@ -97,14 +98,14 @@ function Journal(props: { ui: Stores }) {
         {["clues", "notes"].map((value) => <Tab value={value} autofocus={value === tab()}><Text class="text-sm">{t(`case.tab.${value}`)}</Text></Tab>)}
       </Tabs>
       <Scroll class="flex-1 min-h-0" contentClass="flex-col py-2">
-        <Show when={tab() === "clues"} fallback={<Text class="text-sm text-fg text-start">{written()?.charter}</Text>}>
+        <Show when={tab() === "clues"} fallback={<Text part="entry" class="text-start">{written()?.charter}</Text>}>
           <Listbox.Root id="entries" items={[...ENTRIES]} value={entry()} valueText={entry() ? t(`case.entry.${entry()}`) : ""} onValueChange={(id: string) => props.ui.entry.set(id)} label={t("case.tab.clues")}>
             <For each={[...ENTRIES]} key={(id) => id}>
               {(id) => (
                 <Listbox.Item id={id()} class="w-full items-start">
                   <View class="flex-1 min-w-0 flex-col">
-                    <Text class="text-sm text-fg text-start">{t(`case.entry.${id()}`)}</Text>
-                    <Text class="text-xs text-fg-muted text-start">{t(`case.entry.${id()}.about`)}</Text>
+                    <Text part="entry" class="text-start">{t(`case.entry.${id()}`)}</Text>
+                    <Text part="entry-line" class="text-start">{t(`case.entry.${id()}.about`)}</Text>
                   </View>
                 </Listbox.Item>
               )}
@@ -143,6 +144,7 @@ function Play() {
 }
 
 export function mountUi(world: World): void {
+  setSkin(world, SKIN);
   const ui = stores(world);
   const pick = (id: string) => {
     if (id === "journal") screens.request(world, "replace", "journal");
@@ -155,7 +157,7 @@ export function mountUi(world: World): void {
     return (
       <View class="absolute inset-0 pointer-events-none" focusGroup="wrap" focusMemory label={t("case.title")}>
         <Screen stack={screens} name="title" class="justify-center items-start ps-[7%]">
-          <Text role="heading" level={1} class="text-4xl text-fg text-start">{t("case.title")}</Text>
+          <Text role="heading" level={1} part="title" class="text-start">{t("case.title")}</Text>
           <MenuList wrap label={t("case.title")} class="flex-row">
             <MenuEntry id="new" label={t("case.new")} autofocus onPress={() => screens.request(world, "go", "playing")} />
             <Show when={found() !== null}>

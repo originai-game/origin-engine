@@ -56,7 +56,7 @@ export function mountUi(world: World, restart: (world: World) => void) {
             backdrop={() => (
               <>
                 <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover pixelated" />
-                <View class="absolute inset-0 bg-gradient-to-r from-[#0c0815]/90 via-[#0c0815]/35 to-transparent" />
+                <View part="title-ground" class="absolute inset-0" />
               </>
             )}
           >
@@ -74,7 +74,7 @@ export function mountUi(world: World, restart: (world: World) => void) {
             name="paused"
             class="items-start justify-start"
             onBack={play}
-            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-[#0d0916]/80 via-[#0d0916]/55 to-[#0d0916]/30" />}
+            backdrop={() => <View part="held" class="absolute inset-0" />}
           >
             <Plate part="pause" width={125 * px()} class="absolute top-0 start-[6%]">
               <Opening name="title" class="place-items-center">
