@@ -6,7 +6,7 @@
 //! its edges within a substep, however thin or fast.
 
 use super::grow::{GroomStyle, Root, Scalp};
-use super::skin::Skin;
+use super::skin::{Apart, Skin};
 use super::strands::StrandCoat;
 use glam::{DMat4, DVec3, IVec3, Vec3};
 use og_core::capsule::Capsule;
@@ -360,6 +360,15 @@ impl Groom {
     pub fn cut(&mut self) {
         self.cut = true;
         self.still = 0;
+    }
+
+    /// The guides that pass through a piece of the scalp theirs is not joined to.
+    pub fn apart(&self) -> Option<Apart> {
+        let segments = self.coat.segments as usize;
+        self.skin.apart(|i| {
+            let long = self.lengths[i * segments..][..segments].iter().sum();
+            (self.roots[i].position(&self.surface), long)
+        })
     }
 
     /// The scalp's space in the world at the last step.
@@ -1472,6 +1481,41 @@ mod tests {
         let nod = |i: u32| DMat4::from_quat(DQuat::from_rotation_z(0.05 * i as f64));
         let nodding = tip(&nod, DVec3::ZERO);
         assert!(nodding.x < -0.05, "{nodding}");
+    }
+
+    /// A tail on a patch of its own, a centimetre over a head, is told to pass
+    /// through the head, unless it is too short to or a triangle joins the two.
+    #[test]
+    fn a_patch_apart_from_the_head_is_told() {
+        let mut scalp = crate::systems::groom::skin::tests::dome(0.1, 24, 8);
+        let mut density = vec![0.0; scalp.positions.len()];
+        let edge = scalp.positions[24 + 1];
+        let first = density.len() as u32;
+        let patch = [(0.0, 0.0), (0.02, 0.0), (0.0, 0.02)].map(|(x, z)| Vec3::new(x, 0.11, z));
+        scalp.positions.extend(patch);
+        density.extend([1.0; 3]);
+        scalp.indices.extend([first, first + 2, first + 1]);
+        let apart = |scalp: &Scalp, density: &[f32], length: f32| {
+            let style = GroomStyle {
+                guides: 5,
+                strands: 5,
+                edges: vec![],
+                roots: vec![],
+                density: density.to_vec(),
+                ..style(length, 4, 0.25, 4.0)
+            };
+            Groom::new(scalp, &style).unwrap().apart()
+        };
+        let told = apart(&scalp, &density, 0.2).unwrap();
+        assert_eq!((told.guides, told.guide), (5, 0));
+        assert_eq!(told.triangle as usize, scalp.indices.len() / 3 - 1);
+        assert!((0.01..0.02).contains(&told.gap), "{}", told.gap);
+        assert_eq!(apart(&scalp, &density, 0.005), None);
+        // On copies of the edges' vertices.
+        scalp.positions.extend([patch[0], patch[1], edge]);
+        density.extend([0.0; 3]);
+        scalp.indices.extend([first + 3, first + 4, first + 5]);
+        assert_eq!(apart(&scalp, &density, 0.2), None);
     }
 
     /// A head that jumps by a cut takes its swinging hair along, which swings on

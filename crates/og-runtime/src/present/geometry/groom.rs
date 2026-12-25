@@ -14,6 +14,8 @@ pub(crate) struct Coat {
     held: Option<Held>,
     /// The last og.render.snap it went along with, a tick.
     snapped: Option<u64>,
+    /// Whether its author was told of roots on a piece of the scalp by itself.
+    told: bool,
 }
 
 /// Where a scalp lies on a model's primitive.
@@ -299,6 +301,7 @@ pub fn og_groom_create(
         groom,
         held: None,
         snapped: None,
+        told: false,
     };
     rs.geo.grooms.insert(index, coat);
     Ok(handle)
@@ -328,6 +331,26 @@ fn coat_index(rs: &RenderState, geometry: f64) -> Result<usize, String> {
         .ok_or_else(|| {
             format!("{geometry} is not a coat og.groom.create made, or it was destroyed")
         })
+}
+
+/// Says once which roots of a coat that moves are on a piece of its scalp the
+/// rest is not joined to: its hair lies only on skin it can follow from its root.
+#[cfg(not(feature = "publish"))]
+fn tell_apart(world: u32, geometry: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let mut rs = eng.render.borrow_mut();
+    let index = coat_index(&rs, geometry)?;
+    let coat = rs.geo.grooms.get_mut(&index).expect("a coat");
+    if std::mem::replace(&mut coat.told, true) {
+        return Ok(());
+    }
+    if let Some(a) = coat.groom.apart() {
+        rs.notes.push(format!(
+            "og.groom.step: {} guides of coat {geometry} pass through the scalp: they grow from a piece of it that no triangle joins to the larger piece they reach, such as guide {} in triangle {}, {:.0} mm from it. Hair lies only on skin joined to its root's. Join the pieces with a band of triangles from edge to edge, on copies of the edges' vertices with density 0: vertices in the same place count as one.",
+            a.guides, a.guide, a.triangle, a.gap * 1000.0,
+        ));
+    }
+    Ok(())
 }
 
 pub fn og_groom_step(
@@ -361,6 +384,8 @@ pub fn og_groom_step(
             rs.geo.grooms.get_mut(&index).expect("a coat").groom.cut();
         }
     }
+    #[cfg(not(feature = "publish"))]
+    tell_apart(world, geometry)?;
     // An entity's coat is in the world's air; one in the space of its scalp
     // has only the wind it is given.
     let mut air = match frame {
