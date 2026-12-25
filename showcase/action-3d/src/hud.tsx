@@ -162,7 +162,7 @@ export function CombatHud(props: { onAgain?: () => void }) {
         <Show when={heroLow()}>
           <View part="dying" class="absolute inset-0" />
         </Show>
-        <Show when={foeVal() > 0 && foe() && !foe()?.dead && sighted()?.foeVisible && foe()?.phase !== "dormant" && foe()?.phase !== "roar"}>
+        <Show when={!casting() && foeVal() > 0 && foe() && !foe()?.dead && sighted()?.foeVisible && foe()?.phase !== "dormant" && foe()?.phase !== "roar"}>
           <WorldAnchor target={target()} offset={[0, 2.55, 0]} declutter="hide" class="size-2 -translate-x-1/2 -translate-y-1/2">
             <View part="foe-mark" class="size-full" />
           </WorldAnchor>
