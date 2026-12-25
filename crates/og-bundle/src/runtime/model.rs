@@ -751,7 +751,7 @@ impl CookedModel {
             // None for a model cooked without clusters (`cook { clusters
             // false }`). The stream holds LOD 0's draw order; the coarser
             // levels are in `indices` in draw order already.
-            let mut cluster_idx = if p.cluster_index_size == 0 {
+            let cluster_idx = if p.cluster_index_size == 0 {
                 Vec::new()
             } else {
                 let cb = &cluster_indices[range(
@@ -881,9 +881,6 @@ impl CookedModel {
                     }
                 }));
             }
-            if p.vertex_count as usize <= og_render_data::meshlet::CLUSTERED_VERTICES {
-                og_render_data::meshlet::share_corners(&prim_clusters, &mut cluster_idx);
-            }
             if prim_lods.is_empty() {
                 return Err(bad(format!("primitive {i} has no LOD")));
             }
@@ -971,6 +968,11 @@ impl CookedModel {
                 geom_hash,
             });
         }
+        og_render_data::meshlet::share_corners(
+            (primitives.iter_mut())
+                .filter(|p| p.vertices.len() <= og_render_data::meshlet::CLUSTERED_VERTICES)
+                .map(|p| (&p.clusters[..], &mut p.cluster_indices[..])),
+        );
         let tex = |i: u32| -> Result<Option<usize>, LoadError> {
             match opt(i) {
                 Some(t) if t >= textures.len() => Err(bad("texture index out of range".into())),
