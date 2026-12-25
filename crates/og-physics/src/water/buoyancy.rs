@@ -1,6 +1,8 @@
 //! og.Buoyancy: what floats on the water it lies in (an og.Water's sea, a surface): a body's hull, a limp og.Ragdoll's bones, an og.CharacterController.
 
 use super::*;
+use crate::WaterShape;
+use og_core::glam::Vec2;
 
 /// A body's hull for og.Buoyancy, in its own frame: the centres of the
 /// cells of its colliders' box (`samples` a side, `lo` its low corner)
@@ -175,6 +177,7 @@ fn bones(
     g: f32,
     sub_dt: f32,
     waters: &[crate::WaterBody],
+    basins: &[Basin],
     sim: &mut Sim,
     entity: u64,
     b: &Buoyancy,
@@ -195,7 +198,7 @@ fn bones(
         total += mass;
         under += mass
             * float(
-                scene, g, sub_dt, waters, sim, h, entity, b, drag, cuts, record_out, loads,
+                scene, g, sub_dt, waters, basins, sim, h, entity, b, drag, cuts, record_out, loads,
             )
             .unwrap_or(0.0);
     }
@@ -265,6 +268,58 @@ fn hull_cuts(
     }
 }
 
+/// A box, low corner and high, that all of one water's surface lies in.
+type Basin = (Vec3, Vec3);
+
+/// The basins of all the water of a tick. No bed: what lies under a surface
+/// counts as in it.
+fn basins(scene: &Scene, waters: &[crate::WaterBody]) -> Vec<Basin> {
+    /// More than the last bit of a place 16 km out.
+    const MARGIN: f32 = 0.01;
+    let basin = |lo: Vec2, hi: Vec2, top: f32| {
+        (
+            Vec3::new(lo.x, f32::NEG_INFINITY, lo.y) - MARGIN,
+            Vec3::new(hi.x, top, hi.y) + MARGIN,
+        )
+    };
+    let square = |p: Vec3, half: Vec2, top: f32| {
+        let p = Vec2::new(p.x, p.z);
+        basin(p - half, p + half, top)
+    };
+    // A river's level is its course's, a mesh's its triangles': no one height
+    // is over all of it.
+    let top = |w: &crate::WaterBody| match &w.shape {
+        WaterShape::Plane { extent, .. } | WaterShape::Sea { extent, .. } => {
+            let tilt = extent.map_or(0.0, |(size, turn)| {
+                let rise = |axis: Vec3, side: f32| ((turn * axis).y * side * 0.5).abs();
+                rise(Vec3::X, size.x) + rise(Vec3::Z, size.y)
+            });
+            w.position.y + w.reach() + tilt
+        }
+        WaterShape::River(_) | WaterShape::Mesh(_) => f32::INFINITY,
+    };
+    let surfaces = scene.surfaces.iter().map(|(e, p, w)| {
+        let sea = waters.iter().filter(|w| w.entity == e.to_bits());
+        square(
+            *p,
+            Vec2::splat(w.size * 0.5),
+            sea.map(top).fold(p.y, f32::max),
+        )
+    });
+    let lines = scene
+        .lines
+        .iter()
+        .map(|(_, p, w)| square(*p, Vec2::new(w.width * 0.5, f32::INFINITY), p.y));
+    let bodies = waters.iter().map(|w| {
+        let (lo, hi) = w
+            .shape
+            .bounds_xz(w.position)
+            .unwrap_or((Vec2::NEG_INFINITY, Vec2::INFINITY));
+        basin(lo, hi, top(w))
+    });
+    surfaces.chain(lines).chain(bodies).collect()
+}
+
 /// Applies og.Buoyancy forces and torques inside each substep using a single
 /// velocity snapshot per body so hull cells do not mutate velocity mid-loop.
 /// When `record_out` is true (the final substep), writes `out.floats` and
@@ -292,6 +347,7 @@ pub(crate) fn buoyancy_substep(
         return;
     }
     let g = -settings.gravity.y;
+    let basins = basins(scene, waters);
     for (e, b) in &scene.floats {
         let key = e.to_bits();
         let hull = handles.get(&key).and_then(|&h| {
@@ -300,6 +356,7 @@ pub(crate) fn buoyancy_substep(
                 g,
                 sub_dt,
                 waters,
+                &basins,
                 sim,
                 h,
                 key,
@@ -315,6 +372,7 @@ pub(crate) fn buoyancy_substep(
             g,
             sub_dt,
             waters,
+            &basins,
             sim,
             key,
             b,
@@ -354,6 +412,7 @@ fn float(
     g: f32,
     sub_dt: f32,
     waters: &[crate::WaterBody],
+    basins: &[Basin],
     sim: &mut Sim,
     h: rp::RigidBodyHandle,
     entity: u64,
@@ -375,12 +434,23 @@ fn float(
         b.samples,
     )?;
     let at = *rb.position();
+    let size = hull.hi - hull.lo;
+    let centre = unv(at.transform_point(v(hull.lo + size * 0.5)));
+    let turned = [Vec3::X, Vec3::Y, Vec3::Z].map(|a| unv(at.rotation * v(a)).abs());
+    let reach = (turned[0] * size.x + turned[1] * size.y + turned[2] * size.z) * 0.5;
+    let (low, high) = (centre - reach, centre + reach);
+    if !basins
+        .iter()
+        .any(|(lo, hi)| low.cmple(*hi).all() && high.cmpge(*lo).all())
+    {
+        return Some(0.0);
+    }
     let com = unv(rb.center_of_mass());
     let linvel = unv(rb.linvel());
     let angvel_snap = unangvel(rb.angvel());
     let mass = rb.mass();
     // A cell's half height in the world, its box turned with the body.
-    let up = [Vec3::X, Vec3::Y, Vec3::Z].map(|a| unv(at.rotation * v(a)).y.abs());
+    let up = turned.map(|a| a.y);
     let half = 0.5 * (up[0] * hull.cell.x + up[1] * hull.cell.y + up[2] * hull.cell.z);
     let share = 1.0 / hull.points.len() as f32;
     let inv_dt = if sub_dt > 0.0 { 1.0 / sub_dt } else { 0.0 };
