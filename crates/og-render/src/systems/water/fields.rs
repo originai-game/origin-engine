@@ -150,8 +150,7 @@ impl WaterRenderer {
                 wind,
                 rain: scene
                     .atmosphere
-                    .surface_weather
-                    .as_ref()
+                    .weather()
                     .map_or(0.0, |w| w.rain.clamp(0.0, 1.0)),
                 sea,
                 meshes: &meshes,

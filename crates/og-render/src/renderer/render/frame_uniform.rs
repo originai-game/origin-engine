@@ -126,7 +126,7 @@ impl Renderer {
                 crate::clouds::CloudDrift::drawn(scene, self.temporal.history.cloud_drift).as_ref(),
                 scene.atmosphere.aurora.as_ref(),
                 (
-                    scene.atmosphere.surface_weather.as_ref(),
+                    scene.atmosphere.weather().as_ref(),
                     !scene.objects.worn.is_empty(),
                 ),
                 scene.frame.tick,
