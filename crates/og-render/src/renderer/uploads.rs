@@ -286,10 +286,12 @@ impl Renderer {
             })
             .collect();
         let lamps: Vec<_> = (self.lights.on_hair.iter())
-            .map(|&i| scene.lighting.lights[i].position)
+            .map(|&i| &scene.lighting.lights[i])
+            .map(|l| l.position.extend(l.range))
             .collect();
+        let most_lamps = self.lights.on_hair_most;
         let eye = scene.frame.camera.position;
-        crate::systems::groom::keep_largest(&mut coats, lamps.len(), eye, room);
+        crate::systems::groom::keep_largest(&mut coats, most_lamps, eye, room);
         pipelines.prepare_volumes(
             &self.device,
             &self.queue,
@@ -301,6 +303,7 @@ impl Renderer {
                     .direction_to_light
                     .normalize_or(glam::Vec3::Y),
                 &lamps,
+                most_lamps,
             ),
             (&scene.frame.camera, self.height as f32),
             &coats,
