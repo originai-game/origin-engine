@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Thirteen changes, each marked `og (PATCHED.md)` in place, the first three under
+Fourteen changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -89,6 +89,10 @@ multibody hangs from it.
 - `src/dynamics/ccd/sweeps.rs`: what meets voxels is swept against their cubes,
   not cast as a whole by the nonlinear cast. Unpatched, at 60 m/s 63 of 400
   tumbling cylinders pass a floor of voxels 1 m thick.
+- `src/geometry/narrow_phase/inner_edges.rs`: a cube of voxels does not push a
+  ball toward the cube beside it. Unpatched, a ball that lies on an edge of
+  several cubes is pushed along it from their seam: one that lay still on steps
+  for a minute rolled 7 m down them.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all thirteen.
+has all fourteen.
