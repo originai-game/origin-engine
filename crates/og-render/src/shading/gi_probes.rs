@@ -37,7 +37,8 @@
 //! alone.
 
 use crate::field::{Entry, Grid, IrradianceRegion, RECORD};
-use crate::gi_scene::{GiScene, Level, Placed, Source};
+use crate::gi_colors::Colors;
+use crate::gi_scene::{GiScene, Level, Map, Placed, Source};
 use crate::gpu::copy::GpuCopy;
 use crate::scene::LightDesc;
 use glam::{IVec3, Mat3, Vec3};
@@ -425,14 +426,19 @@ fn simplified(scene: &crate::RenderScene, i: usize) -> bool {
         .is_some_and(|m| m.indices.len() / 3 > crate::gi_scene::MAX_BLAS_TRIANGLES)
 }
 
+/// Whether the GPU holds a texture's colours ([`crate::gi_colors::Textures`]).
+type Held<'a> = &'a dyn Fn(crate::TextureHandle) -> bool;
+
 /// What the GI traces of mesh `handle` in `material`, at the identity:
-/// nothing of a surface light passes through.
+/// nothing of a surface light passes through. `held` answers whether the GPU
+/// has a texture to read colours off.
 fn surface(
     scene: &crate::RenderScene,
     gi: &mut GiScene,
     handle: crate::MeshHandle,
     material: crate::MaterialHandle,
     tint: Vec3,
+    held: Held<'_>,
 ) -> Option<Placed> {
     let mean = |gi: &mut GiScene, slot: u32| {
         crate::TextureHandle::from_slot(slot).map_or(Vec3::ONE, |t| {
@@ -449,12 +455,23 @@ fn surface(
     }
     scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
     let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()), 0);
-    let albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
+    let plain = m.color * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
+    let albedo = plain * mean(gi, m.map);
+    let uv = m.uv_transforms()[crate::UvTransform::MAP];
+    // A card's texels past its cut-out are no colour of it.
+    let map = crate::TextureHandle::from_slot(m.map)
+        .filter(|&t| m.foliage <= 0.0 && m.alphaTest <= 0.0 && gi.stands(material, uv) && held(t))
+        .map(|texture| Map {
+            texture,
+            uv,
+            albedo: plain.max(Vec3::ZERO),
+        });
     let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
     Some(Placed {
         source,
         transform: glam::Mat4::IDENTITY,
         albedo: albedo.clamp(Vec3::ZERO, Vec3::ONE),
+        map,
         foliage: m.foliage.clamp(0.0, 1.0),
         emissive,
         two_sided: m.side != 0,
@@ -471,6 +488,7 @@ fn placed(
     gi: &mut GiScene,
     standing: &[Placed],
     eye: Vec3,
+    held: Held<'_>,
 ) -> (Vec<Placed>, bool) {
     let mut out = Vec::with_capacity(scene.objects.instances.len() + standing.len());
     for inst in &scene.objects.instances {
@@ -479,7 +497,7 @@ fn placed(
             continue;
         }
         let (mesh, material) = scene.traced(inst.mesh, inst.material);
-        if let Some(hit) = surface(scene, gi, mesh, material, inst.fx.tint) {
+        if let Some(hit) = surface(scene, gi, mesh, material, inst.fx.tint, held) {
             out.push(Placed {
                 transform: inst.transform,
                 ..hit
@@ -494,7 +512,7 @@ fn placed(
 
 /// What stands in the world whatever its objects do: the instance sets'
 /// copies, every terrain with its heights on the CPU and its stamps.
-fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
+fn standing(scene: &crate::RenderScene, gi: &mut GiScene, held: Held<'_>) -> Vec<Placed> {
     let mut out = Vec::new();
     // Use the set, not the camera's culled list: the tree behind the
     // camera can shade a probe in front of it. Parts share one placement.
@@ -507,7 +525,7 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
             continue;
         };
         let (mesh, material) = scene.traced(draw.mesh, draw.material);
-        let Some(hit) = surface(scene, gi, mesh, material, Vec3::ONE) else {
+        let Some(hit) = surface(scene, gi, mesh, material, Vec3::ONE, held) else {
             continue;
         };
         let model = inst.transform
@@ -591,6 +609,7 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
             ),
             transform: t.transform,
             albedo,
+            map: None,
             foliage: 0.0,
             emissive: Vec3::ZERO,
             two_sided: false,
@@ -621,6 +640,7 @@ fn standing(scene: &crate::RenderScene, gi: &mut GiScene) -> Vec<Placed> {
             source: Source::Mesh(st.mesh.index(), scene.mesh_revision(st.mesh.index()), 0),
             transform: st.transform,
             albedo,
+            map: None,
             foliage: 0.0,
             emissive: Vec3::ZERO,
             two_sided: false,
@@ -653,6 +673,7 @@ impl Standing {
         scene: &crate::RenderScene,
         gi: &mut GiScene,
         (id, assets): (u64, u64),
+        held: Held<'_>,
     ) -> bool {
         let key = Some((id, assets, standing_hash(scene)));
         let sets = &scene.world.instance_sets;
@@ -663,7 +684,7 @@ impl Standing {
         }
         self.key = key;
         self.sets = sets.values().cloned().collect();
-        self.all = standing(scene, gi);
+        self.all = standing(scene, gi, held);
         self.near = None;
         true
     }
@@ -687,8 +708,8 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     let mut scene = crate::RenderScene::new();
     let mut gi = GiScene::default();
     let traced = |scene: &crate::RenderScene, gi: &mut GiScene| {
-        let standing = standing(scene, gi);
-        placed(scene, gi, &standing, Vec3::ZERO).0
+        let standing = standing(scene, gi, &|_| false);
+        placed(scene, gi, &standing, Vec3::ZERO, &|_| false).0
     };
     let leaf = |green| crate::MeshData {
         vertices: [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]
@@ -712,7 +733,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert_eq!(first.albedo, Vec3::new(0.5, 1.0, 0.25));
     assert_eq!(first.foliage, 0.75);
     gi.update(&[first], |_| {
-        Level::new(crate::gi_scene::mesh_triangles(
+        Level::textured(crate::gi_scene::mesh_triangles(
             scene.mesh(mesh).unwrap(),
             1,
             1.0,
@@ -723,7 +744,7 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     assert!(scene.set_mesh(mesh, leaf(0.25)));
     let revised = traced(&scene, &mut gi)[0];
     gi.update(&[revised], |_| {
-        Level::new(crate::gi_scene::mesh_triangles(
+        Level::textured(crate::gi_scene::mesh_triangles(
             scene.mesh(mesh).unwrap(),
             1,
             1.0,
@@ -776,19 +797,19 @@ fn probe_hits_keep_leaf_pigment_and_track_mesh_revisions() {
     // The copies are collected again when their set is replaced by one as
     // long, or the entity that places them moves, and only then.
     let mut kept = Standing::default();
-    assert!(kept.update(&scene, &mut gi, (1, 1)));
-    assert!(!kept.update(&scene, &mut gi, (1, 1)));
+    assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
+    assert!(!kept.update(&scene, &mut gi, (1, 1), &|_| false));
     let mut set = (*scene.world.instance_sets[&0]).clone();
     set.instances[1].position = [2., 0., 0.];
     scene.world.instance_sets.insert(0, set.into());
-    assert!(kept.update(&scene, &mut gi, (1, 1)));
+    assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
     assert_eq!(kept.near(Vec3::ZERO)[0].transform.w_axis.x, 14.);
     for draw in &mut scene.world.scatters {
         if let Some(inst) = &mut draw.instances {
             inst.transform.w_axis.x = 1.;
         }
     }
-    assert!(kept.update(&scene, &mut gi, (1, 1)));
+    assert!(kept.update(&scene, &mut gi, (1, 1), &|_| false));
     assert_eq!(kept.near(Vec3::ZERO)[0].transform.w_axis.x, 15.);
 
     let bark = scene.add_standard_material(crate::StandardMaterial {
@@ -896,7 +917,7 @@ fn storage_limit(device: &wgpu::Device) -> u64 {
 
 /// A storage buffer grown to fit (in bytes, to a power of two the device
 /// binds).
-struct Grown {
+pub(crate) struct Grown {
     label: &'static str,
     usage: wgpu::BufferUsages,
     buffer: Option<wgpu::Buffer>,
@@ -905,7 +926,7 @@ struct Grown {
 }
 
 impl Grown {
-    fn new(label: &'static str, extra_usage: wgpu::BufferUsages) -> Grown {
+    pub fn new(label: &'static str, extra_usage: wgpu::BufferUsages) -> Grown {
         Grown {
             label,
             usage: wgpu::BufferUsages::STORAGE | extra_usage,
@@ -915,7 +936,7 @@ impl Grown {
     }
 
     /// The buffer, at least `bytes` long; true when it was made again.
-    fn fit(&mut self, device: &wgpu::Device, bytes: u64) -> bool {
+    pub fn fit(&mut self, device: &wgpu::Device, bytes: u64) -> bool {
         if self.buffer.as_ref().is_some_and(|b| b.size() >= bytes) {
             return false;
         }
@@ -934,11 +955,11 @@ impl Grown {
         true
     }
 
-    fn get(&self) -> &wgpu::Buffer {
+    pub fn get(&self) -> &wgpu::Buffer {
         self.buffer.as_ref().expect("fitted first")
     }
 
-    fn bytes(&self) -> u64 {
+    pub fn bytes(&self) -> u64 {
         self.buffer.as_ref().map_or(0, wgpu::Buffer::size)
     }
 }
@@ -1040,6 +1061,40 @@ impl Convergence {
     }
 }
 
+/// The compute pipeline of `entry` in `source`, asked for now.
+pub(crate) fn pipeline(
+    device: &wgpu::Device,
+    label: &'static str,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    source: String,
+    entry: &'static str,
+) -> crate::deferred::Deferred<wgpu::ComputePipeline> {
+    let module = crate::gpu::shader_module(
+        device,
+        wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        },
+    );
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: layouts,
+        immediate_size: 0,
+    });
+    let pipeline = crate::deferred::Deferred::from_compute_desc(
+        device,
+        crate::deferred::OwnedComputePipelineDesc {
+            label: label.into(),
+            layout: Some(layout),
+            module,
+            entry_point: entry.into(),
+            overrides: Vec::new(),
+        },
+    );
+    crate::deferred::Start::start(&pipeline);
+    pipeline
+}
+
 /// The probe GI's GPU side.
 pub(crate) struct GiProbes {
     /// The frame group's bindings the trace reads (0 to 4, 6, 7, 8, 12),
@@ -1064,6 +1119,7 @@ pub(crate) struct GiProbes {
     /// blend's alone: the lit passes read them from the moments atlas.
     history: Grown,
     scene: GiScene,
+    colors: Colors,
     /// Whether it was said that the scene does not fit the device's buffer.
     warned: bool,
     /// What the probes were traced with (another starts them again): the
@@ -1085,7 +1141,7 @@ pub(crate) struct GiProbes {
     /// Key of the last `placed()` + BVH update:
     /// `(scene_id, kept_list, instance_count, asset_rev, over_limit, eye's cell)`.
     last_placed_key: Option<PlacedKey>,
-    trace_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::Buffer; 3]>>,
+    trace_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::Buffer; 4]>>,
     blend_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<GiBlendBindKey>>,
     frame_bind: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<GiFrameBindKey>>,
 }
@@ -1249,6 +1305,7 @@ impl GiProbes {
                 entry(1, storage(false)),
                 entry(2, params),
                 entry(3, storage(true)),
+                entry(4, storage(true)),
             ],
         });
         let blend_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1263,42 +1320,15 @@ impl GiProbes {
                 entry(6, storage(true)),
             ],
         });
-        let pipeline = |label: &'static str,
-                        layouts: &[Option<&wgpu::BindGroupLayout>],
-                        source: String,
-                        entry: &'static str| {
-            let module = crate::gpu::shader_module(
-                device,
-                wgpu::ShaderModuleDescriptor {
-                    label: Some(label),
-                    source: wgpu::ShaderSource::Wgsl(source.into()),
-                },
-            );
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: layouts,
-                immediate_size: 0,
-            });
-            let pipeline = crate::deferred::Deferred::from_compute_desc(
-                device,
-                crate::deferred::OwnedComputePipelineDesc {
-                    label: label.into(),
-                    layout: Some(layout),
-                    module,
-                    entry_point: entry.into(),
-                    overrides: Vec::new(),
-                },
-            );
-            crate::deferred::Start::start(&pipeline);
-            pipeline
-        };
         let trace = pipeline(
+            device,
             "gi probes trace",
             &[Some(&frame_layout), Some(&trace_layout)],
             trace_source(),
             "cs_trace",
         );
         let blend = pipeline(
+            device,
             "gi probes blend",
             &[Some(&blend_layout)],
             blend_source(),
@@ -1335,6 +1365,7 @@ impl GiProbes {
                 wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
             ),
             scene: GiScene::default(),
+            colors: Colors::new(device),
             warned: false,
             trace_desc: None,
             sky_light: None,
@@ -1369,6 +1400,7 @@ impl GiProbes {
     /// Mesh, terrain and texture revisions are local to one scene.
     pub fn reset_scene(&mut self) {
         self.scene = GiScene::default();
+        self.colors.clear();
         self.restart();
     }
 
@@ -1398,7 +1430,9 @@ impl GiProbes {
         regions: &[IrradianceRegion],
         live_at: usize,
         resource_key: (u64, u64),
+        textures: crate::gi_colors::Textures<'_>,
     ) {
+        let held = |t| textures(t).is_some();
         // A time jump must not bounce yesterday's irradiance back into the
         // field and then freeze it in a room capture. Gradual changes still blend.
         let sky_light = crate::sky_clear::live_light(scene);
@@ -1416,7 +1450,9 @@ impl GiProbes {
         let eye = scene.frame.camera.position;
         let forward = (scene.frame.camera.target - eye).normalize_or_zero();
         let cell = near_cell(eye);
-        let stands = !self.standing.update(scene, &mut self.scene, resource_key);
+        let stands = !self
+            .standing
+            .update(scene, &mut self.scene, resource_key, &held);
         let inst_n = scene.objects.instances.len();
         let kept_inst = scene.objects.kept;
         // The kept list tracks ordinary objects only; `standing`, the rest.
@@ -1458,37 +1494,35 @@ impl GiProbes {
             false
         } else {
             let near = self.standing.near(cell);
-            let (mut placed, over_limit) = placed(scene, &mut self.scene, near, cell);
-            let triangles = |s| match s {
-                Source::Mesh(i, _, detail) => scene
-                    .mesh_handle(i)
-                    .and_then(|h| scene.mesh(h))
-                    .map(|m| {
-                        crate::gi_scene::mesh_triangles(
-                            m,
-                            crate::gi_scene::MAX_BLAS_TRIANGLES,
-                            crate::gi_scene::mesh_cell(detail),
-                        )
-                    })
-                    .unwrap_or_default(),
-                Source::Terrain(i, _, samples) => scene
-                    .world
-                    .terrains
-                    .iter()
-                    .find(|t| t.terrain.index() == i)
-                    .and_then(|t| scene.terrain(t.terrain))
-                    .map(|t| crate::gi_scene::terrain_triangles(t, samples))
-                    .unwrap_or_default(),
-            };
-            // A terrain's as it was handed over; else built here.
-            let level = |s| {
-                let handed = match s {
+            let (mut placed, over_limit) = placed(scene, &mut self.scene, near, cell, &held);
+            // A terrain's level is as it was handed over; else built here.
+            let level = |s| -> std::sync::Arc<Level> {
+                match s {
+                    Source::Mesh(i, _, detail) => (scene.mesh_handle(i))
+                        .and_then(|h| scene.mesh(h))
+                        .map(|m| {
+                            Level::textured(crate::gi_scene::mesh_triangles(
+                                m,
+                                crate::gi_scene::MAX_BLAS_TRIANGLES,
+                                crate::gi_scene::mesh_cell(detail),
+                            ))
+                        })
+                        .unwrap_or_else(|| Level::new(Vec::new()))
+                        .into(),
                     Source::Terrain(i, _, samples) => scene
                         .traced_terrain(crate::TerrainHandle(i as u32))
-                        .and_then(|ground| ground.level(samples)),
-                    Source::Mesh(..) => None,
-                };
-                handed.map_or_else(|| Level::new(triangles(s)).into(), Clone::clone)
+                        .and_then(|ground| ground.level(samples))
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            let field = (scene.world.terrains.iter())
+                                .find(|t| t.terrain.index() == i)
+                                .and_then(|t| scene.terrain(t.terrain));
+                            Level::new(field.map_or_else(Vec::new, |t| {
+                                crate::gi_scene::terrain_triangles(t, samples)
+                            }))
+                            .into()
+                        }),
+                }
             };
             let limit = (storage_limit(device) / 16) as usize;
             let left_out = self.scene.fit(&mut placed, limit, cell, &level);
@@ -1500,7 +1534,11 @@ impl GiProbes {
                     limit >> 16
                 );
             }
-            let over_limit = over_limit || left_out || self.standing.near.is_some();
+            let colors = (self.colors).choose(device, &placed, &self.scene.levels, cell);
+            let over_limit = over_limit || left_out || colors.over || self.standing.near.is_some();
+            // Colours that find other room are the same light.
+            let same = self.scene.last_placed == placed;
+            self.scene.colors = colors.starts;
             self.scene.update(&placed, level);
             let words = &self.scene.words;
             // A new buffer, or the bottom levels laid out again: all of it.
@@ -1529,13 +1567,11 @@ impl GiProbes {
                 over_limit,
                 cell,
             ));
-            let moved = self
-                .restored
-                .take()
-                .map_or(self.scene.tlas_dirty, |saved| saved != placed);
+            let moved = (self.restored.take()).map_or(!same, |saved| saved != placed);
             self.scene.tlas_dirty = false;
             moved
         };
+        let painted = (self.colors).bake(device, queue, &self.scene.levels, textures);
         let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
         let settling = &mut self.convergence.entries;
         if !kept || settling.len() != entries.len() {
@@ -1559,6 +1595,13 @@ impl GiProbes {
         self.convergence.chosen = chosen;
         if moved && !chosen {
             self.wake();
+        }
+        // A texture written in place, or a finer level of it come: as much of
+        // the light as it changed, the refresh takes in.
+        if painted {
+            for (s, slice) in self.convergence.entries.iter_mut().zip(&slices) {
+                s.age = s.age.min(SHOWN * u64::from(slice.period));
+            }
         }
         let rays = rays(&trace);
         let probes: usize = entries.iter().map(|e| e.grid.probes()).sum();
@@ -1708,7 +1751,7 @@ impl GiProbes {
 
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn ahead(&self) -> bool {
-        self.trace.ahead() & self.blend.ahead()
+        self.trace.ahead() & self.blend.ahead() & self.colors.ahead()
     }
 
     /// Whether this frame traces.
@@ -1771,7 +1814,8 @@ impl GiProbes {
         let est_buf = self.estimator.get();
         let history_buf = self.history.get();
         let mut trace_cache = self.trace_bind.borrow_mut();
-        let trace_key = [bvh_buf, rays_buf, slots].map(wgpu::Buffer::clone);
+        let colors = self.colors.buffer();
+        let trace_key = [bvh_buf, rays_buf, slots, colors].map(wgpu::Buffer::clone);
         let trace = trace_cache.get_or_insert_with(trace_key, || {
             crate::volumetric::bind_at(
                 device,
@@ -1782,6 +1826,7 @@ impl GiProbes {
                     (1, rays_buf.as_entire_binding()),
                     (2, params.clone()),
                     (3, slots.as_entire_binding()),
+                    (4, colors.as_entire_binding()),
                 ],
             )
         });
@@ -1842,6 +1887,7 @@ impl GiProbes {
     /// The GPU memory it holds, in bytes.
     pub fn bytes(&self) -> u64 {
         self.bvh.bytes()
+            + self.colors.bytes()
             + self.rays.bytes()
             + self.slots.bytes()
             + self.estimator.bytes()

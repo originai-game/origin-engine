@@ -149,6 +149,7 @@ pub use probes::{
     ProbeMode, ReflectionProbe,
 };
 use shader::pipeline_features;
+use shading::gi_colors;
 use shading::gi_probes;
 use shading::gi_scene;
 pub use shading::gi_scene::{TracedGround, TracedGroundBuild};
