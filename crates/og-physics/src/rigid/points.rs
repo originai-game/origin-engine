@@ -314,6 +314,25 @@ const SWEEP_SKIN: f32 = 1e-4;
 /// curve its path must pass to meet it.
 const SWEEP_REACH: f32 = 1e-3;
 
+/// Whether `p` is inside a solid known only by its surface (a mesh, the
+/// ground under a height field, a closed outline): a cast from in there meets
+/// that surface from behind, where one from inside a box meets nothing.
+fn surface_around(shape: &dyn rp::Shape, pose: &rp::Pose, p: Vec3) -> bool {
+    if let Some(compound) = shape.as_compound() {
+        return compound
+            .shapes()
+            .iter()
+            .any(|(part, shape)| surface_around(shape.as_ref(), &(*pose * *part), p));
+    }
+    if let Some((q, n)) = heightfield_surface(shape, pose, p) {
+        return (p - q).dot(n) < 0.0;
+    }
+    (DIM == 2 && polyline_inside(shape, pose, p))
+        || (shape.as_trimesh().is_some()
+            && !surface_only(shape, pose)
+            && shape.contains_point(pose, v(p)))
+}
+
 /// Winding of a closed 2D polyline in its own plane, independent of edge
 /// insertion order; open polylines remain two-sided surfaces.
 fn polyline_inside(shape: &dyn rp::Shape, pose: &rp::Pose, p: Vec3) -> bool {
@@ -489,16 +508,8 @@ impl Solids for Near<'_> {
                 .extend(scratch.reactions);
         }
     }
-    fn sweep_points(&self, from: &[Vec3], to: &mut [Vec3]) {
+    fn sweep_points(&self, from: &[Vec3], to: &mut [Vec3], leaving: bool) {
         let w = self.world.world;
-        let solid =
-            |_: rp::ColliderHandle, c: &rp::Collider| c.collision_groups().memberships.bits() != 0;
-        let pipeline = sweeps(
-            w,
-            rp::QueryFilter::default()
-                .exclude_sensors()
-                .predicate(&solid),
-        );
         // A ball a hair round, not a ray: a ray meets a 3D polyline (a curve,
         // no surface) only by chance, so in the 3D profile every point that
         // crossed one went on, and its push-out sent it further through.
@@ -517,10 +528,29 @@ impl Solids for Near<'_> {
             if len <= 1e-6 || !len.is_finite() {
                 continue;
             }
-            if let Some((_, hit)) =
-                pipeline.cast_shape(&pose(a, Quat::IDENTITY), v(d), &ball, options)
-            {
-                *b = a + d * ((hit.time_of_impact * len - SWEEP_SKIN).max(0.0) / len);
+            let meets = |_: rp::ColliderHandle, c: &rp::Collider| {
+                c.collision_groups().memberships.bits() != 0
+                    && !(leaving && surface_around(c.shape(), c.position(), a))
+            };
+            let filter = rp::QueryFilter::default().exclude_sensors();
+            let hit = sweeps(w, filter.predicate(&meets)).cast_shape(
+                &pose(a, Quat::IDENTITY),
+                v(d),
+                &ball,
+                options,
+            );
+            let until = hit.map_or(1.0, |(_, hit)| hit.time_of_impact);
+            // parry's cast of so small a ball now and then misses a face it
+            // starts beside, so a ray looks as well, past what the point is
+            // inside of and on its way out.
+            let ahead = |h: rp::ColliderHandle, c: &rp::Collider| {
+                meets(h, c) && !c.shape().contains_point(c.position(), v(a))
+            };
+            let crossed = sweeps(w, filter.predicate(&ahead))
+                .cast_ray(&rp::Ray::new(v(a), v(d)), until, false)
+                .map(|(_, at)| at);
+            if let Some(at) = crossed.or(hit.map(|_| until)) {
+                *b = a + d * ((at * len - SWEEP_SKIN).max(0.0) / len);
             }
         }
     }
