@@ -95,6 +95,23 @@ pub struct Crown {
     pub fill: f64,
 }
 
+/// What a long life does to a tree, over what its levels say.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Veteran {
+    /// How far its crown has opened (0..1): up to three in four of the
+    /// limbs on its stem are gone, and those left bear only on their outer
+    /// part, so it stands in clumps with the sky between them.
+    pub opening: f64,
+    /// How far a conifer's stem has lost its lead (0..1): 0 a spire, 1 a
+    /// crooked top under a crown rounded off, its limbs of uneven length.
+    pub rounding: f64,
+    /// The share of its dead limbs that still stick out as stubs (0..1),
+    /// fewer towards its foot, where they died first.
+    pub snags: f64,
+    /// The longest of them (m).
+    pub snag_length: f64,
+}
+
 /// The pattern a bark's texture draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarkPattern {
@@ -243,6 +260,7 @@ pub struct Plant {
     /// Metres between it and its neighbours in the stand it grew up in,
     /// which shaded its lower limbs away; 0: it stood alone.
     pub stand: f64,
+    pub veteran: Veteran,
     /// Levels of branches past the trunk, 0 to 3.
     pub levels: u32,
     pub level: [Level; LEVELS],
@@ -292,6 +310,17 @@ impl Default for Crown {
             density: 0.5,
             competition: 0.6,
             fill: 0.0,
+        }
+    }
+}
+
+impl Default for Veteran {
+    fn default() -> Self {
+        Veteran {
+            opening: 0.0,
+            rounding: 0.0,
+            snags: 0.0,
+            snag_length: 0.6,
         }
     }
 }
@@ -381,6 +410,7 @@ impl Default for Plant {
             seed: 1,
             growth: Growth::Deciduous,
             stand: 0.0,
+            veteran: Veteran::default(),
             levels: 3,
             level: [
                 level(4.2, 0.2, 8, 8, 0.05, 6, 0.0, 0.0),
@@ -408,8 +438,8 @@ impl Plant {
     /// Its crown's shape, its growth's when it names none.
     pub fn crown_shape(&self) -> CrownShape {
         self.crown.shape.unwrap_or(match self.growth {
-            Growth::Evergreen => CrownShape::Cone,
-            Growth::Deciduous | Growth::Rosette => CrownShape::Ellipsoid,
+            Growth::Evergreen if self.veteran.rounding == 0.0 => CrownShape::Cone,
+            _ => CrownShape::Ellipsoid,
         })
     }
 
@@ -455,6 +485,28 @@ impl Plant {
             return Err("plant force direction must be finite".into());
         }
         range("stand", self.stand, 0.0, 200.0)?;
+        let v = &self.veteran;
+        range("veteran opening", v.opening, 0.0, 1.0)?;
+        range("veteran rounding", v.rounding, 0.0, 1.0)?;
+        range("veteran snags", v.snags, 0.0, 1.0)?;
+        range("veteran snag length", v.snag_length, 0.02, 10.0)?;
+        let aged = v.opening > 0.0 || v.rounding > 0.0 || v.snags > 0.0;
+        if aged && (self.growth == Growth::Rosette || !self.branches.is_empty()) {
+            return Err(
+                "plant veteran does nothing with a rosette or authored branches: leave it out"
+                    .into(),
+            );
+        }
+        if v.rounding > 0.0 && self.growth != Growth::Evergreen {
+            return Err(
+                "plant veteran rounding is an evergreen's: other crowns are round already".into(),
+            );
+        }
+        if v.snags > 0.0 && v.opening == 0.0 && self.stand == 0.0 {
+            return Err(
+                "plant veteran snags needs limbs that died: give an opening or a stand".into(),
+            );
+        }
         range("force strength", self.force_strength, -2.0, 2.0)?;
         range("crown density", self.crown.density, 0.0, 1.0)?;
         range("crown competition", self.crown.competition, 0.0, 1.0)?;

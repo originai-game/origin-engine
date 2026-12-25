@@ -4,7 +4,7 @@ use super::*;
 use crate::cook::{formats::geometry, source_schemas::world::model::plant as input};
 use og_shape::generators::plant::{
     Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Leaves,
-    Level, Plant,
+    Level, Plant, Veteran,
 };
 
 pub(super) struct Look {
@@ -220,6 +220,14 @@ pub(super) fn plant(
     }
     p.seed = d.seed.unwrap_or(p.seed);
     p.stand = d.stand.unwrap_or(p.stand);
+    if let Some(v) = &d.veteran {
+        p.veteran = Veteran {
+            opening: v.opening.unwrap_or(p.veteran.opening),
+            rounding: v.rounding.unwrap_or(p.veteran.rounding),
+            snags: v.snags.unwrap_or(p.veteran.snags),
+            snag_length: v.snag_length.unwrap_or(p.veteran.snag_length),
+        };
+    }
     p.levels = d.levels.unwrap_or(p.levels);
     p.growth = match d.growth {
         Some(input::Growth::Evergreen) => Growth::Evergreen,
