@@ -124,13 +124,15 @@ pub fn cutout_mips(img: &Image, srgb: bool) -> Vec<Image> {
     out
 }
 
-/// Raises the alpha of each cut-out level that keeps fewer texels at or above the cut-off `cut` (the least alpha
-/// byte the material keeps) than the first level does, in share (alpha-to-coverage mips: Castaño 2010, NVTT's
-/// `scaleAlphaToCoverage`, here upwards only): the texel that brings the level to that share, rounded up to a
-/// whole texel, comes to [`COVERAGE_MARGIN`] over the cut-off, and every alpha is scaled with it, so a
-/// box-filtered card's thin leaves stay drawn when minified instead of fading under the cut-off. A level that
-/// keeps the share is left as it is: the bilinear chain alone is what WebGL draws, so a game tuned there keeps its
-/// look.
+/// Raises the alpha of each cut-out level that shows less at or above the cut-off `cut` (the least alpha byte the
+/// material keeps) than the first level does, in share (alpha-to-coverage mips: Castaño 2010, NVTT's
+/// `scaleAlphaToCoverage`, here upwards only), tile by tile of an atlas of `tiles` a side: every alpha is scaled by
+/// the least that brings the share back, and by [`COVERAGE_MARGIN`] over it, so a box-filtered card's thin leaves
+/// stay drawn when minified instead of fading under the cut-off. The share is that of the box the first level's
+/// kept texels fill, which is what a card shows: small levels blur a picture past its card's edges, and what lies
+/// there is not drawn. It is read between texels as a GPU does, since a coarse level has a few texels to a card. A
+/// level that keeps the share is left as it is: the bilinear chain alone is what WebGL draws, so a game tuned there
+/// keeps its look.
 pub fn keep_coverage(levels: &mut [Image], first: &Image, cut: u8, tiles: u32) {
     // A dense cluster must not pay for a disappearing needle tile. Once
     // tiles share a texel only the atlas-wide coverage is meaningful.
@@ -138,39 +140,91 @@ pub fn keep_coverage(levels: &mut [Image], first: &Image, cut: u8, tiles: u32) {
     if split < levels.len() {
         keep_coverage(&mut levels[split..], first, cut, 1);
     }
+    let cut = f32::from(cut);
     for tile in 0..tiles * tiles {
+        let span =
+            |i: u32, size: u32| (i * size / tiles) as usize..((i + 1) * size / tiles) as usize;
         let region = |img: &Image| {
-            let w = img.width as usize;
-            let range = |i, size| i * size / tiles..(i + 1) * size / tiles;
-            let x = range(tile % tiles, img.width);
-            range(tile / tiles, img.height).flat_map(move |y| {
-                x.clone()
-                    .map(move |x| 4 * (y as usize * w + x as usize) + 3)
-            })
+            (
+                span(tile % tiles, img.width),
+                span(tile / tiles, img.height),
+            )
         };
-        let mut kept = 0u64;
-        let mut count = 0u64;
-        for i in region(first) {
-            count += 1;
-            kept += u64::from(first.rgba[i] >= cut);
+        let (across, down) = region(first);
+        let mut kept = 0usize;
+        let (mut lo, mut hi) = ([usize::MAX; 2], [0usize; 2]);
+        for y in down {
+            for x in across.clone() {
+                if f32::from(first.rgba[4 * (y * first.width as usize + x) + 3]) >= cut {
+                    kept += 1;
+                    lo = [lo[0].min(x), lo[1].min(y)];
+                    hi = [hi[0].max(x + 1), hi[1].max(y + 1)];
+                }
+            }
         }
         if kept == 0 {
             continue;
         }
+        let share = kept as f32 / ((hi[0] - lo[0]) * (hi[1] - lo[1])) as f32;
         for l in &mut levels[..split] {
-            let mut alpha: Vec<_> = region(l).map(|i| l.rgba[i]).collect();
-            let need = (kept * alpha.len() as u64).div_ceil(count) as usize;
-            let at = *alpha.select_nth_unstable_by(need - 1, |a, b| b.cmp(a)).1;
-            if at == 0 || at >= cut {
+            let (across, down) = region(l);
+            let width = l.width as usize;
+            // Along an axis: each sample's two texels, kept in the tile, and the second's weight.
+            let samples = |k: usize, size: u32, first: u32, tile: &std::ops::Range<usize>| {
+                let scale = size as f32 / first as f32;
+                let (from, to) = (lo[k] as f32 * scale, hi[k] as f32 * scale);
+                let n = ((4.0 * (to - from)).ceil() as usize).clamp(4, COVERAGE_SAMPLES);
+                let held = |i: f32| (i.max(0.0) as usize).clamp(tile.start, tile.end - 1);
+                (0..n)
+                    .map(|i| {
+                        let x = from + (to - from) * (i as f32 + 0.5) / n as f32 - 0.5;
+                        (held(x.floor()), held(x.floor() + 1.0), x - x.floor())
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let columns = samples(0, l.width, first.width, &across);
+            let rows = samples(1, l.height, first.height, &down);
+            let need = share * (columns.len() * rows.len()) as f32;
+            let keeps = |scale: f32| {
+                let alpha = |x: usize, y: usize| {
+                    (f32::from(l.rgba[4 * (y * width + x) + 3]) * scale).min(255.0)
+                };
+                let shown = rows.iter().map(|&(y0, y1, fy)| {
+                    let at = |&&(x0, x1, fx): &&(usize, usize, f32)| {
+                        let top = alpha(x0, y0) * (1.0 - fx) + alpha(x1, y0) * fx;
+                        let under = alpha(x0, y1) * (1.0 - fx) + alpha(x1, y1) * fx;
+                        top * (1.0 - fy) + under * fy >= cut
+                    };
+                    columns.iter().filter(at).count()
+                });
+                shown.sum::<usize>() as f32 >= need
+            };
+            // Past 255 every texel with any alpha is opaque.
+            let (mut under, mut over) = (1.0f32, 255.0f32);
+            if keeps(under) || !keeps(over) {
                 continue;
             }
-            let scale = f32::from(cut.saturating_add(COVERAGE_MARGIN)) / f32::from(at);
-            for i in region(l) {
-                l.rgba[i] = (f32::from(l.rgba[i]) * scale).round().min(255.0) as u8;
+            for _ in 0..12 {
+                let mid = (under * over).sqrt();
+                if keeps(mid) {
+                    over = mid;
+                } else {
+                    under = mid;
+                }
+            }
+            let scale = over * (cut + f32::from(COVERAGE_MARGIN)) / cut;
+            for y in down {
+                for x in across.clone() {
+                    let a = &mut l.rgba[4 * (y * width + x) + 3];
+                    *a = (f32::from(*a) * scale).round().min(255.0) as u8;
+                }
             }
         }
     }
 }
+
+/// The most samples [`keep_coverage`] reads along each side of a tile's box.
+const COVERAGE_SAMPLES: usize = 32;
 
 /// How far over the cut-off [`keep_coverage`] raises a level, in alpha bytes: about the alpha error ETC1S and
 /// UASTC make there. Raised to the cut-off itself, 7 of the 389 levels (of 16 texels or more) of a game's 57
@@ -198,5 +252,46 @@ mod tests {
         let alpha: Vec<_> = levels[0].rgba.iter().skip(3).step_by(4).copied().collect();
         assert_eq!(alpha, [128, 128 + COVERAGE_MARGIN, 0, 0]);
         assert!(levels[1].rgba[3] >= 128);
+    }
+
+    #[test]
+    fn a_frond_card_shows_its_leaves_on_every_level() {
+        // Leaflets two texels wide and four apart on a strip across the
+        // middle of an empty picture; the card's edges are the strip's.
+        let (side, rows) = (64u32, 26..38);
+        let leaf = |x: u32, y: u32| rows.contains(&y) && (4..60).contains(&x) && x % 6 < 2;
+        let image = Image {
+            width: side,
+            height: side,
+            rgba: (0..side * side)
+                .flat_map(|i| [15, 75, 25, if leaf(i % side, i / side) { 255 } else { 0 }])
+                .collect(),
+        };
+        // The share of the card drawn, its texels blended as a GPU does.
+        let shown = |l: &Image| {
+            let alpha = |x: i32, y: i32| {
+                let held = |v: i32| v.clamp(0, l.width as i32 - 1) as u32;
+                f32::from(l.rgba[(4 * (held(y) * l.width + held(x)) + 3) as usize])
+            };
+            let (n, texel) = (90, l.width as f32 / side as f32);
+            let drawn = (0..n * n).filter(|i| {
+                let across = |i: i32| (i as f32 + 0.5) / n as f32;
+                let x = (4.0 + 56.0 * across(i % n)) * texel - 0.5;
+                let y = (26.0 + 12.0 * across(i / n)) * texel - 0.5;
+                let (x0, y0) = (x.floor(), y.floor());
+                let row = |y: i32| {
+                    let left = alpha(x0 as i32, y);
+                    left + (alpha(x0 as i32 + 1, y) - left) * (x - x0)
+                };
+                row(y0 as i32) + (row(y0 as i32 + 1) - row(y0 as i32)) * (y - y0) >= 128.0
+            });
+            drawn.count() as f32 / (n * n) as f32
+        };
+        let mut levels = cutout_mips(&image, true);
+        keep_coverage(&mut levels, &image, 128, 1);
+        for l in levels.iter().filter(|l| l.width >= 4) {
+            let share = shown(l) / shown(&image);
+            assert!(share > 0.9, "{} texels wide: {share}", l.width);
+        }
     }
 }
