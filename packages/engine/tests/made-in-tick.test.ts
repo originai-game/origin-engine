@@ -18,14 +18,9 @@
 import { expect, test } from "bun:test";
 import { og, defineResource, defineSystem, f64 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { must, start } from "./support/tile-walk.ts";
 import { standing } from "./support/made-game.ts";
-import { ogBin } from "./support/og-bin.ts";
-
-declare const Bun: any;
-const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
+import { session } from "./support/session.ts";
 
 const flat = (y: number) => ({ size: { x: 8, y: 8 }, columns: 5, rows: 5, heights: new Float32Array(25).fill(y) });
 const Held = defineResource("Held", { a: f64(0), b: f64(0) });
@@ -143,34 +138,9 @@ test("a world whose assets this process never made says so", () => {
   } finally { one.destroy(); other.destroy(); }
 });
 
-async function session(extra: string[], shaping: string[]) {
-  const relay = Bun.spawn([ogBin(), "relay", "--port", "0", ...shaping], { cwd: pkg, stdout: "pipe", stderr: "pipe" });
-  try {
-    const reader = relay.stdout.getReader();
-    let text = "";
-    while (!/:(\d+)\//.test(text)) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error(`og relay exited: ${text}`);
-      text += new TextDecoder().decode(value);
-    }
-    const port = /:(\d+)\//.exec(text)![1]!, ready: { send(message: string): void }[] = [];
-    return await Promise.all([0, 1].map(async () => {
-      const p = Bun.spawn(["bun", "tests/support/net-peer.ts", "--game", "./made-game.ts", "--host", "node", "--port", port, "--room", "made", "--ticks", "600", ...extra], {
-        cwd: pkg, stdout: "pipe", stderr: "pipe",
-        ipc(message: unknown, peer: { send(message: string): void }) {
-          if (message === "ready" && ready.push(peer) === 2) for (const q of ready) q.send("start");
-        },
-      });
-      const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
-      if (code !== 0) throw new Error(`peer exited ${code}: ${err}${out}`);
-      return JSON.parse(out.trim().split("\n").pop()!);
-    }));
-  } finally { relay.kill(); }
-}
-
 test("two peers that roll back over what their ticks made confirm one world", async () => {
-  const plain = await session([], []);
-  const rolled = await session(["--rollback", "8"], ["--latency", "60", "--jitter", "20", "--loss", "3", "--seed", "7"]);
+  const plain = await session("./made-game.ts", [], []);
+  const rolled = await session("./made-game.ts", ["--rollback", "8"], ["--latency", "60", "--jitter", "20", "--loss", "3", "--seed", "7"]);
   for (const peers of [plain, rolled]) {
     expect(peers[0].confirmedHash).not.toBeNull();
     expect(peers[1].confirmedHash).toBe(peers[0].confirmedHash);
