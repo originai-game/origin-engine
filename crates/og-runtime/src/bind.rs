@@ -7,6 +7,7 @@
 pub(crate) mod agents;
 pub(crate) mod ai;
 pub(crate) mod anim;
+pub(crate) mod bounds;
 pub(crate) mod contact_response;
 pub(crate) mod destruction;
 pub(crate) mod destruction2d;

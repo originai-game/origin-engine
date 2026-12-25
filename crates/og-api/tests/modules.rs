@@ -151,6 +151,8 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_physics::SurfaceContact>(&mut failures);
     check::<og_physics::SurfaceContacts>(&mut failures);
     check::<og_play::response::ContactResponse>(&mut failures);
+    check::<og_play::bounds::EdgeRule>(&mut failures);
+    check::<og_play::bounds::EdgeEvent>(&mut failures);
     check::<og_physics::SensorEntered>(&mut failures);
     check::<og_physics::SensorExited>(&mut failures);
     check::<og_physics::Contact>(&mut failures);

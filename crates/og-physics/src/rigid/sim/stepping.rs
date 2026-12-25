@@ -882,6 +882,18 @@ pub(crate) fn write_controller_pose(sim: &mut Sim, handle: rp::RigidBodyHandle, 
     }
 }
 
+impl Sim {
+    /// [`crate::PhysicsSystem::stop_controller`].
+    pub(crate) fn stop_controller(&mut self, entity: u64, position: Vec3) {
+        let Some(t) = self.bodies.get_mut(&entity) else {
+            return;
+        };
+        t.position = position;
+        let (handle, at) = (t.handle, pose(position, t.quaternion));
+        write_controller_pose(self, handle, at);
+    }
+}
+
 type ControllerPath = (rp::RigidBodyHandle, rp::Pose, rp::Pose);
 
 /// A game-authored pose edit detaches saved support; it is not platform carry.

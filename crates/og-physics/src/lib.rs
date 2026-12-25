@@ -595,6 +595,22 @@ impl PhysicsSystem {
         Ok(())
     }
 
+    /// Moves the controller of `entity` to `position` (world space) as part
+    /// of the step just taken: written to its og.Transform as well, the next
+    /// step takes it for the step's own answer, so the controller keeps the
+    /// ground it stands on. Anything else is moved by its og.Transform alone.
+    pub fn stop_controller(&self, entity: Entity, position: Vec3) {
+        let shared = lock(&self.shared);
+        #[cfg(feature = "dim3")]
+        if let Some(sim) = shared.sim3.as_deref() {
+            lock(sim).stop_controller(entity.to_bits(), position);
+        }
+        #[cfg(feature = "dim2")]
+        if let Some(sim) = shared.sim2.as_deref() {
+            lock(sim).stop_controller(entity.to_bits(), position);
+        }
+    }
+
     /// Pushes the dynamic body of `entity` with `force` (N, world axes)
     /// over the next step, at `point` (world space) or its centre of mass:
     /// call it every tick for a steady force (thrust, wind, downforce).

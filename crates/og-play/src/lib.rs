@@ -15,9 +15,11 @@
 //! | [`contact`] | [`contact::touch`]: whether two placed solids overlap, and where |
 //! | [`hits`] | [`hits::Swings`]: hit volumes swept between ticks against hurt volumes and colliders, each target once a swing |
 //! | [`response`] | [`response::ContactResponse`]: which contacts an answer is for and how force becomes loudness and size |
+//! | [`bounds`] | [`bounds::step`], what an entity's rule does at the world's edge |
 //! | [`candidates`] | [`candidates::candidates`]: what is in range and in a cone, nearest first |
 
 pub mod attributes;
+pub mod bounds;
 pub mod candidates;
 pub mod contact;
 pub mod facts;
