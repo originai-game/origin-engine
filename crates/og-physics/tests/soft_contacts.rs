@@ -56,6 +56,72 @@ fn a_rope_blown_hard_stops_at_a_thin_wall() {
     }
 }
 
+/// Ties `end` to a hook at `(x, 3)`, straight.
+fn hung(w: &mut World, x: f32, end: Entity, break_force: f32) {
+    let hook = at(x, 3.0, 0.0);
+    let rope = Rope {
+        end: end.to_bits(),
+        length: hook.position.length(),
+        coupling: true,
+        break_force,
+        ..Rope::default()
+    };
+    w.spawn((hook, rope)).unwrap();
+}
+
+#[test]
+fn a_box_hangs_still_from_a_rope_tied_inside_it() {
+    for profile in PROFILES {
+        let (mut w, _p) = scene(profile, -9.81);
+        let b = spawn_body(
+            &mut w,
+            at(0.0, 0.0, 0.0),
+            RigidBody::dynamic(),
+            Collider::cuboid(Vec3::ONE),
+        );
+        hung(&mut w, 0.3, b, 0.0);
+        run(&mut w, 1200);
+        for _ in 0..120 {
+            run(&mut w, 1);
+            let v = velocity(&w, b).linear.length();
+            assert!(v < 0.3, "profile {profile}: {v} m/s");
+        }
+    }
+}
+
+#[test]
+fn a_slack_rope_tied_on_top_of_a_box_lies_on_it() {
+    for profile in PROFILES {
+        let (mut w, p) = scene(profile, -9.81);
+        let floor = Collider::cuboid(Vec3::new(20.0, 1.0, 20.0));
+        spawn_static(&mut w, at(0.0, -0.5, 0.0), floor);
+        let size = Vec3::new(4.0, 1.0, 4.0);
+        let b = spawn_body(
+            &mut w,
+            at(0.0, 0.5, 0.0),
+            RigidBody::dynamic(),
+            Collider::cuboid(size),
+        );
+        let hook = w.spawn((at(1.0, 1.05, 0.0),)).unwrap();
+        let rope = Rope {
+            offset: Vec3::new(-1.0, 0.55, 0.0),
+            end: hook.to_bits(),
+            length: 3.0,
+            coupling: true,
+            ..Rope::default()
+        };
+        w.insert(b, rope).unwrap();
+        run(&mut w, 600);
+        let low = p
+            .rope_points(b)
+            .unwrap()
+            .iter()
+            .map(|p| p.y)
+            .fold(9.0, f32::min);
+        assert!(low > 1.0, "profile {profile}: {low}");
+    }
+}
+
 /// How fast the fastest of `after` has gone along x since `before`, a tick ago.
 fn fastest(before: &[Vec3], after: &[Vec3]) -> f32 {
     let speeds = before.iter().zip(after).map(|(a, b)| (b.x - a.x) * 60.0);

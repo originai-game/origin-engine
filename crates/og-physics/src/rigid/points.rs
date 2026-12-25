@@ -66,6 +66,10 @@ pub(crate) struct PointWorld<'a> {
 }
 pub(crate) struct Near<'a> {
     world: &'a PointWorld<'a>,
+    /// The dynamic bodies a rope is tied inside: they do not stop it. It has
+    /// to leave through them, and pushing it out as its tie pulled it back in
+    /// shook a light one without end.
+    inside: [Option<rp::RigidBodyHandle>; 2],
 }
 #[derive(Default)]
 pub(crate) struct PointScratch {
@@ -84,7 +88,28 @@ pub(crate) struct PointContact {
 }
 impl<'a> Near<'a> {
     pub fn new(world: &'a PointWorld<'a>) -> Self {
-        Self { world }
+        let inside = [None; 2];
+        Self { world, inside }
+    }
+    /// For a rope tied to each of these entities at the point with it.
+    pub fn tied(world: &'a PointWorld<'a>, ends: [Option<(u64, Vec3)>; 2]) -> Self {
+        let colliders = &world.world.colliders;
+        let near = Self::new(world);
+        let inside = ends.map(|end| {
+            let (entity, at) = end?;
+            let (handle, body) = near.dynamic_body(entity)?;
+            let holds = |c: &rp::Collider| {
+                !c.is_sensor() && c.shape().contains_point(c.position(), v(flat(at)))
+            };
+            let mut own = body.colliders().iter();
+            own.any(|&c| holds(&colliders[c])).then_some(handle)
+        });
+        Self { world, inside }
+    }
+    /// Whether a point can meet this collider at all.
+    fn solid(&self, c: &rp::Collider) -> bool {
+        c.collision_groups().memberships.bits() != 0
+            && (c.parent().is_none() || !self.inside.contains(&c.parent()))
     }
     #[inline]
     fn query_pipeline(&self) -> rp::QueryPipeline<'a> {
@@ -131,7 +156,7 @@ impl<'a> Near<'a> {
         scratch.near.clear();
         scratch.contacts.clear();
         for (h, c) in pipeline.intersect_aabb_conservative(bounds) {
-            if c.collision_groups().memberships.bits() != 0 {
+            if self.solid(c) {
                 scratch.near.push(h);
             }
         }
@@ -497,8 +522,7 @@ impl Solids for Near<'_> {
                 continue;
             }
             let meets = |_: rp::ColliderHandle, c: &rp::Collider| {
-                c.collision_groups().memberships.bits() != 0
-                    && !(leaving && surface_around(c.shape(), c.position(), a))
+                self.solid(c) && !(leaving && surface_around(c.shape(), c.position(), a))
             };
             let filter = rp::QueryFilter::default().exclude_sensors();
             let hit = sweeps(w, filter.predicate(&meets)).cast_shape(

@@ -67,7 +67,7 @@ pub struct Rope {
     #[og::unit(mps2)]
     #[og::tunable]
     pub wind: Vector3,
-    /// The thickness it collides at (0: no collision).
+    /// The thickness it collides at (0: no collision). A rope tied inside a dynamic body passes through that body; tie it at the surface to have it lie on the body.
     #[og::default(0.05)]
     #[og::min(0)]
     #[og::unit(m)]

@@ -109,7 +109,8 @@ pub(crate) fn soft(
     soft_each(Soft::Ropes, &mut jobs, work, grains.rope_work, |job| {
         let (rope, start, end) = *job.1;
         let state = &mut *job.0;
-        let near = Near::new(colliders);
+        let ends = [Some((job.2, start)), end.map(|end| (rope.end, end))];
+        let near = Near::tied(colliders, ends);
         state.step(rope, dt, gravity, job.2, start, end, flat2, &near);
     });
     // Cloth.
