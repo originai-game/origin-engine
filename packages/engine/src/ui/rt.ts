@@ -27,6 +27,7 @@ import {
   batch,
 } from "./signals.ts";
 import { type Skin, skinPart } from "./skin.ts";
+import type { UiFrame } from "./types.ts";
 
 const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", "icon", "line", "effect", "path"];
 /** @internal IDL event names and their handler props. */
@@ -141,6 +142,10 @@ export class Renderer {
   private readonly listClass = new Map<number, string>();
   /** The nodes drawn with a part of the skin, by id. */
   private readonly partNames = new Map<number, { node: UiNode; name: string }>();
+  /** The frames with other widths on a short screen (`UiFrame.short`), by node. */
+  private readonly shorts = new Map<number, { node: UiNode; frame: UiFrame }>();
+  /** The nodes whose frame is their part's. */
+  private readonly framed = new Set<number>();
   /** How many computations draw each part the game's skin leaves out ([`drew`]). */
   private readonly plain = new Map<string, number>();
   /** The pictures said to be missing. */
@@ -196,7 +201,19 @@ export class Renderer {
   syncViewport(bytes: Uint8Array, decode: (b: Uint8Array) => Viewport): void {
     if (bytesEqual(this.viewportBytes, bytes)) return;
     this.viewportBytes = bytes;
+    const was = this.isShort();
     this.viewport.set(decode(bytes));
+    if (this.isShort() !== was) for (const { node, frame } of this.shorts.values()) this.setFrame(node, frame);
+  }
+
+  /** Whether the screen is under 500 tall, as `short:` has it. */
+  private isShort(): boolean { return (untrack(() => this.viewport())?.height ?? 500) < 500; }
+  setFrame(node: UiNode, frame: UiFrame | null): void {
+    if (frame?.short === undefined) this.shorts.delete(node.id);
+    else this.shorts.set(node.id, { node, frame });
+    const { short, ...own } = frame ?? {};
+    const drawn = { ...own, ...(short !== undefined && this.isShort() && { width: short }), ...(typeof frame?.src === "string" && { src: this.texture(frame.src) }) };
+    this.setProp(node, "frame", frame ? JSON.stringify(drawn) : "");
   }
 
   /** Whether ops were written since the last flush. */
@@ -257,7 +274,10 @@ export class Renderer {
     const part = name ? untrack(() => skinPart(this.skin(), name)) : undefined;
     if (name && !part) this.errors.push(`og.ui: the skin has no part "${name}"`);
     this.emitClass(node);
-    prop(node, "frame", part?.frame ?? null);
+    // A picture's own `src` shares the frame's texture: only a frame the skin gave is taken back.
+    if (part?.frame || this.framed.has(node.id)) prop(node, "frame", part?.frame ?? null);
+    if (part?.frame) this.framed.add(node.id);
+    else this.framed.delete(node.id);
     prop(node, "feedback", part?.feedback && name);
   }
   /** Changes the skin; what is already drawn takes it at the next flush. */
@@ -357,6 +377,8 @@ export class Renderer {
     this.baseClass.clear();
     this.listClass.clear();
     this.partNames.clear();
+    this.framed.clear();
+    this.shorts.clear();
     this.kids.clear();
     this.parents.clear();
     this.tags.clear();
@@ -378,6 +400,8 @@ export class Renderer {
     this.baseClass.delete(id);
     this.listClass.delete(id);
     this.partNames.delete(id);
+    this.framed.delete(id);
+    this.shorts.delete(id);
     this.free.push(id);
   }
 
@@ -509,13 +533,7 @@ export function prop(node: UiNode, name: string, value: unknown): void {
     return;
   }
   if (name === "frame") {
-    if (value && typeof value === "object") {
-      const f = value as Record<string, unknown>;
-      const resolved = typeof f.src === "string" ? { ...f, src: ui.texture(f.src) } : f;
-      ui.setProp(node, "frame", JSON.stringify(resolved));
-    } else {
-      ui.setProp(node, "frame", "");
-    }
+    ui.setFrame(node, value && typeof value === "object" ? value as UiFrame : null);
     return;
   }
   if (name === "material") { ui.setMaterial(node, value as UiMaterialBinding | undefined); return; }

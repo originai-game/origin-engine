@@ -260,6 +260,46 @@ test("an opening the skin's picture lacks has no place, and is one error", () =>
   }
 });
 
+test("a new skin keeps a picture's own source, and a short screen takes a frame's own widths", () => {
+  loadNativeHost();
+  const made = createEngine(og.game({}) as unknown as GameToken);
+  if (!made.ok) throw new Error(made.reason);
+  const engine = made.value;
+  const world = engine.world as unknown as World;
+  const id = (world as unknown as { id: number }).id;
+  const ops: UiOp[] = [];
+  const renderer = new Renderer((bytes) => { ops.push(...decodeUiPatch(bytes).ops); return reply([]); }, world);
+  renderers.set(id, renderer);
+  const frames = () => ops.splice(0).flatMap((op) => op.op === "setProp" && op.name === "frame" ? [[op.id, op.value && JSON.parse(op.value).width]] : []);
+  const plate = { src: 7, slice: 40, width: 24, short: 12 };
+  const screen = (height: number) => renderer.syncViewport(Uint8Array.of(height & 255, height >> 8), () => ({ width: 900, height }) as never);
+  try {
+    setSkin(world, { parts: { tag: { class: "p-1" }, sign: { frame: plate } } });
+    const [, sign] = createRoot(() => ["tag", "sign"].map((part) => {
+      const node = renderer.element(part === "tag" ? "image" : "view");
+      prop(node, "part", part);
+      return node;
+    }));
+    renderer.flush();
+    expect(frames()).toEqual([[sign!.id, 24]]);
+    setSkin(world, { parts: { tag: { class: "p-2" }, sign: { frame: plate } } });
+    screen(499);
+    renderer.flush();
+    expect(frames()).toEqual([[sign!.id, 24], [sign!.id, 12]]);
+    screen(500);
+    renderer.flush();
+    expect(frames()).toEqual([[sign!.id, 24]]);
+    // A frame the skin gave is taken back with it.
+    setSkin(world, { parts: { tag: { class: "p-2" }, sign: { class: "p-1" } } });
+    screen(499);
+    renderer.flush();
+    expect(frames()).toEqual([[sign!.id, ""]]);
+  } finally {
+    renderers.delete(id);
+    engine.destroy();
+  }
+});
+
 test("a renderer lists the parts drawn with the plain look, and says once which picture is missing", () => {
   loadNativeHost();
   const made = createEngine(og.game({}) as unknown as GameToken);
