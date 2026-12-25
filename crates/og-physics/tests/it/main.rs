@@ -48,3 +48,5 @@ mod still_overlaps;
 mod support;
 #[path = "../surface_contacts.rs"]
 mod surface_contacts;
+#[path = "../voxels.rs"]
+mod voxels;
