@@ -37,6 +37,15 @@ struct GiParams {
 // bits, the slice over them. One dispatch traces them all: a dispatch waits
 // for the last ray of the one before it.
 @group(1) @binding(3) var<storage, read> gi_slots: array<u32>;
+// EXPERIMENT. The surface cells: GI_CELL vec4 each, and their keys.
+//   0: irradiance over pi, updates taken; 1: position, frame last met; 2: normal, 0
+@group(1) @binding(4) var<storage, read_write> cells: array<vec4<f32>>;
+@group(1) @binding(5) var<storage, read_write> cell_keys: array<atomic<u32>>;
+const CELLS: u32 = 65536u;
+const CELL_WAYS: u32 = 8u;
+const GI_CELL: u32 = 3u;
+const CELL_MEMORY: f32 = 64.0;
+var<private> gi_direct_only: bool = false;
 
 // The slice of the probe a thread traces for.
 var<private> gi_slice: u32;
@@ -52,6 +61,8 @@ struct GiHit {
   // The triangle's face normal in the instance's space (unnormalised).
   normal: vec3<f32>,
   color: vec3f,
+  tri: u32,
+  uv: vec2f,
   // Spectral visibility along a shadow segment, independent of hit order.
   visibility: vec3f,
 };
@@ -222,6 +233,8 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
             }
             best.t = tuv.x;
             best.color = color;
+            best.tri = tri;
+            best.uv = tuv.yz;
             best.record = rec;
             best.normal = cross(gi_bvh[tri + 1u].xyz - gi_bvh[tri].xyz, gi_bvh[tri + 2u].xyz - gi_bvh[tri].xyz);
           }
@@ -232,6 +245,31 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
     has_n = false;
   }
   return best;
+}
+
+fn skin_texel(base: u32, i: u32) -> vec3f {
+  let e = unpack4x8unorm(u32(gi_bvh[base + i / 4u][i % 4u])).rgb;
+  return e * e;
+}
+
+// EXPERIMENT. The surface's own colour where the ray met it (mesh colours,
+// Yuksel et al. 2010): the triangle's grid of samples, interpolated.
+fn hit_color(hit: GiHit) -> vec3f {
+  let r3 = gi_bvh[hit.record + 3u];
+  let skin = bitcast<u32>(r3.z);
+  if (skin == 0u) { return hit.color; }
+  let head = gi_bvh[skin + (hit.tri - bitcast<u32>(r3.w)) / 3u];
+  let base = skin + u32(head.x);
+  let r = u32(head.y);
+  let g = clamp(hit.uv, vec2f(0.0), vec2f(1.0)) * f32(r);
+  let c = min(vec2u(floor(g)), vec2u(r - 1u));
+  let f = g - vec2f(c);
+  let row0 = c.y * (r + 1u) - (c.y * (max(c.y, 1u) - 1u)) / 2u + c.x;
+  let row1 = row0 + (r + 1u - c.y);
+  if (f.x + f.y <= 1.0 || c.x + c.y + 1u >= r) {
+    return skin_texel(base, row0) * max(1.0 - f.x - f.y, 0.0) + skin_texel(base, row0 + 1u) * f.x + skin_texel(base, row1) * f.y;
+  }
+  return skin_texel(base, row1 + 1u) * (f.x + f.y - 1.0) + skin_texel(base, row1) * (1.0 - f.x) + skin_texel(base, row0 + 1u) * (1.0 - f.y);
 }
 
 // The sky along `d`: the environment's radiance, a little blurred (at
@@ -268,7 +306,7 @@ fn gi_response(albedo: vec3f, through: vec3f, v: vec3f, l: vec3f, nl: f32) -> ve
 // The light leaving the surface hit at `p` (unit world normal `n`) back
 // along `-d`: its albedo times what reaches it, plus its emission.
 fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f, seed: u32) -> vec3<f32> {
-  let pigment = gi_bvh[record + 4u];
+  let pigment = select(gi_bvh[record + 4u], vec4f(1.0, 1.0, 1.0, 0.0), gi_direct_only);
   // Preserve the reflection/transmission ratio and keep the feedback
   // passive even for a white transmitting card.
   let paths = foliage_pigment(pigment.rgb * color, pigment.w);
@@ -352,6 +390,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f,
       direct += chosen_contrib * visibility * scale;
     }
   }
+  if (gi_direct_only) { return direct / PI; }
   // The bounces before: the probes' light where the hit is, slightly less
   // than all of it so the feedback converges (Wicked's 0.95); past the
   // probes, the environment's.
@@ -367,6 +406,149 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f,
     diffuse += through * mix(sky_irradiance(-n) * frame.params.x, gi_eval(back, -n) * feedback, back.w);
   }
   return diffuse * gi_params[gi_slice].trace.z + emissive;
+}
+
+// EXPERIMENT. The cell of the surface at p facing n: a cube a quarter of the
+// finest cascade's spacing there, one for each of the six ways it can face.
+fn cell_key(p: vec3f, n: vec3f) -> vec2u {
+  var size = 0.0;
+  let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
+  for (var c = 0u; c < entries; c++) {
+    let at = GI_HEADER_AT + 2u + GI_ENTRY_ROWS * c;
+    let r0 = probe_data.v[at];
+    let g = p / r0.w - r0.xyz;
+    size = 0.25 * r0.w;
+    if (all(g >= vec3f(0.0)) && all(g <= probe_data.v[at + 1u].xyz - 1.0)) { break; }
+  }
+  let a = abs(n);
+  var side = select(select(4u, 2u, a.y >= a.z), 0u, a.x >= a.y && a.x >= a.z);
+  if (n[side / 2u] < 0.0) { side += 1u; }
+  let q = vec3u(vec3i(floor((p + n * 0.05 * size) / size)));
+  let h = pcg(q.x + pcg(q.y + pcg(q.z + pcg(side + 8u * bitcast<u32>(size)))));
+  let k = pcg(h ^ pcg(q.x * 73856093u ^ q.y * 19349663u ^ q.z * 83492791u ^ side));
+  return vec2u((h % (CELLS / CELL_WAYS)) * CELL_WAYS, max(k, 1u));
+}
+
+// The cell's irradiance over pi, w 0 where it has none yet; takes a place for
+// it when `add`.
+fn cell_read(p: vec3f, n: vec3f, add: bool) -> vec4f {
+  let k = cell_key(p, n);
+  for (var i = 0u; i < CELL_WAYS; i++) {
+    let at = k.x + i;
+    let held = atomicLoad(&cell_keys[at]);
+    if (held == k.y) {
+      let v = cells[at * GI_CELL];
+      return vec4f(v.rgb, select(0.0, 1.0, v.w > 0.0));
+    }
+    if (held == 0u) {
+      if (!add) { break; }
+      let was = atomicCompareExchangeWeak(&cell_keys[at], 0u, k.y);
+      if (was.exchanged) {
+        cells[at * GI_CELL + 1u] = vec4f(p, 0.0);
+        cells[at * GI_CELL + 2u] = vec4f(n, 0.0);
+        cells[at * GI_CELL] = vec4f(0.0);
+      }
+      break;
+    }
+  }
+  return vec4f(0.0);
+}
+
+fn hit_normal(hit: GiHit) -> vec3f {
+  let rec = hit.record;
+  return normalize(gi_bvh[rec].xyz * hit.normal.x + gi_bvh[rec + 1u].xyz * hit.normal.y + gi_bvh[rec + 2u].xyz * hit.normal.z);
+}
+
+// Relights one cell in CELL_PERIOD: the lights behind shadow rays, and what
+// a few rays bring, each reading the cell it meets. So every update adds
+// a bounce, from the surface that sent it.
+@compute @workgroup_size(64)
+fn cs_cells(@builtin(global_invocation_id) id: vec3u) {
+  gi_slice = 0u;
+  let frame_no = gi_params[0].misc.x;
+  let period = gi_params[0].tiles.z;
+  let at = (id.x / CELL_WAYS * period + frame_no % period) * CELL_WAYS + id.x % CELL_WAYS;
+  if (at >= CELLS || atomicLoad(&cell_keys[at]) == 0u) { return; }
+  var held = cells[at * GI_CELL];
+  let p = cells[at * GI_CELL + 1u].xyz;
+  let n = cells[at * GI_CELL + 2u].xyz;
+  // The light changed since: what it holds weighs as one update.
+  let light_no = f32(gi_params[0].tiles.w);
+  if (cells[at * GI_CELL + 2u].w != light_no) {
+    held.w = min(held.w, 1.0);
+    cells[at * GI_CELL + 2u].w = light_no;
+  }
+  var seed = pcg(at ^ pcg(frame_no * 9781u));
+  gi_direct_only = true;
+  var light = gi_shade(p, n, -n, 0u, vec3f(1.0), seed);
+  gi_direct_only = false;
+  let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9);
+  let t = normalize(cross(up, n));
+  let b = cross(n, t);
+  let o = p + n * (0.002 + 0.01 * gi_params[0].grid0.w);
+  var sum = vec3f(0.0);
+  let cell_rays = gi_params[0].misc.y;
+  for (var i = 0u; i < cell_rays; i++) {
+    seed = pcg(seed);
+    let u = (f32(i) + f32(seed & 0xffffu) / 65536.0) / f32(cell_rays);
+    let a = 2.0 * PI * f32(seed >> 16u) / 65536.0;
+    let r = sqrt(u);
+    let d = normalize(t * (r * cos(a)) + b * (r * sin(a)) + n * sqrt(1.0 - u));
+    let hit = gi_trace(o, d, gi_params[0].trace.w, false);
+    if (hit.record == 0u) { sum += gi_sky(d); continue; }
+    let hn = hit_normal(hit);
+    if (dot(hn, d) > 0.0) { continue; }
+    let hp = o + d * hit.t;
+    let albedo = gi_bvh[hit.record + 4u].rgb * hit_color(hit);
+    var e = cell_read(hp, hn, true);
+    if (e.w == 0.0) {
+      let g = gi_gather(hp, hn, -d, true);
+      e = vec4f(gi_eval(g, hn) * g.w, 1.0);
+    }
+    sum += albedo * e.rgb + gi_bvh[hit.record + 5u].rgb;
+  }
+  light += sum / f32(cell_rays);
+  // Each update weighs by its number since the light changed, so the light
+  // before it, and what of it still bounces, is forgotten.
+  let taken = min(held.w + 1.0, 2.0 * CELL_MEMORY);
+  cells[at * GI_CELL] = vec4f(mix(held.rgb, light, max(2.0 / (taken + 1.0), bitcast<f32>(gi_params[0].slice.w))), taken);
+}
+
+// EXPERIMENT. What a ray along d reads of the surface it met at p.
+fn hit_light(p: vec3f, n: vec3f, d: vec3f, hit: GiHit, seed: u32) -> vec3f {
+  let rec = hit.record;
+  let color = hit_color(hit);
+  if (gi_params[0].tiles.y != 0u && gi_bvh[rec + 4u].w == 0.0) {
+    let cell = cell_read(p, n, true);
+    if (cell.w > 0.0) {
+      return gi_bvh[rec + 4u].rgb * color * cell.rgb * gi_params[gi_slice].trace.z + gi_bvh[rec + 5u].rgb;
+    }
+  }
+  return gi_shade(p, n, d, rec, color, seed);
+}
+
+// EXPERIMENT. What a ray from the eye through given points reads.
+@compute @workgroup_size(64)
+fn cs_read(@builtin(global_invocation_id) id: vec3u) {
+  let at = (id.y * 16384u + id.x) * 6u;
+  if (at + 6u > arrayLength(&gi_slots)) { return; }
+  let p = bitcast<vec3f>(vec3u(gi_slots[at], gi_slots[at + 1u], gi_slots[at + 2u]));
+  let o = frame.view_pos.xyz;
+  let d = normalize(p - o);
+  let hit = gi_trace(o, d, gi_params[0].trace.w, false);
+  if (hit.record == 0u) { gi_rays[at / 6u] = vec4f(0.0); return; }
+  gi_rays[at / 6u] = vec4f(hit_light(o + d * hit.t, hit_normal(hit), d, hit, pcg(at)), 1.0);
+}
+
+// EXPERIMENT. The field's answer at given points: pairs of (position, normal).
+@compute @workgroup_size(64)
+fn cs_measure(@builtin(global_invocation_id) id: vec3u) {
+  let at = (id.y * 16384u + id.x) * 6u;
+  if (at + 6u > arrayLength(&gi_slots)) { return; }
+  let p = bitcast<vec3f>(vec3u(gi_slots[at], gi_slots[at + 1u], gi_slots[at + 2u]));
+  let n = bitcast<vec3f>(vec3u(gi_slots[at + 3u], gi_slots[at + 4u], gi_slots[at + 5u]));
+  let s = gi_gather(p, n, normalize(frame.view_pos.xyz - p), true);
+  gi_rays[at / 6u] = vec4f(gi_eval(s, n), s.w);
 }
 
 // 2D coherent dispatch: id.x = probe index `k`, id.y = ray direction `ray`.
@@ -406,7 +588,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
       let linear_id = k * rays + ray;
       let seed = pcg(linear_id ^ pcg(gi_params[gi_slice].misc.x * 9781u));
-      out = vec4<f32>(gi_shade(o + d * hit.t, n, d, rec, hit.color, seed), hit.t);
+      out = vec4<f32>(hit_light(o + d * hit.t, n, d, hit, seed), hit.t);
     }
   }
   out = vec4<f32>(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(6.0e4)), out.w);

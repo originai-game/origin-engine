@@ -38,6 +38,12 @@ impl Pass for GiProbesPass {
 }
 
 impl Renderer {
+    /// EXPERIMENT ([`crate::gi_probes::GiProbes::measure`]).
+    pub fn measure_gi(&self, points: &[[f32; 6]], read: bool) -> Vec<[f32; 4]> {
+        let g = self.gi_probes.as_ref().expect("probe GI");
+        g.measure(&self.device, &self.queue, points, read)
+    }
+
     /// The probes' trace and blend over what the frame's lights, shadows,
     /// sky and field hold.
     fn record_gi_probes(&self, g: &crate::gi_probes::GiProbes, encoder: &mut Encoder) {

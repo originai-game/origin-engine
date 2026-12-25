@@ -424,6 +424,56 @@ fn simplified(scene: &crate::RenderScene, i: usize) -> bool {
         .is_some_and(|m| m.indices.len() / 3 > crate::gi_scene::MAX_BLAS_TRIANGLES)
 }
 
+/// EXPERIMENT. What of the surface cache runs: `OGX_GI` holds `color`, `cells`.
+fn experiment(part: &str) -> bool {
+    std::env::var("OGX_GI").is_ok_and(|v| v.contains(part))
+}
+
+/// EXPERIMENT. A number of its own.
+fn experiment_number(name: &str, usual: u32) -> u32 {
+    (std::env::var(name).ok())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(usual)
+}
+
+/// EXPERIMENT. Mesh `i`'s level with its material's texels on its triangles.
+fn skinned(scene: &crate::RenderScene, i: usize, triangles: Vec<[glam::Vec4; 3]>) -> Level {
+    let level = Level::new(triangles);
+    let inst = scene.objects.instances.iter().find(|o| o.mesh.index() == i);
+    let texture = inst
+        .and_then(|o| scene.standard_material(o.material))
+        .and_then(|m| crate::TextureHandle::from_slot(m.map))
+        .and_then(|t| scene.texture(t));
+    let (Some(t), Some(mesh)) = (texture, scene.mesh_handle(i).and_then(|h| scene.mesh(h))) else {
+        return level;
+    };
+    let faces = mesh.indices.as_chunks::<3>().0;
+    level.skinned(0.125, |f, uv, step| {
+        let v = faces[f].map(|k| &mesh.vertices[k as usize]);
+        let mut sum = Vec3::ZERO;
+        for k in 0..64 {
+            let off = glam::Vec2::new((k % 8) as f32 + 0.5, (k / 8) as f32 + 0.5) / 8.0 - 0.5;
+            let mut q = (uv + off * step).clamp(glam::Vec2::ZERO, glam::Vec2::ONE);
+            if q.x + q.y > 1.0 {
+                q /= q.x + q.y;
+            }
+            let w = Vec3::new(1.0 - q.x - q.y, q.x, q.y);
+            let at = |k: usize| v[0].uv[k] * w.x + v[1].uv[k] * w.y + v[2].uv[k] * w.z;
+            let x = (at(0) * t.width as f32).floor().rem_euclid(t.width as f32) as usize;
+            let y = (at(1) * t.height as f32)
+                .floor()
+                .rem_euclid(t.height as f32) as usize;
+            let p = &t.rgba[4 * (y * t.width as usize + x)..];
+            sum += Vec3::new(
+                og_core::color::srgb8_to_linear(p[0]),
+                og_core::color::srgb8_to_linear(p[1]),
+                og_core::color::srgb8_to_linear(p[2]),
+            );
+        }
+        sum / 64.0
+    })
+}
+
 /// What the GI traces of mesh `handle` in `material`, at the identity:
 /// nothing of a surface light passes through.
 fn surface(
@@ -448,7 +498,12 @@ fn surface(
     }
     scene.mesh(handle).filter(|d| !d.indices.is_empty())?;
     let source = Source::Mesh(handle.index(), scene.mesh_revision(handle.index()), 0);
-    let albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
+    let map = if experiment("color") {
+        Vec3::ONE
+    } else {
+        mean(gi, m.map)
+    };
+    let albedo = m.color * map * (1.0 - m.metalness.clamp(0.0, 1.0)) * tint;
     let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
     Some(Placed {
         source,
@@ -1001,6 +1056,8 @@ struct Convergence {
     light: Option<Illumination>,
     now: Option<Illumination>,
     locals: Vec<u8>,
+    /// EXPERIMENT. Starts so far.
+    lights: u32,
     /// The camera brought other meshes among those traced this frame.
     chosen: bool,
 }
@@ -1008,6 +1065,7 @@ struct Convergence {
 impl Convergence {
     /// Every probe has its light to settle again.
     fn start(&mut self) {
+        self.lights += 1;
         for e in &mut self.entries {
             e.age = 0;
         }
@@ -1022,6 +1080,11 @@ pub(crate) struct GiProbes {
     trace_layout: wgpu::BindGroupLayout,
     blend_layout: wgpu::BindGroupLayout,
     trace: crate::deferred::Deferred<wgpu::ComputePipeline>,
+    relight_cells: crate::deferred::Deferred<wgpu::ComputePipeline>,
+    measure: crate::deferred::Deferred<wgpu::ComputePipeline>,
+    read: crate::deferred::Deferred<wgpu::ComputePipeline>,
+    cells: Grown,
+    cell_keys: Grown,
     blend: crate::deferred::Deferred<wgpu::ComputePipeline>,
     params: wgpu::Buffer,
     bvh: Grown,
@@ -1220,6 +1283,8 @@ impl GiProbes {
                 entry(1, storage(false)),
                 entry(2, params),
                 entry(3, storage(true)),
+                entry(4, storage(false)),
+                entry(5, storage(false)),
             ],
         });
         let blend_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1269,6 +1334,14 @@ impl GiProbes {
             trace_source(),
             "cs_trace",
         );
+        let [relight_cells, measure, read] = ["cs_cells", "cs_measure", "cs_read"].map(|entry| {
+            pipeline(
+                "gi surface cells",
+                &[Some(&frame_layout), Some(&trace_layout)],
+                trace_source(),
+                entry,
+            )
+        });
         let blend = pipeline(
             "gi probes blend",
             &[Some(&blend_layout)],
@@ -1289,6 +1362,14 @@ impl GiProbes {
             trace_layout,
             blend_layout,
             trace,
+            relight_cells,
+            measure,
+            read,
+            cells: Grown::new("gi cells", wgpu::BufferUsages::COPY_DST),
+            cell_keys: Grown::new(
+                "gi cell keys",
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            ),
             blend,
             params,
             bvh: Grown::new("gi probes scene", wgpu::BufferUsages::COPY_DST),
@@ -1368,6 +1449,9 @@ impl GiProbes {
         live_at: usize,
         resource_key: (u64, u64),
     ) {
+        if experiment("count") && self.frame % 40 == 39 && self.cell_keys.buffer.is_some() {
+            self.count_cells(device, queue);
+        }
         // A time jump must not bounce yesterday's irradiance back into the
         // field and then freeze it in a room capture. Gradual changes still blend.
         let sky_light = crate::sky_clear::live_light(scene);
@@ -1457,6 +1541,11 @@ impl GiProbes {
                         .and_then(|ground| ground.level(samples)),
                     Source::Mesh(..) => None,
                 };
+                if let Source::Mesh(i, ..) = s
+                    && experiment("color")
+                {
+                    return skinned(scene, i, triangles(s)).into();
+                }
                 handed.map_or_else(|| Level::new(triangles(s)).into(), Clone::clone)
             };
             let limit = (storage_limit(device) / 16) as usize;
@@ -1538,6 +1627,8 @@ impl GiProbes {
         let traced = slices.iter().map(most).sum::<usize>() + refresh;
         self.rays.fit(device, (traced * rays as usize * 16) as u64);
         self.slots.fit(device, (traced * 4) as u64);
+        self.cells.fit(device, 65536 * 48);
+        self.cell_keys.fit(device, 65536 * 4);
         self.estimator.fit(
             device,
             (probes * RADIANCE_TEXELS * ESTIMATOR_WORDS * 16) as u64,
@@ -1612,6 +1703,47 @@ impl GiProbes {
         self.write_params(queue, lights.len());
     }
 
+    /// EXPERIMENT. Says how many cells are taken, and in how many full groups.
+    fn count_cells(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let keys = self.cell_keys.get();
+        let back = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("count"),
+            size: keys.size(),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(keys, 0, &back, 0, back.size());
+        queue.submit([encoder.finish()]);
+        back.slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("read back");
+        let data = back.slice(..).get_mapped_range().unwrap();
+        let words: &[u32] = bytemuck::cast_slice(&data);
+        let taken = words.iter().filter(|w| **w != 0).count();
+        let full = (words.as_chunks::<8>().0.iter())
+            .filter(|g| g.iter().all(|w| *w != 0))
+            .count();
+        eprintln!(
+            "OGXCELLS frame {} taken {taken} of {} full groups {full} bvh MiB {:.1}",
+            self.frame,
+            words.len(),
+            self.scene.words.len() as f64 / 65536.0
+        );
+    }
+
+    /// EXPERIMENT. Each cell is relit one frame in this many.
+    fn cell_period(&self) -> u32 {
+        let settling = self.convergence.entries.iter().any(|e| e.age < SHOWN * 8);
+        if settling {
+            experiment_number("OGX_PERIOD", 4)
+        } else {
+            16
+        }
+    }
+
     pub fn write_params(&mut self, queue: &wgpu::Queue, kept_lights: usize) {
         let trace = self.trace_desc.expect("a traced frame");
         let rays = rays(&trace);
@@ -1635,7 +1767,25 @@ impl GiProbes {
                 ],
                 grid0: e.grid.start.as_vec3().extend(e.grid.spacing).to_array(),
                 grid1: e.grid.counts.as_vec3().extend(e.first as f32).to_array(),
-                slice: [self.traced, rays, 0, 0],
+                slice: {
+                    let age = self.convergence.entries.get(s.entry).map_or(0, |e| e.age);
+                    let updates = age / u64::from(s.period);
+                    let fast = experiment("fast") && !trace.capture && updates < SHOWN;
+                    let share = if fast {
+                        (2.0 / (updates as f32 + 2.0)).min(0.25)
+                    } else if experiment("tail") && !trace.capture && age < 1024 {
+                        0.25
+                    } else {
+                        0.0
+                    };
+                    // The cells' least weight while bounces of the light before die out.
+                    let least = if experiment("tail") && age < 1024 {
+                        0.125f32
+                    } else {
+                        0.0
+                    };
+                    [self.traced, rays, share.to_bits(), least.to_bits()]
+                },
                 trace: [
                     f32::from_bits(self.scene.root as u32),
                     self.scene.instances as f32,
@@ -1655,11 +1805,16 @@ impl GiProbes {
                 ],
                 misc: [
                     (self.frame % (1 << 24)) as u32,
-                    0,
+                    experiment_number("OGX_CELL_RAYS", 4),
                     (tile * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
                     kept_lights.min(crate::MAX_LIGHTS) as u32,
                 ],
-                tiles: [tile as u32, 0, 0, 0],
+                tiles: [
+                    tile as u32,
+                    u32::from(experiment("cells")),
+                    self.cell_period(),
+                    self.convergence.lights,
+                ],
             }
         });
         let params: Vec<GiParams> = params.collect();
@@ -1745,6 +1900,8 @@ impl GiProbes {
                     (1, rays_buf.as_entire_binding()),
                     (2, params.clone()),
                     (3, slots.as_entire_binding()),
+                    (4, self.cells.get().as_entire_binding()),
+                    (5, self.cell_keys.get().as_entire_binding()),
                 ],
             )
         });
@@ -1788,18 +1945,78 @@ impl GiProbes {
             );
             encoder.clear_buffer(est_buf, 0, None);
             encoder.clear_buffer(history_buf, 0, None);
+            encoder.clear_buffer(self.cells.get(), 0, None);
+            encoder.clear_buffer(self.cell_keys.get(), 0, None);
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("gi probes"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(self.trace.wait());
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(1, trace, &[]);
+        if experiment("cells") {
+            pass.set_pipeline(self.relight_cells.wait());
+            pass.dispatch_workgroups(65536 / self.cell_period() / 64, 1, 1);
+        }
+        pass.set_pipeline(self.trace.wait());
         pass.dispatch_workgroups(self.traced.div_ceil(64), rays, 1);
         pass.set_pipeline(self.blend.wait());
         pass.set_bind_group(0, blend, &[]);
         pass.dispatch_workgroups(self.traced, 1, 1);
+    }
+
+    /// EXPERIMENT. The field's irradiance over pi at `points` (position, normal).
+    pub fn measure(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        points: &[[f32; 6]],
+        read: bool,
+    ) -> Vec<[f32; 4]> {
+        let make = |label, size: usize, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        use wgpu::BufferUsages as U;
+        let input = make("points", points.len() * 24, U::STORAGE | U::COPY_DST);
+        let output = make("answers", points.len() * 16, U::STORAGE | U::COPY_SRC);
+        let back = make("read", points.len() * 16, U::MAP_READ | U::COPY_DST);
+        queue.write_buffer(&input, 0, bytemuck::cast_slice(points));
+        let group = crate::volumetric::bind_at(
+            device,
+            "measure",
+            &self.trace_layout,
+            &[
+                (0, self.bvh.get().as_entire_binding()),
+                (1, output.as_entire_binding()),
+                (2, self.params.as_entire_binding()),
+                (3, input.as_entire_binding()),
+                (4, self.cells.get().as_entire_binding()),
+                (5, self.cell_keys.get().as_entire_binding()),
+            ],
+        );
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let cache = self.frame_bind.borrow();
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(if read { &self.read } else { &self.measure }.wait());
+            pass.set_bind_group(0, cache.get().expect("a traced frame"), &[]);
+            pass.set_bind_group(1, &group, &[]);
+            pass.dispatch_workgroups(256, points.len().div_ceil(16384) as u32, 1);
+        }
+        encoder.copy_buffer_to_buffer(&output, 0, &back, 0, back.size());
+        queue.submit([encoder.finish()]);
+        back.slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("read back");
+        let data = back.slice(..).get_mapped_range().unwrap();
+        bytemuck::cast_slice(&data).to_vec()
     }
 
     /// The GPU memory it holds, in bytes.

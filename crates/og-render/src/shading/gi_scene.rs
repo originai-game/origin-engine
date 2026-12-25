@@ -358,6 +358,8 @@ fn pack_nodes(bvh: &Bvh, at: usize, items: usize, stride: usize, out: &mut Vec<[
 pub(crate) struct Level {
     bvh: Bvh,
     triangles: Vec<[Vec4; 3]>,
+    /// EXPERIMENT. Its surface's own colours ([`Self::skin`]).
+    skin: Vec<[f32; 4]>,
 }
 
 /// A [`Level`] part way built.
@@ -395,7 +397,11 @@ impl LevelBuild {
         let triangles = (bvh.order.iter())
             .map(|&i| self.triangles[i as usize])
             .collect();
-        Some(Level { bvh, triangles })
+        Some(Level {
+            bvh,
+            triangles,
+            skin: Vec::new(),
+        })
     }
 }
 
@@ -430,11 +436,41 @@ impl Level {
             }
             bvh.nodes[i].bounds = bounds;
         }
-        Level { bvh, triangles }
+        Level {
+            bvh,
+            triangles,
+            skin: Vec::new(),
+        }
+    }
+
+    /// EXPERIMENT. Keeps the colour `at` answers for a triangle (by its place
+    /// in the list the level was built from) at a grid of barycentric points
+    /// `cell` apart: mesh colours.
+    pub fn skinned(mut self, cell: f32, at: impl Fn(usize, Vec2, f32) -> Vec3) -> Level {
+        let n = self.triangles.len();
+        let mut texels: Vec<f32> = Vec::new();
+        let mut heads = Vec::with_capacity(n);
+        for (t, &source) in self.triangles.iter().zip(&self.bvh.order) {
+            let [a, b, c] = t.map(|p| p.truncate());
+            let long = a.distance(b).max(b.distance(c)).max(c.distance(a));
+            let r = (long / cell).ceil().clamp(1.0, 64.0) as u32;
+            texels.resize(texels.len().next_multiple_of(4), 0.0);
+            heads.push([(n + texels.len() / 4) as f32, r as f32, 0.0, 0.0]);
+            for j in 0..=r {
+                for i in 0..=r - j {
+                    let uv = Vec2::new(i as f32, j as f32) / r as f32;
+                    texels.push(corner(Vec3::ZERO, at(source as usize, uv, 1.0 / r as f32)).w);
+                }
+            }
+        }
+        texels.resize(texels.len().next_multiple_of(4), 0.0);
+        heads.extend(texels.as_chunks::<4>().0);
+        self.skin = heads;
+        self
     }
 
     fn words(&self) -> usize {
-        2 * self.bvh.nodes.len() + 3 * self.triangles.len()
+        2 * self.bvh.nodes.len() + 3 * self.triangles.len() + self.skin.len()
     }
 
     /// Packs it into `out`, the buffer's words from vec4 `at` (its root
@@ -448,6 +484,7 @@ impl Level {
                 packed.push(p.to_array());
             }
         }
+        packed.extend_from_slice(&self.skin);
         out.copy_from_slice(&packed);
     }
 }
@@ -1042,11 +1079,19 @@ impl GiScene {
             for r in rows {
                 self.words.push(r.to_array());
             }
+            let level = &self.levels[&p.source];
+            let root = self.slots[&p.source].offset;
+            let triangles = root + 2 * level.bvh.nodes.len();
+            let skin = triangles + 3 * level.triangles.len();
             self.words.push([
-                f32::from_bits(self.slots[&p.source].offset as u32),
+                f32::from_bits(root as u32),
                 p.two_sided as u32 as f32,
-                0.0,
-                0.0,
+                f32::from_bits(if level.skin.is_empty() {
+                    0
+                } else {
+                    skin as u32
+                }),
+                f32::from_bits(triangles as u32),
             ]);
             self.words.push(p.albedo.extend(p.foliage).to_array());
             self.words.push(p.emissive.extend(0.0).to_array());
