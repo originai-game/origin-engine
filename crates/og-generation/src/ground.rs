@@ -655,7 +655,10 @@ pub(crate) fn slabs(
         return Err("a slab's aspect goes from 0.1 to 1, broken and age from 0 to 1".into());
     }
     let mut rng = Rng::new(d.seed);
-    let mut m = GroundMesh::default();
+    let mut m = GroundMesh {
+        joins: true,
+        ..Default::default()
+    };
     for &[x, y, z, r] in d.sites.as_chunks::<4>().0 {
         let tone = 0.82 + 0.36 * rng.range_f32(0., 1.);
         let aspect = (aspect * rng.range_f32(0.69, 1.31)).min(1.);

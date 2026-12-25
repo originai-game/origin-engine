@@ -8,9 +8,10 @@ use og_render::{FrameStats, RenderScene, RgbaImage};
 use og_runtime::wire::{WireValue, encode_value};
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame, og_game_game,
-    og_host_begin_bundle, og_load_gltf, og_render_box_geometry, og_render_rock_geometry,
-    og_render_standard_material, og_terrain_load, og_world_despawn, og_world_get_tick,
-    og_world_insert, og_world_set, og_world_spawn, set_hooks, set_render_backend,
+    og_host_begin_bundle, og_load_gltf, og_render_box_geometry, og_render_buffer_geometry,
+    og_render_rock_geometry, og_render_standard_material, og_terrain_load, og_world_despawn,
+    og_world_get_tick, og_world_insert, og_world_set, og_world_spawn, set_hooks,
+    set_render_backend,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -146,15 +147,37 @@ fn what_stands_blends_into_the_ground_and_what_moves_does_not() {
             json!({ "geometry": rock, "material": stone, "seam": seam }),
         )
     };
+    // Triangles the game says are rock (a slab of og.procgen.landscape says so itself).
+    let block = |joins: bool| {
+        let d = json!({
+            "positions": [0, 0, 0, 0, 2, 0, 2, 0, 0], "indices": [0, 1, 2], "physics": false,
+            "joins": joins,
+        });
+        let geometry = og_render_buffer_geometry(engine, Some(wire(d))).unwrap() as f64;
+        (
+            "og.Mesh",
+            json!({ "geometry": geometry, "material": stone }),
+        )
+    };
     let loose = [
         spawn(20.0, &[mesh("join")]),
         spawn(21.0, &[rock("auto")]),
         spawn(22.0, &[rock("off")]),
         spawn(23.0, &[rock("auto"), body("kinematic")]),
         spawn(24.0, &[mesh("auto")]),
+        spawn(25.0, &[block(true)]),
+        spawn(26.0, &[block(false)]),
     ];
     frames(engine, 1);
-    let joins = BTreeMap::from([(20, 7), (21, 7), (22, 0), (23, 0), (24, 0)]);
+    let joins = BTreeMap::from([
+        (20, 7),
+        (21, 7),
+        (22, 0),
+        (23, 0),
+        (24, 0),
+        (25, 7),
+        (26, 0),
+    ]);
     assert_eq!(*joined.borrow(), joins);
     assert!(drawn.borrow().values().all(|&s| s == 0));
     let at = json!({ "position": { "x": 20, "y": 0, "z": 1 } });
