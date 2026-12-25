@@ -55,6 +55,8 @@ export interface UiFrame {
   slice: number | readonly [number, number] | readonly [number, number, number, number];
   /** Rendered border widths in CSS px (defaults to `slice`). */
   width?: number | readonly [number, number] | readonly [number, number, number, number] | undefined;
+  /** `width` on a screen under 500 tall, a phone on its side, where borders sized for a monitor crowd out what they frame. */
+  short?: number | readonly [number, number] | readonly [number, number, number, number] | undefined;
   /** Whether to draw the center slice (default `false` for hollow bezels). */
   fill?: boolean | undefined;
   /** Tile edges and center instead of stretching (default `false`). */
@@ -65,7 +67,7 @@ export interface UiFrame {
   mode?: "nine" | "three-center" | "stretch" | undefined;
   /** Paint layer relative to children: `"over"` (default for hollow `nine`) or `"under"`. */
   layer?: "under" | "over" | undefined;
-  /** Minimum safe content inset enforced on layout padding (CSS px; defaults to `width`). */
+  /** Minimum safe content inset enforced on layout padding (CSS px; defaults to `width`, and to `short` where that holds). */
   contentInset?: number | readonly [number, number] | readonly [number, number, number, number] | undefined;
   /** Visual background/clip inset inside carved outer corners (CSS px). */
   fillInset?: number | readonly [number, number] | readonly [number, number, number, number] | undefined;
@@ -353,7 +355,8 @@ export interface HostProps {
    * Projects an anchored panel as a true 3D diegetic plane in world space with
    * physical size `[width, height]` in world units (or a single `width` preserving
    * the layout box's aspect ratio). Renders with projective perspective and
-   * accurate inverse-homography pointer hit testing.
+   * accurate inverse-homography pointer hit testing. The panel's middle, not
+   * its top left, stands on the anchor.
    */
   worldSize?: number | readonly [number, number] | undefined;
   /**
