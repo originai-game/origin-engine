@@ -342,7 +342,7 @@ pub struct Physics {
     #[og::unit(mps2)]
     #[og::tunable]
     pub gravity: Vector3,
-    /// Physics steps per tick, each of dt / substeps: more is stiffer stacks and less tunnelling, at more cost.
+    /// Physics steps per tick, each of dt / substeps: more is stiffer stacks and less tunnelling, at more cost. Things of 1 to 2 cm need 4, with contactStiffness.
     #[og::default(1)]
     #[og::min(1)]
     #[og::max(16)]
@@ -354,7 +354,7 @@ pub struct Physics {
     #[og::max(32)]
     #[og::tunable]
     pub solverIterations: u32,
-    /// How stiffly touching bodies are pushed apart: the frequency of the spring between them, twice this against a static or kinematic one. Raise it when tall stacks visibly sink into each other or a heavy body into a light one: they sink with one over its square, so at 45 less than half as deep, and nothing else need change. From 60 up raise solverIterations to 8 or more with it, or towers lean and thin bodies are pressed through meshes. Lower is softer, not springier: at 15 a tower of 20 metre boxes sinks 0.4 m.
+    /// How stiffly touching bodies are pushed apart: the frequency of the spring between them, twice this against a static or kinematic one. Raise it when tall stacks visibly sink into each other or a heavy body into a light one: they sink with one over its square, so at 45 less than half as deep, and nothing else need change. From 60 up raise solverIterations to 8 or more with it, or towers lean and thin bodies are pressed through meshes. Lower is softer, not springier: at 15 a tower of 20 metre boxes sinks 0.4 m. Bodies sink as deep whatever their size, which shows on small ones: of five 2 cm dice in a tower the top sinks by 29% of an edge, by 7% at 60 with 2 substeps and by 2% at 120 with 4, where 200 dice take 3.5 times as long to step. Raise substeps with it: at 120 with 1 such a tower falls.
     #[og::default(30)]
     #[og::min(10)]
     #[og::max(240)]
