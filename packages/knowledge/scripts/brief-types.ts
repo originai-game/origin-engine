@@ -9,7 +9,7 @@ export const ART_KINDS = [
   "abilityIcon", "cardArt", "cardFrame", "unitPortrait", "levelThumb", "songJacket", "saveThumb", "menuBackground",
   "menuPattern", "banner", "playerBanner", "emblem", "achievement", "emote", "currency", "mapGlyph", "talentIcon",
   "tutorial", "cosmeticPreview", "uiScreen", "uiPart", "uiState", "styleFrame", "styleButton", "ornament", "iconSet",
-  "keyframe", "material", "facade",
+  "keyframe", "effect", "material", "facade",
 ] as const;
 export type ArtKind = (typeof ART_KINDS)[number];
 
