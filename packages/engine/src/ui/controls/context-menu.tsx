@@ -173,6 +173,7 @@ export function ContextMenu(props: ContextMenuProps): UiChild {
               <View
                 role="menu"
                 frame={look().frame}
+                feedback={look().feedback}
                 label={props.label}
                 modal
                 focusGroup="wrap"
@@ -220,6 +221,7 @@ export function ContextMenuItem(props: ContextMenuItemProps): UiChild {
     <View
       {...states.handlers}
       frame={look().frame}
+      feedback={look().feedback}
       data-lit={states.lit() || undefined}
       data-danger={props.danger || undefined}
       data-disabled={props.disabled || undefined}

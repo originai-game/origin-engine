@@ -123,6 +123,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
         autofocus={listening() ? focusAsk() : undefined}
         data-listening={listening() || undefined}
         frame={look().frame}
+        feedback={look().feedback}
         onPress={
           disabled() || listening()
             ? undefined

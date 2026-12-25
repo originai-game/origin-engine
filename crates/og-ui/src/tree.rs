@@ -436,7 +436,7 @@ pub use checkpoint::{InputFieldState, TreeCheckpoint, VirtualCursorCheckpoint};
 use count::Count;
 pub use effect::{EffectPart, EffectSource, EffectSprite, undrawn_emitter};
 pub(crate) use hit::TOUCH_TARGET;
-pub use input::{Cue, HapticTable, Play, SoundTable};
+pub use input::{Cue, HapticTable, Play, SKIN_SCOPE, SoundTable, felt, heard};
 use ops::EventBit;
 pub use ops::{ClassMeta, ClassesResolver, Event as OpEvent, Fired, Resolve, StyleResolver};
 pub(crate) use paint::{ImageProps, Line, PathProps};

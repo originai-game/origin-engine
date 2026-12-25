@@ -168,6 +168,7 @@ export function Select(props: SelectProps): UiChild {
       <View
         {...popup.triggerProps()}
         frame={look().frame}
+        feedback={look().feedback}
         data-disabled={disabled() || undefined}
         role="combobox"
         tabIndex={disabled() ? undefined : 0}

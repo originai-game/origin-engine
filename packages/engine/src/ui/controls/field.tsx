@@ -195,6 +195,7 @@ function FieldShell(props: ShellProps): UiChild {
         fallback={
           <Input
             frame={look().frame}
+            feedback={look().feedback}
             value={currentValue()}
             label={props.label}
             description={props.error || props.description}
@@ -219,6 +220,7 @@ function FieldShell(props: ShellProps): UiChild {
           invalid={invalid() || undefined}
           disabled={disabled() || undefined}
           frame={look().frame}
+          feedback={look().feedback}
           class={`flex-row items-center gap-2 w-full min-h-10 ${rowed ? "" : "text-sm"} ${look().class}`}
         >
           <Show when={props.leadingIcon}>

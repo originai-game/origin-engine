@@ -79,7 +79,7 @@ pub struct Viewport {
     pub hud: UiRect,
 }
 
-/// How the UI looks: its fonts, the contrast, motion, its text and unit scales, the player's colour vision, the icon atlas, inline images, the sounds and the theme's values. og.ui.configure takes it in part: a field left out keeps the value the last call gave it, null clears it.
+/// How the UI looks: its fonts, the contrast, motion, its text and unit scales, the player's colour vision, the icon atlas, inline images, the feedback of its events and the theme's values. og.ui.configure takes it in part: a field left out keeps the value the last call gave it, null clears it.
 #[og::aliases(
     "UI scale, text scale, font size, accessibility, high contrast, reduced motion, UI settings"
 )]
@@ -127,8 +127,8 @@ pub struct UiDesc {
     pub icons: Option<IconAtlasDesc>,
     /// Pictures rich text draws inline by name ([img=<name>]): a portrait in a line of dialogue, an item's art in a tooltip. Any texture, not only the icon atlas's cells; each one em tall at its aspect, in its own colours.
     pub images: List<UiInlineImage>,
-    /// Sounds for UI events (they win over the defaults).
-    pub sounds: Option<UiSounds>,
+    /// What UI events feel and sound like, over the engine's own: a skin gives them (setSkin).
+    pub feedback: List<UiFeedback>,
     /// The game's own values for the theme's names: every class that names one (the built-in controls' and the game's) draws with them. null is the engine's theme.
     pub theme: Option<UiThemeDesc>,
 }
@@ -148,23 +148,17 @@ pub struct UiThemeDesc {
     pub textShadow: Map<String>,
 }
 
-/// Sounds the UI plays through og-audio (the ui bus) on its events; null is silent.
+/// What an event of the UI feels and sounds like: a skin's `feedback` (setSkin).
 #[og::desc]
-pub struct UiSounds {
-    /// The pointer comes over a control.
-    pub hover: Option<Sound>,
-    /// Keyboard or gamepad focus moves to a control; null plays `hover`'s.
-    pub focus: Option<Sound>,
-    /// A control is pressed: by the pointer, Enter, Space or the gamepad's A.
-    pub press: Option<Sound>,
-    /// A dialog opens.
-    pub open: Option<Sound>,
-    /// A dialog closes.
-    pub close: Option<Sound>,
-    /// A success toast.
-    pub success: Option<Sound>,
-    /// A refused press or a danger toast.
-    pub error: Option<Sound>,
+pub struct UiFeedback {
+    /// The skin's part whose events it answers; empty answers those of every part that says nothing of the event.
+    pub part: String,
+    /// The event: `hover`, `focus`, `press`, `confirm`, `select`, `toggle`, `tab`, `back`, `open`, `close`, `error`, `touch` (a thumb comes down on an on-screen control), a node's `cue`, or one the game plays itself (og.ui.feedback). `confirm` and `back` fall back to `press`, `toggle` and `tab` to `select`, `focus` to `hover`.
+    pub event: String,
+    /// Its haptic pattern: tick, tap, thud, double, buzz, success, warning, error, or none for stillness. Empty leaves the engine's.
+    pub haptic: String,
+    /// The sounds it plays one of, by asset id, on the ui bus. Empty leaves the engine's.
+    pub sounds: List<String>,
 }
 
 /// What the UI draws with, read-only: the engine's theme with the game's values (UiDesc.theme) over it, in the contrast in effect, in the design tokens' own names, and the player's settings in effect.
@@ -201,7 +195,7 @@ pub struct UiTheme {
     pub colorVisionStrength: f32,
 }
 
-/// Set how the UI looks (fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
+/// Set how the UI looks (fonts, style, feedback, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call gave it, so a settings screen that configures textScale or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
 #[og::returns("Refused for a dead font or style, or a desc that is not an object.")]
 pub fn configure(
     /// The world whose UI is configured.
@@ -426,7 +420,7 @@ pub struct VirtualCursor {
 /// The virtual cursor as the last frame left it; null when none is declared.
 pub fn virtualCursor() -> Option<VirtualCursor> {}
 
-/// Play a UI event's feedback: the style pack's pack-wide sound for it (pack.json `sounds`, or og.ui.configure's; confirm and back fall back to press), one of its clips at random with volume and pitch from its ranges, and the event's haptic pattern at the player's strength (setHaptics). Events with a haptic: press, select, cancel, back, tab, toggleOn, toggleOff, sliderTick, confirm, notification, warning, error, success, reward and revealUncommon to revealMythic. Choices use UI state and replay deterministically. An event the pack gives no sound and no haptic plays nothing.
+/// Play a UI event's feedback: the skin's for it (UiDesc.feedback with no part), else the engine's (confirm and back fall back to press), one of its clips at random with volume and pitch from its ranges, and the event's haptic pattern at the player's strength (setHaptics). Events with a haptic: press, select, cancel, back, tab, toggleOn, toggleOff, sliderTick, confirm, notification, warning, error, success, reward and revealUncommon to revealMythic. Choices use UI state and replay deterministically. An event the pack gives no sound and no haptic plays nothing.
 pub fn feedback(
     /// The event's name.
     event: String,

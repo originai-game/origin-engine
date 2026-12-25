@@ -64,7 +64,7 @@ export function QuestTracker(props: QuestTrackerProps) {
   };
   return (
     <Show when={props.quest && (!props.currentOnly || shown().length > 0)}>
-      <View role="group" frame={look().frame} label={props.heading ?? props.quest?.title} class={`relative w-hud-objectives max-w-full flex-col gap-y-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
+      <View role="group" frame={look().frame} feedback={look().feedback} label={props.heading ?? props.quest?.title} class={`relative w-hud-objectives max-w-full flex-col gap-y-2 pointer-events-none ${look().class} ${props.class ?? ""}`}>
         <Show when={props.heading}>
           <Text class={`relative text-start ${look().piece("heading")}`}>{props.heading}</Text>
         </Show>

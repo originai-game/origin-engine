@@ -125,6 +125,7 @@ export function RadioGroup(props: RadioGroupProps): UiChild {
       focusMemory
       part={undefined}
       frame={look().frame}
+      feedback={look().feedback}
       data-orientation={orientation()}
       disabled={disabled() || undefined}
       class={`${orientation() === "horizontal" ? "flex-row items-center" : "flex-col items-stretch"} gap-1 ${look().class} ${props.class ?? ""}`}
@@ -166,6 +167,7 @@ export function RadioItem(props: RadioItemProps): UiChild {
       {...states.handlers}
       part={undefined}
       frame={look().frame}
+      feedback={look().feedback}
       data-lit={states.lit() || undefined}
       data-selected={isSelected() || undefined}
       data-disabled={isDisabled() || undefined}

@@ -140,6 +140,7 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
           }
         }}
         label={props.label}
+        feedback={look().feedback}
         style={{ width: `${wheelSize()}px`, height: `${wheelSize()}px` }}
         class={`relative flex items-center justify-center select-none rounded-full ${look().class} ${props.class ?? ""}`}
       >

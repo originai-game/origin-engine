@@ -11,6 +11,8 @@ mod checkpoint;
 mod contracts;
 #[path = "../density.rs"]
 mod density;
+#[path = "../feedback.rs"]
+mod feedback;
 #[path = "../frame_allocations.rs"]
 mod frame_allocations;
 #[path = "../paint_tables.rs"]
