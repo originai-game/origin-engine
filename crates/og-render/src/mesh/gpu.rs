@@ -139,6 +139,8 @@ pub(crate) struct FoliageMesh {
     pub(crate) card_mean: std::sync::OnceLock<Vec3>,
     pub(crate) rest: Option<(Vec3, Vec3)>,
     pub(crate) deformation: foliage::FoliageBounds,
+    /// The same of its leaves' anchors, which the year draws a leaf in to.
+    pub(crate) anchors: (Option<(Vec3, Vec3)>, foliage::FoliageBounds),
     /// Its vertices' branch pivots and leaf anchors as a vertex stream
     /// ([`foliage::FoliageVertex`], [`FOLIAGE_LAYOUT`]): what the scattered
     /// copies of the mesh read their foliage from.

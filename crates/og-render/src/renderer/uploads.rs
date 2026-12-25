@@ -433,6 +433,9 @@ impl Renderer {
                 let mut stream = Vec::<[f32; 2]>::with_capacity(source.vertices.len() * 5);
                 stream.extend_from_slice(bytemuck::cast_slice(&source.vertices));
                 stream.extend(source.vertices.iter().map(crate::foliage::attachment_seeds));
+                let half = |(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5);
+                let anchors =
+                    || (source.vertices.iter()).map(|v| Vec3::new(v.leaf[0], v.leaf[1], v.leaf[2]));
                 let vertices = crate::buffer_init(
                     &self.device,
                     &self.queue,
@@ -449,9 +452,13 @@ impl Renderer {
                     // As its levels draw it: a thinned one's leaves larger.
                     rest: source
                         .rest_box(data.vertices.iter().map(|v| Vec3::from_array(v.position)))
-                        .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5)),
+                        .map(half),
                     deformation: source
                         .bounds(data.vertices.iter().map(|v| Vec3::from_array(v.position))),
+                    anchors: (
+                        source.rest_box(anchors()).map(half),
+                        source.bounds(anchors()),
+                    ),
                 });
             }
             let f = mesh.foliage.as_ref().unwrap();
