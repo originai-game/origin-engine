@@ -75,6 +75,16 @@ pub enum EffectShape {
         width: f32,
         seed: u32,
     },
+    /// The side of an upright column on the xz plane, its vertex alpha
+    /// rising from 0 at the foot and falling to 0 at the top. u goes round
+    /// it and back (0 to 1 to 0, so nothing drawn on it has a seam), v up it.
+    Column {
+        /// At the foot and at the top.
+        radius: [f32; 2],
+        height: f32,
+        /// The shares of its height it comes in over and goes out over.
+        fade: [f32; 2],
+    },
 }
 
 impl EffectShape {
@@ -130,6 +140,15 @@ impl EffectShape {
                 width,
                 ..
             } => (count, vec![inner, length[0], length[1], width], Vec::new()),
+            EffectShape::Column {
+                radius,
+                height,
+                fade,
+            } => (
+                1,
+                vec![radius[0], radius[1], height, fade[0], fade[1]],
+                vec![],
+            ),
         };
         if !(1..=MAX_PIECES).contains(&count) {
             Some("a shape of no pieces or too many: write a count of 1 to 64")
@@ -367,6 +386,43 @@ pub fn effect_shape(shape: &EffectShape) -> MeshData {
                 let line = [(0.0, 0.3), (0.12, 1.0), (0.45, 0.42), (1.0, 0.0)]
                     .map(|(u, w)| (along * (inner + long * u), half * w, u));
                 band(&mut m, &line, i, |_| Vec3::Z);
+            }
+        }
+        EffectShape::Column {
+            radius,
+            height,
+            fade,
+        } => {
+            const ROUND: u32 = 48;
+            const UP: u32 = 16;
+            let ease = |x: f32| {
+                let x = x.clamp(0.0, 1.0);
+                x * x * (3.0 - 2.0 * x)
+            };
+            for k in 0..=UP {
+                let v = k as f32 / UP as f32;
+                let alpha = ease(v / fade[0].max(1e-3)) * ease((1.0 - v) / fade[1].max(1e-3));
+                for i in 0..=ROUND {
+                    let round = i as f32 / ROUND as f32;
+                    let (s, c) = og_core::math::sin_cos(round * TAU);
+                    let out = Vec3::new(s, 0.0, c);
+                    let normal =
+                        (out * height + Vec3::Y * (radius[0] - radius[1])).normalize_or(out);
+                    m.vertices.push(Vertex {
+                        position: (out * lerp(radius, v) + Vec3::Y * (height * v)).to_array(),
+                        normal: normal.to_array(),
+                        uv: [1.0 - (round * 2.0 - 1.0).abs(), v],
+                        color: [1.0, 1.0, 1.0, alpha],
+                        ..Default::default()
+                    });
+                }
+            }
+            for k in 0..UP {
+                for i in 0..ROUND {
+                    let a = k * (ROUND + 1) + i;
+                    let b = a + ROUND + 1;
+                    m.indices.extend_from_slice(&[a, a + 1, b + 1, a, b + 1, b]);
+                }
             }
         }
     }

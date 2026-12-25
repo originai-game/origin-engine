@@ -170,8 +170,16 @@ pub(crate) fn prepare(
                             derived_ids.insert(id);
                             local_derived.push(ds);
                         }
-                        InlineVfxAsset::Effect(id, ef_input) => {
-                            let ef = build_effect(sources, ef_input)?;
+                        ef @ (InlineVfxAsset::Effect(..) | InlineVfxAsset::Made(..)) => {
+                            let (id, ef) = match ef {
+                                InlineVfxAsset::Effect(id, input) => {
+                                    (id, build_effect(sources, input)?)
+                                }
+                                InlineVfxAsset::Made(id, input) => {
+                                    (id, build_effect(sources, &input)?)
+                                }
+                                InlineVfxAsset::Emitter(..) => continue,
+                            };
                             let bytes = ef.to_bytes()?;
                             let mut ds = Source::made(root, id.clone(), &EFFECT, bytes);
                             ds.hash = hash_bytes(&ds.bytes);
