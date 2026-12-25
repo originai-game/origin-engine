@@ -149,7 +149,8 @@ pub(crate) struct FrameUniform {
     pub shore_trains: [f32; 4],
     /// The material maps' level of detail (frame.wgsl `texture_grad_scale`,
     /// `texture_lod_bias`): x the scale on their sampling gradients, y its
-    /// log2, z the colour sample count, w unused. xy are 1 and
+    /// log2, z the colour sample count, w 1 where height maps shift the maps
+    /// (the main camera's, above the lowest `RenderQuality::terrain`). xy are 1 and
     /// 0 but in the main camera's own copy under a temporal upscale
     /// (frame_uniform.rs `texture_lod`).
     pub texture_lod: [f32; 4],

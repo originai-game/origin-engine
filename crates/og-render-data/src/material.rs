@@ -127,6 +127,27 @@ pub struct StandardMaterial {
     /// How strongly the normal map bends the normal, per tangent axis.
     #[reflect(default = [1.0, 1.0], tunable)]
     pub normalScale: Vec2,
+    /// A tangent-space normal map of the fine grain laid over `normalMap`,
+    /// repeated `detailRepeat` times over it. None with a material shader,
+    /// array maps or stochastic tiling.
+    pub detailNormalMap: u32,
+    /// How strongly the detail map bends the normal.
+    #[reflect(min = 0.0, default = 1.0, tunable)]
+    pub detailNormalScale: f32,
+    /// How often `detailNormalMap` repeats over one repeat of `normalMap`.
+    #[reflect(min = 0.0, default = 8.0, tunable)]
+    pub detailRepeat: f32,
+    /// How high the surface stands, from the texture's red channel (white the
+    /// mesh's own surface, black `heightScale` under it), at `map`'s
+    /// transform: every map shifts with the view as the relief does
+    /// ([`StandardMaterial::relief`]).
+    pub heightMap: u32,
+    /// How deep the relief goes, as a share of one repeat of `map`.
+    #[reflect(min = 0.0, max = 0.2, default = 0.03, tunable)]
+    pub heightScale: f32,
+    /// How often `heightMap` repeats over one repeat of `map`.
+    #[reflect(min = 0.0, default = 1.0, tunable)]
+    pub heightRepeat: f32,
     /// Ambient occlusion from the texture's red channel; it darkens the
     /// image-based (ambient) light only.
     pub aoMap: u32,
@@ -487,6 +508,31 @@ pub struct StandardMaterial {
 }
 
 impl StandardMaterial {
+    /// The detail normal's strength and the relief's depth, 0 for none: only
+    /// an opaque material without a cut-off has them, so that no pass that
+    /// cuts its texels by the maps reads them elsewhere than the lit one; and
+    /// not array maps nor stochastic tiling, whose reads they do not follow.
+    pub fn relief(&self) -> [f32; 2] {
+        if self.is_transparent()
+            || self.is_transmissive()
+            || self.alphaTest > 0.0
+            || self.stochastic > 0.0
+            || self.draws_array_maps()
+        {
+            return [0.0; 2];
+        }
+        let with = |map: u32, v: f32| if map != 0 { v.max(0.0) } else { 0.0 };
+        [
+            with(self.detailNormalMap, self.detailNormalScale),
+            with(self.heightMap, self.heightScale.min(0.2)),
+        ]
+    }
+
+    /// The detail normal map and the height map.
+    pub fn relief_textures(&self) -> [Option<TextureHandle>; 2] {
+        [self.detailNormalMap, self.heightMap].map(TextureHandle::from_slot)
+    }
+
     /// How far up it the ground climbs (m): `seamWidth`, but none on what is
     /// cut out or blended, whose edges are the texture's, on leaves, which
     /// have no foot, nor without strength.
@@ -510,6 +556,12 @@ impl Default for StandardMaterial {
             roughnessMap: 0,
             normalMap: 0,
             normalScale: Vec2::ONE,
+            detailNormalMap: 0,
+            detailNormalScale: 1.0,
+            detailRepeat: 8.0,
+            heightMap: 0,
+            heightScale: 0.03,
+            heightRepeat: 1.0,
             aoMap: 0,
             aoMapIntensity: 1.0,
             emissive: Vec3::ZERO,
@@ -783,6 +835,8 @@ impl StandardMaterial {
             &mut self.aoMap,
             &mut self.gradientMap,
             &mut self.dissolveMap,
+            &mut self.detailNormalMap,
+            &mut self.heightMap,
             &mut self.clearcoatMap,
             &mut self.clearcoatRoughnessMap,
             &mut self.clearcoatNormalMap,

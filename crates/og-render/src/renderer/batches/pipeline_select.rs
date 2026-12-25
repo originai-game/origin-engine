@@ -282,9 +282,9 @@ impl Renderer {
                     let declared = match slot {
                         Slot::LeanPrepass(_) | Slot::Prepass(_) => declared.prepass(),
                         Slot::SurfacePrepass((Some(sh), ..)) | Slot::HookPrepass((sh, ..)) => {
-                            self.rw.cache.shader_features[sh] & Features::SEAM
+                            self.rw.cache.shader_features[sh] & Features::PREPASS
                         }
-                        Slot::SurfacePrepass(_) | Slot::ArrayPrepass(_) => Features::SEAM,
+                        Slot::SurfacePrepass(_) | Slot::ArrayPrepass(_) => Features::PREPASS,
                         Slot::Physical(_) => {
                             (self.lit.physical.as_ref().expect("physical material"))
                                 .declared

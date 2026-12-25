@@ -1,10 +1,10 @@
 // The physical lit pipelines' material group (group 1), after
 // material.wgsl in place of material_maps.wgsl: the base colour, normal,
 // emissive and gradient textures as there, every other map packed into
-// the layers of one array texture by physical.rs, and the physical
-// factors. Five textures, so the skinned physical pipeline stays within
-// the sixteen a stage has under the downlevel limits (frame 5, material 5,
-// effects 3, skin 1).
+// the layers of one array texture by physical.rs, the near detail's pack
+// and the physical factors. Six textures, so the skinned physical pipeline
+// stays within the sixteen a stage has under the downlevel limits (frame 5,
+// material 6, effects 3, skin 1).
 
 // `PhysicalUniform` in physical.rs.
 struct PhysicalFactors {
@@ -27,6 +27,18 @@ struct PhysicalFactors {
 @group(1) @binding(5) var gradient_tex: texture_2d<f32>;
 @group(1) @binding(6) var material_pack: texture_2d_array<f32>;
 @group(1) @binding(7) var<uniform> physical: PhysicalFactors;
+@group(1) @binding(9) var relief_tex: texture_2d<f32>;
+
+// The near detail's pack (material_relief.wgsl).
+fn relief_texel(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+  return textureSampleGrad(relief_tex, material_sampler, at, dx, dy);
+}
+
+fn relief_level(at: vec2<f32>, level: f32) -> vec4<f32> {
+  return textureSampleLevel(relief_tex, material_sampler, at, level);
+}
+
+fn relief_size() -> vec2<f32> { return vec2<f32>(textureDimensions(relief_tex)); }
 
 // One layer of the pack at `uv`, white where the material has none. Explicit
 // gradients let unused layers skip the texture fetch while remaining in

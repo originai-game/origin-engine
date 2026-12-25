@@ -129,6 +129,9 @@ impl ProbeContent {
             &mut plain.aoMap,
             &mut plain.gradientMap,
             &mut plain.dissolveMap,
+            // Drawn in the main view alone.
+            &mut plain.detailNormalMap,
+            &mut plain.heightMap,
         ] {
             *slot = 0;
         }

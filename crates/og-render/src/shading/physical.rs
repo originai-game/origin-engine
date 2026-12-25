@@ -184,6 +184,71 @@ fn groups(m: &StandardMaterial) -> [Group; 6] {
 /// materials' packs the same.
 pub(crate) type PackKey = [u32; 24];
 
+/// The pack of a standard or physical material's near detail
+/// (material_relief.wgsl), bound in the dissolve map's place: r the
+/// `dissolveMap`'s r, g the `heightMap`'s r, ba the `detailNormalMap`'s x
+/// and y.
+pub(crate) fn relief_plan(
+    m: &StandardMaterial,
+    normal_encoding: impl Fn(TextureHandle) -> crate::material::NormalEncoding,
+) -> (PackKey, PackLayer) {
+    let y = match TextureHandle::from_slot(m.detailNormalMap).map(normal_encoding) {
+        Some(crate::material::NormalEncoding::Ra) => 3,
+        _ => 1,
+    };
+    let group = Group {
+        channels: [
+            (m.dissolveMap, 0),
+            (m.heightMap, 0),
+            (m.detailNormalMap, 0),
+            (m.detailNormalMap, y),
+        ],
+        fallback: [1.0, 1.0, 0.5, 0.5],
+        normal: false,
+    };
+    // Slots a physical pack never holds together: its last group has one map.
+    let mut key = [0; 24];
+    for (c, (slot, _)) in group.channels.iter().enumerate() {
+        key[20 + c] = *slot;
+    }
+    key[23] = u32::MAX;
+    (
+        key,
+        pack_layer(&group, crate::material::NormalEncoding::Xyz),
+    )
+}
+
+/// The layer that packs `group`, whose maps store their normals as `enc`.
+fn pack_layer(group: &Group, enc: crate::material::NormalEncoding) -> PackLayer {
+    let mut sources: Vec<TextureHandle> = Vec::new();
+    let mut pick = [DEFAULT; 4];
+    for (c, &(slot, channel)) in group.channels.iter().enumerate() {
+        let Some(h) = TextureHandle::from_slot(slot) else {
+            continue;
+        };
+        let at = sources.iter().position(|&s| s == h).unwrap_or_else(|| {
+            sources.push(h);
+            sources.len() - 1
+        });
+        // Dual-plane RRRG normal maps store Y in alpha (channel 3).
+        let src_channel = if group.normal && c == 1 && enc == crate::material::NormalEncoding::Ra {
+            3
+        } else {
+            channel
+        };
+        pick[c] = at as u32 * 4 + src_channel;
+    }
+    let rebuild = group.normal && enc != crate::material::NormalEncoding::Xyz;
+    PackLayer {
+        sources,
+        uniform: PackUniform {
+            pick,
+            fallback: group.fallback,
+            flags: [0, rebuild as u32, 0, 0],
+        },
+    }
+}
+
 /// The material's pack: its key, the layer of each group (-1: none) and
 /// the layers to make. `normal_encoding` tells how a normal texture stores
 /// its tangent-space channels (`Xyz`, `Rg`, or dual-plane `Ra`).
@@ -195,52 +260,21 @@ pub(crate) fn pack_plan(
     let mut indices = [-1.0; 6];
     let mut layers = Vec::new();
     for (g, group) in groups(m).into_iter().enumerate() {
-        let Group {
-            channels,
-            fallback,
-            normal,
-        } = group;
-        for (c, (slot, _)) in channels.iter().enumerate() {
+        for (c, (slot, _)) in group.channels.iter().enumerate() {
             key[g * 4 + c] = *slot;
         }
-        if channels.iter().all(|(slot, _)| *slot == 0) {
+        if group.channels.iter().all(|(slot, _)| *slot == 0) {
             continue;
         }
-        let enc = if normal {
-            TextureHandle::from_slot(channels[0].0)
+        let enc = if group.normal {
+            TextureHandle::from_slot(group.channels[0].0)
                 .map(&normal_encoding)
                 .unwrap_or(crate::material::NormalEncoding::Xyz)
         } else {
             crate::material::NormalEncoding::Xyz
         };
-        let mut sources: Vec<TextureHandle> = Vec::new();
-        let mut pick = [DEFAULT; 4];
-        for (c, &(slot, channel)) in channels.iter().enumerate() {
-            let Some(h) = TextureHandle::from_slot(slot) else {
-                continue;
-            };
-            let at = sources.iter().position(|&s| s == h).unwrap_or_else(|| {
-                sources.push(h);
-                sources.len() - 1
-            });
-            // Dual-plane RRRG normal maps store Y in alpha (channel 3).
-            let src_channel = if normal && c == 1 && enc == crate::material::NormalEncoding::Ra {
-                3
-            } else {
-                channel
-            };
-            pick[c] = at as u32 * 4 + src_channel;
-        }
-        let rebuild = normal && enc != crate::material::NormalEncoding::Xyz;
         indices[g] = layers.len() as f32;
-        layers.push(PackLayer {
-            sources,
-            uniform: PackUniform {
-                pick,
-                fallback,
-                flags: [0, rebuild as u32, 0, 0],
-            },
-        });
+        layers.push(pack_layer(&group, enc));
     }
     (key, indices, layers)
 }
@@ -324,8 +358,6 @@ pub(crate) struct PhysicalPipelines {
     pub empty_pack: wgpu::TextureView,
     /// No captured exit (also bound while the real exit buffer is written).
     pub empty_exits: wgpu::TextureView,
-    pack_layout: wgpu::BindGroupLayout,
-    pack_pipeline: wgpu::RenderPipeline,
     /// The effect groups made (`Renderer::bind_frame`: the frame's and the
     /// backfaces'), each by what it binds: made again only when one of its
     /// views or its buffer is, so the frame's draws stay the same
@@ -357,6 +389,7 @@ impl PhysicalPipelines {
                 texture_entry(6, true, wgpu::TextureViewDimension::D2Array),
                 uniform_entry(7, wgpu::ShaderStages::FRAGMENT),
                 uniform_entry(8, wgpu::ShaderStages::FRAGMENT),
+                tex2d(9),
             ],
         });
         let decals = crate::decals::decal_layout_entries();
@@ -398,46 +431,6 @@ impl PhysicalPipelines {
         );
         let declared = crate::pipeline_features::Features::declared(&source);
         let module = crate::shader(device, "physical", source);
-        let pack_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("pack"),
-            entries: &[
-                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
-                tex2d(1),
-                tex2d(2),
-                tex2d(3),
-                tex2d(4),
-                sampler_entry(5, wgpu::SamplerBindingType::Filtering),
-            ],
-        });
-        let pack_module = crate::shader(device, "pack", PACK_WGSL.to_string());
-        let pack_pipeline = crate::traffic::create_render_pipeline(
-            device,
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("pack"),
-                layout: Some(&layout("pack", &[&pack_layout])),
-                vertex: wgpu::VertexState {
-                    module: &pack_module,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &pack_module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: PACK_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: crate::pipeline_cache::of(device).as_ref(),
-            },
-        );
         let empty_pack = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("empty pack"),
@@ -485,15 +478,74 @@ impl PhysicalPipelines {
             pipelines: HashMap::new(),
             empty_pack,
             empty_exits,
-            pack_layout,
-            pack_pipeline,
             fx_groups: Default::default(),
         }
     }
+}
+
+/// The pass that packs maps into the channels of one texture
+/// (`shaders/pack.wgsl`). Made when a scene first draws a material that
+/// needs it.
+pub(crate) struct Packer {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl Packer {
+    pub fn new(device: &wgpu::Device) -> Packer {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("pack"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+                tex2d(1),
+                tex2d(2),
+                tex2d(3),
+                tex2d(4),
+                sampler_entry(5, wgpu::SamplerBindingType::Filtering),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("pack"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let module = crate::shader(device, "pack", PACK_WGSL.to_string());
+        let pipeline = crate::traffic::create_render_pipeline(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("pack"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: PACK_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: crate::pipeline_cache::of(device).as_ref(),
+            },
+        );
+        Packer { layout, pipeline }
+    }
 
     /// Records the passes that pack `layers` (each with its sources' views,
-    /// four, the unused ones a placeholder) into a new array texture of
-    /// `size` with a full mip chain; returns its array view.
+    /// four, the unused ones a placeholder) into a new texture of
+    /// `size` with a full mip chain; returns its view as `dimension` (an
+    /// array, or the one layer).
+    #[allow(clippy::too_many_arguments)]
     pub fn pack(
         &self,
         device: &wgpu::Device,
@@ -502,6 +554,7 @@ impl PhysicalPipelines {
         layers: &[(PackUniform, [wgpu::TextureView; 4])],
         (width, height): (u32, u32),
         sampler: &wgpu::Sampler,
+        dimension: wgpu::TextureViewDimension,
     ) -> wgpu::TextureView {
         let levels = crate::mips::mip_count(width, height);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -517,8 +570,8 @@ impl PhysicalPipelines {
             format: PACK_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
-            // Bound as an array however many layers it has (WebGPU compatibility mode infers `2d` for one).
-            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
+            // (WebGPU compatibility mode infers `2d` for an array of one.)
+            texture_binding_view_dimension: Some(dimension),
         });
         for (layer, (uniform, views)) in layers.iter().enumerate() {
             let buffer = crate::buffer_init(
@@ -533,7 +586,7 @@ impl PhysicalPipelines {
             let group = crate::bind_group(
                 device,
                 "pack",
-                &self.pack_layout,
+                &self.layout,
                 &[
                     buffer.as_entire_binding(),
                     wgpu::BindingResource::TextureView(&views[0]),
@@ -569,14 +622,14 @@ impl PhysicalPipelines {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(&self.pack_pipeline);
+                pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &group, &[]);
                 pass.draw(0..3, 0..1);
             }
         }
         texture.create_view(&wgpu::TextureViewDescriptor {
             label: Some("material pack"),
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            dimension: Some(dimension),
             ..Default::default()
         })
     }

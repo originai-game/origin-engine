@@ -684,6 +684,7 @@ impl Renderer {
                 && m.textures()
                     .iter()
                     .chain(m.physical_textures().iter())
+                    .chain(m.relief_textures().iter())
                     .flatten()
                     .any(|h| replaced_set.contains(&h.index()))
         };
@@ -787,6 +788,12 @@ impl Renderer {
                 .get(i)
                 .filter(|m| m.shader == hooked.map(|h| h.0.index()))
                 .and_then(|m| m.params);
+            // (A material shader reads the dissolve map's slot itself.)
+            let relief = if hooked.is_none() && material.relief() != [0.0; 2] {
+                Some(self.relief_pack(i, material, &mut pack_batch)?)
+            } else {
+                None
+            };
             let uploads::MaterialBindOutput {
                 bind_group,
                 array,
@@ -794,7 +801,13 @@ impl Renderer {
                 stochastic,
                 bindless_fits,
                 bindless_record,
-            } = self.material_bind_group(i, material, hooked.map(|h| h.1), previous_params)?;
+            } = self.material_bind_group(
+                i,
+                material,
+                hooked.map(|h| h.1),
+                previous_params,
+                relief.as_ref(),
+            )?;
             if previous_params.is_some_and(|p| Some(p) != hooked.map(|h| h.1)) {
                 params_moved.push(i as u32);
             }
@@ -825,6 +838,7 @@ impl Renderer {
                     material,
                     &factors,
                     &stochastic,
+                    relief.as_ref(),
                     &mut pack_batch,
                 )?)
             } else {
@@ -839,7 +853,8 @@ impl Renderer {
                 && hooked.is_none()
                 && !material.dissolves()
                 && material.alphaTest <= 0.0
-                && material.stochastic <= 0.0;
+                && material.stochastic <= 0.0
+                && relief.is_none();
             let gpu = GpuMaterial {
                 revision,
                 cut: self.rw.cache.materials.get(i).map_or(0, |m| m.cut),
@@ -908,6 +923,7 @@ impl Renderer {
                     && !(scene.look.stylise.material.surface_on()
                         && material.unlit == 0
                         && material.styled != 0)
+                    && relief.is_none()
                     && material.textures().iter().all(Option::is_none),
                 ..gpu
             };
@@ -1639,6 +1655,7 @@ fn texture_priority(scene: &RenderScene) -> Vec<f32> {
                 .textures()
                 .iter()
                 .chain(mat.physical_textures().iter())
+                .chain(mat.relief_textures().iter())
                 .flatten()
             {
                 let ti = h.index();

@@ -395,6 +395,7 @@ impl Renderer {
         // faces', the planar reflections', the views') at its own size.
         let mut lod = texture_lod((self.width, self.height), self.history_size(), taa);
         lod[2] = self.samples as f32;
+        lod[3] = f32::from(scene.frame.quality.terrain > crate::TerrainQuality::Low);
         let main = frame::FrameUniform {
             sightlines: scene.frame.sightlines,
             texture_lod: lod,
