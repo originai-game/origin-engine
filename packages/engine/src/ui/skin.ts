@@ -98,7 +98,7 @@ export interface SkinBeat {
 /** A moment of the interface, beat by beat (`Timeline`). */
 export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
 
-/** A game's skin. */
+/** A game's skin: the one place its looks are written. `og check` refuses a colour, a border, a radius, a shadow or a finish in the `class` of any other module (OG9111). */
 export interface Skin {
   /** The theme's values: colours, corner radii and shadows. */
   theme?: Partial<UiThemeDesc> | undefined;

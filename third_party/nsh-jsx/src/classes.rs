@@ -45,6 +45,15 @@ pub(crate) fn check(
     v.found
 }
 
+/// Whether the module at a path writes a skin or parts of one.
+pub(crate) fn is_skin(source: &str, source_type: SourceType) -> bool {
+    writes_skin(
+        &Parser::new(&Allocator::default(), source, source_type)
+            .parse()
+            .program,
+    )
+}
+
 /// The module's own constants that hold a string, by name: the classes it
 /// gives a name to.
 fn strings<'p, 'a>(program: &'p Program<'a>) -> HashMap<&'p str, &'p Expression<'a>> {
