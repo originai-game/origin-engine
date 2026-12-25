@@ -63,6 +63,8 @@ struct WavesBlock {
   // The Gerstner waves, two rows each: (k x, k z, amplitude, phase at the frame's origin now), (lean x, lean z,
   // angular frequency, unused).
   waves: array<vec4<f32>, 96>,
+  // What a seabed leaves of all those waves together, by its depth (waves/block.rs `shoal_rows`, shoal_sums).
+  shoal: array<vec4<f32>, 64>,
 };
 
 // The surface's displacement at rest point `rest` (frame xz) now and a frame earlier.
@@ -181,6 +183,19 @@ fn swash_at(p: vec2<f32>, phase: f32) -> f32 {
   return run_up(sp, 2.0 * water.waves.trains.z * wg.y * coherence * sp.inside) * swash_level(phase + wg.x);
 }
 
+// The variance of the sea's Gerstner waves over a seabed `depth` deep, `inside` its grid, and their steepness (each before
+// the cap): the sums over the waves of (a f)^2 / 2 and of k lean f, f what the seabed leaves of a wave (shoal_keep).
+fn shoal_sums(depth: f32, inside: f32) -> vec2<f32> {
+  let i = min(u32(log2(1.0 + 4.0 * depth) * (63.0 / 11.0)), 62u);
+  let a = water.waves.shoal[i];
+  let b = water.waves.shoal[i + 1u];
+  let s = mix(a, b, saturate((depth - a.w) / max(b.w - a.w, 1e-3)));
+  let open = water.waves.shoal[63];
+  let past = 1.0 - inside;
+  return vec2<f32>(past * past * open.x + 2.0 * past * inside * s.x + inside * inside * s.y * s.y,
+    past * open.z + inside * s.z);
+}
+
 fn shoaling(p: vec2<f32>) -> Shoal {
   let sp = shore_at(p);
   if (!sp.on) { return OPEN_SEA; }
@@ -190,13 +205,7 @@ fn shoaling(p: vec2<f32>) -> Shoal {
   o.inside = sp.inside;
   let glen = length(sp.gradient);
   let coherence = smoothstep(0.5, 0.9, glen);
-  let n = u32(water.waves.head.x);
-  var v = 0.0;
-  for (var i = 0u; i < n; i++) {
-    let a = wave_row(i);
-    let f = shoal_keep(length(a.xy), o);
-    v += (a.z * f) * (a.z * f) * 0.5;
-  }
+  let sums = shoal_sums(o.depth, o.inside);
   let t = water.waves.trains;
   let half = PI / max(t.x, 1e-6);
   let wg = train_wander(p - water.waves.shore.xy);
@@ -205,14 +214,10 @@ fn shoaling(p: vec2<f32>) -> Shoal {
   let start = 0.5 * half;
   let growth = sqrt(sqrt(start / clamp(o.depth, start / 39.0625, start)));
   let a_s = t.z * (1.0 - smoothstep(0.5 * half, half, o.depth)) * growth * wg.y * coherence * o.inside;
-  let height = sqrt(16.0 * v + 4.0 * a_s * a_s);
+  let height = sqrt(16.0 * sums.x + 4.0 * a_s * a_s);
   let limit = SHORE_BREAKING * o.depth;
   if (height > limit) { o.cap = 1.0 + (limit / height - 1.0) * o.inside; }
-  var steep = 0.0;
-  for (var i = 0u; i < n; i++) {
-    let a = wave_row(i);
-    steep += dot(a.xy, wave_lean(i).xy) * shoal_keep(length(a.xy), o);
-  }
+  let steep = sums.y * o.cap;
   o.amp = a_s * o.cap;
   o.phase = t.w + o.wander - t.x * sp.distance;
   if (o.amp > 0.0) {

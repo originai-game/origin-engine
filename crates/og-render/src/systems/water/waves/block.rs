@@ -31,6 +31,33 @@ pub(crate) struct WavesGpu {
     pub cascades: [[f32; 4]; MAX_CASCADES],
     pub bands: [[f32; 4]; MAX_CASCADES],
     pub waves: [[f32; 4]; 2 * OCEAN_WAVES],
+    pub shoal: ShoalRows,
+}
+
+/// [`shoal_rows`]' rows, one per depth.
+type ShoalRows = [[f32; 4]; 64];
+
+/// A sea's Gerstner waves and what a seabed leaves of them together.
+pub(super) type ShoaledOcean = (Ocean, ShoalRows);
+
+/// What the seabed leaves of a sea's Gerstner waves together at depths from
+/// 0 to 512 m (water_waves.wgsl `shoal_sums`): with `f = tanh(k d)`, the
+/// sums over the waves of `a² f / 2`, the root of that of `(a f)² / 2` (as
+/// the depth near the shore, so it reads straight between two rows) and that
+/// of `k lean f`, then the depth.
+pub(super) fn shoal_rows(sea: &Ocean) -> ShoalRows {
+    std::array::from_fn(|i| {
+        let depth = ((11.0 * i as f64 / 63.0).exp2() - 1.0) / 4.0;
+        let [mut once, mut twice, mut steep] = [0.0; 3];
+        for w in &sea.waves {
+            let (k, a, lean) = (f64::from(w.k), f64::from(w.amplitude), f64::from(w.lean));
+            let f = (k * depth).tanh();
+            once += a * a * 0.5 * f;
+            twice += a * a * 0.5 * f * f;
+            steep += k * lean * f;
+        }
+        [once as f32, twice.sqrt() as f32, steep as f32, depth as f32]
+    })
 }
 
 /// The sea's Gerstner rows of [`WavesGpu::waves`] at `seconds` and the
@@ -76,7 +103,7 @@ pub(super) fn body_block(
     frame: &WaveFrame<'_>,
     body: &WaterBody,
     field: Option<&Field>,
-    ocean: Option<&Ocean>,
+    ocean: Option<&ShoaledOcean>,
 ) -> WavesGpu {
     let mut g = WavesGpu::zeroed();
     g.clock = [
@@ -103,9 +130,10 @@ pub(super) fn body_block(
     let field_jacobian = field.map_or(0.0, |f| f.lambda * f.lambda * f.slope_variance());
     let (sea, amp) = match &body.form {
         WaterForm::Sea(s) => {
-            if let Some(o) = ocean {
+            if let Some((o, shoal)) = ocean {
                 g.head[0] = og_env::ocean::OCEAN_WAVES as f32;
                 g.waves = gerstner_rows(o, frame.seconds, origin);
+                g.shoal = *shoal;
             }
             if let Some(shore) = &s.shore {
                 let t = &shore.trains;
@@ -151,7 +179,7 @@ pub(super) fn body_block(
         }
     };
     g.head[3] = amp;
-    let (wave_slopes, wave_jacobian) = ocean.map_or((0.0, 0.0), gerstner_moments);
+    let (wave_slopes, wave_jacobian) = ocean.map_or((0.0, 0.0), |(o, _)| gerstner_moments(o));
     let speed = sea.wind_speed;
     // Cox and Munk's slopes are a sea's under a wind that raises waves; over a lake or a river the wind raises none
     // under about 1 m/s and its ripples grow in by some 3 m/s (the onset of wind waves on still water: Kahma and

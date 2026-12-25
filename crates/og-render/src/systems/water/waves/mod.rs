@@ -33,6 +33,7 @@ mod fill;
 mod spectrum;
 mod spray;
 
+use block::ShoaledOcean;
 pub(crate) use block::WavesGpu;
 
 use super::body::{LakeOutline, WaterBody, WaterForm};
@@ -100,8 +101,9 @@ pub(crate) struct WaveSystem {
     passes: Option<fft::FftPasses>,
     fill: Option<FillPass>,
     fields: Vec<Field>,
-    /// The sea states' Gerstner waves, with the frame each was last used in.
-    oceans: Vec<(SeaState, Option<Ocean>, u64)>,
+    /// The sea states' Gerstner waves and what a seabed leaves of them, with
+    /// the frame each was last used in.
+    oceans: Vec<(SeaState, Option<ShoaledOcean>, u64)>,
     spray: spray::Spray,
     indices: Option<ClipIndices>,
     /// Per body, its displaced grid (with compute).
@@ -234,7 +236,7 @@ impl WaveSystem {
             .map(|(s, k)| s.and(k.and_then(|k| self.fields.iter().position(|f| f.key == k))))
             .collect();
         let centres = self.clipmap(device, queue, frame);
-        let oceans: Vec<Option<Ocean>> = frame
+        let oceans: Vec<Option<ShoaledOcean>> = frame
             .bodies
             .iter()
             .map(|b| match &b.form {
@@ -377,15 +379,15 @@ impl WaveSystem {
         slot
     }
 
-    /// The Gerstner waves of sea `state`.
-    fn ocean(&mut self, state: &SeaState) -> Option<Ocean> {
+    /// The Gerstner waves of sea `state` and what a seabed leaves of them.
+    fn ocean(&mut self, state: &SeaState) -> Option<ShoaledOcean> {
         let frame = self.frame;
         if let Some(o) = self.oceans.iter_mut().find(|o| o.0 == *state) {
             o.2 = frame;
             return o.1;
         }
         self.oceans.retain(|o| o.2 + KEEP_FRAMES > frame);
-        let o = Ocean::of(state);
+        let o = Ocean::of(state).map(|o| (o, block::shoal_rows(&o)));
         self.oceans.push((*state, o, frame));
         o
     }
