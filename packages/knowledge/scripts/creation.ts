@@ -178,7 +178,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Animated characters", use: ["anim", "og.Flipbook", "og.Skeleton2D", "og.AnimationGraph"] },
       FEEL, BEST,
     ],
-    ui: ["SafeFrame", "HudRail", "IconMeter", "BossBar", "DamageNumbers", "AbilitySlot", "Progress", "WorldAnchor", "KeyHints", "MenuList"],
+    ui: ["Hud", "IconMeter", "BossBar", "DamageNumbers", "AbilitySlot", "Progress", "WorldAnchor", "KeyHints", "MenuList"],
   },
   shooter: {
     needs: [
@@ -188,12 +188,12 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Weapons, ammunition and cooldowns", use: ["abilities", "og.systems.abilities", "table"] },
       MINDS, BODIES, ITEMS, FEEL, BEST,
     ],
-    ui: ["SafeFrame", "HudRail", "Readout", "Compass", "Minimap", "Progress", "WorldAnchor", "Prompt", "MenuPage", "Confirm"],
+    ui: ["Hud", "Readout", "Compass", "Minimap", "Progress", "WorldAnchor", "Prompt", "MenuPage", "Confirm"],
   },
   rpg: {
     needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, FEEL],
-    ui: ["SafeFrame", "HudRail", "InventoryGrid", "ItemDetail", "Currency", "QuestTracker", "StatusGrid", "DialogueBox", "ChoiceList", "WorldAnchor", "MenuPage", "Confirm", "Viewport3D"],
+    ui: ["Hud", "InventoryGrid", "ItemDetail", "Currency", "QuestTracker", "StatusGrid", "DialogueBox", "ChoiceList", "WorldAnchor", "MenuPage", "Confirm", "Viewport3D"],
   },
   "puzzle-match": {
     needs: [
@@ -229,7 +229,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Lap times and the best one kept", use: ["time", "og.platform.best", "og.platform.submitBest"] },
       FEEL,
     ],
-    ui: ["SafeFrame", "HudRail", "Gauge", "Readout", "Standings", "KeyHints", "MenuList"],
+    ui: ["Hud", "Gauge", "Readout", "Standings", "KeyHints", "MenuList"],
   },
   runner: {
     needs: [
@@ -279,7 +279,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Standings", use: ["platform"] },
       FEEL,
     ],
-    ui: ["SafeFrame", "HudRail", "Progress", "BossBar", "DamageNumbers", "AbilitySlot", "StatusGrid", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm"],
+    ui: ["Hud", "Progress", "BossBar", "DamageNumbers", "AbilitySlot", "StatusGrid", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm"],
   },
   "open-world": {
     needs: [
@@ -289,7 +289,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Characters and vehicles the weather wets, snows on and dusts, and wet ground muddies", use: ["og.Weathered", "og.Weather"] },
       BODIES, USE, ITEMS, TALK, MINDS, SAVES, FEEL,
     ],
-    ui: ["SafeFrame", "HudRail", "QuestTracker", "Compass", "Minimap", "Prompt", "Progress", "WorldAnchor", "Toaster", "KeyHints", "MenuPage", "Confirm"],
+    ui: ["Hud", "QuestTracker", "Compass", "Minimap", "Prompt", "Progress", "WorldAnchor", "Toaster", "KeyHints", "MenuPage", "Confirm"],
   },
 };
 

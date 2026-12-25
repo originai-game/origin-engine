@@ -40,7 +40,7 @@ it("GameDesc.ui registration reads story, flow, input glyphs and tables, and is 
     const a = abi() as unknown as Record<string, (...args: unknown[]) => unknown>;
     for (const read of [
       "og_story_get", "og_story_view", "og_flow_history", "og_flow_chart",
-      "og_input_glyph", "og_input_glyphs",
+      "og_input_glyph", "og_input_glyphs", "og_input_device",
       "og_table_get", "og_table_name", "og_table_row", "og_table_rows", "og_table_missing",
     ]) {
       a[read](1, 1, "x");

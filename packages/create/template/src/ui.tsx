@@ -1,6 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, setSkin, t, useStore, type UiChild } from "@origingame/engine/ui";
-import { HudRail, KeyHints, MenuEntry, MenuList, MenuPage, SafeFrame, Screen, Select, SettingRow, Slider, Switch, TouchLayout, TouchPause, defineScreenStack, useScreen, type ScreenRule, type TouchLayoutProps } from "@origingame/engine/ui/controls";
+import { Show, Text, View, mount, setSkin, t, useRead, useStore } from "@origingame/engine/ui";
+import { Hud, KeyHints, MenuEntry, MenuList, MenuPage, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, type HudProps, type ScreenRule } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
 import screenRoutes from "./screens.tsx";
 import { SKIN } from "./skin.ts";
@@ -13,8 +13,8 @@ const MENU = ["menu"];
 const builtinScreens = ["title", "playing", "paused", "settings"] as const;
 const rules: Record<string, ScreenRule> = {
   title: { world: "run", maps: MENU, mix: null },
-  playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: true },
-  paused: { maps: MENU, mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
+  playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: true, hud: true },
+  paused: { hud: false, maps: MENU, mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
 };
 
 export const screens = defineScreenStack<string>({
@@ -83,7 +83,8 @@ export const NewGame = defineSystem(
   },
 );
 
-export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?: TouchLayoutProps) {
+/** Mounts the HUD, `hud` in its places (`{ topStart: Vitals, actions: ACTIONS, move: "move" }`), and the menus. */
+export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
   setSkin(world, SKIN);
   const stores = uiStores(world);
   resetSnapshot(world);
@@ -92,20 +93,14 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
   mount(
     world,
     () => {
-      const screen = useScreen(screens);
+      const touch = useRead((world) => og.input.device(world) === "touch");
       return (
-        <Show when={screen() === "playing"}>
-          <SafeFrame>
-            {playingTouch && <TouchLayout {...playingTouch} />}
-            <HudRail edge="top" end={() => (
-              <TouchPause label={t("game.pause")} fallback={
-                <KeyHints hints={[{ action: "session.pause", label: t("game.pause") }]} />
-              } />
-            )}>
-              {playingHud?.()}
-            </HudRail>
-          </SafeFrame>
-        </Show>
+        <Hud stack={screens} pause={t("game.pause")} {...hud} topEnd={() => (
+          <>
+            <Show when={!touch()}><KeyHints hints={[{ action: "session.pause", label: t("game.pause") }]} /></Show>
+            {hud.topEnd?.()}
+          </>
+        )} />
       );
     },
     {},

@@ -38,3 +38,19 @@ test("a screen hold masks slow motion, including a change of speed under pause",
     engine.destroy();
   }
 });
+
+test("the HUD follows the screens: live in play and under a wheel, still under a map that holds the world, gone under a menu", () => {
+  const stack = defineScreenStack({
+    id: "ui", state: "session", initial: "title",
+    screens: {
+      title: { world: "run" }, playing: { world: "run", above: "hold", hud: true },
+      wheel: { world: "run" }, map: {}, paused: { hud: false }, settings: {},
+    },
+  });
+  expect(stack.hud(["title"])).toBe("hidden");
+  expect(stack.hud(["playing"])).toBe("live");
+  expect(stack.hud(["playing", "wheel"])).toBe("live");
+  expect(stack.hud(["playing", "map"])).toBe("still");
+  expect(stack.hud(["playing", "paused"])).toBe("hidden");
+  expect(stack.hud(["playing", "paused", "settings"])).toBe("hidden");
+});

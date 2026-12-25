@@ -217,7 +217,7 @@ Select HudCounter in the workbench and press the button to increment the count. 
 ```tsx
 {counter}```
 
-To mount it in a fresh `og create` game, import `{{ HudCounter }}` from `"./ui/HudCounter.tsx"` in `src/main.ts` and replace `ui: mountUi,` with `ui: world => mountUi(world, () => HudCounter({{ initial: 0 }})),`. Run `og check` and `og run .`, then start playing. For other controls use `og api list --kind control` and `og api show Button`."#
+To mount it in a fresh `og create` game, import `{{ HudCounter }}` from `"./ui/HudCounter.tsx"` in `src/main.ts` and replace `ui: mountUi,` with `ui: world => mountUi(world, {{ topStart: () => HudCounter({{ initial: 0 }}) }}),`. Run `og check` and `og run .`, then start playing. For other controls use `og api list --kind control` and `og api show Button`."#
         ),
     ));
     out.push(entry("commands", "model-processing", r#"Prepare a GLB before import. Skip weight relaxation for rigid meshes and smoothing for intentional hard edges or custom normals.

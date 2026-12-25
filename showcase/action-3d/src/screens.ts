@@ -7,8 +7,8 @@ export const screens = defineScreenStack<string>({
   initial: "title",
   screens: {
     title: { world: "run", maps: ["menu"], mix: null },
-    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: true },
-    paused: { maps: ["menu"], mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
+    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: true, hud: true },
+    paused: { hud: false, maps: ["menu"], mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
   },
   pause: { from: "playing", open: "paused" },
 });

@@ -81,7 +81,7 @@ test("the runner runs, jumps in coyote time and from a buffered press, dashes, a
       // A first touch brings the touch controls up; the second lands on the stick and pushes it right.
       "8.9:touch:1:down:100,600",
       "8.95:touch:1:up:100,600",
-      "9.1:touch:1:down:stick",
+      "9.1:touch:1:down:touch-move",
       "9.15:touch:1:move:200,614",
       "9.7:get:hero.og.Transform:after-touch.json",
       "9.7:touch:1:up:200,614",
