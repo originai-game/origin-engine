@@ -42,20 +42,20 @@ pub use terrain::TerrainInput;
 pub mod ui_part;
 pub use ui_part::UiPartInput;
 
-/// Noise, a fluid2d smoke and emission flipbook, or a baked texture.
-/// For fluid2d, set particle lifetime to frames / directions × steps × dt
-/// and sheet.mode to life with blend enabled. Keep external bakes with their declarations.
-/// Atlas dimensions, total work and nonzero light direction are domain checks.
+/// Smoke and fire the cook simulates into a flipbook (`fluid2d`), or tiling noise.
+/// Play a fluid on a particle whose lifetime is frames / directions × steps × dt, its `sheet`
+/// in mode life with `blend`. The texture is the smoke, for a `medium` look; its `#emission` is
+/// the fire's glow, for an `emissive` one: two emitters with the same `seed` lay one in the other.
 #[derive(Clone, Debug, serde::Serialize, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural texture, noise texture, baked flipbook, Worley texture, curl noise texture, fluid2d, fire, smoke, explosion, directional flipbook"))]
 #[serde(deny_unknown_fields)]
 pub struct EffectTextureInput {
-    /// Noise, Worley and curl use shared kernels. Smoke, fire and explosion
-    /// require `assets/effect-textures/<id>.ogfx`; cook does not simulate them.
-    /// fluid2d cooks a pressure-projected XY density and heat field. Set inject
-    /// to zero for an impulse (density and heat are amounts), positive for
-    /// continuous rates. Use the texture for medium and #emission for glow.
-    /// Fluid work: grid² × (frames / directions) × steps × pressure ≤ 268435456.
+    /// fluid2d is what makes smoke and fire: the cook simulates it, and needs no other file.
+    /// `inject` 0 is one blast (density and heat are amounts), above 0 a source that
+    /// goes on (they are rates). Its work, grid² × (frames / directions) × steps × pressure, is
+    /// at most 268435456. noise, worley and curl are the kernels of og.procgen, for erosion and
+    /// flow. smoke, fire and explosion only read a finished 3D simulation back from
+    /// `assets/effect-textures/<id>.ogfx`, which no command makes: without that file write fluid2d.
     #[schemars(extend("enum" = ["smoke", "fire", "explosion", "noise", "worley", "curl", "fluid2d"]))]
     pub mode: String,
     /// Square frame resolution, 8..1024. Sheet extents <=8192; <=16777216 frame pixels.
