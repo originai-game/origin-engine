@@ -46,6 +46,7 @@ impl SoftKey {
 
 #[derive(Debug, Default)]
 struct SoftScratch {
+    touch: crate::touch::Touch,
     w: Vec<f32>,
     grads: Vec<Vec3>,
     before: Vec<Vec3>,
@@ -483,6 +484,7 @@ impl SoftState {
         }
         scratch.grads.clear();
         scratch.grads.resize(n, Vec3::ZERO);
+        scratch.touch.begin();
         for _ in 0..substeps {
             scratch.before.clear();
             scratch.before.extend_from_slice(&self.points);
@@ -560,18 +562,22 @@ impl SoftState {
                     );
                 }
             }
-            for i in 0..n {
-                self.velocities[i] = (self.points[i] - scratch.before[i]) / ds;
-                if scratch.w[i] > 0.0 && thickness > 0.0 {
-                    solids.collide_point(
-                        &mut self.points[i],
-                        &mut self.velocities[i],
-                        thickness,
-                        soft.friction.clamp(0.0, 1.0),
-                        1.0 / scratch.w[i],
-                        ds,
-                    );
-                    self.points[i] = planar(self.points[i]);
+            for (i, old) in scratch.before.iter().enumerate() {
+                self.velocities[i] = (self.points[i] - *old) / ds;
+            }
+            if thickness > 0.0 {
+                scratch.touch.meet(
+                    solids,
+                    &scratch.before,
+                    &mut self.points,
+                    &mut self.velocities,
+                    &scratch.w,
+                    thickness,
+                    soft.friction.clamp(0.0, 1.0),
+                    true,
+                );
+                for p in &mut self.points {
+                    *p = planar(*p);
                 }
             }
         }
