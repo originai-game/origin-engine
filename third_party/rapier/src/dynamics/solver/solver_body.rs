@@ -1,5 +1,5 @@
 use crate::alloc_prelude::*;
-use crate::dynamics::RigidBody;
+use crate::dynamics::{LockedAxes, RigidBody};
 use crate::math::{Real, SPATIAL_DIM, Vector};
 use crate::utils::{RotationOps, ScalarType};
 use core::ops::{AddAssign, Sub, SubAssign};
@@ -83,7 +83,13 @@ impl SolverBodies {
         let poses = &mut self.poses[i];
         let vels = &mut self.vels[i];
 
-        self.flags[i] = if rb.ccd.allow_fast_rotation {
+        // og (PATCHED.md): one that cannot turn at all is held as any other body.
+        #[cfg(feature = "dim2")]
+        let every = LockedAxes::ROTATION_LOCKED_Z;
+        #[cfg(feature = "dim3")]
+        let every = LockedAxes::ROTATION_LOCKED;
+        let turns = !rb.locked_axes().contains(every);
+        self.flags[i] = if rb.ccd.allow_fast_rotation && turns {
             SOLVER_BODY_ALLOW_FAST_ROTATION
         } else {
             0
@@ -118,6 +124,17 @@ impl SolverBodies {
             poses.ii = Default::default();
             poses.im = Default::default();
         }
+    }
+
+    // og (PATCHED.md): 0 for the bodies that turn freely, 1 for the others. A body that turns
+    // freely is a ball about its center: what it touches stays where it is as it turns, and its
+    // contacts are held from the center.
+    #[inline]
+    pub fn gather_carries(&self, idx: [u32; SIMD_WIDTH]) -> SimdReal {
+        SimdReal::from(idx.map(|i| {
+            let flags = self.flags.get(i as usize).copied().unwrap_or(0);
+            ((flags & SOLVER_BODY_ALLOW_FAST_ROTATION) == 0) as u32 as Real
+        }))
     }
 
     #[inline]
