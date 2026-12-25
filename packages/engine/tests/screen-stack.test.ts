@@ -91,3 +91,48 @@ test("a held wheel stays while its key is down and closes when the release was n
     engine.destroy();
   }
 });
+
+test("a screen's camera frames the scene while it is up, blending in a world that runs and cutting in one that is held", () => {
+  loadNativeHost();
+  const stack = defineScreenStack({
+    id: "ui", state: "session", initial: "title",
+    screens: { title: { world: "run", camera: "cam/title" }, playing: { world: "run", above: "hold" }, bench: { camera: "cam/bench" }, help: {} },
+  });
+  const must = <T>(r: { ok: true; value: T } | { ok: false; reason: string }): T => {
+    if (!r.ok) throw new Error(r.reason);
+    return r.value;
+  };
+  const game = og.game({
+    states: stack.states, systems: [stack.router],
+    start: (world) => {
+      for (const name of ["cam/title", "cam/bench", "cam/finisher"]) must(world.insert(must(world.spawn({ name })), og.VirtualCamera, { enabled: false }));
+      stack.start(world);
+    },
+  });
+  const engine = must(createEngine(game as unknown as GameToken));
+  const { world } = engine;
+  const brain = () => must(world.resource(og.CameraBrain));
+  const solo = () => {
+    expect(engine.advance(2).ok).toBeTrue();
+    return world.nameOf(brain().solo) ?? "";
+  };
+  try {
+    expect(solo()).toBe("cam/title");
+    expect(brain().soloBlend).toBe(-1);
+    stack.go(world, "playing");
+    expect(solo()).toBe("");
+    // A shot the game holds itself stays its own.
+    brain().solo = world.find("cam/finisher")!;
+    expect(solo()).toBe("cam/finisher");
+    stack.push(world, "bench");
+    expect(solo()).toBe("cam/bench");
+    expect(brain().soloBlend).toBe(0);
+    // A screen over it that names no camera leaves it framed.
+    stack.push(world, "help");
+    expect(solo()).toBe("cam/bench");
+    stack.go(world, "playing");
+    expect(solo()).toBe("");
+  } finally {
+    engine.destroy();
+  }
+});
