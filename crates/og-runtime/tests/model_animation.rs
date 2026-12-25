@@ -1203,6 +1203,11 @@ fn shared_mesh_uses_each_nodes_skin_even_with_equal_joint_counts() {
     let second = roles(1).unwrap().to_json();
     assert_eq!(first["bones"][0]["joint"], 0);
     assert_eq!(second["bones"][0]["joint"], 1);
+    assert_eq!(first["bones"][0]["weighted"], true);
+    assert_eq!(second["bones"][0]["weighted"], false);
+    assert_eq!(first["missingCore"][0], "spine");
+    assert_eq!(first["invalidChains"], json!(["head"]));
+    assert!(first["forward"].is_null());
     assert_eq!(
         second["bones"][0]["nodeIndex"],
         first["bones"][0]["nodeIndex"]

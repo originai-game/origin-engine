@@ -918,6 +918,35 @@ fn humanoid(eng: &Engine, desc: &HumanoidDesc) -> Result<Humanoid, String> {
     if skin.is_none() && (desc.skin != 0 || !skeleton.skins.is_empty()) {
         return Err(format!("skeleton has no skin {}", desc.skin));
     }
+    let rest = skeleton.model_space(&skeleton.rest_pose());
+    let report = map.inspect_rest(&skeleton, &rest);
+    let mut weighted = vec![false; skin.map_or(0, |s| s.joints.len())];
+    let state = eng.state.borrow();
+    let assets = &state.anim_assets;
+    if let Some((id, _)) = assets
+        .loaded
+        .iter()
+        .find(|(_, a)| a.skeleton == desc.skeleton)
+        && let Some(data) = assets.deformation.get(id.trim_end_matches("#anim"))
+    {
+        for stream in data.streams.iter().filter(|s| {
+            skeleton
+                .nodes
+                .iter()
+                .zip(data.node_skins.iter())
+                .any(|(node, &index)| index == desc.skin && node.mesh as usize == s.mesh)
+        }) {
+            for (joints, weights) in stream.joints.iter().zip(&stream.weights) {
+                for (&j, &w) in joints.iter().zip(weights) {
+                    if w > 0.
+                        && let Some(used) = weighted.get_mut(j as usize)
+                    {
+                        *used = true;
+                    }
+                }
+            }
+        }
+    }
     let mut bones = Vec::new();
     let mut missing = Vec::new();
     for (i, bone) in og_anim::HUMAN_BONES.into_iter().enumerate() {
@@ -926,19 +955,27 @@ fn humanoid(eng: &Engine, desc: &HumanoidDesc) -> Result<Humanoid, String> {
             missing.push(bone.to_string());
             continue;
         }
+        let joint = skin.and_then(|s| s.joints.iter().position(|&n| n == node_index));
         bones.push(HumanBone {
             bone: bone.into(),
             node: skeleton.nodes[node_index as usize].name.clone(),
             node_index,
-            joint: skin
-                .and_then(|s| s.joints.iter().position(|&n| n == node_index))
-                .map(|j| j as u32),
+            joint: joint.map(|j| j as u32),
+            weighted: joint.is_some_and(|j| weighted[j]),
+            rest_position: rest[node_index as usize].translation,
+            rest_rotation: rest[node_index as usize].rotation,
+            segment: report.segments[i],
+            palm_normal: report.palms[i],
+            foot_height: report.foot_heights[i],
             source: map.sources[i].into(),
         });
     }
     Ok(Humanoid {
         bones,
         missing,
+        missing_core: report.missing_core,
+        invalid_chains: report.invalid_chains,
+        forward: report.forward,
         scheme: map.scheme,
     })
 }
