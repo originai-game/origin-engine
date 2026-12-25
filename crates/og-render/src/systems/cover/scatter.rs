@@ -96,6 +96,9 @@ pub struct TerrainScatter {
     /// `tint[1]` (scatter_common.wgsl scatter_copy_tint). Not part of the
     /// placement.
     pub tint: [f32; 2],
+    /// Whether the copies' feet blend into the ground, by their material's
+    /// `seamWidth` ([`crate::InstanceFx::seam`]). Not part of the placement.
+    pub seam: bool,
     /// Patches: copies grow only where a smooth noise of patches
     /// `noise_scale` metres across rises past `noise_threshold` (0..1; 0
     /// everywhere), their edges thinning out and their copies shrinking
@@ -239,6 +242,7 @@ impl Default for TerrainScatter {
             seed: 1,
             sway: 0.0,
             tint: [0.0; 2],
+            seam: false,
             noise_scale: 8.0,
             noise_threshold: 0.0,
             footprint: 0.0,
@@ -523,7 +527,9 @@ struct ScatterGpu {
     /// xyz: how far the terrain moved since the last frame (the frame's
     /// metres), which a copy's previous position is moved back by.
     moved: [f32; 4],
-    /// xy: [`TerrainScatter::tint`]; zero for a model impostor's.
+    /// xy: [`TerrainScatter::tint`]; zw: how far up a copy the ground climbs
+    /// (m) and how much of it shows ([`TerrainScatter::seam`]); zero for a
+    /// model impostor's.
     tint: [f32; 4],
 }
 

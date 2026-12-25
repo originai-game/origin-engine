@@ -415,7 +415,7 @@ impl Lightmaps {
             })
             .clone();
         let (faces, blend, effects) = key;
-        let declared = declared & !crate::pipeline_features::Features::EFFECTS;
+        let declared = declared.lit() & !crate::pipeline_features::Features::EFFECTS;
         let device = device.clone();
         let module = module.clone();
         let v = crate::pipeline_features::Variants::new(declared, move |f| {

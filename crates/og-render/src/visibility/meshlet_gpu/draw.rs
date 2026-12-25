@@ -27,7 +27,7 @@ impl MeshletGpu {
             } else {
                 self.prepass
                     .get(&(b.faces, b.lit_discard(1)))
-                    .and_then(|p| p.get())
+                    .and_then(|p| p.get(features))
             };
             let (Some(pipeline), Some((_, group))) = (pipeline, self.mesh_groups.get(&b.mesh))
             else {
@@ -75,7 +75,10 @@ impl MeshletGpu {
         for d in self.frame.iter().filter(|d| d.soft) {
             let b = &batches[d.batch as usize];
             let pipeline = if prepass {
-                self.vis_buffer.prepass.as_ref().and_then(|p| p.get())
+                self.vis_buffer
+                    .prepass
+                    .as_ref()
+                    .and_then(|p| p.get(features))
             } else {
                 self.vis_buffer
                     .lit

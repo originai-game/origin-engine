@@ -568,6 +568,7 @@ fn cover_placement(
         sink: v.sink,
         girth: v.girth,
         tint: [v.color_variation, v.hue_variation],
+        seam: false,
         align: v.align,
         seed: v.seed,
         sway,

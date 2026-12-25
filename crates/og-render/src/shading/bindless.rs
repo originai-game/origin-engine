@@ -468,7 +468,7 @@ impl BindlessTable {
                 let module = self.module.clone();
                 let declared = match pass {
                     Pass::Prepass => declared.prepass(),
-                    Pass::Lit { .. } => declared,
+                    Pass::Lit { .. } => declared.lit(),
                 };
                 let v = Variants::new(declared, move |f: Features| {
                     let device = device.clone();

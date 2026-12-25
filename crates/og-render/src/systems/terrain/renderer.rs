@@ -19,11 +19,9 @@ impl TerrainRenderer {
     /// Draw the lit pass into a target of `samples` per pixel from now on.
     pub(crate) fn set_samples(&mut self, samples: u32) {
         let passes = &self.passes;
-        for lit in passes
-            .lit
-            .iter()
-            .flatten()
+        for lit in (passes.lit.iter().flatten())
             .chain(passes.stamp_lit.iter().flatten())
+            .chain([&passes.seam])
         {
             for variant in lit.each() {
                 variant.set_samples(samples);
@@ -41,6 +39,14 @@ impl TerrainRenderer {
     ) {
         use crate::deferred::Start;
         let passes = &self.passes;
+        if prepass
+            && self
+                .features
+                .contains(crate::pipeline_features::Features::SEAM)
+        {
+            passes.seam.start(self.features);
+            self.seam.start();
+        }
         for (index, t) in scene.world.terrains.iter().enumerate() {
             let Some(lay) = scene.terrain_layout(t.terrain) else {
                 continue;
@@ -105,7 +111,9 @@ impl TerrainRenderer {
     /// Whether some of what [`Self::start_passes`] asked for is not made yet.
     pub(crate) fn compiling(&self, scene: &crate::RenderScene) -> bool {
         let p = &self.passes;
-        let mut lit = p.lit.iter().flatten().chain(p.stamp_lit.iter().flatten());
+        let mut lit = (p.lit.iter().flatten())
+            .chain(p.stamp_lit.iter().flatten())
+            .chain([&p.seam]);
         let mut prepass = p
             .prepass
             .iter()
@@ -113,6 +121,7 @@ impl TerrainRenderer {
             .chain(p.stamp_prepass.iter().flatten());
         lit.any(|v| v.compiling(self.features))
             || prepass.any(|v| v.compiling(self.features))
+            || self.seam.compiling()
             || p.corners.poll().is_none()
             || self.far.pipeline.poll().is_none()
             || scene.world.terrains.iter().any(|t| {
