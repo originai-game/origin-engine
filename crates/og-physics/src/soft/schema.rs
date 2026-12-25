@@ -280,7 +280,9 @@ pub struct Rope {
     /// A steady acceleration (wind).
     #[reflect(unit = "m/s2", tunable)]
     pub wind: Vec3,
-    /// The thickness it collides at (0: no collision).
+    /// The thickness it collides at (0: no collision). A rope tied inside a
+    /// dynamic body passes through that body; tie it at the surface to have
+    /// it lie on the body.
     #[reflect(min = 0, unit = "m", default = 0.05, tunable)]
     pub radius: f32,
     /// The drawn width.
