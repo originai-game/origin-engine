@@ -52,6 +52,8 @@ pub(crate) struct ContactWithTwistFrictionBuilder<N: ScalarType> {
     /// The pair's restitution coefficient (needed by `update` to recompute the
     /// restitution rhs seed).
     restitution: N,
+    // og (PATCHED.md): 0 beside a body that turns freely, whose friction keeps to velocities.
+    holds: N,
 }
 
 impl ContactWithTwistFrictionBuilder<SimdReal> {
@@ -153,6 +155,9 @@ impl ContactWithTwistFrictionBuilder<SimdReal> {
         out_constraint.ii2 = poses2.ii;
         out_builder.local_n1 = poses1.rotation.inverse() * force_dir1;
         out_builder.restitution = restitution;
+        let carries1 = solver_bodies.gather_carries(ids1);
+        let carries2 = solver_bodies.gather_carries(ids2);
+        out_builder.holds = carries1 * carries2;
         out_constraint.solver_vel1 = ids1;
         out_constraint.solver_vel2 = ids2;
         out_constraint.manifold_id = manifold_id;
@@ -292,9 +297,11 @@ impl ContactWithTwistFrictionBuilder<SimdReal> {
             // Builder: substep anchors are the frozen per-body arms (fixed-anchor
             // separation tracking); `dist` is rebased so the substep
             // tracking `info.dist + (p1 - p2)·n` is a delta from build-time poses.
-            out_builder.infos[k].local_p1 = poses1.inverse_transform_point(point);
-            out_builder.infos[k].local_p2 = poses2.inverse_transform_point(world_com2 + dp2);
-            out_builder.infos[k].dist = dist - (point - (world_com2 + dp2)).gdot(force_dir1);
+            let point1 = world_com1 + dp1 * carries1;
+            let point2 = world_com2 + dp2 * carries2;
+            out_builder.infos[k].local_p1 = poses1.inverse_transform_point(point1);
+            out_builder.infos[k].local_p2 = poses2.inverse_transform_point(point2);
+            out_builder.infos[k].dist = dist - (point1 - point2).gdot(force_dir1);
             out_builder.infos[k].restitution_seed = restitution_seed;
         }
 
@@ -509,7 +516,7 @@ impl ContactWithTwistFrictionBuilder<SimdReal> {
             let p2 = poses2.transform_point(self.local_friction_center2);
 
             for j in 0..DIM - 1 {
-                let bias = (p1 - p2).gdot(tangents1[j]) * inv_dt;
+                let bias = (p1 - p2).gdot(tangents1[j]) * inv_dt * self.holds;
                 tangent_part.rhs[j] = tangent_part.rhs_wo_bias[j] + bias;
             }
             tangent_part.impulse_accumulator += tangent_part.impulse;
