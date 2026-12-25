@@ -469,7 +469,7 @@ pub(super) fn process_pair(
         // Rigid-vs-rigid and soft-vs-rigid collisions.
         let pos12 = meeting.map_or(pos12, |_| at1.inv_mul(&at2));
         #[cfg(feature = "dim3")]
-        super::two_sided_field::contact_manifolds(
+        super::inner_edges::contact_manifolds(
             query_dispatcher,
             &pos12,
             &*co1.shape,

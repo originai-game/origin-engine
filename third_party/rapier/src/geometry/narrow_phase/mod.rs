@@ -10,9 +10,9 @@ mod queries;
 pub(crate) mod soft_contacts;
 mod solver_graph;
 #[cfg(feature = "dim3")]
-mod two_sided_field;
+mod inner_edges;
 #[cfg(feature = "dim3")]
-pub(crate) use two_sided_field::above_field;
+pub(crate) use inner_edges::above_field;
 #[cfg(test)]
 #[cfg(feature = "f32")]
 #[cfg(feature = "dim3")]
