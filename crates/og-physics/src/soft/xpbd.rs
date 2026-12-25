@@ -567,9 +567,65 @@ fn chains(cols: usize, rows: usize) -> impl Iterator<Item = ((usize, usize, usiz
 /// Passes over a cloth's constraints in one of its iterations.
 const PASSES: u32 = 2;
 
+/// How many times its length a link with a solid between its ends may have.
+const CAUGHT: f32 = 1.5;
+
+/// Lets a cloth's points through a solid that has caught them: blown past it on
+/// the other side from their neighbours, they cannot get back around, and what
+/// holds them would stretch the cloth without end. `held` is each point's
+/// inverse mass, 0 for one that no solid stops this substep. `before` is where
+/// the substep found the points, `points` where the cloth has them now: a cloth
+/// so soft that it would leave the link long is stretched, not caught.
+fn let_through(
+    solids: &dyn Solids,
+    edges: &[(usize, usize, f32)],
+    spacing: f32,
+    before: &[Vec3],
+    points: &[Vec3],
+    w: &[f32],
+    held: &mut Vec<f32>,
+) {
+    held.clear();
+    held.extend_from_slice(w);
+    let far = |a: Vec3, b: Vec3, limit: f32| a.distance_squared(b) > limit * limit;
+    let parted = |from: Vec3, to: Vec3| {
+        let mut across = [to];
+        solids.sweep_points(&[from], &mut across, false);
+        across[0] != to
+    };
+    let mut any = false;
+    for &(a, b, factor) in edges {
+        let limit = CAUGHT * spacing * factor;
+        if far(before[a], before[b], limit)
+            && !far(points[a], points[b], limit)
+            && parted(before[a], before[b])
+        {
+            (held[a], held[b]) = (0.0, 0.0);
+            any = true;
+        }
+    }
+    if !any {
+        return;
+    }
+    // Along with them, those they would leave behind it.
+    for &(a, b, factor) in edges.iter().chain(edges.iter().rev()) {
+        for (a, b) in [(a, b), (b, a)] {
+            if held[a] == 0.0
+                && held[b] > 0.0
+                && far(before[b], points[b], CAUGHT * spacing * factor)
+                && parted(before[b], points[b])
+            {
+                held[b] = 0.0;
+            }
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct ClothScratch {
     w: Vec<f32>,
+    /// `w`, and 0 for a point that no solid stops this substep.
+    caught: Vec<f32>,
     before: Vec<Vec3>,
     normals: Vec<Vec3>,
     lambda: Vec<f32>,
@@ -834,12 +890,23 @@ impl ClothState {
                 self.velocities[i] = (self.points[i] - *old) / h;
             }
             if cloth.radius > 0.0 {
+                let caught = &mut scratch.caught;
+                let points = &self.points;
+                let_through(
+                    solids,
+                    edges,
+                    cloth.spacing,
+                    &scratch.before,
+                    points,
+                    &scratch.w,
+                    caught,
+                );
                 scratch.touch.meet(
                     solids,
                     &scratch.before,
                     &mut self.points,
                     &mut self.velocities,
-                    &scratch.w,
+                    &scratch.caught,
                     cloth.radius,
                     cloth.friction.clamp(0.0, 1.0),
                     true,
