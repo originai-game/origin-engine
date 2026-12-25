@@ -1,5 +1,6 @@
 //! A pinned unit spring stretched to twice its length. Read simulation
 //! positions, not pixels: more iterations must not advance time again.
+use glam::{Mat4, Vec3};
 use og_render::wgpu::{self, util::DeviceExt};
 
 #[test]
@@ -119,4 +120,75 @@ fn visual_garment_preserves_compliance_across_iterations() {
             "{k} N/m, {mass} kg, {iterations} iterations, {old} -> {sub} substeps: {x} != {expected}"
         );
     }
+}
+
+/// A cloth folded up on itself has corners whose normal, the larger side's,
+/// is turned from the smaller side's. It is drawn where its points are there
+/// too, and nowhere else.
+#[test]
+#[ignore = "requires GPU"]
+fn a_folded_cloth_is_drawn_where_its_points_are() {
+    use og_render::{Camera, MeshData, Projection, RenderScene, SimulationSurface, Vertex};
+    const SIZE: usize = 192;
+    // 1 m by 1.5 m: down a metre, then half a metre back up.
+    let mut mesh = MeshData::default();
+    for (row, (y, z)) in [(0.5, 0.0), (-0.5, 0.0), (0.0, 0.05)]
+        .into_iter()
+        .enumerate()
+    {
+        for column in [0.0, 1.0] {
+            mesh.vertices.push(Vertex {
+                position: [column - 0.5, y, z],
+                uv: [column, row as f32 / 2.0],
+                tangent: [1.0, 1.5, 0.0, 0.0],
+                ..Default::default()
+            });
+        }
+    }
+    mesh.indices = vec![0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5];
+    let kind = SimulationSurface::Cloth {
+        columns: 2,
+        rows: 3,
+    };
+    let mut scene = RenderScene::new();
+    let cloth = scene.add_mesh(MeshData::default());
+    assert!(scene.set_simulation_surface(cloth, mesh, kind));
+    let red = scene.add_material(og_render::Material {
+        base_color: [0.8, 0.05, 0.05, 1.0],
+        ..Default::default()
+    });
+    scene.add_instance(cloth, red, Mat4::IDENTITY);
+    // From the side, 24 pixels a metre.
+    scene.frame.camera = Camera {
+        position: Vec3::new(7.0, 0.0, 4.0),
+        target: Vec3::ZERO,
+        projection: Projection::Orthographic { height: 8.0 },
+        ..Default::default()
+    };
+    let desc = og_render::RenderDesc {
+        width: SIZE as u32,
+        height: SIZE as u32,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    };
+    let drawn = og_render::render_to_rgba(&desc, &scene).expect("renders");
+    // What is behind the cloth is one grey.
+    let behind = &drawn.pixels[..4];
+    let mut covered = 0;
+    for (k, pixel) in drawn.pixels.chunks(4).enumerate() {
+        if pixel.iter().zip(behind).all(|(a, b)| a.abs_diff(*b) <= 24) {
+            continue;
+        }
+        let from_middle = |k: usize| (k as f32 + 0.5 - SIZE as f32 / 2.0).abs() / 24.0;
+        let (x, y) = (from_middle(k % SIZE), from_middle(k / SIZE));
+        assert!(
+            x < 0.6 && y < 0.6,
+            "drawn {x} m across and {y} m up from its middle"
+        );
+        covered += 1;
+    }
+    assert!(
+        covered > 200,
+        "half a square metre covers 288 pixels, not {covered}"
+    );
 }
