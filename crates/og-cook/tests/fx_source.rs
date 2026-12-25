@@ -16,6 +16,7 @@ fn emission_budget_shares_rgb_without_changing_coverage_or_count() {
             }))
             .unwrap();
         input.build(
+            "",
             &mut og_bundle::fx::EmitterLinks {
                 texture: &mut |_| unreachable!(),
                 array: &mut |_| unreachable!(),
@@ -132,7 +133,7 @@ fn checked_fx_fields_round_trip_and_bind_typed_resources() {
         "sizeOverLife":[[0,0.4],[1,1.3]]
     })).unwrap();
     let native = Emitter::capture(|links| {
-        input.build(links, &|id, strength, size| {
+        input.build("", links, &|id, strength, size| {
             assert_eq!(id.id, "north/field");
             Ok(r::VectorField::Grid {
                 cells: 1,
@@ -218,7 +219,8 @@ fn checked_fx_fields_round_trip_and_bind_typed_resources() {
     assert!(bad.to_bytes().is_err());
 
     let input = ParticlesInput::schema().decode(json!({"render":{"kind":"sprite","layer":-3},"array":{"asset":{"$ogRef":"base/array"},"layers":7,"mode":{"kind":"life","cycles":2.3}}})).unwrap();
-    let native = Emitter::capture(|links| input.build(links, &|_, _, _| unreachable!())).unwrap();
+    let native =
+        Emitter::capture(|links| input.build("", links, &|_, _, _| unreachable!())).unwrap();
     let decoded = Emitter::from_bytes(&native.to_bytes().unwrap()).unwrap();
     let emitter = decoded
         .bind(&mut og_bundle::fx::EmitterLinks {
@@ -244,7 +246,7 @@ fn directional_runs_survive_cook_and_must_fit_the_sheet() {
             "texture":{"$ogRef":"base/plume"},
             "sheet":{"columns":5,"rows":4,"frames":frames,"directions":3,"mode":{"kind":"life"},"blend":true}
         })).unwrap();
-        Emitter::capture(|links| input.build(links, &|_, _, _| unreachable!()))
+        Emitter::capture(|links| input.build("", links, &|_, _, _| unreachable!()))
     };
     assert!(capture(20).is_err());
     assert!(capture(21).is_err());
@@ -611,6 +613,7 @@ fn inline_vfx_nodes_curve_easing_and_effect_shader_validation() {
                  kind: 'emitter',\n\
                  asset: {\n\
                    rate: 25,\n\
+                   effect: { main: { texture: ref('base/fx/dot') }, erosion: 0.3 },\n\
                    lifetime: [0.3, 0.3],\n\
                    texture: ref('base/fx/dot'),\n\
                    sizeOverLife: { keys: [[0, 0], [1, 1]], ease: 'in' },\n\
@@ -692,6 +695,16 @@ fn inline_vfx_nodes_curve_easing_and_effect_shader_validation() {
             &bundle.read("base/fx/single#emitter-0").unwrap(),
         )
         .unwrap();
+    // The material written inside the emitter is an asset beside it.
+    let own = "base/fx/single#effect-0";
+    assert!(em.data.effect.is_some());
+    assert!(
+        em.resources
+            .iter()
+            .any(|x| matches!(x, Resource::Effect(id) if id == own))
+    );
+    let own = bundle.effect(own, &bundle.read(own).unwrap()).unwrap();
+    assert!((own.data.erosion.unwrap().amount.eval(0.5, 0.0) - 0.3).abs() < 1e-5);
     assert_eq!(em.data.size_over_life.keys.len(), r::MAX_CURVE_KEYS);
     assert!(
         (em.data.size_over_life.eval(0.5) - 0.25).abs() < 0.03,

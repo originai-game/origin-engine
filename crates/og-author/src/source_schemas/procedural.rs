@@ -1116,9 +1116,9 @@ input! {
         sub_emitters: Option<Vec<SubEmitter>>,
         /// Sprites only: fades each to a round edge (false).
         round: Option<bool>,
-        /// An effect material (`file.effect`) to draw them with: erosion, a ramp, a shader.
-        #[schemars(extend("x-og-ref-kinds" = ["effect"]))]
-        effect: Option<ContentRef>,
+        /// The effect material to draw them with, written here or a `file.effect`: a picture that
+        /// burns away (`erosion`), a `ramp`, a shader.
+        effect: Option<EffectInputOrRef>,
         /// Times the height alone; the width follows `sizeOverLife`.
         height_over_life: Option<CurveInput>,
         /// Times how fast it moves along its path (1).
@@ -1378,7 +1378,7 @@ pub enum EmitterInputOrRef {
 }
 
 /// Either a content reference to a `file.effect` material or an inline declaration
-/// lowered at cook time to `<vfx_id>#effect-<index>`.
+/// lowered at cook time to `<vfx_id>#effect-<index>` (`<particles_id>#effect-0`).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(untagged)]

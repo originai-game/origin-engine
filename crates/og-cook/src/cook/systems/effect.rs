@@ -103,10 +103,11 @@ pub(crate) fn prepare(
     };
     let build_emitter = |sources: &[Source],
                          fields: &field::Fields,
+                         inline_effect: &str,
                          input: &ParticlesInput|
      -> Result<Emitter, String> {
         let mut em = Emitter::capture(|links| {
-            input.build(links, &|r, strength, size| {
+            input.build(inline_effect, links, &|r, strength, size| {
                 let output = graph
                     .outputs
                     .get(&r.id)
@@ -114,7 +115,10 @@ pub(crate) fn prepare(
                 fx_field::bake(sources, fields, output, strength, size)
             })
         })?;
-        bind_resources(&mut em.resources, &asset)?;
+        bind_resources(&mut em.resources, &|id| match id == inline_effect {
+            true => Ok(id.to_owned()),
+            false => asset(id),
+        })?;
         Ok(em)
     };
     let build_effect = |sources: &[Source], input: &EffectInput| -> Result<Effect, String> {
@@ -131,6 +135,12 @@ pub(crate) fn prepare(
         bind_resources(&mut ef.resources, &asset)?;
         Ok(ef)
     };
+    let derived = |id: String, kind: &'static KindDef, fx: Prepared| -> Result<Source, String> {
+        let mut s = Source::made(root, id, kind, fx.bytes()?);
+        s.hash = hash_bytes(&s.bytes);
+        s.fx = Some(fx);
+        Ok(s)
+    };
     let mut errors = Vec::new();
     let mut derived_sources: Vec<Source> = Vec::new();
     let count = sources.len();
@@ -142,10 +152,14 @@ pub(crate) fn prepare(
         let prepared: Result<(Prepared, Vec<Source>), String> = (|| {
             if s.kind == &EMITTER {
                 let input: ParticlesInput = s.input()?;
-                Ok((
-                    Prepared::Emitter(build_emitter(sources, &s.fields, &input)?),
-                    Vec::new(),
-                ))
+                let id = format!("{}#effect-0", s.rel);
+                let em = build_emitter(sources, &s.fields, &id, &input)?;
+                let mut made = Vec::new();
+                if let Some(e) = input.inline_effect() {
+                    let ef = Prepared::Effect(build_effect(sources, e)?);
+                    made.push(derived(id, &EFFECT, ef)?);
+                }
+                Ok((Prepared::Emitter(em), made))
             } else if s.kind == &EFFECT {
                 let input: EffectInput = s.input()?;
                 Ok((Prepared::Effect(build_effect(sources, &input)?), Vec::new()))
@@ -156,19 +170,15 @@ pub(crate) fn prepare(
                 let mut derived_ids = BTreeSet::new();
                 for inline in inlines {
                     match inline {
-                        InlineVfxAsset::Emitter(id, em_input) => {
-                            let em = build_emitter(sources, &s.fields, em_input)?;
+                        InlineVfxAsset::Emitter(id, effect, em_input) => {
+                            let em = build_emitter(sources, &s.fields, &effect, em_input)?;
                             if !em.data.events.is_empty() {
                                 return Err(format!(
                                     "inline emitter '{id}' declares `events`, which an effect's emitter cannot send: play it as an og.ParticleSystem to read its events, or write it without `events`"
                                 ));
                             }
-                            let bytes = em.to_bytes()?;
-                            let mut ds = Source::made(root, id.clone(), &EMITTER, bytes);
-                            ds.hash = hash_bytes(&ds.bytes);
-                            ds.fx = Some(Prepared::Emitter(em));
-                            derived_ids.insert(id);
-                            local_derived.push(ds);
+                            derived_ids.insert(id.clone());
+                            local_derived.push(derived(id, &EMITTER, Prepared::Emitter(em))?);
                         }
                         ef @ (InlineVfxAsset::Effect(..) | InlineVfxAsset::Made(..)) => {
                             let (id, ef) = match ef {
@@ -180,12 +190,8 @@ pub(crate) fn prepare(
                                 }
                                 InlineVfxAsset::Emitter(..) => continue,
                             };
-                            let bytes = ef.to_bytes()?;
-                            let mut ds = Source::made(root, id.clone(), &EFFECT, bytes);
-                            ds.hash = hash_bytes(&ds.bytes);
-                            ds.fx = Some(Prepared::Effect(ef));
-                            derived_ids.insert(id);
-                            local_derived.push(ds);
+                            derived_ids.insert(id.clone());
+                            local_derived.push(derived(id, &EFFECT, Prepared::Effect(ef))?);
                         }
                     }
                 }

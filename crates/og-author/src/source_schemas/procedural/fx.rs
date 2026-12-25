@@ -315,10 +315,20 @@ fn sheet_mode(input: &SheetMode) -> render::SheetMode {
 }
 
 impl ParticlesInput {
+    /// The effect material written inside it, which the cook makes an asset of its own.
+    pub fn inline_effect(&self) -> Option<&EffectInput> {
+        match &self.effect {
+            Some(EffectInputOrRef::Inline(e)) => Some(e),
+            _ => None,
+        }
+    }
+
     /// Build the native emitter. Asset vector fields are supplied as prepared
     /// grids, never guessed sibling files or text inserted into a declaration.
+    /// `inline_effect` is the id its own [`Self::inline_effect`] is cooked under.
     pub fn build(
         &self,
+        inline_effect: &str,
         links: &mut og_bundle::fx::EmitterLinks<'_>,
         field: &dyn Fn(&ContentRef, f32, f32) -> Result<render::VectorField, String>,
     ) -> Result<render::ParticleEmitter, String> {
@@ -543,7 +553,10 @@ impl ParticlesInput {
             }
         }
         if let Some(v) = &self.effect {
-            em.effect = (links.effect)(&v.id)?;
+            em.effect = (links.effect)(match v {
+                EffectInputOrRef::Ref(r) => &r.id,
+                EffectInputOrRef::Inline(_) => inline_effect,
+            })?;
         }
         if let Some(v) = &self.trail {
             em.trail = Some(render::ParticleTrail {
@@ -626,7 +639,8 @@ impl ParticlesInput {
 /// An inline emitter or effect declared directly inside a `file.vfx` node,
 /// lowered at cook time to a derived asset (`<vfx_id>#emitter-N` or `<vfx_id>#effect-N`).
 pub enum InlineVfxAsset<'a> {
-    Emitter(String, &'a ParticlesInput),
+    /// Its id, and the id of the effect material written inside it.
+    Emitter(String, String, &'a ParticlesInput),
     Effect(String, &'a EffectInput),
     /// Of an element that is made of others.
     Made(String, Box<EffectInput>),
@@ -875,7 +889,11 @@ impl VfxInput {
                             )
                         })?;
                         let derived = format!("{parent}#emitter-{el_idx}");
-                        inlines.push(InlineVfxAsset::Emitter(derived.clone(), em));
+                        let effect = format!("{parent}#effect-{el_idx}");
+                        if let Some(e) = em.inline_effect() {
+                            inlines.push(InlineVfxAsset::Effect(effect.clone(), e));
+                        }
+                        inlines.push(InlineVfxAsset::Emitter(derived.clone(), effect, em));
                         Ok(derived)
                     }
                 }
