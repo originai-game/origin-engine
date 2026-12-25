@@ -173,6 +173,7 @@ pub(super) fn retained(
                     r.sounds,
                     r.flipbooks,
                     r.textures,
+                    r.vfx,
                 ]
                 .into_iter()
                 .flatten(),

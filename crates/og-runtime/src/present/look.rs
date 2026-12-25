@@ -354,6 +354,7 @@ fn apply_look_colors(eng: &Engine, ctx: &og_render::LookColorContext) {
                     bundle: entry.bundle,
                     vfx,
                     links: entry.links.clone(),
+                    contacts: entry.contacts.clone(),
                     lives: entry.lives.clone(),
                     has_emitters: entry.has_emitters,
                     has_sim_elements: entry.has_sim_elements,

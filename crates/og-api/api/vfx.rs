@@ -1,6 +1,6 @@
-//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, debris, wind, forces, fog, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
+//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, debris, wind, forces, fog, contacts with what is in their way, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
 //! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
-#![og::module(vfx, core(VfxEvent, VfxEnded, spawn, VfxSpawnDesc))]
+#![og::module(vfx, core(VfxEvent, VfxEnded, VfxHit, spawn, VfxSpawnDesc))]
 
 /// A loaded composed effect (og.load.vfx): its elements and the emitters, effect materials, meshes, textures and sounds they name.
 #[og::handle]
@@ -131,7 +131,7 @@ pub struct Vfx {
     pub ended: bool,
 }
 
-/// An element's bone anchor, or a child of the effect or anchor: a `flipbook` sprite moved and played on the effect's clock (og.Flipbook.playing false, so only the effect's events fire), a `sound` element's spatial og.AudioSource, or a `wind`, `force` or `fog` element's og.WindMotor, og.ForceField or og.FogVolume. og.vfx reclaims sprites and those regions at the element's end, sounds once played and anchors with the effect.
+/// An element's bone anchor, or a child of the effect or anchor: a `flipbook` sprite moved and played on the effect's clock (og.Flipbook.playing false, so only the effect's events fire), a `sound` element's spatial og.AudioSource, a `wind`, `force` or `fog` element's og.WindMotor, og.ForceField or og.FogVolume, or a contact's og.VfxContact. og.vfx reclaims sprites, those regions and contacts at the element's end, sounds once played and anchors with the effect.
 #[og::component]
 pub struct VfxPart {
     /// On a bone anchor, the og.Vfx entity it serves. Zero on what a part plays.
@@ -149,6 +149,61 @@ pub struct VfxPart {
     #[og::unit(s)]
     #[og::readonly]
     pub born: f64,
+}
+
+/// What a composed effect's `contact` element, or a beam with a `contact` (file:vfx), meets as of the tick: on an og.VfxPart child og.vfx keeps while the element lasts. Read it to follow where a held beam ends; og.VfxHit says when one lands.
+#[og::component]
+pub struct VfxContact {
+    /// The og.Vfx entity it belongs to.
+    #[og::readonly]
+    #[og::weak]
+    pub effect: Entity,
+    /// The element's index in the effect (og.vfx.info's elements).
+    #[og::readonly]
+    pub element: u32,
+    /// The collider it touches; 0 while it touches none.
+    #[og::readonly]
+    #[og::weak]
+    pub other: Entity,
+    /// The share of its way it gets before it touches something; 1 is all of it. The beam is drawn so long.
+    #[og::default(1)]
+    #[og::readonly]
+    pub reach: f32,
+    /// Where the element was, in the world.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub place: Vector3,
+    /// The effect's seconds (og.Vfx.elapsed) when it last landed, or -1.
+    #[og::default(-1)]
+    #[og::unit(s)]
+    #[og::readonly]
+    pub struck: f64,
+}
+
+/// A composed effect's contact landed: it came to touch a collider, or has touched it for another `every` seconds (file:vfx). Read in the tick after, like every event, for what the game makes of a hit: damage, a push, a score. A replay sends the same.
+#[og::event]
+pub struct VfxHit {
+    /// The entity with the og.Vfx.
+    pub entity: Entity,
+    /// The effect.
+    pub asset: VfxAsset,
+    /// The element's index in the effect (og.vfx.info's elements).
+    pub element: u32,
+    /// The effect's source (0 for none).
+    pub source: Entity,
+    /// The collider it touches.
+    pub other: Entity,
+    /// The body that collider belongs to: `other` itself, or the ancestor a compound's child is part of.
+    pub body: Entity,
+    /// Where, in the world.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub point: Vector3,
+    /// Out of the surface there.
+    pub normal: Vector3,
+    /// The collider's surfaceTag.
+    pub surfaceTag: u32,
 }
 
 /// A composed effect reached one of its `event` lines (an `impact` line included, named `impact`): the frame a fireball lands, a slash connects, a spell resolves. Read in the tick after, like every event; a replay sends the same.
@@ -299,7 +354,7 @@ pub struct VfxInfo {
     /// Its impact's time, or -1 without one.
     #[og::unit(s)]
     pub impact: f32,
-    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, debris, body, wind, force, fog, flipbook, shake, hit-stop, slow-motion, screen, sound).
+    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, debris, body, wind, force, fog, contact, flipbook, shake, hit-stop, slow-motion, screen, sound).
     pub elements: List<String>,
     /// Its `param` lines' names, in file order: og.Vfx.params' order.
     pub params: List<String>,

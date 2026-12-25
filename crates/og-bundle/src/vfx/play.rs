@@ -28,6 +28,20 @@ pub struct VfxFieldNow<'a> {
     pub radius: f32,
 }
 
+/// A contact, or a beam with one, at a moment of its life.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VfxContactNow<'a> {
+    pub element: usize,
+    /// Into its life.
+    pub seconds: f32,
+    pub what: &'a super::VfxContact,
+    /// How far it reaches, in the element's frame; `None` meets what the
+    /// element moves into.
+    pub to: Option<Vec3>,
+    /// A beam's, which og.Vfx.beamTarget aims.
+    pub beam: bool,
+}
+
 /// The renderer id of an instance's element (a system, a trail, a mesh).
 pub fn element_id(instance: u64, element: usize) -> u64 {
     splitmix(instance ^ ((element as u64 + 1) << 52)) & !(1 << 63)
@@ -492,6 +506,32 @@ impl Vfx {
                     what: &f.what,
                     strength: of(&f.strength) * self.amount(element, values),
                     radius: of(&f.radius).max(0.0),
+                })
+            })
+    }
+
+    /// Its contacts, its beams' included, as they are `elapsed` seconds into
+    /// playback.
+    pub fn contacts_at<'a>(
+        &'a self,
+        values: &'a [f32; MAX_PARAMS],
+        elapsed: f64,
+        rate: f32,
+        stopped: Option<f64>,
+    ) -> impl Iterator<Item = VfxContactNow<'a>> {
+        self.running(values, elapsed, rate, stopped)
+            .filter_map(move |(element, el, seconds)| {
+                let (to, beam) = match &el.kind {
+                    VfxKind::Beam { to, .. } => (Some(*to * self.stretch(element, values)), true),
+                    VfxKind::Contact { to, .. } => (*to, false),
+                    _ => return None,
+                };
+                Some(VfxContactNow {
+                    element,
+                    seconds,
+                    what: el.kind.contact()?,
+                    to,
+                    beam,
                 })
             })
     }
