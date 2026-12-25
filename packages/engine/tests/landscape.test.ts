@@ -127,7 +127,7 @@ test("one local prototype replaces all stone copies without changing sediment or
 });
 
 test("a slab is a closed block with flat, sharp faces, as thick as its rock's bed",()=>{
-  const made=(thickness:number,seed:number,more:{aspect?:number,broken?:number}={})=>must(og.procgen.landscape({terrain:{columns:3,rows:3,size:{x:4,y:4}},layers:[{kind:1,radius:1}],
+  const made=(thickness:number,seed:number,more:{aspect?:number,broken?:number,age?:number}={})=>must(og.procgen.landscape({terrain:{columns:3,rows:3,size:{x:4,y:4}},layers:[{kind:1,radius:1}],
     cover:[{kind:1,shape:"slab",prototype:true,size:0.5,seed,thickness,...more}]},new Float32Array(9))).cover[0]!;
   for(const [thickness,seed] of [[0.1,3],[0.35,4],[1,5]] as const){
     const {positions:p,indices}=made(thickness,seed);
@@ -159,6 +159,11 @@ test("a slab is a closed block with flat, sharp faces, as thick as its rock's be
   const corners=(broken:number)=>made(0.35,4,{broken}).positions.length;
   expect(corners(0)).toBeLessThan(corners(0.5));
   expect(corners(0.5)).toBeLessThan(corners(1));
+  // Paler fresh than long lain, and of the same shape.
+  const light=(age:number)=>{const c=made(0.35,4,{age}).colors;return c.reduce((s,v)=>s+v,0)/c.length;};
+  expect(light(0)).toBeGreaterThan(1.15*light(0.5));
+  expect(light(0.5)).toBeGreaterThan(1.3*light(1));
+  expect(made(0.35,4,{age:1}).positions).toEqual(made(0.35,4).positions);
   // Narrower by the aspect: over many blocks, however each is turned.
   const area=(aspect:number)=>[1,2,3,4,5,6,7,8].reduce((sum,seed)=>{
     const {positions:p,indices}=made(0.35,seed,{aspect,broken:0});

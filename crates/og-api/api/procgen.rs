@@ -4243,6 +4243,12 @@ pub struct LandscapeCover {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub broken: f32,
+    /// How long a slab has lain: 0 fresh off the face and pale, 0.5 the material's own color, 1 long weathered and dark. Each of its faces is a little older or younger. No other shape takes it.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub age: f32,
     /// Shape stream, independent of placement.
     pub seed: u32,
     /// Fraction of dry blades or earthen clods. Of litter with a plant, how far it has browned: 0 as it fell, in its autumn colours, 1 all brown.

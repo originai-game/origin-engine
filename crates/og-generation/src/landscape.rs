@@ -393,7 +393,7 @@ pub fn og_procgen_landscape(
             match c.shape {
                 CoverShape::Grass => ground::grass(input)?,
                 CoverShape::Gravel => ground::gravel(input, d.weathering)?,
-                CoverShape::Slab => ground::slabs(input, c.thickness, c.aspect, c.broken)?,
+                CoverShape::Slab => ground::slabs(input, c.thickness, c.aspect, c.broken, c.age)?,
                 CoverShape::Moss => ground::shoots(&input, 0)?,
                 CoverShape::Twig | CoverShape::Litter => {
                     ground::debris(input, c.shape == CoverShape::Twig, shed.as_ref())?
