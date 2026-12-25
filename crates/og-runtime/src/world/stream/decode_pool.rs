@@ -248,7 +248,9 @@ fn worker_loop(
                 Some(job) => job,
             }
         };
-        execute_job(job, &pending_commits, &in_flight);
+        // On this thread alone: a tick's or a frame's lanes never queue
+        // behind a model that streams in.
+        og_lanes::with_enabled(false, || execute_job(job, &pending_commits, &in_flight));
     }
 }
 

@@ -29,6 +29,8 @@ schema = ["og-core/source"]
 og-core = { path = "../og-core" }
 # The resource handles, the overlay's glyphs and the UI's shapes and paints.
 og-draw = { path = "../og-draw" }
+# Mesh work split over threads (meshlet::share_corners).
+og-lanes = { path = "../og-lanes" }
 # og.ForceField's acceleration, the function physics takes too.
 og-env = { path = "../og-env" }
 glam = { workspace = true, features = ["serde"] }
@@ -46,3 +48,7 @@ serde_json = "1"
 [[test]]
 name = "particles"
 path = "tests/particles.rs"
+
+[[test]]
+name = "meshlet"
+path = "tests/meshlet.rs"

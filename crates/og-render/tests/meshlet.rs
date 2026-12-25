@@ -137,7 +137,7 @@ fn equal_depth_meshlets_choose_the_same_triangle_across_frames() {
         });
     }
     let mut indices = mesh.indices.clone();
-    og_render::meshlet::share_corners(&clusters, &mut indices);
+    og_render::meshlet::share_corners([(&clusters[..], &mut indices[..])]);
     let clustered = MeshClusters {
         levels: vec![ClusterLevel {
             count: mesh.indices.len() as u32,

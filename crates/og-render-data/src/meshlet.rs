@@ -117,19 +117,67 @@ pub struct MeshClusters {
 /// an index.
 pub const CLUSTERED_VERTICES: usize = 1 << 24;
 
-/// Writes above each vertex of `indices` the first corner of its cluster at
-/// it, so a vertex the corners of a cluster share is shaded once
-/// (meshlet_index.wgsl). `indices` name at most [`CLUSTERED_VERTICES`]
-/// vertices; a cluster out of its range or limit is left as it is.
-pub fn share_corners(clusters: &[Cluster], indices: &mut [u32]) {
+/// Writes above each vertex of each mesh's indices the first corner of its
+/// cluster at it, so a vertex the corners of a cluster share is shaded once
+/// (meshlet_index.wgsl). The indices name at most [`CLUSTERED_VERTICES`]
+/// vertices; a cluster out of its range or limit is left as it is. The
+/// meshes of a model go in one call: their clusters are split over the
+/// lanes together, and waking those costs more than a small mesh's work.
+pub fn share_corners<'a>(meshes: impl IntoIterator<Item = (&'a [Cluster], &'a mut [u32])>) {
+    let mut runs = Vec::new();
+    for (clusters, indices) in meshes {
+        push_runs(&mut runs, clusters, indices);
+    }
+    og_lanes::for_each_mut(og_lanes::Site::Mesh, &mut runs, 8, share_run);
+}
+
+/// Clusters and the part of their mesh's indices they lie in, which starts
+/// at the mesh's index `base`.
+struct Run<'a> {
+    clusters: &'a [Cluster],
+    base: u32,
+    indices: &'a mut [u32],
+}
+
+/// `clusters` in runs of 64, or in one where they do not lie one after the
+/// other in `indices`.
+fn push_runs<'a>(runs: &mut Vec<Run<'a>>, clusters: &'a [Cluster], indices: &'a mut [u32]) {
+    let end = |c: &Cluster| c.first as u64 + c.triangles as u64 * 3;
+    let ordered = clusters.windows(2).all(|w| end(&w[0]) == w[1].first as u64)
+        && clusters
+            .last()
+            .is_some_and(|c| end(c) <= indices.len() as u64);
+    if !ordered {
+        runs.push(Run {
+            clusters,
+            base: 0,
+            indices,
+        });
+        return;
+    }
+    let mut rest = &mut indices[clusters[0].first as usize..];
+    for clusters in clusters.chunks(64) {
+        let count = clusters.iter().map(|c| c.triangles as usize * 3).sum();
+        let (part, after) = rest.split_at_mut(count);
+        rest = after;
+        runs.push(Run {
+            clusters,
+            base: clusters[0].first,
+            indices: part,
+        });
+    }
+}
+
+/// [`share_corners`] of a run.
+fn share_run(run: &mut Run) {
     // Open addressing, a slot taken in this cluster when its stamp says so.
     let mut slots = [(u32::MAX, 0u32, 0u32); 512];
-    for (stamp, c) in clusters.iter().enumerate() {
+    for (stamp, c) in run.clusters.iter().enumerate() {
         if c.triangles as usize > CLUSTER_TRIANGLES {
             continue;
         }
-        let first = c.first as usize;
-        let Some(corners) = indices.get_mut(first..first + c.triangles as usize * 3) else {
+        let first = (c.first - run.base) as usize;
+        let Some(corners) = run.indices.get_mut(first..first + c.triangles as usize * 3) else {
             continue;
         };
         for (corner, i) in corners.iter_mut().enumerate() {
