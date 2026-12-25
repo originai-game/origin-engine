@@ -89,6 +89,8 @@ pub(crate) struct Settings {
     /// The player's graphics preset, drawn in place of RenderSettings'
     /// quality fields; `None` draws the game's.
     pub quality: Option<QualityPreset>,
+    /// No full-screen flashes, and calmer cameras.
+    pub reduce_flashing: bool,
     /// The player wants the page fullscreen.
     pub fullscreen: bool,
     /// The GPU adapter the next load asks for: low power (the integrated
@@ -107,6 +109,7 @@ impl Default for Settings {
             auto_min_scale: og_render::MIN_RENDER_SCALE,
             auto_preset_steps: 1,
             quality: None,
+            reduce_flashing: false,
             fullscreen: false,
             low_power: false,
         }
@@ -151,6 +154,11 @@ impl Settings {
             frame_cap,
             quality,
             low_power,
+            reduce_flashing: if given("reduceFlashing") {
+                t.reduce_flashing
+            } else {
+                base.reduce_flashing
+            },
             fullscreen: if given("fullscreen") {
                 t.fullscreen
             } else {
@@ -202,6 +210,7 @@ impl Settings {
                 let i = PRESETS.iter().position(|(_, p)| *p == q).unwrap_or(0);
                 wire::GraphicsQuality::ALL[i]
             }),
+            reduce_flashing: self.reduce_flashing,
             fullscreen: self.fullscreen,
             power_preference: power(self.low_power),
         }

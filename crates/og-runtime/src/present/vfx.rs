@@ -1092,6 +1092,9 @@ pub(crate) fn extract(
     }
     rs.thrown.settle();
     let (width, height) = crate::present::fx::viewport(rs);
+    if rs.display.settings.reduce_flashing {
+        picture.calm();
+    }
     picture.apply(&mut rs.scene, width / height);
 }
 
@@ -1354,6 +1357,15 @@ impl Picture {
         self.saturation = stronger(self.saturation, saturation * k);
         self.invert = stronger(self.invert, (invert * k).min(1.0));
         self.vignette = stronger(self.vignette, (vignette * k).min(1.0));
+    }
+
+    /// DisplaySettings.reduceFlashing: no jump of the whole picture is a flash.
+    fn calm(&mut self) {
+        let most = crate::present::fx::CALM;
+        self.flash.0 = self.flash.0.min(most);
+        self.brightness = self.brightness.clamp(-most, most);
+        self.contrast = self.contrast.clamp(-most, most);
+        self.invert = 0.0;
     }
 
     /// Onto the game's own post effects: its colours are added to the
