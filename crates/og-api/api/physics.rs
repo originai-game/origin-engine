@@ -347,6 +347,13 @@ pub struct Physics {
     #[og::max(32)]
     #[og::tunable]
     pub solverIterations: u32,
+    /// How stiffly touching bodies are pushed apart: the frequency of the spring between them, twice this against a static or kinematic one. Raise it when tall stacks visibly sink into each other or a heavy body into a light one: they sink with one over its square, so at 45 less than half as deep, and nothing else need change. From 60 up raise solverIterations to 8 or more with it, or towers lean and thin bodies are pressed through meshes. Lower is softer, not springier: at 15 a tower of 20 metre boxes sinks 0.4 m.
+    #[og::default(30)]
+    #[og::min(10)]
+    #[og::max(240)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub contactStiffness: f32,
     /// A dynamic body touching something, supported with at most 2 mm of overlap and slower than this before and after a step, loses its residual velocity (the same number in m/s and rad/s); 0 disables it.
     #[og::default(0.02)]
     #[og::min(0)]

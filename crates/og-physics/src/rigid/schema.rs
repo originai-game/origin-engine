@@ -423,6 +423,19 @@ pub struct Physics {
     /// Solver iterations per step (rapier's internal substeps).
     #[reflect(name = "solverIterations", min = 1, max = 32, default = 4, tunable)]
     pub solver_iterations: u32,
+    /// How stiffly touching bodies are pushed apart, as a spring's frequency;
+    /// twice it against what does not give way (a static or kinematic one).
+    /// Stiffer than its solver iterations carry (60 needs 8), stacks lean
+    /// and thin bodies are pressed through meshes.
+    #[reflect(
+        name = "contactStiffness",
+        min = 10,
+        max = 240,
+        unit = "hz",
+        default = 30,
+        tunable
+    )]
+    pub contact_stiffness: f32,
     /// A dynamic body touching something whose speed stays below this before and after a step holds still (velocity zeroed, pose kept); 0 disables. Same number in m/s and rad/s.
     #[reflect(
         name = "restSpeed",
@@ -459,6 +472,7 @@ impl Default for Physics {
             gravity: Vec3::new(0.0, -9.81, 0.0),
             substeps: 1,
             solver_iterations: 4,
+            contact_stiffness: 30.0,
             rest_speed: 0.02,
             sleep_ticks: 0,
             sleep_speed: 0.1,
