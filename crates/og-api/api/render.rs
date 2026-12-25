@@ -698,7 +698,7 @@ pub enum SeamMode {
     on,
     /// Keeps its hard edge.
     off,
-    /// Blends into the ground as `auto` does, and runs into whatever else has `join` where the two touch, whatever their materials: each side takes some of the other's lit colour, half at the line and none a seamWidth from it (32 cm at most, and a quarter of the object's height), so two boulders or a boulder and a cliff have no hard line between them. For stone, earth, snow and other surfaces without a regular pattern: brick courses, boards, tiles and lettering show doubled beside the line. Where the other side is hidden or off the screen the blend narrows to none. Two objects at the very same position and turn (meshes modelled in place, all at the origin) count as one and keep their line.
+    /// Blends into the ground as `auto` does, and runs into whatever else has `join` where the two touch, whatever their materials: each side takes some of the other's lit colour, half at the line and none a seamWidth from it (32 cm at most, and a quarter of the object's height), so two boulders or a boulder and a cliff have no hard line between them. The cliffs of a generated og.Terrain have it by themselves, over 0.15 m; a riverbed's boulders do not. For stone, earth, snow and other surfaces without a regular pattern: brick courses, boards, tiles and lettering show doubled beside the line. Where the other side is hidden or off the screen the blend narrows to none. Two objects at the very same position and turn (meshes modelled in place, all at the origin) count as one and keep their line.
     join,
 }
 
