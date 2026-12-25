@@ -21,14 +21,17 @@ struct DepthView {
 @group(1) @binding(17) var<storage, read> meshlet_foliage: array<vec4<f32>>;
 
 @vertex
-fn vs_depth(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4<f32> {
+fn vs_depth(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> @builtin(position) vec4<f32> {
+  // As meshlet.wgsl `meshlet_vertex` splits them.
+  let vi = vertex & 255u;
+  let ii = instance + (vertex >> 8u);
   let item = meshlet_items[ii];
   let c = meshlet_clusters[item.y * 3u];
   // A corner past the cluster's triangles: degenerate (w 0, clipped). An
   // instance fading (instance.wgsl `look_hidden`) occludes nothing: what
   // stands behind shows through the pixels its dither cuts.
   if (vi / 3u >= c.y || look_hidden(meshlet_instances[item.x * 4u + 3u]) != 0.0) { return vec4<f32>(0.0); }
-  let index = meshlet_indices[c.x + vi];
+  let index = meshlet_indices[c.x + vi] & 0xffffffu;
   let t0 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u]);
   let t1 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u + 1u]);
   let t2 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u + 2u]);

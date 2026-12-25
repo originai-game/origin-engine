@@ -136,13 +136,15 @@ fn equal_depth_meshlets_choose_the_same_triangle_across_frames() {
             ..Default::default()
         });
     }
+    let mut indices = mesh.indices.clone();
+    og_render::meshlet::share_corners(&clusters, &mut indices);
     let clustered = MeshClusters {
         levels: vec![ClusterLevel {
             count: mesh.indices.len() as u32,
             clusters: 0..129,
             ..Default::default()
         }],
-        indices: mesh.indices.clone(),
+        indices,
         clusters,
     };
     let mut scene = RenderScene::new();
@@ -211,7 +213,7 @@ fn foliage_motion_follows_shown_frames_across_restore() {
     assert!(scene.set_mesh_clusters(
         mesh,
         Some(MeshClusters {
-            indices: vec![0, 1, 2],
+            indices: vec![0, 1 | 1 << 24, 2 | 2 << 24],
             levels: vec![ClusterLevel {
                 count: 3,
                 clusters: 0..1,

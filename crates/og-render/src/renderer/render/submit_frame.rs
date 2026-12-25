@@ -166,6 +166,9 @@ impl Renderer {
         if let Some(gc) = self.rw.visibility.gpu_cull.as_mut().filter(|_| gpu_cull) {
             gc.after_submit();
         }
+        if let Some(m) = self.rw.visibility.meshlet.as_mut() {
+            m.after_submit();
+        }
         if let Some(s) = self.world.scatter.get_mut() {
             s.after_submit();
         }

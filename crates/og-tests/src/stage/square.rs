@@ -342,15 +342,17 @@ fn one_level(data: &og_render::MeshData) -> og_render::meshlet::MeshClusters {
             }
         })
         .collect();
+    let mut indices = data.indices.clone();
+    og_render::meshlet::share_corners(&clusters, &mut indices);
     MeshClusters {
         levels: vec![ClusterLevel {
             first: 0,
-            count: data.indices.len() as u32,
+            count: indices.len() as u32,
             error: 0.0,
             clusters: 0..clusters.len() as u32,
         }],
         clusters,
-        indices: data.indices.clone(),
+        indices,
     }
 }
 

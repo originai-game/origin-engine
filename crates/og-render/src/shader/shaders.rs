@@ -97,6 +97,10 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         "meshlet compact",
         crate::meshlet_gpu::compact::compact_source(false),
     );
+    add(
+        "meshlet index list",
+        crate::meshlet_gpu::MESHLET_INDEX_WGSL.to_string(),
+    );
     add("shadow", crate::shadow_source(&hooks));
     // The vegetation's simulated wind field (G2).
     add("wind field", crate::wind_field::source());

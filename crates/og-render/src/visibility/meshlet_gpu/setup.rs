@@ -189,6 +189,7 @@ impl MeshletGpu {
             cluster_layout,
             cull,
             compact,
+            reuse: reuse::Reuse::new(device),
             draw_layout,
             lit: HashMap::new(),
             prepass: HashMap::new(),
