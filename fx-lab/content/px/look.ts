@@ -1,0 +1,49 @@
+import { file } from "@origingame/engine/author";
+
+export default file.look({
+  // A finer grid, eight tones per channel through a gentle Bayer 4 dither: the
+  // frame's quantise holds anything to the look, while art the cook conformed
+  // (64 colours in 6-step ramps, ArtPalette) keeps its own colours.
+  name: "Pixel",
+  mood: "bright",
+  antialias: "off",
+  // Fullscreen at every aspect, with exact 4x pixels at 1080p and 8x at 2160p.
+  Stylise: {
+    pixelHeight: 270,
+    pixelSnap: true,
+    posterize: 8,
+    dither: "bayer4",
+    ditherStrength: 0.5,
+  },
+  RenderSettings: {
+    sky: false,
+    bloom: false,
+    autoExposure: false,
+    toneMapping: "none",
+  },
+  PostEffects: {
+    ao: false,
+  },
+  // The art contract, from the catalogue entry's palette and
+  // assets: 32 to 64 colours in 4- to 6-step ramps; 32 to 48 px characters on 16
+  // x 16 tiles at the preset's 270 lines; a 1-pixel dark line inside the sprite.
+  ArtPalette: {
+    maxColors: 64,
+    rampSteps: 6,
+  },
+  ArtPixels: {
+    unit: 16,
+    logicalHeight: 270,
+    spriteSizes: [16, 32, 48],
+    rotation: "cleanEdge",
+    snap: true,
+  },
+  ArtLine: {
+    width: 1,
+    place: "inside",
+  },
+  ArtCamera: {
+    projection: "orthographic",
+    pixelPerfect: true,
+  },
+});
