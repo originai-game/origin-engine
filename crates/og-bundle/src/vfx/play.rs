@@ -62,6 +62,15 @@ fn ticks(seconds: f32, rate: f32) -> u64 {
     (f64::from(seconds) * f64::from(rate)).round().max(0.0) as u64
 }
 
+/// The seed of emitter element `i`'s particles in its `pass` round the part that
+/// repeats, for an effect playing with `seed`. One without a seed of its `own`
+/// draws its own chance; those that share one draw alike.
+fn emitter_seed(seed: u32, own: u32, i: usize, pass: u64) -> u64 {
+    let place = if own == 0 { (i as u64 + 1) << 40 } else { 0 };
+    let round = pass.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    splitmix(u64::from(seed.wrapping_add(own)) ^ place ^ round)
+}
+
 fn tinted(c: [f32; 4], t: Vec3) -> [f32; 4] {
     [c[0] * t.x, c[1] * t.y, c[2] * t.z, c[3]]
 }
@@ -670,9 +679,7 @@ impl Vfx {
                                     transform: m * el.local(),
                                     start_tick: start,
                                     stop_tick,
-                                    seed: splitmix(
-                                        u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40,
-                                    ),
+                                    seed: emitter_seed(seed, *s, i, 0),
                                     emission: amount.min(1.0),
                                 },
                             });
@@ -706,15 +713,7 @@ impl Vfx {
                                 Some(st) => pass_te.min((st - begin) as f32 / rate),
                                 None => pass_te,
                             };
-                            let pass_seed = if pass == 0 {
-                                splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40)
-                            } else {
-                                splitmix(
-                                    u64::from(seed.wrapping_add(*s))
-                                        ^ (i as u64 + 1) << 40
-                                        ^ pass.wrapping_mul(0x9e37_79b9_7f4a_7c15),
-                                )
-                            };
+                            let pass_seed = emitter_seed(seed, *s, i, pass);
                             out.push(VfxDraw {
                                 element: i,
                                 id: element_id_pass(at.id, i, pass),
@@ -813,7 +812,7 @@ impl Vfx {
                         // The element's index draws its own stream: emitters
                         // alike but for colour would otherwise throw their
                         // particles to the same places.
-                        seed: splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40),
+                        seed: emitter_seed(seed, *s, i, 0),
                         emission: amount.min(1.0),
                     }
                 }
@@ -1065,7 +1064,7 @@ impl Vfx {
                         transform: m * el.local(),
                         start_tick: begin,
                         stop_tick: elem_stop,
-                        seed: splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40),
+                        seed: emitter_seed(seed, *s, i, 0),
                         emission: amount.min(1.0),
                     },
                 });
@@ -1178,15 +1177,7 @@ impl Vfx {
                             Some(st) => pass_te.min((st - begin) as f32 / rate),
                             None => pass_te,
                         };
-                        let pass_seed = if pass == 0 {
-                            splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40)
-                        } else {
-                            splitmix(
-                                u64::from(seed.wrapping_add(*s))
-                                    ^ (i as u64 + 1) << 40
-                                    ^ pass.wrapping_mul(0x9e37_79b9_7f4a_7c15),
-                            )
-                        };
+                        let pass_seed = emitter_seed(seed, *s, i, pass);
                         out.push(VfxDraw {
                             element: i,
                             id: element_id_pass(at.id, i, pass),
@@ -1335,7 +1326,7 @@ impl Vfx {
                     transform: m * el.local_at(motion_t),
                     start_tick: begin,
                     stop_tick,
-                    seed: splitmix(u64::from(seed.wrapping_add(*s)) ^ (i as u64 + 1) << 40),
+                    seed: emitter_seed(seed, *s, i, 0),
                     emission: amount.min(1.0),
                 }
             }

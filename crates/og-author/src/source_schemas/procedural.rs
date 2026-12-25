@@ -1507,7 +1507,9 @@ pub enum VfxNode {
     Emitter {
         /// Written here, or a `file.particles`.
         asset: EmitterInputOrRef,
-        /// Fixes its chance; omit to take the instance's.
+        /// Emitters of one effect that share a seed throw alike. With the same rate or bursts,
+        /// shape, speed, lifetime, drag and gravity their particles fly together: a `medium`
+        /// smoke with an `emissive` fire inside it. Omit: a chance of its own.
         seed: Option<u32>,
     },
     /// A shape drawn with an effect material, unlit: a shock wave, a slash, a dome, a beam of
