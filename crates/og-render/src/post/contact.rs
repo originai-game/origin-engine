@@ -431,8 +431,16 @@ impl ContactPasses {
             }
             row[3] = self.frame as f32;
             let centre = Vec3::new(row[0], row[1], row[2]);
+            // Bend's floor on w is for a direction of length 1: the sun's
+            // proxy, a far plane away, would stand off the pixels an i32
+            // counts where the sun is square to the view.
+            let towards = if index == SUN_CONTACT && !cam.orthographic {
+                centre.normalize()
+            } else {
+                centre
+            };
             let mut light = light_coordinate(
-                cam.proj * centre.extend(1.0),
+                cam.proj * towards.extend(1.0),
                 row[2],
                 cam.orthographic,
                 far,
