@@ -180,11 +180,15 @@ pub(super) fn add_gltf(
             .map_err(|e| e.to_string())?;
         drop(bytes);
         let mut texture = |id: &str| {
-            let (tb, bundle) = assets.blob_from(id, Some(owner))?;
-            let tex = bundle.texture(id, tb.bytes()).map_err(|e| e.to_string())?;
-            match prepare_texture(eng, &tex, formats.as_ref()) {
+            let answer = match assets.texture_from(id, Some(owner), formats.as_ref()) {
+                Fetch::Ready(tex) => prepare_texture(eng, &tex, formats.as_ref()),
+                Fetch::Pending => Fetch::Pending,
+                Fetch::Failed(e) => return Err(e),
+            };
+            match answer {
                 Fetch::Ready(d) => Ok(d),
                 Fetch::Pending => {
+                    assets.texture_facts(id, Some(owner))?;
                     pending.insert(id.to_string());
                     Ok(og_render::TextureSource::Rgba(
                         crate::world::stream::placeholder(),

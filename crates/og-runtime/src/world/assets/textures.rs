@@ -5,6 +5,87 @@ use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 
+impl Assets {
+    /// Cooked texture `id` for the host's texture hook. A Basis texture's
+    /// file is let go of once read: what the host holds is asked about by
+    /// the texture's facts, its `ktx2` empty, and one the host let go of is
+    /// read again, `Pending` while a host fetches it.
+    pub(crate) fn texture_from(
+        &self,
+        id: &str,
+        owner: Option<usize>,
+        formats: Option<&og_render::TextureFormats>,
+    ) -> Fetch<og_bundle::runtime::CookedTexture> {
+        let texture = self
+            .source(id, owner)
+            .and_then(|owner| match self.facts_read(id, owner) {
+                Some(t) if hooks().is_some_and(|h| h.texture_held(&t, formats)) => Ok(Some(t)),
+                _ => self.read_texture(id, owner),
+            });
+        match texture {
+            Ok(Some(t)) => Fetch::Ready(t),
+            Ok(None) => Fetch::Pending,
+            Err(e) => Fetch::Failed(e),
+        }
+    }
+
+    /// What cooked texture `id` is; its `ktx2` may be empty.
+    pub(crate) fn texture_facts(
+        &self,
+        id: &str,
+        owner: Option<usize>,
+    ) -> Result<og_bundle::runtime::CookedTexture, String> {
+        let owner = self.source(id, owner)?;
+        match self.facts_read(id, owner) {
+            Some(t) => Ok(t),
+            None => self.read_texture(id, owner)?.ok_or_else(|| {
+                format!("{id} is still being fetched; load it once its bundle is ready")
+            }),
+        }
+    }
+
+    /// The facts kept of a texture read before, unless its file changed.
+    fn facts_read(&self, id: &str, owner: usize) -> Option<og_bundle::runtime::CookedTexture> {
+        let read = self.textures_read.borrow();
+        let (hash, texture) = read.get(&(owner, id.to_owned()))?;
+        let (bundle, _) = self.bundle_from(id, Some(owner)).ok()?;
+        (bundle.output(id).ok()?.hash == *hash).then(|| texture.clone())
+    }
+
+    fn read_texture(
+        &self,
+        id: &str,
+        owner: usize,
+    ) -> Result<Option<og_bundle::runtime::CookedTexture>, String> {
+        let Some((bytes, bundle)) = self.fetch_blob_from(id, Some(owner))? else {
+            return Ok(None);
+        };
+        let mut texture = bundle
+            .texture(id, bytes.bytes())
+            .map_err(|e| e.to_string())?;
+        let out = bundle.output(id).map_err(|e| e.to_string())?;
+        // An RGBA8 one is decoded from its bytes at every load, and a sway
+        // atlas's parts are read beside its texels.
+        if out.group.is_none()
+            && texture.meta.codec != og_bundle::format::codec::RGBA8
+            && matches!(bundle.sway(id, bytes.bytes()), Ok(None))
+        {
+            let ktx2 = std::mem::take(&mut texture.ktx2);
+            self.textures_read
+                .borrow_mut()
+                .insert((owner, id.to_owned()), (out.hash, texture.clone()));
+            texture.ktx2 = ktx2;
+            let (_, dir) = self.bundle_from(id, Some(owner))?;
+            let path = format!("{dir}/{}", out.file);
+            if let Some(h) = hooks() {
+                h.release_stream(&path, &[]);
+            }
+            self.taken.borrow_mut().insert(path, out.hash);
+        }
+        Ok(Some(texture))
+    }
+}
+
 /// A texture prepared without waiting for a native or web worker. This
 /// state belongs to presentation, never to the world's snapshot or hash.
 pub(crate) fn prepare_texture(
@@ -136,28 +217,28 @@ pub fn prepare_textures(id: u32) -> og_api::wire::WebPreparedTextures {
                 }
             };
             let mut entries = Vec::with_capacity(ids.len());
-            // Stream one texture at a time so peak WASM heap never holds all
-            // raw KTX2 payloads simultaneously.
-            for tex_id in ids {
-                let decoded = {
-                    let a = eng.assets.borrow();
-                    a.blob_from(&tex_id, Some(bundle_idx))
-                        .ok()
-                        .and_then(|(bytes, bundle)| bundle.texture(&tex_id, bytes.bytes()).ok())
+            for id in ids {
+                // One at a time, each file let go of as the transcoders
+                // take it: the heap never holds them all twice.
+                let a = eng.assets.borrow();
+                let (t, pending) = match a.texture_from(&id, Some(bundle_idx), formats.as_ref()) {
+                    Fetch::Ready(t) => {
+                        let pending = texture_pending(&eng, &t, formats.as_ref());
+                        (t, pending)
+                    }
+                    Fetch::Pending => match a.texture_facts(&id, Some(bundle_idx)) {
+                        Ok(t) => (t, true),
+                        Err(_) => continue,
+                    },
+                    Fetch::Failed(_) => continue,
                 };
-                let Some(mut t) = decoded else { continue };
                 if t.meta.codec == og_bundle::format::codec::RGBA8 {
                     continue;
                 }
-                let format_name = t.target_format(formats.as_ref()).name();
-                let is_pending = texture_pending(&eng, &t, formats.as_ref());
-                // Drop raw KTX2 bytes immediately after first transcoder dispatch:
-                // `prepared_key` only depends on `content_hash` and `meta`.
-                t.ktx2 = Vec::new();
                 entries.push(BootTexture {
-                    texture: t,
-                    format_name,
-                    pending: is_pending,
+                    id,
+                    format_name: t.target_format(formats.as_ref()).name(),
+                    pending,
                 });
             }
             entries
@@ -167,7 +248,12 @@ pub fn prepare_textures(id: u32) -> og_api::wire::WebPreparedTextures {
     let mut pending = 0u32;
     for entry in &mut entries {
         if entry.pending {
-            entry.pending = texture_pending(&eng, &entry.texture, formats.as_ref());
+            let a = eng.assets.borrow();
+            entry.pending = match a.texture_from(&entry.id, Some(bundle_idx), formats.as_ref()) {
+                Fetch::Ready(t) => texture_pending(&eng, &t, formats.as_ref()),
+                Fetch::Pending => true,
+                Fetch::Failed(_) => false,
+            };
             if entry.pending {
                 pending += 1;
             }
@@ -184,15 +270,6 @@ pub fn prepare_textures(id: u32) -> og_api::wire::WebPreparedTextures {
         total,
         pending,
         formats: used.join("+"),
-    }
-}
-
-/// Has the boot's cache fill read its textures again at its next ask: the
-/// host lost a transcode it had been handed (a Worker broke with its
-/// bytes), and the records the fill kept hold none to hand over again.
-pub fn reprepare_textures(id: u32) {
-    if let Ok(eng) = crate::engine::engine(id) {
-        eng.assets.borrow_mut().prepared_boot = None;
     }
 }
 
@@ -295,7 +372,7 @@ fn link_normal(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
     let name = format!("{id}#normal");
     let owner = {
         let assets = eng.assets.borrow();
-        if assets.blob(&name).is_err() {
+        if assets.bundle_for(&name).is_err() {
             return;
         }
         assets.source(&name, None).ok()
@@ -384,10 +461,7 @@ fn decode_texture(
         Fetch::Ready((data, pixel, orientation)) => Ok((data, pixel, orientation, false)),
         Fetch::Pending => {
             let assets = eng.assets.borrow();
-            let (bytes, bundle) = assets.blob(id)?;
-            let tex = bundle
-                .texture(id, bytes.bytes())
-                .map_err(|e| e.to_string())?;
+            let tex = assets.texture_facts(id, None)?;
             Ok((
                 og_render::TextureSource::Rgba(crate::world::stream::placeholder()),
                 tex.is_pixel_art(),
@@ -416,12 +490,10 @@ pub(super) fn decode_from(
 ) -> Fetch<(og_render::TextureSource, bool, og_render::UiOrientation)> {
     let formats = texture_formats(eng);
     let assets = eng.assets.borrow();
-    let tex = match assets
-        .blob_from(id, owner)
-        .and_then(|(bytes, bundle)| bundle.texture(id, bytes.bytes()).map_err(|e| e.to_string()))
-    {
-        Ok(t) => t,
-        Err(e) => return Fetch::Failed(e),
+    let tex = match assets.texture_from(id, owner, formats.as_ref()) {
+        Fetch::Ready(t) => t,
+        Fetch::Pending => return Fetch::Pending,
+        Fetch::Failed(e) => return Fetch::Failed(e),
     };
     let pixel = tex.is_pixel_art();
     let orientation = og_render::UiOrientation::from_exif(tex.orientation);
@@ -737,7 +809,10 @@ fn link_index(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
         let name = format!("{id}#index");
         let (known, owner) = {
             let assets = eng.assets.borrow();
-            (assets.blob(&name).is_ok(), assets.source(&name, None).ok())
+            (
+                assets.bundle_for(&name).is_ok(),
+                assets.source(&name, None).ok(),
+            )
         };
         match known.then(|| decode_texture(eng, &name)) {
             Some(Ok((data, pixel, _, pending))) => {
@@ -802,10 +877,11 @@ pub(crate) fn texture_array_data(
         let mut layers = Vec::with_capacity(array.layers.len());
         let mut pixel = false;
         for l in &array.layers {
-            let (bytes, bundle) = assets.blob(l)?;
-            let tex = bundle
-                .texture(l, bytes.bytes())
-                .map_err(|e| e.to_string())?;
+            let tex = match assets.texture_from(l, None, formats.as_ref()) {
+                Fetch::Ready(t) => t,
+                Fetch::Pending => return Err(format!("{l}: the layer is still being fetched")),
+                Fetch::Failed(e) => return Err(e),
+            };
             pixel = tex.is_pixel_art();
             // Natively a layer is transcoded here, at once.
             #[cfg(not(target_arch = "wasm32"))]

@@ -29,7 +29,7 @@ fn job_key(name: &str) -> Option<TextureKey> {
 /// transcoders: an RGBA8-coded one.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 fn decoded_at_once(texture: &og_bundle::runtime::CookedTexture) -> bool {
-    texture.meta.codec == og_bundle::format::codec::RGBA8 || texture.ktx2.is_empty()
+    texture.meta.codec == og_bundle::format::codec::RGBA8
 }
 
 /// The texture hook (`Hooks::texture`): the one way a cooked texture is
@@ -78,12 +78,22 @@ pub(crate) fn texture(
     transcode(texture, formats, key)
 }
 
+/// Whether [`texture`] answers for `texture` by its key alone: it was
+/// handed to the transcoders, or they answered (`Hooks::texture_held`).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn texture_held(
+    texture: &og_bundle::runtime::CookedTexture,
+    formats: Option<&og_render::TextureFormats>,
+) -> bool {
+    let key = (texture.id.clone(), texture.prepared_key(formats));
+    TRANSCODING.with(|t| t.borrow().contains(&key))
+        || UNTRANSCODED.with(|u| u.borrow().contains_key(&key))
+        || TEXTURES.with(|t| t.borrow().contains_key(&key))
+}
+
 /// The pending query (`Hooks::texture_pending`): whether [`texture`] would
 /// answer `Pending`, the transcode started if it had none, without copying
-/// a prepared texture or decoding an RGBA8 one. A texture already handed
-/// to the transcoders is asked about by its key alone: the boot's cache
-/// fill keeps its record without the KTX2 bytes it handed over
-/// (og-runtime `prepare_textures`).
+/// a prepared texture or decoding an RGBA8 one.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn texture_pending(
     texture: &og_bundle::runtime::CookedTexture,
@@ -159,22 +169,14 @@ pub fn og_web_fail_texture(key: String, reason: String) {
     }
 }
 
-thread_local! {
-    /// A transcode was lost since the boot's cache fill last asked
-    /// ([`og_web_retry_texture`]).
-    static LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 /// A job the transcoder lost before answering it (`key` as the transcoder
 /// was given it; its bytes went with a Worker that broke): no longer being
-/// transcoded, so the next ask for the texture hands it over again. The
-/// boot's cache fill, whose records keep no bytes, reads its textures again
-/// to do so.
+/// transcoded, so the next ask for the texture reads its file again and
+/// hands it over.
 #[wasm_bindgen]
 pub fn og_web_retry_texture(key: String) {
     if let Some(key) = job_key(&key) {
         TRANSCODING.with(|t| t.borrow_mut().remove(&key));
-        LOST.with(|l| l.set(true));
     }
 }
 
@@ -498,8 +500,5 @@ pub fn og_web_set_fetcher(fetch: js_sys::Function) {
 /// Worker asks again until none is pending.
 #[wasm_bindgen]
 pub fn og_web_prepare_textures(engine: u32) -> Vec<u8> {
-    if LOST.with(|l| l.replace(false)) {
-        og_runtime::reprepare_textures(engine);
-    }
     og_api::wire::encode_value(&og_runtime::prepare_textures(engine))
 }

@@ -202,10 +202,7 @@ fn register(a: &super::assets::Assets, m: &mut Mips, rs: &mut extract::RenderSta
         if a.bundle_from(&mips_id(&id), bundle).is_err() {
             continue;
         }
-        let Ok(tex) = a
-            .blob_from(&id, bundle)
-            .and_then(|(b, bundle)| bundle.texture(&id, b.bytes()).map_err(|e| e.to_string()))
-        else {
+        let Ok(tex) = a.texture_facts(&id, bundle) else {
             continue;
         };
         let Some(chain) = tex.mips else {
@@ -485,15 +482,14 @@ fn show_tail(
     } else {
         let formats = formats(rs);
         let e = &m.entries[i];
-        let tex = a
-            .blob_from(&e.id, e.bundle)
-            .and_then(|(b, bundle)| bundle.texture(&e.id, b.bytes()).map_err(|x| x.to_string()));
-        let decoded = match tex.map(|t| transcode(rs, &t, formats.as_ref())) {
-            Ok(super::assets::Fetch::Ready(s)) => s,
-            Ok(super::assets::Fetch::Pending) => return false,
-            // A swap never discards the chain that is already bound while
-            // its replacement is unavailable, even if the decode failed.
-            Ok(super::assets::Fetch::Failed(_)) | Err(_) => return false,
+        let super::assets::Fetch::Ready(tex) = a.texture_from(&e.id, e.bundle, formats.as_ref())
+        else {
+            return false;
+        };
+        // A swap never discards the chain that is already bound while its
+        // replacement is unavailable, even if the decode failed.
+        let super::assets::Fetch::Ready(decoded) = transcode(rs, &tex, formats.as_ref()) else {
+            return false;
         };
         m.entries[i].tail_source = Some(decoded.clone());
         decoded

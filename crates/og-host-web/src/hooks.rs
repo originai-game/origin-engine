@@ -132,6 +132,15 @@ impl Hooks for WebHooks {
         crate::assets::texture_pending(texture, formats)
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn texture_held(
+        &self,
+        texture: &og_bundle::runtime::CookedTexture,
+        formats: Option<&og_render::TextureFormats>,
+    ) -> bool {
+        crate::assets::texture_held(texture, formats)
+    }
+
     fn release_stream(&self, pack: &str, textures: &[String]) {
         FILES.with(|f| f.borrow_mut().remove(pack));
         if REQUESTED.with(|r| r.borrow().contains_key(pack)) {
