@@ -31,6 +31,9 @@ pub(super) fn validated(desc: Option<&[u8]>) -> Result<RiparianDesc, String> {
     if !(0. ..=1.).contains(&d.moss_fringe) {
         return Err("mossFringe must be 0..1 m".into());
     }
+    if !(0. ..=20000.).contains(&d.moss_shoots) {
+        return Err("mossShoots must be 0..20000 a square metre".into());
+    }
     let n = d.columns as usize;
     let h = &d.heights;
     if !(2..=4097).contains(&n)
