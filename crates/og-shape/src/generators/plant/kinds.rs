@@ -337,6 +337,7 @@ impl Kind {
                         twig(),
                     ],
                 );
+                p.growth = Growth::Rosette;
                 p.crown = OPEN;
                 p.leaves = Some(Leaves {
                     rows: 2,
