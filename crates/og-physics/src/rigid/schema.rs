@@ -267,6 +267,12 @@ pub struct Collider {
     /// Rounding radius added around polygonal shapes (box, cylinder, cone, convex, diamond, hexagon); 0 is sharp.
     #[reflect(name = "roundRadius", min = 0, unit = "m", tunable)]
     pub round_radius: f32,
+    /// How far off its shape contacts hold the collider (the two colliders'
+    /// add up): a gap that shows; on a mesh, one that thin bodies are not
+    /// pressed through. Queries, characters, soft bodies and fluids meet the
+    /// shape itself.
+    #[reflect(name = "contactSkin", min = 0, unit = "m", tunable)]
+    pub contact_skin: f32,
     /// How friction combines with another collider: average, min, multiply or max.
     #[reflect(
         name = "frictionCombine",
@@ -317,6 +323,7 @@ impl Default for Collider {
             layers: 1,
             mask: u32::MAX,
             round_radius: 0.0,
+            contact_skin: 0.0,
             friction_combine: COMBINE_AVERAGE,
             restitution_combine: COMBINE_AVERAGE,
             solver_layers: 0,

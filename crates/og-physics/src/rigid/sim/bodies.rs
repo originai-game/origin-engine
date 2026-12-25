@@ -86,9 +86,9 @@ enum Plan {
 }
 
 /// Whether two colliders have the same structural topology (shape, size,
-/// round_radius, offset, density, sensor flag); friction/restitution/combine/
-/// layers/mask/solver_layers/solver_mask/enabled are patched in place without
-/// rebuilding the collider or body.
+/// round_radius, contact_skin, offset, density, sensor flag); friction/
+/// restitution/combine/layers/mask/solver_layers/solver_mask/enabled are
+/// patched in place without rebuilding the collider or body.
 fn same_collider_topology(a: &Collider, b: &Collider) -> bool {
     let topo = |x: &Collider| Collider {
         friction: 0.0,

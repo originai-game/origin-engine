@@ -318,6 +318,7 @@ pub(super) fn chunk_collider(
         ("friction", c.friction),
         ("restitution", c.restitution),
         ("density", c.density),
+        ("contactSkin", c.contact_skin),
     ] {
         if !(x >= 0.0 && x.is_finite()) {
             return Err(invalid(what, x).context(format!("entity {entity}")));
@@ -342,6 +343,7 @@ pub(super) fn stamps_collider(
         ("friction", c.friction),
         ("restitution", c.restitution),
         ("density", c.density),
+        ("contactSkin", c.contact_skin),
     ] {
         if !(x >= 0.0 && x.is_finite()) {
             return Err(invalid(what, x).context(format!("entity {entity}")));
@@ -406,6 +408,7 @@ pub(super) fn collider(
         ("friction", c.friction),
         ("restitution", c.restitution),
         ("density", c.density),
+        ("contactSkin", c.contact_skin),
     ] {
         if !(x >= 0.0 && x.is_finite()) {
             return Err(invalid(what, x).context(format!("entity {entity}")));
@@ -429,6 +432,7 @@ fn builder(
         .friction_combine_rule(combine_rule(c.friction_combine))
         .restitution(c.restitution)
         .restitution_combine_rule(combine_rule(c.restitution_combine))
+        .contact_skin(c.contact_skin)
         .sensor(c.sensor)
         .collision_groups(groups(c))
         .solver_groups(solver_groups(c))
