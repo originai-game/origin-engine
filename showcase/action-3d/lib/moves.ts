@@ -12,12 +12,12 @@ export const MOVES = {
 export const CLEAVE = { startup: 40, active: 7, recovery: 37, damage: 18, volumes: 1 };
 export const OVERHEAD = { startup: 60, active: 10, recovery: 28, damage: 26, volumes: 1 };
 /**
- * Cinderfall's cast, and the charged slash's pace through it: the coil, the
- * hold over the blade, the cut (its blade crosses the front at tick 66,
- * content/fx/cinderfall.ts's "strike") and the follow-through.
+ * Cinderfall's cast in seconds of the effect's own clock (og.Vfx.elapsed), and
+ * the charged slash's pace through it: the coil, the hold over the blade, the
+ * cut (its blade crosses the front at 1.1, content/fx/cinderfall.ts's
+ * "strike") and the follow-through, the 0.15 s the world holds included.
  */
 export const ULTIMATE = {
-  ticks: 124,
   recharge: 1200,
-  pace: [{ until: 24, scale: 1.5 }, { until: 58, scale: 0.12 }, { until: 66, scale: 1 }, { until: 124, scale: 0.62 }],
+  pace: [{ until: 0.4, scale: 1.5 }, { until: 0.96, scale: 0.12 }, { until: 1.1, scale: 1 }, { until: 2.2, scale: 0.62 }],
 } as const;

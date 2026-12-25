@@ -207,16 +207,16 @@ export const Knight = defineSystem(
     }
 
     // Cinderfall holds him where he stands.
-    const cast = must(world.resource(Ultimate));
-    if (cast.ticks > 0) {
-      Object.assign(hero, { rollTicks: 0, guarding: false, facing: cast.heading });
+    const ultimate = must(world.resource(Ultimate));
+    if (ultimate.cast !== 0) {
+      Object.assign(hero, { rollTicks: 0, guarding: false, facing: ultimate.heading });
       must(world.set(k, og.Attack, { move: 0 as Entity }));
     }
     const attack = must(world.get(k, og.Attack));
     let vx = 0;
     let vz = 0;
     let action = Act.Move;
-    if (cast.ticks > 0) {
+    if (ultimate.cast !== 0) {
       action = Act.Ultimate;
     } else if (hero.rollTicks > 0) {
       const elapsed = HERO_TUNING.rollTicks - hero.rollTicks;
@@ -265,7 +265,7 @@ export const Knight = defineSystem(
       if (steering && !hero.guarding) hero.facing = math.atan2(dir.x, dir.z);
     }
 
-    const busy = cast.ticks > 0 || hero.rollTicks > 0 || flinching || (attack.move !== 0 && !attack.cancelable);
+    const busy = ultimate.cast !== 0 || hero.rollTicks > 0 || flinching || (attack.move !== 0 && !attack.cancelable);
     if (busy !== hero.busy) {
       must(busy ? og.play.tagAdd(world, k, BUSY) : og.play.tagRemove(world, k, BUSY));
       hero.busy = busy;
