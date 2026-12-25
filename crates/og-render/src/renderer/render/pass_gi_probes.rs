@@ -134,6 +134,13 @@ impl Renderer {
             &scene.lighting.baked.volumes[..]
         };
         let coats = self.count_coats(scene);
+        self.lights.on_hair = self.lamps_on_hair(scene);
+        // Room for as many as there ever were: a buffer made anew forgets the
+        // probes' light.
+        let lamps = self.lights.on_hair.len();
+        if lamps > self.lights.on_hair_most {
+            self.lights.on_hair_most = lamps.next_power_of_two();
+        }
         let limits = self.device.limits();
         let most = (limits.max_storage_buffer_binding_size).min(limits.max_buffer_size) / 16;
         let field = &mut self.lights.field;
@@ -143,7 +150,11 @@ impl Renderer {
         // as much for each, so a coat that moves never makes the buffer again.
         let volumes_at = live_at + live * crate::field::RECORD;
         let volumes = match &self.world.strands {
-            Some(s) => s.volume_vec4s(coats, (most as usize).saturating_sub(volumes_at)),
+            Some(s) => s.volume_vec4s(
+                coats,
+                self.lights.on_hair_most,
+                (most as usize).saturating_sub(volumes_at),
+            ),
             None => 0,
         };
         let fit = field.ensure(&self.device, &self.queue, (volumes_at, volumes), live);

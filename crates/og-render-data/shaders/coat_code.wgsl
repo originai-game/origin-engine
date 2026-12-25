@@ -1,6 +1,9 @@
 // How a coat's grids hold their numbers (coat_grid.wgsl): three in each whole
 // number a float holds exactly, a byte each.
 
+// The rows an instance has in the table (density.rs `ROWS`).
+const COAT_ROWS: u32 = 9u;
+
 // The hairs a light crosses in a strand a metre wide (density.rs).
 const HAIRS_PER_METRE: f32 = 5000.0;
 
