@@ -141,20 +141,21 @@ fn coat_way(lamp: u32, p: vec3<f32>, l: vec3<f32>, far: f32) -> vec4<f32> {
       continue;
     }
     o.z = min(o.z, clear);
-    // Overlapping coats see the same skin. Give its deepest crossing the
-    // coverage of the best sampled coat: a single corner from across a
-    // parting must not cast its full shadow on the other side.
+    // A coat of which but one corner is held, from across a parting, must not
+    // cast the whole of its shadow here: each counts by its share of the best held.
+    // Overlapping coats see the same skin, whose deepest crossing is taken.
     skin = max(skin, vec2<f32>(way.z, held));
-    way /= held;
     let size = abs(coat_local(row, vec4<f32>(l, 0.0)) * info.z);
     let metres = lo.w / max(size.x, max(size.y, size.z)) * info.z;
-    o.x += count_of(way.x);
-    o.y = max(o.y, min((COAT_LONGEST * way.y + 1.0) * metres, far));
+    o.x += count_of(way.x / held) * held;
+    o.y = max(o.y, min((COAT_LONGEST * way.y + held) * metres, far * held));
   }
   if (skin.y <= 0.0) {
     o.z = alone;
-  } else if (lamp > 0u) { coat_empty |= empty; }
-  o.z = min(o.z, coat_bare(skin.x / max(skin.y, 1e-6) - 0.5));
+  } else {
+    if (lamp > 0u) { coat_empty |= empty; }
+    o = vec4<f32>(o.xy / skin.y, min(o.z, coat_bare(skin.x / skin.y - 0.5)), 1.0);
+  }
   o.w = coat_missed(o.x);
   return o;
 }
