@@ -63,6 +63,10 @@ impl Renderer {
                 continue;
             }
             if let RunSource::Strip(look, texture, points, effect, hook) = source {
+                // No copy of the image to bend among the sprites.
+                if look == ribbons::StripLook::Distort {
+                    continue;
+                }
                 self.draw_strip_run(
                     pass, None, look, texture, points, run.first, run.count, effect, hook, marked,
                 );

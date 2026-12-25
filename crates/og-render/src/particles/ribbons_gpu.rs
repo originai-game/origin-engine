@@ -73,7 +73,7 @@ struct StyleGpu {
 }
 
 impl StyleGpu {
-    fn of(style: &TrailStyle, tick_rate: f32) -> StyleGpu {
+    fn of(style: &TrailStyle, materials: &[crate::EffectMaterial], tick_rate: f32) -> StyleGpu {
         let mut s = StyleGpu {
             life_ticks: life_ticks(style, tick_rate).min(u64::from(u32::MAX)) as u32,
             min_distance: style.min_distance,
@@ -94,7 +94,7 @@ impl StyleGpu {
         }
         for (i, &(t, c)) in style.color.keys.iter().take(MAX_CURVE_KEYS).enumerate() {
             s.color_t[i / 4][i % 4] = t;
-            s.color[i] = c;
+            s.color[i] = crate::ribbons::StripLook::color(style.look, style.effect, materials, c);
         }
         s
     }
@@ -128,10 +128,11 @@ pub(crate) struct GpuTrails {
     /// Made on first use (deferred.rs).
     pub(crate) pipeline: Deferred<wgpu::ComputePipeline>,
     pub(crate) draw_layout: wgpu::BindGroupLayout,
-    /// The strip points for `vs_strip` (group 2).
+    /// The strip points for `vs_strip` (group 2), without a scene.
     pub(crate) draw_group: wgpu::BindGroup,
+    white: wgpu::TextureView,
     /// The strip pipelines, one a look (`StripLook::ALL`'s order).
-    pub(crate) pipelines: [Sampled<wgpu::RenderPipeline>; 5],
+    pub(crate) pipelines: [Sampled<wgpu::RenderPipeline>; 6],
     scene_id: u64,
     frame: u64,
     /// Origin moves since the last frame, added to every remembered point.
@@ -186,6 +187,46 @@ fn buffer(
 
 const STORAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE.union(wgpu::BufferUsages::COPY_DST);
 
+/// What a distortion strip reads, in its group 2: the image copied behind it
+/// (1) and that image's depth (2).
+pub(crate) fn scene_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
+    [(1, true), (2, false)].map(|(binding, filterable)| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    })
+}
+
+/// A strip draw's group 2: the strip points (none for the strips drawn from
+/// vertices), then the image and its depth.
+pub(crate) fn strip_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    points: Option<&wgpu::TextureView>,
+    [scene, depth]: [&wgpu::TextureView; 2],
+) -> wgpu::BindGroup {
+    let views = [(0, points), (1, Some(scene)), (2, Some(depth))];
+    let entries: Vec<_> = views
+        .into_iter()
+        .filter_map(|(binding, view)| {
+            Some(wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view?),
+            })
+        })
+        .collect();
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("strip"),
+        layout,
+        entries: &entries,
+    })
+}
+
 impl GpuTrails {
     /// Whether the device runs this path: compute (the strips' vertex
     /// stage reads the points from a data texture).
@@ -193,23 +234,30 @@ impl GpuTrails {
         flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
     }
 
-    /// The layout of `vs_strip`'s group 2 (the strip points), for the
-    /// strip pipelines' layout.
+    /// The layout of `vs_strip`'s group 2 (the strip points, then what a
+    /// distortion reads: [`scene_entries`]), for the strip pipelines' layout.
     pub(crate) fn draw_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        let points = crate::gpu::data_texture::data_entry(0, wgpu::ShaderStages::VERTEX, true);
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("strip points"),
-            entries: &[crate::gpu::data_texture::data_entry(
-                0,
-                wgpu::ShaderStages::VERTEX,
-                true,
-            )],
+            entries: &[&[points], &scene_entries()[..]].concat(),
         })
+    }
+
+    /// `vs_strip`'s group 2 over the image `scene` and its depth.
+    pub(crate) fn scene_group(
+        &self,
+        device: &wgpu::Device,
+        scene: [&wgpu::TextureView; 2],
+    ) -> wgpu::BindGroup {
+        strip_group(device, &self.draw_layout, Some(&self.points.view), scene)
     }
 
     pub(crate) fn new(
         device: &wgpu::Device,
         draw_layout: wgpu::BindGroupLayout,
-        pipelines: [Sampled<wgpu::RenderPipeline>; 5],
+        white: wgpu::TextureView,
+        pipelines: [Sampled<wgpu::RenderPipeline>; 6],
     ) -> GpuTrails {
         let compute = wgpu::ShaderStages::COMPUTE;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -265,7 +313,7 @@ impl GpuTrails {
             })
         };
         let points = points_texture(device, 256);
-        let draw_group = Self::group(device, &draw_layout, &points);
+        let draw_group = strip_group(device, &draw_layout, Some(&points.view), [&white, &white]);
         GpuTrails {
             slots: HashMap::new(),
             ranges: Ranges::default(),
@@ -294,27 +342,13 @@ impl GpuTrails {
             pipeline,
             draw_layout,
             draw_group,
+            white,
             pipelines,
             scene_id: 0,
             frame: 0,
             shift: Vec3::ZERO,
             pending: None,
         }
-    }
-
-    fn group(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        points: &DataTexture,
-    ) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("strip points"),
-            layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&points.view),
-            }],
-        })
     }
 
     /// Carries the histories across a move of the render origin
@@ -531,7 +565,7 @@ impl GpuTrails {
         if points.len() as u32 * TEXELS > self.points.texels {
             self.points = points_texture(device, (points.len() as u32).next_power_of_two());
             self.points_gen += 1;
-            self.draw_group = Self::group(device, &self.draw_layout, &self.points);
+            self.draw_group = self.scene_group(device, [&self.white, &self.white]);
         }
         self.points.write(queue, 0, bytemuck::cast_slice(&points));
         if jobs.is_empty() {
@@ -548,7 +582,10 @@ impl GpuTrails {
             self.ring_gen += 1;
             std::mem::replace(&mut self.ring, grown)
         });
-        let style_data: Vec<StyleGpu> = styles.iter().map(|s| StyleGpu::of(s, tick_rate)).collect();
+        let style_data: Vec<StyleGpu> = styles
+            .iter()
+            .map(|s| StyleGpu::of(s, effect_materials, tick_rate))
+            .collect();
         let style_bytes: &[u8] = bytemuck::cast_slice(&style_data);
         if style_bytes != self.style_cache.as_slice() {
             if style_bytes.len() as u64 > self.styles.size() {

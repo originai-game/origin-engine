@@ -763,7 +763,12 @@ impl ParticleRenderer {
             &mut out.meshes,
             &mut out.needs_depth,
             &mut out.soft,
+            (budget.distortion, &mut out.distortion),
         )?;
+        if budget.distortion && crate::ribbons::bends(scene) {
+            out.distortion = true;
+            out.needs_depth = true;
+        }
 
         // Retire absent systems and return their GPU slabs to the Mega-Pool.
         let frame = self.frame;

@@ -4,7 +4,7 @@
 // billboard orientation, soft depth against scene_depth, hue rotation, and
 // EffectMaterial hooks.
 // Each instance draws with its look (fx_look.wgsl): emissive, medium,
-// multiply or subtract. Prepended by the lit prelude, OIT_WGSL, ARENA_WGSL,
+// multiply, subtract or distortion. Prepended by the lit prelude, OIT_WGSL, ARENA_WGSL,
 // COMMON_WGSL, EFFECT_WGSL, hooks_source(hook), fx_look.wgsl and
 // fx_light.wgsl.
 
@@ -12,6 +12,8 @@
 @group(1) @binding(1) var sprite_sampler: sampler;
 @group(2) @binding(1) var<uniform> view: ParticleView;
 @group(2) @binding(2) var scene_depth: texture_2d<f32>;
+// The HDR scene copied after the blended surfaces, which a distortion bends.
+@group(2) @binding(3) var scene_color: texture_2d<f32>;
 
 struct EffectMeshInst {
   @location(0) col0: vec4<f32>,
@@ -48,6 +50,9 @@ struct EffectMeshOut {
   @location(10) @interpolate(flat, either) fx_meta: vec4<f32>,
   // Its look (fx_look.wgsl's numbers).
   @location(11) @interpolate(flat, either) fx_look: vec4<f32>,
+  // Where the point lies from the mesh's origin across the view (x right,
+  // y up), over the mesh's largest scale.
+  @location(12) out_from: vec2<f32>,
 };
 
 @vertex
@@ -84,6 +89,9 @@ fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
   o.depth = dot(world - view.cam_pos.xyz, view.cam_forward.xyz);
   o.world = world;
   o.normal = nrm;
+  let from_origin = world - xform[3].xyz;
+  let reach = max(max(length(m3[0]), max(length(m3[1]), length(m3[2]))), 1e-6);
+  o.out_from = vec2<f32>(dot(from_origin, view.cam_right.xyz), dot(from_origin, view.cam_up.xyz)) / reach;
   let life = clamp(inst.life_hue.x, 0.0, 1.0);
   let seed = inst.seed_flags.x;
   let random = hash_unit(seed);
@@ -146,6 +154,18 @@ fn effect_mesh_surface(in: EffectMeshOut, front: bool) -> vec4<f32> {
   return c;
 }
 
+// A distortion mesh's fragment: the scene behind it bent along its main
+// texture's red and green (a normal map), else outwards from the mesh's
+// origin, so a ring or a shell is a shock front; nothing at the origin and
+// where the surface turns edge on, so a round mesh has no outline.
+fn effect_mesh_bent(in: EffectMeshOut, c: vec4<f32>) -> FxOut {
+  let reach = length(in.out_from);
+  let facing = abs(dot(normalize(in.normal), toward_eye(in.world)));
+  var bend = in.out_from / max(reach, 1e-4) * smoothstep(0.0, 0.3, reach) * smoothstep(0.0, 0.6, facing);
+  if ((effect.flags.x & FX_MAIN) != 0u) { bend = c.rg * 2.0 - 1.0; }
+  return fx_bent(scene_color, sprite_sampler, scene_depth, in.clip.xy, in.depth, bend, in.fx_look.y, clamp(c.a, 0.0, 1.0));
+}
+
 // The mesh's fragment as its look draws it.
 fn effect_mesh_fx(in: EffectMeshOut, front: bool) -> FxOut {
   let c = effect_mesh_surface(in, front);
@@ -156,6 +176,8 @@ fn effect_mesh_fx(in: EffectMeshOut, front: bool) -> FxOut {
     o = fx_emissive(c, in.fx_look);
   } else if (kind == FX_MEDIUM) {
     o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, in.fx_look.y, 1.0 - c.a, 0.0, 0.0, 0.0, AROUND_FIELD), c.a);
+  } else if (kind == FX_DISTORT) {
+    o = effect_mesh_bent(in, c);
   }
   o = fx_aired(o, kind, in.world, in.clip.xy);
   if (frame.light_color.w > 0.5) { return fx_covering(debug_unsupported(in.clip.xy).rgb, 1.0); }

@@ -189,8 +189,8 @@ pub struct EffectMaterial {
     pub offset: [EffectValue; 2],
     /// Custom data for the hook (`effect_custom1()`, `effect_custom2()`).
     pub custom: [[EffectValue; 4]; 2],
-    /// Overrides the surface's look (emissive, medium, multiply or
-    /// subtract); None keeps the surface's own.
+    /// Overrides the surface's look (emissive, medium, distortion, multiply
+    /// or subtract); None keeps the surface's own.
     pub look: Option<crate::FxLook>,
     /// Mesh particles and effect meshes draw both faces (slash arcs,
     /// open cylinders, domes seen from inside).
@@ -269,13 +269,8 @@ impl EffectMaterial {
         }
         if let Some(look) = self.look {
             look.validate()?;
-            if matches!(
-                look,
-                crate::FxLook::Surface { .. } | crate::FxLook::Distortion { .. }
-            ) {
-                return Err(
-                    "an effect material's look is emissive, medium, multiply or subtract".into(),
-                );
+            if matches!(look, crate::FxLook::Surface { .. }) {
+                return Err("an effect material's look is emissive, medium, distortion, multiply or subtract".into());
             }
         }
         self.intensity.check("intensity")?;

@@ -652,7 +652,7 @@ pub enum FxLookInput {
         translucency: Option<f32>,
     },
     /// Bends the image behind by up to `strength` of the screen's height
-    /// (heat haze, shock rings; billboards only).
+    /// (heat haze, shock rings; particles draw it as billboards only).
     Distortion {
         #[schemars(range(min = 0, max = 1))]
         strength: f32,
@@ -664,9 +664,8 @@ pub enum FxLookInput {
 }
 
 /// How an effect material, and a visual effect's mesh, trail or beam, draws
-/// (og_render_data::FxLook). Pieces lit as surfaces (`surface`) and
-/// `distortion` are particles' looks: write those on an emitter
-/// (file.particles `look`; one grown billboard makes a shock front).
+/// (og_render_data::FxLook). Pieces lit as surfaces are mesh particles'
+/// look `surface`, or a `solid` element.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
@@ -689,6 +688,16 @@ pub enum EffectLookInput {
         #[schemars(range(min = -0.99, max = 0.99))]
         phase: Option<f32>,
     },
+    /// Bends the image behind by up to `strength` of the screen's height,
+    /// by its coverage: along its main texture's red and green (a normal
+    /// map, 0.5 still), else a mesh outwards from its origin (a ring or a
+    /// sphere is a shock front) and a trail or beam outwards from its middle
+    /// line (a blade's wake). Its colour does not show; its alpha is how
+    /// much it bends, and a ring without `colors` fades to none at its edges. Not drawn in 2D layers, the UI, or at low effects quality.
+    Distortion {
+        #[schemars(range(min = 0, max = 1))]
+        strength: f32,
+    },
     /// What lies behind multiplied by its colour.
     Multiply,
     /// Its colour taken away from what lies behind.
@@ -706,6 +715,7 @@ impl EffectLookInput {
                 exposure_weight,
             },
             EffectLookInput::Medium { phase } => FxLookInput::Medium { phase },
+            EffectLookInput::Distortion { strength } => FxLookInput::Distortion { strength },
             EffectLookInput::Multiply => FxLookInput::Multiply,
             EffectLookInput::Subtract => FxLookInput::Subtract,
         }

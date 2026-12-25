@@ -277,24 +277,28 @@ pub(crate) enum StripLook {
     Emissive,
     Multiply,
     Subtract,
+    /// Bends the image behind it, after every other effect.
+    Distort,
 }
 
 impl StripLook {
-    pub(crate) const ALL: [StripLook; 5] = [
+    pub(crate) const ALL: [StripLook; 6] = [
         StripLook::Medium,
         StripLook::Solid,
         StripLook::Emissive,
         StripLook::Multiply,
         StripLook::Subtract,
+        StripLook::Distort,
     ];
 
     /// The strip look of `fx` (an emissive look hiding at least half of
-    /// what lies behind draws solid; a surface draws as a medium and a
-    /// distortion as a glow: strips have neither).
+    /// what lies behind draws solid; a surface, which strips have not, draws
+    /// as a medium).
     pub(crate) fn of(fx: FxLook) -> StripLook {
         match fx {
             FxLook::Emissive { opacity, .. } if opacity >= 0.5 => StripLook::Solid,
-            FxLook::Emissive { .. } | FxLook::Distortion { .. } => StripLook::Emissive,
+            FxLook::Emissive { .. } => StripLook::Emissive,
+            FxLook::Distortion { .. } => StripLook::Distort,
             FxLook::Medium { .. } | FxLook::Surface { .. } => StripLook::Medium,
             FxLook::Multiply => StripLook::Multiply,
             FxLook::Subtract => StripLook::Subtract,
@@ -312,11 +316,27 @@ impl StripLook {
         StripLook::of(material.and_then(|m| m.look).unwrap_or(own))
     }
 
+    /// A strip's colour as its look draws it. A distortion shows none of
+    /// its own: its strength rides in the red, its alpha is its coverage.
+    pub(crate) fn color(
+        own: FxLook,
+        effect: Option<crate::EffectMaterialHandle>,
+        materials: &[crate::EffectMaterial],
+        color: [f32; 4],
+    ) -> [f32; 4] {
+        let material = effect.and_then(|h| materials.get(h.index()));
+        match material.and_then(|m| m.look).unwrap_or(own) {
+            FxLook::Distortion { strength } => [strength, 0.0, 0.0, color[3]],
+            _ => color,
+        }
+    }
+
     pub(crate) fn blend(self) -> FxBlend {
         match self {
             StripLook::Medium | StripLook::Solid | StripLook::Emissive => FxBlend::Ordered,
             StripLook::Multiply => FxBlend::Multiply,
             StripLook::Subtract => FxBlend::Subtract,
+            StripLook::Distort => FxBlend::Distort,
         }
     }
 
@@ -334,8 +354,23 @@ impl StripLook {
             StripLook::Emissive => "fs",
             StripLook::Multiply => "fs_multiply",
             StripLook::Subtract => "fs_subtract",
+            StripLook::Distort => "fs_distort",
         }
     }
+}
+
+/// Whether any strip of the 3D scene bends the image: the frame then copies
+/// it and its depth. (The sprite order has no copy to bend.)
+pub(crate) fn bends(scene: &crate::RenderScene) -> bool {
+    let materials = scene.effect_materials();
+    let of = |look, effect| StripLook::of_strip(look, effect, materials) == StripLook::Distort;
+    let fx = &scene.effects;
+    fx.ribbons.iter().any(|r| of(r.look, r.effect))
+        || fx.beams.iter().any(|b| of(b.look, b.effect))
+        || fx.trails.iter().any(|t| {
+            trail_layer(&fx.trail_layers, t.id).is_none()
+                && trail_style(scene.trail_styles(), t).is_ok_and(|s| of(s.look, s.effect))
+        })
 }
 
 /// How many ticks a point of `style` lasts at `tick_rate`.
@@ -629,7 +664,12 @@ impl Trails {
                         axis: Vec3::ZERO,
                         position: p,
                         width: style.width.eval(f),
-                        color: style.color.eval(f),
+                        color: StripLook::color(
+                            style.look,
+                            style.effect,
+                            effect_materials,
+                            style.color.eval(f),
+                        ),
                     }
                 })
                 .collect();
@@ -781,7 +821,12 @@ pub(crate) fn fixed_strips(
             texture: r.texture,
             look: StripLook::of_strip(r.look, r.effect, effect_materials),
             uv: r.uv,
-            points: r.points.clone(),
+            points: (r.points.iter())
+                .map(|p| RibbonPoint {
+                    color: StripLook::color(r.look, r.effect, effect_materials, p.color),
+                    ..*p
+                })
+                .collect(),
             u_offset: 0.0,
             effect: r.effect,
             hook: effect_hook(r.effect, effect_materials),
@@ -820,6 +865,7 @@ pub(crate) fn fixed_strips(
             Some(_) => EFFECT_BEAM_POINTS.div_ceil(segments),
             None => 1,
         };
+        let color = StripLook::color(b.look, b.effect, effect_materials, b.color);
         let points = joints
             .windows(2)
             .enumerate()
@@ -831,7 +877,7 @@ pub(crate) fn fixed_strips(
                 axis: Vec3::ZERO,
                 position,
                 width: b.width,
-                color: b.color,
+                color,
             })
             .collect();
         strips.push(Strip {

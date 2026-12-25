@@ -747,6 +747,7 @@ impl Renderer {
             frame_layout: &frame_layout,
             sprite_layout: &sprite_layout,
             effects_layout: &effects.layout,
+            white: &effects.white,
         });
         let particles = Particles::new(
             &device,

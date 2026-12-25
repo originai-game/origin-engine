@@ -252,6 +252,18 @@ fn builtin_mesh(eng: &crate::engine::Engine, shape: &VfxShape) -> Result<MeshHan
     Ok(h)
 }
 
+/// A ring that bends the image: without colours of its own it bends most at
+/// its band and not at all at its edges, which would show as an outline.
+fn shock_ring(ring: Option<og_render::EffectRing>) -> og_render::EffectRing {
+    let plain = og_render::EffectRing::default();
+    let mut ring = ring.unwrap_or(plain);
+    if ring.colors == plain.colors {
+        ring.colors[0][3] = 0.0;
+        ring.colors[2][3] = 0.0;
+    }
+    ring
+}
+
 /// A solid's material, one of its own: its shape is told apart by it.
 fn solid(
     eng: &crate::engine::Engine,
@@ -317,9 +329,23 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
             let i = crate::present::fx::load_emitter(eng, id)?;
             Link::Emitter(i, eng.render.borrow().fx.emitters[i])
         }
-        VfxKind::Mesh { shape, effect, .. } => {
-            let mesh = builtin_mesh(eng, shape)?;
-            Link::Mesh(mesh, crate::present::effect::load_effect(eng, effect)?)
+        VfxKind::Mesh {
+            shape,
+            effect,
+            look,
+            ..
+        } => {
+            let material = crate::present::effect::load_effect(eng, effect)?;
+            let drawn = (eng.render.borrow().scene.effect_material(material))
+                .and_then(|m| m.look)
+                .unwrap_or(*look);
+            let mesh = match shape {
+                VfxShape::Ring(ring) if matches!(drawn, og_render::FxLook::Distortion { .. }) => {
+                    builtin_mesh(eng, &VfxShape::Ring(Some(shock_ring(*ring))))?
+                }
+                _ => builtin_mesh(eng, shape)?,
+            };
+            Link::Mesh(mesh, material)
         }
         VfxKind::Trail { effect, .. } | VfxKind::Beam { effect, .. } => Link::Effect(
             effect
