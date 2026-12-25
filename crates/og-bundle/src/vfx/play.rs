@@ -17,6 +17,17 @@ pub fn random(seed: u32, element: usize) -> f32 {
     og_core::hash::unit24_of64(splitmix(u64::from(seed) << 16 | element as u64))
 }
 
+/// A wind, force or fog element at a moment of its life.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VfxFieldNow<'a> {
+    pub element: usize,
+    /// Into its life.
+    pub seconds: f32,
+    pub what: &'a super::VfxFieldKind,
+    pub strength: f32,
+    pub radius: f32,
+}
+
 /// The renderer id of an instance's element (a system, a trail, a mesh).
 pub fn element_id(instance: u64, element: usize) -> u64 {
     splitmix(instance ^ ((element as u64 + 1) << 52)) & !(1 << 63)
@@ -428,6 +439,63 @@ impl Vfx {
         out
     }
 
+    /// The elements in their life `elapsed` seconds into playback, each with
+    /// its seconds in; none once the effect stopped.
+    fn running<'a>(
+        &'a self,
+        values: &'a [f32; MAX_PARAMS],
+        elapsed: f64,
+        rate: f32,
+        stopped: Option<f64>,
+    ) -> impl Iterator<Item = (usize, &'a super::VfxElement, f32)> {
+        let over = self.stops_at(stopped, rate).is_some_and(|s| elapsed >= s);
+        let t = match self.sustain_ticks(rate) {
+            Some((begin, end)) => {
+                let [begin, end] = [begin, end].map(|k| k as f64 / f64::from(rate));
+                match stopped {
+                    Some(s) if elapsed >= s => end + (elapsed - s),
+                    _ if elapsed < begin => elapsed,
+                    _ => begin + (elapsed - begin) % (end - begin),
+                }
+            }
+            None if self.looping => elapsed % self.cycle_seconds(rate),
+            None => elapsed,
+        } as f32;
+        let elements = self.elements.iter().enumerate().filter(move |_| !over);
+        elements.filter_map(move |(i, el)| {
+            let te = t - el.at;
+            (te >= 0.0 && te < el.life && self.plays(i, values)).then_some((i, el, te))
+        })
+    }
+
+    /// Its wind, force and fog elements as they are `elapsed` seconds into
+    /// playback.
+    pub fn fields_at<'a>(
+        &'a self,
+        seed: u32,
+        values: &'a [f32; MAX_PARAMS],
+        elapsed: f64,
+        rate: f32,
+        stopped: Option<f64>,
+    ) -> impl Iterator<Item = VfxFieldNow<'a>> {
+        self.running(values, elapsed, rate, stopped)
+            .filter_map(move |(element, el, seconds)| {
+                let VfxKind::Field(f) = &el.kind else {
+                    return None;
+                };
+                let of = |v: &og_render_data::EffectValue| {
+                    v.eval(seconds / el.life, random(seed, element))
+                };
+                Some(VfxFieldNow {
+                    element,
+                    seconds,
+                    what: &f.what,
+                    strength: of(&f.strength) * self.amount(element, values),
+                    radius: of(&f.radius).max(0.0),
+                })
+            })
+    }
+
     /// The pace its slow-motion elements run the game's time at `elapsed`
     /// seconds into playback, the slowest of several; None while none plays.
     pub fn pace_at(
@@ -438,32 +506,16 @@ impl Vfx {
         rate: f32,
         stopped: Option<f64>,
     ) -> Option<f32> {
-        if self.stops_at(stopped, rate).is_some_and(|s| elapsed >= s) {
-            return None;
-        }
-        let t = match self.sustain_ticks(rate) {
-            Some((begin, end)) => {
-                let [begin, end] = [begin, end].map(|k| k as f64 / f64::from(rate));
-                match stopped {
-                    Some(s) if elapsed >= s => end + (elapsed - s),
-                    _ if elapsed < begin => elapsed,
-                    _ => begin + (elapsed - begin) % (end - begin),
-                }
-            }
-            None => elapsed,
-        } as f32;
-        let paces = self.elements.iter().enumerate().filter_map(|(i, el)| {
-            let VfxKind::SlowMotion { pace } = &el.kind else {
-                return None;
-            };
-            let te = t - el.at;
-            if te < 0.0 || te >= el.life || !self.plays(i, values) {
-                return None;
-            }
-            let pace = pace.eval(te / el.life, random(seed, i));
-            let pace = 1.0 + (pace - 1.0) * self.amount(i, values);
-            Some(pace.clamp(super::MIN_PACE, og_core::time::MAX_TIME_SCALE))
-        });
+        let paces = self
+            .running(values, elapsed, rate, stopped)
+            .filter_map(|(i, el, te)| {
+                let VfxKind::SlowMotion { pace } = &el.kind else {
+                    return None;
+                };
+                let pace = pace.eval(te / el.life, random(seed, i));
+                let pace = 1.0 + (pace - 1.0) * self.amount(i, values);
+                Some(pace.clamp(super::MIN_PACE, og_core::time::MAX_TIME_SCALE))
+            });
         paces.reduce(f32::min)
     }
 

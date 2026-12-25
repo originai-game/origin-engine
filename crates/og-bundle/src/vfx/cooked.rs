@@ -161,6 +161,37 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
                 None
             }
         }
+        K::Field(f) => {
+            use super::VfxFieldKind as F;
+            let (edge, rest) = match &f.what {
+                F::Wind { band, .. } => (*band, true),
+                F::Force { fade, .. } => (*fade, true),
+                F::Fog {
+                    color,
+                    scattering,
+                    fade,
+                    size,
+                } => {
+                    let sized = size.is_none_or(|s| s.iter().all(|v| v.is_finite() && *v > 0.0));
+                    if !non_negative(&f.strength) {
+                        return Some(
+                            "a negative density: write 0.05 for a haze, 0.3 for thick smoke",
+                        );
+                    }
+                    let fine = finite(color) && scattering.is_finite() && *scattering >= 0.0;
+                    (*fade, sized && fine)
+                }
+            };
+            if !value(&f.strength) || !value(&f.radius) || !non_negative(&f.radius) || !rest {
+                Some(
+                    "a field that is no number, or a radius or size below 0: write metres of 0 or more",
+                )
+            } else if !edge.is_finite() || edge < 0.0 {
+                Some("a negative band or fade: write 0 or more metres")
+            } else {
+                None
+            }
+        }
         K::HitStop => None,
         K::SlowMotion { pace } => {
             let paces = MIN_PACE..=og_core::time::MAX_TIME_SCALE;

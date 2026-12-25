@@ -13,7 +13,7 @@
 
 use crate::host::codec::{Layout, Rec, RecordKind, Row, RowMut, Slot};
 use glam::Vec3;
-use og_bundle::vfx::{Vfx, VfxCue, VfxKind, VfxShape};
+use og_bundle::vfx::{Vfx, VfxCue, VfxFieldKind, VfxFieldNow, VfxKind, VfxPush, VfxShape};
 use og_core::{Error, ErrorKind, IdMap};
 use og_ecs::{Entity, QueryDesc, SchemaId, SystemContext, SystemDesc, World};
 use og_render::{EffectMaterial, EffectMaterialHandle, EmitterHandle, FxLook, MeshHandle};
@@ -28,6 +28,13 @@ pub(crate) const RECORDS: [&str; 4] = [COMPONENT, EVENT, PART, ENDED];
 pub(crate) const SYSTEM: &str = "og.vfx";
 const TIME_GROUP: &str = "og.TimeGroup";
 const LOCKSTEP: &str = "og.Lockstep";
+const WIND: &str = "og.WindMotor";
+const FORCE: &str = "og.ForceField";
+const FOG: &str = "og.FogVolume";
+const VOLUME: &str = "og.Volume";
+/// What a wind, force or fog element's part holds, granted when either
+/// registers (crate::registry).
+pub(crate) const FIELDS: [&str; 4] = [WIND, FORCE, FOG, VOLUME];
 /// og.Vfx.startTick's and ran's unwritten value.
 pub(crate) const UNSET: u64 = u32::MAX as u64;
 /// VfxAsset handles: this tag, then the load index plus one.
@@ -456,6 +463,7 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
         | VfxKind::Shake { .. }
         | VfxKind::HitStop
         | VfxKind::SlowMotion { .. }
+        | VfxKind::Field(_)
         | VfxKind::Screen(_) => Link::None,
     })
 }
@@ -538,6 +546,30 @@ pub(crate) fn load_timed(
     ))
 }
 
+/// The records effect `i` needs in a world that plays it: og.Vfx, and its
+/// wind, force and fog elements' own.
+pub(crate) fn records(eng: &crate::engine::Engine, i: usize) -> Vec<&'static str> {
+    let mut out = vec![COMPONENT];
+    for el in &lock(&eng.modules.vfx.0)[i].vfx.elements {
+        if let VfxKind::Field(f) = &el.kind {
+            for name in field_records(&f.what) {
+                if !out.contains(name) {
+                    out.push(name);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn field_records(what: &VfxFieldKind) -> &'static [&'static str] {
+    match what {
+        VfxFieldKind::Wind { .. } => &[WIND],
+        VfxFieldKind::Force { .. } => &[FORCE, VOLUME],
+        VfxFieldKind::Fog { .. } => &[FOG, VOLUME],
+    }
+}
+
 fn loaded(engine: u32, asset: f64) -> Result<Arc<Loaded>, String> {
     let registry = crate::engine::engine(engine).map(|e| e.modules.vfx.0.clone());
     index(asset as u64)
@@ -547,21 +579,22 @@ fn loaded(engine: u32, asset: f64) -> Result<Arc<Loaded>, String> {
 
 pub fn og_load_vfx(world: u32, path: String) -> Result<u64, String> {
     crate::engine::engine(world).and_then(|eng| {
-        // Inside a system og.Vfx cannot register: what plays the effect
-        // (og.vfx.spawn, og.destruction's breakVfx) needs it already.
+        let i = load(&eng, &path)?;
+        let records = records(&eng, i);
+        // Inside a system its records cannot register: what plays the effect
+        // (og.vfx.spawn, og.destruction's breakVfx) needs them already.
         if let Some(f) = crate::engine::running(world) {
             // SAFETY: the frame is published while its system runs.
-            if unsafe { f.ctx() }.id_by_name(COMPONENT).is_err() {
+            let ctx = unsafe { f.ctx() };
+            if let Some(name) = records.iter().find(|n| ctx.id_by_name(n).is_err()) {
                 return Err(format!(
-                    "og.load.vfx('{path}') inside a system, before og.Vfx is registered: load it in setup, or name og.Vfx in a system's reads or writes"
+                    "og.load.vfx('{path}') inside a system, before {name} is registered: load it in setup, or name {name} in a system's reads or writes"
                 ));
             }
-        }
-        let i = load(&eng, &path)?;
-        // Outside a system, og.Vfx registers (og.vfx with it), so what
-        // plays it for the game (og.destruction's breakVfx) may write it.
-        if let Ok(mut w) = eng.world() {
-            crate::engine::lazy::ensure(&eng, &mut w, COMPONENT)?;
+        } else if let Ok(mut w) = eng.world() {
+            for name in records {
+                crate::engine::lazy::ensure(&eng, &mut w, name)?;
+            }
         }
         Ok(handle(i) as u64)
     })
@@ -845,6 +878,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if given("shake") {
             v["shake"] = json!(d.shake);
         }
+        if given("push") {
+            v["push"] = json!(d.push);
+        }
         if given("screen") {
             v["screen"] = json!(d.screen);
         }
@@ -920,6 +956,7 @@ struct VfxSlots {
     shake: Slot,
     hit_stop: Slot,
     time_groups: Slot,
+    push: Slot,
     tint: Slot,
     hue: Slot,
     params: Slot,
@@ -1017,6 +1054,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         shake: Slot::of(&vfx_l, "shake"),
         hit_stop: Slot::of(&vfx_l, "hitStop"),
         time_groups: Slot::of(&vfx_l, "timeGroups"),
+        push: Slot::of(&vfx_l, "push"),
         tint: Slot::of(&vfx_l, "tint"),
         hue: Slot::of(&vfx_l, "hue"),
         params: Slot::of(&vfx_l, "params"),
@@ -1087,10 +1125,12 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
     ]
     .map(String::from)
     .to_vec();
-    // Its parts join the effect's time group (granted when og.TimeGroup
-    // registers later: crate::registry's enable_time_groups).
-    if world.id_by_name(TIME_GROUP).is_ok() {
-        writes.push(TIME_GROUP.into());
+    // Its parts join the effect's time group and hold what blows, pushes and
+    // fogs (granted when one registers later: crate::registry).
+    for name in [TIME_GROUP].iter().chain(&FIELDS) {
+        if world.id_by_name(name).is_ok() {
+            writes.push(name.to_string());
+        }
     }
     world.add_system(
         SystemDesc {
@@ -1113,6 +1153,20 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         world.grant(crate::bind::destruction::SYSTEM, &[COMPONENT])?;
     }
     Ok(())
+}
+
+/// The IDL layout of `name`, one of [`FIELDS`].
+fn field_decl(name: &str) -> Option<&'static Layout> {
+    static L: std::sync::OnceLock<Vec<(&'static str, Layout)>> = std::sync::OnceLock::new();
+    L.get_or_init(|| {
+        let decls = og_api::host::RECORDS.iter();
+        decls
+            .filter(|d| FIELDS.contains(&d.schema))
+            .filter_map(|d| Some((d.schema, Layout::from_decl(d).ok()?)))
+            .collect()
+    })
+    .iter()
+    .find_map(|(n, l)| (*n == name).then_some(l))
 }
 
 /// og.Vfx's IDL layout, whose defaults fill a partial value (og.destruction's
@@ -1208,6 +1262,128 @@ fn spawn_part(
         parts.push((id, b));
     }
     ctx.spawn_bytes(parts)?;
+    Ok(())
+}
+
+/// Where a wind, force or fog element's part is `now`, and what it holds: the
+/// engine's own records of such a thing. `push` is og.Vfx.push.
+fn field_part(
+    el: &og_bundle::vfx::VfxElement,
+    now: &VfxFieldNow<'_>,
+    look: &Look,
+    push: f32,
+) -> (Value, Vec<(&'static str, Value)>) {
+    let mut at = placed(el, now.seconds, look.scale);
+    let radius = now.radius * look.scale;
+    let volume = |size: Option<[f32; 3]>, fade: f32| {
+        let [x, y, z] = size.unwrap_or([1.0; 3]).map(|v| v * look.scale);
+        json!({
+            "size": { "x": x, "y": y, "z": z },
+            // A radius of 0 is the box.
+            "radius": if size.is_some() { 0.0 } else { radius.max(1e-3) },
+            "fade": fade * look.scale,
+        })
+    };
+    let held = match now.what {
+        VfxFieldKind::Wind { push: way, band } => {
+            let kind = match way {
+                VfxPush::Outward => "omni",
+                VfxPush::Up => "directional",
+                VfxPush::Around => "vortex",
+            };
+            if *way == VfxPush::Up {
+                // A motor blows along its -Z.
+                let (_, turn) = placed_pose(el, now.seconds, look.scale);
+                let up = glam::Quat::from_array(turn)
+                    * glam::Quat::from_xyzw(
+                        std::f32::consts::FRAC_1_SQRT_2,
+                        0.0,
+                        0.0,
+                        std::f32::consts::FRAC_1_SQRT_2,
+                    );
+                at["quaternion"] = json!({ "x": up.x, "y": up.y, "z": up.z, "w": up.w });
+            }
+            let motor = json!({
+                "kind": kind, "radius": radius, "strength": now.strength,
+                "bandWidth": band * look.scale,
+            });
+            vec![(WIND, motor)]
+        }
+        VfxFieldKind::Force { push: way, fade } => {
+            let kind = match way {
+                VfxPush::Outward => "radial",
+                VfxPush::Up => "directional",
+                VfxPush::Around => "vortex",
+            };
+            let field = json!({ "kind": kind, "strength": now.strength * push });
+            vec![(FORCE, field), (VOLUME, volume(None, *fade))]
+        }
+        VfxFieldKind::Fog {
+            color,
+            scattering,
+            fade,
+            size,
+        } => {
+            let c = og_bundle::vfx::hue_rotated(Vec3::from(*color) * look.tint, look.hue);
+            let fog = json!({
+                "color": { "r": c.x, "g": c.y, "b": c.z },
+                "density": now.strength, "scattering": scattering,
+            });
+            vec![(FOG, fog), (VOLUME, volume(*size, *fade))]
+        }
+    };
+    (at, held)
+}
+
+/// Keeps one part per wind, force and fog element in its life, as it is now.
+/// `parts` are the effect's own with such an element, whatever run made them.
+#[allow(clippy::too_many_arguments)]
+fn keep_fields<'a>(
+    ctx: &mut SystemContext<'_>,
+    r: &Records,
+    fx: &Vfx,
+    playing: impl Iterator<Item = VfxFieldNow<'a>>,
+    parts: &[(usize, Entity)],
+    (look, push, start): (&Look, f32, u64),
+    parent: impl Fn(usize) -> Entity,
+) -> og_core::Result<()> {
+    let mut kept = Vec::new();
+    for now in playing {
+        let barred = push == 0.0 && matches!(now.what, VfxFieldKind::Force { .. });
+        if now.strength == 0.0 || barred {
+            continue;
+        }
+        let el = &fx.elements[now.element];
+        let (at, held) = field_part(el, &now, look, push);
+        let mut bytes = Vec::with_capacity(held.len());
+        for (name, value) in &held {
+            // Unregistered (an effect the world never loaded): nothing to hold.
+            let (Ok(id), Some(l)) = (ctx.id_by_name(name), field_decl(name)) else {
+                continue;
+            };
+            bytes.push((id, l.encode(None, Some(value)).map_err(invalid)?));
+        }
+        let Some(&(_, part)) = parts.iter().find(|(i, _)| *i == now.element) else {
+            let at_life = (now.element, start, f64::from(el.at));
+            spawn_part(ctx, r, parent(now.element), look, at_life, &at, bytes)?;
+            continue;
+        };
+        kept.push(part);
+        bytes.push((
+            r.transform.0,
+            r.transform.1.encode(None, Some(&at)).map_err(invalid)?,
+        ));
+        for (id, b) in bytes {
+            if ctx.get_bytes(part, id)? != b {
+                ctx.set_bytes(part, id, &b)?;
+            }
+        }
+    }
+    for (_, part) in parts {
+        if !kept.contains(part) {
+            ctx.despawn(*part)?;
+        }
+    }
     Ok(())
 }
 
@@ -1658,6 +1834,7 @@ fn system(
         {
             paces.add(&row.uints(&vfx_s.time_groups), pace);
         }
+        let mut fields = Vec::new();
         // Its parts: moved and played on its clock; a flipbook goes at its
         // element's end or the effect's stop, a sound once played.
         for &c in parts_of.get(&e.to_bits()).map_or(&[][..], Vec::as_slice) {
@@ -1678,6 +1855,7 @@ fn system(
             match (playing, &el.kind) {
                 // A sound lives out, an earlier run's too.
                 (Some(false), _) => ctx.despawn(c)?,
+                (None, VfxKind::Field(_)) => fields.push((element, c)),
                 (Some(true), _) if run != start => {}
                 (Some(true), _) => {
                     sounding = true;
@@ -1698,6 +1876,9 @@ fn system(
                 (None, _) => ctx.despawn(c)?,
             }
         }
+        let push = row.num(&vfx_s.push).map_or(0.0, |x| x as f32);
+        let playing = fx.fields_at(seed, &values, next, rate, stopped);
+        keep_fields(ctx, r, fx, playing, &fields, (&look, push, start), parent)?;
         // Ended once stopped and what it left lived out: its emitters'
         // particles and its trails' points (from where each stopped), and
         // its sounds.

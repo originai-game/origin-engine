@@ -8,7 +8,8 @@ pub use compact::{
     compact_f32, from_compact_json, to_compact_json, to_compact_json_minified, to_compact_value,
 };
 pub use play::{
-    VfxCue, VfxDraw, VfxDrawKind, VfxInstance, element_id, element_id_pass, hue_rotated, random,
+    VfxCue, VfxDraw, VfxDrawKind, VfxFieldNow, VfxInstance, element_id, element_id_pass,
+    hue_rotated, random,
 };
 
 use og_render_data::{ColorSource, EffectValue, FxLook, LookColorContext};
@@ -174,6 +175,52 @@ pub struct VfxDebris {
     pub bounce: f32,
     /// Seconds they dissolve over at the element's end.
     pub fade: f32,
+}
+
+/// A ball of space round a `wind`, `force` or `fog` element, over its life: the
+/// engine's own og.WindMotor, og.ForceField or og.FogVolume there.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VfxField {
+    pub what: VfxFieldKind,
+    /// Metres a second, metres a second squared, or the fog's density.
+    pub strength: EffectValue,
+    /// Metres.
+    pub radius: EffectValue,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum VfxFieldKind {
+    /// Moves the air.
+    Wind {
+        push: VfxPush,
+        /// Only the outer shell this thick pushes (0: the whole ball).
+        band: f32,
+    },
+    /// Accelerates what the physics moves.
+    Force {
+        push: VfxPush,
+        /// Metres past the radius it fades out over.
+        fade: f32,
+    },
+    Fog {
+        color: [f32; 3],
+        /// The share of the light it takes that it sends on.
+        scattering: f32,
+        fade: f32,
+        /// A box of this size about the element instead of the ball.
+        size: Option<[f32; 3]>,
+    },
+}
+
+/// Which way a `wind` or a `force` element pushes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum VfxPush {
+    /// Away from the element; inwards below 0.
+    Outward,
+    /// Along the element's up.
+    Up,
+    /// Around its up.
+    Around,
 }
 
 /// How a `body` element changes the model the effect is on
@@ -356,6 +403,8 @@ pub enum VfxKind {
         pace: EffectValue,
     },
     Screen(VfxScreen),
+    /// Moves the air, pushes bodies or fills the place with fog.
+    Field(VfxField),
     Sound {
         id: String,
         volume: f32,
@@ -391,6 +440,11 @@ impl VfxKind {
             VfxKind::HitStop => "hit-stop",
             VfxKind::SlowMotion { .. } => "slow-motion",
             VfxKind::Screen(_) => "screen",
+            VfxKind::Field(f) => match f.what {
+                VfxFieldKind::Wind { .. } => "wind",
+                VfxFieldKind::Force { .. } => "force",
+                VfxFieldKind::Fog { .. } => "fog",
+            },
             VfxKind::Sound { .. } => "sound",
             VfxKind::Flipbook { .. } => "flipbook",
         }
@@ -471,6 +525,7 @@ impl Vfx {
                 | VfxKind::Shake { .. }
                 | VfxKind::HitStop
                 | VfxKind::SlowMotion { .. }
+                | VfxKind::Field(_)
                 | VfxKind::Screen(_) => {}
             }
         }
@@ -494,6 +549,11 @@ impl Vfx {
                 | VfxKind::Flipbook { color, .. } => *color = rgba,
                 VfxKind::Body(b) => b.color = rgba,
                 VfxKind::Light { color, .. } => *color = rgb,
+                VfxKind::Field(f) => {
+                    if let VfxFieldKind::Fog { color, .. } = &mut f.what {
+                        *color = rgb;
+                    }
+                }
                 VfxKind::Emitter { .. }
                 | VfxKind::Solid { .. }
                 | VfxKind::Debris(_)

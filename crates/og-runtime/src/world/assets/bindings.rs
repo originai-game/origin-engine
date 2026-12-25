@@ -204,7 +204,9 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
         "FlipbookSheet" => Value::from(present::feel::og_load_flipbook(engine, path)?.sheet),
         "VfxAsset" => {
             let index = bind::vfx::load(eng, &path)?;
-            crate::engine::lazy::ensure(eng, world, bind::vfx::COMPONENT)?;
+            for name in bind::vfx::records(eng, index) {
+                crate::engine::lazy::ensure(eng, world, name)?;
+            }
             json!(bind::vfx::handle(index))
         }
         // A record's plain Asset (og.GroundCover, og.Model.asset,

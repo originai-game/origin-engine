@@ -499,7 +499,7 @@ pub(crate) const LAZY: &[Lazy] = &[
     // Area 4 (G2, G3): the wind's motors and the cover's pushers.
     Lazy {
         name: "og.WindMotor",
-        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.WindMotor"),
+        enable: |w, _| enable_field(w, "og.WindMotor"),
     },
     // What stirs the water, handed to the physics' wakes (og.physics.env).
     Lazy {
@@ -519,12 +519,14 @@ pub(crate) const LAZY: &[Lazy] = &[
     // A region's acceleration, read right before physics (og.physics.env).
     Lazy {
         name: "og.ForceField",
-        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.ForceField"),
+        enable: |w, _| enable_field(w, "og.ForceField"),
     },
     // Fog inside a region, read by extraction alone.
     Lazy {
         name: "og.FogVolume",
-        enable: |_, _| Ok(()),
+        enable: |w, _| {
+            crate::bind::physics_ext::grant_mounted(w, crate::bind::vfx::SYSTEM, "og.FogVolume")
+        },
     },
     // The shape of a region on its entity: og.audio bounds an
     // og.ReverbZone by it, and og.physics.env reads it for og.ForceField.
@@ -532,7 +534,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.Volume",
         enable: |w, _| {
             og_audio::enable_volumes(w)?;
-            crate::bind::physics_ext::enable_env(w, "og.Volume")
+            enable_field(w, "og.Volume")
         },
     },
     // R4: the weather's simulated state and its strikes; og.weather writes
@@ -849,6 +851,13 @@ pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
 fn enable_surface_contacts(world: &mut World, _: Mount<'_>) -> og_core::Result<()> {
     og_physics::enable_surface_contacts(world, og_physics::SYSTEM_NAME)?;
     play::grant_contacts(world)
+}
+
+/// Grants a region of wind or force to what reads it and to og.vfx, whose
+/// effects make them.
+fn enable_field(world: &mut World, name: &str) -> og_core::Result<()> {
+    crate::bind::physics_ext::enable_env(world, name)?;
+    crate::bind::physics_ext::grant_mounted(world, crate::bind::vfx::SYSTEM, name)
 }
 
 /// Registers og.TimeGroup or og.TimeGroups (the resource at its default,

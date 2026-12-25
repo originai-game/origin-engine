@@ -1500,6 +1500,61 @@ pub enum VfxNode {
         /// `[[0, 0.1], [0.6, 0.1], [1, 1]]`. 0.05 to 10.
         pace: Option<EffectValue>,
     },
+    /// Moves the air for the element's life (an og.WindMotor there), in the fixed step:
+    /// grass and leaves lean, cloth, ropes and hair stream, smoke and sparks that take wind
+    /// drift, and bodies with RigidBody.airDrag are carried.
+    Wind {
+        /// outward (the default), up (along the element's own up, so rotate aims it) or around
+        /// (counter-clockwise seen from above).
+        push: Option<VfxPushInput>,
+        /// The fastest the air moves (10); below 0 turns it round: a gasp before a blast.
+        #[schemars(extend("x-og-unit" = "m/s"))]
+        strength: Option<EffectValue>,
+        /// How far it reaches (6). A curve that grows, with a `band`, is a shock front.
+        #[schemars(extend("x-og-unit" = "m"))]
+        radius: Option<EffectValue>,
+        /// Only the outer shell this thick pushes. Omit: the whole ball, less towards its edge.
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        band: Option<f32>,
+    },
+    /// Accelerates what physics moves (an og.ForceField there), in the fixed step: dynamic
+    /// bodies, ropes, cloths, fluids, particles that take force fields, and characters by its
+    /// vertical part. That changes the game, so it acts only where the game plays the effect
+    /// with `push: 1` (og.Vfx.push). Damage and a character's knockback stay the game's.
+    Force {
+        /// outward (the default), up (along the element's own up) or around it.
+        push: Option<VfxPushInput>,
+        /// Whatever the mass, as gravity is (20; gravity is 9.81). Below 0 pulls in: a vortex, a singularity.
+        #[schemars(extend("x-og-unit" = "m/s²"))]
+        strength: Option<EffectValue>,
+        /// Full strength within it (3).
+        #[schemars(extend("x-og-unit" = "m"))]
+        radius: Option<EffectValue>,
+        /// Fades to nothing over this far past the radius (1).
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        fade: Option<f32>,
+    },
+    /// Fog in one place for the element's life (an og.FogVolume there), lit by the sun, the
+    /// lights and this effect's own `light` elements, so shafts and glows show in it. For a
+    /// perspective camera, where the device draws volumetric fog; the 16 nearest.
+    Fog {
+        /// What it tints the light it sends on (white).
+        color: Option<RgbColorInput>,
+        /// 0.05 is a haze, 0.3 (the default) thick smoke. Start and end a curve at 0.
+        density: Option<EffectValue>,
+        /// How much of the light it takes it sends on (0.8): 0 is black smoke, above 1 brighter shafts.
+        #[schemars(range(min = 0, max = 4))]
+        scattering: Option<f32>,
+        /// Of the ball it fills (2).
+        #[schemars(extend("x-og-unit" = "m"))]
+        radius: Option<EffectValue>,
+        /// A box this size about the element, instead of a ball: ground mist, a doorway.
+        #[schemars(extend("x-og-unit" = "m"))]
+        size: Option<[f32; 3]>,
+        /// Thins out over this far past its edge (1).
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        fade: Option<f32>,
+    },
     /// Changes the whole picture for the element's life. Of several at once the
     /// strongest of each field shows. brightness, contrast and saturation are added to
     /// og.PostEffects' own; the rest shows where it is stronger than og.PostEffects'.
@@ -1548,6 +1603,11 @@ pub enum VfxNode {
     },
 }
 words!(SpriteBlend { Alpha, Additive });
+words!(VfxPushInput {
+    Outward,
+    Up,
+    Around
+});
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
