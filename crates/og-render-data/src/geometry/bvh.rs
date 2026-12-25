@@ -2,29 +2,25 @@
 //! what is drawn (og.render.raycast): binned SAH splits into leaves of at
 //! most [`LEAF`] triangles, flattened depth first, traversed nearest child
 //! first. Built once per geometry (when it is made or updated) and kept
-//! with it; a ray in the mesh's local space answers every triangle it
-//! crosses, or the nearest. A cooked model carries its primitives' BVHs in
-//! its blob (og-cook), and [`Bvh::from_parts`] puts one back together over
-//! the decoded mesh without building anything.
+//! beside it; a ray in the mesh's local space answers every triangle it
+//! crosses, or the nearest. It holds no corner of its own: a query takes
+//! the mesh it was built over. A cooked model carries its primitives' BVHs
+//! in its blob (og-cook), and [`Bvh::from_parts`] puts one back together
+//! over the decoded mesh without building anything.
 
-use crate::scene::MeshData;
+use crate::scene::{MeshData, Vertex};
 use glam::Vec3;
 pub use og_core::bvh::{BvhNode, LEAF};
 use og_core::bvh::{build, slab, triangle};
 
 type Node = BvhNode;
 
-/// A mesh's BVH with the triangles' corners copied in (so a ray needs no
-/// mesh beside it).
+/// A mesh's BVH. Its queries take that mesh.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bvh {
     nodes: Vec<Node>,
     /// Triangle indices in leaf order.
     tris: Vec<u32>,
-    /// Per triangle (by its index in the mesh): its three corners.
-    corners: Vec<[Vec3; 3]>,
-    /// Per triangle: its three corners' uvs.
-    uvs: Vec<[[f32; 2]; 3]>,
 }
 
 /// One triangle a ray crossed, in the mesh's local space.
@@ -45,14 +41,12 @@ pub struct TriangleHit {
 impl Bvh {
     pub fn build(mesh: &MeshData) -> Bvh {
         BUILDS.with(|b| b.set(b.get() + 1));
-        let (corners, uvs) = corners_of(mesh);
+        let triangles = 0..(mesh.indices.len() / 3) as u32;
+        let corners: Vec<_> = triangles
+            .map(|t| corners_of(mesh, t).map_or([Vec3::NAN; 3], |c| c.map(position)))
+            .collect();
         let (nodes, tris) = build(&corners);
-        Bvh {
-            nodes,
-            tris,
-            corners,
-            uvs,
-        }
+        Bvh { nodes, tris }
     }
 
     /// A BVH built earlier (by [`Bvh::build`] over the same mesh, then
@@ -62,11 +56,10 @@ impl Bvh {
     /// not fit the mesh (an index past its triangles, a child that is not
     /// after its parent), so a ray never leaves them.
     pub fn from_parts(mesh: &MeshData, nodes: Vec<BvhNode>, tris: Vec<u32>) -> Result<Bvh, String> {
-        let (corners, uvs) = corners_of(mesh);
-        if let Some(t) = tris.iter().find(|&&t| t as usize >= corners.len()) {
+        let count = mesh.indices.len() / 3;
+        if let Some(t) = tris.iter().find(|&&t| t as usize >= count) {
             return Err(format!(
-                "triangle {t} of the BVH is past the mesh's {}",
-                corners.len()
+                "triangle {t} of the BVH is past the mesh's {count}"
             ));
         }
         let n = nodes.len();
@@ -86,12 +79,7 @@ impl Bvh {
         if n == 0 && !tris.is_empty() {
             return Err("a BVH of triangles without nodes".into());
         }
-        Ok(Bvh {
-            nodes,
-            tris,
-            corners,
-            uvs,
-        })
+        Ok(Bvh { nodes, tris })
     }
 
     /// Its nodes, depth first (the root first).
@@ -125,30 +113,46 @@ impl Bvh {
         self.nodes.first().map(|n| (n.min, n.max))
     }
 
-    /// The triangles the ray `origin + t·dir` crosses for t in `0..=max_t`,
-    /// nearest first; only the nearest with `first`. Both faces of a
-    /// triangle are hit.
-    pub fn raycast(&self, origin: Vec3, dir: Vec3, max_t: f32, first: bool) -> Vec<TriangleHit> {
+    /// The triangles of `mesh` (the one it was built over) the ray
+    /// `origin + t·dir` crosses for t in `0..=max_t`, nearest first; only
+    /// the nearest with `first`. Both faces of a triangle are hit.
+    pub fn raycast(
+        &self,
+        mesh: &MeshData,
+        origin: Vec3,
+        dir: Vec3,
+        max_t: f32,
+        first: bool,
+    ) -> Vec<TriangleHit> {
         let mut hits = Vec::new();
         if self.nodes.is_empty() || !dir.is_finite() || dir == Vec3::ZERO {
             return hits;
         }
         let inv = dir.recip();
         let mut limit = max_t;
-        let mut stack = vec![0u32];
-        while let Some(i) = stack.pop() {
-            let node = &self.nodes[i as usize];
-            // Pushed before a nearer hit shortened the ray: test it again.
-            if slab(node.min, node.max, origin, inv, limit).is_none() {
+        // Each with where the ray enters it.
+        let mut stack: Vec<_> = self
+            .entry(0, origin, inv, limit)
+            .map(|d| (0u32, d))
+            .into_iter()
+            .collect();
+        while let Some((i, enters)) = stack.pop() {
+            // Pushed before a nearer hit shortened the ray.
+            if enters > limit {
                 continue;
             }
+            let node = &self.nodes[i as usize];
             if node.count > 0 {
                 for &tri in &self.tris[node.first as usize..(node.first + node.count) as usize] {
-                    if let Some((t, b1, b2)) = triangle(&self.corners[tri as usize], origin, dir)
+                    let Some(corners) = corners_of(mesh, tri) else {
+                        continue;
+                    };
+                    let at = corners.map(position);
+                    if let Some((t, b1, b2)) = triangle(&at, origin, dir)
                         && t <= limit
                     {
-                        let [a, b, c] = self.corners[tri as usize];
-                        let [ua, ub, uc] = self.uvs[tri as usize];
+                        let [a, b, c] = at;
+                        let [ua, ub, uc] = corners.map(|v| v.uv);
                         let w0 = 1.0 - b1 - b2;
                         hits.push(TriangleHit {
                             t,
@@ -172,10 +176,10 @@ impl Bvh {
             let dl = self.entry(l, origin, inv, limit);
             let dr = self.entry(r, origin, inv, limit);
             match (dl, dr) {
-                (Some(a), Some(b)) if a <= b => stack.extend([r, l]),
-                (Some(_), Some(_)) => stack.extend([l, r]),
-                (Some(_), None) => stack.push(l),
-                (None, Some(_)) => stack.push(r),
+                (Some(a), Some(b)) if a <= b => stack.extend([(r, b), (l, a)]),
+                (Some(a), Some(b)) => stack.extend([(l, a), (r, b)]),
+                (Some(a), None) => stack.push((l, a)),
+                (None, Some(b)) => stack.push((r, b)),
                 (None, None) => {}
             }
         }
@@ -193,13 +197,13 @@ impl Bvh {
         slab(n.min, n.max, origin, inv, limit)
     }
 
-    /// How far `p` stands from the nearest triangle (its surface, not its
+    /// How far `p` stands from `mesh`'s nearest triangle (its surface, not its
     /// corners): what a coarser mesh's corner is off the full one by
     /// (og-cook measures a glTF's own `MSFT_lod` levels so). `None` when
     /// it holds no triangle. Boxes farther than the best triangle found
     /// are not opened, the nearer child first.
-    pub fn distance(&self, p: Vec3) -> Option<f32> {
-        self.distance_above(p, f32::NEG_INFINITY)
+    pub fn distance(&self, mesh: &MeshData, p: Vec3) -> Option<f32> {
+        self.distance_above(mesh, p, f32::NEG_INFINITY)
     }
 
     /// [`Bvh::distance`] when it is more than `floor`; otherwise a distance
@@ -207,7 +211,7 @@ impl Bvh {
     /// one found. The early break of an exact Hausdorff distance (Taha and
     /// Hanbury 2015): a point nearer than the largest distance so far
     /// cannot raise it, so it need not find its nearest triangle.
-    pub fn distance_above(&self, p: Vec3, floor: f32) -> Option<f32> {
+    pub fn distance_above(&self, mesh: &MeshData, p: Vec3, floor: f32) -> Option<f32> {
         if self.nodes.is_empty() || !p.is_finite() {
             return None;
         }
@@ -220,10 +224,10 @@ impl Bvh {
             }
             if node.count > 0 {
                 for &tri in &self.tris[node.first as usize..(node.first + node.count) as usize] {
-                    let d = (og_core::bvh::closest_on_triangle(&self.corners[tri as usize], p).0
-                        - p)
-                        .length();
-                    best = best.min(d);
+                    if let Some(c) = corners_of(mesh, tri) {
+                        let on = og_core::bvh::closest_on_triangle(&c.map(position), p).0;
+                        best = best.min((on - p).length());
+                    }
                 }
                 if best <= floor {
                     break;
@@ -252,22 +256,15 @@ thread_local! {
     static BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Per triangle of `mesh`: its corners (NaN for one indexing past the
-/// vertices) and their uvs.
-#[allow(clippy::type_complexity)]
-fn corners_of(mesh: &MeshData) -> (Vec<[Vec3; 3]>, Vec<[[f32; 2]; 3]>) {
-    let n = mesh.vertices.len();
-    let mut corners = Vec::with_capacity(mesh.indices.len() / 3);
-    let mut uvs = Vec::with_capacity(mesh.indices.len() / 3);
-    for t in mesh.indices.as_chunks::<3>().0 {
-        if t.iter().any(|&i| i as usize >= n) {
-            corners.push([Vec3::NAN; 3]);
-            uvs.push([[0.0; 2]; 3]);
-            continue;
-        }
-        let v = |k: usize| &mesh.vertices[t[k] as usize];
-        corners.push([0, 1, 2].map(|k| Vec3::from(v(k).position)));
-        uvs.push([0, 1, 2].map(|k| v(k).uv));
-    }
-    (corners, uvs)
+/// The corners of `mesh`'s triangle `t`; `None` for one it does not have,
+/// or that indexes past the vertices.
+fn corners_of(mesh: &MeshData, t: u32) -> Option<[&Vertex; 3]> {
+    let from = t as usize * 3;
+    let &[a, b, c] = mesh.indices.get(from..from + 3)?.as_array::<3>()?;
+    let at = |i: u32| mesh.vertices.get(i as usize);
+    Some([at(a)?, at(b)?, at(c)?])
+}
+
+fn position(v: &Vertex) -> Vec3 {
+    Vec3::from(v.position)
 }

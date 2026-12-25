@@ -264,7 +264,7 @@ pub fn og_render_raycast(
             if !det.is_finite() || det.abs() < 1e-12 {
                 continue;
             }
-            let Some(bvh) = bvh_of(g, scene, t.mesh) else {
+            let Some((mesh, bvh)) = scene.mesh(t.mesh).zip(bvh_of(g, scene, t.mesh)) else {
                 continue;
             };
             let inv = t.transform.inverse();
@@ -272,7 +272,7 @@ pub fn og_render_raycast(
             let lo = inv.transform_point3(origin);
             let ld = inv.transform_vector3(dir);
             let normal_m = inv.transpose();
-            for hit in bvh.raycast(lo, ld, reach, first) {
+            for hit in bvh.raycast(mesh, lo, ld, reach, first) {
                 let n = normal_m.transform_vector3(hit.normal).normalize_or_zero();
                 let p = origin + dir * hit.t;
                 hits.push((
@@ -369,7 +369,7 @@ impl Sightline {
         let lo = inv.transform_point3(self.from);
         let ld = inv.transform_vector3(self.dir);
         let end = lo + ld * self.reach;
-        let Some(bvh) = bvh_of(g, scene, mesh) else {
+        let Some((data, bvh)) = scene.mesh(mesh).zip(bvh_of(g, scene, mesh)) else {
             return false;
         };
         if let Some((min, max)) = bvh.bounds()
@@ -377,6 +377,6 @@ impl Sightline {
         {
             return false;
         }
-        !bvh.raycast(lo, ld, self.reach, true).is_empty()
+        !bvh.raycast(data, lo, ld, self.reach, true).is_empty()
     }
 }
