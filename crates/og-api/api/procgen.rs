@@ -2758,6 +2758,10 @@ pub struct RiparianDesc {
     #[og::max(1)]
     #[og::default(0.14)]
     pub mossFringe: f32,
+    /// Tufts of shoots a square metre standing out of the moss, in RiverbedResult.mossShoots; about 2500 of 16 mm hide the mat from close by. 0: none.
+    #[og::min(0)]
+    #[og::max(20000)]
+    pub mossShoots: f32,
     /// Placement stream.
     pub seed: u32,
 }
@@ -2784,6 +2788,8 @@ pub struct RiverbedResult {
     pub moss: SplineMesh,
     /// Linear RGBA per moss vertex, alpha how closely the shoots stand. Draw it with og.procgen.surface's moss albedo as it is and alphaTest 0.15: the mat then thins out over mossFringe, tallest shoots last.
     pub mossColors: Float32Array,
+    /// Tufts on the moss, upright on its faces, fewer and shorter where it thins out: kind 0. Draw them with a CoverShape.moss prototype and its coarser levels on an og.GroundCover without seam.
+    pub mossShoots: PlaceResult,
     /// Centred, unit-extent water-worn prototypes in gravelVariants order. Use their positions, indices and UVs with the gravel instances.
     pub gravel: List<GroundMesh>,
     /// GroundCover kinds: gravel as in gravelVariants and 3 ferns. Gravel tags hold wetness, 0 dry to 255 immersed, from the stone top relative to the local waterline.
@@ -4198,6 +4204,8 @@ pub enum CoverShape {
     twig,
     /// A block broken off bedded rock, flat above and below, its sides split along joints and sharp: what lies under a cliff. Place it on og.procgen.basin's apron, whose reach is the cliffs stage's talus, and give that to og.procgen.outcrop as buried.
     slab,
+    /// A tuft of moss shoots as tall as size, for a close look at a mat of moss: solid, so any opaque material does. A tint about one: give the material the moss's color. Place it with og.procgen.riverbed's mossShoots.
+    moss,
 }
 
 /// Expand one kind once, using its vertical scale times size, upright at its placed position.
@@ -4275,7 +4283,7 @@ pub struct LandscapeResult {
     pub placement: PlaceResult,
     /// One mesh per cover entry in order; empty for model references or when no sites matched.
     pub cover: List<GroundMesh>,
-    /// A few triangles in place of each litter or twig prototype, for CoverMesh.coarse; empty for the others.
+    /// A few triangles in place of each litter, twig or moss prototype, for CoverMesh.coarse; empty for the others.
     pub coarse: List<GroundMesh>,
     /// How far each strays from its prototype in metres, for CoverMesh.coarseError.
     pub coarseErrors: Float32Array,

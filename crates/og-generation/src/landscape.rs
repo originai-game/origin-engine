@@ -62,6 +62,7 @@ fn contacts(
             CoverShape::Grass => 0.24,
             CoverShape::Litter => 0.29,
             CoverShape::Twig => 0.12,
+            CoverShape::Moss => 1.,
         };
         let r = f64::from(size * v.scale[1] * footprint);
         if !r.is_finite() || r <= 0. {
@@ -343,7 +344,9 @@ pub fn og_procgen_landscape(
                 continue;
             }
             let left = match c.shape {
-                CoverShape::Grass | CoverShape::Litter | CoverShape::Twig => &mut grass,
+                CoverShape::Grass | CoverShape::Litter | CoverShape::Twig | CoverShape::Moss => {
+                    &mut grass
+                }
                 CoverShape::Gravel | CoverShape::Slab => &mut stones,
             };
             if *left == 0 {
@@ -376,6 +379,10 @@ pub fn og_procgen_landscape(
                     (ground::needles(&input, s, 9)?, far),
                 ])
             }
+            _ if c.shape == CoverShape::Moss && c.prototype && !input.sites.is_empty() => Some([
+                (ground::shoots(&input, 1)?, 0.3 * c.size),
+                (ground::shoots(&input, 2)?, 0.6 * c.size),
+            ]),
             _ => None,
         };
         let mut mesh = if input.sites.is_empty() {
@@ -387,6 +394,7 @@ pub fn og_procgen_landscape(
                 CoverShape::Grass => ground::grass(input)?,
                 CoverShape::Gravel => ground::gravel(input, d.weathering)?,
                 CoverShape::Slab => ground::slabs(input, c.thickness, c.aspect, c.broken)?,
+                CoverShape::Moss => ground::shoots(&input, 0)?,
                 CoverShape::Twig | CoverShape::Litter => {
                     ground::debris(input, c.shape == CoverShape::Twig, shed.as_ref())?
                 }
