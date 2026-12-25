@@ -911,13 +911,11 @@ impl Renderer {
         }
         pack_batch.flush(&self.queue);
         if !replaced.is_empty() || !patched.is_empty() {
-            let came = |slot: u32| {
-                TextureHandle::from_slot(slot).is_some_and(|h| {
-                    replaced_set.contains(&h.index()) || patched.contains(&h.index())
-                })
+            let came = |h: &TextureHandle| {
+                replaced_set.contains(&h.index()) || patched.contains(&h.index())
             };
             for (gpu, (m, _)) in self.rw.cache.materials.iter_mut().zip(scene.materials()) {
-                if gpu.dissolve && (came(m.map) || came(m.dissolveMap)) {
+                if gpu.cast_textures(m).iter().flatten().any(came) {
                     gpu.cut += 1;
                 }
             }
