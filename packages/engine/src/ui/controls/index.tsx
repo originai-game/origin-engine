@@ -72,6 +72,7 @@ export { Select, type SelectOption, type SelectOptions, type SelectProps } from 
 export { Slider, type SliderOptions, type SliderProps } from "./slider";
 export { StatusGrid, type StatusEffect, type StatusGridProps } from "./status-grid";
 export { Subtitles, type SubtitleCaption, type SubtitlesProps } from "./subtitles";
+export { Beat, Timeline, type BeatProps, type TimelineProps } from "./timeline";
 export { Switch, type SwitchOptions, type SwitchProps } from "./switch";
 export { Tab, Tabs, type TabProps, type TabsOptions, type TabsOrientation, type TabsProps } from "./tabs";
 export { Toaster, type ToasterPosition, type ToasterProps } from "./toaster";

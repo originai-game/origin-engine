@@ -17,8 +17,9 @@ export { useClock, useRead, useRecord, useResource, useWorld, type RecordTarget 
 export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, UiChild, UiFrame, UiNode } from "./types.ts";
 export type { HostProps, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
-import { type Skin, type SkinArt, type SkinPart, type SkinRect, pieceClass, pieceImage, skinFeedback, skinPart } from "./skin.ts";
-export type { Skin, SkinArt, SkinFeedback, SkinFeedbacks, SkinPart, SkinPiece, SkinRect, SkinState } from "./skin.ts";
+import { type Skin, type SkinArt, type SkinPart, type SkinRect, type SkinTimeline, pieceClass, pieceImage, skinFeedback, skinPart } from "./skin.ts";
+export { beatCue } from "./skin.ts";
+export type { Skin, SkinArt, SkinBeat, SkinFeedback, SkinFeedbacks, SkinPart, SkinPiece, SkinRect, SkinState, SkinTimeline } from "./skin.ts";
 export {
   parseRichMarkup,
   type ParsedRichMarkup,
@@ -419,6 +420,24 @@ export function usePart(kind: string, name?: () => string | undefined): Accessor
       image: (piece) => pieceImage(drawn(), piece),
     };
   });
+}
+
+/** The skin's timeline `name`, for `Timeline`: its beats, and the errors for what it lacks. */
+export function useSkinTimeline(name: () => string): { beat(beat: string): SkinTimeline[string] | undefined } {
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: a Timeline is drawn inside a mount");
+  const beats = createMemo(() => {
+    const found = ui.skin()?.timelines?.[name()];
+    if (!found) ui.errors.push(`og.ui: the skin has no timeline "${name()}": all of it shows at once`);
+    return found;
+  });
+  return {
+    beat: (beat) => {
+      const found = beats();
+      if (found && !found[beat]) ui.errors.push(`og.ui: the skin's timeline "${name()}" has no beat "${beat}": it shows at the start`);
+      return found?.[beat];
+    },
+  };
 }
 
 /** Loads a texture by canonical asset id inside a mounted UI component (render-side, deterministic). */
