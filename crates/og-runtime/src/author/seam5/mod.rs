@@ -174,8 +174,7 @@ pub(crate) fn ai_agent_fact(
 
 /// Seam 5 read-only summaries of every registered navmesh (`dump_nav`).
 pub(crate) fn nav_mesh_facts(engine_id: u32) -> Result<Vec<NavMeshFact>, String> {
-    let navs = crate::bind::agents::with(engine_id, |m| m.navs.clone())
-        .ok_or_else(|| format!("no engine {engine_id}"))?;
+    let navs = crate::bind::nav::navs(engine_id)?;
     let guard = navs.lock().unwrap_or_else(|e| e.into_inner());
     Ok(guard.mesh_facts())
 }

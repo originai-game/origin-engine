@@ -42,9 +42,17 @@ pub fn og_voxels_create(world: u32, desc: Option<&[u8]>) -> Result<u64, String> 
 
 fn fill(world: u32, handle: f64, lo: [i32; 3], hi: [i32; 3], value: u32) -> Result<(), String> {
     let value = u8::try_from(value).map_err(|_| format!("desc.value is {value}: 0 to 255"))?;
-    physics(world)?
-        .fill_voxels(grid(handle)?, lo, hi, value)
-        .map_err(err)
+    let grid = grid(handle)?;
+    let changed = physics(world)?
+        .fill_voxels(grid, lo, hi, value)
+        .map_err(err)?;
+    crate::bind::agents::with(world, |m| {
+        let mut navs = og_core::lock(&m.navs);
+        for [lo, hi] in changed {
+            navs.ground_changed(grid, lo, hi, value != 0);
+        }
+    });
+    Ok(())
 }
 
 pub fn og_voxels_set(world: u32, handle: f64, desc: Option<&[u8]>) -> Result<(), String> {
@@ -106,5 +114,11 @@ pub fn og_voxels_destroy(world: u32, handle: f64) -> Result<(), String> {
     let (eng, physics, h) = (engine(world)?, physics(world)?, grid(handle)?);
     physics.voxel(h, [0; 3]).map_err(err)?;
     crate::world::assets::refuse_named(&eng, "og.voxels.destroy", "grid", &["Geometry"], &[h])?;
+    let over = crate::bind::agents::with(world, |m| og_core::lock(&m.navs).over(h));
+    if let Some(nav) = over.flatten() {
+        return Err(format!(
+            "og.voxels.destroy: navigation {nav} (og.nav.fromVoxels) is over the grid; og.nav.destroy it first"
+        ));
+    }
     physics.destroy_voxels(h).map_err(err)
 }

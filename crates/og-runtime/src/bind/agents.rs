@@ -240,6 +240,12 @@ fn ai_system(
     Ok(())
 }
 
+/// The voxels navigation follows.
+pub(crate) fn cells(physics: &PhysicsSystem) -> og_ai::nav::CellReader {
+    let p = physics.clone();
+    Arc::new(move |grid, lo, hi| p.voxels_filled(grid, lo, hi))
+}
+
 /// og.nav, before physics.
 pub(crate) fn mount_nav(
     world: &mut World,
@@ -258,6 +264,7 @@ pub(crate) fn mount_nav(
         og_ai::nav::NavDesc {
             plane: plane_of(profile),
             raycast: Some(avoid),
+            cells: Some(cells(physics)),
             plans_per_tick: og_ai::nav::PLANS_PER_TICK,
         },
     )

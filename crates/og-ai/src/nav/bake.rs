@@ -7,7 +7,7 @@
 
 use crate::nav::mesh::{BakedGrid, NavGridMeta, NavParams, encode_chf_lz4};
 use og_core::glam::Vec3;
-use rerecast::{Aabb3d, AreaType, HeightfieldBuilder, TriMesh};
+use rerecast::{Aabb3d, AreaType, Heightfield, HeightfieldBuilder, TriMesh};
 
 #[inline]
 fn to_rvec(v: Vec3) -> glam_recast::Vec3 {
@@ -38,6 +38,30 @@ struct Voxeliser {
 /// The most cells a bake voxelises at once: a level's, or one tile's with
 /// its border.
 const MAX_CELLS: u64 = 16_000_000;
+
+/// The floors of one column a layer tells apart, from the lowest: a span names
+/// its neighbour's in six bits, two values of which name none.
+pub(super) const MAX_FLOORS: usize = 62;
+
+/// Leaves the lowest [`MAX_FLOORS`] of each column walkable. Whether any was
+/// above them.
+fn keep_floors(hf: &mut Heightfield) -> bool {
+    let mut above = false;
+    for column in &hf.spans {
+        let (mut next, mut floors) = (*column, 0);
+        while let Some(span) = next.and_then(|key| hf.allocated_spans.get_mut(key)) {
+            next = span.next;
+            if span.area.is_walkable() {
+                floors += 1;
+                if floors > MAX_FLOORS {
+                    span.area = AreaType::NOT_WALKABLE;
+                    above = true;
+                }
+            }
+        }
+    }
+    above
+}
 
 impl Voxeliser {
     fn new(params: &NavParams) -> Result<Voxeliser, String> {
@@ -120,13 +144,16 @@ impl Voxeliser {
 
     /// Tile (`tx`, `tz`)'s layer: the triangles of `bucket` rasterised into
     /// the box `bmin`..`bmax`, filtered, compacted and eroded by the agent's
-    /// radius. Empty for an empty bucket.
+    /// radius. Empty for an empty bucket. With `above`, floors over the
+    /// [`MAX_FLOORS`]th of a column are left out and it is told of any;
+    /// without, a tile they connect in is refused.
     fn tile(
         &self,
         triangles: &[[Vec3; 3]],
         bucket: &[(usize, AreaType)],
         (bmin, bmax): (Vec3, Vec3),
         (tx, tz): (u32, u32),
+        above: Option<&mut bool>,
     ) -> Result<Vec<u8>, String> {
         if bucket.is_empty() {
             return Ok(Vec::new());
@@ -159,6 +186,9 @@ impl Voxeliser {
         .map_err(|e| format!("tile ({tx}, {tz}) heightfield: {e}"))?;
         hf.populate_from_trimesh(trimesh, self.height_cells, self.climb_cells)
             .map_err(|e| format!("tile ({tx}, {tz}) rasterize: {e}"))?;
+        if let Some(above) = above {
+            *above = keep_floors(&mut hf);
+        }
         let mut chf = hf
             .into_compact(self.height_cells, self.climb_cells)
             .map_err(|e| format!("tile ({tx}, {tz}) compact: {e}"))?;
@@ -168,6 +198,16 @@ impl Voxeliser {
         }
         Ok(encode_chf_lz4(&chf))
     }
+}
+
+/// Refuses a level of more columns than a bake takes, naming the fix.
+pub(super) fn check_size(width: u32, depth: u32, cell_size: f32) -> Result<(), String> {
+    if u64::from(width) * u64::from(depth) > MAX_CELLS {
+        return Err(format!(
+            "the level is {width} × {depth} cells at cell size {cell_size}: raise cellSize or bake a smaller box"
+        ));
+    }
+    Ok(())
 }
 
 /// Voxelises `triangles` (world space, counter-clockwise front faces) inside
@@ -202,11 +242,7 @@ pub fn bake(
     let cs = v.cs;
     let width = ((max.x - min.x) / cs).ceil().max(1.0) as u32;
     let depth = ((max.z - min.z) / cs).ceil().max(1.0) as u32;
-    if (width as u64) * (depth as u64) > MAX_CELLS {
-        return Err(format!(
-            "the level is {width} × {depth} cells at cell size {cs}: raise cellSize or bake a smaller box"
-        ));
-    }
+    check_size(width, depth, cs)?;
     let ts = v.ts;
     let tiles_x = width.div_ceil(ts).max(1);
     let tiles_z = depth.div_ceil(ts).max(1);
@@ -250,7 +286,7 @@ pub fn bake(
             let (mut bmin, mut bmax) = v.tile_box(min, width, depth, tx, tz);
             (bmin.y, bmax.y) = (min.y, max.y);
             let bucket = &tile_tris[(tz * tiles_x + tx) as usize];
-            layers_lz4.push(v.tile(triangles, bucket, (bmin, bmax), (tx, tz))?);
+            layers_lz4.push(v.tile(triangles, bucket, (bmin, bmax), (tx, tz), None)?);
         }
     }
 
@@ -280,6 +316,16 @@ pub fn bake_single_tile(
     meta: &NavGridMeta,
     tx: u32,
     tz: u32,
+) -> Result<Vec<u8>, String> {
+    single_tile(triangles, meta, (tx, tz), None)
+}
+
+/// [`bake_single_tile`], with `above` as [`Voxeliser::tile`] takes it.
+pub(super) fn single_tile(
+    triangles: &[[Vec3; 3]],
+    meta: &NavGridMeta,
+    (tx, tz): (u32, u32),
+    above: Option<&mut bool>,
 ) -> Result<Vec<u8>, String> {
     if tx >= meta.tiles_x || tz >= meta.tiles_z {
         return Err(format!(
@@ -314,7 +360,7 @@ pub fn bake_single_tile(
         .clamp(0.0, f32::from(u16::MAX));
     bmin.y = meta.origin.y - below * v.ch;
     bmax.y = hi_y + meta.params.agent_height;
-    v.tile(triangles, &bucket, (bmin, bmax), (tx, tz))
+    v.tile(triangles, &bucket, (bmin, bmax), (tx, tz), above)
 }
 
 /// The twelve triangles of an axis-aligned box (outward, counter-clockwise).

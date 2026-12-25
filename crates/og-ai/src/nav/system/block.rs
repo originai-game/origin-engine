@@ -422,6 +422,7 @@ impl StateBlock for NavBlock {
     }
 
     fn apply(&mut self, decoded: Option<Box<dyn Any + Send>>) {
+        lock(&self.0.navs).grounds_restored();
         let mut st = lock(&self.0.state);
         let Some(saved) = decoded.and_then(|d| d.downcast::<Saved>().ok()) else {
             st.paths.clear();
@@ -655,6 +656,7 @@ mod tests {
                 NavDesc {
                     plane: Plane::Xz,
                     raycast: None,
+                    cells: None,
                     plans_per_tick: PLANS_PER_TICK,
                 },
             )
@@ -726,6 +728,7 @@ mod tests {
             NavDesc {
                 plane: Plane::Xz,
                 raycast: None,
+                cells: None,
                 plans_per_tick: PLANS_PER_TICK,
             },
         )

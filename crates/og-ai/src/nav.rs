@@ -8,6 +8,7 @@
 //! |---|---|
 //! | [`grid`] | [`Grid`] (costs 0 blocked, 1–255), A* and jump point search with no corner cutting, line-of-sight smoothing |
 //! | [`flow`] | [`FlowField`]: Dijkstra from target cells, a direction per cell, bilinear sampling |
+//! | [`ground`] | [`Ground`]: the cells (og.voxels) a grid or a navmesh follows as they are dug and built on |
 //! | [`mesh`] | [`NavMesh`] (Detour-grade tiles of convex polygons via `rerecast`, `DetailMesh` heights, 16-bit `BVTree`, clipped cross-tile `ExtLink` portals, generational `PolyRef` salts, streaming `add_tile`/`remove_tile`, synchronous & time-sliced A*, single-tile LZ4 dynamic rebuilds, off-mesh [`Link`]s) |
 //! | [`shape`] | [`Shape`]: boxes, turned boxes, cylinders and convex prisms, their cell test and byte form |
 //! | [`cooked`] | [`cooked::BundleNav`]: a cooked `og.NavMesh` blob decoded into grid metadata, tiles, areas and links |
@@ -23,12 +24,14 @@ pub mod bake;
 pub mod cooked;
 pub mod flow;
 pub mod grid;
+pub mod ground;
 pub mod mesh;
 pub mod shape;
 pub mod system;
 
 pub use flow::FlowField;
 pub use grid::{Algorithm, BLOCKED, Grid, GridPath, Scratch};
+pub use ground::{CellReader, Ground};
 pub use mesh::{
     BakedGrid, BvNode, DetailMesh, ExtLink, Filter, Link, LinkKind, MAX_VERTS, MeshPath,
     NODE_BUDGET_PER_TICK, NavGridMeta, NavMesh, NavMeshFact, NavParams, NavRayHit, Obstacle,

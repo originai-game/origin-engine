@@ -106,6 +106,7 @@ fn main() {
             NavDesc {
                 plane,
                 raycast: None,
+                cells: None,
                 plans_per_tick: og_ai::nav::system::PLANS_PER_TICK,
             },
         )

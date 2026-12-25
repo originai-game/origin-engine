@@ -167,12 +167,16 @@ impl VoxelGrid {
         [lo.map(|x| x as i32), hi]
     }
 
-    /// Fills `lo` to `hi`, both included, as far as the grid goes.
-    fn fill(&mut self, lo: [i32; 3], hi: [i32; 3], value: u8) {
+    /// Fills `lo` to `hi`, both included, as far as the grid goes. Boxes, both
+    /// ends included, of the cells that were empty and are not now or the
+    /// other way about: in 2D of those alone, in 3D one round them all.
+    fn fill(&mut self, lo: [i32; 3], hi: [i32; 3], value: u8) -> Vec<[[i32; 3]; 2]> {
         let lo = lo.map(|x| x.max(0) as u32);
         if (0..3).any(|i| hi[i] < lo[i] as i32 || lo[i] >= self.size[i]) {
-            return;
+            return Vec::new();
         }
+        let flat = self.size[2] == 1;
+        let mut changed: Vec<[[i32; 3]; 2]> = Vec::new();
         let hi: [u32; 3] = std::array::from_fn(|i| (hi[i] as u32).min(self.size[i] - 1));
         let (side, [x, y, _]) = (self.side(), self.across());
         let [from, to] =
@@ -184,14 +188,28 @@ impl VoxelGrid {
             let first: [u32; 3] = std::array::from_fn(|i| c[i] * side[i]);
             let from = std::array::from_fn(|i| lo[i].max(first[i]) - first[i]);
             let to = std::array::from_fn(|i| (hi[i] - first[i]).min(side[i] - 1));
-            for [i, j, l] in boxed(from, to) {
-                cells[(i + side[0] * (j + side[1] * l)) as usize] = value;
+            for at in boxed(from, to) {
+                let held = &mut cells[(at[0] + side[0] * (at[1] + side[1] * at[2])) as usize];
+                if (*held == 0) != (value == 0) {
+                    let at: [i32; 3] = std::array::from_fn(|i| (first[i] + at[i]) as i32);
+                    match changed.last_mut() {
+                        Some([lo, hi]) if !flat || (at[0] == hi[0] + 1 && at[1] == hi[1]) => {
+                            for i in 0..3 {
+                                lo[i] = lo[i].min(at[i]);
+                                hi[i] = hi[i].max(at[i]);
+                            }
+                        }
+                        _ => changed.push([at, at]),
+                    }
+                }
+                *held = value;
             }
             if cells != old.cells {
                 self.chunks[k as usize] = Chunk::new(cells);
                 self.edited.entry(k).or_insert(old);
             }
         }
+        changed
     }
 
     /// The colliders take in the edits: the chunks whose shapes change.
@@ -365,23 +383,69 @@ impl PhysicsSystem {
 
     /// Fills the cells from `lo` to `hi`, both included, with `value`, 0 to
     /// empty them; those off the grid are passed over. [`Self::voxel`] answers
-    /// so at once; what collides and every query follow at the next step.
-    pub fn fill_voxels(&self, handle: u64, lo: [i32; 3], hi: [i32; 3], value: u8) -> Result<()> {
+    /// so at once; what collides and every query follow at the next step. Boxes,
+    /// both ends included, of the cells that are filled or empty now and were
+    /// not: in 2D of those alone, in 3D one round them all.
+    pub fn fill_voxels(
+        &self,
+        handle: u64,
+        lo: [i32; 3],
+        hi: [i32; 3],
+        value: u8,
+    ) -> Result<Vec<[[i32; 3]; 2]>> {
         let mut shared = lock(&self.shared);
         shared.voxels.get(handle)?;
         let built = has_sim(&shared);
         let g = shared.voxels.grids.get_mut(&handle).expect("just found");
         let g = Arc::make_mut(g);
-        g.fill(lo, hi, value);
+        let changed = g.fill(lo, hi, value);
         if !built {
             g.edited.clear();
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// What a cell holds: 0 when empty or off the grid.
     pub fn voxel(&self, handle: u64, at: [i32; 3]) -> Result<u8> {
         Ok(lock(&self.shared).voxels.get(handle)?.get(at))
+    }
+
+    /// How many cells a grid has across, up and deep, and a cell's edge.
+    pub fn voxels_size(&self, handle: u64) -> Result<([u32; 3], f32)> {
+        let shared = lock(&self.shared);
+        let g = shared.voxels.get(handle)?;
+        Ok((g.size, g.cell))
+    }
+
+    /// Which cells from `lo` to before `hi` are filled, x fastest, then y,
+    /// then z: none off the grid, or of one that is gone.
+    pub fn voxels_filled(&self, handle: u64, lo: [i32; 3], hi: [i32; 3]) -> Vec<bool> {
+        let n: [usize; 3] = std::array::from_fn(|i| (hi[i] - lo[i]).max(0) as usize);
+        let mut out = vec![false; n[0] * n[1] * n[2]];
+        let shared = lock(&self.shared);
+        let Ok(g) = shared.voxels.get(handle) else {
+            return out;
+        };
+        let from = lo.map(|x| x.max(0) as u32);
+        let past: [u32; 3] = std::array::from_fn(|i| hi[i].clamp(0, g.size[i] as i32) as u32);
+        let wide = g.side()[0];
+        for z in from[2]..past[2] {
+            for y in from[1]..past[1] {
+                let row = n[0] * ((y as i32 - lo[1]) as usize + n[1] * (z as i32 - lo[2]) as usize);
+                let mut x = from[0];
+                while x < past[0] {
+                    let (chunk, cell) = g.find([x, y, z]);
+                    let run = (wide - x % wide).min(past[0] - x) as usize;
+                    let to = row + (x as i32 - lo[0]) as usize;
+                    let held = &g.chunks[chunk].cells[cell..cell + run];
+                    for (o, v) in out[to..to + run].iter_mut().zip(held) {
+                        *o = *v != 0;
+                    }
+                    x += run as u32;
+                }
+            }
+        }
+        out
     }
 
     /// The cell a world point lies in of the voxels `c` on an entity at

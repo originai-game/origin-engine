@@ -96,7 +96,7 @@ pub fn create(
 ) -> Result<Geometry> {
 }
 
-/// Change one cell; one off the grid is passed over. og.voxels.get answers it at once; collisions and every query see it from the next physics step.
+/// Change one cell; one off the grid is passed over. og.voxels.get answers it at once; collisions and every query see it from the next physics step, navigation over it (og.nav.fromVoxels) at once.
 #[og::aliases("dig, mine, place a block, break a block, set block")]
 #[og::returns("Refused for a grid og.voxels.create did not make, or one destroyed.")]
 pub fn set(
@@ -152,10 +152,10 @@ pub fn cellAt(
 ) -> Result<VoxelCell> {
 }
 
-/// Free a grid og.voxels.create made. Its handle then names nothing and is never given to another grid. World state like the grid: restoring a snapshot taken before makes it again. Call it between ticks, after despawning what collides as it.
+/// Free a grid og.voxels.create made. Its handle then names nothing and is never given to another grid. World state like the grid: restoring a snapshot taken before makes it again. Call it between ticks, after despawning what collides as it and destroying the navigation over it.
 #[og::aliases("free voxels, delete voxel terrain")]
 #[og::returns(
-    "Refused for a grid og.voxels.create did not make or one destroyed, inside a system, or while a record still names it (the refusal names the record)."
+    "Refused for a grid og.voxels.create did not make or one destroyed, inside a system, or while a record still names it or navigation is over it (the refusal names which)."
 )]
 pub fn destroy(
     /// The world.

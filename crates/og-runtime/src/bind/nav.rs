@@ -7,11 +7,12 @@ use crate::engine::{Engine, engine};
 use crate::host::wire::{
     self, FlowDesc, NavAlgorithm, NavAreaDesc, NavBakeDesc, NavBox, NavCell, NavGridDesc,
     NavLinkDesc, NavLinkKind, NavMeshDesc, NavMeshInfo, NavPath, NavRebuild, NavShape,
-    NavShapeKind, PathDesc, TilemapGridDesc,
+    NavShapeKind, NavVoxelsDesc, PathDesc, TilemapGridDesc,
 };
 use og_ai::nav::cooked::BundleNav;
 use og_ai::nav::{
-    Algorithm, Filter, FlowField, Grid, Nav, NavMesh, NavParams, Obstacle, Plane, Scratch, Shape,
+    Algorithm, Filter, FlowField, Grid, Ground, Nav, NavMesh, NavParams, Obstacle, Plane, Scratch,
+    Shape,
 };
 use og_core::glam::{Vec2, Vec3};
 use og_ecs::{Entity, World};
@@ -331,9 +332,15 @@ fn plane_of(engine: u32) -> Plane {
         .unwrap_or(Plane::Xz)
 }
 
-fn navs(engine: u32) -> Result<og_ai::nav::SharedNavs, String> {
-    crate::bind::agents::with(engine, |m| m.navs.clone())
-        .ok_or_else(|| format!("no engine {engine}"))
+/// The engine's navigation, in line with the voxels it is over: what reads
+/// or edits any of it goes through here.
+pub(crate) fn navs(engine: u32) -> Result<og_ai::nav::SharedNavs, String> {
+    let eng = crate::engine::engine(engine)?;
+    let navs = eng.modules.agents.borrow().navs.clone();
+    if let Some(physics) = &eng.state.borrow().physics {
+        lock(&navs).settle(&crate::bind::agents::cells(physics));
+    }
+    Ok(navs)
 }
 
 /// What a u64 in field `field` of record `schema` of engine `engine`'s
@@ -564,6 +571,83 @@ fn grid_from_tilemap(eng: &Engine, world: u32, desc: Option<&[u8]>) -> Result<u6
     }
     let n = navs(world)?;
     let h = lock(&n).insert(Nav::Grid(grid));
+    Ok(h)
+}
+
+/// `og.nav.fromVoxels`.
+pub fn og_nav_from_voxels(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
+    if crate::engine::running(world).is_some() {
+        return Err("og.nav.fromVoxels reads the ground's components: call it in GameDesc.start or a command, not inside a system".into());
+    }
+    let d: NavVoxelsDesc = wire::decode(desc, "desc")?;
+    for (name, x) in [
+        ("cellSize", d.cell_size),
+        ("cellHeight", d.cell_height),
+        ("agentRadius", d.agent_radius),
+        ("agentHeight", d.agent_height),
+        ("agentClimb", d.agent_climb),
+    ] {
+        finite(name, x)?;
+    }
+    let eng = engine(world)?;
+    let physics = eng.state.borrow().physics.clone();
+    let physics = physics.ok_or("this engine has no physics")?;
+    let said = |e: og_core::Error| e.reason().to_string();
+    let e = Entity::from_bits(d.entity);
+    let (collider, placed) = {
+        let w = eng.world_ref()?;
+        let collider = w.get::<og_physics::Collider>(e).map_err(said)?;
+        (collider, w.matrix_world(e).map_err(said)?)
+    };
+    if collider.shape != og_physics::SHAPE_VOXELS {
+        return Err("its og.Collider has another shape than voxels".into());
+    }
+    let (size, edge) = physics.voxels_size(collider.mesh).map_err(said)?;
+    let (scale, turn, at) = placed.to_scale_rotation_translation();
+    if (turn * collider.quaternion)
+        .dot(og_core::glam::Quat::IDENTITY)
+        .abs()
+        < 1.0 - 1e-6
+    {
+        return Err("the ground is turned: og.nav.fromVoxels takes voxels that stand upright and face along x and z".into());
+    }
+    if (scale - Vec3::splat(scale.x)).abs().max_element() > 1e-4 * scale.x.abs() {
+        return Err("the ground is scaled by another amount on one axis than on the next".into());
+    }
+    let mut ground = Ground::new(
+        collider.mesh,
+        size,
+        at + turn * (collider.offset * scale),
+        edge * scale.x.abs(),
+    );
+    let read = crate::bind::agents::cells(&physics);
+    let nav = match plane_of(world) {
+        Plane::Xz => Nav::Mesh(Box::new(ground.mesh(
+            NavParams {
+                cell_size: d.cell_size.clamp(0.02, 4.0),
+                cell_height: d.cell_height.clamp(0.02, 4.0),
+                agent_radius: d.agent_radius.max(0.0),
+                agent_height: d.agent_height.max(0.1),
+                agent_climb: d.agent_climb.max(0.0),
+                tile_size: d.tile_size.clamp(8, 256),
+                ..NavParams::default()
+            },
+            &read,
+        )?)),
+        Plane::Xy => {
+            let [w, h, _] = size;
+            let filled = read(ground.cells, [0; 3], [w as i32, h as i32, 1]);
+            let costs = filled
+                .iter()
+                .map(|&f| if f { og_ai::nav::BLOCKED } else { 1 });
+            let grid =
+                Grid::from_costs(w, h, ground.cell, ground.corner.truncate(), costs.collect());
+            Nav::Grid(grid.ok_or("the voxels do not fit a grid")?)
+        }
+    };
+    let origin = crate::bind::agents::with(world, |m| m.nav.as_ref().map(|n| n.origin()));
+    let n = navs(world)?;
+    let h = lock(&n).insert_on(nav, ground, origin.flatten().unwrap_or(Vec3::ZERO));
     Ok(h)
 }
 

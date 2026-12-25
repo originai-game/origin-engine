@@ -80,6 +80,7 @@ fn world(think_every_ticks: u32, active: bool) -> (World, Vec<Entity>) {
         NavDesc {
             plane: Plane::Xy,
             raycast: None,
+            cells: None,
             plans_per_tick: og_ai::nav::PLANS_PER_TICK,
         },
     )

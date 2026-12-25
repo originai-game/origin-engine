@@ -512,6 +512,48 @@ pub struct TilemapGridDesc {
     pub inflate: u32,
 }
 
+/// Navigation over ground of voxels (og.nav.fromVoxels): the ground and the agent it is for. In 2D only the entity counts.
+#[og::desc]
+pub struct NavVoxelsDesc {
+    /// The entity whose og.Collider is of the shape voxels, where it stands now.
+    pub entity: Entity,
+    /// The width of the columns the ground is measured in: a walkable gap keeps at least one between its walls, each pushed in by the agent's radius rounded up to whole columns.
+    #[og::default(0.2)]
+    #[og::min(0.02)]
+    #[og::max(4)]
+    #[og::unit(m)]
+    pub cellSize: f32,
+    /// The height floors are measured in: those closer than this are one.
+    #[og::default(0.1)]
+    #[og::min(0.02)]
+    #[og::max(4)]
+    #[og::unit(m)]
+    pub cellHeight: f32,
+    /// Walls are kept this far away.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub agentRadius: f32,
+    /// The agent's height: less headroom is not walked under.
+    #[og::default(1.8)]
+    #[og::min(0.1)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub agentHeight: f32,
+    /// The highest step the agent climbs: the voxels' edge or more to walk up steps of one voxel.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub agentClimb: f32,
+    /// Columns per tile side: a dug voxel bakes the tiles round it again, so smaller tiles make an edit cheaper and a long path dearer.
+    #[og::default(32)]
+    #[og::min(8)]
+    #[og::max(256)]
+    pub tileSize: u32,
+}
+
 /// A box on a 2D plane (x, y in 2D; x, z in 3D): its centre and half its size.
 pub struct NavRect {
     /// Its centre.
@@ -847,6 +889,23 @@ pub fn gridFromTilemap(
     world: World,
     /// The map's entity and the blocking layers.
     desc: TilemapGridDesc,
+) -> Result<Navigation> {
+}
+
+/// Navigation over ground of voxels that follows it: a navmesh in 3D, over every floor with headroom, caves and roofs too; in 2D, seen from above, a grid with a cell a voxel, blocked where it is filled. After og.voxels.set or fill only the tiles round the change are baked again, once, when the mesh is next read; agents on it re-plan, and a path asked for in the same tick is over the ground as dug. Follows a restored snapshot too: a save holds the voxels, not the mesh.
+/// In 3D at most 62 floors with headroom lie one above another. Building more is no error: in those columns the lowest 62 are walked and those above are not, until floors are taken away again.
+/// The other og.nav edits (obstacles, areas, links, a 2D grid's costs) work on it and stay through digging; a 2D cell filled is blocked and one dug out costs 1. It does not follow the entity if that is moved: destroy it and make another. Free it with og.nav.destroy, before og.voxels.destroy.
+#[og::aliases(
+    "voxel pathfinding, block world navigation, minecraft mob AI, destructible terrain navmesh, mining, dynamic navmesh"
+)]
+#[og::returns(
+    "Refused for an entity without an og.Collider of voxels, one that is turned or not scaled alike on every axis, a number that is not finite, ground of more than 16 million columns (raise cellSize) or higher than 65000 times cellHeight, in 3D ground that already has more than 62 floors one above another, or inside a system."
+)]
+pub fn fromVoxels(
+    /// The world.
+    world: World,
+    /// The ground and the agent.
+    desc: NavVoxelsDesc,
 ) -> Result<Navigation> {
 }
 

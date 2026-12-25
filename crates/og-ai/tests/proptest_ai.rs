@@ -113,6 +113,7 @@ proptest! {
                 NavDesc {
                     plane: Plane::Xz,
                     raycast: None,
+                    cells: None,
                     plans_per_tick: 32,
                 },
             )

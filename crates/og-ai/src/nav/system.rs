@@ -24,6 +24,7 @@
 
 use crate::nav::flow::FlowField;
 use crate::nav::grid::{Algorithm, Grid, Scratch};
+use crate::nav::ground::{CellReader, Ground};
 use crate::nav::mesh::{
     Filter, Link, LinkKind, NODE_BUDGET_PER_TICK, NONE as NO_POLY, NavMesh, PathLink, PathScratch,
     PolyRef, Shape, SlicedPathQuery, SlicedStatus,
@@ -586,6 +587,8 @@ pub struct Navs {
     frames: IdMap<u64, Vec3>,
     /// Per entry, what it names ([`Navs::name`]).
     names: IdMap<u64, String>,
+    /// The ground an entry follows ([`Navs::insert_on`]).
+    pub(super) grounds: IdMap<u64, Ground>,
 }
 
 impl Navs {
@@ -671,6 +674,7 @@ impl Navs {
     /// a snapshot taken while it lived still reads by what it named.
     pub fn remove(&mut self, h: u64) -> Option<Nav> {
         self.frames.remove(&h);
+        self.grounds.remove(&h);
         self.entries.remove(&h)
     }
 
@@ -710,6 +714,8 @@ pub struct NavDesc {
     pub plane: Plane,
     /// The physics ray the avoidance behaviour casts; without one it is off.
     pub raycast: Option<Raycaster>,
+    /// Reads the grounds that navmeshes follow ([`Navs::insert_on`]).
+    pub cells: Option<CellReader>,
     /// Path plans per tick across all agents (0: no limit). Agents over the
     /// budget plan on the next ticks, in query order, so a crowd that gets
     /// a new target at once spreads its planning instead of one long tick.

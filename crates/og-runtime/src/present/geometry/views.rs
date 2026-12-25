@@ -175,8 +175,10 @@ pub(super) fn physics_view(rs: &mut RenderState, h: &mut Hierarchy) {
 }
 pub(super) fn nav_view(rs: &mut RenderState) {
     let engine_id = rs.draw.engine;
-    let Some((navs, nav, profile)) =
-        crate::bind::agents::with(engine_id, |m| (m.navs.clone(), m.nav.clone(), m.profile))
+    let Ok(navs) = crate::bind::nav::navs(engine_id) else {
+        return;
+    };
+    let Some((nav, profile)) = crate::bind::agents::with(engine_id, |m| (m.nav.clone(), m.profile))
     else {
         return;
     };

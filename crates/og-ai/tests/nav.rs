@@ -43,6 +43,7 @@ fn world_with(navs: Arc<Mutex<Navs>>, plane: Plane) -> World {
         NavDesc {
             plane,
             raycast: None,
+            cells: None,
             plans_per_tick: og_ai::nav::PLANS_PER_TICK,
         },
     )
@@ -512,6 +513,7 @@ fn orca_narrow_doorway_and_head_on_corridor_avoid_deadlock() {
         NavDesc {
             plane: Plane::Xz,
             raycast: None,
+            cells: None,
             plans_per_tick: 32,
         },
     )
@@ -574,6 +576,7 @@ fn orca_narrow_doorway_and_head_on_corridor_avoid_deadlock() {
         NavDesc {
             plane: Plane::Xz,
             raycast: None,
+            cells: None,
             plans_per_tick: 32,
         },
     )
@@ -663,6 +666,7 @@ fn orca_idle_blocker_yields_and_vertical_floors_are_isolated() {
         NavDesc {
             plane: Plane::Xz,
             raycast: None,
+            cells: None,
             plans_per_tick: 32,
         },
     )
@@ -729,6 +733,7 @@ fn orca_idle_blocker_yields_and_vertical_floors_are_isolated() {
         NavDesc {
             plane: Plane::Xz,
             raycast: None,
+            cells: None,
             plans_per_tick: 32,
         },
     )
@@ -833,6 +838,7 @@ fn off_mesh_link_lifecycle_filter_cancel_and_snapshot_parity() {
             NavDesc {
                 plane: Plane::Xz,
                 raycast: None,
+                cells: None,
                 plans_per_tick: 32,
             },
         )
