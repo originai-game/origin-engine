@@ -102,6 +102,18 @@ fn entity_of(c: &rp::Collider) -> Entity {
     Entity::from_bits(c.user_data as u64)
 }
 
+/// Where point `p` of `manifold` is on the pair's first collider, `first`. A
+/// part of a compound (one of a collider's instances) has a pose of its own.
+pub(crate) fn contact_point(
+    first: &rp::Collider,
+    manifold: &rp::ContactManifold,
+    p: &rp::TrackedContact<rp::ContactData>,
+) -> Vec3 {
+    let part = manifold.subshape_pos1();
+    let on_first = part.map_or(p.local_p1, |part| part.transform_point(p.local_p1));
+    unv(first.position().transform_point(on_first))
+}
+
 impl Sim {
     /// The collider component the collider of entity `e` on body `body` was
     /// built from and where its entity stands: position, rotation and scale.
@@ -714,7 +726,6 @@ impl Sim {
         let (mut pressed, mut weighed) = (0.0, Vec3::ZERO);
         let (mut count, mut sum, mut facing) = (0.0, Vec3::ZERO, Vec3::ZERO);
         for m in pair.solver_manifolds() {
-            let at = (m.subshape_pos1()).map_or(*first.position(), |p| first.position() * p);
             let normal = unv(m.data.normal);
             // The solver takes a manifold's contacts so many at a time.
             for group in m.data.solver_contacts.chunks(rp::MAX_MANIFOLD_POINTS) {
@@ -723,7 +734,7 @@ impl Sim {
                         .get((s.contact_id[0] & !rp::NEW_CONTACT_BIT) as usize)
                 });
                 for p in points.clone() {
-                    let (point, impulse) = (unv(at.transform_point(p.local_p1)), p.data.impulse);
+                    let (point, impulse) = (contact_point(first, m, p), p.data.impulse);
                     push -= normal * impulse;
                     pressed += impulse;
                     weighed += point * impulse;

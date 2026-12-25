@@ -1,5 +1,5 @@
 //! Physical 2D wheels on force-based suspension, using the shared drivetrain.
-use super::sim::Sim;
+use super::sim::{Sim, contact_point};
 use super::{rp, unrot, unv, v};
 use crate::gather::Scene;
 use crate::schema::*;
@@ -435,9 +435,9 @@ fn wheels_for(world: &rp::PhysicsWorld, state: &VehicleState) -> Vec<WheelPose> 
                     pair.collider1
                 };
                 let c = &world.colliders[other];
-                if let Some((_, contact)) = pair.find_deepest_contact() {
+                if let Some((manifold, contact)) = pair.find_deepest_contact() {
                     let c1 = &world.colliders[pair.collider1];
-                    point = unv(c1.position().transform_point(contact.local_p1));
+                    point = contact_point(c1, manifold, contact);
                     normal = (unv(rb.translation()) - point).normalize_or_zero();
                     ground_entity = c.user_data as u64;
                     ground_velocity = c.parent().map_or(Vec3::ZERO, |h| {
