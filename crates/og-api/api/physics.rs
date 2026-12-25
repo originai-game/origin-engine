@@ -320,7 +320,7 @@ pub struct Velocity {
     #[og::unit(mps)]
     #[og::tunable]
     pub linear: Vector3,
-    /// The angular velocity about each axis (2D uses z).
+    /// The angular velocity about each axis (2D uses z). The solver holds a dynamic body to 45 degrees a step, 47 rad/s at 60 ticks a second, unless it is one sphere about its centre; for a wheel or barrel that rolls faster raise Physics.substeps, which raises this with it.
     #[og::unit(radps)]
     #[og::tunable]
     pub angular: Vector3,
