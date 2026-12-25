@@ -9,9 +9,10 @@
 // cs_gi_temporal reprojects last frame's accumulation along the prepass
 // velocity, keeps the history texels whose view depth is where the pixel's
 // surface was (a disoccluded or moved texel is dropped), and blends the
-// gather in by 1 / the frames accumulated, at most GI_HISTORY: the bounce,
-// the occlusion and the second moments of their luminance and occlusion,
-// from which the filter's variance comes. It also writes the guide the
+// gather in by 1 / the frames accumulated, at most GI_HISTORY and fewer
+// where the light has left the history: the bounce, the occlusion and the
+// second moments of their luminance and occlusion, from which the filter's
+// variance comes. It also writes the guide the
 // filter reads: the texel's view depth and the facing of its surface,
 // rebuilt from the depths round it (line_geometry.wgsl `shape_normal`), so a normal map's
 // relief never stops the filter.
@@ -161,6 +162,24 @@ fn cs_gi_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     hist = vec4<f32>(hist.r, hist.gba * k) / weight;
     hmeta = vec4<f32>(hmeta.x * k * k, hmeta.yzw) / weight;
     frames = min(hmeta.z + 1.0, GI_HISTORY);
+    // History the light has left counts for as few frames as it lies far
+    // from what the texels round it gather now: at dusk the exposure rises
+    // faster than an average of GI_HISTORY frames forgets the day.
+    var sum = vec2<f32>(0.0);
+    var count = 0.0;
+    for (var j = -2; j <= 2; j++) {
+      for (var i = -2; i <= 2; i++) {
+        let t = clamp(q + vec2<i32>(i, j), vec2<i32>(0), vec2<i32>(size) - 1);
+        if (abs(textureLoad(tex_depth, gi_pixel(t), 0).r - d) > 0.1 * d) { continue; }
+        let y = gi_y(textureLoad(raw, t, 0).gba);
+        sum += vec2<f32>(y, y * y);
+        count += 1.0;
+      }
+    }
+    let mean = sum.x / count;
+    let deviation = sqrt(max(sum.y / count - mean * mean, 0.0));
+    let far = abs(gi_y(hist.gba) - mean) / (3.0 * deviation + 0.1 * abs(mean) + 1e-6);
+    frames = max(frames / max(far, 1.0), 1.0);
   }
   let a = 1.0 / frames;
   let y = gi_y(now.gba);

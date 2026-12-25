@@ -277,6 +277,42 @@ fn daylight_stays_out_of_a_closed_room() {
     assert!(brightest < 20, "{brightest} of 255 in the dark");
 }
 
+/// The light falls and the exposure rises by as much, a little each frame:
+/// what the screen's bounce holds of the brighter frames before does not
+/// pile up.
+#[test]
+#[ignore = "requires GPU"]
+fn a_dusk_does_not_keep_the_day_in_the_screens_bounce() {
+    let mut scene = og_tests::contract::room::gi_scene();
+    // Into the room from above, the sky out of view.
+    scene.frame.camera.position = glam::Vec3::new(0.0, 2.6, 2.2);
+    scene.frame.camera.target = glam::Vec3::new(0.0, 0.2, -1.2);
+    let desc = og_render::RenderDesc {
+        width: 320,
+        height: 180,
+        ..registry::default_desc()
+    };
+    let mut renderer = Renderer::new_blocking(&desc).unwrap();
+    scene.frame.camera.exposure = og_render::Exposure::Manual { ev: 0.0 };
+    draw(&mut renderer, &scene, 40);
+    let day = (
+        scene.lighting.light.intensity,
+        scene.lighting.environment.intensity,
+    );
+    for frame in 1..=60 {
+        let ev = 0.12 * frame as f32;
+        scene.lighting.light.intensity = day.0 * (-ev).exp2();
+        scene.lighting.environment.intensity = day.1 * (-ev).exp2();
+        scene.frame.camera.exposure = og_render::Exposure::Manual { ev };
+        renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+    }
+    let dusk = renderer.read_offscreen().unwrap().pixels;
+    let settled = draw(&mut renderer, &scene, 100).pixels;
+    let off = (dusk.iter().zip(&settled)).map(|(a, b)| f64::from(a.abs_diff(*b)));
+    let mean = off.sum::<f64>() / settled.len() as f64;
+    assert!(mean < 16.0, "{mean} levels apart");
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn settled_gi_survives_a_checkpoint_and_wakes_on_the_first_edit() {
