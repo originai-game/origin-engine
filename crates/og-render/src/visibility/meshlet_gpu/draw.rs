@@ -36,7 +36,11 @@ impl MeshletGpu {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, material(b), &[]);
             pass.set_bind_group(3, group, &[d.first_item * 8]);
-            pass.draw_indirect(&self.draws, d.row as u64 * 16);
+            if view == 0 {
+                self.reuse.draw(pass, d.row, &self.draws);
+            } else {
+                pass.draw_indirect(&self.draws, d.row as u64 * 16);
+            }
             n += 1;
         }
         n

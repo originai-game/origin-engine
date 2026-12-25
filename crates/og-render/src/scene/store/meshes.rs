@@ -286,7 +286,8 @@ impl RenderScene {
     /// the mesh's own indices stay level 0 for every other pass. Refused
     /// (false) for a bad handle, a skinned or morphed mesh, clusters that
     /// do not describe their indices ([`crate::meshlet::MeshClusters::validate`])
-    /// or indices past the mesh's vertices. [`RenderScene::set_mesh`]
+    /// or indices past the mesh's vertices, or a mesh of more than
+    /// [`crate::meshlet::CLUSTERED_VERTICES`]. [`RenderScene::set_mesh`]
     /// drops them.
     pub fn set_mesh_clusters(
         &mut self,
@@ -302,9 +303,10 @@ impl RenderScene {
             return false;
         }
         if let Some(c) = &clusters {
-            let vertices = self.meshes[i].vertices.len() as u32;
-            if c.validate(c.indices.len() as u32).is_err()
-                || c.indices.iter().any(|&v| v >= vertices)
+            let vertices = self.meshes[i].vertices.len();
+            if vertices > crate::meshlet::CLUSTERED_VERTICES
+                || c.validate(c.indices.len() as u32).is_err()
+                || (c.indices.iter()).any(|&v| (v & 0xff_ffff) as usize >= vertices)
             {
                 return false;
             }
