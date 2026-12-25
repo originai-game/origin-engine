@@ -146,6 +146,15 @@ pub(crate) fn project() -> &'static Path {
              {life:0.4,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:1}},
              {life:0.4,amount:'power',node:{kind:'flipbook',asset:ref('base/fx/burst'),size:2}}]})",
         );
+        // Times written against its events: the game stops for 0.1 s at the
+        // impact, a rock stands and the picture flashes from there.
+        write(
+            "fx/freeze.ts",
+            "file.vfx({duration:0.6,events:[{time:0.1,name:'impact'},{time:0.5,name:'over'}],elements:[
+             {at:'impact',life:0.1,node:{kind:'hit-stop'}},
+             {at:'impact',until:['over',-0.1],node:{kind:'solid',shape:{kind:'spikes',count:3}}},
+             {at:['impact',0.05],until:'over',node:{kind:'screen',flash:0.5,contrast:0.4}}]})",
+        );
         let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
         root
@@ -915,6 +924,130 @@ fn an_effect_plays_on_the_global_scale_and_through_hit_stop() {
     assert_eq!(vfx_field(engine, held, "elapsed"), WireValue::Number(0.0));
     ticks(engine, 12);
     assert_eq!(seen.borrow()[3].1, "impact");
+}
+
+/// Ticks of hit stop left.
+fn stopped_ticks(engine: u32) -> f64 {
+    let WireValue::Object(time) = og_runtime::og_world_resource(engine, "og.Time".into()).unwrap()
+    else {
+        panic!("og.Time reads as fields");
+    };
+    let WireValue::Number(n) = time["hitStopTicks"] else {
+        panic!("hitStopTicks is a number");
+    };
+    n
+}
+
+/// The hit stop left after each of the next `n` ticks.
+fn stops(engine: u32, n: u32) -> Vec<f64> {
+    (0..n)
+        .map(|_| {
+            ticks(engine, 1);
+            stopped_ticks(engine)
+        })
+        .collect()
+}
+
+#[test]
+fn an_effect_stops_the_games_time_and_a_restore_repeats_it() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let asset = og_load_vfx(engine, "base/fx/freeze".into()).unwrap();
+    og_vfx_spawn(engine, Some(&wire(json!({ "asset": asset })))).unwrap();
+    ticks(engine, 3);
+    let before = og_world_snapshot(engine, None).unwrap();
+    let first = stops(engine, 5);
+    let during = og_world_snapshot(engine, None).unwrap();
+    let rest = stops(engine, 15);
+    let all: Vec<f64> = first.iter().chain(&rest).copied().collect();
+    // 0.1 s at 60 Hz, once, the ticks it covers counted down.
+    let held = all.iter().filter(|t| **t > 0.0).count();
+    assert!((5..=6).contains(&held), "{all:?}");
+    assert!(
+        first.iter().any(|t| *t > 0.0),
+        "saved inside the stop: {all:?}"
+    );
+    og_world_restore(engine, during, None).unwrap();
+    assert_eq!(stops(engine, 15), rest);
+    og_world_restore(engine, before, None).unwrap();
+    assert_eq!(stops(engine, 20), all);
+    og_runtime::og_engine_destroy(engine);
+}
+
+#[test]
+fn the_game_and_a_session_say_when_an_effect_may_stop_time() {
+    for (session, when, stops_time) in [
+        (false, None, true),
+        (false, Some("never"), false),
+        (true, None, false),
+        (true, Some("always"), true),
+    ] {
+        let engine = watched(&Seen::default(), &Drawn::default());
+        let asset = og_load_vfx(engine, "base/fx/freeze".into()).unwrap();
+        let mut desc = json!({ "asset": asset });
+        if let Some(when) = when {
+            desc["hitStop"] = json!(when);
+        }
+        og_vfx_spawn(engine, Some(&wire(desc))).unwrap();
+        let lockstep = json!({ "enabled": session });
+        og_runtime::og_engine_write_resource(engine, "og.Lockstep".into(), &wire(lockstep))
+            .unwrap();
+        let stopped = stops(engine, 20).iter().any(|t| *t > 0.0);
+        assert_eq!(stopped, stops_time, "session {session}, hitStop {when:?}");
+        og_runtime::og_engine_destroy(engine);
+    }
+}
+
+/// Per frame: solids drawn, the flash and the contrast.
+type Pictures = Rc<RefCell<Vec<(usize, f32, f32)>>>;
+
+struct Picture(Pictures);
+
+impl RenderBackend for Picture {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        let post = &scene.look.post;
+        self.0.borrow_mut().push((
+            scene.objects.instances.len(),
+            post.flash.map_or(0.0, |f| f.amount),
+            post.color_adjust.map_or(0.0, |a| a.contrast),
+        ));
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+        None
+    }
+}
+
+/// A `screen` element changes the frame, never og.PostEffects, and `screen`
+/// 0 leaves the picture alone; a solid stands for its element's life.
+#[test]
+fn solids_and_screens_draw_for_their_life_and_write_no_world_state() {
+    for (screen, flash) in [(1.0, 0.5), (0.5, 0.25), (0.0, 0.0)] {
+        let engine = watched(&Seen::default(), &Drawn::default());
+        let seen = Pictures::default();
+        set_render_backend(engine, Some(Box::new(Picture(seen.clone())))).unwrap();
+        let post = || og_runtime::og_world_resource(engine, "og.PostEffects".into()).unwrap();
+        let own = post();
+        let asset = og_load_vfx(engine, "base/fx/freeze".into()).unwrap();
+        let desc = json!({ "asset": asset, "screen": screen });
+        og_vfx_spawn(engine, Some(&wire(desc))).unwrap();
+        ticks(engine, 3);
+        assert_eq!(seen.borrow().last().map(|p| (p.0, p.1)), Some((0, 0.0)));
+        ticks(engine, 12);
+        let (solids, flashed, contrast) = *seen.borrow().last().unwrap();
+        assert_eq!(solids, 1);
+        assert!((flashed - flash).abs() < 1e-5, "flash {flashed}");
+        assert!((contrast - flash * 0.8).abs() < 1e-5, "contrast {contrast}");
+        assert_eq!(post(), own);
+        ticks(engine, 25);
+        assert_eq!(*seen.borrow().last().unwrap(), (0, 0.0, 0.0));
+        og_runtime::og_engine_destroy(engine);
+    }
 }
 
 #[test]

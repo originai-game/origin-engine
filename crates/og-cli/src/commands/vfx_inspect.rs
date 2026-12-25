@@ -412,7 +412,16 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
                 push_unique(&mut layered2d_unsupported, "decal");
                 push_unique(&mut ui_unsupported, "decal");
             }
+            VfxKind::Solid { .. } => {
+                push_unique(&mut layered2d_unsupported, "solid");
+                push_unique(&mut ui_unsupported, "solid");
+            }
+            VfxKind::Screen(_) => {
+                push_unique(&mut layered2d_unsupported, "screen");
+                push_unique(&mut ui_unsupported, "screen");
+            }
             VfxKind::Glow { .. }
+            | VfxKind::HitStop
             | VfxKind::Shake { .. }
             | VfxKind::Sound { .. }
             | VfxKind::Flipbook { .. } => {}

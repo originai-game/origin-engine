@@ -632,6 +632,10 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                         .into_iter()
                         .flatten()
                         .any(|t| candidate_textures.contains(t)),
+                    crate::bind::vfx::Link::Solid { mesh, textures, .. } => {
+                        candidate_meshes.contains(mesh)
+                            || textures.iter().any(|t| candidate_textures.contains(t))
+                    }
                     _ => false,
                 });
                 if owned || uses_bundle {
@@ -913,12 +917,18 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             .by_path
             .retain(|k, i| !(k.starts_with("emitter:") && ba.emitters.contains(i)));
 
+        // The effects' solids' materials, their own (a selection shares them).
+        let mut solids = Vec::new();
         if let Some(reg) = &rs.effects.vfx
             && !ba.vfx.is_empty()
         {
             let mut loaded = crate::bind::vfx::lock(reg);
             for &i in &ba.vfx {
                 if let Some(slot) = loaded.get_mut(i) {
+                    solids.extend(slot.links.iter().filter_map(|link| match link {
+                        crate::bind::vfx::Link::Solid { material, .. } => Some(*material),
+                        _ => None,
+                    }));
                     *slot = std::sync::Arc::new(crate::bind::vfx::Loaded {
                         id: String::new(),
                         bundle: None,
@@ -930,6 +940,10 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                     });
                 }
             }
+        }
+
+        for material in solids {
+            rs.scene.remove_material(material);
         }
 
         // Tear down sibling render/GPU caches owned by this bundle.

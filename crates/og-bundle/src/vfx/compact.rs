@@ -10,7 +10,7 @@
 //! cooked `.ogb` blobs retain zero-overhead positional encoding while authored
 //! and exported JSON/TS declarations shrink by `>= 65%`.
 
-use super::{Vfx, VfxElement, VfxEventKey, VfxKind, VfxParam, VfxShape};
+use super::{Vfx, VfxElement, VfxEventKey, VfxKind, VfxParam, VfxScreen, VfxShape};
 use glam::Vec3;
 use og_render_data::{ColorSource, Curve, EffectRing, EffectValue, FxLook};
 use serde_json::{Map, Number, Value};
@@ -177,6 +177,30 @@ fn color_source_to_json(src: ColorSource) -> Value {
     Value::Object(m)
 }
 
+/// A part written in its native fields, its floats without mantissa noise.
+fn native(part: &impl serde::Serialize) -> Value {
+    fn clean(v: &mut Value) {
+        match v {
+            Value::Number(n) if n.is_f64() => *v = json_num(n.as_f64().unwrap_or(0.0) as f32),
+            Value::Array(a) => a.iter_mut().for_each(clean),
+            Value::Object(m) => m.values_mut().for_each(clean),
+            _ => {}
+        }
+    }
+    let mut v = serde_json::to_value(part).unwrap_or_default();
+    clean(&mut v);
+    v
+}
+
+/// What [`native`] wrote under `key`.
+fn from_native<T: serde::de::DeserializeOwned>(
+    m: &Map<String, Value>,
+    key: &str,
+) -> Result<T, String> {
+    let v = m.get(key).ok_or_else(|| format!("needs `{key}`"))?;
+    serde_json::from_value(v.clone()).map_err(|e| format!("`{key}`: {e}"))
+}
+
 fn shape_to_json(shape: &VfxShape) -> Value {
     let mut m = Map::new();
     match shape {
@@ -195,6 +219,10 @@ fn shape_to_json(shape: &VfxShape) -> Value {
         VfxShape::Model(asset) => {
             m.insert("kind".into(), Value::String("model".into()));
             m.insert("asset".into(), Value::String(asset.clone()));
+        }
+        VfxShape::Generated(shape) => {
+            m.insert("kind".into(), Value::String("generated".into()));
+            m.insert("from".into(), native(shape));
         }
         VfxShape::Ring(ring) => {
             m.insert("kind".into(), Value::String("ring".into()));
@@ -429,6 +457,43 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             }
             if let Some(s) = param_name(stretch) {
                 n.insert("stretch".into(), Value::String(s));
+            }
+        }
+        VfxKind::Solid {
+            shape,
+            surface,
+            scale,
+            spin,
+            fade,
+        } => {
+            n.insert("kind".into(), Value::String("solid".into()));
+            n.insert("shape".into(), shape_to_json(shape));
+            n.insert("surface".into(), native(surface));
+            if *scale != EffectValue::Constant(1.0) {
+                n.insert("scale".into(), effect_value_to_json(scale));
+            }
+            if !is_zero_vec3(*spin) {
+                n.insert("spin".into(), json_vec3(spin.to_array()));
+            }
+            if *fade != 0.0 {
+                n.insert("fade".into(), json_num(*fade));
+            }
+        }
+        VfxKind::HitStop => {
+            n.insert("kind".into(), Value::String("hit-stop".into()));
+        }
+        VfxKind::Screen(s) => {
+            n.insert("kind".into(), Value::String("screen".into()));
+            for (name, v) in s.values() {
+                if *v != EffectValue::Constant(0.0) {
+                    n.insert(name.into(), effect_value_to_json(v));
+                }
+            }
+            if !is_one_rgb(s.color) {
+                n.insert("color".into(), json_vec3(s.color));
+            }
+            if s.reach != 0.0 {
+                n.insert("reach".into(), json_num(s.reach));
             }
         }
         VfxKind::Shake { trauma } => {
@@ -713,6 +778,67 @@ fn parse_color_source(v: Option<&Value>) -> Result<Option<ColorSource>, String> 
     Ok(Some(src))
 }
 
+fn parse_shape(node: &Map<String, Value>) -> Result<VfxShape, String> {
+    let sh = node
+        .get("shape")
+        .and_then(Value::as_object)
+        .ok_or("mesh needs shape")?;
+    Ok(match sh.get("kind").and_then(Value::as_str) {
+        Some("sphere") => VfxShape::Sphere,
+        Some("quad") => VfxShape::Quad,
+        Some("box") => VfxShape::Box,
+        Some("cylinder") => VfxShape::Cylinder,
+        Some("model") => VfxShape::Model(
+            sh.get("asset")
+                .and_then(Value::as_str)
+                .ok_or("model shape needs asset")?
+                .to_string(),
+        ),
+        Some("ring") => {
+            let ring = match sh.get("ring").and_then(Value::as_object) {
+                None => None,
+                Some(rm) => {
+                    let d = EffectRing::default();
+                    let colors = match rm.get("colors").and_then(Value::as_array) {
+                        Some(cs) if cs.len() == 3 => {
+                            let mut out = d.colors;
+                            for (slot, c) in out.iter_mut().zip(cs) {
+                                let a = c.as_array().ok_or("ring color")?;
+                                if a.len() == 4 {
+                                    *slot = [
+                                        a[0].as_f64().unwrap_or(1.0) as f32,
+                                        a[1].as_f64().unwrap_or(1.0) as f32,
+                                        a[2].as_f64().unwrap_or(1.0) as f32,
+                                        a[3].as_f64().unwrap_or(1.0) as f32,
+                                    ];
+                                }
+                            }
+                            out
+                        }
+                        _ => d.colors,
+                    };
+                    Some(EffectRing {
+                        inner: opt_f32(rm, "inner", d.inner)?,
+                        band: opt_f32(rm, "band", d.band)?,
+                        height: opt_vec2(rm, "height", d.height)?,
+                        start: opt_f32(rm, "start", d.start)?,
+                        length: opt_f32(rm, "length", d.length)?,
+                        segments: rm
+                            .get("segments")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(u64::from(d.segments))
+                            as u32,
+                        colors,
+                    })
+                }
+            };
+            VfxShape::Ring(ring)
+        }
+        Some("generated") => VfxShape::Generated(from_native(sh, "from")?),
+        other => return Err(format!("unknown shape kind: {other:?}")),
+    })
+}
+
 /// Parses compact JSON produced by [`to_compact_json`] back into a validated [`Vfx`].
 pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
     let root: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -785,63 +911,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
             },
             Some("mesh") => {
                 stretch = find_param(node, "stretch")?;
-                let sh = node
-                    .get("shape")
-                    .and_then(Value::as_object)
-                    .ok_or("mesh needs shape")?;
-                let shape = match sh.get("kind").and_then(Value::as_str) {
-                    Some("sphere") => VfxShape::Sphere,
-                    Some("quad") => VfxShape::Quad,
-                    Some("box") => VfxShape::Box,
-                    Some("cylinder") => VfxShape::Cylinder,
-                    Some("model") => VfxShape::Model(
-                        sh.get("asset")
-                            .and_then(Value::as_str)
-                            .ok_or("model shape needs asset")?
-                            .to_string(),
-                    ),
-                    Some("ring") => {
-                        let ring = match sh.get("ring").and_then(Value::as_object) {
-                            None => None,
-                            Some(rm) => {
-                                let d = EffectRing::default();
-                                let colors = match rm.get("colors").and_then(Value::as_array) {
-                                    Some(cs) if cs.len() == 3 => {
-                                        let mut out = d.colors;
-                                        for (slot, c) in out.iter_mut().zip(cs) {
-                                            let a = c.as_array().ok_or("ring color")?;
-                                            if a.len() == 4 {
-                                                *slot = [
-                                                    a[0].as_f64().unwrap_or(1.0) as f32,
-                                                    a[1].as_f64().unwrap_or(1.0) as f32,
-                                                    a[2].as_f64().unwrap_or(1.0) as f32,
-                                                    a[3].as_f64().unwrap_or(1.0) as f32,
-                                                ];
-                                            }
-                                        }
-                                        out
-                                    }
-                                    _ => d.colors,
-                                };
-                                Some(EffectRing {
-                                    inner: opt_f32(rm, "inner", d.inner)?,
-                                    band: opt_f32(rm, "band", d.band)?,
-                                    height: opt_vec2(rm, "height", d.height)?,
-                                    start: opt_f32(rm, "start", d.start)?,
-                                    length: opt_f32(rm, "length", d.length)?,
-                                    segments: rm
-                                        .get("segments")
-                                        .and_then(Value::as_u64)
-                                        .unwrap_or(u64::from(d.segments))
-                                        as u32,
-                                    colors,
-                                })
-                            }
-                        };
-                        VfxShape::Ring(ring)
-                    }
-                    other => return Err(format!("unknown shape kind: {other:?}")),
-                };
+                let shape = parse_shape(node)?;
                 VfxKind::Mesh {
                     shape,
                     effect: node
@@ -923,6 +993,30 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                     size: parse_effect_value(node.get("size"), 1.0)?,
                     color: opt_vec4(node, "color", [1.0; 4])?,
                 }
+            }
+            Some("solid") => VfxKind::Solid {
+                shape: parse_shape(node)?,
+                surface: from_native(node, "surface")?,
+                scale: parse_effect_value(node.get("scale"), 1.0)?,
+                spin: Vec3::from(opt_vec3(node, "spin", [0.0; 3])?),
+                fade: opt_f32(node, "fade", 0.0)?,
+            },
+            Some("hit-stop") => VfxKind::HitStop,
+            Some("screen") => {
+                let v = |name| parse_effect_value(node.get(name), 0.0);
+                VfxKind::Screen(VfxScreen {
+                    flash: v("flash")?,
+                    color: opt_vec3(node, "color", [1.0; 3])?,
+                    blur: v("blur")?,
+                    aberration: v("aberration")?,
+                    lens: v("lens")?,
+                    brightness: v("brightness")?,
+                    contrast: v("contrast")?,
+                    saturation: v("saturation")?,
+                    invert: v("invert")?,
+                    vignette: v("vignette")?,
+                    reach: opt_f32(node, "reach", 0.0)?,
+                })
             }
             Some("shake") => VfxKind::Shake {
                 trauma: opt_f32(node, "trauma", 0.2)?,

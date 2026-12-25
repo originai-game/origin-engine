@@ -29,6 +29,28 @@ fn finite(vs: &[f32]) -> bool {
     vs.iter().all(|v| v.is_finite())
 }
 
+/// What is wrong with a mesh's or a solid's shape, and what to write instead.
+fn wrong_shape(shape: &VfxShape) -> Option<&'static str> {
+    match shape {
+        VfxShape::Model(id) if id.is_empty() => Some("a model shape without a model: name one"),
+        VfxShape::Ring(Some(r))
+            if !r.inner.is_finite()
+                || !r.band.is_finite()
+                || !finite(&r.height)
+                || !r.start.is_finite()
+                || !r.length.is_finite()
+                || !r.colors.iter().all(|c| finite(c)) =>
+        {
+            Some("a ring with a non-finite field: write numbers")
+        }
+        VfxShape::Ring(Some(r)) if !(3..=256).contains(&r.segments) => {
+            Some("a ring of too few or too many segments: write 3 to 256")
+        }
+        VfxShape::Generated(g) => g.wrong(),
+        _ => None,
+    }
+}
+
 /// What is wrong with an element's own fields, and what to write instead.
 fn wrong(kind: &VfxKind) -> Option<&'static str> {
     use VfxKind as K;
@@ -65,27 +87,39 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             } else if !value(scale) || !spin.is_finite() || !finite(color) {
                 Some("a non-finite scale, spin or color: write numbers")
             } else {
-                match shape {
-                    VfxShape::Model(id) if id.is_empty() => {
-                        Some("a model shape without a model: name one")
-                    }
-                    VfxShape::Ring(Some(r))
-                        if !r.inner.is_finite()
-                            || !r.band.is_finite()
-                            || !finite(&r.height)
-                            || !r.start.is_finite()
-                            || !r.length.is_finite()
-                            || !r.colors.iter().all(|c| finite(c)) =>
-                    {
-                        Some("a ring with a non-finite field: write numbers")
-                    }
-                    VfxShape::Ring(Some(r)) if !(3..=256).contains(&r.segments) => {
-                        Some("a ring of too few or too many segments: write 3 to 256")
-                    }
-                    _ => None,
-                }
+                wrong_shape(shape)
             }
         }
+        K::Solid {
+            shape,
+            surface,
+            scale,
+            spin,
+            fade,
+        } => {
+            if !value(scale) || !non_negative(scale) || !spin.is_finite() {
+                Some("a negative or non-finite scale or spin: write a scale of 0 or more")
+            } else if !fade.is_finite() || *fade < 0.0 {
+                Some("a negative fade: write 0 or more seconds")
+            } else if !finite(&surface.color)
+                || !finite(&surface.tile)
+                || !finite(&[surface.roughness, surface.metalness])
+            {
+                Some("a surface with a non-finite field: write numbers")
+            } else {
+                wrong_shape(shape)
+            }
+        }
+        K::Screen(s) => {
+            if !s.values().iter().all(|(_, v)| value(v)) || !finite(&s.color) {
+                Some("a non-finite field: write numbers")
+            } else if !s.reach.is_finite() || s.reach < 0.0 {
+                Some("a negative reach: write 0 or more metres")
+            } else {
+                None
+            }
+        }
+        K::HitStop => None,
         K::Trail {
             width,
             lifetime,
@@ -321,6 +355,11 @@ impl Vfx {
             {
                 return Err(format!(
                     "element {i} ({what}) reads param {p}, which the effect does not declare: name a declared param"
+                ));
+            }
+            if e.kind == VfxKind::HitStop && self.looping {
+                return Err(format!(
+                    "element {i} (hit-stop) would stop the game's time each time the effect loops: write it in an effect that does not"
                 ));
             }
             if let Some(wrong) = wrong(&e.kind) {

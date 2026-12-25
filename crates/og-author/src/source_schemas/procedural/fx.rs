@@ -629,7 +629,144 @@ pub enum InlineVfxAsset<'a> {
     Effect(String, &'a EffectInput),
 }
 
+/// An optional value, `default` without one.
+fn value_or(input: &Option<EffectValue>, default: f32) -> Result<render::EffectValue, String> {
+    input
+        .as_ref()
+        .map_or(Ok(render::EffectValue::Constant(default)), value)
+}
+
+impl VfxShape {
+    fn native(&self) -> og_bundle::vfx::VfxShape {
+        use og_bundle::vfx::VfxShape as S;
+        use render::EffectShape as G;
+        match self {
+            VfxShape::Sphere => S::Sphere,
+            VfxShape::Quad => S::Quad,
+            VfxShape::Box => S::Box,
+            VfxShape::Cylinder => S::Cylinder,
+            VfxShape::Model { asset } => S::Model(asset.id.clone()),
+            VfxShape::Ring { ring } => S::Ring(ring.as_ref().map(|r| {
+                let mut n = render::EffectRing::default();
+                macro_rules! set { ($($f:ident),*) => { $(if let Some(v) = r.$f { n.$f = v; })* }; }
+                set!(inner, band, height, start, length, segments, colors);
+                n
+            })),
+            VfxShape::Spikes {
+                count,
+                spread,
+                radius,
+                height,
+                width,
+                lean,
+                jag,
+                seed,
+            } => S::Generated(G::Spikes {
+                count: count.unwrap_or(9),
+                spread: spread.unwrap_or(150.0),
+                radius: radius.unwrap_or([0.3, 1.0]),
+                height: height.unwrap_or([0.6, 3.0]),
+                width: width.unwrap_or([0.3, 0.8]),
+                lean: lean.unwrap_or([5.0, 45.0]),
+                jag: jag.unwrap_or(0.7),
+                seed: seed.unwrap_or(0),
+            }),
+            VfxShape::Cracks {
+                count,
+                spread,
+                length,
+                width,
+                jag,
+                branches,
+                seed,
+            } => S::Generated(G::Cracks {
+                count: count.unwrap_or(7),
+                spread: spread.unwrap_or(360.0),
+                length: length.unwrap_or([1.5, 3.0]),
+                width: width.unwrap_or(0.2),
+                jag: jag.unwrap_or(0.6),
+                branches: branches.unwrap_or(2),
+                seed: seed.unwrap_or(0),
+            }),
+            VfxShape::Spiral {
+                count,
+                turns,
+                radius,
+                height,
+                width,
+                peak,
+                tilt,
+            } => S::Generated(G::Spiral {
+                count: count.unwrap_or(1),
+                turns: turns.unwrap_or(0.5),
+                radius: radius.unwrap_or([1.0; 2]),
+                height: height.unwrap_or([0.0; 2]),
+                width: width.unwrap_or(0.4),
+                peak: peak.unwrap_or(0.5),
+                tilt: tilt.unwrap_or(0.0),
+            }),
+            VfxShape::Rays {
+                count,
+                inner,
+                length,
+                width,
+                seed,
+            } => S::Generated(G::Rays {
+                count: count.unwrap_or(24),
+                inner: inner.unwrap_or(0.0),
+                length: length.unwrap_or([0.4, 2.0]),
+                width: width.unwrap_or(0.06),
+                seed: seed.unwrap_or(0),
+            }),
+        }
+    }
+}
+
+impl VfxSurfaceInput {
+    fn native(input: Option<&Self>) -> og_bundle::vfx::VfxSurface {
+        let id = |r: Option<&ContentRef>| r.map(|r| r.id.clone());
+        let arm = id(input.and_then(|s| s.arm.as_ref()));
+        og_bundle::vfx::VfxSurface {
+            color: input.and_then(|s| s.color).unwrap_or([1.0; 3]),
+            map: id(input.and_then(|s| s.map.as_ref())),
+            normal: id(input.and_then(|s| s.normal.as_ref())),
+            roughness: input.and_then(|s| s.roughness).unwrap_or(1.0),
+            metalness: input.and_then(|s| s.metalness).unwrap_or(if arm.is_some() {
+                1.0
+            } else {
+                0.0
+            }),
+            arm,
+            tile: input.and_then(|s| s.tile).unwrap_or([1.0; 2]),
+        }
+    }
+}
+
 impl VfxInput {
+    /// A time written in seconds or against one of the effect's events.
+    fn seconds(&self, time: &VfxTime) -> Result<f32, String> {
+        let (name, beside) = match time {
+            VfxTime::Seconds(s) => return Ok(*s),
+            VfxTime::Event(name) => (name, 0.0),
+            VfxTime::Beside((name, s)) => (name, *s),
+        };
+        let events = || self.events.iter().flatten();
+        let mut named = events().filter(|e| &e.name == name);
+        match (named.next(), named.next()) {
+            (Some(e), None) => Ok(e.time + beside),
+            (Some(_), Some(_)) => Err(format!(
+                "is written against event '{name}', which the effect has twice: name an event it has once"
+            )),
+            (None, _) => Err(format!(
+                "is written against event '{name}', which the effect does not have: name one of [{}]",
+                events()
+                    .map(|e| e.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
+    }
+
     /// Resolve timeline parameters and native element fields. Refuses inline
     /// emitter/effect declarations when called without a parent VFX ID; use
     /// [`Self::build_with_inlines`] in the cooker.
@@ -737,21 +874,8 @@ impl VfxInput {
                     stretch: s,
                 } => {
                     stretch = parameter(s)?;
-                    let shape = match shape {
-                        VfxShape::Sphere => native::VfxShape::Sphere,
-                        VfxShape::Quad => native::VfxShape::Quad,
-                        VfxShape::Box => native::VfxShape::Box,
-                        VfxShape::Cylinder => native::VfxShape::Cylinder,
-                        VfxShape::Model { asset } => native::VfxShape::Model(asset.id.clone()),
-                        VfxShape::Ring { ring } => native::VfxShape::Ring(ring.as_ref().map(|r| {
-                            let mut n = render::EffectRing::default();
-                            macro_rules! set { ($($f:ident),*) => { $(if let Some(v) = r.$f { n.$f = v; })* }; }
-                            set!(inner, band, height, start, length, segments, colors);
-                            n
-                        })),
-                    };
                     K::Mesh {
-                        shape,
+                        shape: shape.native(),
                         effect: resolve_effect(effect, &mut inlines)?,
                         scale: scale
                             .as_ref()
@@ -885,9 +1009,48 @@ impl VfxInput {
                         color: resolve_color(color)?,
                     }
                 }
+                N::Solid {
+                    shape,
+                    surface,
+                    scale,
+                    spin,
+                    fade,
+                } => K::Solid {
+                    shape: shape.native(),
+                    surface: VfxSurfaceInput::native(surface.as_ref()),
+                    scale: value_or(scale, 1.0)?,
+                    spin: spin.unwrap_or([0.0; 3]).into(),
+                    fade: fade.unwrap_or(0.0),
+                },
                 N::Shake { trauma } => K::Shake {
                     trauma: trauma.unwrap_or(0.2),
                 },
+                N::HitStop {} => K::HitStop,
+                N::Screen {
+                    flash,
+                    color,
+                    blur,
+                    aberration,
+                    lens,
+                    brightness,
+                    contrast,
+                    saturation,
+                    invert,
+                    vignette,
+                    reach,
+                } => K::Screen(native::VfxScreen {
+                    flash: value_or(flash, 0.0)?,
+                    color: color.unwrap_or([1.0; 3]),
+                    blur: value_or(blur, 0.0)?,
+                    aberration: value_or(aberration, 0.0)?,
+                    lens: value_or(lens, 0.0)?,
+                    brightness: value_or(brightness, 0.0)?,
+                    contrast: value_or(contrast, 0.0)?,
+                    saturation: value_or(saturation, 0.0)?,
+                    invert: value_or(invert, 0.0)?,
+                    vignette: value_or(vignette, 0.0)?,
+                    reach: reach.unwrap_or(0.0),
+                }),
                 N::Sound {
                     asset,
                     volume,
@@ -915,9 +1078,15 @@ impl VfxInput {
                     },
                 },
             };
-            let at = input.at.unwrap_or(0.0);
             let n = elements.len();
-            let life = match (input.life, input.until) {
+            let moment = |t: &Option<VfxTime>| {
+                t.as_ref()
+                    .map(|t| self.seconds(t))
+                    .transpose()
+                    .map_err(|e| format!("element {n} ({}) {e}", kind.name()))
+            };
+            let at = moment(&input.at)?.unwrap_or(0.0);
+            let life = match (input.life, moment(&input.until)?) {
                 (Some(_), Some(_)) => {
                     return Err(format!(
                         "element {n} ({}) has both `life` and `until`: write one",

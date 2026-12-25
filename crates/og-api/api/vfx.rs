@@ -1,4 +1,4 @@
-//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
+//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, flipbooks, shakes, hit stops, screen effects and sounds.
 //! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
 #![og::module(vfx, core(VfxEvent, VfxEnded, spawn, VfxSpawnDesc))]
 
@@ -9,6 +9,20 @@ pub struct VfxAsset;
 /// A VfxAsset handle field (0 is none).
 #[og::column(array = Uint32Array, stride = 2, value = VfxAsset)]
 pub struct VfxAsset;
+
+/// When a composed effect's hit-stop elements may stop the game's time.
+pub enum VfxHitStop {
+    /// Outside a lockstep session (og.Lockstep.enabled): one player's blow does not stop the others.
+    auto,
+    /// In a session too; every peer stops on the same tick.
+    always,
+    /// Never.
+    never,
+}
+
+/// A VfxHitStop field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = VfxHitStop)]
+pub struct VfxHitStop;
 
 /// Plays a composed effect at the entity's MatrixWorld from startTick. Global and group scale multiply; zero pauses cues and particles alike. Hit stop holds it only with pauseOnHitStop.
 #[og::component]
@@ -52,6 +66,12 @@ pub struct Vfx {
     #[og::default(1)]
     #[og::min(0)]
     pub shake: f32,
+    /// When its hit-stop elements stop the game's time (og.time.hitStop). An enemy's or a distant effect: `never`.
+    pub hitStop: VfxHitStop,
+    /// Multiplies its screen elements (flash, blur, colour); 0 leaves the picture alone. For a photosensitivity setting, or an effect that is not the player's.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub screen: f32,
     /// Its values of the effect's `param` lines, in the order declared (og.vfx.info's params); past the list's length a param's default. Elements read them with `when` and `amount` (file:vfx): one file, a critical hit or a weaker cast.
     pub params: List<f32, 4>,
     /// Despawn the entity, with what it holds, when the effect ends (og.VfxEnded). Off by default, so an og.Vfx added to a character, a weapon or a prop leaves it be; og.vfx.spawn's entity is the effect's own and sets it.
@@ -74,7 +94,7 @@ pub struct Vfx {
     pub trailTarget: Entity,
     /// End all beam elements at this entity's drawn world position. Zero uses each authored `to`. A missing target hides only the beams.
     pub beamTarget: Entity,
-    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
+    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal, solid, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites.
     pub layer: i32,
@@ -155,7 +175,7 @@ pub struct VfxEnded {
 
 /// A spatial element to play at a named bone or socket.
 pub struct VfxAnchor {
-    /// Zero-based index in og.vfx.info's elements, including after og.vfx.select. Must be selected and not a shake.
+    /// Zero-based index in og.vfx.info's elements, including after og.vfx.select. Must be selected and not a shake or hit stop.
     pub element: u32,
     /// Name in the parent's og.Skeleton (1 to 64 UTF-8 bytes).
     pub bone: String,
@@ -208,6 +228,12 @@ pub struct VfxSpawnDesc {
     #[og::default(1)]
     #[og::min(0)]
     pub shake: f32,
+    /// When its hit-stop elements stop the game's time (og.Vfx.hitStop).
+    pub hitStop: VfxHitStop,
+    /// Its screen elements' multiplier (og.Vfx.screen); 0 leaves the picture alone.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub screen: f32,
     /// Up to four values by position or name. Omitted names use file defaults. In TypeScript, `solo` and `mute` select `when` switches by name (og.vfx.info's switches); mute wins.
     pub params: List<f32>,
     /// Its seed (og.Vfx.seed); 0 takes one from the new entity's id, so each instance differs and a replay repeats it.
@@ -255,7 +281,7 @@ pub struct VfxInfo {
     /// Its impact's time, or -1 without one.
     #[og::unit(s)]
     pub impact: f32,
-    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, flipbook, shake, sound).
+    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, flipbook, shake, hit-stop, screen, sound).
     pub elements: List<String>,
     /// Its `param` lines' names, in file order: og.Vfx.params' order.
     pub params: List<String>,
