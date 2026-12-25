@@ -910,8 +910,12 @@ pub fn behaviors(root: &Path) -> Result<Vec<(String, String)>, String> {
 }
 
 /// The module a game's TSX imports its runtime from, and that module's source.
-const RUNTIME: &str = "packages/engine/src/ui/index.ts";
-const RUNTIME_IMPORT: &str = "@origingame/engine/ui";
+const RUNTIME: (&str, &str) = ("packages/engine/src/ui/index.ts", "@origingame/engine/ui");
+/// The module a game's tests play it with.
+const PLAYTEST: (&str, &str) = (
+    "packages/engine/src/playtest.ts",
+    "@origingame/engine/playtest",
+);
 
 /// One `(name, body)` per function, host element and type a game's TSX
 /// imports from `@origingame/engine/ui` beside the behaviors: `mount`,
@@ -919,17 +923,38 @@ const RUNTIME_IMPORT: &str = "@origingame/engine/ui";
 /// doc starts `@internal` is the engine's own and has no entry; any other
 /// without a doc comment fails, as an undocumented component does.
 pub fn runtime(root: &Path) -> Result<Vec<(String, String)>, String> {
-    let index =
-        std::fs::read_to_string(root.join(RUNTIME)).map_err(|e| format!("{RUNTIME}: {e}"))?;
-    let dir = RUNTIME.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let (entries, missing) = module(root, RUNTIME)?;
+    if !missing.is_empty() {
+        return Err(format!(
+            "{} exports or fields of {} have no doc comment:\n  {}",
+            missing.len(),
+            RUNTIME.1,
+            missing.join("\n  ")
+        ));
+    }
+    Ok(entries)
+}
+
+/// The same of `@origingame/engine/playtest`: `runPlaytest`, what it takes and
+/// what it gives. A measurement whose name says it all needs no doc.
+pub fn playtest(root: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(module(root, PLAYTEST)?.0)
+}
+
+/// A module's `(name, body)` entries, and what of it has no doc comment.
+type Module = (Vec<(String, String)>, Vec<String>);
+
+fn module(root: &Path, (source, from): (&str, &str)) -> Result<Module, String> {
+    let index = std::fs::read_to_string(root.join(source)).map_err(|e| format!("{source}: {e}"))?;
+    let dir = source.rsplit_once('/').map_or("", |(dir, _)| dir);
     // The module itself, then each local file it re-exports names from (parsed via `oxc_parser`,
     // supporting multi-line `export { ... } from "./..."` declarations).
-    let mut sources: Vec<(String, Option<BTreeSet<String>>)> = vec![(RUNTIME.into(), None)];
+    let mut sources: Vec<(String, Option<BTreeSet<String>>)> = vec![(source.into(), None)];
     {
         let alloc = Allocator::default();
         let parsed = Parser::new(&alloc, &index, SourceType::ts()).parse();
         if parsed.diagnostics.has_errors() {
-            return Err(format!("{RUNTIME}: does not parse"));
+            return Err(format!("{source}: does not parse"));
         }
         for stmt in &parsed.program.body {
             let Statement::ExportFromDeclaration(decl) = stmt else {
@@ -969,7 +994,7 @@ pub fn runtime(root: &Path) -> Result<Vec<(String, String)>, String> {
         }
         let comments = &parsed.program.comments[..];
         let import = |name: &str, what: &str| {
-            format!("`import {{ {name} }} from \"{RUNTIME_IMPORT}\"` ({what}, `{file}`).")
+            format!("`import {{ {name} }} from \"{from}\"` ({what}, `{file}`).")
         };
         let table = |body: &mut String, name: &str, fs: &[Field], missing: &mut Vec<String>| {
             if fs.is_empty() {
@@ -1105,19 +1130,12 @@ pub fn runtime(root: &Path) -> Result<Vec<(String, String)>, String> {
             for name in wanted {
                 if !out.iter().any(|(n, _)| n == name) && !passed_on(name) {
                     return Err(format!(
-                        "{RUNTIME} exports {name} from {file}, which does not declare it"
+                        "{source} exports {name} from {file}, which does not declare it"
                     ));
                 }
             }
         }
     }
-    if !missing.is_empty() {
-        return Err(format!(
-            "{} exports or fields of {RUNTIME_IMPORT} have no doc comment:\n  {}",
-            missing.len(),
-            missing.join("\n  ")
-        ));
-    }
     out.sort();
-    Ok(out)
+    Ok((out, missing))
 }

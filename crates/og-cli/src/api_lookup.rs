@@ -101,9 +101,28 @@ fn match_docs<'a>(ix: &'a SearchIndex, name: &str, kind: Option<&str>) -> Vec<&'
     if !exact.is_empty() {
         return exact;
     }
+    let last: Vec<&Doc> = items
+        .iter()
+        .copied()
+        .filter(|d| bare(&d.name).rsplit('.').next() == Some(want.as_str()))
+        .collect();
+    if !last.is_empty() {
+        return last;
+    }
+    // A type with no entry of its own is tabled in the entry that takes it
+    // (`ScreenRule` in `defineScreenStack`); a component's props are its entry.
+    let (plain, each) = (
+        format!("\n`{trimmed}`:\n"),
+        format!("\nEach `{trimmed}`:\n"),
+    );
+    let props = trimmed.strip_suffix("Props");
     items
         .into_iter()
-        .filter(|d| bare(&d.name).rsplit('.').next() == Some(want.as_str()))
+        .filter(|d| {
+            d.body.contains(&plain)
+                || d.body.contains(&each)
+                || (d.kind == "control" || d.kind == "component") && props == Some(d.name.as_str())
+        })
         .collect()
 }
 
@@ -294,10 +313,13 @@ fn open_index(ctx: &ProjectCtx) -> Result<SearchIndex, OgCliError> {
     let path = api_index_for(base).ok_or_else(|| {
         OgCliError::new(
             "CLI_NOT_FOUND",
-            format!(
-                "no API reference index found: {}; run `og api gen` or set OG_API_INDEX",
-                crate::project::NO_ENGINE
-            ),
+            match crate::project::engine_package(base) {
+                Some(package) => format!(
+                    "the engine at {} has no API reference index; in an origin-engine checkout `og api gen` writes it",
+                    package.display()
+                ),
+                None => format!("no API reference index found: {}", crate::project::NO_ENGINE),
+            },
         )
     })?;
     load_index(&path).map_err(|e| {
