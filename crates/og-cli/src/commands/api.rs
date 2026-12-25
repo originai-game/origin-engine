@@ -283,6 +283,7 @@ fn extend_reference_entries(
     let file_kinds = og_cook::cook::file_types::entries()?;
     let behaviors = crate::ui_components::behaviors(root)?;
     let runtime_ui = crate::ui_components::runtime(root)?;
+    let playtest = crate::ui_components::playtest(root)?;
     let mut extra = crate::api_lookup::catalogue::entries(root, entries)?;
     extra.push(Entry {
         name: "ogMaterial".into(), kind: "member".into(), module: "reference".into(),
@@ -371,6 +372,7 @@ Re-cook existing GLB and glTF sources with `og cook` when upgrading. Sources wit
         ("component", components),
         ("behavior", behaviors),
         ("ui", runtime_ui),
+        ("fn", playtest),
     ] {
         for (name, mut body) in items {
             if name == "Switch" {
@@ -669,6 +671,7 @@ fn api_check(root: &Path, include_examples: bool) -> ExitCode {
         crate::ui_components::entries(root)?;
         crate::ui_components::behaviors(root)?;
         crate::ui_components::runtime(root)?;
+        crate::ui_components::playtest(root)?;
         if include_examples {
             examples(root)?;
         }
