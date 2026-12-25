@@ -20,6 +20,10 @@ const SWEEPS: usize = 6;
 /// apart ([`Separation`]).
 pub(super) const LANE: usize = 16;
 
+/// The least work a step wakes the lanes for, in nodes, those of guides kept
+/// apart counted twice: a brow or a lash is solved sooner than they wake.
+const WAKES: usize = 768;
+
 /// A coat rests once nothing about a step has changed for this many and no
 /// node went further in any than this share of a strand's width: contacts
 /// that push against each other never quite stop.
@@ -441,7 +445,8 @@ impl Groom {
         let held = like * size.powi(4) / (1.0 + self.drag * h);
         // On the lanes for the whole step: each part is too short to leave
         // them and wake them again.
-        og_lanes::install_from(og_lanes::Site::Groom, self.roots.len(), 2 * LANE, |_| {
+        let work = self.guides.len() * if self.separation.is_some() { 2 } else { 1 };
+        og_lanes::install_from(og_lanes::Site::Groom, work, WAKES, |_| {
             for tick in 0..steps as u32 {
                 let keep = if self.last_dt > 0.0 {
                     h / self.last_dt
