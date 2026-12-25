@@ -934,6 +934,7 @@ impl VfxInput {
                     look,
                     orbit,
                     rise,
+                    ground,
                 } => K::Trail {
                     effect: effect
                         .as_ref()
@@ -951,6 +952,7 @@ impl VfxInput {
                         .map_or(render::FxLook::EMISSIVE, EffectLookInput::native),
                     orbit: orbit.unwrap_or([0.0; 2]),
                     rise: rise.unwrap_or(0.0),
+                    ground: ground.unwrap_or(0.0),
                 },
                 N::Beam {
                     effect,

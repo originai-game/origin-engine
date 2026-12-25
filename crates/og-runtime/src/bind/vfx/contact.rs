@@ -61,17 +61,17 @@ pub(super) struct Caster<'a> {
 }
 
 /// Where a query ended.
-struct Landed {
+pub(crate) struct Landed {
     other: Entity,
     body: Entity,
     share: f32,
-    point: Vec3,
-    normal: Vec3,
+    pub(crate) point: Vec3,
+    pub(crate) normal: Vec3,
     surface_tag: u32,
 }
 
 /// The nearest collider from `from` to `to` that is none of `own`.
-fn meet(
+pub(crate) fn meet(
     physics: &PhysicsSystem,
     (from, to): (Vec3, Vec3),
     radius: f32,
@@ -137,22 +137,19 @@ fn meet(
     }))
 }
 
-/// The effect's source and what it is on, up to the root: what fires a bolt or
-/// carries it is not what it meets.
-fn own(ctx: &SystemContext<'_>, r: &Records, c: &Caster<'_>) -> Vec<Entity> {
+/// The source of the effect at `entity`, first, and what it is on, up to the
+/// root: what fires a bolt or carries it is not what it meets.
+pub(crate) fn lineage(
+    source: u64,
+    entity: u64,
+    parent: impl Fn(Entity) -> Option<Entity>,
+) -> Vec<Entity> {
     let mut out = Vec::new();
-    let mut e = c.entity;
-    while let Ok(bytes) = ctx.get_bytes(e, r.parent.0) {
-        let up = Row::new(&r.parent.1, &bytes).uint(&r.parent.2).unwrap_or(0);
-        if up == 0 || out.len() == 32 {
-            break;
-        }
-        e = Entity::from_bits(up);
-        out.push(e);
+    if source != 0 {
+        out.push(Entity::from_bits(source));
     }
-    if c.source != 0 {
-        out.insert(0, Entity::from_bits(c.source));
-    }
+    let up = std::iter::successors(parent(Entity::from_bits(entity)), |e| parent(*e));
+    out.extend(up.take(32));
     out
 }
 
@@ -227,8 +224,7 @@ pub(super) fn keep<'a>(
         let Ok(world) = ctx.matrix_world(on) else {
             continue;
         };
-        let local =
-            world * Mat4::from_scale(Vec3::splat(c.look.scale)) * el.local_at(now.seconds);
+        let local = world * Mat4::from_scale(Vec3::splat(c.look.scale)) * el.local_at(now.seconds);
         let place = local.w_axis.truncate();
         let part = parts.iter().find(|(i, _)| *i == now.element).map(|p| p.1);
         let was = part.map(|p| ctx.get_bytes(p, id)).transpose()?;
@@ -247,7 +243,13 @@ pub(super) fn keep<'a>(
                 .map(|m| (place, m.w_axis.truncate())),
             Some(to) => Some((place, local.transform_point3(to))),
         };
-        let own = mine.get_or_insert_with(|| own(ctx, r, c));
+        let own = mine.get_or_insert_with(|| {
+            lineage(c.source, c.entity.to_bits(), |e| {
+                let bytes = ctx.get_bytes(e, r.parent.0).ok()?;
+                let up = Row::new(&r.parent.1, &bytes).uint(&r.parent.2)?;
+                (up != 0).then(|| Entity::from_bits(up))
+            })
+        });
         let landed = match (physics, way) {
             (Some(p), Some(way)) => {
                 let radius = now.what.radius * c.look.scale;
@@ -317,7 +319,10 @@ pub(crate) fn reaches(world: &og_ecs::World) -> BTreeMap<(u64, usize), f32> {
     let slot = |key| Slot::of(l, key);
     let (effect, element, reach) = (slot("effect"), slot("element"), slot("reach"));
     for (_, row) in rows.iter() {
-        let key = (row.uint(&effect).unwrap_or(0), row.uint(&element).unwrap_or(0) as usize);
+        let key = (
+            row.uint(&effect).unwrap_or(0),
+            row.uint(&element).unwrap_or(0) as usize,
+        );
         out.insert(key, row.num(&reach).map_or(1.0, |x| x as f32));
     }
     out

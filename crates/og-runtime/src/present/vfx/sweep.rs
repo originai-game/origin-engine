@@ -11,13 +11,15 @@ pub(super) enum Edge {
     Camera,
     Axis(Vec3),
     Socket(Vec3),
+    /// Lies on what is this far under it.
+    Ground(f32),
     Missing,
 }
 
 impl Edge {
     pub(super) fn span(self, tip: Vec3) -> Option<Vec3> {
         let span = match self {
-            Self::Camera | Self::Missing => return None,
+            Self::Camera | Self::Missing | Self::Ground(_) => return None,
             Self::Axis(axis) => axis,
             Self::Socket(end) => end - tip,
         };
@@ -29,12 +31,20 @@ impl Edge {
 struct Pose {
     tick: u64,
     tip: Vec3,
+    /// Across the strip; out of the ground, for one that lies on it.
     axis: Vec3,
+    /// It left the ground, or jumped, on the way here.
+    broken: bool,
 }
+
+/// How far a strip on the ground lies over it (m).
+const LIFT: f32 = 0.015;
 
 #[derive(Clone, Default)]
 struct Sweep {
     poses: VecDeque<Pose>,
+    /// On the ground at its last tick.
+    down: bool,
     #[cfg(not(feature = "publish"))]
     source: Source,
 }
@@ -53,12 +63,18 @@ struct Source {
 pub(crate) struct Sweeps(IdMap<u64, Sweep>);
 
 impl Sweeps {
-    pub(super) fn record(&mut self, playing: &[Playing<'_>], rate: f32) {
+    /// `ground` finds what is under a point, no further down than it says, that
+    /// is not the effect's own: where, and out of it.
+    pub(super) fn record(
+        &mut self,
+        playing: &[Playing<'_>],
+        rate: f32,
+        mut ground: impl FnMut(&Playing<'_>, Vec3, f32) -> Option<(Vec3, Vec3)>,
+    ) {
         let mut live = IdMap::new();
-        for p in playing
-            .iter()
-            .filter(|p| !matches!(p.edge, Edge::Camera | Edge::Missing))
-        {
+        for p in playing.iter().filter(|p| {
+            !matches!(p.edge, Edge::Camera | Edge::Missing) || !p.anchored_edges.is_empty()
+        }) {
             for d in &p.draws {
                 let VfxDrawKind::Trail {
                     position,
@@ -71,19 +87,43 @@ impl Sweeps {
                     continue;
                 };
                 let edge = p.anchored_edges.get(&d.element).copied().unwrap_or(p.edge);
-                let Some(axis) = edge.span(position) else {
-                    continue;
+                let Sweep {
+                    mut poses, down, ..
+                } = self.0.remove(&d.id).unwrap_or_default();
+                let mut landed = false;
+                let (tip, axis) = if let Edge::Ground(reach) = edge {
+                    let found = sampling.then(|| ground(p, position, reach)).flatten();
+                    landed = found.is_some();
+                    found.map_or((position, Vec3::ZERO), |(at, up)| (at + up * LIFT, up))
+                } else {
+                    let Some(axis) = edge.span(position) else {
+                        continue;
+                    };
+                    (position, axis)
                 };
-                let pose = Pose {
+                let on_ground = matches!(edge, Edge::Ground(_));
+                let mut pose = Pose {
                     tick: p.clock,
-                    tip: position,
+                    tip,
                     axis,
+                    broken: on_ground && !down,
                 };
-                let mut poses = self.0.remove(&d.id).unwrap_or_default().poses;
                 let span = (lifetime * rate).ceil() as u64;
                 poses
                     .retain(|q| q.tick >= p.start && q.tick <= p.clock && p.clock - q.tick <= span);
-                if sampling && poses.back().is_none_or(|q| q.tick < p.clock) {
+                if on_ground {
+                    if landed && poses.back().is_none_or(|q| q.tick < p.clock) {
+                        let step = poses.back().map(|q| q.tip.distance(tip));
+                        pose.broken |= step.is_none_or(|s| s > 2.0 * width[0].max(1.0));
+                        // One that stands still draws no further.
+                        if pose.broken || step.is_some_and(|s| s >= (width[0] * 0.5).max(0.02)) {
+                            poses.push_back(pose);
+                        }
+                        if poses.len() > og_render::MAX_TRAIL_POINTS as usize {
+                            poses.pop_front();
+                        }
+                    }
+                } else if sampling && poses.back().is_none_or(|q| q.tick < p.clock) {
                     if poses
                         .back()
                         .is_some_and(|q| q.discontinuous(pose, width[0]))
@@ -99,6 +139,7 @@ impl Sweeps {
                     d.id,
                     Sweep {
                         poses,
+                        down: landed,
                         #[cfg(not(feature = "publish"))]
                         source: Source {
                             entity: p.entity,
@@ -118,7 +159,7 @@ impl Sweeps {
     pub(crate) fn dump(&self, rate: f32) -> Vec<serde_json::Value> {
         self.0
             .iter()
-            .filter_map(|(id, Sweep { poses, source })| {
+            .filter_map(|(id, Sweep { poses, source, .. })| {
                 let first = poses.front()?;
                 let ticks: Vec<_> = poses.iter().map(|p| p.tick - source.start).collect();
                 let motion: Vec<_> = poses
@@ -150,6 +191,90 @@ impl Sweeps {
         }
     }
 
+    /// The strip a trail on the ground has left, its head drawn at `head`.
+    pub(super) fn mark(
+        &self,
+        id: u64,
+        clock: u64,
+        rate: f32,
+        head: Option<Vec3>,
+        style: &TrailStyle,
+    ) -> Option<Ribbon> {
+        let Sweep { poses, down, .. } = self.0.get(&id)?;
+        let span = (rate * style.lifetime).max(1.0);
+        let mut path: Vec<Pose> = Vec::with_capacity(poses.len() + 1);
+        if let (Some(head), Some(last), true) = (head, poses.back(), *down) {
+            path.push(Pose {
+                tick: clock,
+                tip: head - last.axis * (head - last.tip).dot(last.axis),
+                axis: last.axis,
+                broken: false,
+            });
+        }
+        path.extend(poses.iter().rev().copied());
+        // A frame between two ticks may stand short of the last pose.
+        if path.len() > 2 && (path[0].tip - path[1].tip).dot(path[1].tip - path[2].tip) < 0.0 {
+            path.remove(1);
+        }
+        if path.len() < 2 {
+            return None;
+        }
+        let mut points = Vec::with_capacity(path.len());
+        // Of the unbroken run the point is in: metres from its near end.
+        let mut run = 0;
+        while run < path.len() {
+            let end = (run..path.len())
+                .find(|&i| path[i].broken)
+                .map_or(path.len(), |i| i + 1);
+            let piece = &path[run..end];
+            let mut far: f32 = piece.windows(2).map(|p| p[0].tip.distance(p[1].tip)).sum();
+            let mut near = 0.0;
+            for (i, p) in piece.iter().enumerate() {
+                let before = piece[i.saturating_sub(1)].tip;
+                let after = piece[(i + 1).min(piece.len() - 1)].tip;
+                if i > 0 {
+                    let step = before.distance(p.tip);
+                    near += step;
+                    far -= step;
+                }
+                let age = (clock.saturating_sub(p.tick) as f32 / span).min(1.0);
+                let width = style.width.eval(age);
+                let mut color = style.color.eval(age);
+                // It comes and goes over its own width, except under what
+                // still draws it.
+                let ends = if run == 0 && head.is_some() && *down {
+                    far
+                } else {
+                    near.min(far)
+                };
+                color[3] *= (1.0 - age * age) * (ends / width.max(1e-3)).clamp(0.0, 1.0);
+                let axis = p.axis.cross(before - after).normalize_or_zero();
+                let point = |width, color| RibbonPoint {
+                    position: p.tip,
+                    axis,
+                    width,
+                    color,
+                };
+                // Runs are joined by a strip of no width.
+                if i == 0 && run > 0 {
+                    points.push(point(0.0, [0.0; 4]));
+                }
+                points.push(point(width, color));
+                if i + 1 == piece.len() && end < path.len() {
+                    points.push(point(0.0, [0.0; 4]));
+                }
+            }
+            run = end;
+        }
+        Some(Ribbon {
+            points,
+            texture: style.texture,
+            uv: style.uv,
+            look: style.look,
+            effect: style.effect,
+        })
+    }
+
     pub(super) fn ribbon(
         &self,
         id: u64,
@@ -166,6 +291,7 @@ impl Sweeps {
                 tick: clock,
                 tip,
                 axis,
+                broken: false,
             });
         }
         let span = (rate * style.lifetime).max(1.0);
@@ -293,6 +419,7 @@ fn swept_trail_keeps_both_edges_when_turning_and_breaks_on_a_jump() {
                 tick: 4,
                 tip: Vec3::X,
                 axis: Vec3::NEG_X,
+                broken: false,
             }]),
             ..Default::default()
         },
