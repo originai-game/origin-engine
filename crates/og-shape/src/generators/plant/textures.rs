@@ -18,8 +18,18 @@ pub const TUFT_TEXELS: u32 = 256;
 /// The side of the texture broad leaves are cut by, in texels.
 pub const LEAF_TEXELS: u32 = 256;
 
-/// The bark textures' side, in texels: [`super::BARK_TILE`] of wood.
-pub const BARK_TEXELS: u32 = 256;
+/// A bark texture's texels to a [`super::BARK_TILE`] of wood.
+const BARK_TEXELS: u32 = 256;
+
+/// The tiles a bark's texture holds across, the second its younger bark, and
+/// how many of them it is tall: a long plate needs room not to repeat.
+pub(super) fn bark_size(b: &Bark) -> (u32, f64) {
+    let tall = b.pattern == BarkPattern::Plates || b.upper.is_some();
+    (
+        1 + u32::from(b.upper.is_some()),
+        if tall { 2.0 } else { 1.0 },
+    )
+}
 
 /// The left half carries a blade, the right half a petal. Cluster cards
 /// keep their baked colour and an averaged optical depth, never a cutout
@@ -412,16 +422,8 @@ fn bark_at(pattern: BarkPattern, u: f64, v: f64) -> (f64, f64) {
             let h = (ridge * (0.7 + 0.5 * crack)).clamp(0.0, 1.0);
             (h, 0.5 + 0.6 * h + 0.15 * (crack - 0.5))
         }
-        BarkPattern::Plates => {
-            let (_, gap, value) = voronoi(31, u, v, [5, 8]);
-            let edge = (gap / 0.22).clamp(0.0, 1.0);
-            let plate = edge * (2.0 - edge);
-            let grain = fbm(32, u, v, [20, 20], 2);
-            (
-                plate * (0.8 + 0.2 * grain),
-                0.4 + 0.65 * plate * (0.75 + 0.5 * value),
-            )
-        }
+        // Its plates are as long as the bark says ([`plates`]).
+        BarkPattern::Plates => (0.0, 0.0),
         BarkPattern::Peeling => {
             // Pale bark with dark lenticels across the stem and patches
             // peeled back to darker wood.
@@ -447,44 +449,150 @@ fn bark_at(pattern: BarkPattern, u: f64, v: f64) -> (f64, f64) {
     }
 }
 
-/// The bark of `b` as two [`BARK_TEXELS`]² RGBA8 images that tile: its
-/// colour (sRGB, opaque; `b.color` times the pattern's shade) and its
-/// tangent-space normal map (linear; red towards +u round the stem, green
-/// up the image).
-pub fn bark_texture(b: &Bark) -> (Vec<u8>, Vec<u8>) {
-    let n = BARK_TEXELS as usize;
-    let mut height = vec![0.0f64; n * n];
-    let mut shade = vec![0.0f64; n * n];
-    for y in 0..n {
-        for x in 0..n {
-            let (u, v) = ((x as f64 + 0.5) / n as f64, (y as f64 + 0.5) / n as f64);
-            let (h, s) = bark_at(b.pattern, u, v);
-            height[y * n + x] = h;
-            shade[y * n + x] = s;
-        }
+/// A point of a bark: how high it stands, in texels, the multiplier on its
+/// colour, and how far that turns to the red of fresh wood under it.
+#[derive(Clone, Copy, Default)]
+struct Scale {
+    height: f64,
+    shade: f64,
+    fresh: f64,
+}
+
+/// Cells `wide` across a tile and `long` up two, pushed about by `loose` of a
+/// tile: how far, in tiles, `(x, y)` is from the nearest crack between them,
+/// how nearly upright that crack runs (0..1), and the cell's random value.
+fn split(seed: u32, x: f64, y: f64, [wide, long]: [i64; 2], loose: f64) -> (f64, f64, f64) {
+    const E: f64 = 1e-3;
+    let gap = |x: f64, y: f64| {
+        let push = |k: u32| loose * (fbm(seed ^ k, x, 0.5 * y, [6, 6], 3) - 0.5);
+        let (_, gap, value) = voronoi(seed, x + push(1), 0.5 * y + push(2), [wide, long]);
+        (gap, value)
+    };
+    let (g, value) = gap(x, y);
+    let (dx, dy) = ((gap(x + E, y).0 - g) / E, (gap(x, y + E).0 - g) / E);
+    let slope = (dx * dx + dy * dy).sqrt().max(1.0);
+    (g / slope, (dx / slope).abs().min(1.0), value)
+}
+
+/// `depth` as sheets lying on one another: how many lie under a point, their
+/// torn edges a short climb, how near an edge it is (0..1), and a random
+/// value for the sheet it is on.
+fn sheets(seed: u32, depth: f64) -> (f64, f64, f64) {
+    const EDGE: f64 = 0.16;
+    let level = depth.floor();
+    let climb = ((depth - level - 1.0 + EDGE) / EDGE).max(0.0);
+    let value = og_core::hash::mix64(u64::from(seed) ^ (level as i64 as u64).rotate_left(17));
+    let edge = 1.0 - (2.0 * climb - 1.0).abs();
+    let climb = climb * climb * (3.0 - 2.0 * climb);
+    (
+        level + climb,
+        edge.clamp(0.0, 1.0),
+        f64::from(og_core::hash::unit24_of64(value)),
+    )
+}
+
+/// The thick bark of an old conifer: slabs `length` times as long as wide,
+/// parted by deep furrows up the stem and shallower cracks across it, each
+/// built of thin sheets that have scaled off to different depths.
+fn plates(length: f64, x: f64, y: f64) -> Scale {
+    const WIDE: i64 = 5;
+    let v = 0.5 * y;
+    let long = ((2.0 * WIDE as f64 / length).round() as i64).max(2);
+    let (far, upright, value) = split(31, x, y, [WIDE, long], 0.1);
+    // A furrow is two or three centimetres across up the stem, narrowing and
+    // widening along it; a crack across is under one.
+    let open = (0.25 + 1.1 * fbm(33, x, v, [7, 12], 3)) * (0.014 + 0.034 * upright * upright);
+    let slab = 1.0 - double::exp(-(far / open) * (far / open));
+    let worn = fbm(34, x, v, [9, 12], 4);
+    let fine = fbm(32, x, v, [48, 40], 3);
+    let (stands, edge, tone) = sheets(35, 4.5 * slab + 6.0 * worn + 0.7 * fine);
+    let grain = fbm(36, x, v, [90, 120], 2);
+    // What scaled off last shows red; the oldest face is grey.
+    let young = ((6.6 - stands) / 3.0).clamp(0.0, 1.0);
+    Scale {
+        height: 5.0 * slab + 1.15 * stands + 1.0 * grain,
+        shade: 0.2
+            + slab * (0.5 + 0.16 * value + 0.22 * tone + 0.4 * (grain - 0.5) + 0.3 * (fine - 0.5))
+            - 0.1 * edge * slab,
+        fresh: (0.35 + 0.5 * tone) * young,
     }
-    let mut colour = Vec::with_capacity(n * n * 4);
-    let mut normal = Vec::with_capacity(n * n * 4);
-    // Relief: how many texels of height the deepest crack is.
+}
+
+/// Young bark: sheets as thin as paper, longer up the stem than round it,
+/// their edges curling off it.
+fn flakes(x: f64, y: f64) -> Scale {
+    let v = 0.5 * y;
+    let bend = |k| 0.12 * (fbm(k, x, v, [5, 5], 3) - 0.5);
+    let worn = fbm(61, x + bend(65), v + bend(66), [9, 7], 3);
+    let fine = fbm(62, x, v, [30, 24], 3);
+    let (stands, edge, tone) = sheets(63, 7.0 * worn + 0.9 * fine);
+    let grain = fbm(64, x, v, [14, 120], 3);
+    Scale {
+        height: 0.9 * stands + 0.5 * edge + 0.5 * grain + 0.8 * fine,
+        shade: 0.66 + 0.5 * tone + 0.35 * (grain - 0.5) + 0.4 * (fine - 0.5) - 0.18 * edge,
+        fresh: 0.6 * (1.0 - tone) * (1.0 - tone),
+    }
+}
+
+/// The bark of `b` as two RGBA8 images that tile, and their width and height:
+/// its colour (sRGB, opaque; `b.color` times the pattern's shade) and its
+/// tangent-space normal map (linear; red towards +u round the stem, green
+/// up the image). With an upper bark the left half is the older one's and the
+/// right half its own, each tiling within its half.
+pub fn bark_texture(b: &Bark) -> (Vec<u8>, Vec<u8>, [u32; 2]) {
+    let n = BARK_TEXELS as usize;
+    let (halves, tall) = bark_size(b);
+    let (width, rows) = (
+        n * halves as usize,
+        (f64::from(BARK_TEXELS) * tall) as usize,
+    );
+    // How many texels of height the deepest crack is.
     let depth = match b.pattern {
         BarkPattern::Smooth => 1.0,
         BarkPattern::Peeling | BarkPattern::Ringed => 2.0,
         BarkPattern::Furrowed | BarkPattern::Plates => 5.0,
     };
-    for y in 0..n {
-        for x in 0..n {
-            let s = shade[y * n + x].clamp(0.0, 2.0);
-            for c in b.color {
-                colour.push(unorm(srgb(f64::from(c) * s)));
+    let mut bark = vec![Scale::default(); width * rows];
+    for y in 0..rows {
+        for x in 0..width {
+            let u = ((x % n) as f64 + 0.5) / n as f64;
+            let v = (y as f64 + 0.5) / n as f64;
+            bark[y * width + x] = if x >= n {
+                flakes(u, v)
+            } else if b.pattern == BarkPattern::Plates {
+                plates(b.plate_length, u, v)
+            } else {
+                let (height, shade) = bark_at(b.pattern, u, v.fract());
+                Scale {
+                    height: height * depth,
+                    shade,
+                    fresh: 0.0,
+                }
+            };
+        }
+    }
+    let mut colour = Vec::with_capacity(width * rows * 4);
+    let mut normal = Vec::with_capacity(width * rows * 4);
+    for y in 0..rows {
+        for x in 0..width {
+            let s = bark[y * width + x];
+            let of = b.upper.filter(|_| x >= n).map_or(b.color, |u| u.color);
+            let red = [
+                1.0 + 0.5 * s.fresh,
+                1.0 - 0.1 * s.fresh,
+                1.0 - 0.4 * s.fresh,
+            ];
+            for (c, red) in of.into_iter().zip(red) {
+                colour.push(unorm(srgb(f64::from(c) * s.shade.clamp(0.0, 2.0) * red)));
             }
             colour.push(255);
-            let h = |dx: isize, dy: isize| {
-                let xx = (x as isize + dx).rem_euclid(n as isize) as usize;
-                let yy = (y as isize + dy).rem_euclid(n as isize) as usize;
-                height[yy * n + xx]
+            // Each half wraps round on itself.
+            let h = |dx: usize, dy: usize| {
+                let half = x / n * n;
+                bark[(y + dy) % rows * width + half + (x - half + dx) % n].height
             };
-            let du = 0.5 * (h(1, 0) - h(-1, 0)) * depth;
-            let dv = 0.5 * (h(0, 1) - h(0, -1)) * depth;
+            let du = 0.5 * (h(1, 0) - h(n - 1, 0));
+            let dv = 0.5 * (h(0, 1) - h(0, rows - 1));
             // Tilted away from the rise: against +u where it climbs to
             // +u, and up the image where it climbs down it (+v).
             let (nx, ny, nz) = (-du, dv, 1.0);
@@ -495,5 +603,5 @@ pub fn bark_texture(b: &Bark) -> (Vec<u8>, Vec<u8>) {
             normal.push(255);
         }
     }
-    (colour, normal)
+    (colour, normal, [width as u32, rows as u32])
 }

@@ -5,7 +5,7 @@
 use og_api::wire;
 use og_shape::generators::plant::{
     self, Bark, BarkPattern, Branch, Canopy, CrownShape, Flowers, Growth, Kind, LEVELS, LeafKind,
-    LeafOutline, LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh, Veteran,
+    LeafOutline, LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh, UpperBark, Veteran,
 };
 
 fn flatten_plant_part(mesh: &og_shape::generators::Mesh, wind: &[[f32; 8]]) -> wire::PlantMeshPart {
@@ -201,6 +201,12 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
                 wire::PlantBarkPattern::Peeling => BarkPattern::Peeling,
                 wire::PlantBarkPattern::Ringed => BarkPattern::Ringed,
             },
+            plate_length: f64::from(d.bark.plate_length),
+            upper: d.bark.upper.map(|u| UpperBark {
+                color: [u.color.r, u.color.g, u.color.b],
+                from: f64::from(u.from),
+                fade: f64::from(u.fade),
+            }),
         },
         canopy,
         leaves: d.leaves.map(|l| Leaves {
@@ -322,7 +328,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
     let d: wire::PlantDesc = wire::decode(desc, "desc")?;
     let (spec, look) = described(d)?;
     let grown = plant::plant(&spec, 1.0)?;
-    let (bark, bark_normal) = plant::bark_texture(&spec.bark);
+    let (bark, bark_normal, [width, height]) = plant::bark_texture(&spec.bark);
     // One texture every level's leaves read: the cards' atlas (the full
     // level's leaves read its own tile), else the leaves' own.
     let mut finish = None;
@@ -398,8 +404,14 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         textures: wire::PlantTextures {
             leaf_normal,
             finish,
-            bark: image(plant::BARK_TEXELS, bark, Color),
-            bark_normal: image(plant::BARK_TEXELS, bark_normal, Linear),
+            bark: wire::PlantImage {
+                height,
+                ..image(width, bark, Color)
+            },
+            bark_normal: wire::PlantImage {
+                height,
+                ..image(width, bark_normal, Linear)
+            },
             leaves,
         },
         crown,

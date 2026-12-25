@@ -132,6 +132,22 @@ input!(Bark {
     #[schemars(range(min = 0, max = 1))]
     roughness: Option<f32>,
     pattern: Option<BarkPattern>,
+    /// How many times longer up the stem than across it a plate is; plates alone.
+    #[schemars(range(min = 0.5, max = 8))]
+    plate_length: Option<f64>,
+    /// Thin young flakes over the top of the trunk and on every limb.
+    upper: Option<UpperBark>,
+});
+
+input!(UpperBark {
+    #[schemars(inner(range(min = 0)))]
+    color: [f32; 3],
+    /// Where up the trunk it begins, a share of its height.
+    #[schemars(range(min = 0, max = 1))]
+    from: Option<f64>,
+    /// The share over which its colour comes in.
+    #[schemars(range(min = 0, max = 1))]
+    fade: Option<f64>,
 });
 
 #[derive(Deserialize, JsonSchema)]

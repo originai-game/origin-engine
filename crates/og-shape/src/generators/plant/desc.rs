@@ -134,6 +134,24 @@ pub struct Bark {
     pub color: [f32; 3],
     pub roughness: f32,
     pub pattern: BarkPattern,
+    /// How many times longer up the stem than across it a plate is
+    /// ([`BarkPattern::Plates`]; 0.5..8): 1 a spruce's scales, 3 the long
+    /// slabs of an old pine.
+    pub plate_length: f64,
+    /// The bark of its younger wood; `None`: as below.
+    pub upper: Option<UpperBark>,
+}
+
+/// Young bark, thin flakes like paper, over the top of a trunk whose foot
+/// has grown another, and on every limb.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UpperBark {
+    /// Linear colour of a flake.
+    pub color: [f32; 3],
+    /// Where up the trunk it begins, a share of its height (0..1), and the
+    /// share over which its colour comes in.
+    pub from: f64,
+    pub fade: f64,
 }
 
 /// How the crown's leaves are drawn.
@@ -331,6 +349,8 @@ impl Default for Bark {
             color: [0.16, 0.115, 0.08],
             roughness: 0.9,
             pattern: BarkPattern::Furrowed,
+            plate_length: 3.0,
+            upper: None,
         }
     }
 }
@@ -530,6 +550,17 @@ impl Plant {
         }
         colour("bark colour", self.bark.color)?;
         range("bark roughness", f64::from(self.bark.roughness), 0.0, 1.0)?;
+        range("bark plate length", self.bark.plate_length, 0.5, 8.0)?;
+        if self.bark.pattern != BarkPattern::Plates
+            && self.bark.plate_length != Bark::default().plate_length
+        {
+            return Err("plant bark plate length is read by plates alone: leave it out".into());
+        }
+        if let Some(u) = &self.bark.upper {
+            colour("upper bark colour", u.color)?;
+            range("upper bark from", u.from, 0.0, 1.0)?;
+            range("upper bark fade", u.fade, 0.0, 1.0)?;
+        }
         if let Some(l) = &self.leaves {
             range("leaves count", f64::from(l.count), 0.0, 2000.0)?;
             range("leaves area index", l.area_index.unwrap_or(0.0), 0.0, 20.0)?;

@@ -4,7 +4,7 @@ use super::*;
 use crate::cook::{formats::geometry, source_schemas::world::model::plant as input};
 use og_shape::generators::plant::{
     Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafOutline, LeafShape, Leaves,
-    Level, Plant, Veteran,
+    Level, Plant, UpperBark, Veteran,
 };
 
 pub(super) struct Look {
@@ -137,6 +137,15 @@ pub(super) fn plant(
                 input::BarkPattern::Peeling => BarkPattern::Peeling,
                 input::BarkPattern::Ringed => BarkPattern::Ringed,
             }),
+            plate_length: b.plate_length.unwrap_or(p.bark.plate_length),
+            upper: match &b.upper {
+                Some(u) => Some(UpperBark {
+                    color: u.color,
+                    from: u.from.unwrap_or(0.4),
+                    fade: u.fade.unwrap_or(0.15),
+                }),
+                None => p.bark.upper,
+            },
         };
     }
     look.wood = d.material.clone();

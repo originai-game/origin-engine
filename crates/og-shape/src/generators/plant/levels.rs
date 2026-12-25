@@ -12,11 +12,11 @@
 
 use super::PlantMesh;
 use super::clusters::cards;
-use super::desc::{Canopy, LeafShape, Plant};
+use super::desc::{Bark, Canopy, LeafShape, Plant};
 use super::grow::Skeleton;
 use super::leaves::{Detail, FoliageSpans, grow_leaves};
 use super::masses::masses;
-use super::wood::wood;
+use super::wood::{Wrap, wood};
 use crate::generators::Mesh;
 
 /// The cards' atlas, and where the leaves' own texture lies in it (u0,
@@ -30,16 +30,18 @@ pub(super) struct Atlas {
 /// `detail` of its sides.
 pub(super) fn wood_of(
     sk: &Skeleton,
+    bark: &Bark,
     keep: impl Fn(usize) -> bool,
     stride: usize,
     detail: f64,
 ) -> PlantMesh {
     let mut out = PlantMesh::default();
+    let wrap = Wrap::new(bark, sk);
     for limb in sk.limbs.iter().filter(|l| keep(l.level)) {
         let parent_end = limb
             .parent
             .map(|(p, _)| sk.limbs[p].sections.last().expect("a section").origin);
-        wood(&mut out, limb, parent_end, stride, detail);
+        wood(&mut out, limb, parent_end, stride, detail, &wrap);
     }
     out.branches = sk.limbs.iter().filter(|l| keep(l.level)).count();
     out
@@ -69,13 +71,13 @@ pub(super) fn chain(
                 let leaf = p.leaves.map_or(0.2, |l| l.size * l.width.min(1.0));
                 // Its last twigs are about a pixel wide where it takes over:
                 // cards alone would turn a twiggy crown plain green there.
-                let mut near = wood_of(sk, |_| true, 2, 0.5);
+                let mut near = wood_of(sk, &p.bark, |_| true, 2, 0.5);
                 near.take_leaves(c.near);
                 near.error = (0.32 * leaf).clamp(0.022, 0.072);
                 // Each terminal frond is already in the cards. Do not
                 // bring its entire woody skeleton back at the far level.
                 let far_limbs = deepest.saturating_sub(1);
-                let mut far = wood_of(sk, |l| l <= far_limbs, 4, 0.25);
+                let mut far = wood_of(sk, &p.bark, |l| l <= far_limbs, 4, 0.25);
                 far.take_leaves(c.far);
                 // A far card flattens a whole bough, however small its
                 // leaves are.
@@ -91,7 +93,7 @@ pub(super) fn chain(
                 && p.leaf_mesh.is_none()
                 && p.leaves.is_none_or(|l| l.shape == LeafShape::Blade)
             {
-                let mut spray = wood_of(sk, |_| true, 4, 0.25);
+                let mut spray = wood_of(sk, &p.bark, |_| true, 4, 0.25);
                 grow_leaves(&mut spray, p, sk, Detail::Outline);
                 spray.error = p
                     .leaves
@@ -99,13 +101,13 @@ pub(super) fn chain(
                     .max(p.flowers.map_or(0., |f| f.size * f.width));
                 levels.push(spray);
             } else {
-                let mut bare = wood_of(sk, |_| true, 2, 0.5);
+                let mut bare = wood_of(sk, &p.bark, |_| true, 2, 0.5);
                 bare.error = sk.limbs.iter().map(|l| l.base_radius).fold(0.0, f64::max) * 0.1;
                 levels.push(bare);
             }
         }
         Canopy::Masses => {
-            let mut coarse = wood_of(sk, |l| l <= 1, 2, 0.5);
+            let mut coarse = wood_of(sk, &p.bark, |l| l <= 1, 2, 0.5);
             let count = (sk.leaves.len() / 600).clamp(2, 10);
             coarse.take_leaves(masses(sk, &spans.leaves, leaves, count, 14));
             coarse.error = sk.envelope.map_or(0.5, |e| 0.04 * e.height());
