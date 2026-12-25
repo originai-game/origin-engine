@@ -73,7 +73,21 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             "a surface look, which mesh particles draw and this does not: throw lit pieces with an emitter whose particles render a mesh with the look, or write medium",
         );
     }
+    if let Some(c) = kind.contact() {
+        if ![c.radius, c.every]
+            .iter()
+            .all(|v| v.is_finite() && *v >= 0.0)
+        {
+            return Some("a contact with a negative radius or every: write 0 or more");
+        }
+        if c.vfx.as_ref().is_some_and(String::is_empty) {
+            return Some("a contact with an unnamed vfx: name one, or leave it out");
+        }
+    }
     match kind {
+        K::Contact { to, .. } => to
+            .is_some_and(|t| !t.is_finite() || t == glam::Vec3::ZERO)
+            .then_some("a contact that reaches nowhere: write `to` in metres, or leave it out to meet what the element moves into"),
         K::Emitter { id, .. } => id.is_empty().then_some("no emitter: name one"),
         K::Mesh {
             shape,

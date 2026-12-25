@@ -398,6 +398,15 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::bind::vfx::ENDED,
         enable: crate::bind::vfx::enable,
     },
+    // What an effect's contacts keep and send.
+    Lazy {
+        name: crate::bind::vfx::contact::CONTACT,
+        enable: |w, _| enable_contacts(w, crate::bind::vfx::contact::CONTACT),
+    },
+    Lazy {
+        name: crate::bind::vfx::contact::HIT,
+        enable: |w, _| enable_contacts(w, crate::bind::vfx::contact::HIT),
+    },
     // R7: og.particles simulates the systems whose emitters send events
     // and sends them, once a game names the event.
     Lazy {
@@ -846,6 +855,11 @@ pub(crate) const NEEDS: &[(&[&str], &[&str])] = &[
 fn enable_surface_contacts(world: &mut World, _: Mount<'_>) -> og_core::Result<()> {
     og_physics::enable_surface_contacts(world, og_physics::SYSTEM_NAME)?;
     play::grant_contacts(world)
+}
+
+/// Grants og.vfx a record of its effects' contacts.
+fn enable_contacts(world: &mut World, name: &str) -> og_core::Result<()> {
+    crate::bind::physics_ext::grant_mounted(world, crate::bind::vfx::SYSTEM, name)
 }
 
 /// Grants a region of wind or force to what reads it and to og.vfx, whose

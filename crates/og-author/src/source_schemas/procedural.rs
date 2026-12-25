@@ -1377,6 +1377,9 @@ pub enum VfxNode {
         /// beam, so a material that grows by its life grows them with it.
         #[schemars(range(min = 0, max = 16))]
         forks: Option<u32>,
+        /// Ends it at the first collider on its way (`{}` is enough), and may play an effect
+        /// there: a laser that burns what it touches, lightning that jumps to a wall.
+        contact: Option<ContactInput>,
         stretch: Option<String>,
     },
     Light {
@@ -1523,6 +1526,28 @@ pub enum VfxNode {
         /// Only the outer shell this thick pushes. Omit: the whole ball, less towards its edge.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         band: Option<f32>,
+    },
+    /// Finds what is in its way with a physics query in the fixed step, sends og.VfxHit there
+    /// and may play an effect: the impact of a bolt, the splash of a jet, the shards of an ice
+    /// lance. It meets og.Colliders but the effect's source's, and those it is on. Damage stays
+    /// the game's, which reads og.VfxHit. For a beam that ends there, give the beam `contact`.
+    Contact {
+        /// How far it looks, from the element. Omit: from where it was the tick before, so an
+        /// effect on a flying bolt meets what the bolt flies into, however fast.
+        #[schemars(extend("x-og-unit" = "m"))]
+        to: Option<[f32; 3]>,
+        /// The effect it plays there, standing on the surface (its +Y out of it), in this one's
+        /// size and colours. Its `body` elements change what was hit.
+        #[schemars(extend("x-og-ref-kinds" = ["vfx"]))]
+        vfx: Option<ContentRef>,
+        /// Sweeps a ball this wide instead of a ray (0).
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        radius: Option<f32>,
+        /// Lands again this often on what it keeps touching. Omit: once on each thing it comes to.
+        #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
+        every: Option<f32>,
+        /// The og.Collider.layers it meets, as a bit mask (every one).
+        layers: Option<u32>,
     },
     /// Accelerates what physics moves (an og.ForceField there), in the fixed step: dynamic
     /// bodies, ropes, cloths, fluids, particles that take force fields, and characters by its
@@ -1741,6 +1766,24 @@ input! {
         /// How far that light reaches into what is left, 0 to 1 (0.1).
         #[schemars(range(min = 0, max = 1))]
         edge_width: Option<f32>,
+    }
+}
+input! {
+    /// What ends a beam: the first og.Collider on its way, found in the fixed step (not its
+    /// source's, nor one it is on). Each landing sends og.VfxHit.
+    ContactInput {
+        /// The effect it plays there, standing on the surface (its +Y out of it), in this one's
+        /// size and colours. Its `body` elements change what was hit.
+        #[schemars(extend("x-og-ref-kinds" = ["vfx"]))]
+        vfx: Option<ContentRef>,
+        /// Sweeps a ball this wide instead of a ray (0).
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        radius: Option<f32>,
+        /// Lands again this often on what it keeps touching. Omit: once on each thing it comes to.
+        #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
+        every: Option<f32>,
+        /// The og.Collider.layers it meets, as a bit mask (every one).
+        layers: Option<u32>,
     }
 }
 input! {

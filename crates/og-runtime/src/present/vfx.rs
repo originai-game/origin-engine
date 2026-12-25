@@ -613,6 +613,7 @@ pub(crate) fn extract(
     let loaded = lock(&registry).clone();
     let rate = rs.scene.frame.tick_rate.max(1.0);
     let playing = collect_playing(world, rs, h, &loaded, tick, rate, true);
+    let reaches = crate::bind::vfx::contact::reaches(world);
     #[cfg(not(feature = "publish"))]
     if frame {
         rs.vfx_limits.clear();
@@ -687,6 +688,7 @@ pub(crate) fn extract(
                             | og_bundle::vfx::VfxKind::HitStop
                             | og_bundle::vfx::VfxKind::SlowMotion { .. }
                             | og_bundle::vfx::VfxKind::Field(_)
+                            | og_bundle::vfx::VfxKind::Contact { .. }
                             | og_bundle::vfx::VfxKind::Sound { .. }
                             | og_bundle::vfx::VfxKind::Flipbook { .. }
                     );
@@ -919,6 +921,10 @@ pub(crate) fn extract(
                 ) => {
                     let Some(end) = crate::present::fx::beam_end(world, h, beam_target, end) else {
                         continue;
+                    };
+                    let end = match reaches.get(&(entity, d.element)) {
+                        Some(&reach) => start.lerp(end, reach),
+                        None => end,
                     };
                     rs.scene.effects.beams.push(Beam {
                         start,
@@ -1417,6 +1423,7 @@ pub(crate) fn layered_draw(
         | VfxKind::Glow { .. }
         | VfxKind::Trail { .. }
         | VfxKind::Flipbook { .. }
+        | VfxKind::Contact { .. }
         | VfxKind::Sound { .. }
         | VfxKind::Shake { .. }
         | VfxKind::HitStop

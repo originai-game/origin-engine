@@ -8,8 +8,8 @@ pub use compact::{
     compact_f32, from_compact_json, to_compact_json, to_compact_json_minified, to_compact_value,
 };
 pub use play::{
-    VfxCue, VfxDraw, VfxDrawKind, VfxFieldNow, VfxInstance, element_id, element_id_pass,
-    hue_rotated, random,
+    VfxContactNow, VfxCue, VfxDraw, VfxDrawKind, VfxFieldNow, VfxInstance, element_id,
+    element_id_pass, hue_rotated, random,
 };
 
 use og_render_data::{ColorSource, EffectValue, FxLook, LookColorContext};
@@ -212,6 +212,20 @@ pub enum VfxFieldKind {
     },
 }
 
+/// What a `contact` element, or a beam with a `contact`, looks for on its way
+/// in the fixed step, and what it leaves there.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VfxContact {
+    /// The effect played where it lands.
+    pub vfx: Option<String>,
+    /// Of the ball it sweeps (m); 0 is a ray.
+    pub radius: f32,
+    /// Seconds between landings on what it keeps touching; 0 lands once.
+    pub every: f32,
+    /// The og.Collider layers it meets; 0 is every one.
+    pub layers: u32,
+}
+
 /// Which way a `wind` or a `force` element pushes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum VfxPush {
@@ -346,6 +360,8 @@ pub enum VfxKind {
         look: FxLook,
         /// Straight, or the way of lightning.
         path: og_render_data::BeamPath,
+        /// Ends it at what it meets.
+        contact: Option<VfxContact>,
     },
     Light {
         color: [f32; 3],
@@ -405,6 +421,11 @@ pub enum VfxKind {
     Screen(VfxScreen),
     /// Moves the air, pushes bodies or fills the place with fog.
     Field(VfxField),
+    /// Lands on what is between it and `to`, or on what it moves into.
+    Contact {
+        contact: VfxContact,
+        to: Option<glam::Vec3>,
+    },
     Sound {
         id: String,
         volume: f32,
@@ -445,8 +466,18 @@ impl VfxKind {
                 VfxFieldKind::Force { .. } => "force",
                 VfxFieldKind::Fog { .. } => "fog",
             },
+            VfxKind::Contact { .. } => "contact",
             VfxKind::Sound { .. } => "sound",
             VfxKind::Flipbook { .. } => "flipbook",
+        }
+    }
+
+    /// What it looks for on its way: a `contact`'s, or a beam's.
+    pub fn contact(&self) -> Option<&VfxContact> {
+        match self {
+            VfxKind::Contact { contact, .. } => Some(contact),
+            VfxKind::Beam { contact, .. } => contact.as_ref(),
+            _ => None,
         }
     }
 
@@ -471,6 +502,8 @@ pub struct VfxReferences {
     pub flipbooks: Vec<String>,
     /// Decals' images and normal maps, solids' textures.
     pub textures: Vec<String>,
+    /// The effects its contacts play.
+    pub vfx: Vec<String>,
 }
 
 impl Vfx {
@@ -482,6 +515,9 @@ impl Vfx {
             }
         };
         for e in &self.elements {
+            if let Some(id) = e.kind.contact().and_then(|c| c.vfx.as_ref()) {
+                push(&mut r.vfx, id);
+            }
             match &e.kind {
                 VfxKind::Emitter { id, .. } => push(&mut r.emitters, id),
                 VfxKind::Mesh { shape, effect, .. } => {
@@ -526,6 +562,7 @@ impl Vfx {
                 | VfxKind::HitStop
                 | VfxKind::SlowMotion { .. }
                 | VfxKind::Field(_)
+                | VfxKind::Contact { .. }
                 | VfxKind::Screen(_) => {}
             }
         }
@@ -561,6 +598,7 @@ impl Vfx {
                 | VfxKind::HitStop
                 | VfxKind::SlowMotion { .. }
                 | VfxKind::Screen(_)
+                | VfxKind::Contact { .. }
                 | VfxKind::Sound { .. } => {}
             }
         }
