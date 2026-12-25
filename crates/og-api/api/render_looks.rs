@@ -1756,6 +1756,17 @@ pub struct GpuMemory {
     /// Textures, meshes, render targets and buffers, counted once.
     #[og::unit(bytes)]
     pub total: f64,
+    /// The total by what it is for, the largest first.
+    pub parts: List<GpuMemoryPart>,
+}
+
+/// What one use of the GPU memory takes (GpuMemory.parts).
+pub struct GpuMemoryPart {
+    /// What it is for, as `mesh vertices`, `shadow maps` or `material packs`.
+    pub name: String,
+    /// What it takes.
+    #[og::unit(bytes)]
+    pub bytes: f64,
 }
 
 /// What the display draws now (og.render.display): the settings, and what they resolved to on this device.

@@ -651,7 +651,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     // Each rendered frame's step + render milliseconds (ProbeTimings.frameMs), the first five and the profiler's serial frames left out.
     const frameTimes: number[] = [];
     // The renderer's GPU memory (the probe's memory.gpu), read every 60 frames after the first five and at the end: the run's peak total.
-    type GpuMemory = { textures: number; meshes: number; renderTargets: number; buffers: number; total: number };
+    type GpuMemory = { textures: number; meshes: number; renderTargets: number; buffers: number; total: number; parts: { name: string; bytes: number }[] };
     const gpuMemoryNow = (): GpuMemory | null => (engine.probe.memory() as { gpu?: GpuMemory | null } | null)?.gpu ?? null;
     let gpuMemoryPeak = 0;
     // --restart-at: the world of a fresh start, compared with the world after the restart's tick.
