@@ -165,7 +165,16 @@ impl Renderer {
                 if baked_changed {
                     g.wake();
                 }
-                let resource_key = (scene.id(), self.rw.cache.asset_rev);
+                let cache = &self.rw.cache;
+                let resource_key = (scene.id(), cache.asset_rev);
+                let textures = |t: crate::TextureHandle| {
+                    // Neither a render target nor a playing video stands
+                    // still to be sampled.
+                    let still = !cache.stream_serials.contains_key(&t.index());
+                    let gpu = (cache.textures.get(t.index())).filter(|g| still && !g.target)?;
+                    let revision = cache.texture_revisions[t.index()];
+                    (revision != crate::DEFERRED_REVISION).then_some((&gpu.view, revision))
+                };
                 g.prepare(
                     &self.device,
                     &self.queue,
@@ -174,6 +183,7 @@ impl Renderer {
                     regions,
                     live_at,
                     resource_key,
+                    &textures,
                 );
             }
             None => {

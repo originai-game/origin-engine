@@ -38,6 +38,9 @@ struct GiParams {
 // for the last ray of the one before it.
 @group(1) @binding(3) var<storage, read> gi_slots: array<u32>;
 
+// The textured surfaces' colours (gi_colors.rs).
+@group(1) @binding(4) var<storage, read> gi_colors: array<u32>;
+
 // The slice of the probe a thread traces for.
 var<private> gi_slice: u32;
 
@@ -52,6 +55,9 @@ struct GiHit {
   // The triangle's face normal in the instance's space (unnormalised).
   normal: vec3<f32>,
   color: vec3f,
+  // The triangle, and where on it.
+  triangle: u32,
+  uv: vec2f,
   // Spectral visibility along a shadow segment, independent of hit order.
   visibility: vec3f,
 };
@@ -222,6 +228,8 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
             }
             best.t = tuv.x;
             best.color = color;
+            best.triangle = tri;
+            best.uv = tuv.yz;
             best.record = rec;
             best.normal = cross(gi_bvh[tri + 1u].xyz - gi_bvh[tri].xyz, gi_bvh[tri + 2u].xyz - gi_bvh[tri].xyz);
           }
@@ -232,6 +240,40 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, shadow: bool) -> GiHit {
     has_n = false;
   }
   return best;
+}
+
+fn gi_point(at: u32) -> vec3f {
+  let root = unpack4x8unorm(gi_colors[at]).rgb;
+  return root * root;
+}
+
+// The surface's own colour where the ray met it: its vertices', and its map's
+// between the three points of the triangle's grid round the hit.
+fn gi_hit_color(hit: GiHit) -> vec3f {
+  let rec = gi_bvh[hit.record + 3u];
+  let start = bitcast<u32>(rec.z);
+  if (start == 0u) { return hit.color; }
+  let first = start - 1u;
+  let head = gi_colors[first + (hit.triangle - bitcast<u32>(rec.w)) / 3u];
+  let points = first + (head & 0x3ffffffu);
+  let steps = (head >> 26u) + 1u;
+  let g = clamp(hit.uv, vec2f(0.0), vec2f(1.0)) * f32(steps);
+  // Its cell's lower corner, inside the grid for a hit on the far edge.
+  var c = min(vec2u(g), vec2u(steps - 1u));
+  c.x = min(c.x, steps - 1u - c.y);
+  let f = clamp(g - vec2f(c), vec2f(0.0), vec2f(1.0));
+  // Each row is a point shorter than the one before.
+  let row = points + c.y * (steps + 1u) - c.y * (c.y + 1u) / 2u + c.y + c.x;
+  let above = row + steps + 1u - c.y;
+  let right = gi_point(row + 1u);
+  let up = gi_point(above);
+  var map = vec3f(0.0);
+  if (f.x + f.y <= 1.0) {
+    map = gi_point(row) * (1.0 - f.x - f.y) + right * f.x + up * f.y;
+  } else {
+    map = gi_point(above + 1u) * (f.x + f.y - 1.0) + right * (1.0 - f.y) + up * (1.0 - f.x);
+  }
+  return hit.color * map;
 }
 
 // The sky along `d`: the environment's radiance, a little blurred (at
@@ -271,7 +313,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, color: vec3f,
   let pigment = gi_bvh[record + 4u];
   // Preserve the reflection/transmission ratio and keep the feedback
   // passive even for a white transmitting card.
-  let paths = foliage_pigment(pigment.rgb * color, pigment.w);
+  let paths = foliage_pigment(min(pigment.rgb * color, vec3f(1.0)), pigment.w);
   let albedo = paths.reflected;
   let through = paths.transmitted;
   let emissive = gi_bvh[record + 5u].rgb;
@@ -406,7 +448,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
       let linear_id = k * rays + ray;
       let seed = pcg(linear_id ^ pcg(gi_params[gi_slice].misc.x * 9781u));
-      out = vec4<f32>(gi_shade(o + d * hit.t, n, d, rec, hit.color, seed), hit.t);
+      out = vec4<f32>(gi_shade(o + d * hit.t, n, d, rec, gi_hit_color(hit), seed), hit.t);
     }
   }
   out = vec4<f32>(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(6.0e4)), out.w);

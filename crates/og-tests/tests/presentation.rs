@@ -180,6 +180,64 @@ fn gi_reference_captures_are_pure_and_preserve_display_history() {
     );
 }
 
+/// A wall red by its half of a texture bounces the light a red wall does,
+/// not the mean of its texture.
+#[test]
+#[ignore = "requires GPU"]
+fn a_textured_wall_bounces_the_colour_it_shows() {
+    let shot = |textured: bool| {
+        let mut scene = og_tests::contract::room::gi_scene();
+        og_tests::contract::room::room_probes(&mut scene);
+        // The second wall is the red one on the left.
+        let wall = scene.objects.instances[2];
+        let red = [231, 80, 69, 255];
+        if textured {
+            // Red on the left, blue on the right; the wall wears the left.
+            let texels =
+                (0..64 * 64).flat_map(|i| if i % 64 < 32 { red } else { [0, 0, 255, 255] });
+            let map = scene.add_texture(og_render::TextureData {
+                width: 64,
+                height: 64,
+                rgba: texels.collect(),
+                color_space: og_render::ColorSpace::Srgb,
+                ..Default::default()
+            });
+            let material = scene.add_standard_material(og_render::StandardMaterial {
+                map: map.slot(),
+                mapRepeat: glam::Vec2::new(0.25, 1.0),
+                mapOffset: glam::Vec2::new(0.1, 0.0),
+                roughness: 0.9,
+                ..Default::default()
+            });
+            scene.objects.instances[2].material = material;
+        } else {
+            let color =
+                glam::Vec3::from([red[0], red[1], red[2]].map(og_core::color::srgb8_to_linear));
+            let material = scene.add_standard_material(og_render::StandardMaterial {
+                color,
+                roughness: 0.9,
+                ..Default::default()
+            });
+            scene.objects.instances[2].material = material;
+        }
+        assert_eq!(scene.objects.instances[2].mesh, wall.mesh);
+        let mut renderer = Renderer::new_blocking(&og_render::RenderDesc {
+            width: 320,
+            height: 180,
+            ..registry::default_desc()
+        })
+        .unwrap();
+        renderer
+            .render_capture(&scene, &RenderTarget::Offscreen)
+            .unwrap();
+        renderer.read_offscreen().unwrap().pixels
+    };
+    let (textured, plain) = (shot(true), shot(false));
+    let off = (textured.iter().zip(&plain)).map(|(a, b)| f64::from(a.abs_diff(*b)));
+    let mean = off.sum::<f64>() / plain.len() as f64;
+    assert!(mean < 0.5, "{mean} levels apart");
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn settled_gi_survives_a_checkpoint_and_wakes_on_the_first_edit() {

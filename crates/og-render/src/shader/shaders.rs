@@ -131,6 +131,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     // The probe GI's trace and blend (gi_probes.rs).
     add("gi probes trace", crate::gi_probes::trace_source());
     add("gi probes blend", crate::gi_probes::blend_source());
+    add("gi colours", crate::gi_colors::source());
     // Auto exposure's incident meter (post/incident.rs).
     add(
         "incident meter",
