@@ -557,6 +557,15 @@ pub(super) fn sync<'s>(
             ),
         ));
     }
+    if !settings.contact_stiffness.is_finite() {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            format!(
+                "og.Physics.contactStiffness must be finite, got {}",
+                settings.contact_stiffness
+            ),
+        ));
+    }
     let substeps = settings.substeps.clamp(1, 16);
     let Sim {
         world: w,
@@ -588,6 +597,10 @@ pub(super) fn sync<'s>(
     w.integration_parameters.dt = dt / substeps as f32;
     w.integration_parameters.num_solver_iterations =
         settings.solver_iterations.clamp(1, 32) as usize;
+    // Twice as stiff against what does not give way, as rapier's defaults are.
+    let stiffness = settings.contact_stiffness.clamp(10.0, 240.0);
+    w.integration_parameters.contact_softness.natural_frequency = stiffness;
+    (w.integration_parameters.static_contact_softness).natural_frequency = 2.0 * stiffness;
 
     // What is gone leaves first, in entity order.
     let live = sorted_keys(scene.bodies.iter().map(|b| b.entity.to_bits()));
