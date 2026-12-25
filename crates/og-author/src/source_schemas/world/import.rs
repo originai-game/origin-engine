@@ -59,7 +59,7 @@ pub struct Provenance {
 }
 
 input!(Model {
-    /// GLB/glTF/OBJ/FBX/VOX input. External buffers and images are discovered by
+    /// GLB, glTF or VOX input. External buffers and images are discovered by
     /// the importer and must enter the closed input/dependency graph as well.
     #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
     source: String,

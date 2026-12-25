@@ -188,7 +188,7 @@ export function readLook(projectDir: string, options: ReadLookOptions = {}): Bri
   const dir = resolve(projectDir);
   const { look, profile } = checkedProject(dir).startup;
   if (look === undefined) return { extends: null, art: {}, style: null, palette: null, mood: null, profile };
-  const report = readJson<{ id: string; profile: "2d" | "3d"; preset: string | null; look: PresetLookJson; palettes: CookedPalettes; fingerprints: Record<string, string> }>(join(dir, ".og/cook/look.json"), "project content is not prepared; og dev, run, build and test prepare it automatically");
+  const report = readJson<{ id: string; profile: "2d" | "3d"; preset: string | null; look: PresetLookJson; palettes: CookedPalettes; fingerprints: Record<string, string> }>(join(dir, ".og/cook/look.json"), "project content is not cooked yet: run `og cook` once, then this again");
   if (!report.fingerprints || Object.keys(report.fingerprints).length === 0) throw new Error("look report lacks checked inputs; og dev, run, build and test refresh it automatically");
   for (const [file, hash] of Object.entries(report.fingerprints)) {
     let current: string;
