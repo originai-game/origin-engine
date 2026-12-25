@@ -436,6 +436,17 @@ pub(super) fn process_pair(
         }
 
         // Rigid-vs-rigid and soft-vs-rigid collisions.
+        #[cfg(feature = "dim3")]
+        super::two_sided_field::contact_manifolds(
+            query_dispatcher,
+            &pos12,
+            &*co1.shape,
+            &*co2.shape,
+            effective_prediction_distance,
+            &mut rigid.manifolds,
+            &mut rigid.workspace,
+        );
+        #[cfg(feature = "dim2")]
         let _ = query_dispatcher.contact_manifolds(
             &pos12,
             &*co1.shape,

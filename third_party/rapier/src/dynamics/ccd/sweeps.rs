@@ -416,7 +416,11 @@ fn cast_sub_shape(
             #[cfg(feature = "dim2")]
             let one_sided = false;
             #[cfg(feature = "dim3")]
-            let one_sided = matches!(shape2.as_typed_shape(), TypedShape::HeightField(_));
+            // og (PATCHED.md): and only for what comes from above.
+            let one_sided = shape2.as_heightfield().is_some_and(|field| {
+                let center = sub.sweep.transform_at(0.0) * sub.local_centroid;
+                crate::geometry::above_field(field, target_pose.inverse_transform_point(center))
+            });
 
             let fast_desc = SweepCompositeFastShape {
                 proxy: &sub.proxy,
