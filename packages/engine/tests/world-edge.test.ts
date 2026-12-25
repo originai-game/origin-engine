@@ -6,12 +6,20 @@
 // - the default check fails what its rule lets out, or passes what has none → "the check …"
 // - something the rule counts is not in a save → "a save taken …"
 // - or is not taken back by a rollback → "two peers …"
+// - a published game, which has no default checks, has no rules either → "a published …"
 import { expect, test } from "bun:test";
 import { og } from "@origingame/engine";
 import type { World } from "@origingame/engine";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { must, start } from "./support/tile-walk.ts";
 import { session } from "./support/session.ts";
+import { webBuildReason } from "./support/web-build.ts";
 import { edgeGame } from "./support/edge-game.ts";
+
+declare const Bun: any;
+const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
+const NO_PUBLISH_WASM = (await webBuildReason("web-publish")) !== null;
 
 const violations = (e: ReturnType<typeof start>) => (e.probe.assertions() as unknown as { violations: { message: string }[] }).violations.map(v => v.message);
 
@@ -82,3 +90,15 @@ test("two peers that roll back at the edge confirm one world", async () => {
   }
   expect(Math.max(...rolled.map((p: any) => p.status.rollbacks))).toBeGreaterThan(0);
 }, 300_000);
+
+test.skipIf(NO_PUBLISH_WASM)("a published game keeps the same rules", () => {
+  const [node, publish] = ["node", "publish"].map(host => {
+    const run = Bun.spawnSync(["bun", "tests/support/edge-round.ts", "--host", host], { cwd: pkg }), out = new TextDecoder().decode(run.stdout);
+    if (run.exitCode !== 0) throw new Error(`${host}: ${new TextDecoder().decode(run.stderr)}${out}`);
+    return JSON.parse(out.trim().split("\n").pop()!);
+  });
+  expect(publish.out).toEqual([]);
+  for (const k of ["held", "wrapped", "back"]) expect([k, publish.tally[k] > 2]).toEqual([k, true]);
+  expect(publish.tally).toEqual(node.tally);
+  expect(publish.save === node.save).toBeTrue();
+}, 120_000);
