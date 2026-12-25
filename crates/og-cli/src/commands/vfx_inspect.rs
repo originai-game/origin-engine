@@ -437,9 +437,16 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
                 push_unique(&mut layered2d_unsupported, "screen");
                 push_unique(&mut ui_unsupported, "screen");
             }
+            VfxKind::Field(f) => {
+                push_unique(&mut ui_unsupported, el.kind.name());
+                if matches!(f.what, og_cook::vfx::VfxFieldKind::Fog { .. }) {
+                    push_unique(&mut layered2d_unsupported, "fog");
+                }
+            }
+            VfxKind::HitStop | VfxKind::SlowMotion { .. } => {
+                push_unique(&mut ui_unsupported, el.kind.name());
+            }
             VfxKind::Glow { .. }
-            | VfxKind::HitStop
-            | VfxKind::SlowMotion { .. }
             | VfxKind::Shake { .. }
             | VfxKind::Sound { .. }
             | VfxKind::Flipbook { .. } => {}

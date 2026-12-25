@@ -153,6 +153,7 @@ pub struct ParticleTick {
     pub stop_tick: Option<u64>,
     pub time_scale: f32,
     pub air: Arc<Air>,
+    pub target: Vec3,
     pub emission: f32,
     /// The system's clock as stepping one tick at a time leaves it.
     pub clock: ParticleClock,

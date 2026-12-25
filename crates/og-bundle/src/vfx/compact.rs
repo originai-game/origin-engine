@@ -486,6 +486,10 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             n.insert("kind".into(), Value::String("body".into()));
             n.insert("body".into(), native(b));
         }
+        VfxKind::Field(f) => {
+            n.insert("kind".into(), Value::String(kind.name().into()));
+            n.insert("field".into(), native(f));
+        }
         VfxKind::HitStop => {
             n.insert("kind".into(), Value::String("hit-stop".into()));
         }
@@ -1018,6 +1022,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
             },
             Some("debris") => VfxKind::Debris(from_native(node, "debris")?),
             Some("body") => VfxKind::Body(from_native(node, "body")?),
+            Some("wind" | "force" | "fog") => VfxKind::Field(from_native(node, "field")?),
             Some("hit-stop") => VfxKind::HitStop,
             Some("slow-motion") => VfxKind::SlowMotion {
                 pace: parse_effect_value(node.get("pace"), 0.2)?,
