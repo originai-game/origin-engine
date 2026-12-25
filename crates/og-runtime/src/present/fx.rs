@@ -232,6 +232,10 @@ pub(crate) struct FxState {
     pub free_trail_styles: Vec<TrailStyleHandle>,
     /// Trail ids extracted during the current frame (for reclaiming unused handles).
     pub active_trails: Vec<u64>,
+    /// Every trail drawn, by its own id: what a cut (og.render.snap) needs.
+    trail_heads: IdMap<u64, TrailHead>,
+    /// The strips cuts left behind, ageing where they are.
+    cut_trails: Vec<CutTrail>,
     /// Ribbons and sprites queued this tick (`og.render.ribbon`, `.sprite`).
     pub ribbons: Vec<og_render::Ribbon>,
     pub sprites: Vec<QueuedSprite>,
@@ -696,6 +700,8 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
         ..
     } = rs;
     let layouts = &draw.fx;
+    fx.trail_heads
+        .retain(|_, h| std::mem::replace(&mut h.seen, false));
     ids.particles.clear();
     scene.sprite.lights_2d.clear();
     scene.sprite.occluders_2d.clear();
@@ -1005,13 +1011,8 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     look,
                     effect: effect(v.uint(&effect_s).unwrap_or(0)),
                 };
-                let handle = fx.trail_style(scene, e, style);
-                if v.flag(&layered_s).unwrap_or(false) {
-                    scene
-                        .effects
-                        .trail_layers
-                        .push((e, v.int(&layer_s).map_or(0, |x| x as i32)));
-                }
+                let layer = (v.flag(&layered_s).unwrap_or(false))
+                    .then(|| v.int(&layer_s).map_or(0, |x| x as i32));
                 // The history remembers the tick's places, whatever the
                 // display's rate; the frame draws the head where its entity is.
                 let position = h.tick_world_of(e).w_axis.truncate();
@@ -1019,14 +1020,9 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     Some(_) => h.world_of(e).w_axis.truncate() - position,
                     None => Vec3::ZERO,
                 };
-                scene.effects.trails.push(Trail {
-                    id: e,
-                    sampling: true,
-                    style: handle,
-                    position,
-                    drawn,
-                    tick,
-                });
+                let cut = interp.cut_of(world, e);
+                let head = (position, drawn);
+                fx.trail(scene, (e, cut, true), style, layer, head, (tick, tick));
             }
         }
     }
@@ -1125,6 +1121,113 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                 });
             }
         }
+    }
+}
+
+/// A trail between frames.
+#[derive(Default)]
+struct TrailHead {
+    /// How many times it was cut: each strip is a trail of its own.
+    cuts: u64,
+    /// The snap last answered.
+    at: Option<u64>,
+    /// As the last frame drew it.
+    last: Option<CutTrail>,
+    seen: bool,
+}
+
+impl TrailHead {
+    /// The id its strip is drawn under: an entity's bits leave the top
+    /// eleven free.
+    fn id(&self, base: u64) -> u64 {
+        base ^ ((self.cuts & 0x3ff) << 53)
+    }
+}
+
+/// A strip that no longer grows once cut.
+struct CutTrail {
+    id: u64,
+    style: TrailStyle,
+    layer: Option<i32>,
+    position: Vec3,
+    /// Its own clock and the world's when it was last drawn.
+    clock: u64,
+    tick: u64,
+}
+
+impl FxState {
+    /// The id trail `base` is drawn under: a new one from each snap on
+    /// (`cut`, its tick), so the strip behind stays where it was and none is
+    /// drawn across the jump.
+    pub(crate) fn trail_id(&mut self, base: u64, cut: Option<u64>) -> u64 {
+        let h = self.trail_heads.entry(base).or_default();
+        h.seen = true;
+        if cut > h.at {
+            h.at = cut;
+            h.cuts += 1;
+            self.cut_trails.extend(h.last.take());
+        }
+        h.id(base)
+    }
+
+    /// Draws trail `base`, cut at `cut` ([`Self::trail_id`]): `head` is its
+    /// place at the tick and where the frame draws it from there, `clock` its
+    /// own tick.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn trail(
+        &mut self,
+        scene: &mut og_render::RenderScene,
+        (base, cut, sampling): (u64, Option<u64>, bool),
+        style: TrailStyle,
+        layer: Option<i32>,
+        (position, drawn): (Vec3, Vec3),
+        (clock, tick): (u64, u64),
+    ) {
+        let id = self.trail_id(base, cut);
+        if let Some(h) = self.trail_heads.get_mut(&base) {
+            h.last = Some(CutTrail {
+                id,
+                style: style.clone(),
+                layer,
+                position,
+                clock,
+                tick,
+            });
+        }
+        let style = self.trail_style(scene, id, style);
+        scene.effects.trail_layers.extend(layer.map(|l| (id, l)));
+        scene.effects.trails.push(Trail {
+            id,
+            sampling,
+            style,
+            position,
+            drawn,
+            tick: clock,
+        });
+    }
+
+    /// Draws the strips cuts left until they have aged, once every trail of
+    /// the frame is in.
+    pub(crate) fn cut_trails(&mut self, scene: &mut og_render::RenderScene, tick: u64, rate: u32) {
+        let mut cut = std::mem::take(&mut self.cut_trails);
+        cut.retain(|c| {
+            let age = tick.saturating_sub(c.tick);
+            if age as f32 > c.style.lifetime * rate as f32 + 1.0 {
+                return false;
+            }
+            let style = self.trail_style(scene, c.id, c.style.clone());
+            (scene.effects.trail_layers).extend(c.layer.map(|l| (c.id, l)));
+            scene.effects.trails.push(Trail {
+                id: c.id,
+                sampling: false,
+                style,
+                position: c.position,
+                drawn: Vec3::ZERO,
+                tick: c.clock + age,
+            });
+            true
+        });
+        self.cut_trails = cut;
     }
 }
 

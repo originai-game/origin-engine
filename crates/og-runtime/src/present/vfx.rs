@@ -21,7 +21,7 @@ use og_core::IdMap;
 use og_ecs::World;
 use og_render::{
     Beam, ColorCurve, Curve, Decal, EffectMesh, LightDesc, LightKind, ParticleSystem, RibbonUv,
-    Trail, TrailStyle,
+    TrailStyle,
 };
 use std::sync::Arc;
 
@@ -949,8 +949,10 @@ pub(crate) fn extract(
                         effect: *effect,
                         ..Default::default()
                     };
+                    let cut = rs.interp.cut_of(world, entity);
                     let edge = anchored_edges.get(&d.element).copied().unwrap_or(edge);
                     if matches!(edge, Edge::Ground(_)) {
+                        let id = rs.fx.trail_id(id, cut);
                         let head = sampling.then(|| position + moved.w_axis.truncate());
                         let mark = rs.sweeps.mark(id, clock, rate, head, &style);
                         rs.scene.effects.ribbons.extend(mark);
@@ -959,6 +961,7 @@ pub(crate) fn extract(
                     if !matches!(edge, Edge::Camera) {
                         let tip = position + moved.w_axis.truncate();
                         let Some(axis) = edge.span(tip) else { continue };
+                        let id = rs.fx.trail_id(id, cut);
                         let head = sampling.then_some((tip, axis));
                         if let Some(ribbon) = rs.sweeps.ribbon(id, clock, rate, head, edge, &style)
                         {
@@ -966,18 +969,14 @@ pub(crate) fn extract(
                         }
                         continue;
                     }
-                    let handle = rs.fx.trail_style(&mut rs.scene, id, style);
-                    if let Some(layer) = layer {
-                        rs.scene.effects.trail_layers.push((id, layer));
-                    }
-                    rs.scene.effects.trails.push(Trail {
-                        id,
-                        sampling,
-                        style: handle,
-                        position,
-                        drawn: moved.w_axis.truncate(),
-                        tick: clock,
-                    });
+                    rs.fx.trail(
+                        &mut rs.scene,
+                        (id, cut, sampling),
+                        style,
+                        layer,
+                        (position, moved.w_axis.truncate()),
+                        (clock, tick),
+                    );
                 }
                 (
                     VfxDrawKind::Beam {

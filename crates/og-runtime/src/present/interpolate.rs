@@ -49,6 +49,9 @@ pub(crate) struct InterpState {
     tick_view: Option<(u64, og_render::Camera, glam::DVec3)>,
     /// og.render.snap: entity bits → the tick it was asked at.
     snaps: IdMap<u64, u64>,
+    /// The snaps since a frame last took its trails' cuts, kept however many
+    /// ticks that frame is late.
+    pub(crate) cuts: IdMap<u64, u64>,
     /// RenderSettings.snapDistance as the last tick started.
     snap_distance: Option<f32>,
     /// og.render.snapCamera's tick.
@@ -244,6 +247,20 @@ impl InterpState {
     /// og.render.snap of `entity` (bits) at `tick`.
     pub(crate) fn snap(&mut self, entity: u64, tick: u64) {
         self.snaps.insert(entity, tick);
+        self.cuts.insert(entity, tick);
+    }
+
+    /// The tick `entity` or what it is under was last snapped at, since the
+    /// frame before.
+    pub(crate) fn cut_of(&self, world: &World, entity: u64) -> Option<u64> {
+        if self.cuts.is_empty() {
+            return None;
+        }
+        let e = og_ecs::Entity::from_bits(entity);
+        std::iter::successors(Some(e), |e| world.parent_of(*e))
+            .take(256)
+            .filter_map(|e| self.cuts.get(&e.to_bits()).copied())
+            .max()
     }
 
     /// og.render.snapCamera at `tick`.
@@ -342,6 +359,10 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     s.snap_distance = settings.map(|s| s.snap_distance);
     // Those of the tick before too, for what is moved after a coat was stepped.
     s.snaps.retain(|_, t| *t + 1 >= tick);
+    // Without a picture no frame takes them.
+    if rs.backend.is_none() {
+        s.cuts.clear();
+    }
     s.camera_snap = s.camera_snap.filter(|t| *t >= tick);
     s.stale = false;
     s.generation += 1;
