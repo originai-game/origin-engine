@@ -5,10 +5,20 @@ use og_core::block_form::{self as bf, BlockForm, Field, Record};
 
 /// How a sprite whose x and y axes are these is drawn: its rotation in its
 /// plane and its flips (bit 0: x, 1: y), `flip` the ones it asks for. In the
-/// world's xy `plane` one seen from behind shows its other side, mirrored; a
+/// world's xy plane one seen from behind shows its other side, mirrored; a
 /// billboard has no other side, and only its roll turns it, whichever way its
-/// parent faces.
-pub(super) fn turned(x: Vec3, y: Vec3, z: Vec3, plane: bool, flip: u8) -> (f32, u8) {
+/// parent faces. One along a direction has that in its facing.
+pub(super) fn turned(
+    x: Vec3,
+    y: Vec3,
+    z: Vec3,
+    facing: og_render::SpriteFacing,
+    flip: u8,
+) -> (f32, u8) {
+    if matches!(facing, og_render::SpriteFacing::Along(_)) {
+        return (0.0, flip);
+    }
+    let plane = facing == og_render::SpriteFacing::None;
     let mirrored = if plane {
         x.x * y.y - x.y * y.x < 0.0
     } else {
@@ -77,11 +87,12 @@ pub(super) fn sprite_system(
                 (0, 0, 0)
             };
             let m = Mat3::from_quat(t.quaternion);
+            let x = m.x_axis * t.scale.x;
             let (rotation, flip) = turned(
-                m.x_axis * t.scale.x,
+                x,
                 m.y_axis * t.scale.y,
                 m.z_axis * t.scale.z,
-                s.facing == crate::wire::SpriteFacing::None,
+                draw::facing_named(Some(s.facing.as_str()), x),
                 s.flip_x as u8 | (s.flip_y as u8) << 1,
             );
             list.insert(

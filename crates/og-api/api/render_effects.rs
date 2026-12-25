@@ -188,6 +188,8 @@ pub enum SpriteFacing {
     camera,
     /// Upright, turned about the world's y axis towards the camera: its y stays +y, its x the camera's right laid level. Trees, characters and props that must stand while the camera looks down on them.
     cameraY,
+    /// Its width runs along the entity's own +X in the world, and it turns about that to show its face to the camera: a drawn jet, a slash, a laser, a speed line. A SpriteDesc's or a text's runs along its `rotation` in the xy plane.
+    along,
 }
 
 /// A SpriteFacing field: the variant's index.

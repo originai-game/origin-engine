@@ -704,7 +704,7 @@ pub fn og_render_text(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         crate::present::faces::warn_missing(&eng, tick, name.as_deref(), &missing);
         let mut rs = eng.render.borrow_mut();
         let size = d.size;
-        let rotation = d.rotation;
+        let (facing, rotation) = facing_of(d.facing, d.rotation);
         let position = d.position;
         let color = [d.color.r, d.color.g, d.color.b, d.opacity];
         let layer = d.layer;
@@ -713,7 +713,6 @@ pub fn og_render_text(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         let outline = d.outline.clamp(0.0, 1.0);
         let oc = &d.outline_color;
         let outline_color = [oc.r, oc.g, oc.b, color[3]];
-        let facing = super::feel::facing_named(Some(d.facing.as_str()));
         let shift = match d.align {
             wire::TextAlign::Start => 0.0,
             wire::TextAlign::Center => 0.5,
@@ -916,12 +915,16 @@ pub fn og_render_sprite(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         new_frame(&mut rs, tick);
         let fc = &d.flash_color;
         let flash = [fc.r, fc.g, fc.b, d.flash.clamp(0.0, 1.0)];
+        let (facing, rotation) = match d.screen {
+            true => (og_render::SpriteFacing::None, d.rotation),
+            false => facing_of(d.facing, d.rotation),
+        };
         let sprite = og_render::Sprite {
             texture,
             position: d.position,
             size: glam::Vec2::new(d.width, d.height),
             anchor: d.anchor,
-            rotation: d.rotation,
+            rotation,
             color: [c.r, c.g, c.b, d.opacity],
             uv_rect: uv,
             layer: d.layer,
@@ -956,11 +959,6 @@ pub fn og_render_sprite(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
             Some(og_render::nine_slice(&sprite, slice, size, d.slice_scale))
         });
         let pieces = sliced.as_deref().unwrap_or(std::slice::from_ref(&sprite));
-        let facing = if screen {
-            og_render::SpriteFacing::None
-        } else {
-            super::feel::facing_named(Some(d.facing.as_str()))
-        };
         // A faced nine-slice turns as one panel about the sprite's anchor.
         let one_panel = facing != og_render::SpriteFacing::None && pieces.len() > 1;
         for (i, &piece) in pieces.iter().enumerate() {
@@ -986,6 +984,17 @@ pub fn og_render_sprite(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         }
         Ok(())
     })()
+}
+
+/// How a desc turned by `rotation` in the xy plane stands, and the turn left
+/// to it: one along a direction runs along that turn.
+fn facing_of(facing: wire::SpriteFacing, rotation: f32) -> (og_render::SpriteFacing, f32) {
+    let (sin, cos) = og_core::math::sin_cos(rotation);
+    let x = glam::Vec3::new(cos, sin, 0.0);
+    match super::feel::facing_named(Some(facing.as_str()), x) {
+        along @ og_render::SpriteFacing::Along(_) => (along, 0.0),
+        other => (other, rotation),
+    }
 }
 
 pub fn og_render_ribbon(world: u32, desc: Option<&[u8]>) -> Result<(), String> {

@@ -305,7 +305,10 @@ fn water_answers_in_dump_drawn() {
 /// from the right: (0, 2) as drawn, (4, 2) mirrored, (4, 6) upside down.
 type Stands = Rc<std::cell::RefCell<Vec<(i32, i32)>>>;
 
-struct Edges(Stands, FrameStats);
+/// With the direction the last one drawn runs along, when it has one.
+type Along = Rc<std::cell::Cell<Option<glam::Vec3>>>;
+
+struct Edges(Stands, Along, FrameStats);
 
 impl RenderBackend for Edges {
     fn tier(&self) -> String {
@@ -318,16 +321,20 @@ impl RenderBackend for Edges {
         let edges = scene.sprite.sprites.iter().map(|s| {
             let [u0, v0, u1, v1] = s.uv_rect;
             let eighth = |x: f32, y: f32| {
-                let turn = (y.atan2(x) + s.rotation) / std::f32::consts::FRAC_PI_4;
+                let turn = (og_core::math::atan2(y, x) + s.rotation) / std::f32::consts::FRAC_PI_4;
                 (turn.round() as i32).rem_euclid(8)
             };
             (eighth(u1 - u0, 0.0), eighth(0.0, v1 - v0))
         });
         *self.0.borrow_mut() = edges.collect();
+        self.1.set(match scene.sprite.sprite_facing.last() {
+            Some(og_render::SpriteFacing::Along(axis)) => Some(axis.direction()),
+            _ => None,
+        });
         Ok(())
     }
     fn frame_stats(&self) -> FrameStats {
-        self.1
+        self.2
     }
     fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
         None
@@ -336,7 +343,7 @@ impl RenderBackend for Edges {
 
 /// A character that faces left is turned half round y, or scaled by -1: what is drawn on it
 /// is mirrored, never upside down. A billboard shows the same face whichever way its parent
-/// faces.
+/// faces, and one `along` a direction runs the entity's own way.
 #[test]
 fn a_sprite_turned_round_is_mirrored_and_a_billboard_keeps_its_face() {
     let root = crate::temp::TempDir::new("sprite-turned");
@@ -345,15 +352,19 @@ fn a_sprite_turned_round_is_mirrored_and_a_billboard_keeps_its_face() {
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
     let engine = og_engine_create(game, &wire(json!({ "root": root.to_str().unwrap() }))).unwrap();
-    let drawn = Stands::default();
+    let (drawn, along) = (Stands::default(), Along::default());
     set_render_backend(
         engine,
-        Some(Box::new(Edges(drawn.clone(), Default::default()))),
+        Some(Box::new(Edges(
+            drawn.clone(),
+            along.clone(),
+            Default::default(),
+        ))),
     )
     .unwrap();
     // Turned `yaw` about y, then rolled by `roll` in its own plane (quarter turns).
     let stands = |yaw: f64, roll: f64, scale: f64, facing: &str| {
-        let half = |q: f64| (q * std::f64::consts::FRAC_PI_4).sin_cos();
+        let half = |q: f64| og_core::math::double::sin_cos(q * std::f64::consts::FRAC_PI_4);
         let ((ys, yc), (zs, zc)) = (half(yaw), half(roll));
         let e = og_world_spawn(
             engine,
@@ -368,6 +379,15 @@ fn a_sprite_turned_round_is_mirrored_and_a_billboard_keeps_its_face() {
         ticks(engine, 1);
         let seen = drawn.borrow().clone();
         assert_eq!(seen.len(), 1);
+        let ran = along.get();
+        assert_eq!(ran.is_some(), facing == "along");
+        if let Some(d) = ran {
+            let x = glam::DQuat::from_rotation_y(yaw * std::f64::consts::FRAC_PI_2)
+                * glam::DQuat::from_rotation_z(roll * std::f64::consts::FRAC_PI_2)
+                * glam::DVec3::X
+                * scale;
+            assert!(d.as_dvec3().distance(x) < 1e-3, "{d} for {x}");
+        }
         og_runtime::og_world_despawn(engine, e).unwrap();
         ticks(engine, 1);
         seen[0]
@@ -382,6 +402,7 @@ fn a_sprite_turned_round_is_mirrored_and_a_billboard_keeps_its_face() {
         (0.0, 0.0, -1.0, (4, 2), (4, 2)),
     ] {
         let at = (yaw, roll, scale);
+        assert_eq!(stands(yaw, roll, scale, "along"), (0, 2), "{at:?} along");
         assert_eq!(
             stands(yaw, roll, scale, "none"),
             plane,
