@@ -34,6 +34,9 @@ pub struct ParticleSystem {
     pub time_scale: f32,
     /// The tick's world-space wind and motors, sampled at each particle.
     pub air: Arc<Air>,
+    /// Where its emitter's seeking particles go ([`ParticleEmitter::seek`]), in
+    /// `transform`'s frame: its own place by default.
+    pub target: Vec3,
     /// Multiplies its emitter's colour (linear): a composed effect
     /// instance's tint. 1 draws the emitter as it is.
     pub tint: Vec3,
@@ -64,6 +67,7 @@ impl ParticleSystem {
             tick,
             time_scale: 1.0,
             air: Arc::default(),
+            target: Vec3::ZERO,
             tint: Vec3::ONE,
             emission: 1.0,
             hue: 0.0,
@@ -216,6 +220,7 @@ impl ParticleHistory {
             stop_tick: sys.stop_tick,
             time_scale: scale,
             air: sys.air.clone(),
+            target: sys.target,
             emission: sys.emission,
             clock,
         });

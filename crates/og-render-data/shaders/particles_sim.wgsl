@@ -31,6 +31,7 @@ struct EmitterSim {
   attract_r: vec4<f32>,
   attract_swirl: vec4<f32>,      // tangential orbital acceleration per attractor
   attract_axis: vec4<f32>,       // xyz: unit up axis for swirl
+  seek: vec4<f32>,               // xyz: where a particle goes, w: from this share of its life (1: never)
   field: vec4<f32>,              // x: 0 none, 1 curl, 2 grid; y strength; z freq/size; w scroll/cells
   field_origin: array<vec4<f32>, 2>,
   motion: vec4<f32>,             // xyz: emitter velocity, w: inherit_velocity
@@ -483,6 +484,20 @@ fn carried(ei: u32, p: vec3<f32>, seconds: f32) -> vec3<f32> {
   return (affine_inverse(m) * vec4<f32>(to, 1.0)).xyz;
 }
 
+struct Sought { vel: vec3<f32>, turned: f32 }
+
+// `seek` in particles/cpu.rs: the velocity that takes a particle to its
+// target by the end of its life, and how far it has turned to it.
+fn seek(goal: vec4<f32>, pos: vec3<f32>, age: f32, life: f32, dt: f32) -> Sought {
+  if (goal.w >= 1.0 || dt <= 0.0) { return Sought(vec3<f32>(0.0), 0.0); }
+  let ages = vec2<f32>(age, age + dt) / max(life, 1e-6);
+  let t = clamp((ages - goal.w) / (1.0 - goal.w), vec2<f32>(0.0), vec2<f32>(1.0));
+  if (t.y <= 0.0) { return Sought(vec3<f32>(0.0), 0.0); }
+  let left = (1.0 - t.y * t.y) / max(1.0 - t.x * t.x, 1e-6);
+  let k = min(t.y / 0.4, 1.0);
+  return Sought((goal.xyz - pos) * ((1.0 - left) / dt), k * k * (3.0 - 2.0 * k));
+}
+
 fn integrate(ei: u32, p: Particle) -> Step {
   let dt = sim_entries[ei].ranges2.w;
   var pos = p.pos_age.xyz;
@@ -538,6 +553,9 @@ fn integrate(ei: u32, p: Particle) -> Step {
     let t = clamp(p.pos_age.w / max(p.vel_life.w, 1e-6), 0.0, 1.0);
     speed_scale = curve_at(sim_entries[ei].speed_t, sim_entries[ei].speed_v, speed_keys, t);
   }
+  let to = seek(sim_entries[ei].seek, pos, p.pos_age.w, p.vel_life.w, dt);
+  vel = mix(vel, to.vel, to.turned);
+  speed_scale = mix(speed_scale, 1.0, to.turned);
   pos += vel * (dt * speed_scale);
   return Step(before, pos, vel, dt);
 }

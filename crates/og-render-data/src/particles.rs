@@ -680,6 +680,10 @@ pub struct ParticleEmitter {
     pub trail: Option<ParticleTrail>,
     /// Points that pull or push the particles (at most [`MAX_ATTRACTORS`]).
     pub attractors: Vec<Attractor>,
+    /// From this share of its life (0 to 1) each particle turns to the system's
+    /// target ([`ParticleSystem::target`]), wherever that has gone, and reaches
+    /// it as it dies. `None`: none does.
+    pub seek: Option<f32>,
     /// A field the particles move through.
     pub field: Option<VectorField>,
     /// The fraction of the emitter's own velocity (its transform's motion
@@ -753,6 +757,7 @@ impl Default for ParticleEmitter {
             spin_over_life: None,
             rate_over_time: None,
             attractors: Vec::new(),
+            seek: None,
             field: None,
             inherit_velocity: 0.0,
             emission: 1.0,
@@ -1046,6 +1051,9 @@ impl ParticleEmitter {
             {
                 return Err("attractor fields must be finite with non-negative radius".into());
             }
+        }
+        if self.seek.is_some_and(|s| !(0.0..1.0).contains(&s)) {
+            return Err("seek is the share of its life after which a particle turns to its target: write 0 to less than 1".into());
         }
         if let EmitterShape::Spline { count, .. } = self.shape
             && !(2..=MAX_SPLINE_POINTS as u32).contains(&count)

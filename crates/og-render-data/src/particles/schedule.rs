@@ -31,6 +31,8 @@ pub struct TickStep {
     pub velocity: Vec3,
     /// The air during this tick, including local motors.
     pub air: Arc<Air>,
+    /// Where its seeking particles go, in `transform`'s frame.
+    pub target: Vec3,
     /// System-level emission share during this tick (0..1).
     pub emission: f32,
     /// A step rebuilding a past the game has already lived: a prewarm's,
@@ -237,6 +239,7 @@ fn tick_step_at(
         dt: (1.0 / tick_rate.max(1e-3)) * clock.scale,
         velocity: Vec3::ZERO,
         air: sys.air.clone(),
+        target: sys.target,
         emission: sys.emission,
         replay: false,
     }
@@ -313,6 +316,7 @@ fn push_prewarm_steps(
             dt: (t_end - t_start) as f32,
             velocity: Vec3::ZERO,
             air: air.clone(),
+            target: sys.target,
             emission,
             replay: true,
         });
@@ -425,6 +429,7 @@ pub fn plan_ticks(
                         stop_tick: r.stop_tick,
                         time_scale: r.time_scale,
                         air: r.air.clone(),
+                        target: r.target,
                         emission: r.emission,
                         tick: t,
                         ..*sys

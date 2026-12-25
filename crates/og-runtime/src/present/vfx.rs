@@ -106,6 +106,8 @@ struct Playing<'a> {
     edge: Edge,
     anchored_edges: IdMap<usize, Edge>,
     beam_target: u64,
+    /// Where og.Vfx.particleTarget is at the tick, which its particles step with.
+    particle_target: Option<Vec3>,
     /// og.Vfx.body.
     body: u64,
     layers: u32,
@@ -261,6 +263,7 @@ fn collect_playing<'a>(
     let axis_s = Slot::of(layout, "trailAxis");
     let edge_s = Slot::of(layout, "trailTarget");
     let target_s = Slot::of(layout, "beamTarget");
+    let sought_s = Slot::of(layout, "particleTarget");
     let body_s = Slot::of(layout, "body");
     let layers_s = Slot::of(layout, "layers");
     let layered_s = Slot::of(layout, "layered");
@@ -469,6 +472,9 @@ fn collect_playing<'a>(
                 _ => 2,
             },
             beam_target: v.uint(&target_s).unwrap_or(0),
+            particle_target: (v.uint(&sought_s))
+                .filter(|&t| t != 0 && world.is_alive(og_ecs::Entity::from_bits(t)))
+                .map(|t| h.tick_world_of(t).w_axis.truncate()),
             body: v.uint(&body_s).unwrap_or(0),
             edge,
             anchored_edges,
@@ -506,6 +512,14 @@ fn skipped(rs: &RenderState, id: u64, start_tick: u64, clock: u64) -> std::ops::
         Some(t) if clock - t.tick <= 1024 => t.tick + 1..clock,
         _ => clock..clock,
     }
+}
+
+/// `target` in the frame of an emitter at `transform`; the emitter's own place
+/// without one, or where its scale of zero leaves it no frame.
+fn sought_from(target: Option<Vec3>, transform: Mat4) -> Vec3 {
+    target
+        .filter(|_| transform.determinant() != 0.0)
+        .map_or(Vec3::ZERO, |t| transform.inverse().transform_point3(t))
 }
 
 /// Lightweight tick-start extraction of composed VFX emitters only, using the
@@ -564,6 +578,7 @@ pub(crate) fn extract_particles(
                     stop_tick,
                     start_tick,
                     air: air.clone(),
+                    target: sought_from(p.particle_target, transform),
                     tint: p.tint,
                     emission: (p.emission * amount * share).clamp(0.0, 1.0),
                     hue: p.hue,
@@ -706,6 +721,7 @@ pub(crate) fn extract(
             edge,
             anchored_edges,
             beam_target,
+            particle_target,
             elapsed,
             layers,
             layer,
@@ -806,6 +822,7 @@ pub(crate) fn extract(
                         drawn: moved,
                         behind,
                         air: air.clone(),
+                        target: sought_from(particle_target, transform),
                         tint,
                         emission: (emission * amount * share).clamp(0.0, 1.0),
                         hue,
