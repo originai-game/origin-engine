@@ -1,5 +1,5 @@
 //! What the simulation asks for and a thread makes beside it, ready at a
-//! tick: the tiles of a generated world (`tiles.rs`).
+//! tick: the tiles of a generated world (`tiles.rs`), buildings (`buildings.rs`).
 //!
 //! **What is asked for is world state** ([`Asks`], in a lazy state block): a
 //! request number, the first tick it may be ready at and whether it is. What

@@ -826,3 +826,20 @@ pub fn building(
     desc: BuildingDesc,
 ) -> Result<BuildingResult> {
 }
+
+/// og.procgen.building beside the game, for one the player should not wait for: the first call asks for it and answers null, and so does every later call with the same desc until it is ready; then one call answers it, and the next would ask anew. Call it every tick until it answers: one asked for and dropped is made all the same, and held until the world ends. It is made on a thread of its own, one building at a time (og.loading.idle is false meanwhile). What was asked for is world state: decide it from the simulation, never from the camera or the frame time. A save, a rollback and a replay answer it at the same tick. On the web it is made as a tick starts and holds that frame up as og.procgen.building does: cook what can be known ahead.
+#[og::aliases(
+    "background generation, asynchronous building, generate without a hitch, building on a thread, async procgen"
+)]
+#[og::returns(
+    "The building, or null while it is not ready. Refused, when it is due, for what og.procgen.building refuses (its reason)."
+)]
+pub fn buildingLater(
+    /// The world the building is for.
+    world: World,
+    /// The building, as og.procgen.building's.
+    desc: BuildingDesc,
+    /// Ticks from the first call to the tick it is ready: give it the time such a building takes. A scripted run (og test, og render) and an og.net session wait for one that takes longer; on the display it is ready when it is made, at a tick og.load.completions records.
+    delayTicks: u32,
+) -> Result<Option<BuildingResult>> {
+}

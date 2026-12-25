@@ -85,6 +85,9 @@ pub(crate) enum Kind {
     Data,
     /// A tile og.terrain.streamTiles asked for ([`crate::world::tiles`]).
     Tile,
+    /// A building og.procgen.buildingLater asked for
+    /// ([`crate::world::buildings`]).
+    Building,
 }
 
 impl Kind {
@@ -94,6 +97,7 @@ impl Kind {
             Kind::Bundle => "bundle",
             Kind::Data => "data",
             Kind::Tile => "tile",
+            Kind::Building => "building",
         }
     }
 }
@@ -481,9 +485,10 @@ pub(crate) fn replay(eng: &Engine, tick: u64, list: &[wire::LoadCompletion]) -> 
             "bundle" => Kind::Bundle,
             "data" => Kind::Data,
             "tile" => Kind::Tile,
+            "building" => Kind::Building,
             k => {
                 return Err(format!(
-                    "completions[{i}].kind is `uncooked`, `bundle`, `data` or `tile`, not `{k}`"
+                    "completions[{i}].kind is `uncooked`, `bundle`, `data`, `tile` or `building`, not `{k}`"
                 ));
             }
         };

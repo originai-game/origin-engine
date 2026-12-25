@@ -217,6 +217,10 @@ pub fn rust(ix: &Index<'_>) -> String {
     let all: Vec<_> = bindings(ix)
         .into_iter()
         .filter(|b| b.module.name == "procgen" && b.owner.is_none())
+        // One that takes a world is a game's call, not a generator's.
+        .filter(
+            |b| !matches!(signature(ix, b).0.first(), Some(p) if matches!(p.wire, Wire::Object)),
+        )
         .collect();
     for b in &all {
         let _ = writeln!(out, "    {:?},", b.name);
