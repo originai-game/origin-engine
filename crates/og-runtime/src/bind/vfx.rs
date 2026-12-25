@@ -11,6 +11,8 @@
 //! og.Vfx and its records are lazy (`crate::engine::lazy`): a world that
 //! never names them keeps its type table and hash, and has no og.vfx system.
 
+pub(crate) mod contact;
+
 use crate::host::codec::{Layout, Rec, RecordKind, Row, RowMut, Slot};
 use glam::Vec3;
 use og_bundle::vfx::{Vfx, VfxCue, VfxFieldKind, VfxFieldNow, VfxKind, VfxPush, VfxShape};
@@ -106,6 +108,8 @@ pub(crate) struct Loaded {
     pub vfx: Vfx,
     /// Per element, in file order.
     pub links: Vec<Link>,
+    /// Per element, the effect its contact plays where it lands.
+    pub contacts: Vec<Option<f64>>,
     /// Per element, the seconds what it leaves lives on once it stops: an
     /// emitter's particles (with their trails and sub-emitters'), a
     /// trail's points; 0 for the rest.
@@ -117,7 +121,14 @@ pub(crate) struct Loaded {
 }
 
 impl Loaded {
-    fn new(id: String, bundle: Option<usize>, vfx: Vfx, links: Vec<Link>, lives: Vec<f32>) -> Self {
+    fn new(
+        id: String,
+        bundle: Option<usize>,
+        vfx: Vfx,
+        links: Vec<Link>,
+        contacts: Vec<Option<f64>>,
+        lives: Vec<f32>,
+    ) -> Self {
         let mut selected = vfx.elements.iter().filter(|e| !e.muted);
         let has_emitters = selected
             .clone()
@@ -129,6 +140,7 @@ impl Loaded {
             bundle,
             vfx,
             links,
+            contacts,
             lives,
             has_emitters,
             has_sim_elements,
@@ -464,13 +476,26 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
         | VfxKind::HitStop
         | VfxKind::SlowMotion { .. }
         | VfxKind::Field(_)
+        | VfxKind::Contact { .. }
         | VfxKind::Screen(_) => Link::None,
     })
 }
 
 /// `og.load.vfx`: its load index, loading what it names once.
 pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, String> {
+    load_within(eng, path, &[])
+}
+
+/// [`load`] of what the effects `within`, each a contact of the one before,
+/// play where they land.
+fn load_within(eng: &crate::engine::Engine, path: &str, within: &[&str]) -> Result<usize, String> {
     let id = og_bundle::runtime::asset_id(path).to_string();
+    if within.contains(&id.as_str()) {
+        return Err(format!(
+            "{} -> {id}: each plays the next where it lands, without end; name another effect in one of their contacts",
+            within.join(" -> ")
+        ));
+    }
     let registry = eng.modules.vfx.0.clone();
     if let Some(i) = lock(&registry)
         .iter()
@@ -496,6 +521,14 @@ pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, Str
         .map(|e| link(eng, &e.kind))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("{id}: {e}"))?;
+    let within: Vec<&str> = within.iter().copied().chain([id.as_str()]).collect();
+    let contacts = (vfx.elements.iter())
+        .map(|e| {
+            let on = e.kind.contact().and_then(|c| c.vfx.as_deref());
+            on.map(|v| load_within(eng, v, &within).map(handle))
+                .transpose()
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let lives = {
         let rs = eng.render.borrow();
         vfx.elements
@@ -509,7 +542,9 @@ pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, Str
             .collect()
     };
     let mut r = lock(&registry);
-    r.push(Arc::new(Loaded::new(id, owner, vfx, links, lives)));
+    r.push(Arc::new(Loaded::new(
+        id, owner, vfx, links, contacts, lives,
+    )));
     eng.render.borrow_mut().effects.vfx = Some(registry.clone());
     Ok(r.len() - 1)
 }
@@ -549,10 +584,20 @@ pub(crate) fn load_timed(
 /// The records effect `i` needs in a world that plays it: og.Vfx, and its
 /// wind, force and fog elements' own.
 pub(crate) fn records(eng: &crate::engine::Engine, i: usize) -> Vec<&'static str> {
+    let registry = lock(&eng.modules.vfx.0).clone();
     let mut out = vec![COMPONENT];
-    for el in &lock(&eng.modules.vfx.0)[i].vfx.elements {
-        if let VfxKind::Field(f) = &el.kind {
-            for name in field_records(&f.what) {
+    // An effect and those its contacts play: a tree, as `load` made sure.
+    let mut open = vec![i];
+    while let Some(i) = open.pop() {
+        let l = &registry[i];
+        open.extend(l.contacts.iter().flatten().filter_map(|h| index(*h as u64)));
+        for el in &l.vfx.elements {
+            let needs: &[&'static str] = match &el.kind {
+                VfxKind::Field(f) => field_records(&f.what),
+                kind if kind.contact().is_some() => &contact::RECORDS,
+                _ => &[],
+            };
+            for name in needs {
                 if !out.contains(name) {
                     out.push(name);
                 }
@@ -644,6 +689,7 @@ pub fn og_vfx_select(world: u32, asset: f64, layers: &[u8]) -> Result<u64, Strin
         source.bundle,
         vfx,
         source.links.clone(),
+        source.contacts.clone(),
         source.lives.clone(),
     );
     registry.push(Arc::new(selection));
@@ -959,6 +1005,7 @@ struct VfxSlots {
     shake: Slot,
     hit_stop: Slot,
     time_groups: Slot,
+    beam_target: Slot,
     push: Slot,
     tint: Slot,
     hue: Slot,
@@ -1058,6 +1105,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         hit_stop: Slot::of(&vfx_l, "hitStop"),
         time_groups: Slot::of(&vfx_l, "timeGroups"),
         push: Slot::of(&vfx_l, "push"),
+        beam_target: Slot::of(&vfx_l, "beamTarget"),
         tint: Slot::of(&vfx_l, "tint"),
         hue: Slot::of(&vfx_l, "hue"),
         params: Slot::of(&vfx_l, "params"),
@@ -1115,6 +1163,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
     // that names og.Vfx or og.VfxEvent) as well as on first use, before any state can be read.
     let camera_presentation = mount.modules.camera.clone();
     let registry = mount.modules.vfx.0.clone();
+    let physics = mount.modules.destruction.clone();
     let mut writes: Vec<String> = [
         COMPONENT,
         EVENT,
@@ -1130,7 +1179,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
     .to_vec();
     // Its parts join the effect's time group and hold what blows, pushes and
     // fogs (granted when one registers later: crate::registry).
-    for name in [TIME_GROUP].iter().chain(&FIELDS) {
+    for name in [TIME_GROUP].iter().chain(&FIELDS).chain(&contact::RECORDS) {
         if world.id_by_name(name).is_ok() {
             writes.push(name.to_string());
         }
@@ -1149,7 +1198,10 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
                 .collect(),
             ..Default::default()
         },
-        move |ctx| system(ctx, &registry, &camera_presentation, &r),
+        move |ctx| {
+            let physics = crate::bind::destruction::physics(&physics);
+            system(ctx, &registry, &camera_presentation, physics.as_ref(), &r)
+        },
     )?;
     // og.destruction plays an og.Destructible's breakVfx and hitVfx.
     if world.systems().contains(&crate::bind::destruction::SYSTEM) {
@@ -1256,16 +1308,23 @@ fn spawn_part(
         ),
     ];
     parts.extend(extra);
-    if let Some(group) = look.group
-        && let (Ok(id), Some(l)) = (ctx.id_by_name(TIME_GROUP), time_group_decl())
-    {
-        let b = l
-            .encode(None, Some(&json!({ "group": group })))
-            .map_err(invalid)?;
-        parts.push((id, b));
-    }
+    parts.extend(time_group(ctx, look)?);
     ctx.spawn_bytes(parts)?;
     Ok(())
+}
+
+/// The og.TimeGroup of what joins the effect's, packed.
+fn time_group(
+    ctx: &SystemContext<'_>,
+    look: &Look,
+) -> og_core::Result<Option<(SchemaId, Vec<u8>)>> {
+    let (Some(group), Ok(id), Some(l)) =
+        (look.group, ctx.id_by_name(TIME_GROUP), time_group_decl())
+    else {
+        return Ok(None);
+    };
+    let b = l.encode(None, Some(&json!({ "group": group })));
+    Ok(Some((id, b.map_err(invalid)?)))
 }
 
 /// Where a wind, force or fog element's part is `now`, and what it holds: the
@@ -1581,6 +1640,7 @@ fn system(
     ctx: &mut SystemContext<'_>,
     registry: &Mutex<Vec<Arc<Loaded>>>,
     camera_presentation: &Mutex<crate::present::feel::CameraPresentation>,
+    physics: Option<&og_physics::PhysicsSystem>,
     r: &Records,
 ) -> og_core::Result<()> {
     let mut rows = Vec::new();
@@ -1838,6 +1898,7 @@ fn system(
             paces.add(&row.uints(&vfx_s.time_groups), pace);
         }
         let mut fields = Vec::new();
+        let mut contacts = Vec::new();
         // Its parts: moved and played on its clock; a flipbook goes at its
         // element's end or the effect's stop, a sound once played.
         for &c in parts_of.get(&e.to_bits()).map_or(&[][..], Vec::as_slice) {
@@ -1859,6 +1920,7 @@ fn system(
                 // A sound lives out, an earlier run's too.
                 (Some(false), _) => ctx.despawn(c)?,
                 (None, VfxKind::Field(_)) => fields.push((element, c)),
+                (None, kind) if kind.contact().is_some() => contacts.push((element, c)),
                 (Some(true), _) if run != start => {}
                 (Some(true), _) => {
                     sounding = true;
@@ -1882,6 +1944,23 @@ fn system(
         let push = row.num(&vfx_s.push).map_or(0.0, |x| x as f32);
         let playing = fx.fields_at(seed, &values, next, rate, stopped);
         keep_fields(ctx, r, fx, playing, &fields, (&look, push, start), parent)?;
+        // Held still, it moves into nothing and lands on nothing.
+        if next > prev {
+            let caster = contact::Caster {
+                entity: e,
+                loaded: l,
+                vfx: &bytes,
+                asset,
+                source: row.uint(&vfx_s.source).unwrap_or(0),
+                beam_target: row.uint(&vfx_s.beam_target).unwrap_or(0),
+                seed,
+                start,
+                elapsed: next,
+                look: &look,
+            };
+            let playing = fx.contacts_at(&values, next, rate, stopped);
+            contact::keep(ctx, r, physics, &caster, playing, &contacts, parent)?;
+        }
         // Ended once stopped and what it left lived out: its emitters'
         // particles and its trails' points (from where each stopped), and
         // its sounds.
