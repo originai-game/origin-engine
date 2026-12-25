@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { For, Scroll, Show, Text, View, createEffect, createToastQueue, mount, t, useClock, useRead, useResource, useStore, useWorld } from "@origingame/engine/ui";
-import { BindingList, Button, ChoiceList, DialogueBox, Listbox, MenuEntry, MenuList, MenuPage, RadialMenu, SafeFrame, Screen, Select, SettingRow, Slider, Switch, Tab, Tabs, TextField, Toaster, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { BindingList, Button, ChoiceList, DialogueBox, Hud, Listbox, MenuEntry, MenuList, MenuPage, RadialMenu, Screen, Select, SettingRow, Slider, Switch, Tab, Tabs, TextField, Toaster, defineScreenStack } from "@origingame/engine/ui/controls";
 import { LOCALES, Preferences, Saves, ask, figures } from "./main.ts";
 
 export const screens = defineScreenStack<string>({
@@ -9,7 +9,10 @@ export const screens = defineScreenStack<string>({
   initial: "title",
   screens: {
     title: { world: "run", maps: ["menu"], mix: null },
-    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: false },
+    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: false, hud: true },
+    // The case's file lies over the play screen, which its world waits under; the wheel turns while play goes on.
+    journal: { hud: false, open: { action: "journal", from: "playing" }, transition: "slide" },
+    wheel: { world: "run", open: { action: "wheel", from: "playing", hold: true } },
   },
 });
 
@@ -21,8 +24,6 @@ export function stores(world: World) {
   return {
     scope,
     settings: scope.writable("settings", false),
-    journal: scope.writable("journal", false),
-    wheel: scope.writable("wheel", false),
     tab: scope.writable("tab", "clues"),
     entry: scope.writable("entry", ""),
     /** The case the slot holds. */
@@ -79,14 +80,18 @@ function SettingsPage(props: { ui: Stores }) {
 }
 
 function Journal(props: { ui: Stores }) {
+  const world = useWorld();
   const tab = useStore(props.ui.tab);
   const entry = useStore(props.ui.entry);
   const written = useRead(figures);
   return (
-    <View role="region" label={t("case.journal.title")} class="absolute end-3 top-12 bottom-3 w-[46%] flex-col bg-layer-1 p-3 pointer-events-auto">
+    <View role="region" label={t("case.journal.title")} class="absolute end-3 inset-y-3 w-[46%] flex-col bg-layer-1 p-3 pointer-events-auto">
       <View class="flex-row items-center justify-between">
         <Text role="heading" level={2} class="text-lg text-fg">{t("case.journal.title")}</Text>
         <Text class="text-sm text-fg-muted">{written()?.clues}</Text>
+        <Button id="close-journal" size="sm" label={t("case.journal")} onPress={() => screens.request(world, "back")}>
+          <Text class="text-sm">{t("case.journal")}</Text>
+        </Button>
       </View>
       <Tabs value={tab()} onValueChange={(v: string) => props.ui.tab.set(v)} label={t("case.journal.title")}>
         {["clues", "notes"].map((value) => <Tab value={value} autofocus={value === tab()}><Text class="text-sm">{t(`case.tab.${value}`)}</Text></Tab>)}
@@ -111,10 +116,8 @@ function Journal(props: { ui: Stores }) {
   );
 }
 
-function Hud(props: { ui: Stores }) {
+function Play() {
   const world = useWorld();
-  const journal = useStore(props.ui.journal);
-  const wheel = useStore(props.ui.wheel);
   const prefs = useResource(Preferences);
   const saves = useResource(Saves);
   const clock = useClock();
@@ -124,42 +127,29 @@ function Hud(props: { ui: Stores }) {
     if (before !== undefined && kept > before) toasts.add({ title: t("case.saved"), tone: "info", duration: 2.5 });
     return kept;
   });
-  const pick = (id: string) => {
-    props.ui.wheel.set(false);
-    if (id === "journal") props.ui.journal.set(true);
-    if (id === "settings") props.ui.settings.set(true);
-  };
   return (
-    <SafeFrame>
-      <Show when={!wheel()}>
-        <Button id="toggle-journal" size="sm" class="absolute top-2 end-3 pointer-events-auto" label={t("case.journal")} onPress={() => props.ui.journal.set(!journal())}>
-          <Text class="text-sm">{t("case.journal")}</Text>
-        </Button>
-        <Show when={journal()} fallback={<Toaster queue={toasts} position="top-start" dismissible={false} label={t("case.notices")} />}>
-          <Journal ui={props.ui} />
-        </Show>
-      </Show>
-      <Show when={!journal()}>
-        <DialogueBox speaker={t("case.speaker")} markup={t("case.line", { name: prefs()?.name ?? "" })}>
-          <ChoiceList actions={["file"]} onChoose={() => ask(world, "file")}
-            choices={["file", "pocket"].map((id, index) => ({ index, text: t(`case.choice.${id}`), kind: "", enabled: true }))} />
-        </DialogueBox>
-      </Show>
-      <Show when={wheel()}>
-        <View class="absolute inset-0 items-center justify-center pointer-events-auto">
-          <RadialMenu id="wheel" label={t("case.actions")} open={wheel()} onPick={pick} items={["journal", "replay", "skip", "settings"].map((id) => ({ id, label: t(`case.${id}`) }))} />
-        </View>
-      </Show>
-    </SafeFrame>
+    <Hud stack={screens} topEnd={() => (
+      <Button id="open-journal" size="sm" class="pointer-events-auto" label={t("case.journal")} onPress={() => screens.request(world, "push", "journal")}>
+        <Text class="text-sm">{t("case.journal")}</Text>
+      </Button>
+    )}>
+      <Toaster queue={toasts} position="top-start" dismissible={false} label={t("case.notices")} />
+      <DialogueBox speaker={t("case.speaker")} markup={t("case.line", { name: prefs()?.name ?? "" })}>
+        <ChoiceList actions={["file"]} onChoose={() => ask(world, "file")}
+          choices={["file", "pocket"].map((id, index) => ({ index, text: t(`case.choice.${id}`), kind: "", enabled: true }))} />
+      </DialogueBox>
+    </Hud>
   );
 }
 
 export function mountUi(world: World): void {
   const ui = stores(world);
-  mount(world, () => {
-    const screen = useScreen(screens);
-    return <Show when={screen() === "playing"}><Hud ui={ui} /></Show>;
-  }, {}, { layer: "hud" });
+  const pick = (id: string) => {
+    if (id === "journal") screens.request(world, "replace", "journal");
+    else screens.request(world, "back");
+    if (id === "settings") ui.settings.set(true);
+  };
+  mount(world, () => <Play />, {}, { layer: "hud" });
   mount(world, () => {
     const found = useStore(ui.found);
     return (
@@ -173,6 +163,10 @@ export function mountUi(world: World): void {
             </Show>
             <MenuEntry id="settings" label={t("case.settings")} onPress={() => ui.settings.set(true)} />
           </MenuList>
+        </Screen>
+        <Screen stack={screens} name="journal" onBack={() => screens.request(world, "back")}><Journal ui={ui} /></Screen>
+        <Screen stack={screens} name="wheel" class="items-center justify-center">
+          <RadialMenu id="wheel" label={t("case.actions")} onPick={pick} items={["journal", "replay", "skip", "settings"].map((id) => ({ id, label: t(`case.${id}`) }))} />
         </Screen>
         <SettingsPage ui={ui} />
       </View>

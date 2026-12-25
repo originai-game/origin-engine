@@ -57,6 +57,8 @@ export interface ScreenRule {
   lock?: boolean;
   /** The HUD (`Hud`) is up on it. A play screen sets it true; a pause menu false; a wheel or a map over play leaves it out and keeps it. */
   hud?: boolean;
+  /** The input action that opens it over the screen `from` and, pressed again, closes it: a bag, a map, a journal. `hold` keeps it up only until the action is let go: a wheel. Its own `maps`, if it sets any, must keep the action's map. */
+  open?: { action: string; from: string; hold?: boolean };
   /** Screen enter/exit transition (default `"fade"`). */
   transition?: ScreenTransition;
 }
@@ -111,7 +113,7 @@ export interface ScreenStack<Name extends string> {
   setMusic(world: World, slot: string, sound: Sound | 0): void;
   /** Holds the stack's sounds to its top: `router` does it every tick (a restored world gets them back). */
   sync(world: World): void;
-  /** The system that moves the stack, for GameDesc.systems, before the game's own: each tick it holds the sounds to the top screen, opens the pause screen on its key and carries out the requests sent since the last tick. Named `<Id>ScreenRouter` (`UiScreenRouter` for the id `ui`). */
+  /** The system that moves the stack, for GameDesc.systems, before the game's own: each tick it holds the sounds to the top screen, opens and closes the screens whose keys were pressed and carries out the requests sent since the last tick. Named `<Id>ScreenRouter` (`UiScreenRouter` for the id `ui`). */
   readonly router: System;
   /** The event a request is sent as (`<Id>ScreenRequest`), for a system of the game's own that reads the requests or sends one (list it among its reads or writes). */
   readonly Request: EventType<{ move: string; screen: string }>;
@@ -143,6 +145,10 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
   const pause = desc.pause;
   if (pause !== undefined && !(desc.screens[pause.from]?.maps ?? []).includes("session")) {
     throw new Error(`screen stack ${desc.id}: the pause action is in the action map "session"; list it in the maps of "${pause.from}"`);
+  }
+  for (const name of names) {
+    const from = desc.screens[name].open?.from;
+    if (from !== undefined && !(from in desc.screens)) throw new Error(`screen stack ${desc.id}: "${name}" opens over "${from}", and no screen has that name`);
   }
   const pascal = desc.id
     .split(/[^A-Za-z0-9]+/)
@@ -284,7 +290,16 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     { reads: [Request], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock] },
     (_query, _time, world) => {
       sync(world);
-      if (pause !== undefined && current(world).at(-1) === pause.from && og.input.isActionJustPressed(world, PAUSE_ACTION)) push(world, pause.open);
+      const top = current(world).at(-1);
+      const pressed = names.find((name) => {
+        const open = desc.screens[name].open;
+        return open !== undefined && (open.from === top || (name === top && open.hold !== true)) && og.input.isActionJustPressed(world, open.action);
+      });
+      const holding = top === undefined ? undefined : rule(top).open;
+      if (pause !== undefined && top === pause.from && og.input.isActionJustPressed(world, PAUSE_ACTION)) push(world, pause.open);
+      else if (holding?.hold === true && og.input.isActionJustReleased(world, holding.action)) back(world, desc.initial);
+      else if (pressed !== undefined && pressed === top) back(world, desc.initial);
+      else if (pressed !== undefined) push(world, pressed);
       for (const { move, screen } of world.events(Request)) {
         const name = known(screen);
         if (move === "go") go(world, name);

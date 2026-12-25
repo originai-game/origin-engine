@@ -69,7 +69,7 @@ test("the settings page changes language, text, motion, name, mix and a key, ref
   expect(texts(run.then[0]!.json<UiDump>("relaunched.json")).some((s) => s.includes("Hart"))).toBe(true);
 });
 
-test("a pad opens and leaves the settings, and the wheel takes the focus and gives it back", async () => {
+test("a pad opens and leaves the settings, the wheel takes the focus over the HUD and gives it back, and a key opens the journal in its place", async () => {
   const run = await runPlaytest({
     runs: 2,
     commands: [
@@ -90,8 +90,14 @@ test("a pad opens and leaves the settings, and the wheel takes the focus and giv
       "1.40:move_to_text:Replay beat",
       "1.55:dump_ui:wheel.json",
       "1.60:key_up:KeyQ",
+      "1.85:expect:state:wheel==0",
       "1.85:dump_ui:returned.json",
-      "1.90:quit",
+      ...press(1.90, "KeyJ"),
+      "2.20:expect:state:journal==1",
+      "2.20:dump_ui:journal.json",
+      ...press(2.25, "KeyJ"),
+      "2.35:expect:state:journal==0",
+      "2.40:quit",
     ].join(";"),
   });
   expect(run.hashes[0]).toBe(run.hashes[1]);
@@ -99,6 +105,8 @@ test("a pad opens and leaves the settings, and the wheel takes the focus and giv
   expect(focused("before")).toBe("choice-1");
   expect(focused("wheel")).toBe("wheel");
   expect(focused("returned")).toBe("choice-1");
+  const hud = (name: string) => run.json<UiDump>(`${name}.json`).elements.some((e) => e.id === "open-journal");
+  expect([hud("wheel"), hud("journal")]).toEqual([true, false]);
   // On its sector and in the hub.
   expect(run.json<UiDump>("wheel.json").elements.filter((e) => e.path.includes("/wheel/") && e.text === "Replay beat")).toHaveLength(2);
 });
