@@ -697,7 +697,7 @@ pub(crate) fn step<V: Point>(
                     .collect();
                 solids.sweep_points(&from, &mut world_p, false);
                 let swept = world_p.clone();
-                solids.collide_points_batch(&mut world_p, &mut world_v, &radii, &weights, 0.04, ds);
+                solids.collide_points_batch(&mut world_p, &mut world_v, &radii, &weights, 0.04);
                 // Pushed out of one solid, it does not pass through another.
                 solids.sweep_points(&swept, &mut world_p, true);
                 for ((&k, p), v) in near.iter().zip(&world_p).zip(&world_v) {
