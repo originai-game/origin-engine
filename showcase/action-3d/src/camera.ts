@@ -15,6 +15,8 @@ import { screens } from "./screens.ts";
 export const Shots = defineResource("Shots", { cuts: u32(0), finisherTicks: u32(0), locked: u32(0) });
 
 const FINISHER_TICKS = 150;
+const CAUSEWAY_EYE = { x: 1.7, y: 1.7, z: -13.6 };
+const TITLE_EYE = { x: 1.9, y: 1.35, z: 8.6 };
 
 export function startCamera(world: World): void {
   must(og.input.defineAction(world, { name: "lock", label: "Lock on", actionMap: "gameplay", bindings: [{ control: "KeyT" }, { control: "mouse.middle" }, { control: "pad.rightStick" }] }));
@@ -25,6 +27,12 @@ export function startCamera(world: World): void {
   must(world.insert(steel, og.PointLight, { color: { r: 0.45, g: 0.7, b: 1 }, intensity: 4, distance: 2.6, radius: 0.55, mobility: "movable" }));
   const ember = must(world.spawn({ name: "revenant-0/rim", parent: foe, position: { x: 0.8, y: 2.45, z: 0.65 } }));
   must(world.insert(ember, og.PointLight, { color: { r: 1, g: 0.34, b: 0.12 }, intensity: 3, distance: 2.8, radius: 0.55, mobility: "movable" }));
+  // The title's: low behind the knight at the sealed gate, room for the banner on the right.
+  const title = must(world.spawn({ name: "cam/title", position: TITLE_EYE, quaternion: og.transform.lookAt(TITLE_EYE, { x: 0.9, y: 2.35, z: 0 }) }));
+  must(world.insert(title, og.VirtualCamera, { enabled: false, fov: 46, blendTime: 1.2 }));
+  // The reckoning's: along the causeway to the inner keep.
+  const causeway = must(world.spawn({ name: "cam/causeway", position: CAUSEWAY_EYE, quaternion: og.transform.lookAt(CAUSEWAY_EYE, { x: 0, y: 5.5, z: -40 }) }));
+  must(world.insert(causeway, og.VirtualCamera, { enabled: false, fov: 48, blendTime: 0 }));
   const play = must(world.spawn({ name: "cam/play" }));
   must(world.insert(play, og.VirtualCamera, { priority: 10, fov: 55, blendTime: 0.6 }));
   must(world.set(k, og.OrbitCamera, { vcam: play, occludeFade: true, occludeRadius: 2.4, hideWithin: 0.6 }));

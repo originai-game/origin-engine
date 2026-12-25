@@ -13,6 +13,7 @@ import { Arena } from "./duel.ts";
 import { HERO_TUNING } from "./hero.ts";
 import { Intro } from "./intro.ts";
 import { must } from "./must.ts";
+import { screens } from "./screens.ts";
 
 /** 0 fighting, 1 the gate loading, 2 the gate open, 3 through it. */
 export const Victory = defineResource("Victory", {
@@ -43,7 +44,7 @@ export const VictoryLap = defineSystem(
   "VictoryLap",
   {
     reads: [Arena, Shots, Intro, og.SensorEntered, og.Contact, og.PlatformAnswered, og.SceneChanged, og.Health],
-    writes: [Victory, og.Collider, og.MotionAgent, og.PointLight, og.Transform],
+    writes: [Victory, og.AudioSource, og.AudioSnapshot, og.PointerLock, og.CharacterController, og.Collider, og.MotionAgent, og.PointLight, og.Transform],
     after: ["Duel", "Cinematography"],
     state: "session",
     value: "playing",
@@ -116,7 +117,12 @@ export const VictoryLap = defineSystem(
         v.stage = 3;
       }
     }
-    for (const _ of world.events(og.SceneChanged)) og.assert.reachable("the knight passes the Ash Gate");
+    for (const _ of world.events(og.SceneChanged)) {
+      og.assert.reachable("the knight passes the Ash Gate");
+      screens.go(world, "reckoning");
+      // His stride ends with play.
+      must(world.set(k, og.CharacterController, { move: { x: 0, y: 0, z: 0 } }));
+    }
     og.assert.always(time.tick >= v.duelTicks, "the duel's time never runs ahead of the world's");
   },
 );
