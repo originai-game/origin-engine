@@ -198,7 +198,8 @@ pub enum FramePass {
     /// which the main pass blends over its opaque surfaces.
     Aerial,
     /// The tiles where objects' feet blend into the ground
-    /// (terrain/seam.rs, compute), which the main pass draws.
+    /// (terrain/seam.rs, compute) and into each other (shading/joins.rs),
+    /// which the main pass draws.
     SeamTiles,
     /// Opaque meshes, sky, transparent meshes, particles, strips, sprites
     /// and text into the HDR target.

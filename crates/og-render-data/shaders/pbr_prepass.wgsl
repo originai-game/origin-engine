@@ -1,6 +1,7 @@
 // The depth-normal prepass's fragment shader, after pbr_fs.wgsl (`PrepassTargets` is in frame.wgsl).
 
-// Whether something in the frame blends into the ground (seam_ground.wgsl).
+// Whether something in the frame blends into the ground (seam_ground.wgsl) or
+// into another object (join_draw.wgsl).
 override OG_SEAM: bool = true;
 
 //#if !ARRAY_MAPS
@@ -182,8 +183,10 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   // material's width. In those bits a thing with its own weather
   // (`worn_prepass`, the tangent's w past 2) holds its snow.
   let share = (in.object >> 9u) & 15u;
-  if (OG_SEAM && share > 0u && width <= 0.0 && abs(in.tangent.w) < 2.0) {
-    o.outline = seam_bytes(material.uv[7].z * f32(share) / 15.0, material.uv[7].w, in.object & 255u, false);
+  // And how it runs into other objects, in sevenths of the same width.
+  let join = (in.object >> 13u) & 7u;
+  if (OG_SEAM && (share | join) > 0u && width <= 0.0 && abs(in.tangent.w) < 2.0) {
+    o.outline = seam_bytes(material.uv[7].z * f32(share) / 15.0, material.uv[7].w, in.object & 255u, false, join_bits(material.uv[7].z * f32(join) / 7.0));
   }
   return o;
 }

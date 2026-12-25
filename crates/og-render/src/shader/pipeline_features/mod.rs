@@ -163,7 +163,8 @@ impl Features {
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
     pub(crate) const ALL: Features = Features((1 << 24) - 1);
-    /// Objects whose foot blends into the terrain (`InstanceFx::seam`).
+    /// Objects whose foot blends into the terrain (`InstanceFx::seam`), or
+    /// that blend into each other (`InstanceFx::join`).
     pub(crate) const SEAM: Features = Features(1 << 22);
     /// A material's detail normal or height map (`StandardMaterial::relief`).
     pub(crate) const RELIEF: Features = Features(1 << 23);
@@ -393,7 +394,7 @@ impl Features {
                 scene.atmosphere.surface_weather.is_some() || !scene.objects.worn.is_empty(),
             )
             .with(Features::WORN, !scene.objects.worn.is_empty())
-            .with(Features::SEAM, scene.has_seams())
+            .with(Features::SEAM, scene.has_seams() || scene.has_joins())
             .with(
                 Features::DEPOSITS,
                 scene

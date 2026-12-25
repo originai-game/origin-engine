@@ -5,6 +5,18 @@ use super::*;
 const SET_GROUND_DENSITY: f32 = 2.0;
 
 impl RenderScene {
+    /// Whether something runs into another ([`crate::InstanceFx::join`]).
+    pub(crate) fn has_joins(&self) -> bool {
+        let scatters = &self.world.scatters;
+        self.objects.instances.iter().any(|i| i.fx.join != 0)
+            || scatters.iter().enumerate().any(|(i, d)| {
+                self.mesh_joins(d.mesh)
+                    && scatters[crate::ScatterDraw::placed_by(scatters, i)]
+                        .scatter
+                        .seam
+            })
+    }
+
     /// Whether something blends into a terrain ([`crate::InstanceFx::seam`]).
     pub(crate) fn has_seams(&self) -> bool {
         let scatters = &self.world.scatters;

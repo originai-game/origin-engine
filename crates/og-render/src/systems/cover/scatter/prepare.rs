@@ -851,6 +851,22 @@ impl ScatterRenderer {
                     .filter(|(k, e)| *k == si || e.with == Some(si))
                     .map(|(_, e)| (e.mesh, e.material))
             };
+            // How far up a copy the ground climbs, how much of it shows, and
+            // how far the copy runs into what it touches. (Of a copy of the
+            // middle size: they share the row.)
+            let (reach, strength) = {
+                let foot = (scene.standard_material(d.material)).filter(|_| owner.scatter.seam);
+                let tall = mesh_top * 0.5 * (s.scale[0] + s.scale[1]);
+                let low = tall * crate::InstanceFx::SEAM_OF_HEIGHT;
+                foot.map(|m| (m.seam_reach().min(low), m.seamStrength))
+                    .filter(|f| f.0 >= crate::InstanceFx::SEAM_LEAST)
+                    .unwrap_or_default()
+            };
+            let joins = if scene.mesh_joins(d.mesh) {
+                reach.min(crate::InstanceFx::JOIN_MOST)
+            } else {
+                0.0
+            };
             let mut gpu = ScatterGpu {
                 camera: camera.extend(reach_m).to_array(),
                 fade: [reach_m * (1.0 - crate::cover_place::FADE), 0.0, 0.0, 0.0],
@@ -869,24 +885,14 @@ impl ScatterRenderer {
                 moved: {
                     let stood = at + scene.frame.origin;
                     let last = self.stood[si].replace(stood).unwrap_or(stood);
-                    (stood - last).extend(0.0).to_array()
+                    (stood - last).extend(joins).to_array()
                 },
                 foliage: super::foliage_gpu(scene.mesh_foliage(d.mesh)),
                 leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
                 // Its card's leaves: of it and the further parts drawn with it.
                 card_leaves: super::card_leaves_gpu(scene, &mesh, parts()),
                 card_crown: super::card_crown_gpu(scene, parts()),
-                tint: {
-                    let foot = (scene.standard_material(d.material)).filter(|_| owner.scatter.seam);
-                    // (Of a copy of the middle size: they share the row.)
-                    let tall = mesh_top * 0.5 * (s.scale[0] + s.scale[1]);
-                    let low = tall * crate::InstanceFx::SEAM_OF_HEIGHT;
-                    let (reach, strength) = foot
-                        .map(|m| (m.seam_reach().min(low), m.seamStrength))
-                        .filter(|f| f.0 >= crate::InstanceFx::SEAM_LEAST)
-                        .unwrap_or_default();
-                    [s.tint[0], s.tint[1], reach, strength]
-                },
+                tint: [s.tint[0], s.tint[1], reach, strength],
             };
             // Multi-part children (`d.with.is_some()`) inherit their first part's
             // impostor distance so distant canopies fade out and cull instead of

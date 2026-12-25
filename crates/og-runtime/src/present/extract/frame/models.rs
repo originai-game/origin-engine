@@ -111,6 +111,7 @@ pub(super) fn models(
                             grain: 0.0,
                             sightlines: 0,
                             seam: 0,
+                            join: 0,
                             worn: 0,
                         },
                         cast: on(&cast, true),

@@ -73,6 +73,7 @@ impl RenderScene {
             self.mesh_visual[i] = None;
             self.mesh_strands[i] = None;
             self.mesh_traced[i] = None;
+            self.mesh_joins[i] = false;
         } else {
             self.meshes.push(mesh);
             self.skins.push(None);
@@ -85,6 +86,7 @@ impl RenderScene {
             self.mesh_visual.push(None);
             self.mesh_strands.push(None);
             self.mesh_traced.push(None);
+            self.mesh_joins.push(false);
         }
         MeshHandle::from_parts(i, generation)
     }
@@ -114,6 +116,7 @@ impl RenderScene {
         self.mesh_visual[i] = None;
         self.mesh_strands[i] = None;
         self.mesh_traced[i] = None;
+        self.mesh_joins[i] = false;
         self.mesh_slots.remove(i);
         true
     }
@@ -150,6 +153,21 @@ impl RenderScene {
             Some(t) => (t.mesh, material),
             None => (mesh, material),
         }
+    }
+
+    /// Says that copies of `handle` run into each other where they touch, as
+    /// a rock's do ([`crate::InstanceFx::join`]): scattered ones that blend
+    /// into the ground do so; an instance's producer asks
+    /// [`RenderScene::mesh_joins`]. Holds however its vertices change.
+    pub fn join_mesh(&mut self, handle: MeshHandle) {
+        if self.contains_mesh(handle) {
+            self.mesh_joins[handle.index()] = true;
+        }
+    }
+
+    /// Whether [`RenderScene::join_mesh`] was said of `handle`.
+    pub fn mesh_joins(&self, handle: MeshHandle) -> bool {
+        self.contains_mesh(handle) && self.mesh_joins[handle.index()]
     }
 
     /// Whether `handle` names a mesh of this scene that was not removed.

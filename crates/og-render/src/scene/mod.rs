@@ -67,6 +67,8 @@ pub struct RenderScene {
     mesh_foliage: Vec<Option<std::sync::Arc<crate::meshlet::MeshFoliage>>>,
     /// Per mesh: what light meets in its place ([`RenderScene::set_mesh_levels`]).
     mesh_traced: Vec<Option<TracedLevel>>,
+    /// Per mesh: [`RenderScene::join_mesh`].
+    mesh_joins: Vec<bool>,
     /// Counts every change to `mesh_foliage`.
     foliage_serial: u64,
     /// Coarse simulation surfaces; never clustered, skinned or compact.

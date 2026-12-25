@@ -77,6 +77,7 @@ impl Renderer {
         let bloom =
             (scene.frame.quality.bloom && post_fx.bloom.is_some_and(|b| b.intensity > 0.0)) || glow;
         let lens = post_fx.lens_distortion.filter(|l| l.amount != 0.0);
+        let joins = self.plan_joins(scene, effects.prepass);
         let passes = schedule::frame_passes(
             &schedule::PassDecisions {
                 pre_graph,
@@ -111,6 +112,7 @@ impl Renderer {
                 aerial,
                 ssr: effects.ssr.is_some(),
                 seams: self.world.terrain.get().is_some_and(|t| t.seams),
+                joins,
                 clouds,
                 depth_bands: effects.depth_bands.is_some(),
                 depth_bands_fit: effects.depth_bands.is_some_and(|b| b.fit),

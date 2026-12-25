@@ -246,6 +246,8 @@ pub(crate) struct PassDecisions<'a> {
     pub ssr: bool,
     /// Objects' feet blend into the ground (terrain/seam.rs).
     pub seams: bool,
+    /// Objects blend into each other (shading/joins.rs).
+    pub joins: bool,
     /// The main camera's clouds at half the frame's size.
     pub clouds: bool,
     pub depth_bands: bool,
@@ -402,7 +404,7 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     if d.clouds {
         push(FramePass::Clouds);
     }
-    if d.prepass && d.seams {
+    if d.prepass && (d.seams || d.joins) {
         push(FramePass::SeamTiles);
     }
     push(FramePass::Main);

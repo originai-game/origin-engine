@@ -244,9 +244,9 @@ fn look_outline(look: vec4<u32>) -> u32 {
 // Above it, in bits 16 to 24, how much of an instance fading in is hidden
 // and by what (`look_cut`): the prepass has no look of its own to cut by
 // (pbr_prepass.wgsl). In bits 9 to 12 its share of the material's seam width
-// (`look_seam`).
+// (`look_seam`), in 13 to 15 what it joins others over (`look_join`).
 fn outline_object(m0: vec3<f32>, m1: vec3<f32>, m2: vec3<f32>, m3: vec3<f32>, look: vec4<u32>) -> u32 {
-  let hidden = (look.y & 0xffff0000u) | (look_seam(look) << 9u);
+  let hidden = (look.y & 0xffff0000u) | (look_seam(look) << 9u) | (look_join(look) << 13u);
   let group = look_outline(look);
   if (group > 0u) { return group | hidden; }
   return object_id(m0, m1, m2, m3) | hidden;

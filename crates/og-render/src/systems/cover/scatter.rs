@@ -525,7 +525,8 @@ struct ScatterGpu {
     /// model impostor's, whose instances are in the frame.
     terrain: [f32; 4],
     /// xyz: how far the terrain moved since the last frame (the frame's
-    /// metres), which a copy's previous position is moved back by.
+    /// metres), which a copy's previous position is moved back by; w: how
+    /// far (m) it runs into what it touches ([`crate::InstanceFx::join`]).
     moved: [f32; 4],
     /// xy: [`TerrainScatter::tint`]; zw: how far up a copy the ground climbs
     /// (m) and how much of it shows ([`TerrainScatter::seam`]); zero for a

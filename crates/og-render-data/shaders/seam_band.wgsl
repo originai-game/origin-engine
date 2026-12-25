@@ -25,16 +25,7 @@ struct SeamBand {
 // The world point the pixel `px` shows at view depth `depth`.
 fn seam_point(px: vec2<i32>, depth: f32) -> vec3<f32> {
   let at = (vec2<f32>(px) + 0.5) / vec2<f32>(textureDimensions(seam_depth)) * 2.0 - 1.0;
-  let ndc = vec2<f32>(at.x, -at.y);
-  let eye = frame.view_pos.xyz;
-  let ahead = frame.view_forward.xyz;
-  if (frame.view_pos.w > 0.5) {
-    let q = frame.inv_view_proj * vec4<f32>(ndc, 0.5, 1.0);
-    let p = q.xyz / q.w;
-    return p + ahead * (depth - dot(p - eye, ahead));
-  }
-  let ray = pixel_ray(ndc);
-  return eye + ray * (depth / dot(ray, ahead));
+  return depth_point(vec2<f32>(at.x, -at.y), depth);
 }
 
 // How much of an object `above` metres over the ground's surface is that

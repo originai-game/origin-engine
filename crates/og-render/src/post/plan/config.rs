@@ -47,6 +47,9 @@ pub(crate) struct GraphConfig {
     /// The main pass blends objects into the ground where they stand in it
     /// (terrain/seam.rs), from the prepass's depth and outline target.
     pub seams: bool,
+    /// The main pass blends objects that join into each other
+    /// (shading/joins.rs), over a copy of the scene drawn so far.
+    pub joins: bool,
     /// The main pass draws water or a 3D fluid: it copies the scene drawn
     /// so far.
     pub water: bool,
