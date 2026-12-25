@@ -13,6 +13,7 @@ use og_blob::BlobWriter;
 use std::path::Path;
 
 pub mod asset;
+mod bind_data;
 mod blob;
 pub(crate) mod coats;
 mod dag;
@@ -1242,6 +1243,7 @@ fn plan_model<'a>(
         ids.push(id);
     }
     let joined = ids.join("\n");
+    let geometry = bind_data::geometry_key(s, g).unwrap_or(hash);
     // A model written as text is refused past the budgets, so
     // they are among its inputs.
     let st = if ext(&s.rel) == "ogt" {
@@ -1251,7 +1253,7 @@ fn plan_model<'a>(
                 b"model",
                 NODE_ROWS,
                 mesh_desc.as_bytes(),
-                &hash,
+                &geometry,
                 joined.as_bytes(),
                 budget_desc.as_bytes(),
             ],
@@ -1265,7 +1267,7 @@ fn plan_model<'a>(
                 b"model",
                 NODE_ROWS,
                 mesh_desc.as_bytes(),
-                &hash,
+                &geometry,
                 joined.as_bytes(),
             ],
             &model_desc,
