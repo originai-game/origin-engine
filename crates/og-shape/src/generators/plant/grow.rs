@@ -354,6 +354,16 @@ fn spread_whorls(
     out
 }
 
+/// The share of the stem of `p` that stands bare under its crown: its
+/// neighbours' shade has killed the limbs there. A conifer 13 m tall keeps
+/// a crown some 45% of its height where trees stand 3 m apart, 70% at 6 m.
+fn bole(p: &Plant) -> f64 {
+    if p.stand <= 0.0 {
+        return 0.0;
+    }
+    double::exp(-2.6 * p.stand / p.level[0].length.max(1e-6)).min(0.95)
+}
+
 /// How many branches and leaves `p` grows at most.
 fn counts(p: &Plant, topo: &Topology) -> (u64, u64) {
     let levels = (p.levels as usize).min(LEVELS - 1);
@@ -716,7 +726,7 @@ fn run(
                 } else {
                     1.0
                 },
-                tip: p.growth == Growth::Deciduous && p.leaves.is_some_and(|lv| lv.end >= 1.0),
+                tip: p.growth != Growth::Evergreen && p.leaves.is_some_and(|lv| lv.end >= 1.0),
             };
             if let Some(lv) = p.leaves.as_ref().filter(|lv| lv.area_index.is_none()) {
                 let draws = (&mut rng, &mut shading);
@@ -788,9 +798,15 @@ fn run(
                     &mut rng,
                 )
             };
-            for (at, s, round) in places {
+            // Those the stand's shade has killed are gone from the stem.
+            let bole = if bud.level == 0 { bole(p) } else { 0.0 };
+            for (at, s, round) in places.into_iter().filter(|b| b.0 >= bole) {
                 let angle = if whorled {
                     (c.angle + 11.0 - 30.0 * at + vigour.range(-7.0, 7.0)).clamp(0.0, 175.0)
+                } else if p.growth == Growth::Rosette && bud.level == 0 {
+                    // The youngest stands up at the tip, the oldest hangs.
+                    let age = (1.0 - at) / (1.0 - c.start).max(1e-6);
+                    (c.angle * (0.3 + 1.4 * age)).clamp(0.0, 175.0)
                 } else if env.is_some() && p.growth == Growth::Deciduous {
                     // Older laterals spread out under load; recent ones
                     // still follow their leader. Keep a zero angle axial.
@@ -868,6 +884,14 @@ fn run(
                     sway: child_sway(s.origin, radius),
                     authored: None,
                     parent: Some((me, s.radius)),
+                });
+            }
+            // Nothing grows on from a rosette's stem: a bud closes it.
+            if p.growth == Growth::Rosette && bud.level == 0 {
+                limbs[me].sections.push(Section {
+                    origin: end.0 + end.1 * DVec3::Y * end.2,
+                    q: end.1,
+                    radius: 1e-4,
                 });
             }
         }
@@ -1109,6 +1133,45 @@ mod tests {
             (area / (double::PI * 5.5 * 5.5) - 1.0).abs() < 0.03,
             "{area}"
         );
+    }
+
+    /// Ways this could fail: a stand's shade changes a lone tree, takes the
+    /// wrong end of the stem, or leaves the same crown at any distance.
+    #[test]
+    fn a_closer_stand_clears_more_of_the_stem() {
+        let foot = |kind: Kind, stand: f64| {
+            let mut p = kind.plant().0;
+            p.stand = stand;
+            let tree = grow(&p, &skeleton::check(&p).unwrap()).unwrap();
+            let limbs = tree.limbs.iter().filter(|l| l.level == 1);
+            let at: Vec<f64> = limbs.map(|l| l.sections[0].origin.y).collect();
+            let (low, high) =
+                (at.iter()).fold((f64::MAX, 0.0f64), |(a, b), &y| (a.min(y), b.max(y)));
+            (low / p.level[0].length, high / p.level[0].length)
+        };
+        let [alone, open, close] = [0.0, 6.0, 3.0].map(|m| foot(Kind::Pine, m));
+        assert!(alone.0 < 0.2, "{alone:?}");
+        assert!((0.27..0.4).contains(&open.0), "{open:?}");
+        assert!((0.52..0.66).contains(&close.0), "{close:?}");
+        assert!(close.1 > 0.9, "{close:?}");
+    }
+
+    /// Ways this could fail: a frond grows on from the stem's end, or the
+    /// fronds all lean alike.
+    #[test]
+    fn a_palms_fronds_go_from_upright_to_hanging() {
+        let p = Kind::Palm.plant().0;
+        let tree = grow(&p, &skeleton::check(&p).unwrap()).unwrap();
+        let fronds: Vec<&Limb> = tree.limbs.iter().filter(|l| l.level == 1).collect();
+        assert_eq!(fronds.len(), p.level[0].children as usize);
+        let up: Vec<f64> = (fronds.iter())
+            .map(|l| (l.sections[0].q * DVec3::Y).y)
+            .collect();
+        assert!(
+            up.iter().any(|&y| y > 0.8) && up.iter().any(|&y| y < 0.0),
+            "{up:?}"
+        );
+        assert!(tree.limbs[0].sections.last().unwrap().radius < 1e-3);
     }
 
     /// Ways this could fail: limbs short of the crown's surface stay short,
