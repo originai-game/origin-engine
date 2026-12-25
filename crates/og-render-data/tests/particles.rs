@@ -1302,3 +1302,53 @@ fn particles_stay_on_a_slope_however_far_out_it_is() {
         assert_eq!(under.count(), 0, "{far} m out");
     }
 }
+
+#[test]
+fn seeking_particles_burst_out_and_reach_a_moving_target_as_they_die() {
+    for space in [SimulationSpace::World, SimulationSpace::Local] {
+        let e = ParticleEmitter {
+            space,
+            gravity: Vec3::ZERO,
+            rate: 0.0,
+            bursts: vec![Burst::once(0.0, 24)],
+            lifetime: [1.0, 1.0],
+            speed: [3.0, 3.0],
+            seek: Some(0.4),
+            ..Default::default()
+        };
+        let place = Mat4::from_translation(Vec3::X * 10.0) * Mat4::from_scale(Vec3::splat(2.0));
+        let free = ParticleEmitter {
+            seek: None,
+            ..e.clone()
+        };
+        // In the emitter's frame; it moves on while they fly.
+        let goal = |tick: u64| Vec3::new(0.0, 4.0, 0.05 * tick as f32);
+        let run = |e: &ParticleEmitter, last: u64| {
+            let mut cpu = CpuParticles::default();
+            for tick in 0..=last {
+                let s = ParticleSystem {
+                    transform: place,
+                    target: goal(tick),
+                    ..sys(tick, 0, None, 1.0)
+                };
+                cpu.advance(e, &s, 60.0, &[], &[], &[], None, None, &Forces::default());
+            }
+            let live = cpu.slots.iter().filter(|p| p.pos_age[3] < p.vel_life[3]);
+            live.map(|p| Vec3::from_slice(&p.pos_age[..3]))
+                .collect::<Vec<_>>()
+        };
+        // Up to the share it names it flies as any other.
+        assert_eq!(run(&e, 23), run(&free, 23), "{space:?}");
+        // The last tick they live: a twentieth of the way is left, about half a metre.
+        let last = 59;
+        let at = match space {
+            SimulationSpace::World => place.transform_point3(goal(last)),
+            SimulationSpace::Local => goal(last),
+        };
+        let ends = run(&e, last);
+        assert_eq!(ends.len(), 24, "{space:?}");
+        for p in ends {
+            assert!(p.distance(at) < 0.8, "{space:?}: {p} is not at {at}");
+        }
+    }
+}

@@ -151,7 +151,7 @@ function spawn(world: World, path: string, x: number, y: number, z: number): voi
   const target = initial && CONTEXT.sockets ? must(world.spawn({ position: initial.end })) : null;
   if (target !== null) shown.push(target);
   const e = must(og.vfx.spawn(world, { asset, params: variant.params!, seed: variant.seed!, position: initial?.position ?? base, ...(initial ? { quaternion: initial.quaternion } : {}),
-    ...(target !== null ? { trailTarget: target, beamTarget: target } : initial ? { trailAxis: initial.trailAxis } : {}) }));
+    ...(target !== null ? { trailTarget: target, beamTarget: target, particleTarget: target } : initial ? { trailAxis: initial.trailAxis } : {}) }));
   // Schedule on the instance clock, not the run's absolute command times.
   if (variant.releaseTicks !== undefined) {
     must(world.set(e, og.Vfx, { stopTick: world.tick + variant.releaseTicks }));

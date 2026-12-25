@@ -112,6 +112,7 @@ pub(super) struct EmitterSimGpu {
     pub attract_r: [f32; 4],
     pub attract_swirl: [f32; 4],
     pub attract_axis: [f32; 4],
+    pub seek: [f32; 4],
     pub field: [f32; 4],
     pub field_origin: [[f32; 4]; 2],
     pub motion: [f32; 4],
@@ -259,6 +260,7 @@ pub(super) fn emitter_sim_gpu(
     collide_depth: bool,
     world_child: bool,
     parent_scale: f32,
+    goal: Option<(Vec3, f32)>,
 ) -> EmitterSimGpu {
     let shape = if world_child {
         match e.shape {
@@ -373,6 +375,9 @@ pub(super) fn emitter_sim_gpu(
         attract_r,
         attract_swirl,
         attract_axis: attract_axis.extend(0.0).to_array(),
+        seek: goal.map_or([0.0, 0.0, 0.0, 1.0], |(at, from)| {
+            at.extend(from).to_array()
+        }),
         field,
         field_origin: [[0.0; 4]; 2],
         motion: velocity.extend(e.inherit_velocity).to_array(),

@@ -546,6 +546,7 @@ pub(super) fn plan_gpu_system(
                     c_collide_depth,
                     true,
                     pscale,
+                    crate::particles::sought(ce, s.transform, s.target, false),
                 );
                 cs.collision[3] = came;
                 work.set_air(&mut cs, ce, &s.air);
@@ -594,6 +595,7 @@ pub(super) fn plan_gpu_system(
             cx.collide_depth,
             false,
             1.0,
+            crate::particles::sought(e, s.transform, s.target, e.space == SimulationSpace::Local),
         );
         step_gpu.collision[3] = came;
         work.set_air(&mut step_gpu, e, &s.air);

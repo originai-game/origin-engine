@@ -540,6 +540,7 @@ fn system(
             // The global scale times its group's: hit stop does not hold it.
             time_scale: ctx.effect_pace(groups.as_ref(), e, false),
             air: air.clone(),
+            target: Vec3::ZERO,
             tint,
             emission,
             hue,

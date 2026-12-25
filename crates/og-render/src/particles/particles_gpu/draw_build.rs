@@ -178,7 +178,12 @@ pub(super) fn child_bound(
     let life = ce.max_lifetime() + 2.0 / tick_rate.max(1e-3);
     let c_pull = ce.force_fields.abs() * force_fields_peak;
     let air = (air_peak(ce, &sys.air) * life + 0.5 * c_pull * life * life).min(500.0);
-    Some((plo + clo - Vec3::splat(air), phi + chi + Vec3::splat(air)))
+    let (lo, hi) = (plo + clo - Vec3::splat(air), phi + chi + Vec3::splat(air));
+    if ce.seek.is_none() {
+        return Some((lo, hi));
+    }
+    let target = sys.transform.transform_point3(sys.target);
+    Some((lo.min(target - 1.0), hi.max(target + 1.0)))
 }
 
 /// Tie-break order at equal view depth (the order views without the

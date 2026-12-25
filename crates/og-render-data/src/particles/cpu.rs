@@ -1437,6 +1437,41 @@ pub fn attractor_axis(e: &ParticleEmitter, transform: Mat4) -> Vec3 {
     }
 }
 
+/// Where a system's seeking particles go and from which share of their life
+/// ([`ParticleEmitter::seek`]), in the simulation space (`local`) at a tick
+/// placed by `transform`.
+pub fn sought(
+    e: &ParticleEmitter,
+    transform: Mat4,
+    target: Vec3,
+    local: bool,
+) -> Option<(Vec3, f32)> {
+    let at = if local {
+        target
+    } else {
+        transform.transform_point3(target)
+    };
+    Some((at, e.seek?))
+}
+
+/// The velocity that takes a particle at `pos` to `goal` ([`sought`]) by the end
+/// of its life, and how far it has turned to it (0 to 1): slowly away, fastest
+/// as it arrives. `seek` in particles_sim.wgsl.
+fn seek((at, from): (Vec3, f32), pos: Vec3, age: f32, life: f32, dt: f32) -> (Vec3, f32) {
+    let share = |a: f32| ((a / life.max(1e-6) - from) / (1.0 - from)).clamp(0.0, 1.0);
+    let (before, after) = (share(age), share(age + dt));
+    if after <= 0.0 || dt <= 0.0 {
+        return (Vec3::ZERO, 0.0);
+    }
+    // What is left of the way falls as 1 - t².
+    let left = (1.0 - after * after) / (1.0 - before * before).max(1e-6);
+    let turned = (after / 0.4).min(1.0);
+    (
+        (at - pos) * ((1.0 - left) / dt),
+        turned * turned * (3.0 - 2.0 * turned),
+    )
+}
+
 /// Stack-allocated slice of at most [`MAX_ATTRACTORS`] attractors transformed
 /// into simulation space (avoids per-step `Vec` allocations).
 #[derive(Clone, Copy, Debug)]
@@ -1668,6 +1703,7 @@ fn integrate(
     e: &ParticleEmitter,
     pulls: &[Attractor],
     axis: Vec3,
+    goal: Option<(Vec3, f32)>,
     p: &mut ParticleState,
     dt: f32,
     time: f32,
@@ -1708,7 +1744,13 @@ fn integrate(
     };
     let before = pos;
     let t = (p.pos_age[3] / p.vel_life[3].max(1e-6)).clamp(0.0, 1.0);
-    pos += vel * (dt * e.speed_over_life.as_ref().map_or(1.0, |c| c.eval(t)));
+    let mut speed = e.speed_over_life.as_ref().map_or(1.0, |c| c.eval(t));
+    if let Some(goal) = goal {
+        let (way, turned) = seek(goal, pos, p.pos_age[3], p.vel_life[3], dt);
+        vel = vel.lerp(way, turned);
+        speed += (1.0 - speed) * turned;
+    }
+    pos += vel * (dt * speed);
     let (touched, impact) = meet(e, solids, before, &mut pos, &mut vel, dt, local);
     // One that dies on a hit dies on ANY inward contact (matching GPU `hit`),
     // even below IMPACT_SPEED; only impacts fire collision events/sub-emitters.
@@ -2100,6 +2142,7 @@ impl CpuParticles {
             };
             let pulls = placed_attractors(e, step.transform);
             let axis = attractor_axis(e, step.transform);
+            let goal = sought(e, step.transform, step.target, local);
             let air = Carry::new(e, &step.air, local.then_some(step.transform));
             let fscale = force_scale(e, step.transform);
             let pscale = transform_scale(step.transform);
@@ -2159,8 +2202,8 @@ impl CpuParticles {
                     }
                     None if p.alive() => {
                         let hit = integrate(
-                            e, &pulls, axis, p, dt, step.time, seed, &solids, own_origin, &air,
-                            fields, fscale, placement,
+                            e, &pulls, axis, goal, p, dt, step.time, seed, &solids, own_origin,
+                            &air, fields, fscale, placement,
                         );
                         if let Some(path) = path
                             && samples.1 > 0
@@ -2203,11 +2246,13 @@ impl CpuParticles {
                 let cmax = ce.max_particles.max(1) as u64;
                 let c_pulls = scaled_attractors(&ce.attractors, pscale);
                 let c_air = Carry::new(ce, &step.air, None);
+                let c_goal = sought(ce, step.transform, step.target, false);
                 for q in c.slots.iter_mut().filter(|q| q.alive()) {
                     integrate(
                         ce,
                         &c_pulls,
                         Vec3::Y,
+                        c_goal,
                         q,
                         dt,
                         step.time,

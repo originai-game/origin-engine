@@ -1045,6 +1045,13 @@ input! {
         inherit_velocity: Option<f32>,
         #[schemars(length(max = 4))]
         attractors: Option<Vec<Attractor>>,
+        /// From this share of its life (0 to 1) each particle turns towards the effect's
+        /// target and reaches it as it dies, wherever that has moved to: coins that fly to the
+        /// player, life drained to a hand, light gathered before a blow. The target is
+        /// og.Vfx.particleTarget, else the emitter's own place. Give `lifetime` a range so they
+        /// arrive one after another. 0.3 lets a burst open first.
+        #[schemars(range(min = 0, max = 0.99))]
+        seek: Option<f32>,
         field: Option<ParticleField>,
     }
 }
