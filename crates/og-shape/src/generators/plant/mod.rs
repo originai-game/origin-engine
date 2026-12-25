@@ -421,4 +421,25 @@ mod tests {
         );
         assert!(f.full.flower_count > 0 && a.full.flower_count == 0);
     }
+
+    /// A tuft whose needles all face its crown's way shines white at once.
+    #[test]
+    fn a_conifers_tuft_never_shines_as_one() {
+        for kind in [Kind::Pine, Kind::Fir] {
+            let grown = plant(&kind.plant().0, 1.0).unwrap().full;
+            // Four vertices of the twig, then four of each needle.
+            for tuft in grown.leaves.normals.chunks(100) {
+                let needles: Vec<glam::Vec3> =
+                    tuft[4..].iter().step_by(4).map(|n| (*n).into()).collect();
+                for n in &needles {
+                    let alike = needles.iter().filter(|m| m.dot(*n).abs() > 0.9).count();
+                    assert!(
+                        2 * alike < needles.len(),
+                        "{kind:?}: {alike} of {}",
+                        needles.len()
+                    );
+                }
+            }
+        }
+    }
 }
