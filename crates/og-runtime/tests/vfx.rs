@@ -186,6 +186,11 @@ pub(crate) fn project() -> &'static Path {
             "file.vfx({duration:0.5,elements:[{life:0.5,node:{kind:'beam',to:[0,0,10],width:0.1,
              contact:{vfx:ref('base/fx/mark'),every:0.2}}}]})",
         );
+        // A mark on the ground under it, and nothing over a drop.
+        write(
+            "fx/skid.ts",
+            "file.vfx({duration:5,elements:[{life:5,node:{kind:'trail',width:[0.2,0.2],lifetime:4,ground:0.5}}]})",
+        );
         write(
             "fx/dart.ts",
             "file.vfx({duration:1,elements:[{life:1,node:{kind:'contact',vfx:ref('base/fx/mark')}}]})",
@@ -1433,6 +1438,41 @@ impl RenderBackend for Strip {
     fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
         None
     }
+}
+
+/// A trail with `ground` lies on the colliders under it, up a step and all,
+/// and is broken where there is none.
+#[test]
+fn a_ground_trail_lies_on_what_is_under_it_and_breaks_over_a_gap() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let seen = Strips::default();
+    set_render_backend(engine, Some(Box::new(Strip(seen.clone())))).unwrap();
+    // Floors to x 2 (top 0) and from x 3 (top 0.3).
+    for (x, y) in [(-3.0, -0.5), (8.0, -0.2)] {
+        let place = json!({ "position": { "x": x, "y": y, "z": 0 } });
+        let e = og_runtime::og_world_spawn(engine, Some(&wire(place))).unwrap() as f64;
+        let v = json!({ "shape": "box", "size": { "x": 10, "y": 1, "z": 4 } });
+        og_runtime::og_world_insert(engine, e, "og.Collider".into(), Some(&wire(v))).unwrap();
+    }
+    ticks(engine, 2);
+    let asset = og_load_vfx(engine, "base/fx/skid".into()).unwrap();
+    let e = og_vfx_spawn(engine, Some(&wire(json!({ "asset": asset })))).unwrap() as f64;
+    for i in 0..=50 {
+        let x = f64::from(i) * 0.1;
+        let to = json!({ "position": { "x": x, "y": if x < 2.5 { 0.2 } else { 0.5 }, "z": 0 } });
+        og_runtime::og_world_set(engine, e, "og.Transform".into(), &wire(to)).unwrap();
+        ticks(engine, 1);
+    }
+    let seen = seen.borrow();
+    let drawn: Vec<_> = seen.0.iter().filter(|p| p.1 > 0.0).map(|p| p.0).collect();
+    assert!(drawn.len() > 20);
+    for [x, y, _] in &drawn {
+        assert!(!(2.05..2.95).contains(x), "{x} is over the gap");
+        let top = if *x < 2.5 { 0.0 } else { 0.3 };
+        assert!((0.0..0.03).contains(&(y - top)), "{y} at {x}");
+    }
+    assert!(drawn.iter().any(|p| p[0] < 1.0) && drawn.iter().any(|p| p[0] > 4.0));
+    og_runtime::og_engine_destroy(engine);
 }
 
 /// og.Vfx.amount multiplies what an element's own `amount` does, live.

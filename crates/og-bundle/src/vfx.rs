@@ -350,6 +350,9 @@ pub enum VfxKind {
         orbit: [f32; 2],
         /// Metres per second up the element's y.
         rise: f32,
+        /// How far under itself it looks for the ground it lies on (m); 0
+        /// hangs in the air.
+        ground: f32,
     },
     Beam {
         effect: Option<String>,

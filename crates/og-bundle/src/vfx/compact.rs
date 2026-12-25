@@ -316,8 +316,12 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             look,
             orbit,
             rise,
+            ground,
         } => {
             n.insert("kind".into(), Value::String("trail".into()));
+            if *ground != 0.0 {
+                n.insert("ground".into(), json_num(*ground));
+            }
             if let Some(e) = effect {
                 n.insert("effect".into(), Value::String(e.clone()));
             }
@@ -972,6 +976,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 look: parse_fx_look(node.get("look"))?,
                 orbit: opt_vec2(node, "orbit", [0.0; 2])?,
                 rise: opt_f32(node, "rise", 0.0)?,
+                ground: opt_f32(node, "ground", 0.0)?,
             },
             Some("beam") => {
                 stretch = find_param(node, "stretch")?;
