@@ -20,7 +20,7 @@ import {
   type StagedBundle,
   Received,
   TRACE_BEFORE_ENGINE,
-  UPLOAD_BUDGET,
+  BOOT_UPLOAD_BUDGET,
   commitStagedBundle,
   deviceReport,
   installFetcher,
@@ -158,7 +158,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
 
     const { glue, lanes } = dag.wasm;
     run.glue = glue;
-    glue.og_web_upload_budget?.(UPLOAD_BUDGET);
+    glue.og_web_upload_budget?.(BOOT_UPLOAD_BUDGET);
 
     {
       const asked = data.pipelines;

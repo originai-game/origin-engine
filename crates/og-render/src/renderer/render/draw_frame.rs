@@ -130,11 +130,18 @@ impl Renderer {
                     crate::frame_pipelines_pending() != 0
                 })
                 || (capture_sky && self.sky.sky_look_pipeline.single().poll().is_none()));
+        // Until a display has shown, a frame with meshes or textures still to
+        // upload draws nothing either: the splash covers it.
         #[cfg(target_arch = "wasm32")]
-        if blocked
-            && (!self.awaiting_display
-                || !self.reach.world
-                || self
+        let filling = |renderer: &Self| {
+            renderer.awaiting_display
+                && scene.frame.display
+                && (crate::meshes_deferred() != 0 || crate::textures_deferred() != 0)
+        };
+        #[cfg(target_arch = "wasm32")]
+        if (blocked && (!self.awaiting_display || !self.reach.world))
+            || ((blocked || filling(self))
+                && self
                     .upload_slices
                     .load(std::sync::atomic::Ordering::Relaxed)
                     >= 2)
@@ -174,7 +181,9 @@ impl Renderer {
         // Bound upload-only turns just like submitted frames. No callbacks
         // on ordinary display frames or once the last slice is resident.
         #[cfg(target_arch = "wasm32")]
-        if blocked && (crate::meshes_deferred() != 0 || crate::textures_deferred() != 0) {
+        let filling = filling(self);
+        #[cfg(target_arch = "wasm32")]
+        if filling {
             use std::sync::atomic::Ordering;
             let slices = self.upload_slices.clone();
             slices.fetch_add(1, Ordering::Relaxed);
@@ -184,9 +193,12 @@ impl Renderer {
         }
 
         // The first plan could not see batches whose meshes were deferred.
-        // Rebuild once when the last upload lands, not on every slice.
+        // Rebuild once when the last mesh lands, not on every slice.
         #[cfg(target_arch = "wasm32")]
-        if blocked && self.planned_display && (!pending || crate::meshes_deferred() != 0) {
+        if (blocked || filling)
+            && self.planned_display
+            && (!pending || crate::meshes_deferred() != 0)
+        {
             if let Some(gc) = self.rw.visibility.gpu_cull.as_mut() {
                 gc.dropped();
             }
@@ -246,7 +258,7 @@ impl Renderer {
         // The draw keys depend on actual batches, not on completed compute
         // pipelines. Plan once while those compile, without encoding a pass.
         #[cfg(target_arch = "wasm32")]
-        if blocked {
+        if blocked || filling {
             self.planned_display = true;
             // Normally upload_instances returns these to the sort cache.
             for &(s, old) in &prep.debris_saved_spheres {

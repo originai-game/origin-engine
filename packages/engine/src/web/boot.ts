@@ -91,6 +91,8 @@ const tellLoadFailure = (url: string, e: unknown) => {
 
 /** Fork s63: the texture bytes one frame uploads at most (4 MB: a 32 MB frame was one 1.3-2.5 s GPU-process task on an RTX 3090). */
 export const UPLOAD_BUDGET = 4 * 1024 * 1024;
+/** The same until the first frame shows: the splash covers uploads that draw nothing, and the renderer keeps at most two unfinished. */
+export const BOOT_UPLOAD_BUDGET = 64 * 1024 * 1024;
 
 /**
  * each boot stage's share of the progress bar, so it does not sit at 100 % once the

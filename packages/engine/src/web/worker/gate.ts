@@ -19,7 +19,7 @@ export class Gate {
   /** While the first frame waits for the platform's first answers (settle.ts): a resize then draws nothing yet. */
   settling = false;
   /** The first frame drawn again behind the gate until it draws the whole scene: how often, since when. */
-  #waiting = { frames: 0, since: 0, uploads: Infinity, again: 0 as ReturnType<typeof setTimeout> | 0 };
+  #waiting = { frames: 0, since: 0, again: 0 as ReturnType<typeof setTimeout> | 0 };
 
   constructor(run: Run) {
     this.#run = run;
@@ -152,12 +152,10 @@ export class Gate {
       const awaitingFirst = !run.firstFrame;
       run.relay(answered);
       if (awaitingFirst && answered.rendered !== false) {
-        // Keep draining budgeted uploads while pipelines compile. Once the queue stalls or
-        // empties, poll without drawing: extra frames only compete with the compiler.
+        // Keep draining budgeted uploads while pipelines compile. Once none is left, poll
+        // without drawing: extra frames only compete with the compiler.
         if (!run.firstFrame) {
-          const uploads = run.uploadsPending();
-          const advance = uploads > 0 && uploads < waiting.uploads;
-          waiting.uploads = uploads;
+          const uploading = run.uploadsPending() > 0;
           if (!waiting.since) waiting.since = performance.now();
           waiting.frames++;
           // The pipelines ready of those requested (each count only goes up; the page's bar never
@@ -172,15 +170,12 @@ export class Gate {
             waiting.again = 0;
             if (run.firstFrame || run.crashed || run.engine !== engine) return;
             const now = pipelineStats(run.glue);
-            // A backpressured slice can resume before the last unrelated
-            // pipeline settles. Retry once per observed batch of completions.
-            const resume = uploads > 0 && now.settled > initial.settled;
-            if (!advance && !resume && now.framePending > 0) {
+            if (!uploading && now.framePending > 0) {
               bar(now);
               waiting.again = setTimeout(poll, 50);
             } else this.present();
           };
-          if (!waiting.again) waiting.again = setTimeout(poll, !advance && initial.framePending > 0 ? 50 : 16);
+          if (!waiting.again) waiting.again = setTimeout(poll, !uploading && initial.framePending > 0 ? 50 : 16);
           run.flushLog();
           return;
         }

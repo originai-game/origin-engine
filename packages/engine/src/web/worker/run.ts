@@ -8,6 +8,7 @@ import { decodeWire } from "../../runtime/wire.ts";
 import type { Result } from "../../runtime/result.ts";
 import type { WebPanicReport } from "../../../types/internal.d.ts";
 import type { WorkerAudio, WebAudioGlue } from "../audio.ts";
+import { UPLOAD_BUDGET } from "../boot.ts";
 import type { WebExtras, WebGlue } from "../host.ts";
 import { drainRing, stampAt, takeRingSlots, type InjectedInput } from "../input.ts";
 import { PlatformCounter } from "../settle.ts";
@@ -172,6 +173,7 @@ export class Run {
     }
     if (this.firstFrame || this.assetsWaiting()) return;
     this.firstFrame = true;
+    this.glue!.og_web_upload_budget?.(UPLOAD_BUDGET);
     this.boot.phase("present");
     post(this.boot.firstFrame(pipelineStats(this.glue)));
   }
