@@ -72,13 +72,13 @@ impl Renderer {
                             )
                         };
                         let (faces, array) = (b.faces, b.array);
-                        Work::Once(Box::new(move || {
+                        Work::Variants(variant_job(move |off| {
                             Made::Desc(surface_prepass_pipeline_desc(
                                 (&layouts.0, &layouts.1),
                                 &module,
                                 faces,
                                 array,
-                                &Features::worn_constants(own),
+                                &Features::seam_constants(off, own),
                             ))
                         }))
                     }
@@ -129,7 +129,7 @@ impl Renderer {
                                 b.faces,
                                 prepass_discard,
                             );
-                            Work::Once(Box::new(move || {
+                            Work::Variants(variant_job(move |off| {
                                 Made::Desc(prepass_pipeline_desc(
                                     (&layouts.0, &layouts.1),
                                     &module,
@@ -138,7 +138,7 @@ impl Renderer {
                                     discard,
                                     None,
                                     None,
-                                    &Features::worn_constants(own),
+                                    &Features::seam_constants(off, own),
                                 ))
                             }))
                         }
@@ -294,7 +294,7 @@ impl Renderer {
                         {
                             let (layouts, module, side) =
                                 (pbr.clone(), self.rw.cache.shaders[sh].clone(), b.faces);
-                            Work::Once(Box::new(move || {
+                            Work::Variants(variant_job(move |off| {
                                 Made::Desc(prepass_pipeline_desc(
                                     (&layouts.0, &layouts.1),
                                     &module,
@@ -303,7 +303,7 @@ impl Renderer {
                                     true,
                                     None,
                                     None,
-                                    &Features::worn_constants(own),
+                                    &Features::seam_constants(off, own),
                                 ))
                             }))
                         }

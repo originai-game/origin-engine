@@ -360,7 +360,7 @@ pub(crate) struct MeshletGpu {
         crate::pipeline_features::Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>,
     >,
     /// `(faces, dissolve)`: opaque prepass omits `DISCARD` for Early-Z.
-    prepass: HashMap<(Faces, bool), crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    prepass: HashMap<(Faces, bool), crate::pipeline_features::RenderVariants>,
     /// The lit module ([`lit_source`]) and its planar slot.
     lit_module: Option<(bool, crate::deferred::Module)>,
     /// The shadow casters' pipelines by (side, the whole vertex for an

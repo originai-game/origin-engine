@@ -388,6 +388,14 @@ pub struct StandardMaterial {
     /// 0 none.
     #[reflect(min = 0.0, max = 1.0, default = 1.0, tunable)]
     pub weathering: f32,
+    /// How far up it the ground climbs where an instance that blends stands
+    /// in it (`InstanceFx::seam`), in metres; 0 keeps a hard edge, as what
+    /// is cut out or blended does.
+    #[reflect(min = 0.0, max = 2.0, default = 0.15, tunable)]
+    pub seamWidth: f32,
+    /// How much of the ground shows at that foot, 0 to 1.
+    #[reflect(min = 0.0, max = 1.0, default = 1.0, tunable)]
+    pub seamStrength: f32,
     /// Ground-up dirt, with height -TEXCOORD_0.v in metres before map transforms.
     #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
     pub grime: f32,
@@ -477,6 +485,19 @@ pub struct StandardMaterial {
     pub aoMapRotation: f32,
 }
 
+impl StandardMaterial {
+    /// How far up it the ground climbs (m): `seamWidth`, but none on what is
+    /// cut out or blended, whose edges are the texture's, on leaves, which
+    /// have no foot, nor without strength.
+    pub fn seam_reach(&self) -> f32 {
+        let leaves = self.alphaTest > 0.0 || self.foliage > 0.0;
+        if self.transparent != 0 || leaves || self.seamStrength <= 0.0 {
+            return 0.0;
+        }
+        self.seamWidth.clamp(0.0, 2.0)
+    }
+}
+
 impl Default for StandardMaterial {
     fn default() -> Self {
         StandardMaterial {
@@ -559,6 +580,8 @@ impl Default for StandardMaterial {
             normalMapLayer: 0,
             styled: 1,
             weathering: 1.0,
+            seamWidth: 0.15,
+            seamStrength: 1.0,
             grime: 0.0,
             grimeColor: Vec3::ZERO,
             grimeHeight: 0.0,

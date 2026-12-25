@@ -34,7 +34,7 @@ pub(crate) const NO_RECEIVE_SHADOWS_BIT: u32 = 1 << 24;
 /// - `fx_packed`: `[0..8]` flash amount (`unorm8`, full 8-bit precision even
 ///   during fade), `[8..16]` outline group (`0` = none, `1..=255`), `[16..24]`
 ///   hidden fade steps (`0..=255`), `[24]` cross-fade out flag, `[25..28]`
-///   sightlines.
+///   sightlines, `[28..32]` [`crate::InstanceFx::seam`].
 /// - `flash_rgb`: flash colour `8:8:8` in low 24 bits; above, the low byte of
 ///   [`crate::InstanceFx::worn`].
 /// - `tint_rgb`: tint distance from white `8:8:8` in low 24 bits (`0` = white);
@@ -75,7 +75,11 @@ pub(crate) fn fx_bits(fx: &crate::InstanceFx) -> [u32; 3] {
     } & 0xFF;
     // Bits [16..24]: hidden steps (0..=255); bit [24]: fade_cross (bit 8 of hidden_bits).
     let hidden = fx.hidden_bits() & 0x1FF;
-    let fx_packed = flash_q | (group << 8) | (hidden << 16) | (u32::from(fx.sightlines) << 25);
+    let fx_packed = flash_q
+        | (group << 8)
+        | (hidden << 16)
+        | (u32::from(fx.sightlines & 7) << 25)
+        | (u32::from(fx.seam.min(15)) << 28);
     let tint_rgb = pack_rgb(Vec3::ONE - fx.tint.clamp(Vec3::ZERO, Vec3::ONE));
     let [low, high] = fx.worn.to_le_bytes().map(u32::from);
     [fx_packed, flash_rgb | (low << 24), tint_rgb | (high << 24)]
@@ -569,7 +573,10 @@ fn same_fx(a: &crate::InstanceFx, b: &crate::InstanceFx) -> bool {
             f.tint.z.to_bits(),
             f.outline,
             f.reveal.to_bits(),
-            u32::from(f.sightlines) | (u32::from(f.fade_out) << 8) | (u32::from(f.worn) << 9),
+            u32::from(f.sightlines)
+                | (u32::from(f.fade_out) << 8)
+                | (u32::from(f.worn) << 9)
+                | (u32::from(f.seam.min(15)) << 25),
         ]
     };
     fx(a) == fx(b)
@@ -1887,6 +1894,7 @@ mod tests {
             reveal: 0.35,
             fade_out: true,
             sightlines: 5,
+            seam: 11,
             worn: 0x1234,
         };
         let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&fx);
@@ -1897,6 +1905,7 @@ mod tests {
         assert_eq!(hidden, fx.hidden_bits());
         assert_ne!(hidden & 256, 0); // fade_out cross bit preserved
         assert_eq!((fx_packed >> 25) & 7, 5);
+        assert_eq!(fx_packed >> 28, 11);
         assert_eq!(flash_rgb & 0xFF_FFFF, (255 << 16) | (128 << 8));
         assert_ne!(tint_rgb & 0xFF_FFFF, 0);
         assert_eq!((flash_rgb >> 24, tint_rgb >> 24), (0x34, 0x12));

@@ -108,6 +108,7 @@ pub(super) fn models(
                             reveal: 1.0,
                             fade_out: false,
                             sightlines: 0,
+                            seam: 0,
                             worn: 0,
                         },
                         cast: on(&cast, true),

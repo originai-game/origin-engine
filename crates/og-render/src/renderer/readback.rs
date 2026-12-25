@@ -292,7 +292,7 @@ impl Renderer {
         if !self.lit.pbr_pipelines.contains_key(&key) {
             let variants = batches::variants(
                 &self.device,
-                self.lit.pbr_shader.declared,
+                self.lit.pbr_shader.declared.lit(),
                 Some(self.frame_features),
                 self.standard_job(key),
             );

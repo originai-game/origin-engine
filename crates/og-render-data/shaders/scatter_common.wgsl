@@ -41,7 +41,8 @@ struct ScatterUniform {
   // previous position is moved back by it.
   moved: vec4<f32>,
   // x: how far each copy's brightness, y: its warmth, varies
-  // (scatter_copy_tint); zero for a model impostor's.
+  // (scatter_copy_tint); zw: how far up it the ground climbs (m) and how
+  // much of it shows (scatter.wgsl fs_prepass); zero for a model impostor's.
   tint: vec4<f32>,
 };
 @group(2) @binding(0) var<uniform> scatter: ScatterUniform;

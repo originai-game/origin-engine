@@ -401,6 +401,18 @@ impl Renderer {
             && ((!has_prepass && volumetric_fog.is_some())
                 || (fluid_frame.is_some() && ((air && water_copy) || volumetric_fog.is_some())));
         let keep_opaque = serial || split || need_fog_resolve || oit.is_some() || distort;
+        // The objects' seams with the ground (terrain/seam.rs), from what the
+        // prepass left.
+        let seams = (self.world.terrain.get())
+            .filter(|t| t.seams && has_prepass)
+            .inspect(|t| {
+                t.bind_seams(
+                    &self.device,
+                    &self.lights.frame_buffer,
+                    terrain_draws,
+                    self.seam_targets(),
+                );
+            });
         let mut target_config = MainTargetConfig::HdrOnly {
             samples: self.samples,
         };
@@ -650,6 +662,12 @@ impl Renderer {
         // leaves unbound.
         pass.set_bind_group(0, frame_bind_group, &[]);
         pass.set_bind_group(2, fx_group, &[]);
+        if let Some(t) = seams {
+            part!("main: seams");
+            pass.set_bind_group(3, self.world.terrain_fx.group(true), &[]);
+            stats.draw_calls += t.draw_seams(&mut pass, terrain_draws);
+            pass.set_bind_group(2, fx_group, &[]);
+        }
         // A grounded ground that takes shadows (ground_heights.rs): its own
         // pipeline, the cloud pass's clouds and its openness as group 2.
         let ground = ground_heights::wanted(scene)

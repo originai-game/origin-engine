@@ -23,6 +23,11 @@ impl TerrainRenderer {
         textures: impl Fn(TextureHandle) -> Option<(&'t wgpu::TextureView, u64, bool)>,
     ) -> Result<Vec<TerrainDraw>, crate::RenderError> {
         self.forget_undrawn(scene);
+        self.seams = self
+            .features
+            .contains(crate::pipeline_features::Features::SEAM)
+            // (A captured frame has every feature, whatever it draws.)
+            && scene.has_seams();
         if scene.world.terrains.is_empty() {
             self.uploads = 0;
             self.resident = 0;
