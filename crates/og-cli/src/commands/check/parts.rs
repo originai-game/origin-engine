@@ -1,6 +1,7 @@
 //! OG9108: a `part` an engine element names that neither the game's skin nor
 //! the engine's plain look has. OG9109: an `Opening` in a `Plate` whose
-//! part's picture has no opening of that name.
+//! part's picture has no opening of that name. OG9110: a `Timeline` the skin
+//! does not have, or a `Beat` in one that its timeline does not have.
 
 use super::icons::{imported, literal, resolve};
 use super::{Diagnostic, Path, PathBuf, Report, typescript_path};
@@ -13,9 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const NO_PART: u32 = 9108;
 const NO_OPENING: u32 = 9109;
+const NO_BEAT: u32 = 9110;
 
-/// The openings of a part's picture; none when they are not written where
-/// the check can read them.
+/// The openings of a part's picture, or the beats of a timeline; none when
+/// they are not written where the check can read them.
 type Openings = Option<BTreeSet<String>>;
 
 /// The engine's plain look, whose parts every control asks for.
@@ -149,6 +151,52 @@ fn asked<'a>(tag: &'a JSXOpeningElement<'a>, sem: &Semantic<'a>, out: &mut BTree
     }
 }
 
+/// The name an element is given, where it is written there.
+fn named<'a>(tag: &'a JSXOpeningElement<'a>, sem: &Semantic<'a>) -> Option<(u32, String)> {
+    let name = tag.attributes.iter().find_map(|attr| match attr {
+        JSXAttributeItem::Attribute(a) if a.is_identifier("name") => a.value.as_ref(),
+        _ => None,
+    })?;
+    match name {
+        JSXAttributeValue::StringLiteral(s) => {
+            Some((s.span.start + 1, s.value.as_str()?.to_owned()))
+        }
+        JSXAttributeValue::ExpressionContainer(c) => {
+            let (at, name) = literal(resolve(c.expression.as_expression()?, sem)?)?;
+            Some((at, name.to_owned()))
+        }
+        _ => None,
+    }
+}
+
+/// A timeline an element names, and the beat of it that a `Beat` does.
+fn beat<'a>(
+    node: &AstNode<'a>,
+    tag: &'a JSXOpeningElement<'a>,
+    sem: &Semantic<'a>,
+) -> Option<(u32, String, Option<String>)> {
+    match imported(&tag.name, sem)? {
+        (CONTROLS, "Timeline") => named(tag, sem).map(|(at, line)| (at, line, None)),
+        (CONTROLS, "Beat") => {
+            let (at, name) = named(tag, sem)?;
+            let line = sem
+                .nodes()
+                .ancestors(node.id())
+                .find_map(|n| match n.kind() {
+                    AstKind::JSXElement(e)
+                        if imported(&e.opening_element.name, sem)
+                            == Some((CONTROLS, "Timeline")) =>
+                    {
+                        Some(&e.opening_element)
+                    }
+                    _ => None,
+                })?;
+            Some((at, named(line, sem)?.1, Some(name)))
+        }
+        _ => None,
+    }
+}
+
 /// The name an `Opening` is given, and the parts the `Plate` around it can
 /// have. None through a component that may hold a plate of its own.
 fn opening<'a>(
@@ -159,17 +207,7 @@ fn opening<'a>(
     if imported(&tag.name, sem)? != (CONTROLS, "Opening") {
         return None;
     }
-    let name = tag.attributes.iter().find_map(|attr| match attr {
-        JSXAttributeItem::Attribute(a) if a.is_identifier("name") => a.value.as_ref(),
-        _ => None,
-    })?;
-    let (at, name) = match name {
-        JSXAttributeValue::StringLiteral(s) => (s.span.start + 1, s.value.as_str()?),
-        JSXAttributeValue::ExpressionContainer(c) => {
-            literal(resolve(c.expression.as_expression()?, sem)?)?
-        }
-        _ => return None,
-    };
+    let (at, name) = named(tag, sem)?;
     // The first element above is the opening's own.
     let above = sem
         .nodes()
@@ -189,9 +227,9 @@ fn opening<'a>(
                 {
                     return None;
                 }
-                let mut named = BTreeMap::new();
-                asked(around, sem, &mut named);
-                return Some((at, name.to_owned(), named.into_values().collect()));
+                let mut parts = BTreeMap::new();
+                asked(around, sem, &mut parts);
+                return Some((at, name, parts.into_values().collect()));
             }
             ("@origingame/engine/ui", _) => {}
             _ => return None,
@@ -218,6 +256,9 @@ fn tell(report: &mut Report, file: &str, text: &str, at: u32, code: u32, message
 
 pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut Report) {
     let mut own_parts: BTreeMap<String, Openings> = BTreeMap::new();
+    let mut own_lines: BTreeMap<String, Openings> = BTreeMap::new();
+    // A timeline list the check cannot read: no name can be called missing.
+    let mut lines_known = true;
     let mut pending = Vec::new();
     for (path, text) in files {
         if !text.contains("@origingame/engine/ui") {
@@ -233,6 +274,8 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
             let mut own = Vec::new();
             let mut found = BTreeMap::new();
             let mut placed = Vec::new();
+            let mut lines = Some(Vec::new());
+            let mut played = Vec::new();
             for node in sem.nodes().iter() {
                 match node.kind() {
                     AstKind::ObjectProperty(p)
@@ -243,20 +286,38 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
                     {
                         own.extend(parts(&p.value, sem)?);
                     }
+                    AstKind::ObjectProperty(p)
+                        if skin
+                            && p.key
+                                .static_name()
+                                .is_some_and(|k| k.as_str() == Some("timelines")) =>
+                    {
+                        lines = lines.zip(properties(&p.value, sem)).map(|(mut all, read)| {
+                            all.extend(read.into_iter().map(|(name, beats)| {
+                                let beats = properties(beats, sem)
+                                    .map(|b| b.into_iter().map(|(n, _)| n).collect());
+                                (name, beats)
+                            }));
+                            all
+                        });
+                    }
                     AstKind::JSXOpeningElement(tag) => {
+                        played.extend(beat(node, tag, sem));
                         asked(tag, sem, &mut found);
                         placed.extend(opening(node, tag, sem));
                     }
                     _ => {}
                 }
             }
-            Some((own, found, placed))
+            Some((own, found, placed, lines, played))
         });
         match read {
             None => {}
             // A skin built out of the check's sight.
             Some(None) => return,
-            Some(Some((own, found, placed))) => {
+            Some(Some((own, found, placed, lines, played))) => {
+                lines_known &= lines.is_some();
+                own_lines.extend(lines.into_iter().flatten());
                 for (name, openings) in own {
                     // A part two skins have: what either's picture has.
                     let both = match (own_parts.remove(&name), openings) {
@@ -265,13 +326,13 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
                     };
                     own_parts.insert(name, both);
                 }
-                pending.push((path, text, found, placed));
+                pending.push((path, text, found, placed, played));
             }
         }
     }
     let mut known = plain();
     known.extend(own_parts);
-    for (path, text, found, placed) in pending {
+    for (path, text, found, placed, played) in pending {
         let file = typescript_path(path.strip_prefix(root).unwrap_or(path));
         for (at, name) in found {
             if !known.contains_key(&name) {
@@ -280,6 +341,18 @@ pub(super) fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut
                 );
                 tell(report, &file, text, at, NO_PART, message);
             }
+        }
+        for (at, line, beat) in played {
+            let message = match (own_lines.get(&line), beat) {
+                (None, None) if lines_known => format!(
+                    "the skin has no timeline `{line}`, so all of it shows at once: add it to `timelines` of the skin given to setSkin"
+                ),
+                (Some(Some(beats)), Some(beat)) if !beats.contains(&beat) => format!(
+                    "the skin's timeline `{line}` has no beat `{beat}`, so it shows at the start: add it to the timeline"
+                ),
+                _ => continue,
+            };
+            tell(report, &file, text, at, NO_BEAT, message);
         }
         for (at, name, parts) in placed {
             for part in parts {

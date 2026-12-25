@@ -263,3 +263,45 @@ fn run_incremental_checks_code_contracts_like_og_check() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_timeline_or_a_beat_the_skin_lacks_is_an_error_where_it_is_named() {
+    let hud = r#"import { Beat, Timeline } from '@origingame/engine/ui/controls';
+const hud = <>
+<Timeline name="won"><Beat name="title" /><View><Beat name="titel" /></View></Timeline>
+<Timeline name="wun"><Beat name="any" /></Timeline>
+<Timeline name="made"><Beat name="any" /></Timeline>
+</>;"#;
+    let told = |timelines: &str| -> Vec<(u32, String)> {
+        let skin = format!(
+            "import type {{ Skin }} from '@origingame/engine/ui';
+export const SKIN: Skin = {{ timelines: {timelines}, parts: {{}} }};"
+        );
+        let files = [("hud.tsx".into(), hud.to_owned()), ("skin.ts".into(), skin)];
+        let mut report = empty_report();
+        parts::check_files(Path::new("."), &files, &mut report);
+        report
+            .diagnostics
+            .iter()
+            .map(|d| (d.line.unwrap(), format!("{} {}", d.code, d.message)))
+            .collect()
+    };
+    let found = told("{ won: { title: { at: 0 } }, made: beats() }");
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found[0].0 == 3
+            && found[0]
+                .1
+                .starts_with("9110 the skin's timeline `won` has no beat `titel`"),
+        "{found:?}"
+    );
+    assert!(
+        found[1].0 == 4
+            && found[1]
+                .1
+                .starts_with("9110 the skin has no timeline `wun`"),
+        "{found:?}"
+    );
+    // Timelines taken in from elsewhere are not read, so none can be called missing.
+    assert!(told("{ ...shared }").is_empty());
+}

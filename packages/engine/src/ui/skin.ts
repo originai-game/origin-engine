@@ -77,10 +77,33 @@ export interface SkinPart {
   pieces?: Readonly<Record<string, SkinPiece>> | undefined;
 }
 
+/** When one beat of a timeline comes, and how. */
+export interface SkinBeat {
+  /** Seconds after the timeline starts. */
+  at: number;
+  /** Seconds between one and the next of a row of them (`<Beat index>`). */
+  every?: number | undefined;
+  /** Seconds its content takes to go from nothing to the whole, for one that counts up or fills. */
+  lasts?: number | undefined;
+  /** Its classes. `data-waiting:` is what it comes from, on its `transition`: `transition duration-300 ease-spring data-waiting:opacity-0 data-waiting:scale-150`. It keeps its place while it waits, and nobody can see or press it. */
+  class?: string | undefined;
+  /** The motion cue it lands with (`stamp`, `shake`, `pop`). */
+  cue?: HostProps["cue"];
+  /** What it feels and sounds like as it comes. */
+  feedback?: SkinFeedback | undefined;
+  /** An effect that plays at its middle as it comes, over it: the asset id of an emitter or a composed effect, in CSS px. */
+  effect?: string | undefined;
+}
+
+/** A moment of the interface, beat by beat (`Timeline`). */
+export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
+
 /** A game's skin. */
 export interface Skin {
   /** The theme's values: colours, corner radii and shadows. */
   theme?: Partial<UiThemeDesc> | undefined;
+  /** The moments a `Timeline` plays, by its `name`: a result, a level gained, a chest opened. */
+  timelines?: Readonly<Record<string, SkinTimeline>> | undefined;
   /** What the events of every part feel and sound like. */
   feedback?: SkinFeedbacks | undefined;
   /**
@@ -109,6 +132,11 @@ export function pieceImage(part: SkinPart, name: string): string | undefined {
   return typeof piece === "object" ? piece.image : undefined;
 }
 
+/** The cue a beat comes with; one with no motion of its own is only an event. */
+export function beatCue(beat: SkinBeat): string {
+  return beat.cue ?? "come";
+}
+
 /** A skin's feedback as the engine takes it (`UiDesc.feedback`). */
 export function skinFeedback(skin: Skin): UiFeedback[] {
   const of = (part: string, events: SkinFeedbacks | undefined) => Object.entries(events ?? {}).map(([event, f]) => ({
@@ -117,5 +145,8 @@ export function skinFeedback(skin: Skin): UiFeedback[] {
   return [
     ...of("", skin.feedback),
     ...Object.entries(skin.parts).flatMap(([name, part]) => of(name, part.feedback)),
+    // A beat is a scope of its own, and its cue the event.
+    ...Object.entries(skin.timelines ?? {}).flatMap(([name, beats]) =>
+      Object.entries(beats).flatMap(([beat, b]) => of(`${name}/${beat}`, b.feedback && { [beatCue(b)]: b.feedback }))),
   ];
 }
