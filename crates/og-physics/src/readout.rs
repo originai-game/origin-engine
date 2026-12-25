@@ -689,6 +689,13 @@ impl PhysicsSystem {
         ))
     }
 
+    /// The og.WaterStirs of the next steps, replacing the last ones: each
+    /// stirs the og.Waters under it for the renderer
+    /// ([`Self::water_wakes`]) and moves nothing the tick simulates.
+    pub fn set_stirs(&self, stirs: Vec<og_env::stir::Stir>) {
+        lock(&self.shared).stirs = stirs;
+    }
+
     /// How soaked each cloth is that is not dry (0 to 1), for the next steps,
     /// replacing the last ones: the water it holds weighs on it.
     pub fn set_soaked(&self, soaked: impl IntoIterator<Item = (Entity, f32)>) {

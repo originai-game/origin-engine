@@ -499,6 +499,7 @@ const ENV_LAZY: &[&str] = &[
     crate::bind::wind::STATE,
     crate::bind::weather::STATE,
     "og.WindMotor",
+    "og.WaterStir",
     "og.ForceField",
     "og.Volume",
     crate::bind::weathered::NAME,
@@ -567,6 +568,7 @@ pub(crate) fn schedule_env(
                 let dt = ctx.scaled_dt();
                 eng.modules.water.advance(&mut bodies, dt, dry_time);
                 physics.set_waters(bodies);
+                physics.set_stirs(crate::bind::water::stirs(&eng, &r));
             }
             crate::bind::wind::sync_env(&eng, Some(&physics), &r);
             crate::bind::forces::sync_env(&eng, Some(&physics), &r);

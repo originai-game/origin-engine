@@ -28,6 +28,7 @@ pub mod river;
 pub mod season;
 pub mod shore;
 pub mod sight;
+pub mod stir;
 pub mod volume;
 pub mod water;
 pub mod water_mesh;

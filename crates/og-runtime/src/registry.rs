@@ -501,6 +501,11 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.WindMotor",
         enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.WindMotor"),
     },
+    // What stirs the water, handed to the physics' wakes (og.physics.env).
+    Lazy {
+        name: "og.WaterStir",
+        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.WaterStir"),
+    },
     Lazy {
         name: "og.CoverPusher",
         enable: |_, _| Ok(()),

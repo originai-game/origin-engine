@@ -107,6 +107,7 @@ fn wakes_of(w: og_physics::Wakes) -> WaterWakes {
                         axis: c.axis,
                         depth: c.depth,
                         speed: c.speed,
+                        stir: c.stir,
                     })
                     .collect();
                 (tick, cuts)
