@@ -249,7 +249,8 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
                 0.55 + 0.06 * quartz + 0.12 * fine - (0.06 + age * 0.23) * seam,
                 // Feldspar is warm here and cool there; mica stays black.
                 [1. + 0.13 * clod, 1., 1. - 0.16 * clod].map(|t| t * value),
-                0.64 - 0.31 * mica - 0.14 * quartz + 0.12 * fine,
+                // Broken, not polished: its crystals face every way.
+                0.78 + 0.06 * age - 0.2 * mica - 0.1 * quartz + 0.12 * fine,
             );
         }
         SurfacePattern::Marble => {
