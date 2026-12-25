@@ -10,7 +10,7 @@
 //! cooked `.ogb` blobs retain zero-overhead positional encoding while authored
 //! and exported JSON/TS declarations shrink by `>= 65%`.
 
-use super::{Vfx, VfxElement, VfxEventKey, VfxKind, VfxParam, VfxScreen, VfxShape};
+use super::{Vfx, VfxElement, VfxEventKey, VfxFacing, VfxKind, VfxParam, VfxScreen, VfxShape};
 use glam::Vec3;
 use og_render_data::{BeamPath, ColorSource, Curve, EffectRing, EffectValue, FxLook};
 use serde_json::{Map, Number, Value};
@@ -284,7 +284,7 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             spin,
             color,
             look,
-            face_camera,
+            facing,
         } => {
             n.insert("kind".into(), Value::String("mesh".into()));
             n.insert("shape".into(), shape_to_json(shape));
@@ -304,8 +304,14 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
             if *look != FxLook::EMISSIVE {
                 n.insert("look".into(), fx_look_to_json(*look));
             }
-            if *face_camera {
-                n.insert("faceCamera".into(), Value::Bool(true));
+            match facing {
+                VfxFacing::Fixed => {}
+                VfxFacing::Camera => {
+                    n.insert("faceCamera".into(), Value::Bool(true));
+                }
+                VfxFacing::Along(d) => {
+                    n.insert("along".into(), json_vec3(d.to_array()));
+                }
             }
             if let Some(s) = param_name(stretch) {
                 n.insert("stretch".into(), Value::String(s));
@@ -971,10 +977,13 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                     spin: Vec3::from(opt_vec3(node, "spin", [0.0; 3])?),
                     color: opt_vec4(node, "color", [1.0; 4])?,
                     look: parse_fx_look(node.get("look"))?,
-                    face_camera: node
-                        .get("faceCamera")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
+                    facing: if node.contains_key("along") {
+                        VfxFacing::Along(opt_vec3(node, "along", [1.0, 0.0, 0.0])?.into())
+                    } else if node.get("faceCamera").and_then(Value::as_bool) == Some(true) {
+                        VfxFacing::Camera
+                    } else {
+                        VfxFacing::Fixed
+                    },
                 }
             }
             Some("trail") => VfxKind::Trail {
