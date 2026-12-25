@@ -808,9 +808,24 @@ pub(super) fn step(
     let Some(mut stride) = w.stride.take() else {
         return;
     };
+    let weight = stride.gait.weight.clamp(0.0, 1.0);
+    if weight == 0.0 {
+        stride.gait.started = false;
+        for l in &mut stride.legs {
+            l.state.planted = false;
+            l.step = None;
+        }
+        w.stride = Some(stride);
+        return;
+    }
+    let found = (weight < 1.0).then(|| w.pose.nodes.clone());
     match walk(w, &mut stride, rays) {
         Ok((feet, start)) => pose(w, &mut stride, feet, limits, last_pose.filter(|_| !start)),
         Err(e) => stride.failed = Some(e),
+    }
+    for (to, from) in w.pose.nodes.iter_mut().zip(found.iter().flatten()) {
+        to.translation = from.translation.lerp(to.translation, weight);
+        to.rotation = from.rotation.slerp(to.rotation, weight);
     }
     w.stride = Some(stride);
 }
