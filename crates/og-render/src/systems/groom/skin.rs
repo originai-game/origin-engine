@@ -2,8 +2,10 @@
 //! contacts a game gives for the body under it.
 
 use super::grow::Root;
+use super::solve::LANE;
 use glam::Vec3;
 use std::collections::HashMap;
+use std::mem::take;
 
 /// How far a guide is kept off the skin (m): the hair under it, and as much as
 /// the straight line between two of its nodes dips over a head.
@@ -138,27 +140,45 @@ impl Skin {
             }
         }
         let stride = self.under.len() / self.roots.len().max(1);
-        for (g, guide) in guides.chunks_exact(stride).enumerate() {
-            let mut last = self.roots[g];
-            let mut passed = 0.0;
-            for (j, p) in guide.iter().enumerate().skip(1) {
-                let i = g * stride + j;
-                passed += p.distance(guide[j - 1]);
-                self.clear[i] -= went + p.distance(self.seen[i]);
-                self.seen[i] = *p;
-                if self.clear[i] > AWAY / size {
-                    self.over[i].out = Vec3::ZERO;
-                    last = self.under[i];
-                    continue;
+        let (mut under, mut over) = (take(&mut self.under), take(&mut self.over));
+        let (mut clear, mut seen) = (take(&mut self.clear), take(&mut self.seen));
+        let nodes = LANE * stride;
+        let kept = (under.chunks_mut(nodes).zip(over.chunks_mut(nodes)))
+            .zip(clear.chunks_mut(nodes).zip(seen.chunks_mut(nodes)));
+        let mut lanes: Vec<_> = kept.enumerate().collect();
+        let skin = &*self;
+        og_lanes::for_each_mut(
+            og_lanes::Site::Groom,
+            &mut lanes,
+            1,
+            |(lane, ((under, over), (clear, seen)))| {
+                let first = *lane * LANE;
+                let guides = guides[first * stride..].chunks_exact(stride);
+                for (g, guide) in guides.take(LANE).enumerate() {
+                    let mut last = skin.roots[first + g];
+                    let mut passed = 0.0;
+                    for (j, p) in guide.iter().enumerate().skip(1) {
+                        let i = g * stride + j;
+                        passed += p.distance(guide[j - 1]);
+                        clear[i] -= went + p.distance(seen[i]);
+                        seen[i] = *p;
+                        if clear[i] > AWAY / size {
+                            over[i].out = Vec3::ZERO;
+                            last = under[i];
+                            continue;
+                        }
+                        // From where it lay, or from under the node before it.
+                        let lift = (LIFT / size).min(0.3 * passed);
+                        let from = [under[i], last].map(|t| (t, skin.nearest(t, *p)));
+                        let from = from[usize::from(from[1].1.1 < from[0].1.1)];
+                        (last, clear[i], over[i]) = skin.find(from, *p, lift);
+                        under[i] = last;
+                    }
                 }
-                // From where it lay, or from under the node before it.
-                let lift = (LIFT / size).min(0.3 * passed);
-                let from = [self.under[i], last].map(|t| (t, self.nearest(t, *p)));
-                let from = from[usize::from(from[1].1.1 < from[0].1.1)];
-                (last, self.clear[i], self.over[i]) = self.find(from, *p, lift);
-                self.under[i] = last;
-            }
-        }
+            },
+        );
+        (self.under, self.over) = (under, over);
+        (self.clear, self.seen) = (clear, seen);
     }
 
     /// The point of triangle `t` nearest `p`, by its corners' weights, and the
