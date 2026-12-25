@@ -344,8 +344,17 @@ pub(super) fn insert_body(
         }
         children.push(built);
     }
+    // Rapier holds a body to an eighth of a turn a step, for one that turns
+    // further may turn past what it should meet. A ball turning about its
+    // middle passes nothing, and must spin as fast as it rolls.
+    let ball = !custom_com
+        && children.is_empty()
+        && own.as_ref().is_some_and(|c| {
+            c.shape.as_ball().is_some() && c.position.translation == rp::Vector::ZERO
+        });
     let mut builder = rp::RigidBodyBuilder::new(kind)
         .pose(pose(b.position, b.quaternion))
+        .allow_fast_rotation(ball)
         .linear_damping(body.linear_damping)
         .angular_damping(body.angular_damping)
         .gravity_scale(body.gravity_scale)
