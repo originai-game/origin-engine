@@ -104,7 +104,7 @@ impl Renderer {
             blend: m.blend,
             physical: m.physical.is_some(),
             coat: match m.physical.is_some() && m.hair && scene.mesh_strands[r.mesh].is_some() {
-                false => Coat::No,
+                false => Coat::bare(m),
                 true if m.only_hair => Coat::Hair,
                 true => Coat::Layered,
             },

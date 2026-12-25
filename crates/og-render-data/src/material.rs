@@ -345,7 +345,8 @@ pub struct StandardMaterial {
     pub hair: f32,
     /// An eye: the radius of the iris in uv, round the centre of the uv
     /// square (eye.wgsl). The base colour within it is seen through the
-    /// cornea, refracted by `ior`. 0: no eye.
+    /// cornea, refracted by `ior`, and lit through it; the clear coat is the
+    /// tears, which leave the surface no reflection of its own. 0: no eye.
     #[reflect(min = 0.0, max = 0.5, default = 0.0, tunable)]
     pub irisRadius: f32,
     /// How deep the iris lies under the top of the cornea, in iris radii.
