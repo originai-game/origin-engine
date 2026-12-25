@@ -912,6 +912,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
             let t = &d.tint;
             v["tint"] = json!({ "r": t.r, "g": t.g, "b": t.b });
         }
+        if given("amount") {
+            v["amount"] = json!(d.amount);
+        }
         if given("emission") {
             v["emission"] = json!(d.emission);
         }
@@ -1005,6 +1008,7 @@ struct VfxSlots {
     shake: Slot,
     hit_stop: Slot,
     time_groups: Slot,
+    amount: Slot,
     beam_target: Slot,
     push: Slot,
     tint: Slot,
@@ -1105,6 +1109,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         hit_stop: Slot::of(&vfx_l, "hitStop"),
         time_groups: Slot::of(&vfx_l, "timeGroups"),
         push: Slot::of(&vfx_l, "push"),
+        amount: Slot::of(&vfx_l, "amount"),
         beam_target: Slot::of(&vfx_l, "beamTarget"),
         tint: Slot::of(&vfx_l, "tint"),
         hue: Slot::of(&vfx_l, "hue"),
@@ -1453,7 +1458,7 @@ fn keep_fields<'a>(
 fn flipbook_part(
     r: &Records,
     fx: &Vfx,
-    values: &[f32; og_bundle::vfx::MAX_PARAMS],
+    values: &og_bundle::vfx::VfxValues,
     element: usize,
     link: &Link,
     look: &Look,
@@ -1786,7 +1791,8 @@ fn system(
         };
         let despawn = row.flag(&vfx_s.despawn).unwrap_or(false);
         row.list_f32(&vfx_s.params, &mut params_buf);
-        let values = fx.values(&params_buf);
+        let mut values = fx.values(&params_buf);
+        values.amount = row.num(&vfx_s.amount).map_or(1.0, |x| x as f32);
         let to = next.min(cue_end);
         let cues = if to > prev {
             fx.cues_timed_stopped(seed, &values, prev, to, rate, stopped)
@@ -1802,7 +1808,7 @@ fn system(
                 VfxCue::Event(ev) => {
                     let value = json!({
                         "entity": e.to_bits(), "asset": asset, "name": ev.name, "time": ev.time,
-                        "params": &values[..fx.params.len()], "seed": seed,
+                        "params": &values.params[..fx.params.len()], "seed": seed,
                         "source": row.uint(&vfx_s.source).unwrap_or(0),
                         "surfaceTag": row.uint(&vfx_s.surface_tag).unwrap_or(0),
                     });

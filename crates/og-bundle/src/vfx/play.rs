@@ -110,8 +110,26 @@ pub struct VfxInstance {
     /// beams', lights' and decals' colours come turned; its emitters and
     /// meshes take it as theirs and turn their drawn colour.
     pub hue: f32,
-    /// Its params' values ([`Vfx::values`]).
+    /// Its params' values and its strength ([`Vfx::values`]).
+    pub values: VfxValues,
+}
+
+/// What an instance makes of its effect's elements.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VfxValues {
+    /// Of its params, in declaration order.
     pub params: [f32; MAX_PARAMS],
+    /// Multiplies every element's `amount` (og.Vfx.amount).
+    pub amount: f32,
+}
+
+impl Default for VfxValues {
+    fn default() -> Self {
+        VfxValues {
+            params: [0.0; MAX_PARAMS],
+            amount: 1.0,
+        }
+    }
 }
 
 /// One thing an instance draws at a tick.
@@ -280,29 +298,37 @@ pub enum VfxCue<'a> {
 impl Vfx {
     /// An instance's params' values: `given` by declaration order, each
     /// past `given`'s length its default (0 past the declared ones).
-    pub fn values(&self, given: &[f32]) -> [f32; MAX_PARAMS] {
-        std::array::from_fn(|i| match (given.get(i), self.params.get(i)) {
+    pub fn values(&self, given: &[f32]) -> VfxValues {
+        let params = std::array::from_fn(|i| match (given.get(i), self.params.get(i)) {
             (Some(v), Some(_)) if v.is_finite() => *v,
             (_, Some(p)) => p.default,
             _ => 0.0,
-        })
+        });
+        VfxValues {
+            params,
+            ..Default::default()
+        }
     }
 
     /// Whether element `i` is selected and its `when`, if any, is above 0.
-    pub fn plays(&self, i: usize, values: &[f32; MAX_PARAMS]) -> bool {
+    pub fn plays(&self, i: usize, values: &VfxValues) -> bool {
         let el = &self.elements[i];
-        !el.muted && el.when.is_none_or(|p| values[p] > 0.0)
+        !el.muted && el.when.is_none_or(|p| values.params[p] > 0.0)
     }
 
     /// What element `i`'s `stretch` multiplies its length by with these
     /// values (1 without one).
-    pub fn stretch(&self, i: usize, values: &[f32; MAX_PARAMS]) -> f32 {
-        self.elements[i].stretch.map_or(1.0, |p| values[p].max(0.0))
+    pub fn stretch(&self, i: usize, values: &VfxValues) -> f32 {
+        self.elements[i]
+            .stretch
+            .map_or(1.0, |p| values.params[p].max(0.0))
     }
 
-    /// What element `i`'s `amount` multiplies it by with these values.
-    pub fn amount(&self, i: usize, values: &[f32; MAX_PARAMS]) -> f32 {
-        self.elements[i].amount.map_or(1.0, |p| values[p].max(0.0))
+    /// How much there is of element `i`: its `amount` with these values, times
+    /// the instance's own.
+    pub fn amount(&self, i: usize, values: &VfxValues) -> f32 {
+        let own = self.elements[i].amount.map_or(1.0, |p| values.params[p]);
+        (own * values.amount).max(0.0)
     }
 
     /// Its length in ticks, at least one.
@@ -365,7 +391,7 @@ impl Vfx {
     pub fn cues_timed(
         &self,
         seed: u32,
-        values: &[f32; MAX_PARAMS],
+        values: &VfxValues,
         prev_elapsed: f64,
         next_elapsed: f64,
         rate: f32,
@@ -379,7 +405,7 @@ impl Vfx {
     pub fn cues_timed_stopped(
         &self,
         seed: u32,
-        values: &[f32; MAX_PARAMS],
+        values: &VfxValues,
         prev_elapsed: f64,
         next_elapsed: f64,
         rate: f32,
@@ -457,7 +483,7 @@ impl Vfx {
     /// its seconds in; none once the effect stopped.
     fn running<'a>(
         &'a self,
-        values: &'a [f32; MAX_PARAMS],
+        values: &'a VfxValues,
         elapsed: f64,
         rate: f32,
         stopped: Option<f64>,
@@ -487,7 +513,7 @@ impl Vfx {
     pub fn fields_at<'a>(
         &'a self,
         seed: u32,
-        values: &'a [f32; MAX_PARAMS],
+        values: &'a VfxValues,
         elapsed: f64,
         rate: f32,
         stopped: Option<f64>,
@@ -514,7 +540,7 @@ impl Vfx {
     /// playback.
     pub fn contacts_at<'a>(
         &'a self,
-        values: &'a [f32; MAX_PARAMS],
+        values: &'a VfxValues,
         elapsed: f64,
         rate: f32,
         stopped: Option<f64>,
@@ -541,7 +567,7 @@ impl Vfx {
     pub fn pace_at(
         &self,
         seed: u32,
-        values: &[f32; MAX_PARAMS],
+        values: &VfxValues,
         elapsed: f64,
         rate: f32,
         stopped: Option<f64>,
@@ -616,12 +642,12 @@ impl Vfx {
         let (seed, scale, tint, hue) = (at.seed, at.scale, at.tint, at.hue);
         let mut out = Vec::new();
         for (i, el) in self.elements.iter().enumerate() {
-            if !self.plays(i, &at.params) {
+            if !self.plays(i, &at.values) {
                 continue;
             }
             let m = placement(i);
-            let amount = self.amount(i, &at.params);
-            let long = self.stretch(i, &at.params);
+            let amount = self.amount(i, &at.values);
+            let long = self.stretch(i, &at.values);
             let rnd = random(seed, i);
             // Looping emitters and trails need pass-aware ids and lifetimes so
             // cycle wraps never wipe living particles or teleport trail ribbons.
@@ -984,7 +1010,7 @@ impl Vfx {
         let mut out = Vec::new();
 
         for (i, el) in self.elements.iter().enumerate() {
-            if !self.plays(i, &at.params) {
+            if !self.plays(i, &at.values) {
                 continue;
             }
             let m = placement(i);
@@ -992,8 +1018,8 @@ impl Vfx {
                 transform: m,
                 ..*at
             };
-            let amount = self.amount(i, &at.params);
-            let long = self.stretch(i, &at.params);
+            let amount = self.amount(i, &at.values);
+            let long = self.stretch(i, &at.values);
             let rnd = random(seed, i);
             let el_end = if el.life > 0.0 {
                 el.at + el.life
@@ -1559,7 +1585,7 @@ mod tests {
             scale: 1.0,
             tint: Vec3::ONE,
             hue: 0.0,
-            params: [0.0; MAX_PARAMS],
+            values: VfxValues::default(),
         }
     }
 
@@ -1582,7 +1608,7 @@ mod tests {
 
     #[test]
     fn fast_forward_preserves_every_cue_in_playback_order() {
-        let params = [0.0; MAX_PARAMS];
+        let params = VfxValues::default();
         for sustain in [None, Some([0.0, 0.05])] {
             let fx = Vfx {
                 duration: if sustain.is_some() { 0.1 } else { 0.05 },
@@ -1844,7 +1870,7 @@ mod tests {
 
         // Step tick-by-tick through intro (0..0.5), 2 sustain wraps (0.5..2.7), release at 2.7, outro (2.7..3.3).
         let mut fired = Vec::new();
-        let params = [0.0; MAX_PARAMS];
+        let params = VfxValues::default();
         for k in 0..200 {
             let prev = f64::from(k) / 60.0;
             let next = f64::from(k + 1) / 60.0;

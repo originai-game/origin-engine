@@ -8,7 +8,7 @@ pub use compact::{
     compact_f32, from_compact_json, to_compact_json, to_compact_json_minified, to_compact_value,
 };
 pub use play::{
-    VfxContactNow, VfxCue, VfxDraw, VfxDrawKind, VfxFieldNow, VfxInstance, element_id,
+    VfxContactNow, VfxCue, VfxDraw, VfxDrawKind, VfxFieldNow, VfxInstance, VfxValues, element_id,
     element_id_pass, hue_rotated, random,
 };
 
