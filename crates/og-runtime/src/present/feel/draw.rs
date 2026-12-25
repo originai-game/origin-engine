@@ -71,12 +71,13 @@ struct SpriteOut {
     material: Option<og_render::MaterialHandle>,
 }
 
-/// `SpriteFacing` by its IDL name (og.Sprite.facing, SpriteDesc.facing):
+/// `SpriteFacing` by its IDL name, of a sprite whose own x runs along `x` (og.Sprite.facing, SpriteDesc.facing):
 /// `none` for any other.
-pub(crate) fn facing_named(name: Option<&str>) -> og_render::SpriteFacing {
+pub(crate) fn facing_named(name: Option<&str>, x: Vec3) -> og_render::SpriteFacing {
     match name {
         Some("camera") => og_render::SpriteFacing::Camera,
         Some("cameraY") => og_render::SpriteFacing::CameraY,
+        Some("along") => og_render::SpriteFacing::Along(og_render::SpriteAxis::new(x)),
         _ => og_render::SpriteFacing::None,
     }
 }
@@ -313,10 +314,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         let [xa, ya, za] = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate());
         let scale = Vec2::new(xa.length(), ya.length());
         let size = Vec2::new(f(&v, &s.width, 1.0), f(&v, &s.height, 1.0));
-        let facing = facing_named(v.text(&s.facing).as_deref());
+        let facing = facing_named(v.text(&s.facing).as_deref(), xa);
         let flip = on(&v, &s.flip_x, false) as u8 | (on(&v, &s.flip_y, false) as u8) << 1;
-        let (rotation, flip) =
-            sprites::turned(xa, ya, za, facing == og_render::SpriteFacing::None, flip);
+        let (rotation, flip) = sprites::turned(xa, ya, za, facing, flip);
         // A texture array whose streaming group is not resident draws nothing.
         let Some(mut image) = sprite_image(&v, s, &textures, arrays) else {
             continue;

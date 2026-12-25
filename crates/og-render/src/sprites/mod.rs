@@ -74,12 +74,16 @@ const FACING_CAMERA_Y: u32 = 2;
 const FACING_SUN: u32 = 3;
 /// Tile CPU path: ground.xyz and outline.xyz carry the local x/y axes.
 const FACING_AFFINE: u32 = 4;
+/// Along a direction ([`crate::SpriteFacing::Along`]), whose bits follow the
+/// kind's three.
+const FACING_ALONG: u32 = 5;
 
 fn facing_code(f: SpriteFacing) -> u32 {
     match f {
         SpriteFacing::None => FACING_NONE,
         SpriteFacing::Camera => FACING_CAMERA,
         SpriteFacing::CameraY => FACING_CAMERA_Y,
+        SpriteFacing::Along(axis) => FACING_ALONG | axis.0 << 3,
     }
 }
 
@@ -91,14 +95,19 @@ pub(crate) fn facing_of(list: &[SpriteFacing], i: usize) -> SpriteFacing {
 
 /// The world axes a sprite's quad x and y run along when it faces a camera
 /// whose right and up are `right` and `up` (sprite.wgsl `face_axes`, which
-/// the GPU computes the same way): the xy plane, the view plane, or
+/// the GPU computes the same way): the xy plane, the view plane,
 /// upright with x the camera's right laid level (+x when the camera's right
-/// points straight up or down).
+/// points straight up or down), or x along a direction and y across it.
 pub fn face_axes(facing: SpriteFacing, right: Vec3, up: Vec3) -> (Vec3, Vec3) {
     match facing {
         SpriteFacing::None => (Vec3::X, Vec3::Y),
         SpriteFacing::Camera => (right, up),
         SpriteFacing::CameraY => (level(Vec3::new(right.x, 0.0, right.z)), Vec3::Y),
+        SpriteFacing::Along(axis) => {
+            let x = axis.direction();
+            let y = right.cross(up).cross(x).try_normalize().unwrap_or(up);
+            (x, if y.dot(up) < -1e-3 { -y } else { y })
+        }
     }
 }
 

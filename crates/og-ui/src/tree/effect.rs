@@ -202,6 +202,7 @@ impl EffectSource {
                 (VfxKind::Debris(_), _) => push("debris"),
                 (VfxKind::Body(_), _) => push("body"),
                 (VfxKind::Flipbook { fill: true, .. }, _) => push("flipbook with fill"),
+                (VfxKind::Flipbook { along: Some(_), .. }, _) => push("flipbook with along"),
                 (
                     VfxKind::Screen(_)
                     | VfxKind::Field(_)

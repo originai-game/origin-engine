@@ -1348,6 +1348,7 @@ impl VfxInput {
                     asset,
                     size,
                     fill,
+                    along,
                     color,
                     blend,
                 } => K::Flipbook {
@@ -1369,6 +1370,21 @@ impl VfxInput {
                             ));
                         }
                         (fill, _) => fill,
+                    },
+                    along: match along.map(glam::Vec3::from) {
+                        Some(_) if *fill == Some(true) => {
+                            return Err(format!(
+                                "element {} (flipbook) has both `along` and `fill`: a drawing that fills the screen has no direction, omit it",
+                                elements.len()
+                            ));
+                        }
+                        Some(d) if !d.is_finite() || d.length_squared() < 1e-12 => {
+                            return Err(format!(
+                                "element {} (flipbook) runs `along` no direction: write one, [0, 0, 1] is ahead",
+                                elements.len()
+                            ));
+                        }
+                        d => d,
                     },
                     color: resolve_color(color)?,
                     look: match blend {
