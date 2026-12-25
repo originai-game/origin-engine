@@ -142,6 +142,88 @@ fn shelter_stands_while_the_camera_walks_and_turns_levels() {
     assert!(drawn(&mut scene, &[]));
 }
 
+/// The map holds foliage at rest: wind redraws it neither for a model's sway
+/// nor for a cover's, and a cover that comes, moves or goes does, once.
+#[test]
+#[ignore = "requires GPU"]
+fn shelter_stands_in_the_wind_and_follows_the_crowns() {
+    use og_render::{InstanceSet, ScatterDraw, ScatterInstances, TerrainScatter, Wind};
+    use og_render_data::instances::Instance;
+
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    renderer.set_pass_clock(Some(|| 0.0), false);
+    let mut scene = RenderScene::new();
+    let shape = shapes::cuboid(Vec3::new(1.0, 4.0, 1.0));
+    let count = shape.vertices.len();
+    let mesh = scene.add_mesh(shape);
+    let material = scene.add_material(Material::default());
+    assert!(scene.set_mesh_foliage(
+        mesh,
+        Some(og_render::meshlet::MeshFoliage {
+            leaves: true,
+            ..og_render::meshlet::MeshFoliage::trunk(count, 4.0)
+        }),
+    ));
+    scene.add_instance(mesh, material, Mat4::from_translation(Vec3::X * 3.0));
+    scene.objects.instances[0].sway = 1.0;
+    scene.atmosphere.wind = Some(Wind {
+        strength: 0.2,
+        ..Default::default()
+    });
+    scene.atmosphere.surface_weather = Some(SurfaceWeather {
+        shelter: 32.0,
+        ..Default::default()
+    });
+    let mut drawn = |scene: &mut RenderScene| {
+        let mut one = || {
+            scene.frame.tick += 1;
+            renderer
+                .render(scene, &RenderTarget::Offscreen)
+                .expect("render");
+            renderer.pass_timings().iter().any(|p| p.name == "shelter")
+        };
+        [one(), one(), one()]
+    };
+    let once = [true, false, false];
+    assert_eq!(drawn(&mut scene), once);
+    let tree = Instance::new(Vec3::ZERO, glam::Quat::IDENTITY, Vec3::ONE, 0, 0);
+    let set = InstanceSet {
+        origin: [0.0; 3],
+        instances: vec![tree],
+    };
+    scene.world.instance_sets.insert(0, set.into());
+    scene.world.scatters.push(ScatterDraw {
+        id: 1,
+        terrain: 0,
+        mesh,
+        material,
+        scatter: TerrainScatter {
+            sway: 1.0,
+            ..Default::default()
+        },
+        impostor: None,
+        with: None,
+        lods: [None; 2],
+        lod_materials: [None; 2],
+        instances: Some(ScatterInstances {
+            set: 0,
+            kind: 0,
+            transform: Mat4::from_translation(Vec3::Z * 4.0),
+        }),
+    });
+    assert_eq!(drawn(&mut scene), once, "a crown came");
+    let placed = scene.world.scatters[0].instances.as_mut().unwrap();
+    placed.transform = Mat4::from_translation(Vec3::Z * -4.0);
+    assert_eq!(drawn(&mut scene), once, "a crown moved");
+    scene.world.scatters.clear();
+    assert_eq!(drawn(&mut scene), once, "the crown went");
+}
+
 /// A tile that comes to a terrain fades in over some ticks: the same ground
 /// drawn finer. The sun's layers catch up with it once, not in every frame.
 #[test]

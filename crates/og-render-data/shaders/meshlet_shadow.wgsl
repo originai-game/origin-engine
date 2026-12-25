@@ -53,7 +53,7 @@ fn meshlet_corner(vi: u32, ii: u32) -> MeshletCorner {
   r.turn = FOLIAGE_REST.turn;
   if (c.w != 0u) {
     let at = meshlet_sway_row(c.w, r.index);
-    let sway = foliage_sway(meshlet_instances[item.x * 4u + 3u].x);
+    let sway = select(foliage_sway(meshlet_instances[item.x * 4u + 3u].x), 0.0, shadow_at_rest());
     // A leaf's shadow grows and falls with it.
     let leaf = meshlet_leaf(meshlet_foliage[c.w], meshlet_foliage[at + 1u], r.model, meshlet_draw.wind[0].origin.xyz, meshlet_year());
     let scale = meshlet_level_scale(meshlet_foliage[meshlet_scale_row(c.w, c.z)], c.z);

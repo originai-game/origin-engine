@@ -48,7 +48,7 @@ impl Renderer {
     ) -> PrepareShadowInputsOutputs {
         // The static shadow cache's split (shadow_cache.rs): which batches
         // stood still long enough to stay in the cached shadow layers.
-        let (shadow_split, info) = {
+        let (shadow_split, moving) = {
             let wind = |w: Option<&crate::Wind>| w.is_some_and(|w| w.strength != 0.0);
             let swaying = self.world.wind_field.lean_cap() > 0.0
                 || wind(scene.atmosphere.wind.as_ref())
@@ -110,19 +110,22 @@ impl Renderer {
                         .iter()
                         .any(|i| debris_instances.contains_key(i))
             };
+            // What moves whatever the wind. A blended or transmissive
+            // caster's hashed texels turn every frame (`Batch::shadow_cut`).
+            let moving: Vec<bool> = batches
+                .iter()
+                .map(|b| b.simulated || b.transparent || b.shader.is_some() || moves(b))
+                .collect();
             let info: Vec<shadow_cache::BatchInfo> = batches
                 .iter()
-                .map(|b| shadow_cache::BatchInfo {
+                .zip(&moving)
+                .map(|(b, &moving)| shadow_cache::BatchInfo {
                     first: b.first,
                     count: b.count,
                     cast: b.cast,
                     triangles: meshes[b.mesh].index_count / 3,
-                    // A blended or transmissive caster's hashed texels
-                    // turn every frame (`Batch::shadow_cut`).
-                    always_dynamic: b.simulated
-                        || b.transparent
-                        || shadow_cache::deforms(b.foliage, swaying, b.shader.is_some())
-                        || moves(b),
+                    always_dynamic: moving
+                        || shadow_cache::deforms(b.foliage, swaying, b.shader.is_some()),
                 })
                 .collect();
             let split_key: shadow_cache::ShadowSplitKey = (
@@ -146,19 +149,23 @@ impl Renderer {
                 (hashes.hashes(), hashes.surfaces()),
                 spheres,
             );
-            (split, info)
+            (split, moving)
         };
         // Both depth maps draw the same kinds of casters. Spheres cull
         // them, but cannot identify a rotation or a mesh replaced in place.
+        // The wind moves nothing in them: they draw foliage at rest
+        // (shadow_pass.wgsl `shadow_at_rest`). Its leaves come and go by the day.
+        let mut leaves = crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves);
+        leaves[1][2] = leaves[1][2].floor();
         let map_key = |view: Mat4, frustum: &Frustum| {
             let mut inside = vec![false; spheres.len()];
-            for b in info.iter().filter(|b| b.cast) {
+            for b in batches.iter().filter(|b| b.cast) {
                 inside[b.first as usize..(b.first + b.count) as usize].fill(true);
             }
             frustum.test_spheres(&mut inside, spheres);
-            let moving = info.iter().any(|b| {
+            let moving = batches.iter().zip(&moving).any(|(b, &moving)| {
                 b.cast
-                    && b.always_dynamic
+                    && moving
                     && inside[b.first as usize..(b.first + b.count) as usize].contains(&true)
             });
             // Whatever their order: a fade moves its instances to runs of
@@ -195,6 +202,7 @@ impl Renderer {
                 ]
                 .into_iter()
                 .chain(terrains)
+                .chain(leaves.as_flattened().iter().map(|x| u64::from(x.to_bits())))
                 .chain([casters]),
             )
         };
@@ -211,14 +219,14 @@ impl Renderer {
                     weather::shelter_view(&s, camera.position, scene.frame.origin, last);
                 // Cull once against the union; keep the near map's meshlet detail.
                 let frustum = Frustum::from_view_proj(weather::outer_shelter(view_proj));
-                // Placement, streaming and wind move crowns outside the
-                // instance list. Removing the last crown must also redraw.
+                // Placement and streaming move crowns outside the instance
+                // list: `key_crowns` settles it once this frame's are placed.
                 let crowns = scene
                     .world
                     .scatters
                     .iter()
                     .any(|s| scene.mesh_foliage(s.mesh).is_some_and(|f| f.leaves));
-                let key = map_key(view_proj, &frustum) ^ u64::from(crowns);
+                let key = map_key(view_proj, &frustum);
                 let redraw = crowns || self.shadows.shelter_key != Some(key);
                 (centre, (view_proj, frustum, key, redraw))
             });
@@ -248,5 +256,30 @@ impl Renderer {
             ground,
             ground_redraw,
         }
+    }
+
+    /// Adds the crowns placed this frame to the shelter map's key: it is
+    /// drawn again when those over it change, not in every frame with some.
+    pub(super) fn key_crowns(
+        &self,
+        scene: &RenderScene,
+        scatters: &crate::scatter::ScatterBatches,
+        inputs: &mut PrepareShadowInputsOutputs,
+    ) {
+        let Some((_, frustum, key, redraw)) = &mut inputs.shelter else {
+            return;
+        };
+        if let Some(x) = self.world.scatter.get() {
+            let cache = &self.rw.cache;
+            *key ^= x.crowns_key(
+                scene,
+                scatters,
+                |c, r| frustum.intersects_sphere(c, r),
+                |mesh| cache.meshes[mesh].revision,
+                |material| cache.materials[material].revision,
+            );
+        }
+        *redraw = self.shadows.shelter_key != Some(*key);
+        inputs.shelter_redraw = *redraw;
     }
 }

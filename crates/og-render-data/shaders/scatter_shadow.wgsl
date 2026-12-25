@@ -55,7 +55,10 @@ fn scatter_shadow_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage
     o.season = meshlet_leaf_color(scatter.foliage[2], scatter.foliage[3], leaf);
   }
   let seeds = vec2f(sway_seed(f.branch.xyz), sway_seed(f.leaf.xyz));
-  let sway = scatter_bend(rest, v.normal, f, model, scatter_shadow_wind(), false, i.look.xy, rooted, root, seeds);
+  var sway = ScatterPose(vec3f(0.0), v.normal);
+  if (!shadow_at_rest()) {
+    sway = scatter_bend(rest, v.normal, f, model, scatter_shadow_wind(), false, i.look.xy, rooted, root, seeds);
+  }
   let world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
   o.fade = scatter_near(i);
   o.keep = scatter_keep(i);
