@@ -325,16 +325,24 @@ fn shelter(@builtin(global_invocation_id) on: vec3<u32>) {
       let over = max(1.0 - abs(to), vec3<f32>(0.0));
       let level = over.x * over.y * over.z;
       if (filled < 1e-4 && level <= 0.0) { continue; }
-      var share: array<f32, 8>;
-      var all = 0.0;
-      for (var e = 0u; e < 8u; e++) {
-        let near = max(dot(l, eighth(e)), 0.0);
-        share[e] = near * near * near;
-        share[e] *= share[e];
-        all += share[e];
-        flat[e] += level * smoothstep(-0.5, 0.5, -dot(out, eighth(e)));
+      // Opposite eighths have opposite cosines. Only the positive one
+      // takes a share, in proportion to its sixth power. Their common
+      // factor cancels, so the four diagonals need no normalisation.
+      let d = vec4<f32>(-l.x-l.y-l.z, l.x-l.y-l.z, -l.x+l.y-l.z, l.x+l.y-l.z);
+      let cubed = d * d * d;
+      let power = cubed * cubed;
+      let share = power * (filled / max(dot(power, vec4<f32>(1.0)), 1e-12));
+      for (var e = 0u; e < 4u; e++) {
+        hidden[e] += select(0.0, share[e], d[e] > 0.0);
+        hidden[7u - e] += select(share[e], 0.0, d[e] > 0.0);
       }
-      for (var e = 0u; e < 8u; e++) { hidden[e] += filled * share[e] / all; }
+      if (level > 0.0) {
+        for (var e = 0u; e < 4u; e++) {
+          let above = smoothstep(-0.5, 0.5, -dot(out, eighth(e)));
+          flat[e] += level * above;
+          flat[7u - e] += level * (1.0 - above);
+        }
+      }
     }
     let p = coat[0].xyz + at * (f32(bunch()) * coat[0].w);
     let first = u32(coat[2].y);
