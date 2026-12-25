@@ -5,6 +5,7 @@
 
 pub(crate) mod assets;
 pub(crate) mod data;
+pub(crate) mod making;
 pub(crate) mod origin;
 pub(crate) mod prefab;
 pub(crate) mod region;
