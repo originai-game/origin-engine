@@ -256,6 +256,29 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
     Ok((p, look))
 }
 
+/// What `d` sheds.
+pub(crate) fn shed(d: wire::PlantDesc) -> Result<crate::ground::Shed, String> {
+    let (p, look) = described(d)?;
+    p.check()?;
+    let Some(l) = p.leaves.filter(|_| p.leaf_mesh.is_none()) else {
+        return Err(
+            "litter needs a plant with leaves of its own: for a leafMesh, give the cover a model"
+                .into(),
+        );
+    };
+    let s = look.season;
+    Ok(crate::ground::Shed {
+        margin: (l.shape == LeafShape::Blade).then(|| {
+            plant::leaf_margin(&l.outline, l.width, crate::ground::SHED_ROWS)
+                .into_iter()
+                .map(|w| w as f32)
+                .collect()
+        }),
+        turns: s.season,
+        autumn: [s.autumn_color, s.autumn_color2].map(|c| [c.r, c.g, c.b]),
+    })
+}
+
 fn leaf_kind(k: LeafKind) -> wire::PlantLeafKind {
     match k {
         LeafKind::Leaves => wire::PlantLeafKind::Leaves,

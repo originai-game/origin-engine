@@ -42,6 +42,7 @@ mod wood;
 pub use clusters::{ATLAS_TEXELS, ATLAS_TILE, ATLAS_TILES};
 pub use desc::*;
 pub use kinds::{Kind, PlantLook};
+pub use outline::leaf_margin;
 pub use textures::{BARK_TEXELS, bark_texture, botanical_maps, leaf_texture};
 pub use wood::BARK_TILE;
 

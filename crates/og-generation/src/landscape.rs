@@ -180,10 +180,11 @@ pub fn og_procgen_landscape(
             || !c.size.is_finite()
             || c.size <= 0.
             || c.kind > 65535
+            || c.plant.is_some() && c.shape != CoverShape::Litter
             || kinds.insert(c.kind, i).is_some()
         {
             return Err(format!(
-                "cover[{i}] needs a unique u16 kind, positive size and dry in 0..1"
+                "cover[{i}] needs a unique u16 kind, positive size, dry in 0..1 and a plant only for litter"
             ));
         }
     }
@@ -355,21 +356,37 @@ pub fn og_procgen_landscape(
     let mut cover = Vec::with_capacity(sites.len());
     let mut models = Vec::with_capacity(sites.len());
     let (mut coarse, mut coarse_errors) = (Vec::new(), Vec::new());
+    let (mut far, mut far_errors) = (Vec::new(), Vec::new());
     for (c, sites) in d.cover.into_iter().zip(sites) {
         models.push(c.model.unwrap_or_default());
+        let shed = c.plant.map(crate::plant::shed).transpose()?;
+        let needles = shed.as_ref().filter(|s| s.margin.is_none());
         let input = GroundSitesDesc {
             sites,
             seed: c.seed,
             dry: c.dry,
         };
+        let litter = matches!(c.shape, CoverShape::Litter | CoverShape::Twig);
+        let levels = match needles {
+            Some(s) if c.prototype && !input.sites.is_empty() => {
+                let [near, far] = ground::needles_stray(c.size);
+                Some([
+                    (ground::needles(&input, s, 3)?, near),
+                    (ground::needles(&input, s, 9)?, far),
+                ])
+            }
+            _ => None,
+        };
         let mut mesh = if input.sites.is_empty() {
             wire::GroundMesh::default()
+        } else if let Some(s) = needles {
+            ground::needles(&input, s, 1)?
         } else {
             match c.shape {
                 CoverShape::Grass => ground::grass(input)?,
                 CoverShape::Gravel => ground::gravel(input, d.weathering)?,
                 CoverShape::Twig | CoverShape::Litter => {
-                    ground::debris(input, c.shape == CoverShape::Twig)?
+                    ground::debris(input, c.shape == CoverShape::Twig, shed.as_ref())?
                 }
             }
         };
@@ -377,14 +394,17 @@ pub fn og_procgen_landscape(
         if c.prototype && c.shape == CoverShape::Gravel {
             ground::abrade(&mut mesh);
         }
-        let litter = matches!(c.shape, CoverShape::Litter | CoverShape::Twig);
-        let (level, strays) = if c.prototype && litter {
-            ground::coarse_debris(&mesh, c.shape == CoverShape::Twig)
+        let [near, distant] = if let Some(levels) = levels {
+            levels
+        } else if c.prototype && litter {
+            ground::coarse_debris(&mesh, c.size, c.shape == CoverShape::Twig, shed.is_some())
         } else {
             Default::default()
         };
-        coarse.push(level);
-        coarse_errors.push(strays * c.size);
+        coarse.push(near.0);
+        coarse_errors.push(near.1);
+        far.push(distant.0);
+        far_errors.push(distant.1);
         cover.push(mesh);
     }
     Ok(LandscapeResult {
@@ -395,5 +415,7 @@ pub fn og_procgen_landscape(
         cover,
         coarse,
         coarse_errors,
+        far,
+        far_errors,
     })
 }

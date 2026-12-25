@@ -1,6 +1,7 @@
 //! Soil relief and indexed ground details. The caller owns placement and samples
 //! the final terrain, so a trail, an imported heightfield and a tiled world share the generators.
 use og_api::wire::{self, GroundMesh, GroundReliefDesc, GroundSitesDesc};
+use og_core::glam::Vec3;
 use og_core::math::{exp, pow, sin_cos};
 use og_core::rng::Rng;
 use std::collections::BTreeMap;
@@ -163,51 +164,250 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
     Ok(m)
 }
 
-/// The one leaf or twig in `m`, as [`debris`] lays it out, on every few of its
-/// vertices, and how far that strays from it as a share of its size: 16
-/// triangles of a leaf, whose stalk goes, 24 of a twig.
-pub(crate) fn coarse_debris(m: &GroundMesh, twig: bool) -> (GroundMesh, f32) {
-    let mut out = GroundMesh::default();
-    if m.positions.is_empty() {
-        return (out, 0.);
-    }
-    let mut strip = |base: usize, wide: usize, down: &[usize], over: [usize; 3], closed: bool| {
-        let first = (out.positions.len() / 3) as u32;
-        let across = over.len() as u32;
-        for (j, row) in down.iter().enumerate() {
-            for (i, column) in over.into_iter().enumerate() {
-                let k = base + row * wide + column;
-                out.positions.extend(&m.positions[3 * k..3 * k + 3]);
-                out.colors.extend(&m.colors[3 * k..3 * k + 3]);
-                out.uvs.extend(&m.uvs[2 * k..2 * k + 2]);
-                if j == 0 || i == 0 && !closed {
-                    continue;
-                }
-                let i = i as u32;
-                let row = first + j as u32 * across;
-                // A tube's faces look out, a leaf's up.
-                let (a, b) = if closed {
-                    (row + (i + 1) % across, row + i)
-                } else {
-                    (row + i - 1, row + i)
-                };
-                out.indices
-                    .extend([a - across, b - across, b, a - across, b, a]);
-            }
-        }
-    };
-    if twig {
-        for fork in 0..2 {
-            strip(fork * 72, 8, &[0, 4, 8], [0, 3, 6], true);
-        }
-        (out, 0.02)
-    } else {
-        strip(0, 9, &[0, 5, 10, 15, 20], [0, 4, 8], false);
-        (out, 0.06)
+/// What a plant drops.
+pub(crate) struct Shed {
+    /// Half its leaf's width, a share of its length, at [`SHED_ROWS`] even
+    /// steps from its stem; `None` for needles.
+    pub margin: Option<Vec<f32>>,
+    /// How far its leaves turn before they fall, and between what colours.
+    pub turns: f32,
+    pub autumn: [[f32; 3]; 2],
+}
+
+/// Steps along a [`Shed`] leaf: a lobe takes several.
+pub(crate) const SHED_ROWS: usize = 40;
+
+/// The rows and columns of cells a leaf is laid on.
+fn leaf_cells(shed: bool) -> [usize; 2] {
+    if shed { [SHED_ROWS, 4] } else { [20, 8] }
+}
+
+impl Shed {
+    /// The colour of one leaf, `dry` of the way from its fall to brown.
+    fn colour(&self, rng: &mut Rng, dry: f32) -> [f32; 3] {
+        let (between, own) = (rng.range_f32(0., 1.), rng.range_f32(-0.3, 0.3));
+        // Some of them sooner than others, none before it falls.
+        let browned = dry + 2. * own * dry.min(1. - dry);
+        let brown = 1. - self.turns * (1. - browned);
+        // Dead needles stay paler and redder than a broad leaf.
+        let dead = if self.margin.is_some() {
+            [0.17, 0.081, 0.027]
+        } else {
+            [0.2, 0.098, 0.038]
+        };
+        std::array::from_fn(|k| {
+            let [a, b] = self.autumn.map(|c| c[k]);
+            let turned = a + (b - a) * between;
+            turned + (dead[k] - turned) * brown
+        })
     }
 }
 
-pub(crate) fn debris(d: GroundSitesDesc, twig: bool) -> Result<GroundMesh, String> {
+/// Needles lying anyhow, [`NEEDLES`] to a site within a length and a half of
+/// it, those over 3 cm in pairs from one sheath. Only every `stride`th is
+/// drawn, as many times as wide.
+pub(crate) fn needles(
+    d: &GroundSitesDesc,
+    shed: &Shed,
+    stride: usize,
+) -> Result<GroundMesh, String> {
+    const NEEDLES: usize = 36;
+    sites(d, 8192)?;
+    let mut rng = Rng::new(d.seed);
+    let mut m = GroundMesh::default();
+    let steps = if stride > 1 { 1 } else { 3 };
+    for &[x, y, z, size] in d.sites.as_chunks::<4>().0 {
+        // A needle is a millimetre or two across whatever its length.
+        let half = 0.5 * (0.0016 / size).clamp(0.02, 0.1) * stride as f32;
+        let paired = size > 0.03;
+        let mut sheath = [0.; 4];
+        for k in 0..NEEDLES {
+            let around = rng.range_f32(0., TAU);
+            let away = rng.range_f32(0., 1.).sqrt();
+            let own = [
+                around,
+                away,
+                rng.range_f32(0., TAU),
+                rng.range_f32(0.01, 0.12),
+            ];
+            let spread = rng.range_f32(0.12, 0.6);
+            let (bend, tilt) = (rng.range_f32(-0.12, 0.12), rng.range_f32(-0.06, 0.1));
+            let long = rng.range_f32(0.75, 1.);
+            let c = shed.colour(&mut rng, d.dry);
+            let tone = rng.range_f32(0.55, 1.25);
+            if paired && k % 2 == 1 {
+                sheath[2] += spread;
+            } else {
+                sheath = own;
+            }
+            if k % stride != 0 {
+                continue;
+            }
+            let (s, o) = sin_cos(sheath[0]);
+            let (dz, dx) = sin_cos(sheath[2]);
+            let first = (m.positions.len() / 3) as u32;
+            for j in 0..=steps {
+                let t = j as f32 / steps as f32;
+                // From its middle, or the sheath a pair shares.
+                let u = long * if paired { t } else { t - 0.5 };
+                let side = bend * (t * t - t);
+                let w = half * if j == steps && stride == 1 { 0.35 } else { 1. };
+                for edge in [-1., 1.] {
+                    let v = side + edge * w;
+                    m.positions.extend([
+                        x + size * (sheath[1] * o + u * dx - v * dz),
+                        y + size * (sheath[3] + tilt * t).max(0.004),
+                        z + size * (sheath[1] * s + u * dz + v * dx),
+                    ]);
+                    m.uvs.extend([0.5 + 0.5 * edge, 1. - t]);
+                    m.colors.extend(c.map(|c| c * tone * (0.8 + 0.2 * t)));
+                }
+                if j > 0 {
+                    let p = first + 2 * j as u32;
+                    m.indices.extend([p - 2, p - 1, p + 1, p - 2, p + 1, p]);
+                }
+            }
+        }
+    }
+    Ok(m)
+}
+
+/// How far [`needles`] of `size` stray when only every third and every ninth
+/// is drawn: as far as the gaps they leave, or as half a ninth's width.
+pub(crate) fn needles_stray(size: f32) -> [f32; 2] {
+    [0.06 * size, (0.18 * size).max(0.0072)]
+}
+
+/// The one leaf or twig in `m`, as [`debris`] lays it out, on a few of its
+/// vertices, then on fewer, and how far each strays from it in metres at its
+/// `size`: a leaf without its stalk, on the rows that bound its lobes; a twig
+/// on 24 triangles, then nothing.
+pub(crate) fn coarse_debris(
+    m: &GroundMesh,
+    size: f32,
+    twig: bool,
+    shed: bool,
+) -> [(GroundMesh, f32); 2] {
+    if m.positions.is_empty() {
+        return Default::default();
+    }
+    if !twig {
+        let cells @ [_, columns] = leaf_cells(shed);
+        let near = coarse_leaf(m, cells, &[0, columns / 2, columns], 10, 0.04 * size);
+        let mut far = coarse_leaf(m, cells, &[0, columns], 3, 0.);
+        far.1 = far.1.max(1.5 * near.1);
+        return [near, far];
+    }
+    let mut out = GroundMesh::default();
+    for fork in 0..2 {
+        for (j, row) in [0, 4, 8].into_iter().enumerate() {
+            for (i, column) in [0, 3, 6].into_iter().enumerate() {
+                let k = copy_vertex(m, fork * 72 + row * 8 + column, &mut out);
+                if j > 0 {
+                    // Its faces look out.
+                    let (a, b) = (k - i as u32 + (i as u32 + 1) % 3, k);
+                    out.indices.extend([a - 3, b - 3, b, a - 3, b, a]);
+                }
+            }
+        }
+    }
+    [(out, 0.02 * size), Default::default()]
+}
+
+/// Copies vertex `k` of `m` to the end of `out`, and says where it lies there.
+fn copy_vertex(m: &GroundMesh, k: usize, out: &mut GroundMesh) -> u32 {
+    out.positions.extend(&m.positions[3 * k..3 * k + 3]);
+    out.colors.extend(&m.colors[3 * k..3 * k + 3]);
+    out.uvs.extend(&m.uvs[2 * k..2 * k + 2]);
+    (out.positions.len() / 3 - 1) as u32
+}
+
+/// The blade of `cells` rows and columns that `m` starts with, on its columns
+/// `over` and on rows added where it strays most, until it strays less than
+/// `within` or has `most` of them. It keeps the blade's area and mean colour.
+fn coarse_leaf(
+    m: &GroundMesh,
+    [rows, columns]: [usize; 2],
+    over: &[usize],
+    most: usize,
+    within: f32,
+) -> (GroundMesh, f32) {
+    let wide = columns + 1;
+    let at = |row: usize, column: usize| {
+        let k = 3 * (row * wide + column);
+        Vec3::new(m.positions[k], m.positions[k + 1], m.positions[k + 2])
+    };
+    // A column's place on a row, its half of the blade `grown` as wide.
+    let grown = |row: usize, column: usize, by: f32| {
+        let middle = at(row, columns / 2);
+        middle + (at(row, column) - middle) * by
+    };
+    let strays = |down: &[usize], by: f32| {
+        let mut worst = (0f32, 0);
+        for s in down.windows(2) {
+            for row in s[0]..=s[1] {
+                let t = (row - s[0]) as f32 / (s[1] - s[0]) as f32;
+                for &c in over {
+                    let on = grown(s[0], c, by).lerp(grown(s[1], c, by), t);
+                    let off = on.distance(at(row, c));
+                    if off > worst.0 {
+                        worst = (off, row);
+                    }
+                }
+            }
+        }
+        worst
+    };
+    let mut down = vec![0, rows];
+    while down.len() <= most {
+        let (off, row) = strays(&down, 1.);
+        if off <= within || down.contains(&row) {
+            break;
+        }
+        down.push(row);
+        down.sort_unstable();
+    }
+    let area = |down: &[usize]| -> f32 {
+        let across = |row| at(row, 0).distance(at(row, columns));
+        down.windows(2)
+            .map(|s| (across(s[0]) + across(s[1])) * (s[1] - s[0]) as f32)
+            .sum()
+    };
+    let every: Vec<usize> = (0..=rows).collect();
+    let by = area(&every) / area(&down);
+    let mut out = GroundMesh::default();
+    for (j, &row) in down.iter().enumerate() {
+        for (i, &column) in over.iter().enumerate() {
+            let k = copy_vertex(m, row * wide + column, &mut out);
+            out.positions[3 * k as usize..].copy_from_slice(&grown(row, column, by).to_array());
+            if j > 0 && i > 0 {
+                let across = over.len() as u32;
+                out.indices
+                    .extend([k - across - 1, k - across, k, k - across - 1, k, k - 1]);
+            }
+        }
+    }
+    let mean = |colors: &[f32]| -> [f32; 3] {
+        let of = colors.as_chunks::<3>().0;
+        std::array::from_fn(|k| of.iter().map(|c| c[k]).sum::<f32>() / of.len() as f32)
+    };
+    let (whole, few) = (mean(&m.colors[..3 * (rows + 1) * wide]), mean(&out.colors));
+    for c in out.colors.as_chunks_mut::<3>().0 {
+        for k in 0..3 {
+            c[k] *= whole[k] / few[k];
+        }
+    }
+    let off = strays(&down, by).0;
+    (out, off)
+}
+
+pub(crate) fn debris(
+    d: GroundSitesDesc,
+    twig: bool,
+    shed: Option<&Shed>,
+) -> Result<GroundMesh, String> {
+    let margin = shed.and_then(|s| s.margin.as_deref());
+    let [rows, columns] = leaf_cells(margin.is_some());
     sites(&d, 8192)?;
     let mut rng = Rng::new(d.seed);
     let mut m = GroundMesh::default();
@@ -224,20 +424,25 @@ pub(crate) fn debris(d: GroundSitesDesc, twig: bool) -> Result<GroundMesh, Strin
         let bend = rng.range_f32(-0.19, 0.19);
         let width = rng.range_f32(0.12, 0.235);
         let curl = rng.range_f32(0.025, 0.12);
+        let own = shed.map(|s| s.colour(&mut rng, d.dry));
         if !twig {
-            for j in 0..=20 {
-                let t = j as f32 / 20.;
+            for j in 0..=rows {
+                let t = j as f32 / rows as f32;
                 let u = t - 0.5;
-                let w = width * (0.016 + 4. * t * (1. - t)).sqrt() * (1.28 - 0.64 * t);
-                for i in 0..=8 {
-                    let a = i as f32 * 0.25 - 1.;
-                    let edge = if i == 0 || i == 8 {
-                        rng.range_f32(0.77, 1.)
+                let w = match margin {
+                    // Its blade shrinks a little as it dries, never to nothing.
+                    Some(m) => (m[j] * (1. - curl)).max(0.008),
+                    None => width * (0.016 + 4. * t * (1. - t)).sqrt() * (1.28 - 0.64 * t),
+                };
+                for i in 0..=columns {
+                    let a = 2. * i as f32 / columns as f32 - 1.;
+                    let edge = if i == 0 || i == columns {
+                        rng.range_f32(if margin.is_some() { 0.93 } else { 0.77 }, 1.)
                     } else {
                         1.
                     };
                     let v = w * a * edge;
-                    let rib = if i == 4 { 0.009 } else { 0. };
+                    let rib = if 2 * i == columns { 0.009 } else { 0. };
                     let h = 0.018 + curl * (u * u * 2. + a * a * 0.6) + bend * u * v * 3. + rib;
                     let k = (m.positions.len() / 3) as u32;
                     m.positions.extend(point(u, h, v + bend * u * u));
@@ -246,13 +451,11 @@ pub(crate) fn debris(d: GroundSitesDesc, twig: bool) -> Result<GroundMesh, Strin
                     let l = tone
                         * edge
                         * (0.66 + rib * 51. + decay * 0.55 + rng.range_f32(0., 0.26)).max(0.16);
-                    m.colors.extend([
-                        (0.102 + 0.082 * d.dry) * l,
-                        (0.054 + 0.031 * d.dry) * l,
-                        0.027 * l,
-                    ]);
+                    let base = own.unwrap_or([0.102 + 0.082 * d.dry, 0.054 + 0.031 * d.dry, 0.027]);
+                    m.colors.extend(base.map(|c| c * l));
                     if i > 0 && j > 0 {
-                        m.indices.extend([k - 10, k - 9, k, k - 10, k, k - 1]);
+                        let below = k - columns as u32 - 1;
+                        m.indices.extend([below - 1, below, k, below - 1, k, k - 1]);
                     }
                 }
             }

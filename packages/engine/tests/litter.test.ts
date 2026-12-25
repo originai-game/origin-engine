@@ -51,7 +51,7 @@ test("a halo as wide as its reach joins two halves without a seam", () => {
 });
 
 test("a litter prototype comes with a few triangles that keep its outline", () => {
-  const { cover, coarse, coarseErrors } = must(og.procgen.landscape({
+  const { cover, coarse, coarseErrors, far, farErrors } = must(og.procgen.landscape({
     terrain: { columns: 9, rows: 9, size: { x: 8, y: 8 } }, layers: [{ kind: 1, radius: 1 }, { kind: 2, radius: 1 }, { kind: 3, radius: 1 }],
     cover: (["litter", "twig", "gravel"] as const).map((shape, i) => ({ kind: i + 1, shape, prototype: true, size: 0.1, seed: 5 })),
   }, new Float32Array(81)));
@@ -62,4 +62,51 @@ test("a litter prototype comes with a few triangles that keep its outline", () =
     for (const k of [0, 2]) expect(Math.abs(extent(coarse[i].positions, k) - extent(cover[i].positions, k))).toBeLessThan(0.03);
   }
   expect(coarse[2].indices.length).toBe(0);
+  // A leaf comes with a second, whose error CoverMesh takes only above the first's; a twig and a stone with none.
+  expect(far[0].indices.length).toBeLessThan(coarse[0].indices.length / 2);
+  expect(farErrors[0]).toBeGreaterThan(coarseErrors[0]);
+  for (const i of [1, 2]) expect(far[i].indices.length + farErrors[i]).toBe(0);
+});
+
+test("litter with a plant is that plant's leaf, or a conifer's needles", () => {
+  const shed = (plant: object | undefined, more: object = {}) => og.procgen.landscape({
+    terrain: { columns: 9, rows: 9, size: { x: 8, y: 8 } }, layers: [{ kind: 1, radius: 1 }],
+    cover: [{ kind: 1, shape: "litter", prototype: true, size: 0.1, seed: 5, dry: 0, ...(plant ? { plant } : {}), ...more }],
+  }, new Float32Array(81));
+  const one = (plant: object, more = {}) => { const v = must(shed(plant, more)); return { fine: v.cover[0], coarse: v.coarse[0], error: v.coarseErrors[0], far: v.far[0], farError: v.farErrors[0] }; };
+  // Seen from above, each face's area; leaves barely overlap themselves.
+  const area = ({ positions: p, indices }: { positions: Float32Array; indices: Uint32Array }) => {
+    let sum = 0;
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => 3 * indices[i + k]);
+      sum += Math.abs((p[b]-p[a])*(p[c+2]-p[a+2]) - (p[c]-p[a])*(p[b+2]-p[a+2])) / 2;
+    }
+    return sum;
+  };
+  const red = (c: Float32Array) => c.filter((_, i) => i % 3 === 0).reduce((a, b) => a + b, 0) / c.filter((_, i) => i % 3 === 1).reduce((a, b) => a + b, 0);
+  const oak = one({ kind: "oak" }), birch = one({ kind: "birch" }), fir = one({ kind: "fir" }, { size: 0.02 });
+  // An oak's autumn is redder than a birch's yellow; browned, they are alike.
+  expect(red(oak.fine.colors)).toBeGreaterThan(1.3 * red(birch.fine.colors));
+  const [brownOak, brownBirch] = ["oak", "birch"].map(kind => red(one({ kind }, { dry: 1 }).fine.colors));
+  expect(Math.abs(brownOak / brownBirch - 1)).toBeLessThan(0.03);
+  // The few triangles keep the leaf's area, not its stalk, and stray from it by a few millimetres in 10 cm; the fewest cut across its lobes.
+  for (const { fine, coarse, error, far, farError } of [oak, birch]) {
+    expect(coarse.indices.length).toBeLessThan(fine.indices.length / 10);
+    expect(far.indices.length).toBeLessThan(coarse.indices.length / 2);
+    for (const few of [coarse, far]) {
+      expect(area(few) / area(fine)).toBeGreaterThan(0.8);
+      expect(area(few) / area(fine)).toBeLessThan(1.05);
+    }
+    expect(error).toBeLessThan(0.007);
+    expect(farError).toBeGreaterThan(error);
+  }
+  const bare = one({ leaves: { width: 0.68, outline: { lobes: 4, lobeDepth: 0.9 } } }), whole = one({ leaves: { width: 0.68, outline: { lobes: 0 } } });
+  expect(area(bare.fine)).toBeLessThan(0.8 * area(whole.fine));
+  expect(oak.farError).toBeGreaterThan(birch.farError);
+  for (const few of [fir.coarse, fir.far]) expect(area(few) / area(fir.fine)).toBeCloseTo(1, 0);
+  expect(fir.coarse.indices.length).toBeLessThan(fir.fine.indices.length / 8);
+  expect(fir.far.indices.length).toBeLessThan(fir.coarse.indices.length / 2);
+  expect(fir.farError).toBeGreaterThan(fir.error);
+  expect(shed({ kind: "oak" }, { shape: "twig" }).ok).toBe(false);
+  expect(shed({ kind: "cactus" }).ok).toBe(false);
 });

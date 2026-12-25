@@ -195,6 +195,25 @@ impl Lobe {
     }
 }
 
+/// Half the width of a leaf of outline `o`, a share of its length, at each of
+/// `rows` even steps from its stem to its tip: its lobes and bays, not its
+/// teeth.
+pub fn leaf_margin(o: &LeafOutline, width: f64, rows: usize) -> Vec<f64> {
+    const N: u32 = 200;
+    let whole = LeafOutline { teeth: 0, ..*o };
+    let shape = Outline::new(&whole, width, 0);
+    (0..=rows)
+        .map(|j| {
+            let t = j as f64 / rows as f64;
+            (0..=N)
+                .rev()
+                .map(|i| 0.5 * width * f64::from(i) / f64::from(N))
+                .find(|x| shape.inside(*x, t) > 0.0)
+                .unwrap_or(0.0)
+        })
+        .collect()
+}
+
 /// The smallest hull of six corners, widest across its middle, round every
 /// variant of `o`.
 pub(super) fn hull(o: &LeafOutline, width: f64) -> Hull {
