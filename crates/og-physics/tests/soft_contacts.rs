@@ -4,6 +4,7 @@
 use crate::support;
 
 use og_core::glam::Vec3;
+use og_core::math::quat_from_axis_angle;
 use og_ecs::{Entity, World};
 use og_physics::*;
 use support::*;
@@ -350,6 +351,45 @@ fn a_gale_drives_a_cloth_no_faster_than_it_blows() {
                 "lift {lift}, tick {tick}: {speed} m/s in gusts of {gusts}"
             );
             before = after;
+        }
+    }
+}
+
+#[test]
+fn a_flag_in_gusts_keeps_its_length() {
+    let (columns, spacing) = (20, 0.08);
+    for turn in 0..8 {
+        let way = quat_from_axis_angle(Vec3::Y, turn as f32 * 0.8) * Vec3::X;
+        let (mut w, p) = world(Physics::default(), 1);
+        let flag = Cloth {
+            columns: columns as u32,
+            rows: 13,
+            spacing,
+            pins: PIN_LEFT,
+            density: 0.15,
+            wind: way * 9.0,
+            gust: 0.8,
+            drag: 1.2,
+            lift: 0.6,
+            ..Cloth::default()
+        };
+        let e = w.spawn((at(0.0, 4.0, 0.0), flag)).unwrap();
+        // It is spread out at first, in the full wind at once.
+        run(&mut w, 60);
+        for t in 0..600 {
+            w.step().unwrap();
+            let q = cloth_points(&p, e);
+            for i in 0..q.len() {
+                let beside = (i % columns + 1 < columns).then_some(i + 1);
+                for j in beside
+                    .into_iter()
+                    .chain([i + columns])
+                    .filter(|&j| j < q.len())
+                {
+                    let length = q[i].distance(q[j]) / spacing;
+                    assert!(length < 1.1, "wind {way}, tick {t}: {i} to {j} is {length}");
+                }
+            }
         }
     }
 }
