@@ -84,11 +84,12 @@ fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f
 // (light arriving through a sheet): what the screen gathered where the
 // camera drew this surface, else a gather of its own.
 fn surface_probes(at: ShadeAt, n: vec3<f32>) -> GiSample {
-  if (OG_GI && at.screen && at.opaque) {
-    let s = screen_probes(at.frag, at.p, n);
-    if (s.w >= 0.0) { return GiSample(s.r, s.g, s.b, s.w); }
-  }
-  return gi_sample_side(at.p, n, select(-at.v, at.v, dot(n, at.n) >= 0.0));
+  var s = ScreenProbes(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), -1.0);
+  if (OG_GI && at.screen && at.opaque) { s = screen_probes(at.frag, at.p, n); }
+  // Returning from inside the branch above crashed Apple's shader compiler in
+  // the shaders that discard, wherever OG_LOCAL_LIGHTS was off.
+  if (!(s.w >= 0.0)) { return gi_sample_side(at.p, n, select(-at.v, at.v, dot(n, at.n) >= 0.0)); }
+  return GiSample(s.r, s.g, s.b, s.w);
 }
 
 // What stands open round a surface: the screen's occlusion at its pixel

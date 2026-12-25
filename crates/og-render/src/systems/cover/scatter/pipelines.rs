@@ -616,6 +616,7 @@ mod tests {
             );
             for (name, mask, filt) in [
                 ("NONE", Features::NONE, ShadowFilter::Hard),
+                ("GI", Features::GI, ShadowFilter::Hard),
                 (
                     "LOCAL_LIGHTS|AREA",
                     Features::LOCAL_LIGHTS | Features::AREA,
