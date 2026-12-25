@@ -170,14 +170,13 @@ pub fn weather(
 }
 
 impl WeatherLook {
-    /// The way (unit) shelter is looked for against the rain or snow it has
-    /// falling now ([`og_env::weather::shelter_fall`]); `None` while none
-    /// falls. (What drifts, dust and sand, blows in under a roof:
+    /// The rain or snow it has falling now, on surfaces that stay dry under
+    /// it; `None` while none falls. (What drifts, dust and sand, blows in under a roof:
     /// [`WeatherLook::blown`]; a flat view's has no roofs.)
-    pub fn falling(&self) -> Option<Vec3> {
+    pub fn falling(&self) -> Option<crate::SurfaceWeather> {
         let falls = |l| !matches!(l, PrecipitationLayer::None | PrecipitationLayer::Dust);
         self.has(falls)
-            .then(|| og_env::weather::shelter_fall(self.fall))
+            .then(|| crate::SurfaceWeather::default().under(self))
     }
 
     /// The wind the dust or sand it has in the air blows along on; `None`
@@ -309,7 +308,9 @@ mod tests {
         };
         let falling = |kind, intensity, layer| look(kind, intensity, layer).falling();
         for kind in [WeatherKind::Rain, WeatherKind::Blizzard] {
-            let fall = falling(kind, 1.0, None).unwrap();
+            let on_dry = falling(kind, 1.0, None).unwrap();
+            assert_eq!(on_dry.rain > 0.0, kind == WeatherKind::Rain, "{kind:?}");
+            let fall = on_dry.fall;
             assert!(fall.x > 0.5 && fall.y < -0.7, "{kind:?}: {fall}");
             assert_eq!(falling(kind, 0.0, None), None);
             assert_eq!(falling(kind, 1.0, Some(3)), None);

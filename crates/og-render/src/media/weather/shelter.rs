@@ -38,22 +38,24 @@ pub(crate) struct Shelter {
 }
 
 impl SceneAtmosphere {
+    /// The weather on the scene's surfaces, or what falls on dry ones.
+    pub(crate) fn weather(&self) -> Option<super::SurfaceWeather> {
+        self.surface_weather.or(self.falling)
+    }
+
     /// The shelter this scene draws: what lies on its surfaces is laid by it,
     /// and what falls is kept off by it whether any of it lies or not.
     pub(crate) fn shelter(&self) -> Option<Shelter> {
-        let default = super::SurfaceWeather::default();
-        let (side, fall) = match (&self.surface_weather, self.falling, self.blown) {
-            (Some(w), ..) => (w.shelter, w.fall),
-            (None, Some(fall), _) => (default.shelter, fall),
-            (None, None, Some(_)) => (default.shelter, default.fall),
-            (None, None, None) => return None,
+        let w = match self.weather() {
+            None if self.blown.is_none() => return None,
+            w => w.unwrap_or_default(),
         };
-        (side > 0.0).then_some(Shelter {
-            side,
-            fall,
+        (w.shelter > 0.0).then_some(Shelter {
+            side: w.shelter,
+            fall: w.fall,
             reach: SHELTER_REACH,
             // (Rain runs off a moving roof; dust round it hardly shows.)
-            still: self.surface_weather.is_none() && self.falling.is_none(),
+            still: self.weather().is_none(),
         })
     }
 
