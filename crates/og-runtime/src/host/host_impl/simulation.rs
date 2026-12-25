@@ -240,6 +240,9 @@ macro_rules! __og_host_bindings_simulation {
                     desc.as_deref(),
                 ))
             }
+            fn og_physics_contacts(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_contacts(world, entity))
+            }
             fn og_physics_mass_properties(&self, world: u32, entity: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_physics_mass_properties(
                     world, entity,

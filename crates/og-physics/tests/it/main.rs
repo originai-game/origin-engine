@@ -4,6 +4,8 @@ mod beyond_determinism;
 mod breaks_and_hooks;
 #[path = "../buoyancy.rs"]
 mod buoyancy;
+#[path = "../contacts.rs"]
+mod contacts;
 #[path = "../edits.rs"]
 mod edits;
 #[path = "../fluid_hold.rs"]

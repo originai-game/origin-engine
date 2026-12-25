@@ -608,3 +608,40 @@ test("many rays or sweeps in one call answer as each alone, in a system and betw
   expect(refused.ok ? "" : refused.reason).toContain("ray 1: ");
   engine.destroy();
 });
+
+test("contacts are the last step's, go back with a snapshot and end with the world", () => {
+  const scene = (world: World) => {
+    box(world, "plate", { x: 0, y: 0, z: 0 }, { x: 4, y: 1, z: 4 });
+    const crate = box(world, "crate", { x: 0, y: 1.2, z: 0 }, { x: 1, y: 1, z: 1 });
+    must(world.insert(crate, og.RigidBody, { mass: 3 }));
+  };
+  const forces = (world: World) => must(og.physics.contacts(world, world.find("plate")!)).map((t) => t.force);
+  const before: number[][] = [], after: number[][] = [];
+  const Before = defineSystem("PtBefore", { reads: [og.Transform] }, (_q, _time, world) => { before.push(forces(world)); });
+  const After = defineSystem("PtAfter", { reads: [og.Transform], phase: "late" }, (_q, _time, world) => { after.push(forces(world)); });
+  const engine = start(og.game({ tick: 60, systems: [Before, After], start: scene }));
+  const { world } = engine;
+  expect(forces(world)).toEqual([]);
+  const between: number[][] = [];
+  for (let i = 0; i < 60; i++) {
+    must(engine.advance(1));
+    between.push(forces(world));
+  }
+  // An update system reads the tick before's, a late one this tick's, as between ticks.
+  expect(after).toEqual(between);
+  expect(before).toEqual([[], ...between.slice(0, -1)]);
+  expect(between.at(-1)![0]).toBeCloseTo(3 * 9.81, 1);
+
+  const kept = must(og.physics.contacts(world, world.find("plate")!));
+  const snap = engine.probe.snapshot() as { id: string };
+  must(world.set(world.find("crate")!, og.Velocity, { linear: { x: 0, y: 20, z: 0 } }));
+  must(engine.advance(10));
+  expect(forces(world)).toEqual([]);
+  engine.probe.restore(snap.id);
+  expect(must(og.physics.contacts(world, world.find("plate")!))).toEqual(kept);
+
+  must(og.resetWorld(world, []));
+  scene(world);
+  expect(forces(world)).toEqual([]);
+  engine.destroy();
+});

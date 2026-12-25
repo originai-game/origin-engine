@@ -240,6 +240,35 @@ pub struct MassProperties {
     pub inertia: Vector3,
 }
 
+/// A solid collider that an entity touches (og.physics.contacts).
+pub struct TouchingContact {
+    /// The entity's own collider in the contact: itself, or for a compound body one of its children.
+    pub collider: Entity,
+    /// The collider it touches.
+    pub other: Entity,
+    /// The body `other` belongs to; `other` itself when it has none.
+    pub otherBody: Entity,
+    /// The middle of the points where they touch, each weighed by how hard it presses.
+    #[og::unit(m)]
+    pub point: Vector3,
+    /// The unit normal there, out of `other` towards the entity (z is 0 in 2D).
+    pub normal: Vector3,
+    /// How hard `other` pushes the entity along `normal`: the solver's normal impulse over the tick's last physics substep (og.Physics.substeps; with 1, the whole tick) divided by that substep's length, so it reads the same at any substep count. A resting box presses with its weight. Friction is not in it.
+    #[og::min(0)]
+    #[og::unit(newton)]
+    pub force: f32,
+    /// How hard `other` drags the entity along the surface, over the same substep.
+    #[og::unit(newton)]
+    pub friction: Vector3,
+    /// The entity's velocity along the surface at `point`, relative to `other`: not zero while it slides.
+    #[og::unit(mps)]
+    pub slip: Vector3,
+    /// The entity's surface tag at the point (Collider.surfaceTag).
+    pub surfaceTag: u32,
+    /// `other`'s surface tag at the point (Collider.surfaceTag, or a terrain layer's).
+    pub otherSurfaceTag: u32,
+}
+
 /// Geometry for convex, triangle-mesh and polyline colliders, in the mesh's own space.
 #[og::desc]
 pub struct MeshDesc {
@@ -348,6 +377,21 @@ pub fn overlapPoint(
     /// The point and the filter.
     desc: PointOverlapDesc,
 ) -> Result<List<Entity>> {
+}
+
+/// The solid colliders an entity touches and how hard, for as long as they touch: a scrape's sound and sparks, a pressure plate, what a crate stands on. Always what the last physics step left: an update system reads the previous tick's, a late one (after og.physics) this tick's, and between ticks it is the last tick's, without the edits made since. Nothing before the first step. After a restore or a rollback it is what it was when the snapshot was taken; after og.resetWorld nothing until a step, and never a despawned entity. Changes nothing and costs a game that does not ask nothing. For the moment of a hit read og.CollisionStarted.
+#[og::aliases(
+    "contact force, pressure plate, scrape, sliding sound, Unity OnCollisionStay, Collision.contacts, Godot get_contact_impulse"
+)]
+#[og::returns(
+    "One entry per pair of colliders, by the entity's collider, then the other, in entity order; empty when it touches nothing."
+)]
+pub fn contacts(
+    /// The world.
+    world: World,
+    /// A body, one of its child colliders, or a collider without a body.
+    entity: Entity,
+) -> Result<List<TouchingContact>> {
 }
 
 /// The live simulation's computed mass, world centre of mass and local principal inertia for a RigidBody entity, or null if not a body. Uses the same initialization and tick boundary as castRay.

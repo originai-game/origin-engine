@@ -231,6 +231,32 @@ pub struct PointOverlapDesc {
     pub filter: QueryFilter,
 }
 
+/// A solid collider an entity touches, as the last step left it
+/// ([`crate::PhysicsSystem::contacts`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Touch {
+    /// The entity's collider in the contact: itself, or a compound child's.
+    pub collider: Entity,
+    /// The collider it touches.
+    pub other: Entity,
+    /// The body of `other`, else `other`.
+    pub other_body: Entity,
+    /// The middle of the contact points, each weighed by how hard it presses.
+    pub point: Vec3,
+    /// Out of `other`, towards the entity.
+    pub normal: Vec3,
+    /// How hard `other` pushes the entity along `normal`, over the last
+    /// substep (N).
+    pub force: f32,
+    /// How hard `other` drags the entity along the surface, over the last
+    /// substep (N).
+    pub friction: Vec3,
+    /// The entity's velocity along the surface at `point`, relative to `other`.
+    pub slip: Vec3,
+    pub surface_tag: u32,
+    pub other_surface_tag: u32,
+}
+
 /// A body's simulated mass properties as computed by the solver.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MassProperties {

@@ -225,6 +225,7 @@ function physics(host: string, ...extra: string[]) {
   return JSON.parse(out.trim().split("\n").pop()!) as {
     tick: number; hash: string; hashAtLoad: string; body63: { y: number } | null; tally: { entered: number; started: number; contacts: number; inside: number } | null;
     wheels: { value: number; broken: boolean }[];
+    touching: { force: number }[];
     snapshot?: string; refused?: string; restored?: { tick: number; hash: string };
     lanes?: { threads: number; pool: string; parallelCalls: number; sites: Record<string, { calls: number }> };
     modules?: string[];
@@ -240,6 +241,9 @@ for (const profile of ["3d", "2d"]) {
     expect(web.body63).toEqual(node.body63);
     expect(web.tally).toEqual(node.tally);
     expect(web.wheels).toEqual(node.wheels);
+    // What lies on the floor and how hard, to the bit and in one order.
+    expect(web.touching).toEqual(node.touching);
+    expect(node.touching.filter((t) => t.force > 0).length).toBeGreaterThan(10);
     // The drive broke; what it drove was turning.
     expect(node.wheels.map((w) => w.broken)).toEqual([true, false, false]);
     expect(Math.abs(node.wheels[2]!.value)).toBeGreaterThan(0);

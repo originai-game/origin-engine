@@ -30,6 +30,15 @@ pub(crate) fn unv(x: rp::Vector) -> Vec3 {
     Vec3::new(x.x, x.y, 0.0)
 }
 
+/// The friction impulse on collider 1 of contact points the solver took
+/// together, `normal` pointing out of it.
+pub(crate) fn friction<'a>(
+    normal: Vec3,
+    points: impl Iterator<Item = &'a rp::ContactData> + Clone,
+) -> Vec3 {
+    normal.cross(Vec3::Z) * points.map(|p| p.tangent_impulse.x).sum::<f32>()
+}
+
 /// The rotation about z of a quaternion: the direction its x axis takes in
 /// the xy plane (exact for a pure z rotation; a tilted one is projected).
 pub(crate) fn rot(q: Quat) -> rp::Rotation {

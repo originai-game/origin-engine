@@ -766,6 +766,43 @@ pub fn og_physics_overlap_point(world: u32, desc: Option<&[u8]>) -> Result<Vec<u
     })()
 }
 
+pub fn og_physics_contacts(world: u32, entity: f64) -> Result<Vec<wire::TouchingContact>, String> {
+    if entity.fract() != 0.0 || !(0.0..9_007_199_254_740_992.0).contains(&entity) {
+        return Err(format!("{entity} is not an entity"));
+    }
+    let eng = engine(world)?;
+    let physics = eng.state.borrow().physics.clone();
+    let physics = physics.ok_or("this engine has no physics")?;
+    let of = Entity::from_bits(entity as u64);
+    let touches = match running(world) {
+        Some(frame) => {
+            // SAFETY: the frame is published while its system runs, and no
+            // game code is called here.
+            let ctx = unsafe { frame.ctx() };
+            physics.contacts(of, &|e| ctx.is_alive(e))
+        }
+        None => {
+            let world = eng.world_ref()?;
+            physics.contacts(of, &|e| world.is_alive(e))
+        }
+    };
+    Ok(touches
+        .into_iter()
+        .map(|t| wire::TouchingContact {
+            collider: t.collider.to_bits(),
+            other: t.other.to_bits(),
+            other_body: t.other_body.to_bits(),
+            point: t.point,
+            normal: t.normal,
+            force: t.force,
+            friction: t.friction,
+            slip: t.slip,
+            surface_tag: t.surface_tag,
+            other_surface_tag: t.other_surface_tag,
+        })
+        .collect())
+}
+
 pub fn og_physics_mass_properties(
     world: u32,
     entity: f64,
