@@ -96,3 +96,61 @@ impl Target {
         }
     }
 }
+
+/// A small square of samples that keeps only what is covered: a
+/// [`Target`]'s `covered`, for the thousands of clusters a crown measures.
+#[derive(Default)]
+pub(super) struct Seen([u16; Seen::SIDE]);
+
+impl Seen {
+    pub const SIDE: usize = 16;
+
+    pub fn count(&self) -> u32 {
+        self.0.iter().map(|row| row.count_ones()).sum()
+    }
+
+    /// Covers what [`Target::triangle`] would.
+    pub fn triangle(&mut self, [a, b, c]: [[f64; 2]; 3], uv: [[f64; 2]; 3], cut: Option<&Cut>) {
+        // Only the samples inside its box: most triangles hold none.
+        let lo = |k: usize| (a[k].min(b[k]).min(c[k]) - 0.5 - 1e-9).ceil().max(0.0) as usize;
+        let hi = |k: usize| {
+            let past = a[k].max(b[k]).max(c[k]) + 0.5 + 1e-9;
+            (past.max(0.0) as usize).min(Self::SIDE)
+        };
+        let (x0, x1) = (lo(0), hi(0));
+        if x0 >= x1 {
+            return;
+        }
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if area.abs() < 1e-12 {
+            return;
+        }
+        let (y0, y1) = (lo(1), hi(1));
+        for (y, row) in self.0.iter_mut().enumerate().take(y1).skip(y0) {
+            for x in x0..x1 {
+                if *row & (1 << x) != 0 {
+                    continue;
+                }
+                let p = [x as f64 + 0.5, y as f64 + 0.5];
+                let edge = |u: [f64; 2], v: [f64; 2]| {
+                    (v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0])
+                };
+                let w = [edge(b, c), edge(c, a), edge(a, b)];
+                if w.iter().any(|w| w * area < 0.0) {
+                    continue;
+                }
+                if let Some(cut) = cut {
+                    let [u, v] = [0, 1].map(|k| {
+                        w[0] / area * uv[0][k] + w[1] / area * uv[1][k] + w[2] / area * uv[2][k]
+                    });
+                    let texel =
+                        |v: f64| ((v.clamp(0.0, 1.0) * cut.side as f64) as usize).min(cut.side - 1);
+                    if cut.rgba[(texel(v) * cut.side + texel(u)) * 4 + 3] < 128 {
+                        continue;
+                    }
+                }
+                *row |= 1 << x;
+            }
+        }
+    }
+}
