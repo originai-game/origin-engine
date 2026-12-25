@@ -150,6 +150,35 @@ fn flip(v: DVec3) -> DVec3 {
     DVec3::new(-v.x, v.y, v.z)
 }
 
+/// How much longer the way round a bend is, at least, than the inside of its
+/// flesh needs for its sections not to cross there.
+const ROOM: f64 = 1.25;
+
+/// Spreads the turn of sections `ways` faces along a line through `points`
+/// where it bends too fast for how far each reaches (`reach`): sections that
+/// cross would leave a ledge on the inside of the bend.
+fn fan(ways: &mut [DVec3], points: &[DVec3], reach: &[f64]) {
+    const ROUNDS: usize = 800;
+    let step: Vec<f64> = points.windows(2).map(|p| (p[1] - p[0]).length()).collect();
+    let tight = |ways: &[DVec3], i: usize| {
+        (ways[i + 1] - ways[i]).length() * reach[i].max(reach[i + 1]) * ROOM > step[i]
+    };
+    for _ in 0..ROUNDS {
+        let mut most: f64 = 0.0;
+        for i in 1..ways.len() - 1 {
+            if tight(ways, i - 1) || tight(ways, i) {
+                let t = step[i - 1] / (step[i - 1] + step[i]).max(1e-12);
+                let way = ways[i - 1].lerp(ways[i + 1], t).normalize_or(ways[i]);
+                most = most.max((way - ways[i]).length());
+                ways[i] = way;
+            }
+        }
+        if most < 1e-5 {
+            return;
+        }
+    }
+}
+
 /// The centreline through a limb's joints: straight along each bone, eased
 /// round the joints, with an even frame along it.
 fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> Vec<Ring> {
@@ -179,9 +208,8 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
     let density = channel(|s| s.density);
     let stand = channel(|s| s.stand);
     let open = limb.ends.map(|e| e > 0.0);
-    let mut rings: Vec<Ring> = Vec::with_capacity(bones * STEPS + 1);
-    let mut arc = 0.0;
-    let mut last = root;
+    let mut points: Vec<DVec3> = Vec::with_capacity(bones * STEPS + 1);
+    let mut ways: Vec<DVec3> = Vec::with_capacity(bones * STEPS + 1);
     for k in 0..=bones * STEPS {
         let i = (k / STEPS).min(bones - 1);
         let t = (k - i * STEPS) as f64 / STEPS as f64;
@@ -201,13 +229,32 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
             + knots[i + 1] * (6.0 * t - 6.0 * t2)
             + m1 * (3.0 * t2 - 2.0 * t))
             .normalize_or(bone(i).normalize());
+        points.push(at);
+        ways.push(tangent);
+    }
+    let along_bones = |k: usize| k as f64 / STEPS as f64;
+    if limb.curve > 0.0 {
+        let reach = |k: usize| {
+            let u = along_bones(k);
+            along_from(&width, u, open).max(along_from(&height, u, open)) * girth
+        };
+        fan(
+            &mut ways,
+            &points,
+            &(0..points.len()).map(reach).collect::<Vec<_>>(),
+        );
+    }
+    let mut rings: Vec<Ring> = Vec::with_capacity(points.len());
+    let mut arc = 0.0;
+    let mut last = root;
+    for (k, (&at, &tangent)) in points.iter().zip(&ways).enumerate() {
         let side = limb.side.normalize();
         let side =
             (side - tangent * side.dot(tangent)).normalize_or(tangent.any_orthonormal_vector());
         let up = tangent.cross(side);
         arc += (at - last).length();
         last = at;
-        let u = i as f64 + t;
+        let u = along_bones(k);
         rings.push(Ring {
             at: at + up * along_from(&lift, u, open) * girth,
             tangent,
