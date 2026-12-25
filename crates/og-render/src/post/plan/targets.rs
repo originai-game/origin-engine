@@ -130,6 +130,9 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     if cfg.taa && !cfg.fsr {
         depth_usage |= wgpu::TextureUsages::COPY_SRC;
     }
+    if !msaa && has(FramePass::WaterPrepass) {
+        depth_usage |= wgpu::TextureUsages::COPY_SRC;
+    }
     if cfg.oit.is_some() {
         g.transient(
             GraphTarget::OitAccum,
@@ -209,7 +212,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
                     h,
                     DEPTH_FORMAT,
                     1,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 ),
             );
         }
@@ -622,4 +625,16 @@ fn under_depth(g: &mut RenderGraph, cx: &PlanCx) {
             wgpu::TextureUsages::TEXTURE_BINDING | usage,
         ),
     );
+    if cx.has(FramePass::WaterPrepass) {
+        g.transient(
+            GraphTarget::WaterDepth,
+            desc(
+                cfg.width,
+                cfg.height,
+                DEPTH_FORMAT,
+                1,
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
+            ),
+        );
+    }
 }

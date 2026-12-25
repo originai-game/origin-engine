@@ -3,7 +3,9 @@
 //! pass's water reads), then the bodies drawn into the prepass's targets
 //! over its depth (systems/water/draw.rs `draw_prepass`): their normals,
 //! velocities, view depth and roughness, so the screen's reflections trace
-//! them and every pass that reads the view depth ends at them.
+//! them and every pass that reads the view depth ends at them. They write a
+//! copy of its depth (`water-depth`), so a crest hides the trough behind it
+//! while the main pass still draws what lies under them.
 
 use super::*;
 
@@ -20,17 +22,16 @@ impl Renderer {
             height: self.height,
             depth_or_array_layers: 1,
         };
-        encoder.copy_texture_to_texture(
-            self.graph
-                .view(GraphTarget::LinDepth)
-                .texture()
-                .as_image_copy(),
-            self.graph
-                .view(GraphTarget::UnderDepth)
-                .texture()
-                .as_image_copy(),
-            size,
-        );
+        for (from, to) in [
+            (GraphTarget::LinDepth, GraphTarget::UnderDepth),
+            (post::prepass_depth(self.samples), GraphTarget::WaterDepth),
+        ] {
+            encoder.copy_texture_to_texture(
+                self.graph.view(from).texture().as_image_copy(),
+                self.graph.view(to).texture().as_image_copy(),
+                size,
+            );
+        }
         let stored = |name| {
             if self.graph.used_after(FramePass::WaterPrepass, name) {
                 wgpu::StoreOp::Store
@@ -66,16 +67,10 @@ impl Renderer {
                 ),
             ],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: self.graph.view(post::prepass_depth(self.samples)),
+                view: self.graph.view(GraphTarget::WaterDepth),
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Load,
-                    // The main pass goes on in a single-sampled prepass's
-                    // depth (post::shares_prepass_depth).
-                    store: if self.samples == 1 {
-                        wgpu::StoreOp::Store
-                    } else {
-                        wgpu::StoreOp::Discard
-                    },
+                    store: wgpu::StoreOp::Discard,
                 }),
                 stencil_ops: None,
             }),
