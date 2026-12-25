@@ -16,7 +16,7 @@ use crate::scene::{Camera, LightDesc, LightKind, Projection};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 /// The most cascades of the directional light's shadow map (the uniform's array size).
-pub(crate) const CASCADES: usize = 4;
+pub(crate) const CASCADES: usize = 7;
 
 /// How many shores the frame wets ([`FrameUniform::shores`]).
 pub(crate) const SHORES: usize = 4;

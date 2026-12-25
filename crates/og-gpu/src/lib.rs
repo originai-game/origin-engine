@@ -35,6 +35,14 @@ pub fn compat_wgsl(wgsl: &str) -> String {
     shader_composer::lower_compat(wgsl).into_owned()
 }
 
+/// The virtual shadow experiment's mode (frame.wgsl `OG_VSM`).
+pub fn vsm_mode() -> u32 {
+    static MODE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| {
+        std::env::var("OG_VSM").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+    })
+}
+
 /// Rewrites `wgsl` via [`compat_wgsl`] when `device` is a WebGPU
 /// compatibility-mode device (lacking `core-features-and-limits`); returns
 /// `wgsl` unchanged otherwise.
@@ -42,6 +50,15 @@ pub fn maybe_compat_wgsl<'a>(
     device: &wgpu::Device,
     wgsl: std::borrow::Cow<'a, str>,
 ) -> std::borrow::Cow<'a, str> {
+    // The virtual shadow experiment's mode, set for every module at once.
+    const VSM: &str = "const OG_VSM: u32 = 0u;";
+    let wgsl = match vsm_mode() {
+        0 => wgsl,
+        m if wgsl.contains(VSM) => {
+            wgsl.replace(VSM, &format!("const OG_VSM: u32 = {m}u;")).into()
+        }
+        _ => wgsl,
+    };
     if cfg!(target_arch = "wasm32")
         && !device
             .features()

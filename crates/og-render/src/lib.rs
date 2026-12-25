@@ -295,6 +295,7 @@ use shader::shaders;
 pub use shaders::{ShaderSource, UNBOUNDED_MODULES};
 use shading::lit_prelude::fluid_shared_source;
 use shading::shadow_atlas;
+use shading::shadow_pages;
 use shading::shadow_cache;
 use shading::shadow_fit;
 use shading::shadow_keep;

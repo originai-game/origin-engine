@@ -387,7 +387,7 @@ impl RenderQuality {
                 gi_cascades: 4,
                 gi_rays: 96,
                 shadowed_lights: MAX_SHADOWED_LIGHTS as u32,
-                shadow_cascades: crate::MAX_CASCADES,
+                shadow_cascades: if og_gpu::vsm_mode() > 0 { crate::MAX_CASCADES } else { 4 },
                 shadow_map_scale: 2.0,
                 reflection_layers: 16,
                 reflection_size: 256,

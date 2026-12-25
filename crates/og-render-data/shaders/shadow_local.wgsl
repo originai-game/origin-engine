@@ -31,7 +31,7 @@ fn cube_face(d: vec3<f32>) -> u32 {
 // Where a tile's taps may read: its square, inset half a texel.
 fn tile_rect(t: ShadowTile) -> ShadowRect {
   let half = 0.5 * shadow_texel();
-  return ShadowRect(t.rect.xy + half, t.rect.xy + t.rect.z - half, u32(t.rect.w));
+  return ShadowRect(t.rect.xy + half, t.rect.xy + t.rect.z - half, u32(t.rect.w), vec2<f32>(0.0), false);
 }
 
 // A world point through tile `t`: its uv in the atlas (held to the

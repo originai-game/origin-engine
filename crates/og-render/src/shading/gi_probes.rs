@@ -1198,6 +1198,7 @@ impl GiProbes {
                 ),
                 crate::shadow_atlas::atlas_layout_entry(1, compute),
                 crate::shadow_atlas::compare_layout_entry(2, compute),
+                crate::shadow_pages::layout_entry(compute),
                 // The reflection atlas (reflection_atlas.rs): the sky a ray
                 // that hits nothing sees.
                 crate::reflection_atlas::layout_entry(3, compute),

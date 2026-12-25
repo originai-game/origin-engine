@@ -80,6 +80,7 @@ impl Renderer {
             clouds::CloudShadow::layout_entry(12, wgpu::ShaderStages::FRAGMENT),
             // The light cookies (area.rs).
             area::cookie_layout_entry(wgpu::ShaderStages::FRAGMENT),
+            crate::shadow_pages::layout_entry(wgpu::ShaderStages::VERTEX_FRAGMENT),
         ];
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame"),

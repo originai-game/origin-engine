@@ -208,6 +208,11 @@ pub(crate) fn fit_cascades(
         let uniform = near + (far - near) * t;
         *split = lambda * log + (1.0 - lambda) * uniform;
     }
+    if og_gpu::vsm_mode() > 0 {
+        for (i, split) in splits.iter_mut().enumerate().take(count + 1) {
+            *split = if i == 0 { near } else { far * 0.5f32.powi((count - i) as i32) };
+        }
+    }
     splits[count] = far;
 
     let anchor_depth = (anchor - cam.position).dot(forward);

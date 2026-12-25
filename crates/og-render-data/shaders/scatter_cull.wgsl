@@ -38,8 +38,8 @@ struct CullView {
   lod: vec4<f32>,               // metres per metre of error: x camera, y second set; z retreat range, w off-camera mesh tolerance
   wind: array<FoliageWind, 2>,
   trample: vec4f,
-  shadow_error: vec4f,          // metres per cascade texel times the biased vegetation tolerance
-  cascades: array<array<vec4f, 12>, 4>, // receiver volumes swept towards the sun
+  shadow_error: array<vec4f, 2>, // metres per cascade texel times the biased vegetation tolerance
+  cascades: array<array<vec4f, 12>, 7>, // receiver volumes swept towards the sun
 };
 
 // scatter_cull.rs ItemGpu: one chunk.
@@ -87,7 +87,7 @@ struct CullRow {
 const CULL_LANES: u32 = 128u;
 const CULL_PER_LANE: u32 = 8u;
 const CULL_SET_WORDS: u32 = 20u;
-const CULL_SETS: u32 = 6u;
+const CULL_SETS: u32 = 9u;
 // How far past a level's switch its finer level still draws, crossfading
 // into it, as a share of the switch's distance (scatter_cull.rs
 // LOD_FADE): the card's crossfade is the last tenth before it.
@@ -124,7 +124,7 @@ struct CullRegions {
   fade: array<f32, CULL_SETS>,
   lean: vec2f,
   near: f32,
-  shadow_near: vec4f,
+  shadow_near: array<f32, 7>,
   roots: array<FoliageRoot, 2>,
   tone: vec2f,
 };
@@ -200,7 +200,8 @@ fn cull_regions(k: u32) -> CullRegions {
   let card = select(0u, item.bins.z & 1u, near < 1.0);
   var sets = vec2<u32>(0u);
   var fade: array<f32, CULL_SETS>;
-  var shadow_near = vec4f(near);
+  var shadow_near: array<f32, 7>;
+  var any_near = near > 0.0;
   for (var s = 0u; s < item.bins.w + item.source.z; s++) {
     let band = cull_band(s);
     let first = band.x;
@@ -214,12 +215,13 @@ fn cull_regions(k: u32) -> CullRegions {
       // Orthographic light: compare scaled cooked errors directly in metres.
       // The baked atlas uses the stricter camera tolerance. All parts use
       // the same error and share, but only the owner emits the whole tree.
-      let error = view.shadow_error[s - 2u];
+      let error = view.shadow_error[(s - 2u) / 4u][(s - 2u) % 4u];
       distance = error * view.lod.w;
       let atlas = item.shape.w * scale / view.lod.x;
       // A card in the camera can still throw a fine mesh shadow.
       if (atlas > 0.0) { share = 1.0 - smoothstep(0.9 * atlas, atlas, error); }
       shadow_near[s - 2u] = share;
+      any_near = any_near || share > 0.0;
     }
     var mask = select(0u, band.z << count, share < 1.0);
     if (count > 0u && share > 0.0) {
@@ -325,7 +327,7 @@ fn cull_regions(k: u32) -> CullRegions {
   }
   var roots: array<FoliageRoot, 2>;
   var tone: vec2f;
-  if (item.source.w == 2u && any(shadow_near > vec4f(0.0)) && any(sets != vec2u(0u))) {
+  if (item.source.w == 2u && any_near && any(sets != vec2u(0u))) {
     tone = scatter_tone(at.xz - item.offset.xz);
     let moved = vec3f(item.to_terrain[0].w, item.to_terrain[1].w, item.to_terrain[2].w);
     let tall = item.root.y * length(up * size);
@@ -373,7 +375,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   }
   var kept: array<vec2<u32>, CULL_PER_LANE>;
   var faded: array<array<f32, CULL_SETS>, CULL_PER_LANE>;
-  var shares: array<vec4f, CULL_PER_LANE>;
+  var shares: array<array<f32, 7>, CULL_PER_LANE>;
   var looks: array<vec4f, CULL_PER_LANE>;
   var tones: array<vec2f, CULL_PER_LANE>;
   var roots: array<array<FoliageRoot, 2>, CULL_PER_LANE>;

@@ -22,6 +22,7 @@ pub(crate) mod probe_content;
 pub(crate) mod probes;
 pub(crate) mod reflection_atlas;
 pub(crate) mod shadow_atlas;
+pub(crate) mod shadow_pages;
 pub(crate) mod shadow_cache;
 pub(crate) mod shadow_fit;
 pub(crate) mod shadow_keep;

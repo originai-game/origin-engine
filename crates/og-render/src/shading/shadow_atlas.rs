@@ -78,6 +78,8 @@ pub(crate) struct ShadowAtlas {
     /// Whether the far static view's square is kept in the first local
     /// layer.
     pub(crate) far: bool,
+    /// The experiment's physical pages, its last layers.
+    pub(crate) pages: crate::shadow_pages::ShadowPages,
 }
 
 impl ShadowAtlas {
@@ -96,6 +98,9 @@ impl ShadowAtlas {
         let cells = tiles + if far { FAR_TILES } else { 0 };
         let count =
             cascades + 2 * u32::from(shelter) + cells.div_ceil(TILES_PER_LAYER).max(1) as u32;
+        let first_page_layer = count;
+        let paged = if og_gpu::vsm_mode() >= 2 { cascades } else { 0 };
+        let count = count + paged;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow atlas"),
             size: wgpu::Extent3d {
@@ -117,7 +122,7 @@ impl ShadowAtlas {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             }),
-            layers: (0..count)
+            layers: (0..first_page_layer)
                 .map(|layer| {
                     texture.create_view(&wgpu::TextureViewDescriptor {
                         label: Some("shadow atlas layer"),
@@ -132,6 +137,7 @@ impl ShadowAtlas {
             cascades,
             shelter,
             far,
+            pages: crate::shadow_pages::ShadowPages::new(device, &texture, side, first_page_layer, paged),
             texture,
         }
     }

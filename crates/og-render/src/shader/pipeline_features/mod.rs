@@ -260,12 +260,13 @@ pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
         "shadow_pcss_impl",
         "fn shadow_depth_at(r: ShadowRect, uv: vec2<f32>) -> f32 {\n\
            let dims = vec2<i32>(textureDimensions(shadow_atlas));\n\
-           let clamped = clamp(uv, r.lo, r.hi);\n\
-           let coord = clamp(vec2<i32>(clamped * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));\n\
-           return textureLoad(shadow_atlas, coord, i32(r.layer), 0);\n\
+           let at = shadow_place(r, uv);\n\
+           let coord = clamp(vec2<i32>(at.xy * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));\n\
+           return textureLoad(shadow_atlas, coord, i32(at.z), 0);\n\
          }\n\
          \n\
-         fn shadow_blocker_search(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, search_radius: f32, turn: f32) -> vec2<f32> {\n\
+         fn shadow_blocker_search(whole: ShadowRect, uv: vec2<f32>, ref_depth: f32, search_radius: f32, turn: f32) -> vec2<f32> {\n\
+           let r = shadow_focus(whole, uv, search_radius);\n\
            let texel = shadow_texel();\n\
            var blocker_sum = 0.0;\n\
            var blocker_count = 0.0;\n\
@@ -280,8 +281,9 @@ pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
            return vec2<f32>(blocker_sum / blocker_count, blocker_count);\n\
          }\n\
          \n\
-         fn shadow_pcss_pcf(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32) -> f32 {\n\
-           if (radius <= 1.5) { return shadow_tent(r, uv, ref_depth); }\n\
+         fn shadow_pcss_pcf(whole: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32) -> f32 {\n\
+           if (radius <= 1.5) { return shadow_tent(whole, uv, ref_depth); }\n\
+           let r = shadow_focus(whole, uv, radius);\n\
            let texel = shadow_texel();\n\
            var lit = 0.0;\n\
            for (var i = 0u; i < 8u; i++) {\n\
@@ -299,8 +301,14 @@ pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
              lit = 1.0;\n\
            } else {\n\
              let blocker_dist = max((at.depth - blockers.x) / max(at.per_metre, 1e-6), 0.0);\n\
-             let penumbra = clamp(frame.shadow.x * blocker_dist / at.texel, 1.0, 24.0);\n\
-             lit = shadow_pcss_pcf(r, at.uv, at.depth, penumbra, turn + 0.785398);\n\
+             let width = frame.shadow.x * blocker_dist;\n\
+             let w = cascade_wide(c, width);\n\
+             if (w == c) {\n\
+               lit = shadow_pcss_pcf(r, at.uv, at.depth, clamp(width / at.texel, 1.0, 24.0), turn + 0.785398);\n\
+             } else {\n\
+               let up = cascade_at(w, p, n, n_dot_l);\n\
+               lit = shadow_pcss_pcf(cascade_rect(w), up.uv, up.depth, clamp(width / up.texel, 1.0, 24.0), turn + 0.785398);\n\
+             }\n\
            }",
     ),
     (

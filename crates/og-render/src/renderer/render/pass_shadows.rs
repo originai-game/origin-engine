@@ -616,6 +616,9 @@ impl Pass for CascadePass {
             Casting::Every,
             plan.cascades[i as usize].reach,
         );
+        if i as usize + 1 == plan.cascades.len() {
+            st.pages.fill(cx.encoder);
+        }
     }
 }
 

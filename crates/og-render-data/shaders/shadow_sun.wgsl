@@ -44,7 +44,7 @@ fn cascade_tint(c: u32) -> vec3<f32> {
 // A cascade's layer, its taps held half a texel inside it.
 fn cascade_rect(c: u32) -> ShadowRect {
   let half = 0.5 * shadow_texel();
-  return ShadowRect(vec2<f32>(half), vec2<f32>(1.0 - half), c);
+  return ShadowRect(vec2<f32>(half), vec2<f32>(1.0 - half), c, vec2<f32>(0.0), OG_VSM >= 2u);
 }
 
 // Where a receiver at `p` (normal `n`, at `n_dot_l` to the sun) reads
@@ -87,6 +87,14 @@ fn cascade_at(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> CascadeAt {
 // tent's and at most 24 texels.
 const SUN_BANDS: vec2<f32> = vec2<f32>(0.35, 2.5);
 const SUN_BAND_MIDDLES: vec3<f32> = vec3<f32>(0.15, 1.2, 6.0);
+
+// The level whose texels a penumbra `width` metres wide spans at most a
+// dozen of, `c` or a coarser one that holds the point.
+fn cascade_wide(c: u32, width: f32) -> u32 {
+  if (OG_VSM == 0u) { return c; }
+  let up = u32(max(ceil(log2(max(width / (12.0 * frame.cascade_bias[c].x), 1.0))), 0.0));
+  return min(c + up, max(c, u32(frame.light_dir.w) - 1u));
+}
 
 // One cascade's shadow at p (-1: outside it). `wide`: a lit surface's
 // filter (the frame's, shadow_filter.wgsl); without it, one bilinear read
@@ -136,7 +144,7 @@ fn far_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> f32 {
   let edge = max(abs(sp.x), abs(sp.y));
   if (sp.z > 1.0 || edge >= 1.0) { return 1.0; }
   let half = 0.5 * shadow_texel();
-  let r = ShadowRect(vec2<f32>(half), vec2<f32>(far.z - half), u32(far.w));
+  let r = ShadowRect(vec2<f32>(half), vec2<f32>(far.z - half), u32(far.w), vec2<f32>(0.0), false);
   let uv = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5) * far.z;
   let lit = shadow_read(r, uv, sp.z - far.y);
   return mix(lit, 1.0, smoothstep(0.9, 1.0, edge));

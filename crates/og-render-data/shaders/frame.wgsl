@@ -5,7 +5,11 @@
 // frame.rs. The local lights, their shadow views and their clusters
 // (binding 7) are declared after it in the lit shader only (clusters.rs).
 
-const CASCADES: u32 = 4u;
+const CASCADES: u32 = 7u;
+// The virtual shadow experiment (shadow_pages.rs `mode`): 0 the cascades,
+// 1 seven doubling levels read directly, 2 through the page table a tap, 3
+// through it once for a disc inside one page.
+const OG_VSM: u32 = 0u;
 
 // Magenta/black checker: this surface has no implementation of the selected
 // diagnostic. Never substitute beauty shading for a missing diagnostic term.
@@ -251,6 +255,8 @@ fn params_moved(stamp: u32) -> bool {
 // (shadow_filter.wgsl), whose bilinear filter makes each read a 2x2 PCF.
 @group(0) @binding(1) var shadow_atlas: texture_depth_2d_array;
 @group(0) @binding(2) var shadow_compare: sampler_comparison;
+// The page table (shadow_pages.rs): a level's page to its physical one.
+@group(0) @binding(15) var shadow_pages: texture_storage_2d_array<r32uint, read>;
 // Binding 3 is the reflection atlas (reflect.wgsl).
 @group(0) @binding(6) var ibl_sampler: sampler;
 // Screen-space reflections (ssr.rs): rgb the reflected radiance over the

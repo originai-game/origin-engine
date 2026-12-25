@@ -54,6 +54,10 @@ impl crate::Renderer {
                 13,
                 wgpu::BindingResource::TextureView(&self.shadows.cookies.view),
             ),
+            (
+                15,
+                wgpu::BindingResource::TextureView(&self.shadows.atlas.pages.table),
+            ),
         ]
     }
 

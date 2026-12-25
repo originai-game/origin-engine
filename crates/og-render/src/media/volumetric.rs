@@ -747,6 +747,7 @@ impl Froxels {
                 // (shadow_atlas.rs, area.rs).
                 crate::shadow_atlas::atlas_layout_entry(1, compute),
                 crate::shadow_atlas::compare_layout_entry(2, compute),
+                crate::shadow_pages::layout_entry(compute),
                 crate::area::cookie_layout_entry(compute),
                 // The field's moments (field_moments.rs, `ambient_in`).
                 crate::field_moments::layout_entry(4, compute),

@@ -173,7 +173,7 @@ struct ViewGpu {
     lod: [f32; 4],
     wind: [crate::foliage::FoliageWind; 2],
     trample: [f32; 4],
-    shadow_error: [f32; crate::frame::CASCADES],
+    shadow_error: [f32; 8],
     cascades: [[[f32; 4]; 12]; crate::frame::CASCADES],
 }
 

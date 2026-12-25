@@ -30,11 +30,45 @@ struct ShadowRect {
   lo: vec2<f32>,
   hi: vec2<f32>,
   layer: u32,
+  shift: vec2<f32>,  // added to a uv before it is held inside `lo`..`hi`
+  paged: bool,       // read through the page table
 };
+
+const PAGES: f32 = 32.0;
+
+// The physical page a level's page at `uv` lies in, as the rect that reads it.
+fn shadow_page(r: ShadowRect, uv: vec2<f32>) -> ShadowRect {
+  let page = vec2<i32>(clamp(uv, r.lo, r.hi) * PAGES);
+  let e = textureLoad(shadow_pages, page, i32(r.layer)).r;
+  let at = vec2<f32>(vec2<u32>(e & 255u, (e >> 8u) & 255u)) / PAGES;
+  let half = 0.5 * shadow_texel();
+  return ShadowRect(at + half, at + 1.0 / PAGES - half, e >> 16u, at - vec2<f32>(page) / PAGES, false);
+}
+
+// `r` narrowed to one physical page where a disc of `radius` texels at `uv`
+// lies in it: one look at the page table for all its taps.
+fn shadow_focus(r: ShadowRect, uv: vec2<f32>, radius: f32) -> ShadowRect {
+  if (OG_VSM != 3u || !r.paged) { return r; }
+  let reach = (radius + 1.0) * shadow_texel();
+  let a = floor(clamp(uv - reach, r.lo, r.hi) * PAGES);
+  let b = floor(clamp(uv + reach, r.lo, r.hi) * PAGES);
+  if (any(a != b)) { return r; }
+  return shadow_page(r, uv);
+}
+
+// Where `uv` of `r` lies in the atlas, and its layer.
+fn shadow_place(r: ShadowRect, uv: vec2<f32>) -> vec3<f32> {
+  if (OG_VSM >= 2u && r.paged) {
+    let p = shadow_page(r, uv);
+    return vec3<f32>(clamp(clamp(uv, r.lo, r.hi) + p.shift, p.lo, p.hi), f32(p.layer));
+  }
+  return vec3<f32>(clamp(uv + r.shift, r.lo, r.hi), f32(r.layer));
+}
 
 // One bilinear comparison at `uv` (held inside `r`) against `ref_depth`.
 fn shadow_read(r: ShadowRect, uv: vec2<f32>, ref_depth: f32) -> f32 {
-  return textureSampleCompareLevel(shadow_atlas, shadow_compare, clamp(uv, r.lo, r.hi), r.layer, ref_depth);
+  let at = shadow_place(r, uv);
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, at.xy, u32(at.z), ref_depth);
 }
 
 // The atlas's texel in uv.
@@ -47,7 +81,8 @@ fn shadow_texel() -> f32 {
 // ½(½ + o)²) for `uv` `o` texels off the middle one's centre (they sum to
 // 1 and move smoothly with `uv`), read as two bilinear reads per axis that
 // share the middle texel's weight: four reads in all.
-fn shadow_tent(r: ShadowRect, uv: vec2<f32>, ref_depth: f32) -> f32 {
+fn shadow_tent(whole: ShadowRect, uv: vec2<f32>, ref_depth: f32) -> f32 {
+  let r = shadow_focus(whole, uv, 1.5);
   let size = f32(textureDimensions(shadow_atlas).x);
   let p = uv * size - 0.5;
   let n = floor(p + 0.5);
@@ -89,7 +124,8 @@ fn vogel(i: u32, n: u32, radius: f32, turn: f32) -> vec2<f32> {
 // The lit share at `uv` against `ref_depth` over a disc of `radius`
 // texels: the tent at a texel or two, else four bilinear reads on a
 // turned Vogel disc.
-fn shadow_disc(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32) -> f32 {
+fn shadow_disc(whole: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32) -> f32 {
+  let r = shadow_focus(whole, uv, radius);
   if (radius <= 1.5) { return shadow_tent(r, uv, ref_depth); }
   let texel = shadow_texel();
   var lit = 0.0;
