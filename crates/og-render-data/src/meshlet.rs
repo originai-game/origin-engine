@@ -99,6 +99,48 @@ pub fn cut(clusters: &[Cluster], error: f32) -> impl Iterator<Item = &Cluster> {
         .filter(move |c| c.error <= error && c.parent_error > error)
 }
 
+/// A level's triangles as a mesh of their own: `indices` (over `vertices`
+/// others share) numbered by first use, and which vertex each number is.
+pub fn level_vertices(vertices: usize, indices: impl Iterator<Item = u32>) -> (Vec<u32>, Vec<u32>) {
+    let mut number = vec![u32::MAX; vertices];
+    let mut sources = Vec::new();
+    let own = indices
+        .map(|i| {
+            let n = &mut number[i as usize];
+            if *n == u32::MAX {
+                *n = sources.len() as u32;
+                sources.push(i);
+            }
+            *n
+        })
+        .collect();
+    (own, sources)
+}
+
+/// [`level_vertices`] as a mesh, with which of `vertices` each of its own
+/// is. A thinned level's leaves as it draws them: `leaf_scale` larger about
+/// their anchors (`foliage`, one per vertex).
+pub fn level_mesh(
+    vertices: &[crate::Vertex],
+    foliage: Option<&[crate::foliage::FoliageVertex]>,
+    leaf_scale: f32,
+    indices: impl Iterator<Item = u32>,
+) -> (crate::MeshData, Vec<u32>) {
+    let anchors = foliage.filter(|_| leaf_scale != 1.0);
+    let (indices, sources) = level_vertices(vertices.len(), indices);
+    let own = sources.iter().map(|&i| {
+        let mut v = vertices[i as usize];
+        if let Some(f) = anchors {
+            let a = Vec3::from_slice(&f[i as usize].leaf[..3]);
+            let p = a + (Vec3::from(v.position) - a) * leaf_scale;
+            v.position = p.to_array();
+        }
+        v
+    });
+    let vertices = own.collect();
+    (crate::MeshData { vertices, indices }, sources)
+}
+
 /// One level of detail of a clustered mesh.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClusterLevel {

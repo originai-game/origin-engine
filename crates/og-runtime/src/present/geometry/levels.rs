@@ -4,7 +4,7 @@
 //! freed with it. Rendering only: a level never reaches the simulation.
 
 use super::*;
-use og_render::MeshData;
+use og_render::meshlet::level_mesh;
 
 /// What the scatter draws coarser for `mesh` (a geometry's, at `index` in
 /// `RenderState::geometries`): its levels as further meshes of the scene
@@ -33,7 +33,10 @@ pub(crate) fn auto_levels(
     };
     let made: Vec<_> = og_render::lod::levels(&data.vertices, &data.indices)
         .into_iter()
-        .map(|(indices, error)| (level_mesh(data, &indices), error))
+        .map(|(indices, error)| {
+            let (level, _) = level_mesh(&data.vertices, None, 1.0, indices.into_iter());
+            (level, error)
+        })
         .collect();
     let mut levels = none;
     for (to, (level, error)) in levels.iter_mut().zip(made) {
@@ -50,22 +53,4 @@ pub(super) fn drop_levels(rs: &mut RenderState, mesh: MeshHandle) {
             rs.scene.remove_mesh(level);
         }
     }
-}
-
-/// A level's own mesh: the vertices its indices use, in first use order.
-fn level_mesh(full: &MeshData, indices: &[u32]) -> MeshData {
-    let mut slot = vec![u32::MAX; full.vertices.len()];
-    let mut vertices = Vec::new();
-    let indices = indices
-        .iter()
-        .map(|&i| {
-            let s = &mut slot[i as usize];
-            if *s == u32::MAX {
-                *s = vertices.len() as u32;
-                vertices.push(full.vertices[i as usize]);
-            }
-            *s
-        })
-        .collect();
-    MeshData { vertices, indices }
 }

@@ -293,7 +293,9 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                     Some(tex_sources) => out.push((
                         k,
                         Full::Model {
-                            meshes: model.primitives.iter().map(|p| p.mesh(0)).collect(),
+                            meshes: (0..model.primitives.len())
+                                .map(|i| model.full_mesh(i))
+                                .collect(),
                             model,
                             textures: tex_sources,
                         },
