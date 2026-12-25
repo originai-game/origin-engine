@@ -452,8 +452,9 @@ pub(crate) struct Decoded {
     /// Colour textures a material was given as a normal map, each warned
     /// about once (`api::render`).
     pub color_normals: std::collections::HashSet<og_render::TextureHandle>,
-    /// The encodings of the last check.
+    /// The encodings of the last check, and how many devices were lost by then.
     formats: Option<og_render::TextureFormats>,
+    losses: u32,
     /// Textures the host is still transcoding for the new device, drawn
     /// as the streaming placeholder meanwhile.
     pub(super) pending: Vec<(og_render::TextureHandle, String)>,
@@ -528,7 +529,9 @@ impl Decoded {
 /// device does not take is decoded again from the bundle through the
 /// host's texture hook, for the new encodings. Both hosts prepare textures
 /// in the background. An unsupported old encoding is replaced by the
-/// placeholder (arrays not at all) until the replacement lands.
+/// placeholder (arrays not at all) until the replacement lands. On the web,
+/// where a texture whose CPU copy was released cannot be read back at once,
+/// each of those is decoded again too, whatever the new device takes.
 pub(crate) fn retranscode(eng: &Engine) {
     if eng.render.is_in_flight() {
         let rs = eng.render.borrow_detached();
@@ -540,6 +543,7 @@ pub(crate) fn retranscode(eng: &Engine) {
         }
     }
     let formats = texture_formats(eng);
+    let losses = (eng.render.borrow().backend.as_ref()).map_or(0, |b| b.device_losses());
     let takes_upload = |u: &og_render::TextureUpload| {
         formats
             .as_ref()
@@ -554,8 +558,10 @@ pub(crate) fn retranscode(eng: &Engine) {
         let rs = &mut *rs;
         let mut stale = std::mem::take(&mut rs.decoded.pending);
         let mut arrays = std::mem::take(&mut rs.decoded.arrays_pending);
-        if rs.decoded.formats != formats {
+        let web = cfg!(target_arch = "wasm32");
+        if rs.decoded.formats != formats || web && rs.decoded.losses != losses {
             rs.decoded.formats = formats.clone();
+            rs.decoded.losses = losses;
             let scene = &rs.scene;
             rs.decoded.ids.retain(|h, _| scene.contains_texture(*h));
             rs.decoded.bundles.retain(|h, _| scene.contains_texture(*h));
@@ -563,7 +569,10 @@ pub(crate) fn retranscode(eng: &Engine) {
                 rs.decoded
                     .ids
                     .iter()
-                    .filter(|(h, _)| scene.texture_upload(**h).is_some_and(|u| !takes_upload(u)))
+                    .filter(|(h, _)| {
+                        web && scene.texture_released(**h)
+                            || scene.texture_upload(**h).is_some_and(|u| !takes_upload(u))
+                    })
                     .map(|(h, id)| (*h, id.clone())),
             );
             for (i, a) in rs.texture_arrays.iter().enumerate() {
@@ -602,7 +611,9 @@ pub(crate) fn retranscode(eng: &Engine) {
                 finished.push(id);
             }
             Fetch::Pending => {
-                if rs.scene.texture_upload(h).is_some_and(|u| !takes_upload(u)) {
+                if rs.scene.texture_released(h)
+                    || rs.scene.texture_upload(h).is_some_and(|u| !takes_upload(u))
+                {
                     rs.scene.set_texture(h, crate::world::stream::placeholder());
                 }
                 pending.push((h, id));

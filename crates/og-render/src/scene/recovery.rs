@@ -220,6 +220,13 @@ impl RenderScene {
         true
     }
 
+    /// Whether [`Self::release_texture_source`] let go of `handle`'s CPU
+    /// copy and nothing has read it back since. Loads nothing.
+    pub fn texture_released(&self, handle: TextureHandle) -> bool {
+        self.contains_texture(handle)
+            && !matches!(self.textures[handle.index()].source.get(), Some(Ok(_)))
+    }
+
     /// Clones a texture's cached CPU upload source without pinning it against
     /// [`Self::release_texture_source`]. Used by mip streaming to retain tiny
     /// mip tails in memory for instant zero-I/O eviction.
