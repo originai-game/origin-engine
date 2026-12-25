@@ -2,7 +2,7 @@
 //! the web between them or a wing's feathers. They are laid out as described
 //! rather than sampled, so no cell is too coarse for them.
 
-use super::body::{Ring, Strand, along};
+use super::body::{Joint, Ring, Strand, along};
 use super::desc::{Blade, Blades, Creature};
 use super::skin::{bones, four};
 use super::{Coat, Part};
@@ -10,8 +10,10 @@ use crate::generators::{finish, vertex_normals};
 use glam::DVec3;
 use og_core::math::double::{cos, sin};
 
-/// The stretches a blade is cut into along its length.
+/// The stretches a blade is cut into along its length, and where a loose
+/// one is: closer at its root and its round tip.
 const STRETCHES: usize = 8;
+const LOOSE: [f64; STRETCHES + 1] = [0.0, 0.08, 0.25, 0.45, 0.65, 0.8, 0.9, 0.965, 1.0];
 /// How deep its root stands in the limb's flesh, a share of the way to the
 /// limb's middle.
 const SUNK: f64 = 0.2;
@@ -19,6 +21,68 @@ const SUNK: f64 = 0.2;
 /// over the blade's root.
 const WEB: f64 = 0.35;
 const TIP: f64 = 0.2;
+
+/// How wide a loose blade is `t` of the way along, a share of its width: a
+/// quill at its root, round at its tip.
+fn wide(t: f64) -> f64 {
+    let quill = (0.3 + 7.0 * t).min(1.0);
+    let round = ((t - 0.7) / 0.3).max(0.0);
+    quill * (1.0 - 0.96 * round * round).sqrt()
+}
+
+/// Where blade `k` of a row is rooted, in bones along its limb.
+fn root(row: &Blades, k: usize) -> f64 {
+    let (first, last) = (row.blades[0].at, row.blades[row.blades.len() - 1].at);
+    first + (last - first) * k as f64 / (row.count.max(2) - 1) as f64
+}
+
+/// The bones a row on `strand` asks for, each hung from the one its blade is
+/// rooted on.
+pub(super) fn quills(strand: &Strand, row: &Blades, side: &str) -> Vec<Joint> {
+    let turn = core::f64::consts::PI;
+    (0..row.count)
+        .map(|k| {
+            let p = Placed::of(strand, row, k);
+            let held = p.bones.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+            Joint {
+                name: format!("{}{}{side}", row.bones, k + 1),
+                parent: held.map(|b| b.0.into()),
+                head: p.root,
+                tail: p.middle(1.0),
+                hinge: p.face,
+                min: -turn,
+                max: turn,
+                swing: turn,
+            }
+        })
+        .collect()
+}
+
+/// One of a limb's rows of blades placed, each on the bones it moves with.
+fn placed(strand: &Strand, rows: &[Blades], r: usize) -> Vec<Placed> {
+    let row = &rows[r];
+    let led = |o: &Blades| !o.bones.is_empty() && o.bones == row.follows;
+    let leader = rows[..r].iter().position(led);
+    let mut all: Vec<Placed> = (0..row.count).map(|k| Placed::of(strand, row, k)).collect();
+    for (k, p) in all.iter_mut().enumerate() {
+        if let Some(first) = strand.quills[r] {
+            p.bones = vec![((first + k) as u16, 1.0)];
+        } else if let Some(o) = leader
+            && let Some(first) = strand.quills[o]
+        {
+            // Between the two of the other row it is rooted between.
+            let (from, to) = (root(&rows[o], 0), root(&rows[o], rows[o].count - 1));
+            let last = (rows[o].count - 1) as f64;
+            let x = ((root(row, k) - from) / (to - from).max(1e-9) * last).clamp(0.0, last);
+            let (j, t) = (x as usize, x.fract());
+            p.bones = vec![((first + j) as u16, 1.0 - t)];
+            if t > 0.0 {
+                p.bones.push(((first + j + 1) as u16, t));
+            }
+        }
+    }
+    all
+}
 
 /// One blade placed: its root, the way it runs, the way its row does and out
 /// of its face.
@@ -29,10 +93,14 @@ struct Placed {
     face: DVec3,
     length: f64,
     width: f64,
+    /// How far it turns by its tip (radians): along its row, out of its face.
+    bend: f64,
+    bow: f64,
     bones: Vec<(u16, f64)>,
 }
 
 impl Placed {
+    /// On its limb's own bones.
     fn of(strand: &Strand, row: &Blades, k: usize) -> Placed {
         let key = |f: fn(&Blade) -> f64, at: f64| {
             along(
@@ -40,14 +108,25 @@ impl Placed {
                 at,
             )
         };
-        let (first, last) = (row.blades[0].at, row.blades[row.blades.len() - 1].at);
-        let at = first + (last - first) * k as f64 / (row.count.max(2) - 1) as f64;
+        let at = root(row, k);
         let ring: Ring = strand.ring(at);
         let (s, c) = (sin(key(|b| b.around, at)), cos(key(|b| b.around, at)));
-        let out = (ring.side * (s / ring.width) + ring.up * (c / ring.height)).normalize();
+        // Straight out of the skin at the angle it points to.
+        let to = key(|b| b.around, at) + key(|b| b.lean, at);
+        let out = ring.side * (sin(to) / ring.width) + ring.up * (cos(to) / ring.height);
+        let out = out.normalize();
         let sweep = key(|b| b.sweep, at);
         let run = out * cos(sweep) + ring.tangent * sin(sweep);
         let across = ring.tangent * cos(sweep) - out * sin(sweep);
+        let face = across.cross(run);
+        // A reflected limb's frame is left-handed: its blades turn the other
+        // way about their faces to mirror the left's.
+        let hand = if strand.reflected { -1.0 } else { 1.0 };
+        let roll = hand * key(|b| b.roll, at);
+        let (across, face) = (
+            across * cos(roll) + face * sin(roll),
+            face * cos(roll) - across * sin(roll),
+        );
         let skin = ring.side * (s * ring.width) + ring.up * (c * ring.height);
         let mut held = Vec::new();
         bones(strand, ring.arc, 1.0, &mut held);
@@ -55,22 +134,37 @@ impl Placed {
             root: ring.at + skin * (1.0 - SUNK),
             run,
             across,
-            face: across.cross(run),
+            face,
             length: key(|b| b.length, at) * strand.girth,
             width: key(|b| b.width, at) * strand.girth,
+            bend: key(|b| b.bend, at),
+            bow: hand * key(|b| b.bow, at),
             bones: held,
         }
     }
 
+    /// Its middle line, an even arc.
     fn middle(&self, t: f64) -> DVec3 {
-        self.root + self.run * (self.length * t)
+        // The mean of a turning heading over the way so far.
+        let arc = |turn: f64| {
+            let a = turn * t;
+            if a.abs() < 1e-6 {
+                (1.0, 0.5 * a)
+            } else {
+                (sin(a) / a, (1.0 - cos(a)) / a)
+            }
+        };
+        let ((on, over), (flat, out)) = (arc(self.bend), arc(self.bow));
+        self.root
+            + (self.run * (on * flat) + self.across * over + self.face * out) * (self.length * t)
     }
 
-    /// Half its own width: a quill at its root, round at its tip.
-    fn half(&self, t: f64) -> f64 {
-        let quill = (0.3 + 7.0 * t).min(1.0);
-        let round = ((t - 0.7) / 0.3).max(0.0);
-        0.5 * self.width * quill * (1.0 - 0.96 * round * round).sqrt()
+    /// Across it and out of its face, `t` of the way along.
+    fn frame(&self, t: f64) -> (DVec3, DVec3) {
+        let (a, b) = (self.bend * t, self.bow * t);
+        let run = self.run * cos(a) + self.across * sin(a);
+        let across = self.across * cos(a) - self.run * sin(a);
+        (across, self.face * cos(b) - run * sin(b))
     }
 }
 
@@ -101,12 +195,12 @@ impl Sheet {
         self.indices.extend([q, p, r, r, p, s].map(|i: u32| i + 1));
     }
 
-    fn row(&mut self, strand: &Strand, row: &Blades) {
-        let placed: Vec<Placed> = (0..row.count).map(|k| Placed::of(strand, row, k)).collect();
+    fn row(&mut self, placed: &[Placed], row: &Blades, girth: f64, band: [f64; 2]) {
         // Where along a blade: evenly, and where its web ends.
-        let mut ts: Vec<f64> = (0..=STRETCHES)
-            .map(|j| j as f64 / STRETCHES as f64)
-            .collect();
+        let mut ts = LOOSE;
+        if row.web > 0.0 {
+            ts = core::array::from_fn(|j| j as f64 / STRETCHES as f64);
+        }
         let near = (row.web * STRETCHES as f64).round() as usize;
         if row.web > 0.0 {
             ts[near.max(1)] = row.web;
@@ -120,10 +214,11 @@ impl Sheet {
             if t == 0.0 || t == 1.0 {
                 0.0
             } else {
-                0.5 * row.thick * strand.girth * (1.0 - (1.0 - TIP) * t)
+                0.5 * row.thick * girth * (1.0 - (1.0 - TIP) * t)
             }
         };
         let u = |k: usize, x: f64| (k as f64 + x) / row.count as f64;
+        let v = |t: f64| band[0] + (band[1] - band[0]) * t;
         // The points two blades share while the web joins them.
         let joined = ts.iter().take_while(|&&t| row.web > 0.0 && t <= row.web);
         let joined = joined.count();
@@ -133,7 +228,6 @@ impl Sheet {
             let held: Vec<(u16, f64)> = (a.bones.iter().chain(&b.bones))
                 .map(|&(j, w)| (j, 0.5 * w))
                 .collect();
-            let face = (a.face + b.face).normalize_or(a.face);
             let ends = |j: usize| j + 1 == joined;
             shared.push(
                 (0..joined)
@@ -141,7 +235,8 @@ impl Sheet {
                         let t = ts[j];
                         let off = if ends(j) { 0.0 } else { WEB * thick(t) };
                         let at = (a.middle(t) + b.middle(t)) * 0.5;
-                        self.point(at, face * off, [u(k, 0.0), t], &held)
+                        let face = (a.frame(t).1 + b.frame(t).1).normalize_or(a.face);
+                        self.point(at, face * off, [u(k, 0.0), v(t)], &held)
                     })
                     .collect(),
             );
@@ -149,11 +244,12 @@ impl Sheet {
         for (k, p) in placed.iter().enumerate() {
             let mut last: Option<[u32; 3]> = None;
             for (j, &t) in ts.iter().enumerate() {
+                let (across, face) = p.frame(t);
                 let edge = |sheet: &mut Sheet, side: f64, gap: Option<usize>| {
-                    let own = p.middle(t) + p.across * (side * p.half(t));
+                    let own = p.middle(t) + across * (side * 0.5 * p.width * wide(t));
                     let x = 0.5 + 0.5 * side;
                     let Some(gap) = gap.filter(|_| joined > 0) else {
-                        return sheet.point(own, DVec3::ZERO, [u(k, x), t], &p.bones);
+                        return sheet.point(own, DVec3::ZERO, [u(k, x), v(t)], &p.bones);
                     };
                     if j < joined {
                         return shared[gap][j];
@@ -161,11 +257,11 @@ impl Sheet {
                     let free = (t - row.web) / (1.0 - row.web);
                     let mid = (placed[gap].middle(t) + placed[gap + 1].middle(t)) * 0.5;
                     let at = mid.lerp(own, free * (2.0 - free));
-                    sheet.point(at, DVec3::ZERO, [u(k, x), t], &p.bones)
+                    sheet.point(at, DVec3::ZERO, [u(k, x), v(t)], &p.bones)
                 };
                 let left = edge(self, -1.0, k.checked_sub(1));
                 let right = edge(self, 1.0, Some(k).filter(|k| k + 1 < row.count));
-                let middle = self.point(p.middle(t), p.face * thick(t), [u(k, 0.5), t], &p.bones);
+                let middle = self.point(p.middle(t), face * thick(t), [u(k, 0.5), v(t)], &p.bones);
                 if let Some([l, m, r]) = last {
                     // Cut through the thick one of its two middles, or the
                     // front and the back would share the cut.
@@ -179,26 +275,97 @@ impl Sheet {
     }
 }
 
-/// The blades' parts, in the order they are described.
-pub(super) fn parts(c: &Creature, strands: &[Strand]) -> Vec<Part> {
-    let mut sheets: Vec<(&str, Sheet)> = Vec::new();
-    for s in strands {
-        for row in &c.limbs[s.limb].blades {
+/// A row laid out, for its paint: what one texel across and along it is.
+pub(super) struct Laid<'a> {
+    pub row: &'a Blades,
+    pub limb: usize,
+    /// Which of the limb's rows it is.
+    pub at: usize,
+    pub girth: f64,
+    /// The part of the image it has, down v.
+    pub band: [f64; 2],
+    /// Each blade's length and width, and how far from its middle to the
+    /// next one's at its root and its tip (m).
+    pub sizes: Vec<[f64; 4]>,
+}
+
+impl Laid<'_> {
+    /// How wide blade `k`'s share of the row is, `t` of the way along (m).
+    pub fn span(&self, k: usize, t: f64) -> f64 {
+        let [_, width, root, tip] = self.sizes[k];
+        if self.row.web > 0.0 {
+            root + (tip - root) * t
+        } else {
+            width * wide(t)
+        }
+    }
+}
+
+/// The blades' parts, in the order they are described, and how each one's
+/// rows are laid out. Both sides of a mirrored row share one image.
+pub(super) fn parts<'a>(c: &'a Creature, strands: &[Strand]) -> Vec<(Part, Vec<Laid<'a>>)> {
+    let mut sheets: Vec<(&str, Vec<Laid<'a>>)> = Vec::new();
+    for (i, l) in c.limbs.iter().enumerate() {
+        let Some(strand) = strands.iter().find(|s| s.limb == i) else {
+            continue;
+        };
+        for (at, row) in l.blades.iter().enumerate() {
             let k = sheets.iter().position(|p| p.0 == row.part);
             let k = k.unwrap_or_else(|| {
-                sheets.push((&row.part, Sheet::default()));
+                sheets.push((&row.part, Vec::new()));
                 sheets.len() - 1
             });
-            sheets[k].1.row(s, row);
+            let placed = placed(strand, &l.blades, at);
+            let sizes = (0..row.count)
+                .map(|k| {
+                    let p = &placed[k];
+                    let (a, b) = (
+                        &placed[k.saturating_sub(1)],
+                        &placed[(k + 1).min(row.count - 1)],
+                    );
+                    let apart = |t: f64| {
+                        let n = ((k + 1).min(row.count - 1) - k.saturating_sub(1)).max(1);
+                        ((b.middle(t) - a.middle(t)).length() / n as f64).max(p.width * 0.3)
+                    };
+                    [p.length, p.width, apart(0.0), apart(1.0)]
+                })
+                .collect();
+            sheets[k].1.push(Laid {
+                row,
+                limb: i,
+                at,
+                girth: strand.girth,
+                band: [0.0, 1.0],
+                sizes,
+            });
         }
     }
     sheets
         .into_iter()
-        .map(|(name, s)| {
+        .map(|(name, mut rows)| {
+            // As much of the image as each is long.
+            let longest = |r: &Laid| r.sizes.iter().map(|s| s[0]).fold(0.0, f64::max);
+            let total: f64 = rows.iter().map(longest).sum();
+            let mut pen = 0.0;
+            for r in &mut rows {
+                let next = pen + longest(r) / total;
+                r.band = [pen, next];
+                pen = next;
+            }
+            let mut s = Sheet::default();
+            for r in &rows {
+                for strand in strands.iter().filter(|s| s.limb == r.limb) {
+                    let placed = placed(strand, &c.limbs[r.limb].blades, r.at);
+                    // A hair in from its neighbours' bands.
+                    let inset = 0.004 * (r.band[1] - r.band[0]);
+                    let band = [r.band[0] + inset, r.band[1] - inset];
+                    s.row(&placed, r.row, strand.girth, band);
+                }
+            }
             let normals = vertex_normals(&s.points, &s.indices);
             let n = s.points.len();
             let (joints, weights) = s.bones.into_iter().map(four).unzip();
-            Part {
+            let part = Part {
                 name: name.to_string(),
                 mesh: finish(&s.points, &normals, &s.uvs, s.indices),
                 joints,
@@ -209,7 +376,9 @@ pub(super) fn parts(c: &Creature, strands: &[Strand]) -> Vec<Part> {
                     density: vec![0.0; n],
                     roots: Vec::new(),
                 },
-            }
+                maps: None,
+            };
+            (part, rows)
         })
         .collect()
 }

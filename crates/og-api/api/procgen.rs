@@ -4887,6 +4887,181 @@ pub struct CreatureSection {
     pub stand: f32,
 }
 
+/// The skin's or a blade's look at one place. Between those written it changes evenly.
+#[og::desc]
+pub struct CreatureTone {
+    /// Where: on a limb in bones, as CreatureSection.at; on blades a share of their length, 0 their roots and 1 their tips. An eye's rings leave it 0.
+    #[og::min(0)]
+    pub at: f32,
+    /// Where round the limb, both sides alike: 0 its back, 90 its side, 180 its belly. For an eye's ring, how far from the way it faces the ring reaches.
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub around: f32,
+    /// Linear reflectance.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// How rough.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub roughness: f32,
+    /// How metallic: a fish's silver is about 0.6, a beetle's green more.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub metalness: f32,
+    /// How much it hides, for a material that is `transparent` or has an `alphaTest`: a fin's web about 0.5, a fly's wing 0.15.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
+}
+
+/// A pattern of one colour: spots, bars across a limb, stripes along it, pits, warts or a line of pores, all by its size and spacing. Blades webbed together carry one pattern over the row, loose ones one each.
+#[og::desc]
+pub struct CreatureMark {
+    /// Where it starts along the limb or blade, as CreatureTone.at.
+    #[og::min(0)]
+    pub from: f32,
+    /// Where it ends.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub to: f32,
+    /// Where it starts round the limb, both sides alike: 0 the back. Blades have no use for it.
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub above: f32,
+    /// Where it ends round the limb: 180 the belly.
+    #[og::default(180)]
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub below: f32,
+    /// Half of one: x along the limb or blade, y round or across it. A spot has both alike, a bar a long y, a stripe a long x.
+    #[og::default(0.002, 0.002)]
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// From one to the next, the same ways; every other row starts half a step on. 0 is a single one, in the middle of its range.
+    #[og::unit(m)]
+    pub spacing: Vector2,
+    /// How far those half way between `above` and `below` lie further along the limb than those at either: bars bowed back, or forward below 0. Blades have no use for it.
+    #[og::unit(m)]
+    pub arch: f32,
+    /// How far each strays from its place and its size: 0 a grid, 1 a scatter.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub stray: f32,
+    /// How many of its places have one.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fill: f32,
+    /// How soft its edge is, over its size.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub soft: f32,
+    /// How ragged its outline is, over its size: long stripes break up and run together.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub ragged: f32,
+    /// Linear reflectance.
+    pub color: Color,
+    /// How rough.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub roughness: f32,
+    /// How metallic.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub metalness: f32,
+    /// How much of what is under it it covers; 0 leaves only its relief.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub cover: f32,
+    /// How wide the ring round each is, over its size; 0 none.
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(ratio)]
+    pub halo: f32,
+    /// The ring's colour.
+    pub haloColor: Color,
+    /// How high each stands off the skin in the normal map; below 0 a pit.
+    #[og::unit(m)]
+    pub relief: f32,
+}
+
+/// Overlapping scales, or contour feathers, over a limb: as many round it everywhere, so they shrink where it does and close without a seam. Their free edges point the way the limb's coat lies.
+#[og::desc]
+pub struct CreatureScales {
+    /// Where they start along the limb, as CreatureTone.at.
+    #[og::min(0)]
+    pub from: f32,
+    /// Where they end.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub to: f32,
+    /// Where they start round the limb, both sides alike: 0 the back.
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub above: f32,
+    /// Where they end round the limb: 180 the belly.
+    #[og::default(180)]
+    #[og::min(0)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub below: f32,
+    /// How many round the whole limb: a trout has some 120, a carp 24.
+    #[og::default(60)]
+    #[og::min(3)]
+    #[og::max(4096)]
+    pub rows: u32,
+    /// How far each reaches past the one before, over its width.
+    #[og::default(0.6)]
+    #[og::min(0.1)]
+    #[og::max(10)]
+    #[og::unit(ratio)]
+    pub aspect: f32,
+    /// How far its free edge stands up in the normal map.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub relief: f32,
+    /// How dark its free edge is.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub rim: f32,
+    /// How much each differs from the next in brightness, metalness and tilt.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub glint: f32,
+    /// How far each comes apart into barbs, along its edge and down its face: 0 a fish's scale, 0.6 a bird's body feather.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fray: f32,
+}
+
+/// A line of one colour on a blade.
+#[og::desc]
+pub struct CreatureLine {
+    /// Linear reflectance.
+    pub color: Color,
+    /// How wide at the blade's root; 0 none.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub width: f32,
+}
+
 /// What a CreatureMass does to the flesh round it.
 pub enum CreatureMassKind {
     /// Adds an ellipsoid of flesh: a muscle, a cheek, a toe.
@@ -4915,9 +5090,13 @@ pub struct CreatureMass {
     pub blend: f32,
     /// The separate surface it makes (an eyeball, a hoof), with a material of the game's own; empty: its limb's.
     pub part: String,
+    /// The way a mass with a `part` looks, across, through and along the limb; zero is out along the limb's side it is on.
+    pub facing: Vector3,
+    /// Its colours in rings from the way it faces, from the middle out by `around`: a pupil, an iris, a white; one ring is one colour. A hollow without a `part` takes its first for its inside: a mouth, a nostril.
+    pub rings: List<CreatureTone>,
 }
 
-/// A blade of a CreatureBlades row, straight, round at its tip. Between those written every number follows a monotone curve.
+/// A blade of a CreatureBlades row, round at its tip. Between those written every number follows a monotone curve.
 #[og::desc]
 pub struct CreatureBlade {
     /// Where its root is, in bones, as CreatureSection.at.
@@ -4934,14 +5113,34 @@ pub struct CreatureBlade {
     /// Its own width, across the row.
     #[og::unit(m)]
     pub width: f32,
-    /// How far it leans from straight out of the skin: 90 lies along the limb towards its tip, -90 towards its root.
+    /// How far round the limb from `around` it points, instead of straight out there: a covert rooted at 60 with 30 lies along the feathers rooted at 90.
+    #[og::min(-180)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub lean: f32,
+    /// How far it leans from there along the limb: 90 lies along the limb towards its tip, -90 towards its root.
     #[og::min(-180)]
     #[og::max(180)]
     #[og::unit(deg)]
     pub sweep: f32,
+    /// How much further it leans that way by its tip: a curved quill.
+    #[og::min(-180)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub bend: f32,
+    /// How far it turns out of its row's face by its tip.
+    #[og::min(-180)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub bow: f32,
+    /// How far it is turned about its own length: a few degrees lay wide feathers over one another where flat ones would cut through.
+    #[og::min(-180)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub roll: f32,
 }
 
-/// Thin solid pieces rooted in a row along a limb: a fin's rays and the web between them, a wing's feathers, a crest's spines. They bend with the limb, and may be thinner than any `cell`. On the surface they make, u runs once over the row and v from 0 at the roots to 1 at the tips.
+/// Thin solid pieces rooted in a row along a limb: a fin's rays and the web between them, a wing's feathers, a crest's spines. They bend with the limb, and may be thinner than any `cell`. On the surface they make, u runs once over the row and v from its roots to its tips, the part's rows one below the other in the order they are described.
 #[og::desc]
 pub struct CreatureBlades {
     /// The separate surface they make (`fin`), which no flesh may share; several rows may.
@@ -4951,6 +5150,10 @@ pub struct CreatureBlades {
     #[og::min(1)]
     #[og::max(512)]
     pub count: u32,
+    /// Give each a bone of its own, `remex` for `remex1` to `remex12` (each with `.L` or `.R` on a mirrored limb), hung from the limb's bone it is rooted on and without joint limits: og.Fan folds and spreads them. Empty: they bend with the limb.
+    pub bones: String,
+    /// The `bones` of a row above on the same limb that these move with: coverts over the feathers they cover.
+    pub follows: String,
     /// How much of their length a web joins each to the next: 0 feathers, 0.9 a fin with frayed ends, 1 one sheet with a ridge at each ray.
     #[og::min(0)]
     #[og::max(1)]
@@ -4962,6 +5165,33 @@ pub struct CreatureBlades {
     pub thick: f32,
     /// From the limb's root to its tip, one or more.
     pub blades: List<CreatureBlade>,
+    /// Their paint from root to tip, by `at`.
+    pub tones: List<CreatureTone>,
+    /// Spots and bars over it.
+    pub marks: List<CreatureMark>,
+    /// The line down each one's middle: a fin's ray, a feather's shaft, an insect's vein.
+    pub shaft: CreatureLine,
+    /// The line round each one's edge.
+    pub margin: CreatureLine,
+    /// From one barb to the next; 0 none. Finer than two texels it blurs away.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub barbs: f32,
+    /// The angle barbs leave the shaft at: 90 the joints of a fin's ray.
+    #[og::default(40)]
+    #[og::min(3)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub barbAngle: f32,
+    /// How high barbs stand in the normal map.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub barbRelief: f32,
+    /// How frayed the free edge is where barbs part, for a material that is `transparent` or has an `alphaTest`.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fray: f32,
 }
 
 /// A chain of bones and the flesh round it: a trunk, a neck, a leg, an ear, an antler.
@@ -5006,6 +5236,14 @@ pub struct CreatureLimb {
     #[og::min(0)]
     #[og::unit(m)]
     pub blend: f32,
+    /// How far its root reaches past its first section, tapering on as its sections do there: a snout. 0 rounds it off as far as it is thick.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub rootEnd: f32,
+    /// How far its tip reaches past its last section, tapering on as its sections do there: long and from narrowing sections for a claw, a beak or a sting. 0 rounds it off as far as it is thick.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub tipEnd: f32,
     /// The separate surface it makes (`antler`); empty: the body's.
     pub part: String,
     /// The creature stands on its last bone. Such a limb needs three bones or more.
@@ -5023,6 +5261,12 @@ pub struct CreatureLimb {
     pub masses: List<CreatureMass>,
     /// Fins and feathers.
     pub blades: List<CreatureBlades>,
+    /// Its skin's colour, from root to tip and at each place from the back to the belly: a dark back over a pale belly is two at one `at`. Where it runs into its parent the two blend.
+    pub tones: List<CreatureTone>,
+    /// Spots, bars, stripes and pits, each over the ones before.
+    pub marks: List<CreatureMark>,
+    /// Scales over them.
+    pub scales: List<CreatureScales>,
 }
 
 /// A body plan as numbers: the engine knows no species. y is up, the creature faces +z and its left is +x.
@@ -5053,8 +5297,23 @@ pub struct CreatureDesc {
     /// Hair roots spread over each part that has a coat, by its density.
     #[og::max(1048576)]
     pub roots: u32,
+    /// Texels along each side of the images each painted part gets, a quarter as many for one of eyes alone; 0 paints none. At 1024 a creature takes some seconds: grow it in the cook (file.model).
+    #[og::max(4096)]
+    pub texels: u32,
     /// Parents before children, the trunk first; at most 128 with both sides counted.
     pub limbs: List<CreatureLimb>,
+}
+
+/// A creature part's paint over its uvs: three side × side RGBA8 images, rows from the top. Pass each to og.load.imagePixels.
+pub struct CreatureMaps {
+    /// Texels along each side.
+    pub side: u32,
+    /// sRGB colour, opacity in alpha. Use kind color.
+    pub color: Uint8Array,
+    /// Tangent-space normal, opaque. Use kind linear.
+    pub normal: Uint8Array,
+    /// Roughness in green, metalness in blue, opaque. Use kind linear for roughnessMap and metalnessMap, with the material's roughness and metalness 1.
+    pub orm: Uint8Array,
 }
 
 /// One closed surface of a creature, for og.render.bufferGeometry, with its skin and coat.
@@ -5080,6 +5339,8 @@ pub struct CreaturePart {
     pub coat: CoatMaps,
     /// Root anchors as og.groom.create takes them: a triangle, then the shares of its second and third vertex.
     pub roots: Float32Array,
+    /// Its paint; null without CreatureDesc.texels or where nothing on it is painted.
+    pub maps: Option<CreatureMaps>,
 }
 
 /// A creature's bone at rest. Rest rotations are none, so an axis reads the same in its frame and the creature's.
@@ -5135,7 +5396,7 @@ pub struct CreatureResult {
     pub parts: List<CreaturePart>,
     /// The skeleton, parents before children.
     pub bones: List<CreatureJoint>,
-    /// One per bone, in bone order.
+    /// One per bone of a limb, in bone order; a blade's bone has none.
     pub capsules: List<CreatureCapsule>,
     /// The limbs with `foot`, left before right.
     pub legs: List<CreatureLeg>,
