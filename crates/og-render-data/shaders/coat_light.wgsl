@@ -10,7 +10,7 @@
 // Towards the sun.
 @group(0) @binding(3) var<uniform> sun: vec4<f32>;
 @group(0) @binding(4) var<storage, read_write> lit: array<vec4<f32>>;
-// Where they are.
+// Where those to follow are and how far they reach.
 @group(0) @binding(5) var<storage, read> lamps: array<vec4<f32>>;
 
 fn gi_moment_read(uv: vec2<f32>, layer: u32) -> vec2<f32> {
@@ -163,11 +163,21 @@ fn follow_sun(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgro
   lit[id.y * 64u * groups.x + id.x] = followed_two(row, coat_sides(coat_row(row, 7u).y), id.x, vec4<f32>(sun.xyz, 0.0));
 }
 
-// And so has each lamp in each instance.
+// Whether a light at `p` that reaches `far` lights any of the coat at `row`.
+fn reaches(row: u32, p: vec3<f32>, far: f32) -> bool {
+  let q = coat_local(row, vec4<f32>(p, 1.0));
+  let past = max(max(coat_row(row, 5u).xyz - q, q - coat_row(row, 6u).xyz), vec3<f32>(0.0));
+  return length(past) * coat_row(row, 4u).z < far;
+}
+
+// And so has each instance for each lamp.
 @compute @workgroup_size(64)
 fn follow_lamps(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
   let row = row_of(id.y);
-  lit[(id.y * groups.z + id.z) * 64u * groups.x + id.x] = followed_two(row, coat_sides(coat_row(row, 8u).y), id.x, vec4<f32>(lamps[id.z].xyz, 1.0));
+  let lamp = lamps[id.z];
+  var two = vec4<f32>(0.0);
+  if (reaches(row, lamp.xyz, lamp.w)) { two = followed_two(row, coat_sides(coat_row(row, 8u).y), id.x, vec4<f32>(lamp.xyz, 1.0)); }
+  lit[(id.z * groups.y + id.y) * 64u * groups.x + id.x] = two;
 }
 
 @compute @workgroup_size(4, 4, 4)
