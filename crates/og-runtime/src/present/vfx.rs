@@ -64,7 +64,7 @@ pub(crate) struct Layers {
 /// `drawn` when the renderer was handed something for it (an emitter whose
 /// assets are loaded, a trail with a span, a beam with an end), and the
 /// particle system it ran as (`system`, the dump joins its counts). A cue
-/// (a shake, a hit stop, a sound, a flipbook) plays outside the frame's draws: `active`
+/// (a shake, a hit stop, a sound) plays outside the frame's draws: `active`
 /// and `drawn` are null.
 #[cfg(not(feature = "publish"))]
 #[derive(serde::Serialize)]
@@ -184,12 +184,20 @@ fn kept(
     mut report: impl FnMut(&Playing, f32, &'static str),
 ) -> Vec<f32> {
     let mut kept = vec![1.0; playing.len()];
-    let (mut count, mut slots) = (playing.len(), playing.iter().map(|p| p.slots).sum::<u64>());
+    // One of flipbooks alone costs its sprites, which og.vfx keeps.
+    let counts = |p: &Playing| {
+        let sprite = |d: &og_bundle::vfx::VfxDraw| matches!(d.kind, VfxDrawKind::Flipbook { .. });
+        !p.draws.iter().all(sprite)
+    };
+    let mut count = playing.iter().filter(|p| counts(p)).count();
+    let mut slots = playing.iter().map(|p| p.slots).sum::<u64>();
     let budget = u64::from(q.max_vfx_particles);
     if count <= q.max_vfx as usize && slots <= budget {
         return kept;
     }
-    let mut order: Vec<usize> = (0..playing.len()).collect();
+    let mut order: Vec<usize> = (0..playing.len())
+        .filter(|&k| counts(&playing[k]))
+        .collect();
     order.sort_by_key(|&k| {
         (
             playing[k].priority,
@@ -755,7 +763,6 @@ pub(crate) fn extract(
                             | og_bundle::vfx::VfxKind::Field(_)
                             | og_bundle::vfx::VfxKind::Contact { .. }
                             | og_bundle::vfx::VfxKind::Sound { .. }
-                            | og_bundle::vfx::VfxKind::Flipbook { .. }
                     );
                     Layer {
                         index,
@@ -827,6 +834,12 @@ pub(crate) fn extract(
         let mut last = None;
         for (k, d) in draws.into_iter().enumerate() {
             let id = d.id;
+            let seen = |_record: &mut Option<Layers>| {
+                #[cfg(not(feature = "publish"))]
+                if let Some(layer) = _record.as_mut().and_then(|r| r.layers.get_mut(d.element)) {
+                    layer.drawn = Some(true);
+                }
+            };
             #[cfg(not(feature = "publish"))]
             {
                 settle(&mut record, last, made(&rs.scene));
@@ -1120,6 +1133,14 @@ pub(crate) fn extract(
                 }
                 (kind @ VfxDrawKind::Screen { .. }, _) => {
                     picture.add(&kind, &rs.scene.frame.camera, screen);
+                    seen(&mut record);
+                }
+                (VfxDrawKind::Flipbook { seconds, color }, link) => {
+                    seen(&mut record);
+                    let el = &l.vfx.elements[d.element];
+                    if let og_bundle::vfx::VfxKind::Flipbook { fill: true, .. } = &el.kind {
+                        fill(rs, link, seconds, color, screen);
+                    }
                 }
                 _ => {}
             }
@@ -1140,6 +1161,45 @@ pub(crate) fn extract(
         picture.calm();
     }
     picture.apply(&mut rs.scene, width / height);
+}
+
+/// Lays a flipbook element's drawing over the whole picture, under the HUD:
+/// as large as covers it, cropped alike on both sides.
+fn fill(rs: &mut RenderState, link: &Link, seconds: f32, color: [f32; 4], strength: f32) {
+    let Link::Flipbook {
+        texture,
+        aspect,
+        uvs,
+        ..
+    } = link
+    else {
+        return;
+    };
+    let frame = crate::bind::vfx::flipbook_frame(link, seconds) as usize;
+    let image = crate::world::assets::index_of(*texture).and_then(|i| rs.textures.get(i));
+    let (Some(image), Some(&uv)) = (image.copied(), uvs.get(frame)) else {
+        return;
+    };
+    let most = match rs.display.settings.reduce_flashing {
+        true => crate::present::fx::CALM,
+        false => 1.0,
+    };
+    let (w, h) = crate::present::fx::viewport(rs);
+    let height = h.max(w / aspect.max(1e-3));
+    rs.fills.push(og_render::Sprite {
+        texture: Some(image),
+        position: Vec3::new(w * 0.5, h * 0.5, 0.0),
+        size: glam::Vec2::new(height * aspect, height),
+        color: [
+            color[0],
+            color[1],
+            color[2],
+            (color[3] * strength).min(most),
+        ],
+        uv_rect: uv,
+        layer: i32::MIN,
+        ..Default::default()
+    });
 }
 
 /// The models of the frame that `body` elements change.
@@ -1482,9 +1542,9 @@ impl Picture {
 
 /// Whether element `kind`, linked as `link`, has a draw in the 2D sprite
 /// order (a layered og.Vfx's): glows, meshes, trails, sprite-mode
-/// emitters, and what draws nothing or draws as a sprite of its own
-/// (flipbooks, sounds, shakes). Lights, decals, solids, debris, bodies, screens
-/// and billboard or mesh emitters have none.
+/// emitters, what draws nothing or draws as a sprite of its own
+/// (flipbooks, sounds, shakes), and what is done to the whole picture (screens).
+/// Lights, decals, solids, debris, bodies and billboard or mesh emitters have none.
 pub(crate) fn layered_draw(
     kind: &og_bundle::vfx::VfxKind,
     scene: &og_render::RenderScene,
@@ -1502,8 +1562,7 @@ pub(crate) fn layered_draw(
         | VfxKind::Decal { .. }
         | VfxKind::Solid { .. }
         | VfxKind::Debris(_)
-        | VfxKind::Body(_)
-        | VfxKind::Screen(_) => false,
+        | VfxKind::Body(_) => false,
         // Wind and force act in a 2D world too; fog needs a perspective camera,
         // and an og.WaterLine takes no og.WaterStir.
         VfxKind::Field(f) => {
@@ -1516,6 +1575,7 @@ pub(crate) fn layered_draw(
         | VfxKind::Trail { .. }
         | VfxKind::Flipbook { .. }
         | VfxKind::Contact { .. }
+        | VfxKind::Screen(_)
         | VfxKind::Sound { .. }
         | VfxKind::Shake { .. }
         | VfxKind::HitStop

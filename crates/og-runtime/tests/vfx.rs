@@ -99,6 +99,17 @@ pub(crate) fn project() -> &'static Path {
              {life:0.2,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:1}},
              {life:0.6,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:2}}]})",
         );
+        // Drawings end to end round a held part, each told by its height, and
+        // one (5 m) that runs from before that part into it.
+        write(
+            "fx/drawn.ts",
+            "file.vfx({duration:0.5,sustain:[0.1,0.3],elements:[
+             {life:0.1,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:1}},
+             {at:0.1,life:0.1,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:2}},
+             {at:0.2,life:0.1,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:3}},
+             {at:0.3,life:0.2,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:4}},
+             {life:0.15,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:5}}]})",
+        );
         // A sound 0.1 s in, its playback rate picked from a range.
         let pcm: Vec<f32> = (0..2400)
             .map(|i| og_core::math::sin(i as f32 * 0.1) * 0.25)
@@ -1726,6 +1737,42 @@ fn release_at_the_rounded_sustain_start_plays_the_outro() {
             assert_eq!(names, ["release", "ended"]);
         }
     }
+}
+
+/// Drawings laid end to end show one at every tick: none blinks between two, comes round
+/// again with a part it began before, or outlives the letting go.
+#[test]
+fn flipbooks_end_to_end_leave_no_tick_empty_and_end_when_let_go() {
+    let drawn = Drawn::default();
+    let engine = watched(&Seen::default(), &drawn);
+    let asset = og_load_vfx(engine, "base/fx/drawn".into()).unwrap();
+    let e = og_vfx_spawn(engine, Some(&wire(json!({ "asset": asset })))).unwrap() as f64;
+    let mut shown = Vec::new();
+    for tick in 1..=52 {
+        if tick == 34 {
+            let now = og_world_get_tick(engine);
+            let stop = wire(json!({ "stopTick": now }));
+            og_runtime::og_world_set(engine, e, "og.Vfx".into(), &stop).unwrap();
+        }
+        ticks(engine, 1);
+        let frame = drawn.borrow().last().unwrap().clone();
+        let mut sizes: Vec<_> = frame.4.iter().map(|s| s.1.round() as u32).collect();
+        sizes.sort_unstable();
+        shown.push(sizes);
+    }
+    let mut expected = Vec::new();
+    expected.extend(vec![vec![1, 5]; 5]);
+    expected.extend(vec![vec![2, 5]; 3]);
+    expected.extend(vec![vec![2]; 3]);
+    expected.extend(vec![vec![3]; 6]);
+    expected.extend(vec![vec![2]; 6]);
+    expected.extend(vec![vec![3]; 6]);
+    // Let go as the third round begins: the end plays at once, whole.
+    expected.extend(vec![vec![2]; 4]);
+    expected.extend(vec![vec![4]; 11]);
+    let end = expected.len();
+    assert_eq!(shown[..end], expected);
+    assert!(shown[end + 1..].iter().all(Vec::is_empty), "{shown:?}");
 }
 
 #[test]
