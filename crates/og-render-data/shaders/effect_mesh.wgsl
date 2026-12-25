@@ -118,12 +118,16 @@ fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
   return o;
 }
 
+// Metres from the fragment to the scene behind it.
+fn em_gap(in: EffectMeshOut) -> f32 {
+  let at = min(vec2<i32>(in.clip.xy), vec2<i32>(textureDimensions(scene_depth)) - vec2<i32>(1));
+  return textureLoad(scene_depth, at, 0).r - in.depth;
+}
+
 fn em_soft(in: EffectMeshOut) -> f32 {
   let dist = in.fx_meta.z;
   if (dist <= 0.0) { return 1.0; }
-  let at = min(vec2<i32>(in.clip.xy), vec2<i32>(textureDimensions(scene_depth)) - vec2<i32>(1));
-  let scene = textureLoad(scene_depth, at, 0).r;
-  return clamp((scene - in.depth) / dist, 0.0, 1.0);
+  return clamp(em_gap(in) / dist, 0.0, 1.0);
 }
 
 fn effect_mesh_surface(in: EffectMeshOut, front: bool) -> vec4<f32> {
@@ -145,6 +149,7 @@ fn effect_mesh_surface(in: EffectMeshOut, front: bool) -> vec4<f32> {
     d.c1 = in.fx_c1;
     d.c2 = in.fx_c2;
     f.driven = d;
+    hook_gap = em_gap(in);
     c = effect_shade(f, sprite_tex);
   }
   if (in.fx_meta.x != 0.0) {

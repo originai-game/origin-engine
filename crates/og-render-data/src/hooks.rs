@@ -243,7 +243,13 @@ var<private> hook_parallel_ray: vec3<f32>;
 var<private> hook_effect: vec2<f32>;
 var<private> hook_custom1: vec4<f32>;
 var<private> hook_custom2: vec4<f32>;
+// How far behind an effect's fragment the scene stands, set as the above.
+var<private> hook_gap: f32 = 1e6;
 fn effect_life() -> f32 { return hook_effect.x; }
+// Metres along the view from the fragment to the opaque scene behind it (a
+// shield's glow where it meets the ground): 1e6 in a lit material, in 2D and
+// in a view without the scene's depth.
+fn effect_gap() -> f32 { return hook_gap; }
 fn effect_random() -> f32 { return hook_effect.y; }
 fn effect_custom1() -> vec4<f32> { return hook_custom1; }
 fn effect_custom2() -> vec4<f32> { return hook_custom2; }

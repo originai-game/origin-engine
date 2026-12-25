@@ -1176,7 +1176,8 @@ impl Renderer {
                     marked,
                 );
                 // Trails, ribbons and beams (layered 2D trails go with the sprites).
-                stats.draw_calls += ctx.draw_strips(&mut pass, &ribbon_frame.runs, marked);
+                stats.draw_calls +=
+                    ctx.draw_strips(&mut pass, &ribbon_frame.runs, StripPart::All, marked);
             }
             Some(mode) => {
                 // The transmissive meshes (depth written, the scene copy

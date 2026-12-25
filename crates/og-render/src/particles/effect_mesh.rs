@@ -270,7 +270,7 @@ impl EffectMeshRenderer {
                 && material
                     .soft_depth
                     .map_or(m.billboard && m.layer.is_none(), |d| d > 0.0);
-            *needs_depth |= soft;
+            *needs_depth |= soft || crate::effect::reads_gap(scene, material);
             *soft_out |= soft;
             let fx = if diagnostic {
                 FxLook::Emissive {

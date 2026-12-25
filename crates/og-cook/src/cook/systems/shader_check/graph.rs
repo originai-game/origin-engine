@@ -249,6 +249,7 @@ pub(super) fn compile(graph: Graph, params: &[ShaderParam]) -> Result<String, St
         ("time", Float, "h.time"),
         ("life", Float, "effect_life()"),
         ("random", Float, "effect_random()"),
+        ("gap", Float, "effect_gap()"),
         ("custom1", Vec4, "effect_custom1()"),
         ("custom2", Vec4, "effect_custom2()"),
     ] {

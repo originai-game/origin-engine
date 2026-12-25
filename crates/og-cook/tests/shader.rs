@@ -68,7 +68,9 @@ export default file.shader({
       {kind:'mix',name:'base',a:'tex.rgb',b:'ink',factor:'cell.a'},
       {kind:'mask',name:'band',value:'ring.y',start:0.3,end:1,feather:0.2},
       {kind:'erode',name:'cut',value:'grain',amount:'life',softness:0.12},
-      {kind:'multiply',name:'opacity',a:'band',b:'cut'},
+      {kind:'mask',name:'touch',value:'gap',start:0,end:0.4,feather:0.2},
+      {kind:'multiply',name:'met',a:'band',b:'touch'},
+      {kind:'multiply',name:'opacity',a:'met',b:'cut'},
       {kind:'multiply',name:'coverage',a:'opacity',b:'tex.a'},
       {kind:'mix',name:'fire',a:'base',b:'hot',factor:'cells'},
       {kind:'tint',name:'glow',color:'fire',intensity:1.5}
@@ -90,7 +92,13 @@ export default file.shader({
         .unwrap();
     assert_eq!(shader.mode, og_render_data::ShaderMode::Hooks);
     assert_eq!(shader.defaults()[0], [4.0, 1.6, 0.4, 0.0]);
-    for symbol in ["fn surface_color", "effect_life()", "h.time", "p.hot"] {
+    for symbol in [
+        "fn surface_color",
+        "effect_life()",
+        "effect_gap()",
+        "h.time",
+        "p.hot",
+    ] {
         assert!(shader.code.contains(symbol), "{}", shader.code);
     }
     // Both graph outputs reuse the same texel. Check the other hook targets

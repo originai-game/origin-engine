@@ -47,7 +47,10 @@ pub enum Code {
 
 /// A literal or the name of a parameter, earlier node or built-in:
 /// uv (vec2), world, local, normal, eye, origin (vec3), wind (vec4), front
-/// (+1 or -1), time (seconds), life, random or custom1/custom2 (vec4).
+/// (+1 or -1), time (seconds), life, random, gap or custom1/custom2 (vec4).
+/// Gap is the metres from an effect to the opaque scene behind it: a shield
+/// glows where it meets the ground by smoothstep over it. It is 1e6 in a
+/// lit material, in 2D and in views other than the main camera's.
 /// World and eye are relative to the render origin; local.xy is shape UV
 /// on effects. Life, random and custom data are zero outside effects.
 /// Select components with xyzw or rgba, e.g. world.xz, tex.rgb, tex.a.

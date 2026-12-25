@@ -220,6 +220,7 @@ impl Renderer {
                         effect,
                         hook,
                         false,
+                        false,
                     );
                 }
                 RunSource::Sprite(blend, texture) => {

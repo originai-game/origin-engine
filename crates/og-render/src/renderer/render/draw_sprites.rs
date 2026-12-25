@@ -68,7 +68,8 @@ impl Renderer {
                     continue;
                 }
                 self.draw_strip_run(
-                    pass, None, look, texture, points, run.first, run.count, effect, hook, marked,
+                    pass, None, look, texture, points, run.first, run.count, effect, hook, false,
+                    marked,
                 );
                 draws += 1;
                 // The sprite pipeline and its groups again.

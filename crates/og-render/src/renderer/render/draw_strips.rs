@@ -10,6 +10,9 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StripPart {
     All,
+    /// Every one, for a camera other than the main one: the scene's depth is
+    /// not its own.
+    View,
     Oit(oit::Oit),
     After,
     /// The distortions, over a copy of everything drawn before them.
@@ -46,7 +49,7 @@ impl Renderer {
             }
             let reactive;
             let pipeline = match part {
-                StripPart::All | StripPart::Distort => None,
+                StripPart::All | StripPart::View | StripPart::Distort => None,
                 StripPart::Reactive { oit: true } if ordered => continue,
                 StripPart::Reactive { .. } => {
                     reactive = self.strip_reactive(look, run.points, run.hook);
@@ -81,6 +84,7 @@ impl Renderer {
                 run.count,
                 run.effect,
                 run.hook,
+                bends || (part != StripPart::View && run.hook.is_some()),
                 marked,
             );
             draws += 1;
@@ -148,6 +152,9 @@ impl Renderer {
         // The effect material it draws with (effect.rs) and its optional hook.
         effect: Option<crate::EffectMaterialHandle>,
         hook: Option<usize>,
+        // Whether it reads the scene behind it: the image a distortion bends,
+        // the depth a hook may ask for.
+        behind: bool,
         // In the main pass's part with the reactive target (post/reactive.rs).
         marked: bool,
     ) {
@@ -185,9 +192,11 @@ impl Renderer {
             },
             &[],
         );
-        let bent = (look == ribbons::StripLook::Distort).then(|| {
+        let behind = behind.then(|| {
             let scene = [
-                (self.graph.try_view(GraphTarget::SceneCopy)).unwrap_or(&self.post.white),
+                (self.graph.try_view(GraphTarget::SceneCopy))
+                    .filter(|_| look == ribbons::StripLook::Distort)
+                    .unwrap_or(&self.post.white),
                 (self.graph.try_view(GraphTarget::LinDepth)).unwrap_or(&self.post.far_depth),
             ];
             match gpu {
@@ -202,13 +211,13 @@ impl Renderer {
         });
         match gpu {
             Some(g) => {
-                pass.set_bind_group(2, bent.as_ref().unwrap_or(&g.draw_group), &[]);
+                pass.set_bind_group(2, behind.as_ref().unwrap_or(&g.draw_group), &[]);
                 // Six vertices a point: its segment to the next.
                 pass.draw(first * 6..(first + count) * 6, 0..1);
             }
             None => {
                 let plain = &self.particles.gpu.effects.strip_group;
-                pass.set_bind_group(2, bent.as_ref().unwrap_or(plain), &[]);
+                pass.set_bind_group(2, behind.as_ref().unwrap_or(plain), &[]);
                 let stride = std::mem::size_of::<ribbons::RibbonVertex>() as u64;
                 let start = first as u64 * stride;
                 pass.set_vertex_buffer(

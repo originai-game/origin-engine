@@ -228,7 +228,8 @@ impl Renderer {
                 );
             }
             // Trails, ribbons and beams facing the view's eye.
-            stats.draw_calls += ctx.draw_strips(&mut pass, &view_ribbons[i], false);
+            stats.draw_calls +=
+                ctx.draw_strips(&mut pass, &view_ribbons[i], StripPart::View, false);
             let n = self.lines.draw_scene_with(
                 &mut pass,
                 line_frame,

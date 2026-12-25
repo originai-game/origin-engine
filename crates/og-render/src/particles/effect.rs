@@ -278,6 +278,15 @@ pub(crate) fn hooks_source(shader: Option<&crate::MaterialShader>) -> String {
     crate::hooks::hook_functions_from(params, code, "effect.params", None)
 }
 
+/// Whether `material`'s hook reads the scene's depth (hooks.rs `effect_gap`):
+/// the frame then keeps one.
+pub(crate) fn reads_gap(scene: &crate::RenderScene, material: &EffectMaterial) -> bool {
+    material
+        .shader
+        .and_then(|h| scene.shaders().get(h.index()))
+        .is_some_and(|s| s.code.contains("effect_gap"))
+}
+
 /// The renderer's effect materials this frame: their uniform entries
 /// (entry 0 is the surfaces without one) and a bind group per material
 /// over its textures (white where it has none), all at the effect group's
