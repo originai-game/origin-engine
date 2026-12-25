@@ -236,6 +236,7 @@ impl TerrainRenderer {
             fade_tick: None,
             restored: None,
             slots: Vec::new(),
+            unwritten: false,
             generations: 0,
             max_layers: device.limits().max_texture_array_layers.min(256),
             uploads: 0,

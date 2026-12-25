@@ -1,7 +1,7 @@
 //! A frame's grass: each field's chunks filled where the view needs them
 //! and its draws listed.
 
-use super::cache::{Chunk, fill_key};
+use super::cache::{Chunk, FieldCache, fill_key};
 use super::*;
 
 /// Where a terrain's corner, `corner` clumps from the world's first, lies in
@@ -94,6 +94,10 @@ impl GrassRenderer {
         textures: &dyn Fn(crate::TextureHandle) -> Option<(&'t wgpu::TextureView, u64)>,
         canopies: &[u32],
     ) -> GrassFrame {
+        // The chunks of a frame that was planned and left are filled again.
+        if std::mem::take(&mut self.unfilled) {
+            self.fields.iter_mut().for_each(FieldCache::flush);
+        }
         let mut frame = GrassFrame::default();
         let mut unheld = Vec::new();
         let l = scene
@@ -702,6 +706,7 @@ impl GrassRenderer {
             };
             let gi_off = self.off.contains(crate::pipeline_features::Features::GI);
             let light_dirty = !gi_off && f.light_key != Some(light_key);
+            self.unfilled |= !jobs.is_empty();
             frame.fields.push(GrassField {
                 slot,
                 maps,
