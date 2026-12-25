@@ -109,7 +109,7 @@ fn cliff(g: &mut GfxScene) -> Result<(), String> {
         transform: Mat4::from_translation(Vec3::new(0.0, -3.8 - face.min.y, -2.0)),
         blend: 0.6,
         layer: Some(1),
-        strata: 0.6,
+        strata: og_render::Strata::Bands(0.6),
         join: 0.15,
         aged: None,
         cast_shadows: true,

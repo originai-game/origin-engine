@@ -78,6 +78,8 @@ pub(super) struct Block {
     out: f32,
     lean: Vec2,
     id: u64,
+    /// The bed it is of.
+    bed: i32,
     /// Nothing much lies on it: it is of the wall's crest.
     free: bool,
     /// It is a slice of a larger block.
@@ -565,6 +567,7 @@ fn divide(
             let [s, t] = [a, b].map(|v| Vec2::from(m.uvs[v]));
             m.positions.push(p.lerp(q, share).to_array());
             m.uvs.push(s.lerp(t, share).to_array());
+            m.beds.push(m.beds[if share < 0.5 { a } else { b }]);
             let inward = rest.inward[a].lerp(rest.inward[b], share);
             rest.inward.push(inward.normalize_or_zero());
             rest.whole.push(rest.whole[a].lerp(rest.whole[b], share));
@@ -1165,6 +1168,7 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
                         out: out.max(deepest),
                         lean: lean(p, id),
                         id,
+                        bed: bed as i32,
                         free: false,
                         slice: None,
                     };
@@ -1530,6 +1534,7 @@ pub(super) fn build(
                 }
                 m.positions.push(on.to_array());
                 m.uvs.push(q.to_array());
+                m.beds.push(b.bed);
                 rest.inward.push(back);
                 rest.whole.push(on);
             }
@@ -1727,6 +1732,8 @@ pub(super) fn cover(
                 let q = at + into * (run + past);
                 m.positions.push(q.with_y(end - 1.2).to_array());
                 m.uvs.push([s, uv + run + past + at.y - end + 1.2]);
+                let of = m.beds[v as usize];
+                m.beds.resize(m.positions.len(), of);
                 first
             })
         });
