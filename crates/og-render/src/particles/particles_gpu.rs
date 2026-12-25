@@ -842,7 +842,7 @@ fn reach(
     let shape = match e.shape {
         EmitterShape::Point => 0.0,
         EmitterShape::Sphere { radius, .. } => radius,
-        EmitterShape::Cone { radius, .. } => radius,
+        EmitterShape::Cone { radius, .. } | EmitterShape::Ring { radius, .. } => radius,
         EmitterShape::Box { half_extents } => half_extents.length(),
         EmitterShape::Mesh { .. } => shape_radius.max(0.5),
         EmitterShape::Spline { points, count, .. } => points[..count as usize]

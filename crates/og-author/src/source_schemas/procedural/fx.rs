@@ -364,6 +364,10 @@ impl ParticlesInput {
                     angle_degrees: *angle_degrees,
                     radius: *radius,
                 },
+                EmitterShape::Ring { radius, inner } => render::EmitterShape::Ring {
+                    inner: inner.unwrap_or(0.0),
+                    radius: *radius,
+                },
                 EmitterShape::Box { half_extents } => render::EmitterShape::Box {
                     half_extents: (*half_extents).into(),
                 },
