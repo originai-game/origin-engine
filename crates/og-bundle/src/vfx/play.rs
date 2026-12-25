@@ -397,6 +397,45 @@ impl Vfx {
         out
     }
 
+    /// The pace its slow-motion elements run the game's time at `elapsed`
+    /// seconds into playback, the slowest of several; None while none plays.
+    pub fn pace_at(
+        &self,
+        seed: u32,
+        values: &[f32; MAX_PARAMS],
+        elapsed: f64,
+        rate: f32,
+        stopped: Option<f64>,
+    ) -> Option<f32> {
+        if self.stops_at(stopped, rate).is_some_and(|s| elapsed >= s) {
+            return None;
+        }
+        let t = match self.sustain_ticks(rate) {
+            Some((begin, end)) => {
+                let [begin, end] = [begin, end].map(|k| k as f64 / f64::from(rate));
+                match stopped {
+                    Some(s) if elapsed >= s => end + (elapsed - s),
+                    _ if elapsed < begin => elapsed,
+                    _ => begin + (elapsed - begin) % (end - begin),
+                }
+            }
+            None => elapsed,
+        } as f32;
+        let paces = self.elements.iter().enumerate().filter_map(|(i, el)| {
+            let VfxKind::SlowMotion { pace } = &el.kind else {
+                return None;
+            };
+            let te = t - el.at;
+            if te < 0.0 || te >= el.life || !self.plays(i, values) {
+                return None;
+            }
+            let pace = pace.eval(te / el.life, random(seed, i));
+            let pace = 1.0 + (pace - 1.0) * self.amount(i, values);
+            Some(pace.clamp(super::MIN_PACE, og_core::time::MAX_TIME_SCALE))
+        });
+        paces.reduce(f32::min)
+    }
+
     /// What an instance draws `elapsed` seconds into playback, counted on
     /// its own clock from tick `start`. `stopped` is when it was told to
     /// stop ([`Vfx::stops_at`]): past the stop only its emitters (no

@@ -297,11 +297,12 @@ fn collect_playing<'a>(
         if current && v.flag(&ended_s).unwrap_or(false) {
             continue;
         }
-        let time_scale = crate::bind::vfx::clock_scale(&time, v.flag(&pause_s))
-            * groups
-                .as_ref()
-                .map_or(1.0, |g| world.group_scale(g, og_ecs::Entity::from_bits(e)))
-                .max(0.0);
+        let time_scale = world.effect_pace(
+            &time,
+            groups.as_ref(),
+            og_ecs::Entity::from_bits(e),
+            v.flag(&pause_s) == Some(true),
+        );
         let per_tick = f64::from(time_scale) / f64::from(rate);
         let (elapsed_now, stopped) = if current {
             let stored = v.num(&elapsed_s).unwrap_or(0.0).max(0.0);
@@ -645,6 +646,7 @@ pub(crate) fn extract(
                         el.kind,
                         og_bundle::vfx::VfxKind::Shake { .. }
                             | og_bundle::vfx::VfxKind::HitStop
+                            | og_bundle::vfx::VfxKind::SlowMotion { .. }
                             | og_bundle::vfx::VfxKind::Sound { .. }
                             | og_bundle::vfx::VfxKind::Flipbook { .. }
                     );
@@ -1120,6 +1122,7 @@ pub(crate) fn layered_draw(
         | VfxKind::Flipbook { .. }
         | VfxKind::Sound { .. }
         | VfxKind::Shake { .. }
-        | VfxKind::HitStop => true,
+        | VfxKind::HitStop
+        | VfxKind::SlowMotion { .. } => true,
     }
 }

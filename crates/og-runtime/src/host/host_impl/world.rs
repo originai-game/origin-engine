@@ -475,6 +475,11 @@ macro_rules! __og_host_bindings_world {
             fn og_time_hit_stop(&self, world: u32, ticks: u32) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_time_hit_stop(world, ticks))
             }
+            fn og_time_hit_stop_group(&self, world: u32, group: u32, ticks: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_time_hit_stop_group(
+                    world, group, ticks,
+                ))
+            }
             fn og_time_set_group_scale(&self, world: u32, group: u32, scale: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_time_set_group_scale(
                     world, group, scale,

@@ -197,6 +197,22 @@ impl<'a> Row<'a> {
         }
         true
     }
+
+    /// A list of u32's elements; empty for any other field.
+    pub(crate) fn uints<K: Key + ?Sized>(&self, key: &K) -> Vec<u32> {
+        let field = key
+            .index_in(self.layout)
+            .and_then(|(i, at)| Some((self.layout.fields.get(i)?, at)))
+            .filter(|(f, _)| f.ty.is_list() && f.kind == Kind::U32);
+        let Some((ty, slice)) =
+            field.and_then(|(f, at)| Some((f.ty, self.bytes.get(at..at + f.ty.size())?)))
+        else {
+            return Vec::new();
+        };
+        og_core::list_elements(ty, slice)
+            .filter_map(|e| Some(u32::from_le_bytes(e.get(..4)?.try_into().ok()?)))
+            .collect()
+    }
 }
 
 impl Packed for Row<'_> {

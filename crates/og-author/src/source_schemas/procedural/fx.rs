@@ -1026,6 +1026,9 @@ impl VfxInput {
                     trauma: trauma.unwrap_or(0.2),
                 },
                 N::HitStop {} => K::HitStop,
+                N::SlowMotion { pace } => K::SlowMotion {
+                    pace: value_or(pace, 0.2)?,
+                },
                 N::Screen {
                     flash,
                     color,

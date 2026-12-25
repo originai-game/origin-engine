@@ -1416,6 +1416,14 @@ pub enum VfxNode {
     /// fixed step: the effect itself plays on unless pauseOnHitStop. og.Vfx.hitStop
     /// says when it may.
     HitStop {},
+    /// Runs the game's time slower (or faster) for the element's life, in the fixed
+    /// step; og.Vfx.hitStop and og.Vfx.timeGroups say when and for whom, as for a hit
+    /// stop. The effect itself and other particles play on unless pauseOnHitStop.
+    SlowMotion {
+        /// The speed of time: 0.2 (the default) a fifth. A curve eases it back, such as
+        /// `[[0, 0.1], [0.6, 0.1], [1, 1]]`. 0.05 to 10.
+        pace: Option<EffectValue>,
+    },
     /// Changes the whole picture for the element's life. Of several at once the
     /// strongest of each field shows. brightness, contrast and saturation are added to
     /// og.PostEffects' own; the rest shows where it is stronger than og.PostEffects'.

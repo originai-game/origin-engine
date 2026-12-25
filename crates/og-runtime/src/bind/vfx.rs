@@ -361,9 +361,11 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
             }
         }
         VfxKind::Solid { shape, surface, .. } => solid(eng, shape, surface)?,
-        VfxKind::Light { .. } | VfxKind::Shake { .. } | VfxKind::HitStop | VfxKind::Screen(_) => {
-            Link::None
-        }
+        VfxKind::Light { .. }
+        | VfxKind::Shake { .. }
+        | VfxKind::HitStop
+        | VfxKind::SlowMotion { .. }
+        | VfxKind::Screen(_) => Link::None,
     })
 }
 
@@ -606,6 +608,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if let Some(g) = d.time_group.filter(|g| *g > 15) {
             return Err(format!("desc.timeGroup is {g}: write a group of 0 to 15"));
         }
+        if d.time_groups.len() > 4 || d.time_groups.iter().any(|g| *g > 15) {
+            return Err("desc.timeGroups: write up to 4 groups of 0 to 15".into());
+        }
         if !d.significance_radius.is_finite() || d.significance_radius < 0.0 {
             return Err("desc.significanceRadius must be finite and non-negative".into());
         }
@@ -650,7 +655,10 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
                         "desc.anchors: element {i} outside the effect or selection"
                     ));
                 };
-                if matches!(el.kind, VfxKind::Shake { .. } | VfxKind::HitStop) {
+                if matches!(
+                    el.kind,
+                    VfxKind::Shake { .. } | VfxKind::HitStop | VfxKind::SlowMotion { .. }
+                ) {
                     return Err(format!(
                         "desc.anchors: {} element {i} has no position",
                         el.kind.name()
@@ -749,6 +757,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if given("hitStop") {
             v["hitStop"] = json!(d.hit_stop.as_str());
         }
+        if !d.time_groups.is_empty() {
+            v["timeGroups"] = json!(d.time_groups);
+        }
         if given("params") {
             v["params"] = json!(d.params);
         }
@@ -799,14 +810,6 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
 
 // ── the tick: events, shakes, parts, the stop and the end ───────────────────
 
-pub(crate) fn clock_scale(time: &og_core::TimeScale, pause: Option<bool>) -> f32 {
-    if time.hit_stop > 0 && pause == Some(true) {
-        0.0
-    } else {
-        time.scale.max(0.0)
-    }
-}
-
 struct VfxSlots {
     asset: Slot,
     seed: Slot,
@@ -819,6 +822,7 @@ struct VfxSlots {
     volume: Slot,
     shake: Slot,
     hit_stop: Slot,
+    time_groups: Slot,
     tint: Slot,
     hue: Slot,
     params: Slot,
@@ -915,6 +919,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         volume: Slot::of(&vfx_l, "volume"),
         shake: Slot::of(&vfx_l, "shake"),
         hit_stop: Slot::of(&vfx_l, "hitStop"),
+        time_groups: Slot::of(&vfx_l, "timeGroups"),
         tint: Slot::of(&vfx_l, "tint"),
         hue: Slot::of(&vfx_l, "hue"),
         params: Slot::of(&vfx_l, "params"),
@@ -1237,6 +1242,65 @@ fn in_session(ctx: &SystemContext<'_>, r: &Records) -> og_core::Result<bool> {
     Ok(Row::new(l, &bytes).flag(enabled).unwrap_or(false))
 }
 
+/// Whether an effect's hit-stop and slow-motion elements may hold time
+/// (og.Vfx.hitStop).
+fn holds_time(ctx: &SystemContext<'_>, r: &Records, row: &Row<'_>) -> og_core::Result<bool> {
+    Ok(match row.text(&r.vfx.2.hit_stop).as_deref() {
+        Some("always") => true,
+        Some("never") => false,
+        _ => !in_session(ctx, r)?,
+    })
+}
+
+/// What the slow-motion elements playing this tick make of time: the slowest
+/// for the whole world, and for each group they are kept to.
+struct Paces {
+    all: Option<f32>,
+    groups: [Option<f32>; og_core::TIME_GROUPS],
+}
+
+impl Default for Paces {
+    fn default() -> Self {
+        Paces {
+            all: None,
+            groups: [None; og_core::TIME_GROUPS],
+        }
+    }
+}
+
+impl Paces {
+    fn add(&mut self, groups: &[u32], pace: f32) {
+        let slower = |at: &mut Option<f32>| *at = Some(at.map_or(pace, |p| p.min(pace)));
+        if groups.is_empty() {
+            slower(&mut self.all);
+        }
+        for g in groups {
+            if let Some(at) = self.groups.get_mut(*g as usize) {
+                slower(at);
+            }
+        }
+    }
+
+    /// Writes them where they changed, back to 1 once none plays.
+    fn write(self, ctx: &SystemContext<'_>) -> og_core::Result<()> {
+        let all = self.all.unwrap_or(1.0);
+        if ctx.time_scale().pace != all {
+            ctx.set_pace(all)?;
+        }
+        if let Some(now) = ctx.time_groups() {
+            let mut next = now;
+            next.set_paces(&self.groups.map(|p| p.unwrap_or(1.0)))?;
+            if next != now {
+                ctx.edit_time_groups(|g| {
+                    *g = next;
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(())
+    }
+}
+
 fn system(
     ctx: &mut SystemContext<'_>,
     registry: &Mutex<Vec<Arc<Loaded>>>,
@@ -1291,12 +1355,12 @@ fn system(
         }
     }
     if rows.is_empty() {
-        return Ok(());
+        return Paces::default().write(ctx);
     }
+    let mut paces = Paces::default();
     let time = ctx.time();
     let rate = time.rate as f32;
     let tick = time.tick;
-    let time = ctx.time_scale();
     let groups = ctx.time_groups();
 
     let (vfx_id, vfx_l, vfx_s) = &r.vfx;
@@ -1322,8 +1386,8 @@ fn system(
         if !first && (ran >= tick || row.flag(&vfx_s.ended).unwrap_or(false)) {
             continue;
         }
-        let global = clock_scale(&time, row.flag(&vfx_s.pause_on_hit_stop));
-        let ts = f64::from(global) * f64::from(ctx.group_dt(groups.as_ref(), e, 1.0).max(0.0));
+        let held = row.flag(&vfx_s.pause_on_hit_stop) == Some(true);
+        let ts = f64::from(ctx.effect_pace(groups.as_ref(), e, held));
         let per_tick = ts / f64::from(rate);
         let prev = if first {
             0.0
@@ -1418,15 +1482,20 @@ fn system(
                     }
                 }
                 VfxCue::HitStop { seconds } => {
-                    let may = match row.text(&vfx_s.hit_stop).as_deref() {
-                        Some("always") => true,
-                        Some("never") => false,
-                        _ => !in_session(ctx, r)?,
-                    };
                     // As long as the effect takes to play that part of it.
                     let ticks = (f64::from(seconds) / per_tick).round();
-                    if may && ticks >= 1.0 {
-                        ctx.hit_stop(ticks.min(f64::from(u32::MAX)) as u32)?;
+                    if ticks >= 1.0 && holds_time(ctx, r, &row)? {
+                        let ticks = ticks.min(f64::from(u32::MAX)) as u32;
+                        match row.uints(&vfx_s.time_groups) {
+                            kept if kept.is_empty() => ctx.hit_stop(ticks)?,
+                            // Unregistered, no entity is in a group to hold.
+                            _ if groups.is_none() => {}
+                            kept => {
+                                for group in kept {
+                                    ctx.group_hit_stop(group, ticks)?;
+                                }
+                            }
+                        }
                     }
                 }
                 VfxCue::Sound {
@@ -1486,6 +1555,11 @@ fn system(
                     )?;
                 }
             }
+        }
+        if let Some(pace) = fx.pace_at(seed, &values, next, rate, stopped)
+            && holds_time(ctx, r, &row)?
+        {
+            paces.add(&row.uints(&vfx_s.time_groups), pace);
         }
         // Its parts: moved and played on its clock; a flipbook goes at its
         // element's end or the effect's stop, a sound once played.
@@ -1593,7 +1667,7 @@ fn system(
             }
         }
     }
-    Ok(())
+    paces.write(ctx)
 }
 
 /// VfxSpawnDesc.delay in whole ticks of the world's fixed rate, rounded up.

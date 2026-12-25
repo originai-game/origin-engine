@@ -1,4 +1,4 @@
-//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, flipbooks, shakes, hit stops, screen effects and sounds.
+//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
 //! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
 #![og::module(vfx, core(VfxEvent, VfxEnded, spawn, VfxSpawnDesc))]
 
@@ -10,7 +10,7 @@ pub struct VfxAsset;
 #[og::column(array = Uint32Array, stride = 2, value = VfxAsset)]
 pub struct VfxAsset;
 
-/// When a composed effect's hit-stop elements may stop the game's time.
+/// When a composed effect's hit-stop and slow-motion elements may hold the game's time.
 pub enum VfxHitStop {
     /// Outside a lockstep session (og.Lockstep.enabled): one player's blow does not stop the others.
     auto,
@@ -24,7 +24,7 @@ pub enum VfxHitStop {
 #[og::column(array = Uint32Array, stride = 1, value = VfxHitStop)]
 pub struct VfxHitStop;
 
-/// Plays a composed effect at the entity's MatrixWorld from startTick. Global and group scale multiply; zero pauses cues and particles alike. Hit stop holds it only with pauseOnHitStop.
+/// Plays a composed effect at the entity's MatrixWorld from startTick. Global and group scale multiply; zero pauses cues and particles alike. Hit stops and slow-motion elements hold it only with pauseOnHitStop.
 #[og::component]
 pub struct Vfx {
     /// The effect (og.load.vfx); 0 plays nothing.
@@ -66,8 +66,10 @@ pub struct Vfx {
     #[og::default(1)]
     #[og::min(0)]
     pub shake: f32,
-    /// When its hit-stop elements stop the game's time (og.time.hitStop). An enemy's or a distant effect: `never`.
+    /// When its hit-stop and slow-motion elements hold the game's time. An enemy's or a distant effect: `never`.
     pub hitStop: VfxHitStop,
+    /// The time groups (og.TimeGroup) its hit-stop and slow-motion elements hold; empty, the whole world. The two in a duel freeze while the crowd, the rain and the physics go on.
+    pub timeGroups: List<u32, 4>,
     /// Multiplies its screen elements (flash, blur, colour); 0 leaves the picture alone. For a photosensitivity setting, or an effect that is not the player's.
     #[og::default(1)]
     #[og::min(0)]
@@ -228,8 +230,10 @@ pub struct VfxSpawnDesc {
     #[og::default(1)]
     #[og::min(0)]
     pub shake: f32,
-    /// When its hit-stop elements stop the game's time (og.Vfx.hitStop).
+    /// When its hit-stop and slow-motion elements hold the game's time (og.Vfx.hitStop).
     pub hitStop: VfxHitStop,
+    /// The time groups they hold, up to 4 (og.Vfx.timeGroups); empty, the whole world.
+    pub timeGroups: List<u32>,
     /// Its screen elements' multiplier (og.Vfx.screen); 0 leaves the picture alone.
     #[og::default(1)]
     #[og::min(0)]
@@ -281,7 +285,7 @@ pub struct VfxInfo {
     /// Its impact's time, or -1 without one.
     #[og::unit(s)]
     pub impact: f32,
-    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, flipbook, shake, hit-stop, screen, sound).
+    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, flipbook, shake, hit-stop, slow-motion, screen, sound).
     pub elements: List<String>,
     /// Its `param` lines' names, in file order: og.Vfx.params' order.
     pub params: List<String>,

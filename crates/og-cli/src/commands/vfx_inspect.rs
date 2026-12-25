@@ -422,6 +422,7 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
             }
             VfxKind::Glow { .. }
             | VfxKind::HitStop
+            | VfxKind::SlowMotion { .. }
             | VfxKind::Shake { .. }
             | VfxKind::Sound { .. }
             | VfxKind::Flipbook { .. } => {}

@@ -508,7 +508,7 @@ fn system(
             stop_tick: (stop > 0).then_some(stop),
             tick,
             // The global scale times its group's: hit stop does not hold it.
-            time_scale: ctx.time_scale().scale * ctx.group_dt(groups.as_ref(), e, 1.0),
+            time_scale: ctx.effect_pace(groups.as_ref(), e, false),
             air: air.clone(),
             tint,
             emission,
