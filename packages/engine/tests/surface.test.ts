@@ -194,7 +194,7 @@ test("dry rock is too rough to mirror what is round it", () => {
   }
 });
 
-test("wetting changes reflectance and roughness without moving pores or changing mineral identity", () => {
+test("wetting darkens a surface and lays a film in its hollows without moving pores or changing mineral identity", () => {
   for (const pattern of ["stone", "soil", "blade", "alluvium", "moss"] as const) {
     const desc = { side: 64, pattern, seed: 5381 };
     const dry = bake(desc), wet = bake({ ...desc, moisture: 1 });
@@ -209,6 +209,21 @@ test("wetting changes reflectance and roughness without moving pores or changing
       expect(wet.orm[i + 1]).toBeLessThan(dry.orm[i + 1]);
       expect(wet.orm[i + 2]).toBe(0);
       expect(wet.orm[i + 3]).toBe(255);
+    }
+    // Fairly wet, only the deepest hollows are under water; the crests are damp.
+    const damp = bake({ ...desc, moisture: 0.8 });
+    const heights = dry.albedo.filter((_, i) => i % 4 === 3).sort();
+    const [low, high] = [heights[heights.length / 50 | 0]!, heights[heights.length * 0.75 | 0]!];
+    const kept = (within: (h: number) => boolean) => {
+      let [now, before] = [0, 0];
+      for (let i = 0; i < damp.orm.length; i += 4) if (within(dry.albedo[i + 3]!)) {
+        now += damp.orm[i + 1]!; before += dry.orm[i + 1]!;
+      }
+      return now / before;
+    };
+    if (pattern === "stone") {
+      expect(kept(h => h <= low)).toBeLessThan(0.55);
+      expect(kept(h => h >= high)).toBeGreaterThan(0.85);
     }
   }
 });
