@@ -71,7 +71,6 @@ fn vs_mesh(p: ParticleIn, m: MeshIn) -> ParticleOut {
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   o.uv = m.uv;
   o.uv_next = vec4<f32>(0.0, 0.0, 0.0, -1.0);
-  o.local = vec2<f32>(0.0);
   o.shape_uv = m.uv;
   o.oit_key = oit_key4(p.pos_age, vec3<f32>(p.misc.x, p.misc.w, 2.0));
   particle_effect(&o, t, p.misc.w);

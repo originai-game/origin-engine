@@ -79,8 +79,7 @@ fn vs_trail(@builtin(vertex_index) vi: u32, p: ParticleIn, h: TrailIn) -> Partic
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   o.uv = vec2<f32>(at.w / life, c.x);
   o.uv_next = vec4<f32>(0.0, 0.0, 0.0, -1.0);
-  o.local = vec2<f32>(c.x - 0.5, 0.0);
-  o.facing = vec2<f32>(0.0);
+  o.place = vec4<f32>(c.x - 0.5, 0.0, 0.0, 0.0);
   o.shape_uv = o.uv;
   o.oit_key = oit_key4(p.pos_age, vec3<f32>(f32(vi / 3u), p.misc.x, 1.0));
   particle_effect(&o, t, p.misc.w);

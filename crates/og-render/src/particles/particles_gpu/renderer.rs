@@ -324,7 +324,9 @@ impl ParticleRenderer {
             entries: &[
                 uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, true),
                 uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT, false),
-                depth_entry(2, wgpu::ShaderStages::FRAGMENT),
+                // The vertex stage's too: a puff's corners take their light
+                // before what hides them.
+                depth_entry(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,

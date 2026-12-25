@@ -970,8 +970,23 @@ pub(crate) fn swept_bound(
     }
 }
 
-/// The particle draw module after the frame group, the light tables and
-/// the lighting (`fluid_shared_source`: lit particles).
+/// What the particle draw modules start with: the frame group, the light
+/// tables and the lighting (`frame_wgsl`: `fluid_shared_source`), and where
+/// a puff's light around it is gathered: at its corners where the vertex
+/// stage reads the irradiance field (`vertex_storage`:
+/// [`crate::Caps::VERTEX_STORAGE`]), else at each fragment.
+pub(crate) fn frame_source(frame_wgsl: &str, vertex_storage: bool) -> String {
+    let around = if vertex_storage {
+        "let p = corner_point(corner, center); return vec4<f32>(medium_around(p, toward_eye(p), vec2<f32>(0.0), AROUND_FIELD), 1.0);"
+    } else {
+        "return vec4<f32>(0.0);"
+    };
+    format!(
+        "{frame_wgsl}\nfn corner_around(corner: ParticleOut, center: vec3<f32>) -> vec4<f32> {{ {around} }}\n"
+    )
+}
+
+/// The particle draw module after [`frame_source`].
 pub(crate) fn draw_source(frame_wgsl: &str, hook: Option<&crate::MaterialShader>) -> String {
     crate::assemble(
         &[

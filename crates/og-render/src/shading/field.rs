@@ -273,11 +273,11 @@ pub(crate) struct Fit {
     pub emptied: bool,
 }
 
-/// The frame layout's entry for the buffer.
-pub(crate) fn layout_entry() -> wgpu::BindGroupLayoutEntry {
+/// The frame layout's entry for the buffer, read by `visibility`.
+pub(crate) fn layout_entry(visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding: 8,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,
