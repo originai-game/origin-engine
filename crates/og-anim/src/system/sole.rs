@@ -15,6 +15,7 @@ pub(super) struct Sole {
     pub toe: u32,
     shin: u32,
     points: Vec<(Vec3, Vec4, Vec3)>,
+    pivots: Option<[usize; 2]>,
 }
 
 impl FootRig {
@@ -51,6 +52,11 @@ impl FootRig {
             let ankle_local = skeleton.nodes[foot as usize].rest.translation;
             let ankle_rest = rest[foot as usize];
             let mut points = Vec::new();
+            let forward = (rest[toe as usize].translation - ankle_rest.translation)
+                .with_y(0.)
+                .try_normalize();
+            let mut best = [f32::NEG_INFINITY; 2];
+            let mut pivots = [0; 2];
             for (node, &index) in skeleton.nodes.iter().zip(skins) {
                 let Some(skin) = skeleton.skins.get(index as usize) else {
                     continue;
@@ -91,6 +97,18 @@ impl FootRig {
                                 + rest[toe as usize].to_mat4() * b
                                 + rest[shin as usize].to_mat4() * c;
                             if p.y < weight * ankle_rest.translation.y {
+                                // The material points touching a floor tipped toward
+                                // heel and toe. Keep their identities as the foot rolls.
+                                if let Some(dir) = forward {
+                                    let along = dir.dot(p.truncate());
+                                    for (i, z) in [-along, along].into_iter().enumerate() {
+                                        let score = (0.5 * z - p.y) / weight;
+                                        if score > best[i] {
+                                            best[i] = score;
+                                            pivots[i] = points.len();
+                                        }
+                                    }
+                                }
                                 // The heel can blend into the shin. Measure that
                                 // contribution about the ankle, not the knee.
                                 let heel = c.truncate() - ankle_local * c.w;
@@ -106,6 +124,7 @@ impl FootRig {
                     toe,
                     shin,
                     points,
+                    pivots: (pivots[0] != pivots[1]).then_some(pivots),
                 });
             }
         }
@@ -117,6 +136,19 @@ impl FootRig {
 }
 
 impl Sole {
+    pub fn roll(&self, pose: &[Trs]) -> Option<[Vec3; 2]> {
+        let foot = pose[self.foot as usize];
+        let toe = pose[self.toe as usize];
+        let shin = pose[self.shin as usize];
+        Some(self.pivots?.map(|i| {
+            let (p, q, r) = self.points[i];
+            foot.rotation * (foot.scale * p)
+                + toe.rotation * (toe.scale * q.truncate())
+                + (toe.translation - foot.translation) * q.w
+                + shin.rotation * (shin.scale * r)
+        }))
+    }
+
     /// Project the plane into each joint instead of skinning the entire
     /// shoe. The foot and toe tilt together, but the shin does not.
     pub fn depth(&self, pose: &[Trs], up: Vec3, tilt: Quat) -> f32 {
