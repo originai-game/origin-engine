@@ -474,7 +474,7 @@ pub const OCCLUSION_MIN_INSTANCES: u32 = 16_384;
 /// [`OCCLUSION_MIN_INSTANCES`]: a few instances of dense meshes hide each
 /// other's clusters, which no count of instances shows. Two bounds, so a
 /// camera moving about one does not switch every frame.
-pub const CLUSTER_OCCLUSION_TRIANGLES: std::ops::Range<u64> = 4_500_000..6_000_000;
+pub const CLUSTER_OCCLUSION_TRIANGLES: std::ops::Range<u64> = 4_000_000..5_000_000;
 
 impl Default for RenderDesc {
     fn default() -> Self {
