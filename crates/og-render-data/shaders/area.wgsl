@@ -194,6 +194,27 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   return o;
 }
 
+// The rectangle in a surface's clear coat (an eye's tears too), and what the
+// coat leaves of the light for the base under it.
+struct AreaCoat {
+  specular: vec3<f32>,
+  keep: f32,
+};
+
+fn area_coat(light: LocalLight, s: Surface, p: vec3<f32>, geo: vec3<f32>, v: vec3<f32>) -> AreaCoat {
+  if (!OG_AREA || s.coat <= 0.0) { return AreaCoat(vec3<f32>(0.0), 1.0); }
+  // A metal's shade is its reflection alone.
+  var coat = s;
+  coat.f0 = vec3<f32>(0.04);
+  coat.roughness = s.coat_roughness;
+  coat.metallic = 1.0;
+  coat.translucency = 0.0;
+  let n_dot_v = clamp(dot(s.coat_normal, v), 1e-4, 1.0);
+  let fresnel = ltc_lookup(vec2<f32>(s.coat_roughness, sqrt(1.0 - n_dot_v))).fresnel;
+  let reflected = 0.04 * fresnel.x + 0.96 * fresnel.y;
+  return AreaCoat(area_shade(light, coat, p, s.coat_normal, geo, v).specular * s.coat, 1.0 - reflected * s.coat);
+}
+
 // A rect light as one beam for a strand at `p`, which light reaches from all
 // round: its radiance times the solid angle it fills (Van Oosterom and
 // Strackee, 1983) and, last, how far its rays' lean along `strand` varies.
