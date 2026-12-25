@@ -121,7 +121,21 @@ fn coat_ray(row: u32, p: vec3<f32>, l: vec3<f32>, far: f32) -> CoatRay {
 // In the coat's own space.
 fn coat_ray_in(row: u32, q: vec3<f32>, way: vec3<f32>, far: f32) -> CoatRay {
   let lo = coat_row(row, 3u);
-  let info = coat_row(row, 4u);
+  var o = coat_ray_from(coat_row(row, 4u), (q - lo.xyz) / lo.w - 0.5, way);
+  let over = 1.0 / select(way, vec3<f32>(1e-9), abs(way) < vec3<f32>(1e-9));
+  let near_side = (coat_row(row, 5u).xyz - q) * over;
+  let far_side = (coat_row(row, 6u).xyz - q) * over;
+  let enter = min(near_side, far_side);
+  let leave = max(near_side, far_side);
+  let slice = lo.w / abs(way[o.axis]);
+  o.metres = slice * coat_row(row, 4u).z;
+  o.start = o.here + max(enter.x, max(enter.y, max(enter.z, 0.0))) / slice;
+  o.end = o.here + min(min(leave.x, min(leave.y, leave.z)), far) / slice;
+  return o;
+}
+
+// The same from `g` of the grid of row 4 `info`, but for where the hair is.
+fn coat_ray_from(info: vec4<f32>, g: vec3<f32>, way: vec3<f32>) -> CoatRay {
   var o: CoatRay;
   o.first = u32(info.x);
   o.sides = vec3<u32>(coat_sides(info.y));
@@ -131,17 +145,8 @@ fn coat_ray_in(row: u32, q: vec3<f32>, way: vec3<f32>, far: f32) -> CoatRay {
   if (size.z > size[o.axis]) { o.axis = 2u; }
   let main = size[o.axis];
   o.slope = way / main;
-  o.g = (q - lo.xyz) / lo.w - 0.5;
-  let over = 1.0 / select(way, vec3<f32>(1e-9), size < vec3<f32>(1e-9));
-  let near_side = (coat_row(row, 5u).xyz - q) * over;
-  let far_side = (coat_row(row, 6u).xyz - q) * over;
-  let enter = min(near_side, far_side);
-  let leave = max(near_side, far_side);
-  let slice = lo.w / main;
-  o.metres = slice * info.z;
-  o.here = o.g[o.axis] * sign(way[o.axis]);
-  o.start = o.here + max(enter.x, max(enter.y, max(enter.z, 0.0))) / slice;
-  o.end = o.here + min(min(leave.x, min(leave.y, leave.z)), far) / slice;
+  o.g = g;
+  o.here = g[o.axis] * sign(way[o.axis]);
   return o;
 }
 
