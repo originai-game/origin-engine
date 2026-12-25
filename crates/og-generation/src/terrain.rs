@@ -48,13 +48,7 @@ pub fn terrain_recipe(
         return Err("preserve weights are given but no stage is a preserve stage".into());
     }
     // The macro level counts from the world's corner, its tiles from zero.
-    let corner = d.detail.as_ref().map_or([0.0; 2], |t| {
-        [
-            f64::from(t.first_x) * f64::from(d.size.x) / f64::from(t.tiles_x.max(1)),
-            f64::from(t.first_z) * f64::from(d.size.y) / f64::from(t.tiles_z.max(1)),
-        ]
-    });
-    let laid = strata(d, corner);
+    let laid = strata(d, corner(d));
     let steps = d
         .stages
         .iter()
@@ -84,22 +78,7 @@ pub fn terrain_recipe(
             }),
             wire::TerrainStage::Clamp(c) => Step::Clamp([c.min_height, c.max_height]),
             wire::TerrainStage::Cliffs(c) => Step::Cliffs(
-                og_worldgen::cliffs::Cliffs {
-                    slope: c.slope,
-                    height: c.height,
-                    step: c.step,
-                    relief: c.relief,
-                    bed: c.bed,
-                    hard: c.hard,
-                    joint: c.joint,
-                    batter: c.batter,
-                    talus: c.talus,
-                    layer: c.layer,
-                    apron: c.apron,
-                    rock: rock(c),
-                    strata: laid,
-                    seed: d.seed,
-                },
+                cliffs(d, c, laid),
                 c.mask.as_ref().map(crate::edit::edit_mask),
             ),
             wire::TerrainStage::Channels(c) => Step::Channels(
@@ -239,6 +218,16 @@ fn gullies(t: &wire::GulliesDesc) -> og_worldgen::terrain::Gullies {
     }
 }
 
+/// Where the first of a terrain's tiles stands in the world.
+fn corner(d: &wire::TerrainDesc) -> [f64; 2] {
+    d.detail.as_ref().map_or([0.0; 2], |t| {
+        [
+            f64::from(t.first_x) * f64::from(d.size.x) / f64::from(t.tiles_x.max(1)),
+            f64::from(t.first_z) * f64::from(d.size.y) / f64::from(t.tiles_z.max(1)),
+        ]
+    })
+}
+
 /// The terrain's bedrock, for a lattice whose zero stands at `origin`.
 fn strata(d: &wire::TerrainDesc, origin: [f64; 2]) -> og_worldgen::strata::Strata {
     let s = &d.strata;
@@ -353,7 +342,7 @@ pub fn terrain_tiled(
             wire::TerrainDetailStage::Erosion(e) => DetailStep::Erosion(fluvial(e)),
             wire::TerrainDetailStage::Gullies(t) => DetailStep::Gullies(gullies(t)),
             wire::TerrainDetailStage::Thermal(t) => {
-                DetailStep::Thermal(thermal(t, strata(d, [0.0; 2])))
+                DetailStep::Thermal(thermal(t, strata(d, corner(d))))
             }
             wire::TerrainDetailStage::Terraces(t) => DetailStep::Terraces {
                 base: t.base,
@@ -972,15 +961,34 @@ pub fn settlement(
     }
 }
 
-/// What a cliffs stage says of its rock.
-fn rock(c: &wire::CliffsDesc) -> og_worldgen::cliffs::Rock {
-    og_worldgen::cliffs::Rock {
-        fracture: c.fracture,
-        disorder: c.disorder,
-        wear: c.wear,
-        lamina: c.lamina,
-        etch: c.etch,
-        swell: c.swell,
+/// A cliffs stage's rock and how it stands, in beds as they are `laid`.
+fn cliffs(
+    d: &wire::TerrainDesc,
+    c: &wire::CliffsDesc,
+    laid: og_worldgen::strata::Strata,
+) -> og_worldgen::cliffs::Cliffs {
+    og_worldgen::cliffs::Cliffs {
+        slope: c.slope,
+        height: c.height,
+        step: c.step,
+        relief: c.relief,
+        bed: c.bed,
+        hard: c.hard,
+        joint: c.joint,
+        batter: c.batter,
+        talus: c.talus,
+        layer: c.layer,
+        apron: c.apron,
+        rock: og_worldgen::cliffs::Rock {
+            fracture: c.fracture,
+            disorder: c.disorder,
+            wear: c.wear,
+            lamina: c.lamina,
+            etch: c.etch,
+            swell: c.swell,
+        },
+        strata: laid,
+        seed: d.seed,
     }
 }
 
@@ -1036,6 +1044,16 @@ pub fn sills(
         halo: 0,
     };
     let middle = [d.size.x, d.size.y].map(|v| 0.5 * f64::from(v));
+    let laid = strata(d, corner(d));
+    // The rock of a terrain without cliffs.
+    let plain = wire::CliffsDesc {
+        relief: 0.52,
+        bed: 0.58,
+        hard: 0.72,
+        joint: 1.15,
+        ..Default::default()
+    };
+    let plain = cliffs(d, &plain, laid);
     let mut found = found.iter();
     let rocks = (d.stages.iter())
         .filter_map(|s| match s {
@@ -1044,7 +1062,7 @@ pub fn sills(
         })
         .map(|c| {
             let Some(mask) = &c.mask else {
-                return Ok((rock(c), None));
+                return Ok((cliffs(d, c, laid), None));
             };
             let data = found.next().ok_or("a cliffs stage's ground is missing")?;
             let ground = og_worldgen::Field {
@@ -1052,7 +1070,10 @@ pub fn sills(
                 data: data.clone(),
             };
             let mask = crate::edit::edit_mask(mask);
-            Ok((rock(c), Some(mask.over(&lattice, middle, &ground))))
+            Ok((
+                cliffs(d, c, laid),
+                Some(mask.over(&lattice, middle, &ground)),
+            ))
         })
         .collect::<Result<Vec<_>, String>>()?;
     let rock_at = |q: Vec2| {
@@ -1060,7 +1081,7 @@ pub fn sills(
         let [c, r] = [at.x.min(columns - 1), at.y.min(rows - 1)].map(|v| v as usize);
         (rocks.iter())
             .find(|(_, mask)| mask.as_ref().is_none_or(|m| m.at(c, r) >= 0.5))
-            .map_or_else(Default::default, |of| of.0)
+            .map_or(plain, |of| of.0)
     };
     let mut under: Vec<(Vec3, usize, usize)> = Vec::new();
     for (r, line) in waters.rivers.iter().enumerate() {
@@ -1076,7 +1097,7 @@ pub fn sills(
                     a,
                     b,
                     layer,
-                    rock_at(Vec2::new(a.x, a.z)),
+                    &rock_at(Vec2::new(a.x, a.z)),
                     d.seed ^ salt as u32,
                     cell.max_element(),
                     |q| sample(q, heights).0,

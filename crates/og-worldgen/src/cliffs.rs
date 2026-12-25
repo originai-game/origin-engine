@@ -1125,16 +1125,19 @@ fn normals(m: &mut CliffMesh) {
         .collect();
 }
 
-/// The eroded headwall behind a waterfall. The wings follow the banks
-/// downstream; the centre retreats under the jet. A resistant spur runs
-/// back across the lip into the channel. It parts a wide, shallow river; a
-/// narrow, deep one runs over it in one sheet. It is of `rock`, whose leaves
-/// and swells are shallower in blocks as small as its own.
+/// Metres over which a fall's wall turns from its channel to its banks.
+const TURN: f32 = 1.15;
+
+/// The eroded headwall behind a waterfall, of the rock `of` a cliff, bed for
+/// bed. The wings follow the banks downstream; the centre retreats under the
+/// jet. A resistant spur runs back across the lip into the channel. It parts a
+/// wide, shallow river; a narrow, deep one runs over it in one sheet. Leaves
+/// and swells are shallower in it than in a cliff.
 pub fn headwall(
     a: &crate::terrain::RiverPoint,
     b: &crate::terrain::RiverPoint,
     layer: u32,
-    rock: Rock,
+    of: &Cliffs,
     seed: u32,
     cell: f32,
     ground: impl Fn(og_core::glam::Vec2) -> f32,
@@ -1151,25 +1154,18 @@ pub fn headwall(
     let spur = half * (unit24_of64(salt) - 0.5) * 0.65;
     // Deep water, a large flow for its width, overtops the spur and wears it.
     let parts = 0.3 + 0.7 * smooth(5., 9., a.width / a.depth.max(0.05));
+    // The cliffs' own rock, its beds where theirs lie, but the water leaves
+    // none of it standing far out.
     let p = Cliffs {
-        bed: 0.58,
-        hard: 0.72,
-        joint: 1.15,
-        relief: 0.52,
+        relief: of.relief.min(0.52),
         step: 0.07,
-        seed,
         layer: Some(layer),
-        slope: 0.,
-        height: 0.,
-        batter: 0.,
-        talus: 0.,
-        apron: None,
         rock: Rock {
-            etch: 0.57 * rock.etch,
-            swell: 0.57 * rock.swell,
-            ..rock
+            etch: 0.57 * of.rock.etch,
+            swell: 0.57 * of.rock.swell,
+            ..of.rock
         },
-        strata: Strata::default(),
+        ..*of
     };
     let columns = ((2. * reach / p.step).ceil() as usize)
         .clamp(32, MAX_STATIONS)
@@ -1220,7 +1216,7 @@ pub fn headwall(
     }
     // Round short re-entrants across a joint's width. Averaging alone
     // buries the face at a projecting bank, so retain its outer envelope.
-    let radius = (2. * p.joint * columns as f32 / (2. * reach)).ceil() as usize;
+    let radius = (2. * TURN * columns as f32 / (2. * reach)).ceil() as usize;
     let mut rounded: Vec<[f32; 8]> = Vec::with_capacity(columns + 1);
     for i in 0..=columns {
         let mut mean = [0.; 4];
@@ -1242,7 +1238,7 @@ pub fn headwall(
                 *sum += w * v;
             }
             weight += w;
-            outer = outer.max(sample[0] - t * t * p.joint);
+            outer = outer.max(sample[0] - t * t * TURN);
             rubble = rubble.max(sample[2]);
         }
         let [back, high, low, edge] = mean.map(|v| v / weight);
@@ -1256,7 +1252,7 @@ pub fn headwall(
     // the return beside the water would be one blank side of the relief.
     // It starts a column out, so none in the channel reads a bank.
     let pitch = 2. * reach / columns as f32;
-    let turn = |x: f32| smooth(half + pitch, half + p.joint, x.abs());
+    let turn = |x: f32| smooth(half + pitch, half + TURN, x.abs());
     let rim = |x: f32| smooth(0.72 * half, 1.18 * half, x.abs());
     let spill = |x: f32| run * (0.03 + 0.73 * rim(x));
     let line: Vec<f32> = (0..=columns)
@@ -1265,7 +1261,7 @@ pub fn headwall(
             from + turn(station(i)) * (rounded[i][4] - from)
         })
         .collect();
-    let wide = (0.6 * (p.relief + p.joint) / pitch).ceil() as usize;
+    let wide = (0.6 * (p.relief + TURN) / pitch).ceil() as usize;
     for (i, v) in rounded.iter_mut().enumerate() {
         // Across the channel the rock faces down it, wherever the banks stand.
         let (before, after) = (i.saturating_sub(wide), (i + wide).min(columns));
@@ -1292,6 +1288,13 @@ pub fn headwall(
         let v: [f32; 8] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t);
         (2. * reach * (i as f32 + t) / columns as f32 - reach, v)
     };
+    // The rock is parted by heights in the pile, as a cliff's is.
+    let bend = |s: f32| {
+        let (x, v) = locate(s);
+        let from = spill(x);
+        let on = Vec2::new(a.x, a.z) + along * x + flow * (from + turn(x) * (v[4] - from));
+        p.strata.bend(f64::from(on.x), f64::from(on.y)) as f32
+    };
     // The foot and the top of the rock.
     let ends = |x: f32, v: &[f32; 8]| {
         let [high, low, edge, ..] = *v;
@@ -1310,7 +1313,7 @@ pub fn headwall(
         (foot.min(top - 0.1), top)
     };
     let sheet = |s: f32, y: f32| {
-        let y = y + a.level;
+        let y = y - bend(s);
         let (x, v) = locate(s);
         let (foot, top) = ends(x, &v);
         let [_, _, edge, _, flank, _, side, out] = v;
@@ -1357,18 +1360,38 @@ pub fn headwall(
             rock: u8::from(s.abs() > half),
         }
     };
+    // One fault's side for all of it: it is short.
+    let sunk = p
+        .strata
+        .sunk(p.strata.block(f64::from(a.x), f64::from(a.z)));
     // The channel's own rock, then each bank's, counted away from the water.
     let arm = |from: f32, to: f32, salt: u64| blocks::Arm {
         from,
         to,
         salt,
-        faults: Vec::new(),
+        faults: vec![(f32::MIN, sunk)],
     };
     let floor = (0..=columns)
         .map(|i| ends(station(i), &rounded[i]).0)
         .fold(f32::MAX, f32::min);
     let crown = profile.iter().map(|v| v[1]).fold(a.level + 1., f32::max);
-    let mut rock = blocks::part(&p, salt, &[arm(-half, half, 0)], [base - a.level, 0.5]);
+    let [low, high] = (0..=columns)
+        .map(|i| bend(rounded[i][5]))
+        .fold([f32::MAX, f32::MIN], |[low, high], y| {
+            [low.min(y), high.max(y)]
+        });
+    // The channel is hollow: a longer block would stand across it, before
+    // the water.
+    let worn = Cliffs {
+        joint: p.joint.min(TURN),
+        ..p
+    };
+    let mut rock = blocks::part(
+        &worn,
+        salt,
+        &[arm(-half, half, 0)],
+        [base + low, a.level + 0.5 + high],
+    );
     rock.extend(blocks::part(
         &p,
         salt,
@@ -1377,8 +1400,8 @@ pub fn headwall(
             arm(-half, rounded[0][5], 2),
         ],
         [
-            floor.max(a.level - 512.) - a.level,
-            crown.min(a.level + 512.) - a.level,
+            floor.max(a.level - 512.) + low,
+            crown.min(a.level + 512.) + high,
         ],
     ));
     // The sill bends within a block's length: the blocks it cuts are sliced
@@ -1386,7 +1409,7 @@ pub fn headwall(
     let fine = 0.08 * half;
     let sill = |s: f32| {
         let (x, v) = locate(s);
-        ends(x, &v).1 - a.level
+        ends(x, &v).1 + bend(s)
     };
     let mut standing = Vec::with_capacity(rock.len());
     for b in rock {
@@ -1400,7 +1423,7 @@ pub fn headwall(
                 .fold([f32::MAX, f32::MIN], |[low, high], y| {
                     [low.min(y), high.max(y)]
                 });
-            let Some(b) = b.within(foot - a.level, high) else {
+            let Some(b) = b.within(foot + bend(s), high) else {
                 continue;
             };
             if b.top() <= low {
@@ -1409,13 +1432,13 @@ pub fn headwall(
             }
             standing.extend(b.slices(fine).filter_map(|b| {
                 let high = b.across(fine).map(&sill).fold(f32::MIN, f32::max);
-                b.within(foot - a.level, high)
+                b.within(foot + bend(s), high)
             }));
             continue;
         }
         // Rubble keeps the weather off a wall's toe: no bed there lies
         // hollowed out behind the rock it carries.
-        let y = y + a.level;
+        let y = y - bend(s);
         if y < top && y > foot - 0.5 {
             standing.push(if y < v[3] + 0.9 {
                 b.carried(0.7 * p.relief)
@@ -1473,7 +1496,7 @@ pub fn headwall(
         }
     }
     for uv in &mut m.uvs {
-        uv[1] += a.level;
+        uv[1] -= bend(uv[0]);
     }
     // `along` runs to the right of the flow, so the strike does too.
     crease(&mut m, &rest, p.rock.wear);

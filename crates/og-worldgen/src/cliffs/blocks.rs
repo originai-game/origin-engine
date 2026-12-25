@@ -1100,7 +1100,8 @@ pub(super) fn part(p: &Cliffs, salt: u64, arms: &[Arm], span: [f32; 2]) -> Vec<B
             let (lo, hi) = (fine(ends[0].min(ends[1])), fine(ends[0].max(ends[1])));
             // The beds of two sections step across the fault between them.
             let middle = arm.from + way * 0.5 * (at + end);
-            let throw = (unit(sid, 5) - 0.5) * 0.7 * p.bed - arm.sunk(middle);
+            let slips = 0.7 * p.bed * (2.0 * p.rock.disorder).min(1.0);
+            let throw = (unit(sid, 5) - 0.5) * slips - arm.sunk(middle);
             let mut row = floor;
             let mut under = f32::MAX;
             for (j, &(bottom, thick, hard, stand)) in strata.beds.iter().enumerate() {
