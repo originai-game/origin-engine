@@ -66,6 +66,12 @@ const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean) 
     "Layers: the main shape, what it throws off, what it does to the ground, the air and the characters, and what it leaves can be told apart, for each is built by itself.",
     "Moment: this beat alone, so that it differs from the ones before and after it in shape, size and brightness.",
   ],
+  effectPart: () => [
+    "Values: neutral grey only. White is where it is thickest or hottest, black is where there is none of it, with every step between; the engine gives it its colour and light.",
+    "Edges: it breaks up and thins out to pure black well inside the frame on every side, uneven all the way round; no outline, no halo, no straight cut.",
+    "Shape: one piece, whole and filling most of the frame, with large forms first and torn, fine detail inside them, so that it still reads when it is small, turned and laid over copies of itself.",
+    "Light: none from any side: no shading, shadow, ground, scene or text.",
+  ],
 };
 
 /** The longest side image generators draw: the pixel-art grid is scaled to the whole number nearest to it. */
@@ -129,6 +135,8 @@ function opening(kind: ArtKind, subject: string, medium: "image" | "model", metr
       return `A key frame of ${subject}: the first frame of a shot an image-to-video model animates, composed to fill the whole frame, its subject placed for the motion to come.`;
     case "effect":
       return `One beat of a game's visual effect, a still of the moment it is at its fullest: ${subject}.`;
+    case "effectPart":
+      return `A greyscale mask a game's visual effect is built from, one piece alone on pure black: ${subject}.`;
   }
 }
 
@@ -167,11 +175,13 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   else if (look.extends === null && Object.keys(art).length === 0) lines.push("Realistic (engine default): natural proportions, materials and surface detail. No stylised art contract, imposed palette, outline or polygon budget.");
   const made = style?.look.authored?.find((a) => a.kind === kind);
   if (made) lines.push(`Authored: this style's ${kind} art is made for it, not something the engine adds: ${made.what}.`);
-  const mood = look.mood ?? style?.look.mood ?? null;
+  // A mask: the engine colours it.
+  const mask = kind === "effectPart";
+  const mood = mask ? null : look.mood ?? style?.look.mood ?? null;
   if (mood) lines.push(`Mood: ${mood === "high-contrast" ? "high contrast" : mood}: ${MOOD_WORDS[mood]}. The frame's own grading adds the rest, so keep the colours true to the palette rather than tinted.`);
 
   // The palette.
-  const colours = look.palette?.colours ?? [];
+  const colours = mask ? [] : look.palette?.colours ?? [];
   const strict = bool(palette.strict);
   const said: string[] = [];
   if (colours.length > 0) {
@@ -179,9 +189,9 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
     said.push(strict ? `only these ${colours.length} colours, each pixel exactly one of them: ${named}` : `built on these ${colours.length} colours: ${named}`);
   }
   const maxColors = num(palette.maxColors);
-  if (maxColors > 0) said.push(`at most ${maxColors} distinct colours in this asset`);
+  if (maxColors > 0 && !mask) said.push(`at most ${maxColors} distinct colours in this asset`);
   const ramp = num(palette.rampSteps);
-  if (ramp > 0) said.push(`at most ${ramp} shades per hue from shadow to highlight`);
+  if (ramp > 0 && !mask) said.push(`at most ${ramp} shades per hue from shadow to highlight`);
   const accents = list(palette.accents)
     .map((i) => colours[i])
     .filter((c): c is PaletteColour => c !== undefined);
@@ -189,7 +199,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   const dither = word(palette.dither, "none");
   if (dither !== "none") said.push(`tones between two colours mixed by a ${dither} dither pattern, never a smooth gradient`);
   else if (colours.length > 0) said.push("tones in flat bands of these colours, no dithering");
-  if (style) said.push(`${style.palette.size}; ${lower(style.palette.rules).replace(/\.$/, "")}`);
+  if (style && !mask) said.push(`${style.palette.size}; ${lower(style.palette.rules).replace(/\.$/, "")}`);
   if (said.length > 0) lines.push(`Palette: ${said.join("; ")}.`);
 
   // Sizes: a pixel grid for images, texels for surfaces and models.
@@ -311,6 +321,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       const cell = (m: number) => (unit > 0 ? snapUp(unit * m, sizes) : Math.max(...sizes));
       switch (kind) {
         case "sprite":
+        case "effectPart":
           grid = { width: cell(metres), height: cell(metres) };
           break;
         case "character": {
@@ -385,13 +396,19 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       const effect = kind === "effect";
       lines.push(`Size: ${width} x ${height} pixels, ${aspect}, the frame of the ${effect ? "game it plays in" : "video it starts"}.`);
       lines.push(effect ? "Frame: one still moment, blurred only where something flies; no text, borders or split panels." : "Frame: one still moment, sharp, with no motion blur, text, borders or split panels; the camera's framing is the shot's.");
+    } else if (mask) {
+      const aspect = options.aspect ?? "1:1";
+      const [aw, ah] = aspectOf(aspect) ?? (() => { throw new Error(`'${aspect}' is not an aspect: write w:h, such as 4:1 for a slash`); })();
+      const [width, height] = [aw / ah, ah / aw].map((r) => Math.round((GENERATED * Math.min(1, r)) / 16) * 16) as [number, number];
+      image = { transparent: false, width, height, grid: null, tiling: false };
+      lines.push(`Size: ${width} x ${height} pixels${aw > ah ? ", its root at the left and its tip at the right" : ""}.`);
     } else {
       const [width, height] = kind === "backdrop" ? [1536, 864] : kind === "portrait" ? [1024, 1024] : [GENERATED, GENERATED];
       image = { transparent, width, height, grid: null, tiling };
       const spec = style ? [style.assets.logicalResolution && `resolution ${style.assets.logicalResolution}`, style.assets.spriteScale && `scale ${style.assets.spriteScale}`].filter(Boolean).join("; ") : "";
       lines.push(`Size: ${width} x ${height} pixels${spec ? ` (${spec})` : ""}.`);
     }
-    if (kind === "effect") lines.push(...SKIN_LINES.effect!((options.references ?? []).length > 0, pixelArt));
+    if (kind === "effect" || mask) lines.push(...SKIN_LINES[kind]!((options.references ?? []).length > 0, pixelArt));
     if (transparent) {
       lines.push(`Background: fully transparent, nothing outside the ${kind === "icon" ? "icon" : "subject"}.`);
       avoid.push("a background or ground shadow");
@@ -432,7 +449,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
 
   // The line.
   const width = num(line.width);
-  if (width > 0) {
+  if (width > 0 && !mask) {
     const colour = typeof line.color === "string" && rgbOf(line.color) ? line.color.toLowerCase() : Array.isArray(line.color) ? linearHex(line.color) : linearHex([0.02, 0.02, 0.03]);
     const named = `${colourName(colour)} ${colour}`;
     if (medium === "image" && image?.grid) {
@@ -446,7 +463,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       lines.push(`Line: the engine draws a ${width}-pixel ${named} outline round the model; paint none into the texture.`);
       avoid.push("outlines painted into the texture");
     } else lines.push(`Line: a ${named} line about ${width} pixels wide at the size it is seen.`);
-  } else if (style?.assets.outlinePx) {
+  } else if (style?.assets.outlinePx && !mask) {
     const spec = style.assets.outlinePx.trim();
     const none = /^0(\s|$)/.exec(spec);
     lines.push(none ? `Line: none${spec.length > 1 ? ` ${spec.slice(1).trim()}` : ", no outline"}.` : `Line: ${spec}.`);
@@ -460,7 +477,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   if ((kind === "sprite" || kind === "character") && (stepFps > 0 || maxFrames > 0)) {
     lines.push(`Motion: if animated, ${[stepFps > 0 && `each pose held at ${stepFps} frames a second`, maxFrames > 0 && `at most ${maxFrames} frames a clip`].filter(Boolean).join(", ")}.`);
   }
-  if (kind !== "texture" && !surface && kind !== "icon" && kind !== "portrait" && !uiSpec) {
+  if (kind !== "texture" && !surface && kind !== "icon" && kind !== "portrait" && !mask && !uiSpec) {
     const seen: string[] = [];
     if (bool(camera.fixedAngle)) {
       const pitch = num(camera.pitch);
@@ -481,6 +498,8 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   for (const r of options.references ?? []) references.push({ role: "accepted", path: r });
   if (own) {
     if (references.length > 1) lines.push("References: after image 1, the others are this game's approved pictures: match their materials, ornament, line and light, not their content.");
+  } else if (references.length > 0 && mask) {
+    lines.push("References: they show how this game draws its shapes, how round, sharp or torn; take that alone, not their colour, line or content.");
   } else if (references.length > 0) {
     lines.push(
       references.length === 1
