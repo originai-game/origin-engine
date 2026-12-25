@@ -1308,11 +1308,26 @@ fn time_group_decl() -> Option<&'static Layout> {
     .as_ref()
 }
 
+/// The turn that lays +X along `d`: one towards -X goes half round y first,
+/// so that in 2D it is mirrored and not upside down.
+fn x_along(d: Vec3) -> glam::Quat {
+    let d = d.normalize();
+    if d.x >= 0.0 {
+        return og_core::math::quat_from_rotation_arc(Vec3::X, d);
+    }
+    let back = Vec3::new(-d.x, d.y, -d.z);
+    glam::Quat::from_xyzw(0.0, 1.0, 0.0, 0.0) * og_core::math::quat_from_rotation_arc(Vec3::X, back)
+}
+
 /// Where element `el` is `te` seconds into its life, in the effect's
 /// space at size `scale`: its offset moved by its motion, and its turn.
 fn placed_pose(el: &og_bundle::vfx::VfxElement, te: f32, scale: f32) -> ([f32; 3], [f32; 4]) {
     let (_, q, p) = el.local_at(te).to_scale_rotation_translation();
     let p = p * scale;
+    let q = match &el.kind {
+        VfxKind::Flipbook { along: Some(d), .. } => q * x_along(*d),
+        _ => q,
+    };
     ([p.x, p.y, p.z], [q.x, q.y, q.z, q.w])
 }
 
@@ -1547,6 +1562,7 @@ fn flipbook_part(
     let (
         VfxKind::Flipbook {
             size,
+            along,
             color,
             look: fx_look,
             ..
@@ -1572,7 +1588,11 @@ fn flipbook_part(
         "texture": texture,
         "width": size * aspect,
         "height": size,
-        "facing": if look.layer.is_some() { "none" } else { "camera" },
+        "facing": match (look.layer, along) {
+            (Some(_), _) => "none",
+            (None, Some(_)) => "along",
+            (None, None) => "camera",
+        },
         "color": { "r": c.x, "g": c.y, "b": c.z },
         "opacity": color[3],
         "blend": if adds { "additive" } else { "alpha" },

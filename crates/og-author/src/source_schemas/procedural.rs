@@ -1424,7 +1424,8 @@ input! {
     /// - It is lost in the dark, or glows by day: smoke, dust and rock are lit (`medium`,
     ///   `solid`), fire and magic are `emissive`.
     /// - It should look drawn (cel, pixel): make it of `flipbook` elements, which keep the colours
-    ///   of the drawing at any size. One with `fill` is an impact frame over the whole screen.
+    ///   of the drawing at any size. One with `fill` is an impact frame over the whole screen, one
+    ///   with `along` a jet or a slash laid in a direction.
     /// - A fireball is flat orange: smoke and fire are two things. Give a `medium` emitter of dark
     ///   smoke and an `emissive` one of fire the same `seed` and motion, the fire shorter lived.
     /// - Things thrown round a centre all go one way: `rotate` turns about z, then y, then x, so
@@ -1581,7 +1582,8 @@ pub enum VfxNode {
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         ground: Option<f32>,
     },
-    /// A strip from the element to `to`: a laser, a tether, lightning.
+    /// A strip from the element to `to`: a laser, a tether, lightning. A drawn one, which keeps
+    /// its colours and its hard edge, is a `flipbook` with `along`.
     Beam {
         effect: Option<EffectInputOrRef>,
         /// Its other end, from the element ([0, 1, 0]). og.Vfx.beamTarget puts it on an entity.
@@ -1961,6 +1963,11 @@ words!(SpriteBlend { Alpha, Additive });
 words!(VfxFootprintInput { Disc, Ring, Strip });
 words!(VfxPushInput {
     Outward,
+        /// Lays the drawing's width along this direction from the element ([0, 0, 1] ahead),
+        /// turned about it to the camera, instead of facing the camera: a drawn jet, a slash, a
+        /// laser. The sheet's `pivot` is the point of it that stands on the element, [0, 0.5] the
+        /// left end.
+        along: Option<[f32; 3]>,
     Up,
     Around
 });

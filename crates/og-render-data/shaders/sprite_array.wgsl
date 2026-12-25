@@ -54,6 +54,14 @@ struct SpriteOut {
   @location(7) shadow: f32,                   // 1 for a drop shadow
 };
 
+// The direction a facing carries (scene/sprites.rs SpriteAxis).
+fn along_axis(bits: u32) -> vec3<f32> {
+  let e = vec2<f32>(f32(bits & 0x3fffu), f32((bits >> 14u) & 0x3fffu)) / 8191.0 - 1.0;
+  let z = 1.0 - abs(e.x) - abs(e.y);
+  let t = max(-z, 0.0);
+  return normalize(vec3<f32>(e + select(vec2<f32>(-t), vec2<f32>(t), e < vec2<f32>(0.0)), z));
+}
+
 // Where the quad's point `q` (its offset from the anchor `a` in the quad's
 // own x and y, rotated) stands in the world by the instance's facing
 // (as sprite.wgsl's; sprites.rs face_axes and sun_card_right): 0 the xy plane facing +z, 1
@@ -62,6 +70,13 @@ struct SpriteOut {
 // sun (a faced sprite's drop shadow, the same from every camera).
 fn stand(a: vec3<f32>, q: vec2<f32>, facing: u32) -> vec3<f32> {
   if (facing == 0u) { return vec3<f32>(a.xy + q, a.z); }
+  if ((facing & 7u) == 5u) {
+    let x = along_axis(facing >> 3u);
+    let across = cross(cross(frame.view_right.xyz, frame.view_up.xyz), x);
+    var y = select(frame.view_up.xyz, normalize(across), dot(across, across) > 1e-12);
+    if (dot(y, frame.view_up.xyz) < -1e-3) { y = -y; }
+    return a + x * q.x + y * q.y;
+  }
   var right = frame.view_right.xyz;
   var up = frame.view_up.xyz;
   if (facing >= 2u) {

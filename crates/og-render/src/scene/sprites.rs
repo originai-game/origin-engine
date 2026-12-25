@@ -23,6 +23,39 @@ pub enum SpriteFacing {
     /// stays +y, its x the camera's right laid level. Trees, characters
     /// and props that must not lean back when the camera looks down.
     CameraY,
+    /// Its x along a direction in the world, turned about that to show its
+    /// face to the camera, its y the way up on screen: a drawn jet, a slash.
+    Along(SpriteAxis),
+}
+
+/// A direction, as the sprite shader reads it out of the instance's facing
+/// (sprite.wgsl `along_axis`): the octahedron's two coordinates, 14 bits each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SpriteAxis(pub(crate) u32);
+
+impl SpriteAxis {
+    /// The direction of `v`; +x when it has none.
+    pub fn new(v: Vec3) -> SpriteAxis {
+        let n = v.try_normalize().unwrap_or(Vec3::X);
+        let n = n / (n.x.abs() + n.y.abs() + n.z.abs());
+        let side = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+        let (x, y) = if n.z < 0.0 {
+            ((1.0 - n.y.abs()) * side(n.x), (1.0 - n.x.abs()) * side(n.y))
+        } else {
+            (n.x, n.y)
+        };
+        let bits = |v: f32| ((v * 0.5 + 0.5) * 16382.0).round() as u32;
+        SpriteAxis(bits(x) | bits(y) << 14)
+    }
+
+    pub fn direction(self) -> Vec3 {
+        let of = |bits: u32| (bits & 0x3fff) as f32 / 8191.0 - 1.0;
+        let (x, y) = (of(self.0), of(self.0 >> 14));
+        let z = 1.0 - x.abs() - y.abs();
+        let t = (-z).max(0.0);
+        let inward = |v: f32| if v < 0.0 { v + t } else { v - t };
+        Vec3::new(inward(x), inward(y), z).normalize()
+    }
 }
 
 /// A pixel outline round one world sprite ([`RenderScene::sprite_outlines`]),
@@ -233,7 +266,7 @@ impl ShadowGround {
         };
         let right = match facing {
             SpriteFacing::None => Vec3::X,
-            SpriteFacing::Camera | SpriteFacing::CameraY => {
+            SpriteFacing::Camera | SpriteFacing::CameraY | SpriteFacing::Along(_) => {
                 crate::sprites::sun_card_right(direction_to_light)
             }
         };
