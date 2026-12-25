@@ -482,6 +482,10 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
         VfxKind::HitStop => {
             n.insert("kind".into(), Value::String("hit-stop".into()));
         }
+        VfxKind::SlowMotion { pace } => {
+            n.insert("kind".into(), Value::String("slow-motion".into()));
+            n.insert("pace".into(), effect_value_to_json(pace));
+        }
         VfxKind::Screen(s) => {
             n.insert("kind".into(), Value::String("screen".into()));
             for (name, v) in s.values() {
@@ -1002,6 +1006,9 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                 fade: opt_f32(node, "fade", 0.0)?,
             },
             Some("hit-stop") => VfxKind::HitStop,
+            Some("slow-motion") => VfxKind::SlowMotion {
+                pace: parse_effect_value(node.get("pace"), 0.2)?,
+            },
             Some("screen") => {
                 let v = |name| parse_effect_value(node.get(name), 0.0);
                 VfxKind::Screen(VfxScreen {

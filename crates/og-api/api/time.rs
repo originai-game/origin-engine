@@ -1,5 +1,5 @@
 //! Simulation time. Game code never reads the wall clock; it reads Time.
-//! Time groups slow or freeze some entities and not others (a bullet-time enemy beside a player at full speed, a frozen boss, a paused UI diorama): put an entity in a group with og.TimeGroup and set the group's scale with og.time.setGroupScale. Physics stays on the global scale, and timelines and the UI keep their own pace.
+//! Time groups slow or freeze some entities and not others (a bullet-time enemy beside a player at full speed, a frozen boss, a paused UI diorama): put an entity in a group with og.TimeGroup and set the group's scale with og.time.setGroupScale or hold it with og.time.hitStopGroup. Physics stays on the global scale, and timelines and the UI keep their own pace.
 //! Every time is counted from the integer tick rate and the tick, exact to f64.
 #![og::module(time, core(Time))]
 
@@ -32,7 +32,7 @@ pub struct Time {
     #[og::unit(ticks)]
     #[og::readonly]
     pub hitStopTicks: u32,
-    /// This tick's scaled length: 0 during a hit stop, else scale / rate. Move gameplay by it so slow motion and hit stop reach game code too.
+    /// This tick's scaled length: 0 during a hit stop, else scale / rate, times the pace of the slow-motion elements playing (file.vfx). Move gameplay by it so slow motion and hit stop reach game code too.
     #[og::unit(s)]
     #[og::readonly]
     pub scaledDt: f64,
@@ -42,7 +42,7 @@ pub struct Time {
     pub scaledElapsed: f64,
 }
 
-/// Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles and og.Vfx effects (their events, sounds, sprites and particles alike, the parts an effect spawns joining its group) spawn, age and advance at the global scale times the group's (hit stop does not hold them). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.
+/// Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group (0 in its hit stop), and its og.ParticleSystem's particles and og.Vfx effects (their events, sounds, sprites and particles alike, the parts an effect spawns joining its group) spawn, age and advance at the global scale times the group's (hit stop does not hold them). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.
 #[og::component]
 pub struct TimeGroup {
     /// The group, 0 to 15.
@@ -50,11 +50,17 @@ pub struct TimeGroup {
     pub group: u32,
 }
 
-/// Each time group's scale on top of the global one, set with og.time.setGroupScale (every group starts at 1). Registered when a game first names og.TimeGroup or og.TimeGroups; a world that never names them keeps its saves and hash. Physics stays on the global scale (one solver steps every body together): slow a body with its velocity, or move it kinematically.
+/// Each time group's own slow motion and hit stop on top of the global ones, set with og.time.setGroupScale and og.time.hitStopGroup (every group starts at 1, moving). Registered when a game first names og.TimeGroup or og.TimeGroups; a world that never names them keeps its saves and hash. Physics stays on the global scale (one solver steps every body together): slow a body with its velocity, or move it kinematically.
 #[og::resource]
 pub struct TimeGroups {
     /// Per group, its scale (0 to 10); past the list's length 1.
     pub scales: List<f32, 16>,
+    /// Per group, its ticks of hit stop left (og.time.hitStopGroup, og.Vfx.timeGroups); past the list's length 0.
+    #[og::readonly]
+    pub hitStop: List<u32, 16>,
+    /// Written by og.vfx: per group, the pace the slow-motion elements kept to it set; past the list's length 1.
+    #[og::readonly]
+    pub paces: List<f32, 16>,
 }
 
 /// Set the global time scale (slow motion): physics, og.anim, flipbooks, tweens, particles and composed effects (og.Vfx) advance by dt * scale from the system after the call, 0 pausing them all; systems may call it.
@@ -74,6 +80,18 @@ pub fn setScale(
 pub fn hitStop(
     /// The world.
     world: World,
+    /// Ticks to hold.
+    ticks: u32,
+) -> Result<Void> {
+}
+
+/// Freeze one time group for `ticks` ticks from now (this tick included), while the rest of the world goes on: the attacker and the one struck hold, the crowd and the rain do not. What og.TimeGroup slows holds; physics stays on the global scale. A longer hit stop in progress is never shortened. Inside a system og.TimeGroups must be registered already (name og.TimeGroup or og.TimeGroups in a system's reads or writes, or call it once in setup).
+#[og::returns("Refused for a group past 15, or inside a system before og.TimeGroups is registered.")]
+pub fn hitStopGroup(
+    /// The world.
+    world: World,
+    /// The group, 0 to 15.
+    group: u32,
     /// Ticks to hold.
     ticks: u32,
 ) -> Result<Void> {

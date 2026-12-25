@@ -21,6 +21,8 @@ pub const MAX_ELEMENTS: usize = 64;
 pub const MAX_EVENTS: usize = 16;
 /// An event name's bytes at most (og.VfxEvent.name).
 pub const MAX_EVENT_NAME: usize = 63;
+/// The slowest a slow-motion element runs the game's time: a hit stop stops it.
+pub const MIN_PACE: f32 = 0.05;
 /// Named parameters in one effect at most (og.Vfx.params).
 pub const MAX_PARAMS: usize = 4;
 
@@ -270,6 +272,11 @@ pub enum VfxKind {
     },
     /// Stops the game's time (og.time.hitStop) for the element's life.
     HitStop,
+    /// Runs the game's time at `pace` for the element's life, along a curve or
+    /// at one pace.
+    SlowMotion {
+        pace: EffectValue,
+    },
     Screen(VfxScreen),
     Sound {
         id: String,
@@ -302,6 +309,7 @@ impl VfxKind {
             VfxKind::Solid { .. } => "solid",
             VfxKind::Shake { .. } => "shake",
             VfxKind::HitStop => "hit-stop",
+            VfxKind::SlowMotion { .. } => "slow-motion",
             VfxKind::Screen(_) => "screen",
             VfxKind::Sound { .. } => "sound",
             VfxKind::Flipbook { .. } => "flipbook",
@@ -368,6 +376,7 @@ impl Vfx {
                 | VfxKind::Glow { .. }
                 | VfxKind::Shake { .. }
                 | VfxKind::HitStop
+                | VfxKind::SlowMotion { .. }
                 | VfxKind::Screen(_) => {}
             }
         }
@@ -394,6 +403,7 @@ impl Vfx {
                 | VfxKind::Solid { .. }
                 | VfxKind::Shake { .. }
                 | VfxKind::HitStop
+                | VfxKind::SlowMotion { .. }
                 | VfxKind::Screen(_)
                 | VfxKind::Sound { .. } => {}
             }

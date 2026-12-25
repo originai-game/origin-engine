@@ -69,9 +69,15 @@ pub fn og_time_hit_stop(world: u32, ticks: u32) -> Result<(), String> {
     engine(world).and_then(|eng| with_world(&eng, |c| c.hit_stop(ticks), |w| w.hit_stop(ticks)))
 }
 
-pub fn og_time_set_group_scale(world: u32, group: u32, scale: f64) -> Result<(), String> {
+/// Edits a time group from the host: registers og.TimeGroups outside a
+/// system, and names what `call` needs inside one.
+fn with_groups(
+    world: u32,
+    call: &str,
+    running_edit: impl FnOnce(&og_ecs::SystemContext<'_>) -> og_core::Result<()>,
+    edit: impl FnOnce(&mut World) -> og_core::Result<()>,
+) -> Result<(), String> {
     engine(world).and_then(|eng| {
-        let s = scale as f32;
         let name = "og.TimeGroups";
         if running(eng.id).is_none() {
             crate::engine::lazy::ensure(&eng, &mut *eng.world()?, name)?;
@@ -79,12 +85,12 @@ pub fn og_time_set_group_scale(world: u32, group: u32, scale: f64) -> Result<(),
         with_world(
             &eng,
             |c| {
-                c.set_group_scale(group, s).map_err(|e| {
+                running_edit(c).map_err(|e| {
                     if e.kind() == og_core::ErrorKind::NotFound {
                         og_core::Error::new(
                             og_core::ErrorKind::NotFound,
                             format!(
-                                "{name} is not registered yet: inside a system, name og.TimeGroup or {name} in a system's reads or writes, or call og.time.setGroupScale once in setup"
+                                "{name} is not registered yet: inside a system, name og.TimeGroup or {name} in a system's reads or writes, or call {call} once in setup"
                             ),
                         )
                     } else {
@@ -92,9 +98,28 @@ pub fn og_time_set_group_scale(world: u32, group: u32, scale: f64) -> Result<(),
                     }
                 })
             },
-            |w| w.set_group_scale(group, s),
+            edit,
         )
     })
+}
+
+pub fn og_time_set_group_scale(world: u32, group: u32, scale: f64) -> Result<(), String> {
+    let s = scale as f32;
+    with_groups(
+        world,
+        "og.time.setGroupScale",
+        |c| c.set_group_scale(group, s),
+        |w| w.set_group_scale(group, s),
+    )
+}
+
+pub fn og_time_hit_stop_group(world: u32, group: u32, ticks: u32) -> Result<(), String> {
+    with_groups(
+        world,
+        "og.time.hitStopGroup",
+        |c| c.group_hit_stop(group, ticks),
+        |w| w.group_hit_stop(group, ticks),
+    )
 }
 
 pub fn og_time_group_dt(world: u32, entity: f64) -> f64 {
@@ -106,7 +131,7 @@ pub fn og_time_group_dt(world: u32, entity: f64) -> f64 {
                 |c| Ok(c.group_dt(c.time_groups().as_ref(), e, c.scaled_dt())),
                 |w| {
                     let dt = w.scaled_dt();
-                    Ok(w.time_groups().map_or(dt, |g| dt * w.group_scale(&g, e)))
+                    Ok(w.time_groups().map_or(dt, |g| dt * w.group_pace(&g, e)))
                 },
             )
         })

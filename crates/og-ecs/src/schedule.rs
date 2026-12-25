@@ -403,16 +403,37 @@ impl<'w> SystemContext<'w> {
         self.world.time_groups()
     }
 
-    /// `dt` times the scale of `e`'s time group (its og.TimeGroup, read as
+    /// `dt` times the pace of `e`'s time group (its og.TimeGroup, read as
     /// an engine service): `dt` itself without `groups` or a group.
     pub fn group_dt(&self, groups: Option<&og_core::TimeGroups>, e: Entity, dt: f32) -> f32 {
-        groups.map_or(dt, |g| dt * self.world.group_scale(g, e))
+        groups.map_or(dt, |g| dt * self.world.group_pace(g, e))
+    }
+
+    /// How fast `e`'s particles and composed effects play
+    /// ([`crate::World::effect_pace`]).
+    pub fn effect_pace(&self, groups: Option<&og_core::TimeGroups>, e: Entity, held: bool) -> f32 {
+        self.world
+            .effect_pace(&self.world.time_scale(), groups, e, held)
     }
 
     /// Sets a time group's scale (og.TimeGroups, once registered); any
     /// system may, as it may the global scale. Later systems of this tick
     /// see it.
     pub fn set_group_scale(&self, group: u32, scale: f32) -> Result<()> {
+        self.edit_time_groups(|g| g.set(group, scale))
+    }
+
+    /// Starts or extends one time group's hit stop of `ticks` ticks (any
+    /// system may, once og.TimeGroups is registered).
+    pub fn group_hit_stop(&self, group: u32, ticks: u32) -> Result<()> {
+        self.edit_time_groups(|g| g.stop(group, ticks))
+    }
+
+    /// Edits the time groups in place, as an engine service.
+    pub fn edit_time_groups(
+        &self,
+        f: impl FnOnce(&mut og_core::TimeGroups) -> Result<()>,
+    ) -> Result<()> {
         let name = og_core::TimeGroups::NAME;
         let id = self.world.id::<og_core::TimeGroups>()?;
         let cell = self.world.resource_cell(id)?;
@@ -422,7 +443,7 @@ impl<'w> SystemContext<'w> {
         match &mut *value {
             crate::world::ResourceValue::Typed(b) => {
                 match b.downcast_mut::<og_core::TimeGroups>() {
-                    Some(g) => g.set(group, scale),
+                    Some(g) => f(g),
                     None => Err(crate::world::no_resource(name)),
                 }
             }
@@ -440,6 +461,12 @@ impl<'w> SystemContext<'w> {
     /// Starts or extends a hit stop of `ticks` ticks (any system may).
     pub fn hit_stop(&self, ticks: u32) -> Result<()> {
         self.edit_time_scale(|s| s.hit_stop = s.hit_stop.max(ticks))
+    }
+
+    /// Sets what the slow-motion elements playing make of the pace
+    /// ([`og_core::TimeScale::pace`]): og.vfx's.
+    pub fn set_pace(&self, pace: f32) -> Result<()> {
+        self.edit_time_scale(|s| s.pace = pace)
     }
 
     fn edit_time_scale(&self, f: impl FnOnce(&mut og_core::TimeScale)) -> Result<()> {

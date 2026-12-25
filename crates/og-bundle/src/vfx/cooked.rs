@@ -120,6 +120,16 @@ fn wrong(kind: &VfxKind) -> Option<&'static str> {
             }
         }
         K::HitStop => None,
+        K::SlowMotion { pace } => {
+            let paces = MIN_PACE..=og_core::time::MAX_TIME_SCALE;
+            let within = match pace {
+                EffectValue::Constant(v) => paces.contains(v),
+                EffectValue::Random(v) => v.iter().all(|v| paces.contains(v)),
+                EffectValue::Curve(c) => c.keys.iter().all(|(_, v)| paces.contains(v)),
+            };
+            (!within || !value(pace))
+                .then_some("a pace outside 0.05 to 10: write 0.2 for a fifth of the speed, or a hit-stop to stop time")
+        }
         K::Trail {
             width,
             lifetime,
@@ -357,9 +367,9 @@ impl Vfx {
                     "element {i} ({what}) reads param {p}, which the effect does not declare: name a declared param"
                 ));
             }
-            if e.kind == VfxKind::HitStop && self.looping {
+            if matches!(e.kind, VfxKind::HitStop | VfxKind::SlowMotion { .. }) && self.looping {
                 return Err(format!(
-                    "element {i} (hit-stop) would stop the game's time each time the effect loops: write it in an effect that does not"
+                    "element {i} ({what}) would hold the game's time each time the effect loops: write it in an effect that does not"
                 ));
             }
             if let Some(wrong) = wrong(&e.kind) {

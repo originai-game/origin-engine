@@ -145,11 +145,35 @@ impl World {
         self.resource::<og_core::TimeGroups>().ok().map(|g| *g)
     }
 
-    /// The scale of `e`'s time group under `groups`: 1 for an entity in
-    /// none (no og.TimeGroup, or the type not registered).
-    pub fn group_scale(&self, groups: &og_core::TimeGroups, e: Entity) -> f32 {
+    /// The pace of `e`'s time group under `groups` ([`og_core::TimeGroups::pace`]):
+    /// 1 for an entity in none (no og.TimeGroup, or the type not registered).
+    pub fn group_pace(&self, groups: &og_core::TimeGroups, e: Entity) -> f32 {
         self.get::<og_core::TimeGroup>(e)
-            .map_or(1.0, |t| groups.scale(t.group))
+            .map_or(1.0, |t| groups.pace(t.group))
+    }
+
+    /// How fast the particles and composed effects of `e` play: the global
+    /// scale times its group's. Hit stops and slow-motion elements hold them
+    /// only when `held` (og.Vfx.pauseOnHitStop).
+    pub fn effect_pace(
+        &self,
+        time: &TimeScale,
+        groups: Option<&og_core::TimeGroups>,
+        e: Entity,
+        held: bool,
+    ) -> f32 {
+        let group = groups.and_then(|g| Some((g, self.get::<og_core::TimeGroup>(e).ok()?.group)));
+        let (global, own) = if held {
+            let global = if time.hit_stop > 0 {
+                0.0
+            } else {
+                time.scale * time.pace
+            };
+            (global, group.map_or(1.0, |(g, i)| g.pace(i)))
+        } else {
+            (time.scale, group.map_or(1.0, |(g, i)| g.scale(i)))
+        };
+        global.max(0.0) * own
     }
 
     /// Sets a time group's scale, refused before og.TimeGroups is
@@ -157,6 +181,14 @@ impl World {
     pub fn set_group_scale(&mut self, group: u32, scale: f32) -> Result<()> {
         self.resource_mut::<og_core::TimeGroups>()?
             .set(group, scale)
+    }
+
+    /// Starts or extends one time group's hit stop
+    /// ([`og_core::TimeGroups::stop`]), refused before og.TimeGroups is
+    /// registered.
+    pub fn group_hit_stop(&mut self, group: u32, ticks: u32) -> Result<()> {
+        self.resource_mut::<og_core::TimeGroups>()?
+            .stop(group, ticks)
     }
 
     /// The scaled length of the current tick ([`TimeScale::dt`]).

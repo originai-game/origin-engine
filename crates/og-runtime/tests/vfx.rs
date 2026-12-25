@@ -155,6 +155,13 @@ pub(crate) fn project() -> &'static Path {
              {at:'impact',until:['over',-0.1],node:{kind:'solid',shape:{kind:'spikes',count:3}}},
              {at:['impact',0.05],until:'over',node:{kind:'screen',flash:0.5,contrast:0.4}}]})",
         );
+        // A hit stop from 0.1 to 0.2 s, then a quarter speed to 0.3 s.
+        write(
+            "fx/slowed.ts",
+            "file.vfx({duration:0.4,elements:[
+             {at:0.1,life:0.1,node:{kind:'hit-stop'}},
+             {at:0.2,life:0.1,node:{kind:'slow-motion',pace:0.25}}]})",
+        );
         let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
         root
@@ -970,6 +977,75 @@ fn an_effect_stops_the_games_time_and_a_restore_repeats_it() {
     assert_eq!(stops(engine, 15), rest);
     og_world_restore(engine, before, None).unwrap();
     assert_eq!(stops(engine, 20), all);
+    og_runtime::og_engine_destroy(engine);
+}
+
+/// How far each of the next `n` ticks moves `entities` against the world's
+/// tick, and the world itself last.
+fn paces(engine: u32, entities: &[f64], n: u32) -> Vec<Vec<f64>> {
+    (0..n)
+        .map(|_| {
+            ticks(engine, 1);
+            let WireValue::Object(time) =
+                og_runtime::og_world_resource(engine, "og.Time".into()).unwrap()
+            else {
+                panic!("og.Time reads as fields");
+            };
+            let WireValue::Number(world) = time["scaledDt"] else {
+                panic!("scaledDt is a number");
+            };
+            let own = entities
+                .iter()
+                .map(|e| og_runtime::og_time_group_dt(engine, *e));
+            own.chain([world])
+                .map(|dt| (dt * 60.0 * 1e3).round() / 1e3)
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn an_effect_kept_to_time_groups_holds_only_them_and_a_restore_repeats_it() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let asset = og_load_vfx(engine, "base/fx/slowed".into()).unwrap();
+    let fighter = |group: u32| {
+        let e = og_runtime::og_world_spawn(engine, None).unwrap() as f64;
+        let group = wire(json!({ "group": group }));
+        og_runtime::og_world_insert(engine, e, "og.TimeGroup".into(), Some(&group)).unwrap();
+        e
+    };
+    let struck = fighter(2);
+    let crowd = fighter(3);
+    let desc = json!({ "asset": asset, "timeGroups": [2] });
+    og_vfx_spawn(engine, Some(&wire(desc))).unwrap();
+    ticks(engine, 2);
+    let before = og_world_snapshot(engine, None).unwrap();
+    let first = paces(engine, &[struck, crowd], 8);
+    let during = og_world_snapshot(engine, None).unwrap();
+    let rest = paces(engine, &[struck, crowd], 20);
+    let all: Vec<_> = first.iter().chain(&rest).cloned().collect();
+    assert!(
+        all.iter().all(|p| p[1] == 1.0 && p[2] == 1.0),
+        "the crowd and the world keep their pace: {all:?}"
+    );
+    let at = |pace: f64| all.iter().filter(|p| p[0] == pace).count();
+    assert!((5..=6).contains(&at(0.0)), "held 0.1 s: {all:?}");
+    assert!((5..=6).contains(&at(0.25)), "slowed 0.1 s: {all:?}");
+    assert_eq!(rest.last().unwrap()[0], 1.0, "and let go: {all:?}");
+    assert_eq!(first.last().unwrap()[0], 0.0, "saved in the stop: {all:?}");
+    og_world_restore(engine, during, None).unwrap();
+    assert_eq!(paces(engine, &[struck, crowd], 20), rest);
+    og_world_restore(engine, before, None).unwrap();
+    assert_eq!(paces(engine, &[struck, crowd], 28), all);
+    // Kept to no group, it holds the world; the game's own group stop too.
+    og_vfx_spawn(engine, Some(&wire(json!({ "asset": asset })))).unwrap();
+    let whole = paces(engine, &[struck, crowd], 28);
+    assert!(whole.iter().any(|p| p[..] == [0.0; 3]), "{whole:?}");
+    assert!(whole.iter().any(|p| p[..] == [0.25; 3]), "{whole:?}");
+    og_runtime::og_time_hit_stop_group(engine, 3, 4).unwrap();
+    let own = paces(engine, &[struck, crowd], 6);
+    assert_eq!(own.iter().filter(|p| p[1] == 0.0).count(), 3, "{own:?}");
+    assert!(own.iter().all(|p| p[0] == 1.0 && p[2] == 1.0), "{own:?}");
     og_runtime::og_engine_destroy(engine);
 }
 

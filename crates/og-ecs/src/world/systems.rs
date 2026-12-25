@@ -350,6 +350,9 @@ impl World {
         if let Ok(scale) = self.resource_mut::<TimeScale>() {
             scale.end_tick(&time);
         }
+        if self.time_groups().is_some_and(|g| g.stopped()) {
+            self.resource_mut::<og_core::TimeGroups>()?.end_tick();
+        }
         self.resource_mut::<Time>()?.advance();
         Ok(())
     }
