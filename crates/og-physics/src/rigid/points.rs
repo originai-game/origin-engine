@@ -171,7 +171,7 @@ impl<'a> Near<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn collide_point_with_scratch(
+    fn collide_point(
         &self,
         pipeline: &rp::QueryPipeline<'_>,
         p: &mut Vec3,
@@ -447,37 +447,6 @@ impl Solids for Near<'_> {
                 });
         }
     }
-    fn collide_point(
-        &self,
-        p: &mut Vec3,
-        velocity: &mut Vec3,
-        radius: f32,
-        friction: f32,
-        mass: f32,
-        _dt: f32,
-    ) {
-        if radius <= 0.0 {
-            return;
-        }
-        let pipeline = self.query_pipeline();
-        let mut scratch = PointScratch::default();
-        self.collide_point_with_scratch(
-            &pipeline,
-            p,
-            velocity,
-            radius,
-            friction,
-            mass,
-            &mut scratch,
-        );
-        if !scratch.reactions.is_empty() {
-            self.world
-                .reactions
-                .lock()
-                .expect("reaction lock")
-                .extend(scratch.reactions);
-        }
-    }
     fn collide_points_batch(
         &self,
         positions: &mut [Vec3],
@@ -485,12 +454,11 @@ impl Solids for Near<'_> {
         radii: &[f32],
         masses: &[f32],
         friction: f32,
-        _dt: f32,
     ) {
         let pipeline = self.query_pipeline();
         let mut scratch = PointScratch::default();
         for i in 0..positions.len() {
-            self.collide_point_with_scratch(
+            self.collide_point(
                 &pipeline,
                 &mut positions[i],
                 &mut velocities[i],

@@ -39,6 +39,7 @@ struct GarmentScratch {
     contacts: Vec<Vec3>,
     collide: xpbd::SelfCollideScratch,
     contact_edges: Vec<(usize, usize, f32)>,
+    touch: crate::touch::Touch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -182,6 +183,7 @@ impl GarmentState {
         }
         let padding = g.radius.max(0.0) * scale;
         let mut segments = Vec::with_capacity(pose.capsules.len());
+        scratch.touch.begin();
         for s in 0..steps {
             let t = (s + 1) as f32 / steps as f32;
             segments.clear();
@@ -336,9 +338,6 @@ impl GarmentState {
                     scratch.contact_offsets[n] = scratch.contacts.len() as u32;
                 }
             }
-            if g.radius > 0. {
-                solids.sweep_points(&scratch.before, &mut self.points, false);
-            }
             for i in 0..n {
                 if scratch.w[i] == 0. {
                     self.points[i] = scratch.target[i];
@@ -351,16 +350,18 @@ impl GarmentState {
                     let into = (self.velocities[i] - skin_velocity).dot(normal).min(0.0);
                     self.velocities[i] -= normal * into;
                 }
-                if scratch.w[i] > 0.0 && g.radius > 0.0 {
-                    solids.collide_point(
-                        &mut self.points[i],
-                        &mut self.velocities[i],
-                        g.radius * scale,
-                        g.friction.clamp(0.0, 1.0),
-                        1.0 / scratch.w[i],
-                        h,
-                    );
-                }
+            }
+            if g.radius > 0.0 {
+                scratch.touch.meet(
+                    solids,
+                    &scratch.before,
+                    &mut self.points,
+                    &mut self.velocities,
+                    &scratch.w,
+                    padding,
+                    g.friction.clamp(0.0, 1.0),
+                    true,
+                );
             }
         }
         self.capsules.clone_from(&pose.capsules);
