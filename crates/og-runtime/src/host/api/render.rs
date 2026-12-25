@@ -768,15 +768,16 @@ pub(crate) fn add_geometry(
     number: Option<usize>,
 ) -> Result<u64, String> {
     let eng = engine(world)?;
+    let name = geometry_name(&mesh);
+    let shape = physics.then(|| super::modules::mesh_of(&mesh));
     let handle = {
         let mut rs = eng.render.borrow_mut();
-        let h = rs.scene.add_mesh(mesh.clone());
+        let h = rs.scene.add_mesh(mesh);
         assets::handle(rs.geometries.put(number, h))
     };
-    let name = geometry_name(&mesh);
     eng.assets.borrow_mut().made_as("Geometry", handle, name);
-    if physics {
-        super::modules::note_mesh(&eng, handle, super::modules::mesh_of(&mesh))?;
+    if let Some(shape) = shape {
+        super::modules::note_mesh(&eng, handle, shape)?;
     }
     Ok(handle)
 }

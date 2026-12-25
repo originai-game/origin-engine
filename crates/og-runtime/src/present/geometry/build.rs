@@ -41,12 +41,18 @@ fn make(
     Ok(handle)
 }
 
-pub fn og_render_buffer_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
-    (|| {
-        let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc, "desc")?;
-        let mesh = mesh_of_desc(&d)?;
-        make(world, mesh, d.physics, d.dynamic)
-    })()
+/// A large ground is a hundred megabytes in each form it passes through
+/// (`desc`, its arrays, the mesh): each is freed once the next is made.
+pub fn og_render_buffer_geometry(
+    world: u32,
+    desc: Option<impl std::ops::Deref<Target = [u8]>>,
+) -> Result<u64, String> {
+    let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc.as_deref(), "desc")?;
+    drop(desc);
+    let mesh = mesh_of_desc(&d)?;
+    let (physics, dynamic) = (d.physics, d.dynamic);
+    drop(d);
+    make(world, mesh, physics, dynamic)
 }
 
 /// `og.render.destroyGeometry`: frees a geometry made at run time: the
@@ -117,29 +123,29 @@ pub(crate) fn free(eng: &Engine, index: usize) {
 pub fn og_render_update_geometry(
     world: u32,
     geometry: f64,
-    desc: Option<&[u8]>,
+    desc: Option<impl std::ops::Deref<Target = [u8]>>,
 ) -> Result<(), String> {
-    (|| {
-        let eng = engine(world)?;
-        let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc, "desc")?;
-        let index = index_of(geometry).ok_or_else(|| format!("{geometry} is not a geometry"))?;
-        let mesh_data = mesh_of_desc(&d)?;
-        {
-            let rs = eng.render.borrow();
-            let mesh = (rs.geometries.get(index))
-                .and_then(|m| rs.scene.mesh(*m))
-                .ok_or_else(|| format!("geometry {geometry} is not alive"))?;
-            if !rs.geo.dynamic.contains(&index) {
-                return Err(format!(
-                    "geometry {geometry} is static: make it with og.render.bufferGeometry({{ dynamic: true }}) to update it"
-                ));
-            }
-            numbers::rewriting(&eng, index, || numbers::Was::Geometry(mesh.clone()));
+    let eng = engine(world)?;
+    let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc.as_deref(), "desc")?;
+    drop(desc);
+    let index = index_of(geometry).ok_or_else(|| format!("{geometry} is not a geometry"))?;
+    let mesh_data = mesh_of_desc(&d)?;
+    drop(d);
+    {
+        let rs = eng.render.borrow();
+        let mesh = (rs.geometries.get(index))
+            .and_then(|m| rs.scene.mesh(*m))
+            .ok_or_else(|| format!("geometry {geometry} is not alive"))?;
+        if !rs.geo.dynamic.contains(&index) {
+            return Err(format!(
+                "geometry {geometry} is static: make it with og.render.bufferGeometry({{ dynamic: true }}) to update it"
+            ));
         }
-        rewrite(&eng, index, mesh_data)?;
-        numbers::changed(&eng, index);
-        Ok(())
-    })()
+        numbers::rewriting(&eng, index, || numbers::Was::Geometry(mesh.clone()));
+    }
+    rewrite(&eng, index, mesh_data)?;
+    numbers::changed(&eng, index);
+    Ok(())
 }
 
 /// Gives geometry `index`, a dynamic one, another mesh: drawn, its BVH and
