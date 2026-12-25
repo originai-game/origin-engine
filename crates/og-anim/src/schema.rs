@@ -649,7 +649,7 @@ impl Default for FootLock {
 /// may pass a stair's edge up to 0.04 leg lengths inside it; and between the
 /// ticks og.Skeleton.updateEvery poses, standing feet are carried along with
 /// the entity.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.Gait")]
 pub struct Gait {
     /// Its head's bone name in Animation.nodes. Its neck then makes up for the trunk's pitch and nods with its stride, and the head goes along with less than half of that; empty, both are carried along with the trunk.
@@ -657,6 +657,9 @@ pub struct Gait {
     /// How many bones above the head are its neck.
     #[reflect(max = 16)]
     pub neck: u32,
+    /// How much of all this replaces the pose: a bird gives its legs up as it takes off and takes them back to land. From 0 it starts afresh.
+    #[reflect(min = 0, max = 1, default = 1, tunable)]
+    pub weight: f32,
     /// Written: where in the cycle it is (0..1); 0 as the hindmost left foot lands.
     pub phase: f32,
     /// Written: the pattern its feet fall in, blended: 0 walk, 1 trot, 2 gallop.
@@ -686,6 +689,28 @@ pub struct Gait {
     pub heading: f32,
     /// Written: it has been posed since it was placed.
     pub started: bool,
+}
+
+impl Default for Gait {
+    fn default() -> Self {
+        Gait {
+            head: Str64::default(),
+            neck: 0,
+            weight: 1.0,
+            phase: 0.0,
+            pattern: 0.0,
+            stand: 0.0,
+            velocity: Vec3::ZERO,
+            turn: 0.0,
+            lean: Vec3::ZERO,
+            sink: 0.0,
+            sinks: 0.0,
+            climbs: 0.0,
+            place: Vec3::ZERO,
+            heading: 0.0,
+            started: false,
+        }
+    }
 }
 
 /// One leg of an og.Gait skeleton.

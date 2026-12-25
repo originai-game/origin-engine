@@ -705,6 +705,12 @@ pub struct Gait {
     /// How many bones above the head are its neck.
     #[og::max(16)]
     pub neck: u32,
+    /// How much of all this replaces the pose: a bird gives its legs up as it takes off and takes them back to land. From 0 it starts afresh.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
     /// Written: where in the cycle it is (0..1); 0 as the hindmost left foot lands.
     #[og::readonly]
     pub phase: f32,
