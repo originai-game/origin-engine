@@ -644,13 +644,15 @@ pub(crate) fn slabs(
     thickness: f32,
     aspect: f32,
     broken: f32,
+    age: f32,
 ) -> Result<GroundMesh, String> {
     sites(&d, 65536)?;
     if !(0.05..=1.).contains(&thickness) {
         return Err("a slab's thickness goes from 0.05 to 1".into());
     }
-    if !(0.1..=1.).contains(&aspect) || !(0. ..=1.).contains(&broken) {
-        return Err("a slab's aspect goes from 0.1 to 1 and broken from 0 to 1".into());
+    if !(0.1..=1.).contains(&aspect) || !(0. ..=1.).contains(&broken) || !(0. ..=1.).contains(&age)
+    {
+        return Err("a slab's aspect goes from 0.1 to 1, broken and age from 0 to 1".into());
     }
     let mut rng = Rng::new(d.seed);
     let mut m = GroundMesh::default();
@@ -695,11 +697,15 @@ pub(crate) fn slabs(
         let mut face = |corners: &[Vec3]| {
             let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
             let first = (m.positions.len() / 3) as u32;
-            let shade = tone * rng.range_f32(0.9, 1.08);
+            let fresh = rng.range_f32(0., 1.);
+            let shade = tone * (0.9 + 0.18 * fresh);
+            // A break lays open pale rock; lichen, dust and iron darken it.
+            let old = (age + 0.5 * (0.5 - fresh)).clamp(0., 1.);
+            let color = Vec3::new(1.36, 1.28, 1.16).lerp(Vec3::new(0.64, 0.67, 0.67), old) * shade;
             for &p in corners {
                 m.positions
                     .extend([x + p.x * dx - p.z * dz, y + p.y, z + p.x * dz + p.z * dx]);
-                m.colors.extend([shade * 1.02, shade, shade * 0.97]);
+                m.colors.extend(color.to_array());
                 m.uvs.extend(og_shape::boolean::fracture::box_uv(
                     p.as_dvec3(),
                     normal.as_dvec3(),
