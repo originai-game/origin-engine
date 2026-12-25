@@ -234,3 +234,51 @@ fn garments_are_world_state_identical_across_runs_and_after_a_restore() {
     w1.step().unwrap();
     assert_eq!(p1.garment_points(e).unwrap().points, end.points);
 }
+
+/// A hem that falls on a light plate gives it no more than its own speed:
+/// each point struck it as if nothing had yet moved it.
+#[test]
+fn a_garment_drives_a_body_no_faster_than_it_falls() {
+    let (mut w, p) = world(Physics::default());
+    let body = RigidBody {
+        mass: 0.05,
+        gravity_scale: 0.0,
+        ..RigidBody::dynamic()
+    };
+    let plate = Collider::cuboid(Vec3::new(4.0, 0.1, 4.0));
+    let plate = support::spawn_body(&mut w, support::at(0.3, -0.5, 0.35), body, plate);
+    let (rig, rest) = cape();
+    // The cape laid flat, held by nothing within 5 m.
+    let flat = |p: &Vec3| Vec3::new(p.x, 0.0, 1.0 - p.y);
+    let targets: Vec<Vec3> = rest.iter().map(flat).collect();
+    let garment = Garment {
+        pin_top: 0.0,
+        max_distance: 5.0,
+        radius: 0.03,
+        ..Garment::default()
+    };
+    let e = w.spawn((garment,)).unwrap();
+    let rig = GarmentRig {
+        rest: targets.clone(),
+        ..rig
+    };
+    p.set_garment_rig(e, 1, rig).unwrap();
+    for tick in 1..=60 {
+        let pose = GarmentPose {
+            targets: targets.clone(),
+            normals: vec![Vec3::Y; targets.len()],
+            scale: 1.0,
+            capsules: vec![],
+        };
+        p.set_garment_pose(e, pose);
+        w.step().unwrap();
+        let falling = 9.81 * tick as f32 / 60.0;
+        let pushed = -support::velocity(&w, plate).linear.y;
+        assert!(
+            pushed < falling * 1.05,
+            "tick {tick}: {pushed} m/s by a hem at {falling}"
+        );
+    }
+    let pushed = -support::velocity(&w, plate).linear.y;
+    assert!(pushed > 1.0, "it was struck: {pushed}");
+}

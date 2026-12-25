@@ -58,21 +58,6 @@ pub(crate) trait Solids: Sync {
     fn body(&self, _entity: u64) -> Option<SolidBody> {
         None
     }
-    fn collide_point(
-        &self,
-        p: &mut Vec3,
-        v: &mut Vec3,
-        radius: f32,
-        friction: f32,
-        _mass: f32,
-        _dt: f32,
-    ) {
-        if let Some((q, n)) = self.push_out(*p, radius) {
-            *p = q;
-            let along = v.dot(n);
-            *v = n * along.max(0.0) + (*v - n * along) * (1.0 - friction);
-        }
-    }
     /// Collides a contiguous batch of points using caller-supplied per-index
     /// radii and masses; implementations may reuse per-batch scratch and defer
     /// reaction locking until the end of the batch.
@@ -82,19 +67,16 @@ pub(crate) trait Solids: Sync {
         positions: &mut [Vec3],
         velocities: &mut [Vec3],
         radii: &[f32],
-        masses: &[f32],
+        _masses: &[f32],
         friction: f32,
-        dt: f32,
     ) {
         for i in 0..positions.len() {
-            self.collide_point(
-                &mut positions[i],
-                &mut velocities[i],
-                radii[i],
-                friction,
-                masses[i],
-                dt,
-            );
+            if let Some((q, n)) = self.push_out(positions[i], radii[i]) {
+                let v = velocities[i];
+                let along = v.dot(n);
+                positions[i] = q;
+                velocities[i] = n * along.max(0.0) + (v - n * along) * (1.0 - friction);
+            }
         }
     }
     fn push_out(&self, p: Vec3, radius: f32) -> Option<(Vec3, Vec3)>;
