@@ -6,6 +6,9 @@ use super::*;
 input!(Plant {
     kind: Option<PlantKind>,
     seed: Option<u32>,
+    /// Metres to its neighbours in the stand it grew up in, whose shade cleared its lower stem; 0: it stood alone.
+    #[schemars(range(min = 0, max = 200), extend("x-og-unit" = "m"))]
+    stand: Option<f64>,
     growth: Option<Growth>,
     #[schemars(range(max = 3))]
     levels: Option<u32>,
@@ -57,6 +60,7 @@ pub enum PlantKind {
 pub enum Growth {
     Deciduous,
     Evergreen,
+    Rosette,
 }
 
 input!(Level {

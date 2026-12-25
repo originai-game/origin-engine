@@ -26,6 +26,9 @@ pub enum Growth {
     /// Branches end in a point and are shorter the higher they leave
     /// their parent: a conifer's cone.
     Evergreen,
+    /// The stem ends in its branches, the youngest upright at its tip and
+    /// the oldest hanging: a palm's fronds.
+    Rosette,
 }
 
 /// One level of branches: 0 the trunk.
@@ -237,6 +240,9 @@ pub struct Plant {
     pub botanical: bool,
     pub seed: u32,
     pub growth: Growth,
+    /// Metres between it and its neighbours in the stand it grew up in,
+    /// which shaded its lower limbs away; 0: it stood alone.
+    pub stand: f64,
     /// Levels of branches past the trunk, 0 to 3.
     pub levels: u32,
     pub level: [Level; LEVELS],
@@ -374,6 +380,7 @@ impl Default for Plant {
             botanical: false,
             seed: 1,
             growth: Growth::Deciduous,
+            stand: 0.0,
             levels: 3,
             level: [
                 level(4.2, 0.2, 8, 8, 0.05, 6, 0.0, 0.0),
@@ -402,7 +409,7 @@ impl Plant {
     pub fn crown_shape(&self) -> CrownShape {
         self.crown.shape.unwrap_or(match self.growth {
             Growth::Evergreen => CrownShape::Cone,
-            Growth::Deciduous => CrownShape::Ellipsoid,
+            Growth::Deciduous | Growth::Rosette => CrownShape::Ellipsoid,
         })
     }
 
@@ -447,14 +454,15 @@ impl Plant {
         if !self.force_direction.is_finite() {
             return Err("plant force direction must be finite".into());
         }
+        range("stand", self.stand, 0.0, 200.0)?;
         range("force strength", self.force_strength, -2.0, 2.0)?;
         range("crown density", self.crown.density, 0.0, 1.0)?;
         range("crown competition", self.crown.competition, 0.0, 1.0)?;
         range("crown fill", self.crown.fill, 0.0, 1.0)?;
         if self.crown.fill > 0.0 {
             // Only limbs competing inside an envelope have one to reach.
-            let unused = if self.growth == Growth::Evergreen {
-                "an evergreen"
+            let unused = if self.growth != Growth::Deciduous {
+                "an evergreen or a rosette"
             } else if !self.branches.is_empty() {
                 "authored branches"
             } else if self.crown.competition == 0.0 {
