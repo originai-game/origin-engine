@@ -147,6 +147,18 @@ impl CookedPrimitive {
         }
     }
 
+    /// LOD 0 with its own vertices alone, numbered as they are: the cook
+    /// orders a primitive's vertices by the first level that uses them.
+    fn lone_lod0(&self) -> MeshData {
+        let l = self.lods[0];
+        let indices = self.indices[l.first..l.first + l.count].to_vec();
+        let used = indices.iter().max().map_or(0, |&i| i as usize + 1);
+        MeshData {
+            vertices: self.vertices[..used].to_vec(),
+            indices,
+        }
+    }
+
     /// Its levels as ranges of the cluster indices.
     fn cluster_levels(&self) -> Option<Vec<og_render_data::meshlet::ClusterLevel>> {
         self.lods
@@ -208,32 +220,9 @@ impl CookedPrimitive {
     /// level's own mesh: [`CookedModel::add_lod_levels`]).
     pub fn mesh_compact(&self, lod: usize) -> MeshData {
         let l = self.lods[lod.min(self.lods.len() - 1)];
-        let mut at = vec![u32::MAX; self.vertices.len()];
-        let mut vertices = Vec::new();
-        // A thinned level's leaves as it draws them: larger about their
-        // anchors (its foliage, `level_foliage`, has no level scales).
-        let anchors = self
-            .foliage
-            .as_ref()
-            .filter(|_| l.leaf_scale != 1.0)
-            .map(|(f, _, _)| f);
-        let indices = self.indices[l.first..l.first + l.count]
-            .iter()
-            .map(|&i| {
-                if at[i as usize] == u32::MAX {
-                    at[i as usize] = vertices.len() as u32;
-                    let mut v = self.vertices[i as usize];
-                    if let Some(f) = anchors {
-                        let a = Vec3::from_slice(&f[i as usize].leaf[..3]);
-                        let p = a + (Vec3::from(v.position) - a) * l.leaf_scale;
-                        v.position = p.to_array();
-                    }
-                    vertices.push(v);
-                }
-                at[i as usize]
-            })
-            .collect();
-        MeshData { vertices, indices }
+        let own = self.indices[l.first..l.first + l.count].iter().copied();
+        let foliage = self.foliage.as_ref().map(|(f, _, _)| &f[..]);
+        og_render_data::meshlet::level_mesh(&self.vertices, foliage, l.leaf_scale, own).0
     }
 
     /// The vertex of the full mesh each vertex of [`Self::mesh_compact`]
@@ -241,15 +230,8 @@ impl CookedPrimitive {
     /// keeps beside the mesh (a skin's joints and weights) to that level.
     pub fn lod_sources(&self, lod: usize) -> Vec<u32> {
         let l = self.lods[lod.min(self.lods.len() - 1)];
-        let mut seen = vec![false; self.vertices.len()];
-        let mut out = Vec::new();
-        for &i in &self.indices[l.first..l.first + l.count] {
-            if !seen[i as usize] {
-                seen[i as usize] = true;
-                out.push(i);
-            }
-        }
-        out
+        let own = self.indices[l.first..l.first + l.count].iter().copied();
+        og_render_data::meshlet::level_vertices(self.vertices.len(), own).1
     }
 }
 
@@ -1429,6 +1411,28 @@ impl CookedModel {
         self.add_to_with(scene, &sources)
     }
 
+    /// Whether primitive `i`'s full mesh carries the vertices of every
+    /// level: its clusters draw them all from it, and a skin's and foliage's
+    /// streams are numbered by them. (The textures, left out here, can only
+    /// keep a material from the clusters; then the mesh carries them too.)
+    fn holds_every_level(&self, i: usize) -> bool {
+        let p = &self.primitives[i];
+        p.foliage.is_some()
+            || self.skipped_skins > 0
+            || self.standard_material(p.material, &[]).draws_clusters()
+    }
+
+    /// Primitive `i`'s full mesh as [`CookedModel::add_to`] adds it: without
+    /// the vertices only its coarser levels use, each a mesh of its own
+    /// ([`CookedModel::add_lod_levels`]), unless clusters draw it.
+    pub fn full_mesh(&self, i: usize) -> MeshData {
+        let p = &self.primitives[i];
+        match self.holds_every_level(i) {
+            true => p.mesh(0),
+            false => p.lone_lod0(),
+        }
+    }
+
     /// Adds every primitive's coarser levels (1 on) to the scene as meshes
     /// of their own, after whatever [`CookedModel::add_to`] added: per
     /// primitive, each level's mesh and its error, the largest distance from
@@ -1646,6 +1650,13 @@ impl CookedModel {
         let foliage: Vec<_> = (0..self.primitives.len())
             .map(|i| self.mesh_foliage(i))
             .collect();
+        let whole: Vec<_> = (0..self.primitives.len())
+            .map(|i| self.holds_every_level(i))
+            .collect();
+        let full = |i: usize, p: &mut CookedPrimitive| match whole[i] || p.lods.len() == 1 {
+            true => p.take_lod0_mesh(),
+            false => p.lone_lod0(),
+        };
         let mut added = vec![true; self.primitives.len()];
         let mut own = Vec::new();
         let meshes: Vec<MeshHandle> = self
@@ -1664,12 +1675,12 @@ impl CookedModel {
                         own.push(h);
                         return h;
                     }
-                    let h = scene.add_mesh(p.take_lod0_mesh());
+                    let h = scene.add_mesh(full(i, p));
                     s.meshes.insert(p.geom_hash, h);
                     own.push(h);
                     return h;
                 }
-                let h = scene.add_mesh(p.take_lod0_mesh());
+                let h = scene.add_mesh(full(i, p));
                 own.push(h);
                 h
             })
@@ -1809,12 +1820,12 @@ impl CookedModel {
                         own.push(h);
                         return h;
                     }
-                    let h = scene.add_mesh(p.mesh(0));
+                    let h = scene.add_mesh(self.full_mesh(i));
                     s.meshes.insert(p.geom_hash, h);
                     own.push(h);
                     return h;
                 }
-                let h = scene.add_mesh(p.mesh(0));
+                let h = scene.add_mesh(self.full_mesh(i));
                 own.push(h);
                 h
             })

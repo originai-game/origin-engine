@@ -3,6 +3,7 @@
 use super::*;
 use glam::{Vec2, Vec3};
 use og_cook::runtime::{CookedModel, CookedPrimitive};
+use og_render_data::PhysicalExtensions;
 
 /// How a level is shaded against LOD 0: of its area that still faces the way
 /// LOD 0 shows there (within 60 degrees: past that the shape is what
@@ -200,6 +201,23 @@ fn wall(root: &Path, charts: bool) {
     std::fs::write(root.join("assets/wall.gltf"), gltf.to_string()).unwrap();
 }
 
+/// The full mesh of a model clusters do not draw leaves out the vertices of
+/// its coarser levels, and draws and collides as before.
+fn full_mesh_holds_what_draws_from_it(model: &mut CookedModel) {
+    let whole = model.full_mesh(0);
+    assert_eq!(whole.vertices, model.primitives[0].vertices);
+    let physical = model.materials[0].physical;
+    model.materials[0].physical.present |= PhysicalExtensions::<usize>::IOR;
+    model.materials[0].physical.ior = 1.45;
+    let lone = model.full_mesh(0);
+    model.materials[0].physical = physical;
+    assert_eq!(lone.indices, whole.indices);
+    assert_eq!(lone.vertices, whole.vertices[..lone.vertices.len()]);
+    let used: std::collections::BTreeSet<_> = whole.indices.iter().collect();
+    assert_eq!(lone.vertices.len(), used.len());
+    assert!(lone.vertices.len() < whole.vertices.len());
+}
+
 /// Simplifying a wall of eased blocks takes the bevels away; the faces left
 /// must not keep the normals that turned round them, nor stand in the way
 /// of it for the seams of the charts they are drawn from.
@@ -213,7 +231,8 @@ fn a_walls_levels_shade_the_way_the_full_mesh_does() {
         let report = cook_project(&root, &CookOptions::default()).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
-        let model = bundle.load_model("base/wall").unwrap();
+        let mut model = bundle.load_model("base/wall").unwrap();
+        full_mesh_holds_what_draws_from_it(&mut model);
         let wall = &model.primitives[0];
         assert!(wall.lods.len() > 2, "{} levels", wall.lods.len());
         for lod in 1..wall.lods.len() {

@@ -64,11 +64,18 @@ fn ensure_skinned_meshes<'a>(
             let h = scene.add_skinned_mesh(mesh, data);
             if let Some(m) = morph {
                 let take = m.positions.len().min(og_render::MAX_MORPH_TARGETS);
+                // The deltas of every level's vertices, the full mesh's first.
+                let own = |deltas: &[Vec<Vec3>]| -> Vec<Vec<Vec3>> {
+                    deltas[..take]
+                        .iter()
+                        .map(|d| d[..n.min(d.len())].to_vec())
+                        .collect()
+                };
                 scene.set_morph_targets(
                     h,
                     MorphTargets {
-                        positions: m.positions[..take].to_vec(),
-                        normals: m.normals.as_ref().map(|n| n[..take].to_vec()),
+                        positions: own(&m.positions),
+                        normals: m.normals.as_deref().map(own),
                     },
                 );
             }
