@@ -410,3 +410,41 @@ impl Renderer {
         self.particles.gpu.set_shadow_filter(features);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::pipeline_features::Features;
+    use crate::{RenderDesc, RenderScene, RenderTarget, Renderer, StandardMaterial};
+
+    /// An ordinary frame's pipelines keep the code its materials need, and
+    /// no more: a capture's have all of it, so its pictures cannot tell.
+    #[test]
+    #[ignore = "requires GPU"]
+    fn a_frame_has_the_features_of_its_materials() {
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut scene = RenderScene::new();
+        let mesh = scene.add_mesh(crate::shapes::cuboid(glam::Vec3::ONE));
+        let material = scene.add_standard_material(StandardMaterial::default());
+        scene.add_instance(mesh, material, glam::Mat4::IDENTITY);
+        for dissolve in [0.0, 0.5, 0.0] {
+            scene.set_standard_material(
+                material,
+                StandardMaterial {
+                    dissolve,
+                    ..Default::default()
+                },
+            );
+            scene.frame.tick += 1;
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+            assert_eq!(
+                renderer.frame_features.contains(Features::DISSOLVE),
+                dissolve > 0.0
+            );
+        }
+    }
+}
