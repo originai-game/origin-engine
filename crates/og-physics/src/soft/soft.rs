@@ -97,6 +97,16 @@ pub(crate) fn soft(
         }
         ropes.insert(key, (rope, start, end));
     }
+    let mut pulling: BTreeMap<u64, f32> = BTreeMap::new();
+    for (entity, (rope, _, end)) in &ropes {
+        let [first, last] = sim.ropes[entity].pulls(rope);
+        for (body, pulls) in [(*entity, first), (rope.end, last && end.is_some())] {
+            if pulls {
+                *pulling.entry(body).or_default() += 1.0;
+            }
+        }
+    }
+    let sharing = |entity: u64| pulling.get(&entity).copied().unwrap_or(1.0);
     let mut jobs: Vec<_> = sim
         .ropes
         .iter_mut()
@@ -111,7 +121,8 @@ pub(crate) fn soft(
         let state = &mut *job.0;
         let ends = [Some((job.2, start)), end.map(|end| (rope.end, end))];
         let near = Near::tied(colliders, ends);
-        state.step(rope, dt, gravity, job.2, start, end, flat2, &near);
+        let sharing = [sharing(job.2), sharing(rope.end)];
+        state.step(rope, dt, gravity, job.2, start, end, sharing, flat2, &near);
     });
     // Cloth.
     let live: BTreeSet<u64> = og_core::sort::set(scene.cloths.iter().map(|c| c.0.to_bits()));

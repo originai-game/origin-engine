@@ -286,6 +286,16 @@ impl RopeState {
             scratch: ScratchCell::default(),
         }
     }
+    /// Whether each end can pull on what it is tied to: not where the link
+    /// there has snapped.
+    pub fn pulls(&self, rope: &Rope) -> [bool; 2] {
+        let live = rope.coupling && rope.substeps > 0;
+        [self.broken.first(), self.broken.last()].map(|b| live && b == Some(&false))
+    }
+    /// `sharing` is how many rope ends pull on the body at each end of this
+    /// one. All of a tick's ropes are solved at once, none seeing what the
+    /// others do, so each takes that share of the body's mass for its own:
+    /// with the whole of it, they moved the body once each.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -295,6 +305,7 @@ impl RopeState {
         entity: u64,
         start: Vec3,
         end: Option<Vec3>,
+        sharing: [f32; 2],
         flat: bool,
         solids: &dyn Solids,
     ) -> [Vec3; 2] {
@@ -313,13 +324,13 @@ impl RopeState {
             0.0
         });
         self.inv_mass[0] = if rope.coupling {
-            solids.inverse_mass(entity)
+            solids.inverse_mass(entity) * sharing[0]
         } else {
             0.0
         };
         if end.is_some() {
             self.inv_mass[last] = if rope.coupling {
-                solids.inverse_mass(rope.end)
+                solids.inverse_mass(rope.end) * sharing[1]
             } else {
                 0.0
             };
@@ -427,9 +438,11 @@ impl RopeState {
             }
         }
         if rope.coupling {
-            solids.reaction(entity, start, reactions[0], displacement[0]);
+            let moved = displacement[0] / sharing[0];
+            solids.reaction(entity, start, reactions[0], moved);
             if let Some(end) = end {
-                solids.reaction(rope.end, end, reactions[1], displacement[1]);
+                let moved = displacement[1] / sharing[1];
+                solids.reaction(rope.end, end, reactions[1], moved);
             }
         }
         reactions
@@ -1029,6 +1042,7 @@ mod xpbd_perf_tests {
             1,
             Vec3::ZERO,
             Some(Vec3::new(3.0, 0.0, 0.0)),
+            [1.0; 2],
             false,
             &NoSolids,
         );
@@ -1045,6 +1059,7 @@ mod xpbd_perf_tests {
             1,
             Vec3::ZERO,
             Some(Vec3::new(6.0, 0.0, 0.0)),
+            [1.0; 2],
             false,
             &NoSolids,
         );

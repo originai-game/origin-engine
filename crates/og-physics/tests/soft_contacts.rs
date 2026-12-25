@@ -56,6 +56,15 @@ fn a_rope_blown_hard_stops_at_a_thin_wall() {
     }
 }
 
+/// A light box at the origin.
+fn light(w: &mut World, x: f32) -> Entity {
+    let body = RigidBody {
+        mass: 0.1,
+        ..RigidBody::dynamic()
+    };
+    spawn_body(w, at(x, 0.0, 0.0), body, Collider::cuboid(Vec3::splat(0.2)))
+}
+
 /// Ties `end` to a hook at `(x, 3)`, straight.
 fn hung(w: &mut World, x: f32, end: Entity, break_force: f32) {
     let hook = at(x, 3.0, 0.0);
@@ -119,6 +128,80 @@ fn a_slack_rope_tied_on_top_of_a_box_lies_on_it() {
             .map(|p| p.y)
             .fold(9.0, f32::min);
         assert!(low > 1.0, "profile {profile}: {low}");
+    }
+}
+
+#[test]
+fn a_light_box_hangs_still_from_many_ropes() {
+    for profile in PROFILES {
+        for ropes in [2, 3, 8] {
+            let (mut w, _p) = scene(profile, -9.81);
+            let b = light(&mut w, 0.0);
+            for i in 0..ropes {
+                hung(&mut w, i as f32 / (ropes - 1) as f32 * 2.0 - 1.0, b, 0.0);
+            }
+            run(&mut w, 600);
+            for _ in 0..120 {
+                run(&mut w, 1);
+                let (y, v) = (transform(&w, b).position.y, velocity(&w, b).linear.length());
+                assert!(
+                    (-0.05..0.3).contains(&y) && v < 0.3,
+                    "profile {profile}, {ropes} ropes: y {y}, {v} m/s"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn light_boxes_tied_in_a_line_hang_still_between_two_hooks() {
+    for profile in PROFILES {
+        let (mut w, _p) = scene(profile, -9.81);
+        let mut line = vec![w.spawn((at(0.0, 0.0, 0.0),)).unwrap()];
+        line.extend([1.0, 2.0, 3.0].map(|x| light(&mut w, x)));
+        line.push(w.spawn((at(4.0, 0.0, 0.0),)).unwrap());
+        for pair in line.windows(2) {
+            let rope = Rope {
+                end: pair[1].to_bits(),
+                length: 1.2,
+                coupling: true,
+                ..Rope::default()
+            };
+            w.insert(pair[0], rope).unwrap();
+        }
+        run(&mut w, 900);
+        for _ in 0..120 {
+            run(&mut w, 1);
+            for &b in &line[1..4] {
+                let (y, v) = (transform(&w, b).position.y, velocity(&w, b).linear.length());
+                // The line is 4.8 m long, so it cannot hang lower than this.
+                assert!(
+                    (-2.0..0.0).contains(&y) && v < 0.5,
+                    "profile {profile}: y {y}, {v} m/s"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ropes_that_snapped_leave_the_last_to_hold_the_box() {
+    for profile in PROFILES {
+        let (mut w, _p) = scene(profile, -9.81);
+        let b = light(&mut w, 0.0);
+        hung(&mut w, 0.0, b, 0.0);
+        for x in [-2.0, -1.5, -1.0, 1.0, 1.5, 2.0] {
+            hung(&mut w, x, b, 1e-3);
+        }
+        run(&mut w, 600);
+        for _ in 0..120 {
+            run(&mut w, 1);
+            let (y, v) = (transform(&w, b).position.y, velocity(&w, b).linear.length());
+            assert!(
+                (-0.01..0.01).contains(&y) && v < 0.3,
+                "profile {profile}: y {y}, {v} m/s"
+            );
+        }
     }
 }
 
