@@ -73,7 +73,8 @@ export function Outcome() {
 /** Past the gate: the duel told a figure at a time, a seal on a record, and the order to fight again. */
 export function Reckoning(props: { onAgain: () => void }) {
   const victory = useResource(Victory);
-  const best = useRead(bestTicks);
+  const saved = useRead(bestTicks);
+  const best = () => saved() ?? 0;
   const hp = useRecord("knight", og.Health);
   const viewport = useViewport();
   const scale = useScale();
