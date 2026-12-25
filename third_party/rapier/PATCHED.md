@@ -35,7 +35,7 @@ multibody hangs from it.
   groups keep the solver off that pair. Our characters are such colliders,
   moved by hand each tick; unpatched, a character standing still within the
   prediction distance of a box, or on it, wakes it on every tick.
-- `src/geometry/narrow_phase/two_sided_field.rs`: a height field that fixes its
+- `src/geometry/narrow_phase/inner_edges.rs`: a height field that fixes its
   inner edges is met from either side. parry has that for meshes alone:
   unpatched, everything that comes from below passes through the field. A shape
   whose center is above it meets its upper side alone, and the sweep of a fast
