@@ -244,6 +244,9 @@ fn shape_to_json(shape: &VfxShape) -> Value {
                 if r.length != d.length {
                     rm.insert("length".into(), json_num(r.length));
                 }
+                if r.width != d.width {
+                    rm.insert("width".into(), json_vec3(r.width));
+                }
                 if r.segments != d.segments {
                     rm.insert("segments".into(), Value::Number(Number::from(r.segments)));
                 }
@@ -827,6 +830,7 @@ fn parse_shape(node: &Map<String, Value>) -> Result<VfxShape, String> {
                         height: opt_vec2(rm, "height", d.height)?,
                         start: opt_f32(rm, "start", d.start)?,
                         length: opt_f32(rm, "length", d.length)?,
+                        width: opt_vec3(rm, "width", d.width)?,
                         segments: rm
                             .get("segments")
                             .and_then(Value::as_u64)

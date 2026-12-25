@@ -649,7 +649,7 @@ impl VfxShape {
             VfxShape::Ring { ring } => S::Ring(ring.as_ref().map(|r| {
                 let mut n = render::EffectRing::default();
                 macro_rules! set { ($($f:ident),*) => { $(if let Some(v) = r.$f { n.$f = v; })* }; }
-                set!(inner, band, height, start, length, segments, colors);
+                set!(inner, band, height, start, length, width, segments, colors);
                 n
             })),
             VfxShape::Spikes {

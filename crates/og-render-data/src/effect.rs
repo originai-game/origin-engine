@@ -430,6 +430,10 @@ pub struct EffectRing {
     pub start: f32,
     /// The arc's length in degrees (360 a whole ring).
     pub length: f32,
+    /// How wide the band is at the arc's start, middle and end, shares of
+    /// its full width, drawn in towards the `band` line: `[0, 1, 0]` with a
+    /// band of 1 is a crescent on the outer edge.
+    pub width: [f32; 3],
     /// Segments round the arc, 3 to 256.
     pub segments: u32,
     /// Linear colours at the outer edge, the band and the inner edge.
@@ -444,6 +448,7 @@ impl Default for EffectRing {
             height: [0.0; 2],
             start: 0.0,
             length: 360.0,
+            width: [1.0; 3],
             segments: 64,
             colors: [[1.0; 4]; 3],
         }
@@ -482,9 +487,23 @@ pub fn effect_ring(r: &EffectRing) -> crate::MeshData {
         let a = (r.start + r.length * u).to_radians();
         let (s, c) = og_core::math::sin_cos(a);
         let normal = [c * nr, s * nr, nz];
+        // Round from each end to the middle, as a crescent's edge is.
+        let [from, middle, to] = r.width;
+        let (end, x) = if u < 0.5 {
+            (from, u * 2.0)
+        } else {
+            (to, (1.0 - u) * 2.0)
+        };
+        let share =
+            end + (middle - end) * og_core::math::sin_cos(x * std::f32::consts::FRAC_PI_2).0;
+        let (_, band_z, _, _) = rows[1];
+        let band_radius = rows[1].0;
         for (radius, z, v, color) in rows {
             vertices.push(crate::Vertex {
-                position: [c * radius, s * radius, z],
+                position: {
+                    let radius = band_radius + (radius - band_radius) * share;
+                    [c * radius, s * radius, band_z + (z - band_z) * share]
+                },
                 normal,
                 uv: [u, v],
                 color,

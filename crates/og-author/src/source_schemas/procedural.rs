@@ -1620,6 +1620,9 @@ input! {
         start: Option<f32>,
         #[schemars(extend("x-og-unit" = "degrees"))]
         length: Option<f32>,
+        /// How wide the band is at the arc's start, middle and end, shares of its full width, drawn in
+        /// towards the `band` line ([1, 1, 1]). [0, 1, 0] with band 1 is a slash: a crescent on the outer edge.
+        width: Option<[f32; 3]>,
         #[schemars(range(min = 3, max = 256))]
         segments: Option<u32>,
         colors: Option<[[f32; 4]; 3]>,
