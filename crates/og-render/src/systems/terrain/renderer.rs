@@ -152,10 +152,6 @@ impl TerrainRenderer {
         &self.passes
     }
 
-    pub(crate) fn far_pipeline(&self) -> &Deferred<wgpu::ComputePipeline> {
-        &self.far.pipeline
-    }
-
     /// The index buffer (bound by the passes that draw terrain).
     pub(crate) fn index_buffer(&self) -> Option<&wgpu::Buffer> {
         self.indices.as_ref().map(|(b, _)| b)

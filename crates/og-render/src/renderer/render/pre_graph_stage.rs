@@ -215,8 +215,8 @@ impl Renderer {
             }
             // Every terrain level's corners, before every pass that draws them.
             FramePass::TerrainCorners => {
-                if let Some(t) = self.world.terrain.get() {
-                    terrain::encode_corners(encoder, terrain_draws, t.passes(), t.far_pipeline());
+                if let Some(t) = self.world.terrain.get_mut() {
+                    terrain::encode_corners(encoder, terrain_draws, t);
                 }
                 Vec::new()
             }

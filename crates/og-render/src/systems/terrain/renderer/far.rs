@@ -43,6 +43,13 @@ pub(crate) struct FarAlbedo {
     group: Option<(GroupKey, wgpu::BindGroup)>,
 }
 
+impl FarAlbedo {
+    /// Bakes every slot again when it is next drawn.
+    pub(super) fn forget(&mut self) {
+        self.baked.fill(0);
+    }
+}
+
 /// What [`encode_far`] bakes for one terrain this frame.
 pub(crate) struct FarBake {
     out: Vec<(wgpu::BindGroup, u32)>,

@@ -407,6 +407,7 @@ impl GrassRenderer {
                 },
             ),
             fields: Vec::new(),
+            unfilled: false,
         }
     }
 
