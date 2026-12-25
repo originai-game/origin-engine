@@ -38,11 +38,13 @@ pub enum Site {
     Worldgen,
     /// og-render-data: the corners a clustered mesh's clusters share.
     Mesh,
+    /// og-render: the guides of a coat of hair.
+    Groom,
 }
 
 impl Site {
     /// The number of sites.
-    pub const COUNT: usize = 7;
+    pub const COUNT: usize = 8;
     /// Every site, in report order.
     pub const ALL: [Site; Site::COUNT] = [
         Site::Anim,
@@ -52,18 +54,19 @@ impl Site {
         Site::Motion,
         Site::Worldgen,
         Site::Mesh,
+        Site::Groom,
     ];
 
     pub(crate) fn from_index(i: usize) -> Option<Site> {
         Site::ALL.get(i).copied()
     }
 
-    /// The site of a report name (`anim`, `extract`, `cull`, `physics`, `motion`, `worldgen`, `mesh`).
+    /// The site of a report name (`anim`, `extract`, `cull`, `physics`, `motion`, `worldgen`, `mesh`, `groom`).
     pub fn from_name(name: &str) -> Option<Site> {
         Site::ALL.into_iter().find(|s| s.name() == name)
     }
 
-    /// The site's name in the report (`anim`, `extract`, `cull`, `physics`, `motion`, `worldgen`, `mesh`).
+    /// The site's name in the report (`anim`, `extract`, `cull`, `physics`, `motion`, `worldgen`, `mesh`, `groom`).
     pub fn name(self) -> &'static str {
         match self {
             Site::Anim => "anim",
@@ -73,6 +76,7 @@ impl Site {
             Site::Motion => "motion",
             Site::Worldgen => "worldgen",
             Site::Mesh => "mesh",
+            Site::Groom => "groom",
         }
     }
 }
