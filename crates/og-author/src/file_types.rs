@@ -14,7 +14,7 @@ pub fn entries() -> Result<Vec<(String, String)>, String> {
         // by what it makes and `og api show` says it before the types.
         let mut lead = String::new();
         match document.get("description").and_then(|d| d.as_str()) {
-            Some(doc) => lead.push_str(&doc.split_whitespace().collect::<Vec<_>>().join(" ")),
+            Some(doc) => lead.push_str(doc),
             None => lead.push_str(&format!(
                 "A `{}` content declaration, checked against the input below.",
                 kind.name

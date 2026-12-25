@@ -775,7 +775,8 @@ input! {
         /// Omit in `noise`: smooth built-in noise, which needs no file.
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         texture: Option<ContentRef>,
-        /// The one that is read (rgba; red for noise).
+        /// The one that is read (rgba; red for noise). red takes a grey picture on black as a mask:
+        /// white and solid where it is bright, clear where it is black.
         channel: Option<Channel>,
         /// How it lies on the surface and moves.
         uv: Option<UvInput>,
@@ -948,7 +949,10 @@ input! {
         /// billboard softness, or set zero for hard edges. A larger particle softDistance wins.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         soft_depth: Option<f32>,
-        /// Linear RGBA, times the picture (white). Above 1 it glows with bloom.
+        /// Linear RGBA, times the picture (white). Above 1 it glows with bloom. A hue stays only
+        /// while its other channels stay low, as all of them bright are white: lava
+        /// [3.6, 0.36, 0.02], fire [2.6, 0.7, 0.12], a blue spell [0.3, 1.2, 4]. White-hot is
+        /// for an instant: [9, 2.6, 0.5].
         color: Option<ColorInput>,
         /// Times the colour, over the life (1).
         intensity: Option<EffectValue>,
@@ -1314,9 +1318,10 @@ input! {
         /// How long it stays behind.
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
         lifetime: f32,
-        /// 1 m?
-        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        /// Its width at the head, as a share of the particle's size (1).
+        #[schemars(range(min = 0))]
         width: Option<f32>,
+        /// Draws the particle itself too (true).
         head: Option<bool>,
     }
 }
@@ -1388,16 +1393,37 @@ pub enum EffectInputOrRef {
 }
 
 input! {
-    /// A composed effect timeline. Element end times, parameter identities and
-    /// duplicate event names are checked by the domain validator.
+    /// A composed effect: elements on a timeline of named beats. Look at it with `og preview vfx`
+    /// and change what is wrong, one thing at a time:
+    ///
+    /// - It reads as sparks and thin light: it has no main shape. Give the blow one large `mesh`
+    ///   or `solid`, as tall as what it hits; particles come second.
+    /// - It has no force: nothing was still before it. Hold a moment (`hit-stop` 0.05 for a blow,
+    ///   0.2 for an ultimate, the picture dimmed by `screen`), then let the shape's `scale` pass 1
+    ///   within a twentieth of a second and settle.
+    /// - It is a white blob: too many bright layers in one place. Lower their look's `opacity`,
+    ///   keep one channel of a colour high, shrink the glow.
+    /// - Square cards show: give the particles a `rotation` range, a `colorOverLife` whose alpha
+    ///   starts and ends at 0, and an `effect` with `erosion` or a picture.
+    /// - It looks mechanical: every particle is alike. Give `lifetime`, `size` and `speed` wide
+    ///   ranges and more small than large ones.
+    /// - It stops dead: end each curve at 0, and let smoke or embers outlast the burst.
+    /// - It floats over the place: add a `light`, dust that runs along the ground, a `decal`.
+    /// - It is lost in the dark, or glows by day: smoke, dust and rock are lit (`medium`,
+    ///   `solid`), fire and magic are `emissive`.
+    /// - One element cannot be seen: `--layers` with its index shows it alone.
     VfxInput {
         /// When it ends. What an emitter or a trail left lives out after it.
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
         duration: f32,
         /// Plays again and again until og.Vfx.stopTick (false).
         looping: Option<bool>,
-        /// Optional `[start, end]` sustain loop window in seconds (`0 <= start < end <= duration`).
-        /// Mutually exclusive with `looping`.
+        /// A spell held as long as the game likes: `[start, end]`, the part that repeats. What is
+        /// before it plays once, what is after it when the game lets go by writing
+        /// og.Vfx.stopTick = world.tick. Let go before `start`, it stops there and the end is not
+        /// played. A curve runs over its whole element, so what must hold steady through the part
+        /// that repeats has the same value at both its ends; put the coming in before it, and the
+        /// dying away in elements that start at `end`. Not with `looping`.
         #[schemars(extend("x-og-unit" = "s", "items" = {"type": "number", "format": "float", "minimum": 0}))]
         sustain: Option<[f32; 2]>,
         /// The beats, by name: write `at` and `until` against them, and the game gets og.VfxEvent
@@ -1446,7 +1472,8 @@ input! {
         /// effect points along +Z.
         #[schemars(extend("x-og-unit" = "m"))]
         offset: Option<[f32; 3]>,
-        /// About x, y and z ([0, 0, 0]). [-90, 0, 0] lays a ring or a quad on the ground.
+        /// About x, y and z ([0, 0, 0]): turned about z first, then y, then x. [-90, 0, 0] lays a
+        /// ring or a quad on the ground.
         #[schemars(extend("x-og-unit" = "degrees"))]
         rotate: Option<[f32; 3]>,
         /// Moves it from there ([0, 0, 0]).
@@ -1484,7 +1511,7 @@ pub enum VfxNode {
     /// energy, a flash of rays.
     Mesh {
         shape: VfxShape,
-        /// Omit: a plain colour, soft at its sides.
+        /// Written here, or a `file.effect`. `{}` is plain white.
         effect: EffectInputOrRef,
         /// How many times the shape's own width, height and depth ([1, 1, 1]): [0.7, 1, 1] makes a
         /// ring an oval, [0.04, 1, 1] a quad a strip.
@@ -1583,7 +1610,8 @@ pub enum VfxNode {
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         fade: Option<f32>,
         color: Option<ColorInput>,
-        /// Omitted means a solid-colour decal.
+        /// Omit: its whole box is filled with the colour, hard at the edges. A mark wants a
+        /// picture with a soft alpha.
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         texture: Option<ContentRef>,
         /// Tangent-space glTF normal map: +X along U, +Y toward image top.
@@ -1615,6 +1643,7 @@ pub enum VfxNode {
     /// bright beats.
     Glow {
         size: Option<EffectValue>,
+        /// White. Brightest channel 1 to 2: far above that the soft middle burns out to a flat disc.
         color: Option<ColorInput>,
         stretch: Option<String>,
     },
@@ -1779,7 +1808,7 @@ pub enum VfxNode {
         brightness: Option<EffectValue>,
         /// The shares of its height it comes in over at the foot and goes out over at the top ([0.05, 0.7]).
         fade: Option<[f32; 2]>,
-        /// How far the light parts into streaks, 0 (even) to 1 (0.4).
+        /// How far the light parts into streaks, 0 (even) to 1, where only slivers are left (0.4).
         #[schemars(range(min = 0, max = 1))]
         streaks: Option<f32>,
         /// How fast they rise (0.8); below 0 they fall.
@@ -1853,9 +1882,10 @@ pub enum VfxNode {
         aberration: Option<EffectValue>,
         /// Lens distortion about the element's place: barrel above 0, pincushion below, -1 to 1.
         lens: Option<EffectValue>,
-        /// -1 to 1, as og.PostEffects.
+        /// -1 to 1, as og.PostEffects. -0.1 already darkens a held moment: it is added,
+        /// so dark places go black first.
         brightness: Option<EffectValue>,
-        /// -1 to 1, as og.PostEffects.
+        /// -1 to 1, as og.PostEffects; 0.15 is plain to see.
         contrast: Option<EffectValue>,
         /// -1 (grey) to 1, as og.PostEffects.
         saturation: Option<EffectValue>,
@@ -1947,8 +1977,9 @@ pub enum VfxShape {
         broken: Option<f32>,
         seed: Option<u32>,
     },
-    /// Cracks over the ground from the origin, in a fan about +Z. u is the
-    /// distance over the longest reach, so one threshold runs them all outwards together.
+    /// Cracks over the ground from the origin, in a fan about +Z. A `scale` from 0 spreads them.
+    /// u is the distance over the longest reach, so a shader that hides what is past
+    /// effect_life() runs them all outwards together; `erosion` eats them everywhere at once.
     Cracks {
         /// 1 to 64, without their branches (7).
         #[schemars(range(min = 1, max = 64))]
