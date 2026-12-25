@@ -394,17 +394,22 @@ impl FootPlants {
     }
 }
 
-/// How [`retarget`] treats the legs.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How [`retarget`] aligns the rest pose and solves the legs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RetargetOptions {
     /// Solve each leg so the foot lands where the source's foot does,
     /// scaled by the leg ratio (planted feet stay on the target's ground).
     pub foot_ik: bool,
+    /// Use the first spine segment, shoulder elevation and hip-width stance.
+    pub natural_stance: bool,
 }
 
 impl Default for RetargetOptions {
     fn default() -> Self {
-        RetargetOptions { foot_ik: true }
+        RetargetOptions {
+            foot_ik: true,
+            natural_stance: false,
+        }
     }
 }
 
@@ -830,6 +835,7 @@ pub struct PreparedRetarget {
     face: Quat,
     k: f32,
     correction: [Quat; HUMAN_BONE_COUNT],
+    stance: [(Vec3, Vec3); 2],
     source_tips: [Vec3; 2],
     toe_tips: [Vec3; 2],
     legs: Vec<usize>,
@@ -933,24 +939,31 @@ impl PreparedRetarget {
 
         // The rest correction of each bone: the target's rest bone direction
         // turned onto the source's; inherited by bones with no child but the
-        // head, none for the hips. The head looks where the source's looks
-        // (none either): inherited, a neck leaning at rest (SOMA's, 17°) would
+        // head. The head looks where the source's looks: inheriting the
+        // correction of a neck leaning at rest (SOMA's, 17°) would
         // pitch it by the lean.
-        // None for the collarbones: where a rig puts their inner joint sets
-        // their slope, so aligning them would shrug or drop its shoulders.
+        // By default preserve collarbone slope and pelvis orientation.
         let mut correction = [Quat::IDENTITY; HUMAN_BONE_COUNT];
-        for b in 1..HUMAN_BONE_COUNT {
-            if !both(b) || ARM.contains(&b) {
+        for b in 0..HUMAN_BONE_COUNT {
+            if !both(b) || (!options.natural_stance && (b == HIPS || ARM.contains(&b))) {
                 continue;
             }
             let (sb, tb) = (source_map.nodes[b] as usize, target_map.nodes[b] as usize);
-            correction[b] = match children(b).iter().find(|&&c| both(c)) {
+            let next = if b == HIPS { &[SPINE][..] } else { children(b) };
+            correction[b] = match next.iter().find(|&&c| both(c)) {
                 Some(&c) => {
                     let (sc, tc) = (source_map.nodes[c] as usize, target_map.nodes[c] as usize);
-                    let swing = rotation_arc(
-                        t_rest[tc].translation - t_rest[tb].translation,
-                        s_rest[sc].translation - s_rest[sb].translation,
-                    );
+                    let dst = t_rest[tc].translation - t_rest[tb].translation;
+                    let mut src = s_rest[sc].translation - s_rest[sb].translation;
+                    if ARM.contains(&b) {
+                        // The inner collar joint can sit far in front of the
+                        // chest. Copy elevation, not that rig-specific sweep.
+                        let Some(out) = dst.with_y(0.).try_normalize() else {
+                            continue;
+                        };
+                        src = (out * src.with_y(0.).length()).with_y(src.y);
+                    }
+                    let swing = rotation_arc(dst, src);
                     // A single finger direction leaves roll unconstrained. Resolve
                     // it about the aligned finger, even for opposite palm normals.
                     if let (Some(src), Some(dst)) =
@@ -1079,6 +1092,25 @@ impl PreparedRetarget {
         };
         let source_tips = tips(source, source_map, &s_rest);
         let toe_tips = tips(target, target_map, &t_rest);
+        let mut stance = [(Vec3::ZERO, Vec3::ZERO); 2];
+        for &l in &legs {
+            let side = usize::from(l == LEG[1]);
+            stance[side] = if options.natural_stance {
+                (
+                    source_map.stance_origin(&s_rest, side, Quat::IDENTITY),
+                    target_map.stance_origin(&t_rest, side, correction[HIPS]),
+                )
+            } else {
+                (
+                    s_rest[source_map.nodes[l + 2] as usize]
+                        .translation
+                        .with_y(foot_y(&s_rest, source_map, side)),
+                    t_rest[target_map.nodes[l + 2] as usize]
+                        .translation
+                        .with_y(foot_y(&t_rest, target_map, side)),
+                )
+            };
+        }
         Ok(PreparedRetarget {
             source_nodes: source.nodes.len(),
             target_nodes: target.nodes.len(),
@@ -1093,6 +1125,7 @@ impl PreparedRetarget {
             face,
             k,
             correction,
+            stance,
             source_tips,
             toe_tips,
             legs,
@@ -1218,10 +1251,7 @@ impl PreparedRetarget {
                 let side = (l == LEG[1]) as usize;
                 let sf = source_map.nodes[l + 2] as usize;
                 let ft = target_map.nodes[l + 2] as usize;
-                let mut base = t_rest[ft].translation;
-                base.y = foot_y(t_rest, target_map, side);
-                let mut from = s_rest[sf].translation;
-                from.y = foot_y(s_rest, source_map, side);
+                let (from, base) = self.stance[side];
                 let positions = window
                     .each_ref()
                     .map(|p| p.as_ref().map_or(Vec3::ZERO, |m| m[sf].translation));

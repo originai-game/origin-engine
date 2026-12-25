@@ -74,8 +74,8 @@ pub(crate) struct AnimAssets {
     /// Store IDs, not handles: a rig's bundle may unload independently.
     skeleton_rigs: IdMap<u64, String>,
     /// What og.anim.retarget answered per (clip, source, target, source rig,
-    /// target rig, foot IK), so asking again answers the same clip.
-    retargeted: BTreeMap<(u64, u64, u64, u64, u64, bool), ClipInfo>,
+    /// target rig, options), so asking again answers the same clip.
+    retargeted: BTreeMap<(u64, u64, u64, u64, u64, og_anim::RetargetOptions), ClipInfo>,
     solved: IdMap<u64, (u64, Arc<og_anim::FootRig>)>,
     foot_rigs: BTreeMap<(u64, u64), Arc<og_anim::FootRig>>,
     /// What og.anim.mirror answered per (clip, skeleton).
@@ -1082,8 +1082,11 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     let (source_h, target_h) = (d.source, d.target);
     let source_rig = effective_rig(eng, source_h, d.source_rig)?;
     let target_rig = effective_rig(eng, target_h, d.target_rig)?;
-    let foot_ik = d.foot_ik;
-    let key = (clip_h, source_h, target_h, source_rig, target_rig, foot_ik);
+    let options = og_anim::RetargetOptions {
+        foot_ik: d.foot_ik,
+        natural_stance: d.natural_stance,
+    };
+    let key = (clip_h, source_h, target_h, source_rig, target_rig, options);
     if let Some(v) = eng.state.borrow().anim_assets.retargeted.get(&key) {
         return Ok(v.clone());
     }
@@ -1092,15 +1095,8 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
         .ok_or_else(|| format!("desc.clip {clip_h} is not a loaded clip (og.load.animation)"))?;
     let (source, source_map) = humanoid_of(eng, &sys, source_h, source_rig, "source")?;
     let (target, target_map) = humanoid_of(eng, &sys, target_h, target_rig, "target")?;
-    let out = og_anim::retarget(
-        &source,
-        &source_map,
-        &target,
-        &target_map,
-        &clip,
-        &og_anim::RetargetOptions { foot_ik },
-    )
-    .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
+    let out = og_anim::retarget(&source, &source_map, &target, &target_map, &clip, &options)
+        .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
     let mut st = eng.state.borrow_mut();
     let assets = &mut st.anim_assets;
     let solved = if out.legs > 0 {

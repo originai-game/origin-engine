@@ -1576,6 +1576,8 @@ pub struct RetargetDesc {
     /// Solve the legs so a planted foot stays planted on the target's ground (and the hips lower when a leg cannot reach).
     #[og::default(true)]
     pub footIk: bool,
+    /// Align the pelvis-to-spine direction and collarbone elevation. With footIk, measure each step from below its hip instead of the bind ankle (for rigs bound with legs spread).
+    pub naturalStance: bool,
 }
 
 /// A new clip for `target` from a clip of `source`: a source facing another way is first turned to face as the target does, then each animated humanoid bone turns as the source's does from its rest pose (after a rest correction, which leaves the collarbones their own slope; fingers from their hand), bone lengths stay the target's, the hips travel the source's distance scaled by the leg ratio (root motion kept, hip height scaled), and with footIk the feet land where the source's do, scaled, on the ground each rig's `footHeight` names (else its rest foot heights). Twist bones share a limb's twist. Same name, duration and markers.

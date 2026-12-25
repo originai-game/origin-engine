@@ -1127,6 +1127,7 @@ pub(crate) fn additional_clips(
                         .get(&c.name)
                         .copied()
                         .unwrap_or(settings.foot_ik),
+                    ..Default::default()
                 },
             )
             .map_err(|e| fail(format!("clip '{}': {}", c.name, e.reason())))?;

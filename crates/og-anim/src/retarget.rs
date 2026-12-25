@@ -608,6 +608,14 @@ pub struct HumanRest {
 }
 
 impl HumanoidMap {
+    // Measure a planted step from the hip's vertical, independent of the
+    // spread in the bind pose. Keep the rig's own ground calibration.
+    fn stance_origin(&self, rest: &[Trs], side: usize, pelvis: Quat) -> Vec3 {
+        let root = rest[self.nodes[HIPS] as usize].translation;
+        let hip = rest[self.nodes[LEG[side]] as usize].translation;
+        (root + pelvis * (hip - root)).with_y(motion::foot_y(rest, self, side))
+    }
+
     fn palm(&self, rest: &[Trs], hand: usize) -> Option<Vec3> {
         let side = ARM.iter().position(|a| a + 3 == hand)?;
         let base = FINGERS[side];
