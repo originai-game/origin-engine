@@ -932,6 +932,41 @@ pub struct Stroke {
     pub started: bool,
 }
 
+/// Turns a row of bones (a wing's flight feathers, a tail's, a fin's rays, a bat's fingers) together with two others: the first keeps to `from` as it was at rest, the last to `to`, and those between share the turn, so a row spread at rest stacks as the wing folds. Each stays on its own parent. og.procgen.creature gives such bones to a CreatureBlades row with `bones`. After og.Stroke and before og.FootLock, og.IkChain and og.SpringBone.
+#[og::aliases("feather fan, folding wing, flight feathers, wing fold, tail fan, spread feathers, bat wing, share rotation")]
+#[og::component]
+pub struct Fan {
+    /// The entity with the og.Skeleton whose joints this turns.
+    pub skeleton: Entity,
+    /// The row's first joint (an index into the skin's joints, used when `bone` is empty).
+    #[og::min(0)]
+    pub joint: u32,
+    /// Its bone name in Animation.nodes (takes precedence over `joint` when non-empty).
+    pub bone: str<64>,
+    /// How many: that one and those after it among the skin's joints.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(256)]
+    pub bones: u32,
+    /// The bone the first keeps to; empty is the skin's first joint.
+    pub from: str<64>,
+    /// The bone the last keeps to; empty is `from`.
+    pub to: str<64>,
+    /// What `spread` turns about, in the skeleton's model space at rest.
+    #[og::default(0, 1, 0)]
+    pub axis: Vector3,
+    /// How much farther the last is turned than the first, half of it each way: a tail opened to land.
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub spread: f32,
+    /// How much of this replaces the pose.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+}
+
 /// Root-motion warping window: while `active` and the skeleton's clip/state playback time lies within `[startTime, endTime]`, scales and steers extracted root motion so the character arrives smoothly at `target` (and optionally `targetQuaternion`) by `endTime`. Put it on its own entity or on the skeleton entity.
 #[og::aliases("motion warping, root motion warp, attack lunge, vault alignment, finisher align")]
 #[og::component]
