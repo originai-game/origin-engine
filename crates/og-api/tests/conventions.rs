@@ -18,7 +18,7 @@ const CONTRACTS: [&str; 2] = ["probe.rs", "platform.rs"];
 
 /// Members that break a rule for a reason that stands, as (`Owner.field`,
 /// the rule, why).
-const EXCEPTIONS: [(&str, &str, &str); 8] = [
+const EXCEPTIONS: [(&str, &str, &str); 9] = [
     // A tick stamp, not a duration: the tick something happened at.
     (
         "LockstepSeat.since",
@@ -52,6 +52,11 @@ const EXCEPTIONS: [(&str, &str, &str); 8] = [
         "Joint.damping",
         "damping",
         "a joint spring's damping coefficient, N·s/m",
+    ),
+    (
+        "JointAxes.damping",
+        "damping",
+        "a joint motor's damping coefficient, N·s/m",
     ),
     (
         "ReverbZone.damping",

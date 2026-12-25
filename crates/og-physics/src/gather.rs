@@ -9,8 +9,8 @@
 use crate::StepOut;
 use crate::schema::{
     BODY_KINEMATIC, Buoyancy, CharacterController, Cloth, Collider, ContactHook, Fluid2D, Fluid3D,
-    Garment, Joint, LocalFrame, Parent, PlatformerController, Ragdoll, RigidBody, Rope, SoftBody,
-    Transform, Vehicle, VehicleWheel, Velocity, WaterLine, WaterSurface,
+    Garment, Joint, JointAxes, LocalFrame, Parent, PlatformerController, Ragdoll, RigidBody, Rope,
+    SoftBody, Transform, Vehicle, VehicleWheel, Velocity, WaterLine, WaterSurface,
 };
 use og_core::glam::{Mat4, Quat, Vec3};
 use og_core::{Layout, Reflect, Result};
@@ -161,6 +161,8 @@ pub(crate) struct Scene {
     /// rely on (see [`Kept`]), and only those reach a step.
     pub static_runs: Vec<StaticRun>,
     pub joints: Vec<(Entity, Joint)>,
+    /// The joints' og.JointAxes, by entity (ascending).
+    pub joint_axes: og_core::IdMap<u64, JointAxes>,
     pub vehicles: Vec<(Entity, Vehicle)>,
     pub ropes: Vec<(Entity, Vec3, Rope)>,
     /// World positions of transform-only rope anchors.
@@ -682,6 +684,12 @@ pub(crate) fn gather<'w>(
     for a in q(Q_JOINTS)? {
         let rows: Vec<Joint> = ids.joint.read(&a)?;
         scene.joints.extend(a.entities().iter().copied().zip(rows));
+    }
+    for a in q(Q_JOINT_AXES)? {
+        let rows: Vec<JointAxes> = ids.joint_axes.read(&a)?;
+        for (e, axes) in a.entities().iter().zip(rows) {
+            scene.joint_axes.insert(e.to_bits(), axes);
+        }
     }
     for a in q(Q_VEHICLES)? {
         let rows: Vec<Vehicle> = ids.vehicle.read(&a)?;

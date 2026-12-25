@@ -157,6 +157,7 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_physics::BodySlept>(&mut failures);
     check::<og_physics::BodyWoke>(&mut failures);
     check::<og_physics::Joint>(&mut failures);
+    check::<og_physics::JointAxes>(&mut failures);
     check::<og_physics::JointBroken>(&mut failures);
     check::<og_physics::ContactHook>(&mut failures);
     check::<og_physics::Vehicle>(&mut failures);

@@ -503,7 +503,7 @@ pub enum JointType {
     rope,
     /// A ball and socket (3D; the 2D profile treats it as a hinge).
     ball,
-    /// A 6-DOF generic joint whose locked axes are `lockAxes`.
+    /// A 6-DOF generic joint whose locked axes are `lockAxes`; an og.JointAxes gives each free one its own limits and motor.
     generic,
 }
 
@@ -635,4 +635,80 @@ pub struct Joint {
     /// This joint's radians or metres for each of `follow`'s, below 0 the other way. A new ratio holds from where the two then stand.
     #[og::default(1)]
     pub ratio: f32,
+}
+
+/// Limits and motors of a `generic` Joint's free axes, each its own, on the joint's entity: a wheel that rides a spring along one axis and spins about another, a turret with a stop and a servo of its own for each turn. The joint's own `limits`, `min`, `max` and `motor` fields then count for nothing, but `motorModel` still does. The axes are the joint's: x along its `axis`, so with the default one they are those the first body had when the joint was made. Vectors hold one number for each axis; 2D reads x and y, and z of the angular ones. An axis has a motor where its stiffness or damping is above 0: stiffness pulls to the target, damping to the velocity, and both together drive along a moving target. In 3D, where more than one axis turns, each angle is read from the one rotation they share, so an axis is its own only while the others turn little: held at half a radian about two axes, each reads about 3% more.
+#[og::component]
+pub struct JointAxes {
+    /// The axes with limits, a sum of the LOCK_* bits: 1, 2, 4 slides along x, y, z; 8, 16, 32 turns about x, y, z (2D uses 1, 2 and 32).
+    #[og::min(0)]
+    #[og::max(63)]
+    pub limits: u32,
+    /// The least each limited axis slides.
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub min: Vector3,
+    /// The most each limited axis slides.
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub max: Vector3,
+    /// The least each limited axis turns, no more than a full turn below `angularMax`.
+    #[og::unit(rad)]
+    pub angularMin: Vector3,
+    /// The most each limited axis turns.
+    #[og::unit(rad)]
+    pub angularMax: Vector3,
+    /// Where each sliding motor's stiffness pulls to.
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    #[og::tunable]
+    pub target: Vector3,
+    /// The speed each sliding motor's damping holds.
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub velocity: Vector3,
+    /// Each sliding motor's pull to `target`, in what the joint's `motorModel` says.
+    #[og::min(0)]
+    #[og::tunable]
+    pub stiffness: Vector3,
+    /// Each sliding motor's pull to `velocity`.
+    #[og::min(0)]
+    #[og::tunable]
+    pub damping: Vector3,
+    /// The most force each sliding motor applies; 0 is unbounded.
+    #[og::min(0)]
+    #[og::unit(newton)]
+    #[og::tunable]
+    pub maxForce: Vector3,
+    /// The angle each turning motor's stiffness pulls to.
+    #[og::unit(rad)]
+    #[og::worldspace(none)]
+    #[og::tunable]
+    pub angularTarget: Vector3,
+    /// The speed each turning motor's damping holds.
+    #[og::unit(radps)]
+    #[og::tunable]
+    pub angularVelocity: Vector3,
+    /// Each turning motor's pull to `angularTarget`.
+    #[og::min(0)]
+    #[og::tunable]
+    pub angularStiffness: Vector3,
+    /// Each turning motor's pull to `angularVelocity`.
+    #[og::min(0)]
+    #[og::tunable]
+    pub angularDamping: Vector3,
+    /// The most torque each turning motor applies; 0 is unbounded.
+    #[og::min(0)]
+    #[og::unit(newtonMetre)]
+    #[og::tunable]
+    pub maxTorque: Vector3,
+    /// Written: how far the first body's anchor stands along each axis after the step.
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    #[og::readonly]
+    pub position: Vector3,
+    /// Written: how far the first body is turned about each axis after the step.
+    #[og::unit(rad)]
+    #[og::readonly]
+    pub angle: Vector3,
 }

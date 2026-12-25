@@ -312,6 +312,11 @@ pub(crate) fn generic_free_axes(lock: u32) -> Vec<rp::JointAxis> {
     axes
 }
 
+/// Whether `axis` turns, and which of x, y and z it is: a turn is about z.
+pub(crate) fn axis_of(axis: rp::JointAxis) -> (bool, usize) {
+    (axis == rp::JointAxis::AngX, axis as usize)
+}
+
 pub(crate) fn ball_motor_axes() -> &'static [rp::JointAxis] {
     &[rp::JointAxis::AngX]
 }
@@ -401,6 +406,11 @@ pub(crate) fn ball_axes() -> rp::JointAxesMask {
 pub(crate) fn hinge_angle(f1: &rp::Pose, f2: &rp::Pose) -> f32 {
     let r = f1.rotation.inverse() * f2.rotation;
     og_core::math::atan2(r.im, r.re)
+}
+
+/// How far frame `f2` is turned from `f1`: about z.
+pub(crate) fn joint_angles(f1: &rp::Pose, f2: &rp::Pose) -> Vec3 {
+    Vec3::Z * hinge_angle(f1, f2)
 }
 
 /// A ragdoll bone's joint to its parent: a hinge about z (contacts off)
