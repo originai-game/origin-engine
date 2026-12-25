@@ -195,6 +195,9 @@ pub(crate) struct SceneCache {
     pub(crate) mesh_allocator: Option<crate::MeshAllocator>,
     /// The lit shader with each of the scene's material shaders.
     pub(crate) shaders: Vec<wgpu::ShaderModule>,
+    /// What each of them declares: a full one's prepass is its own and marks
+    /// no seams.
+    pub(crate) shader_features: Vec<crate::pipeline_features::Features>,
     /// The shadow shader with each of them.
     pub(crate) shadow_shaders: Vec<wgpu::ShaderModule>,
     /// Their lit pipelines.
@@ -204,9 +207,9 @@ pub(crate) struct SceneCache {
     pub(crate) hook_shadow_pipelines:
         HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) hook_prepass_pipelines:
-        HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(usize, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
     pub(crate) surface_prepass_pipelines:
-        HashMap<(Option<usize>, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
+        HashMap<(Option<usize>, Faces, bool, bool), crate::pipeline_features::RenderVariants>,
     pub(crate) garments: HashMap<(u64, usize), crate::garment_gpu::Mesh>,
     /// The physical lit shader with a material shader, made when a physical
     /// material first uses it, and its pipelines.

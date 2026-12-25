@@ -223,7 +223,7 @@ impl ScatterRenderer {
         let (device, samples) = (device.clone(), self.samples);
         let declared = match pass {
             ScatterPass::Prepass => d.declared.prepass(),
-            _ => d.declared,
+            _ => d.declared.lit(),
         };
         Variants::new(declared, move |features: Features| {
             let (layout, d) = (layout.clone(), d.clone());

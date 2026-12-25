@@ -1,6 +1,22 @@
 use super::*;
 
 impl RenderScene {
+    /// Whether something blends into a terrain ([`crate::InstanceFx::seam`]).
+    pub(crate) fn has_seams(&self) -> bool {
+        let scatters = &self.world.scatters;
+        // Cut-out leaves have no seam: a wood of them alone asks for no pass.
+        let copies = |i| {
+            scatters[crate::ScatterDraw::placed_by(scatters, i)]
+                .scatter
+                .seam
+                && (self.standard_material(scatters[i].material))
+                    .is_some_and(|m| m.seam_reach() > 0.0)
+        };
+        !self.world.terrains.is_empty()
+            && (self.objects.instances.iter().any(|i| i.fx.seam != 0)
+                || (0..scatters.len()).any(copies))
+    }
+
     /// Adds terrain data (heights and a control map, an asset); draw it
     /// with a [`crate::Terrain`] in [`RenderScene::terrains`]. Checked at
     /// its first frame ([`crate::RenderError::InvalidData`]).

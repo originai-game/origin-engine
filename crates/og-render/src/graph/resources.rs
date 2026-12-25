@@ -264,6 +264,7 @@ pub enum GraphBuffer {
     CoverField,
     GrassBlades,
     ScatterDraw,
+    SeamTiles,
     ParticleState,
     GiProbes,
     ExposureHistogram,

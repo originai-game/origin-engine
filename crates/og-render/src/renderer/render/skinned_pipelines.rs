@@ -67,7 +67,7 @@ impl Renderer {
                         });
                     hooked
                         .or(array)
-                        .map(|p| p.get())
+                        .map(|p| p.get(self.frame_features))
                         .or_else(|| {
                             self.prepass
                                 .prepass_pipelines

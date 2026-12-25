@@ -30,11 +30,12 @@ pub(crate) const NO_RECEIVE_SHADOWS_BIT: u32 = 1 << 24;
 /// four lossless integer-packed `u32` words (`InstanceFxIn` `look: vec4<u32>`):
 /// - `meta_bits`: `[0..16]` array-map layer + 1 (`0` = material default),
 ///   `[16..24]` foliage sway (`unorm8` over `0..=4.0`), `[24]` no-receive-shadows
-///   flag (`0` = receives shadows, `1` = unshadowed).
+///   flag (`0` = receives shadows, `1` = unshadowed), `[25..29]`
+///   [`crate::InstanceFx::seam`].
 /// - `fx_packed`: `[0..8]` flash amount (`unorm8`, full 8-bit precision even
 ///   during fade), `[8..16]` outline group (`0` = none, `1..=255`), `[16..24]`
 ///   hidden fade steps (`0..=255`), `[24]` cross-fade out flag, `[25..28]`
-///   sightlines.
+///   sightlines, `[28..32]` the step of the noise it dissolves by.
 /// - `flash_rgb`: flash colour `8:8:8` in low 24 bits; above, the low byte of
 ///   [`crate::InstanceFx::worn`].
 /// - `tint_rgb`: tint distance from white `8:8:8` in low 24 bits (`0` = white);
@@ -227,7 +228,14 @@ fn run_transform(m: &Mat4, inst: &Instance, run: &Run) -> GpuTransform {
 /// An instance's [`GpuTransform::meta_bits`] in `run`.
 fn run_meta(inst: &Instance, run: &Run) -> u32 {
     let layer = if run.array { inst.material_layer } else { None };
-    meta_bits(layer, inst.sway, inst.receive_shadows)
+    // What carries its own weather moves, and keeps its edge; the lit pass
+    // puts its mud in these bits (pbr.wgsl `worn_vertex`).
+    let seam = if inst.fx.worn == 0 {
+        u32::from(inst.fx.seam.min(15))
+    } else {
+        0
+    };
+    meta_bits(layer, inst.sway, inst.receive_shadows) | (seam << 25)
 }
 
 /// Per-axis change revisions for [`SortedInstances`]. Consumers key their
@@ -591,7 +599,10 @@ fn same_fx(a: &crate::InstanceFx, b: &crate::InstanceFx) -> bool {
             f.outline,
             f.reveal.to_bits(),
             f.grain.to_bits(),
-            u32::from(f.sightlines) | (u32::from(f.fade_out) << 8) | (u32::from(f.worn) << 9),
+            u32::from(f.sightlines)
+                | (u32::from(f.fade_out) << 8)
+                | (u32::from(f.worn) << 9)
+                | (u32::from(f.seam) << 25),
         ]
     };
     fx(a) == fx(b)
@@ -1913,6 +1924,7 @@ mod tests {
             fade_out: true,
             grain: 0.0,
             sightlines: 5,
+            seam: 0,
             worn: 0x1234,
         };
         let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&fx, 1.0);
@@ -1926,6 +1938,64 @@ mod tests {
         assert_eq!(flash_rgb & 0xFF_FFFF, (255 << 16) | (128 << 8));
         assert_ne!(tint_rgb & 0xFF_FFFF, 0);
         assert_eq!((flash_rgb >> 24, tint_rgb >> 24), (0x34, 0x12));
+    }
+
+    /// What blends into the ground still fades and dissolves as it would
+    /// without: neither the shadow nor the cut takes the seam for a grain.
+    #[test]
+    fn a_seam_leaves_a_fade_and_a_dissolve_alone() {
+        let words = |fx: crate::InstanceFx| {
+            let mut scene = RenderScene::new();
+            let mesh = crate::MeshHandle::from_index(0);
+            let material = scene.add_material(crate::Material::default());
+            scene.objects.instances = vec![Instance {
+                mesh,
+                material,
+                transform: Mat4::IDENTITY,
+                material_layer: None,
+                fx,
+                cast_shadows: true,
+                receive_shadows: false,
+                sway: SWAY_MAX,
+            }];
+            let mut sorted = SortedInstances::default();
+            let unit_bounds: MeshInfo = (Some((Vec3::ZERO, Vec3::ONE)), false);
+            let s = sorted
+                .update(
+                    &scene,
+                    1,
+                    |_| unit_bounds,
+                    2,
+                    |_, _| None,
+                    |_| false,
+                    |_| false,
+                )
+                .expect("valid update");
+            let t = s.transforms[0];
+            (t.meta_bits, t.fx_packed)
+        };
+        for grain in [0.0, 0.1] {
+            for reveal in [0.2, 0.8, 1.0] {
+                let plain = crate::InstanceFx {
+                    grain,
+                    reveal,
+                    ..crate::InstanceFx::NONE
+                };
+                let (meta, fx) = words(plain);
+                let (seamed, seamed_fx) = words(crate::InstanceFx { seam: 11, ..plain });
+                assert_eq!(seamed_fx, fx);
+                assert_eq!(seamed & !(15 << 25), meta);
+                assert_eq!((seamed >> 25) & 15, 11);
+                assert_eq!(casts(seamed_fx), reveal > 0.5 || grain > 0.0);
+                // With its own weather, the bits are its mud's.
+                let own = words(crate::InstanceFx {
+                    seam: 11,
+                    worn: 1,
+                    ..plain
+                });
+                assert_eq!(own.0, meta);
+            }
+        }
     }
 
     #[test]

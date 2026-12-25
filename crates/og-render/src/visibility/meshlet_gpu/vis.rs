@@ -64,7 +64,7 @@ pub(crate) struct VisBuffer {
     resolve_cache: Option<(Vec<wgpu::Buffer>, u64, u64, wgpu::BindGroup)>,
     /// The resolve's lit pipelines by `effects`, and its prepass one.
     pub(crate) lit: HashMap<bool, Variants<Deferred<wgpu::RenderPipeline>>>,
-    pub(crate) prepass: Option<Deferred<wgpu::RenderPipeline>>,
+    pub(crate) prepass: Option<crate::pipeline_features::RenderVariants>,
     refusal: Arc<Mutex<Option<String>>>,
     refused: Option<String>,
 }
@@ -275,10 +275,7 @@ impl VisBuffer {
 
     pub fn compiling(&self, features: Features) -> bool {
         self.lit.values().any(|v| v.compiling(features))
-            || self
-                .prepass
-                .as_ref()
-                .is_some_and(|p| p.asked() && p.poll().is_none())
+            || self.prepass.as_ref().is_some_and(|p| p.compiling(features))
             || (self.compute.asked() && self.compute.poll().is_none())
     }
 
@@ -542,7 +539,7 @@ impl VisBuffer {
             return;
         }
         let mut layout: Option<wgpu::PipelineLayout> = None;
-        let declared = module.declared & !Features::EFFECTS;
+        let declared = module.declared.lit() & !Features::EFFECTS;
         for e in effects {
             if self.lit.contains_key(&e) {
                 continue;
@@ -617,22 +614,27 @@ impl VisBuffer {
             let dev = device.clone();
             let module = module.clone();
             let refusal = self.refusal.clone();
-            let p = Deferred::anywhere(move || {
-                checked_resolve_pipeline(&dev, &refusal, || {
-                    crate::prepass_pipeline(
-                        &dev,
-                        (&pl, &pl),
-                        module.get(),
-                        Side::Double.into(),
-                        false,
-                        false,
-                        None,
-                        Some(("vs_meshlet_resolve", "fs_prepass_meshlet_resolve", true)),
-                        &Features::worn_constants(false),
-                    )
+            let p = Variants::new(Features::SEAM, move |f: Features| {
+                let (dev, pl, module) = (dev.clone(), pl.clone(), module.clone());
+                let refusal = refusal.clone();
+                let constants = Features::seam_constants(&f.constants(Features::SEAM), false);
+                Deferred::anywhere(move || {
+                    checked_resolve_pipeline(&dev, &refusal, || {
+                        crate::prepass_pipeline(
+                            &dev,
+                            (&pl, &pl),
+                            module.get(),
+                            Side::Double.into(),
+                            false,
+                            false,
+                            None,
+                            Some(("vs_meshlet_resolve", "fs_prepass_meshlet_resolve", true)),
+                            &constants,
+                        )
+                    })
                 })
             });
-            p.start();
+            p.start(features);
             self.prepass = Some(p);
         }
         let _ = self.usable();

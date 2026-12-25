@@ -248,6 +248,10 @@ impl Renderer {
                 .without
                 .features()
                 .compose_lit(lit, self.info.tier == Tier::Full);
+            self.rw
+                .cache
+                .shader_features
+                .push(crate::pipeline_features::Features::declared(&lit));
             let module = self.shared.shader_modules.get_or_create(
                 &self.device,
                 "pbr (material shader)",
