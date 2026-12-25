@@ -32,7 +32,8 @@
 //!    An effect with [`CENTRE_SHARE`] or more of itself below its origin
 //!    is anchored at its `centre` (a ring about its origin, a shield),
 //!    any other on the `ground`, and so is every effect with what lies or
-//!    stands on it (a `decal`, a trail with `ground`, `spikes`, `cracks`).
+//!    stands on it (a `decal`, a trail with `ground`, `spikes`, `cracks`, a
+//!    `contact` that falls).
 //!    Debris lands on that ground. From above, what a centred effect draws
 //!    below its origin is under the ground, so it is seen from above once
 //!    more raised to stand on it, for its x and z. A decal lands on lit surfaces alone, so
@@ -1261,6 +1262,8 @@ fn read_timeline(
         }
         grounded |= match &e.kind {
             VfxKind::Decal { .. } => true,
+            // Raised, what falls would not reach the ground it is to land on.
+            VfxKind::Contact { .. } => e.velocity.y < 0.0 || e.acceleration.y < 0.0,
             VfxKind::Trail { ground, .. } => *ground > 0.0,
             VfxKind::Mesh { shape, .. } | VfxKind::Solid { shape, .. } => matches!(
                 shape,
