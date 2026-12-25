@@ -160,6 +160,12 @@ fn shape_sample(shape: &EmitterShape, r: [f32; 4], points: &[[f32; 4]]) -> (Vec3
             let rr = r[3].sqrt() * radius;
             (Vec3::new(cos * rr, 0.0, sin * rr), d)
         }
+        EmitterShape::Ring { inner, radius } => {
+            let (sin, cos) = math::sin_cos(r[2] * std::f32::consts::TAU);
+            let d = Vec3::new(cos, 0.0, sin);
+            let (near, far) = (inner * inner, radius * radius);
+            (d * (near + (far - near) * r[3]).sqrt(), d)
+        }
         EmitterShape::Box { half_extents } => (
             (Vec3::new(r[0], r[1], r[2]) * 2.0 - Vec3::ONE) * half_extents,
             Vec3::Y,
