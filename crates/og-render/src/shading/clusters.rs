@@ -61,6 +61,18 @@ pub(crate) fn buffer(device: &wgpu::Device) -> wgpu::Buffer {
     )
 }
 
+/// Writes `lights`' records alone into the light tables `buffer`.
+pub(crate) fn write_records(
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    lights: &[crate::frame::LightGpu],
+) {
+    if !lights.is_empty() {
+        let bytes = bytemuck::cast_slice(lights);
+        crate::traffic::write_buffer(queue, buffer, LIGHT_TABLES_AT[0], bytes);
+    }
+}
+
 /// Writes `lights`, the frame's local shadow views `tiles` and the clusters
 /// `built` into the light tables `buffer`.
 pub(crate) fn write_tables(
@@ -73,12 +85,7 @@ pub(crate) fn write_tables(
     if lights.is_empty() {
         return;
     }
-    crate::traffic::write_buffer(
-        queue,
-        buffer,
-        LIGHT_TABLES_AT[0],
-        bytemuck::cast_slice(lights),
-    );
+    write_records(queue, buffer, lights);
     if !tiles.is_empty() {
         crate::traffic::write_buffer(
             queue,
