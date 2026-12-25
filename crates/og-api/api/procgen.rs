@@ -3288,6 +3288,8 @@ pub enum PlantGrowth {
     deciduous,
     /// Conifer branching: tapered stem with whorls shortening towards the apex.
     evergreen,
+    /// The stem ends in its branches, the youngest upright at its tip and the oldest hanging: a palm's fronds.
+    rosette,
 }
 
 /// Geometry built for each leaf. A custom leaf is `leafMesh`.
@@ -3723,8 +3725,13 @@ pub struct PlantDesc {
     pub bark: PlantBarkDesc,
     /// How the crown is drawn: leaves (cards farther) or solid masses.
     pub canopy: PlantCanopy,
-    /// Branching habit (deciduous or evergreen).
+    /// Branching habit (deciduous, evergreen or rosette).
     pub growth: PlantGrowth,
+    /// Metres between it and its neighbours, of its own height, in the stand it grew up in: their shade kills its lower limbs and leaves a clear stem under the crown. A 13 m conifer keeps limbs on the upper 45% of its height at 3 m, 70% at 6 m. 0: it stood alone and keeps them to the ground. Applies to named kinds too.
+    #[og::min(0)]
+    #[og::max(200)]
+    #[og::unit(m)]
+    pub stand: f32,
     /// Branching levels beyond the trunk (0 to 3).
     #[og::default(3)]
     #[og::max(3)]

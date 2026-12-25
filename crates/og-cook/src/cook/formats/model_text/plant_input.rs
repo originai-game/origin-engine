@@ -219,10 +219,12 @@ pub(super) fn plant(
         });
     }
     p.seed = d.seed.unwrap_or(p.seed);
+    p.stand = d.stand.unwrap_or(p.stand);
     p.levels = d.levels.unwrap_or(p.levels);
     p.growth = match d.growth {
         Some(input::Growth::Evergreen) => Growth::Evergreen,
         Some(input::Growth::Deciduous) => Growth::Deciduous,
+        Some(input::Growth::Rosette) => Growth::Rosette,
         None => p.growth,
     };
     p.branches = d

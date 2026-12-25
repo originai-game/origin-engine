@@ -99,6 +99,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
             Plant {
                 botanical: d.botanical,
                 seed: d.seed,
+                stand: f64::from(d.stand),
                 canopy,
                 ..p
             },
@@ -162,7 +163,9 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
         growth: match d.growth {
             wire::PlantGrowth::Deciduous => Growth::Deciduous,
             wire::PlantGrowth::Evergreen => Growth::Evergreen,
+            wire::PlantGrowth::Rosette => Growth::Rosette,
         },
+        stand: f64::from(d.stand),
         levels: d.levels,
         level,
         force_direction: d.force_direction.as_dvec3(),
