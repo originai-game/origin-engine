@@ -435,6 +435,41 @@ test("moss thins out on both sides of where its mat would end",()=>{
   expect(albedo.every((v,i)=>i%4!==3||v/255>0.15)).toBe(true);
 });
 
+test("shoots stand on closed moss at the density asked for, upright on its faces",()=>{
+  // A slab leaning 45 degrees, wet all over.
+  const mesh={positions:new Float32Array([0,0,0,0,0,3,3,3,3,3,3,0]),
+    normals:new Float32Array([0,1,2,3].flatMap(()=>[-Math.SQRT1_2,Math.SQRT1_2,0])),uvs:new Float32Array(8),indices:new Uint32Array([0,1,2,0,2,3])};
+  const grow=(mossShoots?:number)=>must(og.procgen.riverbed({columns:2,size:{x:3,y:3},heights:new Float32Array(4).fill(-1),rivers:[],seed:5,
+    ...(mossShoots===undefined?{}:{mossShoots}),seepage:new Float32Array(4).fill(1),cliffs:[{layer:0,bed:1,mesh}]}));
+  expect(grow().mossShoots.count).toBe(0);
+  const {moss:{positions:p,indices},mossColors,mossShoots:{instances,count}}=grow(400);
+  // The mat's area, all of it and where it has closed.
+  let all=0,closed=0;
+  for(let i=0;i<indices.length;i+=3){
+    const [a,b,c]=[0,1,2].map(k=>indices[i+k]!) as [number,number,number];
+    const e=(i:number)=>[0,1,2].map(k=>p[3*i+k]!-p[3*a+k]!) as [number,number,number],[u,v]=[e(b),e(c)];
+    const area=Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])/2;
+    all+=area;
+    if([a,b,c].every(k=>mossColors[4*k+3]===1))closed+=area;
+  }
+  expect(closed).toBeGreaterThan(1);
+  expect(count).toBeGreaterThan(0.9*400*closed);
+  expect(count).toBeLessThan(1.1*400*all);
+  const view=new DataView(instances.buffer,instances.byteOffset);
+  let lean=0;
+  for(let i=0;i<count;i++){
+    const [x,y]=[view.getFloat32(32*i,true),view.getFloat32(32*i+4,true)];
+    // On the mat, which rises at most some 7 cm off the slab.
+    expect((y-x)*Math.SQRT1_2).toBeGreaterThan(-0.01);
+    expect((y-x)*Math.SQRT1_2).toBeLessThan(0.09);
+    const [qx,qz]=[view.getInt16(32*i+12,true)/32767,view.getInt16(32*i+16,true)/32767];
+    lean+=1-2*(qx*qx+qz*qz);
+  }
+  expect(lean/count).toBeGreaterThan(0.6);
+  expect(lean/count).toBeLessThan(0.8);
+  expect(grow(400).mossShoots.instances).toEqual(instances);
+});
+
 test("moss on slivers of rock at the edge of the wet comes to an end",()=>{
   // Three faces some centimetres wide and two metres long, from a headwall.
   const mesh={positions:new Float32Array([39.740513,10.303509,27.200155, 39.893856,10.264262,26.852314,
