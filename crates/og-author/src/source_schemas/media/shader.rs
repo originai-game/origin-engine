@@ -205,8 +205,26 @@ pub struct Graph {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
+/// What a material (`file.material`), an effect's material (`shader` in `file.effect` and in a
+/// `file.vfx` element) or a sprite does to its surface. A typed graph covers patterns, masks and
+/// fades. WGSL in hooks mode defines any of these, each returning what it was given to change
+/// nothing:
+///
+/// ```wgsl
+/// fn vertex_offset(h: Hook, p: Params) -> vec3<f32>                   // metres, in the world
+/// fn surface_color(h: Hook, p: Params, c: vec4<f32>) -> vec4<f32>     // colour and alpha
+/// fn surface_normal(h: Hook, p: Params, n: vec3<f32>) -> vec3<f32>
+/// fn surface_emissive(h: Hook, p: Params, e: vec3<f32>) -> vec3<f32>
+/// fn surface_roughness(h: Hook, p: Params, r: f32) -> f32             // also surface_metalness, surface_ao
+/// ```
+///
+/// An effect's material calls `surface_color` and `surface_emissive` alone. `h` holds `world`, `local`, `normal`, `uv`,
+/// `color`, `time` (seconds), `eye`, `front` (+1 or -1), `origin` and `wind`; `p` the `params` by
+/// name. Inside, call `value_noise3(p: vec3<f32>, seed: u32) -> f32` (0 to 1), `hook_texel(uv)`,
+/// and on an effect `effect_life()`, `effect_random()`, `effect_gap()` (metres to the scene
+/// behind), `effect_custom1()` and `effect_custom2()`.
 pub struct Shader {
-    /// WGSL (including input.text), or a typed graph in hooks mode.
+    /// WGSL (`input.text` reads it from a file), or a typed graph in hooks mode.
     pub code: Code,
     pub mode: Option<Mode>,
     /// Names, reserved identifiers and backend limits are checked by the domain.

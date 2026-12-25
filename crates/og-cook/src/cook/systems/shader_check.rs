@@ -218,23 +218,28 @@ pub fn validate_shader(shader: &MaterialShader) -> Result<Vec<String>, String> {
     use naga::back::hlsl;
     use naga::back::pipeline_constants::process_overrides;
     use naga::valid::{Capabilities, ValidationFlags, Validator};
-    // A full shader's casters run its code too (custom.rs).
     type Source = fn(&MaterialShader) -> String;
     // A sprite shader runs only in the sprite module. A hooks shader is
     // checked as a mesh draws it: on a sprite, one calling a lit-only
     // helper draws plain (og-render sprite_hooks.rs).
-    let mut modules: Vec<Source> = match shader.mode {
-        ShaderMode::Sprite => vec![og_render_data::sprite_module_source],
-        _ => vec![og_render_data::lit_module_source],
+    // The renderer builds its shadow casters' module too, for a shader only
+    // an effect names as well: one that does not compile there loses the
+    // device in the game.
+    let modules: &[(&str, Source)] = match shader.mode {
+        ShaderMode::Sprite => &[("", og_render_data::sprite_module_source)],
+        _ => &[
+            ("", og_render_data::lit_module_source),
+            (
+                " in the shadow pass, which knows the hook's own arguments (its clock is `h.time`) and the noise and hook_ functions, not `frame`",
+                og_render_data::shadow_module_source,
+            ),
+        ],
     };
-    if matches!(shader.mode, ShaderMode::Full { .. }) {
-        modules.push(og_render_data::shadow_module_source);
-    }
     let hlsl_opts = hlsl::Options {
         shader_model: hlsl::ShaderModel::V6_0,
         ..Default::default()
     };
-    for source in modules {
+    for (place, source) in modules {
         let src = source(shader);
         let first = src
             .find(shader.code.as_str())
@@ -242,7 +247,7 @@ pub fn validate_shader(shader: &MaterialShader) -> Result<Vec<String>, String> {
         let lines = shader.code.lines().count();
         let module = naga::front::wgsl::parse_str(&src).map_err(|e| {
             format!(
-                "WGSL: {}",
+                "WGSL{place}: {}",
                 user_lines(&e.emit_to_string(&src), first, lines)
             )
         })?;
@@ -250,7 +255,7 @@ pub fn validate_shader(shader: &MaterialShader) -> Result<Vec<String>, String> {
             .validate(&module)
             .map_err(|e| {
                 format!(
-                    "validation: {}",
+                    "validation{place}: {}",
                     user_lines(&e.emit_to_string(&src), first, lines)
                 )
             })?;
