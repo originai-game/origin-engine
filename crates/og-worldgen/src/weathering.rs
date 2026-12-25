@@ -25,6 +25,9 @@ pub struct Surface {
     pub triangles: Vec<[u32; 3]>,
     /// Years ago each vertex came into the open.
     pub bared: Vec<f32>,
+    /// The water that comes out of the surface at each vertex, by how many
+    /// square metres in the rain would catch it; empty: none does.
+    pub springs: Vec<f32>,
 }
 
 /// What sheltered the surface until `gone` years ago (0: it still does).
@@ -65,6 +68,8 @@ pub struct Weathered {
     pub sun: Vec<f32>,
     pub rain: Vec<f32>,
     pub runoff: Vec<f32>,
+    /// What runs from its springs alone, rain or none.
+    pub wet: Vec<f32>,
     pub damp: Vec<f32>,
     pub fade: Vec<f32>,
     pub rust: Vec<f32>,
@@ -531,6 +536,7 @@ struct Reach {
     rain: Vec<f32>,
     sky: Vec<f32>,
     runoff: Vec<f32>,
+    wet: Vec<f32>,
 }
 
 fn reach(
@@ -575,7 +581,42 @@ fn reach(
             caught[slopes.node[v as usize]] += size * felt[views.of[v as usize]][1];
         }
     }
-    // Downhill, and then again for what has dripped from there.
+    // By how many metres of wet slope drain through each metre across it.
+    let ran = |caught: Vec<f32>| -> Vec<f32> {
+        let flow = drain(s, slopes, &blocks, caught);
+        let ran: Vec<f32> = (0..slopes.at.len())
+            .map(|k| 1.0 - exp(-flow[k] / slopes.area[k].max(1e-8).sqrt()))
+            .collect();
+        // What runs a vertex wide spreads as it goes.
+        let spread = |k: usize| {
+            let near = &slopes.next[k];
+            let sum: f32 = near.iter().map(|&j| ran[j as usize]).sum();
+            0.5 * ran[k] + 0.5 * sum / near.len().max(1) as f32
+        };
+        let spread: Vec<f32> = (0..slopes.at.len()).map(spread).collect();
+        slopes.node.iter().map(|&k| spread[k]).collect()
+    };
+    let mut springs = vec![0.0f32; slopes.at.len()];
+    for (&k, water) in slopes.node.iter().zip(&s.springs) {
+        springs[k] += water;
+        caught[k] += water;
+    }
+    Reach {
+        sun: views.of.iter().map(|&k| felt[k][0]).collect(),
+        rain: views.of.iter().map(|&k| felt[k][1]).collect(),
+        sky: views.of.iter().map(|&k| felt[k][2]).collect(),
+        runoff: ran(caught),
+        wet: if s.springs.is_empty() {
+            vec![0.0; s.positions.len()]
+        } else {
+            ran(springs)
+        },
+    }
+}
+
+/// The water that runs over each node of what they have `caught`: downhill,
+/// and then again for what has dripped from there.
+fn drain(s: &Surface, slopes: &Slopes, blocks: &Solid, mut caught: Vec<f32>) -> Vec<f32> {
     let mut flow = vec![0.0f32; slopes.at.len()];
     for _ in 0..4 {
         let mut fell = vec![0.0f32; slopes.at.len()];
@@ -607,25 +648,7 @@ fn reach(
         }
         caught = fell;
     }
-    // By how many metres of wet slope drain through each metre across it.
-    let runoff = |k: usize| {
-        let wide = slopes.area[k].max(1e-8).sqrt();
-        1.0 - exp(-flow[k] / wide)
-    };
-    // What runs a vertex wide spreads as it goes.
-    let ran: Vec<f32> = (0..slopes.at.len()).map(runoff).collect();
-    let spread = |k: usize| {
-        let near = &slopes.next[k];
-        let sum: f32 = near.iter().map(|&j| ran[j as usize]).sum();
-        0.5 * ran[k] + 0.5 * sum / near.len().max(1) as f32
-    };
-    let spread: Vec<f32> = (0..slopes.at.len()).map(spread).collect();
-    Reach {
-        sun: views.of.iter().map(|&k| felt[k][0]).collect(),
-        rain: views.of.iter().map(|&k| felt[k][1]).collect(),
-        sky: views.of.iter().map(|&k| felt[k][2]).collect(),
-        runoff: slopes.node.iter().map(|&k| spread[k]).collect(),
-    }
+    flow
 }
 
 /// Ages `s` among `shelters` as `w` says. `Err` is how many places it would
@@ -669,7 +692,9 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Result<Weat
                 let shade = 1.0 - felt.sun[v];
                 let open = smoothstep(0.0, 0.25, felt.sky[v]) * (1.0 - 0.5 * felt.sky[v]);
                 let air = w.rain * w.rain * shade * shade * open;
-                (w.rain * wet * (1.4 - felt.sun[v]) + air).clamp(0.0, 1.0)
+                // A spring runs whatever the climate.
+                let wet = (w.rain * wet).max(0.6 * felt.wet[v]);
+                (wet * (1.4 - felt.sun[v]) + air).clamp(0.0, 1.0)
             })
             .collect();
         for v in 0..count {
@@ -679,11 +704,12 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Result<Weat
             // or an upright one that never dries.
             let hold = 0.35 + 0.65 * s.normals[v].y.max(damp[v] * damp[v]);
             let shade = felt.sky[v] * (1.0 - 0.8 * felt.sun[v]);
+            let run = |water: f32| water * (0.3 + 0.7 * water);
             let pace = [
                 felt.sun[v],
                 // Even dry air rusts a little; coats fail at an edge first.
                 (0.05 * w.rain + damp[v]) * (0.7 + 0.6 * slopes.arris[k]),
-                w.rain * felt.runoff[v] * (0.3 + 0.7 * felt.runoff[v]),
+                (w.rain * run(felt.runoff[v])).max(run(felt.wet[v])),
                 1.6 * damp[v] * shade.sqrt() * hold,
             ];
             for (dose, pace) in dose[v].iter_mut().zip(pace) {
@@ -691,7 +717,8 @@ pub fn weather(s: &Surface, shelters: &[Shelter], w: &Weathering) -> Result<Weat
             }
         }
         if n == 0 {
-            (out.sun, out.rain, out.runoff) = (felt.sun, felt.rain, felt.runoff);
+            (out.sun, out.rain) = (felt.sun, felt.rain);
+            (out.runoff, out.wet) = (felt.runoff, felt.wet);
             out.damp = damp;
         }
     }

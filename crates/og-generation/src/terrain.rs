@@ -806,6 +806,7 @@ fn generate(
     };
     let rock = sills(d, out.water.as_ref(), columns, &out.found, &mut out.heights)?;
     out.cliffs.extend(rock);
+    age_cliffs(d, &mut out.cliffs)?;
     Ok((out, columns, rows))
 }
 
@@ -820,6 +821,7 @@ pub fn og_procgen_basin(
         .cliffs
         .drain(..)
         .map(|c| wire::BasinCliff {
+            aging: aging(&d, &c),
             layer: c.layer,
             bed: c.bed,
             mesh: wire::SplineMesh {
@@ -961,6 +963,95 @@ pub fn settlement(
     }
 }
 
+/// The weathering of the cliffs stage a face is of, if it says any.
+fn weathered(d: &wire::TerrainDesc, stage: Option<usize>) -> Option<&wire::CliffWeatheringDesc> {
+    (d.stages.iter())
+        .filter_map(|s| match s {
+            wire::TerrainStage::Cliffs(c) => Some(c),
+            _ => None,
+        })
+        .nth(stage?)?
+        .weathering
+        .as_ref()
+}
+
+/// Ages the `faces` whose stages say how.
+pub fn age_cliffs(
+    d: &wire::TerrainDesc,
+    faces: &mut [og_worldgen::cliffs::CliffMesh],
+) -> Result<(), String> {
+    use og_worldgen::cliffs::ageing::{Ageing, age};
+    let aged = og_lanes::map(og_lanes::Site::Worldgen, faces, 1, |m| {
+        let Some(w) = weathered(d, m.stage) else {
+            return Ok(Vec::new());
+        };
+        for (name, value, low, high) in [
+            ("years", w.years, 0.0, 1e4),
+            ("latitude", w.latitude, -90.0, 90.0),
+            ("azimuth", w.azimuth, -1e4, 1e4),
+            ("rain", w.rain, 0.0, 1.0),
+            ("slant.x", w.slant.x, -20.0, 20.0),
+            ("slant.y", w.slant.y, -20.0, 20.0),
+            ("seep", w.seep, 0.0, 1.0),
+            ("fadeYears", w.fade_years, 0.0, 1e9),
+            ("stainYears", w.stain_years, 0.0, 1e9),
+            ("mossYears", w.moss_years, 0.0, 1e9),
+            ("patch", w.patch, 0.01, 1e3),
+            ("patchiness", w.patchiness, 0.0, 1.0),
+        ] {
+            if !(low..=high).contains(&value) {
+                return Err(format!(
+                    "cliffs: weathering.{name} is {value}; it goes from {low} to {high}"
+                ));
+            }
+        }
+        age(
+            m,
+            &Ageing {
+                seep: w.seep,
+                weathering: og_worldgen::weathering::Weathering {
+                    seed: d.seed,
+                    years: w.years,
+                    latitude: w.latitude,
+                    azimuth: w.azimuth,
+                    rain: w.rain,
+                    slant: w.slant,
+                    ground: 0.0,
+                    splash: 0.0,
+                    fade: w.fade_years,
+                    rust: 0.0,
+                    stain: w.stain_years,
+                    moss: w.moss_years,
+                    // Its material cuts the patches.
+                    patch: 1.0,
+                    patchiness: 0.0,
+                },
+            },
+        )
+        .ok_or_else(|| "cliffs: a face is too large to weather".to_string())
+    });
+    for (m, aged) in faces.iter_mut().zip(aged) {
+        m.aged = aged?;
+    }
+    Ok(())
+}
+
+/// How the face `m` has aged and how that looks.
+pub fn aging(
+    d: &wire::TerrainDesc,
+    m: &og_worldgen::cliffs::CliffMesh,
+) -> Option<wire::CliffAging> {
+    let w = weathered(d, m.stage).filter(|_| !m.aged.is_empty())?;
+    Some(wire::CliffAging {
+        amounts: m.aged.as_flattened().to_vec(),
+        patch: w.patch,
+        patchiness: w.patchiness,
+        fade: w.fade.clone(),
+        stain: w.stain.clone(),
+        moss: w.moss.clone(),
+    })
+}
+
 /// A cliffs stage's rock and how it stands, in beds as they are `laid`.
 fn cliffs(
     d: &wire::TerrainDesc,
@@ -1079,9 +1170,9 @@ pub fn sills(
     let rock_at = |q: Vec2| {
         let at = (q / cell).round().max(Vec2::ZERO).as_uvec2();
         let [c, r] = [at.x.min(columns - 1), at.y.min(rows - 1)].map(|v| v as usize);
-        (rocks.iter())
-            .find(|(_, mask)| mask.as_ref().is_none_or(|m| m.at(c, r) >= 0.5))
-            .map_or(plain, |of| of.0)
+        (rocks.iter().enumerate())
+            .find(|(_, (_, mask))| mask.as_ref().is_none_or(|m| m.at(c, r) >= 0.5))
+            .map_or((plain, None), |(stage, of)| (of.0, Some(stage)))
     };
     let mut under: Vec<(Vec3, usize, usize)> = Vec::new();
     for (r, line) in waters.rivers.iter().enumerate() {
@@ -1093,16 +1184,17 @@ pub fn sills(
             let fall = og_worldgen::terrain::is_fall(drop, run);
             if fall {
                 let salt = og_core::hash::mix64((r as u64) << 32 | i as u64);
+                let (of, stage) = rock_at(Vec2::new(a.x, a.z));
                 let (mesh, rock) = og_worldgen::cliffs::headwall(
                     a,
                     b,
                     layer,
-                    &rock_at(Vec2::new(a.x, a.z)),
+                    &of,
                     d.seed ^ salt as u32,
                     cell.max_element(),
                     |q| sample(q, heights).0,
                 );
-                out.push(mesh);
+                out.push(og_worldgen::cliffs::CliffMesh { stage, ..mesh });
                 under.extend(rock.into_iter().map(|q| (q, i, r)));
                 continue;
             }
@@ -1166,6 +1258,7 @@ pub fn sills(
                     indices: mesh.indices.clone(),
                     layer: Some(layer),
                     bed: 0.4,
+                    ..Default::default()
                 });
             }
         }

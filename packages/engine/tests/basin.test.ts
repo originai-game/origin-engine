@@ -551,6 +551,32 @@ test("bedded faces keep their layer, indexed normals and UVs separate from the h
   expect(og.procgen.basin({ columns, rows, size }, heights.subarray(1)).ok).toBe(false);
 });
 
+test("a cliff ages only where its stage says, by what its climate gives it", () => {
+  const faces = (weathering?: object) =>
+    must(og.procgen.basin({ columns, rows, size, stages: [{ kind: "cliffs", slope: 42, height: 3, ...(weathering && { weathering }) }] }, heights)).cliffs;
+  const plain = faces();
+  expect(plain.length).toBeGreaterThan(0);
+  expect(plain.every(c => c.aging === undefined)).toBe(true);
+  // The most each change (wet, stained, bleached, overgrown) reaches anywhere.
+  const most = (weathering: object) => {
+    const top = [0, 0, 0, 0];
+    faces(weathering).forEach(({ mesh, aging }, i) => {
+      expect(mesh.positions).toEqual(plain[i].mesh.positions);
+      expect(aging!.amounts.length).toBe(mesh.positions.length / 3 * 4);
+      aging!.amounts.forEach((v, k) => { top[k % 4] = Math.max(top[k % 4], v); });
+    });
+    return top;
+  };
+  const [wet, stained, bleached] = most({ years: 80, rain: 0, seep: 1 });
+  expect(wet).toBeGreaterThan(100);
+  expect(stained).toBeGreaterThan(20);
+  expect(bleached).toBeGreaterThan(20);
+  const dry = most({ years: 80, rain: 0, seep: 0 });
+  expect([dry[0], dry[1]]).toEqual([0, 0]);
+  expect(most({ years: 80, seep: 0, fadeYears: 0, stainYears: 0, mossYears: 0 })).toEqual([0, 0, 0, 0]);
+  expect(og.procgen.basin({ columns, rows, size, stages: [{ kind: "cliffs", weathering: { seep: 2 } }] }, heights).ok).toBe(false);
+});
+
 test("runtime terrain accepts basin water and rejects partial reaches and invalid lake triangles", () => {
   const bowl = heights.map((_, i) => Math.min(10, Math.hypot(i % columns - 43, Math.floor(i / columns) - 24) / 2));
   const desc = {columns, rows, size, stages: [{kind: "water", source: 480, minLength: 4, rock: 0}]} as const;
@@ -580,6 +606,13 @@ test("runtime terrain accepts basin water and rejects partial reaches and invali
       expect(must(create({...lake.water, lakes: [{...l, depth: 0}]})).lakes).toBe(1);
       const c = river.cliffs[0];
       expect(og.terrain.create(w, {columns, rows, size, heights, cliffs:[{...c,mesh:{...c.mesh,normals:c.mesh.normals.subarray(1)}}]}).ok).toBe(false);
+      const white = {r:1,g:1,b:1};
+      const aging = {amounts:new Uint8Array(c.mesh.positions.length/3*4),patch:1,patchiness:0.5,fade:white,stain:white,moss:white};
+      const aged = (a: object) => og.terrain.create(w, {columns, rows, size, heights, cliffs:[{...c,aging:{...aging,...a}}]}).ok;
+      expect(aged({})).toBe(true);
+      expect(aged({amounts:aging.amounts.subarray(1)})).toBe(false);
+      expect(aged({patch:0})).toBe(false);
+      expect(aged({patchiness:1.5})).toBe(false);
     });
   } finally {
     engine.destroy();

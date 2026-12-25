@@ -113,6 +113,7 @@ pub fn og_procgen_weathering(desc: Option<&[u8]>) -> Result<WeatheringResult, St
         uvs,
         triangles,
         bared,
+        springs: Vec::new(),
     };
     if d.step > 0.0 {
         surface = surface.split(d.step).ok_or_else(|| {

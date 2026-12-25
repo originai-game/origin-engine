@@ -72,6 +72,18 @@ pub struct TerrainLake {
     pub indices: Vec<u32>,
 }
 
+/// How a cliff face has aged: each vertex wet, stained, bleached and
+/// overgrown, and how that looks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerrainCliffAging {
+    pub amounts: Vec<[u8; 4]>,
+    pub patch: f32,
+    pub patchiness: f32,
+    pub fade: [f32; 3],
+    pub stain: [f32; 3],
+    pub moss: [f32; 3],
+}
+
 /// One generated cliff face: its vertices (position, normal, uv),
 /// triangles and the terrain layer it is drawn with.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -83,6 +95,7 @@ pub struct TerrainCliff {
     pub layer: Option<u32>,
     /// Metres per colour band of its rock.
     pub bed: f32,
+    pub aging: Option<TerrainCliffAging>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -441,6 +454,14 @@ fn terrain_cliffs(blob: &Blob) -> Result<Vec<TerrainCliff>, LoadError> {
                 indices: i.to_vec(),
                 layer: (c.layer < 16).then_some(c.layer),
                 bed: c.bed,
+                aging: (c.patch > 0.0).then(|| TerrainCliffAging {
+                    amounts: v.iter().map(|p| p.aged.to_le_bytes()).collect(),
+                    patch: c.patch,
+                    patchiness: c.patchiness,
+                    fade: [c.fade_r, c.fade_g, c.fade_b],
+                    stain: [c.stain_r, c.stain_g, c.stain_b],
+                    moss: [c.moss_r, c.moss_g, c.moss_b],
+                }),
             })
         })
         .collect()

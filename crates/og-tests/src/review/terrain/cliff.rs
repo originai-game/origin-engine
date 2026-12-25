@@ -248,6 +248,7 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
             transform: Mat4::IDENTITY,
             blend,
             layer: None,
+            aged: None,
             strata: 0.0,
             cast_shadows: true,
         });
@@ -288,6 +289,7 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
                     * Mat4::from_translation(Vec3::new(-mid.x, -base, -mid.z)),
                 blend,
                 layer: None,
+                aged: None,
                 strata: 0.0,
                 cast_shadows: true,
             });

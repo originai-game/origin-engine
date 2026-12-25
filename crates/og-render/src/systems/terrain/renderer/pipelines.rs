@@ -134,9 +134,11 @@ impl TerrainRenderer {
                 count: None,
             }
         });
-        let lit_source = p
-            .off
-            .compose_lit(terrain_lit_source(p.vertex_storage), p.pcss);
+        let lit_sources = [
+            terrain_lit_source(p.vertex_storage),
+            terrain_aged_source(p.vertex_storage),
+        ]
+        .map(|source| p.off.compose_lit(source, p.pcss));
         let passes = terrain_passes(
             device,
             TerrainPassLayouts {
@@ -150,7 +152,7 @@ impl TerrainRenderer {
             },
             p.samples,
             p.mrt,
-            lit_source,
+            lit_sources,
             terrain_shadow_source(p.vertex_storage),
             terrain_corners_source(p.vertex_storage),
         );
