@@ -107,7 +107,7 @@ pub struct Vfx {
     pub particleTarget: Entity,
     /// The entity whose model its body elements change, with the models attached under it. Zero: the one this entity is on, its own or the nearest above it (spawn it with the character as parent).
     pub body: Entity,
-    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a light, decal, solid, debris, body, fog, water or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw; an og.Vfx written by hand leaves them out and logs a warning for each.
+    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. To face it left, turn its entity half round y (quaternion { x: 0, y: 1, z: 0, w: 0 }): all of it is mirrored, drawings too. Spawning one with a light, decal, solid, debris, body, fog, water or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw; an og.Vfx written by hand leaves them out and logs a warning for each.
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites.
     pub layer: i32,
