@@ -20,7 +20,7 @@ use super::crown::Envelope;
 use super::desc::Plant;
 use super::grow::{Leaf, Skeleton};
 use super::leaves::{DOME, FoliageSpans};
-use super::raster::{Corner, Cut, Target};
+use super::raster::{Corner, Cut, Seen, Target};
 use super::textures::{botanical_maps, leaf_texture, srgb, unorm};
 use super::{LeafKind, PlantMesh, wind_of};
 use crate::generators::Mesh;
@@ -198,9 +198,18 @@ pub(super) fn cards(
     let mut atlas = vec![0u8; side * side * 4];
     let near_t = templates(&near, NEAR_TEMPLATES);
     let far_t = templates(&far, FAR_TEMPLATES);
+    let mut target = Target::new(ATLAS_TILE as usize * SUPER);
     let mut near_tiles = Vec::new();
     for (k, &t) in near_t.iter().enumerate() {
-        near_tiles.push(bake(&near[t], spans, mesh, cut.as_ref(), k, &mut atlas));
+        near_tiles.push(bake(
+            &near[t],
+            spans,
+            mesh,
+            cut.as_ref(),
+            k,
+            &mut target,
+            &mut atlas,
+        ));
     }
     let mut far_tiles = Vec::new();
     for (k, &t) in far_t.iter().enumerate() {
@@ -210,27 +219,36 @@ pub(super) fn cards(
             mesh,
             cut.as_ref(),
             NEAR_TEMPLATES + k,
+            &mut target,
             &mut atlas,
         ));
     }
     let own = own_tile(cut.as_ref(), &mut atlas);
     let atlas_cut = Cut { side, rgba: &atlas };
     let leaves_seen = |c: &Cluster| {
-        let corner = |v: u32| {
-            let v = v as usize;
-            let uv = mesh.uvs[v].map(f64::from);
-            (DVec3::from(mesh.positions[v].map(f64::from)), uv)
-        };
-        let of = |spans: &[super::leaves::Span], pieces: &[usize]| -> Vec<[Point; 3]> {
-            let tris = |&i: &usize| mesh.indices[spans[i].indices.clone()].as_chunks::<3>().0;
-            let tris = pieces.iter().flat_map(tris);
-            tris.map(|t| t.map(corner)).collect()
-        };
-        let leaves = of(&spans.leaves, &c.leaves);
-        let flowers = of(&spans.flowers, &c.flowers);
+        let of =
+            |spans: &[super::leaves::Span], pieces: &[usize]| -> (Vec<Point>, Vec<[usize; 3]>) {
+                let (mut points, mut tris) = (Vec::new(), Vec::new());
+                for span in pieces.iter().map(|&i| &spans[i]) {
+                    let (first, base) = (span.vertices.start as usize, points.len());
+                    points.extend(span.vertices.clone().map(|v| {
+                        let v = v as usize;
+                        let at = DVec3::from(mesh.positions[v].map(f64::from));
+                        (at, mesh.uvs[v].map(f64::from))
+                    }));
+                    let indices = mesh.indices[span.indices.clone()].as_chunks::<3>().0;
+                    tris.extend(indices.iter().map(|t| t.map(|v| v as usize - first + base)));
+                }
+                (points, tris)
+            };
+        let (leaves, leaf_tris) = of(&spans.leaves, &c.leaves);
+        let (flowers, flower_tris) = of(&spans.flowers, &c.flowers);
         silhouettes(
             [c.n, c.y, c.x],
-            &[(&leaves, cut.as_ref()), (&flowers, None)],
+            &[
+                (&leaves, &leaf_tris, cut.as_ref()),
+                (&flowers, &flower_tris, None),
+            ],
         )
     };
     let emit = |cs: &[Cluster], templates: &[usize], tiles: &[Tile]| {
@@ -391,13 +409,15 @@ struct Tile {
     fill: f64,
 }
 
-/// Draws cluster `c`'s leaves and flowers into atlas tile `slot` (see the module's doc).
+/// Draws cluster `c`'s leaves and flowers into atlas tile `slot` (see the
+/// module's doc) by way of `target`, a tile of samples.
 fn bake(
     c: &Cluster,
     spans: &FoliageSpans,
     mesh: &Mesh,
     cut: Option<&Cut>,
     slot: usize,
+    target: &mut Target,
     atlas: &mut [u8],
 ) -> Tile {
     let tile = ATLAS_TILE as usize;
@@ -406,7 +426,7 @@ fn bake(
     let scale = inner / w.max(h);
     let (uw, uh) = (w * scale, h * scale);
     let off = [MARGIN + 0.5 * (inner - uw), MARGIN + 0.5 * (inner - uh)];
-    let mut target = Target::new(tile * SUPER);
+    target.clear();
     let s = SUPER as f64;
     let draw_span = |target: &mut Target, span: &super::leaves::Span, alpha: Option<&Cut>| {
         for t in mesh.indices[span.indices.clone()].as_chunks::<3>().0 {
@@ -428,10 +448,10 @@ fn bake(
         }
     };
     for &leaf in &c.leaves {
-        draw_span(&mut target, &spans.leaves[leaf], cut);
+        draw_span(target, &spans.leaves[leaf], cut);
     }
     for &flower in &c.flowers {
-        draw_span(&mut target, &spans.flowers[flower], None);
+        draw_span(target, &spans.flowers[flower], None);
     }
     // Down to texels: coverage the share of samples, colour their mean.
     let mut cover = vec![0.0f64; tile * tile];
@@ -473,15 +493,19 @@ fn bake(
     let gain_all = (0.5 / ref_color.iter().copied().fold(1e-6, f64::max)).clamp(1.0, 8.0);
     dilate(&mut color, &cover, tile, ref_color);
     let mut kept = 0usize;
+    // Most of a tile is the one colour behind its leaves.
+    let mut last = ([f64::NAN; 3], [0u8; 3]);
     let (col, row) = (slot % ATLAS_TILES as usize, slot / ATLAS_TILES as usize);
     let side = ATLAS_TEXELS as usize;
     for ty in 0..tile {
         for tx in 0..tile {
             let i = ty * tile + tx;
             let at = ((row * tile + ty) * side + col * tile + tx) * 4;
-            for k in 0..3 {
-                atlas[at + k] = unorm(srgb((color[i][k] * gain_all).min(1.0)));
+            if color[i] != last.0 {
+                let stored = color[i].map(|v| unorm(srgb((v * gain_all).min(1.0))));
+                last = (color[i], stored);
             }
+            atlas[at..at + 3].copy_from_slice(&last.1);
             // A little more coverage than sampled: the alpha cut at half
             // keeps thin leaves and needles that a texel only partly holds.
             atlas[at + 3] = unorm((cover[i] * 1.35).min(1.0));
@@ -502,34 +526,41 @@ fn bake(
 /// at their edges.
 fn dilate(color: &mut [[f64; 3]], cover: &[f64], side: usize, mean: [f64; 3]) {
     let mut known: Vec<bool> = cover.iter().map(|c| *c > 0.0).collect();
+    let beside = |i: usize| {
+        let (x, y) = (i % side, i / side);
+        [
+            (x > 0).then(|| i - 1),
+            (x + 1 < side).then_some(i + 1),
+            (y > 0).then(|| i - side),
+            (y + 1 < side).then_some(i + side),
+        ]
+        .into_iter()
+        .flatten()
+    };
+    let mut ring: Vec<usize> = (0..side * side).filter(|i| known[*i]).collect();
+    let mut queued = known.clone();
     for _ in 0..8 {
-        let before = known.clone();
-        for y in 0..side {
-            for x in 0..side {
-                let i = y * side + x;
-                if before[i] {
-                    continue;
-                }
-                let (mut n, mut sum) = (0, [0.0; 3]);
-                for (dx, dy) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
-                    let (xx, yy) = (x as i64 + dx, y as i64 + dy);
-                    if xx < 0 || yy < 0 || xx >= side as i64 || yy >= side as i64 {
-                        continue;
-                    }
-                    let j = yy as usize * side + xx as usize;
-                    if before[j] {
-                        n += 1;
-                        for k in 0..3 {
-                            sum[k] += color[j][k];
-                        }
-                    }
-                }
-                if n > 0 {
-                    color[i] = sum.map(|v| v / f64::from(n));
-                    known[i] = true;
-                }
+        let mut next = Vec::new();
+        for j in ring.iter().flat_map(|i| beside(*i)) {
+            if !queued[j] {
+                queued[j] = true;
+                next.push(j);
             }
         }
+        for &i in &next {
+            let (mut n, mut sum) = (0, [0.0; 3]);
+            for j in beside(i).filter(|j| known[*j]) {
+                n += 1;
+                for k in 0..3 {
+                    sum[k] += color[j][k];
+                }
+            }
+            color[i] = sum.map(|v| v / f64::from(n));
+        }
+        for &i in &next {
+            known[i] = true;
+        }
+        ring = next;
     }
     for (c, k) in color.iter_mut().zip(&known) {
         if !k {
@@ -541,37 +572,37 @@ fn dilate(color: &mut [[f64; 3]], cover: &[f64], side: usize, mean: [f64; 3]) {
 /// A corner of a piece or a card, with its place in its texture.
 type Point = (DVec3, [f64; 2]);
 
-/// The area (m²) `parts` cover, each triangle cut by its part's texture,
-/// seen along the square frame `axes` and along the four diagonals between
-/// them; [`all_round`] is their mean over the sphere.
-fn silhouettes(axes: [DVec3; 3], parts: &[(&[[Point; 3]], Option<&Cut>)]) -> [f64; 7] {
-    const SIDE: usize = 16;
-    let points = || (parts.iter()).flat_map(|(t, _)| t.iter().flatten().map(|c| c.0));
-    let (lo, hi) = points().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| {
-        (lo.min(p), hi.max(p))
+/// Points, the triangles between them and the texture that cuts them.
+type Part<'a> = (&'a [Point], &'a [[usize; 3]], Option<&'a Cut<'a>>);
+
+/// The area (m²) `parts` cover seen along the square frame `axes` and along
+/// the four diagonals between them; [`all_round`] is their mean over the
+/// sphere.
+fn silhouettes(axes: [DVec3; 3], parts: &[Part]) -> [f64; 7] {
+    let points = || parts.iter().flat_map(|(points, ..)| points.iter());
+    let (lo, hi) = points().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), (p, _)| {
+        (lo.min(*p), hi.max(*p))
     });
     let (centre, reach) = (0.5 * (lo + hi), 0.5 * (hi - lo).length());
     if !reach.is_finite() || reach <= 0.0 {
         return [0.0; 7];
     }
-    let texel = 2.0 * reach / SIDE as f64;
+    let texel = 2.0 * reach / Seen::SIDE as f64;
     let [a, b, c] = axes;
-    let mut target = Target::new(SIDE);
+    let mut at = Vec::new();
     [a, b, c, a + b + c, a + b - c, a - b + c, a - b - c].map(|d| {
         let (x, y) = d.normalize().any_orthonormal_pair();
-        target.clear();
-        for (tris, cut) in parts {
+        let mut seen = Seen::default();
+        for (points, tris, cut) in parts {
+            at.clear();
+            at.extend(points.iter().map(|(p, _)| {
+                [(p - centre).dot(x), (p - centre).dot(y)].map(|v| (v + reach) / texel)
+            }));
             for t in *tris {
-                let t = t.map(|(p, uv)| Corner {
-                    at: [(p - centre).dot(x), (p - centre).dot(y)].map(|v| (v + reach) / texel),
-                    depth: 0.0,
-                    color: [0.0; 3],
-                    uv,
-                });
-                target.triangle(t, *cut);
+                seen.triangle(t.map(|i| at[i]), t.map(|i| points[i].1), *cut);
             }
         }
-        target.covered.iter().filter(|c| **c).count() as f64 * texel * texel
+        f64::from(seen.count()) * texel * texel
     })
 }
 
@@ -642,9 +673,12 @@ fn emit(
                 (mid + x + h, [u1, v0]),
             ]
         };
-        let card_seen = |[a, b]: &[[Point; 4]; 2]| {
-            let tris = [a, b].map(|q| [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]);
-            silhouettes([c.n, c.y, c.x], &[(tris.as_flattened(), Some(atlas))])
+        let card_seen = |quads: &[[Point; 4]; 2]| {
+            const TRIANGLES: [[usize; 3]; 2] = [[0, 1, 2], [0, 2, 3]];
+            let parts = quads
+                .each_ref()
+                .map(|q| (&q[..], &TRIANGLES[..], Some(atlas)));
+            silhouettes([c.n, c.y, c.x], &parts)
         };
         // Another cluster's picture, its cut and the crossed plane cover more
         // or less than the leaves do. Size each plane to what is seen of them
