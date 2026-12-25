@@ -194,6 +194,8 @@ pub enum ColliderShapeFact {
     #[serde(rename_all = "camelCase")]
     Heightfield { rows: u32, cols: u32 },
     #[serde(rename_all = "camelCase")]
+    Voxels { cells: u32 },
+    #[serde(rename_all = "camelCase")]
     Compound { parts: u32 },
     #[serde(rename_all = "camelCase")]
     Unknown { name: String },

@@ -81,6 +81,7 @@ export const og: typeof Api.og = Object.freeze(listingAccess({
   anim: Object.freeze({ ...calls.anim, graph: graph.create, destroyGraph: graph.destroy, clip, gaitSpeed, turn }),
   path: Object.freeze({ ...calls.path, ...runAsset(calls.path.create, calls.path.destroy) }),
   tilemap: Object.freeze({ ...calls.tilemap, ...runAsset(calls.tilemap.create, calls.tilemap.destroy) }),
+  voxels: Object.freeze({ ...calls.voxels, ...runAsset(calls.voxels.create, calls.voxels.destroy) }),
   load: Object.freeze({ ...calls.load, environmentSunRotation }),
   vfx: Object.freeze({ ...calls.vfx, spawn: spawnVfx satisfies typeof Api.og.vfx.spawn }),
   platform: Object.freeze({ ...calls.platform, ...({ best, submitBest, consumables } satisfies Pick<typeof Api.og.platform, "best" | "submitBest" | "consumables">) }),

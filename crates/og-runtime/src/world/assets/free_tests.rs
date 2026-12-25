@@ -244,6 +244,83 @@ fn a_tilemap_made_freed_and_made_again_holds_one() {
     let _ = og_engine_destroy(e);
 }
 
+fn voxels(e: u32) -> u64 {
+    crate::og_voxels_create(
+        e,
+        Some(&wire(json!({ "size": { "x": 8, "y": 4, "z": 8 } }))),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_voxel_grid_made_freed_and_made_again_holds_one() {
+    let grids = |world: u32| {
+        let eng = crate::engine::engine(world).unwrap();
+        let physics = eng.state.borrow().physics.clone();
+        physics.unwrap().voxel_grids()
+    };
+    let (e, g) = holds_one(voxels, |e, h| crate::og_voxels_destroy(e, h as f64), grids);
+    let g = g as f64;
+    let floor = json!({ "min": { "x": 0, "y": 0 }, "max": { "x": 7, "y": 1, "z": 7 }, "value": 5 });
+    crate::og_voxels_fill(e, g, Some(&wire(floor))).unwrap();
+    let ground = spawn(
+        e,
+        &[
+            (
+                "og.Transform",
+                json!({ "position": { "x": 10, "y": 0, "z": 0 } }),
+            ),
+            ("og.Collider", json!({ "shape": "voxels", "mesh": g })),
+        ],
+    );
+    let ball = spawn(
+        e,
+        &[
+            (
+                "og.Transform",
+                json!({ "position": { "x": 13.5, "y": 2.5, "z": 3.5 } }),
+            ),
+            ("og.RigidBody", json!({})),
+            ("og.Collider", json!({ "shape": "sphere", "radius": 0.5 })),
+        ],
+    );
+    let under = || {
+        let point = wire(json!({ "x": 13.5, "y": 1.9, "z": 3.5 }));
+        let c = crate::og_voxels_cell_at(e, ground, &point).unwrap();
+        (c.x, c.y, c.z, c.inside, c.value)
+    };
+    assert_eq!(under(), (3, 1, 3, true, 5));
+    let point = wire(json!({ "x": 0, "y": 0, "z": 0 }));
+    assert!(crate::og_voxels_cell_at(e, ball, &point).is_err());
+    for _ in 0..30 {
+        tick(e);
+    }
+    let height = || {
+        let eng = crate::engine::engine(e).unwrap();
+        let w = eng.world_ref().unwrap();
+        let ball = og_ecs::Entity::from_bits(ball as u64);
+        w.matrix_world(ball).unwrap().w_axis.y
+    };
+    assert!((height() - 2.5).abs() < 0.01, "{}", height());
+    // World state: a restore undoes the digging and the free.
+    let save = crate::og_world_snapshot(e, None).unwrap();
+    let dig = json!({ "x": 3, "y": 1, "z": 3, "value": 0 });
+    crate::og_voxels_set(e, g, Some(&wire(dig))).unwrap();
+    assert_eq!(crate::og_voxels_get(e, g, 3, 1, 3), 0);
+    for _ in 0..60 {
+        tick(e);
+    }
+    assert!((height() - 1.5).abs() < 0.02, "{}", height());
+    let refused = crate::og_voxels_destroy(e, g).unwrap_err();
+    assert!(refused.contains("og.Collider"), "{refused}");
+    og_world_despawn(e, ground).unwrap();
+    crate::og_voxels_destroy(e, g).unwrap();
+    assert_eq!(grids(e), 0);
+    crate::og_world_restore(e, save, None).unwrap();
+    assert_eq!(under(), (3, 1, 3, true, 5));
+    let _ = og_engine_destroy(e);
+}
+
 fn live_meshes(world: u32) -> usize {
     let eng = crate::engine::engine(world).unwrap();
     let rs = eng.render.borrow();
@@ -497,6 +574,7 @@ struct Level {
     material: u64,
     path: u64,
     map: u64,
+    voxels: u64,
 }
 
 fn start_level(e: u32) -> Level {
@@ -518,7 +596,15 @@ fn start_level(e: u32) -> Level {
     )
     .unwrap()
     .map;
+    let voxels = voxels(e);
     let entities = vec![
+        spawn(
+            e,
+            &[
+                ("og.Transform", json!({})),
+                ("og.Collider", json!({ "shape": "voxels", "mesh": voxels })),
+            ],
+        ),
         spawn(
             e,
             &[
@@ -572,6 +658,7 @@ fn start_level(e: u32) -> Level {
         material,
         path,
         map,
+        voxels,
     }
 }
 
@@ -587,6 +674,7 @@ fn free_level(e: u32, l: &Level) {
     crate::og_render_destroy_material(e, l.material as f64).unwrap();
     crate::og_path_destroy(e, l.path as f64).unwrap();
     crate::og_tilemap_destroy(e, l.map as f64).unwrap();
+    crate::og_voxels_destroy(e, l.voxels as f64).unwrap();
 }
 
 /// A world that frees its run-time assets and makes them again reads no

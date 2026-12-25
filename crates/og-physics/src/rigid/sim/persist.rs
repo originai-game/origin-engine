@@ -5,13 +5,18 @@ use super::*;
 fn from_asset(c: &Collider) -> bool {
     matches!(
         c.shape,
-        SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES
+        SHAPE_CONVEX
+            | SHAPE_TRIMESH
+            | SHAPE_HEIGHTFIELD
+            | SHAPE_POLYLINE
+            | SHAPE_CAPSULES
+            | SHAPE_VOXELS
     ) && c.instances == 0
         && c.mesh & crate::GENERATED_MESH == 0
 }
 
 fn asset_key(c: &Collider, scale: Vec3) -> ShapeKey {
-    let s = if c.shape == SHAPE_HEIGHTFIELD {
+    let s = if matches!(c.shape, SHAPE_HEIGHTFIELD | SHAPE_VOXELS) {
         scale.abs()
     } else {
         Vec3::new(
@@ -127,7 +132,7 @@ pub(crate) fn save(sim: &Sim) -> Result<(Vec<ShapeKey>, Vec<u8>)> {
                 } else {
                     &handles[..]
                 };
-                if hf_handles.len() == 1 {
+                if hf_handles.len() == 1 && t.collider.shape != SHAPE_VOXELS {
                     keyed.insert(hf_handles[0].into_raw_parts(), whole);
                 } else {
                     for (k, &h) in hf_handles.iter().enumerate() {
@@ -231,7 +236,7 @@ pub(crate) fn load(bytes: &[u8], shared: &mut Shared) -> Result<Sim> {
         soft_bodies: snap.soft_bodies,
         ..Default::default()
     };
-    let mut sim = Sim {
+    Ok(Sim {
         world,
         bodies: snap.tracked_bodies,
         statics: snap.statics,
@@ -250,7 +255,5 @@ pub(crate) fn load(bytes: &[u8], shared: &mut Shared) -> Result<Sim> {
         grounds: Default::default(),
         movers: Default::default(),
         ext: snap.ext,
-    };
-    sim.after_restore();
-    Ok(sim)
+    })
 }

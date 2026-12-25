@@ -122,11 +122,12 @@ pub(crate) fn primitive(c: &Collider, s: Vec3) -> Result<Option<rp::SharedShape>
             built.ok_or_else(|| degenerate(c))?
         }
         SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE => return Ok(None),
+        SHAPE_VOXELS => return Err(voxels::misplaced()),
         SHAPE_CYLINDER | SHAPE_CONE => {
             return Err(Error::new(
                 ErrorKind::Invalid,
                 format!(
-                    "og.Collider.shape {} is 3D only; the 2D profile has 0 box, 1 circle, 2 capsule, 4 polygon, 5 outline, 6 heightfield, 7 diamond, 8 hexagon, 10 polyline",
+                    "og.Collider.shape {} is 3D only; the 2D profile has 0 box, 1 circle, 2 capsule, 4 polygon, 5 outline, 6 heightfield, 7 diamond, 8 hexagon, 10 polyline, 12 voxels",
                     c.shape
                 ),
             ));
@@ -135,7 +136,7 @@ pub(crate) fn primitive(c: &Collider, s: Vec3) -> Result<Option<rp::SharedShape>
             return Err(Error::new(
                 ErrorKind::Invalid,
                 format!(
-                    "og.Collider.shape {other} is not a shape (2D: 0 box, 1 circle, 2 capsule, 4 polygon, 5 outline, 6 heightfield, 7 diamond, 8 hexagon, 10 polyline)"
+                    "og.Collider.shape {other} is not a shape (2D: 0 box, 1 circle, 2 capsule, 4 polygon, 5 outline, 6 heightfield, 7 diamond, 8 hexagon, 10 polyline, 12 voxels)"
                 ),
             ));
         }
@@ -531,6 +532,11 @@ pub(crate) fn shape_fact(shape: &dyn rp::Shape) -> crate::ColliderShapeFact {
             cols: hf.heights().len() as u32,
         };
     }
+    if let Some(v) = shape.as_voxels() {
+        return ColliderShapeFact::Voxels {
+            cells: v.voxels().count() as u32,
+        };
+    }
     if let Some(c) = shape.as_compound() {
         return ColliderShapeFact::Compound {
             parts: c.shapes().len() as u32,
@@ -557,6 +563,10 @@ mod ext;
 #[allow(clippy::duplicate_mod)]
 #[path = "rigid/sweep.rs"]
 mod sweep;
+
+#[allow(clippy::duplicate_mod)]
+#[path = "rigid/voxels.rs"]
+mod voxels;
 
 #[allow(clippy::duplicate_mod)]
 #[path = "character/mover.rs"]

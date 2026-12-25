@@ -1,4 +1,5 @@
-//! Simulation's bindings (PhysicsApi, DestructionApi, NavApi, AiApi, TilemapApi).
+//! Simulation's bindings (PhysicsApi, DestructionApi, NavApi, AiApi, TilemapApi,
+//! VoxelsApi).
 //! Expanded for a host by [`crate::host_bindings!`].
 
 #[doc(hidden)]
@@ -994,6 +995,55 @@ macro_rules! __og_host_bindings_simulation {
                 $crate::host_impl::value::<Self, _>($crate::og_tilemap_cell_center(
                     world, entity, x, y,
                 ))
+            }
+        }
+
+        impl $crate::host_impl::api::VoxelsApi for $host {
+            fn og_voxels_create(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_voxels_create(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_voxels_set(
+                &self,
+                world: u32,
+                grid: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_voxels_set(
+                    world,
+                    grid,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_voxels_fill(
+                &self,
+                world: u32,
+                grid: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_voxels_fill(
+                    world,
+                    grid,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_voxels_get(&self, world: u32, grid: f64, x: i32, y: i32, z: i32) -> u32 {
+                $crate::og_voxels_get(world, grid, x, y, z)
+            }
+            fn og_voxels_cell_at(
+                &self,
+                world: u32,
+                entity: f64,
+                point: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_voxels_cell_at(
+                    world, entity, &point,
+                ))
+            }
+            fn og_voxels_destroy(&self, world: u32, grid: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_voxels_destroy(world, grid))
             }
         }
     };

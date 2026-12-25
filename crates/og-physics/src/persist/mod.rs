@@ -8,6 +8,7 @@ pub(crate) mod ogph;
 pub(crate) mod rollback;
 
 use super::*;
+use crate::voxels::Voxels;
 #[cfg(feature = "dim3")]
 use ogph::OGPH_FLAG_HAS_HEIGHTFIELD;
 use ogph::{decode_ogph, encode_ogph};
@@ -66,6 +67,21 @@ fn reload(shared: &mut Shared, handle: u64, source: Restored) -> Result<bool> {
     Ok(true)
 }
 
+impl PhysicsState {
+    /// Runs `load` with the voxel grids a save has, in place of the world's.
+    fn over<T: Send>(
+        &self,
+        voxels: &Voxels,
+        load: impl FnOnce(&mut Shared) -> Result<T> + Send,
+    ) -> Result<T> {
+        let shared = &mut *lock(&self.0);
+        let own = std::mem::replace(&mut shared.voxels, voxels.clone());
+        let loaded = outside(|| load(shared));
+        shared.voxels = own;
+        loaded
+    }
+}
+
 impl StateBlock for PhysicsState {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
@@ -76,6 +92,10 @@ impl StateBlock for PhysicsState {
         {
             let shared = lock(&self.0);
             let pushes = &shared.pushes;
+            let mut voxels = Vec::new();
+            if !shared.voxels.is_empty() {
+                shared.voxels.encode(&mut voxels);
+            }
             let mut wrote = false;
 
             #[cfg(feature = "dim3")]
@@ -87,6 +107,7 @@ impl StateBlock for PhysicsState {
                     pushes,
                     &asset_shapes,
                     &sim_bytes,
+                    &voxels,
                 )?;
                 wrote = true;
             }
@@ -99,11 +120,12 @@ impl StateBlock for PhysicsState {
                     pushes,
                     &asset_shapes,
                     &sim_bytes,
+                    &voxels,
                 )?;
                 wrote = true;
             }
-            if !wrote && !pushes.is_empty() {
-                encode_ogph(&mut buf, 0, pushes, &[], &[])?;
+            if !wrote && !(pushes.is_empty() && voxels.is_empty()) {
+                encode_ogph(&mut buf, 0, pushes, &[], &[], &voxels)?;
             }
         }
         writer
@@ -113,14 +135,18 @@ impl StateBlock for PhysicsState {
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {
         if bytes.is_empty() {
-            return Ok(Box::new(Saved::Empty));
+            return Ok(Box::new((Saved::Empty, Voxels::default())));
         }
         let (header, payload) = decode_ogph(bytes)?;
+        let voxels = match payload.voxels {
+            [] => Voxels::default(),
+            bytes => Voxels::decode(bytes)?,
+        };
         let saved = match u32::from(header.profile) {
             0 => Saved::Pushes(payload.pushes),
             #[cfg(feature = "dim3")]
             PROFILE_3D => {
-                let built = outside(|| dim3::load(payload.sim_bytes, &mut lock(&self.0)))?;
+                let built = self.over(&voxels, |shared| dim3::load(payload.sim_bytes, shared))?;
                 let has_hf = (header.flags & OGPH_FLAG_HAS_HEIGHTFIELD) != 0;
                 let source = has_hf.then(|| Restored {
                     sim_bytes: payload.sim_bytes.to_vec(),
@@ -130,7 +156,7 @@ impl StateBlock for PhysicsState {
             }
             #[cfg(feature = "dim2")]
             PROFILE_2D => {
-                let sim = outside(|| dim2::load(payload.sim_bytes, &mut lock(&self.0)))?;
+                let sim = self.over(&voxels, |shared| dim2::load(payload.sim_bytes, shared))?;
                 Saved::D2(Box::new(sim), payload.pushes)
             }
             other => {
@@ -140,7 +166,7 @@ impl StateBlock for PhysicsState {
                 ));
             }
         };
-        Ok(Box::new(saved))
+        Ok(Box::new((saved, voxels)))
     }
 
     /// The saved simulation by entity, decoded as [`Self::decode`] decodes
@@ -157,8 +183,8 @@ impl StateBlock for PhysicsState {
             u32::from(header.profile)
         };
         let decoded = self.decode(bytes)?;
-        let saved = *decoded
-            .downcast::<Saved>()
+        let (saved, voxels) = *decoded
+            .downcast::<(Saved, Voxels)>()
             .expect("decoded by PhysicsState::decode");
         let mut out = Records::default();
         out.global.push(("profile".to_owned(), Field::of(&profile)));
@@ -187,6 +213,11 @@ impl StateBlock for PhysicsState {
                 (name("point"), Field::of(&p.point)),
             ]);
         }
+        for (i, fields) in voxels.form().enumerate() {
+            for (name, field) in fields {
+                out.global.push((format!("voxels {i}.{name}"), field));
+            }
+        }
         Ok(BlockForm::Entities(out))
     }
 
@@ -209,10 +240,13 @@ impl StateBlock for PhysicsState {
         shared.pushes.clear();
         shared.ragdoll_targets.clear();
         shared.garment_poses.clear();
-        let saved = decoded.map(|d| {
-            *d.downcast::<Saved>()
-                .expect("decoded by PhysicsState::decode")
+        let (saved, voxels) = decoded.map_or((None, Voxels::default()), |d| {
+            let (saved, voxels) = *d
+                .downcast::<(Saved, Voxels)>()
+                .expect("decoded by PhysicsState::decode");
+            (Some(saved), voxels)
         });
+        shared.voxels = voxels;
         // A save without a simulation is a world that had nothing to
         // simulate: its queries answer that, as they did when it was taken.
         // A save taken by a system resumes after that system, in a tick the

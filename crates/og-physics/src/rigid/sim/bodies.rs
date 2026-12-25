@@ -330,7 +330,12 @@ pub(super) fn patch_collider_in_place(
 fn remade(c: &Collider, stale: &BTreeSet<u64>) -> bool {
     matches!(
         c.shape,
-        SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES
+        SHAPE_CONVEX
+            | SHAPE_TRIMESH
+            | SHAPE_HEIGHTFIELD
+            | SHAPE_POLYLINE
+            | SHAPE_CAPSULES
+            | SHAPE_VOXELS
     ) && stale.contains(&c.mesh)
         || c.instances != 0 && stale.contains(&c.instances)
 }
@@ -369,13 +374,15 @@ impl StaticSync<'_> {
         let key = s.entity.to_bits();
         let at = pose(s.position, s.quaternion) * local_pose(&s.collider, s.scale);
         let stale = remade(&s.collider, self.stale);
-        let field = multi_field(&s.collider, shared);
+        let ground = many(&s.collider, shared)?;
         if let Some(t) = self.tracked.get(&key) {
             let one = std::slice::from_ref(&t.handle);
             let handles = self.fields.get(&key).map_or(one, Vec::as_slice);
             let mut chunks = Vec::new();
             for &h in handles {
-                let c = &self.w.colliders[h];
+                let Some(c) = self.w.colliders.get(h) else {
+                    continue;
+                };
                 match c.shape().as_heightfield() {
                     Some(_) => chunks.push((c.shared_shape().clone(), *c.position())),
                     None => self.moved.push(Mover::Rigid(h, *c.position())),
@@ -390,57 +397,46 @@ impl StaticSync<'_> {
         };
         // A static field whose every change was a region edit rebuilds
         // only the chunks the edits reached, in chunk order.
-        let partial = field.as_ref().and_then(|(_, chunk_count, has_stamps)| {
+        let partial = ground.as_ref().and_then(|g| {
             let handles = self.fields.get(&key)?;
-            let expected = chunk_count + usize::from(*has_stamps);
             let edited = self.edits.get(&s.collider.mesh);
-            (handles.len() == expected && (!stale || (*chunk_count > 1 && edited.is_some())))
+            (handles.len() == g.parts() && (!stale || (g.chunked() && edited.is_some())))
                 .then(|| edited.cloned().unwrap_or_default())
         });
         match self.tracked.get_mut(&key) {
-            Some(t) if same_topo(t) && (partial.is_some() || (field.is_none() && !stale)) => {
+            Some(t) if same_topo(t) && (partial.is_some() || (ground.is_none() && !stale)) => {
                 let moved = t.position != s.position || t.quaternion != s.quaternion;
                 let params_changed = t.collider != s.collider;
-                match (&field, self.fields.get_mut(&key)) {
-                    (Some((f, chunk_count, has_stamps)), Some(handles)) => {
+                match (&ground, self.fields.get_mut(&key)) {
+                    (Some(g), Some(handles)) => {
                         for k in partial.unwrap_or_default() {
                             let h = &mut handles[k as usize];
                             self.w.remove_collider(*h);
-                            let c =
-                                chunk_collider(&s.collider, f, k, s.scale, at, s.entity, shared)?;
-                            let inserted = self.w.colliders.insert(c);
-                            self.w.colliders[inserted].user_data |= USER_DATA_HEIGHTFIELD_BIT;
-                            *h = inserted;
-                            self.dirty.push(inserted);
-                            self.added.push(inserted);
+                            *h = nothing();
+                            if let Some(c) = g.part(s, k, at, shared)? {
+                                *h = self.w.colliders.insert(c);
+                                self.dirty.push(*h);
+                                self.added.push(*h);
+                            }
                         }
-                        t.handle = handles[0];
+                        t.handle = live(handles).next().unwrap_or(nothing());
                         if moved {
-                            for (k, &h) in handles[..*chunk_count].iter().enumerate() {
-                                let local = if *chunk_count > 1 {
-                                    at * pose(
-                                        crate::chunk_offset(f, s.scale, k as u32),
-                                        Quat::IDENTITY,
-                                    )
-                                } else {
-                                    at
-                                };
-                                self.w.colliders[h].set_position(local);
+                            for (k, &h) in handles.iter().enumerate() {
+                                if let Some(c) = self.w.colliders.get_mut(h) {
+                                    c.set_position(g.stands(k as u32, s.scale, at));
+                                }
                             }
-                            if *has_stamps {
-                                self.w.colliders[handles[*chunk_count]].set_position(at);
-                            }
-                            self.dirty.extend_from_slice(handles);
+                            self.dirty.extend(live(handles));
                         }
                         if params_changed {
-                            for &h in handles.iter() {
+                            for h in live(handles) {
                                 patch_collider_in_place(
                                     &mut self.w.colliders[h],
                                     &s.collider,
                                     s.entity,
                                 )?;
                             }
-                            self.dirty.extend_from_slice(handles);
+                            self.dirty.extend(live(handles));
                         }
                     }
                     _ => {
@@ -466,47 +462,23 @@ impl StaticSync<'_> {
                 if let Some(t) = self.tracked.remove(&key) {
                     self.w.remove_collider(t.handle);
                 }
-                if let Some(chunks) = self.fields.remove(&key) {
-                    for &h in &chunks[1..] {
-                        self.w.remove_collider(h);
-                    }
+                // The tracked one is among them, and gone already.
+                for h in self.fields.remove(&key).unwrap_or_default() {
+                    self.w.remove_collider(h);
                 }
-                let handle = match &field {
-                    Some((f, chunk_count, has_stamps)) => {
-                        let mut handles =
-                            Vec::with_capacity(chunk_count + usize::from(*has_stamps));
-                        if *chunk_count > 1 {
-                            for k in 0..*chunk_count as u32 {
-                                let c = chunk_collider(
-                                    &s.collider,
-                                    f,
-                                    k,
-                                    s.scale,
-                                    at,
-                                    s.entity,
-                                    shared,
-                                )?;
-                                handles.push(self.w.colliders.insert(c));
-                            }
-                        } else {
-                            let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
-                            handles.push(self.w.colliders.insert(c));
+                let handle = match &ground {
+                    Some(g) => {
+                        let mut handles = Vec::with_capacity(g.parts());
+                        for k in 0..g.parts() as u32 {
+                            handles.push(match g.part(s, k, at, shared)? {
+                                Some(c) => self.w.colliders.insert(c),
+                                None => nothing(),
+                            });
                         }
-                        if *has_stamps
-                            && let Some(c) =
-                                stamps_collider(&s.collider, s.scale, at, s.entity, shared)?
-                        {
-                            handles.push(self.w.colliders.insert(c));
-                        }
-                        let first = handles[0];
-                        self.dirty.extend_from_slice(&handles);
-                        self.added.extend_from_slice(&handles);
-                        if handles.len() > 1 {
-                            for &h in &handles {
-                                self.w.colliders[h].user_data |= USER_DATA_HEIGHTFIELD_BIT;
-                            }
-                            self.fields.insert(key, handles);
-                        }
+                        self.dirty.extend(live(&handles));
+                        self.added.extend(live(&handles));
+                        let first = live(&handles).next().unwrap_or(nothing());
+                        self.fields.insert(key, handles);
                         first
                     }
                     None => {
@@ -531,6 +503,16 @@ impl StaticSync<'_> {
         }
         Ok(())
     }
+}
+
+/// The handle of a chunk that holds nothing.
+fn nothing() -> rp::ColliderHandle {
+    rp::ColliderSet::invalid_handle()
+}
+
+/// The colliders of a ground of many, without the empty chunks.
+fn live(handles: &[rp::ColliderHandle]) -> impl Iterator<Item = rp::ColliderHandle> {
+    handles.iter().copied().filter(|&h| h != nothing())
 }
 
 /// Brings the persistent rapier world in line with `scene` (bodies and

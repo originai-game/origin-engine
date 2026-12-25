@@ -157,11 +157,12 @@ pub(crate) fn primitive(c: &Collider, s: Vec3) -> Result<Option<rp::SharedShape>
         SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE | SHAPE_CAPSULES => {
             return Ok(None);
         }
+        SHAPE_VOXELS => return Err(voxels::misplaced()),
         other => {
             return Err(Error::new(
                 ErrorKind::Invalid,
                 format!(
-                    "og.Collider.shape {other} is not a shape (0 box, 1 sphere, 2 capsule, 3 cylinder, 4 convex, 5 trimesh, 6 height field, 7 diamond, 8 hexagon, 9 cone, 10 polyline, 11 capsules)"
+                    "og.Collider.shape {other} is not a shape (0 box, 1 sphere, 2 capsule, 3 cylinder, 4 convex, 5 trimesh, 6 height field, 7 diamond, 8 hexagon, 9 cone, 10 polyline, 11 capsules, 12 voxels)"
                 ),
             ));
         }
@@ -866,6 +867,11 @@ pub(crate) fn shape_fact(shape: &dyn rp::Shape) -> crate::ColliderShapeFact {
             cols: hf.ncols() as u32,
         };
     }
+    if let Some(v) = shape.as_voxels() {
+        return ColliderShapeFact::Voxels {
+            cells: v.voxels().count() as u32,
+        };
+    }
     if let Some(c) = shape.as_compound() {
         return ColliderShapeFact::Compound {
             parts: c.shapes().len() as u32,
@@ -888,6 +894,10 @@ mod ext;
 #[allow(clippy::duplicate_mod)]
 #[path = "rigid/sweep.rs"]
 mod sweep;
+
+#[allow(clippy::duplicate_mod)]
+#[path = "rigid/voxels.rs"]
+mod voxels;
 
 #[allow(clippy::duplicate_mod)]
 #[path = "character/mover.rs"]

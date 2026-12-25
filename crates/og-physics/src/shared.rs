@@ -13,20 +13,21 @@ pub(crate) struct ShapeKey {
 
 const STAMPS_SHAPE: u32 = SHAPE_HEIGHTFIELD | !0xff;
 
-/// The key of chunk `chunk` of the height field `key` names
-/// ([`FIELD_CHUNK`]): the chunk plus 1 in the shape code's bits from 8
-/// (a save's [`Hole`] names a chunk so); a code with none there is the
-/// whole field.
+/// The key of chunk `chunk` of the height field ([`FIELD_CHUNK`]) or voxel
+/// grid `key` names: the chunk plus 1 in the shape code's bits from 8 (a
+/// save's [`Hole`] names a chunk so); a code with none there is the whole.
 pub(crate) fn chunk_key(key: ShapeKey, chunk: u32) -> ShapeKey {
     ShapeKey {
-        shape: SHAPE_HEIGHTFIELD | ((chunk + 1) << 8),
+        shape: (key.shape & 0xff) | ((chunk + 1) << 8),
         ..key
     }
 }
 
 /// The chunk a shape code names ([`chunk_key`]), if it is a chunk's.
 pub(crate) fn key_chunk(shape: u32) -> Option<u32> {
-    (shape & 0xff == SHAPE_HEIGHTFIELD && shape >> 8 != 0 && shape != STAMPS_SHAPE)
+    (matches!(shape & 0xff, SHAPE_HEIGHTFIELD | SHAPE_VOXELS)
+        && shape >> 8 != 0
+        && shape != STAMPS_SHAPE)
         .then(|| (shape >> 8) - 1)
 }
 
@@ -120,6 +121,33 @@ pub(crate) struct Footfalls {
     pub steps: Vec<crate::SurfaceContact>,
 }
 
+/// What the ground is made of from place to place, as colliders have it.
+#[derive(Clone, Default)]
+pub(crate) struct Grounds {
+    /// [`Shared::grounds`].
+    pub fields: Arc<IdMap<u64, GroundTag>>,
+    pub voxels: voxels::Voxels,
+}
+
+impl Shared {
+    pub fn ground(&self) -> Grounds {
+        Grounds {
+            fields: self.grounds.clone(),
+            voxels: self.voxels.clone(),
+        }
+    }
+
+    /// The step takes in what was dug and filled since the last one.
+    pub fn take_voxel_edits(&mut self) {
+        for (handle, chunks) in self.voxels.take() {
+            if !chunks.is_empty() {
+                self.stale_meshes.insert(handle);
+                self.field_edits.entry(handle).or_default().extend(chunks);
+            }
+        }
+    }
+}
+
 /// The simulation of the active profile.
 #[derive(Clone, Default)]
 pub(crate) struct Sims {
@@ -160,6 +188,8 @@ pub(crate) struct Shared {
     /// The materials of the height fields that have more than one, by the
     /// same handles ([`PhysicsSystem::set_ground`]).
     pub grounds: Arc<IdMap<u64, GroundTag>>,
+    /// The world's voxel grids (world state, saved with the simulation).
+    pub voxels: voxels::Voxels,
     /// Whether the world has og.SurfaceContact, so that a step says which pairs
     /// already bore on each other ([`crate::tick::StepOut::pressed`]).
     pub contacts_heard: bool,
@@ -174,9 +204,9 @@ pub(crate) struct Shared {
     /// ([`PhysicsSystem::set_instances`]).
     pub instances: IdMap<u64, Arc<Vec<InstancePose>>>,
     /// Per stale height field whose every change since the last step was a
-    /// region edit ([`PhysicsSystem::edit_heightfield`]): the chunks those
-    /// edits reached, which are all its static colliders rebuild. A stale
-    /// field without an entry is rebuilt whole.
+    /// region edit ([`PhysicsSystem::edit_heightfield`]), or edited voxel
+    /// grid: the chunks those edits reached, which are all its static
+    /// colliders rebuild. A stale field without an entry is rebuilt whole.
     pub field_edits: IdMap<u64, BTreeSet<u32>>,
     /// The chunk shapes of static height-field colliders of more than one
     /// chunk ([`FIELD_CHUNK`]), keyed like the shape cache with the chunk in
