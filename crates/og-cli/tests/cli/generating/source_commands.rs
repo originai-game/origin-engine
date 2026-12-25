@@ -26,6 +26,16 @@ fn find_and_apply_runnable_hud_control() {
     };
     let list = run(&["api", "find", "selectable", "list"]);
     assert_eq!(list["entries"][0]["name"], "Listbox");
+    // A field, or a kind, of a content file is told by the files it is written in.
+    for (word, place) in [
+        ("ring", "file:vfx/ring"),
+        ("seed", "file:vfx/emitter"),
+        ("fill", "file:vfx/flipbook"),
+    ] {
+        let found = run(&["api", "find", word]);
+        let places = found["writtenIn"].as_array().unwrap();
+        assert!(places.iter().any(|p| p == place), "{word}: {places:?}");
+    }
     let list = run(&["api", "show", "Listbox"]);
     let body = list["entries"][0]["text"].as_str().unwrap();
     assert!(body.contains("Listbox.Item") && body.contains("`onValueChange?`"));

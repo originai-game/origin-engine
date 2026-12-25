@@ -5,6 +5,7 @@
 //! reads the matched entry's inline body directly from memory with zero extra
 //! filesystem reads.
 
+use og_core::reflect::source::declared;
 use og_idl::search::{Doc, Hit, SearchIndex, bare};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,42 @@ pub fn find<'a>(ix: &'a SearchIndex, query: &str, kind: Option<&str>) -> Vec<(&'
         .into_iter()
         .map(|h| (&ix.docs[h.doc], h))
         .collect()
+}
+
+/// The content files a word is written in, as a field or a kind of something:
+/// their entries' names. Words of the engine's API lead the ranking of most
+/// of them ("seed", "fill"), and none of those is what a file calls so.
+fn written_in<'a>(ix: &'a SearchIndex, word: &str) -> Vec<&'a str> {
+    (ix.docs.iter())
+        .filter(|d| {
+            let page = d.body.rsplit_once("```text\n").map_or("", |(_, page)| page);
+            d.kind == "file" && declared(page).any(|name| name.eq_ignore_ascii_case(word))
+        })
+        .map(|d| d.name.as_str())
+        .collect()
+}
+
+/// `names` in one line, the parts of one file together:
+/// `file:sfx, file:vfx/{emitter, rays}`.
+fn in_a_line(names: &[&str]) -> String {
+    let mut files: Vec<(&str, Vec<&str>)> = Vec::new();
+    for name in names {
+        let (file, part) = match name.split_once('/') {
+            Some((file, part)) => (file, Some(part)),
+            None => (*name, None),
+        };
+        match files.iter_mut().find(|(f, _)| *f == file) {
+            Some((_, parts)) => parts.extend(part),
+            None => files.push((file, part.into_iter().collect())),
+        }
+    }
+    let said = files.iter().map(|(file, parts)| match parts[..] {
+        [] => (*file).to_owned(),
+        [part] => format!("{file}/{part}"),
+        _ if parts.len() > 8 => format!("{file} ({} of its parts)", parts.len()),
+        _ => format!("{file}/{{{}}}", parts.join(", ")),
+    });
+    said.collect::<Vec<_>>().join(", ")
 }
 
 /// The core items a module overview names (`og_idl`'s core line), or none
@@ -442,8 +479,20 @@ impl Action for ApiFindAction {
             })
             .collect();
         let ok = !hits.is_empty();
-        let data = json!({ "ok": ok, "query": query, "total": hits.len(), "entries": rows });
+        let written = match kind {
+            None | Some("file") => written_in(&ix, query.trim()),
+            _ => Vec::new(),
+        };
+        let data = json!({ "ok": ok, "query": query, "total": hits.len(), "entries": rows, "writtenIn": written });
         let mut human = String::new();
+        if !written.is_empty() {
+            let _ = writeln!(
+                human,
+                "`{}` is written in: {}",
+                query.trim(),
+                in_a_line(&written)
+            );
+        }
         if hits.is_empty() {
             let _ = writeln!(
                 human,
