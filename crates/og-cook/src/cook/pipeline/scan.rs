@@ -336,8 +336,9 @@ pub(crate) fn scan_with(
                     let kind = imported_settings.kind();
                     if !kind.extensions.contains(&ext(input).as_str()) {
                         return Err(CookError(format!(
-                            "{rel}: {input}: not a supported {} input",
-                            kind.name
+                            "{rel}: {input}: not a supported {} input: write one of .{}",
+                            kind.name,
+                            kind.extensions.join(", .")
                         )));
                     }
                     for file in imported_settings.files.keys() {
