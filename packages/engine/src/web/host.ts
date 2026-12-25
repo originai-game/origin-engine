@@ -243,6 +243,8 @@ export interface WebExtras {
   og_web_pump_input_ring?(engine: number, slots: Uint8Array, nowEpochMs: number, aheadMs: number, tickMs: number): number;
   og_web_set_viewport(engine: number, viewport: Uint8Array): Uint8Array;
   og_web_resize?(engine: number, width: number, height: number): void;
+  /** The canvas was lost with the GPU device: the renderer waits for `canvas`, given by the next call. */
+  og_web_replace_canvas(engine: number, canvas?: OffscreenCanvas): void;
   /** The pool and the engine's counters as OGWire WebLanesReport. */
   og_web_lanes?(engine: number): Uint8Array;
   /** What the engine holds, as OGWire Result<ProbeMemory | null>. */

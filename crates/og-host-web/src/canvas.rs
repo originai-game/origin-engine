@@ -60,10 +60,35 @@ type Recovery = std::rc::Rc<std::cell::Cell<Option<Result<Box<Renderer>, String>
 thread_local! {
     // Like og-render's frame_skipped, describes the last display attempt.
     static PRESENT_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Canvases lost with their GPU device, by engine: `None` until the page gives another.
+    static CANVASES: std::cell::RefCell<og_core::IdMap<u32, Option<web_sys::OffscreenCanvas>>> = const { std::cell::RefCell::new(og_core::IdMap::new()) };
 }
 
 pub(super) fn present_pending() -> bool {
     PRESENT_PENDING.with(|p| p.get())
+}
+
+/// The browser lost the engine's canvas with its GPU device: no renderer is
+/// made again until the next call gives the page's new `canvas`.
+#[wasm_bindgen]
+pub fn og_web_replace_canvas(engine: u32, canvas: Option<web_sys::OffscreenCanvas>) {
+    CANVASES.with(|c| c.borrow_mut().insert(engine, canvas));
+}
+
+/// The canvas to make the renderer again on, when the engine's was lost:
+/// `Some(None)` while the page has not given it, taken once it has.
+fn take_canvas(engine: u32) -> Option<Option<web_sys::OffscreenCanvas>> {
+    CANVASES.with(|c| {
+        let mut canvases = c.borrow_mut();
+        if canvases.get(&engine)?.is_none() {
+            return Some(None);
+        }
+        canvases.remove(&engine)
+    })
+}
+
+pub(super) fn forget_canvas(engine: u32) {
+    CANVASES.with(|c| c.borrow_mut().remove(&engine));
 }
 
 struct ReadbackCanvas {
@@ -174,6 +199,16 @@ impl CanvasBackend {
             ));
         }
         if self.recovering.is_none() && now >= next {
+            match take_canvas(self.engine) {
+                Some(None) => return Ok(true),
+                Some(Some(canvas)) => {
+                    if let Some(readback) = &mut self.readback {
+                        readback.context = context_2d(&canvas)?;
+                    }
+                    self.canvas = Some(canvas);
+                }
+                None => (),
+            }
             let slot = Recovery::default();
             self.recovering = Some(slot.clone());
             if since == next {
@@ -685,6 +720,18 @@ pub async fn og_web_attach_offscreen(
     og_api::wire::encode_result(result)
 }
 
+fn context_2d(
+    canvas: &web_sys::OffscreenCanvas,
+) -> Result<web_sys::OffscreenCanvasRenderingContext2d, String> {
+    use wasm_bindgen::JsCast;
+    canvas
+        .get_context("2d")
+        .ok()
+        .flatten()
+        .and_then(|c| c.dyn_into().ok())
+        .ok_or_else(|| "no 2D canvas context for fallback presentation".into())
+}
+
 async fn attach(
     engine: u32,
     canvas: Option<web_sys::OffscreenCanvas>,
@@ -720,11 +767,7 @@ async fn attach(
     let software = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
     let (surface, readback) = if let Some(canvas) = canvas {
         if software {
-            use wasm_bindgen::JsCast;
-            let context = canvas
-                .get_context("2d")?
-                .ok_or_else(|| JsValue::from_str("no 2D canvas context for fallback presentation"))?
-                .dyn_into::<web_sys::OffscreenCanvasRenderingContext2d>()?;
+            let context = context_2d(&canvas).map_err(|e| JsValue::from_str(&e))?;
             super::console_warn(
                 "origin-engine: fallback WebGPU adapter; presenting through bounded CPU readback",
             );

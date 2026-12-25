@@ -28,6 +28,8 @@ function cursorCss(keyword: string, image: CursorImage | null): string {
 
 export class Presentation {
   readonly #canvas: HTMLCanvasElement;
+  /** The canvas shown over it since the browser lost it. */
+  #shown: HTMLCanvasElement | undefined;
   /** A message to the engine Worker. */
   readonly #post: (message: Record<string, unknown>) => void;
   readonly #displayKey: string;
@@ -45,6 +47,32 @@ export class Presentation {
     this.#canvas = canvas;
     this.#post = post;
     this.#displayKey = displayKey;
+  }
+
+  /**
+   * A new canvas shown in place of the one lost with its GPU device, laid over
+   * it: a canvas given to a Worker can't be given again. The page's own canvas
+   * stays under it and keeps the input, the focus and the pointer lock.
+   */
+  replaceCanvas(): OffscreenCanvas {
+    const next = this.#canvas.ownerDocument.createElement("canvas");
+    next.setAttribute("aria-hidden", "true");
+    this.#shown?.remove();
+    this.#shown = next;
+    this.#canvas.after(next);
+    this.placeCanvas();
+    return next.transferControlToOffscreen();
+  }
+
+  /** Keep the canvas shown in place of the page's own over it (the page was laid out again). */
+  placeCanvas(): void {
+    if (!this.#shown) return;
+    const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = this.#canvas;
+    const { zIndex, transform, transformOrigin, borderRadius } = getComputedStyle(this.#canvas);
+    Object.assign(this.#shown.style, {
+      position: "absolute", pointerEvents: "none", left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`,
+      right: "auto", bottom: "auto", margin: "0", zIndex, transform, transformOrigin, borderRadius,
+    });
   }
 
   /**

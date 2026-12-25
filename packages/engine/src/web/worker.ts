@@ -34,6 +34,7 @@
 // second while frames play, which the shell's frame deadline watches;
 // { type: "vsync" } when a Worker without requestAnimationFrame wants the
 // page's next display frame (answered with a `vsync` carrying its time);
+// { type: "canvas-lost" } when the browser lost the canvas with the GPU device (answered with a new `canvas`);
 // { type: "log", lines } with
 // the engine's log and the Worker's console (the crash card shows the last
 // 200); { type: "text", target } when the UI's focused text control changes
@@ -126,6 +127,7 @@ export function startWorker(game: GameToken): void {
       return;
     }
     const glue = run.glue;
+    if (data.type === "canvas") loop.canvas(data.canvas);
     if (data.type === "bitmap-consumed" && run.bitmapPending) run.bitmapPending--;
     if (data.type === "input") engine.probe.input(run.stamped(data.event, performance.now()));
     if (data.type === "viewport" && glue) glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));

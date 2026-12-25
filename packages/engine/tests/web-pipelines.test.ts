@@ -6,6 +6,7 @@ import { callsOf } from "../src/web/worker/calls.ts";
 import { choose, currentDevice, GPU_STALL_MS, onDeviceAdapter, stopDevice, warmBusy, warmPaced, watchDevice } from "../src/web/worker/device.ts";
 import { Run, type Glue } from "../src/web/worker/run.ts";
 import { Gate } from "../src/web/worker/gate.ts";
+import { FrameLoop } from "../src/web/worker/loop.ts";
 import type { WorkerScope } from "../src/web/worker/messages.ts";
 import { ProbeRequests } from "../src/web/worker/state.ts";
 
@@ -24,7 +25,7 @@ function device() {
     lost: loss.promise, destroy,
     queue: { submit() {}, onSubmittedWorkDone: () => submitted.promise },
   });
-  return { compiler, destroy, submitted };
+  return { compiler, destroy, submitted, lose: () => loss.resolve({ reason: "unknown", message: "test" }) };
 }
 
 afterEach(() => {
@@ -122,7 +123,7 @@ test("loss cancels running and queued jobs; late results and warm fences cannot 
 
 test("device loss leaves the frame loop alive to recover the renderer", async () => {
   const crash = jest.fn();
-  onDeviceAdapter(() => {}, crash);
+  onDeviceAdapter(() => {}, crash, () => {});
   const old = device();
   const active = device();
   old.destroy();
@@ -138,10 +139,64 @@ test("device loss leaves the frame loop alive to recover the renderer", async ()
   expect(crash).not.toHaveBeenCalled();
 });
 
+test("a canvas the browser lost is replaced, and the page's display frames then pace the loop", async () => {
+  jest.useFakeTimers();
+  let inFlight = 0;
+  const replaced: unknown[][] = [];
+  const present = jest.fn(() => ({ ok: true, drawn: true, rendered: false }));
+  const run = new Run(() => {});
+  run.engine = { id: 1, present } as unknown as Engine;
+  run.canvas = {} as OffscreenCanvas;
+  run.playing = true;
+  run.pumpInput = run.relay = run.flushLog = () => {};
+  run.glue = { og_web_frames_in_flight: () => inFlight, og_web_replace_canvas: (...a: unknown[]) => replaced.push(a) } as unknown as Glue;
+  const loop = new FrameLoop(run, { warmCovered() {} } as unknown as Gate);
+  onDeviceAdapter(() => {}, () => {}, () => loop.canvasLost());
+  const scope = globalThis as unknown as { requestAnimationFrame?: unknown };
+  const own = scope.requestAnimationFrame;
+  // Chrome after its GPU process died: asked, never answered.
+  const asked = scope.requestAnimationFrame = jest.fn();
+  const post = jest.spyOn(globalThis, "postMessage").mockImplementation(() => {});
+  const vsyncs = () => post.mock.calls.filter(([m]) => m.type === "vsync").length;
+  try {
+    loop.schedule();
+    const destroyed = device();
+    destroyed.destroy();
+    await Promise.resolve();
+    expect(replaced).toEqual([]);
+    device().lose();
+    await Promise.resolve();
+    expect(replaced).toEqual([[1]]);
+    expect(post.mock.calls.filter(([m]) => m.type === "canvas-lost")).toHaveLength(1);
+    const next = {} as OffscreenCanvas;
+    loop.canvas(next);
+    expect(run.canvas).toBe(next);
+    expect(replaced[1]).toEqual([1, next]);
+    expect(vsyncs()).toBe(1);
+    loop.vsync(16);
+    expect(present).toHaveBeenCalledTimes(1);
+    expect(vsyncs()).toBe(2);
+    // The display is faster than the GPU: the queue stays bounded.
+    inFlight = 2;
+    loop.vsync(32);
+    expect(present).toHaveBeenCalledTimes(1);
+    inFlight = 1;
+    loop.vsync(48);
+    expect(present).toHaveBeenCalledTimes(2);
+    // A hidden page sends no display frame, and nothing else drives the clock.
+    jest.advanceTimersByTime(60_000);
+    expect(present).toHaveBeenCalledTimes(2);
+    expect(asked).toHaveBeenCalledTimes(1);
+  } finally {
+    post.mockRestore();
+    scope.requestAnimationFrame = own;
+  }
+});
+
 test("only a stall retires the device, not a long batch making progress", async () => {
   jest.useFakeTimers();
   const lost = jest.fn();
-  onDeviceAdapter(() => {}, lost);
+  onDeviceAdapter(() => {}, lost, () => {});
   const { compiler, destroy } = device();
   const one = pending<void>();
   const hung = pending<void>();

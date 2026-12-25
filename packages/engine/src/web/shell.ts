@@ -219,6 +219,10 @@ export class Shell {
         this.#onLoadFailure?.(m as unknown as { file: string; reason: string });
         return;
       }
+      if (m.type === "canvas-lost") {
+        this.#replaceCanvas();
+        return;
+      }
       if (m.type === "vsync") {
         this.#display?.want();
         return;
@@ -331,7 +335,7 @@ export class Shell {
       worker.terminate();
       throw new Error("bitmap presentation requires a bitmaprenderer canvas");
     }
-    const { ready, platformCalls, ring, rpc, dpr, displayKey } = await bootWorker(options);
+    const { ready, platformCalls, canvasLost, ring, rpc, dpr, displayKey } = await bootWorker(options);
     const shell = new Shell(worker, ready, rpc, canvas, displayKey);
     shell.#bitmap = bitmap;
     shell.#ring = ring;
@@ -356,6 +360,7 @@ export class Shell {
     });
     shell.setPlatform(options.platform ?? shell.#platform.platform);
     for (const calls of platformCalls) shell.#platform.calls(calls);
+    if (canvasLost) shell.#replaceCanvas();
     const wired = wireInput(canvas, {
       send: (e) => shell.#send(ring, e),
       post: (message) => shell.worker.postMessage(message),
@@ -480,6 +485,12 @@ export class Shell {
     this.#onCrash?.(message, error);
   }
 
+  /** The browser lost the canvas with the GPU device: the Worker gets another. */
+  #replaceCanvas(): void {
+    const canvas = this.#presentation.replaceCanvas();
+    this.worker.postMessage({ type: "canvas", canvas }, [canvas]);
+  }
+
   /** Start or stop ticking with the display. */
   play(on: boolean): void {
     this.#playing = on;
@@ -510,6 +521,7 @@ export class Shell {
    * the shell's Back) that anchored groups keep out of.
    */
   resize(cssWidth: number, cssHeight: number, safeArea?: Record<string, number>, covered?: Record<string, number>): { width: number; height: number; dpr: number } {
+    this.#presentation.placeCanvas();
     this.#layout = { width: cssWidth, height: cssHeight, ...(safeArea ? { safeArea } : {}), ...(covered ? { covered } : {}) };
     const size = pixelSize(cssWidth, cssHeight, globalThis.devicePixelRatio || 1, this.#dprCap);
     if (this.#bitmap) {

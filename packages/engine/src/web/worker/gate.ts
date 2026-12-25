@@ -137,7 +137,7 @@ export class Gate {
     if (!engine || run.crashed || run.playing || this.settling) return;
     const waiting = this.#waiting;
     try {
-      if (run.bitmapBusy()) {
+      if (run.presentBusy()) {
         if (!waiting.again) waiting.again = setTimeout(() => {
           waiting.again = 0;
           this.present();

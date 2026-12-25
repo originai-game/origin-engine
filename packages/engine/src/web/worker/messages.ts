@@ -131,6 +131,8 @@ export type Message =
   /** The page's display frame a Worker without requestAnimationFrame asked for (its `vsync`): its time on the shared timeline (performance.timeOrigin + the frame's timestamp). */
   | { type: "vsync"; time: number }
   | { type: "bitmap-consumed" }
+  /** The canvas the page put over the lost one (the Worker's `canvas-lost`). */
+  | { type: "canvas"; canvas: OffscreenCanvas }
   | { type: "mouse-report"; active: boolean; unsupported: boolean }
   | { type: "keyboard-layout"; labels: { code: string; label: string }[] }
   | AudioMessage

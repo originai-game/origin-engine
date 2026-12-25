@@ -167,7 +167,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
         const choice = choose(asked, adapter.info);
         usePipelines(g, choice);
         console.info(`[og] pipelines ${choice.mode}: ${choice.reason}`);
-      }, (message) => run.crash(message));
+      }, (message) => run.crash(message), () => loop.canvasLost());
     }
     if (gate.covered) glue.og_web_covered?.(true);
     glue.og_web_set_loading?.(
