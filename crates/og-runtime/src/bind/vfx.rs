@@ -98,6 +98,8 @@ pub(crate) enum Link {
         texture: f64,
         aspect: f32,
         clip: Option<Arc<og_anim::FlipClip>>,
+        /// Where each of the clip's frames is on the texture.
+        uvs: Vec<[f32; 4]>,
     },
     None,
 }
@@ -444,6 +446,10 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
                 sheet: info.sheet as f64,
                 texture: info.texture as f64,
                 aspect: (w / h) as f32,
+                uvs: sheet.as_ref().map_or_else(Vec::new, |s| {
+                    let frames = s.clips.first().map_or(&[][..], |c| &c.frames);
+                    frames.iter().map(|f| s.uv(*f)).collect()
+                }),
                 clip: sheet.and_then(|s| s.clips.first().cloned().map(Arc::new)),
             }
         }
@@ -524,6 +530,11 @@ fn load_within(eng: &crate::engine::Engine, path: &str, within: &[&str]) -> Resu
         .map(|e| link(eng, &e.kind))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("{id}: {e}"))?;
+    for (i, link) in links.iter().enumerate() {
+        if let Link::Flipbook { clip: Some(c), .. } = link {
+            vfx.set_clip_length(i, c.duration());
+        }
+    }
     let within: Vec<&str> = within.iter().copied().chain([id.as_str()]).collect();
     let contacts = (vfx.elements.iter())
         .map(|e| {
@@ -1544,7 +1555,7 @@ fn flipbook_part(
             sheet,
             texture,
             aspect,
-            clip,
+            ..
         },
     ) = (&el.kind, link)
     else {
@@ -1576,7 +1587,7 @@ fn flipbook_part(
     }
     // og.vfx plays it on the effect's clock (og.flipbook leaves a stopped
     // flipbook's time to it).
-    let frame = clip.as_ref().map_or(0, |c| c.frame_at(te));
+    let frame = flipbook_frame(link, te);
     let book = json!({ "sheet": sheet, "clip": 0, "playing": false, "time": te, "frame": frame });
     Ok(vec![
         (
@@ -1590,12 +1601,11 @@ fn flipbook_part(
     ])
 }
 
-/// How long a flipbook element shows: its life, else its clip's length.
-fn flipbook_life(el: &og_bundle::vfx::VfxElement, link: &Link) -> f32 {
+/// The clip's frame a flipbook element shows `te` seconds into its clip.
+pub(crate) fn flipbook_frame(link: &Link, te: f32) -> u32 {
     match link {
-        _ if el.life > 0.0 => el.life,
-        Link::Flipbook { clip: Some(c), .. } => c.duration(),
-        _ => 0.0,
+        Link::Flipbook { clip: Some(c), .. } => c.frame_at(te),
+        _ => 0,
     }
 }
 
@@ -1871,7 +1881,6 @@ fn system(
         } else {
             Vec::new()
         };
-        let over = stop.is_some_and(|s| next > s + eps);
         let mut sounding = false;
         let sockets = anchors.get(&e.to_bits());
         let parent = |i| sockets.and_then(|a| a.get(&i)).copied().unwrap_or(e);
@@ -1947,27 +1956,6 @@ fn system(
                     )?;
                     sounding = true;
                 }
-                VfxCue::Flipbook { element, tick: k } => {
-                    let el = &fx.elements[element];
-                    let link = &l.links[element];
-                    let born = k as f64 / f64::from(rate);
-                    let te = (next - born).max(0.0) as f32;
-                    // New parts aren't in this tick's cleanup snapshot.
-                    if over || te >= flipbook_life(el, link) {
-                        continue;
-                    }
-                    let extra = flipbook_part(r, fx, &values, element, link, &look, te)?;
-                    let at = placed(el, te, look.scale);
-                    spawn_part(
-                        ctx,
-                        r,
-                        parent(element),
-                        &look,
-                        (element, start, born),
-                        &at,
-                        extra,
-                    )?;
-                }
             }
         }
         if let Some(pace) = fx.pace_at(seed, &values, next, rate, stopped)
@@ -1977,8 +1965,8 @@ fn system(
         }
         let mut fields = Vec::new();
         let mut contacts = Vec::new();
-        // Its parts: moved and played on its clock; a flipbook goes at its
-        // element's end or the effect's stop, a sound once played.
+        let mut books = Vec::new();
+        // Its parts: moved and played on its clock; a sound goes once played.
         for &c in parts_of.get(&e.to_bits()).map_or(&[][..], Vec::as_slice) {
             let pb = ctx.get_bytes(c, *part_id)?;
             let p = Row::new(part_l, &pb);
@@ -1989,7 +1977,7 @@ fn system(
                 .get_bytes(c, r.source.0)
                 .ok()
                 .map(|b| Row::new(&r.source.1, &b).flag(&r.source.2).unwrap_or(false));
-            let (Some(el), Some(link)) = (fx.elements.get(element), l.links.get(element)) else {
+            let Some(el) = fx.elements.get(element) else {
                 ctx.despawn(c)?;
                 continue;
             };
@@ -2004,20 +1992,42 @@ fn system(
                     sounding = true;
                     patch_transform(ctx, c, &r.transform, el, te, look.scale)?;
                 }
-                (None, VfxKind::Flipbook { .. })
-                    if run == start && !over && te < flipbook_life(el, link) =>
-                {
-                    let frame = match link {
-                        Link::Flipbook {
-                            clip: Some(clip), ..
-                        } => clip.frame_at(te),
-                        _ => 0,
-                    };
-                    patch_flipbook(ctx, c, &r.flipbook, te, frame)?;
-                    patch_transform(ctx, c, &r.transform, el, te, look.scale)?;
-                }
+                (None, VfxKind::Flipbook { .. }) if run == start => books.push((element, c)),
                 (None, _) => ctx.despawn(c)?,
             }
+        }
+        // Its flipbooks show as its meshes do, by where its clock is; those that
+        // fill the screen are the frame's alone.
+        let shown = fx.flipbooks_at(&values, next, rate, stopped);
+        for (element, te) in shown {
+            if matches!(
+                fx.elements[element].kind,
+                VfxKind::Flipbook { fill: true, .. }
+            ) {
+                continue;
+            }
+            let (el, link) = (&fx.elements[element], &l.links[element]);
+            if let Some(k) = books.iter().position(|(i, _)| *i == element) {
+                let (_, c) = books.swap_remove(k);
+                patch_flipbook(ctx, c, &r.flipbook, te, flipbook_frame(link, te))?;
+                patch_transform(ctx, c, &r.transform, el, te, look.scale)?;
+                continue;
+            }
+            let extra = flipbook_part(r, fx, &values, element, link, &look, te)?;
+            let at = placed(el, te, look.scale);
+            let born = next - f64::from(te);
+            spawn_part(
+                ctx,
+                r,
+                parent(element),
+                &look,
+                (element, start, born),
+                &at,
+                extra,
+            )?;
+        }
+        for (_, c) in books {
+            ctx.despawn(c)?;
         }
         let push = row.num(&vfx_s.push).map_or(0.0, |x| x as f32);
         let playing = fx.fields_at(seed, &values, next, rate, stopped);

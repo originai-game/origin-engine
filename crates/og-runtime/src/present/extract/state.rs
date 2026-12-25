@@ -428,6 +428,8 @@ pub(crate) struct RenderState {
     pub particle_history: IdMap<u64, std::sync::Arc<og_render::ParticleHistory>>,
     pub sweeps: crate::present::vfx::Sweeps,
     pub thrown: crate::present::vfx::Thrown,
+    /// The drawings effects lay over this frame's whole picture, under the HUD.
+    pub fills: Vec<og_render::Sprite>,
     /// The presentation checkpoints kept for probe snapshots (`crate::present::presentation`).
     pub checkpoints: crate::present::presentation::Checkpoints,
     /// The entities with an og.Weathered of their own this frame, and one more
@@ -747,6 +749,7 @@ impl RenderState {
             particle_history: IdMap::new(),
             sweeps: Default::default(),
             thrown: Default::default(),
+            fills: Vec::new(),
             checkpoints: Default::default(),
             worn_named: Default::default(),
             touched_list: 0,

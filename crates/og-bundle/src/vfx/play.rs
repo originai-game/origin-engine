@@ -1,6 +1,6 @@
 //! Playing a composed effect: what one instance draws at a point of its
 //! time ([`Vfx::draws_at`]) and what it cues while its time advances
-//! ([`Vfx::cues_timed`]: its events, shakes, sounds and flipbooks), from
+//! ([`Vfx::cues_timed`]: its events, shakes and sounds), from
 //! the effect, the instance's seed and start tick, its time and where the
 //! instance stands alone. Nothing here reads a world or a renderer, so a
 //! replay, a restore or a seek gives the same answers; the runtime turns
@@ -260,6 +260,10 @@ pub enum VfxDrawKind {
         grain: f32,
         edge: (f32, [f32; 4]),
     },
+    /// What a `flipbook` element shows now: `seconds` into its clip. In a
+    /// world og.vfx keeps a sprite for it; one that fills the screen is drawn
+    /// from this.
+    Flipbook { seconds: f32, color: [f32; 4] },
     /// What a `screen` element does to the picture now
     /// ([`super::VfxScreen`]'s fields).
     Screen {
@@ -295,11 +299,6 @@ pub enum VfxCue<'a> {
     Sound {
         element: usize,
         playback_rate: f32,
-        tick: u64,
-    },
-    /// A `flipbook` element starts, on `tick` of the instance's clock.
-    Flipbook {
-        element: usize,
         tick: u64,
     },
 }
@@ -480,12 +479,26 @@ impl Vfx {
                         playback_rate: pitch[0] + (pitch[1] - pitch[0]) * random(seed, i),
                         tick,
                     }),
-                    VfxKind::Flipbook { .. } => out.push(VfxCue::Flipbook { element: i, tick }),
                     _ => {}
                 }
             }
         }
         out
+    }
+
+    /// Element `i`, a flipbook without a `life` of its own, lasts as long as
+    /// its clip: `seconds`. What loads an effect says so before it plays.
+    pub fn set_clip_length(&mut self, i: usize, seconds: f32) {
+        let el = &mut self.elements[i];
+        if el.life <= 0.0 && matches!(el.kind, VfxKind::Flipbook { .. }) {
+            el.life = seconds;
+        }
+    }
+
+    /// Whether `el` starts before the part that repeats and ends inside it:
+    /// it plays once, as what is before that part does.
+    fn plays_once(el: &super::VfxElement, end: f32, [s0, s1]: [f32; 2]) -> bool {
+        el.at < s0 - 1e-4 && end < s1 - 1e-4
     }
 
     /// The elements in their life `elapsed` seconds into playback, each with
@@ -497,24 +510,53 @@ impl Vfx {
         rate: f32,
         stopped: Option<f64>,
     ) -> impl Iterator<Item = (usize, &'a super::VfxElement, f32)> {
+        // Seconds are kept as whole ticks added up: a tick that lands on an
+        // edge is on its far side.
+        let eps = 1e-3 / rate;
         let over = self.stops_at(stopped, rate).is_some_and(|s| elapsed >= s);
+        let edge = f64::from(eps);
+        let turned = |t: f64, by: f64| ((t + edge) % by - edge).max(0.0);
+        let mut repeated = false;
         let t = match self.sustain_ticks(rate) {
             Some((begin, end)) => {
                 let [begin, end] = [begin, end].map(|k| k as f64 / f64::from(rate));
                 match stopped {
-                    Some(s) if elapsed >= s => end + (elapsed - s),
+                    Some(s) if elapsed + edge >= s => end + (elapsed - s).max(0.0),
                     _ if elapsed < begin => elapsed,
-                    _ => begin + (elapsed - begin) % (end - begin),
+                    _ => {
+                        repeated = elapsed + edge >= end;
+                        begin + turned(elapsed - begin, end - begin)
+                    }
                 }
             }
-            None if self.looping => elapsed % self.cycle_seconds(rate),
+            None if self.looping => turned(elapsed, self.cycle_seconds(rate)),
             None => elapsed,
         } as f32;
         let elements = self.elements.iter().enumerate().filter(move |_| !over);
         elements.filter_map(move |(i, el)| {
-            let te = t - el.at;
-            (te >= 0.0 && te < el.life && self.plays(i, values)).then_some((i, el, te))
+            let (te, life) = (t - el.at, el.life);
+            let once =
+                repeated && (self.sustain).is_some_and(|s| Self::plays_once(el, el.at + life, s));
+            (te >= -eps && te < life - eps && !once && self.plays(i, values)).then_some((
+                i,
+                el,
+                te.max(0.0),
+            ))
         })
+    }
+
+    /// Its flipbooks showing `elapsed` seconds into playback, each with its
+    /// seconds in ([`Vfx::set_clip_length`] says how long).
+    pub fn flipbooks_at<'a>(
+        &'a self,
+        values: &'a VfxValues,
+        elapsed: f64,
+        rate: f32,
+        stopped: Option<f64>,
+    ) -> impl Iterator<Item = (usize, f32)> + 'a {
+        self.running(values, elapsed, rate, stopped)
+            .filter(|(_, el, _)| matches!(el.kind, VfxKind::Flipbook { .. }))
+            .map(|(i, _, te)| (i, te))
     }
 
     /// Its wind, force, fog and water elements as they are `elapsed` seconds into
@@ -962,6 +1004,7 @@ impl Vfx {
                 | VfxKind::Debris(_)
                 | VfxKind::Screen(_)
                 | VfxKind::Body(_)
+                | VfxKind::Flipbook { .. }
                     if alive =>
                 {
                     match of_scene((i, el), te, x, rnd, amount, at, local) {
@@ -1148,10 +1191,11 @@ impl Vfx {
             } else {
                 ((anchor - s0_sec + eps) / p_sec).floor().max(0.0) as u64
             };
+            let once = el.life > 0.0 && Self::plays_once(el, el_end, [s0, s1]);
             match &el.kind {
                 VfxKind::Emitter { seed: s, .. } => {
                     let first_pass = pass_num.saturating_sub(1);
-                    for pass in first_pass..=pass_num {
+                    for pass in (first_pass..=pass_num).filter(|p| !once || *p == 0) {
                         let pass_start_sec = pass as f64 * p_sec;
                         let pass_t = (elapsed - pass_start_sec) as f32;
                         let pass_te = pass_t - el.at;
@@ -1202,7 +1246,7 @@ impl Vfx {
                     ..
                 } => {
                     let first_pass = pass_num.saturating_sub(1);
-                    for pass in first_pass..=pass_num {
+                    for pass in (first_pass..=pass_num).filter(|p| !once || *p == 0) {
                         let pass_start_sec = pass as f64 * p_sec;
                         let pass_t = (elapsed - pass_start_sec) as f32;
                         let pass_te = pass_t - el.at;
@@ -1244,6 +1288,9 @@ impl Vfx {
                 }
                 _ => {
                     // Non-stateful elements (mesh, glow, beam, light, decal) in sustain.
+                    if once && pass_num > 0 {
+                        continue;
+                    }
                     let local_t = if in_outro {
                         if el_end <= s1 + 1e-4 || past_final {
                             continue;
@@ -1467,7 +1514,11 @@ impl Vfx {
                     angle_fade: *angle_fade,
                 }
             }
-            VfxKind::Solid { .. } | VfxKind::Debris(_) | VfxKind::Screen(_) | VfxKind::Body(_)
+            VfxKind::Solid { .. }
+            | VfxKind::Debris(_)
+            | VfxKind::Screen(_)
+            | VfxKind::Body(_)
+            | VfxKind::Flipbook { .. }
                 if alive =>
             {
                 return of_scene((i, el), te, x, rnd, amount, at, local);
@@ -1537,6 +1588,14 @@ fn of_scene(
                 hidden: holes.map_or(0.0, |d| (d.amount.eval(x, rnd) * amount).clamp(0.0, 1.0)),
                 grain: holes.map_or(0.0, |d| d.grain),
                 edge: holes.map_or((0.0, [1.0; 4]), |d| (d.edge_width, of(d.edge))),
+            })
+        }
+        VfxKind::Flipbook { color, .. } => {
+            let color = shaded(*color, at.tint, at.hue);
+            // On its last edge the next one's first drawing shows, not both.
+            (te < el.life - 1e-4).then(|| VfxDrawKind::Flipbook {
+                seconds: te,
+                color: [color[0], color[1], color[2], color[3] * amount.min(1.0)],
             })
         }
         VfxKind::Screen(s) => {
