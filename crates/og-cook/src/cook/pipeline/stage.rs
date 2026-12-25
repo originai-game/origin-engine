@@ -518,7 +518,7 @@ pub(crate) fn import(
             let result = if s.error.is_some() {
                 None
             } else {
-                import_source(s, texture_cache, &textures, &bases, rigs)
+                import_source(s, texture_cache, &textures, &bases, rigs, &files)
             };
             if let Some(model) = &mut s.gltf {
                 files.collect(model);
@@ -659,6 +659,7 @@ fn import_source(
     textures: &BTreeMap<String, Vec<u8>>,
     bases: &BTreeMap<String, model::process::TransferInput>,
     rigs: &anim::Rigs,
+    files: &model::ModelFiles,
 ) -> Option<Made> {
     let mut made = Made::default();
     let assets = assets_root(s);
@@ -707,9 +708,13 @@ fn import_source(
             }
             let checked =
                 source_path::checked(&module_root, &path).map_err(|e| format!("{file}: {e}"))?;
-            let bytes = read_file(checked).map_err(|e| format!("{file}: {e}"))?;
-            captured.borrow_mut().insert(path, bytes.as_slice().into());
-            return Ok(bytes);
+            let bytes = files
+                .capture(&checked)
+                .map_err(|e| format!("{file}: {e}"))?;
+            dependencies.borrow_mut().push(checked);
+            let owned = bytes.to_vec();
+            captured.borrow_mut().insert(path, bytes);
+            return Ok(owned);
         }
         let id = normalise_rel(&format!("{base}{file}"));
         if let Some(bytes) = textures.get(&id) {

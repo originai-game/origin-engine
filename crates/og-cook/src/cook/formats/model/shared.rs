@@ -5,6 +5,7 @@
 use super::{GltfSource, hash_bytes};
 use og_bake::transfer::Mips;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Clone)]
@@ -45,16 +46,40 @@ impl File {
     }
 }
 
+type Snapshot = Arc<OnceLock<Result<Arc<[u8]>, String>>>;
+
 #[derive(Default)]
-pub(crate) struct ModelFiles(Mutex<BTreeMap<[u8; 32], File>>);
+pub(crate) struct ModelFiles {
+    contents: Mutex<BTreeMap<[u8; 32], File>>,
+    inputs: Mutex<BTreeMap<PathBuf, Snapshot>>,
+}
 
 impl ModelFiles {
+    /// Each importer records its own dependency, but the owning modules'
+    /// captured inputs share one immutable snapshot per checked filesystem
+    /// path. Concurrent readers of other paths proceed independently.
+    pub(crate) fn capture(&self, path: &Path) -> Result<Arc<[u8]>, String> {
+        let slot = self
+            .inputs
+            .lock()
+            .expect("model inputs")
+            .entry(path.to_owned())
+            .or_default()
+            .clone();
+        slot.get_or_init(|| {
+            std::fs::read(path)
+                .map(Arc::from)
+                .map_err(|e| e.to_string())
+        })
+        .clone()
+    }
+
     // No I/O under the lock. The fingerprint only finds a candidate:
     // even colliding bytes are kept separate. The import owns the table;
     // no state survives a cook or crosses projects.
     fn share(&self, file: &mut File) {
         let key = *blake3::hash(file).as_bytes();
-        let mut map = self.0.lock().expect("model files");
+        let mut map = self.contents.lock().expect("model files");
         let canonical = map.entry(key).or_insert_with(|| file.clone());
         if !Arc::ptr_eq(&canonical.0, &file.0) && canonical[..] == file[..] {
             *file = canonical.clone();
@@ -84,6 +109,18 @@ impl GltfSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_checked_input_is_shared_only_within_one_import() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let files = ModelFiles::default();
+        let a = files.capture(&path).unwrap();
+        let b = files.capture(&path).unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
+        let next = ModelFiles::default().capture(&path).unwrap();
+        assert!(!Arc::ptr_eq(&a, &next));
+        assert_eq!(a, next);
+    }
 
     #[test]
     fn equal_inputs_share_only_content_dependent_work() {
