@@ -92,6 +92,45 @@ test("a held wheel stays while its key is down and closes when the release was n
   }
 });
 
+test("the pause key closes a bag that keeps the action map it was opened from, and only opens the pause menu over play", () => {
+  loadNativeHost();
+  const stack = defineScreenStack({
+    id: "ui", state: "session", initial: "playing", pause: { from: "playing", open: "paused" },
+    screens: {
+      playing: { world: "run", above: "hold", maps: ["session", "play"] },
+      bag: { maps: ["session"], open: { action: "bag", from: "playing" } },
+      paused: { maps: ["session"] },
+    },
+  });
+  const game = og.game({
+    states: stack.states, systems: [stack.router],
+    start: (world) => {
+      const defined = og.input.defineAction(world, { name: "bag", actionMap: "session", bindings: [{ control: "Tab" }] });
+      if (!defined.ok) throw new Error(defined.reason);
+      stack.start(world);
+    },
+  });
+  const result = createEngine(game as unknown as GameToken);
+  if (!result.ok) throw new Error(result.reason);
+  const engine = result.value;
+  const tap = (key: string) => {
+    for (const action of ["down", "up"]) {
+      engine.probe.input({ kind: "key", key, action } as never);
+      expect(engine.advance(2).ok).toBeTrue();
+    }
+    return stack.top(engine.world);
+  };
+  try {
+    expect(tap("Tab")).toBe("bag");
+    expect(tap("Escape")).toBe("playing");
+    expect(tap("Escape")).toBe("paused");
+    // The pause menu says itself what its back does (`Screen.onBack`).
+    expect(tap("Escape")).toBe("paused");
+  } finally {
+    engine.destroy();
+  }
+});
+
 test("a screen's camera frames the scene while it is up, blending in a world that runs and cutting in one that is held", () => {
   loadNativeHost();
   const stack = defineScreenStack({

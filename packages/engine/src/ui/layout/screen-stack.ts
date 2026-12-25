@@ -57,7 +57,7 @@ export interface ScreenRule {
   lock?: boolean;
   /** The HUD (`Hud`) is up on it. A play screen sets it true; a pause menu false; a wheel or a map over play leaves it out and keeps it. */
   hud?: boolean;
-  /** The input action that opens it over the screen `from` and, pressed again, closes it: a bag, a map, a journal. `hold` keeps it up only while the action is down: a wheel, which closes too when the release is never seen (the window lost its focus, a save was loaded). Its own `maps`, if it sets any, must keep the action's map. */
+  /** The input action that opens it over the screen `from` and, pressed again, closes it: a bag, a map, a journal. `hold` keeps it up only while the action is down: a wheel, which closes too when the release is never seen (the window lost its focus, a save was loaded). Its own `maps`, if it sets any, must keep the action's map. The pause key closes it too. */
   open?: { action: string; from: string; hold?: boolean };
   /** The entity, by name, whose og.VirtualCamera frames the scene while the screen is up, over any other: a title in the courtyard, a loadout at the smith's bench. The view blends to it by its `blendTime` while the world runs, and cuts to it while the world is held. */
   camera?: string;
@@ -101,7 +101,7 @@ export interface ScreenStack<Name extends string> {
   hud(stack: readonly string[]): "hidden" | "still" | "live";
   /** Tailwind enter/exit transition classes for `screen`'s configured `ScreenRule.transition`. */
   transitionClass(screen: Name): string;
-  /** Leaves every screen and shows `screen` alone. */
+  /** Leaves every screen and shows `screen` alone. `go`, `push`, `replace` and `back` are for `GameDesc.start` and tests: a system or a control asks with `request`, or it must declare every write of the router. */
   go(world: World, screen: Name, params?: Record<string, unknown>): void;
   /** Opens `screen` over the top one. */
   push(world: World, screen: Name, params?: Record<string, unknown>): void;
@@ -313,7 +313,10 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
         return open !== undefined && (open.from === top || (name === top && open.hold !== true)) && og.input.isActionJustPressed(world, open.action);
       });
       const holding = top === undefined ? undefined : rule(top).open;
-      if (pause !== undefined && top === pause.from && og.input.isActionJustPressed(world, PAUSE_ACTION)) push(world, pause.open);
+      const pausing = pause !== undefined && og.input.isActionJustPressed(world, PAUSE_ACTION);
+      if (pausing && top === pause.from) push(world, pause.open);
+      // Escape reaches the pause action, never the screen's own `onBack`, while `session` is among its maps.
+      else if (pausing && holding !== undefined && current(world).length > 1) back(world, desc.initial);
       else if (holding?.hold === true && current(world).length > 1 && !og.input.isActionDown(world, holding.action)) back(world, desc.initial);
       else if (pressed !== undefined && pressed === top) back(world, desc.initial);
       else if (pressed !== undefined) push(world, pressed);
