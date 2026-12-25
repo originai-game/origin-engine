@@ -1140,15 +1140,23 @@ impl RenderBackend for Picture {
 }
 
 /// A `screen` element changes the frame, never og.PostEffects, and `screen`
-/// 0 leaves the picture alone; a solid stands for its element's life.
+/// 0 leaves the picture alone; a solid stands for its element's life. A player
+/// who asked for no flashes sees at most a tenth of one, in the same world.
 #[test]
 fn solids_and_screens_draw_for_their_life_and_write_no_world_state() {
-    for (screen, flash) in [(1.0, 0.5), (0.5, 0.25), (0.0, 0.0)] {
+    for (screen, calm, flash, graded) in [
+        (1.0, false, 0.5, 0.4),
+        (0.5, false, 0.25, 0.2),
+        (0.0, false, 0.0, 0.0),
+        (1.0, true, 0.1, 0.1),
+    ] {
         let engine = watched(&Seen::default(), &Drawn::default());
         let seen = Pictures::default();
         set_render_backend(engine, Some(Box::new(Picture(seen.clone())))).unwrap();
         let post = || og_runtime::og_world_resource(engine, "og.PostEffects".into()).unwrap();
         let own = post();
+        let display = json!({ "reduceFlashing": calm });
+        og_runtime::og_render_set_display(engine, Some(&wire(display))).unwrap();
         let asset = og_load_vfx(engine, "base/fx/freeze".into()).unwrap();
         let desc = json!({ "asset": asset, "screen": screen });
         og_vfx_spawn(engine, Some(&wire(desc))).unwrap();
@@ -1158,7 +1166,7 @@ fn solids_and_screens_draw_for_their_life_and_write_no_world_state() {
         let (solids, flashed, contrast) = *seen.borrow().last().unwrap();
         assert_eq!(solids, 1);
         assert!((flashed - flash).abs() < 1e-5, "flash {flashed}");
-        assert!((contrast - flash * 0.8).abs() < 1e-5, "contrast {contrast}");
+        assert!((contrast - graded).abs() < 1e-5, "contrast {contrast}");
         assert_eq!(post(), own);
         ticks(engine, 25);
         assert_eq!(*seen.borrow().last().unwrap(), (0, 0.0, 0.0));
