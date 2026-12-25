@@ -197,7 +197,7 @@ pub(crate) fn build_at(
     let subdivisions = |n: u32| scaled(n + 1, 1) - 1;
     // og.render's own limit on a segment count.
     let segments = |n: u32, floor: u32| scaled(n.min(1 << 16), floor);
-    // physics and dynamic are run-time flags only: collision is owned by the
+    // physics, dynamic and joins are run-time flags only: collision is owned by the
     // consuming model or terrain pipeline.
     macro_rules! repeat { ($($kind:ident),+ $(,)?) => { match value {
         ModelGeometry(d) => d.uv_repeat,
