@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod bindings;
 mod bundles;
+mod changes;
 mod closure;
 #[cfg(test)]
 pub(crate) mod free_tests;
@@ -749,40 +750,43 @@ pub(crate) mod og_blob_bytes {
 /// A manifest the host cannot read at once (a web fetch in flight) keeps its
 /// bundle as it was. Answers the ids loaded again, and why any failed.
 pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
-    fn outputs(assets: &Assets, id: &str, owner: usize) -> Vec<u64> {
-        let Ok((bundle, _)) = assets.bundle_from(id, Some(owner)) else {
-            return Vec::new();
-        };
-        bundle
-            .manifest()
-            .outputs()
-            .filter(|o| {
-                o.id == id
-                    || o.id
-                        .strip_prefix(id)
-                        .is_some_and(|rest| rest.starts_with('#'))
-            })
-            .map(|o| o.hash)
-            .collect()
+    let delta = {
+        let st = eng.state.borrow();
+        let mut assets = eng.assets.borrow_mut();
+        match bundles::reload(&mut assets, &st.anim_assets) {
+            Ok(d) => d,
+            Err(error) => return (Vec::new(), vec![error]),
+        }
+    };
+    if delta.ids.is_empty() {
+        return (Vec::new(), Vec::new());
     }
-    let models: Vec<(usize, usize, String, Vec<u64>)> = {
+    let (mut loaded, mut failed) = (Vec::new(), Vec::new());
+    for update in delta.animations {
+        match update.apply(eng) {
+            Ok(id) => loaded.push(id),
+            Err(e) => failed.push(e),
+        }
+    }
+    let changed = delta.ids;
+    let models: Vec<_> = {
         let assets = eng.assets.borrow();
+        let rs = eng.render.borrow();
         assets
             .by_path
             .iter()
             .filter_map(|(key, &i)| {
-                if !key.starts_with("gltf:") || !eng.render.borrow().models.contains_key(&handle(i))
-                {
-                    return None;
-                }
                 let entry = &assets.entries[i];
                 let owner = entry.bundle?;
-                Some((
-                    i,
-                    owner,
-                    entry.path.clone(),
-                    outputs(&assets, &entry.path, owner),
-                ))
+                if key.starts_with("gltf:")
+                    && changed.contains(&entry.path)
+                    && rs.models.contains_key(&handle(i))
+                    && assets.bundle_from(&entry.path, Some(owner)).is_ok()
+                {
+                    Some((i, owner, entry.path.clone()))
+                } else {
+                    None
+                }
             })
             .collect()
     };
@@ -796,51 +800,38 @@ pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
                 let Payload::Scene(scene) = &entry.payload else {
                     return None;
                 };
-                Some((
-                    i,
-                    scene.bundle,
-                    scene.id.clone(),
-                    outputs(&assets, &scene.id, scene.bundle),
-                ))
+                changed
+                    .contains(&scene.id)
+                    .then(|| (i, scene.bundle, scene.id.clone()))
             })
             .collect()
     };
-    // The textures models share (assets the models name, not their own
-    // `#` outputs): decoded again in place when theirs changed, so every
-    // model naming one draws the edit.
-    let shared: Vec<(og_render::TextureHandle, usize, String, Vec<u64>)> = {
-        let (rs, assets) = (eng.render.borrow(), eng.assets.borrow());
+    let shared: Vec<_> = {
+        let assets = eng.assets.borrow();
+        let rs = eng.render.borrow();
         rs.shared
             .iter()
             .flat_map(|(&owner, shared)| shared.textures().map(move |(id, h)| (owner, id, h)))
-            .map(|(owner, id, h)| (h, owner, id.to_string(), outputs(&assets, id, owner)))
+            // Replacing a content-addressed map retires the old id.
+            // Its new id is loaded with the model, not into the old slot.
+            .filter(|(owner, id, _)| {
+                changed.contains(*id) && assets.bundle_from(id, Some(*owner)).is_ok()
+            })
+            .map(|(owner, id, h)| (h, owner, id.to_string()))
             .collect()
     };
-    let terrains: Vec<(usize, usize, String, Vec<u64>)> = {
-        let (rs, assets) = (eng.render.borrow(), eng.assets.borrow());
-        let cooked = rs.terrain.loaded.iter();
-        cooked
+    let terrains: Vec<_> = {
+        let rs = eng.render.borrow();
+        rs.terrain
+            .loaded
+            .iter()
             .filter_map(|(i, t)| {
-                let id = t.cooked.as_ref()?.id.clone();
-                let owner = t.bundle.or(assets.default_bundle)?;
-                let was = outputs(&assets, &id, owner);
-                Some((i, owner, id, was))
+                let name = &t.cooked.as_ref()?.id;
+                changed.contains(name).then(|| (i, name.clone()))
             })
             .collect()
     };
-    // Every manifest is read again, models or not: timelines and the
-    // other assets read again after this compare against it.
-    {
-        let mut assets = eng.assets.borrow_mut();
-        if let Err(error) = bundles::reload(&mut assets) {
-            return (Vec::new(), vec![error]);
-        }
-    }
-    let (mut loaded, mut failed) = (Vec::new(), Vec::new());
-    for (index, owner, id, before) in scenes {
-        if outputs(&eng.assets.borrow(), &id, owner) == before {
-            continue;
-        }
+    for (index, owner, id) in scenes {
         let decoded = decode_scene(&eng.assets.borrow(), &id, owner);
         match decoded {
             Ok(Some(scene)) => {
@@ -861,10 +852,7 @@ pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
             Err(e) => failed.push(format!("{id}: {e}")),
         }
     }
-    for (h, owner, id, before) in shared {
-        if outputs(&eng.assets.borrow(), &id, owner) == before {
-            continue;
-        }
+    for (h, owner, id) in shared {
         let decoded = decode_from(eng, &id, Some(owner));
         let mut rs = eng.render.borrow_mut();
         match decoded {
@@ -880,11 +868,7 @@ pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
         drop(rs);
         crate::world::stream::mips::reset(eng, h);
     }
-    for (index, owner, id, before) in models {
-        let now = outputs(&eng.assets.borrow(), &id, owner);
-        if now.is_empty() || now == before {
-            continue;
-        }
+    for (index, owner, id) in models {
         let shared = !eng
             .render
             .borrow()
@@ -892,15 +876,15 @@ pub(crate) fn refresh(eng: &Engine) -> (Vec<String>, Vec<String>) {
             .proxies
             .contains_key(&handle(index));
         match add_gltf(eng, &id, owner, Some(index), shared) {
-            Ok(_) => loaded.push(id),
+            Ok(_) => {
+                let rs = &mut *eng.render.borrow_mut();
+                crate::present::fx::forget_skinned(&mut rs.scene, &mut rs.fx, &id);
+                loaded.push(id);
+            }
             Err(e) => failed.push(format!("{id}: {e}")),
         }
     }
-    for (index, owner, id, before) in terrains {
-        let now = outputs(&eng.assets.borrow(), &id, owner);
-        if now.is_empty() || now == before {
-            continue;
-        }
+    for (index, id) in terrains {
         match crate::bind::terrain::refresh(eng, index) {
             Ok(()) => loaded.push(id),
             Err(e) => failed.push(format!("{id}: {e}")),

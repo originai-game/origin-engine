@@ -124,6 +124,40 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
         m.x_axis.x.abs() < 0.001 && (m.x_axis.y - 1.0).abs() < 0.001,
         "{m:?}"
     );
+    drop(matrices);
+    #[cfg(not(feature = "publish"))]
+    {
+        // A running, paused-at-end player must use revised keys without
+        // another spawn, load or command. A bad edit keeps the same player.
+        let file = root.join("content/panel.ts");
+        let old = std::fs::read_to_string(&file).unwrap();
+        let edit = |source: &str| {
+            std::fs::write(&file, source).unwrap();
+            let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+            assert!(report.ok(), "{:?}", report.errors());
+            let before = hash();
+            let refresh = dev_refresh(engine).unwrap();
+            assert_eq!(hash(), before);
+            assert!(og_engine_advance(engine, 1).ok);
+            assert!(og_engine_frame(engine, 0.0).ok);
+            refresh.warnings
+        };
+        let changed = old.replace("[2,1,0]", "[4,1,0]");
+        let warning = edit(&changed);
+        assert!(warning.is_empty(), "{warning:?}");
+        assert!((drawn.borrow()[0].w_axis.x - 10.0).abs() < 0.001);
+        let current = og_load_animation(engine, "base/panel".into()).unwrap();
+        assert_eq!(animation.skeleton, current.skeleton);
+        assert_eq!(animation.clips[0].clip, current.clips[0].clip);
+        let warning = edit(&old.replace("name:'open'", "name:'close'"));
+        assert!(
+            warning.iter().any(|e| e.contains("missing clip")),
+            "{warning:?}"
+        );
+        assert!((drawn.borrow()[0].w_axis.x - 10.0).abs() < 0.001);
+        assert!(edit(&old).is_empty());
+        assert!((drawn.borrow()[0].w_axis.x - 8.0).abs() < 0.001);
+    }
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();
 }

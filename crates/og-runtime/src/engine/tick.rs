@@ -885,10 +885,27 @@ pub fn call_value(id: u32, method: &str, params: Value) -> Result<Value, og_prob
         rprobe::invoke_value(p, w, method, &params)
     });
     let swapped = answer.as_ref().is_ok_and(|a| a.1);
+    let warnings_at = swapped.then(|| eng.state.borrow().warnings.len());
     let registered = rprobe::after_reload(&eng, swapped);
     rprobe::resync_names(&eng);
-    let (res, _) = answer.map_err(internal)?;
+    let (mut res, _) = answer.map_err(internal)?;
     registered.map_err(internal)?;
+    // A mixed edit refreshes cooked files *after* world migration. Its
+    // failures belong in the reload receipt too, as for an asset-only edit.
+    if let Some(start) = warnings_at
+        && let Ok(value) = &mut res
+        && let Some(warnings) = value.get_mut("warnings").and_then(Value::as_array_mut)
+    {
+        let state = eng.state.borrow();
+        warnings.extend(
+            state
+                .warnings
+                .iter()
+                .skip(start)
+                .cloned()
+                .map(Value::String),
+        );
+    }
     res
 }
 

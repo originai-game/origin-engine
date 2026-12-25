@@ -191,7 +191,10 @@ pub(super) fn poll(assets: &mut Assets, root: usize) {
 
 /// Replace the open manifest set together: a cook can move an ID between packs.
 /// Validate identities before replacing either owner and re-link changed pins.
-pub(super) fn reload(assets: &mut Assets) -> Result<(), String> {
+pub(super) fn reload(
+    assets: &mut Assets,
+    animations: &crate::bind::anim::AnimAssets,
+) -> Result<changes::Changes, String> {
     let dependencies: BTreeSet<_> = assets.required.values().flatten().copied().collect();
     let mut fresh = Vec::new();
     for (i, entry) in assets.entries.iter().enumerate() {
@@ -204,7 +207,7 @@ pub(super) fn reload(assets: &mut Assets) -> Result<(), String> {
             None => read(&path),
         };
         let bytes = match got {
-            Fetch::Pending => return Ok(()),
+            Fetch::Pending => return Ok(changes::Changes::default()),
             Fetch::Failed(e) => return Err(format!("{path}: {e}")),
             Fetch::Ready(bytes) => bytes,
         };
@@ -222,6 +225,9 @@ pub(super) fn reload(assets: &mut Assets) -> Result<(), String> {
             }
         }
     }
+    let Some(diff) = changes::Changes::between(assets, &fresh, animations)? else {
+        return Ok(changes::Changes::default());
+    };
     assets.pinned.retain(|i, _| !dependencies.contains(i));
     let indices: Vec<_> = fresh.iter().map(|(i, ..)| *i).collect();
     for (i, bundle, dir) in fresh {
@@ -238,7 +244,7 @@ pub(super) fn reload(assets: &mut Assets) -> Result<(), String> {
             return Err(e.clone());
         }
     }
-    Ok(())
+    Ok(diff)
 }
 
 /// Resolve relative manifest paths for files and URLs, without filesystem I/O:

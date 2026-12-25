@@ -21,6 +21,9 @@
 //! weights; the skinned copies of the primitives are made from the
 //! `#anim` blob's streams the first time such an entity is drawn.
 
+mod refresh;
+pub(crate) use refresh::Revision;
+
 use crate::engine::{Engine, engine};
 use crate::host::wire::{
     self, Animation, ClipInfo, GraphDesc, HumanBone, Humanoid, HumanoidDesc, MirrorDesc,
