@@ -628,7 +628,7 @@ impl RenderInfo {
     /// Whether the adapter is a software rasterizer (lavapipe, llvmpipe,
     /// SwiftShader): the `vulkan-cpu` tier ([`is_software_adapter`]).
     pub fn software(&self) -> bool {
-        is_software_adapter(self.device_type, &self.adapter)
+        is_software_adapter(self.device_type, &self.adapter) && !og_gpu::vsm_as_hardware()
     }
 
     /// The name gfx reference frames are filed under, and the tier the probe

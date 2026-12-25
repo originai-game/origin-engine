@@ -38,7 +38,9 @@ impl Renderer {
         }: AdapterPlanInputs<'_>,
     ) -> AdapterPlanOutputs {
         let adapter_info = adapter.get_info();
-        let software = is_software_adapter(adapter_info.device_type, &adapter_info.name);
+        // The experiment draws a hardware frame on a software adapter to check its modes.
+        let software = is_software_adapter(adapter_info.device_type, &adapter_info.name)
+            && !og_gpu::vsm_as_hardware();
         let tier = Tier::for_device(desc.tier, &adapter_info, adapter.features());
         // What the adapter has, less what the caller treats as absent,
         // under the tier's ceiling (caps.rs): every decision below about

@@ -35,6 +35,11 @@ pub fn compat_wgsl(wgsl: &str) -> String {
     shader_composer::lower_compat(wgsl).into_owned()
 }
 
+/// Whether a software adapter draws what a hardware one does (OG_VSM_AS_HARDWARE).
+pub fn vsm_as_hardware() -> bool {
+    std::env::var_os("OG_VSM_AS_HARDWARE").is_some()
+}
+
 /// Whether the experiment's page table is a sampled texture (OG_VSM_TEX).
 pub fn vsm_sampled() -> bool {
     vsm_mode() > 0 && std::env::var_os("OG_VSM_TEX").is_some()
