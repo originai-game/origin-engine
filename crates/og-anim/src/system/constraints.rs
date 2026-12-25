@@ -268,12 +268,21 @@ pub(super) fn prepare_foot_lock(
             && points[0].y + 0.5 * landing < points[1].y
             && points[0].y <= previous[0].y
             && travel[0] <= approach;
+        // A walk/run blend can land on the forefoot without a heel strike.
+        // Test descent on the ball before changing to the bending toe probe.
+        let ball_strike = matches!(old, Lock::Free)
+            && walking
+            && !estimated
+            && points[1].y < points[0].y
+            && points[1].y <= frame.w_axis.y + 0.5 * landing
+            && points[1].y < previous[1].y
+            && travel[1] <= approach;
         if let Some(tip) = tip
             && surface.is_none()
             && projected
             && turn.is_none()
             && (walking || (!idle && !braking))
-            && (prev.roll_offset.is_some() || heel_strike)
+            && (prev.roll_offset.is_some() || heel_strike || ball_strike)
         {
             rolling = true;
             // Only a measured tip can take over from the heel. Otherwise
@@ -293,10 +302,19 @@ pub(super) fn prepare_foot_lock(
             // A toe rising from below the floor is still in contact.
             let supported = if heel_strike {
                 low == 0
+            } else if ball_strike {
+                low == 1 && height[1] <= landing
             } else {
                 (points[low] - previous[low]).with_y(0.).length() <= approach
             };
-            pivot = (supported && (!lift || (!estimated && height[low] <= landing))).then_some(low);
+            // A compressed heel can rise quickly as the sole flattens.
+            // Don't carry that exception into toe-off on a terminal toe.
+            let grounded = if estimated {
+                low == 0 && height[0] <= 0.
+            } else {
+                height[low] <= landing
+            };
+            pivot = (supported && (!lift || grounded)).then_some(low);
         } else if let Lock::Releasing(delta, t) = old
             && t < fl.release
             && delta.length() * (1. - t / fl.release) > dt * fl.max_plant_speed

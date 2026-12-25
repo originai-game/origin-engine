@@ -887,18 +887,28 @@ fn shoe_skeleton() -> SkeletonAsset {
 #[test]
 fn walking_support_rolls_from_heel_to_bending_toe_then_releases() {
     for speed in [1.2, 1.6, 2.] {
-        check_walking_support(speed);
+        check_walking_support(speed, false);
     }
 }
 
-fn check_walking_support(speed: f32) {
+#[test]
+fn blended_stride_can_plant_the_bending_toe_without_a_heel_strike() {
+    check_walking_support(1.6, true);
+}
+
+fn check_walking_support(speed: f32, forefoot_first: bool) {
     let (mut world, anim) = new_world();
     anim.set_environment(SlopedGround(None));
     anim.add_skeleton(1, shoe_skeleton()).unwrap();
     idle_walk_graph(&anim);
     let mut clip = make_dummy_clip("move");
+    let pitch = if forefoot_first {
+        [0., 0.03, 0.06, 0.06, 0.06, 0.06]
+    } else {
+        [-0.15, -0.12, -0.10, 0., 0., 0.]
+    };
     for (node, name, angles) in [
-        (7, "foot.R", [-0.15, -0.12, -0.10, 0., 0., 0.]),
+        (7, "foot.R", pitch),
         (8, "toe.R", [0., 0., 0., 0.1, 0.2, 0.3]),
     ] {
         clip.channels.push(Channel {
@@ -968,8 +978,9 @@ fn check_walking_support(speed: f32) {
         anim.foot_contact(foot).unwrap()
     };
     step(&mut world, 0.);
-    let heel = step(&mut world, 0.005);
-    assert!(!heel.forefoot && heel.anchor.is_some());
+    let landing = step(&mut world, 0.005);
+    assert_eq!(landing.forefoot, forefoot_first);
+    assert!(landing.anchor.is_some());
     let snap = world.snapshot();
     let roll = |world: &mut World| {
         let mut last = None;
