@@ -371,7 +371,7 @@ pub fn hasIcon(
 ) -> bool {
 }
 
-/// The UI's clock in seconds: frames built over the tick rate (simulation time, never the wall clock).
+/// The UI's clock in seconds: frames built over the tick rate (simulation time, never the wall clock). Read it while the interface is built or a binding runs; in a press handler or a system it is 0 with a warning, and `world.resource(og.Time)` has the time.
 pub fn seconds() -> f64 {}
 
 /// The writing direction of the frame being built, `ltr` or `rtl` (og.i18n's locale sets it): code that draws its own arrows, chevrons or progress along a line mirrors them by it; layout mirrors rows and insets itself.
