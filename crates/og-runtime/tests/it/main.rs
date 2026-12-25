@@ -99,6 +99,8 @@ mod tween_system_access;
 mod ui_ids;
 #[path = "../vfx.rs"]
 mod vfx;
+#[path = "../voxel_nav.rs"]
+mod voxel_nav;
 #[path = "../wave2_persistence.rs"]
 mod wave2_persistence;
 #[path = "../wire.rs"]

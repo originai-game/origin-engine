@@ -564,6 +564,32 @@ impl NavMesh {
         Some(t)
     }
 
+    /// The ground under `tiles` changed: their salts and the mesh's version go
+    /// up now, and [`Self::renew_tiles`] builds them before the mesh is read.
+    pub(in crate::nav) fn outdate_tiles(&mut self, tiles: &[usize]) {
+        if tiles.is_empty() {
+            return;
+        }
+        for &t in tiles {
+            self.bump_salt(t);
+        }
+        self.version += 1;
+    }
+
+    /// Builds the tiles that come with a new layer, and links each to its
+    /// neighbours again. What [`Self::outdate_tiles`] counted is not counted
+    /// twice.
+    pub(in crate::nav) fn renew_tiles(&mut self, layers: Vec<(usize, Option<Vec<u8>>)>) {
+        let tiles: Vec<usize> = layers.iter().map(|&(t, _)| t).collect();
+        for (t, layer) in layers {
+            if let Some(layer) = layer {
+                self.tiles[t] = self.build_tile_from_lz4(t, layer);
+            }
+        }
+        self.relink_dirty_tiles(&tiles);
+        self.resolve_links_for(&tiles);
+    }
+
     /// Restores tile salts after a snapshot restore so saved [`PolyRef`] handles
     /// validate identically.
     pub fn restore_salts(&mut self, salts: &[u16]) {

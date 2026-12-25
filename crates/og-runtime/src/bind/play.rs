@@ -1318,19 +1318,13 @@ pub fn og_play_eqs_query(world: u32, desc: Option<&[u8]>) -> Result<Vec<wire::Eq
         if nav_handle == 0 {
             return Some(pt);
         }
-        crate::bind::agents::with(world, |m| {
-            let navs = m
-                .navs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match navs.get(nav_handle) {
-                Some(og_ai::nav::Nav::Mesh(mesh)) => mesh
-                    .nearest(pt, Vec3::splat(2.0))
-                    .map(|(_, snapped)| snapped),
-                _ => None,
-            }
-        })
-        .flatten()
+        let navs = crate::bind::nav::navs(world).ok()?;
+        match og_core::lock(&navs).get(nav_handle) {
+            Some(og_ai::nav::Nav::Mesh(mesh)) => mesh
+                .nearest(pt, Vec3::splat(2.0))
+                .map(|(_, snapped)| snapped),
+            _ => None,
+        }
     };
     let los = |from: Vec3, to: Vec3| -> bool {
         let Some(pq) = &query else { return true };

@@ -244,6 +244,9 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         return Ok(());
     }
     let mut navs = lock(&sys.navs);
+    if let Some(cells) = &desc.cells {
+        navs.settle(cells);
+    }
     navs.refresh_flows();
     let mut state = lock(&sys.state);
     let State {
@@ -1249,6 +1252,7 @@ mod nav_perf_tests {
             NavDesc {
                 plane: Plane::Xz,
                 raycast: None,
+                cells: None,
                 plans_per_tick: PLANS_PER_TICK,
             },
         )
@@ -1293,6 +1297,7 @@ mod nav_perf_tests {
             NavDesc {
                 plane: Plane::Xz,
                 raycast: None,
+                cells: None,
                 plans_per_tick: PLANS_PER_TICK,
             },
         )

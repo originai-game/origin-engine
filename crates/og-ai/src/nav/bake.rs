@@ -170,6 +170,16 @@ impl Voxeliser {
     }
 }
 
+/// Refuses a level of more columns than a bake takes, naming the fix.
+pub(super) fn check_size(width: u32, depth: u32, cell_size: f32) -> Result<(), String> {
+    if u64::from(width) * u64::from(depth) > MAX_CELLS {
+        return Err(format!(
+            "the level is {width} × {depth} cells at cell size {cell_size}: raise cellSize or bake a smaller box"
+        ));
+    }
+    Ok(())
+}
+
 /// Voxelises `triangles` (world space, counter-clockwise front faces) inside
 /// `bounds` (or their own bounds) into per-tile LZ4-compressed eroded Recast
 /// compact heightfields ([`BakedGrid`]). Refuses an empty input or a grid of
@@ -202,11 +212,7 @@ pub fn bake(
     let cs = v.cs;
     let width = ((max.x - min.x) / cs).ceil().max(1.0) as u32;
     let depth = ((max.z - min.z) / cs).ceil().max(1.0) as u32;
-    if (width as u64) * (depth as u64) > MAX_CELLS {
-        return Err(format!(
-            "the level is {width} × {depth} cells at cell size {cs}: raise cellSize or bake a smaller box"
-        ));
-    }
+    check_size(width, depth, cs)?;
     let ts = v.ts;
     let tiles_x = width.div_ceil(ts).max(1);
     let tiles_z = depth.div_ceil(ts).max(1);

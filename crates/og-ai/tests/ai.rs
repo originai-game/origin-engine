@@ -103,6 +103,7 @@ fn scene(behaviour: &str, wall: bool) -> Scene {
         NavDesc {
             plane: Plane::Xy,
             raycast: None,
+            cells: None,
             plans_per_tick: 0,
         },
     )
