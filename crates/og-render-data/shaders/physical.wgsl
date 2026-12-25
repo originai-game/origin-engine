@@ -324,17 +324,14 @@ fn eye_area(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3
   let shadow = select(1.0, light_visibility(source, p, geo, ShadowReceiver(true, frag)), receives);
   var o: Shade;
   let base = area_shade(light, s, p, n, geo, v);
-  o.diffuse = base.diffuse * shadow * (1.0 - iris.share);
-  var tears = s;
-  tears.f0 = vec3<f32>(0.04);
-  tears.roughness = s.coat_roughness;
-  tears.metallic = 1.0;
-  o.specular = (base.specular * base_facing(s) + area_shade(light, tears, p, s.coat_normal, geo, v).specular * s.coat) * shadow;
+  let tears = area_coat(light, s, p, geo, v);
+  o.diffuse = base.diffuse * (tears.keep * shadow * (1.0 - iris.share));
+  o.specular = (base.specular * (base_facing(s) * tears.keep) + tears.specular) * shadow;
   if (iris.share > 0.0) {
     iris_lit = iris_light(normalize(away), physical.transmission.z);
     if (iris_lit.gain > 0.0) {
       let open = select(1.0, iris_open(source, p), receives);
-      o.diffuse += area_shade(light, s, p + iris_lit.from_here, iris_lit.n, iris_lit.n, v).diffuse * (iris_lit.gain * open * iris.share);
+      o.diffuse += area_shade(light, s, p + iris_lit.from_here, iris_lit.n, iris_lit.n, v).diffuse * (iris_lit.gain * open * iris.share * tears.keep);
     }
   }
   return o;
@@ -485,11 +482,12 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
     let a = area_shade(light, s, p, n, geo, v);
     let away = light.position_range.xyz - p;
     let shadow = select(1.0, light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, away), ShadowReceiver(true, frag)), receives);
-    o.diffuse = a.diffuse * shadow;
-    o.specular = a.specular * shadow;
+    let coat = area_coat(light, s, p, geo, v);
+    o.diffuse = a.diffuse * (coat.keep * shadow);
+    o.specular = (a.specular * coat.keep + coat.specular) * shadow;
     if (receives && k.subsurface > 0.0) {
       let crossed = subsurface_crossed(ShadowLight(light, false), k, p, geo, normalize(away), frag);
-      if (any(crossed > vec3<f32>(0.0))) { o.diffuse += area_shade(light, s, p, -geo, -geo, v).diffuse * k.subsurface * crossed; }
+      if (any(crossed > vec3<f32>(0.0))) { o.diffuse += area_shade(light, s, p, -geo, -geo, v).diffuse * k.subsurface * crossed * coat.keep; }
     }
     return o;
   }
