@@ -8,15 +8,15 @@ pub(super) const DEBRIS_REACH: f32 = 12.0;
 
 /// A stream of 0..1 numbers from a seed (splitmix64): a debris chip's
 /// every number, the same each frame.
-pub(super) struct Seeded(pub(super) u64);
+pub(crate) struct Seeded(pub(crate) u64);
 
 impl Seeded {
-    pub(super) fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         og_core::hash::unit24_of64(og_core::hash::splitmix64_next(&mut self.0))
     }
 
     /// A direction, evenly over the sphere.
-    pub(super) fn unit(&mut self) -> Vec3 {
+    pub(crate) fn unit(&mut self) -> Vec3 {
         let z = self.next() * 2.0 - 1.0;
         let a = self.next() * std::f32::consts::TAU;
         let r = (1.0 - z * z).max(0.0).sqrt();
@@ -51,6 +51,32 @@ pub(super) fn push_chip(
     if rs.scene.objects.debris.len() + 1 >= og_render::MAX_DEBRIS {
         return false;
     }
+    let variant = (seed.next() * og_render::CHIP_VARIANTS as f32) as u32 % og_render::CHIP_VARIANTS;
+    let (mesh, points) = chip_meshes(rs)[variant as usize].clone();
+    let axis = seed.unit();
+    let rotation =
+        og_core::math::quat_from_axis_angle(axis, seed.next() * std::f32::consts::TAU) * turn;
+    let piece = og_render::DebrisPiece {
+        id: chip.id,
+        tick: chip.tick,
+        clock: None,
+        position: chip.position,
+        rotation,
+        scale: chip.scale,
+        velocity: chip.velocity,
+        angular_velocity: chip.angular,
+        points,
+        friction: 0.7,
+        restitution: 0.2,
+        reach: chip.reach,
+        instances: Vec::new(),
+    };
+    push_piece(rs, piece, (mesh, chip.material, Mat4::IDENTITY), look, keys)
+}
+
+/// The chip shapes (og_render::chip) and their hulls' points, made at the
+/// first.
+pub(crate) fn chip_meshes(rs: &mut RenderState) -> &[(MeshHandle, Vec<Vec3>)] {
     if rs.fx.chip_meshes.is_empty() {
         rs.fx.chip_meshes = (0..og_render::CHIP_VARIANTS)
             .map(|v| {
@@ -66,48 +92,48 @@ pub(super) fn push_chip(
             })
             .collect();
     }
-    let variant = (seed.next() * og_render::CHIP_VARIANTS as f32) as u32 % og_render::CHIP_VARIANTS;
-    let (mesh, points) = rs.fx.chip_meshes[variant as usize].clone();
-    let axis = seed.unit();
-    let rotation =
-        og_core::math::quat_from_axis_angle(axis, seed.next() * std::f32::consts::TAU) * turn;
-    let body = Mat4::from_scale_rotation_translation(chip.scale, rotation, chip.position);
-    if rs.scene.meshlet_drawable(mesh, chip.material) {
-        let at = rs.scene.objects.instances.len();
-        rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
-        rs.scene.objects.instance_levels[at] = 0;
+    &rs.fx.chip_meshes
+}
+
+/// Draws `piece` as one instance the debris layer moves, its mesh, its
+/// material and the way from the piece's frame to the mesh's. False once the
+/// layer is full.
+pub(crate) fn push_piece(
+    rs: &mut RenderState,
+    mut piece: og_render::DebrisPiece,
+    (mesh, material, to_mesh): (MeshHandle, MaterialHandle, Mat4),
+    look: &super::fx::ModelLook,
+    keys: &mut Vec<(u64, u32)>,
+) -> bool {
+    let objects = &mut rs.scene.objects;
+    if objects.debris.len() + 1 >= og_render::MAX_DEBRIS {
+        return false;
     }
-    let index = rs.scene.objects.instances.len() as u32;
+    let index = objects.instances.len();
+    let body = Mat4::from_scale_rotation_translation(piece.scale, piece.rotation, piece.position);
+    if rs.scene.meshlet_drawable(mesh, material) {
+        let levels = &mut rs.scene.objects.instance_levels;
+        levels.resize(index + 1, u8::MAX);
+        levels[index] = 0;
+    }
     rs.scene.objects.instances.push(og_render::Instance {
         mesh,
-        material: chip.material,
-        transform: body,
+        material,
+        transform: body * to_mesh,
         material_layer: None,
         fx: look.fx,
         cast_shadows: look.cast,
         receive_shadows: look.receive,
         sway: 0.0,
     });
-    keys.push((chip.id, 0));
-    rs.scene.objects.debris.push(og_render::DebrisPiece {
-        id: chip.id,
-        tick: chip.tick,
-        position: chip.position,
-        rotation,
-        scale: chip.scale,
-        velocity: chip.velocity,
-        angular_velocity: chip.angular,
-        points,
-        friction: 0.7,
-        restitution: 0.2,
-        reach: chip.reach,
-        instances: vec![(index, Mat4::IDENTITY)],
-    });
+    keys.push((piece.id, 0));
+    piece.instances = vec![(index as u32, to_mesh)];
+    rs.scene.objects.debris.push(piece);
     true
 }
 
 /// A chip's id: its source's, mixed with which of its chips it is.
-pub(super) fn chip_id(source: u64, k: u32) -> u64 {
+pub(crate) fn chip_id(source: u64, k: u32) -> u64 {
     source ^ (u64::from(k) + 1).wrapping_mul(0xd6e8_feb8_6659_fd93)
 }
 

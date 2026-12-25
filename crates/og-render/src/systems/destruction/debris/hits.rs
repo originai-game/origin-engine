@@ -187,6 +187,7 @@ impl Device {
             .map(|(k, position)| DebrisPiece {
                 id: k as u64,
                 tick: 0,
+                clock: None,
                 position,
                 rotation: Quat::from_rotation_x(k as f32),
                 scale: Vec3::ONE,

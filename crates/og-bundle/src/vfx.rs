@@ -140,6 +140,42 @@ pub struct VfxSurface {
     pub tile: [f32; 2],
 }
 
+impl VfxSurface {
+    pub fn textures(&mut self) -> impl Iterator<Item = &mut String> {
+        [&mut self.map, &mut self.normal, &mut self.arm]
+            .into_iter()
+            .flatten()
+    }
+}
+
+/// The most pieces a `debris` element throws.
+pub const MAX_DEBRIS: u32 = 256;
+
+/// The pieces a `debris` element throws, each number drawn by the effect's
+/// seed.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct VfxDebris {
+    /// `None`: broken stone, in the shapes a fractured prop sheds.
+    pub shape: Option<VfxShape>,
+    pub surface: VfxSurface,
+    /// The shape's scale along its own axes.
+    pub proportions: [f32; 3],
+    pub count: u32,
+    /// Metres.
+    pub size: [f32; 2],
+    /// Metres a second.
+    pub speed: [f32; 2],
+    /// Degrees from the element's up.
+    pub spread: f32,
+    /// Of the disc they start in (m).
+    pub radius: f32,
+    /// Degrees a second at most.
+    pub spin: f32,
+    pub bounce: f32,
+    /// Seconds they dissolve over at the element's end.
+    pub fade: f32,
+}
+
 /// How a `body` element changes the model the effect is on
 /// (`og.Vfx.body`), over its life; the model is as it was once it ends.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -305,6 +341,8 @@ pub enum VfxKind {
         /// Seconds it dissolves over at its end.
         fade: f32,
     },
+    /// Pieces that fly, fall and come to rest.
+    Debris(VfxDebris),
     /// Changes how the model the effect is on looks.
     Body(VfxBody),
     Shake {
@@ -347,6 +385,7 @@ impl VfxKind {
             VfxKind::Decal { .. } => "decal",
             VfxKind::Glow { .. } => "glow",
             VfxKind::Solid { .. } => "solid",
+            VfxKind::Debris(_) => "debris",
             VfxKind::Body(_) => "body",
             VfxKind::Shake { .. } => "shake",
             VfxKind::HitStop => "hit-stop",
@@ -354,6 +393,15 @@ impl VfxKind {
             VfxKind::Screen(_) => "screen",
             VfxKind::Sound { .. } => "sound",
             VfxKind::Flipbook { .. } => "flipbook",
+        }
+    }
+
+    /// The shape of a lit object, `None` for debris of its own stone.
+    fn solid_shape(&self) -> Option<&VfxShape> {
+        match self {
+            VfxKind::Solid { shape, .. } => Some(shape),
+            VfxKind::Debris(d) => d.shape.as_ref(),
+            _ => None,
         }
     }
 }
@@ -407,8 +455,8 @@ impl Vfx {
                         push(&mut r.textures, t);
                     }
                 }
-                VfxKind::Solid { shape, surface, .. } => {
-                    if let VfxShape::Model(m) = shape {
+                VfxKind::Solid { surface, .. } | VfxKind::Debris(VfxDebris { surface, .. }) => {
+                    if let Some(VfxShape::Model(m)) = e.kind.solid_shape() {
                         push(&mut r.models, m);
                     }
                     for t in [&surface.map, &surface.normal, &surface.arm]
@@ -448,6 +496,7 @@ impl Vfx {
                 VfxKind::Light { color, .. } => *color = rgb,
                 VfxKind::Emitter { .. }
                 | VfxKind::Solid { .. }
+                | VfxKind::Debris(_)
                 | VfxKind::Shake { .. }
                 | VfxKind::HitStop
                 | VfxKind::SlowMotion { .. }

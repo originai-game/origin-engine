@@ -739,6 +739,7 @@ pub(super) fn models(
             let piece = og_render::DebrisPiece {
                 id: d.id,
                 tick: d.tick,
+                clock: None,
                 position,
                 rotation,
                 scale,

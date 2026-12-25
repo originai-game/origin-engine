@@ -25,7 +25,9 @@ use og_render::{
 };
 use std::sync::Arc;
 
+mod debris;
 mod sweep;
+pub(crate) use debris::Thrown;
 use sweep::Edge;
 pub(crate) use sweep::Sweeps;
 
@@ -602,6 +604,7 @@ pub(crate) fn extract(
         rs.vfx_layers.clear();
     }
     if playing.is_empty() {
+        rs.thrown = Default::default();
         if frame {
             rs.vfx_drawn = 0;
             rs.vfx_dropped = 0;
@@ -708,6 +711,7 @@ pub(crate) fn extract(
             screen,
             draws,
             drawn,
+            scale,
             ..
         } = p;
         let made = |s: &og_render::RenderScene| {
@@ -958,9 +962,14 @@ pub(crate) fn extract(
                         normal_scale,
                     });
                 }
-                (VfxDrawKind::Solid { transform, reveal }, Link::Solid { mesh, material, .. }) => {
+                (
+                    VfxDrawKind::Solid { transform, reveal },
+                    Link::Solid {
+                        meshes, material, ..
+                    },
+                ) => {
                     rs.scene.objects.instances.push(og_render::Instance {
-                        mesh: *mesh,
+                        mesh: meshes[0].0,
                         material: *material,
                         transform,
                         material_layer: None,
@@ -974,6 +983,22 @@ pub(crate) fn extract(
                         sway: 0.0,
                     });
                     keys.push((id, 0));
+                }
+                (kind @ VfxDrawKind::Debris { .. }, link @ Link::Solid { .. }) => {
+                    let og_bundle::vfx::VfxKind::Debris(what) = &l.vfx.elements[d.element].kind
+                    else {
+                        continue;
+                    };
+                    let on = debris::Throw {
+                        id,
+                        what,
+                        link,
+                        share,
+                        tint: tint.clamp(Vec3::ZERO, Vec3::ONE),
+                        // Drawn between ticks, as far before the last.
+                        late: h.frame_alpha().map_or(0.0, |a| (1.0 - a) * scale / rate),
+                    };
+                    debris::throw(rs, &kind, &on, keys);
                 }
                 (kind @ VfxDrawKind::Body { .. }, Link::Effect(effect)) => {
                     let Some(body) = body else { continue };
@@ -1009,6 +1034,7 @@ pub(crate) fn extract(
             rs.ids.vfx.push((entity, layers));
         }
     }
+    rs.thrown.settle();
     let (width, height) = crate::present::fx::viewport(rs);
     picture.apply(&mut rs.scene, width / height);
 }
@@ -1345,8 +1371,8 @@ impl Picture {
 /// Whether element `kind`, linked as `link`, has a draw in the 2D sprite
 /// order (a layered og.Vfx's): glows, meshes, trails, sprite-mode
 /// emitters, and what draws nothing or draws as a sprite of its own
-/// (flipbooks, sounds, shakes). Beams, lights, decals, solids, bodies, screens and
-/// billboard or mesh emitters have none.
+/// (flipbooks, sounds, shakes). Beams, lights, decals, solids, debris, bodies, screens
+/// and billboard or mesh emitters have none.
 pub(crate) fn layered_draw(
     kind: &og_bundle::vfx::VfxKind,
     scene: &og_render::RenderScene,
@@ -1364,6 +1390,7 @@ pub(crate) fn layered_draw(
         | VfxKind::Light { .. }
         | VfxKind::Decal { .. }
         | VfxKind::Solid { .. }
+        | VfxKind::Debris(_)
         | VfxKind::Body(_)
         | VfxKind::Screen(_) => false,
         VfxKind::Mesh { .. }

@@ -176,6 +176,19 @@ pub enum VfxDrawKind {
         /// How much of it has not dissolved, 0 to 1.
         reveal: f32,
     },
+    /// Pieces thrown when the element started ([`super::VfxDebris`]).
+    Debris {
+        /// Where the element is; its scale is the pieces'.
+        transform: Mat4,
+        scale: f32,
+        seed: u64,
+        /// How many of them.
+        count: u32,
+        /// Seconds of the effect's clock since they were thrown.
+        elapsed: f32,
+        /// How much of them has not dissolved, 0 to 1.
+        reveal: f32,
+    },
     /// What a `body` element does to its model now ([`super::VfxBody`]).
     Body {
         /// The layer over the surface: its life, 0 to 1, its seed, how far off
@@ -827,7 +840,12 @@ impl Vfx {
                         angle_fade: *angle_fade,
                     }
                 }
-                VfxKind::Solid { .. } | VfxKind::Screen(_) | VfxKind::Body(_) if alive => {
+                VfxKind::Solid { .. }
+                | VfxKind::Debris(_)
+                | VfxKind::Screen(_)
+                | VfxKind::Body(_)
+                    if alive =>
+                {
                     match of_scene((i, el), te, x, rnd, amount, at, local) {
                         Some(kind) => kind,
                         None => continue,
@@ -1338,7 +1356,9 @@ impl Vfx {
                     angle_fade: *angle_fade,
                 }
             }
-            VfxKind::Solid { .. } | VfxKind::Screen(_) | VfxKind::Body(_) if alive => {
+            VfxKind::Solid { .. } | VfxKind::Debris(_) | VfxKind::Screen(_) | VfxKind::Body(_)
+                if alive =>
+            {
                 return of_scene((i, el), te, x, rnd, amount, at, local);
             }
             _ => return None,
@@ -1374,6 +1394,18 @@ fn of_scene(
                 },
             })
         }
+        VfxKind::Debris(d) => Some(VfxDrawKind::Debris {
+            transform: local,
+            scale: at.scale,
+            seed: og_core::hash::splitmix64(u64::from(at.seed) ^ ((i as u64) << 32)),
+            count: (d.count as f32 * amount.clamp(0.0, 1.0)).round() as u32,
+            elapsed: te,
+            reveal: if d.fade > 0.0 {
+                ((el.life - te) / d.fade).clamp(0.0, 1.0)
+            } else {
+                1.0
+            },
+        }),
         VfxKind::Body(b) => {
             let line = b.outline.as_ref();
             let holes = b.dissolve.as_ref();

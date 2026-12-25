@@ -1429,6 +1429,41 @@ pub enum VfxNode {
         #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
         fade: Option<f32>,
     },
+    /// Lit, opaque pieces thrown from where the element starts: rubble, splinters, shell
+    /// cases, coins. They fall, bounce off the game's colliders and come to rest, on the
+    /// effect's clock, so a hit stop holds them in the air. Only the picture has them.
+    Debris {
+        /// What each piece is, about 1 m across at size 1. Omit for broken stone in four shapes.
+        shape: Option<VfxShape>,
+        surface: Option<VfxSurfaceInput>,
+        /// The shape scaled along its own axes ([1, 1, 1]): of a box, [0.12, 1, 0.2] is a
+        /// splinter; of a cylinder, [1, 0.1, 1] a coin.
+        proportions: Option<[f32; 3]>,
+        /// How many (12).
+        #[schemars(range(min = 1, max = 256))]
+        count: Option<u32>,
+        /// Each one's size, drawn from this range ([0.06, 0.2]), more small than large.
+        #[schemars(extend("x-og-unit" = "m"))]
+        size: Option<[f32; 2]>,
+        /// How fast each leaves, drawn from this range ([3, 7]).
+        #[schemars(extend("x-og-unit" = "m/s"))]
+        speed: Option<[f32; 2]>,
+        /// The cone round the element's own up they leave in, from its middle (60; 180 is every way).
+        #[schemars(range(min = 0, max = 180), extend("x-og-unit" = "degrees"))]
+        spread: Option<f32>,
+        /// They start anywhere in a disc this wide round the element, its up the normal (0.2).
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        radius: Option<f32>,
+        /// The fastest any of them tumbles (720).
+        #[schemars(range(min = 0), extend("x-og-unit" = "degrees/s"))]
+        spin: Option<f32>,
+        /// The share of its speed a piece keeps off what it hits (0.2).
+        #[schemars(range(min = 0, max = 1))]
+        bounce: Option<f32>,
+        /// Dissolves over this long at its end (0.4).
+        #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
+        fade: Option<f32>,
+    },
     /// Changes the model the effect is on for the element's life, posed as it is and
     /// whatever it is made of: frozen, burning, charged, targeted, fading away. The model is
     /// the effect's own entity's or the nearest above it (og.Vfx.body names another), with

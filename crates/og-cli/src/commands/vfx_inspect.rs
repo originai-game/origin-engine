@@ -416,6 +416,10 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
                 push_unique(&mut layered2d_unsupported, "solid");
                 push_unique(&mut ui_unsupported, "solid");
             }
+            VfxKind::Debris(_) => {
+                push_unique(&mut layered2d_unsupported, "debris");
+                push_unique(&mut ui_unsupported, "debris");
+            }
             VfxKind::Body(b) => {
                 push_unique(&mut layered2d_unsupported, "body");
                 push_unique(&mut ui_unsupported, "body");
