@@ -48,7 +48,6 @@ impl Renderer {
             &self.lights.frame_buffer,
             (&self.shadows.atlas.array_view, &self.shadows.compare),
             (&self.lights.reflections.view, &ibl.sampler),
-            &self.lights.light_tables,
             &self.lights.field,
             &self.sky.cloud_shadow.view,
         );
@@ -62,11 +61,10 @@ impl Renderer {
     /// it; the frame around it is not drawn.
     pub(in crate::renderer) fn relight_probes(&mut self, scene: &RenderScene) {
         self.prepare_field(scene);
-        let kept = self.lights.clusters.kept.len();
         let Some(g) = &mut self.gi_probes else {
             return;
         };
-        g.write_params(&self.queue, kept);
+        g.write_params(&self.queue);
         if !g.due() {
             return;
         }

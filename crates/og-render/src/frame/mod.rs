@@ -526,6 +526,17 @@ pub(crate) struct LocalShadowBudget<'a> {
     pub seen: Option<&'a Frustum>,
 }
 
+/// The records of `lights` without their shadows and cookies.
+pub(crate) fn unshadowed(lights: &[LightDesc]) -> Vec<LightGpu> {
+    let budget = LocalShadowBudget {
+        max_shadowed: 0,
+        tile_side: 1,
+        seen: None,
+    };
+    let all: Vec<usize> = (0..lights.len()).collect();
+    local_lights(lights, &all, Vec3::ZERO, budget).0
+}
+
 /// A secondary view's light records, for `view_kept` (its own selection,
 /// scene indices): a light the main view kept takes the main record
 /// (`main_kept`, `main_records`), with its shadow and cookie; a
@@ -536,19 +547,13 @@ pub(crate) fn view_records(
     main_kept: &[usize],
     main_records: &[LightGpu],
     view_kept: &[usize],
-    eye: Vec3,
 ) -> Vec<LightGpu> {
     let lights = &scene.lighting.lights;
-    let unshadowed = LocalShadowBudget {
-        max_shadowed: 0,
-        tile_side: 1,
-        seen: None,
-    };
     view_kept
         .iter()
         .map(|&i| match main_kept.iter().position(|&m| m == i) {
             Some(k) if k < main_records.len() => main_records[k],
-            _ => local_lights(lights, &[i], eye, unshadowed).0[0],
+            _ => unshadowed(&lights[i..=i])[0],
         })
         .collect()
 }

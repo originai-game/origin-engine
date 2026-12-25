@@ -14,8 +14,8 @@
 //! 1. **Trace** (`gi_trace.wgsl`): each probe of this frame's slice casts
 //!    [`Trace::rays`] rays (a spherical Fibonacci set turned at random
 //!    each frame) through the scene's two-level BVH. A ray leaving the
-//!    scene takes the sky; a hit takes the sun and one local light behind
-//!    shadow rays, the field's own light there (so each frame adds a
+//!    scene takes the sky; a hit takes the sun and one local light (of all
+//!    that reach the probes, in view or not: [`reaching`]) behind shadow rays, the field's own light there (so each frame adds a
 //!    bounce) and the surface's emission.
 //! 2. **Blend** (`gi_blend.wgsl`): each probe gathers its rays into a 6 × 6
 //!    octahedral radiance map filtered in time by the multiscale mean
@@ -39,6 +39,7 @@
 use crate::field::{Entry, Grid, IrradianceRegion, RECORD};
 use crate::gi_scene::{GiScene, Level, Placed, Source};
 use crate::gpu::copy::GpuCopy;
+use crate::scene::LightDesc;
 use glam::{IVec3, Mat3, Vec3};
 
 /// Bounced light from the irradiance field's probes, traced round the
@@ -993,6 +994,30 @@ impl Illumination {
     }
 }
 
+/// The lights of `lights` that reach the probes of `entries`, the
+/// [`crate::MAX_LIGHTS`] most important at `eye` of more: not those the
+/// camera sees, which a turned head would switch on and off.
+fn reaching(lights: &[LightDesc], entries: &[Entry], eye: Vec3) -> Vec<LightDesc> {
+    let reach = |l: &LightDesc| {
+        l.range > 0.0
+            && entries.iter().any(|e| {
+                let lo = e.grid.start.as_vec3() * e.grid.spacing;
+                let hi = lo + (e.grid.counts - 1).as_vec3() * e.grid.spacing;
+                l.position.distance_squared(l.position.clamp(lo, hi)) <= l.range * l.range
+            })
+    };
+    let mut near: Vec<LightDesc> = lights.iter().filter(|l| reach(l)).copied().collect();
+    if near.len() > crate::MAX_LIGHTS {
+        let score = |l: &LightDesc| crate::clusters::importance(l, eye);
+        let mut order: Vec<usize> = (0..near.len()).collect();
+        order.sort_by(|&a, &b| score(&near[b]).total_cmp(&score(&near[a])).then(a.cmp(&b)));
+        order.truncate(crate::MAX_LIGHTS);
+        order.sort_unstable();
+        near = order.into_iter().map(|i| near[i]).collect();
+    }
+    near
+}
+
 #[derive(Clone, Default)]
 struct Convergence {
     /// By entry.
@@ -1000,7 +1025,8 @@ struct Convergence {
     /// The light at the last such change, and what this frame's is.
     light: Option<Illumination>,
     now: Option<Illumination>,
-    locals: Vec<u8>,
+    /// The scene's local lights last frame, all of them.
+    locals: Vec<LightDesc>,
     /// The camera brought other meshes among those traced this frame.
     chosen: bool,
 }
@@ -1019,6 +1045,10 @@ pub(crate) struct GiProbes {
     /// The frame group's bindings the trace reads (0 to 4, 6, 7, 8, 12),
     /// visible to compute.
     pub frame_layout: wgpu::BindGroupLayout,
+    /// The lights the trace reads ([`reaching`]), laid out as the lit passes'
+    /// tables, and their records.
+    lights: wgpu::Buffer,
+    lit: Vec<crate::frame::LightGpu>,
     trace_layout: wgpu::BindGroupLayout,
     blend_layout: wgpu::BindGroupLayout,
     trace: crate::deferred::Deferred<wgpu::ComputePipeline>,
@@ -1068,7 +1098,6 @@ type GiFrameBindKey = (
     wgpu::Sampler,
     wgpu::TextureView,
     wgpu::TextureView,
-    wgpu::Buffer,
     wgpu::Buffer,
     wgpu::TextureView,
 );
@@ -1286,6 +1315,8 @@ impl GiProbes {
         );
         GiProbes {
             frame_layout,
+            lights: crate::clusters::buffer(device),
+            lit: Vec::new(),
             trace_layout,
             blend_layout,
             trace,
@@ -1561,14 +1592,17 @@ impl GiProbes {
         &mut self,
         queue: &wgpu::Queue,
         frame: &crate::frame::FrameUniform,
-        lights: &[crate::frame::LightGpu],
+        lights: &[LightDesc],
         environment: Option<super::environment::EnvironmentKey>,
         stirred: bool,
     ) {
         let Some(trace) = self.trace_desc else { return };
+        let eye = near_cell(Vec3::from_slice(&frame.view_pos));
+        let near = reaching(lights, &self.entries, eye);
+        self.lit = crate::frame::unshadowed(&near);
         if trace.capture {
             if self.frame < capture_frames(&self.regions) {
-                self.write_params(queue, lights.len());
+                self.write_params(queue);
             } else {
                 self.slices.clear();
             }
@@ -1584,13 +1618,17 @@ impl GiProbes {
             clouds: frame.atmosphere.clouds,
         };
         crate::clouds::still(&mut light.clouds);
-        let locals = bytemuck::cast_slice(lights);
+        // Those that reached these probes the frame before: a light the
+        // probes left or came to did not change.
+        let switched = reaching(&c.locals, &self.entries, eye) != near;
         let moved = c.now.as_ref() != Some(&light) || c.chosen;
-        if !c.light.as_ref().is_some_and(|was| was.holds(&light)) || c.locals != locals {
+        if switched || !c.light.as_ref().is_some_and(|was| was.holds(&light)) {
             c.start();
             c.light = Some(light.clone());
+        }
+        if c.locals != lights {
             c.locals.clear();
-            c.locals.extend_from_slice(locals);
+            c.locals.extend_from_slice(lights);
         }
         c.now = Some(light);
         due(
@@ -1609,16 +1647,17 @@ impl GiProbes {
             e.age += 1;
             e.left.retain(|(at, _)| self.frame < at + window);
         }
-        self.write_params(queue, lights.len());
+        self.write_params(queue);
     }
 
-    pub fn write_params(&mut self, queue: &wgpu::Queue, kept_lights: usize) {
+    pub fn write_params(&mut self, queue: &wgpu::Queue) {
         let trace = self.trace_desc.expect("a traced frame");
         let rays = rays(&trace);
         let entries = &self.entries;
         let slots = list(entries, &self.slices);
         self.traced = slots.len() as u32;
         crate::traffic::write_buffer(queue, self.slots.get(), 0, bytemuck::cast_slice(&slots));
+        crate::clusters::write_records(queue, &self.lights, &self.lit);
         let r = rotation(self.frame);
         let reach = entries
             .iter()
@@ -1657,7 +1696,7 @@ impl GiProbes {
                     (self.frame % (1 << 24)) as u32,
                     0,
                     (tile * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
-                    kept_lights.min(crate::MAX_LIGHTS) as u32,
+                    self.lit.len() as u32,
                 ],
                 tiles: [tile as u32, 0, 0, 0],
             }
@@ -1679,7 +1718,7 @@ impl GiProbes {
 
     /// Records this frame's trace and blend, caching the frame bind group
     /// over the frame uniform, the shadow atlas, the reflection atlas, the
-    /// field, light tables and the clouds' shadow.
+    /// field and the clouds' shadow.
     // A guarded entry into the engine's `render3d` module (wasm-modules.json).
     #[allow(clippy::too_many_arguments)]
     #[inline(never)]
@@ -1690,7 +1729,6 @@ impl GiProbes {
         frame_buffer: &wgpu::Buffer,
         (atlas, compare): (&wgpu::TextureView, &wgpu::Sampler),
         (reflections, ibl_sampler): (&wgpu::TextureView, &wgpu::Sampler),
-        light_tables: &wgpu::Buffer,
         field: &crate::field::Field,
         cloud_shadow: &wgpu::TextureView,
     ) {
@@ -1704,7 +1742,6 @@ impl GiProbes {
                 compare.clone(),
                 reflections.clone(),
                 moments.clone(),
-                light_tables.clone(),
                 probes.clone(),
                 cloud_shadow.clone(),
             ),
@@ -1720,7 +1757,7 @@ impl GiProbes {
                         (3, wgpu::BindingResource::TextureView(reflections)),
                         (4, wgpu::BindingResource::TextureView(moments)),
                         (6, wgpu::BindingResource::Sampler(ibl_sampler)),
-                        (7, light_tables.as_entire_binding()),
+                        (7, self.lights.as_entire_binding()),
                         (8, probes.as_entire_binding()),
                         (12, wgpu::BindingResource::TextureView(cloud_shadow)),
                     ],
@@ -1810,7 +1847,46 @@ impl GiProbes {
             + self.estimator.bytes()
             + self.history.bytes()
             + self.params.size()
+            + self.lights.size()
     }
+}
+
+/// The lamps the probes are lit by are those that reach them, whichever way
+/// the camera looks, and no more than the light tables hold.
+#[test]
+fn a_lamp_lights_the_probes_it_reaches() {
+    let grid = Grid {
+        start: IVec3::ZERO,
+        spacing: 1.0,
+        counts: IVec3::splat(9),
+    };
+    let entries = [Entry {
+        grid,
+        first: 0,
+        tile: Some(0),
+        region: true,
+        bounce: 1.0,
+    }];
+    let lamp = |x: f32, range: f32| LightDesc {
+        position: Vec3::new(x, 4.0, 4.0),
+        range,
+        ..Default::default()
+    };
+    let lights = [
+        lamp(4.0, 1.0),
+        lamp(-3.0, 4.0),
+        lamp(-3.0, 2.0),
+        lamp(14.0, 5.0),
+    ];
+    assert_eq!(reaching(&lights, &entries, Vec3::ZERO), lights[..2]);
+    let crowd: Vec<LightDesc> = (0..crate::MAX_LIGHTS + 5)
+        .map(|i| lamp(8.0 * i as f32 / 300.0, 3.0))
+        .collect();
+    let eye = Vec3::new(8.0, 4.0, 4.0);
+    let kept = reaching(&crowd, &entries, eye);
+    assert_eq!(kept.len(), crate::MAX_LIGHTS);
+    // Within a metre all score alike, and the first stand; the far ones go.
+    assert_eq!(kept[0], crowd[5]);
 }
 
 /// What a frame traces: everything until it has settled, then only what the
