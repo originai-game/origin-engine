@@ -480,7 +480,7 @@ pub(super) fn process_pair(
                 colliders,
                 grounds,
                 [collider1, collider2],
-                prediction_distance / 2.0,
+                prediction_distance / 20.0,
             ),
             effective_prediction_distance,
             &mut rigid.manifolds,

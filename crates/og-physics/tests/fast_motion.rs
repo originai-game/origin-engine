@@ -450,20 +450,22 @@ fn a_step_in_a_row_of_2d_boxes_still_stops_and_a_ridge_still_holds() {
     };
     let tile = Collider::cuboid(Vec3::splat(1.0));
     let smooth = |c| Collider { friction: 0.0, ..c };
-    for (name, slider) in [
-        ("ball", ball()),
-        ("box", Collider::cuboid(Vec3::splat(0.2))),
+    let block = Collider::cuboid(Vec3::splat(0.2));
+    for (name, slider, rise) in [
+        ("ball", ball(), 0.15),
+        ("box", block, 0.15),
+        ("box", block, 0.005),
     ] {
-        // Up a step of 15 cm: stopped. The same way down it: not.
+        // Up a step: stopped. The same way down it: not.
         for (up, way) in [(true, 1.0), (false, -1.0)] {
             let (mut w, _) = world(flat, 1);
             spawn_static(&mut w, at(-0.5, -0.5, 0.0), smooth(tile));
             spawn_static(&mut w, at(-1.5, -0.5, 0.0), smooth(tile));
-            spawn_static(&mut w, at(0.5, -0.35, 0.0), smooth(tile));
+            spawn_static(&mut w, at(0.5, rise - 0.5, 0.0), smooth(tile));
             let start = if up {
                 at(-0.5, 0.1, 0.0)
             } else {
-                at(0.5, 0.25, 0.0)
+                at(0.5, rise + 0.1, 0.0)
             };
             let body = RigidBody {
                 lock: LOCK_ROTATION_Z,
@@ -478,7 +480,7 @@ fn a_step_in_a_row_of_2d_boxes_still_stops_and_a_ridge_still_holds() {
             run(&mut w, 30);
             let x = transform(&w, e).position.x;
             let there = if up { x < -0.09 } else { x < -0.3 };
-            assert!(there, "a {name}, up: {up}: at {x}");
+            assert!(there, "a {name} at a step of {rise}, up: {up}: at {x}");
         }
     }
     // A wall that rises from the row holds what only its foot is met by.
