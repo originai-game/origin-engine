@@ -34,6 +34,9 @@ pub const SIM_ABI_ROOTS: &[&str] = &[
     "crates/og-shared",
     "crates/og-generation",
     "crates/og-worldgen",
+    // Patched in from Cargo.toml, so no manifest names their paths.
+    "third_party/glamx",
+    "third_party/rapier",
     "packages/engine/src/math.ts",
 ];
 
