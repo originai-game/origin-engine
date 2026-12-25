@@ -16,8 +16,8 @@ function winAndLeave(kill: number, early: readonly string[], last: readonly stri
     `${at(0.3)}:expect:state:victoryStage==1`,
     `${at(0.3)}:expect:state:platformAnswers>=1`,
     `${at(0.3)}:expect:state:achievements==2`,
-    `${at(0.3)}:dump_ui:won.json`,
     // The finisher's slow motion, then the gate opens.
+    `${at(2)}:dump_ui:won.json`,
     `${at(3.5)}:expect:state:victoryStage==2`,
     `${at(3.5)}:dump_drawn:gate.json`,
     `${at(3.5)}:screenshot:gate.png`,
@@ -31,7 +31,15 @@ function winAndLeave(kill: number, early: readonly string[], last: readonly stri
     `${at(5.4)}:expect:state:victoryStage==3`,
     `${at(5.6)}:expect:state:scene==base/scenes/gate`,
     ...last.map((step) => `${at(5.6)}:${step}`),
-    `${at(5.7)}:quit`,
+    // The first Enter ends the telling, the second fights again.
+    `${at(5.7)}:key_down:Enter`,
+    `${at(5.75)}:key_up:Enter`,
+    `${at(5.95)}:dump_ui:reckoning.json`,
+    `${at(5.95)}:expect:state:victoryStage==3`,
+    `${at(6)}:key_down:Enter`,
+    `${at(6.05)}:key_up:Enter`,
+    `${at(6.3)}:expect:state:victoryStage==0`,
+    `${at(6.4)}:quit`,
   ].join(";");
 }
 
@@ -56,7 +64,9 @@ describe("the warden slain", () => {
     expect(run.then.length).toBe(1);
     const won = run.json<UiDump>("won.json").elements.map((e) => e.text ?? "");
     expect(won, "the victory banner").toContain("COURTYARD CLEARED");
-    expect(won, "the banner shows the record").toContain("Best 0.70s");
+    const reckoning = run.json<UiDump>("reckoning.json").elements.map((e) => e.text ?? "");
+    expect(reckoning, "the time, counted to its end by the skip").toContain("0:00.70");
+    expect(reckoning, "the record").toContain("Best 0.70s");
     run.frame("gate.png", () => {
       const { width, height } = run.pixels("gate.png");
       expect(width).toBeGreaterThan(height);

@@ -36,22 +36,24 @@ describe("checkpoints and new games", () => {
         "2.65:expect:state:heroZ<2.5",
         "2.70:kill:knight",
         "3.00:expect:state:defeat==1",
-        "3.10:key_down:KeyY",
-        "3.18:key_up:KeyY",
-        "3.40:expect:state:defeat==0",
-        "3.40:expect:state:heroHp==150",
-        "3.40:expect:state:heroZ>3.1",
-        "3.40:expect:state:checkpointSaved==1",
+        // This time he hears it to its end; the first time he did not wait for it.
+        "4.40:dump_ui:told.json",
+        "4.50:key_down:KeyY",
+        "4.58:key_up:KeyY",
+        "4.80:expect:state:defeat==0",
+        "4.80:expect:state:heroHp==150",
+        "4.80:expect:state:heroZ>3.1",
+        "4.80:expect:state:checkpointSaved==1",
         // Wait past the revenant's opening roar cut so cam/play frames the risen knight.
-        "5.20:dump_drawn:risen-drawn.json",
-        "5.20:screenshot:risen.png",
-        "5.30:quit",
+        "6.60:dump_drawn:risen-drawn.json",
+        "6.60:screenshot:risen.png",
+        "6.70:quit",
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
     const fallen = run.json<UiDump>("fallen.json").elements.map((e) => e.text ?? "");
     expect(fallen, "the defeat banner").toContain("FALLEN");
-    expect(fallen, "the banner offers to rise").toContain("Rise Again");
+    expect(run.json<UiDump>("told.json").elements.map((e) => e.text ?? ""), "it ends with the offer to rise").toContain("Rise Again");
     // Risen, the defeat banner is gone and the knight stands in the shot.
     expect(run.json<UiDump>("risen.json").elements.map((e) => e.text ?? ""), "no defeat banner").not.toContain("FALLEN");
     run.frame("risen.png", () => {
@@ -76,6 +78,7 @@ describe("checkpoints and new games", () => {
         "2.00:key_up:KeyS",
         "3.00:newgame",
         "3.20:expect:state:introDone==0",
+        "3.20:expect:state:liveShot==cam/title",
         "3.20:dump_ui:title.json",
         "3.20:screenshot:title.png",
         // The new game is played, the knight walks off, and a second new game puts him back.
@@ -94,15 +97,35 @@ describe("checkpoints and new games", () => {
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
     expect(run.restart?.ok, run.restart?.first ?? "").toBe(true);
-    // Back on the title: its key art fills the screen under its heading and menu.
+    // Back on the title, in the courtyard.
     const title = run.json<UiDump>("title.json").elements;
     expect(title.map((e) => e.text ?? ""), "the title's heading").toContain("Ashfall Keep");
     expect(title.map((e) => e.text ?? ""), "the title's menu").toContain("New Game");
-    const screen = title[0]!;
-    expect(title.some((e) => e.kind === "image" && e.width === screen.width && e.height === screen.height), "the key art fills the screen").toBe(true);
     run.frame("title.png", () => {
       const { width, height } = run.pixels("title.png");
       expect(width).toBeGreaterThan(height);
     });
+  });
+
+  test("quitting a duel leaves the title in the courtyard as it was before it", async () => {
+    const run = await runPlaytest({
+      invariants: ALWAYS,
+      commands: [
+        ...OPEN,
+        "0.80:key_down:KeyW",
+        "1.40:key_up:KeyW",
+        "1.50:expect:state:heroZ<2.5",
+        "1.60:key_down:Escape",
+        "1.65:key_up:Escape",
+        "2.00:ui:activate:#quit",
+        "2.30:expect:state:liveShot==cam/title",
+        "2.30:expect:state:heroZ==3.2",
+        "2.30:expect:state:introDone==0",
+        "2.40:ui:activate:#newgame",
+        "3.00:expect:state:liveShot!=cam/title",
+        "3.10:quit",
+      ].join(";"),
+    });
+    expect(run.quit).toBe(true);
   });
 });

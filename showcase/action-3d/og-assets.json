@@ -581,9 +581,9 @@
       "visibility": "public"
     },
     {
-      "path": "assets/ui/key-art.png",
-      "sha256": "29281e11a5a24c2fd7138019002d3b9538ac8a0e775c99f11f749b578e4f0435",
-      "size": 1914288,
+      "path": "assets/ui/skin/banner.png",
+      "sha256": "4cc2ff8342ff7c8691786aab0ab63d6023e4f97f8eac6bb6de07a31f49fe47bc",
+      "size": 2026245,
       "visibility": "public"
     },
     {
@@ -599,9 +599,21 @@
       "visibility": "public"
     },
     {
+      "path": "assets/ui/skin/cloth.png",
+      "sha256": "9fb408a64a2c9536284292c306239991b9382461e43d875efc8701ce5442e751",
+      "size": 466624,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/skin/combo.png",
       "sha256": "ac5cd790c082d2b4b7f539c9e3f5e6afdf69cc21b7e8ba7761996adf29b97bd0",
       "size": 245219,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/emblem.png",
+      "sha256": "bbeee1854d9e9c121fef179b6e0308e60fcd7a7c8cf2a1d32efcb591b9a98ac4",
+      "size": 810351,
       "visibility": "public"
     },
     {
@@ -653,6 +665,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/ui/skin/mark.png",
+      "sha256": "a1c3467a620d4178a36c6737628ab2b8e75043fe56abc4490f0105ae26888f0e",
+      "size": 363078,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/skin/order-lit.png",
       "sha256": "b28e74058f4493bf255b8265182e45ab9af80bed78b5e449d2f5793e06c06dae",
       "size": 275472,
@@ -665,9 +683,21 @@
       "visibility": "public"
     },
     {
+      "path": "assets/ui/skin/plaque.png",
+      "sha256": "7a18215310ce6995396b5c857294d158e493e9b5aa9817d2fa6c9de38fe69a23",
+      "size": 307770,
+      "visibility": "public"
+    },
+    {
       "path": "assets/ui/skin/portrait.png",
       "sha256": "101bdd6f9a001c8b8bb226c7cfc6572b0cfb6524722b6bc38b473023bee43256",
       "size": 158979,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/skin/seal.png",
+      "sha256": "dd22f078e1b72a3c52376c43179e181120250dcdacaee73fd072514a6be6214e",
+      "size": 160699,
       "visibility": "public"
     },
     {
