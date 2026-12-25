@@ -237,6 +237,11 @@ pub struct Collider {
     #[og::unit(m)]
     #[og::tunable]
     pub roundRadius: f32,
+    /// How far off its shape contacts hold the collider; two colliders' skins add up. 0, the default, is touching. Give it to a trimesh that thin or small bodies (cards, plates, coins, debris) are pressed through: 0.005 on the mesh stops nine in ten of them and costs nothing, where the same on the small bodies does little. It leaves a gap that wide, which drawing the mesh that much higher hides. Only contacts between rigid bodies have it: queries, characters, soft bodies, ropes and fluids meet the shape itself.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub contactSkin: f32,
     /// How friction combines with another collider: average, min, multiply or max.
     pub frictionCombine: CombineRule,
     /// How restitution combines with another collider: average, min, multiply or max.
