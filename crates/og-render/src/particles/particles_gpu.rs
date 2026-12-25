@@ -434,12 +434,14 @@ struct SpriteParamsGpu {
     z: f32,
     glow: f32,
     lit: f32,
-    _pad1: f32,
+    grid: f32,
 }
 
 /// What the frame's particles and instanced effect meshes need from the renderer.
 #[derive(Default)]
 pub(crate) struct ParticleFrame {
+    /// [`crate::SceneSprites::grid`].
+    pub grid: f32,
     pub systems: Vec<FrameSystem>,
     /// Standalone instanced effect meshes prepared for this frame.
     pub effect_meshes: crate::particles::effect_mesh::EffectMeshFrame,

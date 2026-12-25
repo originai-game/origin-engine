@@ -213,7 +213,7 @@ pub struct PixelScale {
     pub height: u32,
     /// A fixed integer scale, or 0 to fill the output.
     pub upscale: u32,
-    /// Snap the camera and world sprites to the logical pixel grid.
+    /// Snap the camera, world sprites and sprite particles to the logical pixel grid.
     pub snap: bool,
 }
 

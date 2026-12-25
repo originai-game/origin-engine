@@ -196,7 +196,10 @@ impl ParticleRenderer {
         }
         let tick_rate = scene.frame.tick_rate.max(1e-3);
         let force_fields_peak = fields_peak(&scene.world.force_fields);
-        let mut out = ParticleFrame::default();
+        let mut out = ParticleFrame {
+            grid: scene.sprite.grid,
+            ..Default::default()
+        };
         let mut draw_entries = std::mem::take(&mut self.draw_entries);
         draw_entries.clear();
         self.cpu_bytes.clear();
@@ -960,7 +963,7 @@ impl ParticleRenderer {
                 z: s.z,
                 glow: s.glow,
                 lit: r.lit,
-                _pad1: 0.0,
+                grid: frame.grid,
             };
             let at = k * SPRITE_PARAMS_STRIDE as usize;
             bytes[at..at + std::mem::size_of::<SpriteParamsGpu>()]

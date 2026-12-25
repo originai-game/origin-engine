@@ -234,6 +234,10 @@ pub struct SceneEffects {
 /// water and metaballs.
 #[derive(Debug)]
 pub struct SceneSprites {
+    /// The side of a logical pixel in world units when what the scene draws in 2D
+    /// moves by whole ones, else 0. Its sprites come snapped; the renderer snaps
+    /// the sprite-mode particles it simulates.
+    pub grid: f32,
     /// 2D quads drawn after the 3D scene, blended, sorted by layer.
     pub sprites: Vec<Sprite>,
     /// MSDF text, sorted with the sprites by layer.

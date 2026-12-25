@@ -271,7 +271,7 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
 
 /// Pixel snap (`Stylise.pixelSnap`): on a logical pixel grid with the 2D
 /// camera (orthographic, looking down -z), the camera and every world
-/// sprite, tile layer and world text move by whole logical pixels, so a
+/// sprite, sprite particle, tile layer and world text move by whole logical pixels, so a
 /// scrolling scene never swims between pixel rows and sprites keep their
 /// edges. Under a project's art contract, `ArtCamera.pixelPerfect` does the
 /// same on the contract's grid. Run once the frame's camera is final (its
@@ -279,6 +279,7 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
 pub(crate) fn snap_to_grid(rs: &mut RenderState) {
     let art = &rs.art.frame;
     let scene = &mut rs.scene;
+    scene.sprite.grid = 0.0;
     // The frame's grid (Stylise.pixelHeight with pixelSnap), else the art
     // contract's (ArtCamera.pixelPerfect: ArtPixels.logicalHeight rows of
     // the view, or 1 / ArtPixels.unit world units).
@@ -302,6 +303,7 @@ pub(crate) fn snap_to_grid(rs: &mut RenderState) {
     if unit <= 0.0 {
         return;
     }
+    scene.sprite.grid = unit;
     let snap = |v: f32| (v / unit).round() * unit;
     let c = &mut scene.frame.camera;
     let d = c.target - c.position;
@@ -309,8 +311,7 @@ pub(crate) fn snap_to_grid(rs: &mut RenderState) {
     c.position.y = snap(c.position.y);
     c.target = c.position + d;
     for s in &mut scene.sprite.sprites {
-        s.position.x = snap(s.position.x);
-        s.position.y = snap(s.position.y);
+        s.snap(unit);
     }
     for t in &mut scene.sprite.tile_layers {
         t.origin.x = snap(t.origin.x);

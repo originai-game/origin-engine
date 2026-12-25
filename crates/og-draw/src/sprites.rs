@@ -35,6 +35,22 @@ pub struct Sprite {
 }
 
 impl Sprite {
+    /// Moves it (x and y) to the grid of logical pixels `unit` wide, so that its
+    /// edges lie between pixels and each shows one of its texels: by its
+    /// bottom-left corner, as an odd-sized sprite's middle is no pixel's edge.
+    /// Turned, by its anchor. A `unit` of 0 leaves it.
+    pub fn snap(&mut self, unit: f32) {
+        if unit <= 0.0 {
+            return;
+        }
+        let corner = match self.rotation == 0.0 {
+            true => self.anchor * self.size,
+            false => glam::Vec2::ZERO,
+        };
+        let at = ((self.position.truncate() - corner) / unit).round() * unit + corner;
+        self.position = at.extend(self.position.z);
+    }
+
     /// The same quad with its anchor point moved to `pivot` (x and y; the
     /// sprite keeps its z): the anchor is shifted by the offset in the
     /// sprite's own rotated frame, so every corner stays where it was. A

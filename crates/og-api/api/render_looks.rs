@@ -130,7 +130,7 @@ pub struct Stylise {
     #[og::min(0)]
     #[og::max(16)]
     pub pixelUpscale: u32,
-    /// Snap the camera and world sprites to the logical pixel grid, so a moving orthographic camera scrolls by whole pixels and sprites in a 3D world keep their edges (pixel sprites in 3D sets).
+    /// Snap the camera, world sprites and sprite particles to the logical pixel grid, so a moving orthographic camera scrolls by whole pixels and sprites in a 3D world keep their edges (pixel sprites in 3D sets).
     #[og::default(true)]
     pub pixelSnap: bool,
     #[og::group("Tones and palette")]
