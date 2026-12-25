@@ -960,6 +960,7 @@ impl MeshAllocator {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("mesh slab compact"),
             });
+            let mut outgrown = Vec::new();
             if frag_v {
                 let new_cap = if new_v_ranges.is_empty() {
                     0
@@ -1009,8 +1010,8 @@ impl MeshAllocator {
                     relocated.push(m);
                 }
                 slab.vertices.ranges = new_v_ranges;
-                slab.vertices.replace_buffer(new_vb, new_cap);
-                slab.positions.replace_buffer(new_pb, new_cap);
+                outgrown.push(slab.vertices.replace_buffer(new_vb, new_cap));
+                outgrown.push(slab.positions.replace_buffer(new_pb, new_cap));
             }
             if frag_i {
                 let new_cap = if new_i_ranges.is_empty() {
@@ -1043,9 +1044,12 @@ impl MeshAllocator {
                     relocated.push(m);
                 }
                 slab.indices.ranges = new_i_ranges;
-                slab.indices.replace_buffer(new_ib, new_cap);
+                outgrown.push(slab.indices.replace_buffer(new_ib, new_cap));
             }
             queue.submit([encoder.finish()]);
+            for buffer in outgrown {
+                buffer.destroy();
+            }
         }
         relocated.sort_unstable();
         relocated.dedup();
