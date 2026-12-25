@@ -100,10 +100,12 @@ node_modules/
 /assets/ui/icon-quen.png
 /assets/ui/icon-slash.png
 /assets/ui/icon-yrden.png
-/assets/ui/key-art.png
+/assets/ui/skin/banner.png
 /assets/ui/skin/blood.png
 /assets/ui/skin/boss.png
+/assets/ui/skin/cloth.png
 /assets/ui/skin/combo.png
+/assets/ui/skin/emblem.png
 /assets/ui/skin/flask.png
 /assets/ui/skin/gate.png
 /assets/ui/skin/icon-kindle.png
@@ -112,9 +114,12 @@ node_modules/
 /assets/ui/skin/keycap.png
 /assets/ui/skin/knives.png
 /assets/ui/skin/knob.png
+/assets/ui/skin/mark.png
 /assets/ui/skin/order-lit.png
 /assets/ui/skin/order.png
+/assets/ui/skin/plaque.png
 /assets/ui/skin/portrait.png
+/assets/ui/skin/seal.png
 /assets/ui/skin/socket-round.png
 /assets/ui/skin/socket-square.png
 /assets/ui/skin/socket-ultimate.png

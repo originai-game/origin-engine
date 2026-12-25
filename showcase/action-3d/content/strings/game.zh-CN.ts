@@ -62,6 +62,8 @@ export default file.strings({
     "arena.flask": "灰烬药瓶",
     "arena.knives": "飞刀",
     "arena.retry": "重新站起",
+    "arena.time": "用时",
+    "arena.record": "新纪录",
     "arena.best": "最佳 {time} 秒",
     "arena.hint.attack": "轻击",
     "arena.hint.heavy": "重击",

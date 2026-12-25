@@ -1,15 +1,16 @@
 import { og } from "@origingame/engine";
 import { Show, Text, View, createEffect, createSignal, t, untrack, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { DamageNumbers, Hud, InputGlyph, MenuEntry, MenuList, Opening, Plate, Progress, StatusGrid, Subtitles, TouchButton, WorldAnchor, type HudAction } from "@origingame/engine/ui/controls";
+import { DamageNumbers, Hud, Opening, Plate, Progress, StatusGrid, Subtitles, TouchButton, WorldAnchor, type HudAction } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
 import { Intro } from "./intro.ts";
 import { REVENANT, Revenant } from "./revenant.ts";
+import { Outcome } from "./outcome.tsx";
 import { screens } from "./screens.ts";
 import { Sighted } from "./sight.ts";
 import { ICON } from "./skin.ts";
 import { Ultimate } from "./ultimate.ts";
-import { Victory, bestTicks } from "./victory.ts";
+import { Victory } from "./victory.ts";
 
 /** What the knight can do, the most used first: `ability` names the og.Ability a socket reads its cost and its waits from. */
 const ACTIONS = [
@@ -37,7 +38,7 @@ const STATUS_ICONS: Record<string, string> = {
 };
 
 /** The duel's HUD, read straight from the world: health, stamina, the flask and knives, the revenant's posture and phase, the combo, the intro's captions and the outcome. */
-export function CombatHud(props: { onAgain?: () => void }) {
+export function CombatHud() {
   const touch = useRead((world) => og.input.device(world) === "touch");
   const viewport = useViewport();
   const narrow = () => viewport().width < 600;
@@ -100,8 +101,8 @@ export function CombatHud(props: { onAgain?: () => void }) {
   /** The duel is on: no scene plays, and the opening has been seen or skipped. */
   const dueling = () => (intro()?.done ?? false) && !captions()?.length;
   const decided = () => (arena()?.victory || arena()?.defeat) ?? false;
-  /** Its outcome is on the screen; between the two panels the knight walks out through the gate. */
-  const told = () => decided() && victory()?.stage !== 2;
+  /** Its outcome is on the screen; then the knight walks out through the gate. */
+  const told = () => decided() && (victory()?.stage ?? 0) < 2;
 
   return (
     <Hud stack={screens} hidden={!dueling() || told() || casting()} pause={t("shell.pause")} move="rig.move" look="rig.look" thumb={{ part: "sign" }}
@@ -180,60 +181,7 @@ export function CombatHud(props: { onAgain?: () => void }) {
         </View>
       </Show>
 
-      <Show when={told()}><Outcome onAgain={props.onAgain} /></Show>
+      <Show when={told()}><Outcome /></Show>
     </Hud>
-  );
-}
-
-/** How the duel ended: the slice's summary once the knight is through the gate, before it the victory or the defeat. */
-function Outcome(props: { onAgain?: (() => void) | undefined }) {
-  const touch = useRead((world) => og.input.device(world) === "touch");
-  const arena = useResource(Arena);
-  const victory = useResource(Victory);
-  const best = useRead(bestTicks);
-  const hp = useRecord("knight", og.Health);
-  return (
-    <Show when={victory()?.stage === 3} fallback={
-      <View part="veil" class="absolute inset-0 items-center justify-center">
-        <View part="outcome" class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3">
-          <Text part="outcome-title" class="text-3xl text-center">{arena()?.victory ? t("arena.victory") : t("arena.defeat")}</Text>
-          <Text part="outcome-line" class="text-center">{arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}</Text>
-          <View part="outcome-row" class="w-full flex-row items-center justify-between">
-            <Text part="outcome-label">{t("arena.health")}</Text>
-            <Text part="outcome-value">{`${Math.round(hp()?.value ?? 0)} / ${Math.round(hp()?.max ?? 1)}`}</Text>
-          </View>
-          <Show when={(arena()?.victory ?? false) && best() > 0}>
-            <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
-          </Show>
-          <Show when={arena()?.defeat ?? false}>
-            <Show when={!touch()} fallback={<TouchButton action="retry" label={t("arena.retry")} class="w-64 h-14" />}>
-              <View class="flex-row items-center gap-x-2">
-                <InputGlyph action="retry" size="sm" />
-                <Text part="hint">{t("arena.retry")}</Text>
-              </View>
-            </Show>
-          </Show>
-        </View>
-      </View>
-    }>
-      <View part="veil" class="absolute inset-0 items-center justify-center pointer-events-auto">
-        <View part="outcome" class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3">
-          <Text part="outcome-title" class="text-2xl text-center">{t("arena.complete")}</Text>
-          <Text part="outcome-line" class="text-center">{t("arena.complete.sub")}</Text>
-          <View part="outcome-row" class="w-full flex-row items-center justify-between">
-            <Text part="outcome-label">{t("arena.achievements")}</Text>
-            <Text part="outcome-value">{`${victory()?.achievements ?? 0} / 2`}</Text>
-          </View>
-          <Show when={best() > 0}>
-            <Text part="outcome-best">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
-          </Show>
-          <Show when={props.onAgain !== undefined}>
-            <MenuList part="order" class="mt-2 w-72 pointer-events-auto">
-              <MenuEntry id="again" label={t("arena.again")} autofocus onPress={props.onAgain} />
-            </MenuList>
-          </Show>
-        </View>
-      </View>
-    </Show>
   );
 }
