@@ -298,6 +298,70 @@ fn a_terrain_tile_fades_in_without_drawing_the_shadows_every_frame() {
     assert!(drawn(&mut scene) > 1);
 }
 
+/// The web uploads a scene's textures over some frames, each drawn from a
+/// clear one until then: what an alpha test cuts with it casts nothing.
+#[test]
+#[ignore = "requires GPU"]
+fn a_cutout_whose_texture_comes_later_casts_its_shadow_again() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    let texture = |alpha: u8| og_render::TextureData {
+        width: 1,
+        height: 1,
+        rgba: vec![255, 255, 255, alpha],
+        color_space: og_render::ColorSpace::Srgb,
+        mips: og_render::Mips::None,
+    };
+    let mesh = scene.add_mesh(shapes::sphere(12, 8));
+    let maps = [
+        og_render::AlphaMode::Mask { cutoff: 0.5 },
+        Default::default(),
+    ]
+    .map(|mode| {
+        let map = scene.add_texture(texture(0));
+        let material = scene.add_material(Material {
+            base_color_texture: Some(map),
+            alpha_mode: mode,
+            ..Default::default()
+        });
+        let x = if mode == Default::default() {
+            2.0
+        } else {
+            -2.0
+        };
+        scene.add_instance(
+            mesh,
+            material,
+            Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
+        );
+        map
+    });
+    let mut drawn = |scene: &RenderScene| {
+        let stats = renderer
+            .render(scene, &RenderTarget::Offscreen)
+            .expect("render");
+        stats.shadow_passes - stats.shadow_cached
+    };
+    let mut settle = |scene: &RenderScene| (0..40).map(|_| drawn(scene)).collect::<Vec<_>>();
+    assert_eq!(settle(&scene)[30..], [0; 10]);
+    let [cut, solid] = maps;
+    assert!(scene.set_texture(cut, texture(255)));
+    let after = settle(&scene);
+    assert!(
+        after[0] > 0,
+        "the cutout kept the shadow of its clear texture"
+    );
+    assert_eq!(after[30..], [0; 10]);
+    // An opaque caster's shadow is its mesh's alone.
+    assert!(scene.set_texture(solid, texture(255)));
+    assert_eq!(settle(&scene), [0; 40]);
+}
+
 #[test]
 #[ignore = "requires GPU"]
 fn realtime_faces_restore_the_background_without_redrawing_it() {

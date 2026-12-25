@@ -557,6 +557,8 @@ impl Renderer {
                 replaced.sort_by(|&a, &b| prio[a].total_cmp(&prio[b]).then_with(|| a.cmp(&b)));
             }
         }
+        // Those whose texels changed in place.
+        let mut patched: Vec<usize> = Vec::new();
         replaced.retain(|&i| {
             if self.restoring_slots != 0 && budget.is_limited() {
                 return true;
@@ -599,6 +601,7 @@ impl Renderer {
             // filling texels, without a full-image CPU alpha scan.
             gpu.alpha_bounds = [0.0, 0.0, 1.0, 1.0];
             self.rw.cache.texture_revisions[i] = scene.texture_revisions()[i];
+            patched.push(i);
             false
         });
         // the deferred textures (and replaced ones) within what is
@@ -835,6 +838,7 @@ impl Renderer {
                 && material.stochastic <= 0.0;
             let gpu = GpuMaterial {
                 revision,
+                cut: self.rw.cache.materials.get(i).map_or(0, |m| m.cut),
                 params: hooked.map(|h| h.1),
                 factors,
                 bind_group,
@@ -915,6 +919,18 @@ impl Renderer {
             }
         }
         pack_batch.flush(&self.queue);
+        if !replaced.is_empty() || !patched.is_empty() {
+            let came = |slot: u32| {
+                TextureHandle::from_slot(slot).is_some_and(|h| {
+                    replaced_set.contains(&h.index()) || patched.contains(&h.index())
+                })
+            };
+            for (gpu, (m, _)) in self.rw.cache.materials.iter_mut().zip(scene.materials()) {
+                if gpu.dissolve && (came(m.map) || came(m.dissolveMap)) {
+                    gpu.cut += 1;
+                }
+            }
+        }
         if !unchanged {
             self.rw.cache.asset_rev = self.rw.cache.asset_rev.wrapping_add(1);
             self.rw.cache.material_serial = Some(serial);

@@ -31,6 +31,9 @@ pub(crate) const INSTANCE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::Vert
 
 pub(crate) struct GpuMaterial {
     pub(crate) revision: u64,
+    /// How often a texture that cuts it was uploaded again: its own
+    /// `revision` stands ([`GpuMaterial::cast_revision`]).
+    pub(crate) cut: u64,
     /// Its standard uniform (the group's binding 0) and the shader
     /// parameters it holds: a parameter change is written into it in place.
     pub(crate) factors: wgpu::Buffer,
@@ -95,6 +98,15 @@ pub(crate) struct GpuMaterial {
     pub(crate) bindless_ok: bool,
     /// Flat material + texture-slot record mirrored into `BindlessTable::materials_buf`.
     pub(crate) bindless_record: crate::bindless::BindlessMaterialGpu,
+}
+
+impl GpuMaterial {
+    /// What a shadow drawn with it is known by: another after an edit, and
+    /// after a texture that cuts it came (over its stand-in, a clear one)
+    /// or changed.
+    pub(crate) fn cast_revision(&self) -> u64 {
+        self.revision ^ self.cut.rotate_left(32)
+    }
 }
 
 pub(crate) struct GpuTexture {
