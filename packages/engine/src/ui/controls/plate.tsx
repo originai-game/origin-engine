@@ -51,7 +51,7 @@ export interface PlateProps extends HostProps {
   height?: number | undefined;
   /** Where it stands. */
   class?: string | undefined;
-  /** `Opening`s, and what lies straight on the picture. */
+  /** `Opening`s, and what lies straight on the picture, each over what comes before it. */
   children?: UiChild;
 }
 
@@ -89,11 +89,11 @@ export function Plate(props: PlateProps): UiChild {
   };
   /** The whole picture about the part shown; it fills the box when it is not sized. */
   const picture = () => (sized() ? { left: `${-shown()[0] * scale()}px`, top: `${-shown()[1] * scale()}px`, width: `${size()[0] * scale()}px`, height: `${size()[1] * scale()}px` } : undefined);
-  // z-0: the picture's and the openings' layers are its own, so a veil after it covers it whole.
+  // z-0: its layers are its own, so a veil after it covers it whole. A hole's content is under the picture, the rest over it in order.
   return provide(PlateContext, { look, scale, shown }, () => (
     <View {...(props as HostProps)} part={undefined} feedback={look().feedback} class={`relative z-0 flex-none ${sized() ? "" : "size-full"} ${look().class} ${props.class ?? ""}`} style={box()}>
       <Show when={look().art}>
-        <Image hidden src={look().art!.src} class={`absolute z-10 pointer-events-none ${sized() ? "" : "inset-0 size-full"}`} style={picture()} />
+        <Image hidden src={look().art!.src} class={`absolute pointer-events-none ${sized() ? "" : "inset-0 size-full"}`} style={picture()} />
       </Show>
       {props.children}
     </View>
@@ -103,7 +103,7 @@ export function Plate(props: PlateProps): UiChild {
 export interface OpeningProps extends HostProps {
   /** The opening's name in the skin's picture (`art.open` or `art.face`). */
   name: string;
-  /** How its content stands in it (`place-items-center`, `place-items-end pe-2`); it fills the opening without one. */
+  /** How its content stands in it (`place-items-center`, `place-items-end pe-2`); it fills the opening without one. It is a grid of one cell: `items-center` and `justify-center` do nothing on it, and several things in a row go in a `View` of their own. */
   class?: string | undefined;
   /** What goes in it. */
   children?: UiChild;
@@ -137,7 +137,7 @@ export function Opening(props: OpeningProps): UiChild {
   return (
     <Show when={place()}>
       <View {...(props as HostProps)} name={undefined} data-opening={props.name} style={box()}
-        class={`absolute grid grid-cols-1 grid-rows-1 ${place()?.hole ? "" : "z-20"} ${place()?.hole || place()?.rect[4] !== undefined ? "overflow-hidden" : ""} ${props.class ?? ""}`}>
+        class={`absolute grid grid-cols-1 grid-rows-1 ${place()?.hole ? "-z-10" : ""} ${place()?.hole || place()?.rect[4] !== undefined ? "overflow-hidden" : ""} ${props.class ?? ""}`}>
         {props.children}
       </View>
     </Show>
