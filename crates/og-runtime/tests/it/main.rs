@@ -48,6 +48,8 @@ mod drawn_2d;
 mod flow_acceptance;
 #[path = "../framing_camera.rs"]
 mod framing_camera;
+#[path = "../ground_seams.rs"]
+mod ground_seams;
 #[path = "../hidden_cover_model.rs"]
 mod hidden_cover_model;
 #[path = "../interiors.rs"]

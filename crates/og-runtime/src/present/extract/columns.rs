@@ -143,6 +143,8 @@ pub(crate) struct MeshRow {
     pub(super) cast: bool,
     /// `receiveShadow`: darkened by the shadow maps.
     pub(super) receive: bool,
+    /// `seam`: whether its foot blends into the ground (`crate::present::seam`).
+    pub(super) seam: crate::host::wire::SeamMode,
     /// `layers`: its three.js layer mask (`crate::present::views`).
     pub layers: u32,
 }
@@ -171,6 +173,7 @@ pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
         let l = field("materialLayer")?;
         let s = field("castShadow")?;
         let r = field("receiveShadow")?;
+        let sm = field("seam")?;
         let ly = field("layers");
         let mut out = Vec::new();
         for a in world.query_id(id).ok()? {
@@ -184,6 +187,7 @@ pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
             let l = a.read::<i32>(l).ok()?;
             let s = a.read::<og_core::reflect::Bool8>(s).ok()?;
             let r = a.read::<og_core::reflect::Bool8>(r).ok()?;
+            let sm = a.read::<u32>(sm).ok()?;
             let ly = match ly {
                 Some(ly) => Some(a.read::<u32>(ly).ok()?),
                 None => None,
@@ -200,6 +204,9 @@ pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
                     layer: l[i],
                     cast: s[i].get(),
                     receive: r[i].get(),
+                    seam: *crate::host::wire::SeamMode::ALL
+                        .get(sm[i] as usize)
+                        .unwrap_or(&Default::default()),
                     layers: ly.as_ref().map_or(1, |ly| ly[i]),
                 });
             }
@@ -224,6 +231,7 @@ pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
                 layer: v.material_layer,
                 cast: v.cast_shadow,
                 receive: v.receive_shadow,
+                seam: v.seam,
                 layers: v.layers,
             }
         })

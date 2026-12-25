@@ -74,6 +74,8 @@ pub(crate) fn material(
     );
     set!(paintDetail, num("paintDetail", t.paint_detail));
     set!(weathering, num("weathering", t.weathering));
+    set!(seamWidth, num("seamWidth", t.seam_width));
+    set!(seamStrength, num("seamStrength", t.seam_strength));
     set!(grime, num("grime", t.grime));
     set!(grimeColor, rgb("grimeColor", &t.grime_color));
     set!(grimeHeight, num("grimeHeight", t.grime_height));

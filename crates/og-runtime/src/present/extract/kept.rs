@@ -94,6 +94,8 @@ pub(crate) struct RowIn {
     pub source: usize,
     pub variant: u64,
     pub look: crate::present::fx::ModelLook,
+    /// og.Model.seam: what the look's seam is made by (`crate::present::seam`).
+    pub seam: crate::host::wire::SeamMode,
     pub bias: f32,
     pub sway: f32,
     pub matrix: Mat4,
@@ -114,7 +116,13 @@ impl RowIn {
                 [f.flash.to_bits(), r.bias.to_bits(), r.sway.to_bits()],
                 c(f.flash_color),
                 c(f.tint),
-                (f.outline, r.look.cast, r.look.receive, f.reveal.to_bits()),
+                (
+                    f.outline,
+                    r.look.cast,
+                    r.look.receive,
+                    f.reveal.to_bits(),
+                    f.seam,
+                ),
             )
         };
         let m = |r: &RowIn| r.matrix.to_cols_array().map(f32::to_bits);
