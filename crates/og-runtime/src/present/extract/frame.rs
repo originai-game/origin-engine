@@ -559,6 +559,13 @@ fn finish(
 ) {
     let (fresh, size, zero, camera) = (b.fresh, b.size, b.zero, b.camera.as_ref());
     let (origin, look_along) = (view.origin, view.look_along);
+    if !rs.fills.is_empty() {
+        let fills = std::mem::take(&mut rs.fills);
+        let overlay = &mut rs.scene.ui.overlay;
+        let o = overlay.get_or_insert_with(|| og_render::Overlay::new(vp.0, vp.1, 0.0));
+        o.key = None;
+        o.sprites.extend(fills);
+    }
     // Sprites and ribbons queued this tick.
     super::fx::queued(rs, fresh, vp);
     // The review camera on this frame's instances of its entity.

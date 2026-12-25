@@ -627,7 +627,10 @@ pub enum FxLookInput {
     /// its coverage is added; `opacity` (0 to 1, default 0: a pure glow) of
     /// its coverage hides what lies behind (1: a solid flame core, an
     /// opaque stylised shape). `exposureWeight` 1 (default) exposes it with
-    /// the scene; towards 0 its colour reaches the screen as authored.
+    /// the scene; towards 0 its brightness no
+    /// longer follows the camera's exposure, but the tone curve still shapes it: for a drawing's exact
+    /// colours use a `flipbook`. Auto exposure still meters it with the rest of the picture, so a
+    /// bright one that fills much of the view darkens the scene.
     Emissive {
         #[schemars(range(min = 0, max = 1))]
         opacity: Option<f32>,
@@ -675,7 +678,10 @@ pub enum EffectLookInput {
     /// Light it gives off: its colour times its coverage is added;
     /// `opacity` (0 to 1, default 0: a pure glow) of its coverage hides
     /// what lies behind. `exposureWeight` 1 (default) exposes it with the
-    /// scene; towards 0 its colour reaches the screen as authored.
+    /// scene; towards 0 its brightness no
+    /// longer follows the camera's exposure, but the tone curve still shapes it: for a drawing's exact
+    /// colours use a `flipbook`. Auto exposure still meters it with the rest of the picture, so a
+    /// bright one that fills much of the view darkens the scene.
     Emissive {
         #[schemars(range(min = 0, max = 1))]
         opacity: Option<f32>,
@@ -1414,6 +1420,12 @@ input! {
     /// - It floats over the place: add a `light`, dust that runs along the ground, a `decal`.
     /// - It is lost in the dark, or glows by day: smoke, dust and rock are lit (`medium`,
     ///   `solid`), fire and magic are `emissive`.
+    /// - It should look drawn (cel, pixel): make it of `flipbook` elements, which keep the colours
+    ///   of the drawing at any size. One with `fill` is an impact frame over the whole screen.
+    /// - A fireball is flat orange: smoke and fire are two things. Give a `medium` emitter of dark
+    ///   smoke and an `emissive` one of fire the same `seed` and motion, the fire shorter lived.
+    /// - Things thrown round a centre all go one way: `rotate` turns about z, then y, then x, so
+    ///   [0, i * 36, -80] fans jets over the ground and [90, 0, i * 30] fans what points up.
     /// - One element cannot be seen: `--layers` with its index shows it alone.
     VfxInput {
         /// When it ends. What an emitter or a trail left lives out after it.
@@ -1424,7 +1436,9 @@ input! {
         /// A spell held as long as the game likes: `[start, end]`, the part that repeats. What is
         /// before it plays once, what is after it when the game lets go by writing
         /// og.Vfx.stopTick = world.tick. Let go before `start`, it stops there and the end is not
-        /// played. A curve runs over its whole element, so what must hold steady through the part
+        /// played. An element that starts before the part and ends inside it plays once too; one
+        /// that starts inside it plays each time round, and is gone at once when the game lets
+        /// go. A curve runs over its whole element, so what must hold steady through the part
         /// that repeats has the same value at both its ends; put the coming in before it, and the
         /// dying away in elements that start at `end`. Not with `looping`.
         #[schemars(extend("x-og-unit" = "s", "items" = {"type": "number", "format": "float", "minimum": 0}))]
@@ -1913,12 +1927,20 @@ pub enum VfxNode {
         #[schemars(extend("items" = {"type": "number", "format": "float", "minimum": 0.0625, "maximum": 16}))]
         pitch: Option<[f32; 2]>,
     },
-    /// A drawn animation (`file.vfx2d` or a sprite sheet) as a sprite that faces the camera.
+    /// A drawn animation facing the camera, in the very colours it was drawn in, any size: cel
+    /// and pixel effects are made of these. Its asset is a `file.vfx2d` or a `file.flipbook`
+    /// (a sheet cut into frames, each with its own time) and its first clip plays, once through
+    /// without a `life`.
     Flipbook {
         #[schemars(extend("x-og-ref-kinds" = ["flipbook"]))]
         asset: ContentRef,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         size: Option<f32>,
+        /// Covers the whole screen instead, cropped to fit, over the scene and under the HUD
+        /// (false): the black and white drawing of an impact, speed lines, a painted sky. Draw it
+        /// 16 by 9 with what matters in its middle. og.Vfx.screen turns it down with the
+        /// `screen` elements.
+        fill: Option<bool>,
         color: Option<ColorInput>,
         /// alpha (the default) lays the drawing over the scene in the colours it was drawn in, outside exposure, bloom, fog and the tone curve; additive adds it as light, exposed and tone mapped with the scene.
         blend: Option<SpriteBlend>,

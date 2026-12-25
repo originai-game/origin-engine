@@ -1347,11 +1347,29 @@ impl VfxInput {
                 N::Flipbook {
                     asset,
                     size,
+                    fill,
                     color,
                     blend,
                 } => K::Flipbook {
                     id: asset.id.clone(),
-                    size: size.unwrap_or(1.0),
+                    size: match (size, fill) {
+                        (Some(_), Some(true)) => {
+                            return Err(format!(
+                                "element {} (flipbook) has both `size` and `fill`: a drawing that fills the screen has no size, omit it",
+                                elements.len()
+                            ));
+                        }
+                        _ => size.unwrap_or(1.0),
+                    },
+                    fill: match (fill.unwrap_or(false), &blend) {
+                        (true, Some(SpriteBlend::Additive)) => {
+                            return Err(format!(
+                                "element {} (flipbook) fills the screen with `blend` additive: a drawing over the whole picture covers it by its alpha, omit `blend`",
+                                elements.len()
+                            ));
+                        }
+                        (fill, _) => fill,
+                    },
                     color: resolve_color(color)?,
                     look: match blend {
                         Some(SpriteBlend::Additive) => render::FxLook::EMISSIVE,

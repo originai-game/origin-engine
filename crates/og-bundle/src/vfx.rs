@@ -462,6 +462,8 @@ pub enum VfxKind {
         id: String,
         /// Metres tall; the width follows the frame.
         size: f32,
+        /// Covers the screen instead, under the HUD.
+        fill: bool,
         color: [f32; 4],
         /// A glow adds (an additive sprite, exposed and tone mapped with
         /// the scene as light is); every other look is alpha blended and

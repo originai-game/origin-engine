@@ -553,11 +553,15 @@ fn kind_to_json(kind: &VfxKind, params: &[VfxParam], stretch: Option<usize>) -> 
         VfxKind::Flipbook {
             id,
             size,
+            fill,
             color,
             look,
         } => {
             n.insert("kind".into(), Value::String("flipbook".into()));
             n.insert("asset".into(), Value::String(id.clone()));
+            if *fill {
+                n.insert("fill".into(), Value::Bool(true));
+            }
             if (*size - 1.0).abs() > 1e-6 {
                 n.insert("size".into(), json_num(*size));
             }
@@ -1099,6 +1103,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
                     .ok_or("flipbook needs asset")?
                     .to_string(),
                 size: opt_f32(node, "size", 1.0)?,
+                fill: node.get("fill").and_then(Value::as_bool).unwrap_or(false),
                 color: opt_vec4(node, "color", [1.0; 4])?,
                 look: match node.get("blend").and_then(Value::as_str) {
                     Some("additive") => FxLook::EMISSIVE,
