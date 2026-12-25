@@ -348,7 +348,7 @@ pub use debris::{
     CHIP_VARIANTS, DEBRIS_POINTS, DEBRIS_SETTLE_TICKS, DebrisClock, DebrisPiece, MAX_DEBRIS, chip,
 };
 pub use effect::{
-    EFFECT_DRIVERS, EFFECT_PARAMS, EffectChannel, EffectDress, EffectMaterial,
+    EFFECT_DRIVERS, EFFECT_PARAMS, EffectChannel, EffectDress, EffectFacing, EffectMaterial,
     EffectMaterialHandle, EffectMesh, EffectRing, EffectTexture, EffectUv, EffectValue, Erosion,
     Flow, Fresnel, effect_cylinder, effect_ring,
 };

@@ -1552,8 +1552,11 @@ pub enum VfxNode {
         color: Option<ColorInput>,
         /// Where its effect material names none (emissive).
         look: Option<EffectLookInput>,
-        /// Turns it to the camera (false): a flash, rays.
+        /// Turns it to the camera (false): a flash, rays all round.
         face_camera: Option<bool>,
+        /// Lays its +X along this direction from the element ([0, 0, 1] ahead) and turns it about
+        /// that to the camera, instead of `faceCamera`: `rays` thrown one way, a drawn streak.
+        along: Option<[f32; 3]>,
         /// A param that multiplies its length along +Y.
         stretch: Option<String>,
     },
@@ -2076,12 +2079,16 @@ pub enum VfxShape {
         #[schemars(extend("x-og-unit" = "degrees"))]
         tilt: Option<f32>,
     },
-    /// Thin spikes of light from the origin in the xy plane, few long among many short: use with faceCamera.
-    /// u runs from root (0) to tip (1), v across, plus the ray's index.
+    /// Thin spikes of light from the origin in the xy plane, few long among many short: all round
+    /// with `faceCamera`, or a fan (`spread`) thrown one way with `along`. u runs from root (0) to tip (1), v across, plus the ray's index.
     Rays {
         /// 1 to 64 (24).
         #[schemars(range(min = 1, max = 64))]
         count: Option<u32>,
+        /// How wide a fan about +X they open in, the longest in its middle (360: all round, the
+        /// long ones wherever `seed` puts them).
+        #[schemars(range(min = 0, max = 360), extend("x-og-unit" = "degrees"))]
+        spread: Option<f32>,
         /// Where they start, from the origin (0).
         #[schemars(extend("x-og-unit" = "m"))]
         inner: Option<f32>,

@@ -23,7 +23,7 @@ struct EffectMeshInst {
   @location(4) color: vec4<f32>,
   // x: life (0..1), y: hue turn (rad), z: its look's kind (fx_look.wgsl), w: instance clock seconds (<0 uses frame.time.x)
   @location(9) life_hue: vec4<f32>,
-  // x: hashed seed, y: flags (bit 0: billboard, bit 1: soft enabled), zw: its look's parameters (f32 bits)
+  // x: hashed seed, y: flags (bit 0: billboard, bit 1: soft enabled, bit 2: over an instance's surface, bit 3: turned about its x axis to the eye), zw: its look's parameters (f32 bits)
   @location(10) seed_flags: vec4<u32>,
 };
 // In the columns' w, unused by a transform: how it lies on the instance it
@@ -94,6 +94,22 @@ fn effect_mesh_vertex(inst: EffectMeshInst, xform: mat4x4<f32>, m: EffectMeshVer
     let b = mat3x3<f32>(view.cam_right.xyz, view.cam_up.xyz, -view.cam_forward.xyz);
     world = origin + b * l;
     nrm = b * nrm;
+  } else if ((inst.seed_flags.y & 8u) != 0u) {
+    // The turn about its x axis that takes its z to the eye.
+    let origin = xform[3].xyz;
+    let x = normalize(m3[0]);
+    let z = normalize(cross(m3[0], m3[1]) * sign_det);
+    let eye = toward_eye(origin);
+    let across = eye - x * dot(eye, x);
+    // Seen end on, any turn is as good.
+    if (dot(across, across) > 1e-8) {
+      let to = normalize(across);
+      let c = dot(z, to);
+      let s = dot(cross(z, to), x);
+      let l = world - origin;
+      world = origin + l * c + cross(x, l) * s + x * dot(x, l) * (1.0 - c);
+      nrm = nrm * c + cross(x, nrm) * s + x * dot(x, nrm) * (1.0 - c);
+    }
   }
   let n_len = length(nrm);
   if (n_len > 1e-8) {
