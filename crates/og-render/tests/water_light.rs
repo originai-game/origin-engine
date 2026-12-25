@@ -212,7 +212,7 @@ fn water_is_lit_as_itself_and_not_as_the_water_behind_it() {
         };
         let mut renderer = Renderer::new_blocking(&RenderDesc {
             width: SIDE,
-            height: SIDE,
+            height: SIDE, allow_software: true,
             ..Default::default()
         })
         .expect("a GPU adapter");
@@ -223,6 +223,7 @@ fn water_is_lit_as_itself_and_not_as_the_water_behind_it() {
         renderer.read_offscreen().unwrap().pixels
     };
     let (first, last) = (shown(true), shown(false));
+    for y in (0..SIDE).step_by(6) { let k=((y*SIDE+SIDE/2)*4+1) as usize; eprintln!("{y} {} {}", first[k], last[k]); }
     let row = |image: &[u8], y: u32| image[((y * SIDE + SIDE / 2) * 4 + 1) as usize];
     for y in 0..SIDE {
         let (a, b) = (row(&first, y), row(&last, y));
