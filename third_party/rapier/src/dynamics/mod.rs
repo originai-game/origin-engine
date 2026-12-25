@@ -2,6 +2,7 @@
 
 #[cfg(feature = "alloc")]
 pub use self::ccd::CCDSolver;
+pub(crate) use self::ccd::{Meeting, farthest_way, meeting};
 pub use self::coefficient_combine_rule::CoefficientCombineRule;
 #[cfg(feature = "dim3")]
 pub use self::integration_parameters::FrictionModel;

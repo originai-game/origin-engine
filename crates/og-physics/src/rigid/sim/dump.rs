@@ -104,7 +104,7 @@ impl Sim {
             .raw_edges()
         {
             let pair = &edge.weight;
-            if !pair.has_any_active_contact() {
+            if !in_touch(pair, &self.world) {
                 continue;
             }
             let c1 = &self.world.colliders[pair.collider1];

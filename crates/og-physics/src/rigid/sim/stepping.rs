@@ -77,6 +77,23 @@ pub(super) struct Hits<'a> {
     pub(super) carried: &'a Carried,
 }
 
+/// Whether the two of `pair` touched in the step just stepped. A `ccd` body
+/// has a contact with all it would meet on its way (`foresight`), also behind
+/// what stops it: those it never got to pushed nothing.
+pub(crate) fn in_touch(pair: &rp::ContactPair, w: &rp::PhysicsWorld) -> bool {
+    let foresees = |c: rp::ColliderHandle| {
+        let body = (w.colliders.get(c)).and_then(|c| w.bodies.get(c.parent()?));
+        body.is_some_and(|b| b.soft_ccd_prediction() > 0.0)
+    };
+    let near = w.integration_parameters.prediction_distance();
+    pair.has_any_active_contact()
+        && (!foresees(pair.collider1) && !foresees(pair.collider2)
+            || pair.total_impulse_magnitude() > 0.0
+            || (pair.solver_manifolds().iter())
+                .flat_map(|m| &m.data.solver_contacts)
+                .any(|c| c.dist < near))
+}
+
 pub(super) fn pair_key(pair: &rp::ContactPair) -> (u64, u64) {
     (
         pair.collider1.into_raw_parts().0 as u64 | (pair.collider1.into_raw_parts().1 as u64) << 32,
@@ -178,7 +195,7 @@ fn carry(
     let w = &sim.world;
     let mut next = Carried::new();
     for pair in w.narrow_phase.contact_pairs() {
-        if !pair.has_any_active_contact() {
+        if !in_touch(pair, w) {
             continue;
         }
         let (c1, c2) = (&w.colliders[pair.collider1], &w.colliders[pair.collider2]);
@@ -278,6 +295,13 @@ fn body_kind(b: &Body) -> Result<rp::RigidBodyType> {
     Ok(kind)
 }
 
+/// How far ahead (m) a body looks for what it will meet within a step: with
+/// `ccd`, as far as it goes. The solver then stops it, or drives what it
+/// meets, before the two are through each other.
+pub(super) fn foresight(body: &RigidBody) -> f32 {
+    if body.ccd { 1.0e6 } else { 0.0 }
+}
+
 /// Adds `b` to the rapier world at its transform and velocity.
 pub(super) fn insert_body(
     w: &mut rp::PhysicsWorld,
@@ -360,6 +384,7 @@ pub(super) fn insert_body(
         .gravity_scale(body.gravity_scale)
         .locked_axes(rp::LockedAxes::from_bits_truncate((body.lock & 63) as u8))
         .ccd_enabled(body.ccd)
+        .soft_ccd_prediction(foresight(body))
         .dominance_group(body.dominance.clamp(-127, 127) as i8)
         .enabled(body.enabled)
         .additional_solver_iterations(body.additional_solver_iterations.min(32) as usize)

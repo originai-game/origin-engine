@@ -116,6 +116,8 @@ impl PhysicsPipeline {
                     .compute_aabb(&next_pose)
                     .loosened(co.contact_skin() + prediction / 2.0);
                 aabb.merge(&next_aabb);
+                // og (PATCHED.md): and the turn, and what comes to meet it.
+                aabb = aabb.loosened(rb.ccd.soft_ccd_margin);
             }
             aabb
         };
@@ -277,6 +279,45 @@ impl PhysicsPipeline {
             // A non-finite AABB would corrupt the tree; the next steps' quarantine handles it.
             if aabb.mins.is_finite() && aabb.maxs.is_finite() {
                 broad_phase.set_aabb(integration_parameters, *handle, aabb);
+            }
+        }
+    }
+
+    // og (PATCHED.md): the boxes of the bodies with soft-CCD, for the velocities all have now:
+    // the user may have changed them since the last step. Theirs alone reach out for what comes
+    // to meet them, by the farthest way of any other body, whose box holds where it stands.
+    fn refresh_soft_ccd_aabbs(
+        &mut self,
+        integration_parameters: &IntegrationParameters,
+        islands: &IslandManager,
+        broad_phase: &mut BroadPhaseBvh,
+        bodies: &mut RigidBodySet,
+        colliders: &ColliderSet,
+    ) {
+        let foresees = |rb: &crate::dynamics::RigidBody| rb.soft_ccd_prediction() > 0.0;
+        if !islands.active_bodies().any(|h| foresees(&bodies[h])) {
+            return;
+        }
+        self.join_deferred_bvh_optimize(broad_phase);
+        self.interpolate_kinematic_velocities(integration_parameters, islands, bodies);
+        let dt = integration_parameters.dt;
+        let others = crate::dynamics::farthest_way(islands, bodies, dt, |rb| !foresees(rb));
+        for handle in islands.active_bodies() {
+            let rb = bodies.index_mut_internal(handle);
+            if !foresees(rb) {
+                continue;
+            }
+            rb.ccd.soft_ccd_margin = rb.turn_reach(dt) + others;
+            for co_handle in &bodies[handle].colliders.0 {
+                let co = &colliders[*co_handle];
+                // The broad-phase's update takes the changed ones.
+                if !co.is_enabled() || co.changes.needs_broad_phase_update() {
+                    continue;
+                }
+                let aabb = co.compute_broad_phase_aabb(integration_parameters, bodies);
+                if aabb.mins.is_finite() && aabb.maxs.is_finite() {
+                    broad_phase.set_aabb(integration_parameters, *co_handle, aabb);
+                }
             }
         }
     }
@@ -444,6 +485,13 @@ impl PhysicsPipeline {
 
         // The soft meshes' vertex caches, read by the soft contact passes.
         soft_bodies.refresh_vertex_caches();
+        self.refresh_soft_ccd_aabbs(
+            integration_parameters,
+            islands,
+            broad_phase,
+            bodies,
+            colliders,
+        );
         self.detect_collisions(
             integration_parameters,
             islands,
