@@ -29,10 +29,14 @@ impl Lockstep {
                 channel: Some(c),
                 payload: Payload::Json(data),
             } if c == LOCKSTEP_CHANNEL => {
-                if self.heard.contains_key(from) {
+                // A peer that says it is back is out of the run: that keeps
+                // no seat, and once it is dropped lets it be admitted. What
+                // it sent before, it sent of a world no longer the run's.
+                if data["k"] == "back" {
+                    self.held_back.remove(from);
+                } else if self.heard.contains_key(from) {
                     self.heard.insert(*from, self.now);
                 }
-                self.held_back.remove(from);
                 self.message(*from, data)
             }
             Event::Message { .. } | Event::Error { .. } => {}
@@ -96,6 +100,48 @@ impl Lockstep {
     /// it: this peer answers with its own last and the inputs past the
     /// authority's, and takes no later input of the seat from now on.
     pub(super) fn drop_asked(&mut self, from: u32, d: &Value) {
+        if u32_of(&d["p"]) == self.me {
+            return;
+        }
+        if self.is_acting_authority(from) {
+            self.answer_drop(from, d);
+        } else {
+            self.hold(from, d);
+        }
+    }
+
+    /// Keeps a `drop?` or `drop` this peer does not agree with.
+    pub(super) fn hold(&mut self, from: u32, d: &Value) {
+        if self.held.len() < MAX_DEFERRED {
+            self.held.push((from, d.clone()));
+        }
+    }
+
+    /// The drops held: taken once this peer agrees or the run is stuck on
+    /// them, forgotten once it went on past the last input their sender,
+    /// running without the seat, can have made for it.
+    pub(super) fn judge_held(&mut self) {
+        for (from, d) in std::mem::take(&mut self.held) {
+            let Some(run) = &self.run else { return };
+            let asked = d["k"] == "drop?";
+            let Some(last) = u64_of(&d[if asked { "from" } else { "until" }]) else {
+                continue;
+            };
+            let reach = last.saturating_add(run.delay + run.max_prediction + 1);
+            if !run.running.contains(&from) || self.confirmed_next > reach {
+                continue;
+            }
+            if !self.is_acting_authority(from) && !self.stuck(1) {
+                self.held.push((from, d));
+            } else if asked {
+                self.answer_drop(from, &d);
+            } else {
+                self.apply_drop(&d);
+            }
+        }
+    }
+
+    fn answer_drop(&mut self, from: u32, d: &Value) {
         let (Some(s), Some(p), Some(since), Some(after)) = (
             u32_of(&d["s"]),
             u32_of(&d["p"]),
@@ -104,9 +150,6 @@ impl Lockstep {
         ) else {
             return;
         };
-        if Some(p) == self.me || !self.is_acting_authority(from) {
-            return;
-        }
         let Some(run) = &self.run else { return };
         let open = run
             .seats
@@ -167,6 +210,8 @@ impl Lockstep {
             self.held_back.insert(p);
         }
         self.drops += 1;
+        // The run may go on without it: the wait counts anew.
+        self.stuck_since = self.stuck_since.map(|_| self.now);
         if let Some(s) = seat {
             self.frozen.remove(&s);
             self.proposals.remove(&s);
@@ -211,7 +256,9 @@ impl Lockstep {
             ));
         }
         if Some(p) == self.me {
-            self.dropped_self();
+            self.leave_run("was dropped (it stalled); it waits for the authority's world to rejoin, and plays on alone if none comes");
+            self.back_at = Some(self.now);
+            self.say_back();
         }
     }
 
@@ -224,21 +271,19 @@ impl Lockstep {
             return;
         };
         let timeout = run.stall_timeout;
-        let now = self.now;
         let notice = if timeout > 0 {
             STALL_NOTICE_MS.min(timeout / 2)
         } else {
             STALL_NOTICE_MS
         };
-        let silence = |p: u32| now.saturating_sub(self.heard.get(&p).copied().unwrap_or(now));
-        let stalled = |p: u32| p != me && timeout > 0 && silence(p) >= timeout;
+        let stalled = |p: u32| p != me && self.stalled(p);
         let mut stalls = Vec::new();
         let mut quiet = BTreeSet::new();
         for p in run.running.iter().copied().filter(|p| *p != me) {
-            if silence(p) >= notice {
+            if self.silence(p) >= notice {
                 quiet.insert(p);
                 if !self.silent.contains(&p) {
-                    stalls.push((p, run.open_seat(p), silence(p)));
+                    stalls.push((p, run.open_seat(p), self.silence(p)));
                 }
             }
         }
@@ -249,7 +294,12 @@ impl Lockstep {
             .find(|p| self.peers.contains_key(p) && !stalled(*p));
         let mut targets = Vec::new();
         let mut spectators = Vec::new();
-        let mut answer: BTreeSet<u32> = BTreeSet::new();
+        let answer: BTreeSet<u32> = run
+            .running
+            .iter()
+            .copied()
+            .filter(|p| *p != me && self.peers.contains_key(p) && !stalled(*p))
+            .collect();
         if acting == Some(me) {
             for (s, holds) in run.seats.iter().enumerate() {
                 if let Some(h) = holds.last().filter(|h| h.until.is_none() && h.peer != me) {
@@ -264,18 +314,9 @@ impl Lockstep {
                     spectators.push(p);
                 }
             }
-            answer = run
-                .running
-                .iter()
-                .copied()
-                .filter(|p| *p != me && self.peers.contains_key(p) && !stalled(*p))
-                .collect();
         }
         self.silent = quiet;
         self.stalls.extend(stalls);
-        if acting != Some(me) {
-            return;
-        }
         for p in spectators {
             let d = json!({ "k": "drop", "p": p, "until": 0, "left": false });
             self.send(None, d.clone());
@@ -310,7 +351,9 @@ impl Lockstep {
                 json!({ "k": "drop?", "s": s, "p": p, "since": since, "from": from }),
             );
         }
-        // Peers that left or stalled meanwhile answer no more.
+        // A drop once asked is carried through, whoever acts by now: the
+        // peers that answered take no later input of the seat. Those that
+        // left or stalled meanwhile answer no more.
         let seats: Vec<u32> = self.proposals.keys().copied().collect();
         for s in seats {
             let p = self.proposals.get_mut(&s).expect("listed");
@@ -340,6 +383,22 @@ impl Lockstep {
             });
             self.send(None, d.clone());
             self.apply_drop(&d);
+        }
+    }
+
+    /// Leaves a run that waits for good: what one peer hears of another
+    /// differs, and no drop settled it. The highest goes first, the next
+    /// once the others had time to miss it and drop it, so those that hear
+    /// each other go on. It asks for no seat back: the run would wait again.
+    pub(super) fn give_up(&mut self, me: u32) {
+        let after = self
+            .run
+            .as_ref()
+            .map_or(0, |r| r.running.iter().filter(|p| **p > me).count() as u64);
+        if self.stuck(STUCK_TIMEOUTS + 2 * after) {
+            self.leave_run(
+                "left the run (it waited for an input that never came); it plays on alone",
+            );
         }
     }
 

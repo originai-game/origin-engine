@@ -55,8 +55,10 @@ impl Lockstep {
     pub fn set_clock(&mut self, now: u64) {
         if self.now > 0 && now > self.now + STALL_NOTICE_MS / 2 {
             let gap = now - self.now;
-            for h in self.heard.values_mut() {
-                *h += gap;
+            for (p, h) in self.heard.iter_mut() {
+                if Some(*p) != self.me {
+                    *h += gap;
+                }
             }
         }
         self.now = self.now.max(now);
@@ -184,16 +186,50 @@ impl Lockstep {
         if self.authority() == Some(from) {
             return true;
         }
-        let timeout = run.stall_timeout;
-        if timeout == 0 {
-            return false;
-        }
-        let now = self.now;
         run.running
             .iter()
             .copied()
             .filter(|&p| p < from && self.peers.contains_key(&p))
-            .all(|p| now.saturating_sub(self.heard.get(&p).copied().unwrap_or(now)) >= timeout)
+            .all(|p| self.stalled(p))
+    }
+
+    /// The ms since `peer` was heard from, or since this one's own last boundary.
+    pub(super) fn silence(&self, peer: u32) -> u64 {
+        let heard = self.heard.get(&peer).copied().unwrap_or(self.now);
+        self.now.saturating_sub(heard)
+    }
+
+    /// Whether `peer` is silent past the run's stall timeout, this one
+    /// included: for that long after it woke it still counts as it did.
+    pub(super) fn stalled(&self, peer: u32) -> bool {
+        let timeout = self.run.as_ref().map_or(0, |r| r.stall_timeout);
+        timeout > 0
+            && (self.silence(peer) >= timeout
+                || (Some(peer) == self.me && self.woke.is_some_and(|w| self.now - w < timeout)))
+    }
+
+    /// This peer is at a boundary: notes how long it missed them.
+    pub(super) fn awake(&mut self, me: u32) {
+        let gap = self.silence(me);
+        let timeout = self.run.as_ref().map_or(0, |r| r.stall_timeout);
+        if timeout > 0 && gap >= timeout {
+            self.woke = Some(self.now);
+        }
+        if gap > STALL_NOTICE_MS / 2
+            && let Some(since) = self.stuck_since.as_mut()
+        {
+            *since += gap;
+        }
+        self.heard.insert(me, self.now);
+    }
+
+    /// Whether the run waited `timeouts` stall timeouts for an input.
+    pub(super) fn stuck(&self, timeouts: u64) -> bool {
+        let timeout = self.run.as_ref().map_or(0, |r| r.stall_timeout);
+        timeout > 0
+            && self
+                .stuck_since
+                .is_some_and(|s| self.now.saturating_sub(s) >= timeout * timeouts)
     }
 
     pub(super) fn send(&mut self, to: Option<u32>, data: Value) {
@@ -211,10 +247,10 @@ impl Lockstep {
         (self.now, self.drops) = (now, drops);
     }
 
-    /// This peer was dropped (it stalled): it leaves the run, keeps the
-    /// room, holds its world and tells the others it is back, so the
-    /// authority admits it again from a snapshot.
-    pub(super) fn dropped_self(&mut self) {
+    /// This peer was dropped (it stalled) or gave the run up (`why`): it
+    /// leaves it, keeps the room and holds its world for a while for the
+    /// authority's.
+    pub(super) fn leave_run(&mut self, why: &str) {
         let me = self.me;
         let peers = std::mem::take(&mut self.peers);
         let names = std::mem::take(&mut self.names);
@@ -227,10 +263,17 @@ impl Lockstep {
         self.names = names;
         self.was = was;
         self.rejoining = true;
-        self.notes.push(
-            "lockstep: this peer was dropped (it stalled); it waits for the authority's world to rejoin".into(),
-        );
-        self.send(None, json!({ "k": "back" }));
+        self.notes.push(format!("lockstep: this peer {why}"));
+    }
+
+    /// Dropped, tells the others it is back, so the authority admits it
+    /// again from a snapshot; now and then again, as they may hear it
+    /// before the drop.
+    pub(super) fn say_back(&mut self) {
+        if self.back_at.is_some_and(|t| self.now >= t) {
+            self.back_at = Some(self.now + STALL_NOTICE_MS);
+            self.send(None, json!({ "k": "back" }));
+        }
     }
 
     /// The state of a run starting (or joined) with the world at `tick`.
@@ -248,7 +291,11 @@ impl Lockstep {
         self.batch.clear();
         self.frozen.clear();
         self.proposals.clear();
+        self.held.clear();
+        self.woke = None;
+        self.stuck_since = None;
         self.rejoining = false;
+        self.back_at = None;
         let now = self.now;
         for p in &run.running {
             self.heard.insert(*p, now);

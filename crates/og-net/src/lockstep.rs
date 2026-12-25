@@ -57,6 +57,17 @@
 //! - **Departure.** When a seated peer leaves, its seat is empty from the
 //!   tick after its last input: every peer received the same inputs from it
 //!   before its departure, so all agree on that tick.
+//! - **Stalls.** A peer silent past `stallTimeoutMs` is dropped by the
+//!   acting authority, the lowest running peer not silent itself. Every peer
+//!   judges silence by its own clock, its own by the boundaries it missed,
+//!   so a peer that was stopped agrees it was. A drop a peer does not agree
+//!   with is held: it takes it once it does, forgets it when the run goes
+//!   on, and gives in when nothing was confirmed for the timeout. When
+//!   the peers still wait past four timeouts (messages lost one way),
+//!   they leave the run one by one, the highest number first, until the
+//!   rest go on; such a peer asks for no seat back. A peer out of the run
+//!   holds its world for a timeout, then plays on alone; a dropped one
+//!   takes the authority's whenever it comes.
 //! - **Hashes.** Each peer hashes its world after every confirmed tick
 //!   ([`crate::state::shared_hash`]: everything in `StateScope::Sim`); every `hashEveryTicks` ticks it sends the hashes since its
 //!   last batch. It keeps a snapshot only where one is needed: in rollback
@@ -318,8 +329,8 @@ pub struct Lockstep {
     /// applied (a drop, an admit, inputs): they are about the run it
     /// begins, so they act once it began, in the order they came.
     deferred: Vec<(u32, Value)>,
-    /// When this peer, not the authority, first saw its room full without
-    /// a run (it holds its lobby for the start from then, for a while).
+    /// When this peer first held its world for the authority's: a full
+    /// room without a run yet, or one that dropped it (it holds it for a while).
     full_since: Option<u64>,
     /// Real inputs by tick, then seat. Empty bytes are an empty input.
     inputs: IdMap<u64, IdMap<u32, Vec<u8>>>,
@@ -379,17 +390,27 @@ pub struct Lockstep {
     /// The wall clock, in ms ([`Lockstep::set_clock`]): it decides only
     /// when a silent peer is dropped, never at which tick.
     now: u64,
-    /// When each other peer was last heard from (ms).
+    /// When each peer was last heard from (ms); this one, when it was last
+    /// at a boundary.
     heard: IdMap<u32, u64>,
+    /// When this peer last came back to a boundary after missing them for
+    /// the stall timeout: what the others agreed meanwhile may still come.
+    woke: Option<u64>,
+    /// Since when no tick could run for want of an input.
+    stuck_since: Option<u64>,
+    /// `drop?` and `drop` messages this peer does not agree with yet.
+    held: Vec<(u32, Value)>,
     /// Seats whose drop is being agreed: the last tick of their input
     /// this peer takes (it told the authority so).
     frozen: IdMap<u32, u64>,
     /// At the authority: the drops being agreed, by seat.
     proposals: IdMap<u32, Proposal>,
-    /// Peers dropped for a stall, admitted again once heard from.
+    /// Peers dropped for a stall, admitted again once they say they are back.
     held_back: BTreeSet<u32>,
     /// This peer was dropped and waits for the authority's snapshot.
     rejoining: bool,
+    /// When this peer, dropped, next says it is back.
+    back_at: Option<u64>,
     /// Peers silent past [`STALL_NOTICE_MS`] (og.PeerStalled sent once).
     silent: BTreeSet<u32>,
     /// og.PeerStalled to send: (peer, seat, silent ms).
@@ -425,7 +446,10 @@ struct Proposal {
 
 /// A peer silent this long is reported (og.PeerStalled, status `stalled`).
 const STALL_NOTICE_MS: u64 = 1000;
-/// How long a peer of a full room holds its lobby for the authority's start
+/// The stall timeouts a run waits before its peers leave it one by one: time
+/// for a drop to be asked, agreed and, its authority gone too, asked again.
+const STUCK_TIMEOUTS: u64 = 4;
+/// How long a peer holds its world for the authority's
 /// when og.Lockstep.stallTimeoutMs is 0 (else it holds that long).
 const START_HOLD_MS: u64 = 5000;
 
@@ -635,6 +659,8 @@ mod tests {
         peers: Vec<Peer>,
         net: Option<Net>,
         now: u64,
+        /// Ways, (from, to), on which every message is lost.
+        cut: Vec<(u32, u32)>,
     }
 
     /// The input a peer makes at tick `t`: it changes every 7 ticks, so a
@@ -659,6 +685,7 @@ mod tests {
                 peers: Vec::new(),
                 net,
                 now: 0,
+                cut: Vec::new(),
             }
         }
 
@@ -707,6 +734,9 @@ mod tests {
         }
 
         fn deliver(&mut self, from: u32, to: u32, data: Value) {
+            if self.cut.contains(&(from, to)) {
+                return;
+            }
             let e = Event::Message {
                 from,
                 channel: Some(LOCKSTEP_CHANNEL.into()),
@@ -848,6 +878,55 @@ mod tests {
                     .iter()
                     .map(|p| (p.world.tick, p.ls.confirmed_next))
                     .collect::<Vec<_>>()
+            );
+        }
+
+        /// `n` rounds of [`Room::run_to`], 16 ms each, stuck or not.
+        fn rounds(&mut self, n: u64) {
+            for _ in 0..n {
+                for i in 0..self.peers.len() {
+                    self.frame(i, 2);
+                }
+                self.now += 1;
+                self.route();
+            }
+        }
+
+        /// Peer `i`'s process stops for `n` rounds and runs again. What
+        /// came meanwhile is read before its first boundary, or (`late`)
+        /// only after it: the socket's thread wakes when it will.
+        fn freeze(&mut self, i: usize, n: u64, late: bool) {
+            self.peers[i].paused = true;
+            self.rounds(n);
+            self.peers[i].paused = false;
+            if late {
+                self.frame(i, 2);
+            }
+            let id = self.peers[i].id;
+            let now = self.now * 16 + 1;
+            self.peers[i].ls.set_clock(now);
+            for (from, data) in std::mem::take(&mut self.peers[i].inbox) {
+                self.deliver(from, id, data);
+            }
+        }
+
+        /// Every peer runs, each in a seat, in one world 200 ticks on.
+        fn assert_together(&mut self, what: &str) {
+            let to = self.peers.iter().map(|p| p.world.tick).max().unwrap() + 200;
+            self.run_to(to);
+            for p in &self.peers {
+                assert!(
+                    p.ls.seat(p.world.tick).is_some(),
+                    "{what}: peer {}: {}",
+                    p.id,
+                    p.ls.status()
+                );
+                assert_eq!(p.ls.dump()["desync"], json!(false), "{what}");
+            }
+            let h = self.hashes(to);
+            assert!(
+                h[0].is_some() && h.iter().all(|x| *x == h[0]),
+                "{what}: {h:?}"
             );
         }
 
@@ -1081,5 +1160,176 @@ mod tests {
             replies <= MAX_SNAP_REPLIES as usize,
             "expected at most {MAX_SNAP_REPLIES} snap replies, got {replies}"
         );
+    }
+
+    /// The stall timeout of the tests below: 50 rounds.
+    const STALL: Config = Config {
+        enabled: true,
+        players: 2,
+        input_delay_ticks: 2,
+        hash_every_ticks: 8,
+        rollback: false,
+        max_prediction_ticks: 8,
+        budget: u32::MAX,
+        stall_timeout_ms: 800,
+        rejoin: true,
+        state_bytes: 0,
+        shape: 0,
+    };
+
+    fn stalling(players: u32, rollback: bool) -> Room {
+        let mut room = Room::new(None);
+        for id in 0..players {
+            room.join(
+                id,
+                Config {
+                    players,
+                    rollback,
+                    ..STALL
+                },
+            );
+        }
+        room
+    }
+
+    #[test]
+    fn a_host_frozen_past_the_timeout_is_dropped_and_takes_its_seat_back() {
+        for players in [2, 3] {
+            for rollback in [false, true] {
+                // A tenth of the timeout after the start, and long after it.
+                for ran in [5, 1000] {
+                    for late in [false, true] {
+                        let what = format!(
+                            "{players} players, rollback {rollback}, after {ran} rounds, late {late}"
+                        );
+                        let mut room = stalling(players, rollback);
+                        room.rounds(ran);
+                        let before = room.peers[1].world.tick;
+                        room.freeze(0, 80, late);
+                        let ran_on = room.peers[1].world.tick - before;
+                        assert!(
+                            ran_on > 20,
+                            "{what}: the others ran {ran_on} ticks without it"
+                        );
+                        room.assert_together(&what);
+                        for p in &room.peers[1..] {
+                            assert_eq!(p.ls.status()["drops"], json!(1), "{what}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_host_that_never_paused_refuses_the_next_peers_drop() {
+        for ran in [5, 1000] {
+            let mut room = stalling(2, false);
+            room.rounds(ran);
+            let host = &mut room.peers[0].ls;
+            let (since, until) = (
+                host.run.as_ref().unwrap().seats[0][0].since,
+                host.confirmed_next,
+            );
+            host.on_event(&Event::Message {
+                from: 1,
+                channel: Some(LOCKSTEP_CHANNEL.into()),
+                payload: Payload::Json(json!({
+                    "k": "drop", "s": 0, "p": 0, "since": since, "until": until, "left": false
+                })),
+            });
+            room.assert_together(&format!("after {ran} rounds"));
+            assert_eq!(
+                room.peers[0].ls.status()["drops"],
+                json!(0),
+                "after {ran} rounds"
+            );
+        }
+    }
+
+    #[test]
+    fn a_peer_frozen_about_as_long_as_the_timeout_plays_on_over_a_slow_room() {
+        // Messages cross in 3 to 7 rounds, so the others may miss a peer
+        // that thinks it kept its seat, and hear it while they agree its
+        // drop: the freeze ends just before the timeout (50 rounds) to well
+        // past it.
+        for players in [2, 4] {
+            for rollback in [false, true] {
+                for (seed, who) in [(5, 0), (5, 1), (7, 0), (7, 1)] {
+                    for frozen in [46, 49, 52, 57, 63] {
+                        let what = format!(
+                            "{players} players, rollback {rollback}, seed {seed}, peer {who} frozen {frozen} rounds"
+                        );
+                        let mut room = stalling(players, rollback);
+                        room.rounds(2);
+                        room.net = lossy(seed * 7919, 3, 4, 10);
+                        room.rounds(30);
+                        room.freeze(who, frozen, true);
+                        // The time to agree the drop, and to come back.
+                        room.rounds(200);
+                        room.assert_together(&what);
+                        assert!(room.peers.iter().all(|p| p.ls.drops <= 1), "{what}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn peers_that_disagree_who_is_silent_never_wait_for_ever() {
+        // The ways lost, and the peer that ends outside the run.
+        type Ways = &'static [(u32, u32)];
+        let cases: [(u32, Ways, u32); 7] = [
+            (2, &[(0, 1)], 0),
+            (2, &[(1, 0)], 1),
+            (3, &[(0, 1)], 0),
+            (3, &[(1, 0)], 1),
+            (3, &[(0, 1), (1, 0)], 1),
+            (3, &[(1, 2)], 2),
+            (3, &[(2, 1)], 2),
+        ];
+        for (players, cut, out) in cases {
+            for rollback in [false, true] {
+                let what = format!("{players} players, {cut:?} lost, rollback {rollback}");
+                let mut room = stalling(players, rollback);
+                room.rounds(100);
+                room.cut = cut.to_vec();
+                // Ten timeouts settle it.
+                room.rounds(500);
+                let at: Vec<u64> = room.peers.iter().map(|p| p.world.tick).collect();
+                room.rounds(200);
+                let to = room
+                    .peers
+                    .iter()
+                    .filter(|p| p.id != out)
+                    .map(|p| p.ls.hashed)
+                    .min()
+                    .unwrap();
+                let mut hashes = Vec::new();
+                for (p, at) in room.peers.iter().zip(at) {
+                    assert_eq!(
+                        p.ls.running(),
+                        p.id != out,
+                        "{what}: peer {}: {}",
+                        p.id,
+                        p.ls.status()
+                    );
+                    assert!(
+                        p.world.tick > at + 100,
+                        "{what}: peer {} waits: {}",
+                        p.id,
+                        p.ls.status()
+                    );
+                    if p.id != out {
+                        assert_eq!(p.ls.dump()["desync"], json!(false), "{what}");
+                        hashes.push(p.ls.final_hash(to));
+                    }
+                }
+                assert!(
+                    hashes[0].is_some() && hashes.iter().all(|h| *h == hashes[0]),
+                    "{what}: {hashes:?}"
+                );
+            }
+        }
     }
 }

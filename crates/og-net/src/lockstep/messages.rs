@@ -173,13 +173,25 @@ impl Lockstep {
                     || (self.peers.contains_key(&from) && self.me.is_some_and(|me| from < me));
                 if trusted {
                     self.apply_drop(d);
+                } else {
+                    self.hold(from, d);
                 }
             }
+            // Heard already ([`Lockstep::on_event`]).
             "back" => {}
             "hash" => {
                 let Some(first) = u64_of(&d["from"]) else {
                     return;
                 };
+                // A peer out of the run, or one whose drop this peer still
+                // holds, hashes another world: it takes this one's anew.
+                let apart = self
+                    .held
+                    .iter()
+                    .any(|(p, x)| *p == from && x["k"] == "drop");
+                if apart || !self.run.as_ref().is_some_and(|r| r.running.contains(&from)) {
+                    return;
+                }
                 let list = d["h"].as_array().cloned().unwrap_or_default();
                 let theirs = self.theirs.entry(from).or_default();
                 for (i, h) in list.iter().take(MAX_KEPT).enumerate() {
@@ -239,7 +251,12 @@ impl Lockstep {
     }
 
     /// Compares what both sides hashed with `peer`, in tick order.
+    /// Not while this peer may have been dropped unheard (it just woke):
+    /// what it ran past its drop is no desync.
     pub(super) fn compare(&mut self, peer: u32) {
+        if self.me.is_some_and(|me| self.stalled(me)) {
+            return;
+        }
         let Some(theirs) = self.theirs.get_mut(&peer) else {
             return;
         };

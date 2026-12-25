@@ -46,11 +46,17 @@ impl Lockstep {
         }
         if self.run.is_none() {
             if self.rejoining {
-                // Dropped: the world holds until the authority's arrives
-                // (unless every other peer is gone).
+                // Dropped: the world holds for the authority's, unless
+                // every other peer is gone, and only so long: messages lost
+                // one way would hold it for ever. It still takes the
+                // authority's when it comes, and starts no run of its own.
                 if self.peers.len() > 1 {
-                    self.waits += 1;
-                    return Gate::Wait;
+                    self.say_back();
+                    return if self.holds(cfg) {
+                        Gate::Wait
+                    } else {
+                        Gate::Go
+                    };
                 }
                 self.rejoining = false;
             }
@@ -65,19 +71,15 @@ impl Lockstep {
                 // they wait for it (a slow authority must not leave a
                 // scripted run's steps spent in a lobby), but only so long
                 // (an authority that never starts leaves a free lobby).
-                let since = *self.full_since.get_or_insert(self.now);
-                let bound = match cfg.stall_timeout_ms {
-                    0 => START_HOLD_MS,
-                    t => u64::from(t),
+                return if self.holds(cfg) {
+                    Gate::Wait
+                } else {
+                    Gate::Go
                 };
-                if self.now.saturating_sub(since) < bound {
-                    self.waits += 1;
-                    return Gate::Wait;
-                }
-                return Gate::Go;
             }
             self.start(cfg, tick, snapshot());
         }
+        self.awake(me);
         if let Some(m) = self.rewind_to.take()
             && m < tick
         {
@@ -98,7 +100,9 @@ impl Lockstep {
                 )),
             }
         }
+        self.judge_held();
         self.watch();
+        self.give_up(me);
         if self.run.is_none() {
             // This peer was dropped meanwhile.
             return Gate::Wait;
@@ -170,18 +174,32 @@ impl Lockstep {
                 .map(|s| s as u32)
                 .collect();
             self.waits += 1;
+            self.stuck_since.get_or_insert(self.now);
             // What the others lack goes again: a lost input message, or a
             // lost acknowledgement, would otherwise hold both sides.
             self.send_inputs(None);
             return Gate::Wait;
         }
         self.waiting_for.clear();
+        self.stuck_since = None;
         if tick < self.frontier {
             self.resimulated += 1;
         }
         let used = self.inputs_for(tick);
         self.used.insert(tick, used);
         Gate::Go
+    }
+
+    /// Whether this peer still holds its world for the authority's.
+    fn holds(&mut self, cfg: &Config) -> bool {
+        let since = *self.full_since.get_or_insert(self.now);
+        let bound = match cfg.stall_timeout_ms {
+            0 => START_HOLD_MS,
+            t => u64::from(t),
+        };
+        let holds = self.now.saturating_sub(since) < bound;
+        self.waits += u64::from(holds);
+        holds
     }
 
     fn start(&mut self, cfg: &Config, tick: u64, bytes: Vec<u8>) {
