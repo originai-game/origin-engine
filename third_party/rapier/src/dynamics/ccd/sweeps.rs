@@ -606,9 +606,22 @@ pub(super) fn sweep_fast_body(
             ) {
                 return;
             }
+            // og (PATCHED.md): the target stands at its end-of-step pose, so the sweep begins
+            // where the collider was as seen from the target, and tells what the two did to
+            // each other. From where it was in the world, a target that overtook it would be
+            // hit from behind.
+            let carried = match (rb2, co2.parent.as_ref()) {
+                (Some(rb2), Some(parent2)) if !rb2.is_fixed() => {
+                    let was = rb2.pos.position * parent2.pos_wrt_parent;
+                    let is = rb2.pos.next_position * parent2.pos_wrt_parent;
+                    let start = is * was.inverse() * start;
+                    FastColliderInfo::new(co1, rb1, &start, &end, local_com)
+                }
+                _ => None,
+            };
             if let Some(hit_fraction) = cast_collider_pair(
                 dispatcher,
-                &fast,
+                carried.as_ref().unwrap_or(&fast),
                 co2,
                 rb2,
                 fraction,

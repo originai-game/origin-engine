@@ -1239,6 +1239,19 @@ impl RigidBody {
         }
     }
 
+    // og (PATCHED.md): how far a turn carries the body's farthest point in `dt`, no more than
+    // the soft-CCD prediction distance; 0 without one.
+    pub(crate) fn soft_ccd_turn(&self, dt: Real) -> Real {
+        if self.soft_ccd_prediction() <= 0.0 {
+            return 0.0;
+        }
+        #[cfg(feature = "dim2")]
+        let speed = self.angvel().abs();
+        #[cfg(feature = "dim3")]
+        let speed = self.angvel().length();
+        (speed * dt * self.mprops.max_extent()).min(self.soft_ccd_prediction())
+    }
+
     /// Predicts the next position of this rigid-body, by integrating its velocity and forces
     /// by a time of `dt`.
     pub(crate) fn predict_position_using_velocity_and_forces_with_max_dist(

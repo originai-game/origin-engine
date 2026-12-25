@@ -5,7 +5,7 @@ crates.io, Apache-2.0), used through the workspace's `[patch.crates-io]`. The
 two crates publish the same `src`, kept here once; their `Cargo.toml` point
 at it and leave out the examples, tests and dev-dependencies.
 
-Five changes, each marked `og (PATCHED.md)` in place, the first three under
+Eight changes, each marked `og (PATCHED.md)` in place, the first three under
 `src/dynamics/solver/joint_constraint/`. The second and third are in
 `generic_joint_constraint_builder.rs`, whose rows solve a joint with a
 multibody's link at either end; the world counts as one as soon as a
@@ -35,6 +35,21 @@ multibody hangs from it.
   groups keep the solver off that pair. Our characters are such colliders,
   moved by hand each tick; unpatched, a character standing still within the
   prediction distance of a box, or on it, wakes it on every tick.
+- `src/dynamics/ccd/sweeps.rs`: the sweep of a bullet at a body that moves
+  begins where the bullet was as seen from that body. The target stands at its
+  end-of-step pose, and the bullet was swept from where it had been in the
+  world: a bat that overtook a ball within a step hit it from behind and
+  held it back.
+- Soft-CCD counts how far a turn carries a body, as `RigidBody::soft_ccd_turn`,
+  in the broad phase's boxes (`src/geometry/collider.rs`,
+  `src/pipeline/physics_pipeline/substep.rs`) and in the pair's prediction
+  (`src/geometry/narrow_phase/pair_update.rs`). It counted the linear velocity
+  alone: unpatched, a rod turning about its middle passes through a ball
+  however far soft-CCD looks ahead.
+- `src/geometry/narrow_phase/pair_update.rs`: soft-CCD's test of the two boxes
+  keeps the prediction distance. Without it a pair with soft-CCD lost the
+  contacts any other pair has: unpatched, a bat 2 mm short of a ball drives it
+  on the next step, and passes through it once the ball has soft-CCD.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all five.
+has all eight.

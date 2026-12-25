@@ -8,6 +8,8 @@ mod buoyancy;
 mod contacts;
 #[path = "../edits.rs"]
 mod edits;
+#[path = "../fast_motion.rs"]
+mod fast_motion;
 #[path = "../fluid_hold.rs"]
 mod fluid_hold;
 #[path = "../fluid_weight.rs"]

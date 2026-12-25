@@ -698,6 +698,7 @@ pub(super) fn sync<'s>(
                         true,
                     );
                     rb.enable_ccd(b.body.ccd);
+                    rb.set_soft_ccd_prediction(foresight(&b.body));
                     rb.set_dominance_group(b.body.dominance.clamp(-127, 127) as i8);
                     rb.set_enabled(b.body.enabled);
                     set_gyroscopic(rb, b.body.gyroscopic);

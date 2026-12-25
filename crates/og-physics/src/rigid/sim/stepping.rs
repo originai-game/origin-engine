@@ -278,6 +278,13 @@ fn body_kind(b: &Body) -> Result<rp::RigidBodyType> {
     Ok(kind)
 }
 
+/// How far ahead (m) a body looks for what it will meet within a step: with
+/// `ccd`, as far as it goes. The solver then stops it, or drives what it
+/// meets, before the two are through each other.
+pub(super) fn foresight(body: &RigidBody) -> f32 {
+    if body.ccd { 1.0e6 } else { 0.0 }
+}
+
 /// Adds `b` to the rapier world at its transform and velocity.
 pub(super) fn insert_body(
     w: &mut rp::PhysicsWorld,
@@ -351,6 +358,7 @@ pub(super) fn insert_body(
         .gravity_scale(body.gravity_scale)
         .locked_axes(rp::LockedAxes::from_bits_truncate((body.lock & 63) as u8))
         .ccd_enabled(body.ccd)
+        .soft_ccd_prediction(foresight(body))
         .dominance_group(body.dominance.clamp(-127, 127) as i8)
         .enabled(body.enabled)
         .additional_solver_iterations(body.additional_solver_iterations.min(32) as usize)

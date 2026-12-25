@@ -329,8 +329,12 @@ pub(super) fn process_pair(
         let effective_prediction_distance = if soft_ccd_prediction1 > 0.0
             || soft_ccd_prediction2 > 0.0
         {
-            let aabb1 = co1.compute_collision_aabb(0.0);
-            let aabb2 = co2.compute_collision_aabb(0.0);
+            // og (PATCHED.md): a turn carries a body's far points as its speed does, and what is
+            // within the prediction distance touches, as without soft-CCD.
+            let turn1 = rb1.map_or(0.0, |rb| rb.soft_ccd_turn(dt));
+            let turn2 = rb2.map_or(0.0, |rb| rb.soft_ccd_turn(dt));
+            let aabb1 = co1.compute_collision_aabb(prediction_distance / 2.0 + turn1);
+            let aabb2 = co2.compute_collision_aabb(prediction_distance / 2.0 + turn2);
             let inv_dt = crate::utils::inv(dt);
 
             let linvel1 = rb1
@@ -348,7 +352,7 @@ pub(super) fn process_pair(
                 break 'emit_events;
             }
 
-            prediction_distance.max(dt * (linvel1 - linvel2).length())
+            prediction_distance.max(dt * (linvel1 - linvel2).length() + turn1 + turn2)
                 + contact_skin_sum
                 + soft_body_prediction
         } else {

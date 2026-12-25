@@ -116,6 +116,8 @@ impl PhysicsPipeline {
                     .compute_aabb(&next_pose)
                     .loosened(co.contact_skin() + prediction / 2.0);
                 aabb.merge(&next_aabb);
+                // og (PATCHED.md): and the turn.
+                aabb = aabb.loosened(rb.soft_ccd_turn(dt));
             }
             aabb
         };

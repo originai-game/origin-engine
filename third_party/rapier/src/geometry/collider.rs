@@ -645,6 +645,8 @@ impl Collider {
                 .compute_aabb(&next_pose)
                 .loosened(self.contact_skin() + prediction_distance / 2.0);
             aabb.merge(&next_aabb);
+            // og (PATCHED.md): and the turn.
+            aabb = aabb.loosened(parent.map_or(0.0, |(_, parent)| parent.soft_ccd_turn(params.dt)));
         }
 
         aabb
