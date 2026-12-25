@@ -676,8 +676,15 @@ fn needs(eng: &Engine, lt: &Loaded, out: &mut std::collections::BTreeSet<String>
             Track::Shot(_) => {
                 out.insert(feel::vcam::BRAIN.to_string());
             }
-            Track::Vfx(_) => {
-                out.insert(crate::bind::vfx::COMPONENT.to_string());
+            Track::Vfx(keys) => {
+                let played = keys.iter().filter_map(|k| lt.effects.get(&k.effect));
+                for i in played.filter_map(|e| crate::bind::vfx::index(e.0 as u64)) {
+                    out.extend(
+                        crate::bind::vfx::records(eng, i)
+                            .iter()
+                            .map(|n| n.to_string()),
+                    );
+                }
                 out.insert("og.Parent".into());
             }
             Track::Video(_) => {
@@ -815,14 +822,20 @@ fn grant_loaded(eng: &Engine, lt: &Loaded, mut world: Option<&mut World>) -> Res
     needs(eng, lt, &mut want, 0);
     // A shot track registers the virtual cameras' lazy records, as naming
     // og.VirtualCamera would.
-    // A vfx track registers og.Vfx (and schedules og.vfx), likewise.
-    for lazy in [feel::vcam::BRAIN, crate::bind::vfx::COMPONENT] {
-        if want.contains(lazy)
+    // A vfx track registers og.Vfx (and schedules og.vfx), likewise, and
+    // what its effects' own parts hold.
+    use crate::bind::vfx;
+    for lazy in [feel::vcam::BRAIN, vfx::COMPONENT]
+        .iter()
+        .chain(&vfx::FIELDS)
+    {
+        if want.contains(*lazy)
             && let Some(w) = world.as_deref_mut()
         {
             crate::engine::lazy::ensure(eng, w, lazy)?;
         }
     }
+    want.retain(|n| !vfx::FIELDS.contains(&n.as_str()));
     // A video track registers og.VideoPlayer, as naming it would.
     if want.contains(crate::bind::video::PLAYER)
         && let Some(w) = world.as_deref_mut()

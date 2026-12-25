@@ -1,4 +1,4 @@
-//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, debris, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
+//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, debris, wind, forces, fog, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
 //! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
 #![og::module(vfx, core(VfxEvent, VfxEnded, spawn, VfxSpawnDesc))]
 
@@ -70,6 +70,9 @@ pub struct Vfx {
     pub hitStop: VfxHitStop,
     /// The time groups (og.TimeGroup) its hit-stop and slow-motion elements hold; empty, the whole world. The two in a duel freeze while the crowd, the rain and the physics go on.
     pub timeGroups: List<u32, 4>,
+    /// Lets its force elements push the game's bodies, and how hard: 1 as the effect was written. 0, the default, pushes nothing, as that changes the game. Its wind needs no leave: it moves what hangs and drifts, and bodies the game gave an airDrag.
+    #[og::min(0)]
+    pub push: f32,
     /// Multiplies its screen elements (flash, blur, colour); 0 leaves the picture alone. For a photosensitivity setting, or an effect that is not the player's.
     #[og::default(1)]
     #[og::min(0)]
@@ -98,7 +101,7 @@ pub struct Vfx {
     pub beamTarget: Entity,
     /// The entity whose model its body elements change, with the models attached under it. Zero: the one this entity is on, its own or the nearest above it (spawn it with the character as parent).
     pub body: Entity,
-    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal, solid, debris, body, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
+    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal, solid, debris, body, fog, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites.
     pub layer: i32,
@@ -126,10 +129,10 @@ pub struct Vfx {
     pub ended: bool,
 }
 
-/// An element's bone anchor, or a child of the effect or anchor: a `flipbook` sprite moved and played on the effect's clock (og.Flipbook.playing false, so only the effect's events fire), or a `sound` element's spatial og.AudioSource. og.vfx reclaims sprites at the element's end, sounds once played and anchors with the effect.
+/// An element's bone anchor, or a child of the effect or anchor: a `flipbook` sprite moved and played on the effect's clock (og.Flipbook.playing false, so only the effect's events fire), a `sound` element's spatial og.AudioSource, or a `wind`, `force` or `fog` element's og.WindMotor, og.ForceField or og.FogVolume. og.vfx reclaims sprites and those regions at the element's end, sounds once played and anchors with the effect.
 #[og::component]
 pub struct VfxPart {
-    /// On a bone anchor, the og.Vfx entity it serves. Zero on a sprite or sound.
+    /// On a bone anchor, the og.Vfx entity it serves. Zero on what a part plays.
     #[og::readonly]
     #[og::weak]
     pub anchorFor: Entity,
@@ -236,6 +239,9 @@ pub struct VfxSpawnDesc {
     pub hitStop: VfxHitStop,
     /// The time groups they hold, up to 4 (og.Vfx.timeGroups); empty, the whole world.
     pub timeGroups: List<u32>,
+    /// How hard its force elements push the game's bodies (og.Vfx.push): 1 as written, 0 (the default) not at all.
+    #[og::min(0)]
+    pub push: f32,
     /// Its screen elements' multiplier (og.Vfx.screen); 0 leaves the picture alone.
     #[og::default(1)]
     #[og::min(0)]
@@ -289,7 +295,7 @@ pub struct VfxInfo {
     /// Its impact's time, or -1 without one.
     #[og::unit(s)]
     pub impact: f32,
-    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, debris, body, flipbook, shake, hit-stop, slow-motion, screen, sound).
+    /// Its elements' kinds, in file order (emitter, mesh, trail, beam, light, decal, glow, solid, debris, body, wind, force, fog, flipbook, shake, hit-stop, slow-motion, screen, sound).
     pub elements: List<String>,
     /// Its `param` lines' names, in file order: og.Vfx.params' order.
     pub params: List<String>,

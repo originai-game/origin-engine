@@ -161,6 +161,14 @@ pub(crate) fn project() -> &'static Path {
             "file.vfx({duration:0.5,elements:[{life:0.5,node:{kind:'debris',count:5}},
              {at:0.1,life:0.1,node:{kind:'hit-stop'}}]})",
         );
+        // A place where the air rises and bodies fall in.
+        write(
+            "fx/well.ts",
+            "file.vfx({duration:0.5,elements:[
+             {life:0.2,node:{kind:'wind',push:'up',strength:12,radius:4}},
+             {life:0.2,node:{kind:'force',strength:-30,radius:3}},
+             {life:0.2,node:{kind:'fog',size:[4,1,4]}}]})",
+        );
         // Half of what it is on goes, with a layer over the rest.
         write(
             "fx/burn.ts",
@@ -1261,6 +1269,67 @@ fn debris_keeps_where_it_was_thrown_and_the_effects_clock() {
     }
     ticks(engine, 40);
     assert!(seen.borrow().last().unwrap().is_empty());
+    og_runtime::og_engine_destroy(engine);
+}
+
+/// A wind and a force element move the world in the fixed step for their life,
+/// at the effect's scale, and a restore repeats it. The force moves no body
+/// without the game's leave (og.Vfx.push).
+#[test]
+fn an_effects_wind_and_force_act_for_their_life_and_a_restore_repeats_them() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let at = |x: f64| wire(json!({ "x": x, "y": 0, "z": 0 }));
+    let up = |x| og_runtime::og_atmosphere_wind_at(engine, &at(x)).unwrap().y;
+    let ball = |x: f64| {
+        let place = json!({ "position": { "x": x, "y": 0, "z": 0 } });
+        let e = og_runtime::og_world_spawn(engine, Some(&wire(place))).unwrap() as f64;
+        for (name, v) in [
+            (
+                "og.RigidBody",
+                json!({ "kind": "dynamic", "gravityScale": 0 }),
+            ),
+            ("og.Collider", json!({ "shape": "sphere", "radius": 0.2 })),
+        ] {
+            og_runtime::og_world_insert(engine, e, name.into(), Some(&wire(v))).unwrap();
+        }
+        e
+    };
+    let x_of = |e: f64| {
+        let WireValue::Object(v) =
+            og_runtime::og_world_get(engine, e, "og.Transform".into()).unwrap()
+        else {
+            panic!("og.Transform reads as fields");
+        };
+        format!("{:?}", v["position"])
+    };
+    let asset = og_load_vfx(engine, "base/fx/well".into()).unwrap();
+    // Twice the size: 5 m off is within its 6, 8.5 m past the 8 it has faded at.
+    let (near, far) = (ball(5.0), ball(-8.5));
+    let rest = (x_of(near), x_of(far));
+    let play = |desc: Value| og_vfx_spawn(engine, Some(&wire(desc))).unwrap();
+    play(json!({ "asset": asset, "scale": 2 }));
+    ticks(engine, 6);
+    assert!(up(0.01) > 11.0);
+    ticks(engine, 34);
+    assert_eq!((x_of(near), x_of(far)), rest);
+    assert_eq!(up(0.01), 0.0);
+
+    play(json!({ "asset": asset, "scale": 2, "push": 1 }));
+    let start = og_world_snapshot(engine, None).unwrap();
+    let run = || {
+        ticks(engine, 6);
+        let blowing = (up(0.01), up(7.0), up(9.0));
+        ticks(engine, 34);
+        (blowing, up(0.01), x_of(near), x_of(far))
+    };
+    let first = run();
+    let (middle, edge, outside) = first.0;
+    assert!(middle > 11.0 && edge > 0.0 && edge < middle, "{first:?}");
+    assert_eq!((outside, first.1), (0.0, 0.0));
+    assert_ne!(first.2, rest.0);
+    assert_eq!(first.3, rest.1);
+    og_world_restore(engine, start, None).unwrap();
+    assert_eq!(run(), first);
     og_runtime::og_engine_destroy(engine);
 }
 

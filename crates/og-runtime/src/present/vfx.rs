@@ -671,6 +671,7 @@ pub(crate) fn extract(
                         og_bundle::vfx::VfxKind::Shake { .. }
                             | og_bundle::vfx::VfxKind::HitStop
                             | og_bundle::vfx::VfxKind::SlowMotion { .. }
+                            | og_bundle::vfx::VfxKind::Field(_)
                             | og_bundle::vfx::VfxKind::Sound { .. }
                             | og_bundle::vfx::VfxKind::Flipbook { .. }
                     );
@@ -1393,6 +1394,8 @@ pub(crate) fn layered_draw(
         | VfxKind::Debris(_)
         | VfxKind::Body(_)
         | VfxKind::Screen(_) => false,
+        // Wind and force act in a 2D world too; fog needs a perspective camera.
+        VfxKind::Field(f) => !matches!(f.what, og_bundle::vfx::VfxFieldKind::Fog { .. }),
         VfxKind::Mesh { .. }
         | VfxKind::Glow { .. }
         | VfxKind::Trail { .. }

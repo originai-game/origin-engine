@@ -189,7 +189,13 @@ impl EffectSource {
                 (VfxKind::Solid { .. }, _) => push("solid"),
                 (VfxKind::Debris(_), _) => push("debris"),
                 (VfxKind::Body(_), _) => push("body"),
-                (VfxKind::Screen(_), _) => push("screen"),
+                (
+                    VfxKind::Screen(_)
+                    | VfxKind::Field(_)
+                    | VfxKind::HitStop
+                    | VfxKind::SlowMotion { .. },
+                    _,
+                ) => push(el.kind.name()),
                 (_, EffectPart::Emitter(e)) => {
                     for label in undrawn_emitter(e) {
                         push(label);
