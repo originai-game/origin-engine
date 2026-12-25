@@ -110,7 +110,7 @@ impl Renderer {
                     .is_some_and(|gc| gc.uses_first_instance())
                 && bt.bind_group().is_some()
         });
-        let (main_list, mut culled) = if gpu_cull {
+        let (mut main_list, mut culled) = if gpu_cull {
             let g = vis.gpu_pass(cull_gpu::PassKind::Main, view_frustum, None, None);
             if occlusion {
                 vis.gpu_pass(cull_gpu::PassKind::Occluders, view_frustum, None, None);
@@ -220,6 +220,7 @@ impl Renderer {
                         && pos < bindless_count
                         && !b.foliage
                         && !b.simulated
+                        && self.rw.cache.meshes[b.mesh].blocks.is_none()
                         && let Some((_, first, base)) = self.rw.cache.meshes[b.mesh].mdi_slot()
                     {
                         self.rw
@@ -277,6 +278,7 @@ impl Renderer {
             sort_opaque_ranges(&mut list.ranges, batches, |_| false, slab_of);
             (list, culled)
         };
+        main_list.blocks = self.blocks_in_view(&main_list, batches, view_frustum);
         for &b_index in &self.rw.phases.batches.transparent_runs {
             let b = &batches[b_index as usize];
             if b.layers & mask != 0 {
@@ -355,6 +357,36 @@ impl Renderer {
             culled,
             blended_list,
         }
+    }
+
+    /// The batches of `list` that draw a few copies of a big mesh, and which
+    /// of its blocks `frustum` touches. Their draws read the sorted
+    /// instances, not those a GPU cull kept: a block in view has its copy in
+    /// view.
+    fn blocks_in_view(
+        &self,
+        list: &DrawList,
+        batches: &[Batch],
+        frustum: &Frustum,
+    ) -> Vec<(u32, Vec<std::ops::Range<u32>>)> {
+        const MOST_COPIES: u32 = 4;
+        let mut out: Vec<_> = (list.ranges.iter())
+            .filter_map(|&(id, _, _)| {
+                let b = &batches[id as usize];
+                let blocks = self.rw.cache.meshes[b.mesh].blocks.as_ref()?;
+                // What the GPU moves, or a shader of the game's, may lie
+                // outside its box.
+                let still = b.reach.is_some() && b.shader.is_none() && !b.foliage && !b.simulated;
+                if !still || b.count > MOST_COPIES {
+                    return None;
+                }
+                let places = self.rw.instances.sorted.transforms_of(b.first, b.count);
+                let ranges = blocks.in_view(places, |lo, hi| frustum.intersects_box(lo, hi));
+                Some((id, ranges))
+            })
+            .collect();
+        out.sort_unstable_by_key(|x| x.0);
+        out
     }
 }
 

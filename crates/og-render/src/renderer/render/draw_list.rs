@@ -85,6 +85,13 @@ pub(super) struct DrawListInputs<'a, P, F0> {
     pub(super) diffused: bool,
 }
 
+/// Draws `copies` instances of the bound mesh's index `ranges`.
+pub(super) fn draw_blocks(pass: &mut impl Encode, ranges: &[std::ops::Range<u32>], copies: u32) {
+    for r in ranges {
+        pass.draw_indexed(r.clone(), 0, 0..copies);
+    }
+}
+
 impl Renderer {
     pub(super) fn frame_draw_list<'r>(
         &self,
@@ -180,6 +187,7 @@ impl Renderer {
             let (b, first, count) = list.ranges[idx];
             let batch = &batches[b as usize];
             let pooled = scene_offset(b);
+            let blocks = list.blocks_of(b);
             // Drawn with its lightmap's pipeline (lit passes only).
             let mut lightmapped = false;
             let mut pos_only = false;
@@ -426,11 +434,14 @@ impl Renderer {
             // bindings (or any materials under bindless / pos-only shadow) into
             // one multi_draw_indexed_indirect submission.
             let mut run_len = 1u32;
-            if mdi && !lightmapped {
+            if mdi && !lightmapped && blocks.is_none() {
                 let mut prev_b = b;
                 while idx + (run_len as usize) < list.ranges.len() {
                     let (nb, _, _) = list.ranges[idx + run_len as usize];
-                    if nb != prev_b + 1 || scene_offset(nb).is_some() {
+                    if nb != prev_b + 1
+                        || scene_offset(nb).is_some()
+                        || list.blocks_of(nb).is_some()
+                    {
                         break;
                     }
                     let next = &batches[nb as usize];
@@ -489,6 +500,19 @@ impl Renderer {
                     prev_b = nb;
                     run_len += 1;
                 }
+            }
+            if let Some(blocks) = blocks {
+                if let (Some(g), Some(gc)) = (list.indirect, culled_gpu) {
+                    pass.set_vertex_buffer(1, gc.sorted_instances_range(batch.first, batch.count));
+                    draw_blocks(pass, blocks, batch.count);
+                    if pass_wide {
+                        pass.set_vertex_buffer(1, gc.pass_instances_slice(g));
+                    }
+                } else {
+                    draw_blocks(pass, blocks, count);
+                }
+                idx += 1;
+                continue;
             }
             match (list.indirect, culled_gpu) {
                 (Some(_), Some(_)) if direct => pass.draw_indexed(0..mesh.index_count, 0, 0..count),

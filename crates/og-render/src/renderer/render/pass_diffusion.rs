@@ -95,6 +95,7 @@ impl Renderer {
         let of = |ranges| DrawList {
             ranges,
             indirect: list.indirect,
+            blocks: list.blocks.clone(),
             ..DrawList::default()
         };
         // A skinned draw is found by its place among them: none is left out,

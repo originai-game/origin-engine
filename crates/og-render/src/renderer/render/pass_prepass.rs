@@ -21,6 +21,20 @@ pub(super) struct PrepassPlan<'f> {
     pub(super) grass_frame: &'f blades::GrassFrame,
 }
 
+/// Binds every instance GPU culling's pass `g` kept, now and (`moved`) as
+/// it was last frame.
+fn bind_kept(p: &mut impl Encode, gc: &cull_gpu::GpuCulling, g: u32, moved: bool) {
+    p.set_vertex_buffer(1, gc.pass_instances_slice(g));
+    p.set_vertex_buffer(
+        2,
+        if moved {
+            gc.pass_previous_slice(g)
+        } else {
+            gc.pass_instances_slice(g)
+        },
+    );
+}
+
 impl Renderer {
     pub(super) fn encode_prepass(&self, plan: &PrepassPlan<'_>, cx: &mut EncodeCx<'_, '_>) {
         let &PrepassPlan {
@@ -223,15 +237,7 @@ impl Renderer {
             let mut current = None;
             let pass_wide = match (main_list.indirect, culled_gpu) {
                 (Some(g), Some(gc)) if gc.uses_first_instance() => {
-                    p.set_vertex_buffer(1, gc.pass_instances_slice(g));
-                    p.set_vertex_buffer(
-                        2,
-                        if object_motion {
-                            gc.pass_previous_slice(g)
-                        } else {
-                            gc.pass_instances_slice(g)
-                        },
-                    );
+                    bind_kept(p, gc, g, object_motion);
                     true
                 }
                 _ => false,
@@ -334,6 +340,25 @@ impl Renderer {
                 }
                 if Bound::set(&mut bound.indices, BoundIndex::Mesh(batch.mesh)) {
                     p.set_index_buffer(mesh.index_slice(), wgpu::IndexFormat::Uint32);
+                }
+                if let Some(blocks) = main_list.blocks_of(b) {
+                    if let (Some(g), Some(gc)) = (main_list.indirect, culled_gpu) {
+                        let current = gc.sorted_instances_range(batch.first, batch.count);
+                        let before = if object_motion {
+                            gc.sorted_previous_range(batch.first, batch.count)
+                        } else {
+                            current
+                        };
+                        p.set_vertex_buffer(1, current);
+                        p.set_vertex_buffer(2, before);
+                        draw_list::draw_blocks(p, blocks, batch.count);
+                        if pass_wide {
+                            bind_kept(p, gc, g, object_motion);
+                        }
+                    } else {
+                        draw_list::draw_blocks(p, blocks, count);
+                    }
+                    continue;
                 }
                 match (main_list.indirect, culled_gpu) {
                     (Some(g), Some(gc)) => {

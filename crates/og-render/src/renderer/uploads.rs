@@ -88,6 +88,7 @@ impl Renderer {
                 bounds,
                 revision: 0,
                 foliage: None,
+                blocks: None,
                 simulated: false,
             }
         } else {
@@ -117,6 +118,7 @@ impl Renderer {
                 bounds,
                 revision: 0,
                 foliage: None,
+                blocks: None,
                 simulated: false,
             }
         }
@@ -195,6 +197,7 @@ impl Renderer {
             bounds,
             revision: 0,
             foliage: None,
+            blocks: None,
             simulated: true,
         }
     }
@@ -727,6 +730,7 @@ impl Renderer {
                     .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo) * 0.5));
                 let gpu = &mut self.rw.cache.meshes[i];
                 gpu.bounds = bounds;
+                gpu.blocks = None;
                 gpu.revision = revision;
                 return false;
             }
@@ -738,9 +742,34 @@ impl Renderer {
             .as_mut()
             .is_some_and(|alloc| alloc.free(i));
         let mut fresh = self.upload_mesh(i, source, false, pooled);
+        // (One written again is rewritten: its order would not pay.)
+        let rigid = scene.skins()[i].is_none()
+            && scene.morphs()[i].is_none()
+            && scene.mesh_foliage_all()[i].is_none();
+        if fresh.full && rigid && gpu_revision == DEFERRED_REVISION {
+            self.write_blocks(&mut fresh, source);
+        }
         fresh.revision = revision;
         self.rw.cache.meshes[i] = fresh;
         freed
+    }
+
+    /// Puts a big mesh's uploaded indices in the order of its blocks
+    /// ([`crate::mesh::blocks`]), a piece at a time: a whole copy of them is
+    /// tens of megabytes more where a page's memory never shrinks.
+    fn write_blocks(&self, gpu: &mut GpuMesh, mesh: &MeshData) {
+        let Some((blocks, order)) = crate::mesh::blocks::cut(mesh) else {
+            return;
+        };
+        let triangles = mesh.indices.as_chunks::<3>().0;
+        let mut at = gpu.pooled_indices.map_or(0, |(at, _)| at);
+        for part in order.chunks(1 << 16) {
+            let part: Vec<[u32; 3]> = part.iter().map(|&t| triangles[t as usize]).collect();
+            let bytes: &[u8] = bytemuck::cast_slice(&part);
+            crate::traffic::write_buffer(&self.queue, &gpu.indices, at, bytes);
+            at += bytes.len() as u64;
+        }
+        gpu.blocks = Some(blocks);
     }
 
     /// Uploads a compact mesh's f32 vertices and lean positions, for a pipeline

@@ -128,6 +128,8 @@ pub(crate) struct GpuMesh {
     /// Local-space bounds as `(center, half extent)`.
     pub(crate) bounds: Option<(Vec3, Vec3)>,
     pub(crate) foliage: Option<FoliageMesh>,
+    /// The blocks `indices` lies in ([`super::blocks`]), of a big mesh.
+    pub(crate) blocks: Option<super::blocks::Blocks>,
     /// Whether this mesh is backed by a GPU simulation surface (`SceneCache::surfaces`).
     pub(crate) simulated: bool,
 }

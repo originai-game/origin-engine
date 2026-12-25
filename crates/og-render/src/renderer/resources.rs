@@ -520,11 +520,22 @@ pub(crate) struct DrawList {
     /// GPU culling's pass: the ranges are in its `instances` and each draw's
     /// count is in its `args` (`instances` and `triangles` are 0 here).
     pub(crate) indirect: Option<u32>,
+    /// Of the camera's list, the batches drawn in blocks
+    /// ([`Renderer::blocks_in_view`]), ascending, and the index ranges in view.
+    pub(crate) blocks: Vec<(u32, Vec<std::ops::Range<u32>>)>,
     /// A transparent list's billboards drawn before each range: how many of
     /// the pass's ([`sprites::SpriteFrame::billboards`]) are farther than
     /// its first instance ([`Renderer::sort_transparent`]); empty in the
     /// other lists.
     pub(crate) before: Vec<u32>,
+}
+
+impl DrawList {
+    /// The index ranges batch `b` draws, where it draws in blocks.
+    pub(crate) fn blocks_of(&self, b: u32) -> Option<&[std::ops::Range<u32>]> {
+        let at = self.blocks.binary_search_by_key(&b, |x| x.0).ok()?;
+        Some(&self.blocks[at].1)
+    }
 }
 
 impl Batch {

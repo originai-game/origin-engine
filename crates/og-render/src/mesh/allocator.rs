@@ -246,6 +246,7 @@ impl MeshAllocator {
             revision,
             bounds: None,
             foliage: None,
+            blocks: None,
             simulated: false,
         }
     }

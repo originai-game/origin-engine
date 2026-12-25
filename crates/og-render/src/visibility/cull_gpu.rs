@@ -677,6 +677,13 @@ fn buffer(
     )
 }
 
+/// `count` transforms from slot `first` of a buffer laid out as
+/// [`GpuCulling::instances`].
+fn sorted_range(buffer: &wgpu::Buffer, first: u32, count: u32) -> wgpu::BufferSlice<'_> {
+    let start = first as u64 * INSTANCE_STRIDE;
+    buffer.slice(start..start + count as u64 * INSTANCE_STRIDE)
+}
+
 impl GpuCulling {
     /// Clears per-scene retained upload keys when switching to a different `RenderScene`.
     pub(crate) fn reset_scene(&mut self) {
@@ -763,6 +770,16 @@ impl GpuCulling {
         }
         let word = self.scene_args[(g * self.b + batch) as usize];
         (word != 0).then(|| u64::from(word - 1) * 4)
+    }
+
+    /// The sorted instances as uploaded, uncut: `count` from `first`.
+    pub fn sorted_instances_range(&self, first: u32, count: u32) -> wgpu::BufferSlice<'_> {
+        sorted_range(&self.instances, first, count)
+    }
+
+    /// Their previous transforms, as [`Self::sorted_instances_range`].
+    pub fn sorted_previous_range(&self, first: u32, count: u32) -> wgpu::BufferSlice<'_> {
+        sorted_range(&self.previous, first, count)
     }
 
     /// Pass `g`'s compacted static instances slice (`(g + 1) * n .. (g + 2) * n`).

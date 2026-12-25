@@ -233,25 +233,6 @@ pub(crate) struct LevelDraw {
     pub skirt: Vec<std::ops::Range<u32>>,
 }
 
-/// The index ranges of `blocks` whose boxes `visible` admits, neighbours
-/// in the buffer merged into one range.
-pub(crate) fn visible_ranges(
-    blocks: &[(std::ops::Range<u32>, Vec3, Vec3)],
-    visible: impl Fn(Vec3, Vec3) -> bool,
-) -> Vec<std::ops::Range<u32>> {
-    let mut out: Vec<std::ops::Range<u32>> = Vec::new();
-    for (r, lo, hi) in blocks {
-        if r.is_empty() || !visible(*lo, *hi) {
-            continue;
-        }
-        match out.last_mut() {
-            Some(last) if last.end == r.start => last.end = r.end,
-            _ => out.push(r.clone()),
-        }
-    }
-    out
-}
-
 /// One terrain ready to draw in this frame's passes.
 pub(crate) struct TerrainDraw {
     pub group: wgpu::BindGroup,

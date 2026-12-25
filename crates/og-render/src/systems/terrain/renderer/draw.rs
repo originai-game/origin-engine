@@ -117,7 +117,9 @@ pub(crate) fn draw_levels(
             if !frustum.intersects_sphere(l.center, l.radius) {
                 continue;
             }
-            let runs = visible_ranges(&l.blocks, |lo, hi| frustum.intersects_box(lo, hi));
+            let runs = crate::mesh::blocks::visible_ranges(&l.blocks, |lo, hi| {
+                frustum.intersects_box(lo, hi)
+            });
             if runs.is_empty() {
                 continue;
             }
