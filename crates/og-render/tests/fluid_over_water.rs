@@ -3,8 +3,8 @@
 
 use glam::{Mat4, Vec3};
 use og_render::{
-    Antialias, Camera, Fluid3d, MainSplitInputs, MainSplitPlan, Material, RenderDesc, RenderScene,
-    RenderTarget, Renderer, StandardMaterial, WaterBody, WaterOptics, shapes,
+    Antialias, Camera, Fluid3d, Fog, MainSplitInputs, MainSplitPlan, Material, RenderDesc,
+    RenderScene, RenderTarget, Renderer, StandardMaterial, WaterBody, WaterOptics, shapes,
 };
 
 const SIZE: u32 = 128;
@@ -74,14 +74,19 @@ fn under_fluid(water: bool) -> RenderScene {
 /// [`scene`] seen through a pane of clear glass that fills the view.
 fn under_glass(water: bool) -> RenderScene {
     let mut scene = scene(water);
+    add_pane(&mut scene, 1.5);
+    scene
+}
+
+fn add_pane(scene: &mut RenderScene, ior: f32) {
     let pane = scene.add_mesh(shapes::cuboid(Vec3::new(8.0, 0.02, 8.0)));
     let clear = scene.add_standard_material(StandardMaterial {
         roughness: 0.0,
         transmission: 1.0,
+        ior,
         ..Default::default()
     });
     scene.add_instance(pane, clear, Mat4::from_translation(Vec3::Y * 2.0));
-    scene
 }
 
 /// The image after a few frames, and how many times the main pass was opened.
@@ -168,9 +173,36 @@ fn glass_over_water_shows_the_water_and_not_its_bed() {
             post_opaque_copy: true,
             has_water: true,
             has_lit_blended: true,
-            has_glass_over_water: true,
+            has_waiting_glass: true,
             ..Default::default()
         });
         assert_eq!(opened, plan.split_count(), "{antialias:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires GPU"]
+fn glass_that_bends_nothing_changes_nothing_in_fog() {
+    for water in [false, true] {
+        let foggy = || {
+            let mut scene = scene(water);
+            scene.atmosphere.fog = Some(Fog {
+                density: 0.1,
+                ..Default::default()
+            });
+            scene
+        };
+        let (mut open, mut glazed) = (foggy(), foggy());
+        add_pane(&mut glazed, 1.0);
+        let middle = |scene: &mut RenderScene| {
+            let (pixels, _) = draw(Antialias::Off, scene);
+            let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+            [pixels[at], pixels[at + 1], pixels[at + 2]].map(i32::from)
+        };
+        let (seen, through) = (middle(&mut open), middle(&mut glazed));
+        assert!(
+            seen.iter().zip(through).all(|(a, b)| (a - b).abs() <= 6),
+            "water {water}: {seen:?}, through glass {through:?}"
+        );
     }
 }
