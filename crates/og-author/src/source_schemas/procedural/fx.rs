@@ -736,12 +736,14 @@ impl VfxShape {
             }),
             VfxShape::Rays {
                 count,
+                spread,
                 inner,
                 length,
                 width,
                 seed,
             } => S::Generated(G::Rays {
                 count: count.unwrap_or(24),
+                spread: spread.unwrap_or(360.0),
                 inner: inner.unwrap_or(0.0),
                 length: length.unwrap_or([0.4, 2.0]),
                 width: width.unwrap_or(0.06),
@@ -931,6 +933,7 @@ impl VfxInput {
                     color,
                     look,
                     face_camera,
+                    along,
                     stretch: s,
                 } => {
                     stretch = parameter(s)?;
@@ -948,7 +951,23 @@ impl VfxInput {
                         look: look
                             .as_ref()
                             .map_or(render::FxLook::EMISSIVE, EffectLookInput::native),
-                        face_camera: face_camera.unwrap_or(false),
+                        facing: match along.map(glam::Vec3::from) {
+                            Some(_) if *face_camera == Some(true) => {
+                                return Err(format!(
+                                    "element {} (mesh) has both `along` and `faceCamera`: keep `along` to aim it, `faceCamera` to turn it flat to the camera",
+                                    elements.len()
+                                ));
+                            }
+                            Some(d) if !d.is_finite() || d.length_squared() < 1e-12 => {
+                                return Err(format!(
+                                    "element {} (mesh) runs `along` no direction: write one, [0, 0, 1] is ahead",
+                                    elements.len()
+                                ));
+                            }
+                            Some(d) => og_bundle::vfx::VfxFacing::Along(d),
+                            None if *face_camera == Some(true) => og_bundle::vfx::VfxFacing::Camera,
+                            None => og_bundle::vfx::VfxFacing::Fixed,
+                        },
                     }
                 }
                 N::Shaft {
@@ -990,7 +1009,7 @@ impl VfxInput {
                         spin: [0.0; 3].into(),
                         color: resolve_color(color)?,
                         look: render::FxLook::EMISSIVE,
-                        face_camera: false,
+                        facing: Default::default(),
                     }
                 }
                 N::Trail {

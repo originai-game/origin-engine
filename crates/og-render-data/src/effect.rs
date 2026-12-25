@@ -397,11 +397,8 @@ pub struct EffectMesh {
     /// Radians it turns the hue of what it draws (as
     /// [`crate::ParticleSystem::hue`]); 0 draws it as it is.
     pub hue: f32,
-    /// Turned to face the camera, as a billboard is: `transform`'s
-    /// rotation and scale are taken in the camera's frame (x right, y up,
-    /// z towards the eye) about its position, so a ring in its xy plane
-    /// faces the eye whichever way the camera looks.
-    pub billboard: bool,
+    /// Whether it turns to the camera.
+    pub facing: EffectFacing,
     /// Drawn in the 2D sprite order at this sprite layer, before that
     /// layer's sprites (as a layered trail, `effects.trail_layers`),
     /// instead of with the 3D scene's particles.
@@ -412,6 +409,21 @@ pub struct EffectMesh {
     /// It covers a drawn instance's own surface, rather than being a mesh of
     /// its own.
     pub dress: Option<EffectDress>,
+}
+
+/// How an [`EffectMesh`] turns to the camera.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EffectFacing {
+    /// It does not: it stands as its transform says.
+    #[default]
+    Fixed,
+    /// As a billboard: `transform`'s rotation and scale are taken in the
+    /// camera's frame (x right, y up, z towards the eye) about its position,
+    /// so a ring in its xy plane faces the eye whichever way the camera looks.
+    Camera,
+    /// About `transform`'s x axis, which stays where it points, until its z
+    /// is as near the eye as that lets it be.
+    AboutX,
 }
 
 /// How an [`EffectMesh`] lies on the instance it covers.

@@ -69,6 +69,9 @@ pub enum EffectShape {
     /// Thin flat spikes of light from the origin in the xy plane.
     Rays {
         count: u32,
+        /// Degrees of a fan about +X, its longest rays in its middle; 360 is
+        /// all round, the long ones anywhere.
+        spread: f32,
         /// Where they start, from the origin.
         inner: f32,
         length: [f32; 2],
@@ -135,11 +138,16 @@ impl EffectShape {
             ),
             EffectShape::Rays {
                 count,
+                spread,
                 inner,
                 length,
                 width,
                 ..
-            } => (count, vec![inner, length[0], length[1], width], Vec::new()),
+            } => (
+                count,
+                vec![inner, length[0], length[1], width],
+                vec![spread],
+            ),
             EffectShape::Column {
                 radius,
                 height,
@@ -374,19 +382,31 @@ pub fn effect_shape(shape: &EffectShape) -> MeshData {
         }
         EffectShape::Rays {
             count,
+            spread,
             inner,
             length,
             width,
             seed,
         } => {
             let mut r = Random(u64::from(seed) << 32 | 3);
+            let round = spread >= 359.0;
             for i in 0..count {
-                let a = (i as f32 + r.signed() * 0.45) / count as f32 * TAU;
+                let (a, edge) = if round {
+                    ((i as f32 + r.signed() * 0.45) / count as f32 * TAU, 0.0)
+                } else {
+                    let (at, edge) = fan(i, count, spread, &mut r);
+                    (at.to_radians(), edge)
+                };
                 let (s, c) = og_core::math::sin_cos(a);
                 let along = Vec3::new(c, s, 0.0);
-                // Few long rays among many short ones.
+                // Few long rays among many short ones; in a fan, those in its middle.
                 let x = r.next();
-                let long = lerp(length, x * x * x);
+                let x = if round {
+                    x * x * x
+                } else {
+                    (1.0 - edge) * (1.0 - edge) * (0.6 + 0.4 * x)
+                };
+                let long = lerp(length, x);
                 let half = Vec3::new(-s, c, 0.0) * (width * 0.5 * (0.5 + 0.5 * r.next()));
                 let line = [(0.0, 0.3), (0.12, 1.0), (0.45, 0.42), (1.0, 0.0)]
                     .map(|(u, w)| (along * (inner + long * u), half * w, u));
@@ -664,12 +684,24 @@ mod tests {
             (
                 EffectShape::Rays {
                     count: 20,
+                    spread: 360.0,
                     inner: 0.1,
                     length: [0.5, 4.0],
                     width: 0.1,
                     seed: 3,
                 },
                 20,
+            ),
+            (
+                EffectShape::Rays {
+                    count: 12,
+                    spread: 70.0,
+                    inner: 0.0,
+                    length: [0.5, 4.0],
+                    width: 0.1,
+                    seed: 3,
+                },
+                12,
             ),
         ];
         for (shape, pieces) in shapes {
