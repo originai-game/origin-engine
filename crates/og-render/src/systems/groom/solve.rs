@@ -16,6 +16,10 @@ use std::sync::Arc;
 /// Constraint sweeps a substep; the last one only restores lengths.
 const SWEEPS: usize = 6;
 
+/// The guides solved together on a lane: they meet only where they are kept
+/// apart ([`Separation`]).
+const LANE: usize = 16;
+
 /// A coat rests once nothing about a step has changed for this many and no
 /// node went further in any than this share of a strand's width: contacts
 /// that push against each other never quite stop.
@@ -653,61 +657,72 @@ impl Groom {
         // A tied guide has no free end to pass its length on to.
         let tied = !self.ties.is_empty();
         let last = last && !tied;
-        let guides = self.guides.chunks_exact_mut(segments + 1);
-        let previous = self.previous.chunks_exact_mut(segments + 1);
-        let rest = self.rest.chunks_exact(segments);
-        let lengths = self.lengths.chunks_exact(segments);
-        let parts = guides.zip(previous).zip(rest).zip(lengths);
-        for (g, (((guide, before), rest), lengths)) in parts.enumerate() {
-            let mut from = before[0];
-            let tip = guide[segments];
-            for j in 1..=segments {
-                let (a, b) = (guide[j - 1], guide[j]);
-                let rest = rest[j - 1];
-                // The last sweep propagates exact lengths outward from the
-                // pinned root.
-                let edge = b - a;
-                let length = edge.length();
-                let edge = if length > 0.0 {
-                    edge * (lengths[j - 1] / length)
-                } else {
-                    rest
-                };
-                let alone = j == 1 || last;
-                let shift = (a + edge - b) * if alone { 1.0 } else { 0.5 };
-                if !alone {
-                    let held = tied && j == segments;
-                    guide[j - 1] = a - shift * if held { 2.0 } else { 1.0 };
-                }
-                let start = before[j];
-                // Final length cleanup moves only the child. Transport its
-                // history too, or this one-sided correction pumps energy
-                // into the free end of a long chain even in still air.
-                if last {
-                    before[j] += shift;
-                }
-                let mut ends = [guide[j - 1], b + shift];
-                for k in usize::from(alone)..2 {
-                    let i = g * (segments + 1) + j - 1 + k;
-                    if let Some((push, carried)) = self.skin.push(i, ends[k]) {
-                        ends[k] = hold(ends[k] + push, [from, start][k] + carried, push);
+        let nodes = LANE * (segments + 1);
+        let guides = self.guides.chunks_mut(nodes);
+        let previous = self.previous.chunks_mut(nodes);
+        let mut lanes: Vec<_> = guides.zip(previous).enumerate().collect();
+        let (all_rest, all_lengths, skin) = (&self.rest, &self.lengths, &self.skin);
+        og_lanes::for_each_mut(
+            og_lanes::Site::Groom,
+            &mut lanes,
+            1,
+            |(lane, (guides, previous))| {
+                let guides = guides.chunks_exact_mut(segments + 1);
+                let previous = previous.chunks_exact_mut(segments + 1);
+                for (g, (guide, before)) in (*lane * LANE..).zip(guides.zip(previous)) {
+                    let rest = &all_rest[g * segments..][..segments];
+                    let lengths = &all_lengths[g * segments..][..segments];
+                    let mut from = before[0];
+                    let tip = guide[segments];
+                    for j in 1..=segments {
+                        let (a, b) = (guide[j - 1], guide[j]);
+                        let rest = rest[j - 1];
+                        // The last sweep propagates exact lengths outward from the
+                        // pinned root.
+                        let edge = b - a;
+                        let length = edge.length();
+                        let edge = if length > 0.0 {
+                            edge * (lengths[j - 1] / length)
+                        } else {
+                            rest
+                        };
+                        let alone = j == 1 || last;
+                        let shift = (a + edge - b) * if alone { 1.0 } else { 0.5 };
+                        if !alone {
+                            let held = tied && j == segments;
+                            guide[j - 1] = a - shift * if held { 2.0 } else { 1.0 };
+                        }
+                        let start = before[j];
+                        // Final length cleanup moves only the child. Transport its
+                        // history too, or this one-sided correction pumps energy
+                        // into the free end of a long chain even in still air.
+                        if last {
+                            before[j] += shift;
+                        }
+                        let mut ends = [guide[j - 1], b + shift];
+                        for k in usize::from(alone)..2 {
+                            let i = g * (segments + 1) + j - 1 + k;
+                            if let Some((push, carried)) = skin.push(i, ends[k]) {
+                                ends[k] = hold(ends[k] + push, [from, start][k] + carried, push);
+                            }
+                        }
+                        let mut reach = span([from, start], ends);
+                        for o in obstacles {
+                            if reach[0].cmpgt(o.hi).any() || reach[1].cmplt(o.lo).any() {
+                                continue;
+                            }
+                            clear(o, [from, start], &mut ends, alone, edges, clearance);
+                            reach = span([from, start], ends);
+                        }
+                        [guide[j - 1], guide[j]] = ends;
+                        from = start;
+                    }
+                    if tied {
+                        guide[segments] = tip;
                     }
                 }
-                let mut reach = span([from, start], ends);
-                for o in obstacles {
-                    if reach[0].cmpgt(o.hi).any() || reach[1].cmplt(o.lo).any() {
-                        continue;
-                    }
-                    clear(o, [from, start], &mut ends, alone, edges, clearance);
-                    reach = span([from, start], ends);
-                }
-                [guide[j - 1], guide[j]] = ends;
-                from = start;
-            }
-            if tied {
-                guide[segments] = tip;
-            }
-        }
+            },
+        );
     }
 }
 
@@ -886,6 +901,18 @@ struct Separation {
 
 const NONE: u32 = u32::MAX;
 
+/// A cell and those around it.
+const NEAR: [IVec3; 27] = {
+    let mut near = [IVec3::ZERO; 27];
+    let mut i = 0;
+    while i < 27 {
+        let n = i as i32;
+        near[i] = IVec3::new(n / 9 - 1, n / 3 % 3 - 1, n % 3 - 1);
+        i += 1;
+    }
+    near
+};
+
 impl Separation {
     fn new(nodes: usize, stride: usize, gap: f32) -> Self {
         Separation {
@@ -909,34 +936,40 @@ impl Separation {
     fn gather(&mut self, p: &[Vec3]) {
         let reach = 2.0 * self.gap;
         self.head.fill(NONE);
-        self.pairs.clear();
-        for base in (0..p.len()).step_by(self.stride) {
-            // A guide's nodes enter the grid after all of them have looked.
-            for i in base + 1..base + self.stride {
-                let c = (p[i] / reach).floor().as_ivec3();
-                self.cell[i] = c;
-                for x in -1..=1 {
-                    for y in -1..=1 {
-                        for z in -1..=1 {
-                            let near = c.wrapping_add(IVec3::new(x, y, z));
-                            let mut j = self.head[self.bucket(near)];
-                            while j != NONE {
-                                if self.cell[j as usize] == near
-                                    && p[i].distance_squared(p[j as usize]) < reach * reach
-                                {
-                                    self.pairs.push([i as u32, j]);
-                                }
-                                j = self.next[j as usize];
-                            }
+        // From the last, so a cell lists its first guides first. (Roots are pinned.)
+        for i in (0..p.len()).rev().filter(|i| i % self.stride != 0) {
+            self.cell[i] = (p[i] / reach).floor().as_ivec3();
+            let bucket = self.bucket(self.cell[i]);
+            self.next[i] = std::mem::replace(&mut self.head[bucket], i as u32);
+        }
+        // Each guide looks for those before it.
+        let nodes = LANE * self.stride;
+        let lanes: Vec<_> = (0..p.len()).step_by(nodes).collect();
+        let pairs = og_lanes::map(og_lanes::Site::Groom, &lanes, 1, |&first| {
+            let mut pairs = Vec::new();
+            for i in first..(first + nodes).min(p.len()) {
+                let base = i - i % self.stride;
+                if i == base {
+                    continue;
+                }
+                for near in NEAR {
+                    let near = self.cell[i].wrapping_add(near);
+                    let found = pairs.len();
+                    let mut k = self.head[self.bucket(near)] as usize;
+                    while k < base {
+                        if self.cell[k] == near && p[i].distance_squared(p[k]) < reach * reach {
+                            pairs.push([i as u32, k as u32]);
                         }
+                        k = self.next[k] as usize;
                     }
+                    // The guide next before it goes first.
+                    pairs[found..].reverse();
                 }
             }
-            for i in base + 1..base + self.stride {
-                let bucket = self.bucket(self.cell[i]);
-                self.next[i] = std::mem::replace(&mut self.head[bucket], i as u32);
-            }
-        }
+            pairs
+        });
+        self.pairs.clear();
+        self.pairs.extend(pairs.iter().flatten());
     }
 
     fn apply(&self, p: &mut [Vec3]) {
@@ -1010,6 +1043,42 @@ mod tests {
             air: Air::default(),
             capsules,
         }
+    }
+
+    /// A head of 220 guides that turns for `ticks`, its hair kept apart.
+    fn turned(ticks: u32) -> Groom {
+        let scalp = crate::systems::groom::skin::tests::dome(0.095, 40, 14);
+        let head = GroomStyle {
+            guides: 220,
+            separation: 0.003,
+            edges: vec![],
+            roots: vec![],
+            ..style(0.27, 16, 0.25, 4.0)
+        };
+        let mut groom = Groom::new(&scalp, &head).unwrap();
+        for tick in 0..ticks {
+            let yaw = (f64::from(tick) * 0.05).sin() * 0.7;
+            let shoulders = Capsule {
+                a: Vec3::new(-0.15, -0.2, -0.015),
+                b: Vec3::new(0.15, -0.2, -0.015),
+                radius_a: 0.05,
+                radius_b: 0.05,
+            };
+            let turn = DMat4::from_quat(DQuat::from_rotation_y(yaw));
+            let f = forces(Some(turn), vec![shoulders, finger(0.05, -0.13)]);
+            groom.step(1.0 / 60.0, None, f).unwrap();
+        }
+        groom
+    }
+
+    /// Its lanes never show: a coat ends exactly where it does on one thread.
+    #[test]
+    fn a_coat_moves_the_same_on_one_thread() {
+        let calls = og_lanes::calls_here();
+        let lanes = turned(60);
+        assert!(og_lanes::threads() < 2 || og_lanes::calls_here() > calls);
+        let alone = og_lanes::with_enabled(false, || turned(60));
+        assert!(lanes.guides() == alone.guides());
     }
 
     /// A finger along z, across the lock at height `y`.
