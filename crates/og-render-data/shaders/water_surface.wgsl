@@ -631,23 +631,36 @@ fn fs_marked(in: WaterOut, @builtin(front_facing) front: bool) -> MarkedOut {
 
 // ---- The prepass ----------------------------------------------------------------------------------------------------
 
-// What the surface writes into the depth prepass's targets (frame.wgsl `PrepassTargets`), drawn after the
-// opaque surfaces against their depth, writing none: its normal (octahedral) and its velocity (uv per frame, the
+// What the surface writes into the depth prepass's targets (frame.wgsl `PrepassTargets`), drawn after the opaque
+// surfaces against a copy of their depth, which it writes: its normal (octahedral) and its velocity (uv per frame, the
 // vertices' positions now and a frame earlier without the jitter), its view depth and the reflectivity the
 // screen-space reflections trace it by (its facets' roughness; seen from under the water, none), no outline, and its
 // window depth a frame earlier.
-@fragment
-fn fs_prepass(in: WaterOut, @builtin(front_facing) front: bool) -> PrepassTargets {
+fn prepass_targets(in: WaterOut, below: bool) -> PrepassTargets {
   let pw = pixel_waves(in);
   let n = normalize(vec3<f32>(-pw.slope.x, 1.0, -pw.slope.y));
-  let below = seen_from_below(in, front);
   let md = pack_motion_depth(in.now, in.prev);
-  if (through_open_end(below)) { discard; }
   var o: PrepassTargets;
   o.gbuffer = vec4<f32>(oct_encode(select(n, -n, below)), md.xy);
   let reflectivity = select(reflectivity_bits(water_roughness(pw.cov), 0.0), 0.0, below);
   o.depth = vec4<f32>(view_depth_of(in.world), reflectivity, 0.0, 1.0);
   o.outline = vec4<f32>(0.0);
   o.motion_depth = md.z;
+  return o;
+}
+
+// The clipmap's, a sea or a lake. It discards nothing: a fragment that may, and writes depth, is shaded where what
+// stands before it hides it too.
+@fragment
+fn fs_prepass(in: WaterOut, @builtin(front_facing) front: bool) -> PrepassTargets {
+  return prepass_targets(in, seen_from_below(in, front));
+}
+
+// A mesh's, a river's among them.
+@fragment
+fn fs_prepass_mesh(in: WaterOut, @builtin(front_facing) front: bool) -> PrepassTargets {
+  let below = seen_from_below(in, front);
+  let o = prepass_targets(in, below);
+  if (through_open_end(below)) { discard; }
   return o;
 }

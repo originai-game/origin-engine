@@ -165,6 +165,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 ],
                 &[
                     GraphTarget::UnderDepth,
+                    GraphTarget::WaterDepth,
                     GraphTarget::GBuffer,
                     GraphTarget::LinDepth,
                     GraphTarget::OutlineId,
