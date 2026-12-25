@@ -734,7 +734,8 @@ fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: v
   if (receives) { shadow = light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, light.position_range.xyz - p), ShadowReceiver(true, frag)); }
   if (rect) {
     let a = area_shade(light, s, p, n, geo, v);
-    return (a.diffuse + a.specular) * shadow;
+    let coat = area_coat(light, s, p, geo, v);
+    return ((a.diffuse + a.specular) * coat.keep + coat.specular) * shadow;
   }
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
     return toon_light(s, n, v, r.l, shadow) * r.radiance;
