@@ -447,3 +447,20 @@ fn a_changed_joint_wakes_the_body_it_holds() {
         }
     }
 }
+
+#[test]
+fn a_multibody_generic_joint_with_two_turns_is_refused() {
+    // Rapier would panic.
+    let (mut w, _p) = world(Physics::default(), 3);
+    let joint = Joint {
+        kind: JOINT_GENERIC,
+        lock_axes: LOCK_TRANSLATION_X | LOCK_TRANSLATION_Y | LOCK_TRANSLATION_Z | LOCK_ROTATION_X,
+        multibody: true,
+        ..Joint::default()
+    };
+    let cube = Collider::cuboid(Vec3::ONE);
+    w.spawn((Transform::default(), RigidBody::dynamic(), cube, joint))
+        .unwrap();
+    let why = w.step().unwrap_err().to_string();
+    assert!(why.contains("one axis or all three, not two"), "{why}");
+}
