@@ -18,6 +18,9 @@ struct PhysicalFactors {
   layers2: vec4<f32>,       // x: pack layer of anisotropy/film thickness, y: the iris's radius (uv; 0: no eye), z: its depth under the cornea (of its radius)
   subsurface: vec4<f32>,    // rgb: the scatter distance per channel (m), w: how much of the diffuse light scatters (0: none)
   specular: vec4<f32>,      // rgb: dielectric specular colour, w: dielectric specular intensity
+  // The channels of the source that metalness, roughness and ao are, where
+  // the pack is that one source itself; w: 1 then (4: none, white).
+  direct: vec4<u32>,
 };
 
 @group(1) @binding(1) var base_color_tex: texture_2d<f32>;
@@ -28,23 +31,32 @@ struct PhysicalFactors {
 @group(1) @binding(6) var material_pack: texture_2d_array<f32>;
 @group(1) @binding(7) var<uniform> physical: PhysicalFactors;
 
+// The pack's texel, a standard layer's channels in their order where the
+// pack is its source.
+fn pack_texel(uv: vec2<f32>, layer: f32, gx: vec2<f32>, gy: vec2<f32>, standard: bool) -> vec4<f32> {
+  let texel = textureSampleGrad(material_pack, material_sampler, uv, i32(layer), gx, gy);
+  if (!standard || physical.direct.w == 0u) { return texel; }
+  var channels = array<f32, 5>(texel.r, texel.g, texel.b, texel.a, 1.0);
+  return vec4<f32>(channels[physical.direct.x], channels[physical.direct.y], channels[physical.direct.z], 1.0);
+}
+
 // One layer of the pack at `uv`, white where the material has none. Explicit
 // gradients let unused layers skip the texture fetch while remaining in
 // uniform control flow for derivatives; scaled by the frame's
 // texture_grad_scale, as material_stochastic.wgsl's reads.
-fn pack_sample(layer: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+fn pack_sample(layer: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, standard: bool) -> vec4<f32> {
   if (layer < 0.0) { return vec4<f32>(1.0); }
   let gx = dx * texture_grad_scale();
   let gy = dy * texture_grad_scale();
-  let texel = textureSampleGrad(material_pack, material_sampler, uv, i32(layer), gx, gy);
+  let texel = pack_texel(uv, layer, gx, gy, standard);
   let amount = stochastic_amount(textureDimensions(material_pack), gx, gy);
   if (amount <= 0.0) { return texel; }
   let grid = stochastic_grid(uv);
-  let a = textureSampleGrad(material_pack, material_sampler, uv + grid.a, i32(layer), gx, gy);
-  let b = textureSampleGrad(material_pack, material_sampler, uv + grid.b, i32(layer), gx, gy);
-  let c = textureSampleGrad(material_pack, material_sampler, uv + grid.c, i32(layer), gx, gy);
+  let a = pack_texel(uv + grid.a, layer, gx, gy, standard);
+  let b = pack_texel(uv + grid.b, layer, gx, gy, standard);
+  let c = pack_texel(uv + grid.c, layer, gx, gy, standard);
   var blended = a * grid.weights.x + b * grid.weights.y + c * grid.weights.z;
-  if (layer == physical.layers.x) {
+  if (standard) {
     blended.r = stochastic_channel(a.r, b.r, c.r, grid.weights, 1u, 2u);
     blended.g = stochastic_channel(a.g, b.g, c.g, grid.weights, 2u, 1u);
     blended.b = stochastic_channel(a.b, b.b, c.b, grid.weights, 5u, 0u);

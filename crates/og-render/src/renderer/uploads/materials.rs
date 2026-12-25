@@ -254,7 +254,7 @@ impl Renderer {
                 ))
             })
         };
-        let (key, layers_of, layers) = physical::pack_plan(m, |h| {
+        let mut plan = physical::pack_plan(m, |h| {
             textures
                 .get(h.index())
                 .map_or(material::NormalEncoding::Xyz, |g| {
@@ -262,7 +262,28 @@ impl Renderer {
                 })
         });
         let physical = self.lit.physical.as_ref().expect("made above");
+        // A compatibility mode texture is viewed as it was made, never as an array.
+        let array_views =
+            (self.device.features()).contains(wgpu::Features::CORE_FEATURES_AND_LIMITS);
+        let direct = plan.direct.filter(|_| array_views);
+        if direct.is_some() {
+            plan = plan.bound_directly();
+        }
+        let physical::Plan {
+            key,
+            indices,
+            layers,
+            ..
+        } = plan;
         let pack = match self.rw.cache.packs.get(&key) {
+            _ if let Some((source, _)) = direct => {
+                let texture = gpu(source)?.view.texture();
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("material pack"),
+                    dimension: Some(wgpu::TextureViewDimension::D2Array),
+                    ..Default::default()
+                })
+            }
             Some(view) => view.clone(),
             None if layers.is_empty() => physical.empty_pack.clone(),
             None => {
@@ -309,7 +330,7 @@ impl Renderer {
             &self.queue,
             &wgpu::util::BufferInitDescriptor {
                 label: Some("physical material"),
-                contents: bytemuck::bytes_of(&physical::uniform(m, layers_of)),
+                contents: bytemuck::bytes_of(&physical::uniform(m, indices, direct.map(|d| d.1))),
                 usage: wgpu::BufferUsages::UNIFORM,
             },
         );

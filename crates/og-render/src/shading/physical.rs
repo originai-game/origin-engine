@@ -22,7 +22,8 @@
 //!
 //! Only the layers a material has maps for are made (the uniform names each
 //! group's layer, -1 for none), and materials with the same maps share one
-//! pack. The physical material group is then the uniform, the base colour,
+//! pack; one texture that is all of them is bound as the pack itself
+//! ([`Plan::direct`]). The physical material group is then the uniform, the base colour,
 //! normal, emissive and gradient textures, the pack and the physical
 //! uniform: five textures. The physical effect group adds the copy of the
 //! opaque scene that transmission refracts: frame 5, material 5, effects 3
@@ -70,6 +71,8 @@ pub(crate) struct PhysicalUniform {
     pub subsurface: [f32; 4],
     /// rgb: dielectric specular colour, w: dielectric specular intensity.
     pub specular: [f32; 4],
+    /// [`Plan::direct`]'s channels, w: 1 with one.
+    pub direct: [u32; 4],
 }
 
 /// `struct Pack` in pack.wgsl.
@@ -184,13 +187,35 @@ fn groups(m: &StandardMaterial) -> [Group; 6] {
 /// materials' packs the same.
 pub(crate) type PackKey = [u32; 24];
 
-/// The material's pack: its key, the layer of each group (-1: none) and
-/// the layers to make. `normal_encoding` tells how a normal texture stores
+/// A material's pack ([`pack_plan`]).
+pub(crate) struct Plan {
+    pub key: PackKey,
+    /// The layer of each group (-1: none).
+    pub indices: [f32; 6],
+    /// The layers to make.
+    pub layers: Vec<PackLayer>,
+    /// The one texture that is every map, as glTF's occlusion, roughness and
+    /// metalness are: it can be bound as the pack, whose layer it is, with
+    /// the channel each of metalness, roughness and ao is in it (4: no map).
+    /// A pack of it would hold the same texels again, at eight bytes each.
+    pub direct: Option<(TextureHandle, [u32; 3])>,
+}
+
+impl Plan {
+    /// The plan with its source bound as the pack: every layer is the first.
+    pub fn bound_directly(mut self) -> Plan {
+        self.indices = self.indices.map(|i| i.min(0.0));
+        self.layers.clear();
+        self
+    }
+}
+
+/// The material's pack. `normal_encoding` tells how a normal texture stores
 /// its tangent-space channels (`Xyz`, `Rg`, or dual-plane `Ra`).
 pub(crate) fn pack_plan(
     m: &StandardMaterial,
     normal_encoding: impl Fn(TextureHandle) -> crate::material::NormalEncoding,
-) -> (PackKey, [f32; 6], Vec<PackLayer>) {
+) -> Plan {
     let mut key = [0; 24];
     let mut indices = [-1.0; 6];
     let mut layers = Vec::new();
@@ -242,11 +267,40 @@ pub(crate) fn pack_plan(
             },
         });
     }
-    (key, indices, layers)
+    // The groups read as the source has them: the leaf depth is its red, and
+    // the uniform names the standard group's channels.
+    let direct = match &layers[..] {
+        [first, rest @ ..]
+            if indices[1..5].iter().all(|&i| i < 0.0)
+                && m.dissolveMap == 0
+                && first.sources.len() == 1
+                && rest.iter().all(|l| l.sources == first.sources) =>
+        {
+            let channel = |slot: u32, channel: u32| if slot == 0 { 4 } else { channel };
+            let channels = [
+                channel(m.metalnessMap, 2),
+                channel(m.roughnessMap, 1),
+                channel(m.aoMap, 0),
+            ];
+            Some((first.sources[0], channels))
+        }
+        _ => None,
+    };
+    Plan {
+        key,
+        indices,
+        layers,
+        direct,
+    }
 }
 
-/// The material's physical uniform, with its groups' pack layers.
-pub(crate) fn uniform(m: &StandardMaterial, layers: [f32; 6]) -> PhysicalUniform {
+/// The material's physical uniform, with its groups' pack layers and, where
+/// the pack is a source itself, the standard group's channels in it.
+pub(crate) fn uniform(
+    m: &StandardMaterial,
+    layers: [f32; 6],
+    direct: Option<[u32; 3]>,
+) -> PhysicalUniform {
     let sheen = m.sheenColor.max(glam::Vec3::ZERO) * m.sheen.clamp(0.0, 1.0);
     let range = m.iridescenceThicknessRange.max(glam::Vec2::ZERO);
     PhysicalUniform {
@@ -298,6 +352,7 @@ pub(crate) fn uniform(m: &StandardMaterial, layers: [f32; 6]) -> PhysicalUniform
             m.specularColor.z.max(0.0),
             m.specularIntensity.clamp(0.0, 1.0),
         ],
+        direct: direct.map_or([0; 4], |[x, y, z]| [x, y, z, 1]),
     }
 }
 
@@ -597,9 +652,17 @@ fn leaf_depth_needs_both_the_texture_and_the_opt_in() {
             sheen: 0.4,
             ..Default::default()
         };
-        let (_, indices, layers) = pack_plan(&m, |_| unreachable!());
-        assert_eq!(uniform(&m, indices).layers2[3], expected);
-        assert_eq!(layers.len(), map as usize + usize::from(expected >= 0.));
+        let plan = pack_plan(&m, |_| unreachable!());
+        assert_eq!(uniform(&m, plan.indices, None).layers2[3], expected);
+        assert_eq!(
+            plan.layers.len(),
+            map as usize + usize::from(expected >= 0.)
+        );
+        // One map is its own pack; a second texture needs a pack made.
+        let direct = plan.direct.map(|d| d.1);
+        assert_eq!(direct, (map == 1).then_some([4, 1, 4]));
+        let two = pack_plan(&StandardMaterial { aoMap: 2, ..m }, |_| unreachable!());
+        assert!(two.direct.is_some() == (map == 0));
         let disabled = Features::of_material(&m).constants(depth);
         assert_eq!(disabled.contains(&("OG_LEAF_DEPTH", 0.)), expected < 0.);
     }
