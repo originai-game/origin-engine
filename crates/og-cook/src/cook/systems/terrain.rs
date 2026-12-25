@@ -1223,6 +1223,7 @@ pub(crate) fn field(
             columns,
             &made.found,
             &mut made.heights,
+            None,
         )?;
         made.cliffs.extend(sills);
         made.cliffs.extend(foundations(d, &made.plots)?);

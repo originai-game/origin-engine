@@ -613,6 +613,26 @@ test("the ground stays behind the rock of a fall's banks", () => {
   expect(buried / rock).toBeLessThan(0.03);
 });
 
+test("a fall's wall has an apron on its banks, and none in its river", () => {
+  const made = (talus: number) => must(og.procgen.basin({ columns, rows, size, stages: [
+    { kind: "water", source: 480, minLength: 4, width: 1.8, rock: 3 },
+    // No scarp is this high, so all the talus is the falls'.
+    { kind: "cliffs", height: 1000, layer: 2, talus },
+  ] }, heights));
+  const b = made(0.6), area = (a: Float32Array) => a.filter(v => v > 0.5).length;
+  expect(b.terrain.heights).toEqual(made(0.1).terrain.heights);
+  expect(area(b.apron!)).toBeGreaterThan(5);
+  expect(area(b.apron!)).toBeGreaterThan(area(made(0.2).apron!));
+  expect(area(made(0).apron!)).toBe(0);
+  const falls = b.water.rivers.flatMap(({ stations: p, falls }) => [...falls].map(f => [p[9 * f]!, p[9 * f + 2]!]));
+  for (const [i, v] of b.apron!.entries()) {
+    if (v === 0) continue;
+    expect(b.shore![i]!).toBeGreaterThan(0);
+    const [x, z] = [i % columns * size.x / (columns - 1), Math.floor(i / columns) * size.y / (rows - 1)];
+    expect(Math.min(...falls.map(([a, c]) => Math.hypot(x - a!, z - c!)))).toBeLessThan(25);
+  }
+});
+
 test("bedded faces keep their layer, indexed normals and UVs separate from the heightfield", () => {
   const b = must(og.procgen.basin({ columns, rows, size, strata: { thickness: 1.6, dip: 9 }, stages: [
     { kind: "thermal", iterations: 2 },
