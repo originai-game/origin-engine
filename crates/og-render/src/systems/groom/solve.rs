@@ -18,7 +18,7 @@ const SWEEPS: usize = 6;
 
 /// The guides solved together on a lane: they meet only where they are kept
 /// apart ([`Separation`]).
-const LANE: usize = 16;
+pub(super) const LANE: usize = 16;
 
 /// A coat rests once nothing about a step has changed for this many and no
 /// node went further in any than this share of a strand's width: contacts
