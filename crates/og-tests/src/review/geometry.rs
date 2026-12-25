@@ -6,6 +6,7 @@ use crate::registry::SceneDef;
 
 mod ground_grid;
 mod interior;
+mod join;
 mod lines;
 #[cfg(not(target_arch = "wasm32"))]
 mod lod;
@@ -23,6 +24,7 @@ pub const SCENES: &[SceneDef] = &[
     SceneDef::new("geometry-shapes", shapes::shapes),
     SceneDef::new("geometry-masonry", masonry::masonry).variants(masonry::VARIANTS),
     SceneDef::new("geometry-relief", relief::relief).variants(relief::VARIANTS),
+    SceneDef::new("geometry-join", join::join).variants(join::VARIANTS),
     SceneDef::new("geometry-machine", machine::machine),
     SceneDef::new("geometry-pipes", pipes::pipes).variants(pipes::VARIANTS),
     SceneDef::new("geometry-plant", plant::plant_scene).variants(plant::VARIANTS),
