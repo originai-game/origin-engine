@@ -96,7 +96,12 @@ pub fn vfx_catalogue(root: &Path) -> Result<Vec<VfxPack>, String> {
         ("packages/engine/extensions", true),
         ("packages/vfx-packs", false),
     ] {
-        for entry in std::fs::read_dir(root.join(directory)).map_err(|e| e.to_string())? {
+        // A checkout with no downloadable pack has no directory of them.
+        let directory = root.join(directory);
+        if !bundled && !directory.is_dir() {
+            continue;
+        }
+        for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
             let dir = entry.map_err(|e| e.to_string())?.path();
             if !dir.join("extension.json").is_file() {
                 continue;

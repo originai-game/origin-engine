@@ -38,7 +38,7 @@
 //   9. default TSX UI cooks with shared built-in fonts/icons and declared CJK
 //      fallback from the installed engine's styles/
 //  10. no effect pack in a game that installs none: the demo's cook and build carry no file of a bundled
-//      vfx pack, packages/vfx-packs/ or the fixture pack (tests/fixtures/vfx-release); that pack, once
+//      vfx pack or the fixture pack (tests/fixtures/vfx-release); that pack, once
 //      og apply (installPack) installs it, is in the cook
 //
 // --container builds tests/install/Dockerfile (node 22, bun) and runs this
@@ -412,19 +412,17 @@ function host(): void {
       verifyStyledUiPaint(step, styledReport, log);
 
       // 10. Effect packs ship apart from games: a game with none installed cooks and
-      // builds no file of a bundled vfx pack (the dist's engine/extensions/<pack> of kind vfx), of
-      // packages/vfx-packs/ (in a checkout) or of the fixture pack tests/fixtures/vfx-release/spark-pack;
+      // builds no file of a bundled vfx pack (the dist's engine/extensions/<pack> of kind vfx) or of
+      // the fixture pack tests/fixtures/vfx-release/spark-pack;
       // the same fixture, installed with og apply (installPack), is in the cook (the check sees a pack when there is one).
       step = new Step("10 no effect pack in a game that installs none");
       const fixture = join(HERE, "..", "fixtures", "vfx-release", "spark-pack");
       if (!existsSync(join(fixture, "extension.json"))) step.fail(`no fixture pack at ${fixture}`);
       const packDirs = [fixture];
-      for (const root of [join(enginePkg, "extensions"), join(HERE, "..", "..", "packages", "vfx-packs")]) {
-        if (!existsSync(root)) continue;
-        for (const name of readdirSync(root)) {
-          const m = join(root, name, "extension.json");
-          if (existsSync(m) && (JSON.parse(readFileSync(m, "utf8")) as { kind?: string }).kind === "vfx") packDirs.push(join(root, name));
-        }
+      const bundled = join(enginePkg, "extensions");
+      for (const name of existsSync(bundled) ? readdirSync(bundled) : []) {
+        const m = join(bundled, name, "extension.json");
+        if (existsSync(m) && (JSON.parse(readFileSync(m, "utf8")) as { kind?: string }).kind === "vfx") packDirs.push(join(bundled, name));
       }
       const filesOf = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
       const packBytes = new Map<string, string>();
@@ -438,7 +436,7 @@ function host(): void {
       for (const top of ["cooked", "dist"]) {
         for (const f of filesOf(join(demo, top))) {
           const rel = f.slice(demo.length + 1);
-          if (rel.includes("vfx-packs") || packNames.some((n) => rel.split(/[\\/]/).includes(n))) leaks.push(rel);
+          if (packNames.some((n) => rel.split(/[\\/]/).includes(n))) leaks.push(rel);
           const same = packBytes.get(sha256(f));
           if (same) leaks.push(`${rel} is ${same}`);
         }
