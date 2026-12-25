@@ -116,3 +116,30 @@ fn fx_reactive(o: FxOut, kind: u32) -> vec4<f32> {
 fn fx_marked(o: FxOut, kind: u32) -> Marked {
   return Marked(fx_target(o, kind), fx_reactive(o, kind));
 }
+
+// A smooth wavering direction in screen space that rises over time (heat
+// haze), for a distortion without a direction of its own; `rows`: the
+// image's height in pixels.
+fn fx_waver(frag: vec2<f32>, rows: f32) -> vec2<f32> {
+  let cells = frag / rows * 18.0;
+  let q = vec3<f32>(cells.x, cells.y + frame.time.x * 1.2, frame.time.x * 0.6);
+  return vec2<f32>(value_noise3(q, 11u), value_noise3(q, 23u)) * 2.0 - 1.0;
+}
+
+// A distortion's fragment: the copy of the image `scene` behind pixel
+// `frag`, shifted along `bend` (-1 to 1, +y up) by up to `strength` of the
+// image's height, by the share `w`: a lower share bends less rather than
+// letting the unbent image through, which would show it twice. A shifted tap on a surface nearer than
+// the effect (`depth` along the view) falls back to the fragment's own pixel.
+fn fx_bent(scene: texture_2d<f32>, smp: sampler, scene_z: texture_2d<f32>, frag: vec2<f32>, depth: f32, bend: vec2<f32>, strength: f32, w: f32) -> FxOut {
+  let size = max(vec2<f32>(textureDimensions(scene)), vec2<f32>(1.0));
+  // Screen rows run down: the bend's +y is up.
+  let shift = vec2<f32>(bend.x, -bend.y) * strength * size.y * w;
+  let to = clamp(frag + shift, vec2<f32>(0.5), size - vec2<f32>(0.5));
+  let z_size = vec2<i32>(textureDimensions(scene_z));
+  let z_at = clamp(vec2<i32>(to * (vec2<f32>(z_size) / size)), vec2<i32>(0), max(z_size - vec2<i32>(1), vec2<i32>(0)));
+  let behind = textureLoad(scene_z, z_at, 0).r + 0.05 >= depth;
+  let half_tex = vec2<f32>(0.5) / size;
+  let uv = clamp(select(frag, to, behind) / size, half_tex, vec2<f32>(1.0) - half_tex);
+  return fx_covering(textureSampleLevel(scene, smp, uv, 0.0).rgb, min(w * 8.0, 1.0));
+}

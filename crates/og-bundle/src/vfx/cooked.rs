@@ -54,23 +54,13 @@ fn wrong_shape(shape: &VfxShape) -> Option<&'static str> {
 /// What is wrong with an element's own fields, and what to write instead.
 fn wrong(kind: &VfxKind) -> Option<&'static str> {
     use VfxKind as K;
-    // Only billboard particles are drawn into the pass that bends the scene; a mesh, trail or
-    // beam given the look would draw as a plain translucent surface.
-    if let K::Mesh { look, .. } | K::Trail { look, .. } | K::Beam { look, .. } = kind {
-        match look {
-            FxLook::Distortion { .. } => {
-                return Some(
-                    "a distortion look, which billboard particles draw and this does not: bend the air with an emitter whose particles have the look (one grown particle makes a shock front)",
-                );
-            }
-            // Lit pieces are mesh particles'; here the look would draw as a medium.
-            FxLook::Surface { .. } => {
-                return Some(
-                    "a surface look, which mesh particles draw and this does not: throw lit pieces with an emitter whose particles render a mesh with the look, or write medium",
-                );
-            }
-            _ => {}
-        }
+    // Lit pieces are mesh particles'; here the look would draw as a medium.
+    if let K::Mesh { look, .. } | K::Trail { look, .. } | K::Beam { look, .. } = kind
+        && matches!(look, FxLook::Surface { .. })
+    {
+        return Some(
+            "a surface look, which mesh particles draw and this does not: throw lit pieces with an emitter whose particles render a mesh with the look, or write medium",
+        );
     }
     match kind {
         K::Emitter { id, .. } => id.is_empty().then_some("no emitter: name one"),
@@ -430,17 +420,12 @@ mod tests {
     }
 
     /// A look the element's renderer would draw as something else is refused where it is
-    /// written, not drawn wrong: a distortion mesh came out a white translucent ball.
+    /// written, not drawn wrong.
     #[test]
-    fn a_mesh_refuses_the_distortion_look_only_particles_draw() {
-        assert_eq!(shell(FxLook::EMISSIVE).validate(), Ok(()));
-        let refused = shell(FxLook::Distortion { strength: 0.05 })
-            .validate()
-            .unwrap_err();
-        assert!(
-            refused.contains("element 0 (mesh)") && refused.contains("distortion look"),
-            "{refused}"
-        );
+    fn a_mesh_refuses_the_surface_look_only_particles_draw() {
+        for drawn in [FxLook::EMISSIVE, FxLook::Distortion { strength: 0.05 }] {
+            assert_eq!(shell(drawn).validate(), Ok(()));
+        }
         let refused = shell(FxLook::SURFACE).validate().unwrap_err();
         assert!(refused.contains("surface look"), "{refused}");
     }

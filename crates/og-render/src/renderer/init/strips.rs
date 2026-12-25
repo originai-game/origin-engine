@@ -14,10 +14,11 @@ pub(super) struct StripPipelinesInputs<'a> {
     pub sprite_layout: &'a wgpu::BindGroupLayout,
     /// The effect materials' group 3 (effect.rs).
     pub effects_layout: &'a wgpu::BindGroupLayout,
+    pub white: &'a wgpu::TextureView,
 }
 
 pub(super) struct StripPipelinesOutputs {
-    pub ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 5],
+    pub ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 6],
     pub strip_pl: Option<wgpu::PipelineLayout>,
     pub gpu_trails: Option<ribbons_gpu::GpuTrails>,
 }
@@ -35,6 +36,7 @@ impl Renderer {
             frame_layout,
             sprite_layout,
             effects_layout,
+            white,
         }: StripPipelinesInputs<'_>,
     ) -> StripPipelinesOutputs {
         let ribbon_state = |look: ribbons::StripLook| {
@@ -109,7 +111,7 @@ impl Renderer {
             };
             let pipelines = ribbons::StripLook::ALL.map(strip_state);
             strip_pl_out = Some(strip_pl);
-            ribbons_gpu::GpuTrails::new(device, points, pipelines)
+            ribbons_gpu::GpuTrails::new(device, points, white.clone(), pipelines)
         });
         StripPipelinesOutputs {
             ribbon_pipelines,

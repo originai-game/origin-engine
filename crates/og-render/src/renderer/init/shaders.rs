@@ -99,7 +99,7 @@ impl Renderer {
             &[
                 frame_layout,
                 sprite_layout,
-                &effects.empty_layout,
+                &effects.strip_layout,
                 &effects.layout,
             ],
         );

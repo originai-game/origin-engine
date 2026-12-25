@@ -5,7 +5,7 @@
 // section), and an effect beam fades in over its width at each end. A
 // run draws with its look (fx_look.wgsl; ribbons.rs `StripLook`): a glow
 // (`fs`), its colour solid (`fs_solid`), a lit medium (`fs_medium`: smoke
-// trails, tyre marks), a multiply or a subtraction; each fragment entry
+// trails, tyre marks), a multiply, a subtraction or a distortion; each fragment entry
 // has its look's order-independent and reactive entries beside it. Prepended by the lit prelude, oit.wgsl,
 // oit_arena.wgsl, effect.wgsl and its hook contract, fx_look.wgsl and
 // fx_light.wgsl.
@@ -22,6 +22,9 @@
 
 @group(1) @binding(0) var sprite_tex: texture_2d<f32>;
 @group(1) @binding(1) var ribbon_sampler: sampler;
+// What a distortion bends: the image copied behind it and its depth.
+@group(2) @binding(1) var strip_scene: texture_2d<f32>;
+@group(2) @binding(2) var strip_scene_depth: texture_2d<f32>;
 
 struct RibbonIn {
   @location(0) position_v: vec4<f32>,
@@ -257,6 +260,27 @@ fn ribbon_hybrid(in: RibbonOut, look: vec4<f32>, front: bool) -> OitOutput {
   return oit_hybrid_fx(o.over, o.emit, in.clip);
 }
 
+// A distortion strip's fragment (its strength in the colour's red, ribbons.rs
+// `StripLook::color`): the image bent along its texture's red and green (a
+// normal map), else outwards from its middle line, as a blade's wake parts
+// the air.
+fn ribbon_bent(in: RibbonOut, front: bool) -> FxOut {
+  let across = vec2<f32>(dpdx(in.uv.y), -dpdy(in.uv.y));
+  var plain = in;
+  plain.color = vec4<f32>(1.0, 1.0, 1.0, in.color.a);
+  let c = ribbon_color(plain, front);
+  if (c.a <= 0.0) { discard; }
+  if (frame.light_color.w > 0.5) { return fx_covering(debug_unsupported(in.clip.xy).rgb, 1.0); }
+  // The strip is softest where this is widest: 4 brings the product of the
+  // two back to about 1 at its peak, halfway out.
+  var bend = across / max(length(across), 1e-6) * (in.uv.y * 2.0 - 1.0) * 4.0;
+  if (in.textured > 0.5 || (effect.flags.x & FX_MAIN) != 0u) { bend = c.rg * 2.0 - 1.0; }
+  let depth = dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz);
+  return fx_bent(strip_scene, ribbon_sampler, strip_scene_depth, in.clip.xy, depth, bend, in.color.r, clamp(c.a, 0.0, 1.0));
+}
+
+@fragment fn fs_distort(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return fx_marked(ribbon_bent(in, front), FX_DISTORT); }
+@fragment fn fs_distort_reactive(in: RibbonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> { return vec4<f32>(clamp(ribbon_color(in, front).a, 0.0, 1.0), 0.0, 0.0, 0.0); }
 @fragment fn fs(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return ribbon_out(in, STRIP_GLOW, front); }
 @fragment fn fs_solid(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return ribbon_out(in, STRIP_SOLID, front); }
 @fragment fn fs_medium(in: RibbonOut, @builtin(front_facing) front: bool) -> Marked { return ribbon_out(in, STRIP_MEDIUM, front); }

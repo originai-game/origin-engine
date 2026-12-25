@@ -810,7 +810,7 @@ pub(crate) struct ReflectionTargets {
 
 /// The strips' resources: their pipelines (one a look), shader, vertex buffer and sampler, hook caches, and the CPU and GPU trails.
 pub(crate) struct StripState {
-    pub(crate) ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 5],
+    pub(crate) ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 6],
     pub(crate) ribbon_pl: wgpu::PipelineLayout,
     pub(crate) strip_pl: Option<wgpu::PipelineLayout>,
     pub(crate) hook_modules: HashMap<usize, wgpu::ShaderModule>,

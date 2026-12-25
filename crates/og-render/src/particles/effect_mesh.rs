@@ -237,6 +237,8 @@ impl EffectMeshRenderer {
         meshes_out: &mut Vec<usize>,
         needs_depth: &mut bool,
         soft_out: &mut bool,
+        // Whether the frame's budget draws distortions, and set when one does.
+        (bends, distortion_out): (bool, &mut bool),
     ) -> Result<EffectMeshFrame, RenderError> {
         self.scratch.clear();
         let src = &scene.effects.effect_meshes;
@@ -278,6 +280,14 @@ impl EffectMeshRenderer {
             } else {
                 material.look.unwrap_or(m.look)
             };
+            if fx.blend() == FxBlend::Distort {
+                // The sprite order has no copy of the scene to bend.
+                if !bends || m.layer.is_some() {
+                    continue;
+                }
+                *distortion_out = true;
+                *needs_depth = true;
+            }
             let look = fx.gpu();
             let cols = m.transform.to_cols_array_2d();
             let depth = (m.transform.w_axis.truncate() - eye).dot(forward);
@@ -545,12 +555,7 @@ impl EffectMeshRenderer {
         oit_lookup: &impl Fn(crate::oit::Source) -> Option<&'b wgpu::RenderPipeline>,
         mesh: &impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, wgpu::BufferSlice<'b>, u32)>,
     ) -> u32 {
-        if frame.batches.is_empty()
-            || matches!(
-                part,
-                ParticlePart::Before | ParticlePart::Half | ParticlePart::Distort
-            )
-        {
+        if frame.batches.is_empty() || matches!(part, ParticlePart::Before | ParticlePart::Half) {
             return 0;
         }
         let mut draws = 0;
@@ -562,13 +567,16 @@ impl EffectMeshRenderer {
             // A layered one draws among the sprites (`draw_layered`); the
             // reactive mark, which has no order, marks it here.
             let wants = match part {
-                ParticlePart::All | ParticlePart::Main { .. } => b.layer.is_none(),
-                ParticlePart::Before
-                | ParticlePart::Half
-                | ParticlePart::Distort
-                | ParticlePart::Sun { .. } => false,
+                // Without the scene's copy bound a distortion draws nothing.
+                ParticlePart::All | ParticlePart::Main { .. } => {
+                    b.layer.is_none() && b.blend != FxBlend::Distort
+                }
+                ParticlePart::Distort => b.layer.is_none() && b.blend == FxBlend::Distort,
+                ParticlePart::Before | ParticlePart::Half | ParticlePart::Sun { .. } => false,
                 ParticlePart::Oit => b.in_oit(),
-                ParticlePart::After { .. } => !b.in_oit() && b.layer.is_none(),
+                ParticlePart::After { .. } => {
+                    !b.in_oit() && b.layer.is_none() && b.blend != FxBlend::Distort
+                }
                 ParticlePart::Reactive { oit, .. } => !(oit && b.in_oit()),
             };
             if !wants {

@@ -12,7 +12,11 @@ pub(super) enum StripPart {
     All,
     Oit(oit::Oit),
     After,
-    Reactive { oit: bool },
+    /// The distortions, over a copy of everything drawn before them.
+    Distort,
+    Reactive {
+        oit: bool,
+    },
 }
 
 impl Renderer {
@@ -34,9 +38,15 @@ impl Renderer {
                 run.look
             };
             let ordered = look.ordered();
+            // Only their own part (and their marks) has the image to bend.
+            let bends = look == ribbons::StripLook::Distort;
+            if bends != (part == StripPart::Distort) && !matches!(part, StripPart::Reactive { .. })
+            {
+                continue;
+            }
             let reactive;
             let pipeline = match part {
-                StripPart::All => None,
+                StripPart::All | StripPart::Distort => None,
                 StripPart::Reactive { oit: true } if ordered => continue,
                 StripPart::Reactive { .. } => {
                     reactive = self.strip_reactive(look, run.points, run.hook);
@@ -175,14 +185,30 @@ impl Renderer {
             },
             &[],
         );
+        let bent = (look == ribbons::StripLook::Distort).then(|| {
+            let scene = [
+                (self.graph.try_view(GraphTarget::SceneCopy)).unwrap_or(&self.post.white),
+                (self.graph.try_view(GraphTarget::LinDepth)).unwrap_or(&self.post.far_depth),
+            ];
+            match gpu {
+                Some(g) => g.scene_group(&self.device, scene),
+                None => ribbons_gpu::strip_group(
+                    &self.device,
+                    &self.particles.gpu.effects.strip_layout,
+                    None,
+                    scene,
+                ),
+            }
+        });
         match gpu {
             Some(g) => {
-                pass.set_bind_group(2, &g.draw_group, &[]);
+                pass.set_bind_group(2, bent.as_ref().unwrap_or(&g.draw_group), &[]);
                 // Six vertices a point: its segment to the next.
                 pass.draw(first * 6..(first + count) * 6, 0..1);
             }
             None => {
-                pass.set_bind_group(2, &self.particles.gpu.effects.empty_group, &[]);
+                let plain = &self.particles.gpu.effects.strip_group;
+                pass.set_bind_group(2, bent.as_ref().unwrap_or(plain), &[]);
                 let stride = std::mem::size_of::<ribbons::RibbonVertex>() as u64;
                 let start = first as u64 * stride;
                 pass.set_vertex_buffer(

@@ -520,8 +520,8 @@ fn look_and_mood_colors_resolve_at_cook_and_recook_on_change() {
     );
 }
 
-/// Lit pieces and distortion are looks particles draw. An effect material and a visual
-/// effect's mesh, trail and beam refuse them where they are written, not at cook.
+/// Lit pieces are a look only particles draw. An effect material and a visual effect's
+/// mesh, trail and beam refuse it where it is written, not at cook.
 #[test]
 fn looks_only_particles_draw_are_refused_on_effect_materials_and_vfx_elements() {
     let effect =
@@ -546,6 +546,7 @@ fn looks_only_particles_draw_are_refused_on_effect_materials_and_vfx_elements() 
         json!({"kind":"medium"}),
         json!({"kind":"multiply"}),
         json!({"kind":"subtract"}),
+        json!({"kind":"distortion","strength":0.05}),
     ] {
         assert!(effect(&look) && particles(&look), "{look}");
         assert!(
@@ -553,17 +554,9 @@ fn looks_only_particles_draw_are_refused_on_effect_materials_and_vfx_elements() 
             "{look}"
         );
     }
-    for look in [
-        json!({"kind":"surface"}),
-        json!({"kind":"distortion","strength":0.05}),
-    ] {
-        assert!(particles(&look), "{look}");
-        assert!(!effect(&look), "{look}");
-        assert!(
-            !["mesh", "trail", "beam"].iter().any(|k| vfx(k, &look)),
-            "{look}"
-        );
-    }
+    let look = json!({"kind":"surface"});
+    assert!(particles(&look) && !effect(&look));
+    assert!(!["mesh", "trail", "beam"].iter().any(|k| vfx(k, &look)));
 }
 
 #[test]

@@ -1327,7 +1327,7 @@ impl Renderer {
                 );
             }
         }
-        // Distortion particles (heat haze, shockwaves): copy the post-water,
+        // Distortions (heat haze, shock fronts, a blade's wake): copy the post-water,
         // post-volumetric, post-OIT HDR scene so refraction bends everything
         // behind the shockwave instead of erasing water and smoke.
         if distort {
@@ -1341,6 +1341,13 @@ impl Renderer {
                 particles_gpu::ParticlePart::Distort,
                 None,
                 None,
+                marked,
+            );
+            stats.draw_calls += self.frame_draw_strips(
+                &mut pass,
+                &ribbon_frame.runs,
+                diagnostic,
+                StripPart::Distort,
                 marked,
             );
         }

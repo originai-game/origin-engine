@@ -284,13 +284,13 @@ pub(crate) fn hooks_source(shader: Option<&crate::MaterialShader>) -> String {
 /// layout.
 pub(crate) struct EffectRenderer {
     pub layout: wgpu::BindGroupLayout,
-    /// An empty group 2 for the strips drawn from vertices (`ribbon.wgsl`
-    /// `vs`), whose pipelines bind the effect group as group 3.
-    pub empty_layout: wgpu::BindGroupLayout,
-    pub empty_group: wgpu::BindGroup,
+    /// Group 2 of the strips drawn from vertices (`ribbon.wgsl` `vs`):
+    /// what a distortion reads, and the group of every other look.
+    pub strip_layout: wgpu::BindGroupLayout,
+    pub strip_group: wgpu::BindGroup,
     buffer: wgpu::Buffer,
     sampler: wgpu::Sampler,
-    white: wgpu::TextureView,
+    pub white: wgpu::TextureView,
     /// 1x1x1 identity 3D froxel fallback `(0, 0, 0, 1)` when volumetric fog is off.
     froxel_empty: wgpu::TextureView,
     /// Currently bound integrated 3D froxel volume (if any).
@@ -306,14 +306,9 @@ pub(crate) struct EffectRenderer {
 impl EffectRenderer {
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> EffectRenderer {
         let layout = group_layout(device);
-        let empty_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("empty"),
-            entries: &[],
-        });
-        let empty_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("empty"),
-            layout: &empty_layout,
-            entries: &[],
+        let strip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("strip scene"),
+            entries: &crate::ribbons_gpu::scene_entries(),
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("effect material"),
@@ -355,6 +350,8 @@ impl EffectRenderer {
             },
         );
         let white = white.create_view(&Default::default());
+        let strip_group =
+            crate::ribbons_gpu::strip_group(device, &strip_layout, None, [&white, &white]);
         let froxel_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("effect froxel empty"),
             size: wgpu::Extent3d {
@@ -390,8 +387,8 @@ impl EffectRenderer {
         crate::traffic::write_buffer(queue, &buffer, 0, bytemuck::bytes_of(&EffectGpu::off()));
         let mut r = EffectRenderer {
             layout,
-            empty_layout,
-            empty_group,
+            strip_layout,
+            strip_group,
             buffer,
             sampler,
             white,

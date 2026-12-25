@@ -376,7 +376,7 @@ impl Renderer {
                                 .draw_layout,
                         );
                     } else {
-                        rest.push(&self.particles.gpu.effects.empty_layout);
+                        rest.push(&self.particles.gpu.effects.strip_layout);
                     }
                     rest.push(&self.particles.gpu.effects.layout);
                     let name = if strip { "strip (oit)" } else { "ribbon (oit)" };
