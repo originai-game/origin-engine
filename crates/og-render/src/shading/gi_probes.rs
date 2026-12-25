@@ -438,16 +438,34 @@ fn experiment_number(name: &str, usual: u32) -> u32 {
 
 /// EXPERIMENT. Mesh `i`'s level with its material's texels on its triangles.
 fn skinned(scene: &crate::RenderScene, i: usize, triangles: Vec<[glam::Vec4; 3]>) -> Level {
-    let level = Level::new(triangles);
-    let inst = scene.objects.instances.iter().find(|o| o.mesh.index() == i);
-    let texture = inst
-        .and_then(|o| scene.standard_material(o.material))
-        .and_then(|m| crate::TextureHandle::from_slot(m.map))
-        .and_then(|t| scene.texture(t));
-    let (Some(t), Some(mesh)) = (texture, scene.mesh_handle(i).and_then(|h| scene.mesh(h))) else {
+    let level = Level::new(triangles.clone());
+    let objects = scene.objects.instances.iter().map(|o| (o.mesh, o.material));
+    let planted = scene.world.scatters.iter().map(|d| (d.mesh, d.material));
+    let handle = (objects.chain(planted))
+        .map(|(mesh, material)| scene.traced(mesh, material))
+        .find(|(mesh, _)| mesh.index() == i)
+        .and_then(|(_, material)| scene.standard_material(material))
+        .and_then(|m| crate::TextureHandle::from_slot(m.map));
+    let (Some(handle), Some(mesh)) = (handle, scene.mesh_handle(i).and_then(|h| scene.mesh(h)))
+    else {
         return level;
     };
     let faces = mesh.indices.as_chunks::<3>().0;
+    let texels = scene
+        .texture(handle)
+        .filter(|_| triangles.len() == faces.len());
+    let Some(t) = texels else {
+        // One this cannot read, or a simplified mesh: as many samples of its
+        // mean, so what the rays cost and the bytes are a real skin's.
+        let mean = scene.texture_mean(handle).unwrap_or(Vec3::ONE);
+        return level.skinned(0.125, |f, uv, _| {
+            let c = triangles[f].map(|p| {
+                let w = p.w as u32;
+                Vec3::from([w & 255, w >> 8 & 255, w >> 16].map(|b| (b as f32 / 255.0).powi(2)))
+            });
+            mean * (c[0] * (1.0 - uv.x - uv.y) + c[1] * uv.x + c[2] * uv.y)
+        });
+    };
     level.skinned(0.125, |f, uv, step| {
         let v = faces[f].map(|k| &mesh.vertices[k as usize]);
         let mut sum = Vec3::ZERO;
@@ -1732,6 +1750,8 @@ impl GiProbes {
             words.len(),
             self.scene.words.len() as f64 / 65536.0
         );
+        let (skins, bytes) = self.scene.skins();
+        eprintln!("OGXSKIN meshes {skins} MiB {:.1}", bytes as f64 / 1048576.0);
     }
 
     /// EXPERIMENT. Each cell is relit one frame in this many.

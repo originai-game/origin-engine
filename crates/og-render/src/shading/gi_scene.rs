@@ -821,6 +821,12 @@ pub(crate) struct GiScene {
 }
 
 impl GiScene {
+    /// EXPERIMENT. The levels with a skin, and the skins' bytes.
+    pub fn skins(&self) -> (usize, usize) {
+        let held = self.levels.values().filter(|l| !l.skin.is_empty());
+        held.fold((0, 0), |(n, b), l| (n + 1, b + l.skin.len() * 16))
+    }
+
     /// Gives a slot's span back: joined with the free spans it touches, and
     /// taken off the end when it is the last.
     fn free(&mut self, slot: BlasSlot) {
