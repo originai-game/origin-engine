@@ -530,6 +530,11 @@ pub struct CookReq {
     /// Cook UI assets only.
     #[serde(default)]
     pub ui_only: bool,
+    /// Preview these content IDs and their referenced assets in an existing cook.
+    /// Repeat for every affected root. Other payloads are retained, not checked.
+    /// Use a full cook for project settings, automatic look conformance and publication.
+    #[serde(default)]
+    pub preview_root: Vec<String>,
 }
 
 pub struct CookAction;
@@ -591,7 +596,27 @@ impl crate::action::Action for CookAction {
                 }
             }
         };
-        match selected_cook(&p.root, threads, req.pack.as_deref(), req.ui_only) {
+        let result = if req.preview_root.is_empty() {
+            selected_cook(&p.root, threads, req.pack.as_deref(), req.ui_only)
+        } else {
+            if req.watch || req.ui_only || req.pack.is_some() {
+                return Err(OgCliError::new(
+                    "CLI_COOK_ERROR",
+                    "--preview-root cannot be combined with --watch, --pack or --ui-only",
+                ));
+            }
+            if !p.root.join("cooked/bundle.ogb").is_file() {
+                return Err(OgCliError::new(
+                    "CLI_COOK_ERROR",
+                    "--preview-root requires an existing cook; run og cook first",
+                ));
+            }
+            options(&p.root, threads, false, CodeGraph::default()).and_then(|mut options| {
+                options.roots = Some(req.preview_root);
+                scanned_cook(&p.root, &options)
+            })
+        };
+        match result {
             Ok(r) => {
                 let mut human = String::new();
                 if let Some(path) = report_md {

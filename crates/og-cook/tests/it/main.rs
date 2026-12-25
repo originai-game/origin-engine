@@ -36,6 +36,8 @@ fn declare_import(root: &std::path::Path, id: &str, kind: &str, source: &str) {
 
 #[path = "../fx_source.rs"]
 mod fx_source;
+#[path = "../model_preview.rs"]
+mod model_preview;
 #[path = "../scene_string.rs"]
 mod scene_string;
 #[path = "../shader.rs"]

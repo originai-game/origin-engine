@@ -639,6 +639,15 @@ fn cook_locked(
         &imported.reused_fractures,
     )?;
     laps.lap("assemble");
+    // A failed preview must leave the previous manifest and its payloads
+    // available to the running world. Report the source before publishing.
+    if options.roots.is_some()
+        && let Some((source, reason)) = reports
+            .iter()
+            .find_map(|r| r.error.as_ref().map(|e| (&r.source, e)))
+    {
+        return Err(CookError(format!("{source}: {reason}")));
+    }
     let mut written = write(&cx, new_outputs, &mut reports, &old)?;
     laps.lap("write");
     let stream_warnings = pack(&cx, &old, &groups, &mut written, &mut reports)?;
@@ -686,6 +695,8 @@ fn cook_locked(
         if let Some(path) = texture_cache {
             let _ = cache::Store::new(path.to_owned()).gc_if_due(cache::max_bytes());
         }
+    } else if report.ok() {
+        cook_index.save_preview();
     }
     laps.lap("save");
     report.stages = laps.stages;

@@ -406,6 +406,55 @@ pub(crate) struct Written {
     keep: BTreeSet<String>,
 }
 
+/// A shared glTF texture lives under the first model that planned it.
+/// That model can be the only one being edited. Keep the old texture
+/// if any retained output still names it, including its streamed mips.
+/// A texture planned again is written once, under its new owner.
+fn retained_textures<'a>(
+    cx: &Cx,
+    old: &'a Manifest,
+    new: &Manifest,
+) -> Result<BTreeSet<&'a str>, CookError> {
+    let mut keep = BTreeSet::new();
+    if cx.options.roots.is_none() {
+        return Ok(keep);
+    }
+    let outputs: Vec<_> = old
+        .assets
+        .iter()
+        .flat_map(|asset| {
+            asset
+                .outputs
+                .iter()
+                .map(|o| (asset.source.as_str(), o.id.as_str()))
+        })
+        .collect();
+    let mut wanted = BTreeSet::new();
+    for row in &old.refs {
+        let Some(&(_, target)) = outputs.get(row.to_output as usize) else {
+            continue;
+        };
+        if !crate::runtime::is_shared_texture(target) {
+            continue;
+        }
+        if let Some(&(source, id)) = outputs.get(row.from_output as usize)
+            && !cx.delivery.contains(id, source)?
+        {
+            wanted.insert(target);
+        }
+    }
+    let published: BTreeSet<_> = new.outputs().map(|o| o.id.as_str()).collect();
+    for (_, id) in outputs {
+        if crate::runtime::is_shared_texture(id)
+            && !published.contains(id)
+            && wanted.contains(id.strip_suffix("#mips").unwrap_or(id))
+        {
+            keep.insert(id);
+        }
+    }
+    Ok(keep)
+}
+
 /// Writes what changed and builds the manifest.
 pub(crate) fn write(
     cx: &Cx,
@@ -481,6 +530,7 @@ pub(crate) fn write(
     }
     // A selected cook must not delete or claim to rebuild another pack's
     // previous payloads. Their old stamps remain available for its next cook.
+    let shared = retained_textures(cx, old, &manifest)?;
     let mut positions: BTreeMap<_, _> = manifest
         .assets
         .iter()
@@ -491,9 +541,13 @@ pub(crate) fn write(
         let mut retained = asset.clone();
         retained.outputs.clear();
         for output in &asset.outputs {
-            if !cx.delivery.contains(&output.id, &asset.source)?
-                && cooked_dir.join(&output.file).is_file()
-            {
+            let retain =
+                if cx.options.roots.is_some() && crate::runtime::is_shared_texture(&output.id) {
+                    shared.contains(output.id.as_str())
+                } else {
+                    !cx.delivery.contains(&output.id, &asset.source)?
+                };
+            if retain && cooked_dir.join(&output.file).is_file() {
                 keep.insert(output.file.clone());
                 retained.outputs.push(output.clone());
             }
@@ -743,8 +797,10 @@ pub(crate) fn finish(
             .into_iter()
             .collect();
         let previous = assets::Index::read(root).unwrap_or_default();
+        let previous_ids: BTreeSet<_> = manifest.outputs().map(|o| o.id.as_str()).collect();
+        let updated: BTreeSet<_> = selected.outputs().map(|o| o.id.as_str()).collect();
         for asset in previous.assets {
-            if !cx.delivery.contains(&asset.id, &asset.source)? {
+            if previous_ids.contains(asset.id.as_str()) && !updated.contains(asset.id.as_str()) {
                 index.assets.push(asset);
             }
         }

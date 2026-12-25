@@ -586,7 +586,20 @@ impl Index {
             saved.report = Some(report.clone());
             saved.before_code = Some(before_code);
         }
-        if let Ok(bytes) = serde_json::to_vec(&*saved) {
+        self.persist(&saved);
+    }
+
+    /// A preview can memoize a model's inspection, but it has not
+    /// validated a whole-project checkpoint.
+    pub fn save_preview(&self) {
+        let mut saved = self.saved.lock().expect("index lock");
+        saved.report = None;
+        saved.before_code = None;
+        self.persist(&saved);
+    }
+
+    fn persist(&self, saved: &Saved) {
+        if let Ok(bytes) = serde_json::to_vec(saved) {
             let _ = cache::atomic_write(&self.path, &bytes);
         }
     }
