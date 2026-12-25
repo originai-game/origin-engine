@@ -264,9 +264,19 @@ impl MeshletGpu {
         let is_eligible = |meshes: &[crate::GpuMesh], i: usize, c: &MeshClusters| -> bool {
             c.levels.len() <= MAX_LEVELS
                 && !c.clusters.is_empty()
-                && scene_meshes
-                    .get(i)
-                    .is_some_and(|s| (1..=reuse::VERTICES).contains(&s.vertices.len()))
+                && scene_meshes.get(i).is_some_and(|s| {
+                    static MOST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
+                        std::env::var("OG_TMP_VERTS")
+                            .ok()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(reuse::VERTICES)
+                    });
+                    let ok = (1..=*MOST).contains(&s.vertices.len());
+                    if !ok && std::env::var_os("OG_TMP_LOG").is_some() {
+                        eprintln!("TMPPAST mesh={i} vertices={}", s.vertices.len());
+                    }
+                    ok
+                })
                 && meshes
                     .get(i)
                     .is_some_and(|g| g.revision != crate::DEFERRED_REVISION)
@@ -531,7 +541,15 @@ impl MeshletGpu {
 
             let mesh_bytes = bytemuck::cast_slice(&mesh_rows);
             let cluster_bytes = bytemuck::cast_slice(&cluster_rows);
+            let t = std::time::Instant::now();
             let corners = reuse::corners(c);
+            if std::env::var_os("OG_TMP_LOG").is_some() {
+                eprintln!(
+                    "TMPCORNERS mesh={i} indices={} ms={:.2}",
+                    corners.len(),
+                    t.elapsed().as_secs_f64() * 1e3
+                );
+            }
             let index_bytes = bytemuck::cast_slice(&corners);
             pools.meshes.write_bytes(queue, m_base, mesh_bytes);
             pools.clusters.write_bytes(queue, c_base, cluster_bytes);

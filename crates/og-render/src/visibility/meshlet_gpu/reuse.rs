@@ -49,6 +49,16 @@ pub(super) fn corners(c: &MeshClusters) -> Vec<u32> {
     out
 }
 
+pub(super) fn bits() -> u32 {
+    static N: std::sync::LazyLock<u32> = std::sync::LazyLock::new(|| {
+        std::env::var("OG_TMP_REUSE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(3)
+    });
+    *N
+}
+
 /// The clusters a frame drew, on their way back from the GPU.
 struct Counted {
     buffer: wgpu::Buffer,
@@ -190,6 +200,15 @@ impl Reuse {
         if ok {
             if let Ok(data) = self.counted.buffer.slice(..).get_mapped_range() {
                 let words: &[u32] = bytemuck::cast_slice(&data);
+                if std::env::var_os("OG_TMP_LOG").is_some() {
+                    eprintln!(
+                        "TMPLIST listed={} past={} mib={:.2} size={:.0}MiB",
+                        words[0],
+                        words[1],
+                        f64::from(words[0]) * 768.0 / 1048576.0,
+                        self.indices.size() as f64 / 1048576.0
+                    );
+                }
                 self.most = self.most.max(words[0].saturating_add(words[1]));
             }
             self.counted.buffer.unmap();
@@ -219,7 +238,7 @@ impl Reuse {
     ) {
         self.land();
         self.drawn = None;
-        if lists.rows == 0 || self.pipelines.ready().is_none() {
+        if bits() == 0 || lists.rows == 0 || self.pipelines.ready().is_none() {
             return;
         }
         let size = (u64::from(self.most) * CLUSTER_BYTES)

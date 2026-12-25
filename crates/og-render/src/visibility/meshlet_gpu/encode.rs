@@ -449,7 +449,9 @@ impl MeshletGpu {
         };
         dispatch(&mut encoder, 0);
         if let Some(o) = occlusion {
-            self.reuse.encode(&mut encoder, true);
+            if reuse::bits() & 2 != 0 {
+                self.reuse.encode(&mut encoder, true);
+            }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("meshlet early depth"),
@@ -484,7 +486,11 @@ impl MeshletGpu {
                     }
                     pass.set_pipeline(pipeline);
                     pass.set_bind_group(1, group, &[d.first_item * 8]);
-                    self.reuse.draw(&mut pass, d.row, &self.draws);
+                    if reuse::bits() & 2 != 0 {
+                        self.reuse.draw(&mut pass, d.row, &self.draws);
+                    } else {
+                        pass.draw_indirect(&self.draws, d.row as u64 * 16);
+                    }
                 }
             }
             // Reset Stage 2 chunk counter before late-phase instance cull.
