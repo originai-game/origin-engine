@@ -57,7 +57,7 @@ export interface ScreenRule {
   lock?: boolean;
   /** The HUD (`Hud`) is up on it. A play screen sets it true; a pause menu false; a wheel or a map over play leaves it out and keeps it. */
   hud?: boolean;
-  /** The input action that opens it over the screen `from` and, pressed again, closes it: a bag, a map, a journal. `hold` keeps it up only until the action is let go: a wheel. Its own `maps`, if it sets any, must keep the action's map. */
+  /** The input action that opens it over the screen `from` and, pressed again, closes it: a bag, a map, a journal. `hold` keeps it up only while the action is down: a wheel, which closes too when the release is never seen (the window lost its focus, a save was loaded). Its own `maps`, if it sets any, must keep the action's map. */
   open?: { action: string; from: string; hold?: boolean };
   /** Screen enter/exit transition (default `"fade"`). */
   transition?: ScreenTransition;
@@ -297,7 +297,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
       });
       const holding = top === undefined ? undefined : rule(top).open;
       if (pause !== undefined && top === pause.from && og.input.isActionJustPressed(world, PAUSE_ACTION)) push(world, pause.open);
-      else if (holding?.hold === true && og.input.isActionJustReleased(world, holding.action)) back(world, desc.initial);
+      else if (holding?.hold === true && current(world).length > 1 && !og.input.isActionDown(world, holding.action)) back(world, desc.initial);
       else if (pressed !== undefined && pressed === top) back(world, desc.initial);
       else if (pressed !== undefined) push(world, pressed);
       for (const { move, screen } of world.events(Request)) {

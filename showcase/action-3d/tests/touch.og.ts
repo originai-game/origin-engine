@@ -20,3 +20,21 @@ test("skip does not spend a roll; the two thumbs steer, roll and turn the camera
   const paused = run.json<{ elements: { id: string }[] }>("pause.json").elements;
   expect(paused.some(e => e.id === "resume")).toBe(true);
 });
+
+test("a thumb that holds the stick through Cinderfall walks on when the HUD is back, without being lifted", async () => {
+  const run = await runPlaytest({
+    size: "844x390",
+    commands: [
+      "0.05:show:playing",
+      "0.3:touch:1:down:400,150", "0.34:touch:1:up:400,150",
+      "0.5:touch:1:down:touch-skip", "0.55:touch:1:up:44,44",
+      "0.9:touch:1:down:touch-move", "0.95:touch:1:move:120,326",
+      "1.6:touch:2:down:touch-ultimate", "1.65:touch:2:up:700,300",
+      "2.5:dump_ui:cast.json", "2.5:expect:state:ultimates==1", "2.5:expect:entity:knight:og.Transform.position.x<4",
+      "3.6:expect:entity:knight:og.Transform.position.x<4",
+      "5.2:expect:entity:knight:og.Transform.position.x>8", "5.3:quit",
+    ].join(";"),
+  });
+  const cast = run.json<{ elements: { id: string }[] }>("cast.json").elements;
+  expect(cast.some(e => e.id === "touch-move")).toBe(false);
+});

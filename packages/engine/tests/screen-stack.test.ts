@@ -54,3 +54,40 @@ test("the HUD follows the screens: live in play and under a wheel, still under a
   expect(stack.hud(["playing", "paused"])).toBe("hidden");
   expect(stack.hud(["playing", "paused", "settings"])).toBe("hidden");
 });
+
+test("a held wheel stays while its key is down and closes when the release was never seen", () => {
+  loadNativeHost();
+  const stack = defineScreenStack({
+    id: "ui", state: "session", initial: "playing",
+    screens: { playing: { world: "run", maps: ["play"] }, wheel: { world: "run", open: { action: "wheel", from: "playing", hold: true } } },
+  });
+  const game = og.game({
+    states: stack.states, systems: [stack.router],
+    start: (world) => {
+      const defined = og.input.defineAction(world, { name: "wheel", actionMap: "play", bindings: [{ control: "KeyQ" }] });
+      if (!defined.ok) throw new Error(defined.reason);
+      stack.start(world);
+    },
+  });
+  const result = createEngine(game as unknown as GameToken);
+  if (!result.ok) throw new Error(result.reason);
+  const engine = result.value;
+  const { world } = engine;
+  const after = (ticks: number) => {
+    expect(engine.advance(ticks).ok).toBeTrue();
+    return stack.top(world);
+  };
+  try {
+    expect(after(2)).toBe("playing");
+    engine.probe.input({ kind: "key", key: "KeyQ", action: "down" } as never);
+    expect(after(2)).toBe("wheel");
+    expect(after(30)).toBe("wheel");
+    engine.probe.input({ kind: "key", key: "KeyQ", action: "up" } as never);
+    expect(after(2)).toBe("playing");
+    // As a loaded save leaves it: the wheel is up and nothing holds its key.
+    stack.push(world, "wheel");
+    expect(after(2)).toBe("playing");
+  } finally {
+    engine.destroy();
+  }
+});
