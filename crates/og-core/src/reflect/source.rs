@@ -17,7 +17,9 @@ use std::sync::{Arc, Mutex};
 pub use schemars;
 
 mod mistake;
+mod outline;
 mod typescript;
+pub use outline::{Page, outline};
 pub use typescript::typescript;
 
 /// A value location and reason. `path` is a JSON Pointer; empty means root.

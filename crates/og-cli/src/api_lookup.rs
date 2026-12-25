@@ -87,7 +87,9 @@ fn match_docs<'a>(ix: &'a SearchIndex, name: &str, kind: Option<&str>) -> Vec<&'
     if !found.is_empty() {
         return found;
     }
-    let want = bare(name);
+    // A file kind goes by how it is called, too: `file.vfx`.
+    let called = trimmed.strip_prefix("file.").map(|n| format!("file:{n}"));
+    let want = bare(called.as_deref().unwrap_or(name));
     let items: Vec<&Doc> = ix
         .docs
         .iter()
