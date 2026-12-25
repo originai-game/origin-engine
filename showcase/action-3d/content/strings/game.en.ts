@@ -62,6 +62,8 @@ export default file.strings({
     "arena.flask": "Flask",
     "arena.knives": "Knives",
     "arena.retry": "Rise Again",
+    "arena.time": "Time",
+    "arena.record": "New record",
     "arena.best": "Best {time}s",
     "arena.hint.attack": "Attack",
     "arena.hint.heavy": "Heavy",

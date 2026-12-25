@@ -1,10 +1,11 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Effect, Image, Text, View, mount, setSkin, t, useViewport } from "@origingame/engine/ui";
-import { MenuEntry, MenuList, Opening, Plate, Screen } from "@origingame/engine/ui/controls";
+import { Effect, Text, View, mount, setSkin, t, useViewport } from "@origingame/engine/ui";
+import { MenuEntry, MenuList, Opening, Plate, Screen, WorldAnchor } from "@origingame/engine/ui/controls";
 import { screens } from "./screens.ts";
 import { newGame } from "./checkpoint.ts";
 import { CombatHud } from "./hud.tsx";
 import { must } from "./must.ts";
+import { Reckoning } from "./outcome.tsx";
 import { ICON, SKIN } from "./skin.ts";
 import "../content/strings/game.en.ts";
 import "../content/strings/game.zh-CN.ts";
@@ -21,12 +22,11 @@ export const uiHelp = {
 
 export function startUi(world: World) {
   og.ui.configure(world, { unitScale: 0 });
-  og.i18n.setLocale(world, "en");
   screens.start(world);
 }
 
-/** Restore applies at tick end, including the saved title. Enter play only after it lands. */
-const NewGame = defineEvent("NewGame", { from: str(16) });
+/** The world as it started, and the screen it is wanted for. */
+const NewGame = defineEvent("NewGame", { to: str(16) });
 
 export const NewGameStarter = defineSystem(
   "NewGameStarter",
@@ -39,8 +39,9 @@ export const NewGameStarter = defineSystem(
       must(pending.set(false));
       screens.go(world, "playing");
     }
-    for (const _asked of world.events(NewGame)) {
-      must(pending.set(true));
+    // Restore applies at tick end, including the saved title. Enter play only after it lands.
+    for (const asked of world.events(NewGame)) {
+      must(pending.set(asked.to === "playing"));
       newGame(world);
     }
   },
@@ -64,16 +65,44 @@ function PauseGate(props: { onResume: () => void; onQuit: () => void }) {
   );
 }
 
+/** The title, in the courtyard itself: the keep's mark in the sky, and its orders on a war banner standing in the yard. */
+function Title(props: { onStart: () => void }) {
+  const viewport = useViewport();
+  // The view is as tall in metres on every screen: a narrow one brings the banner to the middle.
+  const narrow = () => viewport().width < viewport().height;
+  return (
+    <>
+      <Plate part="mark" width={viewport().width * (narrow() ? 0.86 : 0.36)} height={viewport().height * (narrow() ? 0.3 : 0.5)}
+        class={`absolute top-0 ${narrow() ? "self-center" : "start-[4%]"}`}>
+        <Opening name="title" class="place-items-center"><Text part="mark-title" role="heading" level={1} class="w-full text-trim text-fit">{t("arena.title")}</Text></Opening>
+      </Plate>
+      <WorldAnchor target={narrow() ? [1.55, 1.0, 5.4] : [2.62, 1.45, 5.6]} worldSize={narrow() ? 1.3 : 1.6} worldNormal={narrow() ? [0, 0, 1] : [-0.42, 0, 1]}>
+        <Plate part="banner" width={560}>
+          <Opening name="orders" class="place-items-center">
+            <View class="w-full items-center gap-y-6">
+              <Text part="banner-line">{t("arena.foe.epithet")}</Text>
+              <MenuList part="banner-order" class="w-full pointer-events-auto">
+                <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={props.onStart} />
+              </MenuList>
+            </View>
+          </Opening>
+        </Plate>
+      </WorldAnchor>
+    </>
+  );
+}
+
 export function mountUi(world: World) {
   setSkin(world, SKIN);
   const play = () => screens.request(world, "go", "playing");
-  const start = () => og.input.intent(world, NewGame, { from: "title" });
-  const toTitle = () => screens.request(world, "go", "title");
+  const start = () => og.input.intent(world, NewGame, { to: "playing" });
+  // The title stands in the courtyard as it was before the duel.
+  const toTitle = () => og.input.intent(world, NewGame, { to: "title" });
   const embers = () => must(og.load.emitter(world, ICON.embers));
 
   mount(
     world,
-    () => <CombatHud onAgain={start} />,
+    () => <CombatHud />,
     {},
     { layer: "hud" },
   );
@@ -83,36 +112,12 @@ export function mountUi(world: World) {
     () => {
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="Ashfall Keep">
-          <Screen
-            stack={screens}
-            name="title"
-            class="justify-end items-center"
-            backdrop={() => (
-              <>
-                <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
-                <View class="absolute inset-0 bg-gradient-to-t from-[#070504] via-[#100503]/55 to-transparent" />
-              </>
-            )}
-          >
-            <View class="items-center gap-y-3 pb-10">
-              <View class="flex-row items-center gap-x-3">
-                <View class="w-16 h-px bg-gradient-to-r from-transparent to-amber-300" />
-                <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-400/95 text-shadow-sm">
-                  {t("arena.foe.epithet")}
-                </Text>
-                <View class="w-16 h-px bg-gradient-to-l from-transparent to-amber-300" />
-              </View>
-              <Text
-                role="heading"
-                level={1}
-                class="font-title text-7xl leading-none tracking-[0.14em] uppercase bg-gradient-to-b from-stone-50 via-amber-100 to-amber-700 bg-clip-text text-transparent text-shadow-lg mb-4"
-              >
-                {t("arena.title")}
-              </Text>
-              <MenuList part="order">
-                <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={start} />
-              </MenuList>
-            </View>
+          <Screen stack={screens} name="title" backdrop={() => <View part="title-sky" class="absolute inset-0" />}>
+            <Title onStart={start} />
+          </Screen>
+
+          <Screen stack={screens} name="reckoning" backdrop={() => <View part="veil-deep" class="absolute inset-0" />}>
+            <Reckoning onAgain={start} />
           </Screen>
 
           <Screen
