@@ -78,8 +78,8 @@ fn followed(row: u32, q: vec3<f32>, way: vec3<f32>, far: f32, clear: f32) -> f32
     strands += slice.x * (b - a - own);
     if (slice.x > 0.02) { last = b; }
     // Not the slice the way starts in, which cannot tell the skin beside it from
-    // the skin ahead.
-    if (i > r.here + 0.25) { under = max(under, sunk); }
+    // the skin ahead, nor of a lamp's those each point looks at (`coat_near`).
+    if (i > r.here + max(clear, 0.25)) { under = max(under, sunk); }
   }
   // Never 0, which a cell without hair holds.
   return shares(vec3<f32>(1.0 - exp(strands / -8.0), last / COAT_LONGEST, max(0.5 + clamp(under, -0.5, 0.5), 1.0 / 255.0)));

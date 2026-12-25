@@ -433,6 +433,8 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
       let beam = area_beam(light, p, k.strand);
       if (all(beam.rgb <= vec3<f32>(0.0))) { return o; }
       coat_ahead = coat_along(ShadowLight(light, false), receives && light.direction_slot.w >= 0.0, p, l, length(away));
+      // Skin hides most of the lamps round a head.
+      if (receives && coat_ahead.z <= 0.0) { return o; }
       let b = coat_shade(s, k, v, l, beam.w);
       let lit = select(1.0, coat_visibility(ShadowLight(light, false), p, l, length(away)), receives);
       o.diffuse = b.diffuse * beam.rgb * lit;
@@ -453,7 +455,10 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   let r = local_reach(light, max(s.translucency, max(k.subsurface, k.hair)), p, n);
   if (!r.lit) { return o; }
   var radiance = r.radiance;
-  if (OG_COAT) { coat_ahead = coat_along(ShadowLight(light, false), receives && light.direction_slot.w >= 0.0, p, r.l, distance(p, light.position_range.xyz)); }
+  if (OG_COAT) {
+    coat_ahead = coat_along(ShadowLight(light, false), receives && light.direction_slot.w >= 0.0, p, r.l, distance(p, light.position_range.xyz));
+    if (receives && coat_ahead.z <= 0.0) { return o; }
+  }
   if (receives && OG_COAT) {
     radiance *= coat_visibility(ShadowLight(light, false), p, r.l, distance(p, light.position_range.xyz));
   } else if (receives) {
