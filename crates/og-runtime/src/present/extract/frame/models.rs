@@ -662,7 +662,11 @@ pub(super) fn models(
                     let mesh = match (own, part_levels.and_then(|l| l.get(k))) {
                         (0, _) | (_, None) => mesh,
                         _ if meshlet => mesh,
-                        (l, Some(p)) => p[l - 1].0,
+                        (l, Some(p)) => {
+                            let level = p[l - 1].0;
+                            rs.geo.make_level(&mut rs.scene, level);
+                            level
+                        }
                     };
                     rs.scene.objects.instances.push(og_render::Instance {
                         mesh,

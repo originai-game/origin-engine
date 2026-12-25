@@ -320,6 +320,7 @@ pub(super) fn add_gltf(
 /// 48k, 2.6k and a few hundred) and the copies reach the coarsest before
 /// their card.
 pub(crate) fn scatter_picks(
+    geo: &crate::present::geometry::GeoState,
     scene: &og_render::RenderScene,
     mesh: og_render::MeshHandle,
     levels: &[(og_render::MeshHandle, f32)],
@@ -327,8 +328,7 @@ pub(crate) fn scatter_picks(
     if levels.len() <= 2 {
         return (0..levels.len()).collect();
     }
-    let tris =
-        |m: og_render::MeshHandle| scene.mesh(m).map_or(1, |d| d.indices.len() / 3).max(1) as f64;
+    let tris = |m: og_render::MeshHandle| geo.level_triangles(scene, m).max(1) as f64;
     let last = levels.len() - 1;
     let mean = (og_core::math::double::ln(tris(mesh))
         + og_core::math::double::ln(tris(levels[last].0)))
@@ -346,6 +346,7 @@ pub(crate) fn scatter_picks(
 /// and its coarser levels (`levels`: per part, each level's mesh and its
 /// error at the part's scale) with it.
 fn scatter_meshes(
+    geo: &mut crate::present::geometry::GeoState,
     scene: &mut og_render::RenderScene,
     parts: &crate::present::extract::Parts,
     levels: &[Vec<(og_render::MeshHandle, f32)>],
@@ -363,7 +364,7 @@ fn scatter_meshes(
         // A level's error where the part is placed largest.
         let mut lods = [None; 2];
         let first = parts.iter().zip(levels).find(|(p, _)| p.0 == mesh);
-        let picks = first.map_or(Vec::new(), |(_, l)| scatter_picks(scene, mesh, l));
+        let picks = first.map_or(Vec::new(), |(_, l)| scatter_picks(geo, scene, mesh, l));
         for (&k, to) in picks.iter().zip(lods.iter_mut()) {
             let placed = parts.iter().zip(levels).filter(|(p, _)| p.0 == mesh);
             let level: Option<Vec<_>> = placed.map(|(_, l)| l.get(k).copied()).collect();
@@ -371,6 +372,9 @@ fn scatter_meshes(
                 break;
             };
             let error = level.iter().map(|l| l.1).fold(0.0, f32::max);
+            if placements != [glam::Mat4::IDENTITY] {
+                geo.make_level(scene, level[0].0);
+            }
             *to = Some((placed_mesh(scene, level[0].0, &placements), error));
         }
         out.push((mesh, placed_mesh(scene, mesh, &placements), lods));
@@ -511,17 +515,35 @@ pub(crate) fn insert_model(
     let lods = match group {
         Some(_) => None,
         None => {
-            let levels = match bundle.filter(|_| shared) {
-                Some(bundle) => {
-                    let rs = &mut *rs;
-                    model.add_lod_levels_cached(
-                        &mut rs.scene,
-                        &prim_meshes,
-                        rs.shared.entry(bundle).or_default(),
-                    )
-                }
-                None => model.add_lod_levels(&mut rs.scene),
+            let mut alone = Default::default();
+            let r = &mut *rs;
+            let cache = match bundle.filter(|_| shared) {
+                Some(bundle) => r.shared.entry(bundle).or_default(),
+                None => &mut alone,
             };
+            // The clusters hold every level (a skin's are its own copies').
+            let skinned = model.skipped_skins > 0;
+            let clustered = |scene: &og_render::RenderScene, mesh| {
+                !skinned && scene.mesh_clusters(mesh).is_some()
+            };
+            let levels = model.add_lod_levels_cached(&mut r.scene, &prim_meshes, cache, clustered);
+            for ((p, &mesh), own) in model.primitives.iter().zip(&prim_meshes).zip(&levels) {
+                let full = (mesh, parts.materials[p.material]);
+                for (k, &(level, error)) in own.iter().enumerate() {
+                    if r.scene.mesh(level).is_some_and(|m| m.vertices.is_empty()) {
+                        let made = crate::present::geometry::Unmade {
+                            full,
+                            material: p.lods[k + 1]
+                                .material
+                                .map_or(full.1, |m| parts.materials[m]),
+                            level: k + 1,
+                            error,
+                            foliage: p.foliage.is_some(),
+                        };
+                        r.geo.unmade.insert(level, made);
+                    }
+                }
+            }
             // A skinned model's levels keep which vertex each of theirs
             // is, for their skinned copies (og.CrowdAnimation's far levels).
             if model.skipped_skins > 0 {
@@ -631,7 +653,10 @@ pub(crate) fn insert_model(
                 _ => None,
             };
             let scatter_meshes = match scattered {
-                true => scatter_meshes(&mut rs.scene, model_parts, &parts),
+                true => {
+                    let rs = &mut *rs;
+                    scatter_meshes(&mut rs.geo, &mut rs.scene, model_parts, &parts)
+                }
                 false => Vec::new(),
             };
             (parts.iter().any(|l| !l.is_empty())
@@ -750,7 +775,16 @@ pub(crate) fn insert_model(
             for (j, &(level, _)) in l.parts.get(k).into_iter().flatten().enumerate() {
                 levels.push((level, l.material(k, j + 1, material)));
             }
-            rs.scene.objects.prepare.extend(&levels[1..]);
+            // (A level no mesh is made of yet has the full mesh's pipelines.)
+            let rs = &mut *rs;
+            let (geo, scene) = (&rs.geo, &mut rs.scene);
+            let own = levels[1..].iter().map(|&(level, material)| {
+                match geo.unmade.contains_key(&level) {
+                    true => (mesh, material),
+                    false => (level, material),
+                }
+            });
+            scene.objects.prepare.extend(own);
             rs.scene.set_mesh_levels(&levels);
         }
     }

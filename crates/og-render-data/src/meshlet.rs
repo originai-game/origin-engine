@@ -173,6 +173,24 @@ pub struct MeshClusters {
     pub indices: Vec<u32>,
 }
 
+impl MeshClusters {
+    /// The triangles level `level` draws, over the mesh's vertices: a
+    /// chain's own, a DAG's clusters cut at the level's `error`.
+    pub fn level_indices(&self, level: usize, error: f32) -> Vec<u32> {
+        let own = |first: u32, count: u32| {
+            let range = first as usize..first as usize + count as usize;
+            self.indices[range].iter().map(|&i| i & 0xff_ffff)
+        };
+        if self.dag {
+            let drawn = cut(&self.clusters, error);
+            drawn.flat_map(|c| own(c.first, c.triangles * 3)).collect()
+        } else {
+            let l = &self.levels[level];
+            own(l.first, l.count).collect()
+        }
+    }
+}
+
 /// The most vertices of a clustered mesh: what [`share_corners`] leaves of
 /// an index.
 pub const CLUSTERED_VERTICES: usize = 1 << 24;
@@ -361,6 +379,19 @@ pub struct MeshFoliage {
     /// mesh's own vertices. At most [`FOLIAGE_LEVEL_SCALES`], each 1 or
     /// more; a level past the list draws at 1.
     pub level_scales: Vec<f32>,
+}
+
+impl MeshFoliage {
+    /// The foliage of a level's own mesh ([`level_mesh`]), whose vertices
+    /// are `sources` of this one's. No level scales: its thinned leaves are
+    /// larger in its vertices.
+    pub fn of_level(&self, sources: &[u32]) -> MeshFoliage {
+        MeshFoliage {
+            vertices: sources.iter().map(|&s| self.vertices[s as usize]).collect(),
+            level_scales: Vec::new(),
+            ..*self
+        }
+    }
 }
 
 /// A model's canopy centre: the centre of the box of its leaf cards'

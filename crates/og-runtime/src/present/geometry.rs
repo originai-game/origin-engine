@@ -44,7 +44,7 @@ mod views;
 pub use debug_draw::*;
 pub(crate) use frame::*;
 pub use groom::*;
-pub(crate) use levels::auto_levels;
+pub(crate) use levels::{Unmade, auto_levels};
 pub use lines::*;
 pub use raycast::*;
 pub(crate) use views::*;
@@ -72,6 +72,9 @@ pub(crate) struct GeoState {
     pub(crate) grooms: HashMap<usize, groom::Coat>,
     /// The coats models came with that no frame has drawn yet.
     pub(crate) ungrown: HashMap<MeshHandle, og_bundle::runtime::CookedCoat>,
+    /// The coarser levels of clustered meshes that nothing has drawn as
+    /// meshes yet ([`Unmade`]).
+    pub(crate) unmade: HashMap<MeshHandle, Unmade>,
     /// A BVH per mesh handle index, with the mesh revision it was built at.
     bvh: HashMap<usize, (u64, Rc<Bvh>)>,
     /// The bounds per mesh handle index (the debug view), by revision.

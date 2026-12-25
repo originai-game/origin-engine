@@ -1465,15 +1465,10 @@ impl CookedModel {
     /// level drawn on its own (a scattered copy's) bends, grows and turns
     /// as the full mesh does.
     fn level_foliage(&self, i: usize, l: usize) -> Option<og_render_data::meshlet::MeshFoliage> {
-        let mut f = self.mesh_foliage(i)?;
-        let rows = f.vertices;
-        f.vertices = self.primitives[i]
-            .lod_sources(l)
-            .into_iter()
-            .map(|s| rows[s as usize])
-            .collect();
-        f.level_scales = Vec::new();
-        Some(f)
+        Some(
+            self.mesh_foliage(i)?
+                .of_level(&self.primitives[i].lod_sources(l)),
+        )
     }
 
     /// The model's canopy centre: of the box of its leaf cards' anchors,
@@ -1563,11 +1558,14 @@ impl CookedModel {
     /// [`CookedModel::add_lod_levels`] for a model added with
     /// [`CookedModel::add_to_cached`]: a primitive whose mesh came from
     /// [`GeometryCache`] reuses that mesh's levels in O(1).
-    pub fn add_lod_levels_cached(
+    /// The levels of a mesh `later` answers true for are added without
+    /// geometry, for the caller to make when one is drawn.
+    pub fn add_lod_levels_cached<S: SceneResources>(
         &self,
-        scene: &mut impl SceneResources,
+        scene: &mut S,
         meshes: &[MeshHandle],
         cache: &mut GeometryCache,
+        later: impl Fn(&S, MeshHandle) -> bool,
     ) -> Vec<Vec<(MeshHandle, f32)>> {
         self.primitives
             .iter()
@@ -1578,8 +1576,12 @@ impl CookedModel {
                     .lods
                     .entry(*mesh)
                     .or_insert_with(|| {
+                        let later = later(scene, *mesh);
                         (1..p.lods.len())
-                            .map(|l| self.add_level(scene, i, l))
+                            .map(|l| match later {
+                                true => (scene.add_mesh(MeshData::default()), p.lods[l].error),
+                                false => self.add_level(scene, i, l),
+                            })
                             .collect()
                     })
                     .clone()

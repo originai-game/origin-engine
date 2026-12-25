@@ -29,6 +29,7 @@ pub(crate) fn forget_mesh(rs: &mut RenderState, mesh: MeshHandle) {
     rs.geo.bvh.remove(&mesh.index());
     rs.geo.bounds.remove(&mesh.index());
     rs.geo.ungrown.remove(&mesh);
+    rs.geo.unmade.remove(&mesh);
     super::levels::drop_levels(rs, mesh);
 }
 

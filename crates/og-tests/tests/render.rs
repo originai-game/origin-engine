@@ -28,6 +28,18 @@ fn owned_plant_upload_preserves_the_canopy_for_later_lods() {
                 .unwrap()
         })
         .collect();
+    // A level's mesh made from the clusters is the one the cook made.
+    for (i, p) in model.primitives.iter().enumerate() {
+        let (clusters, foliage) = (p.mesh_clusters().unwrap(), model.mesh_foliage(i));
+        for (k, l) in p.lods.iter().enumerate().skip(1) {
+            let own = clusters.level_indices(k, l.error).into_iter();
+            let rows = foliage.as_ref().map(|f| &f.vertices[..]);
+            let scale = foliage.as_ref().map_or(1.0, |f| f.level_scales[k]);
+            let (mesh, sources) = og_render::meshlet::level_mesh(&p.vertices, rows, scale, own);
+            assert!(mesh == p.mesh_compact(k), "primitive {i}, level {k}");
+            assert_eq!(sources, p.lod_sources(k));
+        }
+    }
     // Keep the leaves at full detail while the wood has a second level.
     let leaves = model
         .primitives
@@ -50,7 +62,7 @@ fn owned_plant_upload_preserves_the_canopy_for_later_lods() {
     let mut cache = og_cook::runtime::GeometryCache::default();
     let (_, meshes) = model.add_to_cached_owned(&mut scene, textures, Some(&mut cache));
     assert!(model.primitives[leaves].indices.is_empty());
-    let levels = model.add_lod_levels_cached(&mut scene, &meshes, &mut cache);
+    let levels = model.add_lod_levels_cached(&mut scene, &meshes, &mut cache, |_, _| false);
     let full = scene.mesh_foliage(meshes[leaves]).unwrap();
     let coarse = scene.mesh_foliage(levels[wood][0].0).unwrap();
     assert_eq!(coarse.top, full.top);
