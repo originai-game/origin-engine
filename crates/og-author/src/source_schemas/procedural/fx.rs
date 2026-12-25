@@ -730,6 +730,17 @@ impl VfxShape {
     }
 }
 
+impl VfxPushInput {
+    fn native(this: Option<&Self>) -> og_bundle::vfx::VfxPush {
+        use og_bundle::vfx::VfxPush;
+        match this {
+            None | Some(Self::Outward) => VfxPush::Outward,
+            Some(Self::Up) => VfxPush::Up,
+            Some(Self::Around) => VfxPush::Around,
+        }
+    }
+}
+
 impl VfxSurfaceInput {
     fn native(input: Option<&Self>) -> og_bundle::vfx::VfxSurface {
         let id = |r: Option<&ContentRef>| r.map(|r| r.id.clone());
@@ -1106,6 +1117,58 @@ impl VfxInput {
                         })
                         .transpose()?,
                 }),
+                N::Wind {
+                    push,
+                    strength,
+                    radius,
+                    band,
+                } => K::Field(native::VfxField {
+                    what: native::VfxFieldKind::Wind {
+                        push: VfxPushInput::native(push.as_ref()),
+                        band: band.unwrap_or(0.0),
+                    },
+                    strength: value_or(strength, 10.0)?,
+                    radius: value_or(radius, 6.0)?,
+                }),
+                N::Force {
+                    push,
+                    strength,
+                    radius,
+                    fade,
+                } => K::Field(native::VfxField {
+                    what: native::VfxFieldKind::Force {
+                        push: VfxPushInput::native(push.as_ref()),
+                        fade: fade.unwrap_or(1.0),
+                    },
+                    strength: value_or(strength, 20.0)?,
+                    radius: value_or(radius, 3.0)?,
+                }),
+                N::Fog {
+                    color,
+                    density,
+                    scattering,
+                    radius,
+                    size,
+                    fade,
+                } => {
+                    let color = match color {
+                        None => [1.0; 3],
+                        Some(v) => {
+                            color_source = v.source();
+                            v.resolve_default()?
+                        }
+                    };
+                    K::Field(native::VfxField {
+                        what: native::VfxFieldKind::Fog {
+                            color,
+                            scattering: scattering.unwrap_or(0.8),
+                            fade: fade.unwrap_or(1.0),
+                            size: *size,
+                        },
+                        strength: value_or(density, 0.3)?,
+                        radius: value_or(radius, 2.0)?,
+                    })
+                }
                 N::Shake { trauma } => K::Shake {
                     trauma: trauma.unwrap_or(0.2),
                 },
