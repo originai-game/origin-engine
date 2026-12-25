@@ -1191,6 +1191,9 @@ pub enum EmitterShape {
     Sphere { radius: f32, surface: Option<bool> },
     /// From a disc of `radius` lying flat, within `angleDegrees` of +Y: a fountain, a jet.
     Cone { angle_degrees: f32, radius: f32 },
+    /// From the flat ground between `inner` (0) and `radius`, leaving outwards along it: the
+    /// dust and smoke a blast or a landing drives away. `spread` lifts some of it off.
+    Ring { radius: f32, inner: Option<f32> },
     /// Anywhere in a box, this far from its middle each way, leaving along +Y. Speed [0, 0] for
     /// what floats: dust, fireflies.
     Box { half_extents: [f32; 3] },

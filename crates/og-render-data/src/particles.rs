@@ -175,6 +175,9 @@ pub enum EmitterShape {
     /// From a disc of `radius` in the xz plane, moving within
     /// `angle_degrees` of +y (a fountain, a thruster).
     Cone { angle_degrees: f32, radius: f32 },
+    /// From the xz plane between `inner` and `radius` of the origin, moving
+    /// outwards along it (dust driven over the ground).
+    Ring { inner: f32, radius: f32 },
     /// Anywhere in a box, moving along +y (rain falls with negative speed
     /// or gravity).
     Box { half_extents: Vec3 },
@@ -1098,6 +1101,7 @@ impl ParticleEmitter {
                 angle_degrees,
                 radius,
             } => finite(angle_degrees) && size(radius),
+            EmitterShape::Ring { inner, radius } => size(inner) && size(radius) && inner <= radius,
             EmitterShape::Box { half_extents } => half_extents.to_array().into_iter().all(size),
             EmitterShape::Spline { points, count, .. } => points
                 [..(count as usize).min(MAX_SPLINE_POINTS)]
