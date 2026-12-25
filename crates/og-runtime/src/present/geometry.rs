@@ -360,13 +360,23 @@ fn tick(eng: &Engine) -> u64 {
 /// A mesh's box in its own space, kept per revision (the bounds view's
 /// and the review cameras' `crate::author::review`).
 pub(crate) fn mesh_bounds(rs: &mut RenderState, mesh: MeshHandle) -> Option<(Vec3, Vec3)> {
-    let rev = rs.scene.mesh_revision(mesh.index());
-    if let Some(&(r, a, b)) = rs.geo.bounds.get(&mesh.index())
-        && r == rev
-    {
-        return Some((a, b));
+    rs.geo.mesh_bounds(&rs.scene, mesh)
+}
+
+impl GeoState {
+    fn mesh_bounds(
+        &mut self,
+        scene: &og_render::RenderScene,
+        mesh: MeshHandle,
+    ) -> Option<(Vec3, Vec3)> {
+        let rev = scene.mesh_revision(mesh.index());
+        if let Some(&(r, a, b)) = self.bounds.get(&mesh.index())
+            && r == rev
+        {
+            return Some((a, b));
+        }
+        let (min, max) = scene.mesh(mesh)?.bounds().unwrap_or_default();
+        self.bounds.insert(mesh.index(), (rev, min, max));
+        Some((min, max))
     }
-    let i = geo::info(rs.scene.mesh(mesh)?);
-    rs.geo.bounds.insert(mesh.index(), (rev, i.min, i.max));
-    Some((i.min, i.max))
 }

@@ -1,7 +1,7 @@
 //! A bounding volume hierarchy over a mesh's triangles, for rays against
 //! what is drawn (og.render.raycast): binned SAH splits into leaves of at
 //! most [`LEAF`] triangles, flattened depth first, traversed nearest child
-//! first. Built once per geometry (when it is made or updated) and kept
+//! first. Built once per geometry (by the first ray that needs it) and kept
 //! beside it; a ray in the mesh's local space answers every triangle it
 //! crosses, or the nearest. It holds no corner of its own: a query takes
 //! the mesh it was built over. A cooked model carries its primitives' BVHs
