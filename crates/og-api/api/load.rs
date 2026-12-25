@@ -244,7 +244,7 @@ pub struct Model {
     #[og::min(-1)]
     #[og::tunable]
     pub variant: i32,
-    /// Whether its foot blends into the ground it stands in, as Mesh.seam: auto (the default) blends what stands still.
+    /// Whether its foot blends into the ground it stands in, as Mesh.seam: auto (the default) blends what stands still. Set join on a model of rock, which nothing else tells from any other, for it to run into the rocks it touches.
     #[og::default(auto)]
     pub seam: SeamMode,
 }

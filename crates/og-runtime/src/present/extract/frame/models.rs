@@ -282,7 +282,7 @@ pub(super) fn models(
     let (scene, loaded) = (&rs.scene, &rs.terrain.loaded);
     (rs.seams).frame((world, h), (&rs.draw, loaded), rs.reveal.now(), b.zero);
     let on = crate::present::seam::On { scene, loaded };
-    (rs.seams).models(on, h, &model_lods, &parts_of, &mut rows);
+    (rs.seams).models((world, &rs.draw), on, h, &model_lods, &parts_of, &mut rows);
     let view = kept::ModelsView::of(rs, view_height, settings_bias, debug_lod, baked);
     let mut build = std::mem::take(&mut rs.kept_models).begin(view, rows);
     // HLOD (`crate::present::hlod`): the proxies of this frame, and the
@@ -826,11 +826,13 @@ pub(super) fn meshes(
         geometries,
         materials,
         scene,
+        draw,
         seams,
         terrain,
         ..
     } = rs;
-    seams.meshes(&mesh_rows);
+    let rock = |r: &MeshRow| (geometries.get(r.geometry)).is_some_and(|&g| scene.mesh_joins(g));
+    seams.meshes((world, draw), &mesh_rows, rock);
     // Meshes.
     {
         scene.objects.instances.reserve(mesh_rows.len());
@@ -854,7 +856,7 @@ pub(super) fn meshes(
                 scene,
                 loaded: &terrain.loaded,
             };
-            let seam = seams.mesh(i, r.seam, (on, h), (g, m), &w);
+            let (seam, join) = seams.mesh(i, r.seam, (on, h), (g, m), &w);
             // A flashing mesh's flash rides in its instance's record, as
             // og.Model's does: one draw with its unflashed twins (row 85).
             scene.objects.instances.push(og_render::Instance {
@@ -866,6 +868,7 @@ pub(super) fn meshes(
                     flash: r.flash,
                     flash_color: r.flash_color,
                     seam,
+                    join,
                     ..og_render::InstanceFx::NONE
                 },
                 cast_shadows: r.cast,

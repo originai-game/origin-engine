@@ -1,6 +1,7 @@
 //! Which models and meshes blend into the ground where they stand in it
-//! (og.Model.seam, og.Mesh.seam), and how far up: the shares the renderer's
-//! seams are drawn by ([`og_render::InstanceFx::seam`]).
+//! (og.Model.seam, og.Mesh.seam) and how far up, and which run into each
+//! other where they touch: the shares the renderer's seams are drawn by
+//! ([`og_render::InstanceFx::seam`], [`og_render::InstanceFx::join`]).
 //!
 //! `auto`, the default, blends what stands: nothing under a dynamic or
 //! kinematic og.RigidBody or an og.CharacterController, and nothing that has
@@ -14,6 +15,10 @@
 //! frame blends from it. A posed model, a crowd's, a fractured one's chunks
 //! and what carries its own weather (og.Weathered) keep hard edges whatever
 //! the setting.
+//!
+//! `join` blends into the ground as `auto` does, and into whatever else has
+//! it; a rock's geometry ([`RenderScene::mesh_joins`]) has it under `auto`.
+//! That needs no ground.
 //!
 //! Presentation only, and it remembers: what moved is known from the frames
 //! drawn, not from the world, so it is neither hashed nor saved, and after a
@@ -72,8 +77,8 @@ struct Now {
 pub(crate) struct Seams {
     models: Stands,
     meshes: Stands,
-    /// The entities that move by themselves this frame.
-    movers: IdMap<u64, ()>,
+    /// The entities that move by themselves this frame, once read.
+    movers: Option<IdMap<u64, ()>>,
     /// Each model's box in its own space, by its asset, and each mesh's by
     /// its handle, with what it was read from (its parts' address, its
     /// revision).
@@ -161,8 +166,8 @@ impl Stand {
         }
         match (mode, self.left) {
             (SeamMode::Off, _) => 0.0,
-            (SeamMode::On, _) | (SeamMode::Auto, None) => 1.0,
-            (SeamMode::Auto, Some(left)) => {
+            (SeamMode::On, _) | (SeamMode::Auto | SeamMode::Join, None) => 1.0,
+            (SeamMode::Auto | SeamMode::Join, Some(left)) => {
                 (1.0 - (now.at - left).max(0.0) / now.ticks).max(0.0) as f32
             }
         }
@@ -177,6 +182,18 @@ impl Stand {
             return 0;
         }
         (15.0 * share * (low / reach).min(1.0)).ceil() as u8
+    }
+
+    /// `share` of how far from where it touches another it blends into it, in
+    /// sevenths of the seam `reach`, drawn at `m`: over a quarter of its
+    /// height at most, as up from the ground.
+    fn sevenths(&self, share: f32, reach: f32, m: &Mat4) -> u8 {
+        let high = self.shape.map_or(0.0, |(_, shape)| height(m, shape));
+        let low = (high * InstanceFx::SEAM_OF_HEIGHT).min(InstanceFx::JOIN_MOST);
+        if share <= 0.0 || reach.min(low) < InstanceFx::SEAM_LEAST {
+            return 0;
+        }
+        (7.0 * share * (low / reach).min(1.0)).ceil() as u8
     }
 
     /// How tall (m) it stands at `m`: where the game says it blends, its
@@ -268,8 +285,8 @@ impl Seams {
             .collect();
         self.again = grounds != self.grounds;
         self.grounds = grounds;
-        // Back before the last frame: another world's past, or none.
-        if self.grounds.is_empty() || at < self.now.at {
+        // Back before the last frame: another world's past.
+        if at < self.now.at {
             self.models.0.clear();
             self.meshes.0.clear();
         }
@@ -278,41 +295,50 @@ impl Seams {
             ticks: SECONDS / f64::from(world.time().dt().max(1e-6)),
             zero,
         };
-        self.movers.clear();
-        if self.grounds.is_empty() {
+        self.movers = None;
+    }
+
+    fn read_movers(&mut self, (world, layouts): (&World, &DrawLayouts)) {
+        if self.movers.is_some() {
             return;
         }
+        let mut movers = IdMap::default();
         if let Some(layout) = &layouts.body {
             let kind = Slot::of(layout, "kind");
             for (e, v) in column_rows(world, layout).iter() {
                 if v.text(&kind).as_deref() != Some("fixed") {
-                    self.movers.insert(e, ());
+                    movers.insert(e, ());
                 }
             }
         }
         if let Some(layout) = &layouts.character {
             for (e, _) in column_rows(world, layout).iter() {
-                self.movers.insert(e, ());
+                movers.insert(e, ());
             }
         }
+        self.movers = Some(movers);
     }
 
-    fn mover(movers: &IdMap<u64, ()>, h: &Hierarchy, e: u64) -> bool {
+    fn mover(movers: &Option<IdMap<u64, ()>>, h: &Hierarchy, e: u64) -> bool {
+        let Some(movers) = movers else { return false };
         !movers.is_empty() && h.nearest(e, |x| movers.get(&x).copied()).is_some()
     }
 
-    /// Writes each og.Model row's share into its look.
+    /// Writes each og.Model row's shares into its look.
     pub(crate) fn models(
         &mut self,
+        from: (&World, &DrawLayouts),
         on: On<'_>,
         h: &Hierarchy,
         lods: &IdMap<u64, ModelLods>,
         parts: &[std::borrow::Cow<'_, Parts>],
         rows: &mut [RowIn],
     ) {
-        if self.grounds.is_empty() {
+        if self.grounds.is_empty() && !rows.iter().any(|r| r.seam == SeamMode::Join) {
+            self.models.0.clear();
             return;
         }
+        self.read_movers(from);
         let scene = on.scene;
         self.models.follow(rows.iter().map(|r| r.entity));
         let mut models = std::mem::take(&mut self.models);
@@ -344,6 +370,12 @@ impl Seams {
             if reach <= 0.0 {
                 continue;
             }
+            if r.seam == SeamMode::Join {
+                r.look.fx.join = stand.sevenths(share, reach, &r.matrix);
+            }
+            if self.grounds.is_empty() {
+                continue;
+            }
             let places = parts.iter().map(|p| (p.0, Some(&p.2)));
             let grounds = (&self.grounds[..], self.again);
             let tall = stand.tall((r.seam, &r.matrix), on, grounds, places);
@@ -353,13 +385,28 @@ impl Seams {
     }
 
     /// The frame's og.Mesh rows, before [`Seams::mesh`] is asked of each.
-    pub(crate) fn meshes(&mut self, rows: &[MeshRow]) {
-        if !self.grounds.is_empty() {
-            self.meshes.follow(rows.iter().map(|r| r.entity));
+    /// `rock`: whether a row draws a geometry that joins under `auto`.
+    pub(crate) fn meshes(
+        &mut self,
+        from: (&World, &DrawLayouts),
+        rows: &[MeshRow],
+        rock: impl Fn(&MeshRow) -> bool,
+    ) {
+        let joins = |r: &MeshRow| match r.seam {
+            SeamMode::Join => true,
+            SeamMode::Auto => rock(r),
+            SeamMode::On | SeamMode::Off => false,
+        };
+        if self.grounds.is_empty() && !rows.iter().any(joins) {
+            self.meshes.0.clear();
+            return;
         }
+        self.read_movers(from);
+        self.meshes.follow(rows.iter().map(|r| r.entity));
     }
 
-    /// The share of the `i`th row of [`Seams::meshes`], drawn at `m`.
+    /// The shares of the `i`th row of [`Seams::meshes`], drawn at `m`: its
+    /// seam's and its joint's.
     pub(crate) fn mesh(
         &mut self,
         i: usize,
@@ -367,17 +414,16 @@ impl Seams {
         (on, h): (On<'_>, &Hierarchy),
         (mesh, material): (MeshHandle, MaterialHandle),
         m: &Mat4,
-    ) -> u8 {
+    ) -> (u8, u8) {
         let scene = on.scene;
-        let ground = !self.grounds.is_empty();
-        let Some(stand) = self.meshes.0.get_mut(i).filter(|_| ground) else {
-            return 0;
+        let Some(stand) = self.meshes.0.get_mut(i) else {
+            return (0, 0);
         };
         let mover = stand.left.is_none() && Self::mover(&self.movers, h, stand.entity);
         let share = stand.share(mode, m, mover, self.now);
         let reach = reach(scene, [material].into_iter());
         if share <= 0.0 || reach <= 0.0 {
-            return 0;
+            return (0, 0);
         }
         let read = ((mesh.index() as u64) << 32) ^ scene.mesh_revision(mesh.index());
         if stand.shape.as_ref().is_none_or(|s| s.0 != read) {
@@ -389,9 +435,18 @@ impl Seams {
             });
             stand.rise = None;
         }
+        let joins = mode == SeamMode::Join || mode == SeamMode::Auto && scene.mesh_joins(mesh);
+        let join = if joins {
+            stand.sevenths(share, reach, m)
+        } else {
+            0
+        };
+        if self.grounds.is_empty() {
+            return (0, join);
+        }
         let grounds = (&self.grounds[..], self.again);
         let tall = stand.tall((mode, m), on, grounds, [(mesh, None)].into_iter());
-        Stand::fifteenths(share, reach, tall)
+        (Stand::fifteenths(share, reach, tall), join)
     }
 }
 
