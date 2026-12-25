@@ -145,4 +145,10 @@ fn apply_fog_as(color: vec3<f32>, p: vec3<f32>, over: bool) -> vec3<f32> {
   return exposed(transmitted(color, media_between(ray, select(volume_end(ray.dir), 0.0, over), 1.0, air_to(p))));
 }
 fn apply_fog(color: vec3<f32>, p: vec3<f32>) -> vec3<f32> { return apply_fog_as(color, p, false); }
+// Over a surface the scene is seen through: `color` its own light, `behind` what it passes of a scene that has all its
+// air and fog already, `passed` the share it passes, and so of the light the fog before the surface sends.
+fn apply_fog_through(color: vec3<f32>, p: vec3<f32>, behind: vec3<f32>, passed: vec3<f32>) -> vec3<f32> {
+  let m = media_between(fog_ray(p), 0.0, 1.0, air_to(p));
+  return exposed(color * m.through + m.light * (vec3<f32>(1.0) - passed) + behind);
+}
 fn apply_fog_over(color: vec3<f32>, p: vec3<f32>) -> vec3<f32> { return apply_fog_as(color, p, true); }
