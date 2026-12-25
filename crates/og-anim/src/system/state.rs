@@ -113,14 +113,16 @@ fn encode(
             w.u64(e);
             w.u64(l.skeleton);
             let (mode, at, t) = match l.lock {
-                Lock::Free => (0, Vec3::ZERO, 0.0),
+                Lock::Free => (0, Vec3::ZERO, l.gait_speed),
                 Lock::Held(at, point) if l.facing.is_some() => {
                     (4 + point as u8, at, l.facing.unwrap())
                 }
                 Lock::Turning(at, point, phase, _) => (6 + point as u8, at, phase),
                 Lock::TurnRelease(delta, t) => (8, delta, t),
-                Lock::Held(at, point) if l.roll_offset.is_some() => (9 + point as u8, at, 0.),
-                Lock::Held(at, point) => (if point == 0 { 1 } else { 3 }, at, 0.0),
+                Lock::Held(at, point) if l.roll_offset.is_some() => {
+                    (9 + point as u8, at, l.gait_speed)
+                }
+                Lock::Held(at, point) => (if point == 0 { 1 } else { 3 }, at, l.gait_speed),
                 Lock::Releasing(from, t) => (2, from, t),
             };
             w.u8(mode);
@@ -422,6 +424,11 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                             skeleton,
                             lock,
                             facing: matches!(mode, 4 | 5).then_some(t),
+                            gait_speed: if matches!(mode, 0 | 1 | 3 | 9 | 10) {
+                                t
+                            } else {
+                                0.
+                            },
                             roll_offset: matches!(mode, 9 | 10).then(|| r.vec3()).transpose()?,
                             body: None,
                             sample: None,
@@ -825,6 +832,9 @@ impl StateBlock for AnimState {
             }
             if let Some(offset) = l.roll_offset {
                 record = record.field("roll_offset", Field::of(&offset.to_array()));
+            }
+            if l.gait_speed != 0. {
+                record = record.field("gait_speed", Field::of(&l.gait_speed));
             }
             if let Some(yaw) = l.facing {
                 record = record.field("facing", Field::of(&yaw));

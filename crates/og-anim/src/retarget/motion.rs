@@ -290,6 +290,7 @@ pub struct FootPlants {
     pub lowest: f32,
     pub(crate) offsets: [Vec3; 2],
     pub(crate) toe_support: Option<(u32, Vec3)>,
+    pub(crate) estimated_tip: bool,
     contacts: Vec<[f32; 2]>,
 }
 
@@ -349,12 +350,21 @@ impl FootPlants {
             heights,
             lowest,
             offsets,
+            estimated_tip: shoe.is_some_and(|(_, _, _, tip)| tip == Vec3::ZERO),
             toe_support: shoe.and_then(|(toe, height, ball, tip)| {
                 let joint = rest[toe];
-                if tip == Vec3::ZERO || joint.scale.abs().min_element() < 1e-8 {
+                if joint.scale.abs().min_element() < 1e-8 {
                     return None;
                 }
-                let local = joint.rotation.conjugate() * tip.with_y(-(height + ball.y).max(0.));
+                let depth = (height + ball.y).max(0.);
+                // A terminal toe has no end marker. Extend the last segment
+                // for swing clearance only; never plant an estimated tip.
+                let tip = if tip == Vec3::ZERO {
+                    ball.with_y(0.).try_normalize()? * (ball.length() + depth)
+                } else {
+                    tip
+                };
+                let local = joint.rotation.conjugate() * tip.with_y(-depth);
                 Some((toe as u32, local / joint.scale))
             }),
             contacts,
