@@ -563,6 +563,7 @@ impl ParticlesInput {
                 })
                 .collect();
         }
+        em.seek = self.seek;
         if let Some(v) = &self.field {
             em.field = Some(match v {
                 ParticleField::Curl {

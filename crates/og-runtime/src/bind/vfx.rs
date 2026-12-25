@@ -905,6 +905,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if let Some(target) = d.beam_target {
             v["beamTarget"] = json!(target);
         }
+        if let Some(target) = d.particle_target {
+            v["particleTarget"] = json!(target);
+        }
         if let Some(target) = d.body {
             v["body"] = json!(target);
         }

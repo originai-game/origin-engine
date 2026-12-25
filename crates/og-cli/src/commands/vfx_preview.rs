@@ -134,10 +134,10 @@ pub struct PreviewVfxReq {
     /// Release each file.vfx after this many positive seconds (nearest 60 Hz tick, minimum one). Shows sustain outro and fading trails.
     #[serde(default)]
     pub release: Option<f64>,
-    /// JSON file: `og inspect move --json` (the effect rides the weapon's node tick by tick, turned as it is, its second socket the blade's tip: what og.vfx.spawn on that bone with trailTarget and beamTarget at the tip shows in game), one dump_render.vfx.sweeps entry (uses its effect-local ticks, rate and sockets; holds the first and last recorded poses outside that window, up to 60,000 preview ticks), or 60 Hz samples [x,y,z,axisX,axisY,axisZ] relative to spawn, which move the effect without turning it. Zero axis faces the camera.
+    /// JSON file: `og inspect move --json` (the effect rides the weapon's node tick by tick, turned as it is, its second socket the blade's tip: what og.vfx.spawn on that bone with trailTarget, beamTarget and particleTarget at the tip shows in game), one dump_render.vfx.sweeps entry (uses its effect-local ticks, rate and sockets; holds the first and last recorded poses outside that window, up to 60,000 preview ticks), or 60 Hz samples [x,y,z,axisX,axisY,axisZ] relative to spawn, which move the effect without turning it. Zero axis faces the camera.
     #[serde(default)]
     pub motion: Option<String>,
-    /// Treat the last three values in each --motion sample as the offset to a second socket, retaining its length: trails sweep to it and beams end at it (og.Vfx.trailTarget and beamTarget).
+    /// Treat the last three values in each --motion sample as the offset to a second socket, retaining its length: trails sweep to it, beams end at it and seeking particles go to it (og.Vfx.trailTarget, beamTarget and particleTarget).
     #[serde(default)]
     pub sockets: bool,
     /// Output directory for JSON records and contact sheets.

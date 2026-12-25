@@ -99,6 +99,8 @@ pub struct Vfx {
     pub trailTarget: Entity,
     /// End all beam elements at this entity's drawn world position. Zero uses each authored `to`. A missing target hides only the beams.
     pub beamTarget: Entity,
+    /// Where its emitters' seeking particles go (an emitter's `seek`, file:vfx): this entity, wherever it moves. Coins to a purse, souls to the caster. Zero, or an entity that is gone: each emitter's own place.
+    pub particleTarget: Entity,
     /// The entity whose model its body elements change, with the models attached under it. Zero: the one this entity is on, its own or the nearest above it (spawn it with the character as parent).
     pub body: Entity,
     /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal, solid, debris, body, fog, screen or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
@@ -271,6 +273,8 @@ pub struct VfxSpawnDesc {
     pub trailTarget: Option<Entity>,
     /// Follow a moving entity with the beams' far ends (og.Vfx.beamTarget).
     pub beamTarget: Option<Entity>,
+    /// Where its emitters' seeking particles go, as it moves (og.Vfx.particleTarget).
+    pub particleTarget: Option<Entity>,
     /// The entity whose model its body elements change (og.Vfx.body). Omit for the parent's, or the nearest above it.
     pub body: Option<Entity>,
     /// Draw it in the 2D sprite order at `layer` instead of with the 3D scene (og.Vfx.layered).
