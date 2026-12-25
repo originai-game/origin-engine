@@ -220,8 +220,9 @@ pub struct Graph {
 ///
 /// An effect's material calls `surface_color` and `surface_emissive` alone. `h` holds `world`, `local`, `normal`, `uv`,
 /// `color`, `time` (seconds), `eye`, `front` (+1 or -1), `origin` and `wind`; `p` the `params` by
-/// name. On an effect `color` is the same as `c`: its picture through channel, ramp, tint and
-/// erosion. Inside, call `value_noise3(p: vec3<f32>, seed: u32) -> f32` (0 to 1), `hook_texel(uv)`,
+/// name. On an effect `color` is the same as `c`, its picture through channel, ramp, tint and
+/// erosion, and `local.xy` is the shape's uv, not a place on it: noise without a seam comes from
+/// `world + origin`, which stays put as the effect moves. Inside, call `value_noise3(p: vec3<f32>, seed: u32) -> f32` (0 to 1), `hook_texel(uv)`,
 /// and on an effect `effect_life()`, `effect_random()`, `effect_gap()` (metres to the scene
 /// behind), `effect_custom1()` and `effect_custom2()`.
 pub struct Shader {
