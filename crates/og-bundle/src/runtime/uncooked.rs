@@ -867,7 +867,6 @@ impl UncookedGltf {
                     .collect()
             }
         };
-        let mut tangent_list = Vec::new();
         let mut vertices = Vec::with_capacity(count);
         let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
         for i in 0..count {
@@ -882,11 +881,7 @@ impl UncookedGltf {
                 None => [1.0; 4],
             };
             let tangent = match &tangents {
-                Some(a) => {
-                    let t = a.vec::<4>(i);
-                    tangent_list.push(t);
-                    t
-                }
+                Some(a) => a.vec::<4>(i),
                 None => [0.0; 4],
             };
             vertices.push(Vertex {
@@ -908,7 +903,6 @@ impl UncookedGltf {
         Ok(CookedPrimitive {
             material,
             vertices,
-            tangents: tangent_list,
             lods: vec![Lod {
                 first: 0,
                 count: indices.len(),
