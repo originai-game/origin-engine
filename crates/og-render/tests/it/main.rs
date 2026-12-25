@@ -32,6 +32,8 @@ mod pipelined;
 mod pixel;
 #[path = "../puffs.rs"]
 mod puffs;
+#[path = "../scattered_sun.rs"]
+mod scattered_sun;
 #[path = "../shader_loops.rs"]
 mod shader_loops;
 #[path = "../shaders.rs"]

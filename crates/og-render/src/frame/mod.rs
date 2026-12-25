@@ -75,7 +75,8 @@ pub(crate) struct FrameUniform {
     /// reaches nearest the eye.
     pub river_shores: [[f32; 4]; 3 * RIVER_SHORES],
     /// x: the tangent of the sun's angular radius (0: a point),
-    /// z: how much of the sun's shadow a cover scattered away, w: 1 + the
+    /// y: the tangent of the half angle of the cone a cover scattered its
+    /// light into, z: how much of its shadow that light fills, w: 1 + the
     /// drawn frame of 16 under TAA (0: not temporal).
     pub shadow: [f32; 4],
     /// Stylisation (`stylise.rs`, `Retro3d`): xy: the screen grid vertices

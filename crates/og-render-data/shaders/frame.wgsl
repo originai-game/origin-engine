@@ -98,7 +98,7 @@ struct Frame {
   // w how high its middle runs up what stands in it (m); [3i + 2] x the water's depth (m), y 1 where it ends at a
   // fall's lip, w how far from the eye the nearest reach left out is (m; 0: none is).
   river_shores: array<vec4<f32>, 48>,
-  shadow: vec4<f32>,          // x: the tangent of the sun's angular radius (0: a point), z: how much of the sun's shadow the cover scattered away (0: none), w: 1 + the drawn frame of 16 under TAA (0: not temporal)
+  shadow: vec4<f32>,          // x: the tangent of the sun's angular radius (0: a point), y: the tangent of the half angle of the cone the cover scattered its light into, z: how much of the sun's shadow that light fills (0: none), w: 1 + the drawn frame of 16 under TAA (0: not temporal)
   // Stylisation (stylise.rs): the retro-3D vertex path and the material style.
   stylise: vec4<f32>,         // xy: the vertex snap grid in cells (0: none), z: affine texturing, w: depth bits (0: full)
   shadow_tint: vec4<f32>,     // rgb: the tint shadowed light moves towards, w: amount (0: off)

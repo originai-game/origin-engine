@@ -112,15 +112,6 @@ fn cascade_sample(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) 
   } else {
     lit = shadow_read(r, at.uv, at.depth);
   }
-  // The sun a cloud cover or the weather has scattered round its disc
-  // (frame.shadow.z) reaches a shadowed receiver whose blockers stand
-  // near it (a bench, a post), not one under a roof: the share of the
-  // map round it without a blocker more than 3 m above.
-  let fill = frame.shadow.z;
-  if (fill > 0.0 && lit < 1.0) {
-    let open = shadow_disc(r, at.uv, at.depth - 3.0 * at.per_metre, 6.0, shadow_turn(at.uv / shadow_texel()) + 1.3);
-    lit = mix(lit, 1.0, fill * open);
-  }
   return lit;
 }
 
@@ -140,6 +131,101 @@ fn far_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> f32 {
   let uv = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5) * far.z;
   let lit = shadow_read(r, uv, sp.z - far.y);
   return mix(lit, 1.0, smoothstep(0.9, 1.0, edge));
+}
+
+// The sun's map round a point: `ways` two square across the sun's own and
+// the sun's, where the point lies on the map, how far a metre along the
+// first two goes there, and one towards the sun.
+// `sun_aside` and `sun_open_aside` are all that `scattered_open` knows of
+// the cascades.
+struct SunAside {
+  ways: mat3x3<f32>,
+  at: vec3<f32>,
+  across: mat2x3<f32>,
+  per_metre: f32,
+  rect: ShadowRect,
+};
+
+fn sun_aside(c: u32, p: vec3<f32>) -> SunAside {
+  let ways = orthonormal_basis(frame.light_dir.xyz);
+  let m = frame.cascade_view_proj[c];
+  let bias = frame.cascade_bias[c];
+  let uv = vec3<f32>(0.5, -0.5, 1.0);
+  return SunAside(
+    ways,
+    (m * vec4<f32>(p, 1.0)).xyz * uv + vec3<f32>(0.5, 0.5, 0.0),
+    mat2x3<f32>((m * vec4<f32>(ways[0], 0.0)).xyz * uv, (m * vec4<f32>(ways[1], 0.0)).xyz * uv),
+    bias.y / max(bias.x, 1e-9),
+    cascade_rect(c),
+  );
+}
+
+// `sun_open_beyond` `metres` over the point `aside` metres across from the
+// map's; open past the map's edge.
+fn sun_open_aside(s: SunAside, aside: vec2<f32>, metres: f32) -> f32 {
+  let at = s.at + s.across * aside;
+  if (any(at.xy < vec2<f32>(0.0)) || any(at.xy > vec2<f32>(1.0))) { return 1.0; }
+  return shadow_read(s.rect, at.xy, at.z - metres * s.per_metre);
+}
+
+// How much of the sun's light a cloud cover or the weather has scattered
+// reaches a shadowed receiver, whose place on the sun's map is `sun` (`face`
+// its normal on the sun's side, `lit` its share of the sun; what lies within
+// `clear` metres of its plane is its own surface): under a wire or a branch
+// much of it, under a roof or a canopy, however low, none. It comes from the
+// cone round the sun it was scattered into (frame.shadow.y: the tangent of
+// its half angle).
+// FILL_WAYS ways in that cone, turned by `turn`, are followed, each lit by
+// its cosine to the surface and shut by a caster above it at any step. At a
+// height a way is that height times its tangent off the receiver's own ray.
+// The steps stand at set distances across (FILL_STEPS, metres, the heights
+// following). The first is thinner than a wall, so no way leaves a room
+// through one from its foot; the others are each drawn between theirs and
+// 0.6 of it by `turn`, so a shadow's edge fades over them in place of
+// showing each. What shades the receiver from nearer than FILL_NEAR (m) is
+// taken for a wall it stands at, and shuts every way.
+// The shadow map is asked one thing (`sun_open_aside`): is anything over
+// this point, higher than so many metres. It knows what is nearest the sun,
+// taken here to reach down to the ground: past a caster's edge a way is
+// open, under it shut. So the shadow of a pillar wider than a step or two stays
+// dark, though some of the light would come in round it.
+const FILL_WAYS: u32 = 4u;
+const FILL_STEPS: vec3<f32> = vec3<f32>(0.15, 0.3, 2.0);
+const FILL_NEAR: f32 = 1.4;
+
+fn scattered_open(sun: SunAside, face: vec3<f32>, lit: f32, clear: f32, turn: f32) -> f32 {
+  let cone = max(frame.shadow.y, 1e-3);
+  // (16 / 2π: another number a pixel out of the same turn.)
+  let steps = FILL_STEPS * vec3<f32>(1.0, vec2<f32>(mix(0.6, 1.0, fract(turn * 2.5464791))));
+  let above = 1.0 - max(sun_open_aside(sun, vec2<f32>(0.0), FILL_NEAR) - lit, 0.0);
+  if (above <= 0.0) { return 0.0; }
+  // What stands higher may come down towards a step, a ceiling under a
+  // slanting sun: there it is asked for from as far below FILL_NEAR as a
+  // level one comes down, or one leaning 45° from the sun.
+  let up = sun.ways[2].y;
+  let lean = max(sqrt(max(1.0 - up * up, 0.0)) / max(up, 0.05), 1.0);
+  let ceiling = FILL_NEAR - steps * lean;
+  // The face among the map's ways: the last towards the sun.
+  let leaning = face * sun.ways;
+  var open = 0.0;
+  var whole = 0.0;
+  for (var i = 0u; i < FILL_WAYS; i++) {
+    let tangent = vogel(i, FILL_WAYS, cone, turn);
+    let leans = dot(leaning.xy, tangent);
+    let weight = max(leaning.z + leans, 0.0) * inverseSqrt(1.0 + dot(tangent, tangent));
+    if (weight <= 0.0) { continue; }
+    whole += weight;
+    let heights = steps / length(tangent);
+    // (Past the receiver's own plane, which a way that leans to it runs along.)
+    let own = clear - heights * leans / max(leaning.z, 0.05);
+    let from_height = min(heights, max(ceiling, own));
+    var passed = above;
+    for (var j = 0u; j < 3u && passed > 0.0; j++) {
+      passed = min(passed, sun_open_aside(sun, tangent * heights[j], from_height[j]));
+    }
+    open += weight * passed;
+  }
+  return open / max(whole, 1e-6);
 }
 
 // The cascades' shadow at p: across a cascade's blend band
@@ -170,6 +256,14 @@ fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f3
     let lit = select(s, 1.0, s < 0.0);
     shadow = mix(shadow, lit, select(blend, 1.0, i == 0u));
   }
+  if (wide && frame.shadow.z > 0.0 && shadow < 1.0) {
+    let face = n * select(-1.0, 1.0, dot(n, frame.light_dir.xyz) >= 0.0);
+    let past = cascade_past(c, n_dot_l);
+    // (A turn a pixel: a map's texel spans many near the eye.)
+    let clip = frame.view_proj * vec4<f32>(p, 1.0);
+    let turn = shadow_turn(floor(clip.xy / max(clip.w, 1e-4) * 0.5 * frame.params.w));
+    shadow = mix(shadow, 1.0, frame.shadow.z * scattered_open(sun_aside(c, p + face * past), face, shadow, 2.0 * past, turn));
+  }
   let last = frame.cascade_bias[count - 1u].z;
   let out = smoothstep(0.9 * last, last, depth);
   var beyond = 1.0;
@@ -178,10 +272,14 @@ fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f3
 }
 
 // How much of the sun reaches p past the casters and the clouds, the puffs
-// left out: for the puffs themselves (fx_light.wgsl `medium_light`).
+// left out: for the puffs themselves (fx_light.wgsl `medium_light`). Where
+// the clouds leave a thousandth of it the casters are not asked: what they
+// could hide is too faint to see beside the sky.
 fn sun_past_casters(p: vec3f, geo: vec3f, wide: bool) -> f32 {
   let cosine = clamp(abs(dot(geo, frame.light_dir.xyz)), 0.0, 1.0);
-  return cloud_shadow(p) * cascade_occlusion(p, geo, cosine, wide);
+  let through = cloud_shadow(p);
+  if (through <= 1e-3) { return 0.0; }
+  return through * cascade_occlusion(p, geo, cosine, wide);
 }
 
 // Also used directly in sun-only modules, which have no local-light tables.
