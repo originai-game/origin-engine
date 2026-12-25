@@ -22,8 +22,8 @@ export interface PressableProps extends HostProps {
   id?: string | undefined;
   /** Keyboard focus order index (`-1` removes from Tab order). */
   tabIndex?: number | undefined;
-  /** Focuses this control automatically when mounted. */
-  autofocus?: boolean | undefined;
+  /** Focuses this control when mounted; a string, again whenever it changes. */
+  autofocus?: HostProps["autofocus"];
   /** The skin's part it is drawn with (default `pressable`, bare): its class and frame, with a frame for each state. A state is a variant on it (`data-lit:`, `data-pressed:`, `data-selected:`, `data-disabled:`) and in its children (`group-data-lit/part:`). */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
