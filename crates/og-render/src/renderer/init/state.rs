@@ -316,6 +316,7 @@ impl LitPipelines {
             plain_effects: false,
             lean_pipelines: HashMap::new(),
             physical: None,
+            diffusion: None,
             array_maps: None,
             bindless: None,
             warned_without: LitFeatures::NONE,

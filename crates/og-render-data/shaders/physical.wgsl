@@ -126,6 +126,12 @@ fn subsurface_reach(k: Lobes) -> f32 {
   return select(0.0, 3.0 * max(k.scatter.r, max(k.scatter.g, k.scatter.b)), k.subsurface > 0.0);
 }
 
+// Where a light's shadow is read for the light a surface scatters: the pass
+// that spreads it over the screen lights each point by what reaches it there.
+fn shadow_reach(k: Lobes) -> f32 {
+  return select(subsurface_reach(k), 0.0, OG_DIFFUSED);
+}
+
 // What of the light being shaded comes through a body that authors no thickness,
 // from where it enters it to its far side (`subsurface_crossed`).
 var<private> skin_crossed: vec3<f32>;
@@ -351,7 +357,9 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
     // interface. A backlight has no reflection half-vector for its exit.
     // Curvature describes the smooth shell, not the pores in its normal
     // map. Only the undiffused part follows those bumps at the terminator.
-    let spread = subsurface_cosine(dot(geo, l), k.curvature, k.scatter);
+    // (Spread over the screen, the light that reaches the pores is what spreads.)
+    var spread = vec3<f32>(n_dot_l * terminator);
+    if (!OG_DIFFUSED) { spread = subsurface_cosine(dot(geo, l), k.curvature, k.scatter); }
     let crossed = skin_crossed * subsurface_back(geo, l);
     falloff += k.diffusion * (vec3f(1.0) - k.through - crossed) * spread;
     o.through = k.diffusion * pigment.reflected / PI * (k.through * subsurface_back(geo, l) + crossed);
@@ -451,7 +459,7 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   } else if (receives) {
     // The screen's contact shadow is the surface's own past the terminator.
     let pixel = select(vec2f(-1), frag, max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0);
-    radiance *= light_visibility(ShadowLight(light, false), p + r.l * subsurface_reach(k), leaf_shadow_normal(s, geo, r.l), ShadowReceiver(true, pixel));
+    radiance *= light_visibility(ShadowLight(light, false), p + r.l * shadow_reach(k), leaf_shadow_normal(s, geo, r.l), ShadowReceiver(true, pixel));
   }
   if (receives && !OG_ONLY_HAIR) { skin_crossed = subsurface_crossed(ShadowLight(light, false), k, p, geo, r.l, frag); }
   let b = physical_source_brdf(s, k, n, geo, v, r.l, light.position_range.xyz - p, light.source.x);
@@ -701,6 +709,15 @@ fn transmission_hit(origin: vec3<f32>, direction: vec3<f32>, seed: vec3<f32>, vo
 fn fs(in: PhysicalOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
   hook_front = select(-1.0, 1.0, front_facing);
   return physical_fragment(in);
+}
+
+// The surface as `fs`, the light under it on targets of its own (subsurface.wgsl).
+@fragment
+fn fs_diffused(in: PhysicalOut, @builtin(front_facing) front_facing: bool) -> Diffused {
+  hook_front = select(-1.0, 1.0, front_facing);
+  let color = physical_fragment(in);
+  diffused.color = color;
+  return diffused;
 }
 
 // The order-independent passes' entries (pbr_fs.wgsl `fs_oit`).
@@ -996,7 +1013,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // Light that spreads under the surface (subsurface.wgsl).
   k.subsurface = select(physical.subsurface.w, 0.0, OG_ONLY_HAIR);
   k.scatter = physical.subsurface.rgb;
-  k.curvature = curvature;
+  // (None where the screen spreads the light: every blur by it is then the identity.)
+  k.curvature = select(curvature, 0.0, OG_DIFFUSED);
   // (`thickness` is in the mesh's own units: by its scale, the mean of the three.)
   k.thickness = select(0.0, physical.transmission.y * coat_maps.a * dot(in.scale, vec3<f32>(1.0 / 3.0)), k.subsurface > 0.0 || k.hair > 0.0);
   k.through = select(vec3<f32>(0.0), subsurface_through(k.thickness, k.scatter), k.thickness > 0.0);
@@ -1035,7 +1053,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     if (OG_COAT) {
       shadow = coat_visibility(SUN_LIGHT, in.world_pos, l, 1e9);
     } else {
-      shadow = light_visibility(SUN_LIGHT, in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
+      shadow = light_visibility(SUN_LIGHT, in.world_pos + l * shadow_reach(k), leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
     }
   }
   if (shadowed && !OG_ONLY_HAIR) { skin_crossed = subsurface_crossed(SUN_LIGHT, k, in.world_pos, geo_n, l, in.clip.xy); }
@@ -1286,6 +1304,12 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     diffuse = mix(diffuse, transmitted * sheen_keep * coat_keep, amount);
   }
   var color = diffuse + specular;
+  // The light that spreads under the surface leaves on a target of its own.
+  var under = vec3<f32>(0.0);
+  if (OG_DIFFUSED) {
+    under = diffuse * k.subsurface;
+    color = diffuse * (1.0 - k.subsurface) + specular;
+  }
 
   var emissive_in = material.emissive.rgb;
   if ((mode & 512u) != 0u && any(emissive_in != vec3<f32>(0.0))) {
@@ -1303,8 +1327,10 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   }
   if (EFFECTS && material.toon.w > 0.0) {
     color = mix(color, material.flash.rgb, material.toon.w);
+    under *= 1.0 - material.toon.w;
   }
   color = look_flash(color, in.look);
+  under *= 1.0 - look_flash_amount(in.look);
   if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(s.albedo, 1.0); }
   // Debug (DebugView::Normals): the normal the lights read.
   if (frame.light_color.w > 12.5 && frame.light_color.w < 13.5) { return vec4<f32>(n * 0.5 + 0.5, 1.0); }
@@ -1316,5 +1342,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (frame.light_color.w > 0.5) {
     return vec4<f32>(cascade_tint(cascade_index(in.world_pos)) * 4.0, 1.0);
   }
-  return vec4<f32>(apply_fog_as(color, in.world_pos, (mode & 4u) != 0u || physical.transmission.x > 0.0), alpha);
+  let seen = apply_fog_as(color, in.world_pos, (mode & 4u) != 0u || physical.transmission.x > 0.0);
+  if (OG_DIFFUSED) {
+    diffused = diffused_of(apply_fog_as(color + under, in.world_pos, false) - seen, s.albedo, k.scatter);
+  }
+  return vec4<f32>(seen, alpha);
 }

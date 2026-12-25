@@ -43,6 +43,8 @@ impl MainTargetConfig {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MainSplitInputs {
     pub samples: u32,
+    /// Light spreads under a surface in view (shading/diffusion.rs).
+    pub has_diffusion: bool,
     /// Whether a copy split occurs after opaque+sky (water, 3D fluid, or transmission).
     pub post_opaque_copy: bool,
     pub has_water: bool,
@@ -85,6 +87,13 @@ impl MainSplitPlan {
             *current = next;
             segments.push(next);
         };
+
+        // 0. The surfaces light spreads under, drawn onto targets of their own
+        //    after the other opaque ones: the pass goes on with their light.
+        if inp.has_diffusion {
+            let next = current;
+            switch_to(&mut segments, &mut current, next);
+        }
 
         // 1. Copy split after opaque+sky (water / fluid3d / transmission):
         //    reopen directly in `HdrWithReactive` when reactive is attached
@@ -200,6 +209,7 @@ mod tests {
     fn water_overlays_volumetric_particles_sprites_coalesce_to_two_splits() {
         let plan = MainSplitPlan::plan(MainSplitInputs {
             samples: 1,
+            has_diffusion: false,
             post_opaque_copy: true,
             has_water: true,
             has_fluid: false,
@@ -250,6 +260,7 @@ mod tests {
     fn worst_case_water_oit_particles_distortion_stays_within_four_splits() {
         let plan = MainSplitPlan::plan(MainSplitInputs {
             samples: 1,
+            has_diffusion: false,
             post_opaque_copy: true,
             has_water: true,
             has_fluid: false,

@@ -6,6 +6,7 @@ pub(crate) mod brdf_table;
 pub(crate) mod clusters;
 pub(crate) mod decal_atlas;
 pub(crate) mod decals;
+pub(crate) mod diffusion;
 pub(crate) mod environment;
 pub(crate) mod field;
 pub(crate) mod field_moments;

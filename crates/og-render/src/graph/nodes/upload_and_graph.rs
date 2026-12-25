@@ -419,6 +419,14 @@ impl Renderer {
             || !fx.arenas.sprite_frame.billboard_shadows.is_empty()
             || fx.particle_frame.distortion
             || self.has_reactive_sprite_runs(&fx.arenas.sprite_frame.runs);
+        let diffusion = self.plan_diffusion(
+            scene,
+            &prep.cam,
+            &prep.batches,
+            &cw.main_list,
+            &prep.skinned_visible,
+            has_prepass,
+        );
         self.prepare_graph(PrepareGraphInputs {
             scene,
             effects: &fx.effects,
@@ -439,6 +447,7 @@ impl Renderer {
             object_space: fx.object_space,
             oit_mode: cw.oit_mode,
             fx_half,
+            diffusion: diffusion.is_some(),
             adjusted,
             lut_index: fx.lut_index,
             stylise_key,
@@ -482,6 +491,7 @@ impl Renderer {
             hdr_curve,
             viewport_format,
             gi_copy,
+            diffusion,
             taa_blend,
             slot,
             gtao,

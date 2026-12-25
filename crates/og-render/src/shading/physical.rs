@@ -314,8 +314,10 @@ pub(crate) struct PhysicalPipelines {
     pub module: wgpu::ShaderModule,
     /// The optional features the module's source declares.
     pub declared: crate::pipeline_features::Features,
+    /// By key, coat and whether the light is spread over the screen
+    /// (diffusion.rs).
     pub pipelines: HashMap<
-        (PbrKey, Coat),
+        (PbrKey, Coat, bool),
         crate::pipeline_features::Variants<crate::deferred::Deferred<wgpu::RenderPipeline>>,
     >,
     /// A pack for a material without packed maps (one layer).

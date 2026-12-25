@@ -209,54 +209,14 @@ impl<'f> DrawCtx<'f> {
     /// depth): what stands behind them is drawn there alone. None when they
     /// are all out of view.
     pub(super) fn glass_reach(&self) -> Option<([u32; 4], f32)> {
-        let (width, height) = (self.r.width as f32, self.r.height as f32);
-        let whole = (glam::Vec2::ZERO, glam::vec2(width, height), 0.0);
-        let camera = shaken_camera(&self.scene.frame.camera, self.scene.frame.shake);
-        let view = crate::frame::camera_frame(&camera, width / height, glam::Vec2::ZERO).view_proj;
-        let mut rect: Option<(glam::Vec2, glam::Vec2, f32)> = None;
-        let mut take = |view: glam::Mat4, bounds: Option<(glam::Vec3, glam::Vec3)>| {
-            let (lo, hi, near) = bounds
-                .and_then(|(lo, hi)| screen_box(view, lo, hi, width, height))
-                .unwrap_or(whole);
-            if hi.cmpgt(whole.0).all() && lo.cmplt(whole.1).all() {
-                rect = Some(rect.map_or((lo, hi, near), |(a, b, n)| {
-                    (a.min(lo), b.max(hi), n.min(near))
-                }));
-            }
-        };
-        for r in &self.blended_list.ranges {
-            let b = &self.batches[r.0 as usize];
-            if b.blend {
-                continue;
-            }
-            // Each pane by its own turned box: the batch's reach is of its
-            // instances' spheres, which stand metres before a wide pane and
-            // left everything there to end fragment by fragment.
-            let local = self.r.rw.cache.meshes[b.mesh].bounds;
-            match (b.reach, local) {
-                (Some(_), Some((centre, half))) => {
-                    for m in self.r.rw.instances.sorted.transforms_of(b.first, b.count) {
-                        take(view * *m, Some((centre - half, centre + half)));
-                    }
-                }
-                _ => take(view, None),
-            }
-        }
-        for b in self.skinned_visible {
-            if b.transparent && !b.blend {
-                take(view, b.reach);
-            }
-        }
-        // (The jitter moves an edge by half a pixel; the resolve of a sample
-        // reads its own pixel.)
-        let (lo, hi, near) = rect?;
-        let lo = (lo - 1.0).floor().clamp(whole.0, whole.1);
-        let hi = (hi + 1.0).ceil().clamp(whole.0, whole.1);
-        let size = hi - lo;
-        (size.x > 0.0 && size.y > 0.0).then_some((
-            [lo.x as u32, lo.y as u32, size.x as u32, size.y as u32],
-            near,
-        ))
+        let rigid = self.blended_list.ranges.iter();
+        let rigid = rigid.map(|r| &self.batches[r.0 as usize]);
+        let skinned = self.skinned_visible.iter().filter(|b| b.transparent);
+        self.r.screen_reach(
+            self.scene,
+            rigid.filter(|b| !b.blend),
+            skinned.filter(|b| !b.blend),
+        )
     }
 
     /// A part of the main camera's transparent surfaces under OIT
@@ -343,6 +303,7 @@ impl<'f> DrawCtx<'f> {
             culled_gpu,
             fx_lean_of: &|fx: &wgpu::BindGroup| self.fx_lean_of(fx),
             oit: mode,
+            diffused: false,
         });
         let mut draws = part_list.ranges.len() as u32;
         draws += r.frame_draw_skinned(DrawSkinnedInputs {
@@ -412,18 +373,21 @@ impl<'f> DrawCtx<'f> {
             culled_gpu,
             fx_lean_of: &|fx: &wgpu::BindGroup| self.fx_lean_of(fx),
             oit: None,
+            diffused: false,
         })
     }
 
     /// The main pass's opaque list, lit as `draw_list`'s. `over_prepass`:
     /// the pass goes on in the depth of the prepass that drew this list
     /// (`post::shares_prepass_depth`), which its cut-outs test and leave
-    /// ([`Renderer::over_prepass`]).
+    /// ([`Renderer::over_prepass`]). `diffused`: they leave their light to be
+    /// spread (`Renderer::diffuses`).
     pub(super) fn draw_opaque(
         &self,
         pass: &mut impl Encode,
         list: &DrawList,
         over_prepass: bool,
+        diffused: bool,
         physical_fx: Option<(&wgpu::BindGroup, &wgpu::BindGroup)>,
         fx: &wgpu::BindGroup,
     ) -> u32 {
@@ -445,6 +409,7 @@ impl<'f> DrawCtx<'f> {
             culled_gpu,
             fx_lean_of: &|fx: &wgpu::BindGroup| self.fx_lean_of(fx),
             oit: None,
+            diffused,
         })
     }
 
@@ -769,6 +734,61 @@ impl<'f> DrawCtx<'f> {
                 .0;
         }
         draws
+    }
+}
+
+impl Renderer {
+    /// The pixels (x, y, width, height) these batches can cover, and how near
+    /// the nearest of them can stand (metres of view depth). None when they
+    /// are all out of view.
+    pub(super) fn screen_reach<'b>(
+        &self,
+        scene: &RenderScene,
+        rigid: impl Iterator<Item = &'b Batch>,
+        skinned: impl Iterator<Item = &'b Batch>,
+    ) -> Option<([u32; 4], f32)> {
+        let (width, height) = (self.width as f32, self.height as f32);
+        let whole = (glam::Vec2::ZERO, glam::vec2(width, height), 0.0);
+        let camera = shaken_camera(&scene.frame.camera, scene.frame.shake);
+        let view = crate::frame::camera_frame(&camera, width / height, glam::Vec2::ZERO).view_proj;
+        let mut rect: Option<(glam::Vec2, glam::Vec2, f32)> = None;
+        let mut take = |view: glam::Mat4, bounds: Option<(glam::Vec3, glam::Vec3)>| {
+            let (lo, hi, near) = bounds
+                .and_then(|(lo, hi)| screen_box(view, lo, hi, width, height))
+                .unwrap_or(whole);
+            if hi.cmpgt(whole.0).all() && lo.cmplt(whole.1).all() {
+                rect = Some(rect.map_or((lo, hi, near), |(a, b, n)| {
+                    (a.min(lo), b.max(hi), n.min(near))
+                }));
+            }
+        };
+        for b in rigid {
+            // Each pane by its own turned box: the batch's reach is of its
+            // instances' spheres, which stand metres before a wide pane and
+            // left everything there to end fragment by fragment.
+            let local = self.rw.cache.meshes[b.mesh].bounds;
+            match (b.reach, local) {
+                (Some(_), Some((centre, half))) => {
+                    for m in self.rw.instances.sorted.transforms_of(b.first, b.count) {
+                        take(view * *m, Some((centre - half, centre + half)));
+                    }
+                }
+                _ => take(view, None),
+            }
+        }
+        for b in skinned {
+            take(view, b.reach);
+        }
+        // (The jitter moves an edge by half a pixel; the resolve of a sample
+        // reads its own pixel.)
+        let (lo, hi, near) = rect?;
+        let lo = (lo - 1.0).floor().clamp(whole.0, whole.1);
+        let hi = (hi + 1.0).ceil().clamp(whole.0, whole.1);
+        let size = hi - lo;
+        (size.x > 0.0 && size.y > 0.0).then_some((
+            [lo.x as u32, lo.y as u32, size.x as u32, size.y as u32],
+            near,
+        ))
     }
 }
 

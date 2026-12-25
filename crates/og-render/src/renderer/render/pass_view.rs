@@ -137,7 +137,7 @@ impl Renderer {
             stats.draw_calls += self.draw_meshlets(&mut pass, batches, meshlet_views[i]);
             let pipelines: Vec<Option<&wgpu::RenderPipeline>> = view_skinned[i]
                 .iter()
-                .map(|b| self.lit_pipeline_of(b, true, false, false))
+                .map(|b| self.lit_pipeline_of(b, true, false, false, false))
                 .collect();
             stats.draw_calls += ctx.draw_skinned(
                 &mut pass,

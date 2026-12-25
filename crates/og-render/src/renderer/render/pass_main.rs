@@ -42,6 +42,8 @@ pub(super) struct MainPlan<'f> {
     pub(super) oit_frame_group: Option<&'f wgpu::BindGroup>,
     /// The lit image copied for the next frame's GI (`gi-write`).
     pub(super) gi_copy: bool,
+    /// The light under its surfaces is spread over the screen.
+    pub(super) diffusion: Option<crate::diffusion::Spread>,
 }
 
 impl Renderer {
@@ -103,6 +105,7 @@ impl Renderer {
             reactive,
             oit_frame_group,
             gi_copy,
+            diffusion,
         } = plan;
         let (ctx, encoder, stats, sky_group) =
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
@@ -377,6 +380,12 @@ impl Renderer {
                 pipeline.start();
                 (clouds, depth, pipeline)
             });
+        // The surfaces light spreads under are drawn after the others.
+        let parted =
+            diffusion.map(|_| self.part_diffused(batches, main_list, skinned_visible, lit_skinned));
+        let (whole_list, whole_skinned) = parted.as_ref().map_or((main_list, lit_skinned), |p| {
+            (&p.whole, p.whole_skinned.as_slice())
+        });
         // A serial frame (`set_gpu_serial`) draws each class of draw in a
         // render pass of its own, each waited for, so the perf record
         // reads the main pass's cost by what it draws (`"main: scatter"`,
@@ -388,13 +397,14 @@ impl Renderer {
         let need_fog_resolve = fog_depth.is_some()
             && ((!has_prepass && volumetric_fog.is_some())
                 || (fluid_frame.is_some() && ((air && water_copy) || volumetric_fog.is_some())));
+        let keep_opaque = serial || split || need_fog_resolve || oit.is_some() || distort;
         let mut target_config = MainTargetConfig::HdrOnly {
             samples: self.samples,
         };
         let mut pass = begin(
             encoder,
             true,
-            serial || split || need_fog_resolve || oit.is_some() || distort,
+            diffusion.is_some() || keep_opaque,
             if serial { "main: opaque" } else { "main" },
             target_config,
         );
@@ -453,8 +463,9 @@ impl Renderer {
         }
         let submissions = bundled!("main: instances", |d| ctx.draw_opaque(
             d,
-            main_list,
+            whole_list,
             shared_depth,
+            false,
             physical_fx,
             fx_group,
         ));
@@ -495,7 +506,7 @@ impl Renderer {
                 false,
                 1,
                 3,
-                lit_skinned,
+                whole_skinned,
                 physical_fx,
                 main_list.indirect,
             ));
@@ -579,6 +590,58 @@ impl Renderer {
             ));
             stats.draw_calls += n;
             stats.grass_draws += n;
+        }
+        // The surfaces that scatter, lit once: what does not spread onto the
+        // scene, the light under them onto an image, blurred and added back
+        // before the sky and the air come over them.
+        if let (Some(spread), Some(parts), Some(blurs)) = (&diffusion, &parted, &self.lit.diffusion)
+        {
+            drop(pass);
+            if serial {
+                self.serial_cut(encoder);
+            }
+            let mut lit = self.begin_diffused(encoder);
+            lit.set_bind_group(0, frame_bind_group, &[]);
+            lit.set_bind_group(2, fx_group, &[]);
+            let n = ctx.draw_opaque(
+                &mut lit,
+                &parts.spread,
+                shared_depth,
+                true,
+                physical_fx,
+                fx_group,
+            );
+            stats.instance_draws += n;
+            let skinned = ctx.draw_skinned(
+                &mut lit,
+                skinned_visible,
+                false,
+                1,
+                3,
+                &parts.spread_skinned,
+                physical_fx,
+                main_list.indirect,
+            );
+            stats.skinned_draws += skinned;
+            drop(lit);
+            if serial {
+                self.serial_cut(encoder);
+            }
+            let images = self.diffusion_images();
+            stats.draw_calls += n + skinned;
+            stats.draw_calls += blurs.encode(&self.device, encoder, &images, spread);
+            if serial {
+                self.serial_cut(encoder);
+            }
+            pass = begin(
+                encoder,
+                false,
+                keep_opaque,
+                "main (after diffusion)",
+                target_config,
+            );
+            let whole = (self.width, self.height);
+            stats.draw_calls += blurs.add(&self.device, &mut pass, &images, spread, whole);
         }
         // What follows draws on the pass's groups 0 and 2, which a bundle
         // leaves unbound.
@@ -1366,9 +1429,10 @@ impl Pass for MainPass {
 
     /// Order-independent transparency: its accumulation targets, each
     /// blended its own way; the reactive target beside the HDR one, blended
-    /// by `max` (post/reactive.rs).
+    /// by `max` (post/reactive.rs); the images of the light that spreads
+    /// (shading/diffusion.rs).
     fn needs(plan: &MainPlan<'_>) -> Caps {
-        if plan.oit.is_some() || plan.reactive.attached() {
+        if plan.oit.is_some() || plan.reactive.attached() || plan.diffusion.is_some() {
             Caps::MRT | Caps::INDEPENDENT_BLEND
         } else {
             terrain::depth_needs(plan.terrain_draws)

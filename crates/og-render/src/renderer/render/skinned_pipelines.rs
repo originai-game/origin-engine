@@ -28,11 +28,11 @@ impl Renderer {
         // planar reflection with the standard ones.
         let lit_skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_visible
             .iter()
-            .map(|b| self.lit_pipeline_of(b, true, b.physical, false))
+            .map(|b| self.lit_pipeline_of(b, true, b.physical, false, false))
             .collect();
         let lit_skinned_standard: Vec<Option<&wgpu::RenderPipeline>> = skinned_visible
             .iter()
-            .map(|b| self.lit_pipeline_of(b, true, false, false))
+            .map(|b| self.lit_pipeline_of(b, true, false, false, false))
             .collect();
         let shadow_skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_batches
             .iter()
