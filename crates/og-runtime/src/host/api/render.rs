@@ -310,15 +310,8 @@ fn warn_color_normal_maps(
         // Judged by what the cook wrote, not by the scene texture: one the
         // host is still transcoding or whose streaming group is not yet
         // resident is drawn as the 1x1 sRGB placeholder.
-        let blob_srgb = match eng.assets.borrow().blob(id) {
-            Ok((bytes, bundle)) => Some(
-                bundle
-                    .texture(id, bytes.bytes())
-                    .map(|t| t.meta.color_space == 0)
-                    .unwrap_or(false),
-            ),
-            Err(_) => None,
-        };
+        let blob_srgb =
+            (eng.assets.borrow().texture_facts(id, None).ok()).map(|t| t.meta.color_space == 0);
         let in_stream_group = blob_srgb.is_none() && eng.assets.borrow().group_of(id).is_some();
         let scene_is_srgb =
             rs.scene.texture_color_space(handle) == Some(og_render::ColorSpace::Srgb);

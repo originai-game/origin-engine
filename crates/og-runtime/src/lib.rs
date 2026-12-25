@@ -158,7 +158,7 @@ pub use present::views::{
     og_load_post, og_render_destroy_render_target, og_render_post_errors, og_render_render_target,
     og_render_set_post_param,
 };
-pub use world::assets::{Fetch, prepare_textures, reprepare_textures};
+pub use world::assets::{Fetch, prepare_textures};
 pub use world::buildings::og_procgen_building_later;
 pub use world::save::{
     og_save_edit_close, og_save_edit_drop_type, og_save_edit_get_version, og_save_edit_records,

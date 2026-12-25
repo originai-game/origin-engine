@@ -240,10 +240,6 @@ impl StreamSource {
                 false
             }
             crate::world::assets::Fetch::Ready(bytes) => {
-                // Read once: a host that kept the fetched file lets it go.
-                if let Some(h) = crate::engine::hooks() {
-                    h.release_stream(&self.path, &[]);
-                }
                 match og_bundle::runtime::video_stream_of(&bytes, &self.path, self.stamp, &self.id)
                 {
                     Ok(c) if c.meta.chunks as usize == self.chunks.len() => {

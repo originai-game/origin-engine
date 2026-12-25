@@ -218,9 +218,20 @@ pub trait Hooks {
     /// A streaming group let go of its pack `pack` (it was unloaded, or the
     /// pack failed): a host that keeps fetched packs and transcoded
     /// textures drops the pack and the group's `textures` (asset ids) now,
-    /// and fetches them again when the group loads again.
+    /// and fetches them again when the group loads again. Also any one file
+    /// a reader is done with, with no `textures`.
     fn release_stream(&self, pack: &str, textures: &[String]) {
         let _ = (pack, textures);
+    }
+    /// Whether [`Hooks::texture`] answers for `texture` from what it was
+    /// given before, so it needs none of the file's bytes.
+    fn texture_held(
+        &self,
+        texture: &og_bundle::runtime::CookedTexture,
+        formats: Option<&og_render::TextureFormats>,
+    ) -> bool {
+        let _ = (texture, formats);
+        false
     }
     /// Drops cached transcoded textures by asset id from the host cache once
     /// they have been uploaded to the GPU or evicted.

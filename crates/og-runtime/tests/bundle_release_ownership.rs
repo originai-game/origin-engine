@@ -374,6 +374,8 @@ fn bundle_release_tears_down_textures_sidecars_and_sibling_loaders_and_reopens_f
 
     // 5. Reopen pack and reload every asset: EVERY handle must be fresh!
     let pack2 = og_load_bundle(engine, "cooked/delivery/pack".into()).unwrap() as f64;
+    // The files its first loads let go of are fetched again.
+    assert!(og_engine_advance(engine, 1).ok);
     assert_eq!(og_load_status(engine, pack2), "ready");
 
     let tex2 = og_load_texture(engine, "base/pack/ungrouped".into()).unwrap();
