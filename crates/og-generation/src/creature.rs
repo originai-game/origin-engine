@@ -1,12 +1,64 @@
 //! og.procgen.creature: og-shape's creature generator over the wire.
 
 use og_api::wire;
-use og_core::glam::DVec3;
+use og_core::glam::{DVec2, DVec3};
 use og_core::math::double::to_radians;
-use og_shape::generators::creature::{self as grow, Creature, Limb, Mass, MassKind, Section};
+use og_shape::generators::creature::{
+    self as grow, Creature, Limb, Look, Mark, Mass, MassKind, Scales, Section, Tone,
+};
 
 fn metres(v: og_core::glam::Vec3) -> DVec3 {
     v.as_dvec3()
+}
+
+fn colour(c: wire::Color) -> DVec3 {
+    DVec3::new(c.r.into(), c.g.into(), c.b.into())
+}
+
+fn degrees(v: f32) -> f64 {
+    to_radians(v.into())
+}
+
+fn tones(list: Vec<wire::CreatureTone>) -> Vec<Tone> {
+    list.into_iter()
+        .map(|t| Tone {
+            at: t.at.into(),
+            around: degrees(t.around),
+            look: Look {
+                color: colour(t.color),
+                roughness: t.roughness.into(),
+                metalness: t.metalness.into(),
+                opacity: t.opacity.into(),
+            },
+        })
+        .collect()
+}
+
+fn marks(list: Vec<wire::CreatureMark>) -> Vec<Mark> {
+    list.into_iter()
+        .map(|m| Mark {
+            from: m.from.into(),
+            to: m.to.into(),
+            above: degrees(m.above),
+            below: degrees(m.below),
+            size: DVec2::new(m.size.x.into(), m.size.y.into()),
+            spacing: DVec2::new(m.spacing.x.into(), m.spacing.y.into()),
+            arch: m.arch.into(),
+            stray: m.stray.into(),
+            fill: m.fill.into(),
+            soft: m.soft.into(),
+            ragged: m.ragged.into(),
+            look: Look {
+                color: colour(m.color),
+                roughness: m.roughness.into(),
+                metalness: m.metalness.into(),
+                opacity: m.cover.into(),
+            },
+            halo: colour(m.halo_color),
+            ring: m.halo.into(),
+            relief: m.relief.into(),
+        })
+        .collect()
 }
 
 fn limb(l: wire::CreatureLimb) -> Limb {
@@ -21,6 +73,7 @@ fn limb(l: wire::CreatureLimb) -> Limb {
         girth: l.girth.into(),
         curve: l.curve.into(),
         blend: l.blend.into(),
+        ends: [l.root_end.into(), l.tip_end.into()],
         part: l.part,
         foot: l.foot,
         lay: l.lay.into(),
@@ -62,6 +115,8 @@ fn limb(l: wire::CreatureLimb) -> Limb {
                 },
                 blend: m.blend.into(),
                 part: m.part,
+                facing: metres(m.facing),
+                rings: tones(m.rings),
             })
             .collect(),
         blades: l
@@ -70,6 +125,8 @@ fn limb(l: wire::CreatureLimb) -> Limb {
             .map(|r| grow::Blades {
                 part: r.part,
                 count: r.count as usize,
+                bones: r.bones,
+                follows: r.follows,
                 web: r.web.into(),
                 thick: r.thick.into(),
                 blades: r
@@ -80,9 +137,39 @@ fn limb(l: wire::CreatureLimb) -> Limb {
                         around: to_radians(b.around.into()),
                         length: b.length.into(),
                         width: b.width.into(),
-                        sweep: to_radians(b.sweep.into()),
+                        lean: degrees(b.lean),
+                        sweep: degrees(b.sweep),
+                        bend: degrees(b.bend),
+                        bow: degrees(b.bow),
+                        roll: degrees(b.roll),
                     })
                     .collect(),
+                tones: tones(r.tones),
+                marks: marks(r.marks),
+                shaft: (colour(r.shaft.color), r.shaft.width.into()),
+                margin: (colour(r.margin.color), r.margin.width.into()),
+                barbs: r.barbs.into(),
+                barb: degrees(r.barb_angle),
+                relief: r.barb_relief.into(),
+                fray: r.fray.into(),
+            })
+            .collect(),
+        tones: tones(l.tones),
+        marks: marks(l.marks),
+        scales: l
+            .scales
+            .into_iter()
+            .map(|s| Scales {
+                from: s.from.into(),
+                to: s.to.into(),
+                above: degrees(s.above),
+                below: degrees(s.below),
+                rows: s.rows,
+                aspect: s.aspect.into(),
+                relief: s.relief.into(),
+                rim: s.rim.into(),
+                glint: s.glint.into(),
+                fray: s.fray.into(),
             })
             .collect(),
     }
@@ -124,6 +211,12 @@ fn part(p: grow::Part) -> wire::CreaturePart {
             .iter()
             .flat_map(|(t, [b, c])| [*t as f32, *b, *c])
             .collect(),
+        maps: p.maps.map(|m| wire::CreatureMaps {
+            side: m.side,
+            color: m.color,
+            normal: m.normal,
+            orm: m.orm,
+        }),
     }
 }
 
@@ -136,6 +229,7 @@ pub fn creature_plan(d: wire::CreatureDesc) -> Creature {
         cell: d.cell.into(),
         fill: d.fill.into(),
         roots: d.roots,
+        texels: d.texels,
         limbs: d.limbs.into_iter().map(limb).collect(),
     }
 }

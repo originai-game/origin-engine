@@ -3,6 +3,7 @@ import {og} from "@origingame/engine";
 import type {CreatureDesc,CreaturePart,CreatureResult} from "@origingame/engine";
 import {loadNativeHost} from "../src/node/index.ts";
 import {createEngine,type GameToken} from "../src/runtime.ts";
+import {clownfish} from "./fixtures/creatures/clownfish.ts";
 import {deer} from "./fixtures/creatures/deer.ts";
 import {fox} from "./fixtures/creatures/fox.ts";
 import {trout} from "./fixtures/creatures/trout.ts";
@@ -83,6 +84,50 @@ test("fins are closed, thinner than a cell, bound to the skeleton and refused wh
   refused({part:"eye"});
   refused({blades:[]});
 });
+
+/** The texel of `map` under a vertex. */
+const under=(p:CreaturePart,map:"color"|"normal"|"orm",i:number):number[]=>{
+  const m=p.maps!,at=[0,1].map(k=>Math.min(m.side-1,Math.floor(p.uvs[2*i+k]!*m.side)));
+  return [0,1,2,3].map(k=>m[map][4*(at[1]!*m.side+at[0]!)+k]!);
+};
+
+test("paint lies where the description puts it, whole across a chart's cut, and only where asked",()=>{
+  const c=grow({...coarse(clownfish),texels:512}),[body,eye,fin]=["","eye","fin"].map(n=>c.parts.find(p=>p.name===n)!) as [CreaturePart,CreaturePart,CreaturePart];
+  for(const p of [body,fin])expect([p.maps!.side,p.maps!.color.length,p.maps!.normal.length,p.maps!.orm.length]).toEqual([512,512*512*4,512*512*4,512*512*4]);
+  expect(eye.maps!.side).toBe(128);
+  // A vertex the cut runs through has a texel at either side of it.
+  const twins=new Map<string,number>();
+  let cut=0,apart=0;
+  for(let i=0;i<body.positions.length/3;i++){
+    const key=body.positions.subarray(3*i,3*i+3).join(),other=twins.get(key);
+    if(other===undefined){twins.set(key,i);continue;}
+    cut++;
+    const [a,b]=[under(body,"color",i),under(body,"color",other)];
+    if(Math.max(...a.map((v,k)=>Math.abs(v-b[k]!)))>40)apart++;
+  }
+  expect(cut).toBeGreaterThan(50);
+  expect(apart/cut).toBeLessThan(0.05);
+  // Along either flank it is orange crossed by three white bars.
+  const joint=(name:string)=>c.bones.find(b=>b.name===name)!,head=joint("skull").head,end=joint("spine7").tail.z;
+  for(const side of [1,-1]){
+    const flank:[number,boolean][]=[];
+    for(let i=0;i<body.positions.length/3;i++){
+      const [x,y,z]=body.positions.subarray(3*i,3*i+3);
+      if(x!*side<0.0005||Math.abs(y!-head.y)>0.002||z!<end||z!>head.z)continue;
+      const [red,,blue]=under(body,"color",i);
+      if(red!>150&&(blue!<60||blue!>200))flank.push([z!,blue!>200]);
+    }
+    flank.sort((a,b)=>b[0]-a[0]);
+    expect(flank.filter(([,white],i)=>white&&i>0&&!flank[i-1]![1]).length).toBe(3);
+  }
+  // Scales tilt the normals behind the head alone.
+  const tilt=(lo:number,hi:number)=>{let n=0,sum=0;for(let i=0;i<body.positions.length/3;i++){const z=body.positions[3*i+2]!;if(z<lo||z>hi)continue;const [x,y]=under(body,"normal",i);sum+=Math.abs(x!-127.5)+Math.abs(y!-127.5);n++;}return sum/n;};
+  expect(tilt(joint("spine2").tail.z,joint("spine2").head.z)).toBeGreaterThan(2*tilt(head.z,head.z+0.006));
+  expect(grow({...coarse(clownfish),texels:0}).parts.every(p=>p.maps===undefined||p.maps===null)).toBe(true);
+  expect(grow({...coarse(fox),texels:64}).parts.every(p=>p.maps===undefined||p.maps===null)).toBe(true);
+  const r=og.procgen.creature({...clownfish,limbs:clownfish.limbs!.map(l=>l.name==="trunk"?{...l,tones:[...l.tones!].reverse()}:l)});
+  expect(r.ok?"":r.reason).toContain("tones");
+},60_000);
 
 test("the seed strays an individual and only when asked",()=>{
   const height=(change:CreatureDesc)=>Math.max(...grow({...coarse(fox),...change}).bones.map(b=>b.head.y));
