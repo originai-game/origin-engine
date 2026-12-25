@@ -4,7 +4,8 @@
 //! A ground's part knows only itself, so the edge it shares with the next one looks like the end of
 //! a wall. parry tells a contact which ways such an edge may push for triangle meshes, and for 3D
 //! height fields from above; here are the rest: height fields from below, 2D height fields and
-//! polylines, height fields that lie beside one another, and 2D boxes in a row.
+//! polylines, height fields that lie beside one another, 2D boxes in a row, and the edges of voxels
+//! under a ball.
 
 use crate::alloc_prelude::*;
 use crate::dynamics::RigidBodySet;
@@ -28,7 +29,7 @@ use parry::query::{
     Unsupported,
 };
 #[cfg(feature = "dim3")]
-use parry::shape::{HeightFieldCellStatus, TrianglePseudoNormals};
+use parry::shape::{AxisMask, HeightFieldCellStatus, TrianglePseudoNormals, Voxels};
 #[cfg(feature = "dim2")]
 use parry::shape::{PolygonalFeature, Polyline, PolylineFlags, Segment};
 
@@ -219,6 +220,24 @@ pub(super) fn contact_manifolds(
         }
     }
     let _ = dispatcher.contact_manifolds(pose, shape1, shape2, prediction, manifolds, workspace);
+    #[cfg(feature = "dim3")]
+    match (shape1.as_voxels(), shape2.as_voxels()) {
+        (Some(voxels), None) if shape2.as_ball().is_some() => {
+            manifolds.retain(|m| {
+                m.points
+                    .iter()
+                    .all(|c| shows(voxels, c.local_p1, m.local_n1))
+            });
+        }
+        (None, Some(voxels)) if shape1.as_ball().is_some() => {
+            manifolds.retain(|m| {
+                m.points
+                    .iter()
+                    .all(|c| shows(voxels, c.local_p2, m.local_n2))
+            });
+        }
+        _ => {}
+    }
     #[cfg(feature = "dim2")]
     if let (Some(beside), Some(manifold)) = (beside, manifolds.first_mut()) {
         let at = if beside.first { pos1 } else { pos2 };
@@ -226,6 +245,30 @@ pub(super) fn contact_manifolds(
             manifold.clear();
         }
     }
+}
+
+/// May the cube at `point` push along `normal`? Not toward a cube beside it: where a ball lies on an
+/// edge that runs through many cubes, the next one would push it along the edge from their seam.
+#[cfg(feature = "dim3")]
+fn shows(voxels: &Voxels, point: Vector, normal: Vector) -> bool {
+    // A face pushes from within its own bounds alone.
+    if normal.abs().max_element() > 0.999_999 {
+        return true;
+    }
+    let within = point - normal * voxels.voxel_size() * 0.01;
+    let Some(cube) = voxels.voxel_state(voxels.voxel_at_point(within)) else {
+        return true;
+    };
+    let sides = [
+        (normal.x, AxisMask::X_POS, AxisMask::X_NEG),
+        (normal.y, AxisMask::Y_POS, AxisMask::Y_NEG),
+        (normal.z, AxisMask::Z_POS, AxisMask::Z_NEG),
+    ];
+    sides.into_iter().all(|(along, plus, minus)| {
+        let side = if along > 0.0 { plus } else { minus };
+        // A ball right above the seam leans to neither cube, up to rounding.
+        along.abs() < 1.0e-3 || cube.free_faces().contains(side)
+    })
 }
 
 /// Is `point` above `field`, or above its nearest edge if beside it?

@@ -89,6 +89,10 @@ multibody hangs from it.
 - `src/dynamics/ccd/sweeps.rs`: what meets voxels is swept against their cubes,
   not cast as a whole by the nonlinear cast. Unpatched, at 60 m/s 63 of 400
   tumbling cylinders pass a floor of voxels 1 m thick.
+- `src/geometry/narrow_phase/inner_edges.rs`: a cube of voxels does not push a
+  ball toward the cube beside it. Unpatched, a ball that lies on an edge of
+  several cubes is pushed along it from their seam: one that lay still on steps
+  for a minute rolled 7 m down them.
 
 We keep this copy ourselves; nothing is sent upstream. Drop it when a release
-has all thirteen.
+has all fourteen.

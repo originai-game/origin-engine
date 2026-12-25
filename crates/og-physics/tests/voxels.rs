@@ -187,6 +187,49 @@ fn nothing_trips_where_chunks_meet() {
     }
 }
 
+/// On the edges of two rows of cells: at a seam between two of a row, the
+/// farther one pushed it along.
+#[test]
+fn a_ball_keeps_its_way_on_the_edges_of_cells() {
+    let height = 0.5 + (0.4f32 * 0.4 - 0.25 * 0.25).sqrt();
+    for (drop, speed) in [(1.0, 0.0), (0.0, 4.0)] {
+        let (mut w, p) = world(Physics::default(), 3);
+        let cells = (0..3 * 96).map(|i| u8::from(i % 3 != 1)).collect();
+        let desc = VoxelsDesc {
+            size: [3, 1, 96],
+            cell: 0.5,
+            cells,
+        };
+        ground(&mut w, p.create_voxels(&desc).unwrap());
+        // The seam at 8 is one between two chunks.
+        let starts = [2.04, 8.02, 14.0];
+        let balls = starts.map(|z| {
+            let velocity = Velocity {
+                linear: Vec3::Z * speed,
+                angular: Vec3::X * speed / (height - 0.5),
+            };
+            w.spawn((
+                Transform::at(Vec3::new(0.75, height + drop, z)),
+                RigidBody::default(),
+                velocity,
+                Collider::sphere(0.4),
+            ))
+            .unwrap()
+        });
+        for _ in 0..300 {
+            w.step().unwrap();
+        }
+        for (ball, z) in balls.into_iter().zip(starts) {
+            let at = w.get::<Transform>(ball).unwrap().position;
+            let off = at - Vec3::new(0.75, height, z + speed * 5.0);
+            assert!(
+                off.length() < 0.01,
+                "dropped {drop}, at {speed} m/s from {z}: {at:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn what_stands_on_a_cell_falls_when_it_is_dug() {
     let settings = Physics {
