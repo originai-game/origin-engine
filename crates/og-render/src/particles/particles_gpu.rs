@@ -933,7 +933,13 @@ pub(crate) fn swept_bound(
     let (lo, hi, speed) = reach(e, sys.transform, tick_rate, shape_radius, inherit_speed);
     let air_speed = air_peak(e, &sys.air);
     let air = (air_speed * life as f32 + 0.5 * pull * (life * life) as f32).min(500.0);
-    let (lo, hi) = (lo - Vec3::splat(air), hi + Vec3::splat(air));
+    let (mut lo, mut hi) = (lo - Vec3::splat(air), hi + Vec3::splat(air));
+    if e.seek.is_some() {
+        // On the way to its target and about it.
+        let target = sys.transform.transform_point3(sys.target);
+        let about = (hi - lo).min_element().min(1.0);
+        (lo, hi) = (lo.min(target - about), hi.max(target + about));
+    }
     // The emitter's places over the family's lifetime: a world-space
     // system's particles stay where they were born, and every child does.
     let now = clock.at(sys.tick + 1, 1.0 / f64::from(tick_rate.max(1e-3)));
