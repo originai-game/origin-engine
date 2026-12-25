@@ -16,13 +16,19 @@ struct ShadowPass {
   view_proj: mat4x4<f32>,
   light: vec4<f32>,       // xyz: the local light's position, w: its range (0: the sun or a map)
   time: vec4<f32>,        // x: the scene clock in seconds (the hooks' h.time), yzw: the scene's origin (h.origin)
-  params: vec4<f32>,      // x: caster slope bias, y: dither turn (turn % 64)
+  params: vec4<f32>,      // x: caster slope bias, y: dither turn (turn % 64), z: 1 where foliage stands at rest (shadow_at_rest)
   foliage_wind: array<vec4f, 8>, // current deformation only; FoliageWind
 };
 @group(0) @binding(0) var<uniform> shadow_pass: ShadowPass;
 
 fn shadow_dither_turn() -> u32 {
   return u32(shadow_pass.params.y);
+}
+
+// Whether the pass draws its foliage at rest, whatever the wind: the
+// weather occlusion map and the ground's height map, kept over many frames.
+fn shadow_at_rest() -> bool {
+  return shadow_pass.params.z > 0.0;
 }
 
 // A caster draws no motion: `previous_shader_params()` (hooks.rs) reads the current parameters (frame.wgsl's

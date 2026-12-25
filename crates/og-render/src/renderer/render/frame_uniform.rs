@@ -264,6 +264,9 @@ impl Renderer {
             0.0,
             0.0,
         ];
+        // A map drawn again only when its key changes holds its foliage at rest.
+        let mut rest_params = pass_params;
+        rest_params[2] = 1.0;
         let mut shadow_slots = vec![bytemuck::Zeroable::zeroed(); SHADOW_SLOTS];
         uniform.cascade_anchor = cascade_anchor.extend(0.0).to_array();
         for (i, c) in cascades.iter().enumerate() {
@@ -338,7 +341,7 @@ impl Renderer {
                 view_proj: view_proj.to_cols_array_2d(),
                 light: [0.0; 4],
                 time: shadow_time,
-                params: pass_params,
+                params: rest_params,
                 foliage_wind: uniform.foliage_wind[0],
             };
             shadow_slots[SHELTER_SLOT + 1] = ShadowPassUniform {
@@ -357,7 +360,7 @@ impl Renderer {
                 view_proj: view_proj.to_cols_array_2d(),
                 light: [0.0; 4],
                 time: shadow_time,
-                params: pass_params,
+                params: rest_params,
                 foliage_wind: uniform.foliage_wind[0],
             };
         }

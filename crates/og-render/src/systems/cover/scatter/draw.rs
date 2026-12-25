@@ -225,6 +225,54 @@ impl ScatterRenderer {
         out
     }
 
+    /// What the weather map draws of the crowns `visible` keeps, whatever
+    /// their order: their chunks, the ground and density map that placed
+    /// them, their meshes and materials. 0 without any.
+    pub(crate) fn crowns_key(
+        &self,
+        scene: &crate::RenderScene,
+        all: &ScatterBatches,
+        visible: impl Fn(Vec3, f32) -> bool,
+        mesh_revision: impl Fn(usize) -> u64,
+        material_revision: impl Fn(usize) -> u64,
+    ) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut sum = 0u64;
+        for b in all.scatters.iter().filter(|b| b.cast_shadows && b.shelters) {
+            let source = &scene.world.scatters[(u64::from(b.offset) / SLOT) as usize];
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for m in std::iter::once(b.mesh).chain(b.lods.into_iter().flatten()) {
+                (m, mesh_revision(m)).hash(&mut h);
+            }
+            let levels = b.lod_materials.into_iter().chain([b.impostor]).flatten();
+            for m in std::iter::once(b.material).chain(levels) {
+                (m, material_revision(m)).hash(&mut h);
+            }
+            if let Some(t) = source.scatter.density_map {
+                (t.index(), scene.texture_revision(t.index())).hash(&mut h);
+            }
+            // A material's shader may move them with the clock.
+            if b.shader.is_some() {
+                scene.frame.render_time_s().to_bits().hash(&mut h);
+            }
+            let world = b.at.as_dvec3() + scene.frame.origin.as_dvec3();
+            world.to_array().map(f64::to_bits).hash(&mut h);
+            for k in &b.chunks {
+                let Some(c) = self.chunks.get(k).filter(|c| c.buffer.is_some()) else {
+                    continue;
+                };
+                if !visible(c.center + b.at, c.radius) {
+                    continue;
+                }
+                let mut h = h.clone();
+                let ground = self.revisions.get(k.scatter.key.data);
+                (k, &c.under, ground).hash(&mut h);
+                sum = sum.wrapping_add(h.finish());
+            }
+        }
+        sum
+    }
+
     /// Draws the copies into a shadow pass: of cascade `cascade` (`None`:
     /// a local light's face), the still covers (`still`, the kept static
     /// casters) or the moving ones and the cards. `still: None` draws

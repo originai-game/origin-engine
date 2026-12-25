@@ -1,5 +1,6 @@
 // Impostors in the shadow passes (impostor.rs): the card faces the light
-// (a cascade's direction, or a local light's position) and cuts where the
+// (a cascade's direction, a local light's position, or the way a map kept
+// at rest looks from) and cuts where the
 // blended frames' coverage does, sampled as the lit pass samples them. Prepended as scatter_shadow.wgsl is, then
 // impostor_common.wgsl.
 
@@ -32,12 +33,18 @@ fn vs_impostor_shadow(@builtin(vertex_index) vertex: u32, copy: ScatterInstance)
   // Kept invertible when gone (the card is culled then).
   let model = scatter_shrunk(instance_matrix(i.m0, i.m1, i.m2, i.m3), max(size, 1e-4));
   let local = shadow_pass.light.w > 0.0;
-  let toward = select(scatter.impostor_light.xyz, shadow_pass.light.xyz, local);
+  // A map kept over many frames must not turn with the sun.
+  let still = shadow_at_rest();
+  let far = select(scatter.impostor_light.xyz, shadow_toward_light(model[3].xyz), still);
+  let toward = select(far, shadow_pass.light.xyz, local);
   let card = imp_card(model, vertex, toward, !local);
   var o: ImpostorShadowOut;
   let fade = imp_hidden(i);
   o.fade_extent = vec2<f32>(fade, scatter.impostor.w);
-  let world = card.world + vec4<f32>(scatter_offset(card.local, SCATTER_RIGID, model, scatter_shadow_wind(), false, imp_lean(i)).offset, 0.0);
+  var world = card.world;
+  if (!still) {
+    world += vec4<f32>(scatter_offset(card.local, SCATTER_RIGID, model, scatter_shadow_wind(), false, imp_lean(i)).offset, 0.0);
+  }
   o.clip = select(SCATTER_GONE, mul_point(shadow_pass.view_proj, world), size > 0.0 && abs(fade) < 1.0);
   o.world = world.xyz;
   o.uv01 = card.uv01;

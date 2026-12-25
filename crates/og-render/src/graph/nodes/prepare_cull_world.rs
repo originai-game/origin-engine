@@ -26,7 +26,7 @@ impl Renderer {
             .map(|b| b.first + b.count)
             .max()
             .unwrap_or(0);
-        let shadow_inputs = self.prepare_shadow_inputs(PrepareShadowInputsInputs {
+        let mut shadow_inputs = self.prepare_shadow_inputs(PrepareShadowInputsInputs {
             scene,
             camera: &prep.camera,
             batches: &prep.batches,
@@ -163,6 +163,7 @@ impl Renderer {
             crowd_frame: &prep.crowd_frame,
             cpu_cards: &prep.cpu_cards,
         })?;
+        self.key_crowns(scene, &world_frame.scatter_batches, &mut shadow_inputs);
         let light = &scene.lighting.light;
         let to_light = light.direction_to_light.normalize_or(Vec3::Y);
         let shadow_size = self.info.shadow_map_size;
