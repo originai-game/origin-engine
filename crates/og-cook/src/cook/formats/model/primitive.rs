@@ -1502,12 +1502,17 @@ pub(super) fn prepare(
                 let at: Vec<[f32; 8]> = sources.iter().map(|&s| f[s as usize]).collect();
                 foliage_locks(&lod0, &at)
             });
+            let shaded: Vec<(Vec3, Vec3)> = (decoded.iter())
+                .map(|v| (Vec3::from(v.p), Vec3::from(v.n)))
+                .collect();
+            let least = least_turns(&shaded, &lod0);
             super::dag::Dag::build(
                 &decoded,
                 &lod0,
                 &locks,
                 scale.max_element() * opts.lod_max_error,
                 crate::cook::formats::texture::lanes(),
+                &|group: &[u32]| level_normals(&shaded, &least, group, GROUP_FAN),
             )
         })
         // Loose planes parted by their seams stay as they are in it.
