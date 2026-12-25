@@ -20,7 +20,7 @@ struct LocalLight {
   color_kind: vec4<f32>,      // rgb: color * intensity, w: 0 point, 1 spot
   direction_slot: vec4<f32>,  // xyz: spot axis (away from the light), w: its first shadow view (clusters.rs shadow_tile; -1: none), a quarter per contact mask channel past it
   cone: vec4<f32>,            // x: cos outer, y: 1 / (cos inner - cos outer); a rect light's half height in xyz
-  source: vec4<f32>,          // x: spherical source radius in metres; yzw unused
+  source: vec4<f32>,          // x: spherical source radius in metres; y: its number among the lamps on hair (coat.wgsl; 0: none); zw unused
 };
 
 // How much of a local light's intensity reaches `d2` (the squared distance

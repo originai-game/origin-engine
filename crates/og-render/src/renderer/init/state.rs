@@ -250,6 +250,8 @@ impl Lights {
             frame_buffer,
             light_tables,
             records: Vec::new(),
+            on_hair: Vec::new(),
+            on_hair_most: 0,
             clusters: {
                 let mut c = clusters::ClusterBuilder::default();
                 c.skip_rects = off.contains(crate::pipeline_features::Features::AREA);

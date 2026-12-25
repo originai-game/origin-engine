@@ -285,19 +285,47 @@ impl Renderer {
                 })
             })
             .collect();
-        crate::systems::groom::keep_largest(&mut coats, scene.frame.camera.position, room);
+        let lamps: Vec<_> = (self.lights.on_hair.iter())
+            .map(|&i| scene.lighting.lights[i].position)
+            .collect();
+        let eye = scene.frame.camera.position;
+        crate::systems::groom::keep_largest(&mut coats, lamps.len(), eye, room);
         pipelines.prepare_volumes(
             &self.device,
             &self.queue,
             (&self.lights.field, at..at + room),
-            scene
-                .lighting
-                .light
-                .direction_to_light
-                .normalize_or(glam::Vec3::Y),
+            (
+                scene
+                    .lighting
+                    .light
+                    .direction_to_light
+                    .normalize_or(glam::Vec3::Y),
+                &lamps,
+            ),
             (&scene.frame.camera, self.height as f32),
             &coats,
         );
+    }
+
+    /// The lamps of the scene that reach a coat it draws.
+    pub(crate) fn lamps_on_hair(&self, scene: &RenderScene) -> Vec<usize> {
+        let boxes: Vec<_> = (scene.objects.instances.iter())
+            .filter(|i| matches!(self.rw.cache.strands.get(i.mesh.index()), Some(Some(_))))
+            .filter_map(|i| {
+                let bounds = self.rw.cache.meshes[i.mesh.index()].bounds?;
+                Some(crate::systems::groom::boxed(bounds, i.transform))
+            })
+            .collect();
+        (scene.lighting.lights.iter().enumerate())
+            .filter(|(_, l)| {
+                l.intensity > 0.0
+                    && boxes.iter().any(|(centre, half)| {
+                        let past = (l.position - centre).abs() - half;
+                        past.max(glam::Vec3::ZERO).length() < l.range
+                    })
+            })
+            .map(|(i, _)| i)
+            .collect()
     }
 
     /// How many coats the scene draws, how often in all and their contacts.

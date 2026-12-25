@@ -162,7 +162,7 @@ fn subsurface_crossed(source: ShadowLight, k: Lobes, p: vec3<f32>, geo: vec3<f32
 // as a ribbon's normal only follows the eye.
 fn coat_visibility(source: ShadowLight, p: vec3<f32>, l: vec3<f32>, far: f32) -> f32 {
   if (coat_spent(coat_ahead.x) || coat_ahead.z <= 0.0) { return 0.0; }
-  return coat_ahead.z * coat_clear(p, l, far) * light_visibility(source, p + l * coat_ahead.y, l, OFF_SURFACE);
+  return coat_ahead.z * light_visibility(source, p + l * coat_ahead.y, l, OFF_SURFACE);
 }
 
 // What a strand of a coat gives of a light from `l`, after `coat_ahead`, whose
