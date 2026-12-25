@@ -170,6 +170,12 @@ impl Renderer {
         let pending = crate::meshes_deferred() != 0;
         self.sync(scene)?;
         stages.end("sync");
+        // With its materials' (toon, the dissolve), as the material pass
+        // left them (a capture's are all of them already).
+        self.frame_features = self.frame_features | self.rw.cache.material_features;
+        if let Some(s) = self.world.scatter.get_mut() {
+            s.features = self.frame_features;
+        }
 
         // Bound upload-only turns just like submitted frames. No callbacks
         // on ordinary display frames or once the last slice is resident.
