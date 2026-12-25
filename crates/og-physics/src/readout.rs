@@ -729,6 +729,20 @@ impl PhysicsSystem {
         lock(&self.shared).forces = forces;
     }
 
+    /// The solid colliders `entity` touches (with any collider of its body), as
+    /// the last step left them, by its collider, then the other. None before
+    /// the first step, and none with what is no longer `alive`: a world
+    /// despawned and started again has no contacts until it steps.
+    pub fn contacts(&self, entity: Entity, alive: &dyn Fn(Entity) -> bool) -> Vec<Touch> {
+        if !alive(entity) {
+            return Vec::new();
+        }
+        let mut touches =
+            (|| with_sim!(self.shared, |s| Some(s.contacts(entity))))().unwrap_or_default();
+        touches.retain(|t| alive(t.collider) && alive(t.other) && alive(t.other_body));
+        touches
+    }
+
     /// The solver's mass properties for `entity`'s body (`None` if not yet stepped or not a body).
     pub fn mass_properties(&self, entity: Entity) -> Option<MassProperties> {
         with_sim!(self.shared, |s| s.mass_properties(entity.to_bits()))

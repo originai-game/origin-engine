@@ -58,6 +58,28 @@ pub(crate) fn unv(x: rp::Vector) -> Vec3 {
     Vec3::new(x.x, x.y, x.z)
 }
 
+/// The friction impulse on collider 1 of contact points the solver took
+/// together, `_normal` pointing out of it. rapier keeps it for the solver's
+/// last iteration only: the step's is as much more as the normal one's.
+pub(crate) fn friction<'a>(
+    _normal: Vec3,
+    points: impl Iterator<Item = &'a rp::ContactData> + Clone,
+) -> Vec3 {
+    let sum = |of: fn(&rp::ContactData) -> f32| points.clone().map(of).sum::<f32>();
+    let (step, last) = (sum(|p| p.impulse), sum(|p| p.warmstart_impulse));
+    if last <= 0.0 {
+        return Vec3::ZERO;
+    }
+    // One friction for all the points, which each hold it; a multibody's
+    // points have their own.
+    let shared = points
+        .clone()
+        .all(|p| p.tangent_impulse.iter().all(|&t| t == 0.0));
+    let held = points.map(|p| unv(p.warmstart_tangent_world));
+    let of_last: Vec3 = held.take(if shared { 1 } else { usize::MAX }).sum();
+    of_last * (step / last)
+}
+
 pub(crate) fn pose(position: Vec3, q: Quat) -> rp::Pose {
     let q = crate::unit(q);
     rp::Pose::from_parts(v(position), rp::Rotation::from_xyzw(q.x, q.y, q.z, q.w))

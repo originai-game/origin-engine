@@ -5,8 +5,8 @@
 
 use super::{
     DIM, PROFILE_NAME, ShapeCastOptions, angvel, baked, cache, chunk_cache, field_chunk,
-    field_stamps, flat, from_heightfield, from_mesh, from_polyline, gyroscopic_builder, pose,
-    primitive, principal_inertia, rp, set_gyroscopic, shape_fact, unangvel, unpose, unv, v,
+    field_stamps, flat, friction, from_heightfield, from_mesh, from_polyline, gyroscopic_builder,
+    pose, primitive, principal_inertia, rp, set_gyroscopic, shape_fact, unangvel, unpose, unv, v,
 };
 use super::{
     VehicleState, ext, platformers, ragdoll_readout, ragdolls, vehicle_grounds, vehicle_readback,
@@ -15,7 +15,7 @@ use super::{
 use crate::gather::{Body, Scene, Static, StaticRun};
 use crate::schema::*;
 use crate::stats::{Laps, Phase};
-use crate::{ContactHook, MassProperties, OverlapDesc, PointOverlapDesc, ShapeDesc};
+use crate::{ContactHook, MassProperties, OverlapDesc, PointOverlapDesc, ShapeDesc, Touch};
 use crate::{
     QUERY_DYNAMIC, QUERY_FIXED, QUERY_KINEMATIC, QueryFilter, RaycastHit, SHAPE_CACHE_LIMIT,
     ShapeCastDesc, ShapeCastHit, ShapeKey, Shared, StepOut,
@@ -662,6 +662,106 @@ impl Sim {
         for (p, _) in self.ext.frame_poses.values_mut() {
             *p = moved(*p);
         }
+    }
+
+    /// The solid colliders `entity` touches, each pair's points as one.
+    pub(crate) fn contacts(&self, entity: Entity) -> Vec<Touch> {
+        let w = &self.world;
+        let key = entity.to_bits();
+        let own: Vec<rp::ColliderHandle> = if let Some(t) = self.bodies.get(&key) {
+            (w.bodies.get(t.handle)).map_or_else(Vec::new, |rb| rb.colliders().to_vec())
+        } else if let Some(chunks) = self.ext.fields.get(&key) {
+            chunks.clone()
+        } else if let Some(t) = self.statics.get(&key) {
+            vec![t.handle]
+        } else {
+            (w.colliders.iter())
+                .filter_map(|(h, c)| (entity_of(c) == entity).then_some(h))
+                .collect()
+        };
+        let mut touches = Vec::new();
+        for h in own {
+            for pair in w.narrow_phase.contact_pairs_with(h) {
+                let theirs = if pair.collider1 == h {
+                    pair.collider2
+                } else {
+                    pair.collider1
+                };
+                if let Some(touch) = self.touch(pair, h, theirs) {
+                    touches.push((touch, h, theirs));
+                }
+            }
+        }
+        // Two entities may touch with several colliders (a terrain's chunks).
+        og_core::sort::sort_by_key(&mut touches, |(t, h, theirs)| {
+            let entities = (t.collider.to_bits(), t.other.to_bits());
+            (entities, h.into_raw_parts(), theirs.into_raw_parts())
+        });
+        touches.into_iter().map(|t| t.0).collect()
+    }
+
+    fn touch(
+        &self,
+        pair: &rp::ContactPair,
+        mine: rp::ColliderHandle,
+        theirs: rp::ColliderHandle,
+    ) -> Option<Touch> {
+        let w = &self.world;
+        let first = w.colliders.get(pair.collider1)?;
+        let (c, other) = (w.colliders.get(mine)?, w.colliders.get(theirs)?);
+        // Impulses on collider 1.
+        let (mut push, mut drag) = (Vec3::ZERO, Vec3::ZERO);
+        let (mut pressed, mut weighed) = (0.0, Vec3::ZERO);
+        let (mut count, mut sum, mut facing) = (0.0, Vec3::ZERO, Vec3::ZERO);
+        for m in pair.solver_manifolds() {
+            let at = (m.subshape_pos1()).map_or(*first.position(), |p| first.position() * p);
+            let normal = unv(m.data.normal);
+            // The solver takes a manifold's contacts so many at a time.
+            for group in m.data.solver_contacts.chunks(rp::MAX_MANIFOLD_POINTS) {
+                let points = (group.iter()).filter_map(|s| {
+                    m.points
+                        .get((s.contact_id[0] & !rp::NEW_CONTACT_BIT) as usize)
+                });
+                for p in points.clone() {
+                    let (point, impulse) = (unv(at.transform_point(p.local_p1)), p.data.impulse);
+                    push -= normal * impulse;
+                    pressed += impulse;
+                    weighed += point * impulse;
+                    count += 1.0;
+                    sum += point;
+                    facing -= normal;
+                }
+                drag += friction(normal, points.map(|p| &p.data));
+            }
+        }
+        if count == 0.0 {
+            return None;
+        }
+        let point = if pressed > 0.0 {
+            weighed / pressed
+        } else {
+            sum / count
+        };
+        let side = if mine == pair.collider1 { 1.0 } else { -1.0 };
+        let normal = push.try_normalize().or(facing.try_normalize())? * side;
+        let moves = |c: &rp::Collider| {
+            let rb = c.parent().and_then(|h| w.bodies.get(h));
+            rb.map_or(Vec3::ZERO, |rb| unv(rb.velocity_at_point(v(point))))
+        };
+        let velocity = moves(c) - moves(other);
+        let per_second = 1.0 / w.integration_parameters.dt;
+        Some(Touch {
+            collider: entity_of(c),
+            other: entity_of(other),
+            other_body: body_of(other),
+            point,
+            normal,
+            force: push.length() * per_second,
+            friction: drag * side * per_second,
+            slip: velocity - normal * velocity.dot(normal),
+            surface_tag: self.surface_tag_at(c, point, normal),
+            other_surface_tag: self.surface_tag_at(other, point, normal),
+        })
     }
 
     /// The solver's computed mass properties for `entity`'s body.

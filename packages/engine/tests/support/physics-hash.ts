@@ -179,6 +179,8 @@ const wheels = ["drive", "idler", "wheel"].map((name) => {
   return j.ok ? { value: j.value.value, broken: j.value.broken } : null;
 });
 const tally = engine.world.resource(Tally);
+const touching = og.physics.contacts(engine.world, engine.world.find("floor")!);
+if (!touching.ok) throw new Error(touching.reason);
 console.log(
   JSON.stringify({
     host: which,
@@ -188,6 +190,7 @@ console.log(
     hashAtLoad,
     entities: dump.entities,
     wheels,
+    touching: touching.value,
     body63: body.ok ? body.value.position : null,
     tally: tally.ok ? { entered: tally.value.entered, started: tally.value.started, contacts: tally.value.contacts, inside: tally.value.inside } : null,
     advanceMs: +ms.toFixed(2),
