@@ -572,3 +572,39 @@ test("a body whose velocity overflows is named in the engine's log, once", () =>
   expect(told[0]!.text).toContain("became infinite or NaN");
   engine.destroy();
 });
+
+test("many rays or sweeps in one call answer as each alone, in a system and between ticks", () => {
+  const down = { x: 0, y: -1, z: 0 };
+  const rays = [
+    { origin: { x: 0, y: 9, z: 0 }, direction: down },
+    { origin: { x: 20, y: 9, z: 0 }, direction: down },
+    { origin: { x: 6, y: 9, z: 0 }, direction: down, maxDistance: 3 },
+    { origin: { x: 6, y: 9, z: 0 }, direction: down, filter: { mask: 2 } },
+    { origin: { x: 6, y: 9, z: 0 }, direction: down },
+  ];
+  const casts = rays.map(({ origin, ...ray }, i) => ({ ...ray, position: origin, shape: { shape: "sphere" as const, radius: 0.2 + 0.1 * i } }));
+  const compare = (world: World) => {
+    const hits = must(og.physics.castRays(world, rays));
+    expect(hits).toEqual(rays.map((ray) => must(og.physics.castRay(world, ray))));
+    expect(must(og.physics.castShapes(world, casts))).toEqual(casts.map((cast) => must(og.physics.castShape(world, cast))));
+    return hits.map((hit) => hit !== null);
+  };
+  const inside: boolean[][] = [];
+  const Look = defineSystem("PtLookMany", { reads: [og.Transform] }, (_q, _time, world) => { inside.push(compare(world)); });
+  const engine = start(og.game({
+    tick: 60,
+    systems: [Look],
+    start: (world) => {
+      box(world, "near", { x: 0, y: 0, z: 0 }, { x: 1, y: 1, z: 1 });
+      box(world, "far", { x: 6, y: 0, z: 0 }, { x: 1, y: 2, z: 1 });
+    },
+  }));
+  must(engine.advance(1));
+  expect(inside).toEqual([[true, false, false, false, true]]);
+  box(engine.world, "late", { x: 20, y: 0, z: 0 }, { x: 1, y: 1, z: 1 });
+  expect(compare(engine.world)).toEqual([true, true, false, false, true]);
+  expect(must(og.physics.castRays(engine.world, []))).toEqual([]);
+  const refused = og.physics.castRays(engine.world, [rays[0]!, { origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: 0 } }]);
+  expect(refused.ok ? "" : refused.reason).toContain("ray 1: ");
+  engine.destroy();
+});

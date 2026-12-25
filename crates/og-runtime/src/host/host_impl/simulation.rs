@@ -182,6 +182,9 @@ macro_rules! __og_host_bindings_simulation {
                     desc.as_deref(),
                 ))
             }
+            fn og_physics_cast_rays(&self, world: u32, rays: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_raycasts(world, &rays))
+            }
             fn og_physics_cast_ray_all(
                 &self,
                 world: u32,
@@ -207,6 +210,9 @@ macro_rules! __og_host_bindings_simulation {
                     world,
                     desc.as_deref(),
                 ))
+            }
+            fn og_physics_cast_shapes(&self, world: u32, casts: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_shape_casts(world, &casts))
             }
             fn og_physics_cast_shape_all(
                 &self,
