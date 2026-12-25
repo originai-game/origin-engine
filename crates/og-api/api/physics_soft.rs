@@ -482,7 +482,7 @@ pub struct Fluid2D {
     #[og::unit(m)]
     #[og::worldspace(none)]
     pub bounds: Vector2,
-    /// The interaction radius: particles closer than this push and drag each other.
+    /// The interaction radius: particles closer than this push and drag each other. A body in the fluid floats or sinks as its density says when this is at most about a quarter of the body's smallest side; coarser particles push it unevenly.
     #[og::default(0.18)]
     #[og::min(0.01)]
     #[og::unit(m)]
@@ -598,7 +598,7 @@ pub struct Fluid3D {
     #[og::unit(m)]
     #[og::worldspace(none)]
     pub bounds: Vector3,
-    /// The interaction radius: particles closer than this push and drag each other.
+    /// The interaction radius: particles closer than this push and drag each other. A body in the fluid floats or sinks as its density says when this is at most about a quarter of the body's smallest side; coarser particles push it unevenly.
     #[og::default(0.2)]
     #[og::min(0.02)]
     #[og::unit(m)]

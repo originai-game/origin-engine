@@ -30,6 +30,41 @@ impl Neighbours {
     pub fn of(&self, i: usize) -> &[u32] {
         &self.adj[self.offsets[i] as usize..self.offsets[i + 1] as usize]
     }
+
+    /// Drops the pairs `apart` says do not meet; it answers alike for (i, j)
+    /// and (j, i).
+    pub fn part<V: Point>(&mut self, apart: impl Fn(usize, usize) -> bool + Sync + Send) {
+        let n = self.offsets.len() - 1;
+        let cut = crate::lanes::map_ranges(n, V::grain(), |particles| {
+            let mut cut = Vec::new();
+            for i in particles {
+                let start = self.offsets[i];
+                for (k, &j) in self.of(i).iter().enumerate() {
+                    if apart(i, j as usize) {
+                        cut.push(start + k as u32);
+                    }
+                }
+            }
+            cut
+        });
+        let cut = cut.concat();
+        if cut.is_empty() {
+            return;
+        }
+        let mut gone = cut.iter().peekable();
+        let (mut at, mut kept) = (0, 0);
+        for i in 0..n {
+            for k in at..self.offsets[i + 1] {
+                if gone.next_if(|&&c| c == k).is_none() {
+                    self.adj[kept as usize] = self.adj[k as usize];
+                    kept += 1;
+                }
+            }
+            at = self.offsets[i + 1];
+            self.offsets[i + 1] = kept;
+        }
+        self.adj.truncate(kept as usize);
+    }
 }
 
 /// Reusable working buffers for spatial-hash pair search and CSR transpose.

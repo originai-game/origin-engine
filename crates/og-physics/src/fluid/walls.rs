@@ -22,6 +22,9 @@ pub(super) struct Wall {
     pub mover: Option<usize>,
     /// The inverse mass of that body at `point` along `normal`.
     pub give: f32,
+    /// How much of the fluid behind it no nearer wall of the particle stands
+    /// for already ([`share`]).
+    pub share: f32,
     /// How far this substep's projection has moved the particle off it.
     pub push: f32,
     /// Of that, in the last pass.
@@ -108,6 +111,7 @@ pub(super) fn find<V: Point>(
             velocity: s.velocity,
             mover,
             give,
+            share: 1.0,
             push: 0.0,
             step: 0.0,
             solid: true,
@@ -133,6 +137,7 @@ pub(super) fn find<V: Point>(
                         velocity: Vec3::ZERO,
                         mover: None,
                         give: 0.0,
+                        share: 1.0,
                         push: 0.0,
                         step: 0.0,
                         solid: false,
@@ -144,16 +149,71 @@ pub(super) fn find<V: Point>(
     if solid > 0 && solid < walls.len() {
         walls.sort_by_key(|w| w.particle);
     }
+    for near in walls.chunk_by_mut(|a, b| a.particle == b.particle) {
+        share(near, positions[near[0].particle].world(depth));
+    }
     for m in movers.iter_mut() {
         m.sharing = 0.0;
     }
     for w in walls.iter() {
         if let Some(m) = w.mover
+            && w.share > 0.0
             && w.gap(positions[w.particle].world(depth), movers, dt) < reach * SHARING
         {
             movers[m].sharing += 1.0;
         }
     }
+}
+
+/// Shares the fluid behind the walls of the particle at `p` out among them,
+/// the nearest first. A floor in pieces (boxes side by side or overlapping, a
+/// container's side level with a collider, a tile map's outlines) meets the
+/// particle once per piece, by its face or by an edge of it, and is one
+/// surface: a wall whose nearest point lies on a nearer wall's plane, or
+/// behind it, adds nothing, and one that stands square to it all of its own.
+fn share(near: &mut [Wall], p: Vec3) {
+    if near.len() < 2 {
+        return;
+    }
+    let gap = |w: &Wall| (p - w.point).dot(w.normal);
+    // A collider level with a side of the container is what bears the fluid.
+    let order = |w: &Wall| gap(w) + if w.solid { 0.0 } else { SLACK };
+    near.sort_by(|a, b| order(a).total_cmp(&order(b)));
+    for k in 1..near.len() {
+        let (nearer, rest) = near.split_at_mut(k);
+        let w = &mut rest[0];
+        for n in nearer.iter() {
+            // How far `w`'s point stands off `n`'s plane, of the particle's
+            // gap; from inside `n`, by how they face alone.
+            let alike = w.normal.dot(n.normal);
+            let off = if gap(n) > 0.0 {
+                1.0 - gap(w) * alike / gap(n)
+            } else {
+                1.0 - alike
+            };
+            w.share = w.share.min(1.0 - n.share * (1.0 - off.clamp(0.0, 1.0)));
+        }
+    }
+}
+
+/// Whether a solid stands between the particles at `p` and `q`, whose walls
+/// these are: the straight way from one to the other passes behind a wall of
+/// each at once. What is behind a wall the wall stands for ([`Backing`]), so
+/// the fluid on the far side of a thin plate does not push through it.
+pub(super) fn between(p: Vec3, by_p: &[Wall], q: Vec3, by_q: &[Wall]) -> bool {
+    fn faces(walls: &[Wall]) -> impl Iterator<Item = &Wall> {
+        walls.iter().filter(|w| w.solid && w.share > 0.5)
+    }
+    let off = |w: &Wall, at: Vec3| (at - w.point).dot(w.normal);
+    faces(by_p).any(|a| {
+        let (own, behind) = (off(a, p), -off(a, q));
+        own >= 0.0
+            && behind > 0.0
+            && faces(by_q).any(|b| {
+                let (own_b, behind_b) = (off(b, q), -off(b, p));
+                own_b >= 0.0 && behind_b > 0.0 && own * own_b < behind * behind_b
+            })
+    })
 }
 
 /// How near a body, of the reach of its walls, a particle shares it: the
@@ -213,15 +273,15 @@ impl Backing {
         }));
     }
 
-    /// At `gap` radii off the wall; inside it, as at its surface.
-    pub fn at(&self, gap: f32) -> Behind {
+    /// At `gap` radii off a wall, `share` of it; inside it, as at its surface.
+    pub fn at(&self, gap: f32, share: f32) -> Behind {
         let x = gap.max(0.0) * STEPS as f32;
         if x >= STEPS as f32 {
             return Behind::default();
         }
         let (k, t) = (x as usize, x.fract());
         let (a, b) = (self.table[k], self.table[k + 1]);
-        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let mix = |a: f32, b: f32| (a + (b - a) * t) * share;
         Behind {
             count: mix(a.count, b.count),
             fall: mix(a.fall, b.fall),
