@@ -30,6 +30,8 @@ mod query_sync;
 mod saves;
 #[path = "../sleep.rs"]
 mod sleep;
+#[path = "../soft_contacts.rs"]
+mod soft_contacts;
 #[path = "../soft_volume.rs"]
 mod soft_volume;
 #[path = "../still_overlaps.rs"]
