@@ -45,7 +45,8 @@ pub struct MainSplitInputs {
     pub samples: u32,
     /// Light spreads under a surface in view (shading/diffusion.rs).
     pub has_diffusion: bool,
-    /// Whether a copy split occurs after opaque+sky (water, 3D fluid, or transmission).
+    /// Whether a copy split occurs after opaque+sky (water, 3D fluid, or
+    /// transmission that waits for nothing).
     pub post_opaque_copy: bool,
     pub has_water: bool,
     pub has_fluid: bool,
@@ -59,8 +60,9 @@ pub struct MainSplitInputs {
     pub has_lit_blended: bool,
     /// Under OIT, whether transmissive lit meshes draw before the OIT pass.
     pub has_oit_transmissive: bool,
-    /// A surface that refracts the scene stands in one with water or a fluid.
-    pub has_glass_over_water: bool,
+    /// A surface that refracts the scene stands in one with water, a fluid or
+    /// the volumetric fog, and its copy of it waits for them.
+    pub has_waiting_glass: bool,
     /// Whether the reactive target is attached beside HDR (`Marking::Attached`).
     pub reactive_attached: bool,
     /// Whether post-opaque effects (OIT/half-res/particles/strips/sprites/billboards)
@@ -135,8 +137,8 @@ impl MainSplitPlan {
             );
         }
 
-        // The scene with the water in it, copied for what refracts it.
-        if inp.has_glass_over_water {
+        // The scene with its water and fog, copied for what refracts it.
+        if inp.has_waiting_glass {
             switch_to(
                 &mut segments,
                 &mut current,
@@ -230,7 +232,7 @@ mod tests {
             has_oit: false,
             has_lit_blended: false,
             has_oit_transmissive: false,
-            has_glass_over_water: false,
+            has_waiting_glass: false,
             reactive_attached: true,
             effects_need_reactive: true,
             has_distortion: false,
@@ -282,7 +284,7 @@ mod tests {
             has_oit: true,
             has_lit_blended: false,
             has_oit_transmissive: false,
-            has_glass_over_water: false,
+            has_waiting_glass: false,
             reactive_attached: true,
             effects_need_reactive: true,
             has_distortion: true,

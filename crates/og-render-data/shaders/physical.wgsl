@@ -1204,6 +1204,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // (`thickness` along the refracted ray, in object space), blurred by
   // the roughness and tinted by the base and the volume's absorption,
   // takes the diffuse light's place.
+  var behind = vec3<f32>(0.0);
+  var passed = vec3<f32>(0.0);
   if (!OG_ONLY_HAIR && physical.transmission.x > 0.0) {
     let amount = physical.transmission.x * coat_maps.b;
     let thickness = physical.transmission.y * coat_maps.a;
@@ -1264,9 +1266,11 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let base_uv = in.clip.xy / max(vec2<f32>(textureDimensions(transmission_tex)), vec2<f32>(1.0));
     let disp_scale = clamp(disp * 0.05 * max(ior - 1.0, 0.0), 0.0, 0.35);
     var radiance = vec3<f32>(0.0);
+    var clear = vec3<f32>(1.0);
     if (confidence > 0.0 && (opaque_confidence > 0.0 || tir)) {
       if (tir) {
-        radiance = reflected_light(tir_dir, in.world_pos, prefilter_lod(s.roughness));
+        // Not of the copy, so the fog before it is still to come.
+        radiance = transmitted(reflected_light(tir_dir, in.world_pos, prefilter_lod(s.roughness)), media_between(fog_ray(in.world_pos), 0.0, 1.0, air_to(in.world_pos)));
       } else if (disp > 0.0) {
         let shift = (opaque_uv - base_uv) * disp_scale;
         let uv_r = clamp(opaque_uv - shift, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -1276,7 +1280,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
         radiance = scene_behind(opaque_uv, lod);
       }
       if (physical.transmission.w > 0.0) {
-        radiance *= pow(absorption, vec3<f32>(path / physical.transmission.w));
+        clear = pow(absorption, vec3<f32>(path / physical.transmission.w));
+        radiance *= clear;
       }
     }
     // A confident geometric result replaces the authored approximation
@@ -1300,13 +1305,16 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
         fallback = scene_behind(fallback_uv, fallback_lod);
       }
       if (physical.transmission.w > 0.0) {
-        fallback *= pow(absorption, vec3<f32>(fallback_path / physical.transmission.w));
+        let absorbed = pow(absorption, vec3<f32>(fallback_path / physical.transmission.w));
+        fallback *= absorbed;
+        clear = mix(absorbed, clear, confidence);
       }
       radiance = mix(fallback, radiance, confidence);
     }
-    let transmitted = (vec3<f32>(1.0) - env_brdf) * s.albedo * (1.0 - s.metallic)
-                    * radiance;
-    diffuse = mix(diffuse, transmitted * sheen_keep * coat_keep, amount);
+    let share = (vec3<f32>(1.0) - env_brdf) * s.albedo * (1.0 - s.metallic) * sheen_keep * coat_keep * amount;
+    diffuse *= 1.0 - amount;
+    behind = share * radiance;
+    passed = share * clear;
   }
   var color = diffuse + specular;
   // The light that spreads under the surface leaves on a target of its own.
@@ -1333,9 +1341,14 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (EFFECTS && material.toon.w > 0.0) {
     color = mix(color, material.flash.rgb, material.toon.w);
     under *= 1.0 - material.toon.w;
+    behind *= 1.0 - material.toon.w;
+    passed *= 1.0 - material.toon.w;
   }
   color = look_flash(color, in.look);
-  under *= 1.0 - look_flash_amount(in.look);
+  let unlit = 1.0 - look_flash_amount(in.look);
+  under *= unlit;
+  behind *= unlit;
+  passed *= unlit;
   if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(s.albedo, 1.0); }
   // Debug (DebugView::Normals): the normal the lights read.
   if (frame.light_color.w > 12.5 && frame.light_color.w < 13.5) { return vec4<f32>(n * 0.5 + 0.5, 1.0); }
@@ -1347,7 +1360,12 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (frame.light_color.w > 0.5) {
     return vec4<f32>(cascade_tint(cascade_index(in.world_pos)) * 4.0, 1.0);
   }
-  let seen = apply_fog_as(color, in.world_pos, (mode & 4u) != 0u || physical.transmission.x > 0.0);
+  var seen: vec3<f32>;
+  if (!OG_ONLY_HAIR && physical.transmission.x > 0.0) {
+    seen = apply_fog_through(color, in.world_pos, behind, passed);
+  } else {
+    seen = apply_fog_as(color, in.world_pos, (mode & 4u) != 0u);
+  }
   if (OG_DIFFUSED) {
     diffused = diffused_of(apply_fog_as(color + under, in.world_pos, false) - seen, s.albedo, k.scatter);
   }

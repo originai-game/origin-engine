@@ -131,12 +131,18 @@ impl Renderer {
                 &mut stats.draw_calls,
             );
         // With water, a 3D fluid or transmissive materials, the pass splits
-        // after the sky so they can refract the opaque scene; distortion
+        // after the sky so they can refract the opaque scene (transmissive
+        // ones later where more of it is still to come); distortion
         // particles split after transparents so heat haze refracts water,
         // volumetric fog, OIT smoke and strips too.
         let water_copy = !water_draws.is_empty() || fluid_frame.is_some();
         let overlays = self.world.water.get().filter(|x| x.has_over(water_draws));
-        let split = water_copy || transmission_view.is_some();
+        // What refracts the scene sees the water or fluid in it, the air and
+        // the fog over it and its falls too, so its copy waits for them; the
+        // water refracts one without itself.
+        let glass_waits = (water_copy || volumetric_fog.is_some())
+            && post_resources::refracts(batches, blended_list, skinned_visible);
+        let split = water_copy || (transmission_view.is_some() && !glass_waits);
         let distort = particle_frame.distortion;
         let fog_depth = self.graph.try_view(GraphTarget::FogDepth);
         let resolve_depth = |encoder: &mut crate::Encoder, target: &wgpu::TextureView| {
@@ -400,7 +406,8 @@ impl Renderer {
         let need_fog_resolve = fog_depth.is_some()
             && ((!has_prepass && volumetric_fog.is_some())
                 || (fluid_frame.is_some() && ((air && water_copy) || volumetric_fog.is_some())));
-        let keep_opaque = serial || split || need_fog_resolve || oit.is_some() || distort;
+        let keep_opaque =
+            serial || split || glass_waits || need_fog_resolve || oit.is_some() || distort;
         let mut target_config = MainTargetConfig::HdrOnly {
             samples: self.samples,
         };
@@ -991,18 +998,13 @@ impl Renderer {
             }
             copy_refracted(encoder);
         };
-        // With water or a fluid they see it, the air over it and its falls
-        // too, so their copy waits for them; the water refracts one without
-        // itself.
-        let glass_over_water =
-            water_copy && post_resources::refracts(batches, blended_list, skinned_visible);
         // The part the pass is currently in carries the reactive target at slot 1
         // (`MainTargetConfig::HdrWithReactive`).
         let mut marked = false;
         let mut fog_depth_resolved = false;
         if split {
             drop(pass);
-            if transmission_view.is_some() {
+            if !glass_waits && transmission_view.is_some() {
                 self.encode_transmission_surfaces(plan, ctx, encoder, stats);
             }
             if water_copy {
@@ -1039,7 +1041,7 @@ impl Renderer {
             };
             marked = target_config.is_reactive();
             let keep = serial
-                || glass_over_water
+                || glass_waits
                 || need_fog_resolve
                 || oit.is_some()
                 || distort
@@ -1101,7 +1103,7 @@ impl Renderer {
                     stats.draw_calls += 1;
                     fog_depth_resolved = true;
                     let keep_after = serial
-                        || glass_over_water
+                        || glass_waits
                         || oit.is_some()
                         || distort
                         || (reactive_attached && !marked);
@@ -1130,7 +1132,7 @@ impl Renderer {
                     resolve_depth(encoder, depth);
                     stats.draw_calls += 1;
                     let keep_after = serial
-                        || glass_over_water
+                        || glass_waits
                         || oit.is_some()
                         || distort
                         || (reactive_attached && !marked);
@@ -1183,8 +1185,9 @@ impl Renderer {
             }
             stats.draw_calls += water.draw_over(&mut pass, water_draws, marked);
         }
-        if glass_over_water {
+        if glass_waits {
             drop(pass);
+            self.encode_transmission_surfaces(plan, ctx, encoder, stats);
             copy_for_glass(encoder, stats);
             // As the surfaces themselves are drawn.
             target_config = MainTargetConfig::HdrOnly {
