@@ -186,6 +186,14 @@ mod tests {
         for maker in ["og-generation", "og-worldgen", "og-cover", "og-render-data"] {
             assert!(sim_closure.contains(&format!("crates/{maker}")), "{maker}");
         }
+        // What the physics solver is patched with moves the world too.
+        for patched in ["rapier", "glamx"] {
+            let dir = format!("third_party/{patched}");
+            assert!(
+                root.join(&dir).is_dir() && sim_closure.contains(&dir),
+                "{patched}"
+            );
+        }
         assert!(!sim_closure.contains("crates/og-cli"));
         assert!(!sim_closure.contains("crates/og-probe"));
         assert!(!sim_closure.contains("packages/engine/shell"));
