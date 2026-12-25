@@ -2,9 +2,9 @@
 // second, cuts, and the ground ahead of him breaks open. The effect
 // (content/fx/cinderfall.ts) owns the picture, its sounds and the moment the
 // world holds on the cut; this owns what it does to the duel: the knight
-// stands and takes no blow while it lasts, and what stands down the crack is
-// struck and thrown on the effect's "burst".
-import { defineResource, defineSystem, f32, math, og, u32, type World } from "@origingame/engine";
+// stands and takes no blow while it lasts, on the effect's own clock, and what
+// stands down the crack is struck and thrown on the effect's "burst".
+import { defineResource, defineSystem, Entity, f32, math, og, u32, type World } from "@origingame/engine";
 import { ULTIMATE } from "../lib/moves.ts";
 import { ignite } from "./afflictions.ts";
 import { LAYER_PROPS } from "./courtyard.ts";
@@ -15,13 +15,13 @@ const REACH = { damage: 64, range: 8, width: 2.6, staggerTicks: 110, shove: 7, t
 /** The knight's time group: his clip is played by ULTIMATE.pace while he casts. */
 const GROUP = 2;
 
-export const Ultimate = defineResource("Ultimate", { ticks: u32(0), heading: f32(0), casts: u32(0), struck: u32(0) });
+export const Ultimate = defineResource("Ultimate", { /** The effect of the cast under way. */ cast: Entity(), heading: f32(0), casts: u32(0), struck: u32(0) });
 
 export function startUltimate(world: World): void {
   const k = world.find("knight")!;
   must(og.input.defineAction(world, { name: "ultimate", label: "Cinderfall", actionMap: "gameplay", bufferTicks: 6, bindings: [{ control: "KeyV" }, { control: "pad.down" }] }));
   const a = must(world.spawn({ name: "knight/ultimate", parent: k, bare: true }));
-  must(world.insert(a, og.Ability, { owner: k, action: "ultimate", maxCharges: 1, charges: 1, rechargeTicks: ULTIMATE.recharge, lockTicks: ULTIMATE.ticks, blockTag: "State" }));
+  must(world.insert(a, og.Ability, { owner: k, action: "ultimate", maxCharges: 1, charges: 1, rechargeTicks: ULTIMATE.recharge, blockTag: "State" }));
   must(world.insert(k, og.TimeGroup, { group: GROUP }));
 }
 
@@ -42,15 +42,16 @@ export const Cinderfall = defineSystem(
     const k = world.find("knight");
     if (k === null) return;
     const at = must(world.get(k, og.Transform)).position;
+    let begun = false;
     for (const used of world.events(og.AbilityUsed)) {
       if (used.ability !== world.find("knight/ultimate")) continue;
       const ahead = og.transform.forward(must(world.get(k, og.Transform)).quaternion);
       const [foe] = must(og.play.candidates(world, { from: at, forward: ahead, range: REACH.range, with: "Revenant", limit: 1 }));
       const to = foe ? must(world.get(foe.entity, og.Transform)).position : { x: at.x + ahead.x, y: at.y, z: at.z + ahead.z };
       u.heading = math.atan2(to.x - at.x, to.z - at.z);
-      u.ticks = ULTIMATE.ticks;
       u.casts += 1;
-      must(og.vfx.spawn(world, { asset: effect(world, "cinderfall"), position: at, quaternion: og.transform.fromHeading(u.heading), seed: world.tick, priority: 4 }));
+      begun = true;
+      u.cast = must(og.vfx.spawn(world, { asset: effect(world, "cinderfall"), position: at, quaternion: og.transform.fromHeading(u.heading), seed: world.tick, priority: 4 }));
       must(og.vfx.spawn(world, { asset: effect(world, "cinderfall-blade"), parent: world.find("knight/sword")!, seed: world.tick, priority: 4 }));
       og.assert.reachable("the knight casts Cinderfall");
     }
@@ -84,17 +85,19 @@ export const Cinderfall = defineSystem(
       }
     }
 
-    // He stands through it, unhurt; a hit stop holds the count with the clip.
-    if (u.ticks === 0) return;
-    must(world.set(k, og.Hurt, { invulnerableUntil: Math.max(must(world.get(k, og.Hurt)).invulnerableUntil, time.tick + 2) }));
-    if (time.scaledDt === 0) return;
-    u.ticks -= 1;
-    const gone = ULTIMATE.ticks - u.ticks;
-    must(og.time.setGroupScale(world, GROUP, u.ticks === 0 ? 1 : ULTIMATE.pace.find((p) => gone <= p.until)!.scale));
+    // He stands through it, unhurt, for as long as the effect's clock says.
+    if (u.cast === 0) return;
+    const playing = world.get(u.cast, og.Vfx);
+    // (An effect spawned this tick joins the world after it.)
+    const elapsed = playing.ok ? playing.value.elapsed : begun ? 0 : Infinity;
+    const pace = ULTIMATE.pace.find((p) => elapsed < p.until);
+    must(og.time.setGroupScale(world, GROUP, pace?.scale ?? 1));
+    if (pace) must(world.set(k, og.Hurt, { invulnerableUntil: Math.max(must(world.get(k, og.Hurt)).invulnerableUntil, time.tick + 2) }));
+    else u.cast = 0 as Entity;
   },
 );
 
 export function ultimateFacts(world: World) {
   const u = must(world.resource(Ultimate));
-  return { ultimates: u.casts, ultimateStruck: u.struck, ultimateTicks: u.ticks };
+  return { ultimates: u.casts, ultimateStruck: u.struck, ultimateCasting: u.cast !== 0 };
 }

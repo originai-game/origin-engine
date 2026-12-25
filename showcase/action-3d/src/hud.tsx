@@ -60,7 +60,7 @@ export function CombatHud(props: { onAgain?: () => void }) {
   const victory = useResource(Victory);
   const ultimate = useResource(Ultimate);
   /** Cinderfall has the screen to itself. */
-  const casting = () => (ultimate()?.ticks ?? 0) > 0;
+  const casting = () => (ultimate()?.cast ?? 0) !== 0;
   // Under 500 units tall (a phone on its side) the warden's lintel and the knight's medallion share the top edge.
   const short = () => viewport().height < 500;
   const bossWidth = () => Math.min(short() ? 340 : 536, viewport().width * (narrow() ? 0.94 : 0.5));

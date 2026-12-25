@@ -57,10 +57,34 @@ describe("effects", () => {
         "2.92:expect:state:foeHp==56",
         "2.92:expect:state:foeState==stagger",
         "3.05:screenshot:burst.png",
-        "4.30:expect:state:ultimateTicks==0",
+        "4.30:expect:state:ultimateCasting==false",
         "4.30:expect:state:heroBusy==0",
         "4.30:expect:state:heroHp==150",
         "4.35:quit",
+      ]),
+    });
+    expect(run.quit, "the script reached quit").toBe(true);
+    expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
+  });
+
+  test("in slow motion the knight casts Cinderfall for as long as its picture lasts", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      require: ["Cinderfall strikes the revenant"],
+      commands: script([
+        ...OPEN,
+        "1.50:set:og.TimeScale.scale=0.35",
+        ...tap(1.6, "KeyV", 0.08),
+        // The ground breaks 1.25 s in on the effect's clock, 3.57 s of the player's; he is let go at 2.2 s, 6.29 s.
+        "5.05:expect:state:ultimateCasting==true",
+        "5.05:expect:state:ultimateStruck==0",
+        "5.30:expect:state:ultimateStruck==1",
+        "7.75:expect:state:ultimateCasting==true",
+        "7.75:expect:state:heroBusy==1",
+        "8.00:expect:state:ultimateCasting==false",
+        "8.00:expect:state:heroBusy==0",
+        "8.00:expect:state:heroHp==150",
+        "8.05:quit",
       ]),
     });
     expect(run.quit, "the script reached quit").toBe(true);
