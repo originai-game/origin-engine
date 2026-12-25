@@ -149,7 +149,11 @@ fn followed_two(row: u32, sides: vec3<f32>, k: u32, source: vec4<f32>) -> vec4<f
       way = (to - q) / far;
     }
     two[2u * j + 1u] = solid(row, q, way, far);
-    let start = followed_from(row, q, cell);
+    // Points read between cells how far under the skin the sun comes, which is so
+    // only of what each tells from its own middle, be that under the skin. Those of
+    // a lamp are too coarse for it, and the points look for the skin themselves.
+    var start = vec4<f32>(q, 1.0);
+    if (placed) { start = followed_from(row, q, cell); }
     if (start.w > 0.0) { two[2u * j] = followed(row, start.xyz, way, far, select(0.0, LAMP_CLEAR, placed)); }
   }
   return two;
