@@ -903,6 +903,55 @@ impl Default for Stroke {
     }
 }
 
+/// Turns a row of bones (a wing's flight feathers, a tail's, a fin's rays, a
+/// bat's fingers) together with two others: the first keeps to `from` as it
+/// was at rest, the last to `to`, and those between share the turn, so a row
+/// spread at rest stacks as the wing folds. Each stays on its own parent.
+/// After og.Stroke and before og.FootLock, og.IkChain and og.SpringBone.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+#[reflect(name = "og.Fan")]
+pub struct Fan {
+    /// The entity with the og.Skeleton whose joints this turns.
+    pub skeleton: u64,
+    /// The row's first joint (an index into the skin's joints, used when `bone` is empty).
+    #[reflect(min = 0)]
+    pub joint: u32,
+    /// Its bone name in Animation.nodes (takes precedence over `joint` when non-empty).
+    pub bone: Str64,
+    /// How many: that one and those after it among the skin's joints.
+    #[reflect(min = 1, max = 256, default = 1)]
+    pub bones: u32,
+    /// The bone the first keeps to; empty is the skin's first joint.
+    pub from: Str64,
+    /// The bone the last keeps to; empty is `from`.
+    pub to: Str64,
+    /// What `spread` turns about, in the skeleton's model space at rest.
+    #[reflect(default = [0, 1, 0])]
+    pub axis: Vec3,
+    /// How much farther the last is turned than the first, half of it each way: a tail opened to land.
+    #[reflect(unit = "rad", tunable)]
+    pub spread: f32,
+    /// How much of this replaces the pose.
+    #[reflect(min = 0, max = 1, default = 1, tunable)]
+    pub weight: f32,
+}
+
+impl Default for Fan {
+    fn default() -> Self {
+        Fan {
+            skeleton: 0,
+            joint: 0,
+            bone: Str64::default(),
+            bones: 1,
+            from: Str64::default(),
+            to: Str64::default(),
+            axis: Vec3::Y,
+            spread: 0.0,
+            weight: 1.0,
+        }
+    }
+}
+
 /// Root-motion warping window: while `active` and playback time lies within
 /// `[startTime, endTime]`, scales and steers extracted root motion toward
 /// `target` (and optionally `targetQuaternion`).
