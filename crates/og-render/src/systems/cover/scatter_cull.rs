@@ -1231,13 +1231,14 @@ impl ScatterCull {
                 0
             };
             // Density reads only xz. Use the y row for the probe eye and
-            // one-based face (zero for a shared list), w for terrain motion.
+            // one-based face (zero for a shared list) or, for the camera,
+            // the chunk's bounds; w for terrain motion.
             let mut to_terrain = i.to_terrain.to_cols_array_2d();
-            if let Some((probe, face)) = i.probe {
-                let eye = probe.truncate().extend(face.map_or(0., |f| (f + 1) as f32));
-                for (column, value) in to_terrain.iter_mut().zip(eye.to_array()) {
-                    column[1] = value;
-                }
+            let y = i.probe.map_or(i.bounds, |(probe, face)| {
+                probe.truncate().extend(face.map_or(0., |f| (f + 1) as f32))
+            });
+            for (column, value) in to_terrain.iter_mut().zip(y.to_array()) {
+                column[1] = value;
             }
             if let Some(moved) = i.root_motion {
                 for (column, delta) in to_terrain.iter_mut().zip(moved) {
