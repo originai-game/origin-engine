@@ -35,11 +35,16 @@ pub(super) struct Out<'a> {
     pub embedded: &'a mut Vec<Embedded>,
 }
 
-pub(super) fn png(bin: &mut Bin, rgba: &[u8], side: u32, what: &str) -> Result<usize, String> {
+pub(super) fn png(
+    bin: &mut Bin,
+    rgba: &[u8],
+    [width, height]: [u32; 2],
+    what: &str,
+) -> Result<usize, String> {
     use image::ImageEncoder;
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(rgba, side, side, image::ExtendedColorType::Rgba8)
+        .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)
         .map_err(|e| format!("the {what} texture: {e}"))?;
     Ok(bin.view(&png))
 }
@@ -79,15 +84,14 @@ pub(super) fn cook(
                 "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": desc.bark.roughness}
             }));
             let m = out.materials.len() - 1;
-            let (colour, normal) = og_shape::generators::plant::bark_texture(&desc.bark);
-            let side = og_shape::generators::plant::BARK_TEXELS;
+            let (colour, normal, size) = og_shape::generators::plant::bark_texture(&desc.bark);
             out.embedded.push(Embedded {
-                view: png(out.bin, &colour, side, "bark")?,
+                view: png(out.bin, &colour, size, "bark")?,
                 material: m,
                 slot: Slot::Colour,
             });
             out.embedded.push(Embedded {
-                view: png(out.bin, &normal, side, "bark normal")?,
+                view: png(out.bin, &normal, size, "bark normal")?,
                 material: m,
                 slot: Slot::Normal,
             });
@@ -147,7 +151,7 @@ pub(super) fn cook(
                 view: png(
                     out.bin,
                     atlas,
-                    og_shape::generators::plant::ATLAS_TEXELS,
+                    [og_shape::generators::plant::ATLAS_TEXELS; 2],
                     "leaf card",
                 )?,
                 material: at,
@@ -192,7 +196,7 @@ pub(super) fn cook(
                         m
                     };
                     out.embedded.push(Embedded {
-                        view: png(out.bin, &texels, side, "leaf")?,
+                        view: png(out.bin, &texels, [side; 2], "leaf")?,
                         material: at,
                         slot: Slot::Colour,
                     });

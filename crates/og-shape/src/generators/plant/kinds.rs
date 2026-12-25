@@ -5,7 +5,7 @@
 
 use super::desc::{
     Bark, BarkPattern, Crown, CrownShape, Flowers, Growth, LeafOutline, LeafShape, Leaves, Level,
-    Plant,
+    Plant, UpperBark,
 };
 
 use glam::DVec3;
@@ -276,7 +276,7 @@ impl Kind {
                     3,
                     2,
                     -0.005,
-                    bark([0.12, 0.075, 0.052], BarkPattern::Plates),
+                    bark([0.15, 0.105, 0.078], BarkPattern::Plates),
                     [
                         lv(13.0, 0.25, 14, 9, 0.9, 0.01, 0.0, 88, 0.0, 0.0),
                         lv(4.2, 0.34, 6, 4, 0.72, 0.05, 0.0, 14, 96.0, 0.14),
@@ -284,6 +284,11 @@ impl Kind {
                         twig(),
                     ],
                 );
+                p.bark.upper = Some(UpperBark {
+                    color: [0.32, 0.16, 0.092],
+                    from: 0.36,
+                    fade: 0.16,
+                });
                 p.growth = Growth::Evergreen;
                 p.crown.competition = 0.2;
                 p.crown.density = 0.88;
@@ -307,6 +312,10 @@ impl Kind {
                 // The trunk carries fewer annual whorls than pine. Most of
                 // the foliage lies on the two ranks of lateral branchlets.
                 let (mut p, mut look) = Kind::Pine.plant();
+                p.bark = Bark {
+                    plate_length: 1.2,
+                    ..bark([0.12, 0.085, 0.066], BarkPattern::Plates)
+                };
                 p.level[0] = lv(14.8, 0.24, 21, 9, 0.93, 0.014, 0., 53, 0., 0.);
                 p.level[1] = lv(4.65, 0.31, 8, 4, 0.76, 0.072, 0., 19, 94., 0.19);
                 p.level[2] = lv(1.66, 0.47, 4, 3, 0.75, 0.065, 0., 0, 64., 0.23);

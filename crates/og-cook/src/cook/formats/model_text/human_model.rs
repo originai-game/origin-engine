@@ -169,7 +169,7 @@ pub(super) fn paint(
             (Slot::Finish, &maps.finish, "finish"),
         ] {
             embedded.push(Embedded {
-                view: png(bin, rgba, painted.side, &format!("{part} {what}"))?,
+                view: png(bin, rgba, [painted.side; 2], &format!("{part} {what}"))?,
                 material,
                 slot,
             });
