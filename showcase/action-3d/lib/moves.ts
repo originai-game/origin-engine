@@ -11,3 +11,13 @@ export const MOVES = {
 } as const;
 export const CLEAVE = { startup: 40, active: 7, recovery: 37, damage: 18, volumes: 1 };
 export const OVERHEAD = { startup: 60, active: 10, recovery: 28, damage: 26, volumes: 1 };
+/**
+ * Cinderfall's cast, and the charged slash's pace through it: the coil, the
+ * hold over the blade, the cut (its blade crosses the front at tick 66,
+ * content/fx/cinderfall.ts's "strike") and the follow-through.
+ */
+export const ULTIMATE = {
+  ticks: 124,
+  recharge: 1200,
+  pace: [{ until: 24, scale: 1.5 }, { until: 58, scale: 0.12 }, { until: 66, scale: 1 }, { until: 124, scale: 0.62 }],
+} as const;

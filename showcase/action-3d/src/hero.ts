@@ -13,6 +13,7 @@ import { LAYER_BODIES, LAYER_PROPS, LAYER_WORLD } from "./courtyard.ts";
 import { must } from "./must.ts";
 import { Revenant } from "./revenant.ts";
 import { Signs } from "./signs.ts";
+import { Ultimate } from "./ultimate.ts";
 
 export const VIEW = "third-person-3d";
 
@@ -61,7 +62,7 @@ export const Hero = defineComponent("Hero", {
 const GUARD_UP = 1 / 3;
 const GUARD_DOWN = 1 / 8;
 
-const enum Act { Move, Slash, Backslash, Heavy, Roll, Flinch, Guard }
+const enum Act { Move, Slash, Backslash, Heavy, Roll, Flinch, Guard, Ultimate }
 
 function defineInputs(world: World): void {
   must(og.rig.defineInput(world, VIEW));
@@ -133,9 +134,9 @@ function act(world: World, move: Entity): Act {
 export const Knight = defineSystem(
   "Knight",
   {
-    reads: [og.Damaged, og.AbilityUsed, og.Input, og.OrbitCamera, og.AttackMove, og.Ability, og.Stat, og.Modifier, og.Status, og.Health, Revenant, Signs],
+    reads: [og.Damaged, og.AbilityUsed, og.Input, og.OrbitCamera, og.AttackMove, og.Ability, og.Stat, og.Modifier, og.Status, og.Health, Revenant, Signs, Ultimate],
     writes: [Hero, og.Transform, og.Parent, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.FootLock, og.Stat, og.PostEffects, og.PointerLock, og.Vfx],
-    after: ["og.combat"],
+    after: ["og.combat", "Cinderfall"],
     state: "session",
     value: "playing",
   },
@@ -205,11 +206,19 @@ export const Knight = defineSystem(
       must(world.set(stamina, og.Stat, { base: Math.min(HERO_TUNING.stamina, pool.base + HERO_TUNING.staminaRegen * dt) }));
     }
 
+    // Cinderfall holds him where he stands.
+    const cast = must(world.resource(Ultimate));
+    if (cast.ticks > 0) {
+      Object.assign(hero, { rollTicks: 0, guarding: false, facing: cast.heading });
+      must(world.set(k, og.Attack, { move: 0 as Entity }));
+    }
     const attack = must(world.get(k, og.Attack));
     let vx = 0;
     let vz = 0;
     let action = Act.Move;
-    if (hero.rollTicks > 0) {
+    if (cast.ticks > 0) {
+      action = Act.Ultimate;
+    } else if (hero.rollTicks > 0) {
       const elapsed = HERO_TUNING.rollTicks - hero.rollTicks;
       const speed = HERO_TUNING.rollSpeed * (elapsed < 4 ? 0.55 : elapsed < 24 ? 1 : (HERO_TUNING.rollTicks - elapsed) / 10);
       vx = hero.rollX * speed;
@@ -256,7 +265,7 @@ export const Knight = defineSystem(
       if (steering && !hero.guarding) hero.facing = math.atan2(dir.x, dir.z);
     }
 
-    const busy = hero.rollTicks > 0 || flinching || (attack.move !== 0 && !attack.cancelable);
+    const busy = cast.ticks > 0 || hero.rollTicks > 0 || flinching || (attack.move !== 0 && !attack.cancelable);
     if (busy !== hero.busy) {
       must(busy ? og.play.tagAdd(world, k, BUSY) : og.play.tagRemove(world, k, BUSY));
       hero.busy = busy;
