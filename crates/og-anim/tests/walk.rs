@@ -544,6 +544,57 @@ fn a_gait_steps_the_same_as_the_worlds_zero_moves() {
 }
 
 #[test]
+fn a_gait_gives_its_legs_up_by_its_weight_and_lands_afresh() {
+    let (mut world, anim, walker, feet) = gaited(|_| (0.0, Vec3::Y));
+    let goes = |world: &mut World, weight: f32, position: Vec3| {
+        let gait = world.get::<Gait>(walker).unwrap();
+        world.insert(walker, Gait { weight, ..gait }).unwrap();
+        let mut at = world.get::<Transform>(walker).unwrap();
+        at.position = position;
+        world.insert(walker, at).unwrap();
+        world.step().unwrap();
+        anim.output(walker).unwrap().nodes.to_vec()
+    };
+    // Off the ground with none of it, its pose is the one it was given.
+    let rest = {
+        let (mut world, anim, walker, _) = gaited(|_| (0.0, Vec3::Y));
+        world.remove::<Gait>(walker).unwrap();
+        world.step().unwrap();
+        anim.output(walker).unwrap().nodes.to_vec()
+    };
+    for tick in 0..40 {
+        goes(&mut world, 1.0, Vec3::Z * 0.02 * tick as f32);
+    }
+    let mut flown = Vec::new();
+    for tick in 0..30 {
+        flown = goes(
+            &mut world,
+            0.0,
+            Vec3::new(0.0, 1.0, 0.8 + 0.1 * tick as f32),
+        );
+    }
+    for (a, b) in flown.iter().zip(&rest) {
+        assert!(a.abs_diff_eq(*b, 1e-5));
+    }
+    for (leg, _) in feet {
+        assert!(!world.get::<GaitLeg>(leg).unwrap().planted);
+    }
+    // It comes down where it is, not where it took off.
+    for tick in 1..=6 {
+        flown = goes(&mut world, tick as f32 / 6.0, Vec3::Z * 3.7);
+    }
+    for (leg, node) in feet {
+        let sole = flown[node].transform_point3(Vec3::NEG_Y * 0.1);
+        assert!(world.get::<GaitLeg>(leg).unwrap().planted);
+        assert!(
+            sole.y.abs() < 0.005,
+            "it stands {} m off the ground",
+            sole.y
+        );
+    }
+}
+
+#[test]
 fn a_joint_limit_holds_as_it_was_last_written_and_no_longer_than_it_lives() {
     let (mut world, anim, walker, _) = gaited(|_| (0.0, Vec3::Y));
     let knee = |most: f32| JointLimit {
