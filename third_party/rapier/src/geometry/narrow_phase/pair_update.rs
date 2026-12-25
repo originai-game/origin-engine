@@ -782,6 +782,9 @@ pub(super) fn process_pair(
             // prediction distance so an incoming contact can't be missed.
             let max_drift = if rigid.has_any_active_contact() {
                 contact_recycle_distance
+            } else if co1.shape.as_voxels().is_some() || co2.shape.as_voxels().is_some() {
+                // og (PATCHED.md): voxels miss contacts within that distance.
+                0.0
             } else {
                 contact_recycle_distance.min(prediction_distance)
             };

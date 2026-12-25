@@ -5,7 +5,7 @@
 use crate::alloc_prelude::*;
 use crate::dynamics::{IslandManager, RigidBody, RigidBodyHandle, RigidBodySet, SoftBodySet};
 use crate::geometry::{Collider, ColliderHandle, ColliderSet};
-use crate::math::{Pose, Real, Vector};
+use crate::math::{DIM, Pose, Real, Vector};
 use crate::parry::bounding_volume::Aabb;
 use crate::parry::bounding_volume::BoundingVolume;
 use crate::parry::partitioning::Bvh;
@@ -16,7 +16,7 @@ use parry::query::sweep_toi::{
     sweep_time_of_impact_composite,
 };
 use parry::query::{NonlinearRigidMotion, QueryDispatcher};
-use parry::shape::{Shape, TypedShape};
+use parry::shape::{Cuboid, Shape, TypedShape, VoxelState, VoxelType, Voxels};
 
 /// Is `rb` a *fixed* CCD target? A parentless collider (`rb == None`) and a
 /// `Fixed` parent body are both fixed. Kinematic and dynamic parents are not.
@@ -413,12 +413,23 @@ fn cast_collider_pair(
     };
 
     let shape2 = co2.shape.as_ref();
+    // og (PATCHED.md): voxels as the cubes on the way.
+    if let Some(voxels) = shape2.as_voxels() {
+        return cast_against_voxels(
+            sub_shapes,
+            voxels,
+            &target_pose,
+            max_fraction,
+            linear_slop,
+            is_pseudo,
+        );
+    }
     let rims2 = Rims::of(shape2);
     let target = match rims2.proxy(shape2) {
         Some(proxy) => TargetKind::Proxy(proxy),
         None if is_composite_shape(shape2) => TargetKind::Composite,
         // Targets with neither a point-cloud proxy nor a supported composite sweep
-        // (voxels, custom shapes): one whole-collider nonlinear cast.
+        // (custom shapes): one whole-collider nonlinear cast.
         None => {
             return fallback_nonlinear_fraction(
                 dispatcher,
@@ -447,6 +458,66 @@ fn cast_collider_pair(
             linear_slop,
             is_pseudo,
         ) {
+            best = Some(fraction);
+            max_fraction = fraction;
+        }
+    }
+    best
+}
+
+/// og (PATCHED.md): [`cast_collider_pair`] against voxels: the first cube on the way that shows a
+/// face the shape gets nearer to. The next cube of flat ground does not, and would else stop what
+/// slides over it. What touches such a cube from the start is swept as a small ball about its
+/// center, as against other shapes.
+fn cast_against_voxels(
+    sub_shapes: &[FastSubShape],
+    voxels: &Voxels,
+    pose: &Pose,
+    mut max_fraction: Real,
+    linear_slop: Real,
+    is_pseudo: bool,
+) -> Option<Real> {
+    let inverse = pose.inverse();
+    let cube = Cuboid::new(voxels.voxel_size() / 2.0);
+    let mut best = None;
+    for sub in sub_shapes {
+        // The first impact before `max`, 0 for a cube touched already.
+        let first = |swept: &ToiProxy, max: Real| {
+            let place = |t| swept.compute_aabb(&(inverse * sub.sweep.transform_at(t)));
+            let (from, to) = (place(0.0), place(max));
+            let (down, up) = (from.mins - to.mins, to.maxs - from.maxs);
+            let nears = |state: VoxelState| {
+                let free = state.free_faces().bits();
+                (0..DIM).any(|i| {
+                    free & (1 << (2 * i)) != 0 && down[i] > linear_slop
+                        || free & (2 << (2 * i)) != 0 && up[i] > linear_slop
+                })
+            };
+            let mut found = max;
+            let bounds = from.merged(&to).loosened(linear_slop);
+            for voxel in voxels.voxels_intersecting_local_aabb(&bounds) {
+                if voxel.state.is_empty() || !nears(voxel.state) {
+                    continue;
+                }
+                let Some(cube) = ToiProxy::from_shape(&cube) else {
+                    continue;
+                };
+                let at = *pose * Pose::from_translation(voxel.center);
+                let still = Sweep::constant(&at, Vector::ZERO);
+                let hit =
+                    sweep_time_of_impact(&cube, &still, swept, &sub.sweep, found, linear_slop);
+                if !matches!(hit.status, SweepToiStatus::Separated) {
+                    found = found.min(hit.fraction);
+                }
+            }
+            found
+        };
+        let mut fraction = first(&sub.proxy, max_fraction);
+        if fraction == 0.0 && !is_pseudo {
+            let core = ToiProxy::point(sub.local_centroid, CORE_FRACTION * sub.min_extent);
+            fraction = first(&core, max_fraction);
+        }
+        if fraction < max_fraction && (is_pseudo || fraction > 0.0) {
             best = Some(fraction);
             max_fraction = fraction;
         }
@@ -550,7 +621,7 @@ fn cast_sub_shape(
 }
 
 /// Nonlinear shape-cast fallback for pairs the proxy sweep can't handle (custom fast shapes;
-/// voxels or custom targets). Motion is derived from
+/// custom targets). Motion is derived from
 /// the solved effective velocities, like rapier's historical CCD.
 fn fallback_nonlinear_fraction(
     dispatcher: &dyn QueryDispatcher,
@@ -611,7 +682,7 @@ pub(crate) enum Meeting {
     None,
     /// After this share of the step, in `]0, 1[`.
     At(Real),
-    /// No sweep handles the two shapes: voxels, half-spaces, custom ones.
+    /// No sweep handles the two shapes: two of many parts, half-spaces, custom ones.
     Unknown,
 }
 
@@ -637,6 +708,7 @@ pub(crate) fn meeting(
     let met = |co: &Collider| {
         let shape = co.shape.as_ref();
         sweepable(co)
+            || shape.as_voxels().is_some()
             || is_composite_shape(shape)
                 && !matches!(shape.as_typed_shape(), TypedShape::Compound(_))
     };
@@ -723,6 +795,13 @@ pub(crate) fn meeting(
 fn each_convex_part(shape: &dyn Shape, bounds: &Aabb, part: &mut dyn FnMut(&dyn Shape, &Pose)) {
     if let TypedShape::HeightField(field) = shape.as_typed_shape() {
         field.map_elements_in_local_aabb(bounds, &mut |_, element| part(element, &Pose::IDENTITY));
+    } else if let TypedShape::Voxels(voxels) = shape.as_typed_shape() {
+        let cube = Cuboid::new(voxels.voxel_size() / 2.0);
+        for voxel in voxels.voxels_intersecting_local_aabb(bounds) {
+            if !matches!(voxel.state.voxel_type(), VoxelType::Empty | VoxelType::Interior) {
+                part(&cube, &Pose::from_translation(voxel.center));
+            }
+        }
     } else if let Some(composite) = shape.as_composite_shape() {
         for id in composite.bvh().intersect_aabb(bounds) {
             composite.map_part_at(id, &mut |pose, shape, _| {
