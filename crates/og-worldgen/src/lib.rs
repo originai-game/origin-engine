@@ -27,6 +27,7 @@ pub mod grid;
 pub mod ground;
 mod hydrology;
 pub mod landmark;
+pub mod litter;
 pub mod pavement;
 pub mod place;
 pub mod region;

@@ -163,6 +163,50 @@ pub(crate) fn grass(d: GroundSitesDesc) -> Result<GroundMesh, String> {
     Ok(m)
 }
 
+/// The one leaf or twig in `m`, as [`debris`] lays it out, on every few of its
+/// vertices, and how far that strays from it as a share of its size: 16
+/// triangles of a leaf, whose stalk goes, 24 of a twig.
+pub(crate) fn coarse_debris(m: &GroundMesh, twig: bool) -> (GroundMesh, f32) {
+    let mut out = GroundMesh::default();
+    if m.positions.is_empty() {
+        return (out, 0.);
+    }
+    let mut strip = |base: usize, wide: usize, down: &[usize], over: [usize; 3], closed: bool| {
+        let first = (out.positions.len() / 3) as u32;
+        let across = over.len() as u32;
+        for (j, row) in down.iter().enumerate() {
+            for (i, column) in over.into_iter().enumerate() {
+                let k = base + row * wide + column;
+                out.positions.extend(&m.positions[3 * k..3 * k + 3]);
+                out.colors.extend(&m.colors[3 * k..3 * k + 3]);
+                out.uvs.extend(&m.uvs[2 * k..2 * k + 2]);
+                if j == 0 || i == 0 && !closed {
+                    continue;
+                }
+                let i = i as u32;
+                let row = first + j as u32 * across;
+                // A tube's faces look out, a leaf's up.
+                let (a, b) = if closed {
+                    (row + (i + 1) % across, row + i)
+                } else {
+                    (row + i - 1, row + i)
+                };
+                out.indices
+                    .extend([a - across, b - across, b, a - across, b, a]);
+            }
+        }
+    };
+    if twig {
+        for fork in 0..2 {
+            strip(fork * 72, 8, &[0, 4, 8], [0, 3, 6], true);
+        }
+        (out, 0.02)
+    } else {
+        strip(0, 9, &[0, 5, 10, 15, 20], [0, 4, 8], false);
+        (out, 0.06)
+    }
+}
+
 pub(crate) fn debris(d: GroundSitesDesc, twig: bool) -> Result<GroundMesh, String> {
     sites(&d, 8192)?;
     let mut rng = Rng::new(d.seed);

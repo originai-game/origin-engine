@@ -354,6 +354,7 @@ pub fn og_procgen_landscape(
     }
     let mut cover = Vec::with_capacity(sites.len());
     let mut models = Vec::with_capacity(sites.len());
+    let (mut coarse, mut coarse_errors) = (Vec::new(), Vec::new());
     for (c, sites) in d.cover.into_iter().zip(sites) {
         models.push(c.model.unwrap_or_default());
         let input = GroundSitesDesc {
@@ -376,6 +377,14 @@ pub fn og_procgen_landscape(
         if c.prototype && c.shape == CoverShape::Gravel {
             ground::abrade(&mut mesh);
         }
+        let litter = matches!(c.shape, CoverShape::Litter | CoverShape::Twig);
+        let (level, strays) = if c.prototype && litter {
+            ground::coarse_debris(&mesh, c.shape == CoverShape::Twig)
+        } else {
+            Default::default()
+        };
+        coarse.push(level);
+        coarse_errors.push(strays * c.size);
         cover.push(mesh);
     }
     Ok(LandscapeResult {
@@ -384,5 +393,7 @@ pub fn og_procgen_landscape(
         terrain,
         placement: place::pack(&placed, [0.; 3], reach),
         cover,
+        coarse,
+        coarse_errors,
     })
 }
