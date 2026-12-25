@@ -315,12 +315,6 @@ impl PhysicsSystem {
         with_sim!(self.shared, |s| Some(s.gravity()))
     }
 
-    /// The world's wind the steps move things in, without the motors'
-    /// local pushes ([`PhysicsSystem::set_air`]).
-    pub fn wind(&self) -> Vec3 {
-        lock(&self.shared).air.wind
-    }
-
     /// The air at `p` as the steps take it: the wind and every motor's
     /// push there (m/s).
     pub fn air_at(&self, p: Vec3) -> Vec3 {
