@@ -8,7 +8,9 @@
 const CASCADES: u32 = 7u;
 // The virtual shadow experiment (shadow_pages.rs `mode`): 0 the cascades,
 // 1 seven doubling levels read directly, 2 through the page table a tap, 3
-// through it once for a disc inside one page.
+// through it once for a disc inside one page, 4 one look for a whole level
+// (with the pages unshuffled), 5 as 3 with wide discs read from coarser
+// levels, 6 as 5 with every disc held inside its page.
 const OG_VSM: u32 = 0u;
 
 // Magenta/black checker: this surface has no implementation of the selected

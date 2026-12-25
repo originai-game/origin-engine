@@ -46,7 +46,11 @@ impl Renderer {
             &self.device,
             encoder,
             &self.lights.frame_buffer,
-            (&self.shadows.atlas.array_view, &self.shadows.compare),
+            (
+                &self.shadows.atlas.array_view,
+                &self.shadows.compare,
+                &self.shadows.atlas.pages.table,
+            ),
             (&self.lights.reflections.view, &ibl.sampler),
             &self.lights.light_tables,
             &self.lights.field,

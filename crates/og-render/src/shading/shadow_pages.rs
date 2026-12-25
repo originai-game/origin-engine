@@ -35,16 +35,24 @@ pub(crate) fn layout_entry(stages: wgpu::ShaderStages) -> wgpu::BindGroupLayoutE
     wgpu::BindGroupLayoutEntry {
         binding: 15,
         visibility: stages,
-        ty: wgpu::BindingType::StorageTexture {
-            access: wgpu::StorageTextureAccess::ReadOnly,
-            format: TABLE,
-            view_dimension: wgpu::TextureViewDimension::D2Array,
+        ty: if og_gpu::vsm_sampled() {
+            wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
+                view_dimension: wgpu::TextureViewDimension::D2Array,
+                multisampled: false,
+            }
+        } else {
+            wgpu::BindingType::StorageTexture {
+                access: wgpu::StorageTextureAccess::ReadOnly,
+                format: TABLE,
+                view_dimension: wgpu::TextureViewDimension::D2Array,
+            }
         },
         count: None,
     }
 }
 
-const SOURCE: &str = "
+pub(crate) const SOURCE: &str = "
 @group(0) @binding(0) var levels: texture_2d_array<f32>;
 @group(0) @binding(1) var back: texture_2d_array<u32>;
 struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) layer: u32 };
@@ -55,8 +63,8 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
 @fragment fn fs(in: Out) -> @builtin(frag_depth) f32 {
   let at = vec2<u32>(in.pos.xy);
   let e = textureLoad(back, at / 128u, in.layer, 0).r;
-  let from = vec2<u32>(e & 255u, (e >> 8u) & 255u) * 128u + at % 128u;
-  return textureLoad(levels, from, e >> 16u, 0).r;
+  let source = vec2<u32>(e & 255u, (e >> 8u) & 255u) * 128u + at % 128u;
+  return textureLoad(levels, source, e >> 16u, 0).r;
 }";
 
 impl ShadowPages {
@@ -77,7 +85,8 @@ impl ShadowPages {
         // after a while of allocation.
         let mut to: Vec<u32> = (0..count as u32).collect();
         let mut seed = 0x9e37_79b9u32;
-        for i in (1..count).rev() {
+        let shuffled = std::env::var_os("OG_VSM_IN_ORDER").is_none();
+        for i in (1..if shuffled { count } else { 0 }).rev() {
             seed ^= seed << 13;
             seed ^= seed >> 17;
             seed ^= seed << 5;
@@ -122,14 +131,28 @@ impl ShadowPages {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             });
-            (Upload { texture, words, row }, view)
+            (
+                Upload {
+                    texture,
+                    words,
+                    row,
+                },
+                view,
+            )
         };
-        let (up, table) = texture("shadow pages", &table, wgpu::TextureUsages::STORAGE_BINDING);
+        let (up, table) = texture(
+            "shadow pages",
+            &table,
+            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         if levels == 0 {
             return ShadowPages { table, fill: None };
         }
-        let (up_back, back) =
-            texture("shadow pages back", &back, wgpu::TextureUsages::TEXTURE_BINDING);
+        let (up_back, back) = texture(
+            "shadow pages back",
+            &back,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let layers_view = |first, count| {
             atlas.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("shadow pages"),

@@ -30,6 +30,7 @@ pub fn shader_sources() -> Vec<ShaderSource> {
     let mut out = Vec::new();
     shaders::mechanism_sources(&mut out);
     let mut add = |label: &str, wgsl: String| out.push(ShaderSource::plain(label, wgsl));
+    add("shadow pages fill", crate::shadow_pages::SOURCE.into());
     crate::sprites::shader_sources(&mut add);
     crate::media::shader_sources(&mut add);
     add("pre-skin", crate::mesh::pre_skin::source());

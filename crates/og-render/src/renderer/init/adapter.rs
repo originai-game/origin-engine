@@ -62,6 +62,11 @@ impl Renderer {
                 .max_storage_buffers_per_shader_stage
                 .max(16)
                 .min(per_stage.max_storage_buffers_per_shader_stage);
+            // The page table is the terrain's fifth (shadow_pages.rs).
+            limits.max_storage_textures_per_shader_stage = limits
+                .max_storage_textures_per_shader_stage
+                .max(8)
+                .min(per_stage.max_storage_textures_per_shader_stage);
             limits.max_storage_buffer_binding_size = limits
                 .max_storage_buffer_binding_size
                 .max(512 * 1024 * 1024)

@@ -103,6 +103,7 @@ impl Pass for VolumetricPass {
                 &r.shadows.atlas.array_view,
                 &r.shadows.compare,
                 &r.shadows.cookies.view,
+                &r.shadows.atlas.pages.table,
             ),
             &r.lights.light_tables,
             &crate::volumetric::FroxelAmbient {

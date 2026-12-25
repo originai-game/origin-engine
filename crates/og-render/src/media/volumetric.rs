@@ -1548,7 +1548,12 @@ impl Volumetric {
         device: &wgpu::Device,
         encoder: &mut crate::Encoder,
         frame: &wgpu::Buffer,
-        (atlas, compare, cookies): (&wgpu::TextureView, &wgpu::Sampler, &wgpu::TextureView),
+        (atlas, compare, cookies, pages): (
+            &wgpu::TextureView,
+            &wgpu::Sampler,
+            &wgpu::TextureView,
+            &wgpu::TextureView,
+        ),
         tables: &wgpu::Buffer,
         ambient: &FroxelAmbient<'_>,
         (caustics, cloud_shadow): (&wgpu::Buffer, &wgpu::TextureView),
@@ -1590,6 +1595,7 @@ impl Volumetric {
                     (10, caustics.as_entire_binding()),
                     (12, wgpu::BindingResource::TextureView(cloud_shadow)),
                     (13, wgpu::BindingResource::TextureView(cookies)),
+                    (15, wgpu::BindingResource::TextureView(pages)),
                 ],
             )
         });

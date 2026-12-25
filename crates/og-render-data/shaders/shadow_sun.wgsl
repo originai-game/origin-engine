@@ -89,10 +89,10 @@ const SUN_BANDS: vec2<f32> = vec2<f32>(0.35, 2.5);
 const SUN_BAND_MIDDLES: vec3<f32> = vec3<f32>(0.15, 1.2, 6.0);
 
 // The level whose texels a penumbra `width` metres wide spans at most a
-// dozen of, `c` or a coarser one that holds the point.
+// dozen (or six) of, `c` or a coarser one that holds the point.
 fn cascade_wide(c: u32, width: f32) -> u32 {
   if (OG_VSM == 0u) { return c; }
-  let up = u32(max(ceil(log2(max(width / (12.0 * frame.cascade_bias[c].x), 1.0))), 0.0));
+  let up = u32(max(ceil(log2(max(width / (select(12.0, 6.0, OG_VSM >= 5u) * frame.cascade_bias[c].x), 1.0))), 0.0));
   return min(c + up, max(c, u32(frame.light_dir.w) - 1u));
 }
 

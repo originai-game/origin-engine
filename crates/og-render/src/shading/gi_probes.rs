@@ -1689,7 +1689,7 @@ impl GiProbes {
         device: &wgpu::Device,
         encoder: &mut crate::Encoder,
         frame_buffer: &wgpu::Buffer,
-        (atlas, compare): (&wgpu::TextureView, &wgpu::Sampler),
+        (atlas, compare, pages): (&wgpu::TextureView, &wgpu::Sampler, &wgpu::TextureView),
         (reflections, ibl_sampler): (&wgpu::TextureView, &wgpu::Sampler),
         light_tables: &wgpu::Buffer,
         field: &crate::field::Field,
@@ -1724,6 +1724,7 @@ impl GiProbes {
                         (7, light_tables.as_entire_binding()),
                         (8, probes.as_entire_binding()),
                         (12, wgpu::BindingResource::TextureView(cloud_shadow)),
+                        (15, wgpu::BindingResource::TextureView(pages)),
                     ],
                 )
             },

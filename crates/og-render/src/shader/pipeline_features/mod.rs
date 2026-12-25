@@ -295,12 +295,19 @@ pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
     (
         "shadow_sun_pcss",
         "  let turn = shadow_turn(at.uv / shadow_texel());\n\
-           let search = clamp(frame.shadow.x * 6.0 / at.texel, 2.0, 24.0);\n\
-           let blockers = shadow_blocker_search(r, at.uv, at.depth, search, turn);\n\
+           var seek = at;\n\
+           var seek_rect = r;\n\
+           if (OG_VSM >= 5u) {\n\
+             let k = cascade_wide(c, frame.shadow.x * 6.0);\n\
+             seek = cascade_at(k, p, n, n_dot_l);\n\
+             seek_rect = cascade_rect(k);\n\
+           }\n\
+           let search = clamp(frame.shadow.x * 6.0 / seek.texel, 2.0, 24.0);\n\
+           let blockers = shadow_blocker_search(seek_rect, seek.uv, seek.depth, search, turn);\n\
            if (blockers.y <= 0.0) {\n\
              lit = 1.0;\n\
            } else {\n\
-             let blocker_dist = max((at.depth - blockers.x) / max(at.per_metre, 1e-6), 0.0);\n\
+             let blocker_dist = max((seek.depth - blockers.x) / max(seek.per_metre, 1e-6), 0.0);\n\
              let width = frame.shadow.x * blocker_dist;\n\
              let w = cascade_wide(c, width);\n\
              if (w == c) {\n\

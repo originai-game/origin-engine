@@ -48,7 +48,12 @@ fn shadow_page(r: ShadowRect, uv: vec2<f32>) -> ShadowRect {
 // `r` narrowed to one physical page where a disc of `radius` texels at `uv`
 // lies in it: one look at the page table for all its taps.
 fn shadow_focus(r: ShadowRect, uv: vec2<f32>, radius: f32) -> ShadowRect {
-  if (OG_VSM != 3u || !r.paged) { return r; }
+  if (OG_VSM < 3u || !r.paged) { return r; }
+  if (OG_VSM == 4u) {
+    let e = textureLoad(shadow_pages, vec2<i32>(0), i32(r.layer)).r;
+    return ShadowRect(r.lo, r.hi, e >> 16u, vec2<f32>(0.0), false);
+  }
+  if (OG_VSM == 6u) { return shadow_page(r, uv); }
   let reach = (radius + 1.0) * shadow_texel();
   let a = floor(clamp(uv - reach, r.lo, r.hi) * PAGES);
   let b = floor(clamp(uv + reach, r.lo, r.hi) * PAGES);

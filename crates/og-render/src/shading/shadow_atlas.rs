@@ -137,7 +137,13 @@ impl ShadowAtlas {
             cascades,
             shelter,
             far,
-            pages: crate::shadow_pages::ShadowPages::new(device, &texture, side, first_page_layer, paged),
+            pages: crate::shadow_pages::ShadowPages::new(
+                device,
+                &texture,
+                side,
+                first_page_layer,
+                paged,
+            ),
             texture,
         }
     }

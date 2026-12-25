@@ -35,11 +35,19 @@ pub fn compat_wgsl(wgsl: &str) -> String {
     shader_composer::lower_compat(wgsl).into_owned()
 }
 
+/// Whether the experiment's page table is a sampled texture (OG_VSM_TEX).
+pub fn vsm_sampled() -> bool {
+    vsm_mode() > 0 && std::env::var_os("OG_VSM_TEX").is_some()
+}
+
 /// The virtual shadow experiment's mode (frame.wgsl `OG_VSM`).
 pub fn vsm_mode() -> u32 {
     static MODE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| {
-        std::env::var("OG_VSM").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+        std::env::var("OG_VSM")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
     })
 }
 
@@ -55,7 +63,24 @@ pub fn maybe_compat_wgsl<'a>(
     let wgsl = match vsm_mode() {
         0 => wgsl,
         m if wgsl.contains(VSM) => {
-            wgsl.replace(VSM, &format!("const OG_VSM: u32 = {m}u;")).into()
+            let set = wgsl.replace(VSM, &format!("const OG_VSM: u32 = {m}u;"));
+            if vsm_sampled() {
+                set.replace(
+                    "var shadow_pages: texture_storage_2d_array<r32uint, read>;",
+                    "var shadow_pages: texture_2d_array<u32>;",
+                )
+                .replace(
+                    "textureLoad(shadow_pages, page, i32(r.layer))",
+                    "textureLoad(shadow_pages, page, i32(r.layer), 0)",
+                )
+                .replace(
+                    "textureLoad(shadow_pages, vec2<i32>(0), i32(r.layer))",
+                    "textureLoad(shadow_pages, vec2<i32>(0), i32(r.layer), 0)",
+                )
+                .into()
+            } else {
+                set.into()
+            }
         }
         _ => wgsl,
     };
