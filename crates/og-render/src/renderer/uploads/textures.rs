@@ -357,7 +357,7 @@ fn write_encoded_levels(
     texture: &wgpu::Texture,
     desc: &crate::TextureDesc,
     format: wgpu::TextureFormat,
-    levels: &[Vec<u8>],
+    levels: &[crate::Texels],
 ) {
     let (bw, bh) = format.block_dimensions();
     let block_bytes = desc.format.block_bytes();
@@ -374,7 +374,7 @@ fn write_encoded_levels(
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            data,
+            &data.bytes(),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(blocks_w * block_bytes),

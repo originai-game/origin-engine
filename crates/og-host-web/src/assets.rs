@@ -308,7 +308,7 @@ pub fn og_web_put_texture_encoded(
     width: u32,
     height: u32,
     srgb: bool,
-    levels: Vec<u8>,
+    levels: js_sys::Uint8Array,
 ) -> Vec<u8> {
     let Some(key) = job_key(&key) else {
         return wire::encode_result::<()>(Err(format!("{key}: not a transcoder job's key")));
@@ -322,21 +322,28 @@ pub fn og_web_put_texture_encoded(
         UNTRANSCODED.with(|u| u.borrow_mut().insert(key, reason.clone()));
         return wire::encode_result::<()>(Err(reason));
     };
-    let mut split = Vec::new();
-    let mut at = 0;
-    let mut level = 0;
-    while at < levels.len() && level < 32 {
-        let n = format.level_bytes(width, height, level);
-        let end = (at + n).min(levels.len());
-        split.push(levels[at..end].to_vec());
-        at = end;
-        level += 1;
-    }
     let is_xyra = NORMAL_XYRA.with(|t| t.borrow().contains(&key));
-    if format == og_render::TextureFormat::Rgba8 && is_xyra {
-        for mip in &mut split {
-            og_bundle::runtime::decode_normal_xyra(mip);
-        }
+    let whole = levels.length();
+    let page = std::sync::Arc::new(PageBytes::new(levels));
+    let mut split: Vec<og_render::Texels> = Vec::new();
+    let mut at = 0;
+    while at < whole && split.len() < 32 {
+        let n = format.level_bytes(width, height, split.len() as u32) as u32;
+        let end = at.saturating_add(n).min(whole);
+        split.push(if format == og_render::TextureFormat::Rgba8 {
+            let mut mip = page.read(at..end);
+            if is_xyra {
+                og_bundle::runtime::decode_normal_xyra(&mut mip);
+            }
+            mip.into()
+        } else {
+            let page = page.clone();
+            og_render::Texels::Host {
+                len: (end - at) as usize,
+                read: std::sync::Arc::new(move || page.read(at..end)),
+            }
+        });
+        at = end;
     }
     let color_space = if srgb && !format.two_channel() {
         og_render::ColorSpace::Srgb
@@ -370,6 +377,38 @@ pub fn og_web_put_texture_encoded(
             .insert(key, og_render::TextureSource::Encoded(upload))
     });
     wire::encode_result(Ok(()))
+}
+
+thread_local! {
+    /// The arrays [`PageBytes`] name. They live on the engine's thread, which
+    /// alone puts, reads and drops textures.
+    static PAGE_BYTES: std::cell::RefCell<og_core::IdMap<u32, js_sys::Uint8Array>> = const { std::cell::RefCell::new(og_core::IdMap::new()) };
+}
+
+/// Bytes left in the page's memory, until this drops.
+struct PageBytes(u32);
+
+impl PageBytes {
+    fn new(bytes: js_sys::Uint8Array) -> Self {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        PAGE_BYTES.with(|p| p.borrow_mut().insert(id, bytes));
+        PageBytes(id)
+    }
+
+    fn read(&self, range: std::ops::Range<u32>) -> Vec<u8> {
+        PAGE_BYTES.with(|p| {
+            p.borrow()[&self.0]
+                .subarray(range.start, range.end)
+                .to_vec()
+        })
+    }
+}
+
+impl Drop for PageBytes {
+    fn drop(&mut self) {
+        let _ = PAGE_BYTES.try_with(|p| p.borrow_mut().remove(&self.0));
+    }
 }
 
 /// The Worker's `inflate(key, zlibBytes)`, called to inflate a terrain

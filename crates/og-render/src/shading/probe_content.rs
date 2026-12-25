@@ -94,7 +94,7 @@ impl ProbeContent {
             } else if let Some(up) = scene.texture_upload(t) {
                 h.write_str(&format!("{:?}", up.desc));
                 for level in &up.levels {
-                    h.write(level);
+                    h.write(&level.bytes());
                 }
             } else {
                 // A render target: what it holds changes as it is drawn.

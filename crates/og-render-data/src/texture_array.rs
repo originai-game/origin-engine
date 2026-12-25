@@ -136,7 +136,11 @@ impl TextureArrayData {
             .layers
             .iter()
             .map(|l| match l {
-                TextureSource::Encoded(u) => u.levels.concat(),
+                TextureSource::Encoded(u) => u
+                    .levels
+                    .iter()
+                    .flat_map(|l| l.bytes().into_owned())
+                    .collect(),
                 TextureSource::Target(t) => vec![0; t.width as usize * t.height as usize * 4],
                 TextureSource::Rgba(t) => {
                     let mut out = t.rgba.clone();
@@ -189,7 +193,7 @@ mod tests {
                 color_space: ColorSpace::Linear,
                 normal_ra,
             },
-            levels: vec![vec![0u8; bytes]],
+            levels: vec![vec![0u8; bytes].into()],
             opaque: false,
             mean_linear_rgb: None,
         })

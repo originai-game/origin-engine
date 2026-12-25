@@ -125,7 +125,9 @@ pub use terrain_tiles::{
     HeightPyramid, HoleCounts, MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES, TERRAIN_TILE, TerrainLayout,
     TerrainTile, TileBuild, pack_hole_words,
 };
-pub use texture::{TextureCompression, TextureDesc, TextureFormat, TextureFormats, TextureUpload};
+pub use texture::{
+    Texels, TextureCompression, TextureDesc, TextureFormat, TextureFormats, TextureUpload,
+};
 pub use texture_array::{TextureArrayData, TextureArrayHandle, TextureArrayInfo};
 pub use ui::{
     UiMaterialShader, example_ui_material, ui_builtin_module_source, ui_material_module_source,
