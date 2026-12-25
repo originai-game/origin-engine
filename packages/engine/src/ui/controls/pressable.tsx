@@ -64,6 +64,7 @@ export function Pressable(props: PressableProps): UiChild {
       {...states.handlers}
       part={undefined}
       frame={look().frame}
+      feedback={look().feedback}
       data-lit={states.lit() || undefined}
       data-selected={props.selected || undefined}
       data-disabled={props.disabled || undefined}

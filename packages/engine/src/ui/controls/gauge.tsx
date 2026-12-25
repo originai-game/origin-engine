@@ -68,6 +68,7 @@ export function Gauge(props: GaugeProps): UiChild {
     <View
       role="meter"
       frame={look().frame}
+      feedback={look().feedback}
       label={props.label}
       valueText={props.valueText ?? `${figure()}${props.unit ? ` ${props.unit}` : ""}`}
       valueMin={0}

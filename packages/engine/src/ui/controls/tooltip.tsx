@@ -195,13 +195,13 @@ export function Tooltip(props: TooltipProps): UiChild {
                 </>
               }
             >
-              <View frame={look().frame} class={`relative ${look().class}`}>
+              <View frame={look().frame} feedback={look().feedback} class={`relative ${look().class}`}>
                 <Show when={props.arrow !== false && look().piece("arrow")}>
                   <View class={`${ARROW} ${look().piece("arrow")}`} />
                 </Show>
                 {renderContent()}
               </View>
-              <View frame={look().frame} class={`relative ${look().class}`}>{renderCompare()}</View>
+              <View frame={look().frame} feedback={look().feedback} class={`relative ${look().class}`}>{renderCompare()}</View>
             </Show>
           </View>
         </Portal>

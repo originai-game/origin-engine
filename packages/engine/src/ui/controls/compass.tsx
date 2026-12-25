@@ -101,7 +101,7 @@ export function Compass(props: CompassProps): UiChild {
     return out;
   };
   return (
-    <View role="img" label={props.label} frame={look().frame} class={`w-pane-sm max-w-full flex-col items-center pointer-events-none ${look().class} ${props.class ?? ""}`}>
+    <View role="img" label={props.label} frame={look().frame} feedback={look().feedback} class={`w-pane-sm max-w-full flex-col items-center pointer-events-none ${look().class} ${props.class ?? ""}`}>
       <View class={look().piece("caret")} />
       <View class="relative w-full h-9">
         <View class={`absolute inset-0 ${look().piece("strip")}`}>

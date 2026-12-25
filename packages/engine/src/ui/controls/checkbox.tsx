@@ -118,6 +118,7 @@ export function Checkbox(props: CheckboxProps): UiChild {
       {...states.handlers}
       part={undefined}
       frame={look().frame}
+      feedback={look().feedback}
       data-lit={states.lit() || undefined}
       data-selected={checkedState() === true || undefined}
       data-disabled={disabled() || undefined}

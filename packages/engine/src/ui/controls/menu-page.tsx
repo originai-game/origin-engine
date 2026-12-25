@@ -176,6 +176,7 @@ export function MenuPage(props: MenuPageProps): UiChild {
         onAction={{ ...(props.onClose ? { back: close } : {}), tabPrev: () => step(-1), tabNext: () => step(1) }}
         role="group"
         frame={look().frame}
+        feedback={look().feedback}
         label={props.title}
         agentId={props.id}
         agentActions="close section"
@@ -353,6 +354,7 @@ export function SettingRow(props: SettingRowProps): UiChild {
     <View
       role="group"
       frame={look().frame}
+      feedback={look().feedback}
       label={props.label}
       description={props.description}
       agentId={props.id}

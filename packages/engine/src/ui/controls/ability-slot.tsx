@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Image, Show, Text, View, formatNumber, usePart, type UiEvent } from "@origingame/engine/ui";
+import { Image, Show, Text, View, createEffect, createSignal, formatNumber, untrack, usePart, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { Socket } from "./plate";
 
@@ -67,10 +67,18 @@ export function AbilitySlot(props: AbilitySlotProps) {
   const ready = () => props.ready !== false && !props.unaffordable && left() === 0;
   const dim = () => props.pressed === false || props.unaffordable === true || (props.ready === false && left() <= 0);
   const look = usePart("slot", () => props.part);
+  // One more each time it is back from its wait.
+  const returns = createSignal(0);
+  let waited = false;
+  createEffect(() => {
+    const waits = left() > 0;
+    if (waited && !waits) returns.set(untrack(returns) + 1);
+    waited = waits;
+  });
   const inside = () => (
     <View class="absolute inset-0 items-center justify-center">
-      {/* Back from its wait, the picture kicks once. */}
-      <View class="absolute inset-0 items-center justify-center" cue="pop" cueKey={left() > 0 ? 0 : 1}>
+      {/* Back from its wait, the picture kicks once; the part's `feedback` may answer the `pop`. */}
+      <View class="absolute inset-0 items-center justify-center" cue="pop" cueKey={returns()}>
         <Image hidden src={props.icon} class={look().piece("icon")} />
       </View>
       <Show when={left() > 0}>
@@ -102,6 +110,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
       data-cooling={left() > 0}
       data-unaffordable={props.unaffordable === true}
       data-dim={dim() || undefined}
+      feedback={look().feedback}
       class={`group/part z-0 flex-col items-center flex-none gap-y-1 ${props.onPress ? "pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus active:translate-y-px" : "pointer-events-none"} ${props.class ?? ""}`}
     >
       <Socket part={props.part ?? "slot"} look={look()} width={props.size ?? 48} over={count()}>

@@ -91,7 +91,7 @@ export function Plate(props: PlateProps): UiChild {
   const picture = () => (sized() ? { left: `${-shown()[0] * scale()}px`, top: `${-shown()[1] * scale()}px`, width: `${size()[0] * scale()}px`, height: `${size()[1] * scale()}px` } : undefined);
   // z-0: the picture's and the openings' layers are its own, so a veil after it covers it whole.
   return provide(PlateContext, { look, scale, shown }, () => (
-    <View {...(props as HostProps)} part={undefined} class={`relative z-0 flex-none ${sized() ? "" : "size-full"} ${look().class} ${props.class ?? ""}`} style={box()}>
+    <View {...(props as HostProps)} part={undefined} feedback={look().feedback} class={`relative z-0 flex-none ${sized() ? "" : "size-full"} ${look().class} ${props.class ?? ""}`} style={box()}>
       <Show when={look().art}>
         <Image hidden src={look().art!.src} class={`absolute z-10 pointer-events-none ${sized() ? "" : "inset-0 size-full"}`} style={picture()} />
       </Show>

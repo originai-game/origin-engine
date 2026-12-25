@@ -256,6 +256,8 @@ export interface HostProps {
   exitSound?: "open" | "close" | "error" | "reward" | "toggle" | "tab" | "levelup" | "purchase" | "countdown" | "tick" | "step" | "swipe" | "notify" | "unlock" | undefined;
   /** Haptic preset played when this node fires a non-hover interaction or sound cue (`"none"` silences the pack/default haptic). */
   haptic?: "tick" | "tap" | "thud" | "double" | "buzz" | "success" | "warning" | "error" | "none" | undefined;
+  /** The skin's part whose `feedback` this node's events play, and those of what is in it; a `part` sets it. */
+  feedback?: string | undefined;
   /** One-shot motion cue played over the node's resting style (`"shake"`, `"flash"`, `"recoil"`, `"beat"`, `"nudge"`, `"stamp"`, `"pop"`, `"trauma"`). Fires when `cueKey` changes (or when `cue` is set without `cueKey`). */
   cue?: "shake" | "flash" | "recoil" | "beat" | "nudge" | "stamp" | "pop" | "trauma" | string | undefined;
   /** Event key / counter that re-triggers `cue` whenever it changes (`0`, `false`, or empty stays silent so initial zero counters do not fire on mount). */

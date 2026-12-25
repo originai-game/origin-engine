@@ -193,6 +193,9 @@ pub(super) struct Per {
     /// `haptic`: preset override played with non-hover interactions and cues
     /// (empty: pack/default; `"none"`: silence).
     pub haptic: Box<str>,
+    /// `feedback`: the skin's part whose sounds and haptics its events play,
+    /// and those of what is in it (empty: the part around it).
+    pub feedback: Box<str>,
     /// `cue`: one-shot motion cue name (`shake`, `flash`, `recoil`, `beat`,
     /// `nudge`, `stamp`, `pop`).
     pub motion_cue: Box<str>,
@@ -333,14 +336,40 @@ impl Cue {
     }
 }
 
-/// The pack's sounds with their clips loaded: by scope (`""` the pack's
-/// generic ones, else `Component.slot[.variant]`), then by event.
+/// The scope of what a skin says of every part; `""` is the engine's own, and
+/// any other scope is a part's name.
+pub const SKIN_SCOPE: &str = "*";
+
+/// The UI's sounds with their clips loaded, by scope, then by event.
 pub type SoundTable = std::collections::BTreeMap<String, std::collections::BTreeMap<String, Cue>>;
 
-/// The pack's haptic patterns: by scope (`""` pack-wide, else
-/// `Component.slot[.variant]`), then by event.
+/// The UI's haptic patterns, by scope, then by event.
 pub type HapticTable =
     std::collections::BTreeMap<String, std::collections::BTreeMap<String, og_ui_model::Haptic>>;
+
+/// The sound of `event` in the first of `scopes` that has one, for the event
+/// or what it falls back to: a scope that gives `press` answers its own
+/// `confirm`, before a wider scope's.
+pub fn heard<'a>(table: &'a SoundTable, scopes: &[&str], event: &str) -> Option<&'a Cue> {
+    scopes.iter().find_map(|scope| {
+        let events = table.get(*scope)?;
+        std::iter::successors(Some(event), |ev| crate::pack::sound_fallback(ev))
+            .find_map(|ev| events.get(ev))
+    })
+}
+
+/// As [`heard`], the haptic pattern of `event`; a slider's `tick` has only its own.
+pub fn felt(table: &HapticTable, scopes: &[&str], event: &str) -> Option<og_ui_model::Haptic> {
+    scopes.iter().find_map(|scope| {
+        let events = table.get(*scope)?;
+        std::iter::successors(Some(event), |ev| {
+            (*ev != "tick")
+                .then(|| crate::pack::sound_fallback(ev))
+                .flatten()
+        })
+        .find_map(|ev| events.get(ev).copied())
+    })
+}
 
 /// One sound to play ([`Tree::take_sounds`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -831,13 +860,11 @@ impl Tree {
             .then(|| (f32::from(self.input.streak_count) / 8.0).clamp(0.0, 1.0))
     }
 
-    /// `e` plays `event`: its slot's sound (with its variant, then
-    /// without), else the pack's generic one; an event no scope has falls
-    /// back along [`crate::pack::sound_fallback`] (`purchase` to
-    /// `confirm`, then `press`). Also emits its haptic pattern (explicit
-    /// `haptic` prop, else pack `haptics` by scope, else
-    /// [`og_ui_model::event_haptic`], skipping `hover`, `focus` and `tick`
-    /// defaults except subtle gamepad `focus` ticks).
+    /// `e` plays `event`: the sound of the nearest skin's part around it
+    /// that has one, else the skin's own, else the engine's ([`heard`]).
+    /// Also emits its haptic pattern (explicit `haptic` prop, else the same
+    /// scopes', else [`og_ui_model::event_haptic`], skipping `hover`,
+    /// `focus` and `tick` defaults except subtle gamepad `focus` ticks).
     pub(super) fn sound(&mut self, e: u32, event: &str) {
         self.sound_with(e, event, None);
     }
@@ -870,11 +897,22 @@ impl Tree {
         } else {
             0.0
         };
-        let scopes = [Some("")];
-        if !self.input.sounds.is_empty() {
-            let table = &self.input.sounds;
-            let cue = std::iter::successors(Some(event), |ev| crate::pack::sound_fallback(ev))
-                .find_map(|ev| scopes.iter().flatten().find_map(|s| table.get(*s)?.get(ev)));
+        let (sounds, haptics) = (self.input.sounds.clone(), self.input.haptics_table.clone());
+        let mut scopes: Vec<&str> = Vec::new();
+        let mut up = e;
+        while up != NONE {
+            if let Some(p) = self.input.per.get(up as usize)
+                && !p.feedback.is_empty()
+            {
+                // The tables' own names, so that the tree is free to change.
+                scopes.extend(sounds.get_key_value(&*p.feedback).map(|(k, _)| k.as_str()));
+                scopes.extend(haptics.get_key_value(&*p.feedback).map(|(k, _)| k.as_str()));
+            }
+            up = self.els[up as usize].parent;
+        }
+        scopes.extend([SKIN_SCOPE, ""]);
+        if !sounds.is_empty() {
+            let cue = heard(&sounds, &scopes, event);
             let last_sound = last_entry.map(|x| x.1);
             if let Some(mut play) =
                 cue.and_then(|c| c.pick_avoid(&mut self.input.sound_rng, rise, last_sound))
@@ -895,23 +933,7 @@ impl Tree {
             None
         };
         let haptic = override_haptic.unwrap_or_else(|| {
-            let h_table = &self.input.haptics_table;
-            let from_pack = if h_table.is_empty() {
-                None
-            } else {
-                std::iter::successors(Some(event), |ev| {
-                    (*ev != "tick")
-                        .then(|| crate::pack::sound_fallback(ev))
-                        .flatten()
-                })
-                .find_map(|ev| {
-                    scopes
-                        .iter()
-                        .flatten()
-                        .find_map(|s| h_table.get(*s)?.get(ev).copied())
-                })
-            };
-            from_pack.unwrap_or_else(|| {
+            felt(&haptics, &scopes, event).unwrap_or_else(|| {
                 if event == "focus" && self.input.pad {
                     crate::pack::parse_haptic("tick").unwrap_or(og_ui_model::Haptic::NONE)
                 } else if matches!(event, "hover" | "focus" | "tick") {
