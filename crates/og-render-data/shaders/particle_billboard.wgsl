@@ -20,6 +20,48 @@ fn rain_in_view(at: vec3<f32>, vel: vec3<f32>) -> bool {
   return all(abs(clip.xy) <= vec2<f32>(1.02 * clip.w) + abs(reach.xy) + abs(reach.w));
 }
 
+// The least width (pixels of the target) of a puff whose corners gather the
+// light around it (`corner_around`). Under it six vertices' gathers cost more
+// than the fragments': 40 000 specks took three times as long at 4 pixels, as
+// long at 16 to 24.
+const CORNER_PIXELS: f32 = 20.0;
+// Where on the way from the puff's middle to a corner it gathers it: within its
+// medium, which thins to nothing at the quad's edge.
+const CORNER_REACH: f32 = 0.5;
+
+// `p` brought before what hides it from the eye, as `puff_lit` does at a
+// fragment, and how far behind that it was (m into the view). Past the view's
+// edge, where the scene's depth is not known, from the edge.
+fn before_scene(p: vec3<f32>) -> vec4<f32> {
+  let at = view.view_proj * vec4<f32>(p, 1.0);
+  if (at.w <= 1e-4) { return vec4<f32>(p, 0.0); }
+  let right = view.cam_right.xyz;
+  let up = view.cam_up.xyz;
+  let ndc = at.xy / at.w;
+  let on = clamp(ndc, vec2<f32>(-1.0), vec2<f32>(1.0));
+  let metres = (on - ndc) * at.w / max(abs(vec2<f32>((view.view_proj * vec4<f32>(right, 0.0)).x, (view.view_proj * vec4<f32>(up, 0.0)).y)), vec2<f32>(1e-6));
+  let shown = p + right * metres.x + up * metres.y;
+  let size = vec2<i32>(textureDimensions(scene_depth));
+  let texel = min(vec2<i32>((on * vec2<f32>(0.5, -0.5) + 0.5) * vec2<f32>(size)), size - vec2<i32>(1));
+  let hidden = max(dot(shown - view.cam_pos.xyz, view.cam_forward.xyz) - textureLoad(scene_depth, texel, 0).r, 0.0);
+  let v = toward_eye(shown);
+  return vec4<f32>(shown - v * (hidden / dot(v, view.cam_forward.xyz)), hidden);
+}
+
+// Where a corner of a puff round `center` takes the light around it: before
+// the wall or the ground it lies behind, whose far side is another room's. A
+// corner that something nearer than the puff's ball hides takes the light at
+// its middle.
+fn corner_point(corner: ParticleOut, center: vec3<f32>) -> vec3<f32> {
+  let p = mix(center, corner.world, CORNER_REACH);
+  if (corner.depth.z >= 0.0) { return p; }
+  let reach = 2.0 * corner.depth.y;
+  let own = before_scene(p);
+  if (own.w <= reach) { return own.xyz; }
+  let middle = before_scene(center);
+  return select(center, middle.xyz, middle.w <= reach);
+}
+
 fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   var o: ParticleOut;
   o.clip = vec4f(2.0, 2.0, 2.0, 1.0);
@@ -245,9 +287,11 @@ fn vs_billboard(vi: u32, slot: ParticleIn, res_scale: f32) -> ParticleOut {
   o.world = world;
   o.normal = -view.cam_forward.xyz;
   // The light around a puff turns slowly across it: its corners carry it, for
-  // a gather of the probes at each of millions of fragments.
-  if (fx_kind(emitter.look) == FX_MEDIUM && u32(emitter.render.w) == AROUND_FIELD && emitter.info.w == 0u) {
-    o.around = corner_around(world);
+  // a gather of the probes at each of millions of fragments. (The sun's view
+  // draws no light.)
+  if (fx_kind(emitter.look) == FX_MEDIUM && u32(emitter.render.w) == AROUND_FIELD && emitter.info.w == 0u
+    && diameter >= CORNER_PIXELS * pixel && view.cam_forward.w == 0.0) {
+    o.around = corner_around(o, world - centered_offset);
   }
   return o;
 }

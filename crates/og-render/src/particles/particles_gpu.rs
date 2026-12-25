@@ -976,12 +976,12 @@ pub(crate) fn swept_bound(
 /// [`crate::Caps::VERTEX_STORAGE`]), else at each fragment.
 pub(crate) fn frame_source(frame_wgsl: &str, vertex_storage: bool) -> String {
     let around = if vertex_storage {
-        "medium_around(p, toward_eye(p), vec2<f32>(0.0), AROUND_FIELD), 1.0"
+        "let p = corner_point(corner, center); return vec4<f32>(medium_around(p, toward_eye(p), vec2<f32>(0.0), AROUND_FIELD), 1.0);"
     } else {
-        "0.0"
+        "return vec4<f32>(0.0);"
     };
     format!(
-        "{frame_wgsl}\nfn corner_around(p: vec3<f32>) -> vec4<f32> {{ return vec4<f32>({around}); }}\n"
+        "{frame_wgsl}\nfn corner_around(corner: ParticleOut, center: vec3<f32>) -> vec4<f32> {{ {around} }}\n"
     )
 }
 
