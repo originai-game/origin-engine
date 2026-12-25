@@ -142,8 +142,16 @@ pub(super) fn grow_leaves(
                         let v = variant.next_u32() % (VARIANTS * VARIANTS);
                         blade(out, &f, [len, width], &around, coarse, v, c, wind);
                     }
-                    LeafShape::Needles => needles(out, &f, len, width, c, wind),
-                    LeafShape::Shoot => shoot(out, &f, len, width, c, wind),
+                    // A needle is round: it is lit as it lies, not as its
+                    // crown does, or a whole tuft shines at once.
+                    LeafShape::Needles | LeafShape::Shoot => {
+                        let f = Frame { dome: None, ..f };
+                        if lv.shape == LeafShape::Shoot {
+                            shoot(out, &f, len, width, c, wind);
+                        } else {
+                            needles(out, &f, len, width, c, wind);
+                        }
+                    }
                     LeafShape::Tuft => {
                         card(out, &f, len, width, c, wind);
                         let crossed = Frame {
@@ -627,7 +635,8 @@ fn needles(
 }
 
 /// A shoot stays attached as a unit in the wind. Stagger insertion points
-/// along a tapered twig; young needles close around the bud at its tip.
+/// along a tapered twig; young needles close around the bud at its tip. Each
+/// needle shows the light one side of its round, the next another.
 fn shoot(out: &mut PlantMesh, f: &Frame, length: f64, width: f64, color: [f32; 3], wind: [f32; 8]) {
     let mut verts = Vec::with_capacity(100);
     let mut tris = Vec::with_capacity(153);
@@ -650,7 +659,10 @@ fn shoot(out: &mut PlantMesh, f: &Frame, length: f64, width: f64, color: [f32; 3
         let tip = root + ray + y * (0.34 * (1.0 - t * t));
         let mid = root.lerp(tip, 0.58) + ray * 0.08 - y * (0.045 * (1.0 - t));
         let side = radial.cross(DVec3::Y) * (length * 0.018);
-        let normal = (tip - root).cross(side).normalize_or(DVec3::Y);
+        let face = (tip - root).cross(side).normalize_or(DVec3::Y);
+        let round = double::PI * ((f64::from(k) * 0.7548776662466927).fract() - 0.5);
+        let (sin, cos) = double::sin_cos(round);
+        let normal = face * cos + side.normalize_or(DVec3::X) * sin;
         let first = verts.len() as u32;
         verts.extend([
             (root, normal, uv, 0.58),
