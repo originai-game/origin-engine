@@ -37,7 +37,9 @@ use super::Tree;
 use super::input::Play;
 use super::ops::{Event, EventBit, Fired};
 use bytemuck::Zeroable;
-use og_bundle::vfx::{MAX_PARAMS, Vfx, VfxCue, VfxDrawKind, VfxElement, VfxInstance, VfxKind};
+use og_bundle::vfx::{
+    MAX_PARAMS, Vfx, VfxCue, VfxDrawKind, VfxElement, VfxInstance, VfxKind, VfxValues,
+};
 use og_core::glam::{Mat4, Vec3};
 use og_core::math;
 use og_draw::paint::{
@@ -255,7 +257,7 @@ struct Controls {
 }
 
 impl Controls {
-    fn resolve(&self, vfx: &Vfx) -> Result<[f32; MAX_PARAMS], String> {
+    fn resolve(&self, vfx: &Vfx) -> Result<VfxValues, String> {
         let mut given = [f32::NAN; MAX_PARAMS];
         let index = |name: &str| {
             vfx.params
@@ -317,7 +319,7 @@ pub(crate) struct Effect {
     controls: Controls,
     controls_dirty: bool,
     /// Values resolved against the current source for both step and paint.
-    params: Option<[f32; MAX_PARAMS]>,
+    params: Option<VfxValues>,
     /// `seed`.
     seed: u32,
     /// `delay`: seconds from the node's first paint (or its restart) to
@@ -581,7 +583,7 @@ impl Effect {
             scale: 1.0,
             tint: Vec3::ONE,
             hue: 0.0,
-            params,
+            values: params,
         };
         // The effect's space on screen: the screen over `unit`, +y up.
         let screen = Mat4::from_translation(Vec3::new(centre[0] / unit, -centre[1] / unit, 0.0));

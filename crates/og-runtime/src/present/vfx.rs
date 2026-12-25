@@ -121,7 +121,7 @@ struct Playing<'a> {
     slots: u64,
     /// Its og.Vfx.params as the asset reads them (`when`).
     #[cfg_attr(feature = "publish", allow(dead_code))]
-    params: [f32; og_bundle::vfx::MAX_PARAMS],
+    values: og_bundle::vfx::VfxValues,
 }
 
 impl Playing<'_> {
@@ -251,6 +251,7 @@ fn collect_playing<'a>(
     let start_s = Slot::of(layout, "startTick");
     let scale_s = Slot::of(layout, "scale");
     let tint_s = Slot::of(layout, "tint");
+    let amount_s = Slot::of(layout, "amount");
     let emission_s = Slot::of(layout, "emission");
     let hue_s = Slot::of(layout, "hue");
     let screen_s = Slot::of(layout, "screen");
@@ -339,7 +340,8 @@ fn collect_playing<'a>(
         let hue = v.num(&hue_s).map_or(0.0, |x| x as f32);
         let hue = if hue.is_finite() { hue } else { 0.0 };
         v.list_f32(&params_s, &mut params_buf);
-        let params = l.vfx.values(&params_buf);
+        let mut values = l.vfx.values(&params_buf);
+        values.amount = v.num(&amount_s).map_or(1.0, |x| x as f32);
         let scale_m = Mat4::from_scale(Vec3::splat(scale));
         // The entity's one alpha for every part (none: drawn at the tick).
         let alpha = if interpolated { h.blend_alpha(e) } else { None };
@@ -385,7 +387,7 @@ fn collect_playing<'a>(
                 scale,
                 tint,
                 hue,
-                params,
+                values,
             };
             l.vfx
                 .draws_at_with(&instance, elapsed_now, start, rate, stopped, |i| {
@@ -489,7 +491,7 @@ fn collect_playing<'a>(
             },
             drawn,
             slots,
-            params,
+            values,
         });
     }
     playing
@@ -695,7 +697,7 @@ pub(crate) fn extract(
                     Layer {
                         index,
                         kind: el.kind.name(),
-                        enabled: p.l.vfx.plays(index, &p.params),
+                        enabled: p.l.vfx.plays(index, &p.values),
                         active: (!cue).then(|| p.draws.iter().any(|d| d.element == index)),
                         drawn: (!cue).then_some(false),
                         system: None,
