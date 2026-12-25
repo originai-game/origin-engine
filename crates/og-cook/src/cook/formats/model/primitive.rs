@@ -705,7 +705,7 @@ pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32], aggrega
     let bits = |i: u32| pos[i as usize].map(f32::to_bits);
     let farthest = |corners: &[u32],
                     other: &[u32],
-                    bvh: &og_render_data::geometry::Bvh,
+                    (mesh, bvh): (&og_render_data::MeshData, &og_render_data::geometry::Bvh),
                     most: &dyn Fn(u32) -> f32| {
         let on: std::collections::HashSet<[u32; 3]> = other.iter().map(|&i| bits(i)).collect();
         let mut seen = vec![false; pos.len()];
@@ -714,16 +714,17 @@ pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32], aggrega
             if !std::mem::replace(&mut seen[i as usize], true)
                 && !on.contains(&bits(i))
                 && most(i) > worst
-                && let Some(d) = bvh.distance_above(Vec3::from(pos[i as usize]), worst)
+                && let Some(d) = bvh.distance_above(mesh, Vec3::from(pos[i as usize]), worst)
             {
                 worst = worst.max(d.min(most(i)));
             }
         }
         worst
     };
+    let (full_mesh, level_mesh) = (mesh(full), mesh(level));
     let (full_bvh, level_bvh) = (
-        og_render_data::geometry::Bvh::build(&mesh(full)),
-        og_render_data::geometry::Bvh::build(&mesh(level)),
+        og_render_data::geometry::Bvh::build(&full_mesh),
+        og_render_data::geometry::Bvh::build(&level_mesh),
     );
     let dropped = if aggregate {
         Default::default()
@@ -731,8 +732,12 @@ pub(crate) fn level_error(pos: &[[f32; 3]], full: &[u32], level: &[u32], aggrega
         dropped_pieces(pos, full, level)
     };
     let size = |i: u32| dropped.get(&bits(i)).copied().unwrap_or(f32::INFINITY);
-    farthest(level, full, &full_bvh, &|_| f32::INFINITY)
-        .max(farthest(full, level, &level_bvh, &size))
+    farthest(level, full, (&full_mesh, &full_bvh), &|_| f32::INFINITY).max(farthest(
+        full,
+        level,
+        (&level_mesh, &level_bvh),
+        &size,
+    ))
 }
 
 /// By the positions of its corners, the size (its box's diagonal) of each
