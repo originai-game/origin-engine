@@ -203,10 +203,6 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
     };
     let width = channel(|s| s.width);
     let height = channel(|s| s.height);
-    let lift = channel(|s| s.lift);
-    let coat = channel(|s| s.coat);
-    let density = channel(|s| s.density);
-    let stand = channel(|s| s.stand);
     let open = limb.ends.map(|e| e > 0.0);
     let mut points: Vec<DVec3> = Vec::with_capacity(bones * STEPS + 1);
     let mut ways: Vec<DVec3> = Vec::with_capacity(bones * STEPS + 1);
@@ -232,10 +228,29 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
         points.push(at);
         ways.push(tangent);
     }
-    let along_bones = |k: usize| k as f64 / STEPS as f64;
+    // Sections run on evenly by the metre: by the bone, a short one after a
+    // long one would crease the flesh at their joint.
+    let mut arcs = vec![0.0];
+    for p in points.windows(2) {
+        arcs.push(arcs[arcs.len() - 1] + (p[1] - p[0]).length());
+    }
+    let metres = |at: f64| {
+        let x = at * STEPS as f64;
+        let k = (x as usize).min(arcs.len() - 2);
+        arcs[k] + (arcs[k + 1] - arcs[k]) * (x - k as f64)
+    };
+    let channel = |f: fn(&super::desc::Section) -> f64| -> Vec<(f64, f64)> {
+        limb.sections.iter().map(|s| (metres(s.at), f(s))).collect()
+    };
+    let width = channel(|s| s.width);
+    let height = channel(|s| s.height);
+    let lift = channel(|s| s.lift);
+    let coat = channel(|s| s.coat);
+    let density = channel(|s| s.density);
+    let stand = channel(|s| s.stand);
     if limb.curve > 0.0 {
         let reach = |k: usize| {
-            let u = along_bones(k);
+            let u = arcs[k];
             along_from(&width, u, open).max(along_from(&height, u, open)) * girth
         };
         fan(
@@ -245,22 +260,18 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
         );
     }
     let mut rings: Vec<Ring> = Vec::with_capacity(points.len());
-    let mut arc = 0.0;
-    let mut last = root;
     for (k, (&at, &tangent)) in points.iter().zip(&ways).enumerate() {
         let side = limb.side.normalize();
         let side =
             (side - tangent * side.dot(tangent)).normalize_or(tangent.any_orthonormal_vector());
         let up = tangent.cross(side);
-        arc += (at - last).length();
-        last = at;
-        let u = along_bones(k);
+        let u = arcs[k];
         rings.push(Ring {
             at: at + up * along_from(&lift, u, open) * girth,
             tangent,
             side,
             up,
-            arc,
+            arc: u,
             width: along_from(&width, u, open) * girth,
             height: along_from(&height, u, open) * girth,
             coat: along(&coat, u) * girth,
@@ -273,6 +284,7 @@ fn centreline(limb: &Limb, root: DVec3, length: f64, girth: f64, fill: f64) -> V
             taper: 0.0,
         });
     }
+    let arc = arcs[arcs.len() - 1];
     for r in &mut rings {
         // Hair laid towards the tip closes to a point there; laid the other
         // way it stands out evenly.
