@@ -471,6 +471,12 @@ pub(crate) fn generic_free_axes(lock: u32) -> Vec<rp::JointAxis> {
     axes
 }
 
+/// Whether `axis` turns, and which of x, y and z it is.
+pub(crate) fn axis_of(axis: rp::JointAxis) -> (bool, usize) {
+    let i = axis as usize;
+    (i >= DIM, i % DIM)
+}
+
 pub(crate) fn ball_motor_axes() -> &'static [rp::JointAxis] {
     &[
         rp::JointAxis::AngX,
@@ -706,6 +712,14 @@ pub(crate) fn hinge_angle(f1: &rp::Pose, f2: &rp::Pose) -> f32 {
     let r = f1.rotation.inverse() * f2.rotation;
     let (x, w) = if r.w < 0.0 { (-r.x, -r.w) } else { (r.x, r.w) };
     2.0 * og_core::math::atan2(x, w)
+}
+
+/// How far frame `f2` is turned about each of `f1`'s axes, as the solver's
+/// limits measure it.
+pub(crate) fn joint_angles(f1: &rp::Pose, f2: &rp::Pose) -> Vec3 {
+    let r = f1.rotation.inverse() * f2.rotation;
+    let r = if r.w < 0.0 { -r } else { r };
+    Vec3::new(r.x, r.y, r.z).map(|x| 2.0 * og_core::math::atan2(x, r.w))
 }
 
 /// The 2D platformer controller is 2D only.

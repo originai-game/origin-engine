@@ -167,6 +167,68 @@ impl Joint {
     }
 }
 
+/// Limits and motors of a `generic` og.Joint's free axes, each its own, on the
+/// joint's entity: the joint's own `limits` and `motor` then count for
+/// nothing. The axes are the joint's: x along its `axis`, so with the default
+/// one they are those the first body had when the joint was made. Vectors hold
+/// one number for each axis; 2D reads x and y, and z of the angular ones. An
+/// axis has a motor where its stiffness or damping is above 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect, Serialize, Deserialize)]
+#[reflect(name = "og.JointAxes")]
+pub struct JointAxes {
+    /// The axes with limits, a sum of the `LOCK_*` bits.
+    #[reflect(min = 0, max = 63)]
+    pub limits: u32,
+    /// The least each limited axis slides.
+    #[reflect(unit = "m")]
+    pub min: Vec3,
+    /// The most each limited axis slides.
+    #[reflect(unit = "m")]
+    pub max: Vec3,
+    /// The least each limited axis turns.
+    #[reflect(name = "angularMin", unit = "rad")]
+    pub angular_min: Vec3,
+    /// The most each limited axis turns.
+    #[reflect(name = "angularMax", unit = "rad")]
+    pub angular_max: Vec3,
+    /// Where each sliding motor's stiffness pulls to.
+    #[reflect(unit = "m", tunable)]
+    pub target: Vec3,
+    /// The speed each sliding motor's damping holds.
+    #[reflect(unit = "m/s", tunable)]
+    pub velocity: Vec3,
+    /// Each sliding motor's pull to `target` (`motorModel` of the joint says in what).
+    #[reflect(min = 0, tunable)]
+    pub stiffness: Vec3,
+    /// Each sliding motor's pull to `velocity`.
+    #[reflect(min = 0, tunable)]
+    pub damping: Vec3,
+    /// The most force each sliding motor applies; 0 is unbounded.
+    #[reflect(name = "maxForce", min = 0, unit = "N", tunable)]
+    pub max_force: Vec3,
+    /// The angle each turning motor's stiffness pulls to.
+    #[reflect(name = "angularTarget", unit = "rad", tunable)]
+    pub angular_target: Vec3,
+    /// The speed each turning motor's damping holds.
+    #[reflect(name = "angularVelocity", unit = "rad/s", tunable)]
+    pub angular_velocity: Vec3,
+    /// Each turning motor's pull to `angularTarget`.
+    #[reflect(name = "angularStiffness", min = 0, tunable)]
+    pub angular_stiffness: Vec3,
+    /// Each turning motor's pull to `angularVelocity`.
+    #[reflect(name = "angularDamping", min = 0, tunable)]
+    pub angular_damping: Vec3,
+    /// The most torque each turning motor applies; 0 is unbounded.
+    #[reflect(name = "maxTorque", min = 0, unit = "N*m", tunable)]
+    pub max_torque: Vec3,
+    /// Written: how far the first body's anchor stands along each axis.
+    #[reflect(unit = "m")]
+    pub position: Vec3,
+    /// Written: how far the first body is turned about each axis.
+    #[reflect(unit = "rad")]
+    pub angle: Vec3,
+}
+
 /// A joint broke during the tick: the solver's force or torque on it passed
 /// its breakForce or breakTorque. Sent in joint entity order; the joint's
 /// `broken` is set.

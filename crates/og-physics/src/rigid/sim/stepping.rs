@@ -733,7 +733,7 @@ fn step_here(
     )?;
     // Deferred soft/fluid reaction impulses can wake a body this tick.
     out.sleep = sleep::report(scene, &sim.world, &handles, &asleep);
-    ext::joint_values(sim, &mut out);
+    ext::joint_values(scene, sim, &mut out);
     for (e, j) in &out.joints {
         ext::joint_written(sim, *e, j);
     }

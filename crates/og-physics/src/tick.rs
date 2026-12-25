@@ -57,6 +57,7 @@ pub(crate) struct StepOut {
     /// Dynamic bodies receiving virtual-controller impulses this tick.
     pub controller_impulses: Vec<u64>,
     pub joints: Vec<(Entity, Joint)>,
+    pub joint_axes: Vec<(Entity, JointAxes)>,
     /// The joints that broke, in the order they did.
     pub broken: Vec<JointBroken>,
     pub vehicles: Vec<(Entity, Vehicle)>,
@@ -257,6 +258,9 @@ fn run_here(
     }
     for (e, j) in &out.joints {
         ctx.set(*e, *j)?;
+    }
+    for (e, a) in &out.joint_axes {
+        ctx.set(*e, *a)?;
     }
     for (e, v) in &out.vehicles {
         ctx.set(*e, *v)?;

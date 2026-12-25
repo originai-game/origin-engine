@@ -16,6 +16,8 @@ mod fluid_weight;
 mod garment;
 #[path = "../heightfield_rays.rs"]
 mod heightfield_rays;
+#[path = "../joint_axes.rs"]
+mod joint_axes;
 #[path = "../joints.rs"]
 mod joints;
 #[path = "../lanes.rs"]

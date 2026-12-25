@@ -146,72 +146,127 @@ fn motor_model(code: u32) -> rp::MotorModel {
     }
 }
 
-fn patch_axis(data: &mut rp::GenericJoint, axis: rp::JointAxis, j: &Joint) -> Result<()> {
-    if j.limits {
-        if j.min > j.max {
-            return Err(Error::new(
-                ErrorKind::Invalid,
-                format!("og.Joint.min {} is above max {}", j.min, j.max),
-            ));
-        }
-        data.set_limits(axis, [j.min, j.max]);
+fn patch_limits(data: &mut rp::GenericJoint, axis: rp::JointAxis, limits: Option<[f32; 2]>) {
+    if let Some(limits) = limits {
+        data.set_limits(axis, limits);
     } else {
         data.limit_axes.remove(rp::JointAxesMask::from(axis));
         data.limits[axis as usize].impulse = 0.0;
     }
-    match j.motor {
-        MOTOR_VELOCITY => {
-            data.set_motor_velocity(axis, j.motor_target, j.motor_stiffness.max(0.0));
-        }
-        MOTOR_POSITION => {
-            data.set_motor_position(
-                axis,
-                j.motor_target,
-                j.motor_stiffness.max(0.0),
-                j.motor_damping.max(0.0),
-            );
-        }
-        _ => {
-            data.motor_axes.remove(rp::JointAxesMask::from(axis));
-            data.motors[axis as usize].stiffness = 0.0;
-            data.motors[axis as usize].damping = 0.0;
-            data.motors[axis as usize].max_force = 0.0;
-            data.motors[axis as usize].impulse = 0.0;
-            return Ok(());
-        }
+}
+
+/// `motor`: the position it pulls to, the speed, the stiffness and the damping.
+fn patch_motor(
+    data: &mut rp::GenericJoint,
+    axis: rp::JointAxis,
+    motor: Option<[f32; 4]>,
+    max_force: f32,
+    model: u32,
+) {
+    let Some([position, velocity, stiffness, damping]) = motor else {
+        data.motor_axes.remove(rp::JointAxesMask::from(axis));
+        data.motors[axis as usize].stiffness = 0.0;
+        data.motors[axis as usize].damping = 0.0;
+        data.motors[axis as usize].max_force = 0.0;
+        data.motors[axis as usize].impulse = 0.0;
+        return;
+    };
+    let (stiffness, damping) = (stiffness.max(0.0), damping.max(0.0));
+    data.set_motor(axis, position, velocity, stiffness, damping);
+    data.set_motor_model(axis, motor_model(model));
+    data.set_motor_max_force(axis, if max_force > 0.0 { max_force } else { f32::MAX });
+}
+
+/// The joint's own limits, checked.
+fn own_limits(j: &Joint) -> Result<Option<[f32; 2]>> {
+    if j.limits && j.min > j.max {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            format!("og.Joint.min {} is above max {}", j.min, j.max),
+        ));
     }
-    data.set_motor_model(axis, motor_model(j.motor_model));
-    data.set_motor_max_force(
-        axis,
-        if j.motor_max_force > 0.0 {
-            j.motor_max_force
+    Ok(j.limits.then_some([j.min, j.max]))
+}
+
+fn patch_own_motor(data: &mut rp::GenericJoint, axis: rp::JointAxis, j: &Joint) {
+    let motor = match j.motor {
+        MOTOR_VELOCITY => {
+            let position = data.motors[axis as usize].target_pos;
+            Some([position, j.motor_target, 0.0, j.motor_stiffness])
+        }
+        MOTOR_POSITION => Some([j.motor_target, 0.0, j.motor_stiffness, j.motor_damping]),
+        _ => None,
+    };
+    patch_motor(data, axis, motor, j.motor_max_force, j.motor_model);
+}
+
+/// What `a` says of each free axis of the generic joint `j`.
+fn patch_axes(data: &mut rp::GenericJoint, j: &Joint, a: &JointAxes) -> Result<()> {
+    let invalid = |why: String| Error::new(ErrorKind::Invalid, format!("og.JointAxes{why}"));
+    for axis in super::super::generic_free_axes(j.lock_axes) {
+        let (turns, k) = super::super::axis_of(axis);
+        let of = |slide: Vec3, turn: Vec3| if turns { turn[k] } else { slide[k] };
+        let bit = if turns {
+            LOCK_ROTATION_X
         } else {
-            f32::MAX
-        },
-    );
+            LOCK_TRANSLATION_X
+        } << k;
+        let limits = [of(a.min, a.angular_min), of(a.max, a.angular_max)];
+        let motor = [
+            of(a.target, a.angular_target),
+            of(a.velocity, a.angular_velocity),
+            of(a.stiffness, a.angular_stiffness),
+            of(a.damping, a.angular_damping),
+        ];
+        let max_force = of(a.max_force, a.max_torque);
+        let numbers = limits.iter().chain(&motor).chain([&max_force]);
+        if !numbers.copied().all(f32::is_finite) {
+            return Err(invalid(" numeric fields must be finite".into()));
+        }
+        let limited = a.limits & bit != 0;
+        if limited && limits[0] > limits[1] {
+            let name = if turns { "angularMin" } else { "min" };
+            return Err(invalid(format!(
+                ".{name}.{} {} is above its max {}",
+                ["x", "y", "z"][k],
+                limits[0],
+                limits[1]
+            )));
+        }
+        patch_limits(data, axis, limited.then_some(limits));
+        let drives = motor[2] > 0.0 || motor[3] > 0.0;
+        let motor = drives.then_some(motor);
+        patch_motor(data, axis, motor, max_force, j.motor_model);
+    }
     Ok(())
 }
 
-fn patch_joint(data: &mut rp::GenericJoint, j: &Joint) -> Result<()> {
+fn patch_joint(data: &mut rp::GenericJoint, j: &Joint, axes: Option<&JointAxes>) -> Result<()> {
     check_finite(j)?;
     data.set_contacts_enabled(j.collide);
     match j.kind {
-        JOINT_REVOLUTE => patch_axis(data, rp::JointAxis::AngX, j)?,
-        JOINT_PRISMATIC => patch_axis(data, rp::JointAxis::LinX, j)?,
-        JOINT_GENERIC => {
-            for axis in super::super::generic_free_axes(j.lock_axes) {
-                patch_axis(data, axis, j)?;
-            }
+        JOINT_REVOLUTE | JOINT_PRISMATIC => {
+            let axis = if j.kind == JOINT_REVOLUTE {
+                rp::JointAxis::AngX
+            } else {
+                rp::JointAxis::LinX
+            };
+            patch_limits(data, axis, own_limits(j)?);
+            patch_own_motor(data, axis, j);
         }
-        JOINT_BALL => {
-            if j.limits {
-                if j.min > j.max {
-                    return Err(Error::new(
-                        ErrorKind::Invalid,
-                        format!("og.Joint.min {} is above max {}", j.min, j.max),
-                    ));
+        JOINT_GENERIC => match axes {
+            Some(axes) => patch_axes(data, j, axes)?,
+            None => {
+                let limits = own_limits(j)?;
+                for axis in super::super::generic_free_axes(j.lock_axes) {
+                    patch_limits(data, axis, limits);
+                    patch_own_motor(data, axis, j);
                 }
-                super::super::set_ball_limits(data, j.min, j.max);
+            }
+        },
+        JOINT_BALL => {
+            if let Some([min, max]) = own_limits(j)? {
+                super::super::set_ball_limits(data, min, max);
             } else {
                 data.limit_axes.remove(rp::JointAxesMask::ANG_AXES);
                 for a in super::super::DIM..data.limits.len() {
@@ -219,44 +274,7 @@ fn patch_joint(data: &mut rp::GenericJoint, j: &Joint) -> Result<()> {
                 }
             }
             for &axis in super::super::ball_motor_axes() {
-                match j.motor {
-                    MOTOR_VELOCITY => {
-                        data.set_motor_velocity(axis, j.motor_target, j.motor_stiffness.max(0.0));
-                        data.set_motor_model(axis, motor_model(j.motor_model));
-                        data.set_motor_max_force(
-                            axis,
-                            if j.motor_max_force > 0.0 {
-                                j.motor_max_force
-                            } else {
-                                f32::MAX
-                            },
-                        );
-                    }
-                    MOTOR_POSITION => {
-                        data.set_motor_position(
-                            axis,
-                            j.motor_target,
-                            j.motor_stiffness.max(0.0),
-                            j.motor_damping.max(0.0),
-                        );
-                        data.set_motor_model(axis, motor_model(j.motor_model));
-                        data.set_motor_max_force(
-                            axis,
-                            if j.motor_max_force > 0.0 {
-                                j.motor_max_force
-                            } else {
-                                f32::MAX
-                            },
-                        );
-                    }
-                    _ => {
-                        data.motor_axes.remove(rp::JointAxesMask::from(axis));
-                        data.motors[axis as usize].stiffness = 0.0;
-                        data.motors[axis as usize].damping = 0.0;
-                        data.motors[axis as usize].max_force = 0.0;
-                        data.motors[axis as usize].impulse = 0.0;
-                    }
-                }
+                patch_own_motor(data, axis, j);
             }
         }
         JOINT_SPRING => {
@@ -283,7 +301,12 @@ fn patch_joint(data: &mut rp::GenericJoint, j: &Joint) -> Result<()> {
 /// joint holds the pose it was made in (a hinge's angle is 0 there); a
 /// fixed joint also keeps the bodies' current offset (it welds them as they
 /// are; `otherAnchor` is not used).
-fn joint_data(j: &Joint, other: &rp::Pose, this: &rp::Pose) -> Result<rp::GenericJoint> {
+fn joint_data(
+    j: &Joint,
+    axes: Option<&JointAxes>,
+    other: &rp::Pose,
+    this: &rp::Pose,
+) -> Result<rp::GenericJoint> {
     check_finite(j)?;
     let mine = v(j.anchor);
     let theirs = v(j.other_anchor);
@@ -331,7 +354,7 @@ fn joint_data(j: &Joint, other: &rp::Pose, this: &rp::Pose) -> Result<rp::Generi
             ));
         }
     };
-    patch_joint(&mut data, j)?;
+    patch_joint(&mut data, j, axes)?;
     // Rapier has no such multibody joint: it panics on one.
     let turns = |a: &rp::JointAxis| rp::JointAxesMask::ANG_AXES.contains((*a).into());
     let turning = || {
@@ -346,6 +369,17 @@ fn joint_data(j: &Joint, other: &rp::Pose, this: &rp::Pose) -> Result<rp::Generi
         ));
     }
     Ok(data)
+}
+
+/// The rapier joint behind `handle`.
+fn data_of(sim: &Sim, handle: TrackedHandle) -> Option<&rp::GenericJoint> {
+    match handle {
+        TrackedHandle::Impulse(h) => sim.world.impulse_joints.get(h).map(|j| &j.data),
+        TrackedHandle::Multibody(h) => {
+            let (tree, id) = sim.world.multibody_joints.get(h)?;
+            tree.link(id).map(|l| &l.joint.data)
+        }
+    }
 }
 
 /// Brings the joints in line with the scene: gone ones leave, new or
@@ -408,25 +442,40 @@ pub(crate) fn sync_joints(
                 format!("og.Joint of entity {e} joins a body to itself"),
             ));
         }
-        let alive = |t: &TrackedJoint, sim: &Sim| match t.handle {
-            TrackedHandle::Impulse(h) => sim.world.impulse_joints.get(h).is_some(),
-            TrackedHandle::Multibody(h) => sim.world.multibody_joints.get(h).is_some(),
-        };
+        let axes = scene.joint_axes.get(&key);
+        if axes.is_some() && j.kind != JOINT_GENERIC {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!(
+                    "og.JointAxes of entity {e} is for a `generic` og.Joint; the other kinds have their own limits and motor"
+                ),
+            ));
+        }
         match sim.joints.get(&key) {
             Some(t)
                 if t.first == first
                     && t.second == second
                     && structure(&t.joint) == structure(j)
-                    && alive(t, sim) =>
+                    && data_of(sim, t.handle).is_some() =>
             {
-                if t.joint != *j {
-                    let wake = physical(&t.joint) != physical(j);
-                    let handle = t.handle;
+                let handle = t.handle;
+                // Rapier's own joint tells whether og.JointAxes changed, came or went.
+                let mut moved = false;
+                if j.kind == JOINT_GENERIC
+                    && let Some(has) = data_of(sim, handle)
+                {
+                    let mut wants = *has;
+                    patch_joint(&mut wants, j, axes)
+                        .map_err(|err| err.context(format!("entity {e}")))?;
+                    moved = wants != *has;
+                }
+                if t.joint != *j || moved {
+                    let wake = moved || physical(&t.joint) != physical(j);
                     if wake {
                         match handle {
                             TrackedHandle::Impulse(h) => {
                                 if let Some(joint) = sim.world.impulse_joints.get_mut(h, true) {
-                                    patch_joint(&mut joint.data, j)
+                                    patch_joint(&mut joint.data, j, axes)
                                         .map_err(|err| err.context(format!("entity {e}")))?;
                                 }
                             }
@@ -440,7 +489,7 @@ pub(crate) fn sync_joints(
                                 if let Some((mb, link_id)) = sim.world.multibody_joints.get_mut(h)
                                     && let Some(link) = mb.link_mut(link_id)
                                 {
-                                    patch_joint(&mut link.joint.data, j)
+                                    patch_joint(&mut link.joint.data, j, axes)
                                         .map_err(|err| err.context(format!("entity {e}")))?;
                                 }
                             }
@@ -459,7 +508,7 @@ pub(crate) fn sync_joints(
                     *sim.world.bodies[first].position(),
                     *sim.world.bodies[second].position(),
                 );
-                let data = joint_data(j, &other, &this)
+                let data = joint_data(j, axes, &other, &this)
                     .map_err(|err| err.context(format!("entity {e}")))?;
                 // Rapier's body 1 is the other body, body 2 this one.
                 let handle = if j.multibody {
@@ -689,18 +738,10 @@ pub(crate) fn break_joints(sim: &mut Sim, dt: f32, out: &mut StepOut) {
 }
 
 /// Each joint's value after the step: the hinge angle, the slide, or the
-/// anchors' distance.
-pub(crate) fn joint_values(sim: &Sim, out: &mut StepOut) {
+/// anchors' distance; and where each og.JointAxes stands.
+pub(crate) fn joint_values(scene: &Scene, sim: &Sim, out: &mut StepOut) {
     for (&e, t) in &sim.joints {
-        let data = match t.handle {
-            TrackedHandle::Impulse(h) => sim.world.impulse_joints.get(h).map(|j| j.data),
-            TrackedHandle::Multibody(h) => sim
-                .world
-                .multibody_joints
-                .get(h)
-                .and_then(|(mb, id)| mb.link(id).map(|l| l.joint.data)),
-        };
-        let Some(data) = data else {
+        let Some(data) = data_of(sim, t.handle) else {
             continue;
         };
         let (b1, b2) = (&sim.world.bodies[t.second], &sim.world.bodies[t.first]);
@@ -717,6 +758,16 @@ pub(crate) fn joint_values(sim: &Sim, out: &mut StepOut) {
         if value != t.joint.value {
             out.joints
                 .push((Entity::from_bits(e), Joint { value, ..t.joint }));
+        }
+        if let Some(axes) = scene.joint_axes.get(&e) {
+            let now = JointAxes {
+                position: unv((f1.inverse() * f2).translation),
+                angle: super::super::joint_angles(&f1, &f2),
+                ..*axes
+            };
+            if now != *axes {
+                out.joint_axes.push((Entity::from_bits(e), now));
+            }
         }
     }
 }

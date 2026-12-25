@@ -63,12 +63,13 @@ pub(super) const Q_SOFTS: usize = 20;
 pub(super) const Q_GARMENTS: usize = 21;
 pub(super) const Q_FLOATS: usize = 22;
 pub(super) const Q_LOCAL_FRAMES: usize = 23;
+pub(super) const Q_JOINT_AXES: usize = 24;
 
 pub(super) const CHARACTER: &str = CharacterController::NAME;
 pub(super) const PLATFORMER: &str = PlatformerController::NAME;
 
 /// The system's queries, by index.
-pub(crate) const QUERIES: [QuerySpec; 24] = [
+pub(crate) const QUERIES: [QuerySpec; 25] = [
     // Q_BODIES: every body, its transform written back.
     QuerySpec {
         read: &[RigidBody::NAME],
@@ -214,15 +215,22 @@ pub(crate) const QUERIES: [QuerySpec; 24] = [
         write: &[],
         without: &[],
     },
+    // Q_JOINT_AXES: the limits and motors of generic joints' axes.
+    QuerySpec {
+        read: &[Joint::NAME, JointAxes::NAME],
+        write: &[],
+        without: &[],
+    },
 ];
 
 /// The components a step writes back besides transforms and velocities
 /// (controller, joint, vehicle, ragdoll, soft-body and buoyancy outputs),
 /// for the system's declaration.
-pub(crate) const WRITTEN: [&str; 7] = [
+pub(crate) const WRITTEN: [&str; 8] = [
     CHARACTER,
     PLATFORMER,
     Joint::NAME,
+    JointAxes::NAME,
     Vehicle::NAME,
     Ragdoll::NAME,
     SoftBody::NAME,
@@ -230,10 +238,11 @@ pub(crate) const WRITTEN: [&str; 7] = [
 ];
 
 /// Every component of physics beyond rigid bodies, which its systems read.
-pub(crate) const READ: [&str; 18] = [
+pub(crate) const READ: [&str; 19] = [
     CHARACTER,
     PLATFORMER,
     Joint::NAME,
+    JointAxes::NAME,
     Vehicle::NAME,
     Rope::NAME,
     Cloth::NAME,
@@ -286,6 +295,7 @@ pub(crate) struct Ids {
     pub(super) character: Rows,
     pub(super) platformer: Rows,
     pub(super) joint: Rows,
+    pub(super) joint_axes: Rows,
     pub(super) vehicle: Rows,
     pub(super) rope: Rows,
     pub(super) cloth: Rows,
@@ -330,6 +340,7 @@ impl Ids {
         world.register::<CharacterController>()?;
         world.register::<PlatformerController>()?;
         world.register::<Joint>()?;
+        world.register::<JointAxes>()?;
         world.register::<Vehicle>()?;
         world.register::<Rope>()?;
         world.register::<Cloth>()?;
@@ -370,6 +381,7 @@ impl Ids {
             character: Rows::of::<CharacterController>(world)?,
             platformer: Rows::of::<PlatformerController>(world)?,
             joint: Rows::of::<Joint>(world)?,
+            joint_axes: Rows::of::<JointAxes>(world)?,
             vehicle: Rows::of::<Vehicle>(world)?,
             rope: Rows::of::<Rope>(world)?,
             cloth: Rows::of::<Cloth>(world)?,
