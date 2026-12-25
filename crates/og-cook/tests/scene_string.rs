@@ -95,8 +95,8 @@ fn native_scene_prefab_records_round_trip_and_reject_invalid_source() {
     assert!(again.errors().is_empty(), "{:?}", again.errors());
     for (patch, message) in [
         (json!({"label":"北北北"}), "UTF-8"),
-        (json!({"level":"three"}), "integer"),
-        (json!({"unknown":3}), "Additional properties"),
+        (json!({"level":"three"}), "a whole number"),
+        (json!({"unknown":3}), "unknown is no field here"),
     ] {
         write(
             "content/scene.ts",

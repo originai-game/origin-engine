@@ -919,12 +919,12 @@ fn project_bootstrap_checks_namespaces_without_running_game_or_content() {
     for (key, value, path, message) in [
         ("name", json!(""), "/name", "shorter"),
         ("look", json!(""), "/look", "empty"),
-        ("ui", json!({}), "", "Additional properties"),
+        ("ui", json!({}), "", "ui is no field here"),
         (
             "engine",
             json!("not-installed"),
             "",
-            "Additional properties",
+            "engine is no field here",
         ),
         ("entry", json!("../src/main.ts"), "/entry", "canonical"),
         (
@@ -1001,8 +1001,12 @@ fn project_bootstrap_checks_namespaces_without_running_game_or_content() {
         ),
         ("scene", json!("absent"), "/scene", "absent"),
         ("perf", json!({"render":-1}), "/perf/render", "minimum"),
-        // The shared schema deliberately reports a nullable object's union root.
-        ("publish", json!({"dprCap":4.01}), "/publish", "anyOf"),
+        (
+            "publish",
+            json!({"dprCap":4.01}),
+            "/publish/dprCap",
+            "maximum",
+        ),
     ] {
         let mut wrong = small.clone();
         wrong[key] = value;

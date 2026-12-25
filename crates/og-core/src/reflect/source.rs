@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 
 pub use schemars;
 
+mod mistake;
 mod typescript;
 pub use typescript::typescript;
 
@@ -150,31 +151,7 @@ impl<T> InputSchema<T> {
     }
 
     pub fn validate(&self, value: &Value) -> Result<(), Diagnostic> {
-        fn diagnostic(e: &jsonschema::ValidationError<'_>) -> Diagnostic {
-            use jsonschema::error::ValidationErrorKind;
-            if let ValidationErrorKind::AnyOf { context }
-            | ValidationErrorKind::OneOfNotValid { context } = e.kind()
-            {
-                // A unique branch without a failed discriminator carries the
-                // useful field error. Ambiguous unions retain the union error.
-                let mut candidates = context.iter().filter(|errors| {
-                    !errors
-                        .iter()
-                        .any(|e| matches!(e.kind(), ValidationErrorKind::Constant { .. }))
-                });
-                if let Some(branch) = candidates.next()
-                    && candidates.next().is_none()
-                    && let Some(error) = branch.first()
-                {
-                    return diagnostic(error);
-                }
-            }
-            Diagnostic {
-                path: e.instance_path().to_string(),
-                message: e.to_string(),
-            }
-        }
-        self.validator.validate(value).map_err(|e| diagnostic(&e))
+        (self.validator.validate(value)).map_err(|e| mistake::diagnostic(&self.document, &e))
     }
 
     /// Match a document subschema without detaching its local references.
