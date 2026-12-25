@@ -116,9 +116,7 @@ pub struct TerrainStampDraw {
     /// The terrain layer its faces are drawn with past the blend (a cliff's
     /// rock), or none: the layers' own rules decide there.
     pub layer: Option<u32>,
-    /// Metres per colour band of its own layer's rock, strata that wave
-    /// and vary in tone up a cliff (0: none).
-    pub strata: f32,
+    pub strata: Strata,
     /// How far (m) from the line it blends with the objects it meets that
     /// join ([`crate::InstanceFx::join`]), 0.32 at most (0: not at all).
     pub join: f32,
@@ -126,6 +124,17 @@ pub struct TerrainStampDraw {
     /// how wet, stained, bleached and overgrown they are, 0 to 1.
     pub aged: Option<StampAged>,
     pub cast_shadows: bool,
+}
+
+/// How the colour of a stamp's own layer goes by the beds of its rock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Strata {
+    /// It does not.
+    None,
+    /// In level bands so many metres high that wave and vary in tone.
+    Bands(f32),
+    /// Its vertices carry what multiplies it, in their tangents' xyz.
+    Tinted,
 }
 
 /// How a stamp's weathering looks: what the rock's colour is multiplied by
@@ -341,7 +350,11 @@ impl StampGpu {
                 s.blend.max(0.0),
                 terrain.y_axis.truncate().length(),
                 s.layer.map_or(0.0, |l| l as f32 + 1.0),
-                s.strata.max(0.0),
+                match s.strata {
+                    Strata::None => 0.0,
+                    Strata::Bands(metres) => metres.max(0.0),
+                    Strata::Tinted => -1.0,
+                },
             ],
             join: [s.join.max(0.0), 0.0, 0.0, 0.0],
             aged: s.aged.map_or([[0.0; 4]; 3], |a| {
