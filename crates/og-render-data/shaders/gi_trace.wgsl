@@ -15,7 +15,8 @@ struct GiParams {
   grid0: vec4<f32>,
   // xyz: its probes along x, y, z; w: its first probe's vec4.
   grid1: vec4<f32>,
-  // x: the probes this frame updates over every slice, y: rays per probe.
+  // x: the probes this frame updates over every slice, y: rays per probe,
+  // z: the least an update weighs in its probe's mean (as bits).
   slice: vec4<u32>,
   // x: the top level's root, y: instances, z: the bounce's scale,
   // w: how far a ray goes.

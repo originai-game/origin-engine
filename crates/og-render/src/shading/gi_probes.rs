@@ -40,7 +40,7 @@ use crate::field::{Entry, Grid, IrradianceRegion, RECORD};
 use crate::gi_colors::Colors;
 use crate::gi_scene::{GiScene, Level, Map, Placed, Source};
 use crate::gpu::copy::GpuCopy;
-use crate::scene::LightDesc;
+use crate::scene::{LightDesc, LightKind};
 use glam::{IVec3, Mat3, Vec3};
 
 /// Bounced light from the irradiance field's probes, traced round the
@@ -132,6 +132,14 @@ const REFRESH_PERIOD: u32 = 16;
 /// The frames the refresh goes on for under light that holds.
 const REFRESH_FRAMES: u64 = 2048;
 
+/// The most an update may weigh in a probe's mean for a light that changed
+/// ([`Settling::follow`]): a probe has gone half way to it in three.
+const SHARE: f32 = 0.25;
+/// How fast that weight falls again: updates weigh as in a mean of all since
+/// the change in which the `n`th counts `n^(FORGET - 1)` times, so the light
+/// before it, and what of it the surfaces still bounce, is forgotten.
+const FORGET: f32 = 7.0;
+
 /// How far an entry's probes have settled.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Settling {
@@ -140,9 +148,26 @@ struct Settling {
     /// The first cells its grid left, and the frame it left each: the probes
     /// of the cells it took in since are younger than the rest.
     left: Vec<(u64, IVec3)>,
+    /// The least an update weighs in its probes' means ([`SHARE`]).
+    share: f32,
 }
 
 impl Settling {
+    /// The light went `pace` of what it may without settling again
+    /// ([`Illumination::pace`], [`stride`]), and its probes are updated one
+    /// frame in `period`. A light that goes slowly is followed by as little
+    /// as it goes, so a day passing never throws the means away. An object
+    /// that moves is no change of the light: its probes settle as they do
+    /// without one.
+    fn follow(&mut self, pace: f32, period: u32) {
+        self.share = self.share.max(SHARE * (pace * period as f32).min(1.0));
+    }
+
+    /// One in `period` of its probes were updated.
+    fn updated(&mut self, period: u32) {
+        self.share /= 1.0 + self.share / (FORGET * period as f32);
+    }
+
     /// What `slice` of `grid` has to trace at `frame`: all of it, all but the
     /// cells the grid has held long enough, or nothing.
     fn due(&self, slice: Slice, grid: &Grid, frame: u64) -> Option<Slice> {
@@ -995,14 +1020,46 @@ struct Illumination {
     clouds: [[f32; 4]; crate::clouds::CLOUD_VEC4S],
 }
 
+/// The share of itself a light may change by and still hold.
+const GAIN: f32 = 0.05;
+/// The angle a sun may turn by, in radians: half a degree.
+const TURN: f32 = 0.008_7;
+
 impl Illumination {
+    /// How far the light went to `now`, 1 as far as [`Self::holds`] lets it.
+    fn pace(&self, now: &Self) -> f32 {
+        use super::environment::EnvironmentKey as Key;
+        // The origin moved, not the light.
+        if self.origin != now.origin {
+            return 0.0;
+        }
+        let swapped = match (&self.environment, &now.environment) {
+            (Some(Key::Sky(_)), Some(Key::Sky(_))) => false,
+            (Some(Key::Map { map: a, .. }), Some(Key::Map { map: b, .. })) => a != b,
+            (a, b) => a != b,
+        };
+        let v = |a: &[f32; 4]| Vec3::from_slice(a);
+        let gain = |a: f32, b: f32| (a - b).abs() / (GAIN * a.abs().max(b.abs()).max(1e-12));
+        let turn = v(&self.sun)
+            .normalize_or_zero()
+            .distance(v(&now.sun).normalize_or_zero());
+        let color = v(&self.color).distance(v(&now.color))
+            / (GAIN
+                * v(&self.color)
+                    .length()
+                    .max(v(&now.color).length())
+                    .max(1e-12));
+        (turn / TURN)
+            .max(color)
+            .max(gain(self.scale, now.scale))
+            .max(f32::from(u8::from(swapped)))
+    }
+
     /// Whether probes settled under `self` need only keep up with `now`: a
     /// sun half a degree on, a light a twentieth brighter. Compared with
     /// the light they last settled under, so a day passing starts them
     /// again once it has gone that far.
     fn holds(&self, now: &Self) -> bool {
-        const TURN: f32 = 0.999_962;
-        const GAIN: f32 = 0.05;
         let v = |a: &[f32; 4]| Vec3::from_slice(a);
         let near = |a: f32, b: f32| (a - b).abs() <= GAIN * a.abs().max(b.abs());
         self.environment == now.environment
@@ -1011,7 +1068,8 @@ impl Illumination {
             && near(self.scale, now.scale)
             && (0..4).all(|k| near(self.color[k], now.color[k]))
             && (self.sun == now.sun
-                || (v(&self.sun).normalize_or_zero()).dot(v(&now.sun).normalize_or_zero()) >= TURN)
+                || (v(&self.sun).normalize_or_zero()).distance(v(&now.sun).normalize_or_zero())
+                    <= TURN)
     }
 }
 
@@ -1037,6 +1095,43 @@ fn reaching(lights: &[LightDesc], entries: &[Entry], eye: Vec3) -> Vec<LightDesc
         near = order.into_iter().map(|i| near[i]).collect();
     }
     near
+}
+
+/// How far the local lights went from `was` to `now` under a sun of radiance
+/// `sun`: 1 where half the light there is changed. A lamp in a dark room
+/// goes that far when it is switched; one flash among many lamps, a flame's
+/// flicker or a lantern carried past go a small part of it.
+fn stride(was: &[LightDesc], now: &[LightDesc], sun: Vec3) -> f32 {
+    let luma = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(0.0);
+    // What it lends a surface two metres off.
+    let power = |l: &LightDesc| 0.25 * luma(l.color) * l.intensity.max(0.0);
+    let sum = |of: &[LightDesc]| of.iter().map(power).sum::<f32>();
+    let total = luma(sun) + sum(was).max(sum(now));
+    let first = (was.iter().zip(now)).take_while(|(a, b)| a == b).count();
+    let (was, now) = (&was[first..], &now[first..]);
+    let last = (was.iter().rev().zip(now.iter().rev()))
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (was, now) = (&was[..was.len() - last], &now[..now.len() - last]);
+    let changed = if was.len() == now.len() {
+        (was.iter().zip(now))
+            .map(|(a, b)| {
+                let moved = a.position.distance(b.position) / (0.1 * a.range.max(b.range));
+                let turned = match (a.kind, b.kind) {
+                    (
+                        LightKind::Spot { direction: a, .. },
+                        LightKind::Spot { direction: b, .. },
+                    ) => 5.0 * a.normalize_or_zero().distance(b.normalize_or_zero()),
+                    (a, b) => f32::from(u8::from(a != b)),
+                };
+                let share = (moved + turned).min(1.0);
+                (power(a) - power(b)).abs() + share * power(a).min(power(b))
+            })
+            .sum()
+    } else {
+        sum(was) + sum(now)
+    };
+    2.0 * changed / total.max(1e-12)
 }
 
 #[derive(Clone, Default)]
@@ -1663,7 +1758,19 @@ impl GiProbes {
         crate::clouds::still(&mut light.clouds);
         // Those that reached these probes the frame before: a light the
         // probes left or came to did not change.
-        let switched = reaching(&c.locals, &self.entries, eye) != near;
+        let was = reaching(&c.locals, &self.entries, eye);
+        let switched = was != near;
+        let pace = match &c.now {
+            Some(before) if self.frame > 0 => before.pace(&light).max(if switched {
+                stride(&was, &near, Vec3::from_slice(&light.color))
+            } else {
+                0.0
+            }),
+            _ => 1.0,
+        };
+        for (e, s) in c.entries.iter_mut().zip(&self.slices) {
+            e.follow(pace, s.period);
+        }
         let moved = c.now.as_ref() != Some(&light) || c.chosen;
         if switched || !c.light.as_ref().is_some_and(|was| was.holds(&light)) {
             c.start();
@@ -1691,6 +1798,9 @@ impl GiProbes {
             e.left.retain(|(at, _)| self.frame < at + window);
         }
         self.write_params(queue);
+        for s in self.slices.iter().filter(|s| s.held.is_none()) {
+            self.convergence.entries[s.entry].updated(s.period);
+        }
     }
 
     pub fn write_params(&mut self, queue: &wgpu::Queue) {
@@ -1717,7 +1827,15 @@ impl GiProbes {
                 ],
                 grid0: e.grid.start.as_vec3().extend(e.grid.spacing).to_array(),
                 grid1: e.grid.counts.as_vec3().extend(e.first as f32).to_array(),
-                slice: [self.traced, rays, 0, 0],
+                slice: [
+                    self.traced,
+                    rays,
+                    (self.convergence.entries.get(s.entry))
+                        .filter(|_| !trace.capture)
+                        .map_or(0.0, |e| e.share)
+                        .to_bits(),
+                    0,
+                ],
                 trace: [
                     f32::from_bits(self.scene.root as u32),
                     self.scene.instances as f32,
@@ -1895,6 +2013,58 @@ impl GiProbes {
             + self.params.size()
             + self.lights.size()
     }
+}
+
+/// What a light that changes makes an update weigh: a lamp switched in the
+/// dark, all it may; a sun on its way across the sky, a flame or a lamp
+/// carried past, little, however long it goes on.
+#[test]
+fn probes_follow_a_light_by_as_much_as_it_changed() {
+    let sun = |degrees: f32| {
+        let a = degrees.to_radians();
+        Illumination {
+            environment: None,
+            scale: 1.0,
+            sun: [a.cos(), a.sin(), 0.0, 0.0],
+            color: [4.0, 4.0, 4.0, 0.0],
+            origin: [0.0; 4],
+            clouds: [[0.0; 4]; crate::clouds::CLOUD_VEC4S],
+        }
+    };
+    // A day in eight minutes at 60 frames a second.
+    let mut entry = Settling::default();
+    let mut most = 0.0_f32;
+    for frame in 0..2000 {
+        let at = frame as f32 * 360.0 / (8.0 * 60.0 * 60.0);
+        entry.follow(sun(at).pace(&sun(at + 360.0 / 28800.0)), 1);
+        most = most.max(entry.share);
+        entry.updated(1);
+    }
+    assert!(most > 0.0 && most < 0.05 * SHARE, "{most}");
+    assert!(sun(0.0).pace(&sun(1.0)) >= 1.0);
+
+    let lamp = |x: f32, intensity: f32| LightDesc {
+        position: Vec3::X * x,
+        intensity,
+        ..Default::default()
+    };
+    let dark = Vec3::ZERO;
+    assert!(stride(&[], &[lamp(0.0, 10.0)], dark) >= 1.0);
+    assert!(stride(&[lamp(0.0, 10.0)], &[lamp(0.0, 1.0)], dark) >= 1.0);
+    // A flame's flicker, a lamp carried at a run, one of forty switched, and
+    // one lit in full sun.
+    assert!(stride(&[lamp(0.0, 10.0)], &[lamp(0.0, 9.5)], dark) < 0.15);
+    assert!(stride(&[lamp(0.0, 10.0)], &[lamp(0.05, 10.0)], dark) < 0.15);
+    let many: Vec<LightDesc> = (0..40).map(|i| lamp(i as f32, 10.0)).collect();
+    assert!(stride(&many, &many[1..], dark) < 0.1);
+    assert!(stride(&[], &[lamp(0.0, 10.0)], Vec3::splat(100.0)) < 0.1);
+
+    // After a switch the weight falls back, so the light holds still again.
+    let mut entry = Settling::default();
+    entry.follow(1.0, 1);
+    assert_eq!(entry.share, SHARE);
+    (0..REFRESH_FRAMES).for_each(|_| entry.updated(1));
+    assert!(entry.share < 0.01);
 }
 
 /// The lamps the probes are lit by are those that reach them, whichever way

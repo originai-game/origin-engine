@@ -130,7 +130,9 @@ fn estimate(y_in: vec3<f32>, s_in: Estimate, short_blend: f32) -> Estimate {
   catch_up *= s.vbbr;
   s.vbbr = mix(s.vbbr, reduction, 0.1);
   let share = gi_params[gi_slice].blend.w;
-  s.mean = mix(s.mean, y, select(clamp(catch_up, 0.0, 1.0), share, share > 0.0));
+  // A light that changed is followed whatever the noise.
+  let least = bitcast<f32>(gi_params[gi_slice].slice.z);
+  s.mean = mix(s.mean, y, select(clamp(catch_up, least, 1.0), share, share > 0.0));
   return s;
 }
 
