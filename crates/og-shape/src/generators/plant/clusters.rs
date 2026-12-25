@@ -8,13 +8,14 @@
 //! lies in the plane that faces out of the crown across its limb (its
 //! leaves' mean face turned that way), along the limb, and a second plane
 //! crosses it; both are sized to cover the area its leaves do, seen from
-//! all round. A dozen of the clusters (spread over their
-//! sizes and shapes) are templates: each is drawn into a tile of one
-//! atlas, its whole leaf set projected onto its plane, nearest leaf on
-//! top, three by three samples a texel; every card then takes the template
-//! nearest its own shape at its own size and is tinted to its own
-//! leaves' mean colour, so a crown of thousands of leaves keeps its
-//! silhouette, its gaps, its colour drift and its shade with one texture.
+//! all round. The cards of a palm or a fern bend along their frond. A
+//! dozen of the clusters (spread over their sizes and shapes) are
+//! templates: each is drawn into a tile of one atlas, its whole leaf set
+//! projected onto its plane, nearest leaf on top, three by three samples a
+//! texel; every card then takes the template nearest its own shape at its
+//! own size and is tinted to its own leaves' mean colour, so a crown of
+//! thousands of leaves keeps its silhouette, its gaps, its colour drift and
+//! its shade with one texture.
 
 use super::crown::Envelope;
 use super::desc::Plant;
@@ -57,7 +58,10 @@ struct Cluster {
     n: DVec3,
     x: DVec3,
     y: DVec3,
-    /// Its pieces' extent in the card's plane, about its centre.
+    /// How far the frame's middle line lies off `x` along `y` and `n`, for
+    /// a run that arches: `b·t + c·(t² − 1/3)` over `t` −1..1 along it.
+    bend: [[f64; 2]; 2],
+    /// Its pieces' extent about its middle line, along `x` and `y`.
     rect: [f64; 4],
     /// Its pieces' thickness along `n`, about its centre.
     depth: [f64; 2],
@@ -71,6 +75,30 @@ impl Cluster {
             (self.rect[1] - self.rect[0]).max(1e-4),
             (self.rect[3] - self.rect[2]).max(1e-4),
         ]
+    }
+    /// Where `d`, from the centre, lies along the middle line, off it along
+    /// `y` and off it along `n`.
+    fn along(&self, d: DVec3) -> [f64; 3] {
+        let px = d.dot(self.x);
+        let [y, n] = self.off(px);
+        [px, d.dot(self.y) - y, d.dot(self.n) - n]
+    }
+    /// How far the middle line lies off `x` at `px` along it.
+    fn off(&self, px: f64) -> [f64; 2] {
+        let half = (0.5 * (self.rect[1] - self.rect[0])).max(1e-4);
+        let t = (px - 0.5 * (self.rect[0] + self.rect[1])) / half;
+        self.bend.map(|[b, c]| b * t + c * (t * t - 1.0 / 3.0))
+    }
+    /// The straight lengths that follow its middle line within a
+    /// hundredth of its own: one where it is straight.
+    fn steps(&self) -> usize {
+        let bow = self.bend.iter().map(|b| b[1].abs()).fold(0.0, f64::max);
+        let share = bow / (self.rect[1] - self.rect[0]).max(1e-4);
+        if share > 0.0 {
+            ((share / 0.03).sqrt().ceil() as usize).clamp(2, 4)
+        } else {
+            1
+        }
     }
     fn aspect(&self) -> f64 {
         let [w, h] = self.size();
@@ -182,13 +210,15 @@ pub(super) fn cards(
         }
     }
     let far_groups: Vec<(Vec<usize>, Vec<usize>)> = by_parent.into_values().collect();
+    // Nothing grows from its limbs but leaves: a palm, a fern.
+    let fronds = sk.limbs.iter().all(|l| l.level < 2);
     let near: Vec<Cluster> = near_groups
         .into_iter()
-        .filter_map(|(ls, fs)| cluster(ls, fs, sk, spans, mesh, env))
+        .filter_map(|(ls, fs)| cluster(ls, fs, sk, spans, mesh, env, fronds))
         .collect();
     let far: Vec<Cluster> = far_groups
         .into_iter()
-        .filter_map(|(ls, fs)| cluster(ls, fs, sk, spans, mesh, env))
+        .filter_map(|(ls, fs)| cluster(ls, fs, sk, spans, mesh, env, fronds))
         .collect();
     let mut boughs: Vec<f64> = (far.iter())
         .map(|c| (c.size()[0] * c.size()[1]).sqrt())
@@ -298,7 +328,8 @@ pub(super) fn own_tile(cut: Option<&Cut>, atlas: &mut [u8]) -> [f32; 4] {
     ]
 }
 
-/// The card of the leaves `g` and flowers `f`.
+/// The card of the leaves `g` and flowers `f`; one of `fronds`, each a flat
+/// run of leaves along one arching limb, bends with it.
 fn cluster(
     g: Vec<usize>,
     f: Vec<usize>,
@@ -306,6 +337,7 @@ fn cluster(
     spans: &FoliageSpans,
     mesh: &Mesh,
     env: Option<&Envelope>,
+    fronds: bool,
 ) -> Option<Cluster> {
     let verts = || {
         g.iter()
@@ -342,18 +374,30 @@ fn cluster(
     }
     let x = x.normalize();
     let y = n.cross(x);
-    let mut rect = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
-    let mut depth = [f64::MAX, f64::MIN];
+    let (lo, hi) = verts().fold((f64::MAX, f64::MIN), |(lo, hi), v| {
+        let px = (pos(v) - centre).dot(x);
+        (lo.min(px), hi.max(px))
+    });
+    let mut card = Cluster {
+        leaves: Vec::new(),
+        flowers: Vec::new(),
+        centre,
+        n,
+        x,
+        y,
+        bend: [[0.0; 2]; 2],
+        rect: [lo, hi, f64::MAX, f64::MIN],
+        depth: [f64::MAX, f64::MIN],
+        color: [0.0; 3],
+    };
+    if fronds {
+        card.bend = arch(verts().map(|v| pos(v) - centre), &card);
+    }
     for v in verts() {
-        let d = pos(v) - centre;
-        let (px, py, pn) = (d.dot(x), d.dot(y), d.dot(n));
-        rect = [
-            rect[0].min(px),
-            rect[1].max(px),
-            rect[2].min(py),
-            rect[3].max(py),
-        ];
-        depth = [depth[0].min(pn), depth[1].max(pn)];
+        let [_, py, pn] = card.along(pos(v) - centre);
+        card.rect[2] = card.rect[2].min(py);
+        card.rect[3] = card.rect[3].max(py);
+        card.depth = [card.depth[0].min(pn), card.depth[1].max(pn)];
     }
     // Average the card's tint colour from its leaf vertices alone so bright
     // many-vertex flowers keep their own blossom colour in the atlas without
@@ -372,14 +416,43 @@ fn cluster(
     Some(Cluster {
         leaves: g,
         flowers: f,
-        centre,
-        n,
-        x,
-        y,
-        rect,
-        depth,
         color: color.map(|c| c / leaf_verts.max(1) as f64),
+        ..card
     })
+}
+
+/// The arch of a run's points `d` about its centre (see [`Cluster::bend`]),
+/// by least squares; none when it bows by less than a twentieth of its length.
+fn arch(points: impl Iterator<Item = DVec3>, c: &Cluster) -> [[f64; 2]; 2] {
+    let half = 0.5 * (c.rect[1] - c.rect[0]);
+    let mid = 0.5 * (c.rect[0] + c.rect[1]);
+    let (mut m, mut to) = ([0.0f64; 5], [[0.0f64; 3]; 2]);
+    for d in points {
+        let t = (d.dot(c.x) - mid) / half.max(1e-4);
+        let powers = [1.0, t, t * t, t * t * t, t * t * t * t];
+        for (m, p) in m.iter_mut().zip(powers) {
+            *m += p;
+        }
+        for (to, v) in to.iter_mut().zip([d.dot(c.y), d.dot(c.n)]) {
+            for (to, p) in to.iter_mut().zip(powers) {
+                *to += p * v;
+            }
+        }
+    }
+    let a = glam::DMat3::from_cols_array(&[m[0], m[1], m[2], m[1], m[2], m[3], m[2], m[3], m[4]]);
+    if a.determinant().abs() < 1e-9 * m[0] * m[0] * m[0] {
+        return [[0.0; 2]; 2];
+    }
+    let inverse = a.inverse();
+    let bend = to.map(|v| {
+        let q = inverse * DVec3::from(v);
+        [q.y, q.z]
+    });
+    let bow = bend.iter().map(|b| b[1].abs()).fold(0.0, f64::max);
+    if bow < 0.05 * 2.0 * half {
+        return [[0.0; 2]; 2];
+    }
+    bend
 }
 
 /// `k` clusters spread over the clusters' piece counts and shapes, as
@@ -433,13 +506,13 @@ fn bake(
             let corner = |v: u32| {
                 let v = v as usize;
                 let d = DVec3::from(mesh.positions[v].map(f64::from)) - c.centre;
-                let (px, py) = (d.dot(c.x), d.dot(c.y));
+                let [px, py, pn] = c.along(d);
                 Corner {
                     at: [
                         (off[0] + (px - c.rect[0]) * scale) * s,
                         (off[1] + (c.rect[3] - py) * scale) * s,
                     ],
-                    depth: d.dot(c.n),
+                    depth: pn,
                     color: std::array::from_fn(|k| f64::from(mesh.colors[v][k])),
                     uv: [f64::from(mesh.uvs[v][0]), f64::from(mesh.uvs[v][1])],
                 }
@@ -611,6 +684,13 @@ fn all_round(seen: [f64; 7]) -> f64 {
     seen[..3].iter().sum::<f64>() * 2.0 / 15.0 + seen[3..].iter().sum::<f64>() * 3.0 / 20.0
 }
 
+/// The triangles between a strip's rows of two corners, `steps` long.
+fn strip_triangles(steps: usize) -> impl Iterator<Item = [u32; 3]> {
+    (0..steps as u32)
+        .map(|i| 2 * i)
+        .flat_map(|i| [[i, i + 1, i + 3], [i, i + 3, i + 2]])
+}
+
 /// The cards of `cs`, each with the template (of `templates`, baked as
 /// `tiles`) nearest its shape, as two orthogonal crossed quads per cluster
 /// so silhouettes stay volumetric from every angle.
@@ -665,19 +745,27 @@ fn emit(
         let tint: [f32; 3] =
             std::array::from_fn(|k| (c.color[k] / tile.gain[k]).clamp(0.0, 1.0) as f32);
         let [u0, v0, u1, v1] = tile.uv;
-        let quad = |x: DVec3, h: DVec3| -> [Point; 4] {
-            [
-                (mid - x + h, [u0, v0]),
-                (mid - x - h, [u0, v1]),
-                (mid + x - h, [u1, v1]),
-                (mid + x + h, [u1, v0]),
-            ]
+        // A plane `x` to either side of the middle and `h` above and below:
+        // rows of two corners along it, more of them where the run arches.
+        let steps = c.steps();
+        let strip = |x: DVec3, h: DVec3| -> Vec<[Point; 2]> {
+            (0..=steps)
+                .map(|i| {
+                    let s = i as f64 / steps as f64;
+                    let along = x * (2.0 * s - 1.0);
+                    let [oy, on] = c.off(0.5 * (c.rect[0] + c.rect[1]) + along.dot(c.x));
+                    let p = mid + along + c.y * oy + c.n * on;
+                    let u = u0 + (u1 - u0) * s;
+                    [(p + h, [u, v0]), (p - h, [u, v1])]
+                })
+                .collect()
         };
-        let card_seen = |quads: &[[Point; 4]; 2]| {
-            const TRIANGLES: [[usize; 3]; 2] = [[0, 1, 2], [0, 2, 3]];
-            let parts = quads
-                .each_ref()
-                .map(|q| (&q[..], &TRIANGLES[..], Some(atlas)));
+        let card_seen = |strips: &[Vec<[Point; 2]>; 2]| {
+            let points = strips.each_ref().map(|s| s.as_flattened());
+            let tris: Vec<[usize; 3]> = strip_triangles(steps)
+                .map(|t| t.map(|i| i as usize))
+                .collect();
+            let parts = points.map(|p| (p, &tris[..], Some(atlas)));
             silhouettes([c.n, c.y, c.x], &parts)
         };
         // Another cluster's picture, its cut and the crossed plane cover more
@@ -689,16 +777,16 @@ fn emit(
             false => 1.0,
         };
         let sized = [(hy, fit(0, ch).sqrt()), (hn, fit(1, cd).sqrt())];
-        let planes = all_round(card_seen(&sized.map(|(h, s)| quad(hx * s, h * s))));
+        let planes = all_round(card_seen(&sized.map(|(h, s)| strip(hx * s, h * s))));
         let size = match planes > 0.0 {
             true => (all_round(leaves) / planes).clamp(0.25, 4.0).sqrt(),
             false => 1.0,
         };
-        let quads = sized.map(|(h, s)| quad(hx * (s * size), h * (s * size)));
-        let mut push_quad = |corners: [Point; 4], n: DVec3| {
+        let quads = sized.map(|(h, s)| strip(hx * (s * size), h * (s * size)));
+        let mut push_strip = |rows: &[[Point; 2]], n: DVec3| {
             let m = &mut out.leaves;
             let first = m.positions.len() as u32;
-            for (p, uv) in corners {
+            for &(p, uv) in rows.as_flattened() {
                 m.positions.push(p.as_vec3().to_array());
                 // A cluster shades as a rounded spray, not a flat sheet.
                 // Fan out in the tangent plane so even a grazing card
@@ -712,10 +800,10 @@ fn emit(
                 out.leaf_wind.push(wind);
             }
             m.indices
-                .extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+                .extend(strip_triangles(steps).flatten().map(|i| first + i));
         };
-        push_quad(quads[0], normal);
-        push_quad(quads[1], cross_normal);
+        push_strip(&quads[0], normal);
+        push_strip(&quads[1], cross_normal);
         out.leaf_count += c.leaves.len();
         out.flower_count += c.flowers.len();
     }
