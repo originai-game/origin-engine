@@ -610,6 +610,10 @@ pub(crate) struct Lights {
     /// The records last written, which the views' and reflections' own
     /// tables repeat.
     pub(crate) records: Vec<frame::LightGpu>,
+    /// The scene's lamps that reach hair, in the order their records number
+    /// them, and how many there is room for (systems/groom/density.rs).
+    pub(crate) on_hair: Vec<usize>,
+    pub(crate) on_hair_most: usize,
     pub(crate) clusters: clusters::ClusterBuilder,
     /// Baked lighting: lightmap pages and uvs.
     pub(crate) lightmaps: lightmap::Lightmaps,
@@ -734,12 +738,17 @@ impl Lights {
         budget: frame::LocalShadowBudget,
     ) -> (Vec<frame::LightGpu>, Vec<frame::LocalShadow>, u32) {
         self.clusters.build(&scene.lighting.lights, view);
-        let (gpu, shadows, dropped) = frame::local_lights(
+        let (mut gpu, shadows, dropped) = frame::local_lights(
             &scene.lighting.lights,
             &self.clusters.kept,
             position,
             budget,
         );
+        for (k, i) in self.on_hair.iter().enumerate() {
+            if let Some(at) = self.clusters.kept.iter().position(|kept| kept == i) {
+                gpu[at].source[1] = (k + 1) as f32;
+            }
+        }
         (gpu, shadows, dropped)
     }
 

@@ -7,9 +7,9 @@
 //! a coat reads the one grid of its mesh.
 //!
 //! What reaches a coat differs by instance, and is found for its cells rather
-//! than at each pixel (coat_light.wgsl): how many strands the sun crosses on
-//! its way there, whenever they or it move, and the irradiance field's light
-//! in a few of them, each frame.
+//! than at each pixel (coat_light.wgsl): how many strands the sun and each lamp
+//! cross on their way there, whenever they or it move, and the irradiance
+//! field's light in a few of them, each frame.
 //!
 //! The grids lie in the irradiance field's buffer after its probes, as the
 //! storage buffers a lit pipeline may bind are spent: a table ([`table`]),
@@ -27,7 +27,7 @@
 use super::strands::{StrandCoat, StrandMesh, StrandPipelines};
 use crate::field::Field;
 use crate::{Deferred, traffic};
-use glam::{IVec3, Mat4, Vec3};
+use glam::{IVec3, Mat4, Vec3, Vec4};
 use og_core::capsule::Capsule;
 use std::cell::Cell;
 
@@ -52,7 +52,7 @@ pub(super) fn light_source() -> String {
 }
 
 /// The vec4 an instance has in the table (coat.wgsl `coat_row`).
-const ROWS: usize = 8;
+const ROWS: usize = 9;
 /// Where its contacts start.
 const FIRST_CONTACT: usize = 1;
 
@@ -87,13 +87,14 @@ impl CoatAt<'_> {
 }
 
 /// The sides in cells of the cubes kept for `coats` coats drawn `instances`
-/// times: a coat's grid, and an instance's of the sun and of the irradiance
-/// field's light. The first two are multiples of 8, and hold as many cells
-/// however those are laid ([`Fitted`]).
+/// times under `lamps` lamps: a coat's grid, and an instance's of the sun, of
+/// each lamp and of the irradiance field's light. All but the last are multiples
+/// of 8, and hold as many cells however those are laid ([`Fitted`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Sides {
     coat: usize,
     sun: usize,
+    lamp: usize,
     light: usize,
 }
 
@@ -102,11 +103,12 @@ impl Sides {
     const LEAST: Sides = Sides {
         coat: 8,
         sun: 8,
+        lamp: 8,
         light: 4,
     };
 
     /// The finest that fit `room` vec4; the coarsest if none do.
-    fn fitting([coats, instances]: [usize; 2], room: usize) -> Sides {
+    fn fitting([coats, instances, lamps]: [usize; 3], room: usize) -> Sides {
         let of = |many: usize| match many {
             0..=8 => 64,
             9..=64 => 32,
@@ -117,25 +119,33 @@ impl Sides {
         let mut sides = Sides {
             coat,
             sun: coat.min(of(instances)),
+            lamp: coat.min(of(instances * lamps).min(32)),
             light: if instances <= 64 { 8 } else { 4 },
         };
-        while sides.coat > 8 && sides.vec4s(coats, instances) > room {
+        while sides.coat > 8 && sides.vec4s(coats, instances, lamps) > room {
             sides.coat /= 2;
             sides.sun = sides.sun.min(sides.coat);
+            sides.lamp = sides.lamp.min(sides.coat);
         }
-        if sides.vec4s(coats, instances) > room {
+        if sides.vec4s(coats, instances, lamps) > room {
             sides = Sides::LEAST;
         }
         sides
     }
 
-    fn vec4s(self, coats: usize, instances: usize) -> usize {
-        coats * records(self.coat) + instances * (self.sunlight() + self.gathered())
+    fn vec4s(self, coats: usize, instances: usize, lamps: usize) -> usize {
+        let lit = self.sunlight() + self.gathered() + lamps * self.lamplight();
+        coats * records(self.coat) + instances * lit
     }
 
-    /// The vec4 an instance has of the sun: one for four cells.
+    /// The vec4 an instance has of the sun: one for two cells.
     fn sunlight(self) -> usize {
-        self.sun.pow(3) / 4
+        self.sun.pow(3) / 2
+    }
+
+    /// And of a lamp.
+    fn lamplight(self) -> usize {
+        self.lamp.pow(3) / 2
     }
 
     /// And of the field's light: a gather a cell.
@@ -314,14 +324,14 @@ fn table_vec4s(instances: usize, contacts: usize) -> usize {
 const MOST: usize = 1 << 24;
 
 /// The least vec4 `coats` coats drawn `instances` times with `contacts`
-/// contacts take.
-fn least([coats, instances, contacts]: [usize; 3]) -> usize {
-    table_vec4s(instances, contacts) + Sides::LEAST.vec4s(coats, instances)
+/// contacts take under `lamps` lamps.
+fn least([coats, instances, contacts]: [usize; 3], lamps: usize) -> usize {
+    table_vec4s(instances, contacts) + Sides::LEAST.vec4s(coats, instances, lamps)
 }
 
 /// Leaves out of `coats` the instances whose grids `room` vec4 do not hold at
-/// their coarsest, those that look smallest from `eye` first.
-pub(crate) fn keep_largest(coats: &mut Vec<CoatAt>, eye: Vec3, room: usize) {
+/// their coarsest under `lamps` lamps, those that look smallest from `eye` first.
+pub(crate) fn keep_largest(coats: &mut Vec<CoatAt>, lamps: usize, eye: Vec3, room: usize) {
     let sizes: Vec<_> = (coats.iter())
         .map(|c| {
             let size = |m: &Mat4| {
@@ -331,7 +341,7 @@ pub(crate) fn keep_largest(coats: &mut Vec<CoatAt>, eye: Vec3, room: usize) {
             (c.transforms.iter().map(size).collect(), c.capsules.len())
         })
         .collect();
-    for (coat, kept) in coats.iter_mut().zip(largest(&sizes, room)) {
+    for (coat, kept) in coats.iter_mut().zip(largest(&sizes, lamps, room)) {
         let mut kept = kept.into_iter();
         coat.transforms.retain(|_| kept.next() == Some(true));
     }
@@ -340,11 +350,11 @@ pub(crate) fn keep_largest(coats: &mut Vec<CoatAt>, eye: Vec3, room: usize) {
 
 /// Which instances of `coats` (how large each looks, and the coat's contacts)
 /// `room` vec4 hold: all of them, or the largest.
-fn largest(coats: &[(Vec<f32>, usize)], room: usize) -> Vec<Vec<bool>> {
+fn largest(coats: &[(Vec<f32>, usize)], lamps: usize, room: usize) -> Vec<Vec<bool>> {
     let room = room.min(MOST);
     let instances = coats.iter().map(|c| c.0.len()).sum();
     let contacts = coats.iter().map(|c| c.1).sum();
-    let all = least([coats.len(), instances, contacts]) <= room;
+    let all = least([coats.len(), instances, contacts], lamps) <= room;
     let mut kept: Vec<_> = coats.iter().map(|c| vec![all; c.0.len()]).collect();
     if all {
         return kept;
@@ -361,7 +371,7 @@ fn largest(coats: &[(Vec<f32>, usize)], room: usize) -> Vec<Vec<bool>> {
             taken[0] += 1;
             taken[2] += coats[k].1;
         }
-        if least(taken) > room {
+        if least(taken, lamps) > room {
             break;
         }
         kept[k][i] = true;
@@ -389,6 +399,8 @@ struct Placed {
     contacts: (usize, usize),
     /// Its sunlight's first record and sides, and its gathered light's and side.
     lit: [f32; 4],
+    /// Its lamps' first record, their sides and the vec4 each has.
+    lamps: [f32; 4],
 }
 
 /// What coat.wgsl finds a coat by: how many buckets there are, where they
@@ -458,6 +470,7 @@ fn table(placed: &[Placed], contacts: &[[f32; 4]]) -> Vec<[f32; 4]> {
         );
         rows.push((centre + half).extend(count as f32).to_array());
         rows.push(p.lit);
+        rows.push(p.lamps);
     }
     rows.append(&mut heads);
     rows.append(&mut lists);
@@ -484,17 +497,21 @@ pub(super) struct Density {
 struct Light {
     layout: wgpu::BindGroupLayout,
     follow_sun: Deferred<wgpu::ComputePipeline>,
+    follow_lamps: Deferred<wgpu::ComputePipeline>,
     gather: Deferred<wgpu::ComputePipeline>,
     sampler: wgpu::Sampler,
     /// Towards the sun, and what `sun` holds.
     toward: Vec3,
     sun: wgpu::Buffer,
+    /// Where the lamps are, and what `places` holds.
+    lamps: Vec<[f32; 4]>,
+    places: Option<wgpu::Buffer>,
     /// Where both are written, and its vec4.
     lit: Option<(usize, wgpu::Buffer)>,
     /// This frame's, if the scene draws a coat.
     frame: Option<LitFrame>,
-    /// Whether the strands, their place or the sun moved since it was
-    /// followed.
+    /// Whether the strands, their place, the sun or a lamp moved since they
+    /// were followed.
     moved: Cell<bool>,
 }
 
@@ -502,6 +519,7 @@ struct LitFrame {
     group: wgpu::BindGroup,
     field: wgpu::Buffer,
     instances: usize,
+    lamps: usize,
     sides: Sides,
     /// Where the instances' records start in `field`.
     at: usize,
@@ -642,10 +660,12 @@ impl Light {
                 },
                 buffer(3, wgpu::BufferBindingType::Uniform),
                 buffer(4, storage(false)),
+                buffer(5, storage(true)),
             ],
         });
         Self {
             follow_sun: pipeline(device, &layout, light_source, "follow_sun"),
+            follow_lamps: pipeline(device, &layout, light_source, "follow_lamps"),
             gather: pipeline(device, &layout, light_source, "gather"),
             layout,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -664,14 +684,40 @@ impl Light {
                     mapped_at_creation: false,
                 },
             ),
+            lamps: Vec::new(),
+            places: None,
             lit: None,
             frame: None,
             moved: Cell::new(true),
         }
     }
 
-    /// Turns the sun `toward`, unless it is within a tenth of a degree of it.
-    fn face(&mut self, queue: &wgpu::Queue, toward: Vec3) {
+    /// Turns the sun `toward`, unless it is within a tenth of a degree of it,
+    /// and moves the lamps to `lamps`, unless none is a millimetre from there.
+    fn face(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, toward: Vec3, lamps: &[Vec3]) {
+        let same = self.lamps.len() == lamps.len()
+            && (self.lamps.iter().zip(lamps))
+                .all(|(a, b)| Vec4::from(*a).truncate().distance(*b) < 1e-3);
+        if !same || self.places.is_none() {
+            self.lamps = lamps.iter().map(|p| p.extend(0.0).to_array()).collect();
+            let size = (lamps.len().next_power_of_two() * 16) as u64;
+            let held = self.places.as_ref().map_or(0, wgpu::Buffer::size);
+            if held < size {
+                self.places = Some(traffic::create_buffer(
+                    device,
+                    &wgpu::BufferDescriptor {
+                        label: Some("coat light lamps"),
+                        size,
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    },
+                ));
+            }
+            if let Some(places) = self.places.as_ref().filter(|_| !lamps.is_empty()) {
+                traffic::write_buffer(queue, places, 0, bytemuck::cast_slice(&self.lamps));
+            }
+            self.moved.set(true);
+        }
         if self.toward.distance(toward) > 2e-3 {
             self.toward = toward;
             let row = toward.extend(0.0).to_array();
@@ -690,7 +736,13 @@ impl Light {
         instances: usize,
         sides: Sides,
     ) {
-        let vec4s = instances * sides.sunlight().max(sides.gathered());
+        let lamps = self.lamps.len();
+        let each = [
+            sides.sunlight(),
+            sides.gathered(),
+            lamps * sides.lamplight(),
+        ];
+        let vec4s = instances * each.into_iter().fold(0, usize::max);
         if self.lit.as_ref().is_none_or(|l| l.0 < vec4s) {
             let descriptor = wgpu::BufferDescriptor {
                 label: Some("coat light"),
@@ -707,6 +759,7 @@ impl Light {
             wgpu::BindingResource::Sampler(&self.sampler),
             self.sun.as_entire_binding(),
             lit.as_entire_binding(),
+            (self.places.as_ref().expect("placed by `face`")).as_entire_binding(),
         ];
         let entries: Vec<_> = (0..)
             .zip(entries)
@@ -720,6 +773,7 @@ impl Light {
             }),
             field: field.buffer.clone(),
             instances,
+            lamps,
             sides,
             at,
             gathers: field.has_probes(),
@@ -731,23 +785,33 @@ impl Light {
             return;
         };
         let sunlight = f.instances * f.sides.sunlight();
+        let gathered = f.instances * f.sides.gathered();
         let light = f.sides.light as u32 / 4;
         let many = f.instances as u32;
+        let lit_by = f.instances * f.lamps;
+        let moved = self.moved.take();
         let passes = [
             (
-                self.moved.take(),
+                moved,
                 &self.follow_sun,
-                // Four cells an invocation, 64 invocations a group.
+                // Two cells an invocation, 64 invocations a group.
                 [f.sides.sunlight() as u32 / 64, many, 1],
                 f.at,
                 sunlight,
+            ),
+            (
+                moved && f.lamps > 0,
+                &self.follow_lamps,
+                [f.sides.lamplight() as u32 / 64, many, f.lamps as u32],
+                f.at + sunlight + gathered,
+                lit_by * f.sides.lamplight(),
             ),
             (
                 f.gathers,
                 &self.gather,
                 [light, light, light * many],
                 f.at + sunlight,
-                f.instances * f.sides.gathered(),
+                gathered,
             ),
         ];
         for (due, pipeline, [x, y, z], at, vec4s) in passes {
@@ -768,7 +832,7 @@ impl Light {
 }
 
 /// The box (centre, half extent) round `bounds` drawn at `m`.
-fn boxed(bounds: (Vec3, Vec3), m: Mat4) -> (Vec3, Vec3) {
+pub(crate) fn boxed(bounds: (Vec3, Vec3), m: Mat4) -> (Vec3, Vec3) {
     let half = m.x_axis.truncate().abs() * bounds.1.x
         + m.y_axis.truncate().abs() * bounds.1.y
         + m.z_axis.truncate().abs() * bounds.1.z;
@@ -787,32 +851,33 @@ impl StrandPipelines {
     }
 
     /// The vec4 the field's buffer keeps for `coats` coats drawn `instances`
-    /// times in all with `contacts` contacts, of the `room` it has: all of it
-    /// where they do not fit ([`keep_largest`]).
+    /// times in all with `contacts` contacts under `lamps` lamps, of the `room`
+    /// it has: all of it where they do not fit ([`keep_largest`]).
     pub(crate) fn volume_vec4s(
         &self,
         [coats, instances, contacts]: [usize; 3],
+        lamps: usize,
         room: usize,
     ) -> usize {
         let room = room.min(MOST);
-        if coats == 0 || least([1, 1, 0]) > room {
+        if coats == 0 || least([1, 1, 0], lamps) > room {
             return 0;
         }
         let table = table_vec4s(instances, contacts);
-        let sides = Sides::fitting([coats, instances], room.saturating_sub(table));
-        (table + sides.vec4s(coats, instances)).min(room)
+        let sides = Sides::fitting([coats, instances, lamps], room.saturating_sub(table));
+        (table + sides.vec4s(coats, instances, lamps)).min(room)
     }
 
     /// Writes the table of `coats` at the start of `room`, the vec4 of `field`
     /// kept for them, and what [`Self::encode_volumes`] fills their grids
-    /// from and lights them by, under the sun `toward`, for `camera`'s view
-    /// `height` pixels tall.
+    /// from and lights them by, under the sun `toward` and `lamps`, for
+    /// `camera`'s view `height` pixels tall.
     pub(crate) fn prepare_volumes(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         (field, room): (&Field, std::ops::Range<usize>),
-        toward: Vec3,
+        (toward, lamps): (Vec3, &[Vec3]),
         (camera, height): (&crate::Camera, f32),
         coats: &[CoatAt],
     ) {
@@ -829,9 +894,10 @@ impl StrandPipelines {
         let capsules = coats.iter().map(|c| c.capsules.len()).sum();
         let table_size = table_vec4s(instances, capsules);
         let grids = at + table_size;
-        let count = [coats.len(), instances];
+        let count = [coats.len(), instances, lamps.len()];
         let sides = Sides::fitting(count, room.saturating_sub(table_size));
         let lit = grids + coats.len() * records(sides.coat);
+        let by_lamps = lit + instances * (sides.sunlight() + sides.gathered());
         let mut placed = Vec::with_capacity(instances);
         let mut contacts = Vec::with_capacity(2 * capsules);
         let mut kept = std::mem::take(&mut d.coats);
@@ -868,6 +934,7 @@ impl StrandPipelines {
             let grid = Fitted::new(coat.bounds, side, finest, held);
             let (corner, cell) = (grid.corner, grid.cell);
             let sunlit = grid.coarser(sides.sun.min(side));
+            let lamplit = grid.coarser(sides.lamp.min(side));
             let first = (grids + k * records(sides.coat)) as f32;
             let own = (contacts.len(), coat.capsules.len());
             for c in coat.capsules {
@@ -894,6 +961,12 @@ impl StrandPipelines {
                         packed(sunlit),
                         (lit + instances * sides.sunlight() + i * sides.gathered()) as f32,
                         if side < 32 { 4.0 } else { sides.light as f32 },
+                    ],
+                    lamps: [
+                        (by_lamps + i * lamps.len() * sides.lamplight()) as f32,
+                        packed(lamplit),
+                        sides.lamplight() as f32,
+                        0.0,
                     ],
                 });
             }
@@ -967,7 +1040,7 @@ impl StrandPipelines {
             d.laid = laid;
             d.light.moved.set(true);
         }
-        d.light.face(queue, toward);
+        d.light.face(device, queue, toward, lamps);
         d.light.prepare(device, field, lit, instances, sides);
     }
 
@@ -1073,7 +1146,7 @@ mod tests {
             let centre = Vec3::new(0.02 * k, -0.1, 0.31 * k);
             let half = shape * (0.1 + 0.37 * k);
             for coats in [1, 9, 65, 513] {
-                let side = Sides::fitting([coats, coats], usize::MAX).coat;
+                let side = Sides::fitting([coats, coats, 0], usize::MAX).coat;
                 let still = Fitted::new((centre, half), side, 0.0, None);
                 let swung = (centre + 0.4 * half.y, half + 0.1 * half.y);
                 let moved = Fitted::new(swung, side, 0.0, Some(still));
@@ -1117,29 +1190,30 @@ mod tests {
     /// what is laid out fits: all of them, or those that look largest.
     #[test]
     fn grids_fit_the_room_they_have() {
-        for (coats, each, all_from) in [
-            (1, 1, 0),
-            (8, 1, 0),
-            (10, 4, 0),
-            (64, 1, 0),
-            (1, 600, 0),
-            (512, 1, 0),
-            (1, 2400, 1 << 21),
-            (1600, 1, 1 << 21),
-            (3, 7000, 1 << 24),
-            (40_000, 1, usize::MAX),
+        for (coats, each, lamps, all_from) in [
+            (1, 1, 7, 0),
+            (8, 1, 0, 0),
+            (10, 4, 16, 0),
+            (64, 1, 3, 0),
+            (1, 600, 0, 0),
+            (512, 1, 0, 0),
+            (512, 1, 8, 1 << 21),
+            (1, 2400, 0, 1 << 21),
+            (1600, 1, 0, 1 << 21),
+            (3, 7000, 0, 1 << 24),
+            (40_000, 1, 2, usize::MAX),
         ] {
             for room in [1 << 25, 1 << 23, 1 << 21, 3 << 18] {
                 let size = |k: usize, i: usize| ((k * each + i) * 7919 % 100_003) as f32;
                 let flock: Vec<_> = (0..coats)
                     .map(|k| ((0..each).map(|i| size(k, i)).collect(), 2))
                     .collect();
-                let kept = largest(&flock, room);
+                let kept = largest(&flock, lamps, room);
                 let drawn = kept.iter().filter(|c| c.contains(&true)).count();
                 let instances = kept.iter().flatten().filter(|k| **k).count();
                 let table = table_vec4s(instances, 2 * drawn);
-                let sides = Sides::fitting([drawn, instances], room.min(MOST) - table);
-                let taken = table + sides.vec4s(drawn, instances);
+                let sides = Sides::fitting([drawn, instances, lamps], room.min(MOST) - table);
+                let taken = table + sides.vec4s(drawn, instances, lamps);
                 let what = format!("{instances} of {coats} x {each} in {room}: {taken}");
                 assert!(taken <= room.min(MOST), "{what}");
                 assert_eq!(instances == coats * each, room >= all_from, "{what}");
@@ -1155,7 +1229,7 @@ mod tests {
                 assert!(sizes(false).all(|s| s <= least_kept), "{what}");
             }
         }
-        assert_eq!(Sides::fitting([8, 8], 1 << 23).coat, 64);
+        assert_eq!(Sides::fitting([8, 8, 8], 1 << 23).coat, 64);
     }
 
     /// Every instance is listed for the block of any point in its box, however
@@ -1176,6 +1250,7 @@ mod tests {
                     hairs: 1.0,
                     contacts: (k, 1),
                     lit: [0.0; 4],
+                    lamps: [0.0; 4],
                 }
             })
             .collect();
