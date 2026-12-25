@@ -19,6 +19,8 @@ mod schema;
 #[path = "soft/softbody.rs"]
 mod softbody;
 mod stats;
+#[path = "soft/touch.rs"]
+mod touch;
 #[path = "vehicle/wheels.rs"]
 mod vehicle_wheels;
 mod water;

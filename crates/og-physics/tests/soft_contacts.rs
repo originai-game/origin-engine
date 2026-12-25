@@ -1,0 +1,164 @@
+//! What a rope does to the solids it meets, and they to it.
+
+use crate::support;
+
+use og_core::glam::Vec3;
+use og_ecs::{Entity, World};
+use og_physics::*;
+use support::*;
+
+const PROFILES: [u32; 2] = [PROFILE_2D, PROFILE_3D];
+
+fn scene(profile: u32, gravity: f32) -> (World, PhysicsSystem) {
+    let settings = Physics {
+        profile,
+        gravity: Vec3::Y * gravity,
+        ..Physics::default()
+    };
+    world(settings, 1)
+}
+
+/// A rope between two hooks `span` apart about the middle, at `y`.
+fn strung(w: &mut World, span: f32, y: f32, length: f32) -> Entity {
+    let hook = w.spawn((at(span * 0.5, y, 0.0),)).unwrap();
+    let rope = Rope {
+        end: hook.to_bits(),
+        length,
+        coupling: true,
+        ..Rope::default()
+    };
+    w.spawn((at(-span * 0.5, y, 0.0), rope)).unwrap()
+}
+
+#[test]
+fn a_rope_blown_hard_stops_at_a_thin_wall() {
+    for profile in PROFILES {
+        for thickness in [0.02, 0.1] {
+            let (mut w, p) = scene(profile, -9.81);
+            let wall = Collider::cuboid(Vec3::new(thickness, 20.0, 20.0));
+            spawn_static(&mut w, at(1.5, 2.0, 0.0), wall);
+            let rope = Rope {
+                wind: Vec3::X * 400.0,
+                ..Rope::default()
+            };
+            let rope = w.spawn((at(0.0, 4.0, 0.0), rope)).unwrap();
+            for tick in 0..240 {
+                run(&mut w, 1);
+                let points = p.rope_points(rope).unwrap();
+                let far = points.iter().map(|p| p.x).fold(0.0, f32::max);
+                assert!(
+                    far < 1.5,
+                    "profile {profile}, {thickness} m, tick {tick}: {far}"
+                );
+            }
+        }
+    }
+}
+
+/// How fast the fastest of `after` has gone along x since `before`, a tick ago.
+fn fastest(before: &[Vec3], after: &[Vec3]) -> f32 {
+    let speeds = before.iter().zip(after).map(|(a, b)| (b.x - a.x) * 60.0);
+    speeds.fold(0.0, f32::max)
+}
+
+/// Each point and each substep struck a body as if it had not yet moved.
+#[test]
+fn a_rope_drives_a_body_no_faster_than_it_went_itself() {
+    for profile in PROFILES {
+        for mass in [0.01, 0.1, 1.0] {
+            let (mut w, p) = scene(profile, 0.0);
+            let body = RigidBody {
+                mass,
+                ..RigidBody::dynamic()
+            };
+            let plank = Collider::cuboid(Vec3::new(0.5, 2.0, 2.0));
+            let e = spawn_body(&mut w, at(3.0, 2.0, 0.0), body, plank);
+            let blown = Rope {
+                wind: Vec3::X * 60.0,
+                coupling: true,
+                ..Rope::default()
+            };
+            let rope = w.spawn((at(0.0, 4.0, 0.0), blown)).unwrap();
+            run(&mut w, 1);
+            // The wind drops before it strikes, so nothing drives it on.
+            let (mut speed, mut points) = (0.0, p.rope_points(rope).unwrap());
+            while points.iter().all(|p| p.x < 2.0) {
+                run(&mut w, 1);
+                let before = std::mem::replace(&mut points, p.rope_points(rope).unwrap());
+                speed = fastest(&before, &points);
+            }
+            let calm = Rope {
+                wind: Vec3::ZERO,
+                ..blown
+            };
+            w.insert(rope, calm).unwrap();
+            for _ in 0..60 {
+                run(&mut w, 1);
+                let pushed = velocity(&w, e).linear.x;
+                if pushed == 0.0 {
+                    let before = std::mem::replace(&mut points, p.rope_points(rope).unwrap());
+                    speed = fastest(&before, &points);
+                }
+                // Its tip still gains a little before it strikes.
+                assert!(
+                    pushed < speed * 1.1,
+                    "profile {profile}, {mass} kg: {pushed} m/s by a rope at {speed}"
+                );
+            }
+            assert!(velocity(&w, e).linear.x > 0.2 * speed, "it was struck");
+        }
+    }
+}
+
+#[test]
+fn a_strung_rope_catches_a_light_box_and_holds_it() {
+    for profile in PROFILES {
+        for mass in [0.05, 0.5, 10.0] {
+            let (mut w, _p) = scene(profile, -9.81);
+            strung(&mut w, 4.0, 2.3, 4.4);
+            run(&mut w, 600);
+            // One rope cannot keep it level.
+            let body = RigidBody {
+                mass,
+                lock: LOCK_ROTATION_X | LOCK_ROTATION_Y | LOCK_ROTATION_Z,
+                ..RigidBody::dynamic()
+            };
+            let slab = Collider::cuboid(Vec3::new(1.0, 0.5, 1.0));
+            let e = spawn_body(&mut w, at(0.0, 2.2, 0.0), body, slab);
+            for tick in 0..300 {
+                run(&mut w, 1);
+                let y = transform(&w, e).position.y;
+                assert!(
+                    (1.5..2.3).contains(&y),
+                    "profile {profile}, {mass} kg, tick {tick}: at {y}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rope_weighs_on_what_it_lies_on() {
+    const PLATE: f32 = 1e6;
+    for profile in PROFILES {
+        let (mut w, _p) = scene(profile, -9.81);
+        let body = RigidBody {
+            mass: PLATE,
+            gravity_scale: 0.0,
+            ..RigidBody::dynamic()
+        };
+        let plate = Collider::cuboid(Vec3::new(20.0, 1.0, 20.0));
+        let plate = spawn_body(&mut w, at(0.0, -0.5, 0.0), body, plate);
+        strung(&mut w, 6.0, 0.05, 6.02);
+        run(&mut w, 300);
+        let before = velocity(&w, plate).linear.y;
+        run(&mut w, 120);
+        let force = (before - velocity(&w, plate).linear.y) * PLATE / 2.0;
+        // Its 15 points between the hooks, 0.1 kg each.
+        let expected = 15.0 * 0.1 * 9.81;
+        assert!(
+            (force - expected).abs() < 0.05 * expected,
+            "profile {profile}: {force} N, not {expected}"
+        );
+    }
+}
