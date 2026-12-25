@@ -77,14 +77,7 @@ impl TerrainRenderer {
             let m = &self.stamp_meshes[&index];
             let terrain = &scene.world.terrains[st.terrain];
             let (center, radius) = world_sphere(st.transform, m.bounds.0, m.bounds.1);
-            let gpu = StampGpu::new(
-                st.transform,
-                terrain.transform,
-                st.blend,
-                st.layer,
-                st.strata,
-                st.aged,
-            );
+            let gpu = StampGpu::new(st, terrain.transform);
             if st.cast_shadows && terrain.cast_shadows {
                 let hash = super::prepare::hash_bytes(&[
                     bytemuck::bytes_of(&[draws[k].surface, index as u64, revision]),

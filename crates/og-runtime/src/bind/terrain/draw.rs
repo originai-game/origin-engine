@@ -422,6 +422,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 blend: v.blend,
                 layer: None,
                 strata: 0.0,
+                join: 0.0,
                 aged: None,
                 cast_shadows: v.cast_shadows,
             });
@@ -446,6 +447,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     blend,
                     layer,
                     strata,
+                    // A riverbed's boulders have no beds, and keep their line.
+                    join: if strata > 0.0 { CLIFF_JOIN } else { 0.0 },
                     aged,
                     cast_shadows,
                 });
@@ -834,6 +837,9 @@ pub(crate) struct SeabedGrid {
 /// height, so a boulder in a riverbed is stone above its foot.
 const CLIFF_BLEND: f32 = 0.6;
 const CLIFF_BLEND_SHARE: f32 = 0.25;
+/// Metres from the line over which a cliff and a rock against it (og.Mesh.seam
+/// `join`) run into each other: a material's own `seamWidth`.
+const CLIFF_JOIN: f32 = 0.15;
 
 fn cliff_meshes(
     scene: &mut og_render::RenderScene,

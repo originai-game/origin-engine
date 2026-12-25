@@ -12,6 +12,9 @@
 
 @group(2) @binding(0) var<uniform> stamp: TerrainStampUniform;
 
+// Whether something in the frame blends into another object (join_draw.wgsl).
+override OG_SEAM: bool = true;
+
 struct StampIn {
   @location(0) position: vec3<f32>,
   @location(1) normal: vec3<f32>,
@@ -239,5 +242,12 @@ fn fs_stamp_prepass(in: StampOut) -> PrepassTargets {
   let g = stamp_ground(p, normalize(in.normal));
 //#hook stamp_aged_gloss
   let roughness = terrain_roughness(g.pick);
-  return terrain_prepass_out(in.clip.xy, p, g.normal, g.normal, roughness, in.cur_clip, in.prev_clip);
+  var o = terrain_prepass_out(in.clip.xy, p, g.normal, g.normal, roughness, in.cur_clip, in.prev_clip);
+  // How it runs into the objects that join (common.wgsl `seam_bytes`), where
+  // the style draws no line round the ground. Its id stays the ground's, so
+  // two stamps never run into each other: they are one function already.
+  if (OG_SEAM && stamp.join.x > 0.0 && o.outline.z <= 0.0) {
+    o.outline = seam_bytes(0.0, 1.0, 0u, true, join_bits(stamp.join.x));
+  }
+  return o;
 }

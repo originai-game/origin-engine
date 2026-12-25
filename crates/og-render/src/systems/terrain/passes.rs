@@ -95,6 +95,8 @@ pub(super) fn terrain_passes(
         &[layouts.shadow, layouts.terrain, layouts.stamp],
     );
     let declared = lit_modules[0].declared;
+    // What the stamps' prepass alone reads makes no variant of a lit pass.
+    let lit_declared = declared.lit();
     const STAMP_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] =
         &[Some(crate::VERTEX_LAYOUT)];
     // A mirrored terrain's or stamp's triangles wind the other way on
@@ -122,9 +124,9 @@ pub(super) fn terrain_passes(
                aged: bool| {
         let module = &lit_modules[usize::from(aged)];
         let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-        Variants::new(declared, move |features| {
+        Variants::new(lit_declared, move |features| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
-            let constants = constants(features, declared, aged);
+            let constants = constants(features, lit_declared, aged);
             crate::deferred::Sampled::anywhere(samples, move |samples| {
                 let over = crate::post::shares_prepass_depth(mrt, samples);
                 crate::hdr_pipeline_facing(
@@ -362,10 +364,10 @@ pub(super) fn terrain_passes(
         ),
         seam: {
             let (device, module) = (device.clone(), lit_modules[0].clone());
-            Variants::new(declared, move |features| {
+            Variants::new(lit_declared, move |features| {
                 let (device, layout, module) =
                     (device.clone(), seam_layout.clone(), module.clone());
-                let constants = features.constants(declared);
+                let constants = features.constants(lit_declared);
                 crate::deferred::Sampled::anywhere(samples, move |samples| {
                     crate::hdr_pipeline_with(
                         &device,

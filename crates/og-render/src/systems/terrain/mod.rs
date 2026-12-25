@@ -119,6 +119,9 @@ pub struct TerrainStampDraw {
     /// Metres per colour band of its own layer's rock, strata that wave
     /// and vary in tone up a cliff (0: none).
     pub strata: f32,
+    /// How far (m) from the line it blends with the objects it meets that
+    /// join ([`crate::InstanceFx::join`]), 0.32 at most (0: not at all).
+    pub join: f32,
     /// What weather has done to it, or none: its vertices' colours are then
     /// how wet, stained, bleached and overgrown they are, 0 to 1.
     pub aged: Option<StampAged>,
@@ -318,22 +321,16 @@ pub(crate) struct StampGpu {
     normal: [[f32; 4]; 3],
     to_terrain: [[f32; 4]; 4],
     params: [f32; 4],
+    join: [f32; 4],
     aged: [[f32; 4]; 3],
 }
 
 impl StampGpu {
-    /// A stamp of `transform` on a terrain placed by `terrain`.
-    pub(crate) fn new(
-        transform: Mat4,
-        terrain: Mat4,
-        blend: f32,
-        layer: Option<u32>,
-        strata: f32,
-        aged: Option<StampAged>,
-    ) -> StampGpu {
-        let n3 = glam::Mat3::from_mat4(transform).inverse().transpose();
+    /// `stamp` on a terrain placed by `terrain`.
+    pub(crate) fn new(s: &TerrainStampDraw, terrain: Mat4) -> StampGpu {
+        let n3 = glam::Mat3::from_mat4(s.transform).inverse().transpose();
         StampGpu {
-            model: transform.to_cols_array_2d(),
+            model: s.transform.to_cols_array_2d(),
             normal: [
                 n3.x_axis.extend(0.0).to_array(),
                 n3.y_axis.extend(0.0).to_array(),
@@ -341,12 +338,13 @@ impl StampGpu {
             ],
             to_terrain: terrain.inverse().to_cols_array_2d(),
             params: [
-                blend.max(0.0),
+                s.blend.max(0.0),
                 terrain.y_axis.truncate().length(),
-                layer.map_or(0.0, |l| l as f32 + 1.0),
-                strata.max(0.0),
+                s.layer.map_or(0.0, |l| l as f32 + 1.0),
+                s.strata.max(0.0),
             ],
-            aged: aged.map_or([[0.0; 4]; 3], |a| {
+            join: [s.join.max(0.0), 0.0, 0.0, 0.0],
+            aged: s.aged.map_or([[0.0; 4]; 3], |a| {
                 let with = |[r, g, b]: [f32; 3], w| [r, g, b, w];
                 [
                     with(a.fade, a.patch.max(1e-3)),
