@@ -443,7 +443,7 @@ impl Probe {
             #[cfg(not(feature = "publish"))]
             ProbeRequest::Commands(p) => or_null(self.commands(world, &p.script)),
             #[cfg(not(feature = "publish"))]
-            ProbeRequest::Reload {} => or_null(self.reload(world)),
+            ProbeRequest::Reload(p) => or_null(self.reload_with(world, p.preserve_fields)),
             #[cfg(not(feature = "publish"))]
             ProbeRequest::CaptureViews(p) => {
                 let views = viewpoints(&p.views)?;

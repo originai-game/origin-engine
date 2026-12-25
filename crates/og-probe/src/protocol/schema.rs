@@ -179,7 +179,7 @@ pub fn member_schema(method: &str) -> Option<ProbeMemberSchema> {
             "Run a command channel script string (e.g. `0.1:key:Space;1.0:quit`).",
         ),
         #[cfg(not(feature = "publish"))]
-        "reload" => empty_params(
+        "reload" => typed_params::<ReloadParams>(
             "reload",
             "Trigger hot reload of modified game scripts and cooked assets.",
         ),

@@ -103,7 +103,7 @@ import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { beginBundle, boundHost, createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
-import { hot } from "../ui/hot.ts";
+import { declareRevision, publishRevision, refreshAssets } from "./revision.ts";
 import type { EnginePerfReport } from "../../types/index.d.ts";
 import type { NativeRenderFrame, NativeRestartDiff } from "../../types/internal.d.ts";
 
@@ -783,13 +783,12 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
             importing++;
             try {
               const started = performance.now();
-              beginBundle();
-              await importGame(watchFile!);
+              await declareRevision(() => importGame(watchFile!));
               const classification = `${watchFile}.ui-only`;
               const uiOnly = existsSync(classification) && readFileSync(classification, "utf8") === "true";
               pendingReload = { mtimeMs, importMs: performance.now() - started, uiOnly };
             } catch (e) {
-              hot.abort();
+              pendingReload = null;
               process.stderr.write(`WARN reload: the bundle failed to import (${e instanceof Error ? e.message : String(e)}); the old one keeps running\n`);
             } finally {
               importing--;
@@ -866,8 +865,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           let report: Record<string, unknown> | null = null;
           let ok = false;
           if (typeof extras.og_node_dev_refresh === "function") {
-            const raw = decodeWire<Result<Record<string, unknown>>>(extras.og_node_dev_refresh(engine.id));
-            report = raw.ok ? raw.value : { error: raw.reason };
+            const raw = refreshAssets(engine, extras);
+            report = raw.ok ? { ...raw.value } : { error: raw.reason };
             ok = raw.ok;
           } else {
             report = engine.probe.reload() as Record<string, unknown> | null;
@@ -897,8 +896,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           const { mtimeMs, importMs, uiOnly } = pendingReload;
           pendingReload = null;
           const restoring = performance.now();
-          const components = hot.commit();
-          const report = components && uiOnly ? { components } : engine.probe.reload();
+          const report = publishRevision(engine, uiOnly)?.report ?? null;
           const restored = performance.now();
           const first = engine.frame(0);
           const submitted = performance.now();

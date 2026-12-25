@@ -19,6 +19,8 @@ import {
   type Result,
 } from "../runtime.ts";
 import { decodeWire } from "../runtime/wire.ts";
+import type { GameRevision, AppliedRevision } from "./revision.ts";
+export type { GameRevision, AppliedRevision };
 
 /** The addon's own symbols beyond the shared ABI. */
 export interface NativeExtras {
@@ -142,6 +144,20 @@ export async function loadGame(entry: string, options: CreateOptions = {}): Prom
     }
   }
   return created;
+}
+
+/**
+ * Apply one prepared revision to an existing native game between frames.
+ * Wait for this promise before stepping the world. Cook edited assets first.
+ * For code, load a freshly bundled module (a unique file per build on Bun)
+ * so its declarations run. "ui" is for edits confined to UI components.
+ * Set preserveFields to reject any data loss during schema migration.
+ * Check report.warnings on success: incompatible resources may have stayed
+ * on the last working version. This never creates a renderer or runs start.
+ */
+export async function reloadGame(engine: Engine, change: GameRevision): Promise<Result<AppliedRevision>> {
+  const { apply } = await import("./revision.ts");
+  return apply(engine, native(), change);
 }
 
 export { createEngine };

@@ -691,9 +691,16 @@ impl Probe {
     /// `reload`: snapshot, swap the bundle through the [`Reloader`],
     /// re-register the old world's types by name in the new one, restore.
     /// `None` (the old bundle and world keep running, the reason in the log)
-    /// without a reloader, when the bundle fails to load, or when a type
-    /// changed layout (field-by-field migration needs og-ecs support).
+    /// without a reloader or when the bundle cannot be loaded or migrated.
     pub fn reload(&mut self, world: &mut World) -> Option<Value> {
+        self.reload_with(world, false)
+    }
+
+    pub(crate) fn reload_with(
+        &mut self,
+        world: &mut World,
+        preserve_fields: bool,
+    ) -> Option<Value> {
         let tick = world.time().tick;
         let Some(reloader) = self.host.reloader.as_mut() else {
             self.out
@@ -749,6 +756,17 @@ impl Probe {
             .chain(report.removed.iter())
             .cloned()
             .collect();
+        if preserve_fields && !dropped.is_empty() {
+            self.out.note(
+                tick,
+                true,
+                format!(
+                    "reload: kept the running world; this edit would discard {}",
+                    dropped.join(", ")
+                ),
+            );
+            return None;
+        }
         *world = next;
         Some(json!({
             "tick": world.time().tick,

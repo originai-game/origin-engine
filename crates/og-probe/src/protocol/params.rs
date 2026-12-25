@@ -489,6 +489,24 @@ pub struct CommandsParams {
     pub script: String,
 }
 
+#[cfg(not(feature = "publish"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(rename_all = "camelCase")]
+pub struct ReloadParams {
+    /// Keep the running world if a registered type or field would be lost.
+    /// Added fields still start at their defaults.
+    #[serde(default)]
+    pub preserve_fields: bool,
+}
+
 /// Uniform dump request forwarding `id` and `args` to all registered `dump_<what>` handlers.
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

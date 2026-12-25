@@ -90,7 +90,7 @@ pub enum ProbeRequest {
     #[cfg(not(feature = "publish"))]
     Commands(CommandsParams),
     #[cfg(not(feature = "publish"))]
-    Reload {},
+    Reload(ReloadParams),
     #[cfg(not(feature = "publish"))]
     CaptureViews(CaptureViewsParams),
     #[cfg(not(feature = "publish"))]
@@ -199,7 +199,7 @@ impl ProbeRequest {
             #[cfg(not(feature = "publish"))]
             Self::Commands(_) => "commands",
             #[cfg(not(feature = "publish"))]
-            Self::Reload {} => "reload",
+            Self::Reload(_) => "reload",
             #[cfg(not(feature = "publish"))]
             Self::CaptureViews(_) => "capture_views",
             #[cfg(not(feature = "publish"))]
