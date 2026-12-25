@@ -91,7 +91,7 @@ impl GrassRenderer {
         terrain_draws: &[impl GroundDraw],
         view: GrassView,
         frustum: &crate::frame::Frustum,
-        textures: &dyn Fn(crate::TextureHandle) -> Option<&'t wgpu::TextureView>,
+        textures: &dyn Fn(crate::TextureHandle) -> Option<(&'t wgpu::TextureView, u64)>,
         canopies: &[u32],
     ) -> GrassFrame {
         let mut frame = GrassFrame::default();
@@ -292,18 +292,22 @@ impl GrassRenderer {
             // Everything the fill reads but the terrain's tiles and their
             // edits: a change refills every chunk. The clear key already
             // covers the clearing bins and water raster following the header.
-            let handle = |m: Option<crate::TextureHandle>| m.map_or(u64::MAX, |h| h.index() as u64);
+            // A map is what is uploaded of it: its stand-in, then its own texels.
+            let map = |m: Option<crate::TextureHandle>| {
+                m.map(|h| [h.index() as u64, textures(h).map_or(u64::MAX, |t| t.1)])
+                    .unwrap_or([u64::MAX; 2])
+            };
             let key = fill_key(&[
                 bytemuck::bytes_of(&fill),
                 bytemuck::bytes_of(&job.gpu),
                 &clear.key.to_le_bytes(),
                 bytemuck::bytes_of(&t.transform.to_cols_array()),
                 &(di as u64).to_le_bytes(),
-                &handle(g.density_map).to_le_bytes(),
-                &handle(g.height_map).to_le_bytes(),
+                bytemuck::bytes_of(&map(g.density_map)),
+                bytemuck::bytes_of(&map(g.height_map)),
             ]);
             let view_of =
-                |m: Option<crate::TextureHandle>| m.and_then(textures).unwrap_or(&self.white);
+                |m: Option<crate::TextureHandle>| m.and_then(textures).map_or(&self.white, |t| t.0);
             let density_view = view_of(g.density_map).clone();
             let height_view = view_of(g.height_map).clone();
             // Without the weather on surfaces no snow lies on it.
@@ -316,7 +320,7 @@ impl GrassRenderer {
                 snow_weight(scene)
             };
             let a2c = f32::from(u8::from(self.samples > 1));
-            let resolved_tex = g.texture.and_then(textures);
+            let resolved_tex = g.texture.and_then(textures).map(|t| t.0);
             let has_texture = resolved_tex.is_some();
             let blade_tex = resolved_tex.unwrap_or(&self.white).clone();
             let cache = self.field_cache(

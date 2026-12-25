@@ -114,6 +114,10 @@ impl Renderer {
             }
             _ => scatter::ScatterBatches::default(),
         };
+        let uploaded = |h: crate::TextureHandle| {
+            let gpu = textures.get(h.index())?;
+            Some((&gpu.view, *revisions.get(h.index())?))
+        };
         // The cover field over the drawn terrains (cover/field.rs), its
         // covers' copies reaching as far as the scatter's (the same focal).
         let cover_frame = self.world.cover_field.prepare(
@@ -124,10 +128,7 @@ impl Renderer {
             crate::scatter_cull::lod_distance(cam.view_proj, self.height),
             ground,
             &terrain_draws,
-            &|h| {
-                let gpu = textures.get(h.index())?;
-                Some((&gpu.view, *revisions.get(h.index())?))
-            },
+            &uploaded,
         );
         // Grass: this frame's fields planned over the drawn terrains (blades.rs).
         let grass_frame = match (self.world.grass.get_mut(), self.world.terrain.get()) {
@@ -156,7 +157,7 @@ impl Renderer {
                     has_probes: self.lights.field.has_probes(),
                 },
                 view_frustum,
-                &|h| textures.get(h.index()).map(|t| &t.view),
+                &uploaded,
                 &canopies,
             ),
             _ => blades::GrassFrame::default(),
