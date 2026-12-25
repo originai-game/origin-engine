@@ -11,7 +11,7 @@ use super::*;
 use crate::voxels::Voxels;
 #[cfg(feature = "dim3")]
 use ogph::OGPH_FLAG_HAS_HEIGHTFIELD;
-use ogph::{decode_ogph, encode_ogph};
+use ogph::{Remade, decode_ogph, encode_ogph};
 
 pub(super) use og_physics_data::codec;
 pub(crate) use og_physics_data::encode;
@@ -23,6 +23,23 @@ enum Saved {
     D3(Box<dim3::Sim>, Vec<Push>, Option<Restored>),
     #[cfg(feature = "dim2")]
     D2(Box<dim2::Sim>, Vec<Push>),
+}
+
+struct Decoded {
+    saved: Saved,
+    voxels: Voxels,
+    remade: Remade,
+}
+
+impl Shared {
+    /// What the next step rebuilds of a simulation with these shapes.
+    fn remade(&self, shapes: &[ShapeKey]) -> Remade {
+        let used = |handle: &&u64| shapes.iter().any(|k| k.mesh == **handle);
+        let stale = self.stale_meshes.iter().filter(used);
+        stale
+            .map(|&handle| (handle, self.field_edits.get(&handle).cloned()))
+            .collect()
+    }
 }
 
 /// A restored 3D simulation's bytes, kept until the first step after the
@@ -108,6 +125,7 @@ impl StateBlock for PhysicsState {
                     &asset_shapes,
                     &sim_bytes,
                     &voxels,
+                    &shared.remade(&asset_shapes),
                 )?;
                 wrote = true;
             }
@@ -121,11 +139,12 @@ impl StateBlock for PhysicsState {
                     &asset_shapes,
                     &sim_bytes,
                     &voxels,
+                    &shared.remade(&asset_shapes),
                 )?;
                 wrote = true;
             }
             if !wrote && !(pushes.is_empty() && voxels.is_empty()) {
-                encode_ogph(&mut buf, 0, pushes, &[], &[], &voxels)?;
+                encode_ogph(&mut buf, 0, pushes, &[], &[], &voxels, &Remade::new())?;
             }
         }
         writer
@@ -135,7 +154,11 @@ impl StateBlock for PhysicsState {
 
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>> {
         if bytes.is_empty() {
-            return Ok(Box::new((Saved::Empty, Voxels::default())));
+            return Ok(Box::new(Decoded {
+                saved: Saved::Empty,
+                voxels: Voxels::default(),
+                remade: Remade::new(),
+            }));
         }
         let (header, payload) = decode_ogph(bytes)?;
         let voxels = match payload.voxels {
@@ -166,7 +189,11 @@ impl StateBlock for PhysicsState {
                 ));
             }
         };
-        Ok(Box::new((saved, voxels)))
+        Ok(Box::new(Decoded {
+            saved,
+            voxels,
+            remade: payload.remade,
+        }))
     }
 
     /// The saved simulation by entity, decoded as [`Self::decode`] decodes
@@ -183,8 +210,12 @@ impl StateBlock for PhysicsState {
             u32::from(header.profile)
         };
         let decoded = self.decode(bytes)?;
-        let (saved, voxels) = *decoded
-            .downcast::<(Saved, Voxels)>()
+        let Decoded {
+            saved,
+            voxels,
+            remade,
+        } = *decoded
+            .downcast::<Decoded>()
             .expect("decoded by PhysicsState::decode");
         let mut out = Records::default();
         out.global.push(("profile".to_owned(), Field::of(&profile)));
@@ -218,6 +249,10 @@ impl StateBlock for PhysicsState {
                 out.global.push((format!("voxels {i}.{name}"), field));
             }
         }
+        for (handle, chunks) in &remade {
+            let name = format!("rebuilds {handle}");
+            out.global.push((name, Field::of(chunks)));
+        }
         Ok(BlockForm::Entities(out))
     }
 
@@ -241,10 +276,16 @@ impl StateBlock for PhysicsState {
         shared.ragdoll_targets.clear();
         shared.garment_poses.clear();
         let (saved, voxels) = decoded.map_or((None, Voxels::default()), |d| {
-            let (saved, voxels) = *d
-                .downcast::<(Saved, Voxels)>()
+            let d = *d
+                .downcast::<Decoded>()
                 .expect("decoded by PhysicsState::decode");
-            (Some(saved), voxels)
+            for (handle, chunks) in d.remade {
+                shared.stale_meshes.insert(handle);
+                if let Some(chunks) = chunks {
+                    shared.field_edits.insert(handle, chunks);
+                }
+            }
+            (Some(d.saved), d.voxels)
         });
         shared.voxels = voxels;
         // A save without a simulation is a world that had nothing to
