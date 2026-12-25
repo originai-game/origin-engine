@@ -103,6 +103,7 @@ pub(super) fn push_sprites(
     slots: &[ParticleState],
     (layer, layers): (i32, u32),
     array: Option<(crate::TextureArrayHandle, u32)>,
+    grid: f32,
     world_override: bool,
     thinning: f32,
     out: &mut Vec<ExtraSprite>,
@@ -150,18 +151,20 @@ pub(super) fn push_sprites(
                 (row + 1) as f32 * dv,
             ],
         };
+        let mut sprite = Sprite {
+            texture: if array.is_some() { None } else { e.texture },
+            position: Vec3::new(pos.x, pos.y, z),
+            size: Vec2::from(size),
+            anchor,
+            rotation,
+            color,
+            uv_rect,
+            layer,
+            clip: None,
+        };
+        sprite.snap(grid);
         out.push(ExtraSprite {
-            sprite: Sprite {
-                texture: if array.is_some() { None } else { e.texture },
-                position: Vec3::new(pos.x, pos.y, z),
-                size: Vec2::from(size),
-                anchor,
-                rotation,
-                color,
-                uv_rect,
-                layer,
-                clip: None,
-            },
+            sprite,
             blend,
             glow: sprite_glow(e),
             soft,
@@ -203,6 +206,7 @@ fn push_child_sprites(
         slots,
         layer,
         array,
+        scene.sprite.grid,
         true,
         thinning,
         &mut out.sprites,
@@ -262,6 +266,7 @@ pub(super) fn plan_cpu_sprites(
         &state.cpu.slots,
         (layer, layers),
         array,
+        scene.sprite.grid,
         false,
         thinning,
         &mut out.sprites,
@@ -582,6 +587,8 @@ fn billboard_parent_routes_sprite_child_to_its_array_and_layer() {
         }],
         ..Default::default()
     });
+    // A pixel of 1.5: its corner at (1.5, 2.5) goes to (1.5, 3).
+    scene.sprite.grid = 1.5;
     let mut out = ParticleFrame::default();
     let mut bytes = Vec::new();
     plan_cpu_system(
@@ -629,5 +636,5 @@ fn billboard_parent_routes_sprite_child_to_its_array_and_layer() {
     assert_eq!(sprite.array, Some((array, 0)));
     assert_eq!(sprite.layers, 4);
     assert_eq!(sprite.sprite.layer, 7);
-    assert_eq!(sprite.sprite.position, Vec3::new(2.0, 3.0, 30.0));
+    assert_eq!(sprite.sprite.position, Vec3::new(2.0, 3.5, 30.0));
 }
