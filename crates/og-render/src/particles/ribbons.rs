@@ -184,6 +184,8 @@ pub struct Beam {
     /// An effect material drawing it: its life runs from `start` (0) to
     /// `end` (1), its random value from `seed`.
     pub effect: Option<crate::EffectMaterialHandle>,
+    /// The layer it draws at in the 2D sprite order; `None`: with the 3D scene.
+    pub layer: Option<i32>,
 }
 
 impl Default for Beam {
@@ -200,6 +202,7 @@ impl Default for Beam {
             seed: 0,
             look: FxLook::EMISSIVE,
             effect: None,
+            layer: None,
         }
     }
 }
@@ -377,7 +380,8 @@ pub(crate) fn reads(scene: &crate::RenderScene) -> StripReads {
     };
     let fx = &scene.effects;
     fx.ribbons.iter().for_each(|r| of(r.look, r.effect));
-    fx.beams.iter().for_each(|b| of(b.look, b.effect));
+    let beams = fx.beams.iter().filter(|b| b.layer.is_none());
+    beams.for_each(|b| of(b.look, b.effect));
     for t in &fx.trails {
         if trail_layer(&fx.trail_layers, t.id).is_none()
             && let Ok(s) = trail_style(scene.trail_styles(), t)
@@ -897,7 +901,7 @@ pub(crate) fn fixed_strips(
                 })
                 .collect();
             strips.push(Strip {
-                layer: None,
+                layer: b.layer,
                 texture: b.texture,
                 look,
                 uv: b.uv,

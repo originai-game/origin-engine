@@ -1079,6 +1079,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     seed: u64::from(v.uint(&seed_s).map_or(0, |x| x as u32)),
                     look,
                     effect: effect(v.uint(&effect_s).unwrap_or(0)),
+                    layer: None,
                 });
             }
         }

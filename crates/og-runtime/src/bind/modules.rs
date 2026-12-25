@@ -259,6 +259,7 @@ pub(crate) fn mount_back(
                                 &eng,
                                 handle,
                                 &|h| scene.emitter(h).cloned(),
+                                &|h| scene.effect_material(h).cloned(),
                                 &|i| textures.get(i).map(|t| t.to_bits()),
                             )
                             .or_else(|| {

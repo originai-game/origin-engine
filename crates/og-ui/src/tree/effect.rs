@@ -23,11 +23,13 @@
 //! as a box of its size in the node's ink times its colour, a disc with
 //! `round true`, or its `texture`, a `sheet`'s frame, turned by its
 //! rotation or along its velocity; a colour past white draws a soft
-//! additive halo round the particle), its flipbooks (the sheet's first
+//! additive halo round the particle), its beams (lightning too), trails
+//! and flat rings as lines in their material's colours, its flipbooks (the sheet's first
 //! clip, `size` units tall), its glows (a soft additive disc), and what it
 //! cues: its sounds, its shakes ([`Tree::take_shakes`]) and its events
 //! (the node's `cue` event, the name its key). What needs the scene does
-//! not draw: meshes, trails, beams, lights and decals, and of an emitter
+//! not draw: other meshes, lights and decals, the textures of effect
+//! materials, and of an emitter
 //! wind and force fields, collision, lighting, distortion, meshes, effect
 //! materials, texture arrays and sub-emitters ([`EffectSource::undrawn`]
 //! names the first for a warning). Under reduced motion nothing draws and
@@ -38,7 +40,7 @@ use super::input::Play;
 use super::ops::{Event, EventBit, Fired};
 use bytemuck::Zeroable;
 use og_bundle::vfx::{
-    MAX_PARAMS, Vfx, VfxCue, VfxDrawKind, VfxElement, VfxInstance, VfxKind, VfxValues,
+    MAX_PARAMS, Vfx, VfxCue, VfxDrawKind, VfxElement, VfxInstance, VfxKind, VfxShape, VfxValues,
 };
 use og_core::glam::{Mat4, Vec3};
 use og_core::math;
@@ -77,6 +79,9 @@ pub enum EffectPart {
     Sprite(EffectSprite),
     /// A `sound` element's clip, as [`Play::sound`] names it.
     Sound(u64),
+    /// What colours a ring, trail or beam over its life; its textures do
+    /// not reach the UI.
+    Material(Box<EffectMaterial>),
     /// Nothing loaded: the element needs none (a glow, a shake) or does
     /// not play here.
     None,
@@ -183,9 +188,14 @@ impl EffectSource {
                 continue;
             }
             match (&el.kind, part) {
-                (VfxKind::Mesh { .. }, _) => push("mesh"),
-                (VfxKind::Trail { .. }, _) => push("trail"),
-                (VfxKind::Beam { .. }, _) => push("beam"),
+                (VfxKind::Mesh { shape, .. }, _) if !matches!(shape, VfxShape::Ring(_)) => {
+                    push("mesh");
+                }
+                (_, EffectPart::Material(m))
+                    if m.shader.is_some() || m.main.texture.is_some() || m.erosion.is_some() =>
+                {
+                    push("effect texture, erosion or shader");
+                }
                 (VfxKind::Light { .. }, _) => push("light"),
                 (VfxKind::Decal { .. }, _) => push("decal"),
                 (VfxKind::Solid { .. }, _) => push("solid"),
@@ -338,6 +348,8 @@ pub(crate) struct Effect {
     sprites: Vec<(usize, u64)>,
     /// Its glows at the last step.
     glows: Vec<Glow>,
+    /// Its beams, trails and rings at the last step.
+    strokes: Vec<Stroke>,
     /// The tick it started; `None`: at the next step.
     start: Option<u64>,
     /// The tick it was last stepped to.
@@ -365,6 +377,46 @@ struct Glow {
     color: [f32; 4],
 }
 
+/// A line drawn for a beam, a trail or a ring at a step, on screen.
+#[derive(Clone, Debug)]
+struct Stroke {
+    element: usize,
+    points: Vec<[f32; 2]>,
+    closed: bool,
+    /// CSS px across.
+    width: f32,
+    color: [f32; 4],
+    blend: PaintBlend,
+}
+
+/// Points of a trail's or a ring's line in the UI.
+const STROKE_POINTS: usize = 24;
+
+/// `color` as `part`'s material has it `life` (0 to 1) into its life.
+fn coloured(part: Option<&EffectPart>, color: [f32; 4], life: f32) -> [f32; 4] {
+    let Some(EffectPart::Material(m)) = part else {
+        return color;
+    };
+    let light = m.intensity.eval(life, 0.0);
+    let ramp = m.ramp.as_ref().map_or([1.0; 4], |r| r.eval(1.0));
+    let of = |i: usize| color[i] * m.color[i] * ramp[i];
+    [
+        of(0) * light,
+        of(1) * light,
+        of(2) * light,
+        of(3) * m.alpha.eval(life, 0.0),
+    ]
+}
+
+/// How a surface of `look` covers what is under it.
+fn blended(look: FxLook) -> PaintBlend {
+    match look {
+        FxLook::Emissive { opacity, .. } if opacity < 0.5 => PaintBlend::Add,
+        FxLook::Multiply => PaintBlend::Multiply,
+        _ => PaintBlend::Normal,
+    }
+}
+
 /// What a step of an effect cued.
 #[derive(Debug, Default)]
 struct Cues {
@@ -389,6 +441,7 @@ impl Default for Effect {
             sims: Vec::new(),
             sprites: Vec::new(),
             glows: Vec::new(),
+            strokes: Vec::new(),
             start: None,
             stepped: None,
             forces: Forces::default(),
@@ -497,6 +550,7 @@ impl Effect {
             sims,
             sprites,
             glows,
+            strokes,
             start,
             stepped,
             delay,
@@ -576,6 +630,7 @@ impl Effect {
         live |= !sprites.is_empty();
         sims.resize_with(vfx.elements.len(), || None);
         glows.clear();
+        strokes.clear();
         let instance = VfxInstance {
             id: 0,
             seed,
@@ -639,6 +694,116 @@ impl Effect {
                         color: [color[0], color[1], color[2], color[3] * fade],
                     });
                 }
+                VfxDrawKind::Mesh {
+                    transform,
+                    life,
+                    color,
+                    look,
+                    ..
+                } => {
+                    let VfxKind::Mesh {
+                        shape: VfxShape::Ring(ring),
+                        ..
+                    } = &vfx.elements[draw.element].kind
+                    else {
+                        continue;
+                    };
+                    let ring = ring.unwrap_or_default();
+                    let closed = ring.length.abs() >= 360.0;
+                    let steps = STROKE_POINTS * 2;
+                    let middle = (1.0 + ring.inner) * 0.5;
+                    let points = (0..steps + usize::from(!closed))
+                        .map(|i| {
+                            let turn = ring.start + ring.length * i as f32 / steps as f32;
+                            let (s, c) = math::sin_cos(turn.to_radians());
+                            let at = transform.transform_point3(Vec3::new(c, s, 0.0) * middle);
+                            [centre[0] + at.x * unit, centre[1] - at.y * unit]
+                        })
+                        .collect();
+                    let size = transform.x_axis.truncate().length() * unit;
+                    strokes.push(Stroke {
+                        element: draw.element,
+                        points,
+                        closed,
+                        width: (1.0 - ring.inner).abs() * size,
+                        color: coloured(parts.get(draw.element), color, life),
+                        blend: blended(look),
+                    });
+                }
+                VfxDrawKind::Beam {
+                    start: from,
+                    end,
+                    width,
+                    color,
+                    look,
+                    path,
+                    seed,
+                } => {
+                    let color = coloured(parts.get(draw.element), color, 0.5);
+                    for line in path.lines(from, end, seed, tick, rate) {
+                        let points = line.joints.iter();
+                        strokes.push(Stroke {
+                            element: draw.element,
+                            points: points
+                                .map(|p| [centre[0] + p.x * unit, centre[1] - p.y * unit])
+                                .collect(),
+                            closed: false,
+                            width: width * line.width * unit,
+                            color,
+                            blend: blended(look),
+                        });
+                    }
+                }
+                VfxDrawKind::Trail {
+                    lifetime,
+                    width,
+                    color,
+                    tail_color,
+                    look,
+                    ..
+                } => {
+                    // Where its head was, from the effect's own clock.
+                    let el = &vfx.elements[draw.element];
+                    let begun = f64::from(el.at);
+                    let places: Vec<_> = (0..=STROKE_POINTS)
+                        .map_while(|k| {
+                            let back = lifetime * k as f32 / STROKE_POINTS as f32;
+                            let then = elapsed - f64::from(back);
+                            (then >= begun || k == 0).then_some(then.max(begun))
+                        })
+                        .filter_map(|then| {
+                            let draws = vfx.draws_at(&instance, then, start, rate, None);
+                            draws.into_iter().find_map(|d| match d.kind {
+                                VfxDrawKind::Trail {
+                                    position, sampling, ..
+                                } if d.element == draw.element => sampling
+                                    .then_some([
+                                        centre[0] + position.x * unit,
+                                        centre[1] - position.y * unit,
+                                    ])
+                                    .or(Some([f32::NAN; 2])),
+                                _ => None,
+                            })
+                        })
+                        .collect();
+                    let tail = tail_color.unwrap_or(color);
+                    for (k, pair) in places.windows(2).enumerate() {
+                        if pair.iter().flatten().any(|v| v.is_nan()) || pair[0] == pair[1] {
+                            continue;
+                        }
+                        let f = (k as f32 + 0.5) / STROKE_POINTS as f32;
+                        let mix = |i: usize| color[i] + (tail[i] - color[i]) * f;
+                        let own = [mix(0), mix(1), mix(2), mix(3) * (1.0 - f * f)];
+                        strokes.push(Stroke {
+                            element: draw.element,
+                            points: pair.to_vec(),
+                            closed: false,
+                            width: (width[0] + (width[1] - width[0]) * f) * unit,
+                            color: coloured(parts.get(draw.element), own, f),
+                            blend: blended(look),
+                        });
+                    }
+                }
                 _ => {}
             }
         }
@@ -684,6 +849,38 @@ impl Effect {
                 (parts.get(i), self.sims.get(i))
             {
                 sim.paint(e, p, Place { ink, clip, xf }, tps, self.unit);
+            }
+            for s in self.strokes.iter().filter(|s| s.element == i) {
+                let alpha = s.color[3].clamp(0.0, 1.0);
+                if s.width <= 0.0 || alpha <= 0.0 || s.points.len() < 2 {
+                    continue;
+                }
+                // Light past white spills past the line, as a particle's does.
+                let over = s.color[0].max(s.color[1]).max(s.color[2]) - 1.0;
+                let spill = (over > 0.0 && s.blend == PaintBlend::Add)
+                    .then_some((3.0, over.min(3.0) * 0.08));
+                for (wide, share) in spill.into_iter().chain([(1.0, 1.0)]) {
+                    let mut low = [f32::INFINITY; 2];
+                    let mut high = [f32::NEG_INFINITY; 2];
+                    for at in &s.points {
+                        for k in 0..2 {
+                            low[k] = low[k].min(at[k]);
+                            high[k] = high[k].max(at[k]);
+                        }
+                    }
+                    let first = p.points.len() as u32;
+                    let local = s.points.iter().map(|a| [a[0] - low[0], a[1] - low[1]]);
+                    p.points.extend(local);
+                    let color = [s.color[0], s.color[1], s.color[2], alpha * share];
+                    let size = [high[0] - low[0], high[1] - low[1]];
+                    p.quads.push(PaintQuad {
+                        kind: PaintKind::Line as u32,
+                        a: first,
+                        b: s.points.len() as u32,
+                        p: [s.width * wide, f32::from(u8::from(s.closed)), 0.0, 0.0],
+                        ..quad([low[0], low[1], size[0], size[1]], color, s.blend)
+                    });
+                }
             }
             for g in self.glows.iter().filter(|g| g.element == i) {
                 if g.size > 0.0 && g.color[3] > 0.0 {
