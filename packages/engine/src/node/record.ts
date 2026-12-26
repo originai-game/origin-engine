@@ -10,6 +10,8 @@ import type { NativeRenderFrame } from "../../types/internal.d.ts";
 
 const maxBytes = 128 * 1024 * 1024;
 const maxSeconds = 60;
+/** Bits a second that keep the longest clip under maxBytes, however busy the picture; a tenth is left for the buffer and the container. */
+const maxRate = Math.floor((maxBytes * 8 * 0.9) / maxSeconds);
 
 function encoder(out: string, size: string, fps: number) {
   mkdirSync(out, { recursive: true });
@@ -17,7 +19,7 @@ function encoder(out: string, size: string, fps: number) {
   const file = join(temp, "clip.mp4");
   const ffmpeg = spawn(process.env.OG_FFMPEG || "ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-framerate", String(fps), "-i", "pipe:0",
-    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-fs", String(maxBytes), file,
+    "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-maxrate", String(maxRate), "-bufsize", String(maxRate), "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-fs", String(maxBytes), file,
   ], { stdio: ["pipe", "ignore", "inherit"] });
   const input = ffmpeg.stdin!;
   let failure: Error | undefined;
