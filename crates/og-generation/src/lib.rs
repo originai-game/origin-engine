@@ -68,8 +68,8 @@ pub use riparian::og_procgen_riparian;
 pub use riverbed::og_procgen_riverbed;
 pub use rock::rock;
 pub use spline::{
-    corridor_section, og_procgen_spline_along, og_procgen_spline_conform, og_procgen_spline_ribbon,
-    spline_along,
+    corridor_section, corridor_vary, og_procgen_spline_along, og_procgen_spline_conform,
+    og_procgen_spline_ribbon, spline_along,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use stages::DiskStore;

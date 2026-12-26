@@ -34,6 +34,7 @@ use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
 use crate::pavement::Pavement;
 use crate::region::{Field, Lattice, Region};
 use crate::simulate::{Fluvial, FluvialBlocks, Thermal};
+use crate::vary::Vary;
 use og_core::hash::StableHasher;
 use og_core::noise::Fbm;
 use og_render_data::TerrainData;
@@ -211,8 +212,13 @@ impl RoadBeds {
             .map(|[x, y, z, d]| [x + half[0], y, z + half[1], d])
             .collect();
         let bridges = road.bridges.iter().map(|b| b.map(f64::from)).collect();
-        let Some(road) = crate::pavement::Road::new(&stations, bridges, road.section.clone())
-        else {
+        let Some(road) = crate::pavement::Road::new(
+            &stations,
+            bridges,
+            road.section.clone(),
+            &road.vary,
+            &road.lies,
+        ) else {
             return;
         };
         let end = |f: fn(f64, f64) -> f64, from: f64| {
@@ -235,6 +241,10 @@ impl RoadBeds {
                 let bed = Bed {
                     line: &road.line,
                     section: &road.section,
+                    shape: road.shape.as_ref(),
+                    // The macro level paints them.
+                    vary: &Vary::EVEN,
+                    lies: &[],
                     skip: &road.bridges,
                     banks,
                     wide: (dx * dx + dz * dz).sqrt(),
@@ -485,17 +495,17 @@ impl Tiled {
         let lattice = m.lattice();
         let ground = crate::ground::Ground::new(&lattice, &heights);
         let sections = m.steps.iter().enumerate().filter_map(|(k, s)| match s {
-            Step::Roads(r) => Some((k, &r.section)),
+            Step::Roads(r) => Some((k, r)),
             _ => None,
         });
-        for (_, (step, section)) in out.roads.iter().zip(sections) {
+        for (_, (step, r)) in out.roads.iter().zip(sections) {
             let (Some(Layer::F32(weight)), Some(Layer::Table(lines)), Some(Layer::F32(laid))) =
                 (layers.next(), layers.next(), layers.next())
             else {
                 return Err("a macro roads stage's weight, lines or heights are missing".into());
             };
             graded.push(Arc::new(weight));
-            for mut road in Road::from_table(&lines, section, step) {
+            for mut road in Road::from_table(&lines, &r.section, &r.vary, step) {
                 let laid = crate::ground::Ground::new(&lattice, &laid);
                 road.carry(half, laid, ground);
                 beds.add(&road, half, ground);
@@ -1288,7 +1298,13 @@ impl SourceStage {
         let mut weight = field(vec![0.0; region.len()]);
         for bed in near {
             let mut from = field(vec![f32::INFINITY; region.len()]);
-            bed.grade(lattice, &mut heights, Some(&mut weight), Some(&mut from));
+            bed.grade(
+                lattice,
+                &mut heights,
+                Some(&mut weight),
+                Some(&mut from),
+                None,
+            );
             let level = (bed.section.half() + bed.wide) as f32;
             for (s, d) in sourced.iter_mut().zip(from.data) {
                 s.held = s.held.max(smoothstep(1.0 - (d - level) / bed.past as f32));

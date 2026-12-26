@@ -142,6 +142,7 @@ fn a_road_cut_between_tiles_has_no_seam() {
     use og_worldgen::corridor::{On, Part, Section, Under};
     use og_worldgen::ground::Ground;
     use og_worldgen::pavement::{Pavement, Road};
+    use og_worldgen::vary::{Shape, Vary};
     use og_worldgen::{Field, Lattice, Region};
     let part = |name: &str, width, top| Part {
         name: name.into(),
@@ -164,12 +165,23 @@ fn a_road_cut_between_tiles_has_no_seam() {
         lower: true,
         raise: true,
     };
+    let vary = Vary {
+        wavelength: 12.0,
+        width: 0.3,
+        height: 0.5,
+        wander: 0.5,
+        ..Vary::EVEN
+    };
     // A bend tighter than the section, and a road joining beside it.
-    let road = |corners: &[[f64; 2]], bridges| Road {
-        line: course(corners),
-        bridges,
-        section: section.clone(),
-        works: None,
+    let road = |corners: &[[f64; 2]], bridges: Vec<[f64; 2]>| {
+        let line = course(corners);
+        Road {
+            shape: Shape::new(&section, &vary, &line, &bridges, &[]),
+            line,
+            bridges,
+            section: section.clone(),
+            works: None,
+        }
     };
     let roads = [
         road(
@@ -260,7 +272,7 @@ fn a_road_meets_the_edge_of_the_one_it_joins() {
             .zip(0..)
             .map(|([x, y, z], k)| [x, y, z, f64::from(k)])
             .collect();
-        Road::new(&stations, vec![], section.clone()).unwrap()
+        Road::new(&stations, vec![], section.clone(), &Default::default(), &[]).unwrap()
     };
     let s = 0.5f64.sqrt();
     let pavement = Pavement::new(vec![

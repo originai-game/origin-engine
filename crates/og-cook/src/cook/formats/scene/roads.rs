@@ -93,7 +93,9 @@ fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Result<Road, String> {
         .map(|b| [f64::from(b.x.min(b.y)), f64::from(b.x.max(b.y))])
         .collect();
     let section = og_generation::corridor_section(&r.section);
-    let mut road = Road::new(&stations, bridges, section)
+    let vary = og_generation::corridor_vary(&r.vary);
+    let lies: Vec<[f32; 2]> = r.lies.iter().map(|l| l.to_array()).collect();
+    let mut road = Road::new(&stations, bridges, section, &vary, &lies)
         .ok_or("scatter roads: a road has two stations or more")?;
     if let Some(d) = &r.stone_bridge {
         road.works = Some(og_generation::stone_works(d, &road)?);

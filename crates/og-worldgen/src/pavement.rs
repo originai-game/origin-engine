@@ -15,6 +15,7 @@
 use crate::corridor::{Section, smoothstep};
 use crate::ground::Ground;
 use crate::spline::{self, Line, Ribbon, Station};
+use crate::vary::{Lies, Shape, Vary};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Metres a road's sides and underside reach below its line: past any
@@ -43,14 +44,32 @@ pub struct Road {
     pub line: Line,
     pub bridges: Vec<[f64; 2]>,
     pub section: Section,
+    /// Its section along it; without, the same from end to end.
+    pub shape: Option<Shape>,
     /// What its bridges stand on; without, each is a bare deck.
     pub works: Option<Works>,
 }
 
 impl Road {
+    /// Its top off bridges `distance` along it and `across` metres right of
+    /// its line, over the line.
+    pub fn top(&self, distance: f64, across: f64) -> f64 {
+        match &self.shape {
+            Some(shape) => shape.place(&shape.at(&self.line, distance), across).1,
+            None => self.section.top(across.abs()),
+        }
+    }
+
     /// A road through `stations` (x, its height, z and its distance), the
-    /// form a terrain keeps it in; `None` under two of them.
-    pub fn new(stations: &[[f64; 4]], bridges: Vec<[f64; 2]>, section: Section) -> Option<Road> {
+    /// form a terrain keeps it in, its section varied by `vary` over ground
+    /// that lay so (`lies`, one a station); `None` under two of them.
+    pub fn new(
+        stations: &[[f64; 4]],
+        bridges: Vec<[f64; 2]>,
+        section: Section,
+        vary: &Vary,
+        lies: &[Lies],
+    ) -> Option<Road> {
         let n = stations.len();
         let forward = |i: usize| {
             let (a, b) = (stations[i.saturating_sub(1)], stations[(i + 1).min(n - 1)]);
@@ -58,16 +77,21 @@ impl Road {
             let len = (dx * dx + dz * dz).sqrt().max(1e-9);
             [dx / len, dz / len]
         };
-        (n >= 2).then(|| Road {
-            line: Line::from_stations(
-                (stations.iter().enumerate())
-                    .map(|(i, &[x, y, z, distance])| Station {
-                        at: [x, y, z],
-                        forward: forward(i),
-                        distance,
-                    })
-                    .collect(),
-            ),
+        if n < 2 {
+            return None;
+        }
+        let line = Line::from_stations(
+            (stations.iter().enumerate())
+                .map(|(i, &[x, y, z, distance])| Station {
+                    at: [x, y, z],
+                    forward: forward(i),
+                    distance,
+                })
+                .collect(),
+        );
+        Some(Road {
+            shape: Shape::new(&section, vary, &line, &bridges, lies),
+            line,
             bridges,
             section,
             works: None,
@@ -151,6 +175,11 @@ struct Near {
     /// That place's height, and its x and z.
     level: f64,
     at: [f64; 2],
+    /// Metres the road's carriageway and its whole section reach there, on
+    /// the point's side, and the carriageway's top along that edge.
+    inner: f64,
+    whole: f64,
+    kerb: f64,
 }
 
 impl Near {
@@ -165,21 +194,12 @@ impl Near {
 const LEVEL: f64 = 1.5;
 
 /// Which band of a road [`Pavement::outside`] measures from.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Band {
     /// Its carriageway: its section's first part.
     Carriageway,
     /// Its whole section on the ground.
     Whole,
-}
-
-impl Band {
-    fn of(self, s: &Section) -> f64 {
-        match self {
-            Band::Carriageway => s.inner(),
-            Band::Whole => s.half(),
-        }
-    }
 }
 
 /// A length of a road that is mounted and freed as one.
@@ -267,7 +287,7 @@ impl Pavement {
         let all = || {
             (self.near([x, z]))
                 .filter(|n| n.road < i && (n.level - level).abs() < LEVEL)
-                .map(|n| (n.outside(self.roads[n.road].section.inner()), n))
+                .map(|n| (n.outside(n.inner), n))
         };
         let (best, first) = all().min_by(|a, b| a.0.total_cmp(&b.0))?;
         if best >= over {
@@ -283,18 +303,17 @@ impl Pavement {
             sum += (n.level - first.level) * w;
             weight += w;
         }
-        let top = self.roads[first.road].section.graded().next();
         Some([
             smoothstep(1.0 - best.max(0.0) / over),
             first.level + sum / weight,
-            f64::from(top.map_or(0.0, |(p, _)| p.top[1])),
+            first.kerb,
         ])
     }
 
     /// The place on the lines nearest `(x, z)` whose carriageway it lies on.
     pub(crate) fn onto(&self, at: [f64; 2]) -> Option<[f64; 2]> {
         (self.near(at))
-            .filter(|n| n.outside(self.roads[n.road].section.inner()) <= 0.0)
+            .filter(|n| n.outside(n.inner) <= 0.0)
             .min_by(|a, b| a.off.total_cmp(&b.off))
             .map(|n| n.at)
     }
@@ -316,6 +335,26 @@ impl Pavement {
             let t = along.clamp(0.0, 1.0);
             let at = [a[0] + dx * t, a[2] + dz * t];
             let (px, pz) = (at[0] - x, at[1] - z);
+            let Road { section, shape, .. } = &self.roads[road];
+            let (inner, whole, kerb) = match shape {
+                Some(shape) => {
+                    let cut = shape.between(k, t);
+                    let side = usize::from(dx * (z - a[2]) - dz * (x - a[0]) > 0.0);
+                    (
+                        shape.edge(&cut, side, 0),
+                        shape.edge(&cut, side, usize::MAX),
+                        shape.kerb(&cut, side),
+                    )
+                }
+                None => {
+                    let top = section.graded().next();
+                    (
+                        section.inner(),
+                        section.half(),
+                        top.map_or(0.0, |(p, _)| f64::from(p.top[1])),
+                    )
+                }
+            };
             let end = (along < 0.0 && k == 0) || (along > 1.0 && k + 2 == s.len());
             Near {
                 road,
@@ -327,6 +366,9 @@ impl Pavement {
                 },
                 level: a[1] + (b[1] - a[1]) * t,
                 at,
+                inner,
+                whole,
+                kerb,
             }
         })
     }
@@ -417,24 +459,32 @@ impl Pavement {
         let mut best = CELL;
         for n in self.near([x, z]) {
             if which(n.road) && (y - n.level).abs() < LEVEL {
-                best = best.min(n.outside(band.of(&self.roads[n.road].section)));
+                best = best.min(n.outside(match band {
+                    Band::Carriageway => n.inner,
+                    Band::Whole => n.whole,
+                }));
             }
         }
         best
     }
 
-    /// How far road `i`'s mesh is raised at `(x, z)`, `off` its line there and
-    /// that `level` high, to meet the earlier roads: its carriageway's top
+    /// How far road `i`'s mesh is raised at `(x, z)`, `across` metres right of
+    /// its line `distance` along it and that `level` high, to meet the earlier roads: its carriageway's top
     /// (`deck`) to the edge of theirs, any other part as its line comes to
     /// theirs.
-    fn raise(&self, i: usize, deck: bool, at: [f64; 2], level: f64, off: f64) -> f64 {
-        let section = &self.roads[i].section;
-        let Some([share, theirs, edge]) = self.meeting(i, at, level, section.half()) else {
+    fn raise(
+        &self,
+        i: usize,
+        deck: bool,
+        at: [f64; 2],
+        level: f64,
+        [across, distance]: [f64; 2],
+    ) -> f64 {
+        let road = &self.roads[i];
+        let Some([share, theirs, edge]) = self.meeting(i, at, level, road.section.half()) else {
             return 0.0;
         };
-        let top = section.graded().next().map_or([0.0; 2], |(p, _)| p.top);
-        let t = (off / section.inner().max(1e-9)).min(1.0);
-        let mine = f64::from(top[0]) + f64::from(top[1] - top[0]) * t;
+        let mine = road.top(distance, across);
         share * (theirs - level + if deck { edge - mine } else { 0.0 })
     }
 
@@ -452,6 +502,7 @@ impl Pavement {
             line,
             bridges,
             section,
+            shape,
             works,
         } = &self.roads[i];
         let mut out = Vec::new();
@@ -471,7 +522,8 @@ impl Pavement {
                 .filter(|(p, _)| tile(&p.name).is_some())
                 .map(|(_, b)| b[1])
                 .fold(0.0, f64::max) as f32;
-            for (part, [a, b]) in &bands {
+            let shape = shape.as_ref().filter(|_| !bridge);
+            for (k, (part, [a, b])) in bands.iter().enumerate() {
                 let Some([across, along]) = tile(&part.name) else {
                     continue;
                 };
@@ -534,7 +586,22 @@ impl Pavement {
                                 ],
                             },
                             Some(ground),
-                            &|at, level, off| self.raise(i, first, at, level, off),
+                            &|distance, [x, y]| {
+                                let Some(shape) = shape else {
+                                    return [x, y];
+                                };
+                                let cut = shape.at(line, distance);
+                                let t = (x.abs() - f64::from(a)) / f64::from(b - a);
+                                let up = if y > f64::from(under) {
+                                    shape.lift(section, &cut, x, k, t)
+                                } else {
+                                    0.0
+                                };
+                                [shape.across(&cut, x), y + up]
+                            },
+                            &|at, level, across, distance| {
+                                self.raise(i, first, at, level, [across, distance])
+                            },
                         )
                         .map_err(|e| format!("road {i}, part `{}`: {e}", part.name))?;
                         let mesh = if bridge {

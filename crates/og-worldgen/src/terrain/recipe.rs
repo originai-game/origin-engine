@@ -1354,7 +1354,9 @@ impl Stage for RoadsStage {
         }
     }
     fn writes(&self) -> &'static [&'static str] {
-        &["heights", "weight", "lines", "blocked", "sites", "distance"]
+        &[
+            "heights", "weight", "lines", "blocked", "sites", "distance", "mud", "rock",
+        ]
     }
     fn reach(&self) -> Reach {
         Reach::Global
@@ -1370,6 +1372,7 @@ impl Stage for RoadsStage {
             deep_at,
             sea,
             section,
+            vary,
             smooth,
             camber,
         } = &self.roads;
@@ -1431,6 +1434,7 @@ impl Stage for RoadsStage {
         );
         option(h, *sea);
         section.params(h);
+        vary.params(h);
         h.write_u64(self.half[0].to_bits());
         h.write_u64(self.half[1].to_bits());
         match sites {
@@ -1494,6 +1498,7 @@ impl Stage for RoadsStage {
                 s.score.to_bits(),
             ]);
         }
+        let [mud, rock] = done.marks;
         Ok(vec![
             Layer::F32(heights),
             Layer::F32(done.weight),
@@ -1504,6 +1509,8 @@ impl Stage for RoadsStage {
                 data: sites,
             }),
             Layer::F32(done.distance),
+            Layer::F32(mud),
+            Layer::F32(rock),
         ])
     }
 }

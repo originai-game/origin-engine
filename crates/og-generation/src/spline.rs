@@ -68,6 +68,42 @@ pub(super) fn corridor_wire(s: &og_worldgen::corridor::Section) -> wire::Corrido
     }
 }
 
+/// og.procgen's CorridorVaryDesc as og-worldgen's.
+pub fn corridor_vary(v: &wire::CorridorVaryDesc) -> og_worldgen::vary::Vary {
+    og_worldgen::vary::Vary {
+        seed: v.seed,
+        wavelength: v.wavelength,
+        width: v.width,
+        height: v.height,
+        wander: v.wander,
+        ragged: v.ragged,
+        bend: v.bend,
+        climb: v.climb,
+        mud: v.mud,
+        mud_layer: v.mud_layer,
+        rock: v.rock,
+        rock_layer: v.rock_layer,
+    }
+}
+
+/// og-worldgen's variation on the wire.
+pub(super) fn vary_wire(v: &og_worldgen::vary::Vary) -> wire::CorridorVaryDesc {
+    wire::CorridorVaryDesc {
+        seed: v.seed,
+        wavelength: v.wavelength,
+        width: v.width,
+        height: v.height,
+        wander: v.wander,
+        ragged: v.ragged,
+        bend: v.bend,
+        climb: v.climb,
+        mud: v.mud,
+        mud_layer: v.mud_layer,
+        rock: v.rock,
+        rock_layer: v.rock_layer,
+    }
+}
+
 /// A spline's ground: its lattice and heights.
 type SplineGround = (og_worldgen::Lattice, og_worldgen::Field<f32>);
 

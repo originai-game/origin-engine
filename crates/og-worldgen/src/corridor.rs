@@ -21,6 +21,7 @@ use crate::ground::{At, Ground};
 use crate::pavement::{Pavement, Road};
 use crate::region::{Field, Lattice};
 use crate::spline::{Line, Profile, inside, smooth};
+use crate::vary::{self, Lies, Shape, Vary};
 use og_core::glam::Vec3;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 use og_timeline::{Path as Curve, PathDesc, PathKind};
@@ -167,6 +168,24 @@ impl Section {
         self.graded().next().map_or(0.0, |(_, b)| b[1])
     }
 
+    /// The lower crest beside its `k`th part on the ground, when the part
+    /// lies under both parts beside it: a wheel rut.
+    pub(crate) fn rim(&self, k: usize) -> Option<f64> {
+        let top = |k: usize| self.graded().nth(k).map(|(p, _)| p.top.map(f64::from));
+        let [a, b] = top(k)?;
+        let rim = top(k.checked_sub(1)?)?[1].min(top(k + 1)?[0]);
+        (a.max(b) < rim).then_some(rim)
+    }
+
+    /// Metres from the line to where its wheels stop: its last rut's outer
+    /// edge, or its first part's without one.
+    pub(crate) fn worn(&self) -> f64 {
+        (self.graded().enumerate())
+            .filter(|&(k, _)| k == 0 || self.rim(k).is_some())
+            .last()
+            .map_or(0.0, |(_, (_, b))| b[1])
+    }
+
     /// The bands its parts paint, outward: the metres from the line each
     /// reaches and its layer.
     pub fn bands(&self) -> Vec<(f32, Option<u32>)> {
@@ -184,18 +203,22 @@ impl Section {
                     .fold(f32::MAX, f32::min);
                 target + f64::from(low) - clearance
             }
-            Under::Shaped => {
-                let mut top = 0.0;
-                for (p, [a, b]) in self.graded() {
-                    let t = ((d - a) / (b - a).max(1e-9)).clamp(0.0, 1.0);
-                    top = f64::from(p.top[0]) + f64::from(p.top[1] - p.top[0]) * t;
-                    if d <= b {
-                        break;
-                    }
-                }
-                target + top - clearance
+            Under::Shaped => target + self.top(d) - clearance,
+        }
+    }
+
+    /// Its top `d` metres from the line, over the line; past its edge, the
+    /// edge's.
+    pub fn top(&self, d: f64) -> f64 {
+        let mut top = 0.0;
+        for (p, [a, b]) in self.graded() {
+            let t = ((d - a) / (b - a).max(1e-9)).clamp(0.0, 1.0);
+            top = f64::from(p.top[0]) + f64::from(p.top[1] - p.top[0]) * t;
+            if d <= b {
+                break;
             }
         }
+        top
     }
 
     /// The height the banks start from at the section's edge.
@@ -311,13 +334,16 @@ pub fn conform(
     let bed = Bed {
         line,
         section,
+        shape: None,
+        vary: &Vary::EVEN,
+        lies: &[],
         skip,
         banks: &banks,
         wide: 0.0,
         past: 0.0,
         after: None,
     };
-    bed.grade(lattice, heights, weight, distance);
+    bed.grade(lattice, heights, weight, distance, None);
     Ok(())
 }
 
@@ -384,6 +410,10 @@ pub(crate) fn banks(ground: Ground, line: &Line, section: &Section) -> Vec<Banks
 pub(crate) struct Bed<'a> {
     pub line: &'a Line,
     pub section: &'a Section,
+    /// Its section along it, by what it varies, over ground that lay so.
+    pub shape: Option<&'a Shape>,
+    pub vary: &'a Vary,
+    pub lies: &'a [Lies],
     /// Distance ranges it leaves the ground in.
     pub skip: &'a [[f64; 2]],
     pub banks: &'a [Banks],
@@ -407,23 +437,35 @@ impl Bed<'_> {
     }
 
     /// [`conform`], each sample a function of its place, its height and its
-    /// weight alone.
+    /// weight alone. `distance` takes where in the section each sample lies,
+    /// and `marks` how much of it is mud and how much rock.
     pub fn grade(
         &self,
         lattice: &Lattice,
         heights: &mut Field<f32>,
         mut weight: Option<&mut Field<f32>>,
         mut distance: Option<&mut Field<f32>>,
+        mut marks: Option<&mut [Field<f32>; 2]>,
     ) {
         let Bed {
             line,
             section,
+            shape,
+            vary,
+            lies,
             skip,
             banks,
             wide,
             past,
             after,
         } = *self;
+        let (inner, whole) = (section.worn(), section.half());
+        // The ground under the section's edge, its line at 0: a level bed lies
+        // under the lowest top there is at that place.
+        let under = |k: usize, t: f64| match (shape, section.under) {
+            (Some(s), Under::Level) => s.floor(k, t) - f64::from(section.clearance),
+            _ => section.base(0.0),
+        };
         if line.stations.len() < 2 {
             return;
         }
@@ -589,7 +631,7 @@ impl Bed<'_> {
                     };
                     let g = f64::from(heights.data[at]);
                     let keep = smoothstep((reach - out) / fade);
-                    let base = section.base(target);
+                    let base = target + under(k, t);
                     if section.lower {
                         let up = base + section.cone(out, lerp(0));
                         slot.hi = slot.hi.min(up + (g - up).max(0.0) * (1.0 - keep));
@@ -621,13 +663,38 @@ impl Bed<'_> {
                 let target = target + (meets.1 - target) * meets.0;
                 let g = f64::from(heights.data[at]);
                 let near_line = d <= flat + past;
+                // Where in the section the sample lies: metres from its line
+                // as painted, and its bed under a line at 0.
+                let [x, z] = lattice.position(region.index(c, r));
+                let (place, low) = match shape {
+                    Some(shape) => {
+                        let right = (b.at[0] - a.at[0]) * (z - a.at[2])
+                            - (b.at[2] - a.at[2]) * (x - a.at[0])
+                            > 0.0;
+                        let cut = shape.between(k as usize, t);
+                        let (u, top) = shape.place(&cut, if right { d } else { -d });
+                        (
+                            u,
+                            match section.under {
+                                Under::Level => under(k as usize, t),
+                                Under::Shaped => top - f64::from(section.clearance),
+                            },
+                        )
+                    }
+                    None => (d, section.bed(0.0, d)),
+                };
+                let painted = if d < whole {
+                    place + vary.tongue([x, z], (place - inner) / (whole - inner).max(1e-6))
+                } else {
+                    d
+                };
                 if bridged(a.distance + (b.distance - a.distance) * t) {
                     // A bridge's ends lie on the ground, which is the road's there.
                     if let Some(m) = distance.as_deref_mut()
                         && near_line
-                        && section.base(target) - g < HEADROOM
+                        && target + under(k as usize, t) - g < HEADROOM
                     {
-                        m.data[at] = m.data[at].min(d as f32);
+                        m.data[at] = m.data[at].min(painted as f32);
                     }
                     continue;
                 }
@@ -637,7 +704,7 @@ impl Bed<'_> {
                 let earlier = weight.as_deref().map_or(0.0, |w| f64::from(w.data[at]));
                 let surface = if d <= flat {
                     let bed = if d <= half {
-                        section.bed(target, d)
+                        target + low
                     } else {
                         // The shoulder ramps toward another leg's bed where
                         // their level zones overlap: each bed's pull fades
@@ -652,7 +719,7 @@ impl Bed<'_> {
                             0.0
                         };
                         let own = pull(e);
-                        let (mine, theirs) = (section.bed(target, d), section.bed(other.1, d));
+                        let (mine, theirs) = (target + low, other.1 + low);
                         if own + w > 0.0 {
                             (mine * own + theirs * w) / (own + w)
                         } else {
@@ -671,7 +738,7 @@ impl Bed<'_> {
                         bed + (g - bed) * earlier * 0.5
                     }
                 } else {
-                    let v = section.meet(g, hi, lo, section.base(target));
+                    let v = section.meet(g, hi, lo, target + under(k as usize, t));
                     v + (g - v) * earlier
                 };
                 heights.data[at] = surface as f32;
@@ -690,7 +757,17 @@ impl Bed<'_> {
                 if let Some(m) = distance.as_deref_mut()
                     && near_line
                 {
-                    m.data[at] = m.data[at].min(d as f32);
+                    m.data[at] = m.data[at].min(painted as f32);
+                }
+                if let Some(marks) = marks.as_deref_mut() {
+                    let cover = ((whole - painted) / cell + 0.5).clamp(0.0, 1.0);
+                    let lie = vary::lie(lies, line, skip, k as usize, t);
+                    let rules = [(vary.mud, 0x6d75_6400), (vary.rock, 0x726f_636b)];
+                    for ((mark, lie), (by, salt)) in marks.iter_mut().zip(lie).zip(rules) {
+                        let strong = (lie * f64::from(by)).min(1.0);
+                        let v = (cover * vary.patch([x, z], strong, salt)) as f32;
+                        mark.data[at] = mark.data[at].max(v);
+                    }
                 }
             }
         }
@@ -768,6 +845,8 @@ pub struct Laid {
     pub line: Line,
     pub bridges: Vec<[f64; 2]>,
     pub fords: Vec<[f64; 2]>,
+    /// The ground at each station before it was laid.
+    pub lies: Vec<Lies>,
 }
 
 /// Moves the stations of `line` at the distances of `pins` by their metres.
@@ -805,9 +884,12 @@ pub struct Grader<'a> {
     lattice: &'a Lattice,
     /// 1 on a line's bed, falling to 0 across its shoulder.
     pub weight: Field<f32>,
-    /// Metres from each sample to the nearest line, within its bed and
-    /// shoulders (infinite elsewhere and under bridges with [`HEADROOM`]).
+    /// Where in its section each sample lies, metres from the section's line
+    /// (the nearest line's, within its bed and shoulders; infinite elsewhere
+    /// and under bridges with [`HEADROOM`]).
     pub distance: Field<f32>,
+    /// How much of each sample the roads' mud and their bare rock cover.
+    pub marks: [Field<f32>; 2],
     /// The lines laid so far.
     laid: Pavement,
 }
@@ -824,6 +906,10 @@ impl<'a> Grader<'a> {
                 region,
                 data: vec![f32::INFINITY; region.len()],
             },
+            marks: [0; 2].map(|_| Field {
+                region,
+                data: vec![0.0; region.len()],
+            }),
             laid: Pavement::default(),
         }
     }
@@ -883,8 +969,8 @@ impl<'a> Grader<'a> {
     }
 
     /// Lays `road` as a curve of `kind` through its points, its heights
-    /// by `profile`, and conforms `section` along it into `height` (its
-    /// bridges left alone). None when its points do not make a line.
+    /// by `profile`, and conforms `section`, varied by `vary`, along it into
+    /// `height` (its bridges left alone). None when its points do not make a line.
     pub fn lay(
         &mut self,
         height: &mut Field<f32>,
@@ -892,6 +978,7 @@ impl<'a> Grader<'a> {
         kind: PathKind,
         profile: &Profile,
         section: &Section,
+        vary: &Vary,
     ) -> Result<Option<Laid>, String> {
         let lattice = self.lattice;
         let mut road = road.clone();
@@ -952,11 +1039,20 @@ impl<'a> Grader<'a> {
             }
         }
         section.check()?;
+        let lies = if vary.even() {
+            Vec::new()
+        } else {
+            vary::grounds(Ground::new(lattice, height), &line, section.half(), &fords)
+        };
+        let shape = Shape::new(section, vary, &line, &bridges, &lies);
         if line.stations.len() >= 2 {
             let banks = banks(Ground::new(lattice, height), &line, section);
             let bed = Bed {
                 line: &line,
                 section,
+                shape: shape.as_ref(),
+                vary,
+                lies: &lies,
                 skip: &bridges,
                 banks: &banks,
                 wide: 0.0,
@@ -964,18 +1060,21 @@ impl<'a> Grader<'a> {
                 after: Some((&self.laid, self.laid.roads().len())),
             };
             let (weight, distance) = (&mut self.weight, &mut self.distance);
-            bed.grade(lattice, height, Some(weight), Some(distance));
+            let marks = Some(&mut self.marks);
+            bed.grade(lattice, height, Some(weight), Some(distance), marks);
         }
         self.laid.add(Road {
             line: line.clone(),
             bridges: bridges.clone(),
             section: section.clone(),
+            shape,
             works: None,
         });
         Ok(Some(Laid {
             line,
             bridges,
             fords,
+            lies,
         }))
     }
 }
