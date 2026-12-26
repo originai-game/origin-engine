@@ -176,17 +176,24 @@ impl WaterRenderer {
             return;
         }
         let eye = frame.scene.frame.camera.position;
-        let Some((view, gpu)) = caustic_body(bodies, eye).and_then(|i| self.waves.field(i)) else {
+        let Some(i) = caustic_body(bodies, eye) else {
             return;
         };
+        let Some((view, gpu)) = self.waves.field(i) else {
+            return;
+        };
+        let seabed = shore_view(&self.shores, &bodies[i]);
         let pass = self
             .caustics
             .get_or_insert_with(|| CausticsPass::new(device));
         pass.prepare(
             device,
             queue,
-            view,
-            &gpu,
+            (view, &gpu),
+            (
+                seabed.unwrap_or(&self.waves.no_seabed),
+                super::shore::sea_shore(&bodies[i]).filter(|_| seabed.is_some()),
+            ),
             caustic_grid(eye, frame.scene.frame.origin),
             frame.caustic_grid,
         );

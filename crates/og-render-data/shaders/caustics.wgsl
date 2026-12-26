@@ -1,6 +1,7 @@
 // W2: a sea's surface curvature about the camera (water_caustics.wgsl), a uniform (the lit pipelines' storage
 // buffers are spent): per texel its Hessian (xx, zz, xz) as three signed 10-bit words, each the square root of its
-// share of CAUSTIC_H (finer near zero, where most of the sea's curvature lies).
+// share of CAUSTIC_H (finer near zero, where most of the sea's curvature lies); after its rows, the surface's height
+// over its rest level on a wider grid about the same centre, two half floats a word.
 struct CausticGrid { w: array<vec4<u32>, 1024> };
 @group(0) @binding(10) var<uniform> caustic_grid: CausticGrid;
 const CAUSTIC_H: f32 = 8.0;
@@ -16,8 +17,36 @@ fn caustic_h(i: vec2<i32>, n: i32) -> vec3<f32> {
   return vec3<f32>(caustic_word(w), caustic_word(w >> 10u), caustic_word(w >> 20u));
 }
 
+fn caustic_height(i: vec2<i32>, n: i32) -> f32 {
+  let half = n / 2;
+  let c = clamp(i, vec2<i32>(0), vec2<i32>(half - 1));
+  let k = u32(n * n + c.y * (half / 2) + c.x / 2);
+  return unpack2x16float(caustic_grid.w[k / 4u][k % 4u])[c.x % 2];
+}
+
+// How far `p` lies under the drawn surface (m; not above 0 out of the water): under the waves where the grid holds
+// them, some 35 m about the camera, and past it under half their significant height below the rest level, so what
+// stands dry in a trough is not lit as a bed.
+fn water_depth(p: vec3<f32>) -> f32 {
+  let rest = frame.caustics.x - p.y;
+  let swing = frame.caustics_cells[1].z;
+  if (swing <= 0.0 || rest <= -3.0 * swing) { return rest; }
+  if (frame.caustics_cells[1].w < 0.5) { return rest - swing; }
+  let g = frame.caustics_cells[0];
+  let n = i32(g.w);
+  let half = f32(n / 2);
+  // The Hessian's texel by 6, about the same centre (water_caustics.wgsl).
+  let u = (p.xz - g.xy) / (6.0 * g.z) + half / 3.0;
+  let i = vec2<i32>(floor(u));
+  let f = fract(u);
+  let h = mix(mix(caustic_height(i, n), caustic_height(i + vec2<i32>(1, 0), n), f.x),
+              mix(caustic_height(i + vec2<i32>(0, 1), n), caustic_height(i + vec2<i32>(1, 1), n), f.x), f.y);
+  let edge = max(abs(u.x / half - 0.5), abs(u.y / half - 0.5)) * 2.0;
+  return rest + mix(h, -swing, smoothstep(0.75, 0.92, edge));
+}
+
 // A sea's long waves' curvature over `p`, `depth` under its surface (water_caustics.wgsl): the Hessian of the drawn
-// surface at the point the refracted sun came through, fading out at the grid's edge (it holds 25.6 m about the
+// surface at the point the refracted sun came through, fading out at the grid's edge (it holds 24 m about the
 // camera). Its 0.4 m texels hold only waves some 2 m and longer, which move and bend the shorter waves' lines
 // (`ripple_caustics`) but focus none of their own at these depths: drawn alone, the few long waves the grid holds
 // interfered into a regular lattice of soft blobs.
@@ -139,7 +168,7 @@ fn water_focus(p: vec3<f32>, width: f32) -> f32 {
   if (c.y <= 0.0) { return 0.0; }
   let area = frame.caustics_area;
   if (any(p.xz < area.xy) || any(p.xz > area.zw)) { return 0.0; }
-  let depth = c.x - p.y;
+  let depth = water_depth(p);
   if (depth <= 0.0) { return 0.0; }
   let fade = c.y * smoothstep(0.0, 0.4, depth) * exp(-depth * c.w);
   if (frame.caustics_cells[1].w > 0.5) {
