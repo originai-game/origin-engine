@@ -9,6 +9,9 @@
 // The water that seeps out of the rock at this fragment, weather or none, 0
 // to 1. The weather's wetting reads it (shading.rs AGED_HOOKS).
 var<private> weather_seep: f32 = 0.0;
+// How far a film of it runs over the rock there: in runs, over rock that is
+// soaked all the way across.
+var<private> weather_film: f32 = 0.0;
 
 // Where a change `done` so far has taken hold: in patches that grow and
 // meet, each place once `takes` of it is done.
@@ -22,10 +25,17 @@ fn stamp_runs(q: vec3<f32>, footprint: f32) -> f32 {
   return mix(0.5, value_noise3(q * vec3<f32>(3.1, 0.35, 3.1), 71u), 1.0 - smoothstep(0.1, 0.35, footprint));
 }
 
-// How wet the rock is here of the `seep` its vertices carry.
-fn stamp_seep(seep: f32, local: vec3<f32>, footprint: f32) -> f32 {
-  if (seep <= 0.0) { return 0.0; }
-  return stamp_patch(seep, 0.1 + 0.8 * stamp_runs(local / stamp.fade.w + 17.0, footprint));
+// How wet the rock is here of the `seep` its vertices carry, and how far a
+// film runs over it. It soaks into the rock and spreads, so what it wets is
+// one dark sheet with an uneven edge, however little of it shines.
+fn stamp_seep(seep: f32, local: vec3<f32>, footprint: f32) {
+  weather_seep = 0.0;
+  weather_film = 0.0;
+  if (seep <= 0.0) { return; }
+  let q = local / stamp.fade.w;
+  let edge = 0.16 + 0.3 * mix(value_noise3(q * vec3<f32>(1.3, 0.3, 1.3), 74u), stamp_runs(q + 17.0, footprint), 0.4);
+  weather_seep = smoothstep(edge - 0.12, edge + 0.16, seep);
+  weather_film = stamp_patch(seep, 0.1 + 0.8 * stamp_runs(q + 17.0, footprint));
 }
 
 fn stamp_age(look: TerrainLook, aged: vec4<f32>, local: vec3<f32>, up: f32, footprint: f32) -> TerrainLook {

@@ -192,12 +192,12 @@ const AGED_HOOKS: &[(&str, &str)] = &[
         "  let grain = max(length(dpx), length(dpy)) / stamp.fade.w;
   let aged = in.aged * (1.0 - g.ground);
   look = stamp_age(look, aged, g.local, in.normal.y, grain);
-  weather_seep = stamp_seep(aged.x, g.local, grain);",
+  stamp_seep(aged.x, g.local, grain);",
     ),
     (
         "stamp_aged_gloss",
         "  let grain = max(length(dpdxFine(p)), length(dpdyFine(p))) / stamp.fade.w;
-  weather_seep = stamp_seep(in.aged.x * (1.0 - g.ground), g.local, grain);",
+  stamp_seep(in.aged.x * (1.0 - g.ground), g.local, grain);",
     ),
     (
         "weather_seep_carried",
@@ -209,8 +209,11 @@ const AGED_HOOKS: &[(&str, &str)] = &[
     ),
     (
         "weather_seep_film",
-        "  // What keeps running keeps a film on the rock.
-  let film = smoothstep(0.5, 1.0, weather_seep) * (1.0 - snow);
+        "  // What always seeps has filled the rock's pores: none of it dries in patches.
+  let through = weather_seep * (1.0 - snow);
+  o.s.albedo *= mix(1.0, 0.3, max(through, soaked) * porosity) / mix(1.0, 0.3, soaked * porosity);
+  // What keeps running keeps a film on the rock.
+  let film = smoothstep(0.5, 1.0, weather_film) * (1.0 - snow);
   o.s.roughness = mix(o.s.roughness, min(o.s.roughness, 0.25), film);",
     ),
 ];
