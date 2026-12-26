@@ -373,6 +373,14 @@ impl Renderer {
             && quality.ssgi
             && post.gi.is_some_and(|g| g.intensity > 0.0)
             && self.runs(FramePass::GiDenoise);
+        let mirrored = self.info.caps.contains(Caps::COMPUTE)
+            && self.runs(FramePass::WaterPrepass)
+            && !orthographic
+            && water::may_mirror(
+                &scene.world.water,
+                self.info.tier == Tier::Full
+                    && water::WaterQuality::preset(quality.water).planar_auto,
+            );
         let incident_hardware = !prepass_likely;
         let incident_msaa = incident_hardware && self.samples > 1;
         let made = [
@@ -401,6 +409,10 @@ impl Renderer {
                 || scene.world.water.is_empty()
                 || self.post.water_light.ahead(),
             self.frame_ssr(scene).is_none() || self.ssr.ahead(),
+            !mirrored
+                || (self.reflections.tiles)
+                    .get_or_init(|| water::MirrorTiles::new(&self.device))
+                    .ahead(self.samples),
             self.particles.gpu.ahead(scene),
             self.post.exposure.pre.pipeline.ahead(),
             !auto || self.post.exposure.incident.cells(&self.device).0.ahead(),

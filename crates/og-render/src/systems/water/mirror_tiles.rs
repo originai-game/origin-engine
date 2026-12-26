@@ -10,8 +10,9 @@
 //! once, and a depth-only triangle over the mirror.
 
 use crate::DEPTH_FORMAT;
+use crate::deferred::Sampled;
 use crate::post::fsr::{B, binding_type};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 /// A tile's side (mirror pixels), as the shaders hold it.
 const TILE: u32 = 8;
@@ -19,9 +20,8 @@ const TILE: u32 = 8;
 const HEAD: u64 = 16;
 
 pub(crate) struct MirrorTiles {
-    mark: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    cut: (wgpu::BindGroupLayout, wgpu::PipelineLayout),
-    cut_pipeline: OnceLock<wgpu::RenderPipeline>,
+    mark: (wgpu::BindGroupLayout, super::Compute),
+    cut: (wgpu::BindGroupLayout, Sampled<wgpu::RenderPipeline>),
     /// The tiles of a mirror of this size.
     tiles: Mutex<Option<(wgpu::Extent3d, wgpu::Buffer)>>,
 }
@@ -62,44 +62,43 @@ impl MirrorTiles {
                     count: None,
                 })
                 .collect();
-            let group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(label),
                 entries: &entries,
-            });
-            let pipeline = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(&group)],
-                immediate_size: 0,
-            });
-            (group, pipeline)
+            })
         };
         let tex = B::Tex(false);
-        let (group, pipeline) = layout(
+        let mark = layout(
             "water mirror tiles",
             wgpu::ShaderStages::COMPUTE,
             &[B::Uniform, tex, tex, tex, B::Rw],
         );
-        let mark = crate::traffic::create_compute_pipeline(
+        let marks = super::compute_pipeline(
             device,
-            &wgpu::ComputePipelineDescriptor {
-                label: Some("water mirror tiles"),
-                layout: Some(&pipeline),
-                module: &crate::shader(device, "water mirror tiles", mark_source()),
-                entry_point: Some("cs_mark"),
-                compilation_options: Default::default(),
-                cache: crate::pipeline_cache::of(device).as_ref(),
-            },
+            "water mirror tiles",
+            &mark,
+            crate::shader(device, "water mirror tiles", mark_source()),
+            "cs_mark",
         );
+        let cut = layout("water mirror cut", wgpu::ShaderStages::FRAGMENT, &[B::Ro]);
+        let cuts = cut_pipeline(device, &cut);
         MirrorTiles {
-            mark: (group, mark),
-            cut: layout("water mirror cut", wgpu::ShaderStages::FRAGMENT, &[B::Ro]),
-            cut_pipeline: OnceLock::new(),
+            mark: (mark, marks),
+            cut: (cut, cuts),
             tiles: Mutex::new(None),
         }
     }
 
+    /// Asks for the pipelines of mirrors of `samples`; whether they are made.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self, samples: u32) -> bool {
+        self.cut.1.set_samples(samples);
+        self.mark.1.ahead() & self.cut.1.cell().ahead()
+    }
+
     /// Clears `mirror` (a planar reflection's depth) for a pass that draws
-    /// only what the water of `inputs` reads of it.
+    /// only what the water of `inputs` reads of it, or all of it while the
+    /// pipelines are being made.
     pub(crate) fn encode(
         &self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
@@ -107,7 +106,9 @@ impl MirrorTiles {
         inputs: &MirrorTilesInputs,
         mirror: &wgpu::TextureView,
     ) {
-        let (size, samples) = (mirror.texture().size(), mirror.texture().sample_count());
+        let size = mirror.texture().size();
+        self.cut.1.set_samples(mirror.texture().sample_count());
+        let made = self.mark.1.ready().zip(self.cut.1.cell().ready());
         let row = size.width.div_ceil(TILE);
         let count = row * size.height.div_ceil(TILE);
         let tiles = {
@@ -128,7 +129,6 @@ impl MirrorTiles {
             }
             held.as_ref().expect("made above").1.clone()
         };
-        encoder.clear_buffer(&tiles, HEAD, None);
         let group = |layout, resources: &[wgpu::BindingResource]| {
             let entries: Vec<_> = (0..)
                 .zip(resources)
@@ -145,27 +145,29 @@ impl MirrorTiles {
         };
         let tex = wgpu::BindingResource::TextureView;
         let screen = inputs.depth.texture().size();
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("water mirror tiles"),
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(&self.mark.1);
-        pass.set_bind_group(
-            0,
-            &group(
-                &self.mark.0,
-                &[
-                    inputs.fx.as_entire_binding(),
-                    tex(inputs.depth),
-                    tex(inputs.under),
-                    tex(inputs.gbuffer),
-                    tiles.as_entire_binding(),
-                ],
-            ),
-            &[],
-        );
-        pass.dispatch_workgroups(screen.width.div_ceil(8), screen.height.div_ceil(8), 1);
-        drop(pass);
+        if let Some((mark, _)) = made {
+            encoder.clear_buffer(&tiles, HEAD, None);
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("water mirror tiles"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(mark);
+            pass.set_bind_group(
+                0,
+                &group(
+                    &self.mark.0,
+                    &[
+                        inputs.fx.as_entire_binding(),
+                        tex(inputs.depth),
+                        tex(inputs.under),
+                        tex(inputs.gbuffer),
+                        tiles.as_entire_binding(),
+                    ],
+                ),
+                &[],
+            );
+            pass.dispatch_workgroups(screen.width.div_ceil(8), screen.height.div_ceil(8), 1);
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("water mirror cut"),
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -178,51 +180,56 @@ impl MirrorTiles {
             }),
             ..Default::default()
         });
-        pass.set_pipeline(self.cut_pipeline(device, samples));
-        pass.set_bind_group(0, &group(&self.cut.0, &[tiles.as_entire_binding()]), &[]);
-        pass.draw(0..3, 0..1);
+        if let Some((_, cut)) = made {
+            pass.set_pipeline(cut);
+            pass.set_bind_group(0, &group(&self.cut.0, &[tiles.as_entire_binding()]), &[]);
+            pass.draw(0..3, 0..1);
+        }
     }
+}
 
-    fn cut_pipeline(&self, device: &wgpu::Device, samples: u32) -> &wgpu::RenderPipeline {
-        self.cut_pipeline.get_or_init(|| {
-            let module = crate::shader(
-                device,
-                "water mirror cut",
-                wgsl!("water_mirror_cut.wgsl").into(),
-            );
-            crate::traffic::create_render_pipeline(
-                device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some("water mirror cut"),
-                    layout: Some(&self.cut.1),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: Default::default(),
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: DEPTH_FORMAT,
-                        depth_write_enabled: Some(true),
-                        depth_compare: Some(wgpu::CompareFunction::Always),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: wgpu::MultisampleState {
-                        count: samples,
-                        ..Default::default()
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some("fs"),
-                        compilation_options: Default::default(),
-                        targets: &[],
-                    }),
-                    multiview_mask: None,
-                    cache: crate::pipeline_cache::of(device).as_ref(),
-                },
-            )
-        })
-    }
+/// Fills the depth at the near plane where the tiles are not marked.
+fn cut_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+) -> Sampled<wgpu::RenderPipeline> {
+    let module = crate::deferred::module(
+        device,
+        "water mirror cut",
+        wgsl!("water_mirror_cut.wgsl").into(),
+    );
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("water mirror cut"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    Sampled::from_render_desc(device, 1, 1, move |samples, _| {
+        crate::deferred::OwnedRenderPipelineDesc {
+            label: "water mirror cut".into(),
+            layout: Some(layout.clone()),
+            vertex_module: module.get().clone(),
+            vertex_entry: "vs".into(),
+            vertex_buffers: Vec::new(),
+            vertex_overrides: Vec::new(),
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            fragment: Some(crate::deferred::OwnedFragmentState {
+                module: module.get().clone(),
+                entry_point: "fs".into(),
+                overrides: Vec::new(),
+                targets: Vec::new(),
+            }),
+            multiview_mask: None,
+        }
+    })
 }

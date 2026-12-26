@@ -37,6 +37,15 @@ pub(crate) fn planar_auto(bodies: &[WaterBody], visible: &[bool]) -> Option<usiz
         .map(|(i, _)| i)
 }
 
+/// Whether any of `bodies` may take the planar reflection from some view;
+/// `auto`: the quality picks one by itself.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn may_mirror(bodies: &[WaterBody], auto: bool) -> bool {
+    bodies
+        .iter()
+        .any(|b| asks_planar(b) || auto && b.reflection == WaterReflection::Auto && calm(b))
+}
+
 /// A calm body: still inland water, a nearly flat river (total drop `<= 0.25 m`,
 /// so one reflection plane fits its course), or a sea whose waves stay under
 /// [`CALM_HS`].
