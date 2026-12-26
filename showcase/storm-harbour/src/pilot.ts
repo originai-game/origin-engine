@@ -35,6 +35,7 @@ export function pilotWish(world: World, t: { position: { x: number; y: number; z
   const ahead = vec3.applyQuaternion({ x: 0, y: 0, z: 1 }, t.quaternion);
   const off = wrap(math.atan2(x, z) - math.atan2(ahead.x, ahead.z));
   // Ease off to come alongside with no way on; with him abeam, only hold her.
-  const want = slow ? (d < 7 ? 0 : Math.min(12, 1.6 + (d - 7) * 0.14)) : 13;
+  // Into the seas he keeps her slow enough to stay in the water; before them she can run.
+  const want = slow ? (d < 7 ? 0 : Math.min(8, 1.6 + (d - 7) * 0.14)) : 11;
   return { x: slow && d < 7 ? 0 : unit(-off * 1.6 + turning * 0.8), y: unit((Math.abs(off) > 1.2 && slow ? Math.min(want, 3) : want) - speed) };
 }

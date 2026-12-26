@@ -1,7 +1,7 @@
 // The rescue boat: a real hull of 18.5 t that og.Buoyancy floats on the drawn
 // sea, driven by propellers that push only while they are under water. Its
 // keel holds it to its course; the seas do the rest.
-import { bool, defineComponent, defineEvent, defineSystem, f32, math, og, u32, vec3, type World } from "@origingame/engine";
+import { bool, defineComponent, defineEvent, defineSystem, f32, og, u32, vec3, type World } from "@origingame/engine";
 import { DRAFT, LENGTH, LIFEBOAT, MASS, PROPELLER, hullIndices, hullPoints } from "../lib/hull.ts";
 import { Mission, Survivor } from "./mission-state.ts";
 import { Pilot, pilotWish } from "./pilot.ts";
@@ -9,6 +9,9 @@ import { must } from "./must.ts";
 import { SEA, SEA_READS, waterAt } from "./sea.ts";
 
 export const BOAT = "boat";
+
+/** Where the bow cuts the water (boat frame). */
+const BOW = { x: 0, y: -0.4, z: LENGTH / 2 - 1.2 } as const;
 
 export const BOAT_TUNING = {
   /** Newtons ahead at full throttle, and the share astern. */
@@ -51,23 +54,26 @@ export function startBoat(world: World): void {
   must(world.insert(boat, Boat, {}));
   must(world.insert(boat, og.RigidBody, { kind: "dynamic", mass: MASS, centerOfMass: { x: 0, y: -0.45, z: -0.9 }, canSleep: false }));
   must(world.insert(boat, og.Collider, { shape: "convex", mesh: geometry, friction: 0.3, restitution: 0.1 }));
-  must(world.insert(boat, og.Buoyancy, { waterDensity: 1025, samples: 7, drag: 7, dragAxes: { x: 1, y: 1, z: 0.02 }, angularDrag: 0 }));
+  // Rising or falling through the water at 3 m/s, 45 m² of bottom meets about 200 kN: 14 a second at her draft.
+  must(world.insert(boat, og.Buoyancy, { waterDensity: 1025, samples: 7, drag: 14, dragAxes: { x: 0.5, y: 1, z: 0.01 }, angularDrag: 0 }));
 
   must(world.instantiate(must(og.load.gltf(world, "base/models/lifeboat")), { name: `${BOAT}/body`, parent: boat, position: { x: 0, y: -DRAFT, z: 0 } }));
 
-  // Two floodlights on the wheelhouse roof, a lit wheelhouse and a stern lamp.
+  // Two floodlights on the wheelhouse roof, and a white lamp over each deck: spray takes the colour of what lights it.
   for (const side of [-1, 1]) {
     const at = { x: side * 1.15, y: 3.35, z: 3.1 };
     const flood = must(world.spawn({ name: `${BOAT}/flood-${side}`, parent: boat, position: at, quaternion: og.transform.lookAt(at, { x: side * 4, y: -0.5, z: 30 }) }));
     must(world.insert(flood, og.SpotLight, { color: { r: 1, g: 0.93, b: 0.82 }, intensity: 3, distance: 160, angle: 0.42, penumbra: 0.6, radius: 0.12, castShadow: side === 1, mobility: "movable" }));
   }
-  const deck = must(world.spawn({ name: `${BOAT}/deck-lamp`, parent: boat, position: { x: 0, y: 2.6, z: -3.4 } }));
-  must(world.insert(deck, og.PointLight, { color: { r: 1, g: 0.78, b: 0.5 }, intensity: 0.02, distance: 14, radius: 0.1, mobility: "movable" }));
+  for (const [name, y, z] of [["deck-lamp", 2.6, -3.4], ["bow-lamp", 3, 4]] as const) {
+    const lamp = must(world.spawn({ name: `${BOAT}/${name}`, parent: boat, position: { x: 0, y, z } }));
+    must(world.insert(lamp, og.PointLight, { color: { r: 1, g: 0.97, b: 0.92 }, intensity: 0.02, distance: 14, radius: 0.1, mobility: "movable" }));
+  }
 }
 
 export const Helm = defineSystem(
   "Helm",
-  { reads: [...SEA_READS, Pilot, Mission, Survivor, og.Input, og.Velocity, og.RigidBody, og.Collider, og.Buoyancy], writes: [Boat, Slam, og.Transform, og.Vfx], state: "session", value: "playing" },
+  { reads: [...SEA_READS, Pilot, Mission, Survivor, og.Input, og.Velocity, og.RigidBody, og.Collider, og.Buoyancy], writes: [Boat, Slam, og.Transform, og.Vfx, og.Parent], state: "session", value: "playing" },
   (_q, time, world) => {
     if (time.dt === 0) return;
     const e = world.find(BOAT)!;
@@ -96,7 +102,7 @@ export const Helm = defineSystem(
     must(og.physics.applyForce(world, e, vec3.scale(ahead, -BOAT_TUNING.resistance * speed * Math.abs(speed) * wet)));
 
     // The bow's meeting with the water.
-    const bow = point({ x: 0, y: -0.4, z: LENGTH / 2 - 1.2 });
+    const bow = point(BOW);
     const clear = bow.y - waterAt(world, sea, bow.x, bow.z);
     const fall = -must(og.physics.velocityAtPoint(world, e, bow))!.y;
     let bowOut = boat.bowOut;
@@ -109,8 +115,8 @@ export const Helm = defineSystem(
         must(world.emit(Slam, { speed: fall }));
         must(og.vfx.spawn(world, {
           asset: must(og.load.vfx(world, "base/vfx/bow-spray")),
-          position: { x: bow.x, y: bow.y - clear + 0.2, z: bow.z },
-          quaternion: og.transform.fromAxisAngle({ x: 0, y: 1, z: 0 }, math.atan2(ahead.x, ahead.z)),
+          // On the boat, so that the water it throws leaves the bow with her way on it.
+          parent: e, position: BOW,
           scale: Math.min(1.5, 0.6 + fall * 0.11), amount: Math.min(1.4, 0.3 + fall * 0.14), significanceRadius: 6,
         }));
       }

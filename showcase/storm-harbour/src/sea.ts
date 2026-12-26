@@ -15,6 +15,12 @@ export const LIGHTNING = { rate: 9, center: { x: 0, y: 0, z: 500 }, radius: 1400
 /** What a system reads to ask og.physics.waterHeight of this sea. */
 export const SEA_READS = [og.Water, og.Sea, og.Transform, og.Wind, og.Weather] as const;
 
+/**
+ * The swell, m and s. A sea this high is never steeper: a storm's peak period is at least 3.6 times
+ * the root of its height, and in a shorter one the crests drop from under a boat and throw her clear.
+ */
+export const SWELL = { height: 8.5, period: 12.5 } as const;
+
 export function startSea(world: World): void {
   Object.assign(must(world.resource(og.Wind)), { direction: DOWNWIND, speed: 5, gust: 0.5, turbulence: 0.5, gustSize: 40 });
   Object.assign(must(world.resource(og.Weather)), { kind: "storm", intensity: 1, change: 0, cover: 0.55, visibility: 1400, wind: 14, lightning: LIGHTNING.rate });
@@ -28,7 +34,7 @@ export function startSea(world: World): void {
 
   const sea = must(world.spawn({ name: SEA }));
   must(world.insert(sea, og.Water, { medium: "coastal", depth: 60, foamAmount: 3 }));
-  must(world.insert(sea, og.Sea, { wind: { x: DOWNWIND.x * 25, y: DOWNWIND.z * 25 }, fetch: 60000, swellHeight: 8.5, swellPeriod: 9.5, swellDirection: { x: 0.05, y: -1 }, choppiness: 1 }));
+  must(world.insert(sea, og.Sea, { wind: { x: DOWNWIND.x * 25, y: DOWNWIND.z * 25 }, fetch: 60000, swellHeight: SWELL.height, swellPeriod: SWELL.period, swellDirection: { x: 0.05, y: -1 }, choppiness: 1 }));
 }
 
 /** The sea's height over a point, as drawn. */
