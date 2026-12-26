@@ -18,6 +18,8 @@ use std::time::Instant;
 use image::{Rgba, RgbaImage, imageops};
 use serde_json::{Value, json};
 
+pub use crate::cook::systems::terrain::FEWER_CLIFFS;
+
 use super::index;
 use crate::cook::{
     CookOptions, Laps, authored,
@@ -249,11 +251,10 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
         "roads": roads(&field, doc.generate.as_ref(), &g),
         "cliffs": (!field.cliffs.faces.is_empty()).then(|| {
             let c = &field.cliffs;
-            let bytes = c.vertices.len() + c.indices.len();
             json!({
                 "faces": c.faces.len(),
                 "triangles": c.triangles(),
-                "megabytes": milli(bytes as f64 / 1e6),
+                "megabytes": milli(c.bytes() as f64 / 1e6),
             })
         }),
         "histogram": { "bins": histogram, "range": [milli(lo as f64), milli(hi as f64)] },
