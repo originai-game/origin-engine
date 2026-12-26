@@ -248,7 +248,10 @@ fn every_member_answers_the_current_contract() {
         "source": null, "part": null, "rule": null, "rules": []});
     assert_eq!(
         t.ok("pick", json!({"x": 5, "y": 3})),
-        json!({"entity": "player", "world": [5.0, 3.0, 0.0], "source": "player.ts::move", "ui": menu.clone()})
+        json!({"entity": "player", "world": [5.0, 3.0, 0.0], "source": "player.ts::move", "ui": menu.clone(),
+            "rect": {"x": 2.0, "y": 3.0, "width": 8.0, "height": 16.0},
+            "kind": "model", "asset": "models/player.glb",
+            "parents": [{"entity": "player", "rect": {"x": 0.0, "y": 0.0, "width": 20.0, "height": 30.0}}]})
     );
     assert_eq!(t.ok("pick", json!({"x": 50, "y": 3})), Value::Null);
     t.err("pick", json!({"x": "a", "y": 3}), INVALID_PARAMS);

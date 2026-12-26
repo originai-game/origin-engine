@@ -5,7 +5,7 @@
 //! `{"jsonrpc":"2.0","id":..,"error":{"code":<int>,"message":<string>}}`.
 //!
 //! Every request deserializes into the strongly typed [`ProbeRequest`] enum.
-//! Under `--features publish`, only the 7 player-facing methods are compiled
+//! Under `--features publish`, only the 8 player-facing methods are compiled
 //! (`hello`, `tick`, `state`, `pick`, `entity`, `input`, `capture`); every other
 //! method returns `-32601` (`METHOD_NOT_FOUND`).
 
@@ -416,7 +416,6 @@ impl Probe {
             }
             #[cfg(not(feature = "publish"))]
             ProbeRequest::Visible(p) => or_null(self.visible(world, &p.id)),
-            #[cfg(not(feature = "publish"))]
             ProbeRequest::PickUi(p) => {
                 if !p.x.is_finite() || !p.y.is_finite() {
                     return Err(RpcError::invalid("x and y must be finite numbers"));

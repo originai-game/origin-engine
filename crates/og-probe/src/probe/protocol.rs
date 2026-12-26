@@ -314,8 +314,8 @@ impl Probe {
     }
 
     /// `pick`: the scene entity under a point, with the scene line that
-    /// declares it as its `source` and, outside a publish build, the UI
-    /// element over the point as `ui` ([`Probe::pick_ui`]); `None` without
+    /// declares it as its `source`, its box, what draws it, what it belongs
+    /// to, and the UI element over the point as `ui` ([`Probe::pick_ui`]); `None` without
     /// a renderer that picks, or nothing there.
     pub fn pick(&mut self, world: &World, x: f32, y: f32) -> Option<Value> {
         let hit = match self.host.capture.as_mut().and_then(|c| c.pick(world, x, y)) {
@@ -328,14 +328,20 @@ impl Probe {
                 .as_ref()
                 .and_then(|w| w.source(world, hit.entity))
         });
+        let rect = |[x, y, width, height]: [f32; 4]| json!({ "x": x, "y": y, "width": width, "height": height });
+        let parents: Vec<Value> = (hit.parents.iter())
+            .map(|&(e, r)| json!({ "entity": self.names.id_of(world, e), "rect": rect(r) }))
+            .collect();
         let mut out = json!({
             "entity": self.names.id_of(world, hit.entity),
             "world": hit.world,
             "source": source,
+            "rect": rect(hit.rect),
+            "kind": hit.kind,
+            "asset": hit.asset,
+            "parents": parents,
         });
-        if !cfg!(feature = "publish")
-            && let Some(ui) = self.pick_ui(world, x, y)
-        {
+        if let Some(ui) = self.pick_ui(world, x, y) {
             out["ui"] = ui;
         }
         Some(out)

@@ -24,9 +24,25 @@ pub struct PickResult {
     pub world: OneOf<Array<f32, 2>, Array<f32, 3>>,
     /// Where a person would change it: the TS scene declaration (`content/scenes/main.ts:12`), or the TypeScript line that spawned it (`src/enemies.ts:42`, SpawnDesc.source; none in a publish build). Computed declarations report the nearest captured source expression.
     pub source: Option<String>,
+    /// The box of its visible pixels, in CSS pixels of the play surface.
+    pub rect: UiRect,
+    /// What draws it: model, mesh, terrain, sprite, tilemap and so on; null when no component says.
+    pub kind: Option<String>,
+    /// The path of the og.Model asset it shows (`models/knight.glb`); null for none.
+    pub asset: Option<String>,
+    /// What it belongs to (og.Parent), nearest first, up to its root.
+    pub parents: List<PickParent>,
     /// The UI element over the point, as pickUi answers: what the player sees there instead of the entity.
     #[og::optional]
     pub ui: UiPickElement,
+}
+
+/// An entity a picked one belongs to.
+pub struct PickParent {
+    /// Its probe id.
+    pub entity: String,
+    /// The box of the visible pixels of everything under it, in CSS pixels of the play surface.
+    pub rect: UiRect,
 }
 
 /// A style rule that dresses a picked element's part.
@@ -51,13 +67,13 @@ pub struct UiPickElement {
     pub rect: UiRect,
     /// The screen whose layer it is in; null for code-built UI outside one.
     pub layer: Option<String>,
-    /// The document line that built it (`ui/shop.tsx:42`); null for code-built UI.
+    /// The document line that built it (`ui/shop.tsx:42`); null for code-built UI and in a publish build.
     pub source: Option<String>,
     /// The style part it is drawn as, with its variant and state flags (`Button.base[primary][hover]`); null for one no style dresses.
     pub part: Option<String>,
     /// The most specific rule that dresses it: the last of rules.
     pub rule: Option<UiPickRule>,
-    /// Every style rule that dresses its part, in the order they apply.
+    /// Every style rule that dresses its part, in the order they apply; none in a publish build.
     pub rules: List<UiPickRule>,
 }
 
@@ -1304,7 +1320,7 @@ pub trait RuntimeProbe {
     ) -> bool;
     /// Page events (keyboard, pointer, wheel) the input layer accepted since load.
     fn accepted() -> u32;
-    /// The scene entity under a point of the play surface, and the UI element over it (pickUi's answer) outside a publish build.
+    /// The scene entity under a point of the play surface, and the UI element over it (pickUi's answer). While nothing changes the frame, every point after the first is a lookup: a pointer may ask as it moves over a paused game.
     #[og::publish(true)]
     #[og::returns("Null when nothing is under the point.")]
     fn pick(
@@ -1485,6 +1501,7 @@ pub trait EngineProbe: RuntimeProbe {
         types: bool,
     ) -> WireValue;
     /// The UI element under a point of the play surface: what pick names in the UI, with the document line that built it and the style rules that dress it. A tool asks it first, then pick for the scene.
+    #[og::publish(true)]
     #[og::returns(
         "Null when no UI element that shows something or takes input is under the point."
     )]

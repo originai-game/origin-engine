@@ -553,7 +553,17 @@ impl Host {
         let e = crate::hooks::pick_ui(&elements, x, y)?;
         let d = &e.detail;
         let field = |k: &str| d.get(k).cloned().unwrap_or(Value::Null);
-        let rules = d.get("rules").cloned().unwrap_or_else(|| json!([]));
+        // A published game names no file of its project.
+        let publish = cfg!(feature = "publish");
+        let rules = match d.get("rules") {
+            Some(rules) if !publish => rules.clone(),
+            _ => json!([]),
+        };
+        let source = if publish {
+            Value::Null
+        } else {
+            field("source")
+        };
         Some(json!({
             "id": e.id,
             "path": e.path,
@@ -561,7 +571,7 @@ impl Host {
             "text": e.text,
             "rect": { "x": e.x, "y": e.y, "width": e.width, "height": e.height },
             "layer": field("layer"),
-            "source": field("source"),
+            "source": source,
             "part": field("part"),
             "rule": rules.as_array().and_then(|r| r.last()).cloned().unwrap_or(Value::Null),
             "rules": rules,

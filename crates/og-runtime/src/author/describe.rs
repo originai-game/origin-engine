@@ -153,14 +153,29 @@ pub(crate) fn keep_drawn(rs: &mut RenderState) {
 
 pub(crate) struct RuntimeView {
     pub render: Rc<RenderCell>,
-    #[cfg_attr(feature = "publish", allow(dead_code))]
     pub engine: u32,
+    /// The pass `pick` answered from last, and the frame it is of: what
+    /// makes every point after the first a lookup while the game is held.
+    pub picked: Option<(FrameKey, Pass)>,
+}
+
+/// What an id pass depends on: equal keys draw the same pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FrameKey {
+    tick: u64,
+    writes: u64,
+    structure: u64,
+    restores: u64,
+    /// Models whose meshes have landed.
+    models: usize,
+    frame: (u32, u32),
+    css: (f32, f32),
 }
 
 /// One id pass over the current tick: the frame, the entities by id, the
 /// CSS pixels per pass pixel.
 #[cfg_attr(feature = "publish", allow(dead_code))]
-struct Pass {
+pub(crate) struct Pass {
     frame: og_render::IdFrame,
     entities: Vec<u64>,
     scale: (f32, f32),
@@ -186,7 +201,45 @@ struct JointView<'a> {
     cover: &'a [[f32; 4]],
 }
 
+/// The drawn frame's size in pixels and the play surface's in CSS pixels.
+fn sizes(rs: &crate::present::extract::RenderState) -> ((u32, u32), (f32, f32)) {
+    let (w, h) = crate::present::fx::viewport(rs);
+    let frame = match rs.backend.as_ref().map(|b| b.size()) {
+        Some((fw, fh)) if fw > 0 && fh > 0 => (fw, fh),
+        _ => (w.round() as u32, h.round() as u32),
+    };
+    (frame, (w, h))
+}
+
+/// An entity's og.Parent chain, nearest first.
+fn ancestors(world: &World, entity: Entity) -> Vec<Entity> {
+    let mut out: Vec<Entity> = Vec::new();
+    let mut at = entity;
+    while let Ok(parent) = world.get::<og_ecs::transform::Parent>(at) {
+        at = Entity::from_bits(parent.entity);
+        if at == entity || !world.is_alive(at) || out.contains(&at) {
+            break;
+        }
+        out.push(at);
+    }
+    out
+}
+
 impl RuntimeView {
+    fn key(&self, world: &World) -> Option<FrameKey> {
+        let rs = self.render.try_borrow().ok()?;
+        let (frame, css) = sizes(&rs);
+        Some(FrameKey {
+            tick: world.time().tick,
+            writes: world.write_clock(),
+            structure: world.structural_changes(),
+            restores: world.restores(),
+            models: rs.models.len(),
+            frame,
+            css,
+        })
+    }
+
     /// The main camera's id pass and, for `describe` (`pick` reads the
     /// main camera's pass alone), each secondary camera's and the camera.
     fn pass(&self, world: &World, describe: bool) -> Option<Pass> {
@@ -195,11 +248,7 @@ impl RuntimeView {
         #[cfg(not(feature = "publish"))]
         keep_drawn(&mut rs);
         extract(world, &mut rs);
-        let (css_w, css_h) = crate::present::fx::viewport(&rs);
-        let (fw, fh) = match rs.backend.as_ref().map(|b| b.size()) {
-            Some((w, h)) if w > 0 && h > 0 => (w, h),
-            _ => (css_w.round() as u32, css_h.round() as u32),
-        };
+        let ((fw, fh), (css_w, css_h)) = sizes(&rs);
         let (pw, ph) = og_render::id_pass_size(fw, fh);
         // Entities by id (1-based), in the order they are first met.
         let mut entities: Vec<u64> = Vec::new();
@@ -434,7 +483,6 @@ impl RuntimeView {
             .collect()
     }
 
-    #[cfg(not(feature = "publish"))]
     /// What draws an entity: `model` (and its asset's path), `mesh`,
     /// `terrain`, `terrainStamp`, `grass`, `skinned`, `sprite`,
     /// `skeleton2d`, `tilemap`, `fluid2d`, `rope`, `vfx`,
@@ -697,14 +745,70 @@ impl SceneView for RuntimeView {
     }
 
     fn pick(&mut self, world: &World, x: f32, y: f32) -> Option<Pick> {
-        let pass = self.pass(world, false)?;
+        // Read before the pass: a write during it makes the next pick draw again.
+        let key = self.key(world)?;
+        if self.picked.as_ref().is_none_or(|(k, _)| *k != key) {
+            self.picked = Some((key, self.pass(world, false)?));
+        }
+        let (_, pass) = self.picked.as_ref()?;
         let (id, at) = pass.frame.at(x / pass.scale.0, y / pass.scale.1)?;
         let e = *pass.entities.get(id as usize - 1)?;
         let at = at + pass.back;
+        let entity = Entity::from_bits(e);
+        let (sx, sy) = pass.scale;
+        let css = |b: [u32; 4]| {
+            [
+                b[0] as f32 * sx,
+                b[1] as f32 * sy,
+                (b[2] - b[0]) as f32 * sx,
+                (b[3] - b[1]) as f32 * sy,
+            ]
+        };
+        // Each parent's box: every visible object it is, or is above.
+        let mut parents: Vec<(Entity, Option<[u32; 4]>)> = ancestors(world, entity)
+            .into_iter()
+            .map(|p| (p, None))
+            .collect();
+        for o in pass.frame.objects.iter().filter(|o| o.visible > 0) {
+            if parents.is_empty() {
+                break;
+            }
+            let Some(&bits) = pass.entities.get(o.id as usize - 1) else {
+                continue;
+            };
+            let shown = Entity::from_bits(bits);
+            let above = ancestors(world, shown);
+            for (p, bounds) in &mut parents {
+                if *p == shown || above.contains(p) {
+                    let b = o.bounds;
+                    *bounds = Some(bounds.map_or(b, |a| {
+                        [
+                            a[0].min(b[0]),
+                            a[1].min(b[1]),
+                            a[2].max(b[2]),
+                            a[3].max(b[3]),
+                        ]
+                    }));
+                }
+            }
+        }
+        let mut labels = self.labels(world, e).into_iter();
+        let kind = labels.next();
+        // A model's second label is its asset's path.
+        let asset = (kind.as_deref() == Some("model"))
+            .then(|| labels.next())
+            .flatten()
+            .filter(|path| path.contains(['/', '.']));
         Some(Pick {
-            entity: Entity::from_bits(e),
+            entity,
             world: vec![at.x, at.y, at.z],
             source: None,
+            rect: css(pass.frame.object(id)?.bounds),
+            kind,
+            asset,
+            parents: (parents.into_iter())
+                .filter_map(|(p, bounds)| Some((p, css(bounds?))))
+                .collect(),
         })
     }
 }

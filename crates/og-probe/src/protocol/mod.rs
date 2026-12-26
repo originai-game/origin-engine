@@ -2,7 +2,7 @@
 //!
 //! Single canonical definition for JSON-RPC 2.0 deserialization, `og-cli` MCP
 //! schema generation, and compile-time `--features publish` stripping to the
-//! 7 player-facing methods (`hello`, `tick`, `state`, `pick`, `entity`, `input`,
+//! 8 player-facing methods (`hello`, `tick`, `state`, `pick`, `entity`, `input`,
 //! `capture`).
 
 #[cfg(not(feature = "publish"))]
@@ -26,12 +26,12 @@ pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Canonical discriminated request union for `og-probe`.
 ///
-/// Under `--features publish`, only the 7 player-facing variants exist in the
+/// Under `--features publish`, only the 8 player-facing variants exist in the
 /// compiled binary.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum ProbeRequest {
-    // ── 7 player-facing methods (sole variants kept in `publish` builds) ────
+    // ── 8 player-facing methods (sole variants kept in `publish` builds) ────
     Hello(HelloParams),
     Tick {},
     State {},
@@ -77,7 +77,6 @@ pub enum ProbeRequest {
     Marks(MarksParams),
     #[cfg(not(feature = "publish"))]
     Visible(VisibleParams),
-    #[cfg(not(feature = "publish"))]
     PickUi(PickParams),
     #[cfg(not(feature = "publish"))]
     Ui(UiTreeParams),
@@ -188,7 +187,6 @@ impl ProbeRequest {
             Self::Marks(_) => "marks",
             #[cfg(not(feature = "publish"))]
             Self::Visible(_) => "visible",
-            #[cfg(not(feature = "publish"))]
             Self::PickUi(_) => "pick_ui",
             #[cfg(not(feature = "publish"))]
             Self::Ui(_) => "ui",

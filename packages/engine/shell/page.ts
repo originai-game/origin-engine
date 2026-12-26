@@ -157,13 +157,13 @@ const FAILURES_MAX = 100;
 const INSTALL_DISMISSED = "og-install-dismissed";
 
 const MEMBERS = [
-  "hello", "tick", "state", "advance", "pause", "resume", "input", "accepted", "pick", "entity",
+  "hello", "tick", "state", "advance", "pause", "resume", "input", "accepted", "pick", "pickUi", "entity",
   "bounds", "patch", "run", "capture", "sweep", "reload", "snapshot", "restore", "dump", "commands",
   "describe", "expect", "expectations", "marks", "timeline", "logs", "set", "get", "ui", "uiAct",
 ] as const;
 
 /** A member whose og-probe JSON-RPC method has another name than its TS one. */
-const NATIVE: Readonly<Record<string, string>> = { uiAct: "ui_act" };
+const NATIVE: Readonly<Record<string, string>> = { uiAct: "ui_act", pickUi: "pick_ui" };
 
 /** The og-probe JSON-RPC method and params a call to the page's probe global member makes. */
 export function probeRequest(member: string, args: unknown[]): [method: string, params: Record<string, unknown>] {
@@ -178,6 +178,7 @@ export function probeParams(member: string, args: unknown[]): Record<string, unk
     case "input":
       return { event: args[0] };
     case "pick":
+    case "pickUi":
       return { x: args[0], y: args[1] };
     case "entity":
     case "bounds":

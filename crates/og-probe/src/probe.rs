@@ -133,7 +133,7 @@ pub const MEMBERS: &[&str] = &[
 
 /// The player-facing members a `publish` build keeps.
 pub const PUBLISH_MEMBERS: &[&str] = &[
-    "hello", "tick", "state", "pick", "entity", "input", "capture",
+    "hello", "tick", "state", "pick", "pick_ui", "entity", "input", "capture",
 ];
 
 /// The members this build serves: [`PUBLISH_MEMBERS`] with the `publish`

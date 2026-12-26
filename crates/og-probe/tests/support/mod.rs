@@ -157,6 +157,10 @@ impl Capture for FakeCapture {
             entity: player,
             world: vec![x, y, 0.0],
             source: Some("player.ts::move".into()),
+            rect: [2.0, 3.0, 8.0, 16.0],
+            kind: Some("model".into()),
+            asset: Some("models/player.glb".into()),
+            parents: vec![(player, [0.0, 0.0, 20.0, 30.0])],
         })
     }
 }

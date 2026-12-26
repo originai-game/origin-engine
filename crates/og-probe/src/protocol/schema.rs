@@ -59,7 +59,7 @@ fn typed_params<T: JsonSchema>(method: &'static str, summary: &'static str) -> P
 /// Returns the derived [`ProbeMemberSchema`] for a canonical `og-probe` method name.
 pub fn member_schema(method: &str) -> Option<ProbeMemberSchema> {
     Some(match method {
-        // ── 7 player-facing methods ─────────────────────────────────────────
+        // ── 8 player-facing methods ─────────────────────────────────────────
         "hello" => typed_params::<HelloParams>(
             "hello",
             "Handshake returning engine version, build ID, capabilities, and served probe members.",
@@ -155,7 +155,6 @@ pub fn member_schema(method: &str) -> Option<ProbeMemberSchema> {
             "visible",
             "Check frustum/occlusion visibility of an entity.",
         ),
-        #[cfg(not(feature = "publish"))]
         "pick_ui" => {
             typed_params::<PickParams>("pick_ui", "Pick UI element at viewport coordinates.")
         }

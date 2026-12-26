@@ -1042,6 +1042,7 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
     probe.set_scene_view(Box::new(crate::author::describe::RuntimeView {
         render: eng.render.clone(),
         engine: id,
+        picked: None,
     }));
     // Source/prefab provenance and memory-only reverts; source writes are
     // explicit OXC transactions in og, never runtime filesystem mutations.

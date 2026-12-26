@@ -15,6 +15,15 @@ pub struct Pick {
     pub world: Vec<f32>,
     /// Where a person would change it, as `player.ts::jump`.
     pub source: Option<String>,
+    /// The box of its visible pixels: `[x, y, width, height]`, CSS pixels.
+    pub rect: [f32; 4],
+    /// What draws it (`model`, `sprite` ...).
+    pub kind: Option<String>,
+    /// Its og.Model's asset path.
+    pub asset: Option<String>,
+    /// Its og.Parent chain, nearest first, each with the box of the visible
+    /// pixels of everything under it.
+    pub parents: Vec<(Entity, [f32; 4])>,
 }
 
 /// The renderer as the probe sees it. The host implements it over og-render

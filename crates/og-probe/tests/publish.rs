@@ -1,4 +1,4 @@
-//! A `publish` build keeps only the 7 player-facing members
+//! A `publish` build keeps only the 8 player-facing members
 //! (`cargo test -p og-probe --features publish --test tests publish::`).
 #![cfg(feature = "publish")]
 
@@ -20,11 +20,11 @@ fn only_player_facing_members_answer() {
     assert_eq!(hello["protocolVersion"], json!(PROTOCOL_VERSION));
     assert_eq!(hello["build"], json!("publish"));
     assert_eq!(BUILD, "publish");
-    assert_eq!(PUBLISH_MEMBERS.len(), 7);
+    assert_eq!(PUBLISH_MEMBERS.len(), 8);
     assert_eq!(
         hello["members"],
         json!([
-            "hello", "tick", "state", "pick", "entity", "input", "capture"
+            "hello", "tick", "state", "pick", "pick_ui", "entity", "input", "capture"
         ])
     );
 
