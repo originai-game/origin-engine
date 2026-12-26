@@ -275,8 +275,9 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
     })
 }
 
-/// Each road its roads stages laid: its length and where it crosses water,
-/// with the river there. `flow` counts the samples draining to it, the
+/// Each road its roads stages laid: its length, its steepest ten metres, its
+/// height every 25 m along (`profile`) and where it crosses water, with the
+/// river there. `flow` counts the samples draining to it, the
 /// measure `RoadsDesc.ford` and `deep` choose a ford or a bridge by.
 fn roads(field: &Field, generate: Option<&og_api::wire::TerrainDesc>, g: &Grid) -> Vec<Value> {
     let Some(settled) = &field.settled else {
@@ -328,8 +329,29 @@ fn roads(field: &Field, generate: Option<&og_api::wire::TerrainDesc>, g: &Grid) 
                     .partial_cmp(&b["from"].as_f64())
                     .expect("finite")
             });
+            let length = road.distances.last().copied().unwrap_or(0.0);
+            let last = road.stations.len() - 1;
+            let at = |d: f32| road.distances.partition_point(|x| *x < d).min(last);
+            let rise = |a: usize, b: usize| {
+                let run = (road.distances[b] - road.distances[a]).max(1e-6);
+                (road.stations[b].y - road.stations[a].y) / run
+            };
+            let (from, to) = (0..=last)
+                .map(|a| (a, at(road.distances[a] + 10.0)))
+                .max_by(|x, y| rise(x.0, x.1).abs().total_cmp(&rise(y.0, y.1).abs()))
+                .expect("a road has stations");
+            let profile: Vec<Value> = (0..=(length / 25.0) as usize)
+                .map(|k| json!(milli(road.stations[at(k as f32 * 25.0)].y as f64)))
+                .collect();
             json!({
-                "length": milli(road.distances.last().copied().unwrap_or(0.0) as f64),
+                "length": milli(length as f64),
+                "steepest": {
+                    "grade": milli(rise(from, to) as f64),
+                    "from": milli(road.distances[from] as f64),
+                    "x": milli(road.stations[from].x as f64),
+                    "z": milli(road.stations[from].z as f64),
+                },
+                "profile": profile,
                 "crossings": crossings,
             })
         })
