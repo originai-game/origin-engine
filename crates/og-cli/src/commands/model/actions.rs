@@ -519,7 +519,7 @@ pub struct FaceReq {
     pub input: String,
     /// Edit the numbered front pixels from top left. Mark each lid at the iris centre, excluding lashes and liner, then the lip corners, seal and chin.
     pub landmarks: Option<String>,
-    /// Multiply the visible iris fraction measured separately on each eye (0.5 to 1.2, default 1). Does not limit blinking.
+    /// Multiply each eye's visible iris fraction (0.5 to 1.2, default 1) without limiting blinks. Try 0.8 if the upper lids cover much of the iris and the fitted eyes look too round.
     pub opening: Option<f64>,
     /// Override the sampled iris colour with six sRGB hex digits, e.g. 293940.
     pub iris: Option<String>,
