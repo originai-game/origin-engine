@@ -83,7 +83,7 @@ pub(crate) type RenderVariants = Variants<crate::deferred::Deferred<wgpu::Render
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 20] = [
+const NAMES: [(Features, &str); 21] = [
     (Features::RELIEF, "OG_RELIEF"),
     (Features::SEAM, "OG_SEAM"),
     (Features::WEATHER, "OG_WEATHER"),
@@ -104,6 +104,7 @@ const NAMES: [(Features, &str); 20] = [
     (Features::LEAF_DEPTH, "OG_LEAF_DEPTH"),
     (Features::EFFECTS, "EFFECTS"),
     (Features::WORN, "OG_WORN"),
+    (Features::MOVES, "OG_MOVES"),
 ];
 
 impl Features {
@@ -131,7 +132,7 @@ impl Features {
     /// The lighting's share of such a module: what only its prepass entry
     /// points read makes no variant of a lit pipeline.
     pub(crate) fn lit(self) -> Self {
-        self & !Self::SEAM
+        self & !(Self::SEAM | Self::MOVES)
     }
 
     pub(crate) fn with_filter(self, filter: crate::ShadowFilter) -> Features {
@@ -162,15 +163,19 @@ impl Features {
     pub(crate) const DISSOLVE: Features = Features(16384);
     const DEPOSITS: Features = Features(32768);
     /// The full variant's: every feature.
-    pub(crate) const ALL: Features = Features((1 << 24) - 1);
+    pub(crate) const ALL: Features = Features((1 << 25) - 1);
     /// Objects whose foot blends into the terrain (`InstanceFx::seam`), or
     /// that blend into each other (`InstanceFx::join`).
     pub(crate) const SEAM: Features = Features(1 << 22);
     /// A material's detail normal or height map (`StandardMaterial::relief`).
     pub(crate) const RELIEF: Features = Features(1 << 23);
+    /// Where a point was the frame before, for the prepass's motion. Every
+    /// frame has it; a batch none of whose instances moved
+    /// ([`crate::Batch::moves`]) draws its prepass without.
+    pub(crate) const MOVES: Features = Features(1 << 24);
     /// What a prepass pipeline made outside the lit variants takes of a
     /// frame's.
-    pub(crate) const PREPASS: Features = Features(Self::SEAM.0 | Self::RELIEF.0);
+    pub(crate) const PREPASS: Features = Features(Self::SEAM.0 | Self::RELIEF.0 | Self::MOVES.0);
     pub(crate) const EXPOSE_SOIL: Features = Features(1 << 20);
     const LEAF_DEPTH: Features = Features(1 << 19);
     /// What lies on things of themselves (`SceneObjects::worn`).
@@ -182,6 +187,10 @@ impl Features {
     /// frame has it when it binds screen AO or draws decals, or one of its
     /// materials has one of those (`GpuMaterial::effects`).
     pub(crate) const EFFECTS: Features = Features(262144);
+
+    pub(crate) fn without(self, other: Features) -> Features {
+        self & !other
+    }
 
     pub(crate) fn contains(self, other: Features) -> bool {
         self.0 & other.0 == other.0
@@ -388,7 +397,7 @@ impl Features {
     /// test could pass this frame (a superset is always safe; a missing
     /// one would leave it undrawn).
     pub(crate) fn of(scene: &crate::RenderScene) -> Features {
-        Features::NONE
+        Features::MOVES
             .with(
                 Features::WEATHER,
                 scene.atmosphere.surface_weather.is_some() || !scene.objects.worn.is_empty(),

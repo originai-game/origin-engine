@@ -360,6 +360,9 @@ pub(crate) struct Batch {
     /// the dither in the lit, prepass and shadow passes, and drawn off the
     /// cluster path, whose rasteriser keeps one surface a pixel.
     pub(crate) reveal: bool,
+    /// One of its instances is not where it was the frame before, or may
+    /// not be ([`Renderer::note_moves`]).
+    pub(crate) moves: bool,
     /// Its instances carry their own weather ([`instances::Run::worn`]).
     pub(crate) worn: bool,
     /// Drawn from its mesh's compact vertices (lean, the mesh

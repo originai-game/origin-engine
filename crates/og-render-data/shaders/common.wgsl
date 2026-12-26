@@ -150,6 +150,16 @@ fn pack_motion_depth(cur_clip: vec4<f32>, prev_clip: vec4<f32>) -> vec3<f32> {
   return vec3<f32>(vel, md);
 }
 
+// `pack_motion_depth` of a fragment at `world`, which has come `moved` since
+// the frame before (`now` and `then` the two frames' unjittered
+// view-projections). Both places are taken from the one interpolated point,
+// so its rounding far from the render origin cancels, and a triangle hands
+// on three numbers where the two clip positions are eight.
+fn moved_motion_depth(now: mat4x4<f32>, then: mat4x4<f32>, world: vec3<f32>, moved: vec3<f32>) -> vec3<f32> {
+  let at = vec4<f32>(world, 1.0);
+  return pack_motion_depth(now * at, then * at - then * vec4<f32>(moved, 0.0));
+}
+
 // Interleaved gradient noise (Jimenez 2014), 0..1: a fixed pattern over
 // the pixels, blue-noise-like without a texture.
 fn ign(px: vec2<f32>) -> f32 {
