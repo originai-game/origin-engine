@@ -51,7 +51,7 @@ impl LookValue {
 /// look: DayNight holding midnight, the moon and the stars of Sky), then
 /// the art contract (the IDL's `art` module), what every asset of the style
 /// holds.
-pub const LOOK_RESOURCES: [&str; 16] = [
+pub const LOOK_RESOURCES: [&str; 17] = [
     "RenderSettings",
     "PostEffects",
     "Stylise",
@@ -61,6 +61,7 @@ pub const LOOK_RESOURCES: [&str; 16] = [
     "DayNight",
     "Aurora",
     "Environment",
+    "GlobalIllumination",
     "ArtPalette",
     "ArtPixels",
     "ArtTexels",
@@ -82,9 +83,11 @@ pub const ART_RESOURCES: [&str; 7] = [
     "ArtCamera",
 ];
 
-/// Fields game code animates tick by tick: a look never sets them, and
-/// applying one keeps their current values.
-pub const ANIMATED_FIELDS: [(&str, &str); 1] = [("PostEffects", "flash")];
+/// Fields another owner writes as the game runs: the game animates `flash`,
+/// the quality preset switches `allowed`. A look never sets them, and applying
+/// one keeps their current values.
+pub const KEPT_FIELDS: [(&str, &str); 2] =
+    [("PostEffects", "flash"), ("GlobalIllumination", "allowed")];
 
 /// The values of `antialias` (the IDL's `render.Antialias`).
 pub const ANTIALIAS: [&str; 4] = ["tier", "off", "msaa4", "taa"];

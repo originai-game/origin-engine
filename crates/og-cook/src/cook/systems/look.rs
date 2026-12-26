@@ -676,7 +676,7 @@ fn check(look: &mut LookFile, known: &dyn Fn(&str) -> bool) -> Result<(), String
                     let names: Vec<&str> = record
                         .fields
                         .iter()
-                        .filter(|f| !crate::look::ANIMATED_FIELDS.contains(&(r.as_str(), f.name)))
+                        .filter(|f| !crate::look::KEPT_FIELDS.contains(&(r.as_str(), f.name)))
                         .map(|f| f.name)
                         .collect();
                     format!(

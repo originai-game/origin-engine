@@ -21,7 +21,7 @@
 //! palette, the look last applied) is kept, with a warning naming it.
 
 use crate::engine::Engine;
-use og_bundle::look::{ANIMATED_FIELDS, LookFile, LookValue};
+use og_bundle::look::{KEPT_FIELDS, LookFile, LookValue};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -248,7 +248,7 @@ pub(crate) fn resolve(eng: &Engine) {
 }
 
 /// `og.render.applyLook`: every resource the look names replaced whole
-/// (its fields from the look, the rest at their defaults, the animated ones
+/// (its fields from the look, the rest at their defaults, `KEPT_FIELDS`
 /// kept). Inside a
 /// system, an art resource the system did not declare among its writes is
 /// left as it is rather than refused.
@@ -298,7 +298,7 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
         let profile = crate::engine::initial(eng.state.borrow().profile, &schema);
         let mut whole = Map::new();
         for f in layout.fields.iter() {
-            if ANIMATED_FIELDS.contains(&(resource.as_str(), f.name.as_str())) {
+            if KEPT_FIELDS.contains(&(resource.as_str(), f.name.as_str())) {
                 continue;
             }
             let v = fields

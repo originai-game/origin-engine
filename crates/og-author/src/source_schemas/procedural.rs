@@ -2216,6 +2216,7 @@ record! {
     DayNight => "DayNight";
     Aurora => "Aurora";
     Environment => "Environment";
+    GlobalIllumination => "GlobalIllumination", ["allowed"];
     ArtPalette => "ArtPalette";
     ArtPixels => "ArtPixels";
     ArtTexels => "ArtTexels";
@@ -2253,6 +2254,8 @@ input! {
         aurora: Option<Reflected<Aurora>>,
         #[serde(rename = "Environment")]
         environment: Option<Reflected<Environment>>,
+        #[serde(rename = "GlobalIllumination")]
+        global_illumination: Option<Reflected<GlobalIllumination>>,
         #[serde(rename = "ArtPalette")]
         art_palette: Option<Reflected<ArtPalette>>,
         #[serde(rename = "ArtPixels")]
