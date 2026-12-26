@@ -40,11 +40,13 @@ export interface MenuEntryProps extends HostProps {
   label: string;
   /** Secondary descriptive line shown below the menu entry label. */
   line?: string | undefined;
+  /** What is drawn in the row in place of its label and line: a card, a save's picture and date, a painted word. The label stays its name for a screen reader and a probe. */
+  children?: UiChild;
   /** De-emphasizes this entry relative to primary menu entries. */
   minor?: boolean | undefined;
   /** Styles this entry as a destructive action. */
   danger?: boolean | undefined;
-  /** The skin's part this entry is drawn with, in place of its list's. Its class and frame are the row, `data-lit` while it is the one the player is at (also `data-minor`, `data-danger`); its pieces are `label`, `line`, and `mark` (a picture, if it has one) and `rule`, which show on the lit row and slide with `glide-*`. */
+  /** The skin's part this entry is drawn with, in place of its list's. Its class and frame are the row, with a frame for each state, `data-lit` while it is the one the player is at (also `data-minor`, `data-danger`); its pieces are `label`, `line`, and `mark` (a picture, if it has one) and `rule`, which show on the lit row and slide with `glide-*`. */
   part?: string | undefined;
   /** Focuses this control automatically when mounted. */
   autofocus?: boolean | undefined;
@@ -141,9 +143,11 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
         <View class={`absolute pointer-events-none ${look().piece("rule")}`} />
       </Show>
       <View class="relative flex-1 min-w-0 flex-col gap-y-1.5">
-        <Text class={`text-trim ${look().piece("label")}`}>{props.label}</Text>
-        <Show when={props.line}>
-          <Text class={`truncate ${look().piece("line")}`}>{props.line}</Text>
+        <Show when={props.children === undefined} fallback={props.children}>
+          <Text class={`text-trim ${look().piece("label")}`}>{props.label}</Text>
+          <Show when={props.line}>
+            <Text class={`truncate ${look().piece("line")}`}>{props.line}</Text>
+          </Show>
         </Show>
       </View>
     </View>

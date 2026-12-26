@@ -59,7 +59,7 @@ export interface SliderProps extends SliderOptions {
   readout?: "inline" | "bubble" | "none" | undefined;
   /** Formats the numeric slider value for display and screen readers. */
   formatValue?: ((value: number) => string) | undefined;
-  /** The skin's part it is drawn with (default `slider`): its class and frame are the channel; its pieces are `fill`, `thumb` (or a picture), `notch`, `centre`, `grip` (the whole that takes the press), `bubble`, `label` and `value`. */
+  /** The skin's part it is drawn with (default `slider`): its class and frame are the channel; its pieces are `fill` and `thumb` (each a picture, if it has one), `notch`, `centre`, `grip` (the whole that takes the press), `bubble`, `label` and `value`. */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
@@ -137,6 +137,8 @@ export function Slider(props: SliderProps): UiChild {
     }
   };
 
+  // The fill's picture stays the channel's length while the fill that uncovers it shortens.
+  const channel = createSignal(0);
   const marks = () => segmentFractions(props.segments, min(), max());
   const readout = () => props.readout ?? "inline";
   const centerFraction = (): number | null => {
@@ -186,6 +188,7 @@ export function Slider(props: SliderProps): UiChild {
       <View
         disabled={disabled() || undefined}
         frame={vertical() ? undefined : look().frame}
+        onLayout={look().image("fill") && !vertical() ? (e) => channel.set(e.bounds?.width ?? 0) : undefined}
         class={`relative ${vertical() ? "h-full w-1" : "w-full h-1"} ${look().class}`}
       >
         <View
@@ -193,7 +196,13 @@ export function Slider(props: SliderProps): UiChild {
             vertical() ? "inset-x-0" : "inset-y-0"
           }`}
           style={rangeStyle()}
-        />
+        >
+          <Show when={!vertical() && look().image("fill")}>
+            <View class="absolute inset-0 overflow-hidden">
+              <Image hidden src={look().image("fill")!} class="absolute inset-y-0 h-full max-w-none" style={{ start: `${-(centerFraction() === null ? 0 : Math.min(centerFraction()!, range.share())) * channel()}px`, width: `${channel()}px` }} />
+            </View>
+          </Show>
+        </View>
         <For each={marks()} key={(f) => f}>
           {(f) => (
             <View
