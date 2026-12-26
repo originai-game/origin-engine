@@ -166,7 +166,8 @@ pub struct CrowdMember {
     /// frame before's clip, frame and transform for motion vectors.
     pub pose: BakedPose,
     pub fade: Option<CrowdFade>,
-    /// Its own hit flash and tint ([`crate::InstanceFx`]).
+    /// Its own hit flash, tint and fade ([`crate::InstanceFx`]). One that
+    /// fades has its whole crowd drawn with the discard.
     pub fx: crate::InstanceFx,
     /// Darkened by the shadow maps.
     pub receive_shadows: bool,
@@ -383,6 +384,8 @@ pub(crate) struct CrowdDraw {
     pub mesh: usize,
     pub material: usize,
     pub index_count: u32,
+    /// A member of it fades: drawn with the discard.
+    pub reveal: bool,
 }
 
 /// One crowd's cards (its impostor level): drawn as a quad of 6 indices,
@@ -509,6 +512,7 @@ pub(crate) fn build<'m>(
         let levels = c.levels();
         let mesh_levels = c.mesh_levels();
         let draw_base = f.draws.len() as u32;
+        let reveal = c.members.iter().any(|m| m.fx.hidden_steps() != 0);
         for level in 0..mesh_levels {
             for (pi, p) in c.parts.iter().enumerate() {
                 let material = p
@@ -548,6 +552,7 @@ pub(crate) fn build<'m>(
                     mesh: m.index(),
                     material: material.index(),
                     index_count: info.index_count,
+                    reveal,
                 });
             }
         }
