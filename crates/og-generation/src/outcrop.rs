@@ -56,6 +56,24 @@ fn in_channel(channels: &[[Vec3; 2]], at: Vec2, half: Vec2, [s, c]: [f32; 2]) ->
     })
 }
 
+/// Raises the samples under such a block to 1, falling to 0 a sample's
+/// spacing out from it.
+fn cover(covered: &mut [f32], cols: usize, spacing: Vec2, at: Vec2, half: Vec2, [s, c]: [f32; 2]) {
+    let far = Vec2::splat(half.length()) + spacing;
+    let most = Vec2::new(cols as f32, (covered.len() / cols) as f32) - 1.;
+    let low = ((at - far) / spacing).ceil().clamp(Vec2::ZERO, most);
+    let high = ((at + far) / spacing).floor().clamp(Vec2::ZERO, most);
+    for z in low.y as usize..=high.y as usize {
+        for x in low.x as usize..=high.x as usize {
+            let p = Vec2::new(x as f32, z as f32) * spacing - at;
+            let local = Vec2::new(p.x * c - p.y * s, p.x * s + p.y * c);
+            let out = (local.abs() - half).max(Vec2::ZERO).length();
+            let under = &mut covered[z * cols + x];
+            *under = under.max(1. - out / spacing.max_element());
+        }
+    }
+}
+
 pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> {
     let d: OutcropDesc = wire::decode(desc, "desc")?;
     let h = &d.heights;
@@ -97,6 +115,7 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> 
     let (s, c) = sin_cos(d.slope.to_radians());
     let mut cells = BTreeSet::new();
     let mut blocks = Vec::new();
+    let mut covered = vec![0f32; h.len()];
     let mut visits = 0;
     for z in 0..h.len() / cols {
         for x in 0..cols {
@@ -170,6 +189,14 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> 
                     if in_channel(&channels, point, half, sin_cos(angle).into()) {
                         continue;
                     }
+                    cover(
+                        &mut covered,
+                        cols,
+                        d.spacing,
+                        point,
+                        half,
+                        sin_cos(angle).into(),
+                    );
                     // The prototype it stretches least: its texture stretches with it.
                     let stretch = |k: usize| {
                         let by = |a: usize| (size[a] / sizes[k][a]).max(sizes[k][a] / size[a]);
@@ -193,5 +220,6 @@ pub fn og_procgen_outcrop(desc: Option<&[u8]>) -> Result<OutcropBlocks, String> 
     Ok(OutcropBlocks {
         placement: pack(&blocks, [0.; 3], 0.),
         sizes: sizes.concat(),
+        covered,
     })
 }
