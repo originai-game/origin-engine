@@ -61,7 +61,7 @@ pub struct Fog {
     #[og::unit(ratio)]
     #[og::tunable]
     pub maxOpacity: f32,
-    /// How much fog covers the sky and clouds (0: clear). Below a cumulus base, or without cumulus, the lower sky stands for distant land and takes land fog. Above a cumulus base it is cloud sea and keeps this share.
+    /// How much fog covers the sky and clouds high up (0: a clear sky). Towards the horizon the share closes to all of the fog, as over the farthest land and sea, unless it is 0. Below a cumulus base, or without cumulus, the lower sky stands for distant land and takes land fog. Above a cumulus base it is cloud sea and keeps this share.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]
