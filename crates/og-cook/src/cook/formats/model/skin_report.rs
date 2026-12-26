@@ -17,9 +17,65 @@ struct Binding {
     skin: usize,
     roots: Vec<usize>,
     legs: Option<[(usize, Vec3, Vec3); 2]>,
+    bends: Vec<Bend>,
     region: Vec<Option<usize>>,
     poses: Vec<Pose>,
     samples: Vec<Pose>,
+}
+
+struct Bend {
+    name: String,
+    joints: [usize; 2],
+    points: [Vec3; 3],
+    bind: Mat4,
+}
+
+impl Bend {
+    // Compare three cross-sections in the plane of the bend. A tapered
+    // sleeve may sit off the bone axis throughout: measure its curvature,
+    // not just its distance to the elbow. Ignore sparse or partial meshes.
+    fn mismatch(&self, positions: &[Vec3], js: &[[u16; 4]], ws: &[[f32; 4]]) -> Option<f32> {
+        let [start, pivot, end] = self.points;
+        let length = start.distance(end);
+        let axis = (end - start).try_normalize()?;
+        let middle = (pivot - start).dot(axis) / length;
+        let offset = pivot - start.lerp(end, middle);
+        let height = offset.length();
+        if height < 0.12 * length || !(0.35..=0.65).contains(&middle) {
+            return None;
+        }
+        let normal = offset / height;
+        let mut cuts = [vec![], vec![], vec![]];
+        for ((&p, joints), weights) in positions.iter().zip(js).zip(ws) {
+            let p = self.bind.transform_point3(p) - start;
+            let along = p.dot(axis) / length;
+            let Some(cut) = [0.2, middle, 0.8]
+                .iter()
+                .position(|t| (along - t).abs() < 0.07)
+            else {
+                continue;
+            };
+            let influence: f32 = joints
+                .iter()
+                .zip(weights)
+                .filter(|(j, _)| self.joints.contains(&(**j as usize)))
+                .map(|(_, w)| w)
+                .sum();
+            if influence > 0.5 {
+                cuts[cut].push(p.dot(normal));
+            }
+        }
+        if cuts.iter().any(|cut| cut.len() < 12) {
+            return None;
+        }
+        let [a, b, c] = cuts.map(|mut cut| {
+            cut.sort_unstable_by(f32::total_cmp);
+            let trim = cut.len() / 20;
+            (cut[trim] + cut[cut.len() - 1 - trim]) * 0.5
+        });
+        let curve = b - (a + (c - a) * ((middle - 0.2) / 0.6));
+        (curve.abs() < height * 0.2 && (height - b).abs() > height * 0.4).then_some(height)
+    }
 }
 
 struct Pose {
@@ -637,10 +693,32 @@ pub(super) fn inspect(
             .zip(lower("rightLowerLeg", "rightFoot"))
             .filter(|(left, right)| left.0 != right.0)
             .map(|(left, right)| [left, right]);
+        let bends = [
+            ("left elbow", "leftUpperArm", "leftLowerArm", "leftHand"),
+            ("right elbow", "rightUpperArm", "rightLowerArm", "rightHand"),
+            ("left knee", "leftUpperLeg", "leftLowerLeg", "leftFoot"),
+            ("right knee", "rightUpperLeg", "rightLowerLeg", "rightFoot"),
+        ]
+        .into_iter()
+        .filter_map(|(label, a, b, c)| {
+            let index = |role| {
+                let node = map.node(role)? as usize;
+                joints.iter().position(|&j| j == node)
+            };
+            let [i, j, k] = [index(a)?, index(b)?, index(c)?];
+            Some(Bend {
+                name: format!("{label} '{}'", skeleton.nodes[joints[j]].name),
+                joints: [i, j],
+                points: [i, j, k].map(|n| pivots[joints[n]]),
+                bind,
+            })
+        })
+        .collect();
         bindings.entry(mesh.index()).or_default().push(Binding {
             skin: skin.index(),
             roots,
             legs,
+            bends,
             region,
             poses,
             samples: frames
@@ -788,6 +866,11 @@ pub(super) fn inspect(
                     prim.index()
                 );
                 notes.push(format!("skin diagnostics: {label}: {} vertices, {cross} cross-limb vertices (information only), {} probe poses", positions.len(), poses.len()));
+                for bend in &binding.bends {
+                    if let Some(offset) = bend.mismatch(&positions, &js, &ws) {
+                        notes.push(format!("warning: skin bind: {label}: {} lies {offset:.3} model units off the limb axis but the weighted mesh is nearly straight; check the bind pose and inverse bind matrices", bend.name));
+                    }
+                }
                 for pose in poses {
                     let name = &pose.name;
                     let edges = stretched(&positions, &indices, &js, &ws, pose);
