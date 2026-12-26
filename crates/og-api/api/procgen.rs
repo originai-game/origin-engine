@@ -5271,6 +5271,11 @@ pub struct CreatureBlade {
     #[og::max(180)]
     #[og::unit(deg)]
     pub bow: f32,
+    /// How far it curves across, from one edge to the other, its edges bent away from its row's face: a feather's 30 to 60, so it lies over the next one round-backed. Only without a `web`.
+    #[og::min(-180)]
+    #[og::max(180)]
+    #[og::unit(deg)]
+    pub cup: f32,
     /// How far it is turned about its own length: a few degrees lay wide feathers over one another where flat ones would cut through.
     #[og::min(-180)]
     #[og::max(180)]
@@ -5297,7 +5302,7 @@ pub struct CreatureBlades {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub web: f32,
-    /// How thick each is at its root, thinning to its edges and tip.
+    /// How thick each is at its root, down its middle: it thins to its tip, and without a `web` to a quarter beside its shaft and to nothing at its edges.
     #[og::default(0.001)]
     #[og::unit(m)]
     pub thick: f32,
@@ -5309,8 +5314,14 @@ pub struct CreatureBlades {
     pub marks: List<CreatureMark>,
     /// The line down each one's middle: a fin's ray, a feather's shaft, an insect's vein.
     pub shaft: CreatureLine,
-    /// The line round each one's edge.
+    /// The line round each one's edge, fading in from its width: a covert's pale fringe, a fin's dark hem.
     pub margin: CreatureLine,
+    /// How much of its colour the margin shows: 1 a drawn line.
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub marginStrength: f32,
     /// From one barb to the next; 0 none. Finer than two texels it blurs away.
     #[og::min(0)]
     #[og::unit(m)]
