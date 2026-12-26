@@ -831,7 +831,7 @@ impl Vfx {
             let local = m * el.local_at(te);
             let life = el.life.max(1e-4);
             let x = (te / life).clamp(0.0, 1.0);
-            let alive = te <= el.life;
+            let alive = within(te, el.life);
             let kind = match &el.kind {
                 VfxKind::Emitter { seed: s, .. } => {
                     let begin = cycle + ticks(el.at, rate);
@@ -1351,7 +1351,7 @@ impl Vfx {
         let local = m * el.local_at(te);
         let life = el.life.max(1e-4);
         let x = (te / life).clamp(0.0, 1.0);
-        let alive = te <= el.life;
+        let alive = within(te, el.life);
         Some(match &el.kind {
             VfxKind::Emitter { seed: s, .. } => {
                 let own = (el.life > 0.0).then(|| begin + ticks(el.life, rate).max(1));
@@ -1589,8 +1589,7 @@ fn of_scene(
         }
         VfxKind::Flipbook { color, .. } => {
             let color = shaded(*color, at.tint, at.hue);
-            // On its last edge the next one's first drawing shows, not both.
-            (te < el.life - 1e-4).then(|| VfxDrawKind::Flipbook {
+            Some(VfxDrawKind::Flipbook {
                 seconds: te,
                 color: [color[0], color[1], color[2], color[3] * amount.min(1.0)],
             })
@@ -1614,6 +1613,12 @@ fn of_scene(
         }
         _ => None,
     }
+}
+
+/// Whether an element `te` seconds in is in its life. At its end it is not: what starts there
+/// shows from that tick, and both would show twice as bright.
+fn within(te: f32, life: f32) -> bool {
+    te < life - 1e-4
 }
 
 /// How far into its life a trail's head has gone at `te` seconds into it:
@@ -1851,6 +1856,34 @@ mod tests {
             (p0 - p1).length() < 1e-5,
             "stopped trail drifted from {p0} to {p1}"
         );
+    }
+
+    #[test]
+    fn elements_that_meet_at_a_beat_are_never_drawn_together() {
+        let glow = |at: f32, life: f32| {
+            let mut el = base_element(VfxKind::Glow {
+                size: og_render_data::EffectValue::Constant(1.0),
+                color: [1.0; 4],
+            });
+            (el.at, el.life) = (at, life);
+            el
+        };
+        let mut vfx = Vfx {
+            duration: 1.5,
+            looping: false,
+            sustain: None,
+            events: Vec::new(),
+            params: Vec::new(),
+            elements: vec![glow(0.0, 0.3), glow(0.3, 1.1 - 0.3), glow(1.1, 0.4)],
+        };
+        for sustain in [None, Some([0.3, 1.1])] {
+            vfx.sustain = sustain;
+            for tick in 1..90 {
+                let t = f64::from(tick) / 60.0;
+                let drawn = vfx.draws_at(&inst(), t, 100, 60.0, None);
+                assert_eq!(drawn.len(), 1, "sustain {sustain:?}, tick {tick}");
+            }
+        }
     }
 
     #[test]
