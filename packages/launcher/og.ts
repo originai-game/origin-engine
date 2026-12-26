@@ -12,11 +12,16 @@
 //   og upgrade [project] [--to <v>] [...]
 //                                    move a game to <v> (default: the latest release): that version's og upgrade,
 //                                    which edits og-project.json's pin and lists what to change
-//   og engine install <v|latest>     download, verify and unpack a version
+//   og engine install <v|latest|dev> download, verify and unpack a version
 //   og engine list                   the installed versions
 //   og engine prune [--keep <v>]... [--dry-run]
 //                                    remove installed versions but the newest release, the current project's pin and --keep
 //   og engine path [<v>]             the installed dist of a version (the pinned one by default)
+//
+// Where <v> names a version, `latest` is the newest signed release and `dev`
+// the newest unsigned development build of engine main (main/latest.json under
+// ORIGIN_ENGINE_BUILDS). A project always pins the concrete version either
+// one named, and nothing picks a development build unless asked.
 //
 // The cache is `$ORIGIN_ENGINE_CACHE` (default ~/.cache/origin-engine), each
 // version at engines/<version>/<target>/, the archive's root directory.
@@ -34,7 +39,7 @@
 // new game's sources unwritable and a second build fail. `$ORIGIN_ENGINE_DOWNLOADS`
 // (default https://origingame.ai/downloads/engine) may be a URL or a local
 // directory; `$ORIGIN_ENGINE_PUBKEY` replaces the key for a test channel.
-// `$OG_ENGINE_VERSION` runs a version whatever the project pins.
+// `$OG_ENGINE_VERSION` (a version, latest or dev) runs it whatever the project pins.
 //
 // An install reports its progress as events (InstallEvent): JSON Lines on stdout with --json (`og engine
 // install --json`, or any command given --json that has to install its
@@ -60,7 +65,7 @@ import { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "../engi
 import { ENGINE_PIN_RE, METADATA, ProjectMetadataError, readProjectMetadata, type ProjectErrorCode } from "../engine/src/node/project-metadata.ts";
 import projectInputs from "./project-inputs.json";
 
-export const LAUNCHER_VERSION = "4";
+export const LAUNCHER_VERSION = "5";
 export { ENGINE_PIN_RE };
 /** Only releases can be selected implicitly or published as latest. */
 export const VERSION_RE = /^\d+\.\d+\.\d+$/;
@@ -118,7 +123,7 @@ function fail(why: string, code: ErrorCode = "usage", retryable?: boolean): neve
   throw new LauncherError(why, code, retryable);
 }
 function checkPin(v: string): void {
-  if (!ENGINE_PIN_RE.test(v)) fail(`${v} is not an engine pin (x.y.z or x.y.z+<40 lowercase hex digits>)`);
+  if (!ENGINE_PIN_RE.test(v)) fail(`${v} is not an engine version (x.y.z, x.y.z+<40 lowercase hex digits>, latest or dev)`);
 }
 const note = (s: string) => process.stderr.write(`og: ${s}\n`);
 const writeResult = (result: { ok: boolean; [key: string]: unknown }) => writeSync(1, `${JSON.stringify(result)}\n`);
@@ -336,6 +341,15 @@ function sha256File(file: string): string {
 export async function latest(c: Config, report: Report = silent): Promise<string> {
   const m = JSON.parse(new TextDecoder().decode(await fetchBytes(c, "latest/manifest.json", report))) as { version?: string };
   if (!m.version || !VERSION_RE.test(m.version)) fail(`${c.downloads}/latest/manifest.json names no version`, "not_found");
+  return m.version;
+}
+
+/** The newest development build of engine main (main/latest.json), when it was built for this computer. */
+export async function newestBuild(c: Config, report: Report = silent): Promise<string> {
+  const pointer = await fetchBytes({ ...c, downloads: c.builds || BUILDS }, "main/latest.json", report, [403, 404]);
+  const m = JSON.parse(new TextDecoder().decode(pointer)) as { version?: string; targets?: Record<string, unknown> };
+  if (!m.version?.includes("+") || !ENGINE_PIN_RE.test(m.version)) fail("main/latest.json names no development build", "not_found");
+  if (!m.targets?.[c.target]) fail(`the newest development build, ${m.version}, has no ${c.target} archive; latest is the newest release`, "not_found");
   return m.version;
 }
 
@@ -621,7 +635,7 @@ const without = (args: string[], name: string): string[] => {
 };
 
 async function resolveVersion(c: Config, v: string, report: Report = silent): Promise<string> {
-  return v === "latest" ? latest(c, report) : v;
+  return v === "latest" ? latest(c, report) : v === "dev" ? newestBuild(c, report) : v;
 }
 
 /** The version a command runs: OG_ENGINE_VERSION, the project's pin, the newest installed release, the latest published. */
@@ -629,7 +643,7 @@ async function versionFor(c: Config, root: string | undefined, report: Report = 
   // A forced version must not hide a broken/unsupported project.
   const pin = root ? pinOf(root) : undefined;
   const forced = process.env.OG_ENGINE_VERSION;
-  if (forced) return forced;
+  if (forced) return resolveVersion(c, forced, report);
   if (pin) return pin;
   return newestRelease(installed(c)) ?? (await latest(c, report));
 }
@@ -661,7 +675,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
       // A version, else (in a project) the version it runs: its pin.
       const given = positional[0];
       const root = projectOf(projectArgs);
-      if (!given && !root) fail("usage: og engine install [<version>|latest] [--json] (the version, or run it in a project to install its pin)");
+      if (!given && !root) fail("usage: og engine install [<version>|latest|dev] [--json] (the version, or run it in a project to install its pin)");
       const v = given ? await resolveVersion(c, given, out.report) : await versionFor(c, root, out.report);
       const was = isInstalled(c, v);
       const dist = await install(c, v, out.report);
@@ -710,7 +724,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
       return 0;
     }
     default:
-      fail("usage: og engine install [<version>|latest] [--json] | list | path [<version>] | prune [--keep <version>]... [--dry-run]");
+      fail("usage: og engine install [<version>|latest|dev] [--json] | list | path [<version>] | prune [--keep <version>]... [--dry-run]");
   }
 }
 
@@ -777,7 +791,7 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
     }
     if (cmd === "--version" || cmd === "-V") {
       if (out.stdout) writeResult({ ok: true, launcherVersion: LAUNCHER_VERSION, installed: [] });
-      else process.stdout.write(`og launcher ${LAUNCHER_VERSION} (no engine installed; run \`og engine install\`)\n`);
+      else process.stdout.write(`og launcher ${LAUNCHER_VERSION} (no engine installed; run \`og engine install latest\`)\n`);
       return 0;
     }
     const usage = [
@@ -791,7 +805,8 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
       "  upgrade [project] [--to <v>]                 Upgrade a project's pinned engine version",
       "  engine install|list|path|prune               Manage cached engine distributions",
       "",
-      "Run `og engine install` to download the latest engine, or `og create` to start a project.",
+      "<v> is a version, latest (the newest release) or dev (the newest development build).",
+      "Run `og engine install latest` to download an engine, or `og create` to start a project.",
     ].join("\n");
     if (out.stdout) writeResult({ ok: true, launcherVersion: LAUNCHER_VERSION, installed: [], usage });
     else process.stdout.write(`${usage}\n`);

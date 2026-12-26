@@ -246,6 +246,44 @@ describe.if(unix)("install events", () => {
     }
   });
 
+  test("latest and dev choose between the newest release and the newest development build, and only when named", async () => {
+    const ch = channel();
+    const cwd = scratch("og-channels-");
+    const build = `4.0.1+${"d".repeat(40)}`;
+    ch.publish("4.0.0");
+    ch.latest("4.0.0");
+    ch.publish(build, { revision: "d".repeat(40) });
+    const result = async (args: string[], extra?: Record<string, string>, at = cwd) => (await run(ch, ch.dir, [...args, "--json"], at, extra)).result;
+    expect(await result(["test"])).toMatchObject({ version: "4.0.0" });
+    expect(await result(["engine", "install", "dev"])).toMatchObject({ ok: true, version: build, cached: false });
+    expect(await result(["engine", "install", "latest"])).toMatchObject({ ok: true, version: "4.0.0", cached: true });
+    // An installed development build is still never picked by itself.
+    expect(await result(["test"])).toMatchObject({ version: "4.0.0" });
+    expect(await result(["create", "game", "--engine", "dev"])).toMatchObject({ version: build, args: ["game", "--json"] });
+    expect(await result(["create", "game", "--engine", "latest"])).toMatchObject({ version: "4.0.0" });
+    const game = scratch("og-channels-game-");
+    writeFileSync(join(game, "og-project.json"), JSON.stringify({ engine: "4.0.0" }));
+    expect(await result(["upgrade", "--to", "dev"], {}, game)).toMatchObject({ version: build, args: ["upgrade", "--json", "--to", build] });
+    expect(await result(["test"], { OG_ENGINE_VERSION: "dev" }, game)).toMatchObject({ version: build });
+    expect(await result(["test"], {}, game)).toMatchObject({ version: "4.0.0" });
+  });
+
+  test("dev says when the newest development build is not for this computer, or there is none", async () => {
+    const ch = channel();
+    const args = ["engine", "install", "dev", "--json"];
+    expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "not_found" });
+    ch.publish(`4.0.1+${"d".repeat(40)}`, { revision: "d".repeat(40) });
+    const pointer = join(ch.dir, "main/latest.json");
+    const doc = JSON.parse(readFileSync(pointer, "utf8"));
+    writeFileSync(pointer, JSON.stringify({ ...doc, targets: { other: {} } }));
+    const refused = (await run(ch, ch.dir, args, ch.dir)).result;
+    expect(refused).toMatchObject({ ok: false, code: "not_found", retryable: false });
+    expect(refused!.error).toContain(`has no ${ch.c.target} archive`);
+    writeFileSync(pointer, JSON.stringify({ ...doc, version: "4.0.1" }));
+    expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "not_found" });
+    expect(installed(ch.c)).toEqual([]);
+  });
+
   test("a development pin installs after main has moved to a later build", async () => {
     const ch = channel();
     const older = `4.0.0+${"c".repeat(40)}`;
