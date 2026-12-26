@@ -21,8 +21,8 @@
 use super::jet::{G, Jet};
 use crate::particles::InternalSystem;
 use crate::{
-    ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleCollision, ParticleEmitter,
-    ParticleNoise, SimulationSpace,
+    CollisionTarget, ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleCollision,
+    ParticleEmitter, ParticleNoise, SimulationSpace,
 };
 use glam::{Mat4, Vec3};
 
@@ -120,7 +120,10 @@ fn drops(jet: &Jet, share: f32) -> Option<(ParticleEmitter, Mat4)> {
         align: ParticleAlign::Velocity {
             stretch: 1.0 / 48.0,
         },
+        // By what the camera sees: a river's falls lie all along it, and to
+        // meet the colliders each would hold the rock about it, seen or not.
         collision: Some(ParticleCollision {
+            against: CollisionTarget::Depth,
             die: true,
             ..ParticleCollision::default()
         }),
