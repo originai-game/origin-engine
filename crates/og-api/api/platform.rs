@@ -455,7 +455,7 @@ pub enum PlatformNoticeKind {
     invite,
     /// A content catalog may have a new version: data `{ catalog, version, manifest }`, og.platform.catalogHead's answer without `published`. Best effort: a host may send it late, twice or never, so a game polls catalogHead and treats this as a reason to poll now.
     catalog,
-    /// A message from the page that frames the game, outside any platform service (a site steering a showcase, a launcher handing over a choice): data `{ name, ... }`, its meaning agreed between game and page. The engine gives it none; a game ignores a name it does not know.
+    /// A message from the page that frames the game, outside any platform service (a site steering a game, a launcher handing over a choice): data `{ name, ... }`, its meaning agreed between game and page. The engine gives it none; a game ignores a name it does not know.
     host,
 }
 

@@ -15,22 +15,6 @@ pub(crate) struct Pin {
     pub url: Option<String>,
 }
 
-/// Install a public catalogue object. Unlike on-demand fonts, the catalogue
-/// has no origin URL: only the operator's mirror and verified cache are used.
-pub fn library_blob(sha256: &str, bytes: u64) -> Result<PathBuf, String> {
-    let pin = Pin {
-        bytes,
-        sha256: sha256.into(),
-        url: None,
-    };
-    if !pin.valid() {
-        return Err("invalid SHA256 or byte length".into());
-    }
-    let path = std::path::absolute(blob(sha256)?).map_err(|e| e.to_string())?;
-    pin.install(&path)?;
-    Ok(path)
-}
-
 impl Pin {
     /// Whether the digest and length can name a file.
     pub(crate) fn valid(&self) -> bool {
