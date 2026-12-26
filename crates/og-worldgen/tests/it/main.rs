@@ -634,6 +634,20 @@ fn ledges_follow_their_beds_along_the_hill() {
     });
     assert!(4 * broken < 3 * whole, "{broken} of {whole} left");
     assert!(broken > 0);
+
+    // Nor does soil hold on a bank a few metres high because the ground eases
+    // over it: three of them, 2.5 m of 1.5 up and 3 m of 0.3.
+    let mut banks = og_worldgen::Field::from_fn(region, |_, r| {
+        let on = (r as f32 * 0.5 - 8.0).clamp(0.0, 16.5);
+        let under = (on / 5.5).floor();
+        let on = on - 5.5 * under;
+        4.65 * under + 1.5 * on.min(2.5) + 0.3 * (on - 2.5).max(0.0)
+    });
+    let built = step(&mut banks, 0.6);
+    let places = (24..=50).flat_map(|r| (8..120).step_by(3).map(move |c| (c, r)));
+    let bare = places.filter(|&(c, r)| over(&built, c, r) == f32::MIN);
+    let (bare, all) = (bare.count(), 27 * 38);
+    assert!(6 * bare < all, "{bare} of {all} bare");
 }
 
 /// Where a ledge steepens for a few metres a fall line walks on over it and
