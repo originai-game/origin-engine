@@ -789,19 +789,31 @@ fn vane(r: &Laid<'_>, middles: &[f64], k: usize, off: f64, t: f64, seed: u64) ->
         tip.min(0.5 * wide - across.abs())
     };
     if row.margin.1 > 0.0 {
-        let on = 1.0 - ease(0.6, 1.0, edge / (row.margin.1 * r.girth));
-        look.color = look.color.lerp(row.margin.0, on);
+        // A web's hem is a line; a feather's fringe wears out from its edge.
+        let from = if web { 0.6 } else { 0.1 };
+        let on = 1.0 - ease(from, 1.0, edge / (row.margin.1 * r.girth));
+        look.color = look.color.lerp(row.margin.0, on * row.edge);
     }
     if row.barbs > 0.0 {
         let step = row.barbs * r.girth;
         let q = (along - across.abs() / tan(row.barb).max(1e-6)) / step;
         let comb = 0.5 - 0.5 * cos(2.0 * PI * q);
-        height += row.relief * r.girth * comb;
+        // Barbs hook together in tufts, each a little higher, darker or
+        // lighter than the next.
+        let side = i64::from(across < 0.0);
+        let tuft = |n: f64, salt: u64| {
+            let (i, t) = ((q / n).floor(), (q / n).fract().rem_euclid(1.0));
+            let one = |i: f64| chance(seed ^ salt, 2 * k as i64 + side, i as i64, 2);
+            one(i) + (one(i + 1.0) - one(i)) * t * t * (3.0 - 2.0 * t)
+        };
+        height += row.relief * r.girth * (comb + if web { 0.0 } else { 2.0 * tuft(4.0, 21) });
         look.color *= 0.94 + 0.06 * comb;
+        if !web {
+            look.color *= 0.9 + 0.12 * tuft(2.0, 33) + 0.08 * tuft(7.0, 45);
+        }
         if row.fray > 0.0 && (!web || t > row.web) {
             // Barbs of one tuft end together; here and there one parts.
             let tuft = (q / 3.0).floor() as i64;
-            let side = i64::from(across < 0.0);
             let cut = row.fray * chance(seed ^ 9, 2 * k as i64 + side, tuft, 0);
             let gap = chance(seed ^ 9, 2 * k as i64 + side, tuft, 1) < 0.12 * row.fray;
             let deep = cut * if gap { 0.45 } else { 0.1 } * wide;

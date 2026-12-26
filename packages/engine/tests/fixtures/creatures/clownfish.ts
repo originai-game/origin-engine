@@ -5,7 +5,7 @@ const spine = (name: string, z: number) => ({ name, reach: { x: 0, y: 0, z: -z }
 const rgb = (r: number, g: number, b: number) => ({ r, g, b });
 const both = [1, -1];
 const orange = rgb(0.76, 0.17, 0.008), amber = rgb(0.82, 0.3, 0.012), white = rgb(0.84, 0.87, 0.9), black = rgb(0.006, 0.006, 0.007);
-const vane = { web: 1, thick: 0.00032, shaft: { color: rgb(0.6, 0.16, 0.008), width: 0.00017 }, margin: { color: black, width: 0.0012 }, barbs: 0.0005, barbAngle: 90, barbRelief: 0.00001, fray: 0.3 };
+const vane = { web: 1, thick: 0.00032, shaft: { color: rgb(0.6, 0.16, 0.008), width: 0.00017 }, margin: { color: black, width: 0.0012 }, marginStrength: 1, barbs: 0.0005, barbAngle: 90, barbRelief: 0.00001, fray: 0.3 };
 const flame = [{ at: 0, color: orange, roughness: 0.4 }, { at: 1, color: amber, roughness: 0.4, opacity: 0.78 }];
 const bar = { color: white, roughness: 0.4, soft: 0.05, ragged: 0.06, halo: 0.22, haloColor: black };
 
