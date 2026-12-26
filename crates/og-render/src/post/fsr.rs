@@ -72,7 +72,7 @@ struct FsrUniform {
 /// What one binding of a compute pass is (also the contact-shadow pass's,
 /// `contact.rs`).
 #[derive(Clone, Copy)]
-pub(super) enum B {
+pub(crate) enum B {
     Uniform,
     Tex(bool),
     UTex,
@@ -82,7 +82,7 @@ pub(super) enum B {
     Sampler,
 }
 
-pub(super) fn binding_type(b: B) -> wgpu::BindingType {
+pub(crate) fn binding_type(b: B) -> wgpu::BindingType {
     match b {
         B::Uniform => UNIFORM,
         B::Tex(filterable) => float_texture(filterable),

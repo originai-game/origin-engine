@@ -1,14 +1,15 @@
 //! What water sends back of the light that enters it (water_light.wgsl),
 //! against a path trace of a flat body over a black bed: photons followed
 //! through the same absorption, scattering and phase function, refracted
-//! and reflected at the surface by Fresnel's equations; and that a surface is
-//! lit where it lies, not where the water it hides does.
+//! and reflected at the surface by Fresnel's equations; that a surface is
+//! lit where it lies, not where the water it hides does; and that it mirrors
+//! as much where only what it reads of the mirror is drawn.
 
 use glam::{Mat4, Vec2, Vec3};
 use og_render::wgpu::{self, util::DeviceExt};
 use og_render::{
     Background, Camera, LakeForm, LakeOutline, Material, RenderDesc, RenderScene, RenderTarget,
-    Renderer, WaterBody, WaterForm, WaterOptics, shapes,
+    Renderer, WaterBody, WaterForm, WaterOptics, WaterReflection, shapes,
 };
 
 /// Absorption and scattering (1/m), the sun's and the view's cosines from
@@ -231,6 +232,80 @@ fn water_is_lit_as_itself_and_not_as_the_water_behind_it() {
             "row {y}: {a} drawn first, {b} drawn last"
         );
     }
+}
+
+/// A lake with a wind on it, partly behind a wall, mirrors the posts on its
+/// far shore the same with one planar reflection, of which only what the
+/// lake reads is drawn, as with two, the first of which a material may read
+/// anywhere.
+#[test]
+#[ignore = "requires GPU"]
+fn a_lake_mirrors_the_same_where_only_what_it_reads_is_drawn() {
+    const SIDE: u32 = 256;
+    let shown = |mirrors: u32, reflection: WaterReflection| {
+        let mut scene = RenderScene::new();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 3.0, 9.0),
+            target: Vec3::new(0.0, 0.5, -10.0),
+            exposure: og_render::Exposure::Manual { ev: 0.0 },
+            ..Default::default()
+        };
+        scene.atmosphere.wind = Some(og_render::Wind::blowing(Vec3::new(0.9, 0.0, 0.4), 5.0));
+        scene.lighting.environment.background = Background::Color(Vec3::splat(0.3));
+        scene.look.post.bloom = None;
+        scene.look.post.ssr = None;
+        let post = scene.add_mesh(shapes::cuboid(Vec3::new(0.5, 6.0, 0.5)));
+        for i in 0..12 {
+            let color = [
+                (i % 3) as f32 * 0.5,
+                (i % 2) as f32,
+                (i % 5) as f32 * 0.25,
+                1.0,
+            ];
+            let paint = scene.add_material(Material {
+                base_color: color,
+                ..Default::default()
+            });
+            let at = Vec3::new(i as f32 * 1.4 - 7.7, 3.0, -13.0);
+            scene.add_instance(post, paint, Mat4::from_translation(at));
+        }
+        let dull = scene.add_material(Material::default());
+        let wall = scene.add_mesh(shapes::cuboid(Vec3::new(3.0, 3.0, 0.3)));
+        scene.add_instance(wall, dull, Mat4::from_translation(Vec3::new(2.5, 1.0, 3.0)));
+        scene.world.water = vec![WaterBody {
+            transform: Mat4::from_translation(Vec3::new(0.0, 0.0, -4.0)),
+            reflection,
+            form: WaterForm::Lake(LakeForm {
+                outline: LakeOutline::Rect(Vec2::new(12.0, 14.0)),
+                exposure: 1.0,
+            }),
+            ..Default::default()
+        }];
+        let mut renderer = Renderer::new_blocking(&RenderDesc {
+            width: SIDE,
+            height: SIDE,
+            planar_reflections: mirrors,
+            ..Default::default()
+        })
+        .expect("a GPU adapter");
+        for _ in 0..48 {
+            scene.frame.tick += 1;
+            renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        }
+        renderer.read_offscreen().unwrap().pixels
+    };
+    let differ = |a: &[u8], b: &[u8], by: u8| {
+        a.iter()
+            .zip(b)
+            .filter(|(a, b)| a.abs_diff(**b) > by)
+            .count()
+    };
+    let whole = shown(2, WaterReflection::Planar);
+    let cut = shown(1, WaterReflection::Planar);
+    assert_eq!(differ(&whole, &cut, 1), 0, "bytes that differ");
+    let without = shown(1, WaterReflection::Auto);
+    let mirrored = differ(&whole, &without, 8);
+    assert!(mirrored > 2000, "the mirror shows in {mirrored} bytes");
 }
 
 /// A board in the trough of a swell, far below the sea's rest level: the

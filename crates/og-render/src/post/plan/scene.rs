@@ -320,12 +320,16 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if msaa {
                 writes.push(GraphTarget::ReflectionMsaa(k));
             }
-            let mut b = g.pass(
-                key,
-                PassKind::Raster,
-                &[GraphTarget::Cascades, GraphTarget::LocalShadows],
-                &writes,
-            );
+            let mut reads = vec![GraphTarget::Cascades, GraphTarget::LocalShadows];
+            if has(FramePass::WaterPrepass) {
+                // The tiles the water reads (systems/water/mirror_tiles.rs).
+                reads.extend([
+                    GraphTarget::LinDepth,
+                    GraphTarget::UnderDepth,
+                    GraphTarget::GBuffer,
+                ]);
+            }
+            let mut b = g.pass(key, PassKind::Raster, &reads, &writes);
             if has(FramePass::CrowdCull) {
                 b.read_buf(GraphBuffer::CrowdVisible, BufferAccess::StorageRead);
             }

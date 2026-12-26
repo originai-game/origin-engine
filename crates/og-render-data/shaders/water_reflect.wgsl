@@ -47,26 +47,12 @@ fn water_open_sky(r: vec3<f32>, gi: GiSample) -> f32 {
   return mix(1.0, saturate(dot(gi_eval(gi, d), LUMA) / max(sky, 1e-20)), gi.w);
 }
 
-// The scene mirrored in this surface by the planar reflection pass (its frame flipped left to right), read where the
-// waves move the mirrored point: the facet's tilt from the level (`tilt`, its slopes) times the reflected point's
-// distance, over the view's distance, in the screen.
-fn planar_uv(uv: vec2<f32>, tilt: vec2<f32>, dist: f32) -> vec2<f32> {
-  let shift = tilt * (12.0 / max(dist, 1.0));
-  // A planar capture cannot see around an obstacle. Bound the excursion
-  // smoothly instead of stretching a clamped edge across a steep crest.
-  return vec2<f32>(1.0 - uv.x, uv.y) - shift * inverseSqrt(1.0 + 100.0 * dot(shift, shift));
-}
-
-// The mirrored target has one level. Integrate the distorted pixel's
-// footprint with a rotated four-point pattern instead of a single tap.
-fn water_planar(base: vec2f, uv: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
-  let a = (3.0 * dx + dy) * 0.125;
-  let b = (dx - 3.0 * dy) * 0.125;
-  let value = textureSampleLevel(reflection_tex, water_clamp, water_capture_uv(base, uv + a), 0.0)
-    + textureSampleLevel(reflection_tex, water_clamp, water_capture_uv(base, uv - a), 0.0)
-    + textureSampleLevel(reflection_tex, water_clamp, water_capture_uv(base, uv + b), 0.0)
-    + textureSampleLevel(reflection_tex, water_clamp, water_capture_uv(base, uv - b), 0.0);
-  return unexposed(value.rgb * 0.25);
+// The mirrored target has one level: the pixel's footprint in it is read at four points (water_planar.wgsl).
+fn water_planar(uv: vec2f, at: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
+  var taps = planar_taps(uv, at, dx, dy);
+  var value = vec3f(0.0);
+  for (var i = 0; i < 4; i++) { value += textureSampleLevel(reflection_tex, water_clamp, taps[i], 0.0).rgb; }
+  return unexposed(value * 0.25);
 }
 
 // The standard normal's density and distribution (Abramowitz and Stegun 7.1.26 for erf, within 1.5e-7).

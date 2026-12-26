@@ -8,7 +8,8 @@
 //! A mirror draws what stands in the scene: its meshes, the terrain, what
 //! grows on it (the scattered copies with their impostors, the crowds'
 //! cards and the grass) and the sky, so a shore's woods and reeds stand
-//! in the water as its hills do.
+//! in the water as its hills do. Only the tiles the water in view reads are
+//! shaded, where nothing else reads the mirror (systems/water/mirror_tiles.rs).
 
 use super::*;
 
@@ -33,6 +34,8 @@ pub(super) struct ReflectionPlan<'f> {
     /// frame's batches it draws.
     pub(super) meshlet_views: &'f [u32],
     pub(super) batches: &'f [Batch],
+    /// The first mirror drawn only where the water in view reads it.
+    pub(super) cut_from: usize,
 }
 
 impl Renderer {
@@ -58,6 +61,7 @@ impl Renderer {
             reflection_blended,
             meshlet_views,
             batches,
+            cut_from,
         } = plan;
         let (ctx, encoder, stats, sky_group) =
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
@@ -75,14 +79,26 @@ impl Renderer {
         };
         let depth = self.graph.view(GraphTarget::ReflectionDepth(k as u8));
         let frustum = Frustum::from_view_proj(reflections[k].3);
+        let cut = k >= cut_from;
+        if cut {
+            let tiles =
+                (self.reflections.tiles).get_or_init(|| water::MirrorTiles::new(&self.device));
+            let inputs = water::MirrorTilesInputs {
+                fx: &self.post.fx_buffer,
+                depth: self.graph.view(GraphTarget::LinDepth),
+                under: self.graph.view(GraphTarget::UnderDepth),
+                gbuffer: self.graph.view(GraphTarget::GBuffer),
+            };
+            tiles.encode((&self.device, &self.queue), encoder, &inputs, depth);
+        }
         let load_depth = ctx.terrain_depth(
             encoder,
             depth,
             &reflection_frame_group[k],
             &frustum,
-            false,
+            cut,
             &mut stats.draw_calls,
-        );
+        ) || cut;
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("planar reflection"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -439,7 +455,15 @@ impl Pass for ReflectionPass {
             .environment
             .as_ref()
             .expect("environment generated above");
+        let cut_from = match r.info.caps.contains(Caps::COMPUTE)
+            && r.graph.order().contains(&FramePass::WaterPrepass)
+        {
+            // A material shader may read the first of two anywhere.
+            true => usize::from(r.planar_slot()),
+            false => usize::MAX,
+        };
         (!reflections.is_empty()).then(|| ReflectionPlan {
+            cut_from,
             meshlet_views: &frame.meshlets,
             batches,
             scene,
@@ -459,7 +483,12 @@ impl Pass for ReflectionPass {
     }
 
     fn needs(plan: &ReflectionPlan<'_>) -> Caps {
-        terrain::depth_needs(plan.terrain_draws)
+        let terrain = terrain::depth_needs(plan.terrain_draws);
+        if plan.cut_from < plan.reflections.len() {
+            terrain | Caps::COMPUTE
+        } else {
+            terrain
+        }
     }
 
     fn encode<'f>(

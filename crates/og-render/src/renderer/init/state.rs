@@ -299,6 +299,7 @@ impl ReflectionTargets {
             reflection_fx_lean_caches: (0..n).map(|_| Default::default()).collect(),
             reflection_light_tables,
             reflection_clusters,
+            tiles: std::sync::OnceLock::new(),
             warned_planar: false,
         }
     }

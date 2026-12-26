@@ -45,6 +45,7 @@ fn surface_parts() -> String {
         wgsl!("water_foam.wgsl"),
         wgsl!("water_gather.wgsl"),
         wgsl!("water_lamps.wgsl"),
+        wgsl!("water_planar.wgsl"),
         wgsl!("water_optics.wgsl"),
         wgsl!("water_reflect.wgsl"),
         wgsl!("water_glitter.wgsl"),

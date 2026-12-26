@@ -865,6 +865,8 @@ pub(crate) struct ReflectionTargets {
     /// Its cluster table and references, over the main view's light records.
     pub(crate) reflection_light_tables: Vec<wgpu::Buffer>,
     pub(crate) reflection_clusters: Vec<clusters::ClusterBuilder>,
+    /// The tiles of a mirror its water reads (made on first use).
+    pub(crate) tiles: std::sync::OnceLock<crate::water::MirrorTiles>,
     /// A second water surface asked for a planar reflection the renderer
     /// does not draw ([`RenderDesc::planar_reflections`] 1), and the log
     /// said so once.
