@@ -191,7 +191,7 @@ pub fn mcp_tools() -> Vec<Value> {
         }),
         json!({
             "name": "execute",
-            "description": "Run TypeScript/JS in an isolated Rust sandbox with persistent `og.probe` WS, `og.game`, `og.apply`, `og.inspect`, `og.verify`, `og.experiment`, `og.search`, `og.schema`, and `og.attachImage`. Call `search({scope:'dts'})` for exact types.",
+            "description": "Run TypeScript/JS in an isolated Rust sandbox with persistent `og.probe` WS, `og.play`, `og.apply`, `og.inspect`, `og.verify`, `og.experiment`, `og.search`, `og.schema`, and `og.attachImage`. Call `search({scope:'dts'})` for exact types.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -242,7 +242,7 @@ pub fn mcp_tools() -> Vec<Value> {
         }),
         json!({
             "name": "inspect",
-            "description": "Read-only project, asset, prefab, vfx, flow, i18n, UI, art, frame, compare, model, sprite, video, doctor, brief, preview, or background game status/logs.",
+            "description": "Read-only project, asset, prefab, vfx, flow, i18n, UI, art, frame, compare, model, sprite, video, doctor, brief, or preview.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -275,7 +275,7 @@ pub(crate) fn handle(message: &Value) -> Result<Value, String> {
                 "dev" | "serve" | "ui" | "mcp" | "relay" | "world-server"
             ) {
                 return Err(format!(
-                    "blocking daemon `{name}` is CLI-only and rejected over MCP; use `execute` with `og.game.start()` or `verify`"
+                    "blocking daemon `{name}` is CLI-only and rejected over MCP; use `execute` with `og.play(\"<steps>\")` or `verify`"
                 ));
             }
             let empty = Map::new();

@@ -17,7 +17,9 @@ Design the HUD and the menus before writing the first of them; `src/skin.ts` sta
 
 ## Commands
 
-- Verify & run: `og check`, `og test`, `og dev`, `og run --headless --commands "..."`, `og probe`, `og build`, `og preview ui`, `og inspect ui`, `og game`, `og eval`, `og experiment`, `og schema`.
+- See what you made by playing it: `og play "ui:activate:#start;go:<entity>;screenshot:there.png"`. The game opens once and stays open, its clock standing between calls, so look at what came back and then say the next steps. Say where to go, not which keys to hold for how long: `GameDesc.go` names who goes and with which actions, `GameDesc.play` holds the game's own ways to play. `og play help` lists the steps; after a change, `og play quit` first, so the next call opens the game anew.
+- Once it plays as it should, keep it: `og play --save tests/<name>.og.ts` writes everything played since the game was opened as a test, `--save <name>.mp4` as a video. `og explore` searches for what nobody thought to play.
+- Verify & run: `og check`, `og test`, `og dev`, `og run --headless --commands "..."`, `og probe`, `og build`, `og preview ui`, `og inspect ui`, `og eval`, `og experiment`, `og schema`.
 - Author atomically with `og apply`/`set`/`mv`/`rm`.
 - Keep simulation deterministic (`og.rng`, `og.Time`); read sim state in UI via `useRecord` / `useResource` and keep `useStore` for UI session state.
 

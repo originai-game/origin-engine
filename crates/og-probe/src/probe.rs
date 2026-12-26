@@ -523,6 +523,7 @@ impl Probe {
             clock: state::Clock {
                 paused: false,
                 script_paused: false,
+                between: None,
                 quit: false,
                 after_tick: None,
                 before_tick: None,
@@ -536,6 +537,7 @@ impl Probe {
                 dropped_logs: 0,
                 gets: (u64::MAX, 0),
                 written: BTreeMap::new(),
+                fresh: Vec::new(),
             },
         })
     }

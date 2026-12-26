@@ -168,9 +168,7 @@ pub fn og_tools_dts() -> String {
     for (action_name, ts_name) in [
         ("apply", "ApplyRequest"),
         ("experiment", "ExperimentRequest"),
-        ("game.start", "GameStartRequest"),
-        ("game.status", "GamePortRequest"),
-        ("game.logs", "GameLogsRequest"),
+        ("play", "PlayRequest"),
     ] {
         if let Some(action) = registry::find_by_name(action_name)
             && let Ok(ts) = og_core::reflect::source::typescript(&action.input_schema(), ts_name)
@@ -231,14 +229,7 @@ pub fn og_tools_dts() -> String {
     out.push_str("}\n\n");
 
     out.push_str(
-        r#"export interface OgGameClient {
-  start(opts?: GameStartRequest): unknown;
-  status(opts?: GamePortRequest): unknown;
-  logs(opts?: GameLogsRequest): unknown;
-  stop(opts?: GamePortRequest): unknown;
-}
-
-export interface OgSearchOptions {
+        r#"export interface OgSearchOptions {
   query?: string;
   kind?: string;
   entry?: string;
@@ -249,11 +240,11 @@ export interface OgSearchOptions {
 export interface OgCodeModeHost {
   /** Persistent WebSocket probe client bound to the session port (reuses one TCP/WS connection). */
   probe: OgProbeClient;
-  /** Detached background game process lifecycle (start/status/logs/stop). */
-  game: OgGameClient;
+  /** Play the game by steps, a call at a time: `og.play("go:door;screenshot:door.png")`. It stays open, its clock standing between calls; `quit` closes it. */
+  play(req: string | PlayRequest): unknown;
   /** Execute atomic authoring operations with check+cook rollback and optional `dryRun`. */
   apply(req: ApplyRequest): unknown;
-  /** Query read-only project, asset, UI, preview, doctor, brief, or background game facts. */
+  /** Query read-only project, asset, UI, preview, doctor, or brief facts. */
   inspect(target: InspectTarget, args?: Record<string, unknown>): unknown;
   /** Run check, test, build, cook, explore, replay, cost, render, or run. */
   verify(mode: VerifyMode, args?: Record<string, unknown>): unknown;

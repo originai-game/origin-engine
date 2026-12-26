@@ -980,7 +980,11 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           if (answer.rendered && framesSeen % 60 === 0) gpuMemoryPeak = Math.max(gpuMemoryPeak, gpuMemoryNow()?.total ?? 0);
         }
         sink.pump();
-        if (listening !== undefined) extras.og_node_probe_serve(engine.id);
+        if (listening !== undefined) {
+          // A caller told that a step is done finds the files it wrote.
+          drain();
+          extras.og_node_probe_serve(engine.id);
+        }
         takeTrace(engine.id);
         drain();
         const tick = answer.tick ?? 0;
@@ -1000,9 +1004,16 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         if (restartTick !== undefined && startWorld === null && ticksRun >= 1) startWorld = takeStart();
         if (restartTick !== undefined && restart === null && ticksRun >= restartTick) restart = checkRestart(ticksRun);
         if (control.signal && tick % 16 === 0) await sleep(0);
+        // The script ends once its last step has run: a restore moving og.Time
+        // forward or back moves the steps with it (they keep their delays), so
+        // the tick its last step was scheduled for is no end (brasswick #13).
+        const left = answer.pending ?? (tick > untilTick ? 0 : 1);
+        // Headless, steps are played as fast as they go, by a script or through the probe; between them
+        // a served game keeps the wall clock's pace.
+        const paced = realtime || watchFile !== undefined || (listening !== undefined && left === 0);
         // An unpaced run waits for the game server as it waits for a file: a call made in a
         // tick is answered before the next, so a script plays the same on any machine.
-        if (serverCalls > 0 && !(realtime || listening !== undefined || watchFile || room !== undefined || shared !== undefined)) {
+        if (serverCalls > 0 && !(paced || room !== undefined || shared !== undefined)) {
           const giveUp = performance.now() + 30_000;
           while (serverCalls > 0) {
             if (performance.now() > giveUp) fail(`--server: ${serverCalls} og.server call(s) unanswered after 30 s (tick ${tick})`);
@@ -1018,12 +1029,10 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         // world is final and every peer acknowledged this one's inputs for it
         // (they may have been lost), so `confirmedHash` is the room's (finalHash).
         if (ticks !== undefined && (room === undefined ? ticksRun >= ticks : tick >= ticks && (rollbackDone(ticks) || tick > ticks + 600))) break;
-        // The script ends once its last step has run: a restore moving og.Time
-        // forward or back moves the steps with it (they keep their delays), so
-        // the tick its last step was scheduled for is no end (brasswick #13).
-        const left = answer.pending ?? (tick > untilTick ? 0 : 1);
         if (ticks === undefined && commands !== undefined && listening === undefined && !watchFile && left === 0) break;
-        if (realtime || listening !== undefined || watchFile) await paceTo(last + tickMs);
+        // Held between two calls (`og play`), nothing changes: a few frames a second serve the probe.
+        if (paced && !realtime && answer.paused) await sleep(30);
+        else if (paced) await paceTo(last + tickMs);
         // In a room a frame that took no tick waits for the other players' inputs,
         // and outside lockstep (its lobby, or a game that leaves it off) the run
         // keeps the tick's pace with the other peers: an unpaced lobby would
