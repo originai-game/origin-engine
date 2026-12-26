@@ -282,10 +282,13 @@ pub(super) fn chunk_poses(ctx: &SystemContext<'_>, l: &Ls, st: &State, assets: &
         let list = (0..a.chunks.len())
             .map(|i| {
                 let e = p.entities[i];
-                if e != 0 {
-                    return world_pose(ctx, l, Entity::from_bits(e));
+                if e != 0
+                    && let Some(at) = world_pose(ctx, l, Entity::from_bits(e))
+                {
+                    return Some(at);
                 }
-                // Not spawned: where the model places it.
+                // Not spawned, or placed this tick (it joins the world after
+                // it): where the model places it.
                 let c = a.chunks[i].centroid;
                 Some((place_on(&frame, Vec3::ZERO, c), frame.1, frame.2))
             })
