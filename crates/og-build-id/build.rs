@@ -222,7 +222,14 @@ fn main() {
     println!("cargo:rerun-if-changed={root_str}/crates");
     println!("cargo:rerun-if-changed={root_str}/third_party");
     println!("cargo:rerun-if-changed={root_str}/templates/looks");
-    println!("cargo:rerun-if-changed={root_str}/packages/engine/src");
+    // Entry by entry, without the module written below: watching the directory
+    // that holds it ran this again, and relinked every host, on the next build.
+    for entry in fs::read_dir(root.join("packages/engine/src")).expect("og-build-id: engine src") {
+        let path = entry.expect("og-build-id: read_dir entry").path();
+        if !path.ends_with("build-identity.ts") {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
     println!("cargo:rerun-if-changed={root_str}/packages/engine/shell");
     println!("cargo:rerun-if-changed={root_str}/rust-toolchain.toml");
     println!("cargo:rerun-if-changed={root_str}/Cargo.lock");
