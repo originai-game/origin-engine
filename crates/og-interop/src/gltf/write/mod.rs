@@ -223,7 +223,8 @@ pub(crate) type SkinOut = (Vec<u8>, Vec<usize>, Option<usize>);
 /// - A skinned part also gets a glTF skin: its bones as nodes
 ///   under the part's node, each at its rest frame relative to its parent
 ///   bone, inverse bind matrices, and JOINTS_0 (u16) and WEIGHTS_0 (f32)
-///   per vertex.
+///   per vertex. Parts on the same bones share the first one's: one
+///   skeleton, which the clips of any of them move.
 ///
 /// The bytes depend only on the scene.
 pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
@@ -239,6 +240,8 @@ pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
     let mut children: Vec<Vec<usize>> = Vec::new();
     let mut roots: Vec<usize> = Vec::new();
     let mut skins: Vec<SkinOut> = Vec::new();
+    // Each skin's bones, and their nodes.
+    let mut skeletons: Vec<(&Vec<og_shape::mesh::Bone>, Vec<usize>)> = Vec::new();
     // Per skinned part: its skin and its bones' nodes.
     let mut skin_nodes: BTreeMap<&str, (&og_shape::mesh::Skin, Vec<usize>)> = BTreeMap::new();
     // Per part with morph targets: how many.
@@ -476,11 +479,18 @@ pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
             mesh.extend(morph_fields);
             meshes.push(Json::Obj(mesh));
         }
+        let shared = skin.and_then(|sk| {
+            let at = skeletons
+                .iter()
+                .position(|(bones, _)| *bones == &sk.bones)?;
+            Some((at, skeletons[at].1.clone()))
+        });
         let mut node = vec![("name", Json::Str(part.name.clone()))];
         if !pos.is_empty() {
             node.push(("mesh", Json::Int(mesh_index)));
             if skin.is_some() {
-                node.push(("skin", Json::Int(skins.len() as u64)));
+                let at = shared.as_ref().map_or(skins.len(), |(at, _)| *at);
+                node.push(("skin", Json::Int(at as u64)));
             }
         }
         let pn = nodes.len();
@@ -488,7 +498,9 @@ pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
         children.push(Vec::new());
         roots.push(pn);
         part_node.insert(part.name.as_str(), pn);
-        if let (Some(sk), false) = (skin, pos.is_empty()) {
+        if let (Some(sk), Some((_, joints))) = (skin, shared) {
+            skin_nodes.insert(part.name.as_str(), (sk, joints));
+        } else if let (Some(sk), false) = (skin, pos.is_empty()) {
             // The bones hang under the part's node, at the origin.
             let mut joints: Vec<usize> = Vec::with_capacity(sk.bones.len());
             for (fields, parent) in crate::gltf::write::skin::bone_nodes(sk) {
@@ -504,6 +516,7 @@ pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
             let roots_of = sk.bones.iter().filter(|b| b.parent.is_none()).count();
             let skeleton = (roots_of == 1).then(|| joints[0]);
             skin_nodes.insert(part.name.as_str(), (sk, joints.clone()));
+            skeletons.push((&sk.bones, joints.clone()));
             skins.push((
                 crate::gltf::write::skin::inverse_binds(sk),
                 joints,
