@@ -1090,13 +1090,13 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   }
 
   // ── ready: reveal, then the gate ─────────────────────────────────────
-  // Fork s61: the gate shows once the first frame is drawn (behind it: the first tick, the
-  // textures' uploads, the pipelines), not when the bytes are in: Play then leads to a picture.
-  // With no gate (og-config gate "none") the game starts at once instead: it runs its own loading
-  // screen behind which the first frames draw (one bar from the page's first paint to the game's click).
+  // Fork s61: the splash stays until the first frame is drawn (behind it: the first tick, the
+  // textures' uploads, the pipelines), not until the bytes are in: Play, or with no gate the clock,
+  // then leads to a picture. A cold shader cache takes ten seconds there. A game that draws its own
+  // loading screen (`game`) with no gate starts at once: its first frames are that screen.
   // A `page` screen covers the canvas, so no frame draws before og.loading.done: the clock starts
   // at once and the gate (if any) follows the game's done, as with `game`.
-  if (!harness && config.gate !== "none" && shell.ready.tier !== "none" && !pageBoot) await drawn;
+  if (!harness && !pageBoot && !(gameBoot && config.gate === "none") && shell.ready.tier !== "none") await drawn;
   setProgress(1);
   boot?.setAttribute("data-done", "");
   setTimeout(() => boot && phase !== "failed" && (boot.hidden = true), 300);
