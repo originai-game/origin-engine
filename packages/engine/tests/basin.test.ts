@@ -537,6 +537,42 @@ test("an outcrop stands out of loose ground alone, its other blocks as they were
   expect(og.procgen.outcrop({ columns, heights, buried: new Float32Array(5) }).ok).toBe(false);
 });
 
+test("no block of an outcrop reaches into a river, and the rest stay as they were", () => {
+  const columns = 41, joint = 3, heights = new Float32Array(columns * columns).map((_, i) => i % columns * 2);
+  // Across the slope and down it, 2 m wide, with a bend between: x, level, z, width, depth, speed, foam, bank, flow.
+  const course = [[4, 0], [18, 17], [36, 21]], width = 2;
+  const river = { stations: Float32Array.from(course.flatMap(([x, z]) => [x, 0, z, width, 0.5, 1, 0, 0, 1])), falls: new Uint32Array(), lake: null };
+  const laid = (rivers: typeof river[]) => {
+    const { placement: { instances, count }, sizes } = must(og.procgen.outcrop({ columns, heights, joint, seed: 5, variants: 7, rivers }));
+    const v = new DataView(instances.buffer, instances.byteOffset);
+    const half = (o: number) => { const b = v.getUint16(o, true); return (1 + (b & 1023) / 1024) * 2 ** ((b >> 10) - 15); };
+    return Array.from({ length: count }, (_, i) => {
+      const o = 32 * i, kind = v.getUint16(o + 26, true), turn = 2 * Math.atan2(v.getInt16(o + 14, true), v.getInt16(o + 18, true));
+      const wide = sizes[3 * kind]! * half(o + 20), deep = sizes[3 * kind + 2]! * half(o + 24);
+      // How near the course any of its ground plan comes, sampled.
+      let near = Infinity;
+      for (let j = 0; j <= 8; j++) for (let k = 0; k <= 8; k++) {
+        const x = (j / 8 - 0.5) * wide, z = (k / 8 - 0.5) * deep;
+        const px = v.getFloat32(o, true) + x * Math.cos(turn) + z * Math.sin(turn), pz = v.getFloat32(o + 8, true) - x * Math.sin(turn) + z * Math.cos(turn);
+        for (let n = 0; n + 1 < course.length; n++) {
+          const [ax, az] = course[n]!, dx = course[n + 1]![0]! - ax!, dz = course[n + 1]![1]! - az!;
+          const t = Math.max(0, Math.min(1, ((px - ax!) * dx + (pz - az!) * dz) / (dx * dx + dz * dz)));
+          near = Math.min(near, Math.hypot(px - ax! - t * dx, pz - az! - t * dz));
+        }
+      }
+      return { near, bytes: instances.slice(o, o + 32).join() };
+    });
+  };
+  const all = laid([]), clear = laid([river]), left = new Set(clear.map(b => b.bytes));
+  expect(clear.every(b => b.near > width / 2 - 0.03)).toBe(true);
+  // Only those in its way are gone.
+  const gone = all.filter(b => !left.has(b.bytes));
+  expect(gone.length).toBeGreaterThan(20);
+  expect(gone.every(b => b.near < width / 2 + 0.3)).toBe(true);
+  expect(gone.length + clear.length).toBe(all.length);
+  expect(og.procgen.outcrop({ columns, heights, rivers: [{ ...river, stations: new Float32Array(9) }] }).ok).toBe(false);
+});
+
 test("an outcrop's prototypes come in the sizes its blocks have, so none stretches its texture far",()=>{
   const columns=41, joint=1.5, bed=0.5, variants=7, heights=new Float32Array(columns*columns).map((_,i)=>i%columns*2);
   const {placement:{instances,count},sizes}=must(og.procgen.outcrop({columns,heights,joint,bed,variants,seed:5}));
