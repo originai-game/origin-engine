@@ -869,6 +869,70 @@ fn a_crests_cover_ends_with_the_terrain() {
     assert!(far <= 20.01, "rock out to {far} m of 20");
 }
 
+/// The ground a cliff cuts and fills follows it from one of its stations to
+/// the next, however far apart they are: no step runs back up the hill, nor
+/// out over the apron, between two of them.
+#[test]
+fn the_ground_about_a_cliff_does_not_step_between_its_stations() {
+    use og_worldgen::cliffs::{Cliffs, cliffs};
+    let region = Region {
+        start: [0, 0],
+        size: [161, 161],
+        halo: 0,
+    };
+    // A bay in a scarp whose top rises and falls along it under the hill.
+    let hill = |c: f32, r: f32| {
+        let up = c - 60.0 - 0.006 * (r - 80.0) * (r - 80.0);
+        let top = 20.0 + 4.0 * og_core::math::sin_cos(r / 12.0).0;
+        (2.0 * up).clamp(0.0, top) + 0.55 * (up - 0.5 * top).max(0.0)
+    };
+    let before = og_worldgen::Field::from_fn(region, |c, r| hill(c as f32, r as f32));
+    let mut after = before.clone();
+    let built = cliffs(
+        &Lattice { spacing: [1.0; 2] },
+        &mut after,
+        &vec![false; region.len()],
+        Default::default(),
+        &Cliffs {
+            strata: Default::default(),
+            slope: 50.0,
+            height: 6.0,
+            step: 6.0,
+            relief: 1.0,
+            bed: 4.0,
+            hard: 0.5,
+            joint: 8.0,
+            batter: 9.0,
+            ledges: None,
+            talus: 0.4,
+            layer: None,
+            apron: None,
+            rock: Default::default(),
+            seed: 7,
+        },
+    )
+    .unwrap();
+    assert!(!built.faces.is_empty());
+    let w = region.columns();
+    let moved = |c: usize, r: usize| after.data[r * w + c] - before.data[r * w + c];
+    // Along the strike, clear of the wall and of the scarp's two ends.
+    let (mut cut, mut worst) = (0, 0.0f32);
+    for r in 40..120 {
+        let line = 60.0 + 0.006 * (r as f32 - 80.0) * (r as f32 - 80.0);
+        for c in 1..w - 1 {
+            let off = c as f32 - line;
+            if (0.0..14.0).contains(&off) {
+                continue;
+            }
+            let bend = moved(c, r - 1) - 2.0 * moved(c, r) + moved(c, r + 1);
+            cut += usize::from(moved(c, r).abs() > 0.5);
+            worst = worst.max(bend.abs());
+        }
+    }
+    assert!(cut > 200, "only {cut} samples moved");
+    assert!(worst < 2.0, "the ground steps {worst} m");
+}
+
 /// The rock laid back over a crest is level, the taller scarp that stands on
 /// behind it is not: what shows of that keeps its own slope.
 #[test]
