@@ -330,8 +330,13 @@ impl Shape {
                                 + 0.35 * noise(d, stream(v + 1 + side as u32))
                         };
                         let rim = section.rim(k);
-                        let soft = if rim.is_some() { 0.4 * mud } else { 0.0 };
-                        let share = 1.0 + free * (1.6 * width * both(0) + soft);
+                        // A rut is as wide as the wheels at the least.
+                        let stray = 1.6 * width * both(0);
+                        let stray = match rim {
+                            Some(_) => stray.max(0.0) + 0.4 * mud,
+                            None => stray,
+                        };
+                        let share = 1.0 + free * stray;
                         edge += wide * share.max(LEAST);
                         // Room for the parts outside it, at their least.
                         let rest = half - plain[k];
