@@ -94,7 +94,9 @@ pub(in crate::cook) fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Result<Roa
         .collect();
     let section = og_generation::corridor_section(&r.section);
     let vary = og_generation::corridor_vary(&r.vary);
-    let lies: Vec<[f32; 2]> = r.lies.iter().map(|l| l.to_array()).collect();
+    let lies: Vec<_> = (r.lies.iter().zip(&r.beside))
+        .map(|(l, b)| [l.x, l.y, b.x, b.y])
+        .collect();
     let mut road = Road::new(&stations, bridges, section, &vary, &lies)
         .ok_or("scatter roads: a road has two stations or more")?;
     if let Some(d) = &r.stone_bridge {

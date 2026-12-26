@@ -10,7 +10,7 @@
 //! A shape never passes the section's own half width: whatever stands clear
 //! of the section stands clear of the road.
 
-use crate::corridor::{PARTS, Section, smoothstep};
+use crate::corridor::{Beside, PARTS, Section, smoothstep};
 use crate::ground::Ground;
 use crate::spline::{Line, inside, smooth};
 use og_core::noise::{Fbm, NoiseKind, simplex2};
@@ -158,8 +158,12 @@ fn patches(seed: u32, size: f32, octaves: u32) -> Fbm {
 }
 
 /// What the ground was at a station before the road was laid: how low and
-/// wet it lies, and how much of it is rock, each 0 to 1.
-pub type Lies = [f32; 2];
+/// wet it lies, how much of it is rock, each 0 to 1, and the metres it stood
+/// over the road [`BESIDE`] past its section, left and right.
+pub type Lies = [f32; 4];
+
+/// Metres past a section the ground beside it is read at.
+const BESIDE: f64 = 3.0;
 
 /// [`Lies`] at each station of `line` over the ground it is to be laid on.
 pub(crate) fn grounds(ground: Ground, line: &Line, half: f64, fords: &[[f64; 2]]) -> Vec<Lies> {
@@ -169,6 +173,7 @@ pub(crate) fn grounds(ground: Ground, line: &Line, half: f64, fords: &[[f64; 2]]
     let beside = half + 6.0;
     let mut low = Vec::with_capacity(s.len());
     let mut rock = Vec::with_capacity(s.len());
+    let mut rises = [Vec::with_capacity(s.len()), Vec::with_capacity(s.len())];
     for q in s {
         let [x, z] = [q.at[0], q.at[2]];
         let (r, f) = (q.right(), q.forward);
@@ -211,16 +216,21 @@ pub(crate) fn grounds(ground: Ground, line: &Line, half: f64, fords: &[[f64; 2]]
             })
             .fold(0.0, f64::max);
         rock.push(((steep - 0.5) / 0.5).clamp(0.0, 1.0));
+        for (rise, side) in rises.iter_mut().zip([-1.0, 1.0]) {
+            let out = side * (half + BESIDE);
+            let g = at(x + r[0] * out, z + r[1] * out);
+            rise.push(g.map_or(0.0, |g| g - q.at[1]));
+        }
     }
     let spacing = line.length() / (s.len() - 1).max(1) as f64;
     if spacing > 0.0 {
-        for v in [&mut low, &mut rock] {
+        let [left, right] = &mut rises;
+        for v in [&mut low, &mut rock, left, right] {
             smooth(v, (3.0 / spacing) as usize);
         }
     }
-    low.into_iter()
-        .zip(rock)
-        .map(|(a, b)| [a as f32, b as f32])
+    (0..s.len())
+        .map(|i| [low[i], rock[i], rises[0][i], rises[1][i]].map(|v| v as f32))
         .collect()
 }
 
@@ -235,6 +245,8 @@ pub(crate) struct Cut {
     /// Each part's top at its inner and outer edge. The section's own edge
     /// keeps its height: the banks start from it.
     tops: [[[f64; 2]; PARTS]; 2],
+    /// How far each part is laid by the ground beside it, 0 filled in.
+    laid: [[f64; PARTS]; 2],
 }
 
 /// Metres a road takes to come to its section's own shape before a bridge.
@@ -260,7 +272,7 @@ impl Shape {
         bridges: &[[f64; 2]],
         lies: &[Lies],
     ) -> Option<Shape> {
-        if vary.even() || line.stations.len() < 2 {
+        if (vary.even() && !section.sided()) || line.stations.len() < 2 {
             return None;
         }
         let parts: Vec<(f64, [f64; 2])> = section
@@ -269,6 +281,7 @@ impl Shape {
             .collect();
         let half = section.half();
         let plain: Vec<f64> = section.graded().map(|(_, b)| b[1]).collect();
+        let beside: Vec<Beside> = section.graded().map(|(p, _)| p.beside).collect();
         let wave = f64::from(vary.wavelength);
         // -1 to 1 along the road, each stream its own.
         let noise = |d: f64, stream: u32| {
@@ -287,17 +300,14 @@ impl Shape {
                     .map(|&[a, b]| (a.min(b) - d).max(d - a.max(b)))
                     .fold(f64::MAX, f64::min);
                 let free = smoothstep(off / EASE);
-                let [low, rock] = lies.get(i).copied().unwrap_or_default().map(f64::from);
+                let [low, rock, rises @ ..] =
+                    lies.get(i).copied().unwrap_or_default().map(f64::from);
                 let (mud, rock) = (low * f64::from(vary.mud), rock * f64::from(vary.rock));
                 // How it turns to the right, whole at a radius of 20 m; how
                 // it climbs, from 1 in 20 to 3 in 20.
                 let (a, b) = (line.at(d - 6.0), line.at(d + 6.0));
                 let span = (b.distance - a.distance).max(1e-6);
-                let right = s.right();
-                let turn = ((b.forward[0] - a.forward[0]) * right[0]
-                    + (b.forward[1] - a.forward[1]) * right[1])
-                    / span;
-                let turn = (turn * 20.0).clamp(-1.0, 1.0);
+                let turn = (line.turn(d) * 20.0).clamp(-1.0, 1.0);
                 let climb = ((b.at[1] - a.at[1]).abs() / span - 0.05) / 0.10;
                 let climb = climb.clamp(0.0, 1.0) * f64::from(vary.climb);
                 let shift = free * wander * (0.6 * noise(d, 1) + 0.4 * turn);
@@ -305,6 +315,7 @@ impl Shape {
                     shift,
                     edges: [[0.0; PARTS]; 2],
                     tops: [[[0.0; 2]; PARTS]; 2],
+                    laid: [[1.0; PARTS]; 2],
                 };
                 for side in 0..2 {
                     let sign = if side == 0 { -1.0 } else { 1.0 };
@@ -334,10 +345,18 @@ impl Shape {
                             }
                             None => top.map(|t| t * stray.max(0.0)),
                         };
-                        if k + 1 == parts.len() {
-                            cut.tops[side][k][1] = top[1];
-                        }
                     }
+                    let rise = rises[side];
+                    for (laid, beside) in cut.laid[side].iter_mut().zip(&beside) {
+                        *laid = match beside {
+                            Beside::Any => 1.0,
+                            Beside::Cut => free * smoothstep(rise / 0.8 - 0.25),
+                            Beside::Fill => free * smoothstep(-rise / 0.8 - 0.25),
+                        };
+                    }
+                    fill_in(&mut cut, side, &beside, &plain);
+                    let last = parts.len() - 1;
+                    cut.tops[side][last][1] = parts[last].1[1];
                 }
                 cut
             })
@@ -354,6 +373,7 @@ impl Shape {
         for side in 0..2 {
             for p in 0..self.plain.len() {
                 out.edges[side][p] = mix(a.edges[side][p], b.edges[side][p]);
+                out.laid[side][p] = mix(a.laid[side][p], b.laid[side][p]);
                 for e in 0..2 {
                     out.tops[side][p][e] = mix(a.tops[side][p][e], b.tops[side][p][e]);
                 }
@@ -410,6 +430,21 @@ impl Shape {
         (plain + m - from, cut.tops[side][last][1])
     }
 
+    /// Where a sample at `place` in the section is painted as, `t` of the way
+    /// from station `k`: past the parts mostly filled in there.
+    pub(crate) fn painted(&self, k: usize, t: f64, right: bool, place: f64) -> f64 {
+        let (a, b) = (&self.cuts[k], &self.cuts[(k + 1).min(self.cuts.len() - 1)]);
+        let side = usize::from(right);
+        let laid = |p: usize| a.laid[side][p] + (b.laid[side][p] - a.laid[side][p]) * t;
+        let part = self.plain.partition_point(|&to| to < place);
+        let past = (part..self.plain.len()).find(|&p| laid(p) >= 0.5);
+        match past {
+            Some(p) if p == part => place,
+            Some(p) => self.plain[p - 1] + 1e-3,
+            None => place.max(self.plain[self.plain.len() - 1] + 1e-3),
+        }
+    }
+
     /// Metres right of the road's line that the point `x` right of the
     /// section's lies, the inverse of [`Shape::place`] (`x` 0: the right of
     /// the wheels' line).
@@ -452,6 +487,35 @@ impl Shape {
     }
 }
 
+/// Runs the tops of the parts of `cut` that lie only beside some ground, as
+/// far as they are filled in there, straight between the parts either side.
+fn fill_in(cut: &mut Cut, side: usize, beside: &[Beside], plain: &[f64]) {
+    let mut from = 0;
+    while from < beside.len() {
+        let run = beside[from..].iter().take_while(|b| **b == beside[from]);
+        let to = from + run.count();
+        if beside[from] != Beside::Any {
+            let tops = &cut.tops[side];
+            let far = if to < beside.len() {
+                tops[to][0]
+            } else {
+                tops[to - 1][1]
+            };
+            let near = if from > 0 { tops[from - 1][1] } else { far };
+            let start = if from > 0 { plain[from - 1] } else { 0.0 };
+            let line = |x: f64| near + (far - near) * (x - start) / (plain[to - 1] - start);
+            for k in from..to {
+                let ends = [if k > 0 { plain[k - 1] } else { 0.0 }, plain[k]];
+                let laid = cut.laid[side][k];
+                for (top, x) in cut.tops[side][k].iter_mut().zip(ends) {
+                    *top = line(x) + (*top - line(x)) * laid;
+                }
+            }
+        }
+        from = to;
+    }
+}
+
 /// How low and how rocky the road lies `t` of the way from station `k` to
 /// the next, off its bridges.
 pub(crate) fn lie(lies: &[Lies], line: &Line, bridges: &[[f64; 2]], k: usize, t: f64) -> [f64; 2] {
@@ -478,6 +542,7 @@ mod tests {
             top,
             layer: None,
             on: Default::default(),
+            beside: Default::default(),
         };
         Section {
             parts: vec![
@@ -532,7 +597,7 @@ mod tests {
     #[test]
     fn a_shape_stays_in_its_section_and_its_two_ways_agree() {
         let (section, line) = (section(), bend());
-        let lies = vec![[1.0, 0.0]; line.stations.len()];
+        let lies = vec![[1.0, 0.0, 2.0, -2.0]; line.stations.len()];
         let shape = Shape::new(&section, &natural(), &line, &[], &lies).unwrap();
         let half = section.half();
         for i in 0..600 {
@@ -563,5 +628,31 @@ mod tests {
             (left + 0.04).abs() < 1e-6 && right < -0.06,
             "{left} {right}"
         );
+    }
+
+    /// A ditch beside the hill alone: on the side that falls away its band is
+    /// the verge's slope, and nothing of it is painted.
+    #[test]
+    fn a_ditch_lies_only_under_a_hill() {
+        let mut section = section();
+        section.parts[2].width = 0.9;
+        let ditch = Part {
+            width: 0.9,
+            top: [-0.35, -0.35],
+            beside: Beside::Cut,
+            ..section.parts[2].clone()
+        };
+        section.parts.insert(3, ditch);
+        let line = bend();
+        let lies = vec![[0.0, 0.0, 2.0, -2.0]; line.stations.len()];
+        let shape = Shape::new(&section, &Vary::EVEN, &line, &[], &lies).unwrap();
+        let cut = shape.at(&line, 150.0);
+        let (hill, fall) = (shape.place(&cut, -2.65), shape.place(&cut, 2.65));
+        assert!(
+            (hill.1 + 0.35).abs() < 1e-6 && fall.1.abs() < 1e-6,
+            "{hill:?} {fall:?}"
+        );
+        assert_eq!(shape.painted(150, 0.0, false, 2.65), 2.65);
+        assert!(shape.painted(150, 0.0, true, 2.65) > 3.1);
     }
 }

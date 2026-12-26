@@ -340,7 +340,9 @@ pub struct Road {
 }
 
 /// A roads stage's table's columns.
-const ROAD_COLUMNS: [&str; 8] = ["road", "x", "y", "z", "distance", "crossing", "low", "rock"];
+const ROAD_COLUMNS: [&str; 10] = [
+    "road", "x", "y", "z", "distance", "crossing", "low", "rock", "left", "right",
+];
 
 impl Road {
     /// The laid roads as a table, one row per station (f32 bits; crossing
@@ -350,7 +352,7 @@ impl Road {
         for (k, l) in laid.iter().enumerate() {
             let within = |r: &[[f64; 2]], d: f64| r.iter().any(|[a, b]| d >= *a && d <= *b);
             for (i, s) in l.line.stations.iter().enumerate() {
-                let [low, rock] = l.lies.get(i).copied().unwrap_or_default();
+                let lies = l.lies.get(i).copied().unwrap_or_default();
                 let crossing = if within(&l.bridges, s.distance) {
                     2
                 } else if within(&l.fords, s.distance) {
@@ -365,9 +367,8 @@ impl Road {
                     ((s.at[2] - half[1]) as f32).to_bits(),
                     (s.distance as f32).to_bits(),
                     crossing,
-                    low.to_bits(),
-                    rock.to_bits(),
                 ]);
+                data.extend(lies.map(f32::to_bits));
             }
         }
         crate::graph::Table {
@@ -450,7 +451,7 @@ impl Road {
             let road = roads.last_mut().expect("a road");
             let d = f(4);
             road.stations.push([f(1), f(2), f(3), d]);
-            road.lies.push([f(6), f(7)]);
+            road.lies.push([6, 7, 8, 9].map(f));
             let crossing = row[5];
             let list = match crossing {
                 2 => Some(&mut road.bridges),
