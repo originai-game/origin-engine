@@ -58,8 +58,8 @@ opt-level = 3
 [profile.dev.package.og-build-id]
 opt-level = 3
 # The cook imports models and cuts sprite sheets pixel by pixel in its own
-# code, and `og check` and every test run it: at -O0 showcase/action-3d's
-# model import took 37 s (optimised 3.6 s) and showcase/pixel-2d's five
+# code, and `og check` and every test run it: at -O0 a 3D game's
+# model import took 37 s (optimised 3.6 s) and a pixel game's five
 # flipbooks 26 s (1.5 s).
 [profile.dev.package.og-cook]
 opt-level = 3

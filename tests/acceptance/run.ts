@@ -21,8 +21,6 @@
 //               manifest's downloadable packs (from the channel) or, with
 //               --og, the fixture pack tests/fixtures/vfx-release/spark-pack, and every bundled pack of kind vfx;
 //               then og check and og cook of that game
-//   showcase    og check, og cook, and og test --json --jobs auto of every
-//               project under showcase/ that has tests, pinned to the engine
 //   mcp-probe   end-to-end og mcp tools/list budget & daemon-exclusion check +
 //               og probe typed RPC handshake and read-only fact queries
 import { spawn, spawnSync } from "node:child_process";
@@ -33,10 +31,6 @@ import { copyGame, engineFromArgs, log, platformer, REPO, run, type Engine } fro
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
 
-/** The showcases verified on every release: each project under showcase/ with tests, as the gate's showcase step finds them. */
-const SHOWCASES = readdirSync(join(REPO, "showcase"))
-  .filter((name) => existsSync(join(REPO, "showcase", name, "og-project.json")) && existsSync(join(REPO, "showcase", name, "tests")))
-  .sort();
 /** Compact MCP tool surface caps (aligned with scripts/budgets.txt & RFC-06 §3.1.2). */
 const MCP_MAX_TOOLS = 24;
 const MCP_MAX_BYTES = 49_152;
@@ -146,34 +140,6 @@ function vfxStep(e: Engine): void {
     }
   }
   log(`   ${packs.length - failed.length} of ${packs.length} packs added, checked and cooked`);
-  if (failed.length) throw new Error(failed.join("\n  "));
-}
-
-function showcaseStep(e: Engine): void {
-  run(e, ["bun", join(REPO, "scripts", "assets.ts"), "ensure", join(REPO, "showcase")], REPO);
-  const failed: string[] = [];
-  if (SHOWCASES.length === 0) failed.push("showcase/: no project with tests");
-  for (const name of SHOWCASES) {
-    const src = join(REPO, "showcase", name);
-    const game = copyGame(e, src, `showcase-${name}`);
-    try {
-      run(e, [...e.og, "check", "."], game);
-      run(e, [...e.og, "cook", "."], game);
-      const tested = run(e, [...e.og, "test", ".", "--json", "--jobs", "auto"], game);
-      const lastLine = tested.stdout.trim().split("\n").filter(Boolean).at(-1);
-      if (!lastLine) throw new Error("og test --json emitted no JSON report");
-      const report = JSON.parse(lastLine) as {
-        ok?: boolean;
-        summary?: { suites?: number; cases?: number; passed?: number; failed?: number };
-      };
-      if (report.ok !== true || report.summary?.failed !== 0) {
-        throw new Error(`og test --json reported failure: ${lastLine}`);
-      }
-      log(`   showcase/${name}: check + cook + test passed (${report.summary.passed ?? 0} passed, 0 failed)`);
-    } catch (err) {
-      failed.push(`showcase/${name}: ${(err as Error).message}`);
-    }
-  }
   if (failed.length) throw new Error(failed.join("\n  "));
 }
 
@@ -307,7 +273,6 @@ const steps: Array<[string, (e: Engine) => void | Promise<void>]> = [
   ["platformer", platformerStep],
   ["budgets", budgetsStep],
   ["vfx", vfxStep],
-  ["showcase", showcaseStep],
   ["mcp-probe", mcpProbeStep],
 ];
 let engine: Engine;

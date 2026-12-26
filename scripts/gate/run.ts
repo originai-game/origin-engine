@@ -14,13 +14,13 @@ export const NEEDS: Record<string, string[]> = {
   "wasm-build": ["preflight"], "wasm-bindgen": ["wasm-build"], "size-gate": ["wasm-bindgen"],
   "web-ready": ["native-ready", "wasm-bindgen"], budgets: ["native-ready"],
   "bun-web": ["web-ready", "engine-typecheck"],
-  fixtures: ["native-ready"], showcase: ["native-ready"], looks: ["native-ready"],
+  fixtures: ["native-ready"], looks: ["native-ready"],
   browser: ["web-ready", "engine-typecheck"], "web-reference": ["web-ready"],
   safari: ["wasm-bindgen", "rust-build"], "check-conformance": [], "shape-wasm32": ["preflight"],
   miri: [], kani: [],
 };
 export const QUICK = ["clippy", "publish-check", "engine-typecheck", "docrefs", "sim-deps", "gate-config", "single-source"];
-export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "budgets", "wasm-check", "bun-web", "fixtures", "showcase", "looks", "browser", "shape-wasm32"];
+export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "budgets", "wasm-check", "bun-web", "fixtures", "looks", "browser", "shape-wasm32"];
 // These consumers may cook the same projects: serialize only when selected.
 export const PROJECT_STEPS = new Set(["fixtures", "browser", "web-reference"]);
 // Heavy Cargo compilations use full gate threads; run at most one at a time while lightweight steps run beside it.
@@ -73,7 +73,7 @@ export async function main(): Promise<number> {
   let args = process.argv.slice(2);
   if (args.some(a => ["--help", "-h", "--list"].includes(a))) {
     console.log("scripts/check.sh [quick|full] [--all | --resume RUN_ID]\nscripts/check.sh --only STEP... [--all | --resume RUN_ID]");
-    console.log("--resume: repeat the same selection using the previous log directory name. Only exact, checked receipts can replace showcase files. A continuation never certifies a fresh full gate.");
+    console.log("--resume: repeat the same selection using the previous log directory name. Only exact, checked receipts can replace Bun and browser suites. A continuation never certifies a fresh full gate.");
     console.log("Default lane: quick. Steps: " + Object.keys(NEEDS).join(" "));
     return 0;
   }
