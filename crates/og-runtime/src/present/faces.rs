@@ -90,9 +90,15 @@ pub(crate) fn configure(eng: &Engine, chain: &[usize]) {
             list.push(id);
         }
     };
+    let quoted = |name: &str| format!("\"{}\"", name.replace('"', ""));
+    let mut own: Vec<String> = Vec::new();
     for &h in &desc.fallback_fonts {
         let i = crate::world::assets::index_of(h as f64);
         let id = i.and_then(|i| faces.face(eng, i));
+        own.extend(
+            id.and_then(|id| faces.collection.family_name(id))
+                .map(quoted),
+        );
         push(&mut fallback, id);
     }
     let mut roles: [String; FONT_ROLES.len()] = Default::default();
@@ -101,8 +107,11 @@ pub(crate) fn configure(eng: &Engine, chain: &[usize]) {
         if let Some(id) = font_of(field).and_then(|i| faces.face(eng, i)) {
             push(&mut fallback, Some(id));
             if let Some(name) = faces.collection.family_name(id) {
-                list.push(format!("\"{}\"", name.replace('"', "")));
+                list.push(quoted(name));
             }
+            // The theme's family names a CJK face of its own: the game's
+            // comes before it.
+            list.extend(own.iter().cloned());
         }
         list.extend(default.font_family(key));
         if k > 0 && list.is_empty() {
