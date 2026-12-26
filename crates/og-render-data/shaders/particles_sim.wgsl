@@ -478,12 +478,15 @@ fn meet(ei: u32, s: Step) -> Bounce {
 // collides with has moved for `seconds`.
 fn carried(ei: u32, p: vec3<f32>, seconds: f32) -> vec3<f32> {
   if (sim_entries[ei].collision.x != 2.0 || seconds <= 0.0) { return p; }
-  let list = sim_entries[ei].info.z;
-  if (sim_entries[ei].ranges2.z <= 0.5) { return carried_by_colliders(p, list, seconds); }
+  let local = sim_entries[ei].ranges2.z > 0.5;
   let m = sim_entries[ei].transform;
-  if (determinant(mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz)) == 0.0) { return p; }
-  let at = (m * vec4<f32>(p, 1.0)).xyz;
-  let to = carried_by_colliders(at, list, seconds);
+  var at = p;
+  if (local) {
+    if (determinant(mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz)) == 0.0) { return p; }
+    at = (m * vec4<f32>(p, 1.0)).xyz;
+  }
+  let to = carried_by_colliders(at, sim_entries[ei].info.z, seconds);
+  if (!local) { return to; }
   if (all(to == at)) { return p; }
   return (affine_inverse(m) * vec4<f32>(to, 1.0)).xyz;
 }
