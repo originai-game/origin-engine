@@ -22,7 +22,7 @@ const STUCK: f32 = 8.0;
 /// The longest a game's own way to play goes on, in seconds.
 const LONGEST: u32 = 300;
 /// The sideways pull a car corners at and what it slows down by, m/s².
-const PULL: f32 = 4.0;
+const PULL: f32 = 3.0;
 const SLOWS: f32 = 3.0;
 /// The fastest it drives, m/s.
 const FAST: f32 = 25.0;
