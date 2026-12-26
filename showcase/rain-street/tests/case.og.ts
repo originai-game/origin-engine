@@ -44,7 +44,7 @@ test("the case can be solved with no model, after a wrong and a thin accusation"
   s.talk("mei", [-0.3, 8.5, SOUTH]);
   s.pick(1, "mei.saw"); s.pick(2, "mei.power");
   // In his own words: nobody answers but the written line nearest to them.
-  s.at(0.2, "ui:type:textbox/自己问:J1 小高来取过外卖吗"); s.at(1, "expect:state:line==a.mei.power"); s.key("Enter"); s.at(0.1, "wait:12:state:line==a.mei.gao");
+  s.at(0.2, "ui:type:#say:J1 小高来取过外卖吗"); s.at(1, "expect:state:line==a.mei.power"); s.key("Enter"); s.at(0.1, "wait:12:state:line==a.mei.gao");
   s.leave();
   s.look("register", [1.2, 8.4, SOUTH]);
 

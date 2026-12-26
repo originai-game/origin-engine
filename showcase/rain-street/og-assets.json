@@ -246,6 +246,27 @@
       "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
     },
     {
+      "path": "assets/props/bags.glb",
+      "sha256": "dfd3136c17889392c05c08c8d237ccf7c854f587fecf5a7f0316ab1f67ef7f95",
+      "size": 1362344,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/bin.glb",
+      "sha256": "e9a77cb4a92bba017e0f1d57365f8e7770d0d0c084a2c0daed888f29c5454f12",
+      "size": 1827372,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
+      "path": "assets/props/car.glb",
+      "sha256": "5e61157405446a7f7c1f279a99a89a7e9e3bf94d60d86a29a10bfe6e5b1646c9",
+      "size": 1769080,
+      "visibility": "public",
+      "source": "origingame-mcp/gpt-image-2.6+hunyuan-3d-3.6"
+    },
+    {
       "path": "assets/props/clock.glb",
       "sha256": "d0667973b0bf91ffb4a5c6dd318a30b90cbc0d91653443f6978d585423df3cdb",
       "size": 1525588,
@@ -338,8 +359,8 @@
     },
     {
       "path": "assets/textures/mosaic.jpg",
-      "sha256": "2faa53104d018d280c197de3636a683714591e87652c7de2875ada37049c5139",
-      "size": 464046,
+      "sha256": "22aef5a9ef7f29388b237299c00889df165558fd0f05b0b1b25192de1b24478b",
+      "size": 478525,
       "visibility": "public",
       "source": "origingame-mcp/gpt-image-2.6"
     },
