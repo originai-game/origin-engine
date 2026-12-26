@@ -27,6 +27,48 @@
       "visibility": "public"
     },
     {
+      "path": "assets/fonts/boat/BarlowCondensed-SemiBold.ttf",
+      "sha256": "7b619d14bc2327509a9ef32b0890f709626f7ecc9ff61191c2a4314c5499d2d9",
+      "size": 109428,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/barlowcondensed",
+      "licence": "SIL Open Font License 1.1"
+    },
+    {
+      "path": "assets/fonts/boat/BigShouldersStencil-ExtraBold.ttf",
+      "sha256": "9a35755ecf11f4ab123d07fc3e4517ed18d6c2ed66483ddc726f5c4fee13fc44",
+      "size": 97580,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/bigshouldersstencil",
+      "licence": "SIL Open Font License 1.1 (static instance wght 800, opsz 28, with the L of Big Shoulders)"
+    },
+    {
+      "path": "assets/fonts/boat/OFL-barlowcondensed.txt",
+      "sha256": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
+      "size": 4377,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/boat/OFL-bigshouldersstencil.txt",
+      "sha256": "fbc746aabf0eb1847dfd92e2efc4596d79fa897d60b8e64062a22f585508fb3f",
+      "size": 4397,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/boat/OFL-zcoolqingkehuangyou.txt",
+      "sha256": "f1bce31b817dee01c1e4ef8bc45d8ecb95f01f4abbf0a985007cb3cd0fd8123d",
+      "size": 4419,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/boat/ZCOOLQingKeHuangYou-Regular.ttf",
+      "sha256": "d2fd98fdce8caac0cbe524377f95e64d18c8b7816056ff4e1b4e9619e9d51b0a",
+      "size": 5521112,
+      "visibility": "public",
+      "source": "https://github.com/google/fonts/tree/main/ofl/zcoolqingkehuangyou",
+      "licence": "SIL Open Font License 1.1 (subset)"
+    },
+    {
       "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
       "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
       "size": 2434928,
@@ -228,6 +270,120 @@
       "path": "assets/models/trawler.glb",
       "sha256": "b652c67621366c94fc031a38246a41ac3a95593d8555446edc0612feda5d5ee2",
       "size": 20110984,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/band.png",
+      "sha256": "eb29936150895cd8bf3a12c4e2cf44dab9aa6c90c65a59c7f39d84efe44c94b0",
+      "size": 457641,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/compass.png",
+      "sha256": "e0c7883decb11658e8722508cb1fa1eee075b0a3ff875fb092e7b96f7e367cb3",
+      "size": 305016,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/dial.png",
+      "sha256": "84342dc80c78bd13d4d6effb08080adcd0376e5fa3c160762e180f56f01792d8",
+      "size": 791816,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/door.png",
+      "sha256": "9ddf9a1c8c503cfbf19fbe05636e7e63bbb2a07e397ee31c462ce77216410718",
+      "size": 3672122,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/enamel.png",
+      "sha256": "737c1f95a5aca82d54d8272f52a70ea8aac4c0a7c693ff87fb06d8503fdfcc42",
+      "size": 459730,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/keycap.png",
+      "sha256": "71b5d760fa10c00319cb97848913b1962c2e062676aa0e86958dbf8a5aae9d05",
+      "size": 12371,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/logo.png",
+      "sha256": "953edb5c5180be783df2f2c44fb79d23c6af7ca66af164d68f3941e1d926a052",
+      "size": 483158,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/logozh.png",
+      "sha256": "dfa2941580e47a43436d079852df576d91e8c3eff4ead8cba33017a1a892f9d4",
+      "size": 431770,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/mark-home.png",
+      "sha256": "2f892dcdfbde0b2e734b47e6e57ff5800467bc5fa0c44c7c146a24ac0dd7c4e4",
+      "size": 7375,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/mark-light.png",
+      "sha256": "9860a333a3013057935223e76612e6edb0e6cf48001f0e7f6facece685020a56",
+      "size": 6801,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/mark-man.png",
+      "sha256": "b66efeb6917db037a6cb7e5bb0838c6caac2844155cd838319f4044a901a4a3c",
+      "size": 10387,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/mark-wreck.png",
+      "sha256": "0b5da5237e2534fd378918324a2b87ff697b7d0005dfb125b7c16f3ce2c0a556",
+      "size": 15317,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/needle.png",
+      "sha256": "a2e7cd0050a5b89f116dd9618e96e3780bd52b2e584f84c78ab69eccd38ef67b",
+      "size": 13942,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/plate.png",
+      "sha256": "5d3f2fec9ddcaf7d2e0e81dc8ae81b132be2f936c37699dae48a3b030d71ccdb",
+      "size": 320427,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/radio.png",
+      "sha256": "e6e7dea4e58a998e48a249f7883d761dfb2d17659a80557213476366f548248d",
+      "size": 394148,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/ring-empty.png",
+      "sha256": "f902aa8983af6c69036e5d1309f6cc57cf19a45cb41455bf1232c62071114556",
+      "size": 41051,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/ring.png",
+      "sha256": "762e0259cd42d83f577f73fec7efe3f13a10a9684ff097f7d8dde2c8f49ebee6",
+      "size": 56044,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/steel.png",
+      "sha256": "e9941f35a80e3e9fc864ac68988a6f765f9029ea0455d7a5327d31c021fbd621",
+      "size": 331621,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/tape.png",
+      "sha256": "345ea5b665bff7bf892c70f6b0640f3af41d685cf942bd4397585cc87b41a154",
+      "size": 258074,
       "visibility": "public"
     }
   ]

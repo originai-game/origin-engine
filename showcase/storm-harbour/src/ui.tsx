@@ -1,9 +1,9 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, setSkin, t, useRead, useStore } from "@origingame/engine/ui";
-import { Hud, KeyHints, MenuEntry, MenuList, MenuPage, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, type HudProps, type ScreenRule } from "@origingame/engine/ui/controls";
+import { Show, Text, View, mount, setSkin, t, useRead, useStore, useViewport } from "@origingame/engine/ui";
+import { Hud, KeyHints, MenuEntry, MenuList, MenuPage, Opening, Plate, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, type HudProps, type ScreenRule } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
 import screenRoutes from "./screens.tsx";
-import { Men, hudPlaces } from "./hud.tsx";
+import { Men, RadioBelow, Rings, hudPlaces } from "./hud.tsx";
 import { Mission } from "./mission-state.ts";
 import { must } from "./must.ts";
 import { SKIN } from "./skin.ts";
@@ -62,7 +62,12 @@ function applySettings(world: World, value: ReturnType<typeof defaultSettings>) 
   uiStores(world).settings.set(value);
 }
 
+/** The boat's lettering: stencils for names and orders, a plain narrow face for sentences. */
+const font = (world: World, name: string) => must(og.load.font(world, `base/fonts/boat/${name}`));
+
 export function startUi(world: World) {
+  const stencil = font(world, "BigShouldersStencil-ExtraBold");
+  og.ui.configure(world, { font: font(world, "BarlowCondensed-SemiBold"), displayFont: stencil, titleFont: stencil, fallbackFonts: [must(og.load.font(world, "base/fonts/chinese-simplified/NotoSansSC-Regular")), font(world, "ZCOOLQingKeHuangYou-Regular")] });
   og.ui.configure(world, { unitScale: gameConfig.platform.startsWith("phone-") || gameConfig.input === "touch" ? 1 : 0 });
   screens.start(world);
   const snap = world.snapshot();
@@ -107,6 +112,7 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = hudPlaces()
           </>
         )}>
           <Men />
+          <RadioBelow />
         </Hud>
       );
     },
@@ -121,6 +127,9 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = hudPlaces()
         const m = must(world.resource(Mission));
         return { ending: m.ending, aboard: m.aboard, hull: Math.round(m.hull), time: `${Math.floor(m.clock / 60)}:${String(Math.floor(m.clock % 60)).padStart(2, "0")}` };
       });
+      const viewport = useViewport();
+      const chinese = useRead((world) => og.i18n.locale(world).active.startsWith("zh"));
+      const small = () => viewport().height < 500;
       const names = gameConfig.languageNames as Record<string, string>;
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label={gameConfig.name}>
@@ -132,31 +141,52 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = hudPlaces()
           <Screen
             stack={screens}
             name="title"
-            class="flex-col justify-center items-start px-14 gap-8"
+            class={`flex-col items-start ${small() ? "justify-center gap-4" : "pt-12 gap-7"}`}
             backdrop={() => <View part="title-ground" class="absolute inset-0" />}
           >
-            <Text role="heading" level={1} part="title">{gameConfig.name}</Text>
-            <MenuList label={gameConfig.name} wrap>
+            <View role="heading" level={1} label={gameConfig.name} class="flex-col items-start gap-3">
+              <Plate part={chinese() ? "logo-zh" : "logo"} width={small() ? 260 : 460} class="ms-12" />
+              <Plate part="band" width={small() ? 400 : 580} class={small() ? "-ms-12" : ""} />
+            </View>
+            <MenuList label={gameConfig.name} wrap part="order" class="ms-10 w-80 gap-3">
               <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
               <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
             </MenuList>
           </Screen>
-          <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start px-14 gap-8" onBack={resume}>
-            <Text role="heading" level={1} part="pause-title">{t("game.paused")}</Text>
-            <MenuList wrap label={t("game.paused")}>
-              <MenuEntry id="resume" label={t("game.resume")} autofocus onPress={resume} />
-              <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
-              <MenuEntry id="quit" label={t("game.quit")} danger minor onPress={() => sendCommand(world, "title")} />
-            </MenuList>
+          <Screen stack={screens} name="paused" class="items-start" onBack={resume} backdrop={() => <View part="pause-ground" class="absolute inset-0" />}>
+            <Plate part="door" height={viewport().height} class={small() ? "-ms-12" : ""}>
+              <Opening name="title" class="place-items-start content-center"><Text role="heading" level={1} part="door-title" class={small() ? "text-7xl" : "text-8xl"}>{t("game.paused")}</Text></Opening>
+              <Opening name="orders">
+                <MenuList wrap label={t("game.paused")} part="door-order" class={small() ? "w-full" : "w-full gap-2"}>
+                  <MenuEntry id="resume" class={small() ? "h-13" : ""} label={t("game.resume")} autofocus onPress={resume} />
+                  <MenuEntry id="settings" class={small() ? "h-13" : ""} label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
+                  <MenuEntry id="quit" class={small() ? "h-13" : ""} label={t("game.quit")} onPress={() => sendCommand(world, "title")} />
+                </MenuList>
+              </Opening>
+            </Plate>
           </Screen>
           {(["won", "lost"] as const).map((name) => (
-            <Screen stack={screens} name={name} scrim class="flex-col justify-center items-start px-14 gap-6">
-              <Text role="heading" level={1} part={`${name}-title`}>{t(`game.${name}`)}</Text>
-              <Text part="ending" class="max-w-xl">{t(`game.end.${night()?.ending || "home"}`)}</Text>
-              <Text part="hud-line">{t("game.tally", { aboard: night()?.aboard ?? 0, all: 3, time: night()?.time ?? "", hull: night()?.hull ?? 0 })}</Text>
-              <MenuList wrap label={t(`game.${name}`)}>
+            <Screen
+              stack={screens}
+              name={name}
+              class={`flex-col items-start ${small() ? "justify-center px-8 gap-2" : "pt-10 px-10 gap-5"}`}
+              backdrop={() => <View part="end-ground" class="absolute inset-0" />}
+            >
+              <View part={name}>
+                <Text role="heading" level={1} part="end-title" class={small() ? "text-7xl" : "text-8xl"}>{t(`game.${name}`)}</Text>
+                <View part="tape" class="w-full" />
+              </View>
+              <Text part="end-line" class="max-w-xl">{t(`game.end.${night()?.ending || "home"}`)}</Text>
+              <View part="tally">
+                <Rings aboard={night()?.aboard ?? 0} width={48} />
+                <View part="tally-rule" />
+                <Text part="tally-words">{t("game.atSea", { time: night()?.time ?? "" })}</Text>
+                <View part="tally-rule" />
+                <Text part="tally-words">{t("game.hullLeft", { hull: night()?.hull ?? 0 })}</Text>
+              </View>
+              <MenuList wrap label={t(`game.${name}`)} part="order" class={small() ? "w-full flex-row gap-3" : "w-80 gap-3"}>
                 <MenuEntry id="again" label={t("game.again")} autofocus onPress={() => sendCommand(world, "start")} />
-                <MenuEntry id="quit" label={t("game.quit")} minor onPress={() => sendCommand(world, "title")} />
+                <MenuEntry id="quit" label={t("game.quit")} onPress={() => sendCommand(world, "title")} />
               </MenuList>
             </Screen>
           ))}

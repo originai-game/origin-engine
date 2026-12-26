@@ -9,6 +9,12 @@ node_modules/
 /assets/audio/storm.mp3
 /assets/characters/crew.glb
 /assets/characters/fisher.glb
+/assets/fonts/boat/BarlowCondensed-SemiBold.ttf
+/assets/fonts/boat/BigShouldersStencil-ExtraBold.ttf
+/assets/fonts/boat/OFL-barlowcondensed.txt
+/assets/fonts/boat/OFL-bigshouldersstencil.txt
+/assets/fonts/boat/OFL-zcoolqingkehuangyou.txt
+/assets/fonts/boat/ZCOOLQingKeHuangYou-Regular.ttf
 /assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf
 /assets/fonts/chinese-simplified/OFL-notosanssc.txt
 /assets/fonts/latin/LICENSE-hypher.txt
@@ -43,4 +49,23 @@ node_modules/
 /assets/fonts/latin/tr.hyph
 /assets/models/lifeboat.glb
 /assets/models/trawler.glb
+/assets/ui/band.png
+/assets/ui/compass.png
+/assets/ui/dial.png
+/assets/ui/door.png
+/assets/ui/enamel.png
+/assets/ui/keycap.png
+/assets/ui/logo.png
+/assets/ui/logozh.png
+/assets/ui/mark-home.png
+/assets/ui/mark-light.png
+/assets/ui/mark-man.png
+/assets/ui/mark-wreck.png
+/assets/ui/needle.png
+/assets/ui/plate.png
+/assets/ui/radio.png
+/assets/ui/ring-empty.png
+/assets/ui/ring.png
+/assets/ui/steel.png
+/assets/ui/tape.png
 # og-assets end
