@@ -307,6 +307,8 @@ pub struct EnginePerfReport {
 
 /// Recorded performance statistics.
 pub struct EnginePerfData {
+    /// The engine's build: only a release build's times are a game's.
+    pub build: BuildProfile,
     /// Display-paced frames since recording started, excluding serial profiling. No samples in an offscreen harness.
     pub displayFrames: f64,
     /// Ticks and intervals for the first 32768 display samples in order. Compare length to displayFrames before accepting a whole run.

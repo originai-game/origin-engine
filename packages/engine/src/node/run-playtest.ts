@@ -381,10 +381,10 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   if (!summary) return refuse();
   for (const s of [summary, ...peerSummaries]) reports.push(s.assertions ?? EMPTY_ASSERTIONS);
   const softwareTimings = unmeasured("software adapter (vulkan-cpu)");
-  // A development build's CPU work is unoptimised: its frame time is not the game's. What the GPU timed still is.
+  // Only a release build's CPU work is a shipped game's, and so its frame time. What the GPU timed still is.
   const measured = summary.timings ?? NO_TIMINGS;
-  const devTimings: PlaytestTimings = { ...measured, frameMs: null, missing: { ...measured.missing, frameMs: measured.missing.frameMs ?? "a development build of the engine (unoptimised)" } };
-  checks += holdBudget(desc, summary.tier === "vulkan-cpu" ? softwareTimings : summary.build === "dev" ? devTimings : measured, failures, unchecked);
+  const devTimings: PlaytestTimings = { ...measured, frameMs: null, missing: { ...measured.missing, frameMs: measured.missing.frameMs ?? `a ${summary.build} build of the engine, not a release build` } };
+  checks += holdBudget(desc, summary.tier === "vulkan-cpu" ? softwareTimings : summary.build === "dev" || summary.build === "iterate" ? devTimings : measured, failures, unchecked);
   const rendered = summary.tier !== "none";
   unchecked.push(...(summary.unchecked ?? []));
   // More runs of the same script (desc.runs), each with a fresh world into
