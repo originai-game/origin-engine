@@ -59,7 +59,7 @@ export interface SliderProps extends SliderOptions {
   readout?: "inline" | "bubble" | "none" | undefined;
   /** Formats the numeric slider value for display and screen readers. */
   formatValue?: ((value: number) => string) | undefined;
-  /** The skin's part it is drawn with (default `slider`): its class and frame are the channel; its pieces are `fill` and `thumb` (each a picture, if it has one), `notch`, `centre`, `grip` (the whole that takes the press), `bubble`, `label` and `value`. */
+  /** The skin's part it is drawn with (default `slider`): its class and frame are the channel; its pieces are `fill` and `thumb` (each a picture, if it has one), `notch`, `centre`, `grip` (the whole that takes the press), `bubble`, `label` and `value`. Pictures are drawn as they stand, so an upright slider takes a part of its own, drawn upright. */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
@@ -162,6 +162,9 @@ export function Slider(props: SliderProps): UiChild {
     return { start: `${Math.min(cf, sh) * 100}%`, width: `${Math.abs(sh - cf) * 100}%` };
   };
 
+  /** Where the fill begins along the channel. */
+  const rangeStart = () => Math.min(centerFraction() ?? 0, range.share());
+
   const thumbStyle = () =>
     vertical() ? { bottom: `${range.share() * 100}%` } : { start: `${range.share() * 100}%` };
 
@@ -187,19 +190,26 @@ export function Slider(props: SliderProps): UiChild {
     >
       <View
         disabled={disabled() || undefined}
-        frame={vertical() ? undefined : look().frame}
-        onLayout={look().image("fill") && !vertical() ? (e) => channel.set(e.bounds?.width ?? 0) : undefined}
-        class={`relative ${vertical() ? "h-full w-1" : "w-full h-1"} ${look().class}`}
+        frame={look().frame}
+        onLayout={look().image("fill") ? (e) => channel.set((vertical() ? e.bounds?.height : e.bounds?.width) ?? 0) : undefined}
+        class={`relative z-0 ${vertical() ? "h-full w-1" : "w-full h-1"} ${look().class}`}
       >
         <View
-          class={`absolute ${look().piece("fill")} ${
-            vertical() ? "inset-x-0" : "inset-y-0"
-          }`}
+          class={`absolute ${vertical() ? "inset-x-0" : "inset-y-0"} ${look().piece("fill")}`}
           style={rangeStyle()}
         >
-          <Show when={!vertical() && look().image("fill")}>
+          <Show when={look().image("fill")}>
             <View class="absolute inset-0 overflow-hidden">
-              <Image hidden src={look().image("fill")!} class="absolute inset-y-0 h-full max-w-none" style={{ start: `${-(centerFraction() === null ? 0 : Math.min(centerFraction()!, range.share())) * channel()}px`, width: `${channel()}px` }} />
+              <Image
+                hidden
+                src={look().image("fill")!}
+                class={`absolute max-w-none max-h-none ${vertical() ? "inset-x-0 w-full" : "inset-y-0 h-full"}`}
+                style={
+                  vertical()
+                    ? { bottom: `${-rangeStart() * channel()}px`, height: `${channel()}px` }
+                    : { start: `${-rangeStart() * channel()}px`, width: `${channel()}px` }
+                }
+              />
             </View>
           </Show>
         </View>
@@ -231,7 +241,7 @@ export function Slider(props: SliderProps): UiChild {
         </Show>
         <View
           disabled={disabled() || undefined}
-          class={`absolute ${
+          class={`absolute z-1 ${
             vertical()
               ? "w-4 h-1 left-1/2 -translate-x-1/2 translate-y-1/2"
               : "w-1 h-4 top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2"
