@@ -11,7 +11,8 @@
 // the water it pushes aside under each part of its footprint, so it weighs on the water what the water bears of it and
 // nothing once it is clear of it: a still hull settles in its own dent with no waves, a moving one radiates its bow
 // wave, its wake and its stern's trough. The grid's edge soaks the waves up in real space, so the transform's wrap
-// never shows. Foam is laid where a crest grows steep enough to break and along a moving hull's sides, then spreads and thins.
+// never shows. No face stands steeper than water does: what is over that slides down it, white. Foam is laid there,
+// where a crest grows steep enough to break and along a moving hull's sides, then spreads and thins.
 //
 // A step is four passes: `press` moves the grid with the view and writes the hulls' dent and their side foam (state
 // A into B; on the first step from calm water the surface starts resting in the dents); `rows` transforms (h + p, v) along x; `columns` along z, turns each mode, and transforms back along z;
@@ -51,6 +52,11 @@ struct Cut {
 const G: f32 = 9.81;
 // og_env's Draft::CELLS.
 const PRESS_CELLS: u32 = 48u;
+// The steepest water stands (Stokes' limit, ak 0.44): past it the water slides down its own face.
+const BREAK_SLOPE: f32 = 0.44;
+// How fast it slides (1/s), and the most of a step's difference that may cross between two points.
+const BREAK_RATE: f32 = 12.0;
+const BREAK_MOST: f32 = 0.24;
 
 @group(0) @binding(0) var<uniform> params: Params;
 // (height, vertical velocity, foam, the hulls' dent) a point.
@@ -272,6 +278,14 @@ fn columns(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index
   }
 }
 
+// How much of a neighbour's water falls to the point in a step, of the difference between them: none until the face they
+// stand on is steeper than water holds. `rise` is the face's rise from one to the other, `across` across them. Both
+// points read the same of the face between them, so what leaves one is what the other gains.
+fn slides(rise: f32, across: f32) -> f32 {
+  let slope = length(vec2<f32>(rise, across)) / params.size.y;
+  return min(BREAK_RATE * params.size.z, BREAK_MOST) * max(1.0 - BREAK_SLOPE / max(slope, BREAK_SLOPE), 0.0);
+}
+
 // Back along x: workgroup z writes row z of the new state (the height less the dent, the velocity, the foam).
 @compute @workgroup_size(HALF)
 fn unrows(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) t: u32) {
@@ -287,8 +301,6 @@ fn unrows(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index)
     let i = vec2<i32>(i32(e), i32(z));
     let s = load(i);
     let edge = inside(i);
-    let h = clamp(wa[e].x * norm - s.w - stir_head(i), -2.0 * cap, cap) * mix(0.96, 1.0, edge);
-    let v = wa[e].z * norm * mix(0.9, 1.0, edge);
     // Foam where a crest grows steep enough to break (slopes past some 0.3, a steepness ak that breaks in a group of
     // waves, towards Stokes' limit of 0.44; the step's start), spread to its neighbours a little and thinning: the
     // wake's arms stay waves, white only at the bow's cusps.
@@ -296,8 +308,26 @@ fn unrows(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index)
     let we = load(i + vec2<i32>(-1, 0));
     let so = load(i + vec2<i32>(0, 1));
     let no = load(i + vec2<i32>(0, -1));
+    // What stands too steep slides, a hull's own weight on it borne: its height and speed from point to point, so no
+    // water is lost.
+    let rise = vec4<f32>(ea.x + ea.w, we.x + we.w, so.x + so.w, no.x + no.w) - (s.x + s.w);
+    let se = load(i + vec2<i32>(1, 1));
+    let sw = load(i + vec2<i32>(-1, 1));
+    let ne = load(i + vec2<i32>(1, -1));
+    let nw = load(i + vec2<i32>(-1, -1));
+    let corner = vec4<f32>(se.x + se.w, sw.x + sw.w, ne.x + ne.w, nw.x + nw.w) - (s.x + s.w);
+    let down = rise.z - rise.w;
+    let along = rise.x - rise.y;
+    let falls = vec4<f32>(
+      slides(rise.x, 0.25 * (down + corner.x - corner.z)), slides(rise.y, 0.25 * (down + corner.y - corner.w)),
+      slides(rise.z, 0.25 * (along + corner.x - corner.y)), slides(rise.w, 0.25 * (along + corner.z - corner.w)),
+    );
+    let h = clamp(wa[e].x * norm - s.w - stir_head(i) + dot(falls, rise), -2.0 * cap, cap) * mix(0.96, 1.0, edge);
+    let v = (wa[e].z * norm + dot(falls, vec4<f32>(ea.y, we.y, so.y, no.y) - s.y)) * mix(0.9, 1.0, edge);
+    let slid = dot(falls, abs(rise)) / params.size.y;
     let slope = length(vec2<f32>(ea.x - we.x, so.x - no.x)) / (2.0 * params.size.y);
-    let breaking = smoothstep(0.3, 0.5, slope) * step(0.0, s.x) * (1.0 - smoothstep(0.02, 0.2, s.w));
+    let white = max(smoothstep(0.3, 0.5, slope) * step(0.0, s.x), smoothstep(0.0, 0.04, slid));
+    let breaking = white * (1.0 - smoothstep(0.02, 0.2, s.w));
     let spread = (ea.z + we.z + so.z + no.z) * 0.25;
     let foam = clamp(mix(s.z, spread, 0.02) * params.centre.z + breaking * params.foam.x, 0.0, 1.0) * edge;
     textureStore(state_out, i, vec4<f32>(h, v, foam, s.w));
