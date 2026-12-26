@@ -54,6 +54,8 @@ const GRADE = [
   97, 99, 93, 84, 75, 64, 56, 50, 56, 66, 77, 86, 94, 100, 104,
 ];
 const pass = smooth(ROAD.map((p, i) => [p.x, p.y, GRADE[i]!]), 4);
+/** The road's line as it is laid, curved between ROAD's points. */
+export const LINE = pass.map((p) => ({ x: p[0]!, y: p[1]! }));
 export const PASS = pass.map((p) => ({ x: p[0]!, y: p[2]!, z: p[1]! }));
 /** The ditches either side of it that take the streams the pass gathers down to the river. They stop short of each crossing. */
 export const DITCHES = [[1, 7], [10, 17], [18, 22.5], [23.5, 30]].flatMap(([from, to]) => [-20, 20].map((off) => pass.slice(from! * 4, to! * 4 + 1).map((p, i, line) => {
