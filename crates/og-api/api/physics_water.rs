@@ -128,7 +128,7 @@ pub struct Buoyancy {
     #[og::unit(perSecond)]
     #[og::tunable]
     pub drag: f32,
-    /// How much of `drag` acts along each of the entity's own axes: 1 all of it, 0 none. A boat facing +Z takes (1, 1, 0.05): it glides ahead, holds against sliding sideways and settles instead of bobbing.
+    /// How much of `drag` acts along each of the entity's own axes: 1 all of it, 0 none. A boat facing +Z takes (1, 1, 0.05): it glides ahead, holds against sliding sideways and settles instead of bobbing. A turn is slowed as it moves the hull along them, so a hull held hard against rising and falling (0.3, 1, 0.01) still answers its helm.
     #[og::default(1, 1, 1)]
     #[og::min(0)]
     #[og::max(1)]

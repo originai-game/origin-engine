@@ -144,7 +144,7 @@ pub struct Buoyancy {
     /// How much of its speed through the water it loses each second when fully under (in part when in part); off-centre cells slow its spin too.
     #[reflect(min = 0, max = 100, unit = "1/s", default = 4, tunable)]
     pub drag: f32,
-    /// How much of `drag` acts along each of the entity's own axes: 1 all of it, 0 none.
+    /// How much of `drag` acts along each of the entity's own axes, and against the turns that move it along them: 1 all of it, 0 none.
     #[reflect(name = "dragAxes", min = 0, max = 1, unit = "ratio", default = [1, 1, 1], tunable)]
     pub drag_axes: Vec3,
     /// How much of its spin it loses each second when fully under (in part when in part).

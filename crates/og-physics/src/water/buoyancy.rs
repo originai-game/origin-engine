@@ -733,9 +733,21 @@ fn float(
         loads.add(&mut sim.world.bodies, h, net_force, net_torque);
         let rb = &sim.world.bodies[h];
         if !rb.is_sleeping() && (b.angular_drag > 0.0 || b.drag > 0.0) {
-            let keep =
-                og_core::math::exp(-((b.angular_drag.max(0.0) + b.drag.max(0.0)) * under * sub_dt));
-            sim.world.bodies[h].set_angvel(angvel(angvel_snap * keep), true);
+            // A turn about one axis moves the hull along the other two, the
+            // more the farther it reaches: `drag` slows it as it does those.
+            let (d, s) = (dragged, size * size);
+            let turns = Vec3::new(
+                d.y * s.z + d.z * s.y,
+                d.z * s.x + d.x * s.z,
+                d.x * s.y + d.y * s.x,
+            ) / Vec3::new(s.y + s.z, s.z + s.x, s.x + s.y).max(Vec3::splat(1e-12));
+            let mut spin = Vec3::ZERO;
+            for (axis, share) in axes.into_iter().zip(turns.to_array()) {
+                let rate = b.angular_drag.max(0.0) + b.drag.max(0.0) * share;
+                spin +=
+                    axis * (angvel_snap.dot(axis) * og_core::math::exp(-(rate * under * sub_dt)));
+            }
+            sim.world.bodies[h].set_angvel(angvel(spin), true);
         }
     }
     if record_out {

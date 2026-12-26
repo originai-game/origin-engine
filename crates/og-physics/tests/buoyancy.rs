@@ -193,6 +193,49 @@ fn a_boat_glides_ahead_and_holds_sideways_by_its_own_axes() {
     assert!(v.z > 0.2 && v.z < 0.6, "sideways the water holds it: {v}");
 }
 
+/// Held against rising and falling alone, it pitches no more but keeps
+/// turning. Adrift well under, where nothing rights it, and faced along +x, so
+/// a turn read in the world's frame fails.
+#[test]
+fn a_boat_held_against_heaving_still_turns() {
+    let turned = |spin: Vec3| {
+        let (mut w, p) = world(1);
+        let b = spawn_body(
+            &mut w,
+            Transform {
+                quaternion: og_core::math::quat_from_axis_angle(
+                    Vec3::Y,
+                    std::f32::consts::FRAC_PI_2,
+                ),
+                ..at(0.0, -20.0, 0.0)
+            },
+            RigidBody::dynamic(),
+            Collider::cuboid(Vec3::new(2.0, 1.0, 8.0)),
+        );
+        let floats = Buoyancy {
+            water_density: 1.0,
+            drag: 14.0,
+            drag_axes: Vec3::Y,
+            angular_drag: 0.0,
+            ..Buoyancy::default()
+        };
+        w.insert(b, floats).unwrap();
+        let (linear, angular) = (Vec3::ZERO, spin);
+        w.insert(b, Velocity { linear, angular }).unwrap();
+        p.set_waters(vec![lake()]);
+        run(&mut w, 30);
+        velocity(&w, b).angular
+    };
+    let helm = turned(Vec3::Y * 0.5);
+    assert!((helm.y - 0.5).abs() < 0.01, "it answers its helm: {helm}");
+    // Its own x lies along the world's -z.
+    let pitch = turned(Vec3::Z * 0.5);
+    assert!(
+        pitch.z.abs() < 0.01,
+        "the water stops its pitching: {pitch}"
+    );
+}
+
 #[test]
 fn water_that_stands_uneven_starts_to_move_when_waves_can_travel() {
     let (mut w, p) = world(1);
