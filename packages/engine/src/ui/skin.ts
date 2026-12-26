@@ -98,7 +98,31 @@ export interface SkinBeat {
 /** A moment of the interface, beat by beat (`Timeline`). */
 export type SkinTimeline = Readonly<Record<string, SkinBeat>>;
 
-/** A game's skin: the one place its looks are written. `og check` refuses a colour, a border, a radius, a shadow or a finish in the `class` of any other module (OG9111). */
+/**
+ * The look of a game's interface, designed for that game: every piece of its HUD and menus by name, and the one place their looks are written. `og check` refuses a colour, a border, a radius, a shadow or a finish in the `class` of any other module (OG9111). A part the skin leaves out has the engine's plain look, a stand-in while the game is built and no design; `og inspect ui` names those still on the screen.
+ *
+ * Also known as: hud art direction, game ui look, ui art direction, ui design, hud design, menu design, ui style, ui theme, visual style of the interface, minimal hud, modern ui, painted ui, reskin
+ *
+ * Design it before the first HUD or menu is written, from the whole screen down:
+ *
+ * **1. A frame.** Capture a real moment of play: `og run . --headless --size 1920x1080 --commands "3:screenshot:play.png;3.1:quit"`.
+ *
+ * **2. An idea.** Say in a line what the interface is in this game's world: a co-driver's pace notes, a harbour's painted boards, a thief's cut paper, light on a visor, bare numerals in one fine face. Its lettering, shapes, colours and motion follow from that line; a game of another kind has another.
+ *
+ * **3. The whole screen.** `og brief uiScreen "<each element and its words>" --reference og-out/play.png` writes the request for an image model, which takes the frame with it. Draw two or three that differ in idea, look at them, and keep one in the project (`design/hud.png`). The pause menu, the title, the settings and the result are drawn the same way, with the kept one as a further `--reference`. With no image model, lay the screen out over the frame as shapes and lettering (an SVG) and look at that.
+ *
+ * **4. Its pieces.** Take the design apart. Each piece is made in the way that suits it, and one skin mixes them. Painted, for ornament, wear and illustration: `og brief uiPart "<piece>" --reference design/hud.png`, its other states with `og brief uiState`, then `og process cut` trims them alike. Built, for plates, rails, sockets, dials and keys: `file:ui-part` makes them at cook from solids of metal, wood, stone, paper, leather, cloth, glass or enamel, with no image model. Drawn by classes, for flat shapes, gradients, lines and lettering, with `Path` and `file:uiMaterial` for what classes cannot say.
+ *
+ * **5. The places in them.** `og inspect openings piece.png --at x,y --out marked.png` measures where content goes in a picture; look at the marked picture before the numbers go into `art`.
+ *
+ * **6. The parts.** A picture is an asset (`file.import({ kind: "texture", source: "assets/ui/plate.png" })`), named by a part's `art` (drawn whole, for a `Plate`), its `frame` and `states` (stretched round its content) or a piece's `image`. `og preview ui --skin` draws them all at the sizes they stretch to.
+ *
+ * **7. The comparison.** Capture the same moment again, lay it beside the design, and change what differs until they agree; then on a phone's screen. The other screens follow with the same set.
+ *
+ * A modern or minimal interface is designed by the same steps, and needs them more: with few pieces, each one shows. What carries it is lettering (a face chosen for the game, and few sizes far apart: a large figure, a small label), one shape repeated everywhere (a slant, a notch, a ring, a hairline), one colour kept for what matters now, one grid for every edge, and exact motion. Text on a see-through strip is what is left when none of that was chosen.
+ *
+ * A slanted piece leans in one of two ways. A flat one is turned by its class, `-skew-x-12` or `-rotate-3` on the part, and its lettering stands up again with the opposite, `skew-x-12`, on the piece; a press follows the shape as drawn. A painted one is drawn already leaning (say so in its brief), its `art` places are the upright rectangles inside it, and what lies in them takes the same turn, `<Opening name="label" class="-rotate-3">`.
+ */
 export interface Skin {
   /** The theme's values: colours, corner radii and shadows. */
   theme?: Partial<UiThemeDesc> | undefined;

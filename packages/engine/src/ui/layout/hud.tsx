@@ -73,6 +73,9 @@ const FADE = "transition-opacity duration-200 starting:opacity-0 exit:opacity-0"
  * where what stood in them moves up under the top ones. Under 600 px wide
  * the middle of the top goes under its corners.
  *
+ * It places pieces and gives them no look: design the screen first, then its
+ * parts (`og api show Skin` has the steps).
+ *
  * ```tsx
  * <Hud stack={screens} pause={t("game.pause")} move="rig.move" look="rig.look"
  *   bottomStart={() => <Progress class="w-44" value={hp()} max={100} label={t("health")} />}

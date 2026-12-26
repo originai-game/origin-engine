@@ -7,6 +7,14 @@ Edit TypeScript only; never write Rust or touch `.og/`, `cooked/`, `og-out/`, `d
 - `project.ts` (`defineProject`), `og-project.json`, `content/**/*.ts` (`file.<type>`, referenced via `ref("base/...")`), `assets/`, `src/main.ts`, `src/screens.tsx` (optional routes via `showScreen`), `src/skin.ts` (what every UI piece looks like; the screens hold content and places), `tests/*.og.ts`.
 - Look up APIs via `og api find <words>`, `og api show <name>` (e.g. `og api show physics`, `og api show file:terrain`, `og api show useRecord`), `og api show <genre> --kind genre`, and `og api list --kind <kind>`.
 
+## Interface
+
+Design the HUD and the menus before writing the first of them; `src/skin.ts` starts as a stand-in that looks the same in every new game. The steps are in `og api show Skin`, for ornate and for minimal styles:
+
+1. Capture a frame of play and have the whole screen drawn over it: `og brief uiScreen` writes the request for an image model. Keep one design.
+2. Make its pieces: painted (`og brief uiPart`, `og process cut`), built without an image model (`og api show file:ui-part`), or flat, from classes.
+3. Measure where content goes (`og inspect openings`), write the parts in `src/skin.ts`, and compare a new capture with the design until they agree. `og inspect ui` names the parts still in the engine's plain look.
+
 ## Commands
 
 - Verify & run: `og check`, `og test`, `og dev`, `og run --headless --commands "..."`, `og probe`, `og build`, `og preview ui`, `og inspect ui`, `og game`, `og eval`, `og experiment`, `og schema`.
