@@ -1,4 +1,4 @@
-import { For, Icon, Show, Text, View, usePart, type UiChild } from "@origingame/engine/ui";
+import { For, Icon, Image, Show, Text, View, usePart, type PartLook, type UiChild } from "@origingame/engine/ui";
 
 /** A place a `Compass` or a `Minimap` marks: a waypoint, a quest's goal, a shop, a foe. */
 export interface MapMarker {
@@ -8,12 +8,30 @@ export interface MapMarker {
   x: number;
   /** Where it is on the ground: the world's Z. */
   z: number;
-  /** What it is, in the game's own word (`quest`, `shop`, `foe`): the skin draws it with the pieces `mark-<kind>` and `icon-<kind>` over `mark` and `icon`. */
+  /** What it is, in the game's own word (`quest`, `shop`, `foe`): the skin draws it with the pieces `mark-<kind>` and `icon-<kind>` over `mark` and `icon`. A `mark-<kind>` with a picture is that picture (a wreck, an anchor) in place of the diamond. */
   kind?: string | undefined;
   /** An atlas icon drawn in place of the diamond. */
   icon?: string | undefined;
   /** Kept at the edge while it is out of view (a quest's goal), where another marker is left out. */
   pinned?: boolean | undefined;
+}
+
+/** @internal One marker as the skin draws it: its atlas icon, its kind's picture, or the plain mark. */
+export function MarkerSign(props: { look: PartLook; marker: MapMarker }): UiChild {
+  const kind = () => props.marker.kind ?? "";
+  const mark = () => `${props.look.piece("mark")} ${props.look.piece(`mark-${kind()}`)}`;
+  return (
+    <Show
+      when={props.marker.icon}
+      fallback={
+        <Show when={props.look.image(`mark-${kind()}`)} fallback={<View class={mark()} />}>
+          <Image hidden src={props.look.image(`mark-${kind()}`)!} class={`object-contain ${mark()}`} />
+        </Show>
+      }
+    >
+      <Icon name={props.marker.icon ?? ""} class={`${props.look.piece("icon")} ${props.look.piece(`icon-${kind()}`)}`} />
+    </Show>
+  );
 }
 
 /** Radians wrapped into (-π, π]. */
@@ -43,7 +61,7 @@ export interface CompassProps {
   directions?: readonly string[] | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
-  /** The skin's part it is drawn with (default `compass`): its class and frame are its ground; its pieces are `caret`, `strip`, `rail`, `letter`, `letter-minor`, `mark`, `icon` and `behind` (a place the player faces away from). */
+  /** The skin's part it is drawn with (default `compass`): its class and frame are its ground; its pieces are `caret`, `strip`, `rail`, `letter`, `letter-minor`, `tick` and `tick-major` (a degree card that turns with the player: a line every 5 degrees, every third one major; none without them), `mark`, `icon` and `behind` (a place the player faces away from). */
   part?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element (where it stands; its width is the theme's `pane-sm`). */
   class?: string | undefined;
@@ -90,6 +108,15 @@ export function Compass(props: CompassProps): UiChild {
     }
     return out;
   };
+  const ticks = () => {
+    const out: { degrees: number; at: number }[] = [];
+    if (!look().piece("tick")) return out;
+    for (let degrees = 0; degrees < 360; degrees += 5) {
+      const at = place((degrees * Math.PI) / 180);
+      if (at !== null) out.push({ degrees, at });
+    }
+    return out;
+  };
   const marks = () => {
     const out: { marker: MapMarker; at: number; ahead: boolean }[] = [];
     for (const marker of props.markers ?? []) {
@@ -106,6 +133,14 @@ export function Compass(props: CompassProps): UiChild {
       <View class="relative w-full h-9">
         <View class={`absolute inset-0 ${look().piece("strip")}`}>
           <View class={`absolute inset-x-0 bottom-0 ${look().piece("rail")}`} />
+          <For each={ticks()} key={(d) => d.degrees}>
+            {(d) => (
+              <View
+                class={`absolute bottom-0 -translate-x-1/2 ${look().piece(d().degrees % 15 === 0 ? "tick-major" : "tick")}`}
+                style={{ left: `${d().at}%` }}
+              />
+            )}
+          </For>
           <For each={letters()} key={(d) => d.label}>
             {(d) => (
               <View class="absolute top-0.5 -translate-x-1/2 items-center" style={{ left: `${d().at}%` }}>
@@ -121,12 +156,7 @@ export function Compass(props: CompassProps): UiChild {
               style={{ left: `${4 + m().at * 0.92}%` }}
               data-ahead={m().ahead}
             >
-              <Show
-                when={m().marker.icon}
-                fallback={<View class={`${look().piece("mark")} ${look().piece(`mark-${m().marker.kind ?? ""}`)}`} />}
-              >
-                <Icon name={m().marker.icon ?? ""} class={`${look().piece("icon")} ${look().piece(`icon-${m().marker.kind ?? ""}`)}`} />
-              </Show>
+              <MarkerSign look={look()} marker={m().marker} />
             </View>
           )}
         </For>

@@ -1,6 +1,6 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Path, Show, View, usePart, type UiChild } from "@origingame/engine/ui";
-import { type MapMarker } from "./compass";
+import { For, Image, Path, Show, View, usePart, type UiChild } from "@origingame/engine/ui";
+import { MarkerSign, type MapMarker } from "./compass";
 
 export interface MinimapProps {
   /** The map's picture: an image's asset path or a texture the game draws (a chart, a camera's target); a plain ground without it. */
@@ -114,12 +114,7 @@ export function Minimap(props: MinimapProps): UiChild {
               style={{ left: `${m().left}%`, top: `${m().top}%` }}
               data-inside={m().inside}
             >
-              <Show
-                when={m().marker.icon}
-                fallback={<View class={`${look().piece("mark")} ${look().piece(`mark-${m().marker.kind ?? ""}`)}`} />}
-              >
-                <Icon name={m().marker.icon ?? ""} class={`${look().piece("icon")} ${look().piece(`icon-${m().marker.kind ?? ""}`)}`} />
-              </Show>
+              <MarkerSign look={look()} marker={m().marker} />
             </View>
           )}
         </For>
