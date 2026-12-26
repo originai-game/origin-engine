@@ -454,8 +454,11 @@ pub struct TerrainLod {
     pub error: f32,
 }
 
-/// A terrain's tile budget when its lod gives none: 16 MiB.
-pub const DEFAULT_TERRAIN_BUDGET: u64 = 16 << 20;
+/// A terrain's tile budget when its lod gives none: 96 MiB, room for every
+/// tile of 1.5 km of ground at 1 m a sample, so nothing that grows within a
+/// cover's reach waits for ground to stand on. A smaller terrain takes only
+/// what its tiles need.
+pub const DEFAULT_TERRAIN_BUDGET: u64 = 96 << 20;
 
 impl TerrainLod {
     /// Quads per side of every level, as drawn.
