@@ -1353,7 +1353,7 @@ fn crossed(t: Terrain, cost: &Cost, half: f64, mut road: Road) -> Result<Road, S
         .map(|i| {
             let (a, b) = (at[i.saturating_sub(1)], at[(i + 1).min(steps)]);
             let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
-            let long = dx.hypot(dz).max(1e-9);
+            let long = og_core::math::double::hypot(dx, dz).max(1e-9);
             (-across..=across)
                 .map(|k| {
                     let d = half * f64::from(k) / f64::from(across.max(1));
