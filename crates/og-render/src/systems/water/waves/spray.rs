@@ -21,7 +21,7 @@ const HZ: u64 = 8;
 const WINDOW: usize = 13;
 /// The most bursts of a survey: under a wind that only tumbles crests over,
 /// and in a gale, which tears them off.
-const BURSTS: [f32; 2] = [3.0, 7.0];
+const BURSTS: [f32; 2] = [3.0, 6.0];
 /// The winds (m/s) spindrift sets in at and streams off every crest from
 /// (Beaufort 5 and 8).
 const SPINDRIFT: [f32; 2] = [8.0, 19.0];
@@ -208,7 +208,7 @@ impl Survey {
             if count == 0 {
                 continue;
             }
-            let seed = self.index.wrapping_mul(8) | self.bursts.len() as u64;
+            let seed = self.index.wrapping_mul(16) | self.bursts.len() as u64;
             let velocity = heading.extend(1.5 + 2.0 * strength.sqrt()).xzy();
             let rotation = Quat::from_rotation_arc(Vec3::Y, velocity.normalize());
             self.bursts.push(InternalSystem {
@@ -217,6 +217,17 @@ impl Survey {
                 transform: Mat4::from_rotation_translation(rotation, pos),
                 emitter: emitter((seconds % CYCLE) as f32, count, velocity.length(), torn),
             });
+            // Off a crest torn by the wind streams a veil of drops too fine to tell apart.
+            let veil = (14.0 * torn * strength.sqrt() * share * body.foam).round() as u32;
+            if veil > 0 {
+                let seed = seed | 8;
+                self.bursts.push(InternalSystem {
+                    id: ID_TAG | (seed & 0x0000_ffff_ffff_ffff),
+                    seed,
+                    transform: Mat4::from_rotation_translation(rotation, pos),
+                    emitter: spindrift((seconds % CYCLE) as f32, veil, wind.length()),
+                });
+            }
         }
     }
 }
@@ -251,5 +262,23 @@ fn emitter(time: f32, count: u32, speed: f32, torn: f32) -> ParticleEmitter {
         space: SimulationSpace::World,
         soft_distance: 0.2,
         ..ParticleEmitter::default()
+    }
+}
+
+/// The veil a wind of `wind` m/s tears off a crest at `time` of the cycle: `count` faint puffs that
+/// stream along it, spread and sink into the troughs.
+fn spindrift(time: f32, count: u32, wind: f32) -> ParticleEmitter {
+    ParticleEmitter {
+        shape: EmitterShape::Cone {
+            angle_degrees: 14.0,
+            radius: 1.2,
+        },
+        speed: [0.15 * wind, 0.4 * wind],
+        size: [0.25, 0.7],
+        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 3.2)]),
+        color: [0.92, 0.96, 1.0, 0.2],
+        gravity: -Vec3::Y * (0.12 * GRAVITY),
+        wind: 0.9,
+        ..emitter(time, count, 0.0, 1.0)
     }
 }

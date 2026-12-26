@@ -72,10 +72,11 @@ struct FoamLook {
   bump: vec2<f32>,
 };
 
-// The shares of the whitecap cover W that set the Jacobian's levels: the field lays foam under the level a quarter of
-// W lies under (it keeps and carries the rest of the cover itself); without the field the moment's foam is all of W;
+// The shares of the whitecap cover W that set the Jacobian's levels: the field lays foam under the level a twelfth of
+// W lies under (a crest is gone in half a second and its foam in some five, so the field keeps and carries the rest of
+// the cover itself: at a quarter, a gale's near sea stood half white and the sea past the field did not); without the field the moment's foam is all of W;
 // the crest breaking now (Monahan and Lu's 1990 stage A whitecap) a fifth.
-const FOAM_LAID_SHARE: f32 = 0.25;
+const FOAM_LAID_SHARE: f32 = 0.08;
 const FOAM_NOW_SHARE: f32 = 1.0;
 const FOAM_CROWN_SHARE: f32 = 0.2;
 // A surface bunched less than this never whitens, and the steepest gain from the level to full foam.
@@ -348,7 +349,8 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, river: bool, footprint: f32, s: Foam
   // They stand where the holes have not opened yet: no gap in a heap, round holes where it thins, a net of ever finer
   // strands past that and shards at the last, so foam never ends at an outline. A strand is thick along its middle.
   let stands = holed.x - (1.0 - share);
-  let edge = 0.06 + 3.0 * footprint;
+  // Bubbles just laid still well up in the holes: these are dips in a fresh heap, and open as it settles.
+  let edge = 0.06 + 3.0 * footprint + 0.3 * fresh * min(heap, 1.0);
   let deep = smoothstep(0.0, 0.75, stands + 0.7 * max(heap - 0.8, 0.0));
   var opacity = mix(smoothstep(-edge, edge, stands) * mix(0.6, 1.0, deep), 0.8 * share, spans_net);
   // The film is fainter than the heap, the less of it is left.
