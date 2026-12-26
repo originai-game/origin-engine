@@ -77,6 +77,9 @@ pub struct SceneAtmosphere {
     /// The wind that blows dust or sand along (m/s; `None`: none is in the
     /// air): walls and a roof together keep it out.
     pub blown: Option<Vec3>,
+    /// Whether lightning may strike ([`crate::add_lightning`]): its bolt's
+    /// pipelines are warmed before the first one.
+    pub lightning: bool,
     /// The wind that sways the scattered copies (`None` or strength 0:
     /// still).
     pub wind: Option<crate::Wind>,

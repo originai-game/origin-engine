@@ -377,7 +377,7 @@ pub fn og_web_warm_tick(engine: u32) {
 /// How the renderer's pipeline cache makes its pipelines (og-render
 /// `set_pipeline_mode`): `"async"` with the browser's createRenderPipelineAsync,
 /// `"prewarm"` only for those
-/// warmed behind the play gate (`og_web_warm_behind_gate`), else (`"sync"`)
+/// warmed behind the play gate (`og_web_warm`), else (`"sync"`)
 /// each at once. The engine's wasm only.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
@@ -423,14 +423,6 @@ pub fn og_web_pipeline_compiles() -> Vec<u8> {
         })
         .collect();
     wire::encode_value(&all)
-}
-
-/// `og_web_warm` behind the play gate, after the first frame: under
-/// `prewarm` its pipelines are asked for asynchronously too.
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen]
-pub fn og_web_warm_behind_gate(engine: u32) -> bool {
-    og_render::warming(|| og_runtime::warm_renderer(engine))
 }
 
 /// The draws the last frame skipped and the work it left for a later frame,

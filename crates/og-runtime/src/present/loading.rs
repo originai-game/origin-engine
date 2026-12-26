@@ -61,9 +61,11 @@ const COMPILING: u32 = 8;
 const MADE_A_FRAME: u32 = 4;
 
 /// After a frame was drawn: what og.render.compile asked for, a few
-/// pipelines a frame, until the renderer has none left to make.
+/// pipelines a frame, until the renderer has none left to make. A frame
+/// that left draws out still waits for its own pipelines (a web page's
+/// first ones), and those come first.
 pub(crate) fn compile_step(rs: &mut crate::present::extract::RenderState) {
-    if !rs.compile {
+    if !rs.compile || og_render::frame_skipped() != 0 {
         return;
     }
     let Some(backend) = rs.backend.as_mut() else {

@@ -269,8 +269,6 @@ export interface WebExtras {
   og_web_pipeline_stats?(): Uint8Array;
   /** Every pipeline asked for asynchronously, as OGWire WebPipelineCompile[]. */
   og_web_pipeline_compiles?(): Uint8Array;
-  /** og_web_warm behind the play gate: under `prewarm` its pipelines are asked for asynchronously. */
-  og_web_warm_behind_gate?(engine: number): boolean;
   /** The draws the last frame skipped and the work it left for a later frame. */
   og_web_frame_skipped(): number;
   /** Fork s63: the texture bytes a frame uploads at most (0: no limit). */

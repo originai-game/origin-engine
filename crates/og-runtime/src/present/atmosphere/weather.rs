@@ -144,6 +144,9 @@ pub(super) fn extract(
         ));
     }
     lightning_and_surfaces(world, scene, layouts, tick, Some(&look));
+    // Strikes need an og.WeatherState, as the tick that draws them does.
+    scene.atmosphere.lightning =
+        drawn.facts.lightning > 0.0 && scene.atmosphere.surface_weather.is_some();
 }
 
 /// og.WeatherState drawn: the lit surfaces' wetness, puddles and snow,
@@ -161,6 +164,7 @@ fn lightning_and_surfaces(
     falling: Option<&og_render::WeatherLook>,
 ) {
     scene.atmosphere.surface_weather = None;
+    scene.atmosphere.lightning = false;
     scene.atmosphere.falling = falling.and_then(|look| look.falling());
     scene.atmosphere.blown = falling.and_then(|look| look.blown());
     let Some(st) = read_resource::<record::WeatherState>(world, layouts.weather_state.as_ref())

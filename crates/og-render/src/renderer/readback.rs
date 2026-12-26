@@ -29,6 +29,7 @@ pub(crate) struct Reach {
     /// Screen-space sprites or text over the frame: the overlay's
     /// pipelines.
     pub overlay: bool,
+    pub lightning: bool,
 }
 
 impl Reach {
@@ -55,6 +56,7 @@ impl Reach {
             fluids: !w.fluids_3d.is_empty(),
             lines: !e.lines.is_empty() || !e.points.is_empty(),
             overlay: scene.ui.overlay.is_some(),
+            lightning: scene.atmosphere.lightning,
         }
     }
 }
@@ -218,11 +220,20 @@ impl Renderer {
 
     /// The OIT pipelines of what the loaded emitters and effect materials
     /// draw there
-    /// ([`crate::particles::particles_gpu::ParticleRenderer::loaded_oit`]),
+    /// ([`crate::particles::particles_gpu::ParticleRenderer::loaded_oit`])
+    /// and of the bolts of a storm that has not struck yet,
     /// in the mode a frame of this size runs: their first frame then
     /// draws without compiling them. True when this call asked for some.
     fn warm_loaded_oit(&mut self) -> bool {
-        let sources = self.particles.gpu.loaded_oit();
+        let mut sources = self.particles.gpu.loaded_oit();
+        if self.reach.lightning {
+            let look = crate::ribbons::StripLook::of(crate::FxLook::EMISSIVE);
+            sources.push(if self.strips.gpu_trails.is_some() {
+                crate::oit::Source::Strip(look)
+            } else {
+                crate::oit::Source::Ribbon(look)
+            });
+        }
         if sources.is_empty() || !self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND) {
             return false;
         }

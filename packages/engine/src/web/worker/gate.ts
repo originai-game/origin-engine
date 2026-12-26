@@ -36,7 +36,7 @@ export class Gate {
    */
   warmCovered(): void {
     const glue = this.#run.glue;
-    const warm = glue?.og_web_warm_behind_gate ?? glue?.og_web_warm;
+    const warm = glue?.og_web_warm;
     if (this.covered && this.#coveredWarmLeft && !warmBusy() && warm && compiling(glue) < WARM_COMPILING) {
       const engine = this.#run.engine;
       this.#coveredWarmLeft = warmPaced(() => warm(engine!.id));
@@ -52,7 +52,7 @@ export class Gate {
    */
   #warmBehindGate(): void {
     const run = this.#run;
-    const warm = run.glue?.og_web_warm_behind_gate ?? run.glue?.og_web_warm;
+    const warm = run.glue?.og_web_warm;
     if (!warm || !run.rendering) return;
     const began = performance.now();
     let made = 0;
