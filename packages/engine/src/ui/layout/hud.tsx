@@ -114,7 +114,7 @@ export function Hud(props: HudProps): UiChild {
   );
   // A desk's ultrawide screen keeps the corners where the eye still reads them.
   const span = () => (touch() ? undefined : { maxWidth: `${Math.round((viewport().height * 16) / 9)}px` });
-  const side = "flex-1 min-w-0 flex-col gap-y-2";
+  const side = "flex-1 flex-col gap-y-2";
   const place = `flex-col gap-y-2 ${FADE}`;
   return (
     <Show when={props.stack.hud(names()) !== "hidden"}>
@@ -125,8 +125,8 @@ export function Hud(props: HudProps): UiChild {
             <Thumbs actions={actions()} move={props.move} look={props.look} small={small()} part={props.thumb?.part} size={props.thumb?.size ?? (small() ? 48 : 64)} />
           </Show>
           <View class="absolute inset-0 flex-col items-center">
-            <View class="w-full h-full flex-col justify-between p-3" style={span()}>
-              <View class={`w-full flex-row items-start ${narrow() ? "flex-wrap gap-y-2" : ""} gap-x-3`}>
+            <View class={`w-full h-full flex-col justify-between ${narrow() ? "p-2" : "p-3"}`} style={span()}>
+              <View class={`w-full flex-row items-start ${narrow() ? "flex-wrap gap-x-1 gap-y-2" : "gap-x-3"}`}>
                 <View class={`${side} items-start`}>
                   <Show when={!props.hidden}>
                     <View class={`${place} items-start`}>
