@@ -475,6 +475,11 @@ fn float(
     let share = 1.0 / hull.points.len() as f32;
     let inv_dt = if sub_dt > 0.0 { 1.0 / sub_dt } else { 0.0 };
     let drag_rate = (1.0 - og_core::math::exp(-(b.drag.max(0.0) * sub_dt))) * inv_dt;
+    // A push held through the solver's iterations moves a body less than one
+    // given at once by this much of its speed: read where the body is now, a
+    // float's would add to its heave each time.
+    let iterations = sim.world.integration_parameters.num_solver_iterations.max(1) as f32;
+    let lead = sub_dt * (iterations - 1.0) / (2.0 * iterations);
     let dragged = b.drag_axes.clamp(Vec3::ZERO, Vec3::ONE);
     let mut under = 0.0;
     let mut wet = Vec::new();
@@ -493,7 +498,8 @@ fn float(
             continue;
         };
         let water = volume.surface;
-        let level = water.height;
+        let falls = (linvel + angvel_snap.cross(w - com)).y - water.velocity.y;
+        let level = water.height - falls * lead;
         let fraction = if half > 1e-6 {
             ((level.min(w.y + half) - volume.bottom.max(w.y - half)) / (2.0 * half)).clamp(0.0, 1.0)
         } else if w.y < level {
