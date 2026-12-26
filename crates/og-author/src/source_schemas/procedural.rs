@@ -1464,12 +1464,16 @@ input! {
     ///
     /// 1. Say what is seen at each beat: as it gathers, at the instant it strikes, as it bursts, in
     ///    what it leaves. Name the main shape, which way it goes and what it is made of, taken from
-    ///    who casts it and where. If the lines would fit another game's hero, choose again: a ring, a
-    ///    column of light and sparks fit them all.
-    /// 2. Draw each beat before building any: `og brief effect "<its line>" --reference <screenshot
-    ///    of the game>` prints the prompt for an image generator. Give it the picture before as
-    ///    well, so that all are one effect. Save them in one folder, named after `events`:
-    ///    gather.png, strike.png, burst.png, fade.png. With no image generator, keep the lines.
+    ///    who casts it and where. If a line would fit another game's hero, choose again, the
+    ///    gathering's too: ribbons winding round the caster, a ring, a column of light and sparks
+    ///    fit them all.
+    /// 2. Draw each beat before writing the effect's file: `og brief effect "<its line>" --reference
+    ///    <picture>` prints the prompt for an image generator. The picture is any that shows the
+    ///    place or the caster: key art, a render of the model, a screenshot. It need not wait for
+    ///    the game to run; if the game must run first, one `light` stands in for the effect. Give
+    ///    the generator the beat before as well, so that all are one effect. Save them in one
+    ///    folder, named after `events`: gather.png, strike.png, burst.png, fade.png. With no image
+    ///    generator, keep the lines.
     /// 3. List what the pictures show, large to small, and which element makes each. For a flame,
     ///    a slash or a crack no `shape` gives, `og brief effectPart` prints the prompt for its mask.
     /// 4. Build the burst's main shape and nothing else, until its outline is the picture's. Then add

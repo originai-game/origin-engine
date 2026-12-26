@@ -59,7 +59,7 @@ const SKIN_LINES: Readonly<Partial<Record<ArtKind, (of: boolean, grid: boolean) 
     "Surface: calm enough where a label lies to read it.",
   ],
   effect: (of) => [
-    ...(of ? ["Scene: image 1 is a frame of the running game. Keep its camera, place, characters, their size and its interface exactly as they are, and add the effect to it."] : []),
+    ...(of ? ["Scene: image 1 shows the game. Keep its camera, place, characters, their size and any interface exactly as they are, and add the effect to it."] : []),
     "Shape: one main shape with a direction, read at a glance as a silhouette; all else is smaller and serves it. Its edges are uneven in width and length, and taper.",
     "Light: three clear steps, the brightest small and at the source, then the colour, then a dark edge or smoke that sets it off; it lights what stands near it.",
     "Matter: what it is made of looks and moves as that does, at the detail of the scene round it.",
