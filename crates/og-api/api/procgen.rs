@@ -4306,6 +4306,9 @@ pub struct SurfaceDesc {
     /// Metres across a crystal of granite, a few millimetres in most stone, or the thickness of a bed of sandstone; no other pattern takes it. Zero: crystals of 4 mm whatever the size, or 9 beds a repeat. A finer grain is steeper at the same relief. What is finer than a texel averages into even colour.
     #[og::unit(m)]
     pub grain: f32,
+    /// How far sandstone has split into leaves as thick as `grain`, 0..1: each stands out by its own much, breaks back along the bed and leaves a dark crack where it parts from the next. The height, normal and colour carry it, so a cliff's rock shows layers finer than its mesh. No other pattern and no cut takes it.
+    #[og::unit(ratio)]
+    pub lamination: f32,
     /// Peak-to-valley scale in metres for the normal map. Use the same displacement on a terrain layer. Zero gives a flat normal.
     #[og::default(0.01)]
     pub relief: f32,

@@ -156,6 +156,20 @@ test("a grain finer than a texel averages to one colour, and only stone of grain
     expect(og.procgen.surface(d).ok).toBe(false);
 });
 
+test("laminated sandstone stands in leaves as thick as its grain, and nothing else takes it", () => {
+  const side = 256, desc = { pattern: "sandstone", side, seed: 7, size: { x: 1, y: 1 }, grain: 0.05 } as const;
+  // How far the height steps from a row to the next, and from a column to the next.
+  const steps = (lamination: number) => {
+    const { albedo } = bake({ ...desc, lamination }), at = (x: number, y: number) => albedo[4 * (y % side * side + x % side) + 3]!;
+    let up = 0, along = 0;
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) { up += Math.abs(at(x, y + 3) - at(x, y)); along += Math.abs(at(x + 3, y) - at(x, y)); }
+    return up / along;
+  };
+  expect(steps(1)).toBeGreaterThan(1.5 * steps(0));
+  for (const d of [{ ...desc, lamination: 1.1 }, { pattern: "stone", lamination: 0.5 }, { pattern: "sandstone", lamination: 0.5, cut: {} }] as const)
+    expect(og.procgen.surface(d).ok).toBe(false);
+});
+
 test("moss weathering changes exposed tips without tinting the low mat", () => {
   const desc = { pattern: "moss", side: 128, seed: 413 } as const;
   const fresh = bake({ ...desc, weathering: 0 }).albedo;

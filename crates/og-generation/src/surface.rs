@@ -29,6 +29,8 @@ struct Fineness {
     y: f32,
     /// The most cells of the finest octave: two texels each.
     most: u32,
+    /// How far sandstone has split into its leaves, 0 to 1.
+    leaves: f32,
 }
 
 impl Fineness {
@@ -236,8 +238,32 @@ fn sample(pattern: SurfacePattern, seed: u32, u: f32, v: f32, age: f32, k: Finen
             let cut = soft * (0.1 + 0.21 * age) + joint * age * 0.17;
             let sand = 0.16 * fine + 0.3 * (mineral - 0.5);
             let value = 0.99 + 0.1 * layer + sand + 0.04 * pale - cut;
+            let height = 0.63 + 0.13 * clod + 0.12 * fine - cut;
+            let (height, value) = if k.leaves > 0. {
+                // Leaves thick and thin, each standing out by its own much for
+                // a stretch and broken back beyond it, dark where two part.
+                let on = count as f32 * (bed + 0.35 / count as f32 * run(83, 2, 1));
+                let leaf = |i: f32| {
+                    let row = (i.rem_euclid(count as f32) + 0.5) / count as f32;
+                    noise(84, u + 0.004 * clod, row, 5, count) + 0.5 * noise(85, u, row, 17, count)
+                };
+                let (i, up) = (on.floor(), on - on.floor());
+                let (own, over) = (leaf(i), leaf(i + 1.));
+                let stand = own + (over - own) * smoothstep(0.86, 1., up);
+                let stand = smoothstep(-0.45, 0.45, stand);
+                let parting = 1. - smoothstep(0., 0.16, up.min(1. - up));
+                let open = parting * smoothstep(-0.25, 0.3, run(86, 6, 1));
+                let split = 0.12 + 0.72 * stand + 0.05 * clod + 0.07 * fine - 0.2 * open;
+                let shade = value + 0.2 * (stand - 0.5) - 0.42 * open;
+                (
+                    height + (split - height) * k.leaves,
+                    value + (shade - value) * k.leaves,
+                )
+            } else {
+                (height, value)
+            };
             return matte(
-                0.63 + 0.13 * clod + 0.12 * fine - cut,
+                height,
                 [
                     value - 0.015 * pale,
                     value - 0.09 * soft,
@@ -358,7 +384,16 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
         grain = CRYSTAL.min(d.size.min_element());
     }
     if grain == 0. {
-        return Ok((Fineness { x: 1., y: 1., most }, 1));
+        let leaves = d.lamination;
+        return Ok((
+            Fineness {
+                x: 1.,
+                y: 1.,
+                most,
+                leaves,
+            },
+            1,
+        ));
     }
     // Cells along a repeat, and the finest part of one to resolve.
     let (cells, part) = match d.pattern {
@@ -385,6 +420,7 @@ fn fineness(d: &SurfaceDesc) -> Result<(Fineness, usize), String> {
             x: k.x,
             y: k.y,
             most,
+            leaves: d.lamination,
         },
         taps,
     ))
@@ -402,10 +438,13 @@ pub fn og_procgen_surface(desc: Option<&[u8]>) -> Result<SurfaceMaps, String> {
         || !matches!(d.bands, 0 | 2..=32)
         || !base
             .into_iter()
-            .chain([d.moisture, d.weathering])
+            .chain([d.moisture, d.weathering, d.lamination])
             .all(|x| (0. ..=1.).contains(&x))
     {
-        return Err("surface needs side 32..2048, positive size, nonnegative relief, bands 0 or 2..32 and colour, weathering and moisture in 0..1".into());
+        return Err("surface needs side 32..2048, positive size, nonnegative relief, bands 0 or 2..32 and colour, weathering, moisture and lamination in 0..1".into());
+    }
+    if d.lamination > 0. && (d.pattern != SurfacePattern::Sandstone || d.cut.is_some()) {
+        return Err("lamination splits sandstone, no other pattern and no cut".into());
     }
     let (fineness, taps) = fineness(&d)?;
     let n = d.side as usize;
