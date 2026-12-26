@@ -205,6 +205,9 @@ const TAPER: f32 = 4.0;
 /// The cells outward along its normal at which rock reads the ground's
 /// material: `stamp_ground` in terrain_stamp.wgsl.
 const READ: f64 = 1.5;
+/// How much farther than the nearest stretch of a face another still has a
+/// share in the ground, for each metre from the face.
+const WIDEN: f32 = 0.2;
 /// Metres a face eased back to the ground lies sunk in it.
 const SUNK: f32 = 0.3;
 
@@ -980,28 +983,27 @@ fn face(
     // The lip leans into the hillside; on fine lattices its setback can
     // exceed the cell diagonal. Leave room for the deepest blocks as well.
     let deepest = blocks::DEEPEST * p.relief;
-    let setback = |i: usize| 1.5 * cell + deepest - wall(i, ends[i][3]);
+    let setback = |e: &[f32; 4]| 1.5 * cell + deepest + 0.5 * (e[3] - e[1]) * lean;
     // Behind the step the ground lies level with the rock for a cell's
     // diagonal, or the lattice's ramp down the step would stand out over it as
     // a row of teeth. From there the hill has come down by as much as it stood
     // over the rock, a metre less for each metre back, and keeps its shape.
-    let level = |i: usize| -setback(i) - 1.5 * cell;
+    let level = |e: &[f32; 4]| -setback(e) - 1.5 * cell;
     // What was filled to the top falls back to the hill as gently.
-    let filled = |i: usize, d: f32| ends[i][3] - (ends[i][2].min(-setback(i)) - d).max(0.0);
+    let filled = |e: &[f32; 4], d: f32| e[3] - (e[2].min(-setback(e)) - d).max(0.0);
     let fallen: Vec<f32> = (0..n)
         .map(|i| {
             let (o, out, _, _) = stations[i];
-            let d = level(i);
+            let d = level(&ends[i]);
             let hill = natural(o[0] + out[0] * d, o[1] + out[1] * d).map_or(f32::MIN, |on| on.0);
-            (hill.max(filled(i, d)) - crest[i]).max(0.0)
+            (hill.max(filled(&ends[i], d)) - crest[i]).max(0.0)
         })
         .collect();
-    let reach_of = |i: usize| {
-        let [df, lo, _, hi] = ends[i];
+    let reach_of = |e: &[f32; 4], fallen: f32| {
+        let [df, lo, top, hi] = *e;
         let apron = p.talus * (hi - lo);
-        let front = df.max(wall(i, lo) + apron / repose) + cell;
-        let behind =
-            (ends[i][2].min(-setback(i)) - 2.0 * cell - 2.0 * p.bed).min(level(i) - fallen[i]);
+        let front = df.max(0.5 * (hi - lo) * lean + apron / repose) + cell;
+        let behind = (top.min(-setback(e)) - 2.0 * cell - 2.0 * p.bed).min(level(e) - fallen);
         (apron, front, behind)
     };
     let (mut min, mut max, mut margin) = ([f32::MAX; 2], [f32::MIN; 2], 0.0f32);
@@ -1010,9 +1012,10 @@ fn face(
             min[k] = min[k].min(st.0[k]);
             max[k] = max[k].max(st.0[k]);
         }
-        let (_, front, behind) = reach_of(i);
+        let (_, front, behind) = reach_of(&ends[i], fallen[i]);
         margin = margin.max(front).max(-behind);
     }
+    let mut near: Vec<(f32, f32)> = Vec::with_capacity(n);
     let first = lattice.position(region.index(0, 0));
     let span = |lo: f32, hi: f32, o: f64, s: f64, count: usize| {
         let a = ((f64::from(lo - margin) - o) / s).floor().max(0.0) as usize;
@@ -1026,39 +1029,77 @@ fn face(
                 continue;
             }
             let [x, z] = lattice.position(region.index(c, r));
-            let q = [x as f32, z as f32];
-            let k = (0..n)
-                .min_by(|&a, &b| dist(q, stations[a].0).total_cmp(&dist(q, stations[b].0)))
-                .unwrap_or(0);
-            if weight[k] <= 0.0 {
+            let q = Vec2::new(x as f32, z as f32);
+            // What the scarp is here: that of the stretches between stations
+            // nearest by, each by how little farther it is than the nearest,
+            // over a cell at the rock and more the farther back. Were it the
+            // nearest station's alone, the ground would step in a line running
+            // straight back from the rock wherever one gives way to the next.
+            near.clear();
+            near.extend(stations.windows(2).map(|st| {
+                let [a, b] = [st[0].0, st[1].0].map(Vec2::from);
+                let run = b - a;
+                let t = ((q - a).dot(run) / run.length_squared().max(1e-12)).clamp(0.0, 1.0);
+                (q.distance(a + run * t), t)
+            }));
+            let first = (0..near.len()).min_by(|&a, &b| near[a].0.total_cmp(&near[b].0));
+            let k = first.unwrap_or(0);
+            let (away, t) = near[k];
+            // None past an end, whatever still stands farther in.
+            let most = 2.0 * (weight[k] + (weight[k + 1] - weight[k]) * t);
+            if most <= 0.0 {
                 continue;
             }
-            let (o, out, _, _) = stations[k];
-            let d = (q[0] - o[0]) * out[0] + (q[1] - o[1]) * out[1];
-            let lo = ends[k][1];
-            let (apron, front, behind) = reach_of(k);
-            let back = setback(k);
+            let blend = cell + WIDEN * away;
+            let (mut e, mut crest_at, mut fell, mut hold) = ([0.0f32; 4], 0.0f32, 0.0f32, 0.0f32);
+            let mut sum = 0.0f32;
+            for (k, &(far, t)) in near.iter().enumerate() {
+                let share = (1.0 - (far - away) / blend).max(0.0);
+                let share = share * share;
+                if share == 0.0 {
+                    continue;
+                }
+                for (k, share) in [(k, share * (1.0 - t)), (k + 1, share * t)] {
+                    for (e, of) in e.iter_mut().zip(ends[k]) {
+                        *e += share * of;
+                    }
+                    crest_at += share * crest[k];
+                    fell += share * fallen[k];
+                    hold += share * weight[k];
+                    sum += share;
+                }
+            }
+            let e = e.map(|e| e / sum);
+            let (crest, fallen) = (crest_at / sum, fell / sum);
+            let weight = (hold / sum).min(most);
+            // How far out from the traced line, or behind it.
+            let out = |i: usize| (q - Vec2::from(stations[i].0)).dot(stations[i].1.into());
+            let d = away.copysign(out(k) * (1.0 - t) + out(k + 1) * t);
+            let lo = e[1];
+            let foot = 0.5 * (e[3] - lo) * lean;
+            let (apron, front, behind) = reach_of(&e, fallen);
+            let back = setback(&e);
             let now = field.data[i];
-            if weight[k] >= 0.5 && d > -back - 2.0 * cell && d <= 0. {
+            if weight >= 0.5 && d > -back - 2.0 * cell && d <= 0. {
                 walls[i] = walls[i].max(0.0);
             }
             let to = if d > -back && d <= front {
                 // Scree from the foot to the apron's toe, thinning out.
-                let run = (front - wall(k, lo)).max(1e-3);
-                let share = 1.0 - smooth(0.55, 1.0, (d - wall(k, lo)) / run);
-                aprons[i] = aprons[i].max(weight[k] * share);
-                now.min(lo + (apron - (d - wall(k, lo)).max(0.0) * repose).max(0.0))
+                let run = (front - foot).max(1e-3);
+                let share = 1.0 - smooth(0.55, 1.0, (d - foot) / run);
+                aprons[i] = aprons[i].max(weight * share);
+                now.min(lo + (apron - (d - foot).max(0.0) * repose).max(0.0))
             } else if d <= -back && d >= behind {
-                let hill = now.max(filled(k, d));
-                if d > level(k) {
-                    hill.min(crest[k])
+                let hill = now.max(filled(&e, d));
+                if d > level(&e) {
+                    hill.min(crest)
                 } else {
-                    hill - (fallen[k] - (level(k) - d)).max(0.0)
+                    hill - (fallen - (level(&e) - d)).max(0.0)
                 }
             } else {
                 continue;
             };
-            field.data[i] = now + (to - now) * weight[k];
+            field.data[i] = now + (to - now) * weight;
         }
     }
     let ground = |x: f32, z: f32| {
@@ -1071,7 +1112,7 @@ fn face(
         &|s| {
             let (i, t) = station(s);
             let hold = weight[i] + (weight[i + 1] - weight[i]) * t;
-            let run = 0.4 + hold * (setback(i).max(setback(i + 1)) + 0.6 + deepest);
+            let run = 0.4 + hold * (setback(&ends[i]).max(setback(&ends[i + 1])) + 0.6 + deepest);
             [run, f32::MAX]
         },
         &|q| {
