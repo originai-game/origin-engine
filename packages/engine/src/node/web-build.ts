@@ -379,7 +379,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
   const variant: BuildManifest["variant"] = publish ? "publish" : "full";
   const engineDir = join(ENGINE_ROOT, "dist", publish ? "web-publish" : "web");
   for (const f of ["origin-engine.js", "origin-engine_bg.wasm"]) {
-    if (!existsSync(join(engineDir, f))) return fail(`${join(engineDir, f)} is missing: build the web host with \`bun run build\` in packages/engine (scripts/build.sh)`);
+    if (!existsSync(join(engineDir, f))) return fail(`${join(engineDir, f)} is missing: a source checkout builds the web host itself: \`scripts/install-tools.sh --web\` once (wasm-bindgen), then \`bun run build\` in packages/engine`);
   }
   const vendor = join(ENGINE_ROOT, "vendor", "basis");
   if (!existsSync(join(vendor, "basis_transcoder.wasm"))) return fail(`${vendor} is missing the Basis transcoder`);
