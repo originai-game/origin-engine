@@ -21,6 +21,24 @@
       "visibility": "public"
     },
     {
+      "path": "assets/fonts/display/GorgeDisplay-Black.ttf",
+      "sha256": "a65a79d0d1c006aadcbc7bea23e6763849fbf38259bf329a0b7585eb652c4189",
+      "size": 88556,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/display/OFL-saira.txt",
+      "sha256": "0e2ccc5da1dd979f08ba82bca2fb61592506a1e58d3cbfc26d904f0db71bd812",
+      "size": 4403,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/display/OFL-zcool-qingke-huangyou.txt",
+      "sha256": "f1bce31b817dee01c1e4ef8bc45d8ecb95f01f4abbf0a985007cb3cd0fd8123d",
+      "size": 4419,
+      "visibility": "public"
+    },
+    {
       "path": "assets/fonts/latin/LICENSE-hypher.txt",
       "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
       "size": 1036,

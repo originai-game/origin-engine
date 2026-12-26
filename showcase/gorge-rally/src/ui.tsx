@@ -1,8 +1,9 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { Show, Text, View, mount, setSkin, t, useRead, useStore } from "@origingame/engine/ui";
-import { Hud, KeyHints, MenuEntry, MenuList, MenuPage, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, type HudProps, type ScreenRule } from "@origingame/engine/ui/controls";
+import { Hud, MenuEntry, MenuList, MenuPage, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, type HudProps, type ScreenRule } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
-import screenRoutes from "./screens.tsx";
+import { course } from "./course.ts";
+import screenRoutes, { HeldClock, Logo, PausePanel } from "./screens.tsx";
 import { SKIN } from "./skin.ts";
 import "./locales.ts";
 
@@ -26,7 +27,8 @@ export const screens = defineScreenStack<string>({
   pause: { from: "playing", open: "paused" },
 });
 
-const defaultSettings = () => ({ volume: 1, music: 1, effects: 1, textScale: 1, reducedMotion: false, language: gameConfig.lang[0]! });
+/** An empty `language` is the one the host asked for (the browser's, the platform's); the settings screen names another. */
+const defaultSettings = () => ({ volume: 1, music: 1, effects: 1, textScale: 1, reducedMotion: false, language: "" });
 
 function uiStores(world: World) {
   const scope = og.ui.scope(world, "ui");
@@ -53,13 +55,14 @@ function applySettings(world: World, value: ReturnType<typeof defaultSettings>) 
   const audio = world.resource(og.Audio);
   if (audio.ok) Object.assign(audio.value, { master: value.volume, music: value.music, sfx: value.effects, ui: value.effects });
   og.ui.configure(world, { textScale: value.textScale, reducedMotion: value.reducedMotion });
-  og.i18n.setLocale(world, value.language);
+  if (value.language) og.i18n.setLocale(world, value.language);
   uiStores(world).settings.set(value);
 }
 
 export function startUi(world: World) {
+  const lettering = og.load.font(world, "base/fonts/gorge-display");
+  if (lettering.ok) og.ui.configure(world, { displayFont: lettering.value, titleFont: lettering.value });
   og.ui.configure(world, { unitScale: gameConfig.platform.startsWith("phone-") || gameConfig.input === "touch" ? 1 : 0 });
-  og.i18n.setLocale(world, gameConfig.lang[0]!);
   screens.start(world);
   const snap = world.snapshot();
   if (snap.ok) resetSnapshot(world, snap.value);
@@ -93,17 +96,7 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
   const resume = () => screens.request(world, "go", "playing");
   mount(
     world,
-    () => {
-      const touch = useRead((world) => og.input.device(world) === "touch");
-      return (
-        <Hud stack={screens} pause={t("game.pause")} {...hud} topEnd={() => (
-          <>
-            <Show when={!touch()}><KeyHints hints={[{ action: "session.pause", label: t("game.pause") }]} /></Show>
-            {hud.topEnd?.()}
-          </>
-        )} />
-      );
-    },
+    () => <Hud stack={screens} pause={t("game.pause")} {...hud} />,
     {},
     { layer: "hud" },
   );
@@ -111,7 +104,7 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
     world,
     () => {
       const settings = useStore(stores.settings);
-      const names = gameConfig.languageNames as Record<string, string>;
+      const names = gameConfig.languageNames as Record<string, string>, length = useRead((w) => course(w).finish);
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label={gameConfig.name}>
           {Object.entries(screenRoutes).map(([name, Route]) => (
@@ -122,22 +115,25 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
           <Screen
             stack={screens}
             name="title"
-            class="flex-col justify-center items-start px-14 gap-8"
-            backdrop={() => <View part="title-ground" class="absolute inset-0" />}
+            class="flex-col justify-between items-start ps-20 phone:ps-12 py-12 phone:py-4"
           >
-            <Text role="heading" level={1} part="title">{gameConfig.name}</Text>
-            <MenuList label={gameConfig.name} wrap>
-              <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
-              <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
-            </MenuList>
+            <View class="flex-col items-start gap-10 phone:gap-4">
+              <Logo />
+              <MenuList label={gameConfig.name} wrap class="-skew-x-12 ms-2">
+                <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
+                <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
+              </MenuList>
+            </View>
+            <View part="strip-label" class="-skew-x-12 h-11 phone:h-6 px-4 flex-row items-center"><Text part="strip-label-text">{t("title.stage", { km: ((length() ?? 0) / 1000).toFixed(1) })}</Text></View>
           </Screen>
-          <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start px-14 gap-8" onBack={resume}>
-            <Text role="heading" level={1} part="pause-title">{t("game.paused")}</Text>
-            <MenuList wrap label={t("game.paused")}>
+          <Screen stack={screens} name="paused" scrim backdrop={() => <PausePanel />} class="flex-col justify-between items-start ps-16 phone:ps-10 py-14 phone:py-4" onBack={resume}>
+            <Text role="heading" level={1} part="pause-title" class="ms-14 phone:ms-6 -skew-x-12 whitespace-nowrap">{t("game.paused")}</Text>
+            <MenuList wrap part="panel-entry" class="-skew-x-12 ms-6 phone:ms-2" label={t("game.paused")}>
               <MenuEntry id="resume" label={t("game.resume")} autofocus onPress={resume} />
               <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
-              <MenuEntry id="quit" label={t("game.quit")} danger minor onPress={() => screens.request(world, "go", "title")} />
+              <MenuEntry id="quit" label={t("game.quit")} minor onPress={() => screens.request(world, "go", "title")} />
             </MenuList>
+            <HeldClock />
           </Screen>
           <Screen stack={screens} name="settings" scrim onBack={back}>
             <MenuPage title={t("game.settings")} kicker={gameConfig.name} onClose={back}>
@@ -156,7 +152,7 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
                 <Select
                   class="w-full"
                   label={t("game.language")}
-                  value={settings().language}
+                  value={settings().language || og.i18n.locale(world).active}
                   options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
                   onValueChange={(v) => applySettings(world, { ...settings(), language: v })}
                 />
