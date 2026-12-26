@@ -221,7 +221,7 @@ test("a character crosses a stone bridge cut between tiles, and stops at its par
     const p = where();
     expect((p.x - a.x) * out.x + (p.z - a.z) * out.z + 0.3).toBeCloseTo(2, 1);
   } finally { e.destroy(); }
-});
+}, 20_000); // about 4 s alone, over 5 s beside a build
 
 test("two players apart are each given their ground, due as if alone", () => {
   // Their squares apart (columns -1 to 0 and 2), then meeting on column 0.
