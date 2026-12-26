@@ -294,6 +294,21 @@ impl Semantic {
         Ok(scope.expect("a part"))
     }
 
+    /// A labelled field's `id` stands on the group around its text box: what
+    /// only the box takes (`focus`, `type`, `set`) goes to the one inside.
+    fn field_of(&self, i: usize, action: &str) -> usize {
+        if !matches!(action, "focus" | "type" | "set") || self.verbs(i).contains(&action) {
+            return i;
+        }
+        let mut boxes = (0..self.nodes.len()).filter(|&k| {
+            k != i && TEXT_ROLES.contains(&self.nodes[k].role.as_str()) && self.within(k, i)
+        });
+        match (boxes.next(), boxes.next()) {
+            (Some(k), None) => k,
+            _ => i,
+        }
+    }
+
     /// One part of a selector, inside `scope`.
     fn part(&self, part: &str, scope: Option<usize>) -> Result<usize, Refusal> {
         let inside = |i: usize| scope.is_none_or(|s| i != s && self.within(i, s));
@@ -371,7 +386,7 @@ impl Semantic {
                 VERBS.join(", ")
             )));
         }
-        let i = self.resolve(&act.target)?;
+        let i = self.field_of(self.resolve(&act.target)?, &act.action);
         let n = &self.nodes[i];
         let verbs = self.verbs(i);
         let a11y = |action: A11yAct, path: &str| InjectedInput::A11y {

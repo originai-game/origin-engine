@@ -79,6 +79,19 @@ fn a_component_id_names_its_element_in_dump_ui_touch_and_the_ui_selector() {
         "w-24 h-10",
         &[("role", "button"), ("tabIndex", "0"), ("label", "Jump")],
     ));
+    // A labelled field: its id on the group, its text box inside.
+    ops.extend(view(
+        4,
+        0,
+        "w-24 h-10",
+        &[("agentId", "say"), ("role", "group"), ("label", "Say")],
+    ));
+    ops.extend(view(
+        5,
+        4,
+        "w-24 h-10",
+        &[("role", "textbox"), ("tabIndex", "0"), ("label", "Say")],
+    ));
     let patch = UiPatch {
         ops,
         ..Default::default()
@@ -86,7 +99,7 @@ fn a_component_id_names_its_element_in_dump_ui_touch_and_the_ui_selector() {
     let reply = og_engine_ui_patch(engine, &og_runtime::wire::encode_value(&patch));
     let reply: UiPatchReply = og_runtime::wire::decode(Some(&reply), "reply").unwrap();
     assert!(reply.refusal.is_empty(), "{}", reply.refusal);
-    let script = "0.1:touch:1:down:stick;0.15:touch:1:up:stick;0.2:ui:focus:#bind;0.3:dump_ui:ui.json;0.4:quit";
+    let script = "0.1:touch:1:down:stick;0.15:touch:1:up:stick;0.2:ui:focus:#bind;0.25:ui:focus:#say;0.3:dump_ui:ui.json;0.4:quit";
     og_engine_probe_commands(engine, script.into()).unwrap();
     for _ in 0..60 {
         if og_engine_frame(engine, 1000.0 / 60.0).quit == Some(true) {
@@ -96,7 +109,11 @@ fn a_component_id_names_its_element_in_dump_ui_touch_and_the_ui_selector() {
     let log = og_engine_take_log(engine);
     let refused: Vec<_> = log
         .iter()
-        .filter(|l| l.text.contains("not found") || l.text.contains("no UI node"))
+        .filter(|l| {
+            ["not found", "no UI node", "is not something"]
+                .iter()
+                .any(|refusal| l.text.contains(refusal))
+        })
         .map(|l| &l.text)
         .collect();
     assert!(refused.is_empty(), "the steps were refused: {refused:?}");
