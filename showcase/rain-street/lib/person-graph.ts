@@ -12,7 +12,7 @@ export function person(model: string) {
       walk: { kind: "clip", clip: "walk" },
       run: { kind: "clip", clip: "run" },
       use: { kind: "clip", clip: "use", looping: false, speed: 1.4 },
-      move: { kind: "blend1d", param: "speed", children: [{ motion: "idle", threshold: 0 }, { motion: "walk", threshold: 1.5 }, { motion: "run", threshold: 3.6 }] },
+      move: { kind: "blend1d", param: "speed", children: [{ motion: "idle", threshold: 0 }, { motion: "walk", threshold: 1.4 }, { motion: "run", threshold: 3.6 }] },
     },
     layers: [{
       name: "body",
