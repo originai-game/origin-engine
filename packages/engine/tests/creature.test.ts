@@ -8,6 +8,7 @@ import {clownfish} from "./fixtures/creatures/clownfish.ts";
 import {deer} from "./fixtures/creatures/deer.ts";
 import {fox} from "./fixtures/creatures/fox.ts";
 import {bee,dragonfly} from "./fixtures/creatures/insect.ts";
+import {griffin,peryton} from "./fixtures/creatures/mixed.ts";
 import {trout} from "./fixtures/creatures/trout.ts";
 
 beforeAll(()=>{loadNativeHost();});
@@ -114,6 +115,26 @@ test("one plan grows a bee and a dragonfly, millimetres thick, closed and standi
     const hip=c.bones.find(b=>b.name==="coxa1.L")!.head.y;
     for(const l of c.legs)expect(Math.abs(l.sole.y)/hip).toBeLessThan(0.05);
   }
+},60_000);
+
+test("limbs of two animals make one closed creature on four feet, and legs that cannot stand together are refused",()=>{
+  for(const plan of [griffin,peryton]){
+    const c=grow(coarse(plan));
+    for(const p of c.parts)expect(openEdges(p)).toBe(0);
+    expect(c.legs.length).toBe(4);
+    expect(c.bones.filter(b=>/^bird-primary\d+/.test(b.name)).length).toBe(20);
+    // One skin: some of it moves with a wing and its host's trunk alike.
+    const [body]=c.parts,joined=new Set<string>();
+    for(let i=0;i<body!.weights.length;i+=4){
+      const on=[0,1,2,3].filter(k=>body!.weights[i+k]!>0.2).map(k=>c.bones[body!.joints[i+k]!]!.name);
+      if(on.includes("ribs"))on.forEach(n=>joined.add(n));
+    }
+    expect([...joined]).toContain("bird-shoulder.L");
+  }
+  // A fox's forelegs do not reach the ground a deer's hind ones stand on.
+  const short=fox.limbs!.find(l=>l.name==="foreleg")!;
+  const r=og.procgen.creature({...deer,limbs:deer.limbs!.map(l=>l.name==="foreleg"?short:l)});
+  expect(r.ok?"":r.reason).toContain("'foreleg' cannot stand beside 'hindleg'");
 },60_000);
 
 test("paint lies where the description puts it, whole across a chart's cut, and only where asked",()=>{
