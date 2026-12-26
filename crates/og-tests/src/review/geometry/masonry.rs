@@ -159,6 +159,7 @@ fn stone(
         side: 1024,
         size: glam::Vec2::splat(TILE),
         grain: 0.,
+        lamination: 0.,
         relief,
         color: wire::Color {
             r: color[0],
