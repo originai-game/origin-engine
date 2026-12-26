@@ -1,4 +1,4 @@
-import type { TextSpan } from "@origingame/engine";
+import { og, type TextSpan } from "@origingame/engine";
 import {
   For,
   Icon,
@@ -11,6 +11,7 @@ import {
   parseRichMarkup,
   untrack,
   useClock,
+  useRead,
   type ParsedRichMarkup,
   type RichCharFx,
   type RichPause,
@@ -139,6 +140,7 @@ function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean 
  */
 export function RichText(props: RichTextProps) {
   const look = usePart("rich-text", () => props.part);
+  const touch = useRead((world) => og.input.device(world) === "touch");
   const clock = useClock();
   const parsed = createMemo<ParsedRichMarkup | null>(() => {
     if (props.spans && props.spans.length > 0) return null;
@@ -317,7 +319,9 @@ export function RichText(props: RichTextProps) {
                 fallback={
                   <>
                     <Show when={s().action}>
-                      <InputGlyph action={s().action ?? ""} size="sm" />
+                      <Show when={touch()} fallback={<InputGlyph action={s().action ?? ""} size="sm" />}>
+                        <Text class="font-semibold" glyph={s().action} />
+                      </Show>
                     </Show>
                     <Show when={s().icon}>
                       <Icon class={`size-3.5 ${tone()}`} name={s().icon ?? ""} />

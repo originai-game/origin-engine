@@ -1,3 +1,4 @@
+import { og } from "@origingame/engine";
 import {
   Scroll,
   Show,
@@ -13,6 +14,7 @@ import {
   t,
   untrack,
   useContext,
+  useRead,
   useWorld,
   type ChangeDetails,
   type ChangeOptions,
@@ -151,7 +153,9 @@ export function Tabs(props: TabsProps): UiChild {
   };
 
   const isScrollable = () => orientation() === "horizontal" && props.scrollable !== false;
-  const showBumpers = () => (props.bumpers ?? false) && orientation() === "horizontal";
+  const touch = useRead((world) => og.input.device(world) === "touch");
+  // A thumb presses the tab itself.
+  const showBumpers = () => (props.bumpers ?? false) && !touch() && orientation() === "horizontal";
   const hasPanels = () =>
     Object.prototype.hasOwnProperty.call(props, "panels") &&
     (typeof props.panels === "function" || props.panels !== undefined);

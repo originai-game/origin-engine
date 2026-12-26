@@ -4,8 +4,6 @@ import { Show, Text, View, usePart, useRead } from "@origingame/engine/ui";
 export interface InputGlyphProps {
   /** Input action name whose active device glyph is rendered. */
   action?: string | undefined;
-  /** Hide a redundant shortcut next to an already labelled touch target. Keep standalone prompts visible. */
-  shortcut?: boolean | undefined;
   /** The cap's text without an `action`, and with one on a device the action has no binding on (the last-used device, as og.input.glyph reads it). */
   keyLabel?: string | undefined;
   /** Control size token (`sm`, `md`, `lg`). */
@@ -30,18 +28,20 @@ const CAP = {
 const PAD = { sm: "min-w-5 aspect-square px-0", md: "min-w-6 aspect-square px-0", lg: "min-w-8 aspect-square px-0" };
 
 /**
- * Renders the active input device glyph for an action or a styled key cap fallback.
+ * Renders the active input device glyph for an action or a styled key cap fallback. On touch an action
+ * without a touch binding draws nothing: there is no key to name.
  *
  * Also known as: key hint, key cap, button prompt, button icon, controller glyph, input hint, key icon
  */
 export function InputGlyph(props: InputGlyphProps) {
-  const touch = useRead((world) => og.input.device(world) === "touch");
+  // A thumb presses no key: the touch control says what it does itself.
+  const pressable = useRead((world) => !props.action || og.input.device(world) !== "touch" || og.input.glyph(world, props.action) !== null);
   const size = () => props.size ?? "md";
   const look = usePart("key", () => props.part);
   const wide = () => (props.keyLabel?.trim().length ?? 0) > 2;
   const ink = () => `leading-none text-trim text-center whitespace-nowrap ${look().piece("label")}`;
   return (
-    <Show when={!props.shortcut || !touch()}>
+    <Show when={pressable()}>
       <View
         hidden
         frame={look().frame}
