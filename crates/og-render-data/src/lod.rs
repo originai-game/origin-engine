@@ -22,7 +22,10 @@ pub const LEVEL_MIN_TRIANGLES: usize = 512;
 
 /// Each coarser level keeps this share of the triangles: two octaves of
 /// screen size apart, so a copy changes level about every second halving.
-pub const LEVEL_SHARE: [f32; 2] = [0.25, 0.0625];
+pub const LEVEL_SHARE: [f32; 4] = [0.25, 0.0625, 0.015625, 0.00390625];
+
+/// Triangles a level keeps at least: fewer save less than its draw.
+const LEVEL_LEAST_TRIANGLES: usize = 64;
 
 /// The coarser levels of a mesh that has none: for each share of
 /// [`LEVEL_SHARE`], indices into the same vertices and the error it was
@@ -101,7 +104,7 @@ pub fn levels(vertices: &[crate::Vertex], indices: &[u32]) -> Vec<(Vec<u32>, f32
     for share in LEVEL_SHARE {
         let previous = out.last().map_or(indices.len(), |l| l.0.len());
         let target = (indices.len() as f32 * share) as usize / 3 * 3;
-        if target < 3 {
+        if target / 3 < LEVEL_LEAST_TRIANGLES {
             break;
         }
         let mut error = 0.0;
@@ -173,9 +176,10 @@ mod tests {
         let (large, _) = sphere(8.0);
         let near = super::levels(&small, &indices);
         let far = super::levels(&large, &indices);
-        assert_eq!(near.len(), 2);
-        assert!(near[1].0.len() < near[0].0.len() && near[0].0.len() * 3 <= indices.len());
-        assert!(near[0].1 > 0.0 && near[1].1 > near[0].1);
+        // 4096 triangles: a quarter, a sixteenth and the 64 a level keeps.
+        assert_eq!(near.len(), 3);
+        assert!(near[0].0.len() * 3 <= indices.len() && near[0].1 > 0.0);
+        assert!((near.windows(2)).all(|l| l[1].0.len() < l[0].0.len() && l[1].1 > l[0].1));
         for ((a, e), (b, f)) in near.iter().zip(&far) {
             assert_eq!(a, b);
             assert_eq!(*f, e * 8.0);
