@@ -486,8 +486,13 @@ impl Face<'_> {
                 by[i] = jaw[i] * (APART / lowest * smooth(1.0 - off / REACH));
             }
         }
-        self.names.push("lips_part".into());
-        self.expressions.push(by);
+        // Keep the original eight slots, including the generated one, when
+        // the pack supplies more expressions after jaw_drop.
+        let at = self
+            .expression("jaw_drop")
+            .map_or(self.names.len(), |i| i + 1);
+        self.names.insert(at, "lips_part".into());
+        self.expressions.insert(at, by);
     }
 
     /// The view the mouth's rules share; none without teeth.
@@ -649,7 +654,15 @@ impl Face<'_> {
             smile(self, 0.0, 0.5, 0.0),
             smile(self, 1.0, 0.0, 1.0),
         ];
-        poses.extend(self.expressions.iter().cloned());
+        // A protruding tongue is intentional. It must not push the tongue
+        // backwards at rest, or change the fit of the other expressions.
+        poses.extend(
+            self.names
+                .iter()
+                .zip(&self.expressions)
+                .filter(|(name, _)| !name.starts_with("tongue_"))
+                .map(|(_, by)| by.clone()),
+        );
         for by in &poses {
             let q = self.posed(by);
             let front = view.outermost(&q, &outside);
