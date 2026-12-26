@@ -2,7 +2,7 @@
 //! stair, wherever its faces look the right way and a value at its vertices
 //! allows. [`crate::place`] does the same over a terrain's heights.
 
-use crate::place::{Band, Placed};
+use crate::place::{Band, Cluster, Placed};
 use og_core::glam::Vec3;
 use og_core::hash::{mix64, unit24_of64};
 use og_core::math::{quat_from_axis_angle, quat_from_rotation_arc};
@@ -19,6 +19,8 @@ pub struct Dress {
     /// How steep the face may be (degrees: 0 level, 90 a wall, 180 a
     /// ceiling).
     pub slope: Band,
+    /// Gathered into patches through the space the surface lies in.
+    pub cluster: Option<Cluster>,
     pub scale: [f32; 2],
     /// 0 upright, 1 along the surface's way out.
     pub align: f32,
@@ -36,6 +38,8 @@ struct Site {
     order: u64,
     at: Vec3,
     normal: Vec3,
+    /// How far inside its patch, 0 the edge to 1.
+    edge: f32,
     /// Whether the density leaves it.
     stands: bool,
 }
@@ -83,11 +87,18 @@ pub fn dress(
                 let of = of[k];
                 of[0] * (1.0 - u - v) + of[1] * u + of[2] * v
             });
+            let at = t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v;
+            let edge = d.cluster.map_or(1.0, |c| {
+                let [x, y, z] = (at / c.scale).to_array();
+                let patch = 0.5 + 0.9 * og_core::noise::perlin3(d.seed ^ 0x9a7c, x, y, z);
+                ((patch - c.threshold) / 0.2 + 0.5).clamp(0.0, 1.0)
+            });
             sites.push(Site {
                 order: mix64(id ^ 0x5eed),
-                at: t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v,
+                at,
                 normal,
-                stands: unit(id, 3) < good * steep,
+                edge,
+                stands: unit(id, 3) < good * steep * edge,
             });
         }
     }
@@ -110,7 +121,7 @@ pub fn dress(
             continue;
         }
         let id = s.order;
-        let scale = d.scale[0] + (d.scale[1] - d.scale[0]) * unit(id, 4);
+        let scale = d.scale[0] + (d.scale[1] - d.scale[0]) * unit(id, 4) * s.edge;
         let up = Vec3::Y.lerp(s.normal, d.align).normalize_or(s.normal);
         let (sin, cos) = og_core::math::sin_cos(std::f32::consts::TAU * unit(id, 5));
         let lean = quat_from_axis_angle(Vec3::new(cos, 0.0, sin), d.tilt * unit(id, 6));
