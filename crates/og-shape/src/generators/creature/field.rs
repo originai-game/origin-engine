@@ -81,18 +81,29 @@ impl Strand {
         let first = ahead(&self.rings[low]);
         let mut best: Option<Hit> = None;
         // Of two places on a bend, the one whose flesh is nearer.
-        let mut take = |k: usize, t: f64| {
-            let h = self.place(p, k, t);
+        let mut take = |k: usize, t: f64, short: f64| {
+            let mut h = self.place(p, k, t);
+            h.distance += short;
             if best.is_none_or(|b| h.distance < b.distance) {
                 best = Some(h);
             }
         };
         if low == 0 && first < 0.0 {
-            take(0, 0.0);
+            take(0, 0.0, 0.0);
         }
-        let mut g0 = first;
+        let (mut g0, mut before) = (first, first);
         for (i, w) in self.rings[low..=high].windows(2).enumerate() {
             let g1 = ahead(&w[1]);
+            // Inside a tight bend planes ahead cross those behind, and a
+            // point comes to lie in two more at once. The nearest it is to
+            // that counts for what it falls short, or the flesh would jump.
+            if i > 0 && before * g0 > 0.0 && g0 * g1 > 0.0 {
+                let short = g0.abs();
+                if short <= before.abs() && short < g1.abs() && short < w[0].width.max(w[0].height)
+                {
+                    take(low + i, 0.0, short);
+                }
+            }
             if g0 >= 0.0 && g1 < 0.0 {
                 let place = |t: f64| p - w[0].at.lerp(w[1].at, t);
                 let (mut from, mut to, mut a, mut b) = (0.0, 1.0, g0, g1);
@@ -106,12 +117,12 @@ impl Strand {
                     }
                     t = from + (to - from) * a / (a - b);
                 }
-                take(low + i, t);
+                take(low + i, t, 0.0);
             }
-            g0 = g1;
+            (before, g0) = (g0, g1);
         }
         if high == last && g0 >= 0.0 {
-            take(last - 1, 1.0);
+            take(last - 1, 1.0, 0.0);
         }
         best.unwrap_or_else(|| Hit {
             distance: f64::INFINITY,
