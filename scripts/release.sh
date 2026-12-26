@@ -23,9 +23,9 @@
 #   scripts/release.sh archive [<version>]      scripts/release-dist.ts over dist/release/<version>/: an archive per target whose platform
 #                                               tarball is there, manifest.json, SHA256SUMS, and SHA256SUMS.minisig when
 #                                               OG_ENGINE_MINISIGN_KEY (the project secret) is set; release.json is the local record
-#   scripts/release.sh archive x.y.z+<sha> [--art-tools <dir>]
+#   scripts/release.sh archive x.y.z+<sha> [--targets <t,...>] [--art-tools <dir>]
 #                                               archive clean x.y.z packs at that full commit into dist/release/x.y.z+<sha>/:
-#                                               <sha>/ (archive, install.sh, art tools, build.json) and main/latest.json,
+#                                               <sha>/ (archives, install.sh, install.ps1, art tools, build.json) and main/latest.json,
 #                                               separate from signed releases (scripts/publish-dev.sh uploads them)
 #   scripts/release.sh previews [<version>]     on the GPU host (gcp-l4, a hardware L4), at the version's commit with a clean
 #                                               templates/looks/: draw every look's catalogue preview with the version's own linux-x64

@@ -7,18 +7,26 @@
 # With --candidate main/latest.json stays, so only a project that pins
 # x.y.z+<sha> gets the build; a later run without it moves main there.
 #
-# It packs linux-x64 (scripts/release.sh pack), builds the offline art tools
-# against the same glibc 2.31, archives x.y.z+<sha> with them
-# (scripts/release-dist.ts writes the files and build.json), runs the
-# install test, then uploads, each object public-read:
+# main only moves to a build every author can install: linux-x64, darwin-arm64
+# and win32-x64. This packs linux-x64 (scripts/release.sh pack); the other two
+# pack the same commit on their own hosts, and their dist/release/x.y.z/
+# origingame-engine-<target>-x.y.z.tgz and pack-<target>.json are copied into
+# this checkout's dist/release/x.y.z/ first. A candidate carries whichever of
+# them are there, and a published build never gains a target: to install and
+# test all three before main moves, publish the candidate with all three.
 #
-#   <sha>/x86_64-unknown-linux-gnu.tar.gz             the engine archive
+# It then builds the offline art tools against the same glibc 2.31, archives
+# x.y.z+<sha> with them (scripts/release-dist.ts writes the files and
+# build.json), runs the install test, then uploads, each object public-read:
+#
+#   <sha>/<target triple>.tar.gz                      the engine archives
 #   <sha>/art-tools-x86_64-unknown-linux-gnu.tar.gz   og-paint, og-rig2d, og-materials and
 #                                                     og-projection at its root
 #                                                     (scripts/install-tools.sh --offline-art --from <dir>)
-#   <sha>/install.sh                                  this commit's launcher installer
+#   <sha>/install.sh, <sha>/install.ps1               this commit's launcher installers
 #   <sha>/engine-docs-v1.json                         API entries from this commit's packed knowledge
-#   <sha>/build.json                                  {version, revision, builtAt, targets, installer, artTools, docs},
+#   <sha>/build.json                                  {version, revision, builtAt, targets, installer,
+#                                                     windowsInstaller, artTools, docs},
 #                                                     written after the files it names; the launcher installs an
 #                                                     x.y.z+<sha> pin through it
 #   main/latest.json                                  build.json's bytes, Cache-Control no-cache, last, and only
@@ -43,6 +51,7 @@ esac
 BASE=https://origin-engine-builds.s3.bhs.io.cloud.ovh.net
 ENDPOINT=https://s3.bhs.io.cloud.ovh.net/origin-engine-builds
 TRIPLE=x86_64-unknown-linux-gnu
+declare -A HOSTED=([darwin-arm64]=aarch64-apple-darwin [win32-x64]=x86_64-pc-windows-msvc)
 ART_TOOLS=(og-paint og-rig2d og-materials og-projection)
 : "${ENGINE_BUILDS_S3_ACCESS_KEY_ID:?publish-dev: set ENGINE_BUILDS_S3_ACCESS_KEY_ID (a workspace secret)}"
 : "${ENGINE_BUILDS_S3_SECRET_ACCESS_KEY:?publish-dev: set ENGINE_BUILDS_S3_SECRET_ACCESS_KEY (a workspace secret)}"
@@ -68,10 +77,25 @@ put() {
   og_say "publish-dev: $BASE/$key"
 }
 
+# The targets main asks for that the list of triples on stdin does not name.
+missing() {
+  local have; have="$(cat)"
+  for t in "$TRIPLE" "${HOSTED[@]}"; do grep -Fqx "$t" <<<"$have" || printf ' %s' "$t"; done
+}
+
 mkdir -p "$dir/$sha"
 if curl -fsS -o "$dir/$sha/build.json" "$BASE/$sha/build.json" 2>/dev/null; then
   og_say "publish-dev: $version is already published"
+  lacks="$(jq -r '.targets | keys[]' "$dir/$sha/build.json" | missing)"
+  [ -n "$candidate" ] || [ -z "$lacks" ] || { og_err "publish-dev: $version was published without$lacks; main needs every target, so publish another commit"; exit 1; }
 else
+  packs="$OG_ROOT/dist/release/${version%%+*}"
+  triples=("$TRIPLE")
+  for t in "${!HOSTED[@]}"; do
+    [ "$(jq -r .revision "$packs/pack-$t.json" 2>/dev/null)" != "$sha" ] || triples+=("${HOSTED[$t]}")
+  done
+  lacks="$(printf '%s\n' "${triples[@]}" | missing)"
+  [ -n "$candidate" ] || [ -z "$lacks" ] || { og_err "publish-dev: no pack of $sha in ${packs#"$OG_ROOT"/} for$lacks; pack it on its own host (scripts/release.sh pack --target) and copy it here"; exit 1; }
   scripts/release.sh pack --target linux-x64
   art="$dir/.art-tools"
   rm -rf "$art"; mkdir -p "$art"
@@ -82,12 +106,13 @@ else
     cargo zigbuild --locked --release -q -p og-cli --features offline-art "${ART_TOOLS[@]/#/--bin=}" --target "$TRIPLE.2.31"
   )
   for t in "${ART_TOOLS[@]}"; do cp "$OG_TARGET_DIR/$TRIPLE/release/$t" "$art/"; done
-  scripts/release.sh archive "$version" --art-tools "$art"
+  scripts/release.sh archive "$version" --targets "$(IFS=,; echo "${triples[*]}")" --art-tools "$art"
   rm -rf "$art"
   OG_RENDERER=none bun tests/install/run.ts --from "$dir" --version "$version" --host-only --core
-  put "$sha/$TRIPLE.tar.gz" application/gzip
+  for t in "${triples[@]}"; do put "$sha/$t.tar.gz" application/gzip; done
   put "$sha/art-tools-$TRIPLE.tar.gz" application/gzip
   put "$sha/install.sh" text/x-shellscript
+  put "$sha/install.ps1" text/plain
   put "$sha/engine-docs-v1.json" application/json
   put "$sha/build.json" application/json
 fi

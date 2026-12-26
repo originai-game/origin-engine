@@ -248,8 +248,9 @@ test("archive pins a clean pack without modifying it or using the production key
     { name: "encode", kind: "function", module: "wire", summary: "", body: "encode(value)" },
   ] });
   expect(pointer).toEqual({ version, revision, builtAt: new Date(pointer.builtAt).toISOString(), targets: { "x86_64-unknown-linux-gnu": entry(key) },
-    installer: entry(`${revision}/install.sh`), artTools: { "x86_64-unknown-linux-gnu": entry(tools) }, docs: entry(docs) });
+    installer: entry(`${revision}/install.sh`), windowsInstaller: entry(`${revision}/install.ps1`), artTools: { "x86_64-unknown-linux-gnu": entry(tools) }, docs: entry(docs) });
   expect(readFileSync(join(out, revision, "install.sh"), "utf8")).toBe(installers().sh);
+  expect(readFileSync(join(out, revision, "install.ps1"), "utf8")).toBe(installers().ps1);
   expect(execFileSync("tar", ["-tzf", join(out, tools)], { encoding: "utf8" })).toBe("og-paint\n");
 }, 20000);
 

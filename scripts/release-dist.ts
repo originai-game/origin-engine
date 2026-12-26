@@ -5,18 +5,18 @@
 // (what the platform's upload takes) and `SHA256SUMS.minisig`.
 //
 //   bun scripts/release-dist.ts <dir> --version <v> [--registry] [--revision <sha>] [--targets <t,...>]
-//   bun scripts/release-dist.ts <dir> --version <x.y.z+sha> [--art-tools <dir>]
+//   bun scripts/release-dist.ts <dir> --version <x.y.z+sha> [--targets <t,...>] [--art-tools <dir>]
 //   bun scripts/release-dist.ts <dir> --version <v> --sign    the files beside the archives again, and the signature,
 //                                                               over the archives in place (they must be the ones
 //                                                               SHA256SUMS names: the install test's passes stand)
 //
 // For x.y.z+<commit>, <dir> is a separate output directory. Read the packs
 // from its sibling x.y.z/ and emit a self-contained build under <commit>/:
-// the archive <target>.tar.gz, engine-docs-v1.json, the launcher's install.sh, with
+// the archives <target>.tar.gz, engine-docs-v1.json, the launcher's install.sh and install.ps1, with
 // `--art-tools <dir>` art-tools-<target>.tar.gz (the dir's files at its root),
 // and build.json, which main/latest.json copies:
 // {version, revision, builtAt, targets: {<target>: {url, sha256}},
-//  installer: {url, sha256}, artTools: {<target>: {url, sha256}}, docs: {url, sha256}}.
+//  installer: {url, sha256}, windowsInstaller: {url, sha256}, artTools: {<target>: {url, sha256}}, docs: {url, sha256}}.
 // Otherwise <dir> (dist/release/<v>/) holds the npm-shaped tarballs packages/engine's
 // pack.sh writes: origingame-engine-<v>.tgz, origingame-engine-<platform>-<v>.tgz
 // (linux-x64 from the orb, darwin-arm64 from its Mac satellite, win32-x64 from
@@ -822,7 +822,9 @@ async function main() {
         renameSync(join(dir, archiveName(version, t)), join(dir, key));
         return [t, entry(key)];
       });
-      writeFileSync(join(dir, revision, "install.sh"), installers().sh, { mode: 0o755 });
+      const { sh, ps1 } = installers();
+      writeFileSync(join(dir, revision, "install.sh"), sh, { mode: 0o755 });
+      writeFileSync(join(dir, revision, "install.ps1"), ps1);
       const artTools: Record<string, { url: string; sha256: string }> = {};
       const art = opt("--art-tools");
       if (art) {
@@ -834,7 +836,7 @@ async function main() {
       }
       const build = { version, revision, builtAt: releasedAt };
       writeEngineDocs(join(dir, revision), join(common, "engine"), build);
-      const doc = `${JSON.stringify({ ...build, targets: Object.fromEntries(entries), installer: entry(`${revision}/install.sh`), artTools, docs: entry(`${revision}/engine-docs-v1.json`) })}\n`;
+      const doc = `${JSON.stringify({ ...build, targets: Object.fromEntries(entries), installer: entry(`${revision}/install.sh`), windowsInstaller: entry(`${revision}/install.ps1`), artTools, docs: entry(`${revision}/engine-docs-v1.json`) })}\n`;
       writeFileSync(join(dir, revision, "build.json"), doc);
       mkdirSync(join(dir, "main"), { recursive: true });
       writeFileSync(join(dir, "main/latest.json"), doc);
