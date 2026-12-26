@@ -1,9 +1,11 @@
+import { og } from "@origingame/engine";
 import {
   Show,
   Text,
   View,
   createSignal,
   untrack,
+  useRead,
   type UiChild,
   type UiEvent,
   usePart,
@@ -59,6 +61,7 @@ function formatKeyCode(code: string): string {
  */
 export function KeybindCapture(props: KeybindCaptureProps): UiChild {
   const look = usePart("binding", () => props.part);
+  const touch = useRead((world) => og.input.device(world) === "touch");
   const internal = createSignal(untrack(() => props.value ?? props.defaultValue ?? ""));
   const listening = createSignal(false);
   const focusAsk = createSignal<string | undefined>(undefined);
@@ -154,7 +157,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
             }
           >
             <InputGlyph
-              action={props.action}
+              action={touch() ? undefined : props.action}
               keyLabel={formatKeyCode(currentValue())}
               size="sm"
             />

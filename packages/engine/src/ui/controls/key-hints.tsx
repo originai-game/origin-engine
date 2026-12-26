@@ -29,8 +29,7 @@ export interface KeyHintsProps {
 /**
  * A row of input hints, each a key cap and what it does. The caps follow the
  * device last used and the player's rebinding, so a hint never names a key
- * in its text. Touch shows the action label once, without a redundant key
- * cap, unless the game supplies an explicit keyLabel.
+ * in its text. On touch a hint of an action is its words alone.
  *
  * ```tsx
  * <KeyHints class="absolute bottom-6 end-6" hints={[
@@ -53,7 +52,7 @@ export function KeyHints(props: KeyHintsProps) {
         {(h) => (
           <View class="flex-row items-center gap-x-1.5">
             <Show when={!!h().keyLabel || !!h().action}>
-              <InputGlyph action={h().action} shortcut={!h().keyLabel} keyLabel={h().keyLabel} size={props.size ?? "sm"} part={props.keyPart} />
+              <InputGlyph action={h().action} keyLabel={h().keyLabel} size={props.size ?? "sm"} part={props.keyPart} />
             </Show>
             <Text class={look().piece("label")}>{h().label}</Text>
           </View>
