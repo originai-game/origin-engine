@@ -6282,9 +6282,32 @@ pub fn litter(
 ) -> Result<LitterResult> {
 }
 
-/// One thing to place over a mesh.
+/// What a DressLayer stands on.
+pub enum DressOn {
+    /// The mesh of `positions` and `indices`.
+    mesh,
+    /// The faces of `cliffs`.
+    cliffs,
+    /// The ground of `heights`.
+    ground,
+}
+
+/// Loose pieces that lie about. Each keeps plants off as the box round it, unless it is under 0.1 m across: they come up between leaves, twigs and grit.
+#[og::desc]
+pub struct DressStrewn {
+    /// As PlaceResult.instances.
+    pub instances: Uint8Array,
+    /// Their prototypes: LandscapeResult.cover, RiverbedResult.gravel.
+    pub meshes: List<GroundMesh>,
+    /// The kind each mesh is drawn for. Instances of any other kind are passed over. Empty: 0, 1, 2 and on.
+    pub kinds: Uint32Array,
+}
+
+/// One thing to place.
 #[og::desc]
 pub struct DressLayer {
+    /// What it stands on.
+    pub on: DressOn,
     /// Its instances' kind, 0 to 65535.
     #[og::max(65535)]
     pub kind: u32,
@@ -6292,8 +6315,13 @@ pub struct DressLayer {
     pub tags: u32,
     /// The stream's seed. Its places are its own: another layer's do not move them.
     pub seed: u32,
-    /// How often it stands at each vertex, 0 to 1. Empty: everywhere. og.procgen.weathering's moss, damp or runoff on the same mesh, or 1 less one of them.
+    /// How often it stands at each vertex of the mesh or sample of the ground, 0 to 1; not for the cliffs, which take damp. Empty: everywhere. og.procgen.weathering's moss, damp or runoff on the same mesh, or 1 less one of them.
     pub density: Float32Array,
+    /// How far it keeps to where a cliff's weathering leaves it wet or overgrown: 0 it stands on any of its faces, 1 on those alone. For a layer on the cliffs.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub damp: f32,
     /// The least distance between two. Where the density falls they thin out and the rest keep their places.
     #[og::default(0.2)]
     #[og::min(0.001)]
@@ -6351,22 +6379,22 @@ pub struct DressLayer {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub sink: f32,
-    /// The open height it needs straight above. It stands nowhere the mesh hangs over it lower than this, nor on a face that lies inside another part of the mesh, as where a cliff's blocks run into each other. 0: anywhere.
+    /// The open height it needs straight above. It stands nowhere the mesh or anything else given hangs over it lower than this, nor on a face that lies inside another part of them, as where a cliff's blocks run into each other. 0: on the mesh alone anywhere; with cliffs, an outcrop or strewn pieces, anywhere outside them.
     #[og::min(0)]
     #[og::max(1000)]
     #[og::unit(m)]
     pub headroom: f32,
 }
 
-/// A mesh to place things over and what to place.
+/// What to place things over, what stands in their way and what to place.
 #[og::desc]
 pub struct DressDesc {
-    /// x y z per vertex.
+    /// A mesh of one's own, x y z per vertex. Empty: none.
     #[og::unit(m)]
     pub positions: Float32Array,
     /// Triangles, counter-clockwise seen from outside.
     pub indices: Uint32Array,
-    /// The ground the mesh stands in, in the mesh's frame: heights in rows from its zero towards +x and +z. Nothing stands on a face under it. Empty: none.
+    /// The ground, in the same frame: heights in rows from its zero towards +x and +z, as basin, riverbed and landscape give them. Nothing stands on a face under it. Empty: none.
     pub heights: Float32Array,
     /// The ground's samples along x.
     pub columns: u32,
@@ -6374,16 +6402,22 @@ pub struct DressDesc {
     #[og::default(1, 1)]
     #[og::unit(m)]
     pub spacing: Vector2,
+    /// Rock faces: basin.cliffs, and riverbed's boulders after them. Layers on the cliffs stand on them; none stands inside one.
+    pub cliffs: List<BasinCliff>,
+    /// What og.procgen.outcrop laid: nothing stands inside its blocks or, short of its headroom, under them.
+    pub outcrop: Option<OutcropBlocks>,
+    /// Loose pieces to keep out of in the same way: slabs and stones.
+    pub strewn: List<DressStrewn>,
     /// What to place, in order.
     pub layers: List<DressLayer>,
 }
 
-/// Instances over any mesh, as og.procgen.place's over a terrain: grass on the ledges of a cliff, moss on a wall, rubble on a stair, ferns in what stays damp. They sit on the mesh's own triangles in its frame; give the entity that draws them the mesh's transform. Hand the instances to og.terrain.createInstances.
+/// Instances over rock and ground that keep out of what lies there: grass and ferns on the ledges of a cliff and between the slabs under it, moss on a wall, rubble on a stair. For a valley hand it basin.cliffs, the outcrop and the strewn pieces as they came: `{cliffs: basin.cliffs, outcrop, strewn: [{instances: slabs.placement.instances, meshes: slabs.cover}], heights, columns, spacing, layers: [{on: 'cliffs', damp: 0.7, headroom: 0.4}, {on: 'ground', density, headroom: 0.4}]}`. They sit on the triangles themselves, in the frame of what was given; give the entity that draws them its transform. Hand the instances to og.terrain.createInstances.
 #[og::aliases(
     "scatter on mesh, surface scatter, place on mesh, moss on walls, plants on ruins, grass on ledges, mesh instances, dressing"
 )]
 #[og::returns(
-    "Refused for a mesh that is empty or not finite, indices out of range, a density of another length or outside 0 to 1, a value outside its range, or a radius so small it draws more than four million places."
+    "Refused with nothing to stand on, for a mesh that is empty or not finite, indices out of range, a density of another length or outside 0 to 1, a value outside its range, or a radius so small it draws more than four million places."
 )]
 pub fn dress(
     /// The mesh and its layers.

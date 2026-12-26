@@ -93,3 +93,59 @@ test("nothing stands under the ground, under a low roof or inside another block"
   expect(og.procgen.dress({...scene,columns:3,heights:new Float32Array(4)}).ok).toBe(false);
   expect(og.procgen.dress({...scene,layers:[{headroom:-1}]}).ok).toBe(false);
 });
+
+test("a valley's cliffs, outcrop and slabs go in as they came, and nothing stands inside or close under them",()=>{
+  // Ground 12 m square, level but for a scarp of 5 m across the middle, where the outcrop's blocks lie.
+  const columns=49,spacing={x:0.25,y:0.25},heights=new Float32Array(columns*columns).map((_,i)=>5*Math.min(1,Math.max(0,(i%columns/4-5)/2)));
+  const must=<T,>(r:{ok:true;value:T}|{ok:false;reason:string})=>{if(!r.ok)throw Error(r.reason);return r.value;};
+  const outcrop=must(og.procgen.outcrop({columns,heights,spacing,joint:1.5,bed:1,seed:3,variants:4}));
+  // One prototype, a slab 2 × 0.2 × 1 m about its middle, laid as kind 7 0.4 m over the ground at x = 2, z = 3, turned a quarter; kind 8 is another's.
+  const p=[-1,-0.1,-0.5, 1,-0.1,-0.5, 1,0.1,-0.5, -1,0.1,-0.5, -1,-0.1,0.5, 1,-0.1,0.5, 1,0.1,0.5, -1,0.1,0.5];
+  const slab={positions:Float32Array.from(p),colors:new Float32Array(24),uvs:new Float32Array(16),indices:Uint32Array.from([0,1,2]),joins:true};
+  const grit={...slab,positions:slab.positions.map(v=>v*0.04)};
+  const laid=new Uint8Array(96),v=new DataView(laid.buffer);
+  for(const [i,[x,z,kind]] of [[2,3,7],[2,8,8],[2,10,9]].entries()){
+    [x!,0.4,z!].forEach((n,k)=>v.setFloat32(32*i+4*k,n,true));
+    v.setInt16(32*i+14,Math.round(Math.SQRT1_2*32767),true);v.setInt16(32*i+18,Math.round(Math.SQRT1_2*32767),true);
+    for(const k of [20,22,24])v.setUint16(32*i+k,0x3c00,true);
+    v.setUint16(32*i+26,kind!,true);
+  }
+  const strewn=[{instances:laid,meshes:[slab,grit],kinds:Uint32Array.from([7,9])}];
+  // A cliff of one shelf 1 m up over x 0 to 4, z 4 to 6: dry along x = 0, half wet or half overgrown, which is enough, along x = 4.
+  const shelf=Float32Array.from([0,1,6, 4,1,6, 4,1,4, 0,1,4]),wet=[0,0,0,0, 128,0,0,0, 0,0,0,128, 0,0,0,0];
+  const cliff={bed:1,mesh:{positions:shelf,normals:new Float32Array(12),uvs:new Float32Array(8),indices:Uint32Array.from([0,1,2,0,2,3])},aging:{amounts:Uint8Array.from(wet),patch:1,patchiness:0,fade:{r:1,g:1,b:1},stain:{r:1,g:1,b:1},moss:{r:1,g:1,b:1}}};
+  const lay=(layer:Layer,more:object={})=>{
+    const {instances,count}=must(og.procgen.dress({heights,columns,spacing,layers:[{seed:9,radius:0.15,...layer}],...more})),d=new DataView(instances.buffer,instances.byteOffset);
+    return Array.from({length:count},(_,i)=>[0,4,8].map(k=>d.getFloat32(32*i+k,true)));
+  };
+  const all=lay({on:"ground"}),around=(headroom:number,more:object)=>{
+    const kept=new Set(lay({on:"ground",headroom},more).map(String));
+    expect(all.filter(q=>kept.has(String(q))).length).toBe(kept.size);
+    return all.filter(q=>!kept.has(String(q)));
+  };
+  // On the ground as it is drawn.
+  for(const [x,y] of all)expect(Math.abs(y!-5*Math.min(1,Math.max(0,(x!-5)/2)))).toBeLessThan(1e-3);
+  // The slab lies 0.5 m either way along x and 1 along z after its turn, 0.3 m clear of the ground: only what is taller keeps out, and grit and a kind not named keep nothing off.
+  const under=(q:number[])=>Math.abs(q[0]!-2)<0.5&&Math.abs(q[2]!-3)<1;
+  expect(around(0,{strewn})).toEqual([]);
+  expect(around(0.25,{strewn})).toEqual([]);
+  expect(around(0.35,{strewn})).toEqual(all.filter(under));
+  expect(all.filter(under).length).toBeGreaterThan(40);
+  // Inside a block it asks for no headroom to be kept off; what goes is where the outcrop says it covers the ground.
+  const lost=around(0,{outcrop}),covered=(q:number[])=>outcrop.covered[Math.round(q[2]!*4)*columns+Math.round(q[0]!*4)]!;
+  expect(lost.length).toBeGreaterThan(100);
+  expect(lost.every(q=>covered(q)>0)).toBe(true);
+  // The shelf roofs the ground under it, and carries plants where it is wet.
+  expect(around(1.1,{cliffs:[cliff]})).toEqual(all.filter(q=>q[0]!<4&&q[2]!>4&&q[2]!<6));
+  const [any,damp]=[0,1].map(damp=>lay({on:"cliffs",damp},{cliffs:[cliff]}));
+  for(const q of any!)expect(Math.abs(q[1]!-1)).toBeLessThan(1e-3);
+  expect(damp!.length/any!.length).toBeCloseTo(0.5,1);
+  expect(damp!.filter(q=>q[0]!<0.5).length).toBeLessThan(any!.filter(q=>q[0]!<0.5).length/2);
+  // Density 0 there clears that part of the ground.
+  expect(lay({on:"ground",density:heights.map((_,i)=>i%columns<20?0:1)}).every(q=>q[0]!>=4.75)).toBe(true);
+  const refused=(d:object)=>expect(og.procgen.dress(d).ok).toBe(false);
+  refused({layers:[{on:"ground"}]});
+  refused({heights,columns,spacing,layers:[{}]});
+  refused({heights,columns,spacing,layers:[{on:"ground",damp:0.5}]});
+  refused({cliffs:[cliff],layers:[{on:"cliffs",density:new Float32Array(4)}]});
+});
