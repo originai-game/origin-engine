@@ -681,7 +681,8 @@ impl Probe {
         matches!(r, Ok(r) if r.status == Status::Pass)
     }
 
-    /// Runs the `on` steps whose expectation holds now.
+    /// Runs the `on` steps whose expectation holds now. The game's facts are
+    /// read once for all of them, and again after a step that ran.
     fn fire_armed(&mut self, world: &mut World, script: &mut Script) {
         for mut armed in std::mem::take(&mut script.armed) {
             if self.stopped() || !self.holds(world, &armed.when) {
@@ -692,8 +693,10 @@ impl Probe {
             armed.then.at = script.seconds(world);
             let _ = self.expect_args(world, &armed.when, Some(armed.then.at));
             let outcome = self.execute(world, &armed.then);
+            self.checks.facts = None;
             self.done(script, &armed.step, armed.since, world.time().tick, outcome);
         }
+        self.checks.facts = None;
     }
 
     /// The script is over: an `on` step still waiting never held, a failed
@@ -705,6 +708,7 @@ impl Probe {
             self.checks.quiet = true;
             let last = self.expect_args(world, &armed.when, Some(script.seconds(world)));
             self.checks.quiet = false;
+            self.checks.facts = None;
             let reason = match last {
                 Ok(mut r) => {
                     r.status = Status::Fail;

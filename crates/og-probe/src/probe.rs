@@ -485,6 +485,7 @@ impl Probe {
                 assertions: Rc::default(),
                 invariants: Vec::new(),
                 quiet: false,
+                facts: None,
                 events: BTreeMap::new(),
                 event_base: BTreeMap::new(),
             },
