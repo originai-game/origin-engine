@@ -27,7 +27,7 @@ export interface ChoiceListProps {
   choices: readonly DialogueChoice[] | undefined;
   /** Runs when the player picks a reply, with its `index`. */
   onChoose: (index: number, e: UiEvent) => void;
-  /** The input actions that pick the rows in order, each drawn as its key before its row (`["choice1", "choice2"]`). A row past them shows its number, and so does a row whose action has no binding on the device in use (a number key, with a gamepad in hand). */
+  /** The input actions that pick the rows in order, each drawn as its key before its row (`["choice1", "choice2"]`). A row whose action has no binding on the device in use (a number key, with a gamepad in hand) shows its number instead; a row past them, or every row without them, has no key and shows none. */
   actions?: readonly string[] | undefined;
   /** The word before a row's words for its `kind` (`(kind) => t(`reply.${kind}`)`); none without it, or where it answers nothing. */
   kindLabel?: ((kind: string) => string | undefined) | undefined;
@@ -43,7 +43,7 @@ export interface ChoiceListProps {
 
 /**
  * The replies a conversation offers, as games show them: a stack of slim
- * strips, each starting at the key that picks it. The strip
+ * strips, each starting at the key that picks it when it has one (`actions`). The strip
  * under the pointer or the focus lights up; a reply that cannot be chosen is
  * pale and says why. The rows take the pointer, the keyboard and the
  * gamepad; the first that can be chosen has the focus. Give it to a
@@ -90,7 +90,9 @@ export function ChoiceList(props: ChoiceListProps): UiChild {
               data-compact={compact() || undefined}
               class={`w-full flex-row items-center ${compact() ? "gap-x-2" : "gap-x-4"}`}
             >
-              <InputGlyph action={props.actions?.[at()]} keyLabel={String(at() + 1)} size="sm" part="key-badge" disabled={c().enabled === false} />
+              <Show when={props.actions?.[at()]}>
+                <InputGlyph action={props.actions?.[at()]} keyLabel={String(at() + 1)} size="sm" part="key-badge" disabled={c().enabled === false} />
+              </Show>
               <Show when={props.kindLabel?.(c().kind ?? "")}>
                 <Text class={`flex-none text-trim ${look().piece("kind")} ${look().piece(`kind-${c().kind ?? ""}`)}`}>
                   {props.kindLabel?.(c().kind ?? "")}
