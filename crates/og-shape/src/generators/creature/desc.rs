@@ -280,6 +280,8 @@ pub struct Blades {
     /// colour and a width (m, 0 none).
     pub shaft: (DVec3, f64),
     pub margin: (DVec3, f64),
+    /// How much of its colour the margin shows (0..1).
+    pub edge: f64,
     /// Its barbs: from one to the next (m, 0 none), the angle they leave the
     /// shaft at (radians), how high they stand (m) and how far its edge is
     /// frayed between them (0..1).
@@ -308,6 +310,9 @@ pub struct Blade {
     /// way, and out of its row's face.
     pub bend: f64,
     pub bow: f64,
+    /// How far it turns across, from one edge to the other (radians), its
+    /// edges away from its row's face.
+    pub cup: f64,
     /// How far it is turned about its own length (radians), so each lies
     /// over the next.
     pub roll: f64,
@@ -595,6 +600,7 @@ impl Limb {
                 colour(&format!("{who}: {what}"), c)?;
                 within(&format!("{who}: {what} width"), w, 0.0, 1.0)?;
             }
+            within(&format!("{who}: margin strength"), row.edge, 0.0, 1.0)?;
             within(&format!("{who}: barbs"), row.barbs, 0.0, 1.0)?;
             let right = core::f64::consts::FRAC_PI_2;
             within(&format!("{who}: barb (radians)"), row.barb, 0.05, right)?;
@@ -622,6 +628,7 @@ impl Limb {
                     ("sweep", b.sweep),
                     ("bend", b.bend),
                     ("bow", b.bow),
+                    ("cup", b.cup),
                     ("roll", b.roll),
                 ] {
                     within(&format!("{who}: {what} (radians)"), v, -pi, pi)?;
