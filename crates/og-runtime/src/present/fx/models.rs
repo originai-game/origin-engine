@@ -277,6 +277,7 @@ fn expression(
             }
             "jaw_drop" | "jawOpen" | "viseme_aa" => jaw,
             "lips_part" => jaw * 0.35,
+            "upper_lip_raiser_l" | "upper_lip_raiser_r" => jaw * 0.5,
             "lip_pucker_l" | "lip_pucker_r" | "mouthPucker" | "viseme_O" => round,
             "lip_stretcher_l" | "lip_stretcher_r" | "mouthStretchLeft" | "mouthStretchRight"
             | "viseme_E" => wide,

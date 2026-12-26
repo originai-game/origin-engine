@@ -384,15 +384,23 @@ impl Face<'_> {
             *p = was[k] + (*p - was[k]) * ride[k];
             self.at[tongue[k]] = *p;
         }
-        for by in &mut self.expressions {
+        let drop = self.expression("jaw_drop");
+        for (index, by) in self.expressions.iter_mut().enumerate() {
             let jaw: Vec<DVec3> = arch.iter().map(|&i| by[i]).collect();
             if jaw.iter().all(|d| d.length() < 1e-4) {
                 continue;
             }
             let carry = affine(&tooth, &jaw);
+            // The jaw fit extrapolates past its hinge at the back of the
+            // tongue. Let the floor of the mouth descend with the incisors
+            // there too, without constraining independent tongue gestures.
+            let floor = (Some(index) == drop).then(|| jaw.iter().map(|d| d.y).fold(0.0, f64::min));
             for ((&i, p), r) in tongue.iter().zip(&now).zip(&ride) {
                 let pull = (carry(*p) - by[i]) * *r;
                 by[i] += pull;
+                if let Some(dy) = floor {
+                    by[i].y = by[i].y.min(dy);
+                }
             }
         }
     }
