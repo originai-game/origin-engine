@@ -1046,8 +1046,7 @@ impl Probe {
                     "the script holds the clock (`pause`), so nothing it waits for can change; `resume` first".into(),
                 );
             }
-            let ticks = (seconds * f64::from(world.time().rate)).round() as u64;
-            Ok(ticks.min(PLAYTEST_MAX_TICKS))
+            Ok((seconds * f64::from(world.time().rate)).round() as u64)
         })();
         let limit = match limit {
             Ok(limit) => limit,

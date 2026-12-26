@@ -446,6 +446,20 @@ fn a_wait_step_holds_the_script_until_its_expectation_and_keeps_the_spacing_afte
     let checked = h.probe.take_expectations();
     assert_eq!(checked.len(), 1);
     assert_eq!(checked[0].status, og_probe::Status::Fail);
+
+    // Its limit is the seconds written, past a minute too.
+    h.probe
+        .schedule(
+            &h.world,
+            "0:wait:61:entity:player:og.Transform.position.x<0;0:teleport:crate:3,0,0",
+        )
+        .unwrap();
+    for _ in 0..3660 {
+        h.probe.step(&mut h.world).unwrap();
+    }
+    assert_eq!(crate_x(&h), 1.0, "held for its 61 s");
+    h.probe.step(&mut h.world).unwrap();
+    assert_eq!(crate_x(&h), 3.0);
 }
 
 /// A `screenshot` step writes, beside each frame, what the frame is of; the
