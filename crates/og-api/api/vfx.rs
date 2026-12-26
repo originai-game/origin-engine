@@ -1,4 +1,5 @@
 //! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, solids, debris, wind, forces, fog, stirred water, contacts with what is in their way, changes to the model it is on, flipbooks, shakes, hit stops, slow motion, screen effects and sounds.
+//! The effect itself is a file the game writes, drawn before it is built: `og api show file:vfx` gives the steps.
 //! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
 #![og::module(vfx, core(VfxEvent, VfxEnded, VfxHit, spawn, VfxSpawnDesc))]
 
@@ -27,7 +28,7 @@ pub struct VfxHitStop;
 /// Plays a composed effect at the entity's MatrixWorld from startTick. Global and group scale multiply; zero pauses cues and particles alike. Hit stops and slow-motion elements hold it only with pauseOnHitStop.
 #[og::component]
 pub struct Vfx {
-    /// The effect (og.load.vfx); 0 plays nothing.
+    /// The effect (og.load.vfx), a `file.vfx` made for this game (`og api show file:vfx` gives the steps); 0 plays nothing.
     pub asset: VfxAsset,
     /// Its random seed: what `random` values, emitters and sound pitches pick (instances with different seeds differ).
     pub seed: u32,

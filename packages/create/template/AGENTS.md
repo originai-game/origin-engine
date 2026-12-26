@@ -20,3 +20,11 @@ Design the HUD and the menus before writing the first of them; `src/skin.ts` sta
 - Verify & run: `og check`, `og test`, `og dev`, `og run --headless --commands "..."`, `og probe`, `og build`, `og preview ui`, `og inspect ui`, `og game`, `og eval`, `og experiment`, `og schema`.
 - Author atomically with `og apply`/`set`/`mv`/`rm`.
 - Keep simulation deterministic (`og.rng`, `og.Time`); read sim state in UI via `useRecord` / `useResource` and keep `useStore` for UI session state.
+
+## Effects
+
+Every hit, ability and ultimate the player sees has an effect made for this game, in `content/fx/`. `og api show file:vfx` gives the steps in full; read it before writing one.
+
+1. Draw it first: `og brief effect "<what is seen at this beat>" --reference <screenshot of the game>` prints the prompt for each beat's picture.
+2. Build it as a `file.vfx`, the main shape before anything else, and play it with `og.vfx.spawn`.
+3. Set it beside its pictures with `og preview vfx <id> --keys <folder>` and change what differs, until each beat reads as its picture does.

@@ -1406,8 +1406,29 @@ pub enum EffectInputOrRef {
 }
 
 input! {
-    /// A composed effect: elements on a timeline of named beats. Look at it with `og preview vfx`
-    /// (`--layered` for a 2D game) and change what is wrong, one thing at a time:
+    /// A composed effect: elements on a timeline of named beats. Each one is made for its game,
+    /// from drawings, in this order. An ultimate takes all of it, a small hit 1 and 4 to 6.
+    ///
+    /// 1. Say what is seen at each beat: as it gathers, at the instant it strikes, as it bursts, in
+    ///    what it leaves. Name the main shape, which way it goes and what it is made of, taken from
+    ///    who casts it and where. If the lines would fit another game's hero, choose again: a ring, a
+    ///    column of light and sparks fit them all.
+    /// 2. Draw each beat before building any: `og brief effect "<its line>" --reference <screenshot
+    ///    of the game>` prints the prompt for an image generator. Give it the picture before as
+    ///    well, so that all are one effect. Save them in one folder, named after `events`:
+    ///    gather.png, strike.png, burst.png, fade.png. With no image generator, keep the lines.
+    /// 3. List what the pictures show, large to small, and which element makes each. For a flame,
+    ///    a slash or a crack no `shape` gives, `og brief effectPart` prints the prompt for its mask.
+    /// 4. Build the burst's main shape and nothing else, until its outline is the picture's. Then add
+    ///    what it throws off, what it does to the ground, the light and the air, then the other beats.
+    /// 5. `og preview vfx <id> --keys <folder>` sets the pictures over the effect's frames
+    ///    (`--layered` for a 2D game). Change what differs most, and look again, until each beat
+    ///    reads as its picture does.
+    /// 6. Play it in the game and look through the game's own camera, frame by frame.
+    ///
+    /// The examples below each show one mechanism, bare. They are not a look to start from.
+    ///
+    /// What is wrong, and what to change:
     ///
     /// - It reads as sparks and thin light: it has no main shape. Give the blow one large `mesh`
     ///   or `solid`, as tall as what it hits; particles come second.
@@ -1433,7 +1454,7 @@ input! {
     /// - Things thrown round a centre all go one way: `rotate` turns about z, then y, then x, so
     ///   [0, i * 36, -80] fans jets over the ground and [90, 0, i * 30] fans what points up.
     /// - One element cannot be seen: `--layers` with its index shows it alone.
-    #[schemars(extend("x-og-aliases" = "visual effect, hit spark, impact, impact frame, speed lines, anime effect, cel effect, cel smoke, ultimate, spell, charge up, channelled beam, muzzle flash, explosion, screen flash, aura"))]
+    #[schemars(extend("x-og-aliases" = "visual effect, special effect, hit effect, hit spark, impact, impact frame, speed lines, anime effect, cel effect, cel smoke, ultimate, ultimate skill, ultimate attack, special move, skill effect, spell, spell effect, magic effect, charge up, channelled beam, heal effect, buff effect, level up, level up effect, pickup effect, attack effect, muzzle flash, explosion, explosion effect, portal, screen flash, aura, VFX Graph, Niagara"))]
     VfxInput {
         /// When it ends. What an emitter or a trail left lives out after it.
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
@@ -1525,6 +1546,7 @@ input! {
 pub enum VfxNode {
     /// Particles: sparks, smoke, dust, embers, fire, motes, rain. Most of what an effect throws
     /// off.
+    #[schemars(extend("x-og-aliases" = "particle effect, particle system, smoke, smoke puff, dust, dust cloud, embers, fire, sparks, snow, falling leaves"))]
     Emitter {
         /// Written here, or a `file.particles`.
         asset: EmitterInputOrRef,
@@ -1535,6 +1557,7 @@ pub enum VfxNode {
     },
     /// A shape drawn with an effect material, unlit: a shock wave, a slash, a dome, a beam of
     /// energy, a flash of rays.
+    #[schemars(extend("x-og-aliases" = "sword slash, slash effect, slash arc, shock wave, energy shield, force field bubble, magic circle"))]
     Mesh {
         shape: VfxShape,
         /// Written here, or a `file.effect`. `{}` is plain white.
@@ -1884,6 +1907,7 @@ pub enum VfxNode {
     /// within the radius of its height take it; elsewhere it does nothing. It is drawn only: no
     /// body floats differently, so push bodies with `force`. A blow is a life of 0.05; a column
     /// that rises is a strength below 0.
+    #[schemars(extend("x-og-aliases" = "water splash, car splash, splash effect, water column, wake"))]
     Water {
         /// disc (the default), ring (a shock wave: grow the radius), or strip (a slash, a dash, a
         /// beam) along the element's -Z, the element in its middle.
