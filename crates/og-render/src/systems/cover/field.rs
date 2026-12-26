@@ -9,10 +9,10 @@
 //! texel `w` lives in slot `w mod side`, so as the camera moves only the
 //! texels that come into a level's window are written, and a reader
 //! reads it at the world position's place on the torus. Changes to the year
-//! or a terrain's tiles refresh [`BAND_ROWS`] rows per frame until the torus
-//! is current; a terrain that comes, goes or changes, or its covers, refresh
-//! what it lies under at once. What a terrain lies under none of costs it
-//! nothing.
+//! or a terrain's tiles, or how far its copies reach (a camera that zooms),
+//! refresh [`BAND_ROWS`] rows per frame until the torus is current; a
+//! terrain that comes, goes or changes, or its covers, refresh what it lies
+//! under at once. What a terrain lies under none of costs it nothing.
 //!
 //! **Texels** (cover_field_update.wgsl): each cover's chance there by the
 //! kernel's rules (the same `cover_growth` the copies and blades grow by,
@@ -58,6 +58,10 @@ use std::hash::{Hash, Hasher};
 pub(crate) const MAX_LEVELS: usize = 4;
 /// Rows of each level rewritten every frame.
 const BAND_ROWS: u32 = 32;
+/// How far a cover's reach, as the texels code it, may stray from what they
+/// hold before they are written again: 3% of the distance, within the copies'
+/// own fade.
+const REACH_HELD: f32 = 0.0036;
 /// Where the far canopy starts with no tree to hand over from (m).
 const NEVER: f32 = 1e30;
 /// The update's uniform slot (the dynamic offset's alignment).
@@ -161,6 +165,9 @@ struct Job {
     job: wgpu::Buffer,
     covers: wgpu::Buffer,
     uploaded: Option<u64>,
+    /// The covers' reaches the texels hold, and the terrain's key as
+    /// they were written.
+    reaches: (u64, [f32; MAX_COVERS]),
     /// Its group and the density maps it binds.
     group: Option<(Maps, wgpu::BindGroup, wgpu::BindGroup)>,
 }
@@ -485,6 +492,8 @@ impl CoverField {
         // Each drawn terrain's covers as the kernel's job and the field's table.
         let mut given: Vec<Given> = Vec::new();
         let mut jobs: Vec<Option<Planned>> = Vec::new();
+        // What the terrains lie over whose copies reach farther or less far.
+        let mut reached: Vec<Rect> = Vec::new();
         update.jobs.truncate(draws.len());
         for (i, d) in draws.iter().enumerate() {
             let t = &scene.world.terrains[d.terrain()];
@@ -536,13 +545,16 @@ impl CoverField {
                     .unwrap_or(n);
                 table[n] = c.gpu(k, map);
             }
-            let mut data = std::collections::hash_map::DefaultHasher::new();
-            bytemuck::bytes_of(&job.gpu).hash(&mut data);
-            clear.key.hash(&mut data);
-            bytemuck::cast_slice::<_, u8>(&table).hash(&mut data);
-            let fingerprint = data.finish();
+            // The reaches apart: they follow the camera's focal length, so
+            // a zoom moves them every frame.
+            let mut reaches = [0.0; MAX_COVERS];
+            for (to, c) in reaches.iter_mut().zip(&mut table) {
+                *to = std::mem::take(&mut c.far[0]);
+            }
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            fingerprint.hash(&mut hasher);
+            bytemuck::bytes_of(&job.gpu).hash(&mut hasher);
+            clear.key.hash(&mut hasher);
+            bytemuck::cast_slice::<_, u8>(&table).hash(&mut hasher);
             // Brush strokes must change the ground tint with the blades.
             // The rolling refresh for arriving tiles can lag by a full sweep.
             scene.terrain_revision(t.terrain.index()).hash(&mut hasher);
@@ -552,11 +564,28 @@ impl CoverField {
                 .hash(&mut hasher);
             maps.hash(&mut hasher);
             let over = Rect::of(t.transform, layout.size, origin);
-            given.push((hasher.finish(), over));
+            let key = hasher.finish();
+            given.push((key, over));
             if update.jobs.len() <= i {
                 update.jobs.push(Job::new(device));
             }
             let j = &mut update.jobs[i];
+            let held = j.reaches.1.iter().zip(&reaches);
+            if j.reaches.0 != key || held.into_iter().any(|(a, b)| (a - b).abs() > REACH_HELD) {
+                // Under another key they are written at once with the rest.
+                if j.reaches.0 == key {
+                    reached.push(over);
+                }
+                j.reaches = (key, reaches);
+            }
+            for (c, reach) in table.iter_mut().zip(j.reaches.1) {
+                c.far[0] = reach;
+            }
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            bytemuck::bytes_of(&job.gpu).hash(&mut hasher);
+            clear.key.hash(&mut hasher);
+            bytemuck::cast_slice::<_, u8>(&table).hash(&mut hasher);
+            let fingerprint = hasher.finish();
             // The job's header and the words it carries: a longer one
             // takes a larger buffer, and a group over it.
             if j.job.size() < job.byte_len() as u64 {
@@ -611,6 +640,7 @@ impl CoverField {
             .zip(&jobs)
             .filter(|(c, _)| self.contents.iter().any(|o| o.0 == c.0 && o.1 != c.1))
             .filter_map(|(_, j)| Some(j.as_ref()?.over))
+            .chain(reached)
             .collect();
         self.contents = contents;
         if key != self.year {
@@ -1058,6 +1088,7 @@ impl Job {
         Job {
             job: Job::job_buffer(device, og_cover::gpu::JOB_MIN_BYTES),
             uploaded: None,
+            reaches: (0, [0.0; MAX_COVERS]),
             covers: make(
                 "cover field covers",
                 (MAX_COVERS * std::mem::size_of::<CoverGpu>()) as u64,
