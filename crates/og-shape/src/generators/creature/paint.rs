@@ -466,7 +466,7 @@ pub(super) fn flesh(c: &Creature, field: &Field<'_>, part: &Part, cell: f64) -> 
         let l = limb(s);
         !(l.tones.is_empty() && l.marks.is_empty() && l.scales.is_empty())
     });
-    if !painted && !field.loose.iter().any(|b| ringed(b)) {
+    if !painted && !field.loose.iter().any(&ringed) {
         return None;
     }
     // Eyeballs need fewer than a body.
