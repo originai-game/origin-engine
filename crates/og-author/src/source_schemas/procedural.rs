@@ -1699,7 +1699,7 @@ pub enum VfxNode {
         turn: Option<[f32; 2]>,
     },
     /// A soft ball of light seen from anywhere: a flash, a charge, a core. Cheap; one behind most
-    /// bright beats.
+    /// bright beats. It fades out over its life: for one that holds, use a `mesh`.
     Glow {
         /// Its width (1).
         #[schemars(extend("x-og-unit" = "m"))]
