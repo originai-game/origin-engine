@@ -104,7 +104,7 @@ pub struct Destructible {
     #[og::unit(newtonSecond)]
     #[og::tunable]
     pub impactThreshold: f32,
-    /// How far a hit's damage reaches round its point (all of it within a third of this, falling to nothing at it).
+    /// How far a hit's damage reaches round its point (all of it within a third of this, falling to nothing at it). Every bond within reach takes the hit's whole impulse, not a share of it, so a wide reach multiplies the damage: past about 1 m, a wall of large blocks (a tonne and more) breaks up in a chain as its loose blocks knock the rest.
     #[og::default(0.4)]
     #[og::min(0.01)]
     #[og::unit(m)]
