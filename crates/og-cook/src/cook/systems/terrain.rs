@@ -711,6 +711,14 @@ impl Relief {
     }
 }
 
+/// Cliff faces past this many bytes are warned of: far more than any view
+/// shows, and more than the rest of a terrain together.
+const CLIFFS_HEAVY: usize = 128_000_000;
+
+/// What makes a terrain's rock faces lighter, as the cook's warning and
+/// `og preview terrain` both say it.
+pub const FEWER_CLIFFS: &str = "a lower `fracture` and a larger `bed` and `joint` in the `cliffs` stage make fewer, and its `mask` leaves out the cliffs no camera comes near";
+
 /// A generated terrain's cliff faces as the terrain blob holds them: the
 /// faces, and their meshopt vertex and index streams end to end.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -803,6 +811,13 @@ impl Cliffs {
         )
         .raw("cliff_vertices", self.vertices.clone(), 16)
         .raw("cliff_indices", self.indices.clone(), 16);
+    }
+
+    /// The bytes [`Cliffs::write`] adds to the blob.
+    pub(crate) fn bytes(&self) -> usize {
+        size_of_val(self.faces.as_slice())
+            + size_of_val(self.vertices.as_slice())
+            + size_of_val(self.indices.as_slice())
     }
 
     fn read(blob: &og_blob::Blob) -> Option<Cliffs> {
@@ -1587,6 +1602,15 @@ pub(crate) fn cook_terrain(
             String::new()
         }
     )];
+    let rock = source.cliffs.bytes();
+    if rock > CLIFFS_HEAVY {
+        notes.push(format!(
+            "warning: cliffs: {} rock faces, {} triangles, {} MB as cooked, which every player downloads and holds; {FEWER_CLIFFS}",
+            source.cliffs.faces.len(),
+            source.cliffs.triangles(),
+            rock / 1_000_000,
+        ));
+    }
     if hole_cells > 0 {
         notes.push(format!("{hole_cells} cell(s) cut out as holes"));
     }
