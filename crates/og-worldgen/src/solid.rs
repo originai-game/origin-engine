@@ -54,6 +54,12 @@ impl Solid {
         best
     }
 
+    /// The way out of a triangle, not of unit length.
+    pub(crate) fn normal(&self, t: u32) -> Vec3 {
+        let [a, b, c] = self.corners[t as usize];
+        (b - a).cross(c - a)
+    }
+
     /// Whether nothing lies that way.
     pub(crate) fn open(&self, from: Vec3, way: Vec3) -> bool {
         self.hit(from, way, true).is_none()

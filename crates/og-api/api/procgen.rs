@@ -6349,6 +6349,11 @@ pub struct DressLayer {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub sink: f32,
+    /// The open height it needs straight above. It stands nowhere the mesh hangs over it lower than this, nor on a face that lies inside another part of the mesh, as where a cliff's blocks run into each other. 0: anywhere.
+    #[og::min(0)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub headroom: f32,
 }
 
 /// A mesh to place things over and what to place.
@@ -6359,6 +6364,14 @@ pub struct DressDesc {
     pub positions: Float32Array,
     /// Triangles, counter-clockwise seen from outside.
     pub indices: Uint32Array,
+    /// The ground the mesh stands in, in the mesh's frame: heights in rows from its zero towards +x and +z. Nothing stands on a face under it. Empty: none.
+    pub heights: Float32Array,
+    /// The ground's samples along x.
+    pub columns: u32,
+    /// Its sample spacing along x and z.
+    #[og::default(1, 1)]
+    #[og::unit(m)]
+    pub spacing: Vector2,
     /// What to place, in order.
     pub layers: List<DressLayer>,
 }
