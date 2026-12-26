@@ -317,6 +317,53 @@ fn a_small_far_lamp_does_not_light_a_probe_as_a_wide_one() {
     assert!(most < Some(12), "{most:?} levels brighter");
 }
 
+/// The ground an object drove over brightens once it has gone: a probe that
+/// was inside it does not start again from the dark it comes out into.
+#[test]
+#[ignore = "requires GPU"]
+fn ground_an_object_drove_over_brightens_again() {
+    // The light on the ground behind a box, ten frames after it stopped
+    // there, `moves` frames from where it set out.
+    let shot = |moves: i32| {
+        let mut scene = og_tests::contract::room::gi_scene();
+        og_tests::contract::room::room_probes(&mut scene);
+        scene.lighting.light.intensity = 0.0;
+        scene.objects.instances.truncate(1);
+        let cube = scene.add_mesh(og_render::shapes::cuboid(glam::Vec3::ONE));
+        let dark = scene.add_standard_material(og_render::StandardMaterial {
+            color: glam::Vec3::splat(0.02),
+            roughness: 1.0,
+            ..Default::default()
+        });
+        let at = |left: i32| {
+            glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.85, -2.5 + 0.4 * left as f32))
+                * glam::Mat4::from_scale(glam::Vec3::new(2.0, 1.6, 4.0))
+        };
+        scene.add_instance(cube, dark, at(moves));
+        // Behind it and above, at the ground it leaves.
+        scene.frame.camera.position = glam::Vec3::new(0.0, 5.0, 5.5);
+        scene.frame.camera.target = glam::Vec3::new(0.0, 0.0, 0.8);
+        scene.frame.camera.exposure = og_render::Exposure::Manual { ev: 0.0 };
+        let mut renderer = Renderer::new_blocking(&og_render::RenderDesc {
+            width: 320,
+            height: 180,
+            ..registry::default_desc()
+        })
+        .unwrap();
+        draw(&mut renderer, &scene, 90);
+        for left in (0..moves).rev() {
+            scene.objects.instances[1].transform = at(left);
+            draw(&mut renderer, &scene, 1);
+        }
+        let image = draw(&mut renderer, &scene, 10);
+        let rows = image.pixels.as_chunks::<4>().0.chunks(320);
+        let texels = rows.skip(80).take(40).flat_map(|r| &r[130..190]);
+        texels.map(|p| f64::from(p[1])).sum::<f64>() / 2400.0
+    };
+    let (passed, stood) = (shot(30), shot(0));
+    assert!(passed > 0.85 * stood, "{passed} of {stood}");
+}
+
 /// The light falls and the exposure rises by as much, a little each frame:
 /// what the screen's bounce holds of the brighter frames before does not
 /// pile up.

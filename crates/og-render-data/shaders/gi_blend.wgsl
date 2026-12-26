@@ -95,7 +95,8 @@ fn load_estimate(at: u32) -> Estimate {
 fn store_estimate(at: u32, s: Estimate) {
   estimator[at] = vec4<f32>(s.mean, s.vbbr);
   estimator[at + 1u] = vec4<f32>(s.short_mean, s.inconsistency);
-  estimator[at + 2u] = vec4<f32>(s.variance, 0.0);
+  // w: how much of what it knows still holds (cs_blend `known`).
+  estimator[at + 2u] = vec4<f32>(s.variance, 1.0);
 }
 
 // The multiscale mean estimator (Tomasz Stachowiak, kajiya, 2022; as
@@ -194,12 +195,16 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   let tile = gi_params[gi_slice].tiles.x + flat;
   let state = probes[at];
   let fresh = abs(state.w) != key;
-  // Its last update found it inside geometry (and moved it out): what it
-  // has seen so far is the dark inside, so its light and distances start
-  // again from this update's rays, as a fresh probe's do. Kept, they
-  // would hold it dark for as long as the estimator takes to catch up (a
-  // probe on a wall's plane would mottle the wall for a hundred frames).
-  let restart = fresh || state.w == -key;
+  // Inside geometry a probe sees the dark in there, so it learns nothing:
+  // its light and distances wait for it to come out. One that has not been
+  // outside starts them from the first update that finds it there. One a
+  // passing object swept over goes on with what it knew: started again, it
+  // would take the dark under the object for its light, and hold it for as
+  // long as the estimator takes to catch up. What the light changed in the
+  // meantime, it knows no more.
+  let first_word = gi_params[gi_slice].misc.z + flat * TEXELS * WORDS;
+  let known = select(estimator[first_word + 2u].w, 0.0, fresh);
+  let restart = known < 0.5;
   let range = gi_params[gi_slice].blend.x;
   let inv_range = 1.0 / max(range, 1e-4);
   let keep = range * KEEP;
@@ -281,20 +286,29 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
     y = select(prev, light / max(light_weight, 1e-6), light_weight > 1e-4);
     let now = luma(y);
     let old = luma(prev);
-    cache[t].x = select(0.0, 1.0, now > 4.0 * old + 1e-15) - select(0.0, 1.0, old > 4.0 * now + 1e-15);
+    cache[t].x = select(0.0, 1.0, now > 4.0 * old + 1e-15);
   }
   workgroupBarrier();
   if (t == 0u) {
-    // One bright direction may be a firefly. A common change across
-    // the sphere is new illumination; yesterday's noise envelope is no
-    // bound on this update. Distance and relocation history stay valid.
+    // One bright direction may be a firefly. A common rise across the
+    // sphere is new illumination; yesterday's noise envelope is no bound
+    // on this update. Distance and relocation history stay valid. A common
+    // fall goes through the estimator: it may be an object passing over,
+    // and half the sphere, the ground under it, is slow to rise again.
     var votes = 0.0;
     for (var i = 0u; i < TEXELS; i++) { votes += cache[i].x; }
-    cache[0].x = votes;
+    var backs = 0u;
+    for (var i = 0u; i < min(rays, THREADS); i++) { backs += reloc_backs[i]; }
+    let inside = f32(backs) > INSIDE * f32(min(rays, GI_FIXED_RAYS));
+    cache[0] = vec4<f32>(votes, select(0.0, 1.0, inside), 0.0, 0.0);
   }
   workgroupBarrier();
-  if (t < TEXELS) {
-    if (restart || abs(cache[0].x) >= 0.75 * f32(TEXELS)) {
+  let inside = cache[0].y > 0.5;
+  if (t < TEXELS && inside) {
+    radiance[t] = select(s.mean, vec3<f32>(0.0), restart);
+    if (t == 0u) { estimator[word + 2u].w = known * (1.0 - bitcast<f32>(gi_params[gi_slice].slice.z)); }
+  } else if (t < TEXELS) {
+    if (restart || cache[0].x >= 0.75 * f32(TEXELS)) {
       s.mean = y;
       s.short_mean = y;
       s.variance = vec3<f32>(0.0);
@@ -308,10 +322,12 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   }
 
   // Distances: blended in time, then the tile with its border.
-  depth[t] = blend_depth(tile * DEPTH_TEXELS, t, moments, moment_weight, restart);
+  if (!inside) { depth[t] = blend_depth(tile * DEPTH_TEXELS, t, moments, moment_weight, restart); }
   workgroupBarrier();
-  write_moments(tile, t);
-  if (t < BORDER) { write_moments(tile, DEPTH_TEXELS + t); }
+  if (!inside) {
+    write_moments(tile, t);
+    if (t < BORDER) { write_moments(tile, DEPTH_TEXELS + t); }
+  }
 
   if (t == 0u) {
     // The harmonics: weight each octahedral texel by its spherical solid-angle
@@ -352,17 +368,13 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
     // shared-memory summaries gathered during ray loading.
     let spacing = gi_params[gi_slice].grid0.w;
     var push = vec3<f32>(0.0);
-    var backs = 0u;
     var nearest_back = vec4<f32>(0.0, 0.0, 0.0, 3.4e38);
     let lanes = min(rays, THREADS);
     for (var i = 0u; i < lanes; i++) {
       push += reloc_push[i];
-      backs += reloc_backs[i];
       let nb = reloc_nearest[i];
       if (nb.w < nearest_back.w) { nearest_back = nb; }
     }
-    let reloc_rays = min(rays, GI_FIXED_RAYS);
-    let inside = f32(backs) > INSIDE * f32(reloc_rays);
     var offset = select(state.xyz * spacing, vec3<f32>(0.0), fresh);
     // Out of a surface's way it drifts back to its rest (the push is the
     // offset its rays ask for from where it is, so it settles where they
