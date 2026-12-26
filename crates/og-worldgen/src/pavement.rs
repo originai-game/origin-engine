@@ -60,6 +60,18 @@ impl Road {
         }
     }
 
+    /// Metres it reaches left and right of its line `distance` along it, off
+    /// bridges.
+    pub fn reach(&self, distance: f64) -> [f64; 2] {
+        match &self.shape {
+            Some(shape) => {
+                let cut = shape.at(&self.line, distance);
+                [0, 1].map(|side| shape.edge(&cut, side, usize::MAX))
+            }
+            None => [self.section.half(); 2],
+        }
+    }
+
     /// A road through `stations` (x, its height, z and its distance), the
     /// form a terrain keeps it in, its section varied by `vary` over ground
     /// that lay so (`lies`, one a station); `None` under two of them.

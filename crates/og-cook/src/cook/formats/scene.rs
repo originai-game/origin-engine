@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod input;
-mod roads;
+pub(in crate::cook) mod roads;
 mod scatter;
 pub use input::{Document, SourceSite};
 pub(crate) use roads::{ROADS, ROADS_COLLISION};

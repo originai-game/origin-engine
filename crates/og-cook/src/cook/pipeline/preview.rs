@@ -6,7 +6,8 @@
 //! its time, heights, volume, change from the stage before and slopes.
 //! The surface the cook would write is drawn as images an agent reads to
 //! judge it: hillshade, shaded height with contours, slope, the layers'
-//! shares and the density of the scatters projected onto it.
+//! shares, the density of the scatters projected onto it, and each road
+//! straightened, close enough to see its ruts and its edge.
 //!
 //! The generator is reached only through [`terrain::Prepared::staged`],
 //! a named heights snapshot per stage, so a stage graph can feed the same
@@ -229,6 +230,18 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
     for img in &mut main {
         img.image = g.fit(&img.image);
     }
+    let colors: Vec<_> = doc
+        .layers
+        .iter()
+        .map(|(_, _, l)| l.color.to_array())
+        .collect();
+    for (k, road) in field.settled.iter().flat_map(|s| &s.roads).enumerate() {
+        main.push(Image {
+            file: format!("road-{k}.png"),
+            label: format!("ROAD {k}, {ROAD_ROW} M A ROW"),
+            image: road_image(&g, road, &shares, &colors)?,
+        });
+    }
 
     let mut histogram = [0u64; HISTOGRAM];
     let span = (hi - lo).max(f32::MIN_POSITIVE);
@@ -246,7 +259,7 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
             milli(field.heights.iter().filter(|h| **h > s).count() as f64 / g.n() as f64)
         }),
         "riverLength": field.generated.map(|(_, r)| milli(r as f64)),
-        "roads": roads(&field, doc.generate.as_ref(), &g),
+        "roads": roads(&field, doc.generate.as_ref(), &g)?,
         "cliffs": (!field.cliffs.faces.is_empty()).then(|| {
             let c = &field.cliffs;
             let bytes = c.vertices.len() + c.indices.len();
@@ -275,13 +288,18 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
     })
 }
 
-/// Each road its roads stages laid: its length, its steepest ten metres, its
-/// height every 25 m along (`profile`) and where it crosses water, with the
+/// Each road its roads stages laid: its length, the least and most of its
+/// width and of its deepest hollow (`ruts`), how low and wet and how rocky it
+/// lies on the whole (0 to 1), its steepest ten metres, its height every 25 m along (`profile`) and where it crosses water, with the
 /// river there. `flow` counts the samples draining to it, the
 /// measure `RoadsDesc.ford` and `deep` choose a ford or a bridge by.
-fn roads(field: &Field, generate: Option<&og_api::wire::TerrainDesc>, g: &Grid) -> Vec<Value> {
+fn roads(
+    field: &Field,
+    generate: Option<&og_api::wire::TerrainDesc>,
+    g: &Grid,
+) -> Result<Vec<Value>, String> {
     let Some(settled) = &field.settled else {
-        return vec![];
+        return Ok(vec![]);
     };
     // A river carries `width` x `depth` x 2/3 m³/s at `source` (a parabolic
     // channel at 1 m/s), and in proportion to the ground draining to it.
@@ -343,8 +361,48 @@ fn roads(field: &Field, generate: Option<&og_api::wire::TerrainDesc>, g: &Grid) 
             let profile: Vec<Value> = (0..=(length / 25.0) as usize)
                 .map(|k| json!(milli(road.stations[at(k as f32 * 25.0)].y as f64)))
                 .collect();
-            json!({
+            // How its section changes along it, off its bridges.
+            let laid = crate::cook::formats::scene::roads::line(road, [0.0; 2])?;
+            let bridged = |d: f64| laid.bridges.iter().any(|b| d >= b[0] && d <= b[1]);
+            let (mut width, mut wear) = ([f64::MAX, f64::MIN], [f64::MAX, f64::MIN]);
+            for d in (0..=length as usize)
+                .map(|d| d as f64)
+                .filter(|&d| !bridged(d))
+            {
+                let [left, right] = laid.reach(d);
+                let tops = (0..=((left + right) * 10.0) as usize)
+                    .map(|k| laid.top(d, k as f64 * 0.1 - left))
+                    .collect::<Vec<_>>();
+                // The deepest hollow under the lower of the crests beside it.
+                let mut crests = tops.clone();
+                for k in (1..tops.len()).rev() {
+                    crests[k - 1] = crests[k - 1].max(crests[k]);
+                }
+                let (mut crest, mut deep) = (f64::MIN, 0.0f64);
+                for (top, after) in tops.iter().zip(&crests) {
+                    crest = crest.max(*top);
+                    deep = deep.max(crest.min(*after) - top);
+                }
+                width = [width[0].min(left + right), width[1].max(left + right)];
+                wear = [wear[0].min(deep), wear[1].max(deep)];
+            }
+            let share = |i: usize| {
+                let n = road.lies.len().max(1) as f64;
+                milli(
+                    road.lies
+                        .iter()
+                        .map(|l| l.to_array()[i] as f64)
+                        .sum::<f64>()
+                        / n,
+                )
+            };
+            let range = |r: [f64; 2]| json!((r[0] <= r[1]).then(|| r.map(milli)));
+            Ok(json!({
                 "length": milli(length as f64),
+                "width": range(width),
+                "ruts": range(wear),
+                "low": share(0),
+                "rock": share(1),
                 "steepest": {
                     "grade": milli(rise(from, to) as f64),
                     "from": milli(road.distances[from] as f64),
@@ -353,9 +411,86 @@ fn roads(field: &Field, generate: Option<&og_api::wire::TerrainDesc>, g: &Grid) 
                 },
                 "profile": profile,
                 "crossings": crossings,
-            })
+            }))
         })
         .collect()
+}
+
+/// Metres of road in a row of its image, metres of ground past its section
+/// either side, and pixels a metre.
+const ROAD_ROW: u32 = 200;
+const ROAD_BESIDE: f64 = 3.0;
+const ROAD_SCALE: u32 = 8;
+
+/// `road` straightened, its start top left and its right side down, a row
+/// every [`ROAD_ROW`] metres: the ground's layers, lit across it from the
+/// left by the slopes of its own top; its bridges grey.
+fn road_image(
+    g: &Grid,
+    road: &og_api::wire::TerrainRoad,
+    shares: &[Vec<f32>],
+    colors: &[[f32; 3]],
+) -> Result<RgbaImage, String> {
+    let half = [0, 1].map(|a| g.cell[a] as f64 * ([g.columns, g.rows][a] - 1) as f64 * 0.5);
+    let laid = crate::cook::formats::scene::roads::line(road, half)?;
+    let (length, side) = (laid.line.length(), laid.section.half() + ROAD_BESIDE);
+    let scale = f64::from(ROAD_SCALE);
+    let tall = (2.0 * side * scale).ceil() as u32;
+    let gap = ROAD_SCALE;
+    let rows = (length / f64::from(ROAD_ROW)).ceil().max(1.0) as u32;
+    let wide = (length.min(f64::from(ROAD_ROW)) * scale).ceil() as u32;
+    // The layers' colour at a place on the lattice.
+    let ground = |x: f64, z: f64| {
+        let (x, z) = (x / g.cell[0] as f64, z / g.cell[1] as f64);
+        let (x, z) = (
+            x.clamp(0.0, (g.columns - 1) as f64),
+            z.clamp(0.0, (g.rows - 1) as f64),
+        );
+        let (c, r) = (
+            (x as usize).min(g.columns - 2),
+            (z as usize).min(g.rows - 2),
+        );
+        let (u, v) = ((x - c as f64) as f32, (z - r as f64) as f32);
+        let mut out = if colors.is_empty() {
+            [0.3f32; 3]
+        } else {
+            [0.0; 3]
+        };
+        for (share, color) in shares.iter().zip(colors) {
+            let at = |c: usize, r: usize| share[r * g.columns + c];
+            let near = at(c, r) * (1.0 - u) + at(c + 1, r) * u;
+            let far = at(c, r + 1) * (1.0 - u) + at(c + 1, r + 1) * u;
+            for (o, &c) in out.iter_mut().zip(color) {
+                *o += (near * (1.0 - v) + far * v) * srgb(c);
+            }
+        }
+        out
+    };
+    Ok(RgbaImage::from_fn(
+        wide,
+        rows * (tall + gap) - gap,
+        |px, py| {
+            let (row, y) = (py / (tall + gap), py % (tall + gap));
+            let d = (f64::from(px) + 0.5) / scale + f64::from(row * ROAD_ROW);
+            if y >= tall || d > length {
+                return Rgba([255; 4]);
+            }
+            let across = (f64::from(y) + 0.5) / scale - side;
+            let s = laid.line.at(d);
+            let [rx, rz] = s.right();
+            let mut c = ground(s.at[0] + rx * across, s.at[2] + rz * across);
+            let light = if laid.bridges.iter().any(|b| d >= b[0] && d <= b[1]) {
+                c = [0.35; 3];
+                1.0
+            } else {
+                let e = 0.5 / scale;
+                let slope = (laid.top(d, across + e) - laid.top(d, across - e)) / (2.0 * e);
+                (0.8 + 2.5 * slope).clamp(0.15, 1.6)
+            };
+            let [r, g, b] = c.map(|v| to8(v * light as f32));
+            Rgba([r, g, b, 255])
+        },
+    ))
 }
 
 /// A terrain's sample grid: columns, rows and metres between samples.
