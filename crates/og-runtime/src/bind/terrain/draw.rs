@@ -103,6 +103,7 @@ fn placed(
         transform,
         layers: t.layers.clone(),
         height_blend: t.height_blend,
+        tracks: t.tracks,
         cast_shadows: v.cast_shadows && t.cast_shadows,
         lod: TerrainLod {
             spacing: if v.lod_spacing > 0.0 {

@@ -484,6 +484,47 @@ pub struct TerrainLayerDesc {
     pub surfaceTag: u32,
 }
 
+/// How a terrain draws the wheel ruts of its roads: each pixel by where across the road it lies, so a rut narrower than the distance between two samples keeps its edges. Its roads' `section` and `vary` say where the ruts lie and how deep they are worn; this, how they look. Shading alone: heights, collision and driving keep the ground as it is graded.
+#[og::desc]
+pub struct TerrainTrackLook {
+    /// How much brighter the packed ground of a dry rut is, as a share; below 0 darker.
+    #[og::default(0.25)]
+    #[og::min(-1)]
+    #[og::max(4)]
+    #[og::unit(ratio)]
+    pub bright: f32,
+    /// How far the wheels press the stones in and flatten the ground, 0 (the layer as it is) to 1.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub smooth: f32,
+    /// How deep a rut is shaded.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(m)]
+    pub depth: f32,
+    /// How much darker the loose ground between and beside the ruts is, as a share; below 0 brighter.
+    #[og::default(0.25)]
+    #[og::min(-1)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub loose: f32,
+    /// How far a rut's edges stray, as a share of its half width.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub ragged: f32,
+    /// How dark and slick a rut is on soft low ground (where `vary.mud` softens the road), 0 to 1.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub wet: f32,
+}
+
 /// Create a terrain directly at run time from a heightmap Float32Array (for example from og.procgen.heightmap or og.procgen.noiseGrid), with optional biome control map, holes, material layers (with their textures) and height-field collision. Drawn, sampled, edited, stamped and collided with exactly like a cooked terrain; freed with og.terrain.destroy.
 #[og::desc]
 pub struct TerrainCreateDesc {
@@ -524,6 +565,10 @@ pub struct TerrainCreateDesc {
     /// Control map height in texels (0 defaults to `rows`, as controlWidth).
     #[og::max(4096)]
     pub controlHeight: u32,
+    /// Where wheels run on its roads, as og.procgen.heightmap and og.procgen.terrainTile answer it: RGBA8 a sample, the halo's too. Needs a control map with a texel per sample.
+    pub tracks: Option<Uint8Array>,
+    /// How its tracks are drawn.
+    pub trackLook: Option<TerrainTrackLook>,
     /// Optional per-cell hole mask (`(columns - 1 + 2 * halo) * (rows - 1 + 2 * halo)` bytes, the halo's cells too; non-zero cuts a hole).
     pub holes: Option<Uint8Array>,
     /// Material layers (up to 16; empty draws the engine's default ground: turf on gentle slopes, bare earth from about 25°, rock from about 40°).

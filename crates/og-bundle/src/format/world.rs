@@ -818,9 +818,18 @@ row!(
         /// `HoleCounts::tile_mask`): a byte per sample's cell on its level.
         holes: u32,
         /// The control map's pages of four channels (one per four
-        /// layers; each tile's control texels hold them one after the
-        /// other).
+        /// layers, then its tracks'; each tile's control texels hold them
+        /// one after the other).
         control_pages: u32,
+        /// 1: the last page is its roads' wheel tracks, and how they are
+        /// drawn (og-render-data's `TrackLook`).
+        tracks: u32,
+        track_bright: f32,
+        track_smooth: f32,
+        track_depth: f32,
+        track_loose: f32,
+        track_ragged: f32,
+        track_wet: f32,
         /// A generated terrain's rivers and lakes (its `rivers` and
         /// `lakes` sections).
         rivers: u32,

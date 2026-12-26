@@ -47,6 +47,7 @@ fn hill() -> TerrainData {
             width: m,
             height: m,
             rgba: Arc::from(rgba),
+            tracks: false,
         }),
         ..TerrainData::flat(Vec2::splat(size), n, n)
     }

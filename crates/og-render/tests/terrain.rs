@@ -160,6 +160,7 @@ fn terrains_cut_from_one_field_blend_its_layers_as_the_whole_does() {
             width: side,
             height: side,
             rgba: rgba.collect(),
+            tracks: false,
         });
         d
     };
@@ -218,6 +219,7 @@ fn an_edited_fields_tiles_are_those_of_the_field_it_became() {
         width: 65,
         height: 65,
         rgba: (0..65 * 65 * 4).map(|i| (i * 31 % 251) as u8).collect(),
+        tracks: false,
     });
     d.holes = Some((0..64 * 64).map(|i| u8::from(i % 97 == 0)).collect());
     let layout = d.layout(16).unwrap();
@@ -261,6 +263,7 @@ fn a_dug_fields_tiles_made_again_are_those_of_the_field_it_became() {
                 width: side,
                 height: side,
                 rgba: (0..side * side * 4).map(|i| (i * 31 % 251) as u8).collect(),
+                tracks: false,
             });
             let layout = d.layout(32).unwrap();
             let mut tiles = FieldTiles::new(d.clone(), layout);
@@ -541,4 +544,33 @@ fn a_terrain_that_goes_or_changes_leaves_a_horizon_no_trace() {
     east.0 = FieldTiles::new(data, layout);
     assert_eq!(edited, beside(&own, near, &[&east]));
     assert_ne!(edited, old);
+}
+
+#[test]
+fn painting_a_layer_leaves_the_wheel_tracks_as_they_are() {
+    let mut d = ground(0, 0, 64, 7);
+    let tracks: Vec<u8> = (0..65 * 65 * 4).map(|i| (i * 7 % 253) as u8).collect();
+    let page = [255, 0, 0, 0].repeat(65 * 65);
+    d.control = Some(TerrainControl {
+        width: 65,
+        height: 65,
+        rgba: page.into_iter().chain(tracks.iter().copied()).collect(),
+        tracks: true,
+    });
+    let brush = Brush {
+        mode: 4,
+        center: on_grid(&d, Vec2::ZERO),
+        height: 0.0,
+        radius: 6.0,
+        falloff: 0.0,
+        strength: 1.0,
+        layer: 5,
+    };
+    // A layer of a second page, which the map did not hold yet.
+    apply(&mut d, &brush, 2);
+    let c = d.control.as_ref().unwrap();
+    assert_eq!((c.pages(), c.stored()), (2, 3));
+    assert_eq!(&c.page(2).rgba[..], &tracks[..]);
+    let weights = d.control_at(Vec2::ZERO);
+    assert_eq!((weights[0], weights[5]), (0.0, 1.0));
 }

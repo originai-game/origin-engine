@@ -2468,6 +2468,8 @@ pub struct HeightmapResult {
     pub heights: Float32Array,
     /// RGBA8 material control-map pages (four bytes a sample of `heights`, page after page) from the materials stage with the roads', plots' and edits' paint over it, or null when no stage wrote one.
     pub control: Option<Uint8Array>,
+    /// Where wheels run on its roads (RGBA8 a sample of `heights`): og.terrain.create's tracks, which draws ruts finer than its samples. Null without a control map or a road whose section has a rut, a part lying lower than the parts either side of it.
+    pub tracks: Option<Uint8Array>,
     /// What its roads and plots stages laid; empty lists without them.
     pub settlement: TerrainSettlement,
     /// One byte per cell (`(columns - 1) * (rows - 1)`, 1 cut out) from hole and fill edits, or null when no edit cut one: og.terrain.create's holes.

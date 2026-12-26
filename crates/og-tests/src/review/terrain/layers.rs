@@ -182,6 +182,7 @@ pub fn layers(g: &mut GfxScene) -> Result<(), String> {
         width: m,
         height: m,
         rgba: Arc::from(rgba),
+        tracks: false,
     });
     assert!(scene.set_terrain(handle, data));
     g.scene = scene;

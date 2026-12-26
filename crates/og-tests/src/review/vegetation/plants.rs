@@ -51,6 +51,7 @@ pub(super) fn glade(scene: &mut RenderScene, max_shadow_distance: f32, path: boo
             width: m,
             height: m,
             rgba: Arc::from(rgba),
+            tracks: false,
         }
     });
     let h = scene.add_terrain(TerrainData {

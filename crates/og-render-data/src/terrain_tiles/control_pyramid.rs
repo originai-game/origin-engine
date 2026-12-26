@@ -84,7 +84,7 @@ impl ControlPyramid {
         }
         let blank = (0..layout.levels).map(|k| ControlLevel::new(layout, k));
         let mut pyramid = ControlPyramid {
-            pages: vec![blank.collect(); map.pages() as usize],
+            pages: vec![blank.collect(); map.stored() as usize],
         };
         pyramid.fill(
             layout,

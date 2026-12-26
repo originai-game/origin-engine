@@ -110,6 +110,7 @@ pub(crate) struct LoadedTerrain {
     pub dirty_tiles: BTreeSet<u32>,
     pub layers: Vec<TerrainLayer>,
     pub height_blend: f32,
+    pub tracks: og_render::TrackLook,
     pub lod: TerrainLod,
     pub cast_shadows: bool,
     pub collision: bool,
@@ -728,6 +729,7 @@ pub(crate) fn refresh(eng: &Engine, i: usize) -> Result<(), String> {
         let t = &mut rs.terrain.loaded[i];
         t.layers = layers;
         t.height_blend = new.height_blend;
+        t.tracks = new.tracks;
         // What it drew with stays its own, to be freed with it.
         t.owned.extend(owned);
         t.owned.sort();
@@ -795,6 +797,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         dirty_tiles: BTreeSet::new(),
         layers,
         height_blend: cooked.height_blend,
+        tracks: cooked.tracks,
         lod: cooked.lod,
         cast_shadows: cooked.cast_shadows,
         collision: cooked.collision,
@@ -1043,7 +1046,7 @@ pub fn og_terrain_create(
             og_render::MAX_TERRAIN_LAYERS
         ));
     }
-    let (control, ctrl_side, pages) = match d.control {
+    let (mut control, ctrl_side, mut pages) = match d.control {
         None => (None, 0u32, 1u32),
         Some(bytes) if bytes.is_empty() => (None, 0u32, 1u32),
         Some(bytes) => {
@@ -1089,12 +1092,34 @@ pub fn og_terrain_create(
                     width: cw,
                     height: ch,
                     rgba: Arc::from(bytes),
+                    tracks: false,
                 }),
                 cw.max(ch),
                 pages,
             )
         }
     };
+    if let Some(tracks) = d.tracks.filter(|t| !t.is_empty()) {
+        let needs = across as usize * down as usize * 4;
+        let laid = (control.as_mut()).filter(|c| (c.width, c.height) == (across, down));
+        let Some(c) = laid else {
+            return Err(
+                "desc.tracks needs desc.control with a texel per sample, the halo's too".into(),
+            );
+        };
+        if tracks.len() != needs {
+            return Err(format!(
+                "desc.tracks has {} bytes; expected {needs} ({across} x {down} x 4)",
+                tracks.len()
+            ));
+        }
+        // After every page its layers read: one past the map's is not theirs.
+        let mut rgba = c.rgba.to_vec();
+        rgba.resize(needs * d.layers.len().div_ceil(4).max(pages as usize), 0);
+        rgba.extend(tracks);
+        (c.rgba, c.tracks) = (rgba.into(), true);
+        pages = c.stored();
+    }
     let (holes, around) = match d.holes {
         None => (None, None),
         Some(bytes) if bytes.is_empty() => (None, None),
@@ -1177,6 +1202,7 @@ pub fn og_terrain_create(
         levels: 1,
         holes: data.has_holes(),
         pages,
+        tracks: data.control.as_ref().is_some_and(|c| c.tracks),
         halo: d.halo,
         halo_control: false,
         start,
@@ -1205,6 +1231,17 @@ pub fn og_terrain_create(
             d.height_blend.clamp(0.0, 1.0)
         } else {
             og_render::DEFAULT_HEIGHT_BLEND
+        },
+        tracks: {
+            let t = d.track_look.unwrap_or_default();
+            og_render::TrackLook {
+                bright: t.bright,
+                smooth: t.smooth,
+                depth: t.depth,
+                loose: t.loose,
+                ragged: t.ragged,
+                wet: t.wet,
+            }
         },
         lod: TerrainLod::default(),
         cast_shadows: d.cast_shadows,

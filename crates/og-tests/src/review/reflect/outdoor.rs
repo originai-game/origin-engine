@@ -47,6 +47,7 @@ fn meadow() -> RenderScene {
             width: 2,
             height: 2,
             rgba: Arc::from([255u8, 0, 0, 0].repeat(4)),
+            tracks: false,
         }),
         holes: None,
         halo: None,

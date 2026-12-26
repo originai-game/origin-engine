@@ -68,6 +68,7 @@ fn meadow(scene: &mut RenderScene) {
             width: side,
             height: side,
             rgba: rgba.into(),
+            tracks: false,
         }),
         holes: None,
         halo: None,

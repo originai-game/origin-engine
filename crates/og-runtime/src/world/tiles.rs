@@ -85,6 +85,7 @@ pub(crate) fn add_block(eng: &Engine, world: &mut World) {
 fn bytes(t: &wire::HeightmapResult) -> usize {
     t.heights.len() * 4
         + t.control.as_ref().map_or(0, Vec::len)
+        + t.tracks.as_ref().map_or(0, Vec::len)
         + t.holes.as_ref().map_or(0, Vec::len)
         + wire::encode_value(&t.settlement).len()
         + (t.roads.iter().flat_map(|r| &r.parts))
