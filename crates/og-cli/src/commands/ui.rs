@@ -36,6 +36,9 @@ mod live;
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InspectUiReq {
+    /// The project (default: the one here).
+    #[serde(default)]
+    pub input: Option<String>,
     /// Screens to measure (`<name>` or `<name>=<commands>`).
     #[serde(default)]
     pub screen: Vec<String>,
@@ -78,8 +81,14 @@ impl Action for InspectUiAction {
     const CLI_PATH: &'static str = "inspect ui";
     const SUMMARY: &'static str = "Measure UI layout across screens, locales and breakpoints";
     const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
 
     fn run(&self, ctx: &ProjectCtx, req: InspectUiReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let ctx = &within(ctx, req.input.as_deref());
         let mut forward = Vec::new();
         for s in &req.screen {
             forward.extend(["--screen".to_owned(), s.clone()]);
@@ -115,6 +124,9 @@ impl Action for InspectUiAction {
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreviewUiReq {
+    /// The project (default: the one here).
+    #[serde(default)]
+    pub input: Option<String>,
     /// Re-render on save (standalone CLI, no --fields). NDJSON ready/rejected events carry an increasing revision; live.json points at the last successful output.
     #[serde(default)]
     pub live: bool,
@@ -170,8 +182,14 @@ impl Action for PreviewUiAction {
     const SUMMARY: &'static str =
         "Render UI contact sheets or a timed filmstrip, on save with --live";
     const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
 
     fn run(&self, ctx: &ProjectCtx, req: PreviewUiReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let ctx = &within(ctx, req.input.as_deref());
         let mut forward = Vec::new();
         for s in &req.screen {
             forward.extend(["--screen".to_owned(), s.clone()]);
@@ -254,6 +272,15 @@ pub(crate) fn run_live_typed(
     Ok(ActionOutput::new(json!({ "ok": ok }))
         .with_human("")
         .with_exit_code(if ok { 0 } else { 1 }))
+}
+
+/// The command's context in the project it is given.
+fn within(ctx: &ProjectCtx, input: Option<&str>) -> ProjectCtx {
+    let mut ctx = ctx.clone();
+    if let Some(input) = input {
+        ctx.root = Some(ctx.resolve_caller_path(input));
+    }
+    ctx
 }
 
 fn run_ui_action(
