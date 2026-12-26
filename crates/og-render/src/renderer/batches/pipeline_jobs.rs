@@ -180,6 +180,9 @@ impl Renderer {
                 if b.coat == Coat::Eye {
                     coat.push(("OG_EYE", 1.0));
                 }
+                if b.coat == Coat::Bare {
+                    coat.push(("OG_LAYERS", 0.0));
+                }
                 // Where the camera spreads the light under it, the pipeline that
                 // leaves it that light besides the one that does not.
                 let spreads = prepass && self.diffuses(b);

@@ -781,11 +781,20 @@ impl StandardMaterial {
             && self.subsurface <= 0.0
     }
 
-    /// Whether it sets a `MeshPhysicalMaterial` lobe: a clear coat or any
-    /// field [`StandardMaterial::is_physical`] draws through the physical
-    /// pipelines. The scene's toon passes such a material by
+    /// Whether it sets a `MeshPhysicalMaterial` lobe: a layer or a
+    /// reflectance of its own. The scene's toon passes such a material by
     /// ([`styled`]): toon shading has none of those lobes.
     pub fn has_physical_lobes(&self) -> bool {
+        self.has_layers()
+            || self.ior != 1.5
+            || self.specularIntensity != 1.0
+            || self.specularColor != Vec3::ONE
+    }
+
+    /// Whether it has a layer over, in or under its surface: a clear coat or
+    /// any lobe or map [`StandardMaterial::is_physical`] draws through the
+    /// physical pipelines but the reflectance.
+    pub fn has_layers(&self) -> bool {
         self.clearcoat > 0.0
             || self.physical_textures().iter().any(Option::is_some)
             || self.sheen > 0.0
@@ -795,9 +804,6 @@ impl StandardMaterial {
             || self.subsurface > 0.0
             || self.hair > 0.0
             || self.irisRadius > 0.0
-            || self.ior != 1.5
-            || self.specularIntensity != 1.0
-            || self.specularColor != Vec3::ONE
             || self.dispersion > 0.0
     }
 
