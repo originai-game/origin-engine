@@ -571,7 +571,7 @@ export interface MindCompletionResponse {
   }[];
 }
 
-/** Host-plugged cognitive backend for `og.mind.request` (`mind.complete`). */
+/** Host-plugged cognitive backend for `og.mind.request` (`mind.complete`). An error it throws or rejects with whose `code` is one of ERROR_CODES is answered with that code, any other `failed`. */
 export interface MindProvider {
   readonly name: string;
   complete(
@@ -647,7 +647,10 @@ export function withMindProvider(
         // Inside the promise: a provider that throws before it returns one fails this call alone.
         new Promise<MindCompletionResponse>((resolve) => resolve(mind.complete(req, emit))).then(
           (res) => answer(c.request, ok(res)),
-          (err) => answer(c.request, failure("failed", err instanceof Error ? err.message : String(err))),
+          (err) => {
+            const code = (err as { code?: unknown } | null)?.code;
+            answer(c.request, failure(ERROR_CODES.includes(code as ErrorCode) ? (code as ErrorCode) : "failed", err instanceof Error ? err.message : String(err)));
+          },
         );
       }
       if (rest.length > 0) base.handle(rest, answer, link);

@@ -88,6 +88,7 @@ export function httpServerHost(baseUrl: string, options: HttpServerOptions = {})
   let token: string | null = options.token ?? readStoredToken(options.storageKey);
   let player = "";
   let name = "";
+  let actions: readonly string[] | undefined;
   let connected = false;
   let closed = false;
   let linkRef: ServerLink | undefined;
@@ -111,11 +112,12 @@ export function httpServerHost(baseUrl: string, options: HttpServerOptions = {})
           body: encodeWire({ ...(options.player ? { player: options.player } : {}) }),
         });
         if (!res.ok) return null;
-        const decoded = decodeWire<{ ok?: boolean; token?: string; player?: string; name?: string }>(new Uint8Array(await res.arrayBuffer()));
+        const decoded = decodeWire<{ ok?: boolean; token?: string; player?: string; name?: string; actions?: string[] }>(new Uint8Array(await res.arrayBuffer()));
         if (decoded?.ok && typeof decoded.token === "string") {
           token = decoded.token;
           player = typeof decoded.player === "string" ? decoded.player : "";
           name = typeof decoded.name === "string" ? decoded.name : "";
+          actions = decoded.actions;
           connected = true;
           writeStoredToken(options.storageKey, token);
           publishHost();
@@ -149,10 +151,11 @@ export function httpServerHost(baseUrl: string, options: HttpServerOptions = {})
         const bytes = toUint8Array(ev.data);
         if (!bytes) return;
         try {
-          const msg = decodeWire<{ type?: string; name?: string; data?: unknown; time?: number; player?: string; displayName?: string }>(bytes);
+          const msg = decodeWire<{ type?: string; name?: string; data?: unknown; time?: number; player?: string; displayName?: string; actions?: string[] }>(bytes);
           if (msg?.type === "hello") {
             if (typeof msg.player === "string") player = msg.player;
             if (typeof msg.displayName === "string") name = msg.displayName;
+            actions = msg.actions;
             connected = true;
             publishHost();
           } else if (msg?.type === "notice" && typeof msg.name === "string") {
@@ -273,6 +276,9 @@ export function httpServerHost(baseUrl: string, options: HttpServerOptions = {})
     },
     get name() {
       return name;
+    },
+    get actions() {
+      return actions;
     },
     attach(link) {
       linkRef = link;

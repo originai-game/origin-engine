@@ -98,7 +98,9 @@ import { decodePng } from "./png.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
 import { nativePlatform, readFake } from "./platform.ts";
 import { httpServerHost } from "../server-http.ts";
-import type { ServerHost } from "../server-host.ts";
+import { withServerMind } from "../server-mind.ts";
+import type { ServerHost, ServerLink } from "../server-host.ts";
+import type { PlatformHost } from "../platform-local.ts";
 import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
@@ -412,6 +414,21 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       const http = httpServerHost(serverUrl, {
         ...(serverPlayer ? { player: serverPlayer } : {}),
       });
+      // The server answers mind.complete while it can (its link says when that changes).
+      let answering: PlatformHost = platform;
+      const mind = () => {
+        const next = withServerMind(platform, serverHost);
+        if (next.capabilities.length === answering.capabilities.length) return;
+        answering = next;
+        engine.attachPlatform(next);
+      };
+      const linked = (link: ServerLink): ServerLink =>
+        Object.assign(Object.create(link) as ServerLink, {
+          setHost(info) {
+            link.setHost(info);
+            mind();
+          },
+        } satisfies Pick<ServerLink, "setHost">);
       // The HTTP host with its calls counted: everything else is the host's own, read live.
       const serverHost: ServerHost = Object.assign(Object.create(http) as ServerHost, {
         handle(calls, answer, link) {
@@ -419,11 +436,16 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           http.handle(calls, (request, result) => {
             serverCalls--;
             answer(request, result);
-          }, link);
+          }, link && linked(link));
         },
-      } satisfies Pick<ServerHost, "handle">);
+        attach(link) {
+          http.attach?.(linked(link));
+        },
+      } satisfies Pick<ServerHost, "handle" | "attach">);
       engine.attachServer(serverHost);
       cleanup.push(() => serverHost.close?.());
+      // A script sees from its first tick what the server answers, on any machine.
+      for (const giveUp = performance.now() + 2_000; !realtime && http.actions === undefined && performance.now() < giveUp; ) await new Promise((r) => setTimeout(r, 1));
     }
     // One sink per engine, pumped after every step (crates/og-audio/src/lib.rs):
     // null keeps the stream drained, a .wav path captures it.
