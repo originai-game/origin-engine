@@ -72,6 +72,27 @@ static HEAP: og_runtime::CountingAlloc<std::alloc::System> =
 #[napi_derive::module_init]
 fn init_build_identity() {
     og_build_id::init();
+    if log::set_logger(&EngineLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
+}
+
+/// What the engine's own crates warn of (work left out for a device's or a
+/// frame's limits), on stderr.
+struct EngineLog;
+
+impl log::Log for EngineLog {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Warn && m.target().starts_with("og_")
+    }
+
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            eprintln!("{} {}", r.level(), r.args());
+        }
+    }
+
+    fn flush(&self) {}
 }
 
 /// The native host: a unit type, since the engines live in the runtime's
