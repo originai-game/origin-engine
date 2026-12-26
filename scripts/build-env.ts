@@ -28,7 +28,7 @@ export function buildEnv(mode: "native" | "wasm", groups = 1, profile = mode ===
   }
   const shares = positive(env.OG_BUILD_SHARES, "OG_BUILD_SHARES") ?? 1;
   cores = Math.max(1, Math.floor(cores / shares));
-  const development = ["dev", "test", "wasm-test"].includes(profile);
+  const development = ["dev", "test", "wasm-test", "iterate"].includes(profile);
   // Reserve one GiB for the host. Main's 16-job dev build completed on this
   // 16c/16GiB orb; a two-GiB/job budget left it at 660% CPU and took 6m04s
   // versus main's 4m38s. Dev budgets one GiB/job, optimised builds two

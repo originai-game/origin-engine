@@ -81,6 +81,34 @@ codegen-units = 1
 incremental = false
 strip = "none"
 
+# Engine work with a GPU between builds (build.sh --iterate): optimised as
+# release, but no crate is linked through another and a rebuild compiles the
+# units an edit touched. Never a performance figure: og run says so.
+[profile.iterate]
+inherits = "release"
+lto = "off"
+codegen-units = 256
+incremental = true
+strip = "none"
+# Compiled once, and never again for an edit of the engine.
+[profile.iterate.package."*"]
+codegen-units = 16
+# Its build script hashes the sources at every edit, as [profile.dev] says.
+[profile.iterate.package.og-build-id]
+opt-level = 3
+
+# The solver and its collision tests: in 256 units a scene full of bodies ticked
+# 30 % slower than release, whole 21 %. og-physics whole too would tick 15 %
+# slower, but take 140 s to rebuild after an edit, not 22 s.
+[profile.iterate.package.rapier2d]
+codegen-units = 1
+[profile.iterate.package.rapier3d]
+codegen-units = 1
+[profile.iterate.package.parry2d]
+codegen-units = 1
+[profile.iterate.package.parry3d]
+codegen-units = 1
+
 # Functional wasm: no shipping-size work, no debug info or assertions.
 # Level 1 keeps frame and physics loops within browser test timeouts.
 [profile.wasm-test]

@@ -16,6 +16,11 @@
 #                                           2.31, from macOS or Linux; on a Linux
 #                                           x86_64 host that is the only native
 #                                           build); always release
+#   sh scripts/build.sh --iterate           the addon and og only, optimised but
+#                                           quick to rebuild after an edit
+#                                           (Cargo.toml [profile.iterate]): what
+#                                           to run a game on while changing the
+#                                           engine, never to measure or ship
 #   OG_GATE=1 sh scripts/build.sh --native  build dev addon and og only, no wasm
 #   OG_RELEASE=1 sh scripts/build.sh --native [--linux-x64]
 #                                           the native addon and og only, no wasm:
@@ -41,7 +46,7 @@
 #   compiled here, holding the gate lock (scripts/lock.sh) so it never
 #   compiles beside a running gate.
 #
-# native/build-profile records the mode (dev, release or perf); scripts/pack.sh
+# native/build-profile records the mode (dev, release, perf or iterate); scripts/pack.sh
 # packs only a release build.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -53,24 +58,29 @@ cd "$root"
 gate_wasm="${OG_WASM_OUT:-$target/og-wasm}"
 exe=""
 case "$(uname -s)" in MINGW*|MSYS*) exe=.exe ;; esac
-native_only=0; linux_x64=0
+native_only=0; linux_x64=0; optimised=release
 for a in "$@"; do
   case "$a" in
     --native) native_only=1 ;;
     --linux-x64) linux_x64=1 ;;
-    *) echo "build.sh: unknown argument '$a' (takes --native and --linux-x64)" >&2; exit 2 ;;
+    --iterate) native_only=1; optimised=iterate ;;
+    *) echo "build.sh: unknown argument '$a' (takes --native, --iterate and --linux-x64)" >&2; exit 2 ;;
   esac
 done
 if [ "${OG_PERF:-}" = 1 ] && { [ "${OG_RELEASE:-}" = 1 ] || [ "${OG_GATE:-}" = 1 ]; }; then
   echo 'build.sh: OG_PERF is separate from OG_RELEASE and OG_GATE' >&2; exit 2
 fi
-if [ "$native_only" = 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "${OG_GATE:-}" != 1 ] && [ "${OG_PERF:-}" != 1 ]; then
-  echo "build.sh: --native is a release build (OG_RELEASE=1 sh scripts/build.sh --native), or the gate's dev addon and og (OG_GATE=1)" >&2
+if [ "$optimised" = iterate ] && { [ "${OG_PERF:-}" = 1 ] || [ "${OG_RELEASE:-}" = 1 ] || [ "${OG_GATE:-}" = 1 ] || [ "$linux_x64" = 1 ]; }; then
+  echo 'build.sh: --iterate is a build of its own: no --linux-x64, OG_PERF, OG_RELEASE or OG_GATE' >&2; exit 2
+fi
+[ "${OG_PERF:-}" != 1 ] || optimised=perf
+if [ "$native_only" = 1 ] && [ "$optimised" = release ] && [ "${OG_RELEASE:-}" != 1 ] && [ "${OG_GATE:-}" != 1 ]; then
+  echo "build.sh: --native is a release build (OG_RELEASE=1 sh scripts/build.sh --native; --iterate builds quicker), or the gate's dev addon and og (OG_GATE=1)" >&2
   exit 2
 fi
 gate_built=0
 case " ${OG_GATE_RAN:-} " in *' rust-build '*) gate_built=1 ;; esac
-if [ "${OG_GATE:-}" != 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "${OG_PERF:-}" != 1 ] && [ "$linux_x64" != 1 ] \
+if [ "${OG_GATE:-}" != 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "$optimised" = release ] && [ "$linux_x64" != 1 ] \
     && [ -s "$gate_wasm/dev-all.txt" ] && [ -f "$target/debug/og$exe" ] \
     && { [ -f "$target/debug/libog_host_node.dylib" ] || [ -f "$target/debug/libog_host_node.so" ] || [ -f "$target/debug/og_host_node.dll" ]; }; then
   echo "build.sh: the gate has built here, so this is the OG_GATE=1 build (dev addon and og, the gate's wasm); OG_RELEASE=1 sh scripts/build.sh builds release" >&2
@@ -87,9 +97,8 @@ platform="$(node -p 'process.platform + "-" + process.arch' 2>/dev/null || bun -
 # host's newer glibc, overwritten a moment later.
 host_build=1
 [ "$linux_x64" = 1 ] && [ "$platform" = linux-x64 ] && [ "${OG_GATE:-}" != 1 ] && host_build=0
-profile=release
+profile="$optimised"
 [ "${OG_GATE:-}" != 1 ] || profile=dev
-[ "${OG_PERF:-}" != 1 ] || profile=perf
 build_env="$(bun "$root/scripts/build-env.ts" native 1 "$profile")"
 eval "$build_env"
 if [ "${OG_GATE:-}" = 1 ]; then
@@ -107,8 +116,6 @@ if [ "${OG_GATE:-}" = 1 ]; then
   bindir="$target/debug"
   profile=dev
 else
-  profile=release
-  [ "${OG_PERF:-}" != 1 ] || profile=perf
   og_admission_acquire shared "packages/engine/scripts/build.sh ($profile)"
   og_lock_acquire "$target" "packages/engine/scripts/build.sh ($profile)"
   # Generated Rust and the cook's embedded TS bootstrap og itself. Stay
@@ -161,7 +168,9 @@ if [ "$linux_x64" = 1 ]; then
 fi
 # Run a host executable, never a cross-compiled target. --linux-x64 on a
 # Linux host skips the normal host build; its glibc-2.31 tool runs here.
-if ! { [ "${OG_GATE:-}" = 1 ] && [ "${OG_GATE_NATIVE_READY:-}" = 1 ]; }; then
+# --iterate leaves it out: it cooks every worked example of the API reference
+# at each edit, and what a game runs on is og-idl-gen's, written above.
+if [ "$optimised" != iterate ] && ! { [ "${OG_GATE:-}" = 1 ] && [ "${OG_GATE_NATIVE_READY:-}" = 1 ]; }; then
   generator="$bindir/og$exe"
   [ "$host_build" != 0 ] || generator="$here/native/og.linux-x64"
   "$generator" api gen --root "$root"

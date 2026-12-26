@@ -47,8 +47,12 @@ export function loadAddon(path: string = addonPath()) {
       try {
         profile = readFileSync(join(packageRoot, "native", "build-profile"), "utf8").trim() || profile;
       } catch {}
-      const mode = profile === "dev" ? "OG_GATE=1" : "OG_RELEASE=1";
-      fix = `rebuild og and the host library together: \`RUSTC_WRAPPER= ${mode} sh packages/engine/scripts/build.sh --native\` in ${checkout} (rebuilding og alone leaves the host behind)`;
+      const build = {
+        dev: "OG_GATE=1 sh packages/engine/scripts/build.sh --native",
+        perf: "OG_PERF=1 sh packages/engine/scripts/build.sh --native",
+        iterate: "sh packages/engine/scripts/build.sh --iterate",
+      }[profile] ?? "OG_RELEASE=1 sh packages/engine/scripts/build.sh --native";
+      fix = `rebuild og and the host library together: \`RUSTC_WRAPPER= ${build}\` in ${checkout} (rebuilding og alone leaves the host behind)`;
     } else {
       fix = "reinstall the engine (curl -fsSL https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/main/install.sh | sh) and run the og it installs";
     }

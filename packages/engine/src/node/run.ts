@@ -1298,7 +1298,10 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       ...(forks > 0 ? { forks: forkResults } : {}),
       ...(restart ? { restart } : {}),
     };
-    if (asJson) process.stdout.write(JSON.stringify(summary) + "\n");
+    if (asJson) {
+      if (summary.build !== "release" && frameTimes.length > 0) process.stderr.write(`WARN a ${summary.build} build of the engine: these CPU times say nothing of a shipped game's\n`);
+      process.stdout.write(JSON.stringify(summary) + "\n");
+    }
     else {
       process.stdout.write(
         `tick ${dump.tick} hash ${dump.hash} entities ${dump.entities}; ${summary.uncheckedCount} GPU frame/expectation checks unchecked${adapterError ? `: ${adapterError}` : ""}\n`,

@@ -151,6 +151,8 @@ pub const BUILD: &str = if cfg!(feature = "publish") {
     "publish"
 } else if cfg!(debug_assertions) {
     "dev"
+} else if cfg!(iterate) {
+    "iterate"
 } else {
     "release"
 };
