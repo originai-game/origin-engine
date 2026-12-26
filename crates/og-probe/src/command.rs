@@ -41,6 +41,14 @@ impl CommandStep {
     }
 }
 
+/// The step as a script writes it, but for its escapes.
+impl fmt::Display for CommandStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.at, self.action)?;
+        self.args.iter().try_for_each(|arg| write!(f, ":{arg}"))
+    }
+}
+
 /// The first malformed step of a script.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {

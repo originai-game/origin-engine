@@ -820,9 +820,20 @@ impl Probe {
     }
 
     /// Schedule a script on simulation time from the current tick: a step at
-    /// `t` seconds runs at the start of tick `now + round(t · rate)`.
+    /// `t` seconds runs at the start of tick `now + round(t · rate)`. A step
+    /// whose arguments can never work refuses the whole script.
     pub fn schedule(&mut self, world: &World, script: &str) -> Result<CommandsReport, ParseError> {
         let steps = command::parse(script)?;
+        #[cfg(not(feature = "publish"))]
+        for (index, step) in steps.iter().enumerate() {
+            self.commands
+                .check_args(step)
+                .map_err(|reason| ParseError {
+                    step: index + 1,
+                    text: step.to_string(),
+                    reason,
+                })?;
+        }
         let now = world.time().tick;
         // The events its expectations count, from now.
         let watched: Vec<String> = steps

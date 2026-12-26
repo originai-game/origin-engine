@@ -105,6 +105,7 @@ import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { beginBundle, boundHost, createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
+import { og } from "../index.ts";
 import { declareRevision, publishRevision, refreshAssets } from "./revision.ts";
 import type { EnginePerfReport } from "../../types/index.d.ts";
 import type { NativeRenderFrame, NativeRestartDiff } from "../../types/internal.d.ts";
@@ -638,7 +639,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       const report = engine.probe.commands(commands) as { scheduled: number; untilTick: number; warnings: string[] } | null;
       drain();
       if (!report) fail(`--commands: the script is malformed (the reason is above)`);
-      for (const w of report!.warnings) process.stderr.write(`WARN ${w}\n`);
       untilTick = report!.untilTick;
     }
 
@@ -681,6 +681,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     type Restart = { tick: number; ok: boolean; hash: string; startHash: string; first: string | null; unchecked: string[]; kept: Kept[]; diff: unknown };
     let restart: Restart | null = null;
     let ticksRun = 0;
+    let actionsChecked = false;
     const restartTick = restartAt === undefined ? undefined : Math.max(1, Math.round(restartAt * engine.rate));
     // Taken after the run's first tick (the engine's own systems set their state up in it), and the
     // restart's world after exactly one tick too: the restart's tick is the new game's first.
@@ -987,6 +988,15 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         if (forks > 0) atTick(tick);
         // Counted by the ticks run, not og.Time: a restart that restores the start's world turns it back.
         ticksRun += answer.ticks ?? 0;
+        // GameDesc.start, which ran before the first tick, is the last place a game registers its actions:
+        // a name still unknown is a mistake, and the run would only say so at that step's time.
+        if (commands !== undefined && !actionsChecked && ticksRun > 0) {
+          actionsChecked = true;
+          const known = og.commands.help(engine.world).map((c) => c.name);
+          const steps = og.commands.parse(commands);
+          const wrong = steps.ok ? steps.value.find((s) => !known.includes(s.action)) : undefined;
+          if (wrong) fail(`--commands: no action '${wrong.action}' (the step at ${wrong.at} s); the actions are ${known.join(", ")}`);
+        }
         if (restartTick !== undefined && startWorld === null && ticksRun >= 1) startWorld = takeStart();
         if (restartTick !== undefined && restart === null && ticksRun >= restartTick) restart = checkRestart(ticksRun);
         if (control.signal && tick % 16 === 0) await sleep(0);

@@ -185,16 +185,14 @@ impl Probe {
             "dump_world" | "dump_ui" => {
                 // `dump_ui:layers[:path]`: the layer stack alone;
                 // `dump_ui:motion[:path]`: the motion alone.
-                let part = args
-                    .first()
-                    .filter(|a| {
-                        step.action == "dump_ui" && matches!(a.as_str(), "layers" | "motion")
-                    })
-                    .cloned();
-                let args: &[String] = if part.is_some() { &args[1..] } else { args };
+                let (part, args) = if step.action == "dump_ui" {
+                    ui_part(args)
+                } else {
+                    (None, args.as_slice())
+                };
                 let dump = if step.action == "dump_world" {
                     self.dump_world(world)
-                } else if part.as_deref() == Some("layers") {
+                } else if part == Some("layers") {
                     self.dump_layers(world)
                 } else if part.is_some() {
                     self.dump_motion(world)
@@ -909,35 +907,7 @@ fn capture_step(
     match step.action.as_str() {
         #[cfg(not(feature = "publish"))]
         "screenshot" => {
-            const USAGE: &str = "screenshot[:path][:full|:N][:pass=final+<view>...]";
-            let mut path = None;
-            let mut edge = None;
-            let mut passes = Vec::new();
-            for a in args {
-                if a == "full" {
-                    edge = None;
-                } else if let Ok(n) = a.parse::<u32>() {
-                    edge = Some(n.clamp(1, MAX_CAPTURE_EDGE));
-                } else if let Some(names) = a.strip_prefix("pass=") {
-                    for name in names.split('+') {
-                        let pass = shot_pass(name)?;
-                        if passes.contains(&pass) {
-                            return Err(format!("pass '{name}' is named twice"));
-                        }
-                        passes.push(pass);
-                    }
-                } else if path.is_none() && !a.is_empty() {
-                    path = output_path(Some(a))?;
-                } else {
-                    return Err(format!("unexpected argument '{a}'; write `{USAGE}`"));
-                }
-            }
-            if passes.is_empty() {
-                passes.push(("final", DebugView::None));
-            }
-            // The frame as played is drawn first, as a step without
-            // `pass=` draws it.
-            passes.sort_by_key(|(_, view)| view.is_active());
+            let ShotArgs { path, edge, passes } = shot_args(args)?;
             // No renderer is a host configuration, not a fault: the
             // step notes the frame it did not take and the run goes on
             // exactly as it would with one (rendering never feeds back).
@@ -1009,15 +979,7 @@ fn capture_step(
         }
         #[cfg(not(feature = "publish"))]
         "listen" => {
-            let mut path = None;
-            let mut seconds = 1.0f32;
-            for a in args {
-                if let Ok(s) = a.parse::<f32>() {
-                    seconds = s.clamp(0.0, 2.0);
-                } else if path.is_none() && !a.is_empty() {
-                    path = output_path(Some(a))?;
-                }
-            }
+            let (path, seconds) = listen_args(args)?;
             let listen = host
                 .listen
                 .as_ref()
@@ -1035,6 +997,94 @@ fn capture_step(
             Ok(())
         }
         _ => unreachable!("`action` sends this family's names only"),
+    }
+}
+
+/// What a `screenshot` step asks for.
+#[cfg(not(feature = "publish"))]
+struct ShotArgs {
+    path: Option<String>,
+    /// The long edge in pixels; `None` is the render target's size.
+    edge: Option<u32>,
+    /// The passes to draw, the frame as played first.
+    passes: Vec<(&'static str, DebugView)>,
+}
+
+#[cfg(not(feature = "publish"))]
+fn shot_args(args: &[String]) -> Result<ShotArgs, String> {
+    const USAGE: &str = "screenshot[:path][:full|:N][:pass=final+<view>...]";
+    let mut path = None;
+    let mut edge = None;
+    let mut passes = Vec::new();
+    for a in args {
+        if a == "full" {
+            edge = None;
+        } else if let Ok(n) = a.parse::<u32>() {
+            edge = Some(n.clamp(1, MAX_CAPTURE_EDGE));
+        } else if let Some(names) = a.strip_prefix("pass=") {
+            for name in names.split('+') {
+                let pass = shot_pass(name)?;
+                if passes.contains(&pass) {
+                    return Err(format!("pass '{name}' is named twice"));
+                }
+                passes.push(pass);
+            }
+        } else if path.is_none() && !a.is_empty() {
+            path = output_path(Some(a))?;
+        } else {
+            return Err(format!("unexpected argument '{a}'; write `{USAGE}`"));
+        }
+    }
+    if passes.is_empty() {
+        passes.push(("final", DebugView::None));
+    }
+    // The frame as played is drawn first, as a step without `pass=` draws it.
+    passes.sort_by_key(|(_, view)| view.is_active());
+    Ok(ShotArgs { path, edge, passes })
+}
+
+/// A `listen` step's path and seconds.
+#[cfg(not(feature = "publish"))]
+fn listen_args(args: &[String]) -> Result<(Option<String>, f32), String> {
+    let mut path = None;
+    let mut seconds = 1.0f32;
+    for a in args {
+        if let Ok(s) = a.parse::<f32>() {
+            seconds = s.clamp(0.0, 2.0);
+        } else if path.is_none() && !a.is_empty() {
+            path = output_path(Some(a))?;
+        }
+    }
+    Ok((path, seconds))
+}
+
+/// `dump_ui`'s part (`layers` or `motion`), and the arguments after it.
+#[cfg(not(feature = "publish"))]
+fn ui_part(args: &[String]) -> (Option<&str>, &[String]) {
+    match args.first().map(String::as_str) {
+        Some(part @ ("layers" | "motion")) => (Some(part), &args[1..]),
+        _ => (None, args),
+    }
+}
+
+impl state::Commands {
+    /// Refuses, before a script runs, a step whose arguments no world could
+    /// make right: a pass nothing draws, a path outside the output directory.
+    #[cfg(not(feature = "publish"))]
+    pub(super) fn check_args(&self, step: &CommandStep) -> Result<(), String> {
+        let args = &step.args;
+        let path = match step.action.as_str() {
+            "screenshot" => return shot_args(args).map(|_| ()),
+            "listen" => return listen_args(args).map(|_| ()),
+            "describe" | "dump_world" | "dump_drawn" | "help" => args.first(),
+            "dump_ui" => ui_part(args).1.first(),
+            "dump_entity" | "get" => args.get(1),
+            name => match self.registered.get(name).map(|r| &r.handler) {
+                Some(Handler::Dump(_, path_arg)) => args.get(*path_arg),
+                _ => None,
+            },
+        };
+        output_path(path).map(|_| ())
     }
 }
 
