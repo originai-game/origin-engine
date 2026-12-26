@@ -125,6 +125,15 @@ pub(crate) fn smooth(values: &mut [f64], radius: usize) {
 }
 
 impl Line {
+    /// How it turns `distance` along it, in 1 over the radius in metres,
+    /// above 0 to the right, on the whole over 12 m.
+    pub fn turn(&self, distance: f64) -> f64 {
+        let (a, b) = (self.at(distance - 6.0), self.at(distance + 6.0));
+        let r = self.at(distance).right();
+        let across = [0, 1].map(|i| (b.forward[i] - a.forward[i]) * r[i]);
+        (across[0] + across[1]) / (b.distance - a.distance).max(1e-6)
+    }
+
     /// The path's stations at most `step` metres apart (closer where it
     /// turns), with heights from `profile` over `ground`; within `spans`
     /// (distance ranges) a ground profile runs straight between the span's

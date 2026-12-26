@@ -941,6 +941,7 @@ fn terrain_road(d: &wire::TerrainDesc, r: &og_worldgen::terrain::Road) -> wire::
         section: corridor_wire(&r.section),
         vary: vary_wire(&r.vary),
         lies: r.lies.iter().map(|l| Vec2::new(l[0], l[1])).collect(),
+        beside: r.lies.iter().map(|l| Vec2::new(l[2], l[3])).collect(),
         stone_bridge: stone(d, r).cloned(),
     }
 }

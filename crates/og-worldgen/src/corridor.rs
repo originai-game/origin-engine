@@ -41,6 +41,18 @@ pub enum On {
     Bridge,
 }
 
+/// Beside what ground a part is laid. Elsewhere it is filled in: its tops run
+/// straight from the part inside it to the one outside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Beside {
+    #[default]
+    Any,
+    /// Where the hill beside stands over the road (a ditch at its foot).
+    Cut,
+    /// Where the ground beside falls away (a bank along the drop).
+    Fill,
+}
+
 /// How the ground lies under a section.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Under {
@@ -67,6 +79,7 @@ pub struct Part {
     /// The terrain layer it paints over its band, if any.
     pub layer: Option<u32>,
     pub on: On,
+    pub beside: Beside,
 }
 
 /// A corridor's cross-section: its parts outward from the line (mirrored
@@ -168,9 +181,17 @@ impl Section {
         self.graded().next().map_or(0.0, |(_, b)| b[1])
     }
 
+    /// Whether a part is laid only beside some ground.
+    pub(crate) fn sided(&self) -> bool {
+        self.graded().any(|(p, _)| p.beside != Beside::Any)
+    }
+
     /// The lower crest beside its `k`th part on the ground, when the part
     /// lies under both parts beside it: a wheel rut.
     pub(crate) fn rim(&self, k: usize) -> Option<f64> {
+        if self.graded().nth(k)?.0.beside != Beside::Any {
+            return None;
+        }
         let top = |k: usize| self.graded().nth(k).map(|(p, _)| p.top.map(f64::from));
         let [a, b] = top(k)?;
         let rim = top(k.checked_sub(1)?)?[1].min(top(k + 1)?[0]);
@@ -666,11 +687,10 @@ impl Bed<'_> {
                 // Where in the section the sample lies: metres from its line
                 // as painted, and its bed under a line at 0.
                 let [x, z] = lattice.position(region.index(c, r));
+                let right =
+                    (b.at[0] - a.at[0]) * (z - a.at[2]) - (b.at[2] - a.at[2]) * (x - a.at[0]) > 0.0;
                 let (place, low) = match shape {
                     Some(shape) => {
-                        let right = (b.at[0] - a.at[0]) * (z - a.at[2])
-                            - (b.at[2] - a.at[2]) * (x - a.at[0])
-                            > 0.0;
                         let cut = shape.between(k as usize, t);
                         let (u, top) = shape.place(&cut, if right { d } else { -d });
                         (
@@ -684,7 +704,8 @@ impl Bed<'_> {
                     None => (d, section.bed(0.0, d)),
                 };
                 let painted = if d < whole {
-                    place + vary.tongue([x, z], (place - inner) / (whole - inner).max(1e-6))
+                    shape.map_or(place, |s| s.painted(k as usize, t, right, place))
+                        + vary.tongue([x, z], (place - inner) / (whole - inner).max(1e-6))
                 } else {
                     d
                 };
@@ -1039,7 +1060,7 @@ impl<'a> Grader<'a> {
             }
         }
         section.check()?;
-        let lies = if vary.even() {
+        let lies = if vary.even() && !section.sided() {
             Vec::new()
         } else {
             vary::grounds(Ground::new(lattice, height), &line, section.half(), &fords)

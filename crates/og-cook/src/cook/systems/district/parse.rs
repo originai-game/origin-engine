@@ -199,6 +199,7 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
                                 top: [0.0; 2],
                                 layer: None,
                                 on: og_worldgen::corridor::On::All,
+                                beside: Default::default(),
                             })
                             .to_vec(),
                         ..og_generation::corridor_section(&Default::default())

@@ -3052,6 +3052,7 @@ fn tiles_agree_at_their_edges() {
                                 top: [0.0; 2],
                                 layer: None,
                                 on: On::All,
+                                beside: Default::default(),
                             })
                             .to_vec(),
                         clearance: 0.0,
@@ -3261,6 +3262,7 @@ fn a_trailing_materials_stage_changes_nothing_an_earlier_stage_laid() {
                     top: [0.0; 2],
                     layer: None,
                     on: On::All,
+                    beside: Default::default(),
                 })
                 .to_vec(),
             clearance: 0.0,
@@ -3353,6 +3355,7 @@ fn roads_that_meet_stand_on_the_ground_they_graded() {
         top,
         layer: None,
         on: On::All,
+        beside: Default::default(),
     };
     let roads = Step::Roads(Roads {
         points: vec![[-55.0, -40.0], [48.0, -35.0], [10.0, 55.0], [-60.0, 50.0]],

@@ -4,7 +4,7 @@ use og_core::glam::Vec2;
 /// og.procgen's CorridorSection as og-worldgen's (a district's streets
 /// and a scatter's road meshes read the same).
 pub fn corridor_section(s: &wire::CorridorSection) -> og_worldgen::corridor::Section {
-    use og_worldgen::corridor::{On, Part, Section, Under};
+    use og_worldgen::corridor::{Beside, On, Part, Section, Under};
     Section {
         parts: s
             .parts
@@ -18,6 +18,11 @@ pub fn corridor_section(s: &wire::CorridorSection) -> og_worldgen::corridor::Sec
                     wire::CorridorOn::All => On::All,
                     wire::CorridorOn::Ground => On::Ground,
                     wire::CorridorOn::Bridge => On::Bridge,
+                },
+                beside: match p.beside {
+                    wire::CorridorBeside::Any => Beside::Any,
+                    wire::CorridorBeside::Cut => Beside::Cut,
+                    wire::CorridorBeside::Fill => Beside::Fill,
                 },
             })
             .collect(),
@@ -37,7 +42,7 @@ pub fn corridor_section(s: &wire::CorridorSection) -> og_worldgen::corridor::Sec
 
 /// og-worldgen's corridor section on the wire.
 pub(super) fn corridor_wire(s: &og_worldgen::corridor::Section) -> wire::CorridorSection {
-    use og_worldgen::corridor::{On, Under};
+    use og_worldgen::corridor::{Beside, On, Under};
     wire::CorridorSection {
         parts: s
             .parts
@@ -51,6 +56,11 @@ pub(super) fn corridor_wire(s: &og_worldgen::corridor::Section) -> wire::Corrido
                     On::All => wire::CorridorOn::All,
                     On::Ground => wire::CorridorOn::Ground,
                     On::Bridge => wire::CorridorOn::Bridge,
+                },
+                beside: match p.beside {
+                    Beside::Any => wire::CorridorBeside::Any,
+                    Beside::Cut => wire::CorridorBeside::Cut,
+                    Beside::Fill => wire::CorridorBeside::Fill,
                 },
             })
             .collect(),

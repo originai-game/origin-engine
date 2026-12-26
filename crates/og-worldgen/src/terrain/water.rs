@@ -199,7 +199,7 @@ fn levee(half: f32, small: f32) -> f32 {
 
 /// The channel section under `p` ([`Reach::section`]).
 fn channel(p: &RiverPoint, rise: f32, small: f32) -> crate::corridor::Section {
-    use crate::corridor::{On, Part, Section, Under};
+    use crate::corridor::{Beside, On, Part, Section, Under};
     let half = (0.5 * p.width).max(1e-3);
     let levee = levee(half, small);
     let [a, b] = p.banks;
@@ -210,6 +210,7 @@ fn channel(p: &RiverPoint, rise: f32, small: f32) -> crate::corridor::Section {
         top,
         layer: None,
         on: On::All,
+        beside: Beside::Any,
     };
     Section {
         parts: vec![

@@ -150,6 +150,7 @@ fn a_road_cut_between_tiles_has_no_seam() {
         top,
         layer: None,
         on: On::All,
+        beside: Default::default(),
     };
     let section = Section {
         parts: vec![
@@ -260,6 +261,7 @@ fn a_road_meets_the_edge_of_the_one_it_joins() {
                 top,
                 layer: None,
                 on: On::All,
+                beside: Default::default(),
             })
             .into(),
         under: Under::Level,

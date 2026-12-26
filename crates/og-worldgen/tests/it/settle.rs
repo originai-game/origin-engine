@@ -54,6 +54,7 @@ fn hillside_roads() -> Roads {
                     top: [0.0; 2],
                     layer: None,
                     on: On::All,
+                    beside: Default::default(),
                 })
                 .to_vec(),
             clearance: 0.0,

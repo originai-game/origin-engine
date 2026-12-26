@@ -2573,8 +2573,11 @@ pub struct TerrainRoad {
     pub section: CorridorSection,
     /// How the section changes along it, `seed` this road's own.
     pub vary: CorridorVaryDesc,
-    /// How the ground lay at each station before the road: how low and wet (x) and how much rock (y), 0 to 1. Empty where `vary` is all 0.
+    /// How the ground lay at each station before the road: how low and wet (x) and how much rock (y), 0 to 1. Empty where the section does not change.
     pub lies: List<Vector2>,
+    /// The metres the ground stood over the road at each station before it, 3 m past its section, left (x) and right (y). Empty as `lies`.
+    #[og::unit(m)]
+    pub beside: List<Vector2>,
     /// How its bridges are laid in stone, as its roads stage gave it.
     pub stoneBridge: Option<StoneBridgeDesc>,
 }
@@ -3159,6 +3162,16 @@ pub enum CorridorOn {
     bridge,
 }
 
+/// Beside what ground a corridor's part is laid. Elsewhere it is filled in: its top runs straight from the part inside it to the one outside, and it paints nothing.
+pub enum CorridorBeside {
+    /// Any ground.
+    any,
+    /// Where the hill beside stands over the road: a ditch at its foot.
+    cut,
+    /// Where the ground beside falls away: a bank of earth along the drop.
+    fill,
+}
+
 /// How the ground lies under a corridor's section.
 pub enum CorridorUnder {
     /// Level across the whole section, `clearance` under its lowest top: the corridor's own mesh covers it (a road, a street, a path).
@@ -3185,6 +3198,8 @@ pub struct CorridorPart {
     pub layer: Option<u32>,
     /// Where along the corridor it is laid.
     pub on: CorridorOn,
+    /// Beside what ground a road's is laid, each side for itself: 0.2 m or more over or under the road, 3 m past its section, whole at 1 m. A street and a spline lay it beside any.
+    pub beside: CorridorBeside,
 }
 
 /// A corridor's cross-section: its parts outward from the line, the ground graded under them, and banks that cut down into ground above the section and fill up from ground below it, rounded into the section and the ground at both toe and crest.
