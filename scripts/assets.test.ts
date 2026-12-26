@@ -14,6 +14,7 @@ const server = Bun.serve({
   fetch(request) {
     const path = new URL(request.url).pathname;
     requests.push(path);
+    if (path === "/api/engine-assets/verify") return Response.json({ objects: [{ sha256, present: true, size: bytes.length, visibility: "public" }] });
     if (path === `/redirect/${address}`) return Response.redirect(new URL(storePath, request.url));
     if (path === `/corrupt/${address}`) return new Response("oops");
     if (path === `/mirror/${address}` || path === storePath) return new Response(bytes);
@@ -34,8 +35,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-async function run(mode?: string, mirror?: string, command = "ensure") {
-  const proc = Bun.spawn([process.execPath, join(import.meta.dir, "assets.ts"), command, root], {
+async function run(mode?: string, mirror?: string, command = "ensure", ...args: string[]) {
+  const proc = Bun.spawn([process.execPath, join(import.meta.dir, "assets.ts"), command, root, ...args], {
     cwd: root, stdout: "ignore", stderr: "pipe",
     env: {
       ORIGIN_ENGINE_CACHE: join(root, "cache"), OG_ASSETS_URL: server.url.origin,
@@ -101,4 +102,18 @@ test("unset mode still falls back to the store", async () => {
   expect((await run(undefined, `${server.url.origin}/missing`)).code).toBe(0);
   expect(requests).toEqual([`/missing/${address}`, storePath]);
   expect(readFileSync(target, "utf8")).toBe(bytes);
+});
+
+test("a new pin says whether it is public, and a private one the store gives to everyone is refused", async () => {
+  const visibility = () => JSON.parse(readFileSync(join(root, "og-assets.json"), "utf8")).files.map((f: { visibility: string }) => f.visibility);
+  writeFileSync(join(root, "og-assets.json"), JSON.stringify({ files: [] }));
+  writeFileSync(target, bytes);
+  expect((await run(undefined, undefined, "pin", "asset")).error).toContain("--private");
+  expect(visibility()).toEqual([]);
+  expect((await run(undefined, undefined, "pin", "--private", "asset")).code).toBe(0);
+  expect((await run(undefined, undefined, "pin", "asset")).code).toBe(0);
+  expect(visibility()).toEqual(["private"]);
+  for (const command of ["push", "verify"]) expect((await run(undefined, undefined, command)).error).toContain("open to everyone");
+  expect((await run(undefined, undefined, "pin", "--public", "asset")).code).toBe(0);
+  for (const command of ["push", "verify"]) expect((await run(undefined, undefined, command)).code).toBe(0);
 });

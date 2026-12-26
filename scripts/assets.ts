@@ -12,8 +12,11 @@
 //   bun scripts/assets.ts ensure [--force] [dir...]          install every pin under dir (default: the repository), from the cache, the mirror, then the store;
 //                                                            a file that is neither its pin nor a version this machine pinned or installed before is a
 //                                                            local change: it is kept and reported, and replaced only with --force
-//   bun scripts/assets.ts verify [dir...]                    ask the store that every pin is present at its size (no download)
-//   bun scripts/assets.ts pin <dir> [--private] <path...>    pin files of dir as they are now, in dir/og-assets.json (created if missing)
+//   bun scripts/assets.ts verify [dir...]                    ask the store that every pin is present at its size and as private as it says (no download)
+//   bun scripts/assets.ts pin <dir> [--public|--private] <path...>
+//                                                            pin files of dir as they are now, in dir/og-assets.json (created if missing). A new
+//                                                            file says which; one pinned again stays what it was. Once pushed, a public file is
+//                                                            open to everyone for good: the store takes nothing back
 //   bun scripts/assets.ts unpin <dir> <path...>              drop pins of dir and delete each file that is still its pin (the cache keeps its bytes);
 //                                                            a file changed since its pin is kept and reported
 //   bun scripts/assets.ts push [dir...]                      upload every pinned file the store lacks; refuses a file that is not its pin
@@ -258,6 +261,13 @@ async function present(hashes: string[]): Promise<Map<string, { size: number; vi
   return found;
 }
 
+/** The pins kept private whose bytes the store gives to everyone, unless another of `all` means them to be public. */
+function exposed(all: Located[], stored: Map<string, { visibility: Visibility }>): string[] {
+  const open = new Set(all.filter(({ pin }) => pin.visibility === "public").map(({ pin }) => pin.sha256));
+  return all.filter(({ pin }) => pin.visibility === "private" && !open.has(pin.sha256) && stored.get(pin.sha256)?.visibility === "public")
+    .map(({ pin, path }) => `${shown(path)}: pinned private, but the store holds ${pin.sha256} as public, open to everyone; only the platform's operators can delete it there`);
+}
+
 function finish(problems: string[], done: string): void {
   saveStatCache();
   if (problems.length) fail(`${problems.length} pinned file${problems.length === 1 ? "" : "s"}:\n  ${problems.sort().join("\n  ")}`);
@@ -297,13 +307,15 @@ if (command === "ensure") {
     if (!at) return [`${shown(path)}: the store has no ${pin.sha256}${pin.visibility === "private" && !KEY ? " (or hides it: a private object needs a key)" : ""}`];
     return at.size === pin.size ? [] : [`${shown(path)}: the store holds ${at.size} bytes, the pin ${pin.size}`];
   });
-  finish(problems, `the store holds all ${all.length} pinned files`);
+  finish([...problems, ...exposed(all, stored)], `the store holds all ${all.length} pinned files`);
 } else if (command === "pin" && rest.length >= 2) {
   const [dir, ...args] = rest;
-  const visibility: Visibility = args.includes("--private") ? "private" : "public";
-  const paths = args.filter((a) => a !== "--private");
+  const [open, closed] = [args.includes("--public"), args.includes("--private")];
+  if (open && closed) fail("a file is pinned --public or --private, not both");
+  const paths = args.filter((a) => a !== "--public" && a !== "--private");
   if (!paths.length) fail("name the files to pin");
   const manifest = new Manifest(dir!, true);
+  const pinned: Pin[] = [];
   for (const path of paths) {
     const file = manifest.at(path);
     if (!existsSync(file) || !statSync(file).isFile()) fail(`${shown(file)} is not a file`);
@@ -311,13 +323,18 @@ if (command === "ensure") {
     const digest = sha256(bytes);
     const name = normalize(path);
     const old = manifest.pins.find((p) => p.path === name);
+    const visibility = open ? "public" : closed ? "private" : old?.visibility;
+    if (!visibility) fail(`${shown(file)} is new: pin it --private, or --public to let everyone download it for good once it is pushed`);
     manifest.pins = manifest.pins.filter((p) => p.path !== name);
     // A file pinned again keeps its provenance.
-    manifest.pins.push({ ...old, path: name, sha256: digest, size: bytes.length, visibility });
+    const pin: Pin = { ...old, path: name, sha256: digest, size: bytes.length, visibility };
+    manifest.pins.push(pin);
+    pinned.push(pin);
     install(join(CACHE, address(digest)), bytes, digest);
   }
   manifest.write();
   saveStatCache();
+  for (const pin of pinned) console.log(`  ${pin.visibility}  ${pin.path}`);
   console.log(`assets: pinned ${paths.length} files in ${shown(manifest.file)}; push them before committing it`);
 } else if (command === "unpin" && rest.length >= 2) {
   const [dir, ...paths] = rest;
@@ -344,6 +361,7 @@ if (command === "ensure") {
   const problems = all.filter(({ pin, path }) => !matches(path, pin, false)).map(({ path }) => `${shown(path)} is not its pin: pin it again or restore it (bun scripts/assets.ts ensure)`);
   if (problems.length) finish(problems, "");
   const stored = await present(all.map((l) => l.pin.sha256));
+  problems.push(...exposed(all, stored));
   // Each address once, as public when any pin of it is public.
   const wanted = new Map<string, Located>();
   for (const l of all) if (!wanted.has(l.pin.sha256) || l.pin.visibility === "public") wanted.set(l.pin.sha256, l);
@@ -357,7 +375,8 @@ if (command === "ensure") {
       headers: { authorization: `Bearer ${KEY}`, "content-type": "application/octet-stream", "content-length": String(pin.size) },
       body: readFileSync(path),
     }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }) as const);
-    if (!response.ok) problems.push(`${shown(path)}: the store answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    if (response.ok) console.log(`  ${pin.visibility}  ${shown(path)}`);
+    else problems.push(`${shown(path)}: the store answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
   });
   finish(problems, `${all.length} pinned files in the store (${puts.length} uploaded)`);
 } else if (command === "on-demand" && rest.length === 3) {
@@ -374,5 +393,5 @@ if (command === "ensure") {
     !existsSync(path) ? [`${shown(path)}: missing (bun scripts/assets.ts ensure)`] : matches(path, pin) ? [] : [`${shown(path)}: modified (pin it again, or ensure to restore it)`]);
   finish(problems, "every pinned file is its pin");
 } else {
-  fail("usage: bun scripts/assets.ts ensure [dir...] | verify [dir...] | pin <dir> [--private] <path...> | unpin <dir> <path...> | push [dir...] | status [dir...] | on-demand <dir> <subdir> <copy>");
+  fail("usage: bun scripts/assets.ts ensure [dir...] | verify [dir...] | pin <dir> [--public|--private] <path...> | unpin <dir> <path...> | push [dir...] | status [dir...] | on-demand <dir> <subdir> <copy>");
 }
