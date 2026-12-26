@@ -23,6 +23,8 @@ import {
 } from "../src/server/index.ts";
 import { createDbProxy } from "../src/server/db/types.ts";
 import { httpServerHost } from "../src/server-http.ts";
+import { localPlatform, memoryPersistence } from "../src/platform-local.ts";
+import { PlatformBridge } from "../src/web/shell/platform.ts";
 import { defineSystem, og } from "../src/index.ts";
 import { server as serverClient } from "../src/server-client.ts";
 import { encodeWire } from "../src/runtime/wire.ts";
@@ -444,6 +446,68 @@ test("native engine end-to-end: og.server tick-boundary answers and WebSocket no
     engine.destroy();
     await srv.stop();
   }
+});
+
+test("mind.complete is answered by the game server's action of that name, and unavailable without one", async () => {
+  const contract = defineContract({
+    actions: {
+      "mind.complete": action({
+        input: { entity: s.f64(), prompt: s.str({ max: 40 }), context: s.str({ max: 4096 }), extra: s.str({ max: 64 }) },
+        output: { text: s.str() },
+      }),
+    },
+  });
+  const talking = defineServer({
+    contract,
+    actions: {
+      "mind.complete"(_ctx, input) {
+        if (input.prompt === "again") throw new ServerError("rate_limited", "one question at a time");
+        return { text: `${input.prompt} ${JSON.parse(input.context).tags[0]} ${JSON.parse(input.extra).who}` };
+      },
+    },
+  });
+  // What the engine hears from the page: who answers og.platform now, and each answer.
+  const ask = async (server: Parameters<typeof startGameServer>[0]["server"], prompts: string[]) => {
+    const srv = await startGameServer({ server, port: 0, dbPath: ":memory:", auth: { mode: "standalone", dev: true }, startCrons: false });
+    let capabilities: readonly string[] = [];
+    const answers = new Map<number, unknown>();
+    const bridge = new PlatformBridge(
+      (m) => {
+        if (m["type"] === "platform-host") capabilities = m["capabilities"] as string[];
+        if (m["type"] === "platform-answer") answers.set(m["request"] as number, m["answer"]);
+      },
+      () => 0,
+      () => {},
+    );
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 10));
+    };
+    try {
+      bridge.setPlatform(localPlatform(memoryPersistence()));
+      const host = httpServerHost(srv.url);
+      bridge.setServer(host);
+      await until(() => host.actions !== undefined);
+      const supported = capabilities.includes("mind.complete");
+      bridge.calls(prompts.map((prompt, i) => ({ request: i + 1, method: "mind.complete", args: { entity: 7, prompt, context: { tags: ["npc.cook"] }, extra: { who: "mei" } }, tick: 0 })));
+      await until(() => answers.size === prompts.length);
+      return { supported, answers: prompts.map((_, i) => answers.get(i + 1)) };
+    } finally {
+      bridge.dispose();
+      await srv.stop();
+    }
+  };
+
+  const spoken = await ask(talking, ["hello", "again", "x".repeat(41)]);
+  expect(spoken.supported).toBe(true);
+  expect(spoken.answers).toMatchObject([
+    { ok: true, data: { text: "hello npc.cook mei" } },
+    { ok: false, error: { code: "rate_limited", message: "one question at a time" } },
+    { ok: false, error: { code: "invalid" } },
+  ]);
+
+  const silent = await ask(makeServer(25), ["hello"]);
+  expect(silent.supported).toBe(false);
+  expect(silent.answers).toMatchObject([{ ok: false, error: { code: "unavailable" } }]);
 });
 
 test("project pipeline: og check generates shared server contract types and dev-server starts cleanly", async () => {

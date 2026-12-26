@@ -604,6 +604,10 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
 
   restartCronTimers();
 
+  /** What a socket hears when it opens and when a reload changed the contract. */
+  const hello = (player: ServerPlayer): Uint8Array =>
+    encodeWire({ type: "hello", player: player.id, displayName: player.name, actions: Object.keys(active.contract.actions), time: nowFn() });
+
   const bunRuntime = (globalThis as unknown as { Bun: BunRuntime }).Bun;
   const bunServer = bunRuntime.serve({
     port: options.port ?? 0,
@@ -656,6 +660,7 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
             token: issued.token,
             player: issued.player.id,
             name: issued.player.name,
+            actions: Object.keys(active.contract.actions),
             time: nowFn(),
           });
         } catch (err) {
@@ -708,7 +713,7 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
           socketsByPlayer.set(pid, set);
         }
         set.add(ws);
-        ws.send(encodeWire({ type: "hello", player: pid, displayName: ws.data.player.name, time: nowFn() }));
+        ws.send(hello(ws.data.player));
       },
       message(_ws, _data) {
         /* Server push channel is server -> client only. */
@@ -739,6 +744,15 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
       });
       active = next;
       restartCronTimers();
+      for (const set of socketsByPlayer.values()) {
+        for (const ws of set) {
+          try {
+            ws.send(hello(ws.data.player));
+          } catch {
+            // A closing socket hears it when it reconnects.
+          }
+        }
+      }
     },
     callAs,
     runCron,

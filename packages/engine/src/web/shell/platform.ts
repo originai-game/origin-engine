@@ -4,6 +4,7 @@
 
 import { localPlatform, storagePersistence, type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice } from "../../platform-local.ts";
 import { noServer, type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, type ServerNoticePayload } from "../../server-host.ts";
+import { withServerMind } from "../../server-mind.ts";
 import type { RoomProvider, SessionProvider } from "../../provider.ts";
 import type { RoomHostEvent, RoomHostOp } from "../../../types/internal.d.ts";
 
@@ -20,7 +21,9 @@ export class PlatformBridge {
   readonly #post: (message: Record<string, unknown>) => void;
   #rooms: RoomHost | null = null;
   #sessions: SessionProvider | null = null;
-  #platform: PlatformHost = localPlatform(storagePersistence(`og.platform:${globalThis.location?.pathname ?? "/"}`));
+  /** What the page set to answer og.platform; `#platform` is it with the server's mind, when it has one. */
+  #given: PlatformHost = localPlatform(storagePersistence(`og.platform:${globalThis.location?.pathname ?? "/"}`));
+  #platform: PlatformHost = this.#given;
   #server: ServerHost = noServer;
   #pause: (on: boolean) => void;
   #tick: number | null = null;
@@ -52,7 +55,10 @@ export class PlatformBridge {
       },
       answer: (request: number, answer: ServerAnswer) => post({ type: "server-answer", request, answer }),
       notify: (notice: ServerNoticePayload) => post({ type: "server-notice", notice }),
-      setHost: (info) => post({ type: "server-host", ...info, poll: typeof bridge.#server.poll === "function" }),
+      setHost: (info) => {
+        post({ type: "server-host", ...info, poll: typeof bridge.#server.poll === "function" });
+        bridge.#mind();
+      },
     };
   }
 
@@ -106,6 +112,13 @@ export class PlatformBridge {
       poll: typeof next.poll === "function",
     });
     next.attach?.(this.#serverLink);
+    this.#mind();
+  }
+
+  /** The game's server answers `mind.complete` where the platform does not: the engine hears when that changes. */
+  #mind(): void {
+    const next = withServerMind(this.#given, this.#server);
+    if (next.capabilities.length !== this.#platform.capabilities.length) this.#attach(next);
   }
 
   /** The Worker's ask (a `shared` message) for a connection to a world, answered by the session provider. */
@@ -174,6 +187,11 @@ export class PlatformBridge {
   /** Shell.setPlatform. */
   setPlatform(host: PlatformHost): void {
     this.#clearPauseTimer();
+    this.#given = host;
+    this.#attach(withServerMind(host, this.#server));
+  }
+
+  #attach(host: PlatformHost): void {
     this.#platform = host;
     this.#post({ type: "platform-host", host: host.host, capabilities: host.capabilities, time: host.time, poll: typeof host.poll === "function" });
   }

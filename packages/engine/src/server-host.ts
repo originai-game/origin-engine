@@ -39,6 +39,8 @@ export interface ServerHost {
   readonly connected: boolean;
   readonly player?: string;
   readonly name?: string;
+  /** The names of the contract's actions, once the server has said them. */
+  readonly actions?: readonly string[] | undefined;
   handle(calls: readonly ServerCall[], answer: (request: number, result: ServerAnswer) => void, link?: ServerLink): void;
   attach?(link: ServerLink): void;
   poll?(link: ServerLink): void;

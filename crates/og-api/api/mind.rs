@@ -1,6 +1,26 @@
 //! AI NPC cognitive bridge: bounded per-entity episodic memory, deterministic
 //! world-context assembly, streaming host LLM requests via `og.platform`
 //! (`mind.complete`), and affordance/tag-validated action dispatch.
+//!
+//! Who answers a request: the platform, when it answers `mind.complete`; else the
+//! game's own server (project.ts `server.entry`), when its contract declares an
+//! action named `mind.complete`, under `og dev`, `og test`, `og run --server` and
+//! `og serve` alike. The action calls the model with a key from the server's
+//! environment, which no client ever holds:
+//!
+//! ```ts
+//! // server/contract.ts
+//! export default defineContract({ actions: { "mind.complete": action({
+//!   input: { entity: s.f64(), prompt: s.str({ max: 400 }), context: s.str({ max: 16384 }), extra: s.str({ max: 1024 }) },
+//!   output: { text: s.str({ max: 2000 }) },
+//! }) } });
+//! ```
+//!
+//! `context` and `extra` arrive as JSON text. They are the client's word, as the
+//! prompt is: keep what a character is and knows on the server, and limit how often
+//! a player may ask. With neither to answer, `og.platform.supports(world,
+//! "mind.complete")` is false and a request is answered `unavailable`: have written
+//! lines ready.
 #![og::module(
     mind,
     core(remember, recall, context, request, dispatchAction, MindMemory, MindRequestDesc, MindActionDesc, MindActionResult)
@@ -108,6 +128,8 @@ pub fn context(
 }
 
 /// Issue an asynchronous `mind.complete` request through `og.platform` carrying `entity`'s assembled context and `desc.prompt`, returning its platform request number.
+///
+/// The answer is `og.platform.result(world, request)` once og.PlatformAnswered names it: its data is `{ text, actions? }`, or its error is `unavailable` (nothing here answers: no platform's mind and no `mind.complete` action in the game's server, og.mind's module page says how to write one), `timeout` (the server took over 20 s), `offline`, `rate_limited` or the code the server refused with. Ask `og.platform.supports(world, "mind.complete")` first and play written lines when it is false.
 pub fn request(
     /// The world.
     world: World,
