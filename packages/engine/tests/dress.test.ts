@@ -62,3 +62,34 @@ test("clusters gather them into patches and leave those within one where they st
   expect(near(kept)/near(all)).toBeGreaterThan(1.4*kept.length/all.length);
   expect(og.procgen.dress({...step,layers:[{clusterThreshold:1.1}]}).ok).toBe(false);
 });
+
+test("nothing stands under the ground, under a low roof or inside another block",()=>{
+  // A 4 m floor. Over x < 0 a slab 0.5 m up, 0.2 m thick; at x > 1 a block that swallows the floor there, 3 m tall.
+  const box=(x0:number,x1:number,y0:number,y1:number)=>{
+    const p=(x:number,y:number,z:number)=>[x?x1:x0,y?y1:y0,z?2.5:-2.5];
+    return [[0,0,1, 1,0,1, 1,1,1, 0,1,1],[1,0,0, 0,0,0, 0,1,0, 1,1,0],[1,0,1, 1,0,0, 1,1,0, 1,1,1],[0,0,0, 0,0,1, 0,1,1, 0,1,0],[0,1,1, 1,1,1, 1,1,0, 0,1,0],[0,0,0, 1,0,0, 1,0,1, 0,0,1]]
+      .flatMap(q=>[0,3,6,9].flatMap(i=>p(q[i],q[i+1],q[i+2])));
+  };
+  const at=[-2,0,2, 2,0,2, 2,0,-2, -2,0,-2, ...box(-2.5,0,0.5,0.7), ...box(1,2.5,-1,3)];
+  const quads=Array.from({length:at.length/12},(_,i)=>4*i);
+  const scene={positions:Float32Array.from(at),indices:Uint32Array.from(quads.flatMap(i=>[i,i+1,i+2,i,i+2,i+3]))};
+  const floor=(headroom:number,ground:object={})=>{
+    const r=og.procgen.dress({...scene,...ground,layers:[{seed:4,radius:0.1,maxSlope:30,headroom}]});
+    if(!r.ok)throw Error(r.reason);
+    const {instances,count}=r.value,view=new DataView(instances.buffer,instances.byteOffset);
+    return Array.from({length:count},(_,i)=>[0,4,8].map(k=>view.getFloat32(32*i+k,true))).filter(p=>Math.abs(p[1])<1e-3);
+  };
+  const [under,open,inside]=[[-2,0],[0,1],[1,2]].map(([a,b])=>(of:number[][])=>of.filter(p=>p[0]>a&&p[0]<b).length);
+  const any=floor(0),low=floor(0.4),tall=floor(0.6);
+  expect(under(any)>50&&inside(any)>25).toBe(true);
+  // The slab leaves room for the low one; no height is enough inside the block, whose top is 3 m up.
+  expect([under(low),open(low),inside(low)]).toEqual([under(any),open(any),0]);
+  expect([under(tall),open(tall),inside(tall)]).toEqual([0,open(any),0]);
+  // Ground that rises along z from 0.5 m under the floor's zero to 1.5 over it at z = 4; past its edges there is none.
+  const ground={columns:2,spacing:{x:4,y:4},heights:Float32Array.from([-0.5,-0.5,1.5,1.5])};
+  const kept=floor(0,ground);
+  expect(kept).toEqual(any.filter(p=>p[0]<0||p[2]<0||p[2]<=1));
+  expect(kept.length).toBeLessThan(any.length);
+  expect(og.procgen.dress({...scene,columns:3,heights:new Float32Array(4)}).ok).toBe(false);
+  expect(og.procgen.dress({...scene,layers:[{headroom:-1}]}).ok).toBe(false);
+});

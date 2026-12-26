@@ -2,7 +2,10 @@
 //! stair, wherever its faces look the right way and a value at its vertices
 //! allows. [`crate::place`] does the same over a terrain's heights.
 
+use crate::ground;
 use crate::place::{Band, Cluster, Placed};
+use crate::region::{Field, Lattice};
+use crate::solid::Solid;
 use og_core::glam::Vec3;
 use og_core::hash::{mix64, unit24_of64};
 use og_core::math::{quat_from_axis_angle, quat_from_rotation_arc};
@@ -28,6 +31,39 @@ pub struct Dress {
     /// scale.
     pub tilt: f32,
     pub sink: f32,
+    /// The open height it needs straight above (m); 0: any will do.
+    pub headroom: f32,
+}
+
+/// What lies over a mesh's faces: the mesh itself and the ground it stands in.
+pub struct Cover {
+    mesh: Solid,
+    ground: Option<(Lattice, Field<f32>)>,
+}
+
+impl Cover {
+    pub fn new(corners: &[[Vec3; 3]], ground: Option<(Lattice, Field<f32>)>) -> Cover {
+        Cover {
+            mesh: Solid::new(corners.to_vec()),
+            ground,
+        }
+    }
+
+    /// Whether a place on the mesh is under the ground.
+    fn buried(&self, at: Vec3) -> bool {
+        self.ground.as_ref().is_some_and(|(lattice, heights)| {
+            ground::value(lattice, heights, f64::from(at.x), f64::from(at.z))
+                .is_some_and(|g| g.height > at.y)
+        })
+    }
+
+    /// Whether less than `room` is open over a place. The way up out of a
+    /// body leaves through a face that looks up: such a place is inside it,
+    /// however roomy.
+    fn low(&self, at: Vec3, normal: Vec3, room: f32) -> bool {
+        (self.mesh.hit(at + normal * 1e-3, Vec3::Y, false))
+            .is_some_and(|(far, t, _)| far < room || self.mesh.normal(t).y > 0.0)
+    }
 }
 
 /// The most candidates a layer draws.
@@ -46,11 +82,13 @@ struct Site {
 
 /// Places `d` over triangles `corners`, as often as `density` says at each
 /// one's corners (0 to 1; `None`: everywhere), at most as near each other as
-/// its radius. The surface is filled first and thinned after, so as the
-/// density falls so does their number, and the rest keep their places.
+/// its radius, and nowhere `cover` lies over. The surface is filled first and
+/// thinned after, so as the density falls so does their number, and the rest
+/// keep their places.
 pub fn dress(
     corners: &[[Vec3; 3]],
     density: Option<&[[f32; 3]]>,
+    cover: &Cover,
     d: &Dress,
 ) -> Result<Vec<Placed>, String> {
     let unit = |id: u64, k: u64| unit24_of64(mix64(id ^ k.wrapping_mul(0x9e37_79b9_7f4a_7c15)));
@@ -117,7 +155,10 @@ pub fn dress(
             continue;
         }
         taken.entry([x, y, z]).or_default().push(s.at);
-        if !s.stands {
+        if !s.stands
+            || cover.buried(s.at)
+            || d.headroom > 0.0 && cover.low(s.at, s.normal, d.headroom)
+        {
             continue;
         }
         let id = s.order;
