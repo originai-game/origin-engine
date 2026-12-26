@@ -1,8 +1,9 @@
 use crate::place::pack;
 use crate::weathering::mesh;
 use og_api::wire::{self, DressDesc, PlaceResult};
-use og_worldgen::dress::{Dress, dress};
+use og_worldgen::dress::{Cover, Dress, dress};
 use og_worldgen::place::{Band, Cluster};
+use og_worldgen::region::{Field, Lattice, Region};
 
 pub fn og_procgen_dress(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
     let d: DressDesc = wire::decode(desc, "desc")?;
@@ -10,6 +11,32 @@ pub fn og_procgen_dress(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
     let corners: Vec<_> = (triangles.iter())
         .map(|t| t.map(|v| at[v as usize]))
         .collect();
+    let ground = if d.heights.is_empty() {
+        None
+    } else {
+        let columns = d.columns as usize;
+        if columns < 2
+            || !d.heights.len().is_multiple_of(columns)
+            || d.heights.len() < 2 * columns
+            || d.heights.iter().any(|h| !h.is_finite())
+            || !(d.spacing.is_finite() && d.spacing.min_element() > 0.0)
+        {
+            return Err(
+                "heights must be finite, in whole rows of `columns`, 2 or more, spacing above 0"
+                    .into(),
+            );
+        }
+        let region = Region {
+            start: [0, 0],
+            size: [d.columns, (d.heights.len() / columns) as u32],
+            halo: 0,
+        };
+        let spacing = d.spacing.as_dvec2().to_array();
+        let data = d.heights.clone();
+        Some((Lattice { spacing }, Field { region, data }))
+    };
+    let roofs = d.layers.iter().any(|l| l.headroom > 0.0);
+    let cover = Cover::new(if roofs { &corners } else { &[] }, ground);
     let mut placed = Vec::new();
     let mut reach = 0.0f64;
     for (i, l) in d.layers.iter().enumerate() {
@@ -23,6 +50,7 @@ pub fn og_procgen_dress(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
             ("align", l.align, 0.0, 1.0),
             ("tilt", l.tilt, 0.0, 90.0),
             ("sink", l.sink, 0.0, 1.0),
+            ("headroom", l.headroom, 0.0, 1e3),
             ("clusterScale", l.cluster_scale, 1e-2, 1e3),
             ("clusterThreshold", l.cluster_threshold, 0.0, 1.0),
         ];
@@ -62,8 +90,9 @@ pub fn og_procgen_dress(desc: Option<&[u8]>) -> Result<PlaceResult, String> {
             align: l.align,
             tilt: l.tilt.to_radians(),
             sink: l.sink,
+            headroom: l.headroom,
         };
-        let some = dress(&corners, density.as_deref(), &layer)
+        let some = dress(&corners, density.as_deref(), &cover, &layer)
             .map_err(|why| format!("layers[{i}]: {why}"))?;
         placed.extend(some);
         reach = reach.max(f64::from(l.radius));
