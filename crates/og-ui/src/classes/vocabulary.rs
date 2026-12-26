@@ -509,6 +509,16 @@ pub fn families(pack: &Pack) -> Vec<Family> {
             .map(|(name, image)| (name.clone(), image.src.clone()))
             .collect(),
     });
+    out.push(Family {
+        name: "class:effect",
+        pattern: "effect-<name>",
+        about: "Small effects the interface plays, never the world: `<Effect class=\"effect-<name>\" />` plays one where the node stands, tinted by the node's text colour. What the game's own hits and abilities look like is a `file.vfx` made for it (`og api show file:vfx`).",
+        prefixes: &["effect-"],
+        rows: crate::pack::design::EFFECTS
+            .iter()
+            .map(|(name, _, about)| ((*name).to_string(), (*about).to_string()))
+            .collect(),
+    });
     out.extend(ENGINE.iter().map(|m| {
         Family {
             name: m.name,
