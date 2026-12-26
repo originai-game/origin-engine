@@ -18,13 +18,6 @@ ui-sheet/
 motion/
 
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
-/extensions/realistic-starter/textures/dirt.png
-/extensions/realistic-starter/textures/fire.png
-/extensions/realistic-starter/textures/flame.png
-/extensions/realistic-starter/textures/muzzle.png
-/extensions/realistic-starter/textures/ring.png
-/extensions/realistic-starter/textures/scorch.png
-/extensions/realistic-starter/textures/smoke.png
 /motion/model.safetensors
 /shell/brand/icon-192.png
 /shell/brand/icon-512.png

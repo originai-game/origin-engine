@@ -918,7 +918,7 @@ fn asset_id(
 ) -> Result<Effect, String> {
     if arg.ends_with(".ogt") {
         return Err(format!(
-            "{arg}: legacy .ogt effects are no longer supported; write content/<name>.ts with `import {{ file, ref }} from '@origingame/engine/author'; export default file.vfx({{ duration: 1, elements: [] }});` (use file.particles and file.effect for emitters and materials), then preview its canonical base/<name> ID or .ts path; install `realistic-starter` via `og apply` (`installPack`)"
+            "{arg}: legacy .ogt effects are no longer supported; write content/<name>.ts with `import {{ file, ref }} from '@origingame/engine/author'; export default file.vfx({{ duration: 1, elements: [] }});` (use file.particles and file.effect for emitters and materials), then preview its canonical base/<name> ID or .ts path"
         ));
     }
     let relative = Path::new(arg)
