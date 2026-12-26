@@ -1,7 +1,9 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, setSkin, t, useRead, useStore } from "@origingame/engine/ui";
-import { Hud, KeyHints, MenuEntry, MenuList, MenuPage, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, type HudProps, type ScreenRule } from "@origingame/engine/ui/controls";
+import { Scroll, Show, Text, View, mount, setSkin, t, useRead, useStore } from "@origingame/engine/ui";
+import { Button, Hud, KeyHints, MenuEntry, MenuList, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, type HudProps, type ScreenRule } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
+import { Heading, Neon, Paper } from "./paper.tsx";
+import { Speaking } from "./player.ts";
 import screenRoutes from "./screens.tsx";
 import { SKIN } from "./skin.ts";
 import "./locales.ts";
@@ -29,7 +31,8 @@ export const screens = defineScreenStack<string>({
   pause: { from: "playing", open: "paused" },
 });
 
-const defaultSettings = () => ({ volume: 1, music: 1, effects: 1, textScale: 1, reducedMotion: false, language: gameConfig.lang[0]! });
+/** An empty `language` is the one the host asked for (the browser's, the platform's); the settings screen names another. */
+const defaultSettings = () => ({ volume: 1, music: 1, effects: 1, textScale: 1, reducedMotion: false, language: "" });
 
 function uiStores(world: World) {
   const scope = og.ui.scope(world, "ui");
@@ -61,13 +64,14 @@ function applySettings(world: World, value: ReturnType<typeof defaultSettings>) 
   const audio = world.resource(og.Audio);
   if (audio.ok) Object.assign(audio.value, { master: value.volume, music: value.music, sfx: value.effects, ui: value.effects });
   og.ui.configure(world, { textScale: value.textScale, reducedMotion: value.reducedMotion });
-  og.i18n.setLocale(world, value.language);
+  if (value.language) og.i18n.setLocale(world, value.language);
   uiStores(world).settings.set(value);
 }
 
 export function startUi(world: World) {
-  og.ui.configure(world, { unitScale: gameConfig.platform.startsWith("phone-") || gameConfig.input === "touch" ? 1 : 0 });
-  og.i18n.setLocale(world, gameConfig.lang[0]!);
+  // His hand for everything he writes, a brush for names and headings.
+  const hand = must(og.load.font(world, "base/fonts/hand")), brush = must(og.load.font(world, "base/fonts/brush"));
+  og.ui.configure(world, { font: hand, monoFont: hand, displayFont: brush, titleFont: brush, unitScale: gameConfig.platform.startsWith("phone-") || gameConfig.input === "touch" ? 1 : 0 });
   screens.start(world);
   screens.setMusic(world, "night", must(og.load.sound(world, "base/audio/night.mp3")));
   must(og.input.defineAction(world, { name: "notebook", label: "Notebook", actionMap: "journal", bindings: [{ control: "KeyJ" }, { control: "pad.back" }] }));
@@ -106,10 +110,11 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
     world,
     () => {
       const touch = useRead((world) => og.input.device(world) === "touch");
+      const speaking = useRead((world) => must(world.resource(Speaking)).who !== "");
       return (
-        <Hud stack={screens} pause={t("game.pause")} {...hud} topStart={() => <Text part="goal">{t("goal")}</Text>} topEnd={() => (
+        <Hud stack={screens} pause={t("game.pause")} {...hud} topStart={() => <View part="strip"><Text part="goal" class="text-xl short:text-base phone:text-base">{t("goal")}</Text></View>} topEnd={() => (
           <>
-            <Show when={!touch()}><KeyHints hints={[{ action: "notebook", label: t("notebook") }, { action: "session.pause", label: t("game.pause") }]} /></Show>
+            <Show when={!touch() && !speaking()}><KeyHints keyPart="key-chalk" hints={[{ action: "notebook", label: t("notebook") }, { action: "session.pause", label: t("game.pause") }]} /></Show>
             {hud.topEnd?.()}
           </>
         )} />
@@ -126,56 +131,59 @@ export function mountUi(world: World, hud: Omit<HudProps, "stack"> = {}) {
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label={gameConfig.name}>
           {Object.entries(screenRoutes).map(([name, Route]) => (
-            <Screen stack={screens} name={name} scrim={name !== "ending"} onBack={back}>
+            <Screen stack={screens} name={name} scrim={name === "notebook"} onBack={back}>
               <Route />
             </Screen>
           ))}
-          <Screen
-            stack={screens}
-            name="title"
-            class="flex-col justify-center items-start px-14 gap-8"
-            backdrop={() => <View part="title-ground" class="absolute inset-0" />}
-          >
-            <Text role="heading" level={1} part="title">{gameConfig.name}</Text>
-            <MenuList label={gameConfig.name} wrap>
-              <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
-              <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
-            </MenuList>
-          </Screen>
-          <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start px-14 gap-8" onBack={resume}>
-            <Text role="heading" level={1} part="pause-title">{t("game.paused")}</Text>
-            <MenuList wrap label={t("game.paused")}>
-              <MenuEntry id="resume" label={t("game.resume")} autofocus onPress={resume} />
-              <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
-              <MenuEntry id="quit" label={t("game.quit")} danger minor onPress={() => screens.request(world, "go", "title")} />
-            </MenuList>
-          </Screen>
-          <Screen stack={screens} name="settings" scrim onBack={back}>
-            <MenuPage title={t("game.settings")} kicker={gameConfig.name} onClose={back}>
-              {(["volume", "music", "effects"] as const).map((id) => (
-                <SettingRow label={t(`game.${id}`)} description={t(`game.${id}.about`)}>
-                  <Slider class="w-full" value={settings()[id]} min={0} max={1} step={0.05} label={t(`game.${id}`)} readout="inline" formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), [id]: v })} />
-                </SettingRow>
-              ))}
-              <SettingRow label={t("game.textScale")} description={t("game.textScale.about")}>
-                <Slider class="w-full" value={settings().textScale} min={0.85} max={1.3} step={0.05} label={t("game.textScale")} readout="inline" formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), textScale: v })} />
-              </SettingRow>
-              <SettingRow label={t("game.reducedMotion")} description={t("game.reducedMotion.about")}>
-                <Switch label={t("game.reducedMotion")} checked={settings().reducedMotion} onCheckedChange={(v) => applySettings(world, { ...settings(), reducedMotion: v })} />
-              </SettingRow>
-              <SettingRow label={t("game.language")} description={t("game.language.about")}>
-                <Select
-                  class="w-full"
-                  label={t("game.language")}
-                  value={settings().language}
-                  options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
-                  onValueChange={(v) => applySettings(world, { ...settings(), language: v })}
-                />
-              </SettingRow>
-              <MenuList class="w-full mt-3">
-                <MenuEntry id="defaults" label={t("game.defaults")} minor onPress={() => applySettings(world, defaultSettings())} />
+          <Screen stack={screens} name="title" class="flex-col justify-center items-start px-14 gap-6 short:px-6 short:gap-3 phone:px-6">
+            <Neon />
+            <Paper part="slip" width={300} height={270} class="flex-col justify-center">
+              <MenuList label={gameConfig.name} wrap>
+                <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
+                <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
               </MenuList>
-            </MenuPage>
+            </Paper>
+          </Screen>
+          <Screen stack={screens} name="paused" class="flex-col justify-center items-start px-14 short:px-6 phone:px-6" onBack={resume}>
+            <Paper part="slip" width={330} height={400} class="flex-col justify-center gap-6 short:gap-3">
+              <Heading>{t("game.paused")}</Heading>
+              <MenuList wrap label={t("game.paused")}>
+                <MenuEntry id="resume" label={t("game.resume")} autofocus onPress={resume} />
+                <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
+                <MenuEntry id="quit" label={t("game.quit")} minor onPress={() => screens.request(world, "go", "title")} />
+              </MenuList>
+            </Paper>
+          </Screen>
+          <Screen stack={screens} name="settings" scrim class="flex-col justify-center items-center" onBack={back}>
+            <Paper part="form" width={865} height={560} class="flex-col gap-3 short:gap-1">
+              <Heading>{t("game.settings")}</Heading>
+              <Scroll class="flex-1 min-h-0" contentClass="flex-col pe-3">
+                {(["volume", "music", "effects"] as const).map((id) => (
+                  <SettingRow label={t(`game.${id}`)} description={t(`game.${id}.about`)}>
+                    <Slider class="w-full" value={settings()[id]} min={0} max={1} step={0.05} label={t(`game.${id}`)} readout="inline" formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), [id]: v })} />
+                  </SettingRow>
+                ))}
+                <SettingRow label={t("game.textScale")} description={t("game.textScale.about")}>
+                  <Slider class="w-full" value={settings().textScale} min={1} max={1.3} step={0.05} label={t("game.textScale")} readout="inline" formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), textScale: v })} />
+                </SettingRow>
+                <SettingRow label={t("game.reducedMotion")} description={t("game.reducedMotion.about")}>
+                  <Switch label={t("game.reducedMotion")} checked={settings().reducedMotion} onCheckedChange={(v) => applySettings(world, { ...settings(), reducedMotion: v })} />
+                </SettingRow>
+                <SettingRow label={t("game.language")} description={t("game.language.about")}>
+                  <Select
+                    class="w-full"
+                    label={t("game.language")}
+                    value={settings().language || og.i18n.locale(world).active}
+                    options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
+                    onValueChange={(v) => applySettings(world, { ...settings(), language: v })}
+                  />
+                </SettingRow>
+              </Scroll>
+              <View class="flex-none flex-row justify-between">
+                <Button id="back" label={t("game.back")} onPress={back}>{t("game.back")}</Button>
+                <Button id="defaults" label={t("game.defaults")} onPress={() => applySettings(world, defaultSettings())}>{t("game.defaults")}</Button>
+              </View>
+            </Paper>
           </Screen>
         </View>
       );

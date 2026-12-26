@@ -13,7 +13,8 @@ node_modules/
 /assets/characters/mei.glb
 /assets/characters/officer.glb
 /assets/characters/song.glb
-/assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf
+/assets/fonts/hand/RainBrush.ttf
+/assets/fonts/hand/RainHand.ttf
 /assets/fonts/latin/LICENSE-hypher.txt
 /assets/fonts/latin/NotoSans-Latin.ttf
 /assets/fonts/latin/af.hyph
@@ -87,4 +88,23 @@ node_modules/
 /assets/textures/walltile-orm.jpg
 /assets/textures/walltile.jpg
 /assets/textures/windows.jpg
+/assets/ui/arrow.png
+/assets/ui/chalk.png
+/assets/ui/clip.png
+/assets/ui/dot.png
+/assets/ui/face-gao.png
+/assets/ui/face-mei.png
+/assets/ui/face-song.png
+/assets/ui/form.png
+/assets/ui/line.png
+/assets/ui/neon.png
+/assets/ui/pen.png
+/assets/ui/pin.png
+/assets/ui/ring.png
+/assets/ui/sheet.png
+/assets/ui/slip.png
+/assets/ui/spread.png
+/assets/ui/stamp.png
+/assets/ui/strip.png
+/assets/ui/tag.png
 # og-assets end
