@@ -1458,7 +1458,7 @@ fn shots(
                 commands.push((t + 0.1, view));
                 commands.push((t + 0.1, format!("lift:{lift:.4}")));
             }
-            commands.push((start, format!("play:{}", effects[i].id)));
+            commands.push((start, format!("effect:{}", effects[i].id)));
             for (n, &tick) in ticks.iter().enumerate() {
                 let at = start + f64::from(tick) / TICK;
                 commands.push((at, format!("screenshot:s{i}-{n}.png")));
@@ -1820,7 +1820,7 @@ fn cost(
     ];
     for play in 0..PLAYS {
         let at = from(play) / TICK;
-        commands.push((at, format!("play:{}", effect.id)));
+        commands.push((at, format!("effect:{}", effect.id)));
         commands.push((at + timing.show, "clear".into()));
     }
     let trace_arg = trace.to_string_lossy().into_owned();

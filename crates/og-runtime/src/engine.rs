@@ -525,6 +525,10 @@ pub(crate) struct GameDecl {
     pub commands: Vec<(String, u32)>,
     /// GameDesc.commandHelp: each action's usage and doc.
     pub command_help: BTreeMap<String, (String, String)>,
+    /// GameDesc.go.
+    pub go: crate::host::wire::GoDesc,
+    /// GameDesc.play: each function's callback.
+    pub play: BTreeMap<String, u32>,
     pub max_catch_up_ticks: u32,
     pub facts: Option<u32>,
     pub scene: String,
@@ -807,6 +811,8 @@ pub(crate) fn declare_game(bytes: Option<&[u8]>) -> u32 {
             .into_iter()
             .map(|(k, c)| (k, (c.usage, c.doc)))
             .collect(),
+        go: g.go,
+        play: g.play.into_iter().collect(),
         max_catch_up_ticks: g.max_catch_up_ticks,
         facts: g.facts,
         scene: g.scene,

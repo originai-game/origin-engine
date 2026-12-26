@@ -17,7 +17,7 @@
 //   eye:px:py:pz:tx:ty:tz:fov    the camera, looking from p at t
 //   lift:<metres>   how far above the origin the next effects play (one whose
 //                   origin is its centre is raised to stand on the ground)
-//   play:<asset id> the effect at the origin, replacing the last
+//   effect:<asset id> the effect at the origin, replacing the last
 //   add:x:z:<asset id>  another effect at (x, 0, z), keeping the others
 //   clear           despawns them
 import { defineSystem, og } from "@origingame/engine";
@@ -254,7 +254,7 @@ export default og.game({
     lift: (_world, args) => {
       lift = Number(args[0]);
     },
-    play: (world, args) => play(world, args.map(String).join(":")),
+    effect: (world, args) => play(world, args.map(String).join(":")),
     variant: (world, args) => {
       const id = String(args[0]);
       VARIANTS[id] = JSON.parse(String(args[1]));

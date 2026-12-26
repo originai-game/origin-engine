@@ -19,6 +19,8 @@ pub use marks::MarksDesc;
 #[cfg(not(feature = "publish"))]
 pub use run::RUN_OPS;
 pub use semantic::UiAct;
+#[cfg(not(feature = "publish"))]
+pub use steps::{Played, Player};
 
 use crate::assertions::Assertions;
 use crate::command::{
@@ -215,7 +217,15 @@ enum Handler {
     Act(CommandHandler),
     /// A dump and the index of its optional path argument.
     Dump(DumpHandler, usize),
+    /// A step that plays the game until it is done.
+    #[cfg(not(feature = "publish"))]
+    Play(PlayHandler, CheckArgs),
 }
+
+#[cfg(not(feature = "publish"))]
+type PlayHandler = Rc<dyn Fn(&mut World, &[String]) -> Result<Box<dyn Player>, String>>;
+#[cfg(not(feature = "publish"))]
+type CheckArgs = fn(&[String]) -> Result<(), String>;
 
 type FactsFn = Box<dyn Fn(&World) -> Value>;
 
@@ -768,6 +778,26 @@ impl Probe {
         handler: impl Fn(&mut World, &[String]) -> Result<(), String> + 'static,
     ) -> og_core::Result<()> {
         self.commands.register_command(name, desc, handler)
+    }
+
+    /// Register an action that plays the game: `start` answers the
+    /// [`Player`] whose input each tick takes until it is done; the
+    /// script's next step waits for it. `check` refuses arguments that can
+    /// never work before the script runs. Refused as
+    /// [`Self::register_command`] refuses.
+    #[cfg(not(feature = "publish"))]
+    pub fn register_player(
+        &mut self,
+        name: &str,
+        desc: CommandDesc,
+        check: fn(&[String]) -> Result<(), String>,
+        start: impl Fn(&mut World, &[String]) -> Result<Box<dyn Player>, String> + 'static,
+    ) -> og_core::Result<()> {
+        self.commands.register_command(name, desc, |_, _| Ok(()))?;
+        if let Some(r) = self.commands.registered.get_mut(name) {
+            r.handler = Handler::Play(Rc::new(start), check);
+        }
+        Ok(())
     }
 
     /// Register a dump action: `handler` answers JSON for the world as of

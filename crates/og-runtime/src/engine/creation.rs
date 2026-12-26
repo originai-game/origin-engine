@@ -70,6 +70,8 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         max_catch_up_ticks: a.game.max_catch_up_ticks.max(1),
         accumulator_ms: 0.0,
         facts: a.game.facts,
+        go: a.game.go.clone(),
+        play: a.game.play.clone(),
         scenes: a.game.scenes.clone(),
         boot_scene: None,
         scene_source: None,

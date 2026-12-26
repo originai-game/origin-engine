@@ -1246,6 +1246,8 @@ pub(crate) fn after_reload(eng: &Engine, swapped: bool) -> Result<(), String> {
         st.systems = a.systems;
         st.commands = a.commands;
         st.facts = a.game.facts;
+        st.go = a.game.go;
+        st.play = a.game.play;
         st.save_version = a.game.save_version;
         st.warnings.extend(a.warnings);
         st.physics = Some(a.mounted.physics.clone());

@@ -687,6 +687,19 @@ impl ActionMap {
         &self.contexts
     }
 
+    /// Whether an action gives what player 0 holds now: its context is live,
+    /// and what was held as that came on has been let go.
+    pub fn is_live(&self, name: &str) -> bool {
+        self.find(name).is_some_and(|i| {
+            let action = &self.actions[i];
+            let context = &action.desc.context;
+            let live = self.contexts.is_empty()
+                || self.contexts.contains(context)
+                || context == UI_CONTEXT;
+            live && !action.rts[0].suppressed
+        })
+    }
+
     /// Whether a live context ahead of the UI's binds `control` (a binding's
     /// control name: `ArrowLeft`, `Space`, `pad.up`, `pad.leftXY`): the UI's
     /// own handling of it (focus moves, presses on the focused control)

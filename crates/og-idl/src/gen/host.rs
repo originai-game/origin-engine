@@ -107,7 +107,7 @@ const ABI_CONSTS: &[AbiConst] = &[
         "DISPATCH_FACTS",
         "u32",
         2,
-        "The facts function's call (`Dispatch.kind`): DispatchReply.value holds the facts.",
+        "A call of what reads the world and answers (`Dispatch.kind`), GameDesc.facts or one of GameDesc.play: payload is an OGWire list of its arguments after the world, DispatchReply.value its answer.",
     ),
     (
         "DISPATCH_CONDITION",

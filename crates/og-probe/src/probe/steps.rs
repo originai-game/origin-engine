@@ -26,8 +26,37 @@ pub(crate) struct Script {
     /// The `on` steps whose expectation has not held yet, in order.
     #[cfg(not(feature = "publish"))]
     armed: Vec<Armed>,
+    /// What plays the step being done, with the tick it last played.
+    #[cfg(not(feature = "publish"))]
+    player: Option<(Box<dyn Player>, u64)>,
     /// The first step that fails drops the ones after it.
     strict: bool,
+}
+
+/// What plays the game for a step ([`Probe::register_player`]): a driver
+/// that goes somewhere, or the game's own. It reaches the game through its
+/// input alone.
+#[cfg(not(feature = "publish"))]
+pub trait Player {
+    /// The input of the tick that starts now.
+    fn tick(&mut self, world: &mut World) -> Played;
+    /// Itself as it is now, for a snapshot.
+    fn copy(&self) -> Box<dyn Player>;
+}
+
+#[cfg(not(feature = "publish"))]
+impl Clone for Box<dyn Player> {
+    fn clone(&self) -> Self {
+        self.copy()
+    }
+}
+
+/// A tick of a [`Player`].
+#[cfg(not(feature = "publish"))]
+pub struct Played {
+    pub input: Vec<InjectedInput>,
+    /// What it came to, once it is done; its input then lets go of all it held.
+    pub done: Option<Result<(), String>>,
 }
 
 /// An `on` step waiting for its expectation.
@@ -70,6 +99,10 @@ impl Script {
         for (tick, _) in &mut self.typing {
             *tick = moved(*tick);
         }
+        #[cfg(not(feature = "publish"))]
+        if let Some((_, tick)) = &mut self.player {
+            *tick = moved(*tick);
+        }
     }
 
     /// The seconds since it began.
@@ -83,6 +116,28 @@ impl Script {
         self.typing.clear();
         #[cfg(not(feature = "publish"))]
         self.armed.clear();
+    }
+}
+
+#[cfg(not(feature = "publish"))]
+impl state::Commands {
+    /// Whether a [`Player`] plays the action.
+    pub(super) fn plays(&self, action: &str) -> bool {
+        matches!(
+            self.registered.get(action).map(|r| &r.handler),
+            Some(Handler::Play(..))
+        )
+    }
+
+    fn start_player(
+        &self,
+        world: &mut World,
+        step: &CommandStep,
+    ) -> Result<Box<dyn Player>, String> {
+        match self.registered.get(&step.action).map(|r| r.handler.clone()) {
+            Some(Handler::Play(start, _)) => start(world, &step.args),
+            _ => Err(format!("`{}` is no longer registered", step.action)),
+        }
     }
 }
 
@@ -254,6 +309,8 @@ impl Probe {
                 "wait" => self.wait_step(world, script, &step),
                 "type" => self.type_step(world, script, &step),
                 #[cfg(not(feature = "publish"))]
+                name if self.commands.plays(name) => self.play_step(world, script, &step),
+                #[cfg(not(feature = "publish"))]
                 "on" => match Armed::of(&step, now) {
                     Ok(armed) => {
                         self.timeline.step(now, &step);
@@ -408,6 +465,86 @@ impl Probe {
         }
     }
 
+    /// A step a [`Player`] plays: `None` until it is done. One that fails is
+    /// a failed expectation, with a picture of where it was.
+    #[cfg(not(feature = "publish"))]
+    fn play_step(
+        &mut self,
+        world: &mut World,
+        script: &mut Script,
+        step: &CommandStep,
+    ) -> Option<Result<(), String>> {
+        let now = world.time().tick;
+        script.position = now as f64;
+        let outcome = if self.clock.paused && self.clock.script_paused {
+            Err("the script holds the clock (`pause`), so nothing moves; `resume` first".into())
+        } else {
+            if script.since.is_none() {
+                script.since = Some(now);
+                self.timeline.step(now, step);
+            }
+            match self.play_tick(world, script, step, now) {
+                Ok(None) => return None,
+                Ok(Some(outcome)) => outcome,
+                Err(reason) => Err(reason),
+            }
+        };
+        script.player = None;
+        if let Err(reason) = &outcome {
+            let failed = ExpectResult {
+                tick: now,
+                at: Some(step.at),
+                expect: step.to_string(),
+                kind: step.action.clone(),
+                status: Status::Fail,
+                expected: json!("done"),
+                observed: Value::Null,
+                reason: reason.clone(),
+            };
+            self.checks
+                .record(&mut self.out, &mut self.timeline, failed);
+            if self.host.capture.as_ref().is_some_and(|c| c.has_renderer()) {
+                let shot = CommandStep {
+                    at: step.at,
+                    action: "screenshot".into(),
+                    args: vec![format!("{}-failed.png", step.action)],
+                };
+                let _ = self.execute(world, &shot);
+            }
+        }
+        Some(outcome)
+    }
+
+    /// One tick of the step's player, which its first tick starts.
+    #[cfg(not(feature = "publish"))]
+    fn play_tick(
+        &mut self,
+        world: &mut World,
+        script: &mut Script,
+        step: &CommandStep,
+        now: u64,
+    ) -> Result<Option<Result<(), String>>, String> {
+        let (mut player, played) = match script.player.take() {
+            Some(playing) => playing,
+            None => (self.commands.start_player(world, step)?, u64::MAX),
+        };
+        // `advance` in another script pumps again: a tick is played once.
+        let done = if played == now {
+            None
+        } else {
+            let tick = player.tick(world);
+            for event in &tick.input {
+                if !self.inject.deliver(world, &mut *self.host.input, event) {
+                    let text = format!("{}: {} was refused", step.action, event.to_json());
+                    self.out.note(now, true, text);
+                }
+            }
+            tick.done
+        };
+        script.player = Some((player, now));
+        Ok(done)
+    }
+
     /// `type`: a character every two ticks, the key that types it (a press:
     /// down one tick, up the next, Shift for capitals and symbols) and the
     /// character itself as typed text (og.TextInput), which a text field
@@ -490,6 +627,14 @@ impl Script {
     }
 }
 
+/// Why `on` cannot run `action`.
+#[cfg(not(feature = "publish"))]
+pub(super) fn not_at_once(action: &str) -> String {
+    format!(
+        "`{action}` takes more than its tick; `on` runs a step that is done at once, such as `screenshot`"
+    )
+}
+
 #[cfg(not(feature = "publish"))]
 impl Armed {
     /// An `on` step's expectation and the step it runs, from tick `since`.
@@ -508,9 +653,7 @@ impl Armed {
         every_tick(&what, USAGE)?;
         let action = then.trim();
         if matches!(action, "wait" | "on" | "type") {
-            return Err(format!(
-                "`{action}` takes more than its tick; `on` runs a step that is done at once, such as `screenshot`"
-            ));
+            return Err(not_at_once(action));
         }
         let [then] = &command::parse(action).map_err(|e| e.reason)?[..] else {
             return Err(format!("no step after `=>`; write `{USAGE}`"));

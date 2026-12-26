@@ -497,6 +497,44 @@ pub fn FactsFn(
 ) -> WireValue {
 }
 
+/// Who `go:` moves and the actions that move it (GameDesc.go). A car has `steer`, a walker `move`.
+#[og::desc]
+pub struct GoDesc {
+    /// The entity's name.
+    pub entity: String,
+    /// A walker's two-axis action: y is away from the camera, x to its right.
+    pub r#move: String,
+    /// A car's steering action, an axis: 1 is full right.
+    pub steer: String,
+    /// A car's throttle action: an axis whose 1 is full ahead, or a button.
+    pub throttle: String,
+    /// A car's brake action. Empty: it lets the throttle go instead.
+    pub brake: String,
+}
+
+/// What a PlayFn answers for a tick.
+#[og::desc]
+pub struct PlayAnswer {
+    /// The value of each action it holds this tick, by the action's name: a number, true or `{ x, y }`. One left out is let go.
+    pub actions: Map<WireValue>,
+    /// The step is done; everything held is let go.
+    pub done: bool,
+    /// Why it cannot go on: the step fails with this reason.
+    pub failed: String,
+}
+
+/// Plays the game for a `play:<name>` step, as a player with these actions would: called at the start of each tick until it answers `done` or `failed`. It only reads the world; the engine turns the actions into the keys or the gamepad they are bound to.
+#[og::callback]
+pub fn PlayFn(
+    /// The world, read only.
+    world: World,
+    /// Ticks since the step began, 0 the first time.
+    ticks: u32,
+    /// The `:`-separated arguments after the name.
+    args: List<String>,
+) -> PlayAnswer {
+}
+
 /// The game's setup: called once before the first tick, after GameDesc.scene has spawned. Spawn, insert, load and set resources here; systems then only read and write their views.
 #[og::callback]
 pub fn StartFn(
@@ -541,6 +579,10 @@ pub struct GameDesc {
     pub commands: Map<CommandHandler>,
     /// Each game action's argument form and one sentence, by its name in commands, for `help`: `{ place: { usage: "<x>:<y>", doc: "Move the hero there." } }`. An action without an entry is listed by name alone.
     pub commandHelp: Map<CommandDesc>,
+    /// Who the script step `go:<where>` moves, and with which actions.
+    pub go: GoDesc,
+    /// The game's own ways to play, each run by the script step `play:<name>[:args]`: for what `go` cannot do, such as sailing or a fight.
+    pub play: Map<PlayFn>,
     /// The most ticks one frame may run to catch up with the clock; the accumulator drops the rest.
     #[og::default(4)]
     #[og::min(1)]

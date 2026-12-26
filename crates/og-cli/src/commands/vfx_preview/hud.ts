@@ -40,7 +40,7 @@ export default og.game({
   },
   commands: {
     clear() { shown.set(null); },
-    play(world, args) {
+    effect(world, args) {
       const id = args.map(String).join(":");
       play(world, id, variants[id]!);
     },

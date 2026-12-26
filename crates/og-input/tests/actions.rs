@@ -375,3 +375,98 @@ fn taken_ownership_covers_stick_axes_axis2_dpad_and_triggers_across_map_switches
     rig.tick(&[]);
     assert!(rig.state("play_move").vector.x < -0.5);
 }
+
+/// Hands hold what gives an action its value, whatever it is bound to: the
+/// game reads back what was asked for, dead zones and half axes included.
+#[test]
+fn hands_hold_the_controls_that_give_each_action_its_value() {
+    use og_core::glam::Vec2;
+    let action = |name: &str, kind, bindings: Vec<Binding>| ActionDesc {
+        name: name.into(),
+        kind,
+        bindings,
+        ..ActionDesc::default()
+    };
+    let mut rig = Rig::new(&[
+        action(
+            "gas",
+            ActionKind::Axis,
+            vec![
+                Binding::control("KeyW"),
+                Binding::control("pad.rightTrigger"),
+            ],
+        ),
+        action(
+            "steer",
+            ActionKind::Axis,
+            vec![Binding::axis("KeyA", "KeyD"), Binding::control("pad.leftX")],
+        ),
+        action(
+            "walk",
+            ActionKind::Axis2,
+            vec![Binding::plane("KeyI", "KeyK", "KeyJ", "KeyL")],
+        ),
+        action(
+            "look",
+            ActionKind::Axis2,
+            vec![Binding::control("pad.rightXY")],
+        ),
+        action("jump", ActionKind::Button, vec![Binding::control("Space")]),
+        action("aim", ActionKind::Axis2, vec![Binding::control("mouse.xy")]),
+    ]);
+    let mut hands = og_input::Hands::default();
+    let mut hold = |rig: &mut Rig, values: &[(&str, f32, f32)]| {
+        let values: Vec<(String, Vec2)> = (values.iter())
+            .map(|(n, x, y)| ((*n).to_owned(), Vec2::new(*x, *y)))
+            .collect();
+        let input = hands.hold(&rig.map.lock().unwrap(), &values);
+        input.map(|events| rig.tick(&events))
+    };
+    let near = |a: Vec2, b: Vec2| (a - b).length() < 1e-3;
+
+    hold(
+        &mut rig,
+        &[
+            ("gas", 0.4, 0.0),
+            ("steer", -0.25, 0.0),
+            ("walk", -0.9, 0.8),
+            ("look", 0.3, -0.6),
+            ("jump", 1.0, 0.0),
+        ],
+    )
+    .unwrap();
+    assert!((rig.state("gas").value - 0.4).abs() < 1e-3);
+    assert!((rig.state("steer").value + 0.25).abs() < 1e-3);
+    let walk = rig.state("walk").vector;
+    assert!(walk.x < -0.5 && walk.y > 0.5, "{walk}");
+    let look = rig.state("look").vector;
+    assert!(near(look, Vec2::new(0.3, -0.6)), "{look}");
+    assert!(rig.state("jump").down);
+
+    // What is left out is let go, and nothing else.
+    hold(&mut rig, &[("steer", 1.0, 0.0), ("walk", 0.0, -1.0)]).unwrap();
+    assert_eq!(rig.state("gas").value, 0.0);
+    assert!((rig.state("steer").value - 1.0).abs() < 1e-3);
+    assert_eq!(rig.state("walk").vector, Vec2::new(0.0, -1.0));
+    assert!(!rig.state("jump").down);
+
+    // Asked for before its context is live, it is held from when it is.
+    let context = |rig: &Rig, live: &str| {
+        rig.map.lock().unwrap().set_contexts(vec![live.to_owned()]);
+    };
+    context(&rig, "menu");
+    hold(&mut rig, &[("steer", 0.5, 0.0)]).unwrap();
+    assert_eq!(rig.state("steer").value, 0.0);
+    context(&rig, "gameplay");
+    hold(&mut rig, &[("steer", 0.5, 0.0)]).unwrap();
+    hold(&mut rig, &[("steer", 0.5, 0.0)]).unwrap();
+    assert!((rig.state("steer").value - 0.5).abs() < 1e-3);
+
+    let refused = hold(&mut rig, &[("gass", 1.0, 0.0)]).unwrap_err();
+    assert!(
+        refused.contains("no action 'gass'") && refused.contains("steer"),
+        "{refused}"
+    );
+    let refused = hold(&mut rig, &[("aim", 1.0, 0.0)]).unwrap_err();
+    assert!(refused.contains("has no key"), "{refused}");
+}

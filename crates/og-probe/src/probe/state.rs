@@ -357,6 +357,10 @@ impl Commands {
             Handler::Dump(..) => Some(Err(format!(
                 "`{action}` is a dump; run it through a commands script"
             ))),
+            #[cfg(not(feature = "publish"))]
+            Handler::Play(..) => Some(Err(format!(
+                "`{action}` takes more than a tick; run it through a commands script"
+            ))),
         }
     }
 

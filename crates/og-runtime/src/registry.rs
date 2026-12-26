@@ -1101,6 +1101,13 @@ pub(crate) const COMMANDS: &[Commands] = &[
     Commands {
         register: |_probe, _engine| {
             #[cfg(not(feature = "publish"))]
+            crate::author::go::register(_probe, _engine);
+        },
+        actions: &["go", "play"],
+    },
+    Commands {
+        register: |_probe, _engine| {
+            #[cfg(not(feature = "publish"))]
             crate::author::inspector::register(_probe, _engine);
         },
         actions: &["dump_inspector", "inspect"],
