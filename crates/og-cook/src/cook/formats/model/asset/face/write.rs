@@ -50,7 +50,12 @@ fn skin(mut img: RgbaImage, marks: Marks) -> RgbaImage {
     img
 }
 
-fn material(out: &mut plain::Out, name: &str, front: &RgbaImage) -> Result<usize, String> {
+fn material(
+    out: &mut plain::Out,
+    name: &str,
+    front: &RgbaImage,
+    iris: [u8; 3],
+) -> Result<usize, String> {
     let mut extra = json!({});
     let mut pbr = json!({"metallicFactor":0,"roughnessFactor":0.65});
     let map = match name {
@@ -68,9 +73,9 @@ fn material(out: &mut plain::Out, name: &str, front: &RgbaImage) -> Result<usize
                 let ray = (angle * 113. + r * 37.).sin() * 0.12 + (angle * 75.).sin() * 0.14;
                 let rgb = if r < 0.045 {
                     [14, 10, 8]
-                } else if r < 0.151 {
+                } else if r < graft::IRIS_RADIUS {
                     let k = (1. + ray) * (1. - ((r - 0.126) * 27.).max(0.));
-                    [89., 53., 32.].map(|v| (v * k) as u8)
+                    iris.map(|v| (f64::from(v) * k) as u8)
                 } else {
                     [180, 172, 164]
                 };
@@ -132,6 +137,7 @@ pub(super) fn assemble(
     patch: &graft::Patch,
     front: RgbaImage,
     marks: Marks,
+    iris: [u8; 3],
 ) -> Result<Vec<u8>, String> {
     let front = skin(front, marks);
     let mut doc = src.json.clone();
@@ -187,7 +193,7 @@ pub(super) fn assemble(
         let mat = if p.name == "outer" {
             src_mat.clone()
         } else {
-            json!(material(out, p.name, &front)?)
+            json!(material(out, p.name, &front, iris)?)
         };
         let mesh = &p.mesh;
         let mut vec3 = |v: &[[f32; 3]], pos: bool, offset: DVec3| {

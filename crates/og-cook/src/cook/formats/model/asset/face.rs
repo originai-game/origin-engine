@@ -205,12 +205,67 @@ const LABELS: [&str; 13] = [
     "chin",
 ];
 
+// Sample the painted eye before removing it from the face texture. Find the
+// two iris/sclera transitions on a strip away from the lashes and reflections.
+fn iris(img: &RgbaImage, marks: Marks, opening: f64) -> ([u8; 3], [f64; 2]) {
+    let mut samples = Vec::new();
+    let visible = [0, 4].map(|k| {
+        let [top, bottom] =
+            [k + 2, k + 3].map(|i| DVec2::from(graft::uv(marks[i].extend(0.))) * 768.);
+        let centre = (top + bottom) * 0.5;
+        let gap = bottom.y - top.y;
+        let pixel = |x: i32, y: i32| {
+            let [r, g, b, _] = img
+                .get_pixel(
+                    (centre.x as i32 + x).clamp(0, 767) as u32,
+                    (centre.y as i32 + y).clamp(0, 767) as u32,
+                )
+                .0;
+            [r, g, b]
+        };
+        let luminance = |[r, g, b]: [u8; 3]| i32::from(r) + 2 * i32::from(g) + i32::from(b);
+        let strip = |x| (-3..=3).map(|y| luminance(pixel(x, y))).sum::<i32>();
+        let [left, right] = [-1, 1].map(|dir| {
+            let (contrast, d) = (10..=28)
+                .map(|d| (strip(dir * (d + 3)) - strip(dir * (d - 3)), d))
+                .max()
+                .unwrap_or_default();
+            if contrast > 28 * 22 { d } else { 18 }
+        });
+        for x in -left..=right {
+            let r = f64::from(x.abs()) / f64::from(if x < 0 { left } else { right });
+            if (0.38..0.81).contains(&r) {
+                for y in -3..=3 {
+                    samples.push(pixel(x, y));
+                }
+            }
+        }
+        (gap / f64::from(left + right)).clamp(0.28, 0.91) * opening
+    });
+    samples
+        .sort_unstable_by_key(|&rgb| u16::from(rgb[0]) + 2 * u16::from(rgb[1]) + u16::from(rgb[2]));
+    (samples[samples.len() / 2], visible)
+}
+
 pub fn process(
     bytes: &[u8],
     points: Option<&[u8]>,
     dry: bool,
     opening: f64,
+    colour: Option<&str>,
 ) -> Result<ResultFace, String> {
+    let override_rgb = colour
+        .map(|s| {
+            let hex = s.strip_prefix('#').unwrap_or(s);
+            if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("--iris expects six sRGB hex digits");
+            }
+            let [_, r, g, b] = u32::from_str_radix(hex, 16)
+                .map_err(|_| "invalid --iris")?
+                .to_be_bytes();
+            Ok([r, g, b])
+        })
+        .transpose()?;
     if !(0.5..=1.2).contains(&opening) {
         return Err("--opening must be between 0.5 and 1.2".into());
     }
@@ -283,10 +338,15 @@ pub fn process(
         );
     }
     report["opening"] = json!(opening);
-    let patch = graft::fit(human_model::model()?, &head.surface, marks, opening, |q| {
+    let (sample, visible) = iris(&front.image, marks, opening);
+    let rgb = override_rgb.unwrap_or(sample);
+    report["iris"] = json!(rgb);
+    report["visibleIris"] = json!(visible);
+    let mut patch = graft::fit(human_model::model()?, &head.surface, marks, visible, |q| {
         front.depth(q)
     })?;
-    let glb = write::assemble(&src, &head, &patch, front.image, marks)?;
+    front.cheeks(&mut patch, marks);
+    let glb = write::assemble(&src, &head, &patch, front.image, marks, rgb)?;
     let result = model::load_source(&glb, &embedded)?;
     if result.json["animations"] != src.json["animations"] {
         return Err("animation channels changed; refusing output".into());
