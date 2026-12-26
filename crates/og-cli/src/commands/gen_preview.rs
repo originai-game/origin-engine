@@ -16,7 +16,9 @@
 //!   `rivers`, `channels`, `preserve`, `materials`, `edit`, `streets`)
 //!   with its time in ms and its `change` from the stage before (net and
 //!   mean metres per sample, the largest, volume in m³); each layer's
-//!   coverage; each scatter projected onto it (points, per hectare, points
+//!   coverage; its `roads`, each with its length and where it fords or bridges
+//!   water (and the flow there, by which `ford` and `deep` choose); each
+//!   scatter projected onto it (points, per hectare, points
 //!   outside or in holes); and the timings.
 //! - `hillshade.png` (sun from the top left), `height.png` (low green to
 //!   high white, sea blue, contours about ten over the range), `slope.png`
@@ -253,6 +255,24 @@ impl crate::action::Action for PreviewTerrainAction {
                     c["net"], c["maxAbs"]
                 )),
             );
+        }
+        for (k, road) in report["roads"].as_array().into_iter().flatten().enumerate() {
+            let _ = writeln!(human, "  road {k}: {} m", road["length"]);
+            for c in road["crossings"].as_array().into_iter().flatten() {
+                let _ = writeln!(
+                    human,
+                    "    {} {} to {} m along, at x {} z {}{}",
+                    c["kind"].as_str().unwrap_or(""),
+                    c["from"],
+                    c["to"],
+                    c["x"],
+                    c["z"],
+                    c.get("flow").map_or(String::new(), |flow| format!(
+                        ": a river {} m wide, {} m deep, {flow} samples of flow",
+                        c["width"], c["depth"]
+                    )),
+                );
+            }
         }
         let _ = writeln!(human, "wrote {} ({})", out.display(), sheet.display());
         report["out"] = out.display().to_string().into();
