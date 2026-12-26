@@ -56,6 +56,14 @@ pub(crate) fn compiling(rs: &crate::present::extract::RenderState) -> bool {
 /// At most this many pipelines compile at once for og.render.compile, so
 /// the ones a frame needs are not queued behind all of them.
 const COMPILING: u32 = 8;
+/// The same on the web once the game is played. Chrome's threads share the
+/// driver's locks with the one that runs every frame's commands: with 8
+/// compiling, a frame took that thread three times as long.
+const COMPILING_IN_PLAY: u32 = if cfg!(target_arch = "wasm32") {
+    1
+} else {
+    COMPILING
+};
 /// At most this many asked for a frame (one the renderer makes on its own
 /// thread is made there), so the loading screen keeps drawing.
 const MADE_A_FRAME: u32 = 4;
@@ -72,9 +80,14 @@ pub(crate) fn compile_step(rs: &mut crate::present::extract::RenderState) {
         rs.compile = false;
         return;
     };
+    let most = if rs.loading {
+        COMPILING
+    } else {
+        COMPILING_IN_PLAY
+    };
     for _ in 0..MADE_A_FRAME {
         let (requested, ready) = og_render::pipeline_counts();
-        if requested - ready >= COMPILING {
+        if requested - ready >= most {
             return;
         }
         if !backend.warm() {
@@ -158,6 +171,7 @@ pub fn og_loading_stage(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
         r.fraction = d.fraction;
         r.label.clone_from(&d.label);
     }
+    waits(&eng);
     if let Some(h) = hooks() {
         h.loading(world, &d.id, f64::from(d.fraction), &d.label);
     }
@@ -182,6 +196,7 @@ pub fn og_loading_done(world: u32) -> Result<(), String> {
         }
         r.fraction = 1.0;
     }
+    waits(&eng);
     if let Some(h) = hooks() {
         h.loading(world, DONE, 1.0, "");
     }
@@ -193,9 +208,18 @@ pub(crate) fn done(eng: &Engine) -> bool {
     eng.modules.loading.0.borrow().done
 }
 
+/// A game that reports its loading, or asks whether it is over, waits for
+/// og.render.compile until og.loading.done.
+fn waits(eng: &Engine) {
+    eng.render.borrow_mut().loading = !done(eng);
+}
+
 /// `og.loading.idle`.
 pub fn og_loading_idle(world: u32) -> bool {
-    engine(world).is_ok_and(|eng| idle(&eng))
+    engine(world).is_ok_and(|eng| {
+        waits(&eng);
+        idle(&eng)
+    })
 }
 
 /// `og.loading.status`.
@@ -203,6 +227,7 @@ pub fn og_loading_status(world: u32) -> LoadingStatus {
     let Ok(eng) = engine(world) else {
         return LoadingStatus::default();
     };
+    waits(&eng);
     let r = eng.modules.loading.0.borrow().clone();
     let (pipelines_requested, pipelines_ready) = pipelines(&eng.render.borrow());
     LoadingStatus {

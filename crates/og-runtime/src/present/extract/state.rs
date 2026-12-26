@@ -265,6 +265,8 @@ pub(crate) struct RenderState {
     /// og.render.compile asked for the renderer's pipelines, and some are
     /// still to make: each frame makes a few ([`crate::present::loading`]).
     pub compile: bool,
+    /// The game waits for its loading ([`crate::present::loading`]).
+    pub loading: bool,
     /// og.render.compile also asked for the work a played tick first
     /// reaches ([`crate::present::loading::warm_tick`]), done after the
     /// next frame.
@@ -675,6 +677,7 @@ impl RenderState {
             origin_memo: og_render::OriginMemo::default(),
             reveal: Default::default(),
             compile: false,
+            loading: false,
             warm_tick: false,
             loaded: false,
             sway: Default::default(),

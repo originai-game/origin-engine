@@ -4,7 +4,7 @@
 // done.
 
 import { onBar } from "../boot.ts";
-import { WARM_COMPILING, compiling, pipelineStats, warmBusy, warmPaced } from "./device.ts";
+import { GATE_COMPILING, WARM_COMPILING, compiling, pipelineStats, warmBusy, warmPaced } from "./device.ts";
 import type { WorkerScope } from "./messages.ts";
 import type { Run } from "./run.ts";
 
@@ -75,9 +75,9 @@ export class Gate {
       if (run.crashed || !run.engine) return;
       // Play stopped the warm-up: its counts so far, over the first frame's.
       if (run.playing || run.driven) return this.#reportPipelines();
- // with the pipelines asynchronous a warm call returns at once; at most WARM_COMPILING
-      // (s75) compile at a time, so the ones a frame needs are not queued behind every pass's.
-      if (compiling(run.glue) >= WARM_COMPILING || warmBusy()) {
+ // with the pipelines asynchronous a warm call returns at once; at most GATE_COMPILING
+      // compile at a time, so the ones a frame needs are not queued behind every pass's.
+      if (compiling(run.glue) >= GATE_COMPILING || warmBusy()) {
         setTimeout(step, 50);
         return;
       }
