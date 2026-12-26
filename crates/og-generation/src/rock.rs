@@ -6,6 +6,7 @@ pub fn rock(d: &wire::RockGeometryDesc) -> og_shape::generators::Rock {
     og_shape::generators::Rock {
         size: d.size.as_dvec3(),
         seed: d.seed,
+        jointed: f64::from(d.jointed),
         facets: d.facets,
         anisotropy: f64::from(d.anisotropy),
         dip: f64::from(d.dip),
