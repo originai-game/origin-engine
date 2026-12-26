@@ -77,7 +77,11 @@ export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"},
     const result = Bun.spawnSync([process.env.OG_BIN!, "cook", dir, "--json"]);
     expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0);
   };
-  expect(() => readLook(dir)).toThrow("prepare it automatically");
+  expect(() => readLook(dir)).toThrow("not cooked yet");
+  // A screen drawn over a frame of the game reads nothing cooked; one with only the look to go by does.
+  const screen = (...more: string[]) => Bun.spawnSync([process.env.OG_BIN!, "brief", "uiScreen", "a lantern gauge", "--project", dir, ...more]);
+  expect(new TextDecoder().decode(screen("--reference", "play.png").stdout)).toContain("a lantern gauge");
+  expect(screen().exitCode).not.toBe(0);
   cook();
   const look = readLook(dir);
   expect([look.profile, look.style?.slug, look.mood]).toEqual(["2d", "pixel", "cold"]);

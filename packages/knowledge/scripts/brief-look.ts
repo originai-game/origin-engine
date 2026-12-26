@@ -204,6 +204,11 @@ function blocksOf(look: PresetLookJson): Map<string, Map<string, ArtValue>> {
   return new Map(Object.entries(look.blocks).map(([name, fields]) => [name, new Map(Object.entries(fields).map(([k, values]) => [k, valueOf(k, values)]))]));
 }
 
+/** The look of a project whose frame is given with the request: the frame shows the world, so nothing cooked is read. */
+export function frameLook(projectDir: string): BriefLook {
+  return { extends: null, art: {}, style: null, palette: null, mood: null, profile: checkedProject(resolve(projectDir)).startup.profile };
+}
+
 /** A preset's look alone (`presetLook("pixel")`), for a game not written yet, in its own mood or the one `options.mood` asks, as the preset or the variant `options.variant` asks; its profile is the style's only one, else unset. */
 export function presetLook(slug: string, options: ReadLookOptions = {}): BriefLook {
   const presets = options.presets ?? presetsDir();
