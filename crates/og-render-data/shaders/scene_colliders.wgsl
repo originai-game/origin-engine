@@ -181,7 +181,7 @@ fn collider_list(list: u32) -> vec2<u32> {
 
 // Moves `p` (a sphere of `radius`) out of the collider of record `r`:
 // where to, and the outward normal there; no hit when it is clear of it.
-fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+fn push_shape(r: u32, p: vec3<f32>, radius: f32) -> Hit {
   let head = collider_record(r, 0u);
   let kind = bitcast<u32>(head.x);
   var h = Hit(p, vec3<f32>(0.0), false, false);
@@ -327,89 +327,99 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
       }
     }
     if (distance < radius) { h = Hit(p + normal * (radius - distance), normal, true, true); }
-  } else if (kind == 7u) {
-    // Local triangle mesh BVH, solid behind its faces as physics' oriented
-    // meshes are, but only as deep as it is searched: an open sheet has no
-    // inside to tell a far point by. In front, a shell holds a point of no
-    // radius off the face.
-    let nodes_base = bitcast<u32>(head.y);
-    let tris_base = bitcast<u32>(head.z);
-    let node_count = bitcast<u32>(head.w);
-    if (node_count == 0u) { return h; }
-    let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
-    let f0 = collider_record(r, 4u); let f1 = collider_record(r, 5u); let f2 = collider_record(r, 6u);
-    let inv_scale = collider_record(r, 7u).x;
-    let p4 = vec4<f32>(p, 1.0);
-    let l = vec3<f32>(dot(m0, p4), dot(m1, p4), dot(m2, p4));
-    let eff_r = max(radius, MESH_SHELL) * inv_scale;
-    var best_d2 = eff_r * eff_r;
-    var best_q = l;
-    // The nearest face's normal, and the cosine it sees `l` at. Faces
-    // meeting at the nearest edge or corner are as near as one another:
-    // the one seen most squarely tells the side.
-    var best_face = vec3<f32>(0.0, 1.0, 0.0);
-    var facing = 0.0;
-    var found = false;
-    // Matches `og_core::bvh::MAX_DEPTH = 32` under push-one traversal (zero overflow).
-    var stack: array<u32, 32>;
-    var sp = 0u;
-    var idx = 0u;
-    var has_idx = true;
-    loop {
-      if (!has_idx) {
-        if (sp == 0u) { break; }
-        sp -= 1u;
-        idx = stack[sp];
-        has_idx = true;
-      }
-      let nw = nodes_base + idx * 8u;
-      let lo = collider_vec3(nw);
-      let first = bitcast<u32>(collider_word(nw + 3u));
-      let hi = collider_vec3(nw + 4u);
-      let count = bitcast<u32>(collider_word(nw + 7u));
-      if (aabb_dist_sq(l, lo, hi) > best_d2 * (1.0 + MESH_TIE)) { has_idx = false; continue; }
-      if (count > 0u) {
-        for (var k = 0u; k < count; k++) {
-          let tw = tris_base + (first + k) * 9u;
-          let a = collider_vec3(tw);
-          let b = collider_vec3(tw + 3u);
-          let c = collider_vec3(tw + 6u);
-          let q = closest_on_tri(l, a, b, c);
-          let d = l - q;
-          let d2 = dot(d, d);
-          if (d2 > best_d2 * (1.0 + MESH_TIE) || (!found && d2 >= best_d2)) { continue; }
-          let face = collider_unit(cross(b - a, c - a));
-          let sees = select(1.0, dot(d, face) / sqrt(max(d2, 1e-24)), d2 > 1e-12);
-          if (d2 < best_d2 * (1.0 - MESH_TIE) || !found || abs(sees) > abs(facing)) {
-            best_q = q;
-            best_face = face;
-            facing = sees;
-            found = true;
-          }
-          best_d2 = min(best_d2, d2);
-        }
-        has_idx = false;
-      } else {
-        if (sp < BVH_STACK) {
-          stack[sp] = first;
-          sp += 1u;
-        }
-        idx = idx + 1u;
-      }
-    }
-    if (found) {
-      let d = l - best_q;
-      // Behind a face is inside, out through it. Past the rim of an open
-      // sheet a point sees its face edge on, and is in the open.
-      let away = select(best_face, collider_unit(d), dot(d, d) > 1e-12);
-      let nl = select(away, -away, facing < -0.5);
-      let lp = vec4<f32>(best_q + nl * eff_r, 1.0);
-      let wp = vec3<f32>(dot(f0, lp), dot(f1, lp), dot(f2, lp));
-      let wn = collider_unit(m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z);
-      h = Hit(wp, wn, true, facing < -0.5);
-    }
   }
   return h;
+}
+
+fn push_mesh(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+  let head = collider_record(r, 0u);
+  var h = Hit(p, vec3<f32>(0.0), false, false);
+  // Local triangle mesh BVH, solid behind its faces as physics' oriented
+  // meshes are, but only as deep as it is searched: an open sheet has no
+  // inside to tell a far point by. In front, a shell holds a point of no
+  // radius off the face.
+  let nodes_base = bitcast<u32>(head.y);
+  let tris_base = bitcast<u32>(head.z);
+  let node_count = bitcast<u32>(head.w);
+  if (node_count == 0u) { return h; }
+  let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
+  let f0 = collider_record(r, 4u); let f1 = collider_record(r, 5u); let f2 = collider_record(r, 6u);
+  let inv_scale = collider_record(r, 7u).x;
+  let p4 = vec4<f32>(p, 1.0);
+  let l = vec3<f32>(dot(m0, p4), dot(m1, p4), dot(m2, p4));
+  let eff_r = max(radius, MESH_SHELL) * inv_scale;
+  var best_d2 = eff_r * eff_r;
+  var best_q = l;
+  // The nearest face's normal, and the cosine it sees `l` at. Faces
+  // meeting at the nearest edge or corner are as near as one another:
+  // the one seen most squarely tells the side.
+  var best_face = vec3<f32>(0.0, 1.0, 0.0);
+  var facing = 0.0;
+  var found = false;
+  // Matches `og_core::bvh::MAX_DEPTH = 32` under push-one traversal (zero overflow).
+  var stack: array<u32, 32>;
+  var sp = 0u;
+  var idx = 0u;
+  var has_idx = true;
+  loop {
+    if (!has_idx) {
+      if (sp == 0u) { break; }
+      sp -= 1u;
+      idx = stack[sp];
+      has_idx = true;
+    }
+    let nw = nodes_base + idx * 8u;
+    let lo = collider_vec3(nw);
+    let first = bitcast<u32>(collider_word(nw + 3u));
+    let hi = collider_vec3(nw + 4u);
+    let count = bitcast<u32>(collider_word(nw + 7u));
+    if (aabb_dist_sq(l, lo, hi) > best_d2 * (1.0 + MESH_TIE)) { has_idx = false; continue; }
+    if (count > 0u) {
+      for (var k = 0u; k < count; k++) {
+        let tw = tris_base + (first + k) * 9u;
+        let a = collider_vec3(tw);
+        let b = collider_vec3(tw + 3u);
+        let c = collider_vec3(tw + 6u);
+        let q = closest_on_tri(l, a, b, c);
+        let d = l - q;
+        let d2 = dot(d, d);
+        if (d2 > best_d2 * (1.0 + MESH_TIE) || (!found && d2 >= best_d2)) { continue; }
+        let face = collider_unit(cross(b - a, c - a));
+        let sees = select(1.0, dot(d, face) / sqrt(max(d2, 1e-24)), d2 > 1e-12);
+        if (d2 < best_d2 * (1.0 - MESH_TIE) || !found || abs(sees) > abs(facing)) {
+          best_q = q;
+          best_face = face;
+          facing = sees;
+          found = true;
+        }
+        best_d2 = min(best_d2, d2);
+      }
+      has_idx = false;
+    } else {
+      if (sp < BVH_STACK) {
+        stack[sp] = first;
+        sp += 1u;
+      }
+      idx = idx + 1u;
+    }
+  }
+  if (found) {
+    let d = l - best_q;
+    // Behind a face is inside, out through it. Past the rim of an open
+    // sheet a point sees its face edge on, and is in the open.
+    let away = select(best_face, collider_unit(d), dot(d, d) > 1e-12);
+    let nl = select(away, -away, facing < -0.5);
+    let lp = vec4<f32>(best_q + nl * eff_r, 1.0);
+    let wp = vec3<f32>(dot(f0, lp), dot(f1, lp), dot(f2, lp));
+    let wn = collider_unit(m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z);
+    h = Hit(wp, wn, true, facing < -0.5);
+  }
+  return h;
+}
+
+fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
+  if (bitcast<u32>(collider_record(r, 0u).x) == 7u) { return push_mesh(r, p, radius); }
+  return push_shape(r, p, radius);
 }
 
 // Segment sweep from `before` to `pos` against collider record `r`.
@@ -579,25 +589,29 @@ fn sweep_collider(r: u32, before: vec3<f32>, pos: vec3<f32>) -> SweepHit {
     }
     return SweepHit(1.0, vec3<f32>(0.0), false);
   }
-  // Capsule, Cylinder, HeightField: 4-step segment probe + bisection.
-  var prev_t = 0.0;
-  for (var s = 1u; s <= 4u; s++) {
-    let t = f32(s) * 0.25;
-    let h = push_collider(r, before + d * t, 0.0);
+  // Capsule, Cylinder, HeightField: 4-step segment probe + bisection, in
+  // one loop: a second call of `push_shape` takes longer to compile.
+  var lo = 0.0;
+  var hi = 0.25;
+  var n = vec3<f32>(0.0);
+  var halved = 0u;
+  while (halved < 5u) {
+    let t = select(0.5 * (lo + hi), hi, halved == 0u);
+    let h = push_shape(r, before + d * t, 0.0);
     if (h.hit) {
-      var lo = prev_t;
-      var hi = t;
-      var out_n = h.n;
-      for (var bi = 0u; bi < 4u; bi++) {
-        let mid = 0.5 * (lo + hi);
-        let mh = push_collider(r, before + d * mid, 0.0);
-        if (mh.hit) { hi = mid; out_n = mh.n; } else { lo = mid; }
+      hi = t;
+      n = h.n;
+    } else {
+      lo = t;
+      if (halved == 0u) {
+        if (hi >= 1.0) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+        hi += 0.25;
+        continue;
       }
-      return SweepHit(hi, out_n, true);
     }
-    prev_t = t;
+    halved += 1u;
   }
-  return SweepHit(1.0, vec3<f32>(0.0), false);
+  return SweepHit(hi, n, true);
 }
 
 fn push_out(p_in: vec3<f32>, radius: f32, list: u32) -> Pushed {
