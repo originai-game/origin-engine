@@ -11,7 +11,7 @@ const candela = (v: number) => v / 28571;
 
 interface Sign { image: string; x: number; side: -1 | 1; y: number; height: number; aspect: number; blade: boolean; nits: number; light: Color; share: number }
 const SIGNS: readonly Sign[] = [
-  { image: "noodle", x: -0.4, side: 1, y: 3.55, height: 0.98, aspect: 4.531, blade: false, nits: 120, light: { r: 1, g: 0.78, b: 0.48 }, share: 1.5 },
+  { image: "noodle", x: -0.4, side: 1, y: 3.55, height: 0.98, aspect: 4.531, blade: false, nits: 80, light: { r: 1, g: 0.78, b: 0.48 }, share: 2.2 },
   { image: "pharmacy", x: -3, side: -1, y: 3.55, height: 0.98, aspect: 4.43, blade: false, nits: 150, light: { r: 0.16, g: 1, b: 0.36 }, share: 0.7 },
   { image: "pawn-name", x: -11, side: -1, y: 3.55, height: 1.05, aspect: 3.723, blade: false, nits: 90, light: { r: 1, g: 0.55, b: 0.25 }, share: 0.2 },
   { image: "pawn", x: -7.9, side: -1, y: 6.4, height: 2.3, aspect: 0.799, blade: true, nits: 700, light: { r: 1, g: 0.07, b: 0.04 }, share: 0.3 },
@@ -43,14 +43,14 @@ export function lightStreet(world: World, k: Kit): void {
   }
 
   // A bulkhead lamp by each shop's door.
-  const bulkhead = k.glow({ r: 1, g: 0.8, b: 0.52 }, nits(7000));
+  const bulkhead = k.glow({ r: 1, g: 0.8, b: 0.52 }, nits(3000));
   for (const [i, r] of Object.values(ROOMS).entries()) {
     const side = r.side, x = r.x - side * DOOR_OFF;
     const at = { x, y: 2.86, z: side * (FRONT - 0.12) };
     k.box(`bulkhead${i}/cage`, { ...at, y: 2.95, z: side * (FRONT - 0.09) }, { x: 0.3, y: 0.05, z: 0.18 }, k.black, 0);
     k.box(`bulkhead${i}/glass`, at, { x: 0.22, y: 0.11, z: 0.11 }, bulkhead, 0);
     const l = must(world.spawn({ name: `bulkhead${i}/light`, position: { ...at, y: 2.8, z: side * (FRONT - 0.3) } }));
-    must(world.insert(l, og.PointLight, { color: { r: 1, g: 0.74, b: 0.44 }, intensity: candela(38), distance: 6, radius: 0.06 }));
+    must(world.insert(l, og.PointLight, { color: { r: 1, g: 0.74, b: 0.44 }, intensity: candela(20), distance: 6, radius: 0.06 }));
   }
 
   // Sodium lamps on posts, in turn on either pavement.
