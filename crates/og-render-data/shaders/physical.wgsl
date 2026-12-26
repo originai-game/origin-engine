@@ -1003,7 +1003,12 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   n = decal_shading_normal(n, decal_normal, decal_coverage);
   s = material_wear(s, in.uv, geo_n, in.world_pos, length(fwidthFine(in.world_pos)));
   wear_own(in.look, in.tangent.w, in.moves, in.local_pos);
-  let weathered = weather_surface_at(s, n, geo_n, in.world_pos, select(0.2 + 0.6 * maps.b, 0.5, material.flags.y < 0.0), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u));
+  // (Its relief as pbr_fs.wgsl surface_cavity's.)
+  var cavity = 0.5;
+  if (material.flags.y >= 0.0 && weather_reaches(material.uv[3].w)) {
+    cavity = weather_cavity(maps.b, pack_mean(physical.layers.x).b);
+  }
+  let weathered = weather_surface_at(s, n, geo_n, in.world_pos, cavity, material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.moves & 1u) != 0u));
   s = weathered.s;
   n = weathered.n;
   // Specular antialiasing by the geometric normal's change (lighting.wgsl
