@@ -26,8 +26,8 @@ pub struct Material {
     /// Alpha-mask cutoff takes precedence over opacity blending.
     #[schemars(range(min = 0, max = 1))]
     pub alpha_test: Option<f64>,
-    /// Source image inputs; not cooked texture references. Resolution and path
-    /// containment are checked at the input boundary.
+    /// The colour image, by its path under the module's `assets/` with that
+    /// prefix left out, as every map here: `textures/brick.jpg`.
     #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
     pub map: Option<String>,
     #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
