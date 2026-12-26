@@ -1,0 +1,15 @@
+{
+  "kind": "font",
+  "name": "chinese-simplified",
+  "version": "1.0.0",
+  "description": "Noto Sans SC: GB 2312 whole, its symbols and both levels of hanzi (6,763)",
+  "scripts": [
+    "Hans"
+  ],
+  "languages": [
+    "zh",
+    "zh-Hans",
+    "zh-CN",
+    "zh-SG"
+  ]
+}
