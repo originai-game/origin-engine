@@ -1,10 +1,10 @@
 import { ref } from "@origingame/engine/author";
 
-/** The street's people: a walk and a run blended by ground speed (m/s), and, standing, `talk` (1 while they speak). */
-export function person(model: string) {
+/** The street's people: a walk and a run blended by ground speed (m/s), and, standing, `talk` (1 while they speak), each with hands of their own (tools/stand.py). */
+export function person(model: string, speak: "Speak" | "SpeakOne" | "SpeakFolded" | "SpeakBehind" = "Speak") {
   const bind = (name: string, clip: string) => ({ name, source: ref(model), clip });
   return {
-    bindings: [bind("idle", "Stand"), bind("talk", "Speak"), bind("walk", "Walk_Loop"), bind("run", "Jog_Fwd_Loop"), bind("use", "Interact")],
+    bindings: [bind("idle", "Stand"), bind("talk", speak), bind("walk", "Walk_Formal_Loop"), bind("run", "Jog_Fwd_Loop"), bind("use", "Interact")],
     params: ["speed", "talk", "use"],
     motions: {
       idle: { kind: "clip", clip: "idle" },
