@@ -32,6 +32,7 @@ pub fn sea(state: SeaState) -> WaterBody {
             endless: true,
             size: Vec2::splat(2000.0),
             shore: None,
+            mist: 1.0,
         }),
         ..Default::default()
     }
