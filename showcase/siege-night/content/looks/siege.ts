@@ -1,0 +1,52 @@
+import { file } from "@origingame/engine/author";
+
+// A clear cold night in the pass: the moon behind the horde, fire for every
+// warm thing, smoke low over the field, and a grade that keeps the two apart.
+export default file.look({
+  antialias: "taa",
+  RenderSettings: {
+    bloom: true,
+    bloomIntensity: 0.35,
+    bloomThreshold: 1.2,
+    autoExposure: true,
+    autoExposureMin: -4,
+    autoExposureMax: 8,
+    exposure: 0.6,
+    toneMapping: "agx",
+    agxContrast: 1.3,
+    shadowFilter: "layered",
+    shadowCascades: 4,
+    volumetricFog: true,
+    contactShadows: true,
+    softParticles: true,
+  },
+  PostEffects: {
+    ao: true,
+    aoRadius: 0.9,
+    aoIntensity: 1.15,
+    vignette: true,
+    vignetteIntensity: 0.3,
+    vignetteRadius: 0.65,
+    contrast: 0.1,
+    saturation: 0.02,
+    balanceShadows: [-0.03, 0, 0.06],
+    balanceHighlights: [0.05, 0.02, -0.04],
+    filmGrain: 0.02,
+    sharpen: 0.25,
+    motionBlur: true,
+    motionBlurShutter: 0.3,
+  },
+  Sky: { haze: 0.3, stars: 4 },
+  Fog: {
+    enabled: true,
+    color: [0.5, 0.53, 0.6],
+    density: 0.0011,
+    heightDensity: 0.006,
+    height: 0.6,
+    falloff: 0.35,
+    anisotropy: 0.55,
+    sky: 0.35,
+    patches: 0.6,
+    patchSize: 30,
+  },
+});

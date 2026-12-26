@@ -1,0 +1,14 @@
+{
+  "name": "siege-night",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "og dev .",
+    "start": "og run .",
+    "build": "og build .",
+    "cook": "og cook .",
+    "check": "og check .",
+    "test": "og test ."
+  }
+}
