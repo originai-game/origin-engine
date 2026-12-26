@@ -35,7 +35,7 @@ export function bird(b: Bird): CreatureDesc {
   const on = (x: number, y: number, z: number): V => ({ x: x * s, y: (y * cos + z * sin) * s, z: (z * cos - y * sin) * s });
   const up = (x: number, y: number, z: number): V => ({ x: x * s, y: y * s, z: z * s });
   const across = { x: 1, y: 0, z: 0 }, g = b.girth * s, h = b.head * s, t = b.throat * s, n = b.neck;
-  const vane = { shaft: { color: rgb(0.05, 0.045, 0.04), width: 0.0008 * s }, barbs: 0.0009 * s, barbAngle: 38, barbRelief: 0.00011 * s, fray: 0.14, thick: 0.0013 * s };
+  const vane = { shaft: { color: rgb(0.05, 0.045, 0.04), width: 0.0008 * s }, barbs: 0.0005 * s, barbAngle: 38, barbRelief: 0.00005 * s, fray: 0.14, thick: 0.0013 * s };
   const feather = (row: Partial<CreatureBlades> & { blades: CreatureBlade[] }): CreatureBlades => ({ part: "feather", web: 0, ...vane, ...row });
   // A small feather's shaft hardly shows.
   const small = { shaft: { color: rgb(b.covert[0]!.color!.r * 0.6, b.covert[0]!.color!.g * 0.6, b.covert[0]!.color!.b * 0.6), width: 0.0005 * s } };
@@ -90,7 +90,7 @@ export function bird(b: Bird): CreatureDesc {
         blades: both.flatMap(k => [66, 50, 34].map((round, i) => feather({ count: 9 - i, ...small, tones: b.covert, blades: [
           { at: 1.2 + 0.1 * i, around: k * round, length: 0.05 * g, width: 0.02 * g, sweep: -86, bow: -14, roll: -90, cup: 50 }, { at: 1.98, around: k * (round - 6), length: 0.036 * g, width: 0.017 * g, sweep: -84, bow: -14, roll: -90, cup: 50 },
         ] }))),
-        scales: [plumage(56, 0.3, 3.2, 0.9), { ...plumage(72, 2.4, 6, 1.1), relief: 0.00014 * s, glint: 0.2, rim: 0.1 }],
+        scales: [plumage(56, 0, 3.2, 0.9), { ...plumage(72, 2.4, 6, 1.1), relief: 0.00014 * s, glint: 0.2, rim: 0.1 }],
       },
       {
         name: "bill", parent: "skull", along: 0.95, offset: up(0, -0.0006, 0), part: "bill", tipEnd: b.bill.length * 0.45 * s,
@@ -121,7 +121,7 @@ export function bird(b: Bird): CreatureDesc {
           { at: 2.85, width: b.shank * s, height: b.shank * 1.05 * s }, { at: 3, width: b.shank * 1.2 * s, height: b.shank * 1.15 * s }, { at: 3.5, width: b.shank * 0.86 * s, height: b.shank * 0.9 * s }, { at: 3.84, width: b.shank * 0.74 * s, height: b.shank * 0.78 * s }, { at: 4, width: b.shank * 0.5 * s, height: b.shank * 0.58 * s },
         ],
         tipEnd: 0.006 * s,
-        tones: b.tones.length ? [{ at: 0, around: 90, color: b.tones.filter(o => o.at <= 1).at(-1)!.color!, roughness: 0.8 }, { at: 1.94, color: b.tones.filter(o => o.at! <= 1).at(-1)!.color!, roughness: 0.8 }, { at: 2.02, color: b.skin, roughness: 0.5 }, { at: 3.82, color: b.skin, roughness: 0.5 }, { at: 3.9, color: claw, roughness: 0.3 }] : [],
+        tones: b.tones.length ? [{ at: 0, around: 90, color: b.tones.filter(o => o.at! <= 1).at(-1)!.color!, roughness: 0.8 }, { at: 1.94, color: b.tones.filter(o => o.at! <= 1).at(-1)!.color!, roughness: 0.8 }, { at: 2.02, color: b.skin, roughness: 0.5 }, { at: 3.82, color: b.skin, roughness: 0.5 }, { at: 3.9, color: claw, roughness: 0.3 }] : [],
         scales: [plumage(24, 0, 1.9), { from: 2, to: 3.84, rows: 8, aspect: 0.75, relief: 0.0002 * s, rim: 0.4 }],
       },
       toe("in", -0.42, 0.9, b.leg[3] * 0.78), toe("out", 0.5, 0.86, b.leg[3] * 0.8), toe("hind", -0.12, -0.99, b.leg[3] * 0.5),
@@ -204,7 +204,7 @@ export const robin = bird({
   arm: [0.03, 0.036, 0.034], hang: 0.027, feathers: { inner: 0.08, outer: 0.084, tip: 0.112, width: 0.0185, secondaries: 9, primaries: 10 },
   tail: { length: 0.112, count: 12, width: 0.018, notch: 0.95 }, iris: rgb(0.02, 0.012, 0.008), eye: 1.12, lid: rgb(0.3, 0.11, 0.035),
   tones: [
-    { at: 0, around: 0, color: olive, roughness: 0.85 }, { at: 0, around: 110, color: ash, roughness: 0.85 }, { at: 0, around: 160, color: cream, roughness: 0.85 },
+    { at: 0, around: 0, color: olive, roughness: 0.85 }, { at: 0, around: 75, color: olive, roughness: 0.85 }, { at: 0, around: 115, color: ash, roughness: 0.85 }, { at: 0, around: 160, color: cream, roughness: 0.85 },
     { at: 1.1, around: 0, color: olive, roughness: 0.85 }, { at: 1.1, around: 95, color: rgb(0.26, 0.235, 0.2), roughness: 0.85 }, { at: 1.1, around: 135, color: cream, roughness: 0.85 },
     { at: 1.4, around: 0, color: olive, roughness: 0.85 }, { at: 1.4, around: 62, color: olive, roughness: 0.85 }, { at: 1.4, around: 85, color: ash, roughness: 0.85 }, { at: 1.4, around: 120, color: rgb(0.55, 0.45, 0.35), roughness: 0.85 },
     { at: 1.65, around: 0, color: olive, roughness: 0.85 }, { at: 1.65, around: 60, color: olive, roughness: 0.85 }, { at: 1.65, around: 84, color: ash, roughness: 0.85 }, { at: 1.65, around: 108, color: rust, roughness: 0.85 },
