@@ -9,7 +9,9 @@ import type { CommandStep } from "../../types/index.d.ts";
 import type { NativeRenderFrame } from "../../types/internal.d.ts";
 
 const maxBytes = 128 * 1024 * 1024;
-const maxSeconds = 60;
+/** The longest clip, unless `record:start` gives its own most. */
+const usualSeconds = 60;
+const maxSeconds = 600;
 
 function encoder(out: string, size: string, fps: number, seconds: number) {
   // The rate at which the whole clip still fits: rain and grain at crf 18 pass it within half a minute. The encoder's
@@ -59,22 +61,25 @@ export function recording(script: string, out: string, encode = true) {
   const steps = all.filter((s) => s.action === "record");
   if (!steps.length) return;
   const [start, stop] = steps;
-  const [verb, name, size, frequency] = start.args;
+  const [verb, name, size, frequency, seconds] = start.args;
   const match = /^(\d+)x(\d+)$/.exec(size);
   const width = Number(match?.[1]);
   const height = Number(match?.[2]);
   const fps = Number(frequency);
+  const most = seconds === undefined ? usualSeconds : Number(seconds);
   if (steps.length > 2) throw new Error("record: one clip a run; record another in its own run");
-  if (steps.length !== 2 || verb !== "start" || start.args.length !== 4 || stop.args.length !== 1 || stop.args[0] !== "stop" ||
+  if (steps.length !== 2 || verb !== "start" || ![4, 5].includes(start.args.length) || stop.args.length !== 1 || stop.args[0] !== "stop" ||
       !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.mp4$/.test(name) || !(width >= 2 && width <= 1920 && height >= 2 && height <= 1080) ||
-      width % 2 || height % 2 || ![30, 60].includes(fps)) {
-    throw new Error("record: use record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop (one plain filename, even dimensions up to 1920x1080, 30 or 60 fps)");
+      width % 2 || height % 2 || ![30, 60].includes(fps) || !(most > 0 && most <= maxSeconds)) {
+    throw new Error("record: use record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop (one plain filename, even dimensions up to 1920x1080, 30 or 60 fps, then `:<seconds>` for a clip that may pass 60, up to 600)");
   }
   // What passes between the two: the waits for time, and at most the waits for something to hold.
   const waits = all.slice(all.indexOf(start), all.indexOf(stop)).filter((s) => s.action === "wait");
   const sum = (some: CommandStep[]) => some.reduce((total, s) => total + (Number(s.args[0]) || 0), 0);
-  if (sum(waits.filter((s) => s.args.length === 1)) > maxSeconds) throw new Error("record: a clip is at most 60 seconds; the waits between record:start and record:stop are longer");
-  const longest = Math.min(sum(waits), maxSeconds) || maxSeconds;
+  if (sum(waits.filter((s) => s.args.length === 1)) > most) throw new Error(`record: this clip is at most ${most} seconds; the waits between record:start and record:stop are longer`);
+  // `go` and `play` take as long as they take.
+  const bounded = all.slice(all.indexOf(start), all.indexOf(stop)).every((s) => s.action !== "go" && s.action !== "play");
+  const longest = (bounded && Math.min(sum(waits), most)) || most;
   const path = resolve(out, name);
   let active = false;
   let stopped = false;
@@ -88,14 +93,14 @@ export function recording(script: string, out: string, encode = true) {
   const registered = registerCommand("record", (_world: unknown, args: string[]) => {
     if (args[0] === "start") active = true;
     if (args[0] === "stop") stopped = true;
-  }, { usage: "record:start:file.mp4:WxH:fps | record:stop", doc: "Record a native fixed-step run as H.264 MP4." });
+  }, { usage: "record:start:file.mp4:WxH:fps[:most seconds] | record:stop", doc: "Record a native fixed-step run as H.264 MP4." });
   if (!registered.ok) throw new Error(registered.reason);
   return {
     width, height, path,
     async frame(count: number, rate: number, read: () => NativeRenderFrame) {
       if (!active || stopped || !count) return;
       if (count !== 1) throw new Error("record: expected one fixed step per rendered frame");
-      if (++ticks > maxSeconds * rate) throw new Error("record: duration exceeded 60 seconds");
+      if (++ticks > most * rate) throw new Error(`record: duration exceeded ${most} seconds`);
       // Sample [start, stop) on the simulation clock, including games whose
       // tick rate is not a multiple of the video frame rate.
       if (frames * rate >= ticks * fps) return;

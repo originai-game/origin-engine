@@ -38,6 +38,9 @@ pub(crate) struct Clock {
     /// run in order on the held world instead of waiting for ticks that
     /// will not come.
     pub(super) script_paused: bool,
+    /// The clock stands whenever no step is left (`steps`' `hold`), with
+    /// where in its tick the last script ended: the next goes on from there.
+    pub(super) between: Option<f64>,
     pub(super) quit: bool,
     /// The host's end-of-tick work ([`Probe::set_after_tick`]).
     pub(super) after_tick: Option<AfterTickFn>,
@@ -86,6 +89,8 @@ pub(crate) struct Out {
     /// it (its time and action): a second step naming one is written beside
     /// it, suffixed, with a warning naming both ([`Probe::emit`]).
     pub(super) written: BTreeMap<String, (f64, String)>,
+    /// The files the step being done wrote.
+    pub(super) fresh: Vec<String>,
 }
 
 /// The input being injected: where the pointer is and when in the tick.
@@ -411,6 +416,7 @@ impl Out {
         self.written
             .insert(name.clone(), (at, output.action.clone()));
         self.outputs.push(output);
+        self.fresh.push(name.clone());
         name
     }
 

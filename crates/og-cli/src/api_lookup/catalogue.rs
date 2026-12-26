@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 pub fn commands() -> Value {
     let record = (
         "record",
-        "record:start:file.mp4:WxH:fps | record:stop",
-        "Native local og run and runPlaytest only: record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop;quit. One silent H.264 MP4, even dimensions up to 1920x1080, 30 or 60 fps, at most 60 seconds, under 128 MiB. Requires ffmpeg with libx264.",
+        "record:start:file.mp4:WxH:fps[:most seconds] | record:stop",
+        "Native local og run and runPlaytest only: record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop;quit. One silent H.264 MP4, even dimensions up to 1920x1080, 30 or 60 fps, at most 60 seconds unless a fifth part says up to 600, under 128 MiB. Requires ffmpeg with libx264.",
     );
     json!({
         "syntax": "action[:args];...",

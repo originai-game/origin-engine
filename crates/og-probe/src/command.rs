@@ -77,6 +77,23 @@ fn is_action(name: &str) -> bool {
 /// Actions whose last argument is typed text: kept to the `;` exactly.
 const TEXT_ACTIONS: [&str; 3] = ["type", "compose", "commit"];
 
+/// Each step of a script as it is written, its escapes kept.
+pub fn texts(script: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut escaped = false;
+    for c in script.chars() {
+        if c == ';' && !escaped {
+            out.push(String::new());
+            continue;
+        }
+        escaped = c == '\\' && !escaped;
+        out.last_mut().expect("a step").push(c);
+    }
+    out.retain(|s| !s.trim().is_empty());
+    out.iter_mut().for_each(|s| *s = s.trim_start().to_owned());
+    out
+}
+
 /// Parse a script without scheduling it.
 pub fn parse(script: &str) -> Result<Vec<CommandStep>, ParseError> {
     // Split into steps and fields in one pass, honouring escapes.

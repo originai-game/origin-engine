@@ -290,7 +290,7 @@ export interface PlaytestDesc {
    * tick its expectation holds, beside the steps after it. {@link timeline} writes one from times.
    * Native local video: `record:start:gameplay.mp4:1920x1080:60;wait:10;record:stop;quit`.
    * One silent H.264 MP4 in run.files (ffmpeg with libx264), even dimensions up to 1920x1080
-   * matching size if set, 30 or 60 fps, at most 60 simulation seconds and under 128 MiB. */
+   * matching size if set, 30 or 60 fps, at most 60 simulation seconds (a fifth part, `:<seconds>`, allows up to 600) and under 128 MiB. */
   readonly commands: string;
   /** The replay seed; omitted is GameDesc.seed. */
   readonly seed?: number;

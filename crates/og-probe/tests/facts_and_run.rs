@@ -595,12 +595,12 @@ fn each_step_waits_for_the_one_before_it_and_on_runs_beside_them() {
     let mut h = build(7, true);
     let run = |h: &mut crate::support::Harness, script: &str| -> Vec<(String, u64, bool)> {
         let start = h.world.time().tick;
-        let asked = h.probe.steps(&h.world, Some(script));
+        let asked = h.probe.steps(&h.world, Some(script), false);
         assert!(asked.get("refused").is_none(), "{asked}");
         let mut done = Vec::new();
         for _ in 0..600 {
             h.probe.step(&mut h.world).unwrap();
-            let read = h.probe.steps(&h.world, None);
+            let read = h.probe.steps(&h.world, None, false);
             for d in read["done"].as_array().unwrap() {
                 done.push((
                     d["step"].as_str().unwrap().to_owned(),
@@ -684,7 +684,7 @@ fn each_step_waits_for_the_one_before_it_and_on_runs_beside_them() {
             "every tick cannot afford",
         ),
     ] {
-        let asked = h.probe.steps(&h.world, Some(script));
+        let asked = h.probe.steps(&h.world, Some(script), false);
         let refused = asked["refused"].as_str().unwrap_or_default();
         assert!(refused.contains(why), "{script}: {asked}");
     }
@@ -756,12 +756,12 @@ fn a_step_that_plays_the_game_holds_the_script_until_it_is_done() {
         )
         .unwrap();
     let play = |h: &mut crate::support::Harness, script: &str| {
-        let asked = h.probe.steps(&h.world, Some(script));
+        let asked = h.probe.steps(&h.world, Some(script), false);
         assert!(asked.get("refused").is_none(), "{asked}");
         let mut done = Vec::new();
         for _ in 0..600 {
             h.probe.step(&mut h.world).unwrap();
-            let read = h.probe.steps(&h.world, None);
+            let read = h.probe.steps(&h.world, None, false);
             for d in read["done"].as_array().unwrap() {
                 let step = d["step"].as_str().unwrap().to_owned();
                 done.push((step, d["ok"].as_bool().unwrap()));
@@ -803,8 +803,51 @@ fn a_step_that_plays_the_game_holds_the_script_until_it_is_done() {
         ("walk:far", "write `walk:<x>`"),
         ("on:state:draws>5=>walk:3", "takes more than its tick"),
     ] {
-        let asked = h.probe.steps(&h.world, Some(script));
+        let asked = h.probe.steps(&h.world, Some(script), false);
         let refused = asked["refused"].as_str().unwrap_or_default();
         assert!(refused.contains(why), "{script}: {asked}");
     }
+}
+
+/// Scripts given one after another with `hold` play as the one they make up:
+/// the clock stands between them, however many frames the host draws.
+#[cfg(not(feature = "publish"))]
+#[test]
+fn scripts_given_with_hold_play_as_one() {
+    let calls = [
+        "key_down:ArrowRight;wait:0.0233",
+        "wait:0.02;key_up:ArrowRight",
+        "wait:0.5;seed:3",
+    ];
+    let mut whole = build(7, true);
+    whole
+        .probe
+        .steps(&whole.world, Some(&calls.join(";")), true);
+    while whole.probe.steps_left() > 0 {
+        whole.probe.frame(&mut whole.world, 1).unwrap();
+    }
+    let (end, x) = (whole.world.time().tick, whole.player_x());
+
+    let mut h = build(7, true);
+    h.probe.steps(&h.world, None, true);
+    let mut wrote = Vec::new();
+    for script in calls.into_iter().chain(["dump_entity:player:p.json"]) {
+        for _ in 0..5 {
+            assert_eq!(
+                h.probe.frame(&mut h.world, 1).unwrap(),
+                0,
+                "the clock stands"
+            );
+        }
+        h.probe.steps(&h.world, Some(script), true);
+        while h.probe.steps_left() > 0 {
+            h.probe.frame(&mut h.world, 1).unwrap();
+        }
+        let read = h.probe.steps(&h.world, None, true);
+        for d in read["done"].as_array().unwrap() {
+            wrote.extend(d["wrote"].as_array().unwrap().iter().cloned());
+        }
+    }
+    assert_eq!((h.world.time().tick, h.player_x()), (end, x));
+    assert_eq!(wrote, [json!("p.json")]);
 }
