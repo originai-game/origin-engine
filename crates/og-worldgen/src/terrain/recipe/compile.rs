@@ -264,6 +264,7 @@ impl Recipe {
                 )?,
                 Step::Roads(r) => {
                     let bands = r.section.bands();
+                    let over = [("mud", r.vary.mud_layer), ("rock", r.vary.rock_layer)];
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
                     let shift = |p: &[f64; 2]| [p[0] + half[0], p[1] + half[1]];
                     let mut r = r.clone();
@@ -301,6 +302,12 @@ impl Recipe {
                     sites.push(g.port(at, "sites")?);
                     let distance = g.port(at, "distance")?;
                     overlay = paint_parts(&mut g, distance, &bands, overlay)?;
+                    for (mark, layer) in over {
+                        if let Some(layer) = layer {
+                            let w = g.port(at, mark)?;
+                            overlay = paint_step(&mut g, w, layer, &overlay)?;
+                        }
+                    }
                     laid = Some([
                         g.port(at, "blocked")?,
                         g.port(at, "lines")?,

@@ -1717,6 +1717,8 @@ pub struct RoadsDesc {
     pub deep: f32,
     /// The road's cross-section: its parts grade the ground under them and paint their layers into the paint overlay, over earlier stages' paint; cut and fill banks keep the ground's materials. A scatter's roads sweep it into the road's mesh.
     pub section: CorridorSection,
+    /// How the section changes along each road. On by default; every amount 0 keeps one section from end to end.
+    pub vary: CorridorVaryDesc,
     /// Metres the road's height is smoothed over along it.
     #[og::default(40)]
     #[og::min(0)]
@@ -2569,6 +2571,10 @@ pub struct TerrainRoad {
     pub fords: List<Vector2>,
     /// Its cross-section, as its roads stage gave it.
     pub section: CorridorSection,
+    /// How the section changes along it, `seed` this road's own.
+    pub vary: CorridorVaryDesc,
+    /// How the ground lay at each station before the road: how low and wet (x) and how much rock (y), 0 to 1. Empty where `vary` is all 0.
+    pub lies: List<Vector2>,
     /// How its bridges are laid in stone, as its roads stage gave it.
     pub stoneBridge: Option<StoneBridgeDesc>,
 }
@@ -3219,6 +3225,70 @@ pub struct CorridorSection {
     /// It may raise the ground (fills, embankments).
     #[og::default(true)]
     pub raise: bool,
+}
+
+/// How a road's section changes along it: its parts' widths and tops from noise by the distance along the road, and from what the road does there (bends, climbs, low ground, rock). Its graded ground, paint, mesh and collider follow it alike, and it comes back to the plain section at a bridge. The section's whole width is the most a road reaches, so the outermost part gives way to the ones inside it. A part lying lower than the parts either side of it is worn: a wheel rut.
+#[og::desc]
+pub struct CorridorVaryDesc {
+    /// The variation's seed; each road of the stage has its own stream of it.
+    pub seed: u32,
+    /// Metres along the road over which it changes.
+    #[og::default(45)]
+    #[og::min(1)]
+    #[og::unit(m)]
+    pub wavelength: f32,
+    /// How far each part's width strays from its own, as a share: the ruts, the strip between them, the shoulders, each side a little apart.
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub width: f32,
+    /// How far each part's top strays from its own, as a share of its height: the crown, the ruts' depth.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::unit(ratio)]
+    pub height: f32,
+    /// Metres the wheels' line strays from the road's, toward the inside of its bends.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    pub wander: f32,
+    /// Metres the ground's own layer reaches in tongues over the paint, from nothing where the wheels stop (the outermost rut, or the first part without one) to all of it at the section's edge. What grows by layer grows into the road with it.
+    #[og::default(0.8)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    pub ragged: f32,
+    /// How much deeper the ruts are on the inside of a bend, as a share of their depth at a radius of 20 m, less on wider ones.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(ratio)]
+    pub bend: f32,
+    /// How much deeper water cuts the ruts where the road climbs, as a share of their depth at 15 in 100 and nothing under 5.
+    #[og::default(0.8)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(ratio)]
+    pub climb: f32,
+    /// How far low ground, dips and fords soften the road: deeper, wider ruts, and patches of `mudLayer`.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(ratio)]
+    pub mud: f32,
+    /// The terrain layer its mud paints, 0 to 15; absent paints none.
+    pub mudLayer: Option<u32>,
+    /// How far rock shows through where the ground beside the road is steep: shallower ruts, and patches of `rockLayer`.
+    #[og::default(0.8)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub rock: f32,
+    /// The terrain layer its bare rock paints, 0 to 15; absent paints none.
+    pub rockLayer: Option<u32>,
 }
 
 /// The ground after a conform, and where it lies under the line.

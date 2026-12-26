@@ -1,0 +1,567 @@
+//! How a road's section changes along it: each part's width and tops at
+//! each station and side, from noise by the distance along the road and
+//! from what the road does there (bends, climbs, low ground, rock).
+//!
+//! What grades the ground, paints it, sweeps the mesh and keeps plants off
+//! all read one [`Shape`], so they agree. It is made again from the road's
+//! stations, section and [`Vary`] wherever it is needed; only what the
+//! ground was before the road was laid ([`grounds`]) is kept with the road.
+//!
+//! A shape never passes the section's own half width: whatever stands clear
+//! of the section stands clear of the road.
+
+use crate::corridor::{PARTS, Section, smoothstep};
+use crate::ground::Ground;
+use crate::spline::{Line, inside, smooth};
+use og_core::noise::{Fbm, NoiseKind, simplex2};
+use og_render_data::terrain::MAX_TERRAIN_LAYERS;
+
+/// How much a road's section changes along it, each a share or metres; 0
+/// leaves its rule off. [`Vary::EVEN`] is one section from end to end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vary {
+    pub seed: u32,
+    /// Metres along the road over which it changes.
+    pub wavelength: f32,
+    /// The share a part's width strays by.
+    pub width: f32,
+    /// The share a part's height strays by: a crown, a rut's depth.
+    pub height: f32,
+    /// Metres the wheels' line strays from the road's.
+    pub wander: f32,
+    /// Metres the painted edge is eaten into in tongues.
+    pub ragged: f32,
+    /// How much deeper the inside of a tight bend is worn.
+    pub bend: f32,
+    /// How much deeper water cuts the hollows of a steep climb.
+    pub climb: f32,
+    /// How much low ground softens the road, and the layer it paints there.
+    pub mud: f32,
+    pub mud_layer: Option<u32>,
+    /// How much rock shows through on steep ground, and its layer.
+    pub rock: f32,
+    pub rock_layer: Option<u32>,
+}
+
+impl Default for Vary {
+    fn default() -> Vary {
+        Vary::EVEN
+    }
+}
+
+impl Vary {
+    pub const EVEN: Vary = Vary {
+        seed: 0,
+        wavelength: 1.0,
+        width: 0.0,
+        height: 0.0,
+        wander: 0.0,
+        ragged: 0.0,
+        bend: 0.0,
+        climb: 0.0,
+        mud: 0.0,
+        mud_layer: None,
+        rock: 0.0,
+        rock_layer: None,
+    };
+
+    fn amounts(&self) -> [(&'static str, f32, f32); 8] {
+        [
+            ("width", self.width, 1.0),
+            ("height", self.height, 4.0),
+            ("wander", self.wander, 100.0),
+            ("ragged", self.ragged, 100.0),
+            ("bend", self.bend, 10.0),
+            ("climb", self.climb, 10.0),
+            ("mud", self.mud, 10.0),
+            ("rock", self.rock, 1.0),
+        ]
+    }
+
+    /// The `k`th road's of a stage, a stream of its own.
+    pub fn road(&self, k: usize) -> Vary {
+        let seed = u64::from(self.seed) << 32 | k as u64;
+        Vary {
+            seed: og_core::hash::mix64(seed) as u32,
+            ..*self
+        }
+    }
+
+    /// One section from end to end.
+    pub fn even(&self) -> bool {
+        self.amounts().iter().all(|a| a.1 == 0.0)
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if !(self.wavelength.is_finite() && self.wavelength >= 1.0) {
+            return Err(format!(
+                "roads.vary.wavelength must be at least 1, got {}",
+                self.wavelength
+            ));
+        }
+        for (key, v, most) in self.amounts() {
+            if !(v.is_finite() && (0.0..=most).contains(&v)) {
+                return Err(format!("roads.vary.{key} must be 0 to {most}, got {v}"));
+            }
+        }
+        for (key, l) in [("mudLayer", self.mud_layer), ("rockLayer", self.rock_layer)] {
+            if l.is_some_and(|l| l >= MAX_TERRAIN_LAYERS as u32) {
+                return Err(format!(
+                    "roads.vary.{key} must be below {MAX_TERRAIN_LAYERS}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Every parameter that changes what it makes.
+    pub fn params(&self, h: &mut og_core::hash::StableHasher) {
+        h.write_u32(self.seed);
+        h.write_u32(self.wavelength.to_bits());
+        for (_, v, _) in self.amounts() {
+            h.write_u32(v.to_bits());
+        }
+        h.write_u32(self.mud_layer.unwrap_or(u32::MAX));
+        h.write_u32(self.rock_layer.unwrap_or(u32::MAX));
+    }
+
+    /// Metres past its place in the section `(x, z)` is painted as, `share`
+    /// of the way from where the wheels stop to the section's edge.
+    pub(crate) fn tongue(&self, [x, z]: [f64; 2], share: f64) -> f64 {
+        if self.ragged == 0.0 || share <= 0.0 {
+            return 0.0;
+        }
+        let n = patches(self.seed ^ 0x7261_6767, 3.5, 3).at_world(x, z);
+        f64::from(self.ragged) * (0.5 + f64::from(n)).clamp(0.0, 1.0) * share.min(1.0)
+    }
+
+    /// How much of the ground at `(x, z)` a rule `strong` there (0 to 1)
+    /// covers: patches that join as it grows.
+    pub(crate) fn patch(&self, [x, z]: [f64; 2], strong: f64, salt: u32) -> f64 {
+        if strong <= 0.0 {
+            return 0.0;
+        }
+        let n = f64::from(patches(self.seed ^ salt, 6.0, 3).at_world(x, z));
+        smoothstep((strong + 0.7 * n - 0.35) / 0.3)
+    }
+}
+
+/// Noise over the ground with features `size` metres across.
+fn patches(seed: u32, size: f32, octaves: u32) -> Fbm {
+    Fbm {
+        seed,
+        kind: NoiseKind::Simplex,
+        octaves,
+        frequency: 1.0 / size,
+        ..Fbm::default()
+    }
+}
+
+/// What the ground was at a station before the road was laid: how low and
+/// wet it lies, and how much of it is rock, each 0 to 1.
+pub type Lies = [f32; 2];
+
+/// [`Lies`] at each station of `line` over the ground it is to be laid on.
+pub(crate) fn grounds(ground: Ground, line: &Line, half: f64, fords: &[[f64; 2]]) -> Vec<Lies> {
+    let s = &line.stations;
+    let at = |x: f64, z: f64| ground.at(x, z).map(|a| f64::from(a.height));
+    let around = 2.0 * half + 12.0;
+    let beside = half + 6.0;
+    let mut low = Vec::with_capacity(s.len());
+    let mut rock = Vec::with_capacity(s.len());
+    for q in s {
+        let [x, z] = [q.at[0], q.at[2]];
+        let (r, f) = (q.right(), q.forward);
+        let here = at(x, z).unwrap_or(q.at[1]);
+        // The ground's mean height round it: over the road, water runs to it.
+        let ring: Vec<f64> = [-1.0, 0.0, 1.0]
+            .into_iter()
+            .flat_map(|a| [-1.0, 0.0, 1.0].map(|b| (a, b)))
+            .filter(|&p| p != (0.0, 0.0))
+            .filter_map(|(a, b): (f64, f64)| {
+                let k = around / (a * a + b * b).sqrt();
+                at(x + (r[0] * a + f[0] * b) * k, z + (r[1] * a + f[1] * b) * k)
+            })
+            .collect();
+        let mean = ring.iter().sum::<f64>() / ring.len().max(1) as f64;
+        let hollow = if ring.is_empty() {
+            0.0
+        } else {
+            (mean - here) / (0.08 * around)
+        };
+        // A dip along the road itself.
+        let ends = [q.distance - 30.0, q.distance + 30.0].map(|d| line.at(d).at[1]);
+        let sag = (ends[0] + ends[1]) * 0.5 - q.at[1];
+        let ford = fords
+            .iter()
+            .map(|&[a, b]| (a.min(b) - q.distance).max(q.distance - a.max(b)))
+            .fold(f64::MAX, f64::min);
+        low.push(
+            (0.5 * hollow.clamp(0.0, 1.0) + 0.7 * sag.clamp(0.0, 1.0))
+                .max(1.0 - ford.max(0.0) / 12.0)
+                .clamp(0.0, 1.0),
+        );
+        // The steeper side: 0 at 27 degrees, 1 at 45.
+        let steep = [-1.0, 1.0]
+            .into_iter()
+            .filter_map(|side: f64| {
+                Some(
+                    (at(x + r[0] * side * beside, z + r[1] * side * beside)? - here).abs() / beside,
+                )
+            })
+            .fold(0.0, f64::max);
+        rock.push(((steep - 0.5) / 0.5).clamp(0.0, 1.0));
+    }
+    let spacing = line.length() / (s.len() - 1).max(1) as f64;
+    if spacing > 0.0 {
+        for v in [&mut low, &mut rock] {
+            smooth(v, (3.0 / spacing) as usize);
+        }
+    }
+    low.into_iter()
+        .zip(rock)
+        .map(|(a, b)| [a as f32, b as f32])
+        .collect()
+}
+
+/// The section at one place along a road, its parts off bridges outward
+/// from the wheels' line, left then right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Cut {
+    /// Metres right of the road's line the wheels' lies.
+    shift: f64,
+    /// Metres from the wheels' line to each part's outer edge.
+    edges: [[f64; PARTS]; 2],
+    /// Each part's top at its inner and outer edge. The section's own edge
+    /// keeps its height: the banks start from it.
+    tops: [[[f64; 2]; PARTS]; 2],
+}
+
+/// Metres a road takes to come to its section's own shape before a bridge.
+const EASE: f64 = 8.0;
+/// The least share of its width a part keeps.
+const LEAST: f64 = 0.25;
+
+/// A road's section at each of its stations.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    /// Metres from the line to each part's outer edge in the section.
+    plain: Vec<f64>,
+    cuts: Vec<Cut>,
+}
+
+impl Shape {
+    /// The shape of `section` along `line`, `lies` one a station (none: level
+    /// dry ground); none for an even road.
+    pub fn new(
+        section: &Section,
+        vary: &Vary,
+        line: &Line,
+        bridges: &[[f64; 2]],
+        lies: &[Lies],
+    ) -> Option<Shape> {
+        if vary.even() || line.stations.len() < 2 {
+            return None;
+        }
+        let parts: Vec<(f64, [f64; 2])> = section
+            .graded()
+            .map(|(p, [a, b])| (b - a, p.top.map(f64::from)))
+            .collect();
+        let half = section.half();
+        let plain: Vec<f64> = section.graded().map(|(_, b)| b[1]).collect();
+        let wave = f64::from(vary.wavelength);
+        // -1 to 1 along the road, each stream its own.
+        let noise = |d: f64, stream: u32| {
+            let at = |wave: f64, k: u32| {
+                let seed = vary.seed.wrapping_mul(0x9e37_79b9) ^ (stream * 2 + k);
+                f64::from(simplex2(seed, (d / wave) as f32, 0.5))
+            };
+            (at(wave, 0) + 0.45 * at(wave * 0.31, 1)).clamp(-1.0, 1.0)
+        };
+        let [width, height, wander] = [vary.width, vary.height, vary.wander].map(f64::from);
+        let cuts = (line.stations.iter().enumerate())
+            .map(|(i, s)| {
+                let d = s.distance;
+                let off = bridges
+                    .iter()
+                    .map(|&[a, b]| (a.min(b) - d).max(d - a.max(b)))
+                    .fold(f64::MAX, f64::min);
+                let free = smoothstep(off / EASE);
+                let [low, rock] = lies.get(i).copied().unwrap_or_default().map(f64::from);
+                let (mud, rock) = (low * f64::from(vary.mud), rock * f64::from(vary.rock));
+                // How it turns to the right, whole at a radius of 20 m; how
+                // it climbs, from 1 in 20 to 3 in 20.
+                let (a, b) = (line.at(d - 6.0), line.at(d + 6.0));
+                let span = (b.distance - a.distance).max(1e-6);
+                let right = s.right();
+                let turn = ((b.forward[0] - a.forward[0]) * right[0]
+                    + (b.forward[1] - a.forward[1]) * right[1])
+                    / span;
+                let turn = (turn * 20.0).clamp(-1.0, 1.0);
+                let climb = ((b.at[1] - a.at[1]).abs() / span - 0.05) / 0.10;
+                let climb = climb.clamp(0.0, 1.0) * f64::from(vary.climb);
+                let shift = free * wander * (0.6 * noise(d, 1) + 0.4 * turn);
+                let mut cut = Cut {
+                    shift,
+                    edges: [[0.0; PARTS]; 2],
+                    tops: [[[0.0; 2]; PARTS]; 2],
+                };
+                for side in 0..2 {
+                    let sign = if side == 0 { -1.0 } else { 1.0 };
+                    let within = half - sign * shift;
+                    let inner = (turn * sign).max(0.0) * f64::from(vary.bend);
+                    let mut edge = 0.0;
+                    for (k, &(wide, top)) in parts.iter().enumerate() {
+                        let stream = |v: u32| 8 + (k as u32) * 8 + v;
+                        // Most of a change is the whole road's, the rest a side's.
+                        let both = |v: u32| {
+                            0.65 * noise(d, stream(v))
+                                + 0.35 * noise(d, stream(v + 1 + side as u32))
+                        };
+                        let rim = section.rim(k);
+                        let soft = if rim.is_some() { 0.4 * mud } else { 0.0 };
+                        let share = 1.0 + free * (1.6 * width * both(0) + soft);
+                        edge += wide * share.max(LEAST);
+                        // Room for the parts outside it, at their least.
+                        let rest = half - plain[k];
+                        cut.edges[side][k] = edge.min(within - LEAST * rest);
+                        let stray = 1.0 + free * 1.6 * height * both(4);
+                        cut.tops[side][k] = match rim {
+                            Some(rim) => {
+                                let worn = free * (inner + climb + 0.8 * mud);
+                                let depth = (stray.max(0.0) + worn) * (1.0 - 0.7 * free * rock);
+                                top.map(|t| rim - (rim - t) * depth)
+                            }
+                            None => top.map(|t| t * stray.max(0.0)),
+                        };
+                        if k + 1 == parts.len() {
+                            cut.tops[side][k][1] = top[1];
+                        }
+                    }
+                }
+                cut
+            })
+            .collect();
+        Some(Shape { plain, cuts })
+    }
+
+    /// The section `t` of the way from station `k` to the next.
+    pub(crate) fn between(&self, k: usize, t: f64) -> Cut {
+        let (a, b) = (&self.cuts[k], &self.cuts[(k + 1).min(self.cuts.len() - 1)]);
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        let mut out = *a;
+        out.shift = mix(a.shift, b.shift);
+        for side in 0..2 {
+            for p in 0..self.plain.len() {
+                out.edges[side][p] = mix(a.edges[side][p], b.edges[side][p]);
+                for e in 0..2 {
+                    out.tops[side][p][e] = mix(a.tops[side][p][e], b.tops[side][p][e]);
+                }
+            }
+        }
+        out
+    }
+
+    /// The lowest top `t` of the way from station `k` to the next.
+    pub(crate) fn floor(&self, k: usize, t: f64) -> f64 {
+        let low = |cut: &Cut| {
+            let tops = cut.tops.iter().flat_map(|s| &s[..self.plain.len()]);
+            tops.flatten().copied().fold(f64::MAX, f64::min)
+        };
+        let (a, b) = (
+            low(&self.cuts[k]),
+            low(&self.cuts[(k + 1).min(self.cuts.len() - 1)]),
+        );
+        a + (b - a) * t
+    }
+
+    /// The section `distance` along `line`.
+    pub(crate) fn at(&self, line: &Line, distance: f64) -> Cut {
+        let s = &line.stations;
+        let k = s
+            .partition_point(|s| s.distance <= distance)
+            .clamp(1, s.len() - 1)
+            - 1;
+        let span = s[k + 1].distance - s[k].distance;
+        let t = if span > 0.0 {
+            ((distance - s[k].distance) / span).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.between(k, t)
+    }
+
+    /// Where in the section, metres from its line, a point `x` metres right
+    /// of the road's (left below 0) lies, and its top's height there.
+    pub(crate) fn place(&self, cut: &Cut, x: f64) -> (f64, f64) {
+        let side = usize::from(x >= cut.shift);
+        let m = (x - cut.shift).abs();
+        let (mut from, mut plain) = (0.0, 0.0);
+        for (k, &to) in self.plain.iter().enumerate() {
+            let edge = cut.edges[side][k];
+            if m <= edge {
+                let t = (m - from) / (edge - from).max(1e-9);
+                let [a, b] = cut.tops[side][k];
+                return (plain + (to - plain) * t, a + (b - a) * t);
+            }
+            (from, plain) = (edge, to);
+        }
+        let last = self.plain.len() - 1;
+        (plain + m - from, cut.tops[side][last][1])
+    }
+
+    /// Metres right of the road's line that the point `x` right of the
+    /// section's lies, the inverse of [`Shape::place`] (`x` 0: the right of
+    /// the wheels' line).
+    pub(crate) fn across(&self, cut: &Cut, x: f64) -> f64 {
+        let side = usize::from(x >= 0.0);
+        let sign = if side == 0 { -1.0 } else { 1.0 };
+        let u = x.abs();
+        let (mut from, mut plain) = (0.0, 0.0);
+        for (k, &to) in self.plain.iter().enumerate() {
+            let edge = cut.edges[side][k];
+            if u <= to {
+                return cut.shift + sign * (from + (edge - from) * (u - plain) / (to - plain));
+            }
+            (from, plain) = (edge, to);
+        }
+        cut.shift + sign * (from + u - plain)
+    }
+
+    /// How far the top of part `k` on the side of `x` stands over the
+    /// section's own, `t` of the way across it.
+    pub(crate) fn lift(&self, section: &Section, cut: &Cut, x: f64, k: usize, t: f64) -> f64 {
+        let Some((part, _)) = section.graded().nth(k) else {
+            return 0.0;
+        };
+        let [a, b] = cut.tops[usize::from(x >= 0.0)][k];
+        let [p, q] = part.top.map(f64::from);
+        (a - p) + ((b - q) - (a - p)) * t
+    }
+
+    /// Metres from the road's line to part `k`'s outer edge on `side` (0
+    /// left).
+    pub(crate) fn edge(&self, cut: &Cut, side: usize, k: usize) -> f64 {
+        let k = k.min(self.plain.len() - 1);
+        cut.edges[side][k] + if side == 0 { -cut.shift } else { cut.shift }
+    }
+
+    /// The outer top of the carriageway on `side`.
+    pub(crate) fn kerb(&self, cut: &Cut, side: usize) -> f64 {
+        cut.tops[side][0][1]
+    }
+}
+
+/// How low and how rocky the road lies `t` of the way from station `k` to
+/// the next, off its bridges.
+pub(crate) fn lie(lies: &[Lies], line: &Line, bridges: &[[f64; 2]], k: usize, t: f64) -> [f64; 2] {
+    let (Some(a), Some(b)) = (lies.get(k), lies.get(k + 1)) else {
+        return [0.0; 2];
+    };
+    let (p, q) = (&line.stations[k], &line.stations[k + 1]);
+    if inside(bridges, p.distance + (q.distance - p.distance) * t).is_some() {
+        return [0.0; 2];
+    }
+    [0, 1].map(|i| f64::from(a[i]) + f64::from(b[i] - a[i]) * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::corridor::Part;
+    use crate::spline::Station;
+
+    fn section() -> Section {
+        let part = |width, top| Part {
+            name: "deck".into(),
+            width,
+            top,
+            layer: None,
+            on: Default::default(),
+        };
+        Section {
+            parts: vec![
+                part(0.6, [0.05, 0.02]),
+                part(0.7, [-0.04, -0.04]),
+                part(1.8, [0.03, 0.0]),
+                part(1.4, [0.0, -0.1]),
+            ],
+            ..Section::default()
+        }
+    }
+
+    fn natural() -> Vary {
+        Vary {
+            seed: 3,
+            wavelength: 30.0,
+            width: 0.4,
+            height: 0.5,
+            wander: 0.6,
+            bend: 1.0,
+            climb: 1.0,
+            mud: 1.0,
+            rock: 1.0,
+            ..Vary::EVEN
+        }
+    }
+
+    /// 300 m that turn right round a circle of 30 m.
+    fn bend() -> Line {
+        let (mut at, mut heading) = ([0.0f64, 0.0], 0.0f64);
+        let stations = (0..=300)
+            .map(|i| {
+                let forward = [
+                    og_core::math::double::cos(heading),
+                    og_core::math::double::sin(heading),
+                ];
+                let s = Station {
+                    at: [at[0], 0.0, at[1]],
+                    forward,
+                    distance: f64::from(i),
+                };
+                at = [at[0] + forward[0], at[1] + forward[1]];
+                heading += 1.0 / 30.0;
+                s
+            })
+            .collect();
+        Line::from_stations(stations)
+    }
+
+    /// The mesh's way across and the ground's are one map, inside the
+    /// section however much it varies.
+    #[test]
+    fn a_shape_stays_in_its_section_and_its_two_ways_agree() {
+        let (section, line) = (section(), bend());
+        let lies = vec![[1.0, 0.0]; line.stations.len()];
+        let shape = Shape::new(&section, &natural(), &line, &[], &lies).unwrap();
+        let half = section.half();
+        for i in 0..600 {
+            let cut = shape.at(&line, f64::from(i) * 0.5);
+            let mut last = f64::MIN;
+            for u in (-45..=45).map(|k| f64::from(k) * 0.1 * half / 4.5) {
+                let x = shape.across(&cut, u);
+                assert!(x > last && x.abs() <= half + 1e-9, "{u} m lies at {x} m");
+                last = x;
+                let (back, _) = shape.place(&cut, x);
+                assert!((back - u.abs()).abs() < 1e-9, "{u} m came back as {back}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_inside_of_a_bend_is_worn_deeper() {
+        let (section, line) = (section(), bend());
+        let vary = Vary {
+            wavelength: 30.0,
+            bend: 1.0,
+            ..Vary::EVEN
+        };
+        let shape = Shape::new(&section, &vary, &line, &[], &[]).unwrap();
+        let cut = shape.at(&line, 150.0);
+        let (left, right) = (shape.place(&cut, -0.95).1, shape.place(&cut, 0.95).1);
+        assert!(
+            (left + 0.04).abs() < 1e-6 && right < -0.06,
+            "{left} {right}"
+        );
+    }
+}

@@ -331,12 +331,16 @@ pub struct Road {
     pub bridges: Vec<[f32; 2]>,
     pub fords: Vec<[f32; 2]>,
     pub section: crate::corridor::Section,
+    /// How the section changes along it, over ground that lay so at each
+    /// station.
+    pub vary: crate::vary::Vary,
+    pub lies: Vec<crate::vary::Lies>,
     /// The recipe's step that laid it.
     pub step: usize,
 }
 
 /// A roads stage's table's columns.
-const ROAD_COLUMNS: [&str; 6] = ["road", "x", "y", "z", "distance", "crossing"];
+const ROAD_COLUMNS: [&str; 8] = ["road", "x", "y", "z", "distance", "crossing", "low", "rock"];
 
 impl Road {
     /// The laid roads as a table, one row per station (f32 bits; crossing
@@ -345,7 +349,8 @@ impl Road {
         let mut data = Vec::new();
         for (k, l) in laid.iter().enumerate() {
             let within = |r: &[[f64; 2]], d: f64| r.iter().any(|[a, b]| d >= *a && d <= *b);
-            for s in &l.line.stations {
+            for (i, s) in l.line.stations.iter().enumerate() {
+                let [low, rock] = l.lies.get(i).copied().unwrap_or_default();
                 let crossing = if within(&l.bridges, s.distance) {
                     2
                 } else if within(&l.fords, s.distance) {
@@ -360,6 +365,8 @@ impl Road {
                     ((s.at[2] - half[1]) as f32).to_bits(),
                     (s.distance as f32).to_bits(),
                     crossing,
+                    low.to_bits(),
+                    rock.to_bits(),
                 ]);
             }
         }
@@ -387,7 +394,7 @@ impl Road {
 
     /// The lines of a table [`Road::table`] wrote, in lattice metres.
     pub(crate) fn lines(t: &crate::graph::Table, half: [f64; 2]) -> Vec<crate::spline::Line> {
-        Road::from_table(t, &Default::default(), 0)
+        Road::from_table(t, &Default::default(), &Default::default(), 0)
             .into_iter()
             .filter(|r| r.stations.len() >= 2)
             .map(|r| {
@@ -419,11 +426,12 @@ impl Road {
             .collect()
     }
 
-    /// The roads of a table [`Road::table`] wrote, all of one `section`, laid
-    /// by one `step`.
+    /// The roads of a table [`Road::table`] wrote, all of one `section` and
+    /// one stage's `vary`, laid by one `step`.
     pub(crate) fn from_table(
         t: &crate::graph::Table,
         section: &crate::corridor::Section,
+        vary: &crate::vary::Vary,
         step: usize,
     ) -> Vec<Road> {
         let mut roads: Vec<Road> = Vec::new();
@@ -433,6 +441,7 @@ impl Road {
             if last.is_none_or(|(r, _, _)| r != row[0]) {
                 roads.push(Road {
                     section: section.clone(),
+                    vary: vary.road(roads.len()),
                     step,
                     ..Road::default()
                 });
@@ -441,6 +450,7 @@ impl Road {
             let road = roads.last_mut().expect("a road");
             let d = f(4);
             road.stations.push([f(1), f(2), f(3), d]);
+            road.lies.push([f(6), f(7)]);
             let crossing = row[5];
             let list = match crossing {
                 2 => Some(&mut road.bridges),

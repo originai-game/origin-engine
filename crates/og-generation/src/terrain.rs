@@ -1,6 +1,6 @@
 use crate::edit::edit_layer;
 use crate::noise::noise_kind;
-use crate::spline::{corridor_section, corridor_wire};
+use crate::spline::{corridor_section, corridor_vary, corridor_wire, vary_wire};
 use og_api::wire;
 use og_core::glam::{Vec2, Vec3};
 use og_core::math::smoothstep;
@@ -147,6 +147,7 @@ pub fn terrain_recipe(
                 // The recipe's sea level.
                 sea: None,
                 section: corridor_section(&r.section),
+                vary: corridor_vary(&r.vary),
                 smooth: r.smooth,
                 camber: r.camber,
             }),
@@ -610,7 +611,7 @@ impl TerrainTiles {
                     .map(|s| [s[0] + x, s[1], s[2] + z, s[3]].map(f64::from))
                     .collect();
                 let bridges = r.bridges.iter().map(|b| b.map(f64::from)).collect();
-                let mut road = Road::new(&stations, bridges, r.section.clone())
+                let mut road = Road::new(&stations, bridges, r.section.clone(), &r.vary, &r.lies)
                     .ok_or("a road has two stations or more")?;
                 if let Some(d) = stone(&self.desc, r) {
                     road.works = Some(crate::stone_works(d, &road)?);
@@ -938,6 +939,8 @@ fn terrain_road(d: &wire::TerrainDesc, r: &og_worldgen::terrain::Road) -> wire::
         bridges: range(&r.bridges),
         fords: range(&r.fords),
         section: corridor_wire(&r.section),
+        vary: vary_wire(&r.vary),
+        lies: r.lies.iter().map(|l| Vec2::new(l[0], l[1])).collect(),
         stone_bridge: stone(d, r).cloned(),
     }
 }

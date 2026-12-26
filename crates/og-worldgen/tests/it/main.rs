@@ -3013,6 +3013,18 @@ fn tiles_agree_at_their_edges() {
                     }),
                     paths: vec![],
                     landmarks: vec![],
+                    vary: og_worldgen::vary::Vary {
+                        wavelength: 30.0,
+                        width: 0.3,
+                        height: 0.6,
+                        wander: 0.5,
+                        ragged: 0.8,
+                        bend: 1.0,
+                        climb: 1.0,
+                        mud: 1.0,
+                        rock: 1.0,
+                        ..Default::default()
+                    },
                     network: Network {
                         cost: Cost {
                             step: 2,
@@ -3221,6 +3233,7 @@ fn a_trailing_materials_stage_changes_nothing_an_earlier_stage_laid() {
         }),
         paths: vec![],
         landmarks: vec![],
+        vary: Default::default(),
         network: Network {
             cost: Cost {
                 step: 2,
@@ -3346,6 +3359,7 @@ fn roads_that_meet_stand_on_the_ground_they_graded() {
         sites: None,
         paths: vec![],
         landmarks: vec![],
+        vary: Default::default(),
         network: Network {
             cost: Cost {
                 step: 2,

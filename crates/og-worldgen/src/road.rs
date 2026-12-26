@@ -1078,6 +1078,7 @@ fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
 
 use crate::corridor::{Grader, Laid, Section, curve, distances};
 use crate::spline::{Height, Profile};
+use crate::vary::Vary;
 use og_timeline::PathKind;
 
 /// A roads stage: places joined by routed roads (and roads given as
@@ -1101,6 +1102,8 @@ pub struct Roads {
     /// Ground below the sea is deep water.
     pub sea: Option<f32>,
     pub section: Section,
+    /// How the section changes along each road.
+    pub vary: Vary,
     /// The profile's smoothing window in metres.
     pub smooth: f32,
     /// Metres a bridge's deck rises at its middle.
@@ -1112,10 +1115,12 @@ pub struct Done {
     pub roads: Vec<Laid>,
     /// 1 on a road's bed, falling to 0 across its shoulder.
     pub weight: Field<f32>,
-    /// Metres from each sample to the nearest road's line, within its bed
-    /// and shoulders (infinite elsewhere and under bridges): what a road's
-    /// parts paint by.
+    /// Where in the nearest road's section each sample lies, metres from the
+    /// section's line (infinite off it and under bridges): what a road's parts
+    /// paint by.
     pub distance: Field<f32>,
+    /// How much of each sample the roads' mud and their bare rock cover.
+    pub marks: [Field<f32>; 2],
     /// Where a road, water or a landmark lies.
     pub blocked: Field<bool>,
     /// The sites it chose.
@@ -1129,6 +1134,7 @@ impl Roads {
             s.check()?;
         }
         self.section.check()?;
+        self.vary.check()?;
         for (k, m) in self.landmarks.iter().enumerate() {
             m.check()
                 .map_err(|e| format!("roads.landmarks[{k}]: {e}"))?;
@@ -1266,10 +1272,21 @@ impl Roads {
                 lift: 0.0,
                 camber: self.camber,
             };
-            laid.extend(grader.lay(height, road, PathKind::CatmullRom, &profile, &self.section)?);
+            laid.extend(grader.lay(
+                height,
+                road,
+                PathKind::CatmullRom,
+                &profile,
+                &self.section,
+                // The road's place among the laid, as its table counts it.
+                &self.vary.road(laid.len()),
+            )?);
         }
         let Grader {
-            weight, distance, ..
+            weight,
+            distance,
+            marks,
+            ..
         } = grader;
         // The landmarks' ground as it was, easing into the banks beside it
         // and giving way only to a road's bed outside it.
@@ -1298,6 +1315,7 @@ impl Roads {
             roads: laid,
             weight,
             distance,
+            marks,
             blocked,
             sites,
         })
@@ -1551,7 +1569,14 @@ impl Streets {
         let mut grader = Grader::new(lattice, height.region);
         for s in &self.streets {
             let road = given(lattice, height, &s.points);
-            grader.lay(height, &road, PathKind::Linear, &profile, &s.section)?;
+            grader.lay(
+                height,
+                &road,
+                PathKind::Linear,
+                &profile,
+                &s.section,
+                &Vary::EVEN,
+            )?;
         }
         let blocked = Field {
             region: height.region,

@@ -45,6 +45,7 @@ fn hillside_roads() -> Roads {
         ford_at: 0.0,
         deep_at: 0.0,
         sea: None,
+        vary: Default::default(),
         section: Section {
             parts: [("deck", 2.5), ("shoulder", 1.0)]
                 .map(|(name, width)| Part {
@@ -500,6 +501,7 @@ fn a_bridge_keeps_its_place_past_points_given_twice() {
             PathKind::CatmullRom,
             &Profile::default(),
             &hillside_roads().section,
+            &Default::default(),
         )
         .unwrap()
         .unwrap();

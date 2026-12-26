@@ -641,17 +641,20 @@ pub struct Mesh {
 
 /// Sweeps `r` along `line` over `ground`.
 pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, String> {
-    raised(line, r, ground, &|_, _, _| 0.0)
+    raised(line, r, ground, &|_, q| q, &|_, _, _, _| 0.0)
 }
 
-/// [`ribbon`] with the line's heights raised at each point by what `raise`
-/// gives for its x and z, the line's height beside it and how far off the
-/// line it is.
+/// [`ribbon`] with its profile's points moved, no further out than its
+/// widest, to where `bend` lays them at a distance along the line, and the
+/// line's heights raised at each point by what `raise` gives for its x and
+/// z, the line's height beside it, how far right of the line it is and the
+/// distance along it.
 pub(crate) fn raised(
     line: &Line,
     r: &Ribbon,
     ground: Option<Ground>,
-    raise: &dyn Fn([f64; 2], f64, f64) -> f64,
+    bend: &dyn Fn(f64, [f64; 2]) -> [f64; 2],
+    raise: &dyn Fn([f64; 2], f64, f64, f64) -> f64,
 ) -> Result<Mesh, String> {
     let m = r.profile.len();
     if m < 2 {
@@ -842,18 +845,19 @@ pub(crate) fn raised(
         };
         scales.push(scale as f32);
         for (j, q) in profile.iter().enumerate() {
-            let wide = f64::from(q[0]) * scale;
+            let [wide, up] = bend(s.distance, q.map(f64::from));
+            let wide = wide * scale;
             let across = wide.signum() * wide.abs().min(reach[i][usize::from(wide < 0.0)]);
             held.push(across != wide);
             let (x, z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
             let share = if r.drape { 1.0 } else { f64::from(on[j]) };
-            let line = s.at[1] + f64::from(q[1]) + raise([x, z], s.at[1], across.abs());
+            let line = s.at[1] + up + raise([x, z], s.at[1], across, s.distance);
             let y = match ground
                 .filter(|_| share > 0.0 && !follow)
                 .and_then(|g| g.at(x, z))
             {
                 Some(g) => {
-                    let laid = f64::from(g.height) + f64::from(q[1] + r.lift);
+                    let laid = f64::from(g.height) + up + f64::from(r.lift);
                     line + (laid - line) * share
                 }
                 None => line,
