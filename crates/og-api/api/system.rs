@@ -83,7 +83,7 @@ pub struct SystemAccessDesc {
 pub struct SystemDesc {
     /// Components, resources and events the system reads (world.events). When `queries` is empty, every component here is also required by its default query.
     pub reads: List<OneOf<AnyReflected, AnyEvent>>,
-    /// Components, resources and events the system writes (world.emit). When `queries` is empty, every component here is also required by its default query.
+    /// Components, resources and events the system writes (world.emit). When `queries` is empty, every component here is also required by its default query: one the system writes only on other entities, or inserts, belongs in `access.write`.
     pub writes: List<OneOf<AnyReflected, AnyEvent>>,
     /// Named archetype queries decoupled from `access`: each entry filters its own archetype set without intersecting unrelated components. The system's `q` hands out every entry's archetypes, in name order.
     pub queries: Map<SystemQueryDesc>,

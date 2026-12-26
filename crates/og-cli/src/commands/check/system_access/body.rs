@@ -1,8 +1,8 @@
 //! AST body walker for `OG9120` (`defineSystem` `run` body + 2 hops of helpers).
 
 use super::{
-    AccessFinding, CLOCK, CLOCK_FIX, CODE, DETERMINISM_CODE, DeclaredAccess, HelperFn, MAX_HELPER_HOPS, Module,
-    line_col, origin, static_dotted_ident,
+    AccessFinding, CLOCK, CLOCK_FIX, CODE, DETERMINISM_CODE, DeclaredAccess, HelperFn,
+    MAX_HELPER_HOPS, Module, line_col, origin, static_dotted_ident,
 };
 use oxc_ast::ast::{
     AssignmentExpression, AssignmentTarget, BindingPattern, CallExpression, Expression,
@@ -131,7 +131,7 @@ impl<'a, 's> BodyChecker<'a, 's> {
                     self.emit(
                         call.span.start,
                         format!("system '{sys}' calls world.{method}(..., {comp}) without declaring read access"),
-                        format!("Add {comp} to the reads of system '{sys}'"),
+                        component_fix("read", &comp, sys),
                     );
                 }
             }
@@ -143,7 +143,7 @@ impl<'a, 's> BodyChecker<'a, 's> {
                     self.emit(
                         call.span.start,
                         format!("system '{sys}' calls world.{method}(..., {comp}) without declaring write access"),
-                        format!("Add {comp} to the writes of system '{sys}'"),
+                        component_fix("write", &comp, sys),
                     );
                 }
             }
@@ -190,7 +190,11 @@ impl<'a, 's> BodyChecker<'a, 's> {
                 if let Some(arg) = call.arguments.first().and_then(|a| a.as_expression())
                     && let Some(res) = self.static_schema(arg)
                 {
-                    self.check_resource_write(call.span.start, &res, &format!("writes resource {res} via world.{method}"));
+                    self.check_resource_write(
+                        call.span.start,
+                        &res,
+                        &format!("writes resource {res} via world.{method}"),
+                    );
                 }
             }
             _ => {}
@@ -385,6 +389,15 @@ impl<'a> Visit<'a> for BodyChecker<'a, '_> {
         }
         walk::walk_call_expression(self, call);
     }
+}
+
+/// Where a component a system reaches through the world is declared: `reads`
+/// and `writes` are also what its query asks of every entity, so naming it
+/// there can leave the system none.
+fn component_fix(access: &str, comp: &str, sys: &str) -> String {
+    format!(
+        "Add {comp} to access.{access} of system '{sys}'; in its {access}s its query also matches only entities that have {comp}"
+    )
 }
 
 fn extract_world_resource_call(

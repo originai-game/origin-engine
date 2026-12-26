@@ -138,13 +138,13 @@ function declared<T>(component: { readonly name: string }, answer: Result<T>): R
   if (answer.ok || !running || rt.publishBuild === true) return answer;
   const access = /did not declare (read|write) access/.exec(answer.reason)?.[1];
   if (!access) return answer;
-  const list = access === "write" ? "writes" : "reads or writes";
   throw new OgError({
     code: "ACCESS_DENIED",
-    message: `${answer.reason} (${access} refused): add it to the system's ${list}`,
+    // `reads` and `writes` are also what the system's query asks of every entity.
+    message: `${answer.reason} (${access} refused): add it to the system's access.${access}, or to its ${access}s if every entity its query matches has it`,
     component: component.name,
     system: running.system.name,
-    hint: `Add ${component.name} to the system's ${list}.`,
+    hint: `Add ${component.name} to the system's access.${access}; in its ${access}s, its query matches only entities that have ${component.name}.`,
   });
 }
 
