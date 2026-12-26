@@ -52,7 +52,7 @@ pub struct TimeFormat {
 pub struct LocaleInfo {
     /// The locale the host or the game asked for (empty: none).
     pub requested: String,
-    /// The table in use (empty: none loaded).
+    /// The table in use, empty until a table is loaded: in GameDesc.start it is, and is read when it is shown, not kept from there.
     pub active: String,
     /// `ltr` or `rtl`.
     pub direction: String,
