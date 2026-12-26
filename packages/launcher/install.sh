@@ -2,7 +2,7 @@
 # Installs og, Origin Engine's launcher, into
 # ~/.origin/bin/og ($ORIGIN_HOME/bin/og):
 #
-#   curl -fsSL https://origingame.ai/downloads/engine/install.sh | sh
+#   curl -fsSL https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/main/install.sh | sh
 #
 # The launcher is og.ts and the minisign verifier it shares with the
 # engine, run by bun; it downloads each engine

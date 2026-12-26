@@ -50,7 +50,7 @@ export function loadAddon(path: string = addonPath()) {
       const mode = profile === "dev" ? "OG_GATE=1" : "OG_RELEASE=1";
       fix = `rebuild og and the host library together: \`RUSTC_WRAPPER= ${mode} sh packages/engine/scripts/build.sh --native\` in ${checkout} (rebuilding og alone leaves the host behind)`;
     } else {
-      fix = "reinstall the engine (curl -fsSL https://origingame.ai/downloads/engine/install.sh | sh) and run the og it installs";
+      fix = "reinstall the engine (curl -fsSL https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/main/install.sh | sh) and run the og it installs";
     }
     if (process.env.OG_NATIVE_ADDON) fix += "; point OG_NATIVE_ADDON at that rebuilt host library, or unset it";
     throw new Error(`the native host library ${path} was built from other engine sources than this og: og expects build ${expected}, the library reports ${actual ?? "none (no build identity)"}. Fix: ${fix}`);

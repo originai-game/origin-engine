@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ENGINE_PIN_RE, LAUNCHER_VERSION, VERSION_RE, config, install, installed } from "../og.ts";
@@ -189,7 +189,7 @@ describe.if(unix)("install events", () => {
     }
   });
 
-  test("development pins are explicit, including when creating and then running a project", async () => {
+  test("development pins install and run, including when creating and then running a project", async () => {
     const ch = channel();
     const cwd = scratch("og-development-");
     const revision = "0123456789abcdef0123456789abcdef01234567";
@@ -201,12 +201,12 @@ describe.if(unix)("install events", () => {
     ch.latest(pin);
     const dist = await install(ch.c, pin);
     expect((await run(ch, ch.dir, ["engine", "install", "latest", "--json"], cwd)).result).toMatchObject({ code: "not_found" });
-    expect((await run(ch, ch.dir, ["--version", "--json"], cwd)).result).toMatchObject({ launcherVersion: LAUNCHER_VERSION });
+    expect((await run(ch, ch.dir, ["--version", "--json"], cwd)).result).toMatchObject({ version: pin });
     ch.publish("3.9.0");
     ch.latest("3.9.0");
-    expect((await run(ch, ch.dir, ["test", "--json"], cwd)).result).toMatchObject({ version: "3.9.0" });
-    expect((await run(ch, ch.dir, ["--version", "--json"], cwd)).result).toMatchObject({ version: "3.9.0" });
-    expect((await run(ch, ch.dir, ["engine", "prune", "--dry-run", "--json"], cwd)).result).toMatchObject({ kept: ["3.9.0"], wouldRemove: [pin] });
+    expect((await run(ch, ch.dir, ["engine", "install", "latest", "--json"], cwd)).result).toMatchObject({ version: "3.9.0" });
+    expect((await run(ch, ch.dir, ["test", "--json"], cwd)).result).toMatchObject({ version: pin });
+    expect((await run(ch, ch.dir, ["engine", "prune", "--dry-run", "--json"], cwd)).result).toMatchObject({ kept: [pin], wouldRemove: ["3.9.0"] });
 
     const created = await run(ch, ch.dir, ["create", "game", "--engine", pin, "--no-prompt", "--json"], cwd);
     expect(created.result).toMatchObject({ ok: true, version: pin, args: ["game", "--no-prompt", "--json"] });
@@ -246,7 +246,7 @@ describe.if(unix)("install events", () => {
     }
   });
 
-  test("latest and dev choose between the newest release and the newest development build, and only when named", async () => {
+  test("the newest build is what every command takes by itself; latest is the newest release, only when named", async () => {
     const ch = channel();
     const cwd = scratch("og-channels-");
     const build = `4.0.1+${"d".repeat(40)}`;
@@ -254,19 +254,31 @@ describe.if(unix)("install events", () => {
     ch.latest("4.0.0");
     ch.publish(build, { revision: "d".repeat(40) });
     const result = async (args: string[], extra?: Record<string, string>, at = cwd) => (await run(ch, ch.dir, [...args, "--json"], at, extra)).result;
-    expect(await result(["test"])).toMatchObject({ version: "4.0.0" });
-    expect(await result(["engine", "install", "dev"])).toMatchObject({ ok: true, version: build, cached: false });
-    expect(await result(["engine", "install", "latest"])).toMatchObject({ ok: true, version: "4.0.0", cached: true });
+    expect(await result(["test"])).toMatchObject({ version: build });
+    expect(await result(["engine", "install", "dev"])).toMatchObject({ ok: true, version: build, cached: true });
+    expect(await result(["engine", "install", "latest"])).toMatchObject({ ok: true, version: "4.0.0", cached: false });
     expect(await result(["engine", "path", "dev"])).toMatchObject({ ok: true, version: build });
-    // An installed development build is still never picked by itself.
-    expect(await result(["test"])).toMatchObject({ version: "4.0.0" });
-    expect(await result(["create", "game", "--engine", "dev"])).toMatchObject({ version: build, args: ["game", "--json"] });
+    expect(await result(["test"])).toMatchObject({ version: build });
+    expect(await result(["create", "game"])).toMatchObject({ version: build, args: ["game", "--json"] });
     expect(await result(["create", "game", "--engine", "latest"])).toMatchObject({ version: "4.0.0" });
     const game = scratch("og-channels-game-");
     writeFileSync(join(game, "og-project.json"), JSON.stringify({ engine: "4.0.0" }));
-    expect(await result(["upgrade", "--to", "dev"], {}, game)).toMatchObject({ version: build, args: ["upgrade", "--json", "--to", build] });
+    expect(await result(["upgrade"], {}, game)).toMatchObject({ version: build, args: ["upgrade", "--json", "--to", build] });
     expect(await result(["test"], { OG_ENGINE_VERSION: "dev" }, game)).toMatchObject({ version: build });
     expect(await result(["test"], {}, game)).toMatchObject({ version: "4.0.0" });
+  });
+
+  test("of two installed builds of one x.y.z the one built later is the newest, whatever its commit or install order", async () => {
+    const ch = channel();
+    const [older, newer] = ["f", "0"].map((d) => `4.0.1+${d.repeat(40)}`) as [string, string];
+    for (const v of [newer, older]) {
+      ch.publish(v, { revision: v.split("+")[1]! });
+      const built = new Date(v === newer ? "2026-12-26" : "2026-12-19");
+      utimesSync(await install(ch.c, v), built, built);
+    }
+    expect(installed(ch.c)).toEqual([newer, older]);
+    expect((await run(ch, ch.dir, ["test", "--json"], ch.dir)).result).toMatchObject({ version: newer });
+    expect((await run(ch, ch.dir, ["engine", "prune", "--dry-run", "--json"], ch.dir)).result).toMatchObject({ kept: [newer], wouldRemove: [older] });
   });
 
   test("dev says when the newest development build is not for this computer, or there is none", async () => {
@@ -521,10 +533,10 @@ describe.if(unix)("install events", () => {
     }
   });
 
-  test("only JSON marks projects; invalid pins never resolve latest and explicit install is independent", async () => {
+  test("only JSON marks projects; invalid pins never resolve a default and explicit install is independent", async () => {
     const ch = channel();
     ch.publish("3.5.0");
-    ch.latest("3.5.0");
+    await install(ch.c, "3.5.0");
     const game = scratch("og-identity-");
     const child = join(game, "src");
     mkdirSync(child);
@@ -583,7 +595,6 @@ describe.if(unix)("install events", () => {
   test("og create --name links @origingame/engine even when positional dir is omitted", async () => {
     const ch = channel();
     ch.publish("3.9.0");
-    ch.latest("3.9.0");
     const cwd = scratch("og-create-name-");
     // Replace fake create.ts with one that writes og-project.json into the derived slug dir.
     const dist = await install(ch.c, "3.9.0", () => {});
@@ -591,7 +602,7 @@ describe.if(unix)("install events", () => {
     writeFileSync(
       fakeCreate,
       `#!/usr/bin/env bun
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 const dir = resolve("sky-runner");
 mkdirSync(dir, { recursive: true });
@@ -599,7 +610,7 @@ writeFileSync(dir + "/og-project.json", JSON.stringify({ engine: "3.9.0" }));
 console.log(JSON.stringify({ ok: true, dir }));
 `,
     );
-    const res = await run(ch, ch.dir, ["create", "--name", "Sky Runner", "--no-prompt", "--json"], cwd);
+    const res = await run(ch, ch.dir, ["create", "--name", "Sky Runner", "--engine", "3.9.0", "--no-prompt", "--json"], cwd);
     expect(res.code).toBe(0);
     expect(realpathSync(join(cwd, "sky-runner/node_modules/@origingame/engine"))).toBe(
       realpathSync(join(dist, "engine")),

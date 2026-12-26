@@ -29,6 +29,7 @@
 #                                                     windowsInstaller, artTools, docs},
 #                                                     written after the files it names; the launcher installs an
 #                                                     x.y.z+<sha> pin through it
+#   main/install.sh, main/install.ps1                 that build's launcher installers, under a name that stays
 #   main/latest.json                                  build.json's bytes, Cache-Control no-cache, last, and only
 #                                                     when <sha> descends from the build it names: it only moves forward
 #
@@ -129,5 +130,8 @@ if [ -n "$current" ] && ! { git cat-file -e "$current^{commit}" 2>/dev/null && g
 fi
 mkdir -p "$dir/main"
 cp "$dir/$sha/build.json" "$dir/main/latest.json"
+for f in install.sh install.ps1; do curl -fsS --retry 3 -o "$dir/main/$f" "$BASE/$sha/$f"; done
+put main/install.sh text/x-shellscript -H 'Cache-Control: no-cache'
+put main/install.ps1 text/plain -H 'Cache-Control: no-cache'
 put main/latest.json application/json -H 'Cache-Control: no-cache'
 og_say "publish-dev: main is $version"

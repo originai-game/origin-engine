@@ -6,22 +6,22 @@
 // version's own og with OG_ENGINE_PACKAGE set to it, so two games pinned to
 // two versions each run theirs, and a version never changes under a game.
 //
-//   og <command> [args...]           the pinned version's og (outside a project: the newest installed release,
-//                                    else the latest one published)
-//   og create <dir> [--engine <v>] [...] scaffold a game with that version's create (default: the latest release)
+//   og <command> [args...]           the pinned version's og (outside a project: the newest installed one,
+//                                    else the newest build)
+//   og create <dir> [--engine <v>] [...] scaffold a game with that version's create (default: dev, the newest build)
 //   og upgrade [project] [--to <v>] [...]
-//                                    move a game to <v> (default: the latest release): that version's og upgrade,
+//                                    move a game to <v> (default: dev, the newest build): that version's og upgrade,
 //                                    which edits og-project.json's pin and lists what to change
 //   og engine install <v|latest|dev> download, verify and unpack a version
 //   og engine list                   the installed versions
 //   og engine prune [--keep <v>]... [--dry-run]
-//                                    remove installed versions but the newest release, the current project's pin and --keep
+//                                    remove installed versions but the newest, the current project's pin and --keep
 //   og engine path [<v>]             the installed dist of a version, latest or dev (the pinned one by default)
 //
-// Where <v> names a version, `latest` is the newest signed release and `dev`
-// the newest unsigned development build of engine main (main/latest.json under
-// ORIGIN_ENGINE_BUILDS). A project always pins the concrete version either
-// one named, and nothing picks a development build unless asked.
+// Where <v> names a version, `dev` is the newest build of engine main
+// (main/latest.json under ORIGIN_ENGINE_BUILDS) and the default everywhere;
+// `latest` is the newest signed release, used only when named. A project
+// always pins the concrete version either one named.
 //
 // The cache is `$ORIGIN_ENGINE_CACHE` (default ~/.cache/origin-engine), each
 // version at engines/<version>/<target>/, the archive's root directory.
@@ -65,9 +65,9 @@ import { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "../engi
 import { ENGINE_PIN_RE, METADATA, ProjectMetadataError, readProjectMetadata, type ProjectErrorCode } from "../engine/src/node/project-metadata.ts";
 import projectInputs from "./project-inputs.json";
 
-export const LAUNCHER_VERSION = "5";
+export const LAUNCHER_VERSION = "6";
 export { ENGINE_PIN_RE };
-/** Only releases can be selected implicitly or published as latest. */
+/** Only releases can be published as latest. */
 export const VERSION_RE = /^\d+\.\d+\.\d+$/;
 export const BUILDS = "https://origin-engine-builds.s3.bhs.io.cloud.ovh.net";
 const TARGETS: Record<string, string> = {
@@ -349,7 +349,7 @@ export async function newestBuild(c: Config, report: Report = silent): Promise<s
   const pointer = await fetchBytes({ ...c, downloads: c.builds || BUILDS }, "main/latest.json", report, [403, 404]);
   const m = JSON.parse(new TextDecoder().decode(pointer)) as { version?: string; targets?: Record<string, unknown> };
   if (!m.version?.includes("+") || !ENGINE_PIN_RE.test(m.version)) fail("main/latest.json names no development build", "not_found");
-  if (!m.targets?.[c.target]) fail(`the newest development build, ${m.version}, has no ${c.target} archive; latest is the newest release`, "not_found");
+  if (!m.targets?.[c.target]) fail(`the newest development build, ${m.version}, has no ${c.target} archive`, "not_found");
   return m.version;
 }
 
@@ -500,19 +500,19 @@ export function installed(c: Config): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((v) => isInstalled(c, v))
-    .sort(compareVersions)
-    .reverse();
+    .sort((a, b) => compareVersions(b, a) || builtAt(c, b) - builtAt(c, a));
 }
 
-/** Orders concrete versions numerically. */
+/** When a version was built: its directory keeps the archive's time. Builds of one x.y.z differ only in this. */
+const builtAt = (c: Config, v: string): number => statSync(distDir(c, v)).mtimeMs;
+
+/** Orders concrete versions by x.y.z; a build's +<commit> has no order. */
 export function compareVersions(a: string, b: string): number {
   const x = a.split("+", 1)[0]!.split(".").map(Number);
   const y = b.split("+", 1)[0]!.split(".").map(Number);
   for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
-  return a.localeCompare(b);
+  return 0;
 }
-
-const newestRelease = (versions: string[]) => versions.find((v) => VERSION_RE.test(v));
 
 // ---------------------------------------------------------------- projects
 
@@ -638,14 +638,14 @@ async function resolveVersion(c: Config, v: string, report: Report = silent): Pr
   return v === "latest" ? latest(c, report) : v === "dev" ? newestBuild(c, report) : v;
 }
 
-/** The version a command runs: OG_ENGINE_VERSION, the project's pin, the newest installed release, the latest published. */
+/** The version a command runs: OG_ENGINE_VERSION, the project's pin, the newest installed, the newest build. */
 async function versionFor(c: Config, root: string | undefined, report: Report = silent): Promise<string> {
   // A forced version must not hide a broken/unsupported project.
   const pin = root ? pinOf(root) : undefined;
   const forced = process.env.OG_ENGINE_VERSION;
   if (forced) return resolveVersion(c, forced, report);
   if (pin) return pin;
-  return newestRelease(installed(c)) ?? (await latest(c, report));
+  return installed(c)[0] ?? (await newestBuild(c, report));
 }
 
 async function engineCommand(c: Config, args: string[], out: { report: Report; stdout: boolean }): Promise<number> {
@@ -702,7 +702,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
     }
     case "prune": {
       const all = installed(c);
-      const newest = newestRelease(all);
+      const newest = all[0];
       if (newest) keep.add(newest);
       const root = projectOf(projectArgs);
       const pin = root ? pinOf(root) : undefined;
@@ -777,12 +777,12 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
   }
   const isTopHelpOrVersion = cmd === "--help" || cmd === "-h" || cmd === "help" || cmd === "--version" || cmd === "-V" || cmd === undefined;
   const isSubHelp = !isTopHelpOrVersion && (rest.includes("--help") || rest.includes("-h"));
-  if (isTopHelpOrVersion || (isSubHelp && !newestRelease(installed(c)))) {
+  if (isTopHelpOrVersion || (isSubHelp && !installed(c).length)) {
     const cached = installed(c);
     if (cached.length > 0) {
       const root = projectOf(rest, process.cwd(), cmd);
       const pinned = root ? pinOf(root) : undefined;
-      const localVersion = pinned ? (cached.includes(pinned) ? pinned : undefined) : newestRelease(cached);
+      const localVersion = pinned ? (cached.includes(pinned) ? pinned : undefined) : cached[0];
       if (localVersion) {
         const dist = join(c.cache, "engines", localVersion, c.target);
         if (root) linkEngine(root, dist);
@@ -791,7 +791,7 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
     }
     if (cmd === "--version" || cmd === "-V") {
       if (out.stdout) writeResult({ ok: true, launcherVersion: LAUNCHER_VERSION, installed: [] });
-      else process.stdout.write(`og launcher ${LAUNCHER_VERSION} (no engine installed; run \`og engine install latest\`)\n`);
+      else process.stdout.write(`og launcher ${LAUNCHER_VERSION} (no engine installed; run \`og engine install dev\`)\n`);
       return 0;
     }
     const usage = [
@@ -805,15 +805,15 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
       "  upgrade [project] [--to <v>]                 Upgrade a project's pinned engine version",
       "  engine install|list|path|prune               Manage cached engine distributions",
       "",
-      "<v> is a version, latest (the newest release) or dev (the newest development build).",
-      "Run `og engine install latest` to download an engine, or `og create` to start a project.",
+      "<v> is a version, dev (the newest build, the default) or latest (the newest signed release).",
+      "Run `og engine install dev` to download an engine, or `og create` to start a project.",
     ].join("\n");
     if (out.stdout) writeResult({ ok: true, launcherVersion: LAUNCHER_VERSION, installed: [], usage });
     else process.stdout.write(`${usage}\n`);
     return 0;
   }
   if (cmd === "create") {
-    const v = await resolveVersion(c, optValue(rest, "--engine") ?? (process.env.OG_ENGINE_VERSION || "latest"), out.report);
+    const v = await resolveVersion(c, optValue(rest, "--engine") ?? (process.env.OG_ENGINE_VERSION || "dev"), out.report);
     const dist = await install(c, v, out.report);
     const args = without(rest, "--engine");
     const create = join(dist, "create", "bin", "create.ts");
@@ -853,7 +853,7 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
     // The target version's og does the upgrade: its changelog knows every version up to it.
     const root = projectOf(rest, process.cwd(), cmd);
     if (root) pinOf(root);
-    const v = await resolveVersion(c, optValue(rest, "--to") ?? "latest", out.report);
+    const v = await resolveVersion(c, optValue(rest, "--to") ?? "dev", out.report);
     const dist = await install(c, v, out.report);
     const status = exec(dist, ["upgrade", ...without(rest, "--to"), "--to", v]);
     if ((status === 0 || status === 3) && root && pinOf(root) === v) linkEngine(root, dist);

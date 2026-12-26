@@ -1,7 +1,7 @@
 ﻿# Installs og, Origin Engine's launcher, into
 # ~\.origin\bin\og.cmd ($env:ORIGIN_HOME\bin\og.cmd):
 #
-#   irm https://origingame.ai/downloads/engine/install.ps1 | iex
+#   irm https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/main/install.ps1 | iex
 #
 # The launcher is og.ts and the minisign verifier it shares with the
 # engine, run by bun; it downloads each engine
